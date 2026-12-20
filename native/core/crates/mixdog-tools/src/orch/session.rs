@@ -508,6 +508,15 @@ mod tests {
     }
 
     #[test]
+    fn session_schema_accepts_legacy_auto_without_offering_it() {
+        let schema = spec_from_def(include_str!("defs/session.json"), false, &[]).input_schema;
+        let description = schema["properties"]["effort"]["description"].as_str().unwrap();
+        assert!(description.contains("max") && !description.contains("auto"));
+        let send = serde_json::json!({"action": "send", "session_id": "sess_other", "prompt": "hi", "effort": "auto"});
+        assert!(validate_session_input(&send, &schema).is_ok());
+    }
+
+    #[test]
     fn session_schema_documents_notify_opt_out_for_send_and_create() {
         let spec = spec_from_def(include_str!("defs/session.json"), false, &[]);
         let notify = &spec.input_schema["properties"]["notify"];

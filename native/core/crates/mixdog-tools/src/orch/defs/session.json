@@ -138,7 +138,7 @@
       },
       "effort": {
         "type": "string",
-        "description": "create/send: reasoning effort setting of the session (auto, or a level its model supports, e.g. low, medium, high, xhigh, max); wins over one in model. send: bots may change only task sessions they created. status shows effort and fast."
+        "description": "create/send: reasoning effort setting of the session (a level its model supports, e.g. low, medium, high, xhigh, max); wins over one in model. send: bots may change only task sessions they created. status shows effort and fast."
       },
       "notify": {
         "type": "boolean",

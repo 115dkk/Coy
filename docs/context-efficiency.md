@@ -7,7 +7,7 @@ next request or session.
 Three effects are distinct: **smaller prompts**, **less repeated work**, and
 **cheaper reuse of cached input**. A provider cache hit can reduce input cost
 without reducing the number of tokens occupying the context window. The
-ten layers below address different parts of that problem.
+nine layers below address different parts of that problem.
 
 ## 1. Lightweight system instructions
 
@@ -219,7 +219,7 @@ receives, not output omitted before it reaches this layer.
 Implementation: [tool execution, reuse and body deduplication](../native/core/crates/mixdog-agent/src/batch.rs),
 [output persistence and budgets](../native/core/crates/mixdog-agent/src/offload.rs).
 
-## 10. Reasoning effort
+## Reasoning effort
 
 Coy uses the effort you choose for the route, including changes you make
 mid-conversation. Tool results do not trigger a new effort decision. See

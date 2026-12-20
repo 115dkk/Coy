@@ -95,9 +95,10 @@ fn clean(value: Option<&Value>) -> &str {
 /// `completeSessionOnlyRequest(request, selected)`: the request completed against the selected
 /// route, `None` when it asks for nothing the route does not already have and the session
 /// already runs that model (`unchanged`).
-fn complete_session_only(request: &Obj, selected: &Obj, legacy_switch_on: bool) -> Option<Obj> {
+fn complete_session_only(request: &Obj, selected: &Obj) -> Option<Obj> {
     let named = truthy_of(request.get("provider")) || truthy_of(request.get("model"));
     let mut target = request.clone();
+    mixdog_ai::effort::EffortAuto::Manual.write_to(&mut target);
     if !named {
         target.insert("provider".into(), selected.get("provider").cloned().unwrap_or(Value::Null));
         target.insert("model".into(), selected.get("model").cloned().unwrap_or(Value::Null));
@@ -109,19 +110,20 @@ fn complete_session_only(request: &Obj, selected: &Obj, legacy_switch_on: bool) 
     let session_on_target = !truthy_of(selected.get("sessionModel"))
         || (selected.get("sessionProvider") == target.get("provider") && selected.get("sessionModel") == target.get("model"));
     let selected_fast = selected.get("fast") == Some(&Value::Bool(true));
-    let selected_auto = mixdog_ai::effort::EffortAuto::resolve(selected, legacy_switch_on);
-    let requested_auto = if !named && !request.contains_key("effortAuto") && !request.contains_key("autoEffort") {
-        mixdog_ai::effort::EffortAuto::implied_by_effort(request.get("effort"))
-    } else {
-        mixdog_ai::effort::EffortAuto::from_request_soft(request, legacy_switch_on)
-    };
+    let repair = request.get("effortAuto") == Some(&Value::Bool(false)) && super::route_service::needs_manual_repair(selected);
     let unchanged = session_on_target
+        && !repair
         && request.keys().all(|key| SESSION_ONLY_KEYS.contains(&key.as_str()))
         && request.get("effort").is_none_or(|e| Some(e) == selected.get("effort"))
-        && request.get("fast").is_none_or(|f| f == &Value::Bool(selected_fast))
-        && requested_auto.is_none_or(|a| a == selected_auto);
+        && request.get("fast").is_none_or(|f| f == &Value::Bool(selected_fast));
     if unchanged {
         return None;
+    }
+    // A flag-only repair must not reset session-specific parameters, account or window.
+    if repair && request.len() == 1 {
+        let mut corrected = selected.clone();
+        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut corrected);
+        return Some(corrected);
     }
     let mut completed = Obj::new();
     if truthy_of(selected.get("effort")) {
@@ -129,7 +131,6 @@ fn complete_session_only(request: &Obj, selected: &Obj, legacy_switch_on: bool) 
     }
     completed.insert("fast".into(), Value::Bool(selected_fast));
     completed.extend(target);
-    requested_auto.unwrap_or(selected_auto).write_to(&mut completed);
     Some(completed)
 }
 
@@ -144,12 +145,7 @@ pub(super) enum Plan {
 
 /// `setRoute(opts)` of `createRouteWrite`: the options the selection carries, the selection
 /// itself, and a session-only request completed against the `selected` (live) route.
-#[cfg(test)]
 pub(super) fn plan(selection: &Obj, selected: &Obj) -> Plan {
-    plan_with(selection, selected, false)
-}
-
-pub(super) fn plan_with(selection: &Obj, selected: &Obj, legacy_switch_on: bool) -> Plan {
     let flag = |key: &str| selection.get(key) == Some(&Value::Bool(true));
     let session_only = flag("sessionOnly");
     let mut requested = selection.clone();
@@ -157,7 +153,10 @@ pub(super) fn plan_with(selection: &Obj, selected: &Obj, legacy_switch_on: bool)
         requested.shift_remove(key);
     }
     if session_only {
-        match complete_session_only(&requested, selected, legacy_switch_on) {
+        if mixdog_ai::effort::is_auto_effort(requested.get("effort")) {
+            requested.shift_remove("effort");
+        }
+        match complete_session_only(&requested, selected) {
             Some(completed) => requested = completed,
             None => return Plan::Unchanged,
         }
@@ -193,10 +192,13 @@ impl RouteSetService {
             return self.agents.set_agent_route(agent, selection).await.map_err(|m| failed(DOMAIN, m));
         }
         let thread = params.thread_id.unwrap_or_else(|| ThreadId::from(PRE_SESSION));
-        let legacy_switch_on = mixdog_ai::service::admin_route::config_default_auto_effort(&self.routes.config.agent());
         let selected = self.routes.selected_route(&thread).await.map_err(|e| failed(DOMAIN, super::route_service::port(e)))?;
-        match plan_with(selection, &selected, legacy_switch_on) {
-            Plan::Unchanged => Ok(Value::Object(selected)),
+        match plan(selection, &selected) {
+            Plan::Unchanged => {
+                let mut selected = selected;
+                mixdog_ai::effort::EffortAuto::Manual.write_to(&mut selected);
+                Ok(Value::Object(selected))
+            }
             Plan::Write(requested, options) => self.routes.set_route(&thread, &requested, &options).await.map_err(|m| failed(DOMAIN, m)),
         }
     }

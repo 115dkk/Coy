@@ -5,7 +5,7 @@
 //!
 //! [`read_file`]: super::read_file
 
-use mixdog_agent::agent_tool::flow::preset::disable_auto_effort;
+use mixdog_ai::effort::disable_auto_effort;
 use serde_json::Value;
 
 use super::Doc;

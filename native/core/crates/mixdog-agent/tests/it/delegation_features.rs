@@ -965,6 +965,17 @@ async fn a_send_makes_the_worker_follow_its_agents_configured_route() {
     assert!(route_calls(own_preset, None).await.unwrap().is_empty(), "a worker started on a preset of its own keeps it");
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_send_corrects_an_old_worker_flag_without_changing_the_route() {
+    for key in ["effortAuto", "autoEffort"] {
+        let session = json!({ "provider": "xai", "model": "grok", "effort": "high", "fast": true, (key): true });
+        let calls = route_calls(route_scenario("canonical", false, session), None).await.unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0][0], "setRoute");
+        assert_eq!(calls[0][1], json!({ "effortAuto": false }));
+    }
+}
+
 /// A follow-up send to a worker currently running on a fallback route keeps that healthy fallback when the agent's
 /// configured workflow assignment has not changed, and only switches when the user actually changed the assignment.
 #[tokio::test(start_paused = true)]
@@ -986,6 +997,10 @@ async fn a_send_keeps_an_active_fallback_when_workflow_assignment_is_unchanged()
         }),
     );
     unchanged["config"]["agents"]["worker"]["fallbacks"] = json!([active_fallback.clone()]);
+    let mut stale = unchanged.clone();
+    stale["session"]["effortAuto"] = json!(true);
+    let calls = route_calls(stale, None).await.unwrap();
+    assert_eq!(calls[0][1], json!({ "effortAuto": false }), "a flag repair does not select the failed primary");
     assert!(
         route_calls(unchanged, None).await.unwrap().is_empty(),
         "an active fallback for the unchanged configured assignment must not bounce back to the broken primary"

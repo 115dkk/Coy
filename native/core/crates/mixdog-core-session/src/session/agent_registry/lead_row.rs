@@ -26,6 +26,7 @@ pub(super) fn is_lead_map(map: &Row) -> bool {
 /// in the order 1.4.5 spells them.
 pub(super) fn normalized(row: &Row, id: &str) -> Row {
     let mut out = row.clone();
+    mixdog_ai::effort::disable_auto_effort(&mut out);
     let text = |key: &str| clean(row.get(key));
     let or_null = |text: String| if text.is_empty() { Value::Null } else { Value::String(text) };
     out.insert("tag".into(), Value::String(format!("lead:{id}")));
@@ -144,7 +145,7 @@ impl AgentRegistry {
         row.insert("preset".into(), text("presetName"));
         row.insert("effort".into(), text("effort"));
         row.insert("fast".into(), if session.get("fast") == Some(&Value::Bool(true)) { Value::Bool(true) } else { Value::Null });
-        mixdog_ai::effort::EffortAuto::carry_field_map(&session, &mut row);
+        mixdog_ai::effort::project_manual_effort(&session, &mut row);
         row.insert("status".into(), Value::String(status.into()));
         row.insert("stage".into(), Value::String(status.into()));
         row.insert("createdAt".into(), if clean(session.get("createdAt")).is_empty() { stamp.clone() } else { text("createdAt") });

@@ -655,6 +655,36 @@ fn assert_followed_effort_unpin(log: &Arc<Mutex<Log>>) {
 }
 
 #[tokio::test]
+async fn set_effort_auto_leaves_a_hopped_tier_route_as_it_is() {
+    let thread = ThreadId::from("t");
+    let snapshot = antigravity_snapshot(&[("gemini-4-neon", &["low", "medium", "high", "xhigh"])]);
+    let hopped_case = json!({
+        "config": {},
+        "live": { "provider": "openai", "model": "gpt-5", "effort": "high" },
+        "tuningPick": { "provider": "acp-antigravity", "model": "gemini-4-neon-high", "contextTokens": 524_288 },
+        "metas": neon_metas("acp-antigravity"),
+        "autoTable": { "acp-antigravity/gemini-4-neon": true },
+        "snapshot": snapshot.clone()
+    });
+    let (service, writer, log, _dir) = rig(&hopped_case).await;
+    let before = writer.route(&thread);
+    let config = service.config.agent();
+    let auto = service.set_effort(&thread, &json!("auto"), false).await.unwrap();
+    assert_eq!(auto, Value::Object(before.clone()));
+    assert_eq!(writer.route(&thread), before);
+    assert_eq!(service.config.agent(), config);
+    assert!(log.lock().unwrap().follows.is_empty());
+    assert!(log.lock().unwrap().refreshes.is_empty());
+    assert_eq!(log.lock().unwrap().tunes, 0);
+
+    let mut held_case = hopped_case;
+    held_case["tuningPick"]["preSwitchCompaction"] = json!(true);
+    let (service, _, log, _dir) = rig(&held_case).await;
+    service.set_effort(&thread, &json!("medium"), true).await.unwrap();
+    assert!(log.lock().unwrap().follows[0].compact_before_switch);
+}
+
+#[tokio::test]
 async fn set_effort_unpins_saved_native_antigravity_tier_route_preserving_scopes_and_context() {
     let thread = ThreadId::from("t");
     let snapshot = antigravity_snapshot(&[("gemini-4-neon", &["low", "medium", "high", "xhigh"])]);
@@ -758,35 +788,6 @@ async fn set_effort_unpins_saved_native_antigravity_tier_route_preserving_scopes
         "non-Main effort edit leaves the Lead preset unchanged"
     );
 
-    // Hopped / pending tuning pick + explicit /effort auto when grouped base supports Auto.
-    let hopped_case = json!({
-        "config": {},
-        "live": { "provider": "openai", "model": "gpt-5", "effort": "high" },
-        "tuningPick": { "provider": "acp-antigravity", "model": "gemini-4-neon-high", "contextTokens": 524_288 },
-        "metas": neon_metas("acp-antigravity"),
-        "autoTable": { "acp-antigravity/gemini-4-neon": true },
-        "snapshot": snapshot.clone()
-    });
-    let (service, _writer, log, _dir) = rig(&hopped_case).await;
-    let auto = service.set_effort(&thread, &json!("auto"), false).await.expect("explicit auto on hopped tier route");
-    assert_eq!(
-        (&auto["provider"], &auto["model"], &auto["effort"], &auto["effortAuto"]),
-        (&json!("acp-antigravity"), &json!("gemini-4-neon"), &Value::Null, &json!(true))
-    );
-    assert_eq!(auto.get("contextTokens"), Some(&json!(524_288)));
-    assert_followed_effort_unpin(&log);
-    let hopped_config = service.config.agent();
-    assert_eq!(hopped_config["modelSettings"]["acp-antigravity/gemini-4-neon"]["effortAuto"], json!(true));
-    assert!(hopped_config["modelSettings"].get("openai/gpt-5").is_none());
-    assert!(hopped_config["modelSettings"].get("acp-antigravity/gemini-4-neon-high").is_none());
-    assert!(hopped_config.get("presets").is_none());
-
-    let mut held_case = hopped_case;
-    held_case["tuningPick"]["preSwitchCompaction"] = json!(true);
-    let (service, _, log, _dir) = rig(&held_case).await;
-    service.set_effort(&thread, &json!("medium"), true).await.unwrap();
-    assert!(log.lock().unwrap().follows[0].compact_before_switch);
-
     // Legacy native Antigravity provider alias resolves canonical catalog metadata while preserving its provider id.
     let legacy_case = json!({
         "config": {},
@@ -881,7 +882,7 @@ async fn set_effort_keeps_stored_tier_pins_when_unqualified_or_other_provider() 
         assert_eq!(log.lock().unwrap().tunes, 1);
     }
 
-    // Invalid input, empty/null (non-explicit) input, and refused /effort auto leave a supported pin untouched.
+    // Invalid input, empty/null (non-explicit) input, and /effort auto leave a supported pin untouched.
     let snapshot = antigravity_snapshot(&[("gemini-4-neon", &["low", "medium", "high", "xhigh"])]);
     let supported_case = json!({
         "config": {
@@ -912,8 +913,8 @@ async fn set_effort_keeps_stored_tier_pins_when_unqualified_or_other_provider() 
     assert!(log.lock().unwrap().follows.is_empty());
     assert_eq!(log.lock().unwrap().tunes, 2);
 
-    let refused_auto = service.set_effort(&thread, &json!("auto"), true).await.expect("refused auto keeps pin");
-    assert_eq!((&refused_auto["model"], &refused_auto["effortAuto"]), (&json!("gemini-4-neon-high"), &json!(false)));
+    let auto = service.set_effort(&thread, &json!("auto"), true).await.expect("auto keeps pin");
+    assert_eq!((&auto["model"], &auto["effortAuto"]), (&json!("gemini-4-neon-high"), &json!(false)));
     assert!(log.lock().unwrap().follows.is_empty());
-    assert_eq!(log.lock().unwrap().tunes, 3);
+    assert_eq!(log.lock().unwrap().tunes, 2);
 }

@@ -58,7 +58,7 @@ pub struct RouteActions {
 /// The setup actions [`RouteActions`] serves.
 pub const ACTIONS: [&str; 6] = ["set_route", "set_agent_route", "reset_route_fallback", "continue_in_model", "schedule_quota_resume", "cancel_quota_resume"];
 
-const LEAF_FIELDS: [&str; 8] = ["effort", "fast", "autoEffort", "effortAuto", "modelParameters", "contextPercent", "contextTokens", "account"];
+const LEAF_FIELDS: [&str; 6] = ["effort", "fast", "modelParameters", "contextPercent", "contextTokens", "account"];
 
 fn fail(message: impl Into<String>) -> PortError {
     PortError::Failed { capability: "route".into(), message: message.into() }
@@ -97,7 +97,7 @@ fn route_input(source: &Value) -> Obj {
     if let Some(Value::Bool(b)) = source.get("fast") {
         next.insert("fast".into(), json!(b));
     }
-    mixdog_ai::effort::EffortAuto::carry_field(source, &mut next);
+    mixdog_ai::effort::EffortAuto::Manual.write_to(&mut next);
     if has("modelParameters") {
         next.insert("modelParameters".into(), source["modelParameters"].clone());
     }
@@ -126,6 +126,7 @@ fn route_leaf(route: &Value) -> Obj {
             }
         }
     }
+    mixdog_ai::effort::EffortAuto::Manual.write_to(&mut leaf);
     leaf
 }
 

@@ -328,49 +328,33 @@ fn resolve_context_tokens(context_tokens: Option<&Value>, explicit_percent: bool
     normalize_context_tokens(nullish(saved.get("contextTokens"), preset.and_then(|p| p.get("contextTokens"))))
 }
 
-/// Auto effort feature switch state (`modules.autoEffort.enabled == true`): matches
-/// `builtin_feature_active(..., "autoEffort", ..., onnx)` so `MIXDOG_FEATURE_AUTO_EFFORT`
-/// and platform ONNX support are respected consistently with runtime judging and UI.
-pub fn config_default_auto_effort_with(config: &Obj, env_var: Option<&str>, onnx_supported: bool) -> bool {
-    if !onnx_supported {
-        return false;
-    }
-    if let Some(raw) = env_var {
-        let trimmed = js_trim(raw).to_lowercase();
-        if !trimmed.is_empty() {
-            return !matches!(trimmed.as_str(), "0" | "false" | "no" | "off");
-        }
-    }
-    config.get("modules").and_then(|m| m.get("autoEffort")).and_then(|e| e.get("enabled")) == Some(&Value::Bool(true))
+/// ADR 0012: neither a saved switch nor an environment override can enable the judge.
+pub fn config_default_auto_effort_with(_config: &Obj, _env_var: Option<&str>, _onnx_supported: bool) -> bool {
+    false
 }
 
 pub fn config_default_auto_effort(config: &Obj) -> bool {
-    let onnx_supported = !(cfg!(target_os = "macos") && cfg!(target_arch = "x86_64"));
-    let env_val = std::env::var("MIXDOG_FEATURE_AUTO_EFFORT").ok();
-    config_default_auto_effort_with(config, env_val.as_deref(), onnx_supported)
+    config_default_auto_effort_with(config, None, false)
+}
+
+fn requested_effort(route: &Obj) -> Option<&Value> {
+    route.get("effort").filter(|value| !crate::effort::is_auto_effort(Some(value)))
 }
 
 /// `resolveRoute(config, request)`.
 pub fn resolve_route(config: &Obj, request: &Obj, is_known: &dyn Fn(&str, &Obj) -> bool) -> Result<Obj, String> {
     let explicit_provider = clean(request.get("provider"));
     let explicit_model = clean(request.get("model"));
-    let has_effort = request.contains_key("effort");
+    let has_effort = requested_effort(request).is_some();
     let explicit_effort = if has_effort { normalize_effort_input(request.get("effort"))? } else { None };
     let explicit_percent = request.contains_key("contextPercent");
     let context_tokens = request.get("contextTokens");
-
-    let legacy_switch_on = config_default_auto_effort(config);
 
     let build = |provider: String, model: String, preset: Option<&Value>, saved: Obj| -> Obj {
         let inherited = |key: &str| nullish(saved.get(key), preset.and_then(|p| p.get(key)));
         let tokens = resolve_context_tokens(context_tokens, explicit_percent, &saved, preset);
         let effort = if has_effort { explicit_effort.clone() } else { normalize_saved_effort(inherited("effort")) };
         let fast_value = request.get("fast").or_else(|| saved.get("fast")).or_else(|| preset.and_then(|p| p.get("fast"))) == Some(&Value::Bool(true));
-        let effort_auto = EffortAuto::from_request_soft(request, legacy_switch_on)
-            .or_else(|| EffortAuto::read_explicit(&saved))
-            .or_else(|| saved.get(EffortAuto::LEGACY_KEY).map(|v| EffortAuto::from_legacy(Some(v), legacy_switch_on)))
-            .or_else(|| preset.map(|p| EffortAuto::resolve_value(p, legacy_switch_on)))
-            .unwrap_or_else(|| if saved.is_empty() { EffortAuto::default_for_new() } else { EffortAuto::from_legacy(None, legacy_switch_on) });
         let params = clean_model_parameters(request.get("modelParameters").or_else(|| inherited("modelParameters")));
         let percent = if explicit_percent {
             clean_context_percent(request.get("contextPercent"))
@@ -385,7 +369,7 @@ pub fn resolve_route(config: &Obj, request: &Obj, is_known: &dyn Fn(&str, &Obj) 
         route.insert("preset".into(), preset.cloned().unwrap_or(Value::Null));
         route.insert("effort".into(), Value::from(effort));
         route.insert("fast".into(), Value::Bool(fast_value));
-        effort_auto.write_to(&mut route);
+        EffortAuto::Manual.write_to(&mut route);
         route.insert("modelParameters".into(), Value::Object(params));
         if let Some(p) = percent {
             route.insert("contextPercent".into(), jnum(p));
@@ -446,20 +430,14 @@ pub fn save_model_settings(config: &mut Obj, route: &Obj, fast_capable: bool) {
         _ => Obj::new(),
     };
     match route.get("effort") {
+        Some(e) if crate::effort::is_auto_effort(Some(e)) => {}
         Some(e) if truthy(Some(e)) => {
             next.insert("effort".into(), e.clone());
         }
         _ => del(&mut next, "effort"),
     }
     next.insert("fast".into(), Value::Bool(fast_capable && route.get("fast") == Some(&Value::Bool(true))));
-    let legacy_switch_on = config_default_auto_effort(config);
-    if let Some(explicit) = crate::effort::EffortAuto::read_explicit(route) {
-        explicit.write_to(&mut next);
-    } else if let Some(legacy) = route.get(crate::effort::EffortAuto::LEGACY_KEY) {
-        crate::effort::EffortAuto::from_legacy(Some(legacy), legacy_switch_on).write_to(&mut next);
-    } else if next.contains_key(crate::effort::EffortAuto::LEGACY_KEY) {
-        crate::effort::EffortAuto::convert_on_load(&mut next, legacy_switch_on);
-    }
+    EffortAuto::Manual.write_to(&mut next);
     match route.get("modelParameters") {
         Some(Value::Object(o)) => {
             next.insert("modelParameters".into(), Value::Object(clean_model_parameters(Some(&Value::Object(o.clone())))));
@@ -501,7 +479,7 @@ fn spread_object(v: &Value) -> Value {
     }
 }
 
-fn workflow_leaf(route: &Value, fallback: &Value, infer_auto_from_effort: bool) -> Result<Option<Value>, String> {
+fn workflow_leaf(route: &Value, fallback: &Value) -> Result<Option<Value>, String> {
     let get = |k: &str| route.get(k);
     let fb = |k: &str| fallback.get(k);
     let provider = match clean(get("provider")) {
@@ -515,16 +493,9 @@ fn workflow_leaf(route: &Value, fallback: &Value, infer_auto_from_effort: bool) 
     if provider.is_empty() || model.is_empty() || !is_likely_raw_model_id(Some(&Value::from(model.as_str()))) {
         return Ok(None);
     }
-    let effort = normalize_effort_input(nullish(get("effort"), fb("effort")))?;
+    let choice = route.as_object().and_then(requested_effort);
+    let effort = normalize_effort_input(nullish(choice, fb("effort")))?;
     let fast = nullish(get("fast"), fb("fast"));
-    let explicit_effort_auto = if infer_auto_from_effort {
-        crate::effort::EffortAuto::read_explicit_value(route)
-            .or_else(|| crate::effort::EffortAuto::implied_by_effort(get("effort")))
-            .or_else(|| crate::effort::EffortAuto::read_explicit_value(fallback))
-    } else {
-        crate::effort::EffortAuto::read_explicit_value(route).or_else(|| crate::effort::EffortAuto::read_explicit_value(fallback))
-    };
-    let legacy_auto_effort = if explicit_effort_auto.is_none() { nullish(get("autoEffort"), fb("autoEffort")).and_then(Value::as_bool) } else { None };
     let params = nullish(get("modelParameters"), fb("modelParameters"));
     let requested = number(nullish(get("contextPercent"), fb("contextPercent")));
     let percent = (requested.is_finite() && (10.0..=100.0).contains(&requested)).then(|| js_round(requested / 10.0) * 10.0);
@@ -539,10 +510,8 @@ fn workflow_leaf(route: &Value, fallback: &Value, infer_auto_from_effort: bool) 
     if let Some(Value::Bool(b)) = fast {
         out.insert("fast".into(), Value::Bool(*b));
     }
-    if let Some(mode) = explicit_effort_auto {
-        mode.write_to(&mut out);
-    } else if let Some(legacy) = legacy_auto_effort {
-        out.insert(crate::effort::EffortAuto::LEGACY_KEY.into(), Value::Bool(legacy));
+    for source in [route, fallback].into_iter().filter_map(Value::as_object) {
+        crate::effort::project_manual_effort(source, &mut out);
     }
     if let Some(p) = params.filter(|p| p.is_object() || p.is_array()) {
         out.insert("modelParameters".into(), spread_object(p));
@@ -584,7 +553,7 @@ pub fn primary_route_fields(route: &Obj) -> Obj {
     if let Some(fast) = route.get("fast").filter(|fast| fast.is_boolean()) {
         out.insert("fast".into(), fast.clone());
     }
-    crate::effort::EffortAuto::carry_field_map(route, &mut out);
+    crate::effort::project_manual_effort(route, &mut out);
     if let Some(parameters) = route.get("modelParameters").filter(|parameters| parameters.is_object() || parameters.is_array()) {
         out.insert("modelParameters".into(), parameters.clone());
     }
@@ -605,10 +574,11 @@ pub fn catalog_route_params(route: &Value) -> Obj {
     }
 }
 
-fn normalize_workflow_route_with(route: &Value, fallback: &Value, strict: bool, infer_auto_from_effort: bool) -> Result<Option<Value>, String> {
+/// Normalize stored and submitted routes alike, preserving sparse, unflagged entries.
+pub fn normalize_workflow_route(route: &Value, fallback: &Value, strict: bool) -> Result<Option<Value>, String> {
     // The chain normalizer's leaf cannot throw; the first leaf error is kept and wins.
     let failure = std::cell::RefCell::new(None::<String>);
-    let leaf = |r: &Value, f: &Value| match workflow_leaf(r, f, infer_auto_from_effort) {
+    let leaf = |r: &Value, f: &Value| match workflow_leaf(r, f) {
         Ok(v) => v,
         Err(e) => {
             failure.borrow_mut().get_or_insert(e);
@@ -630,16 +600,9 @@ fn normalize_workflow_route_with(route: &Value, fallback: &Value, strict: bool, 
     result
 }
 
-/// `normalizeWorkflowRoute(route, fallback, { strict })`: normalizes stored/read routes without
-/// inferring `autoEffort: false` from a saved effort level.
-pub fn normalize_workflow_route(route: &Value, fallback: &Value, strict: bool) -> Result<Option<Value>, String> {
-    normalize_workflow_route_with(route, fallback, strict, false)
-}
-
-/// Normalizes a user-submitted workflow route request: an explicit effort level on the route
-/// implies `autoEffort: false` (or `true` for `"auto"`) before inheriting `fallback.autoEffort`.
+/// A user-submitted workflow route uses the same Manual policy as a stored route.
 pub fn normalize_requested_workflow_route(route: &Value, fallback: &Value, strict: bool) -> Result<Option<Value>, String> {
-    normalize_workflow_route_with(route, fallback, strict, true)
+    normalize_workflow_route(route, fallback, strict)
 }
 
 // refreshRouteEffort
@@ -760,6 +723,7 @@ pub fn refresh_route_fields(
         .or_else(|| if window_known { None } else { positive_number(target.get("selectedContextWindow")) });
     let context_tokens = if window_known { state.context_tokens } else { normalize_context_tokens(target.get("contextTokens")) };
     let mut route = target.clone();
+    EffortAuto::Manual.write_to(&mut route);
     route.shift_remove("contextTokens");
     route.insert("fast".into(), Value::Bool(fast_capable && target.get("fast") == Some(&Value::Bool(true))));
     route.insert("fastCapable".into(), Value::Bool(fast_capable));
@@ -1019,17 +983,12 @@ pub fn start_chain_entry(config: &Obj, requested: &Obj, stored: &Obj, is_known: 
     let defined = |k: &str| requested.contains_key(k);
     let stored_truthy = |k: &str| stored.get(k).filter(|v| truthy(Some(*v))).cloned();
     let window = if same_model && !defined("contextPercent") && !defined("contextTokens") { stored } else { requested };
-    let effort = if defined("effort") {
+    let effort = if requested_effort(requested).is_some() {
         selected.get("effort").cloned()
     } else {
         Some(if same_model { stored_truthy("effort").unwrap_or(Value::Null) } else { Value::Null })
     };
     let fast = if defined("fast") { selected.get("fast") == Some(&Value::Bool(true)) } else { same_model && stored.get("fast") == Some(&Value::Bool(true)) };
-    let legacy_switch_on = config_default_auto_effort(config);
-    let effort_auto = EffortAuto::from_request_soft(requested, legacy_switch_on).unwrap_or_else(|| {
-        let source = if same_model && !stored.is_empty() { stored } else { &selected };
-        EffortAuto::resolve(source, legacy_switch_on)
-    });
     let model_parameters = if defined("modelParameters") {
         selected.get("modelParameters").cloned()
     } else {
@@ -1037,7 +996,6 @@ pub fn start_chain_entry(config: &Obj, requested: &Obj, stored: &Obj, is_known: 
     };
     put(&mut selected, "effort", effort);
     put(&mut selected, "fast", Some(Value::Bool(fast)));
-    effort_auto.write_to(&mut selected);
     put(&mut selected, "modelParameters", model_parameters);
     for key in ["contextPercent", "contextTokens"] {
         put(&mut selected, key, window.get(key).cloned());
@@ -1048,16 +1006,8 @@ pub fn start_chain_entry(config: &Obj, requested: &Obj, stored: &Obj, is_known: 
     Ok(selected)
 }
 
-/// `resolveChainEntry`, second half: the window clamp, Fast clamp and Auto-effort clamp against
-/// the model row. `window_meta` is [`window_meta_of`]; `fast_catalog` is `fastCapableFor(...)`;
-/// `auto_catalog` is the row's `autoEffortCapable` fact (`None` while effort facts are pending).
-pub fn finish_chain_entry(
-    mut selected: Obj,
-    meta: Option<&Value>,
-    window_meta: Option<&Value>,
-    fast_catalog: impl FnOnce(&Obj) -> bool,
-    auto_catalog: impl FnOnce(&Obj) -> Option<bool>,
-) -> Obj {
+/// `resolveChainEntry`, second half: clamp the window and Fast against the model row.
+pub fn finish_chain_entry(mut selected: Obj, meta: Option<&Value>, window_meta: Option<&Value>, fast_catalog: impl FnOnce(&Obj) -> bool) -> Obj {
     let state = resolve_route_context_state(&selected, window_meta);
     if state.context_default_percent.is_some() {
         put(&mut selected, "contextTokens", state.context_tokens.map(jnum));
@@ -1065,10 +1015,7 @@ pub fn finish_chain_entry(
     let capable = selection_fast_capable(meta, || fast_catalog(&selected));
     let fast = capable && selected.get("fast") == Some(&Value::Bool(true));
     selected.insert("fast".into(), Value::Bool(fast));
-    let auto_capable = selection_auto_effort_capable(|| auto_catalog(&selected));
-    if !auto_capable {
-        crate::effort::EffortAuto::Manual.write_to(&mut selected);
-    }
+    EffortAuto::Manual.write_to(&mut selected);
     selected
 }
 

@@ -69,17 +69,24 @@ impl StatusReader for ModelStatus {
         let live = self.route.route(thread);
         let saved_raw = self.route.saved_route();
         let saved_src = if saved_raw.is_object() { &saved_raw } else { &live };
-        let fallbacks = self.route.lead_fallbacks();
+        let mut fallbacks = self.route.lead_fallbacks();
+        for entry in fallbacks.as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+            mixdog_ai::effort::disable_auto_effort(entry);
+        }
         let fallbacks_val = if truthy(Some(&fallbacks)) { fallbacks } else { Value::Array(Vec::new()) };
 
         let mut this_session = main_route(&live);
-        mixdog_ai::effort::EffortAuto::carry_field(&live, &mut this_session);
+        if let Some(source) = live.as_object() {
+            mixdog_ai::effort::project_manual_effort(source, &mut this_session);
+        }
 
         let mut route = this_session.clone();
         route.insert("fallbacks".into(), fallbacks_val.clone());
 
         let mut saved = main_route(saved_src);
-        mixdog_ai::effort::EffortAuto::carry_field(saved_src, &mut saved);
+        if let Some(source) = saved_src.as_object() {
+            mixdog_ai::effort::project_manual_effort(source, &mut saved);
+        }
         saved.insert("account".into(), saved_account(self.config.as_ref(), saved_src));
         saved.insert("fallbacks".into(), fallbacks_val);
 

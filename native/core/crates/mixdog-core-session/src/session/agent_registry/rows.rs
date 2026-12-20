@@ -224,7 +224,7 @@ pub fn normalize_row(row: &Row) -> Option<Row> {
             _ => Value::Null,
         },
     );
-    mixdog_ai::effort::EffortAuto::carry_field_map(row, &mut out);
+    mixdog_ai::effort::project_manual_effort(row, &mut out);
     let status = clean(row.get("status"));
     let stage = clean(row.get("stage"));
     let stage = if !stage.is_empty() {
@@ -369,11 +369,8 @@ pub fn row_from_session(
             _ => Value::Null,
         },
     );
-    if mixdog_ai::effort::EffortAuto::read_explicit(extra).is_some() || extra.get(mixdog_ai::effort::EffortAuto::LEGACY_KEY).is_some_and(Value::is_boolean) {
-        mixdog_ai::effort::EffortAuto::carry_field_map(extra, &mut row);
-    } else {
-        mixdog_ai::effort::EffortAuto::carry_field_map(session, &mut row);
-    }
+    mixdog_ai::effort::project_manual_effort(extra, &mut row);
+    mixdog_ai::effort::project_manual_effort(session, &mut row);
     row.insert("status".into(), Value::String(status));
     row.insert("stage".into(), Value::String(stage));
     let created = first([pick("createdAt"), over("createdAt")]);
@@ -411,7 +408,7 @@ pub fn row_to_session(row: &Row) -> Row {
         s.insert(to.into(), or_null(row.get(from)));
     }
     s.insert("fast".into(), Value::Bool(row.get("fast") == Some(&Value::Bool(true))));
-    mixdog_ai::effort::EffortAuto::carry_field_map(row, &mut s);
+    mixdog_ai::effort::project_manual_effort(row, &mut s);
     let status = if truthy(row.get("status")) { row["status"].clone() } else { Value::String("idle".into()) };
     let stage = [row.get("stage"), row.get("status")].into_iter().flatten().find(|v| truthy(Some(v))).cloned();
     s.insert("status".into(), status);
@@ -629,12 +626,30 @@ pub fn nonterminal_reap_deadline(reap_ms: &dyn Fn(&str) -> f64, row: &Row) -> f6
 }
 
 #[cfg(test)]
-mod same_task_origin_tests {
+mod tests {
     use super::*;
     use serde_json::json;
 
     fn row(value: Value) -> Row {
         normalize_row(value.as_object().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn worker_rows_show_manual_for_old_session_and_extra_flags() {
+        for key in ["effortAuto", "autoEffort"] {
+            let session = json!({ "id": "s", "effort": "max", "agent": "worker" });
+            let flags = json!({ (key): true });
+            let mut session = session.as_object().unwrap().clone();
+            let flags = flags.as_object().unwrap();
+            let extra = row_from_session(&session, "worker", flags, None, None, "now").unwrap();
+            session.extend(flags.clone());
+            let stored = row_from_session(&session, "worker", &Row::new(), None, None, "now").unwrap();
+            for projected in [extra, stored] {
+                assert_eq!(projected["effortAuto"], false);
+                assert!(!projected.contains_key("autoEffort"));
+                assert_eq!(row_to_session(&projected)["effort"], "max");
+            }
+        }
     }
 
     #[test]

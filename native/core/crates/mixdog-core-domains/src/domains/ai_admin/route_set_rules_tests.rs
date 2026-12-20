@@ -86,7 +86,7 @@ fn only_an_explicit_false_keeps_the_main_model_from_being_kept() {
 }
 
 fn live() -> Value {
-    json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "fast": false, "effortAuto": true })
+    json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "fast": false, "effortAuto": false })
 }
 
 #[test]
@@ -98,8 +98,20 @@ fn a_session_only_request_for_what_the_route_already_is_changes_nothing() {
     ] {
         assert!(matches!(plan(&obj(selection.clone()), &obj(live())), Plan::Unchanged), "{selection}");
     }
-    let (requested, _) = written(json!({ "sessionOnly": true, "effort": "high" }), live());
-    assert_eq!(requested["effortAuto"], false, "an explicit concrete effort turns Auto off even when it matches the saved fallback level");
+    for effort in ["high", "auto"] {
+        assert!(matches!(plan(&obj(json!({ "sessionOnly": true, "effort": effort })), &obj(live())), Plan::Unchanged));
+    }
+}
+
+#[test]
+fn a_session_only_manual_repair_keeps_the_workers_route() {
+    let mut current = live();
+    current["effortAuto"] = json!(true);
+    current["account"] = json!("pin");
+    current["contextTokens"] = json!(120_000);
+    let (request, _) = written(json!({"sessionOnly": true, "effortAuto": false}), current.clone());
+    current["effortAuto"] = json!(false);
+    assert_eq!(Value::Object(request), current);
 }
 
 #[test]
@@ -110,12 +122,12 @@ fn a_session_only_request_for_the_same_model_is_completed_with_the_routes_other_
     let (requested, _) = written(json!({ "sessionOnly": true, "provider": "anthropic", "model": "claude-x" }), live());
     assert_eq!(
         Value::Object(requested),
-        json!({ "provider": "anthropic", "model": "claude-x" }),
+        json!({ "provider": "anthropic", "model": "claude-x", "effortAuto": false }),
         "another model is selected as named: it takes its own saved settings, not the ones the live model had"
     );
     let (requested, _) = written(json!({ "sessionOnly": true, "fast": true }), live());
     assert_eq!(requested["fast"], true);
-    assert_eq!(requested["effortAuto"], true, "changing fast keeps the live route's Auto setting");
+    assert_eq!(requested["effortAuto"], false, "changing fast keeps the live route Manual");
 }
 
 #[test]
@@ -428,6 +440,7 @@ async fn a_route_set_of_the_model_the_session_runs_answers_the_sessions_route() 
         with_op(json!({ "threadId": "t", "route": { "provider": "openai", "model": "gpt-b", "fast": false, "effortAuto": true, "sessionOnly": true } }), 4);
     let answer = value(&rig.service, request(ROUTE_SET, params, Some(4))).await.expect("an answer");
     assert_eq!((answer["provider"].clone(), answer["model"].clone()), (json!("openai"), json!("gpt-b")));
+    assert_eq!(answer["effortAuto"], false);
     assert!(rig.session.follows.lock().unwrap().is_empty(), "nothing was written");
 }
 
@@ -481,7 +494,7 @@ async fn a_selection_that_does_not_keep_the_main_model_makes_it_the_lead_preset_
 }
 
 #[tokio::test]
-async fn effort_auto_states_survive_tuning_changes() {
+async fn tuning_changes_keep_a_route_manual() {
     for (label, initial) in [("auto", true), ("manual", false)] {
         let rig = build(gpt_5_row(), true).await;
         let thread = ThreadId::from("t");
@@ -490,18 +503,18 @@ async fn effort_auto_states_survive_tuning_changes() {
 
         rig.service.routes.set_fast(&thread, super::route_service::FastValue::On).await.expect("set_fast");
         let after_fast = rig.service.routes.writer.route(&thread);
-        assert_eq!(after_fast["effortAuto"], json!(initial), "set_fast live route preserves {label}");
-        assert_eq!(rig.saved_agent()["modelSettings"]["openai/gpt-5"]["effortAuto"], json!(initial), "set_fast modelSettings preserves {label}");
+        assert_eq!(after_fast["effortAuto"], false, "set_fast live route from {label}");
+        assert_eq!(rig.saved_agent()["modelSettings"]["openai/gpt-5"]["effortAuto"], false, "set_fast modelSettings from {label}");
 
         let params = with_op(json!({ "threadId": "t", "route": { "fast": false } }), 2);
         let answer = value(&rig.service, request(ROUTE_SET, params, Some(2))).await.expect("route/set fast");
-        assert_eq!(answer["effortAuto"], json!(initial), "ROUTE_SET fast toggle preserves {label}");
-        assert_eq!(rig.saved_agent()["modelSettings"]["openai/gpt-5"]["effortAuto"], json!(initial), "ROUTE_SET modelSettings preserves {label}");
+        assert_eq!(answer["effortAuto"], false, "ROUTE_SET fast toggle from {label}");
+        assert_eq!(rig.saved_agent()["modelSettings"]["openai/gpt-5"]["effortAuto"], false, "ROUTE_SET modelSettings from {label}");
     }
 }
 
 #[tokio::test]
-async fn set_effort_auto_enables_auto_effort_and_explicit_level_disables_it() {
+async fn set_effort_auto_changes_nothing() {
     let rig = build(gpt_5_row(), false).await;
     let thread = ThreadId::from("t");
     let explicit = rig.service.routes.set_effort(&thread, &json!("low"), false).await.unwrap();
@@ -511,15 +524,13 @@ async fn set_effort_auto_enables_auto_effort_and_explicit_level_disables_it() {
     assert_eq!(saved_explicit["modelSettings"]["openai/gpt-5"]["effortAuto"], false);
 
     let auto = rig.service.routes.set_effort(&thread, &json!("auto"), false).await.unwrap();
-    assert_eq!(auto["effortAuto"], json!(true), "the live route afterwards");
-    let saved_auto = rig.saved_agent();
-    assert_eq!(saved_auto["modelSettings"]["openai/gpt-5"]["effortAuto"], true);
+    assert_eq!(auto, explicit);
+    assert_eq!(rig.saved_agent(), saved_explicit);
 
-    // A fast-only selection against an Auto route must keep Auto on even though complete_request copies live effort.
     let fast_rig = build(gpt_5_row(), true).await;
     let params = with_op(json!({ "threadId": "t", "route": { "fast": true } }), 2);
     let answer = value(&fast_rig.service, request(ROUTE_SET, params, Some(2))).await.expect("fast toggle");
-    assert_eq!((&answer["fast"], &answer["effortAuto"]), (&json!(true), &json!(true)));
+    assert_eq!((&answer["fast"], &answer["effortAuto"]), (&json!(true), &json!(false)));
 }
 
 #[tokio::test]
@@ -582,7 +593,7 @@ async fn an_internal_agent_and_a_nameless_one_have_no_route_to_set() {
 }
 
 #[tokio::test]
-async fn auto_effort_is_clamped_on_non_capable_primary_and_fallback_routes_and_kept_for_capable_and_placeholder_rows() {
+async fn every_primary_and_fallback_route_is_saved_manual() {
     use std::collections::HashMap;
 
     use mixdog_ai::service::admin_models::{CatalogRowFacts, auto_effort_capable, hydrate_provider_model_row};
@@ -716,8 +727,8 @@ async fn auto_effort_is_clamped_on_non_capable_primary_and_fallback_routes_and_k
     assert_eq!(lead["effortAuto"], json!(false));
     let lead_fallbacks = lead["fallbacks"].as_array().unwrap();
     assert_eq!(lead_fallbacks[0]["effortAuto"], json!(false), "incapable fallback clamps to false");
-    assert_eq!(lead_fallbacks[1]["effortAuto"], json!(true), "capable fallback keeps true");
-    assert_eq!(lead_fallbacks[2]["effortAuto"], json!(true), "placeholder fallback keeps requested true");
+    assert_eq!(lead_fallbacks[1]["effortAuto"], json!(false), "capable fallback is Manual");
+    assert_eq!(lead_fallbacks[2]["effortAuto"], json!(false), "placeholder fallback is Manual");
 
     // 2. Explicit effortAuto: true on incapable primary vs capable primary vs placeholder primary.
     let explicit_incapable =
@@ -725,11 +736,11 @@ async fn auto_effort_is_clamped_on_non_capable_primary_and_fallback_routes_and_k
     assert_eq!(explicit_incapable["effortAuto"], json!(false));
 
     let capable_primary = routes.set_route(&thread, &obj(json!({ "provider": "openai", "model": "gpt-6", "effortAuto": true })), &main_opts).await.unwrap();
-    assert_eq!(capable_primary["effortAuto"], json!(true));
+    assert_eq!(capable_primary["effortAuto"], json!(false));
 
     let placeholder_on =
         routes.set_route(&thread, &obj(json!({ "provider": "grok-oauth", "model": "grok-4.7-placeholder", "effortAuto": true })), &main_opts).await.unwrap();
-    assert_eq!(placeholder_on["effortAuto"], json!(true));
+    assert_eq!(placeholder_on["effortAuto"], json!(false));
     let placeholder_off =
         routes.set_route(&thread, &obj(json!({ "provider": "grok-oauth", "model": "grok-4.7-placeholder", "effortAuto": false })), &main_opts).await.unwrap();
     assert_eq!(placeholder_off["effortAuto"], json!(false));
@@ -754,15 +765,15 @@ async fn auto_effort_is_clamped_on_non_capable_primary_and_fallback_routes_and_k
     assert_eq!(agent_saved["effortAuto"], json!(false), "incapable agent primary clamps to false");
     let agent_fallbacks = agent_saved["fallbacks"].as_array().unwrap();
     assert_eq!(agent_fallbacks[0]["effortAuto"], json!(false), "incapable agent fallback clamps to false");
-    assert_eq!(agent_fallbacks[1]["effortAuto"], json!(true), "capable agent fallback keeps true");
-    assert_eq!(agent_fallbacks[2]["effortAuto"], json!(true), "placeholder agent fallback keeps true");
+    assert_eq!(agent_fallbacks[1]["effortAuto"], json!(false), "capable agent fallback is Manual");
+    assert_eq!(agent_fallbacks[2]["effortAuto"], json!(false), "placeholder agent fallback is Manual");
 
     let agent_capable = agents.set_agent_route("reviewer", &obj(json!({ "provider": "openai", "model": "gpt-6", "effortAuto": true }))).await.unwrap();
-    assert_eq!(agent_capable["effortAuto"], json!(true));
+    assert_eq!(agent_capable["effortAuto"], json!(false));
 
     let agent_placeholder_on =
         agents.set_agent_route("reviewer", &obj(json!({ "provider": "grok-oauth", "model": "grok-4.7-placeholder", "effortAuto": true }))).await.unwrap();
-    assert_eq!(agent_placeholder_on["effortAuto"], json!(true));
+    assert_eq!(agent_placeholder_on["effortAuto"], json!(false));
     let agent_placeholder_off =
         agents.set_agent_route("reviewer", &obj(json!({ "provider": "grok-oauth", "model": "grok-4.7-placeholder", "effortAuto": false }))).await.unwrap();
     assert_eq!(agent_placeholder_off["effortAuto"], json!(false));

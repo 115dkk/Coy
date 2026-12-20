@@ -651,7 +651,7 @@ async fn an_effort_the_targets_model_offers_is_set_before_the_prompt_and_one_it_
     assert!(ok, "{text}");
     assert_eq!(*world.efforts.0.lock().expect("efforts"), vec![(TARGET.to_owned(), Some("high".to_owned()))]);
     let refused = world.call("sess_lead1", SurfaceKind::Lead, json!({ "action": "send", "session_id": TARGET, "prompt": "go", "effort": "xhigh" })).await;
-    assert_eq!(refused, (false, "session: effort \"xhigh\" is not supported; openai/gpt-5 supports: auto, low, high".to_owned()));
+    assert_eq!(refused, (false, "session: effort \"xhigh\" is not supported; openai/gpt-5 supports: low, high".to_owned()));
     assert_eq!(world.turns.0.lock().expect("turns").len(), 1, "the refused send queued nothing");
 }
 

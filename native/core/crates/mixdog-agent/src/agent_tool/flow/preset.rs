@@ -2,6 +2,7 @@
 //! helpers of `agent-tool/helpers.mjs`), and the task meta a spawn carries
 //! (`job-views/spawn-meta.mjs`).
 
+use mixdog_ai::effort::disable_auto_effort;
 use mixdog_ai::service::admin_route::Obj;
 use mixdog_ai::service::admin_route::clean;
 use mixdog_ai::service::admin_route::find_preset;
@@ -45,23 +46,6 @@ fn shipped_default_presets() -> Vec<Value> {
         serde_json::json!({ "id": "opus-mid", "name": "OPUS MID", "type": "agent", "provider": "anthropic-oauth", "model": opus, "effort": "medium", "effortAuto": effort_auto, "tools": "full" }),
         serde_json::json!({ "id": "opus-high", "name": "OPUS HIGH", "type": "agent", "provider": "anthropic-oauth", "model": opus, "effort": "high", "effortAuto": effort_auto, "tools": "full" }),
     ]
-}
-
-/// ADR 0012: accept either historical spelling without altering a route's chosen effort.
-/// Unflagged stored routes stay unflagged; resolved routes always report Manual.
-pub fn disable_auto_effort(route: &mut Obj) {
-    use mixdog_ai::effort::EffortAuto;
-    let disable = |map: &mut Obj| {
-        if map.contains_key(EffortAuto::KEY) || map.contains_key(EffortAuto::LEGACY_KEY) {
-            EffortAuto::Manual.write_to(map);
-        }
-    };
-    disable(route);
-    if let Some(fallbacks) = route.get_mut("fallbacks").and_then(Value::as_array_mut) {
-        for entry in fallbacks.iter_mut().filter_map(Value::as_object_mut) {
-            disable(entry);
-        }
-    }
 }
 
 fn with_resolved_effort_auto(value: &Value) -> Value {

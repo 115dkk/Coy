@@ -31,7 +31,7 @@ const FIXED_AGENT_IDS: [&str; 2] = ["maintainer", "explore"];
 fn requested_route(route: &Value, fallback: &Value) -> Result<Option<Value>, String> {
     let mut normalized = mixdog_ai::service::admin_route::normalize_requested_workflow_route(route, fallback, true)?;
     if let Some(Value::Object(map)) = &mut normalized {
-        mixdog_agent::agent_tool::flow::preset::disable_auto_effort(map);
+        mixdog_ai::effort::disable_auto_effort(map);
     }
     Ok(normalized)
 }

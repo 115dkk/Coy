@@ -6407,19 +6407,8 @@ async fn a_tool_the_left_provider_rejected_is_offered_on_the_route_taken() {
     assert!(offered.contains(&"echo"), "{offered:?}");
 }
 
-/// Judges every step at its route's `xhigh`.
-struct LadderJudge;
-#[async_trait]
-impl mixdog_agent::step_effort::StepEffortJudge for LadderJudge {
-    async fn judge(&self, _input: mixdog_agent::step_effort::StepInput) -> Option<mixdog_agent::step_effort::StepResult> {
-        Some(mixdog_agent::step_effort::StepResult { level: Some("xhigh".into()), effort: Some("high".into()) })
-    }
-}
-
-/// The step judge rates a step on the ladder of the route it was given with: a route the session's order moves the run to
-/// before the request after a tool round is sent at its own effort, never at a level the route left behind judged.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_step_judged_on_the_route_left_behind_does_not_reach_the_route_taken() {
+async fn a_route_switch_after_a_tool_batch_uses_the_new_routes_effort() {
     use mixdog_agent::effort::{EffortMode, EffortRoute, EffortSnapshot, EffortWiring};
     let next = Scripted::new(vec![turn(vec![text("done"), done(StopReason::EndTurn)])]);
     let route = Arc::new(ReturnRoute {
@@ -6439,8 +6428,6 @@ async fn a_step_judged_on_the_route_left_behind_does_not_reach_the_route_taken()
     });
     let mut h = Harness::new(vec![turn(vec![call("c1", "echo", json!({"i": 1})), done(StopReason::ToolUse)])]);
     h.route = Some(route);
-    // The step grace never passes: a judgment still held when the request is built would land on it.
-    h.waiter = Arc::new(RecordedWait(Mutex::default(), Some(Arc::new(HeldTimer::default()))));
     let adapter = Arc::new(RecordingEffort { provider: h.provider.clone(), seen: Mutex::new(Vec::new()) });
     let seed = EffortSnapshot {
         provider: "openai".into(),
@@ -6462,9 +6449,7 @@ async fn a_step_judged_on_the_route_left_behind_does_not_reach_the_route_taken()
         },
         adapter,
     });
-    cfg.step_auto_effort = Some(mixdog_agent::step_effort::StepAutoEffort { request: "go".into(), base: "low".into() });
-    let mut run = h.run(cfg, vec![Echo::tool()], vec![AgentMessage::user("go")]);
-    run.set_step_judge(Arc::new(LadderJudge));
+    let run = h.run(cfg, vec![Echo::tool()], vec![AgentMessage::user("go")]);
     mixdog_rt::time::timeout(Duration::from_secs(30), finish(run)).await.expect("the run ends");
     let sent = next.requests();
     assert_eq!(sent.len(), 1);

@@ -668,7 +668,10 @@ fn hydrate_provider_model_row_with_options(cfg: &Obj, row: &Value, facts: &dyn H
     if let Some(options) = parameter_options.filter(|o| truthy(Some(o))) {
         out.insert("modelParameterOptions".into(), options);
     }
-    let effort_items = facts.effort_items(&provider_raw, row);
+    let mut effort_items = facts.effort_items(&provider_raw, row);
+    if let Some(items) = effort_items.as_array_mut() {
+        items.retain(|item| !crate::effort::is_auto_effort(item.get("value")));
+    }
     let effort_options: Vec<String> = effort_items
         .as_array()
         .map(|items| items.iter().filter_map(|i| i.get("value").and_then(Value::as_str)).map(str::to_owned).collect())
@@ -707,8 +710,7 @@ fn hydrate_provider_model_row_with_options(cfg: &Obj, row: &Value, facts: &dyn H
         out.insert("savedFast".into(), Value::Bool(fast_preferred));
     }
     if !saved.is_empty() {
-        let mode = crate::effort::EffortAuto::resolve(&saved, crate::service::admin_route::config_default_auto_effort(cfg));
-        out.insert("savedEffortAuto".into(), Value::Bool(mode.as_bool()));
+        out.insert("savedEffortAuto".into(), Value::Bool(false));
     }
     out.insert("savedModelParameters".into(), if truthy(saved.get("modelParameters")) { saved["modelParameters"].clone() } else { json!({}) });
     for (key, source) in [("savedContextPercent", "contextPercent"), ("savedContextTokens", "contextTokens")] {

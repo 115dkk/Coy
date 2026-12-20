@@ -48,7 +48,7 @@ pub(crate) fn normalize_maintenance_routes(raw: &Map<String, Value>) -> Map<Stri
             kept.insert("fast".into(), Value::Bool(true));
         }
         mixdog_ai::effort::EffortAuto::carry_field_map(route, &mut kept);
-        mixdog_agent::agent_tool::flow::preset::disable_auto_effort(&mut kept);
+        mixdog_ai::effort::disable_auto_effort(&mut kept);
         out.insert(slot.clone(), Value::Object(kept));
     }
     out
@@ -98,7 +98,7 @@ pub(crate) fn normalize_preset(preset: &Value) -> Option<Value> {
     if let Some(fallbacks) = map.get("fallbacks").filter(|fallbacks| fallbacks.as_array().is_some_and(|list| !list.is_empty())) {
         out.insert("fallbacks".into(), fallbacks.clone());
     }
-    mixdog_agent::agent_tool::flow::preset::disable_auto_effort(&mut out);
+    mixdog_ai::effort::disable_auto_effort(&mut out);
     Some(Value::Object(out))
 }
 
