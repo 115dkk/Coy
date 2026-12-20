@@ -1,6 +1,6 @@
 # Coy
 
-Coy is an open-source coding agent built on Mixdog 1.5.7 that goes its own way: a native desktop GUI with a non-WebKit/Blink browser engine, remote control without developer-operated servers, and per-model harnesses. Decisions are recorded in [docs/adr/](docs/adr/).
+Coy is an open-source coding agent built on Mixdog (forked at 1.5.7, upstream merged through 1.5.8) that goes its own way: a native desktop GUI with a non-WebKit/Blink browser engine, remote control without developer-operated servers, and per-model harnesses. Decisions are recorded in [docs/adr/](docs/adr/).
 
 ## Language
 
@@ -62,8 +62,16 @@ The vendor line of a model, read from its id (`claude-*`, `gpt-*`, `gemini-*`, a
 _Avoid_: provider (a provider is the route, such as `anthropic-oauth` or a custom endpoint)
 
 **Prompt layer**:
-Text a user adds for one model family or one model pattern, read from `<data>/prompt-layers/` and appended after the shipped rules.
+Text a user adds for one model family or one model pattern, read from `<data>/prompt-layers/` and appended to BP1 after the shipped rules.
 _Avoid_: custom system prompt, persona
+
+**Model rule**:
+Text matched by provider, model, response language and role, shipped in `rules/models/` or written by the user in `<data>/rules/models/`, and sent again near the end of the conversation as a tail reminder (upstream's "model instructions", Mixdog 1.5.8). A prompt layer is fixed text in the cached system prompt; a model rule is repeated where the model reads last.
+_Avoid_: prompt layer (a layer sits in BP1)
+
+**Rule override**:
+A user's copy of a shipped rule file under `<data>/rules/`, read in its place; a **custom system rule** is a rule the user adds there. Both come from Mixdog 1.5.8's harness configuration.
+_Avoid_: prompt layer (a layer adds text and never replaces a shipped rule)
 
 **Meter**:
 The per-turn status the model sees under the lean profile: context size, tokens and cached share, cost and elapsed time.
