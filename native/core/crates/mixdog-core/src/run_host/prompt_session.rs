@@ -818,7 +818,7 @@ mod tests {
 
         let plugin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src");
         let data = tempfile::tempdir().unwrap();
-        let layers = data.path().join("prompts");
+        let layers = crate::run_host::rules::prompt_layer_dir(data.path());
         std::fs::create_dir(&layers).unwrap();
         std::fs::write(layers.join("claude.md"), "---\nfamilies: [claude]\n---\n- Claude layer.").unwrap();
         std::fs::write(layers.join("gpt.md"), "---\nfamilies: [gpt]\n---\n- GPT layer.").unwrap();

@@ -64,6 +64,7 @@ use super::route_surface::ResumedSurface;
 use super::route_surface::header_diff;
 use super::route_surface::is_agent_owner;
 use super::route_surface::load_tool_def;
+use super::rules::rule_omissions;
 use super::session_tools::BRIDGE;
 use super::session_tools::Resolve;
 use super::session_tools::SessionMcp;
@@ -387,16 +388,6 @@ fn lead_denials(header: &Header, identified: &Header, summary: &Value, agent_mod
         denied.push(REACTION_TOOL_NAME.to_owned());
     }
     denied
-}
-
-/// What a thread's rules (BP1) leave out: the tools it is denied and, in a readonly thread, `worktree`, which `load_tool`
-/// refuses there (a destructive tool), so its rule never names an operation the thread cannot reach.
-fn rule_omissions(header: &Header, denied: &[String]) -> Vec<String> {
-    let mut omit = denied.to_vec();
-    if thread_mode(header) == "readonly" {
-        push_unique(&mut omit, [mixdog_tools::git::WORKTREE_TOOL.to_owned()]);
-    }
-    omit
 }
 
 fn omitted_names(denied: &[String], restricted: bool, routing: &[Arc<dyn Tool>], resolved: &[Arc<dyn Tool>]) -> Vec<String> {

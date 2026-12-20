@@ -62,7 +62,7 @@ The vendor line of a model, read from its id (`claude-*`, `gpt-*`, `gemini-*`, a
 _Avoid_: provider (a provider is the route, such as `anthropic-oauth` or a custom endpoint)
 
 **Prompt layer**:
-Text a user adds for one model family or one model pattern, read from `<data>/prompts/` and appended after the shipped rules.
+Text a user adds for one model family or one model pattern, read from `<data>/prompt-layers/` and appended after the shipped rules.
 _Avoid_: custom system prompt, persona
 
 **Meter**:

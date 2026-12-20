@@ -7,25 +7,21 @@ See [ADR 0011](adr/0011-user-prompt-layers-per-family-and-model.md).
 
 ## Where the files go
 
-Put `.md` files in the `prompts` folder of the data directory:
-`<data>/prompts/*.md`. Each `.md` file there is one layer; other files are
-ignored.
-
-Caution: schedules read their prompt files from the same folder
-(`<name>.md`). Such a file has none of the keys below, so it is also read as a
-layer for every model.
+Put `.md` files in the `prompt-layers` folder of the data directory:
+`<data>/prompt-layers/*.md`. Each regular `.md` file there is one layer; other
+files, links and subfolders are passed over. (Schedules use `<data>/prompts`;
+files there are never layers.)
 
 A conversation's prompt takes the layers when it is composed, and a switch to
-another model swaps in the new model's layers. An edited layer reaches new
-conversations; a conversation already open keeps the text it was composed
-with until its prompt is rebuilt (after a compaction, for example), and after
-such an edit a model switch may leave its layers as they were.
+another model swaps in the new model's layers as they read at that moment. An
+edited layer reaches new conversations at once; a conversation already open
+keeps the text it was composed with until its prompt is rebuilt (after a
+compaction, for example) or its model changes.
 
 ## Choosing the models
 
 A layer can start with frontmatter that names the models it is for. There are
-three keys. Write each as one line of comma-separated items, with or without
-brackets:
+three keys:
 
 - `families:` model families: `claude`, `gpt` (also the o-series and Codex),
   `gemini`, `gemma`, `grok`, `deepseek`, `qwen`, `glm`, `kimi`, `mistral`,
@@ -36,9 +32,22 @@ brackets:
   match an id with a vendor prefix, such as `us.anthropic.claude-opus-5-5`.
 - `providers:` provider ids, such as `anthropic` or `openai`.
 
+Write a key's items on its own line, with or without brackets
+(`families: [claude, gpt]` or `families: claude, gpt`), or as a YAML list under
+it:
+
+```markdown
+---
+families:
+  - claude
+  - gpt
+---
+```
+
 A layer applies when every key it gives matches. A layer without these keys
-applies to every model. A YAML list on the lines after a key is not read: the
-key counts as empty, and the layer then applies to every model.
+applies to every model. Mistakes fail closed: a key that is present but lists
+nothing (`models: []`, or `families:` with no list under it) matches no model,
+and a layer whose frontmatter has no closing `---` is skipped.
 
 ## Order
 
@@ -53,21 +62,23 @@ name (`10-`, `20-`) orders them.
 
 ## Examples
 
-`<data>/prompts/20-claude.md`, for every Claude model:
+`<data>/prompt-layers/20-claude.md`, for every Claude model:
 
 ```markdown
 ---
 families: [claude]
 ---
+
 Answer in short paragraphs, and name the file before showing code.
 ```
 
-`<data>/prompts/30-opus.md`, for the Opus line only:
+`<data>/prompt-layers/30-opus.md`, for the Opus line only:
 
 ```markdown
 ---
 models: [claude-opus-*]
 ---
+
 Before a large change, list the files you will touch.
 ```
 
@@ -77,6 +88,10 @@ Layers only add text to the prompt. They never change approvals, sandboxing
 or budgets: a layer that asks for a tool the conversation may not use does not
 give it that tool. Text inside a `<!-- tools: name -->` block is kept only
 when the conversation may call that tool, as in the bundled rules.
+
+Layers reach every conversation that carries the base rules: the Lead, agent
+mode and workers with tools. A tool-free role, and a profile that skips the
+agent rules, carry no base rules and so no layers.
 
 ## Seeing them
 

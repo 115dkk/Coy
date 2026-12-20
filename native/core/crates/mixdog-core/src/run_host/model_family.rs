@@ -30,10 +30,12 @@ fn token_family(token: &str) -> Option<&'static str> {
     FAMILIES.iter().find(|(_, prefixes)| prefixes.iter().any(|prefix| names(token, prefix))).map(|(family, _)| *family)
 }
 
-/// Whether `token` starts with `prefix` and the prefix ends there, before a character that is not a letter: `o3-mini`
-/// and `qwen2` are named by `o3` and `qwen`, `omni-moderation` and `claudette` by nothing.
+/// Whether `token` starts with `prefix` and the prefix ends there: before a character that is not a letter, and, for a
+/// prefix that ends in a digit, not a digit either. `o3-mini` and `qwen2` are named by `o3` and `qwen`;
+/// `omni-moderation`, `claudette` and `o10` by nothing (`o10` is not `o1`).
 fn names(token: &str, prefix: &str) -> bool {
-    token.strip_prefix(prefix).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphabetic()))
+    let ends_in_digit = prefix.ends_with(|c: char| c.is_ascii_digit());
+    token.strip_prefix(prefix).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphabetic() || (ends_in_digit && c.is_ascii_digit())))
 }
 
 #[cfg(test)]
@@ -76,7 +78,7 @@ mod tests {
     /// A custom route's own model id, and ids that only start like a family's prefix, belong to no family.
     #[test]
     fn an_id_no_family_names_has_none() {
-        for id in ["acme-coder-7b", "my-route/local-model", "claudette-7b", "omni-moderation-latest", "o3x", "gptx-1", "geminis", ""] {
+        for id in ["acme-coder-7b", "my-route/local-model", "claudette-7b", "omni-moderation-latest", "o3x", "o10", "o30-custom", "gptx-1", "geminis", ""] {
             assert_eq!(model_family(id), None, "{id}");
         }
     }
