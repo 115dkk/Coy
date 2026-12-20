@@ -1,9 +1,9 @@
 // The paths whose change can change what a job of the Rust core builds or tests (core-build, core-tests, core-pg, core-entry,
-// core-lint, core-real). A change that reaches none of them runs none of those jobs (core-select.mjs). Outside native/core they
+// core-lint, core-doctests). A change that reaches none of them runs none of those jobs (core-select.mjs). Outside native/core they
 // were found, not guessed: `outsideReads` lists every path a tracked core source names beyond native/core (include_str!,
 // include_bytes!, include!, #[path], mixdog-testkit's fixture!/fixture_bytes!/fixture_const! (relative to the calling crate),
 // and the `..` joins of CARGO_MANIFEST_DIR in sources and build scripts), and
-// scripts/ci/release-gate-wiring.slow.test.mjs fails on one this list does not cover, on a reach to the repository root or to a base
+// scripts/ci/ci-wiring.slow.test.mjs fails on one this list does not cover, on a reach to the repository root or to a base
 // it cannot resolve that REVIEWED does not explain, and on a REVIEWED site that no longer reaches out.
 import { posix } from 'node:path';
 
@@ -20,20 +20,19 @@ export const CORE_INPUTS = [
   // native/gnome-extension above the executable, which in a test run is the checkout's.
   /^native\/mixdog-computer\/src\//,
   /^native\/gnome-extension\//,
-  // core-real's tree-helper unit tests run with native/.config/nextest-standalone.toml; core-lint formats with native/rustfmt.toml.
+  // Shared native configuration and formatting inputs.
   /^native\/\.config\//,
   /^native\/rustfmt\.toml$/,
   /^rust-toolchain\.toml$/,
   // The jobs themselves: this workflow, its actions and helper scripts, the CI scripts and the core's own scripts.
-  /^\.github\/workflows\/release-gate\.yml$/,
+  /^\.github\/workflows\/ci\.yml$/,
   /^\.github\/actions\//,
-  /^\.github\/scripts\/wait-for-artifact\.sh$/,
   /^scripts\/ci\//,
   /^scripts\/rust-core\//,
   // core-lint's notice check (scripts/rust-crates-notice.mjs --check) reads these with the lockfile and the crates.
   /^scripts\/rust-crates-notice\.mjs$/,
   /^LICENSES\/(rust-crates-NOTICE|MIT)\.txt$/,
-  // core-real's suites and the effort judge's request fixture (mixdog-services effort_judge/host_tests.rs).
+  // Benchmark inputs including the effort judge's request fixture (mixdog-services effort_judge/host_tests.rs).
   /^benchmarks\/token-lang\//,
   /^benchmarks\/terminal-bench-2\.1\/harness\//,
   // The Node runtime and what the core embeds from it (manifests, defaults, rules, skills), and the protocol packages.

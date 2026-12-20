@@ -3,8 +3,8 @@
 #
 # The existing native tools (native/mixdog-spawn, -patch, -graph, -computer,
 # -secure-desktop) are NOT members: each is a standalone edition-2021 package with its
-# own Cargo.lock, `--locked --manifest-path` CI/release builds and per-crate target/ dirs
-# (see .github/workflows/{spawn,patch,graph}-release.yml, release-gate.yml). The core links
+# own Cargo.lock, `--locked --manifest-path` CI builds and per-crate target/ dirs
+# (see .github/workflows/ci.yml). The core links
 # the libraries of four of them through packages inside this root that build their sources
 # (crates/mixdog-{spawn,patch,graph,secure-desktop}): a path package outside the root is
 # identified by its absolute path, which made every crate above it named differently in
@@ -160,7 +160,7 @@ dbg_macro = "deny"
 debug = false
 incremental = false
 
-# The programs mixdogd-build.yml ships (mixdogd, mixdog, mixdog-askpass; mixdog-relay through `release-relay`) are release
+# The programs release.yml ships (mixdogd, mixdog, mixdog-askpass) are release
 # builds with the symbol tables stripped. They are not LTO linked: a thin-LTO link of mixdogd took about 30 minutes of a four-core runner, twice a
 # target (mixdog links the same core), and the Windows binary it made was 382 MB against 386 MB without it (measured
 # 2026-11-27). codegen-units stays at cargo's release default (16): one unit would cost a multiple of the wall time of a
@@ -201,8 +201,7 @@ opt-level = 0
 
 # The relay is one server for every user: a panic in one connection's handler is answered (500, a dead socket, a logged
 # frame) and the others go on, so it unwinds. Every build of the shipped relay names this profile
-# (apps/desktop/scripts/linux-build-core-old-glibc.sh for mixdogd-build.yml and deploy-remote.ps1 -LocalRelayBuild, and
-# release-gate.yml relay-rust).
+# (apps/desktop/scripts/linux-build-core-old-glibc.sh for deploy-remote.ps1 -LocalRelayBuild).
 [profile.release-relay]
 inherits = "release"
 panic = "unwind"

@@ -19,7 +19,6 @@ const platforms = ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'wi
   if (os === 'win32') {
     hash.update('\0').update(readFileSync('scripts/lib/stage-postgres-runtime-windows.ps1'));
     hash.update('\0').update(readFileSync('scripts/sign-runtime-windows.ps1'));
-    hash.update('\0').update(readFileSync('.github/workflows/build-runtime.yml'));
   }
   const buildHash = hash.digest('hex');
   const suffix = `${key}-pg${pgVersion}-pgvector${pgvector.version}`;

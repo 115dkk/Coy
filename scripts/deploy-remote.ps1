@@ -5,18 +5,13 @@
     npm run deploy:fast  # builds all local + dev-VPS targets first, then swaps dev VPS and hands off local install
 
   Targets ONLY the isolated development relay instance (dev.192-255-139-161.sslip.io:8443,
-  /opt/mixdog-relay-dev, mixdog-relay-dev.service); refuses any target matching production
-  (which is published exclusively by .github/workflows/release.yml).
+  /opt/mixdog-relay-dev, mixdog-relay-dev.service); refuses any target matching production.
 
   Renderer and relay fingerprints are independent:
     - unchanged inputs skip build, stage, and upload
     - relay-only changes reuse the installed dev VPS renderer
-    - the relay is the Linux mixdog-relay binary of a CI run whose relay sources
-      equal the local tree: a successful run of mixdogd-build.yml (dispatched by
-      hand), of deploy.yml (its release calls mixdogd-build, so the artifact
-      belongs to the Deploy run) or of linux-desktop-verify.yml, within the 2 days
-      the artifact is kept; without such a run only the renderer is deployed and
-      exact manual steps are printed
+    - CI does not build the relay. Pass -LocalRelayBuild to build it with Docker;
+      without it only the renderer is deployed.
     - fresh local renderer output is reused
     - FastDirect overlaps dev-VPS preparation (manifest, delta, archive, staging
       upload) with local builds, and waits for every local build and pre-swap check
@@ -30,8 +25,7 @@
 param(
     [string]$SshHost = 'root@192.255.139.161',
     [switch]$FastDirect,
-    # Build the Linux relay from THIS working tree (committed or not) in the manylinux_2_28 container CI uses, instead of
-    # taking a CI artifact. For a box no CI run can serve (sources not pushed). Needs Docker. See Build-LocalRelay.
+    # Build the Linux relay from this working tree in a pinned manylinux_2_28 container. Needs Docker.
     [switch]$LocalRelayBuild,
     # Everything up to the first ssh/scp: plan, builds, staging, the upload archive. Prints what would be sent and run;
     # touches no server and records no deploy state.
@@ -72,31 +66,7 @@ function Assert-DevRelayTarget([object]$Target) {
         $installDir -eq '/opt/mixdog-relay' -or
         $dataDir -eq '/var/lib/mixdog-relay' -or
         $serviceName -eq 'mixdog-relay') {
-        throw "Refusing to target production relay ($domain`:$port / $installDir); production is published only by release CI."
-    }
-}
-
-function Invoke-ProcessAsync {
-    param(
-        [string]$FilePath,
-        [string[]]$ArgumentList,
-        [string]$WorkingDirectory
-    )
-    $psi = [System.Diagnostics.ProcessStartInfo]::new()
-    $psi.FileName = $FilePath
-    $psi.WorkingDirectory = $WorkingDirectory
-    $psi.UseShellExecute = $false
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.CreateNoWindow = $true
-    foreach ($arg in $ArgumentList) { [void]$psi.ArgumentList.Add($arg) }
-    $proc = [System.Diagnostics.Process]::new()
-    $proc.StartInfo = $psi
-    [void]$proc.Start()
-    return [pscustomobject]@{
-        Process    = $proc
-        StdoutTask = $proc.StandardOutput.ReadToEndAsync()
-        StderrTask = $proc.StandardError.ReadToEndAsync()
+        throw "Refusing to target production relay ($domain`:$port / $installDir)."
     }
 }
 
@@ -117,197 +87,13 @@ function Invoke-ReceiptHelper {
     }
 }
 
-# A reusable workflow may check out a ref different from the event head, and a
-# Deploy run may build a version commit created later. Only the provenance
-# recorded beside the exact binary establishes which source it built.
-# The Linux relay binary the VPS runs: the mixdog-relay-x86_64-unknown-linux-gnu
-# artifact of a successful CI run whose relay sources (what the binary is built
-# from: relayInputs of apps/relay/scripts/deploy-plan.mjs without deploy/) equal
-# the local tree. The artifact of a called workflow belongs to the caller's run,
-# so a Deploy run is searched as well as the hand-dispatched mixdogd-build runs.
-# Returns the folder holding it, or $null.
 $relaySources = @('native/core/crates/mixdog-relay', 'native/core/crates/mixdog-js',
     'native/core/crates/mixdog-fsio', 'native/core/crates/mixdog-rt',
     'native/core/crates/mixdog-workspace-hack', 'native/core/vendor/regress',
     'native/core/vendor/icu_collator', 'native/core/Cargo.toml', 'native/core/Cargo.lock')
-function Get-RelayBinaryDir([string]$cacheDir, [string]$gitRepo = $repo) {
-    $sources = $relaySources
-    $ghCmd = Get-Command gh -ErrorAction SilentlyContinue
-    $gitCmd = Get-Command git -ErrorAction SilentlyContinue
-    if (-not $ghCmd -or -not $gitCmd) { return $null }
-    Push-Location $gitRepo
-    try {
-        if (git ls-files --others --exclude-standard -- @sources) { return $null }
-        $workflows = @('mixdogd-build.yml', 'deploy.yml', 'linux-desktop-verify.yml')
-        $handles = [ordered]@{}
-        $fetchHandle = $null
-        $runsById = @{}
-        try {
-            $fetchHandle = Invoke-ProcessAsync -FilePath $gitCmd.Source `
-                -ArgumentList @('fetch', '--quiet', 'origin', 'main') -WorkingDirectory $gitRepo
-            foreach ($workflow in $workflows) {
-                $handles[$workflow] = Invoke-ProcessAsync -FilePath $ghCmd.Source `
-                    -ArgumentList @('run', 'list', '--workflow', $workflow, '--status', 'success', '--limit', '15',
-                        '--json', 'databaseId,headSha,createdAt,workflowName') `
-                    -WorkingDirectory $gitRepo
-            }
-            $fetchHandle.Process.WaitForExit()
-            [void]$fetchHandle.StdoutTask.GetAwaiter().GetResult()
-            [void]$fetchHandle.StderrTask.GetAwaiter().GetResult()
-            foreach ($workflow in $workflows) {
-                $handle = $handles[$workflow]
-                $handle.Process.WaitForExit()
-                $stdout = $handle.StdoutTask.GetAwaiter().GetResult()
-                [void]$handle.StderrTask.GetAwaiter().GetResult()
-                if ($handle.Process.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($stdout)) { continue }
-                try {
-                    foreach ($item in @($stdout | ConvertFrom-Json)) {
-                        if (-not $item -or -not $item.databaseId) { continue }
-                        $idKey = [string]$item.databaseId
-                        if ($runsById.ContainsKey($idKey)) { continue }
-                        $runsById[$idKey] = [pscustomobject]@{
-                            databaseId   = $item.databaseId
-                            headSha      = [string]$item.headSha
-                            createdAt    = [datetime]$item.createdAt
-                            workflowName = [string]$item.workflowName
-                            workflow     = $workflow
-                        }
-                    }
-                }
-                catch { Write-Debug "unreadable run list of ${workflow}: $_" }
-            }
-        }
-        finally {
-            if ($fetchHandle -and $fetchHandle.Process) { $fetchHandle.Process.Dispose() }
-            foreach ($handle in $handles.Values) {
-                if ($handle -and $handle.Process) { $handle.Process.Dispose() }
-            }
-        }
-        if ($runsById.Count -eq 0) { return $null }
 
-        $sortedRuns = @($runsById.Values | Sort-Object createdAt -Descending)
-        $artifactTool = Join-Path $PSScriptRoot 'relay-artifact.mjs'
-        $verifyCandidate = {
-            param([string]$targetDir)
-            if (-not (Test-Path -LiteralPath (Join-Path $targetDir 'relay-build.json') -PathType Leaf)) { return $false }
-            $builtSha = & node $artifactTool verify $targetDir x86_64-unknown-linux-gnu 2>$null
-            if ($LASTEXITCODE -ne 0 -or -not $builtSha) { return $false }
-            git cat-file -e "$builtSha^{commit}" 2>$null
-            if ($LASTEXITCODE -ne 0) { return $false }
-            git diff --quiet $builtSha -- @sources
-            return ($LASTEXITCODE -eq 0)
-        }
-
-        # Pre-filter and rank candidates before downloading:
-        # 1. Already cached locally (zero network)
-        # 2. headSha matches local relay sources via git diff --quiet
-        # 3. Fallback for workflows whose built provenance can differ from headSha
-        #    (mixdogd-build.yml -f ref=..., deploy.yml version bump commits, or unknown headSha)
-        $shaStatus = @{}
-        $headMatchRuns = [System.Collections.Generic.List[object]]::new()
-        $fallbackRuns = [System.Collections.Generic.List[object]]::new()
-        foreach ($run in $sortedRuns) {
-            $target = Join-Path $cacheDir "relay-binary-$($run.databaseId)"
-            if (Test-Path -LiteralPath (Join-Path $target 'mixdog-relay') -PathType Leaf) {
-                if (& $verifyCandidate $target) { return $target }
-                continue
-            }
-            $headSha = $run.headSha
-            $status = 'missing'
-            if ($headSha) {
-                if (-not $shaStatus.ContainsKey($headSha)) {
-                    git cat-file -e "$headSha^{commit}" 2>$null
-                    if ($LASTEXITCODE -ne 0) {
-                        $shaStatus[$headSha] = 'missing'
-                    }
-                    else {
-                        git diff --quiet $headSha -- @sources
-                        $shaStatus[$headSha] = if ($LASTEXITCODE -eq 0) { 'match' } else { 'diff' }
-                    }
-                }
-                $status = $shaStatus[$headSha]
-            }
-            if ($status -eq 'match') {
-                $headMatchRuns.Add($run)
-            }
-            elseif ($status -eq 'missing' -or $run.workflow -in @('mixdogd-build.yml', 'deploy.yml')) {
-                $fallbackRuns.Add($run)
-            }
-        }
-
-        foreach ($run in (@($headMatchRuns) + @($fallbackRuns))) {
-            $target = Join-Path $cacheDir "relay-binary-$($run.databaseId)"
-            & gh run download $run.databaseId --name mixdog-relay-x86_64-unknown-linux-gnu --dir $target 2>$null
-            if ($LASTEXITCODE -ne 0) { continue }
-            if (& $verifyCandidate $target) { return $target }
-        }
-    }
-    finally {
-        Pop-Location
-    }
-    return $null
-}
-
-function Get-RelayManualContext([string]$sourceRepo, [bool]$fastDirectMode, [bool]$rendererDeploying) {
-    $dirtyFiles = @()
-    $branch = ''
-    $headSha = ''
-    $headPushed = $false
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        $dirtyRaw = @(& git -C $sourceRepo status --porcelain --untracked-files=all -- @relaySources 2>$null)
-        $dirtyFiles = @(
-            foreach ($line in $dirtyRaw) {
-                if ([string]::IsNullOrWhiteSpace($line) -or $line.Length -lt 4) { continue }
-                $pathPart = $line.Substring(3).Trim()
-                if ($pathPart -match ' -> (.+)$') { $pathPart = $Matches[1].Trim() }
-                $pathPart.Trim('"')
-            }
-        )
-        $branch = [string](& git -C $sourceRepo rev-parse --abbrev-ref HEAD 2>$null | Select-Object -First 1)
-        $branch = $branch.Trim()
-        $headSha = [string](& git -C $sourceRepo rev-parse HEAD 2>$null | Select-Object -First 1)
-        $headSha = $headSha.Trim()
-        if ($headSha) {
-            & git -C $sourceRepo rev-parse --verify --quiet '@{upstream}' 2>$null | Out-Null
-            if ($LASTEXITCODE -eq 0) {
-                & git -C $sourceRepo merge-base --is-ancestor $headSha '@{upstream}' 2>$null
-                $headPushed = ($LASTEXITCODE -eq 0)
-            }
-            elseif ($branch -and $branch -ne 'HEAD') {
-                & git -C $sourceRepo rev-parse --verify --quiet "origin/$branch" 2>$null | Out-Null
-                if ($LASTEXITCODE -eq 0) {
-                    & git -C $sourceRepo merge-base --is-ancestor $headSha "origin/$branch" 2>$null
-                    $headPushed = ($LASTEXITCODE -eq 0)
-                }
-            }
-            if (-not $headPushed) {
-                $remoteBranches = @(& git -C $sourceRepo branch -r --contains $headSha 2>$null | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-                $headPushed = ($remoteBranches.Count -gt 0)
-            }
-        }
-    }
-    finally {
-        $ErrorActionPreference = $previous
-    }
-    return [ordered]@{
-        dirtyFiles        = @($dirtyFiles)
-        branch            = $branch
-        headSha           = $headSha
-        headPushed        = $headPushed
-        ghAvailable       = [bool](Get-Command gh -ErrorAction SilentlyContinue)
-        deployCommand     = $(if ($fastDirectMode) { 'npm run deploy:fast' } else { 'npm run deploy:vps' })
-        rendererDeploying = $rendererDeploying
-        fastDirect        = $fastDirectMode
-    }
-}
-
-# The Linux relay of this working tree, built by the command CI runs (mixdogd-build.yml, the x86_64 leg): the pinned
-# manylinux_2_28 image and apps/desktop/scripts/linux-build-core-old-glibc.sh. Differences from CI, all outside the
-# build command: the repo is mounted read-only, the binary lands in $outDir (MIXDOG_OUT_DIR), only the relay is
-# compiled (MIXDOG_RELAY_ONLY), and the target directory, cargo registry/git and rustup live in named Docker volumes
-# (never C:\mixdog-build\pool\mixdog-target or native\core\target), so a second build is incremental.
+# Build only the relay in the pinned manylinux_2_28 image. The repo is mounted read-only;
+# the binary lands in $outDir (MIXDOG_OUT_DIR), and dependencies remain in named Docker volumes.
 # relay-build.json beside the binary says build=local, dirty or not, and which relay-source fingerprint it was built
 # from: relay-artifact.mjs verify (the CI check) refuses it. Returns $outDir.
 function Build-LocalRelay([string]$outDir, [string]$fingerprint, [string]$sourceRepo = $repo) {
@@ -320,11 +106,7 @@ function Build-LocalRelay([string]$outDir, [string]$fingerprint, [string]$source
             return $outDir
         }
     }
-    $workflow = Get-Content (Join-Path $repo '.github\workflows\mixdogd-build.yml') -Raw
-    if ($workflow -notmatch 'target: x86_64-unknown-linux-gnu,[^}]*image: "([^"]+)"') {
-        throw 'the x86_64 Linux leg of mixdogd-build.yml names no container image'
-    }
-    $image = $Matches[1]
+    $image = 'quay.io/pypa/manylinux_2_28_x86_64@sha256:4131ddd7acb9c6c966af02fe7e71edc51e078c2d41f475966697676430bfa2ae'
     docker info *>$null
     if ($LASTEXITCODE -ne 0) { throw 'Docker is not running: start Docker Desktop for -LocalRelayBuild' }
     Step "building the Linux relay from the working tree in $image"
@@ -451,8 +233,7 @@ try {
 
     $relayBinaryDir = $null
     $relayDeployed = $true
-    # What the last -LocalRelayBuild deploy shipped. The deploy state itself never records a local build (its relay hash is
-    # blanked after one), so a CI-built relay is never skipped as "unchanged" and a CI deploy always follows a local one.
+    # Local builds use a separate marker rather than the shared deploy state.
     $localRelayStatePath = Join-Path $relayDir '.cache\relay-dev-local-deploy.json'
     $localMarkerTool = Join-Path $workRelayDir 'scripts\local-relay-marker.mjs'
     $localRelayShipped = $false
@@ -469,12 +250,6 @@ try {
             $localRelayShipped = $true
         }
     }
-    elseif ([bool]$deployPlan.fetchRelayBinary) {
-        $lookupSw = [Diagnostics.Stopwatch]::StartNew()
-        $relayBinaryDir = Get-RelayBinaryDir (Join-Path $relayDir '.cache') $workRepo
-        $lookupSw.Stop()
-        $vpsSteps['relayLookupMs'] = [math]::Round($lookupSw.Elapsed.TotalMilliseconds)
-    }
     else {
         $vpsSteps['relayLookupMs'] = 0
     }
@@ -482,21 +257,7 @@ try {
     if ($deployPlan.relayChanged -and -not $relayBinaryDir) {
         $relayDeployed = $false
         $vpsSummary['relayDeployed'] = $false
-        $relayContext = Get-RelayManualContext -sourceRepo $repo -fastDirectMode ([bool]$FastDirect) -rendererDeploying ([bool]$deployPlan.rendererChanged)
-        $relayPayloadFile = Join-Path $env:TEMP ("mxrelaysteps-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
-        try {
-            [IO.File]::WriteAllText($relayPayloadFile, ($relayContext | ConvertTo-Json -Depth 6 -Compress), [Text.UTF8Encoding]::new($false))
-            $stepsOutput = & node $deployPlanner --action=relay-steps "--payloadFile=$relayPayloadFile"
-            if ($LASTEXITCODE -eq 0 -and $stepsOutput) {
-                foreach ($line in @($stepsOutput)) { Write-Host $line -ForegroundColor Yellow }
-            }
-            else {
-                Write-Warning 'Relay sources changed and no matching CI relay artifact is available; commit, push, dispatch mixdogd-build.yml, and re-deploy.'
-            }
-        }
-        finally {
-            Remove-Item -LiteralPath $relayPayloadFile -Force -ErrorAction SilentlyContinue
-        }
+        Write-Warning 'Relay sources changed. To build and deploy the relay, run scripts/deploy-remote.ps1 with -LocalRelayBuild (requires Docker).'
         $deployPlan.relayChanged = $false
         $deployPlan.deploy = [bool]$deployPlan.rendererChanged
         $vpsSummary['relayChanged'] = $false
@@ -1061,11 +822,6 @@ try {
             & node $localMarkerTool --action=record "--marker=$localRelayStatePath" "--hash=$($built.sourceFingerprint)" `
                 "--binarySha256=$($built.binarySha256)" "--sourceCommit=$($built.sourceCommit)" "--dirty=$($built.dirty.ToString().ToLower())"
             if ($LASTEXITCODE -ne 0) { throw "recording the local relay marker exited with $LASTEXITCODE" }
-        }
-        elseif (-not $LocalRelayBuild -and $deployPlan.relayChanged) {
-            # A CI relay replaced whatever was installed: the marker must not claim the local build still is.
-            & node $localMarkerTool --action=clear "--marker=$localRelayStatePath"
-            if ($LASTEXITCODE -ne 0) { throw "clearing the local relay marker exited with $LASTEXITCODE" }
         }
         $commitSw.Stop()
         $vpsSteps['commitStateMs'] = [math]::Round($commitSw.Elapsed.TotalMilliseconds)

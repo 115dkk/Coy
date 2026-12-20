@@ -7,8 +7,8 @@
 // descendant that made its own session) is never looked up by number: on Linux the helper is a child subreaper, so it
 // becomes the helper's own child and is ended through that; macOS cannot adopt it, and the result says so
 // (`escapes: 'undetectable'`). See process-probe.mjs for how a run proves it left nothing inside its own directory.
-// The helper must be built before this module spawns anything: `cargo build --release --manifest-path scripts/rust-core/tree-helper/Cargo.toml` (the rust-core job
-// does it in its own step; MIXDOG_TREE_HELPER names a binary built elsewhere, e.g. under another CARGO_TARGET_DIR).
+// The helper must be built before this module spawns anything: `cargo build --release --manifest-path scripts/rust-core/tree-helper/Cargo.toml`.
+// MIXDOG_TREE_HELPER names a binary built elsewhere, e.g. under another CARGO_TARGET_DIR.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { constants } from 'node:os';

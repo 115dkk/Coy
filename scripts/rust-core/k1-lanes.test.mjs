@@ -18,7 +18,7 @@ import {
 import { ownTestFeaturesOf } from './lib/own-test-features.mjs';
 
 // The pure parts of the lane runner. Whether a lane filter still selects a test is decided from the compiled test list, not
-// here: scripts/ci/check-lane-filters.mjs, run by release-gate.yml `core-tests` over the archive core-build makes.
+// here: scripts/ci/check-lane-filters.mjs checks a nextest listing.
 
 test('every lane names a package and a list of filters, and a filter is a plain substring (no pattern characters)', () => {
   for (const [name, lane] of Object.entries(LANES)) {

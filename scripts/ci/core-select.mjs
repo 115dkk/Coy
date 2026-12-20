@@ -1,14 +1,8 @@
 #!/usr/bin/env node
-// Prints, as `name=value` lines (GitHub's output file format): core, core_scope (all | packages | none), core_packages,
-// core_archive_args, core_filter, core_features, core_pg, core_pg_matrix, core_pg_macos_profiles, core_entry,
-// core_tests, core_build, mixdogd_linux, mixdogd_windows, mixdogd_matrix_linux, mixdogd_matrix_windows, test_matrix_linux,
-// core_systems, core_macos, core_windows, macos_build, windows_build, build_matrix_linux, core_real_matrix,
-// lint_matrix, core_doctests, core_daemon, store_key_<program>.
-// --all is the full gate (every crate, three systems); without it a push or a pull request (the crates the change can affect,
-// Linux). --shipped is a release commit whose base passed the full gate: core-real on the three systems and no crate. Also store_key_<program>: the content key of each program a job keeps in its store (STORES).
-//
-// Usage: node scripts/ci/core-select.mjs --changed <file with one path per line> [--all] [--mixdogd-dev true|false] [--mixdogd-windows true|false]
-//          [--shipped] [--metadata <cargo metadata json>] [--root <repository root>]
+// Print name=value lines for ci.yml. A partial gate tests affected crates on Linux; --all tests
+// the workspace on Linux and Windows. Both lint on both systems whenever any crate is selected.
+// Usage: node scripts/ci/core-select.mjs --changed <paths> [--all] [--mixdogd-dev true|false]
+//          [--metadata <cargo metadata json>] [--root <repository root>]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -17,54 +11,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { buildScriptReads, isCoreInput, reachesOf, REVIEWED } from './core-inputs.mjs';
 
-// A leg takes about this many tests (about 4,370 s of summed test time over 15,902 tests is 0.27 s a test: a leg of this size is
-// four to five minutes of a four-core runner) and a run has at most `maxLegs` legs per OS. A system whose tests run slower
-// names a smaller share of its own (`testsPerLeg`).
-export const TESTS_PER_LEG = 4000;
-
-// The systems the product ships on. `nextest` is the name get.nexte.st serves the prebuilt binary under. Linux arm64 and
-// macOS x64 are built by mixdogd-build.yml and not tested natively: the code that depends on the architecture is seven files
-// (cfg(target_arch)), none of it a behaviour the x64/arm64 pair of these three systems does not run.
-// Linux builds an archive once and runs test legs up to six (3,000 tests a leg); macOS and Windows each build, list, and test
-// in one job (`core-tests-macos`, `core-tests-windows`) without packing or transferring a test archive.
-export const SYSTEMS = [
-  // The Linux archive is built in the project's own PC's Ubuntu 22.04 (WSL: the hosted runner's release, so its glibc, and its
-  // checkout path /home/runner/work/mixdog/mixdog). This is the archive of every push and pull request of the repository.
-  {
-    os: 'linux',
-    runner: 'ubuntu-22.04',
-    buildRunner: 'mixdog-pc-linux',
-    testRunner: 'mixdog-pc-linux',
-    daemonRunner: 'mixdog-pc-linux',
-    nextest: 'linux',
-    exe: '',
-    maxLegs: 6,
-    testsPerLeg: 3000,
-  },
-  // macOS builds, lists, and tests (ci, services-pg, pg, handoff) in one job (release-gate.yml core-tests-macos), with no
-  // archive transfer and no test legs here (no `maxLegs`): on the project's own M4 (`mixdog-m4-build`), or hosted `macos-15`
-  // when the M4 is offline.
-  {
-    os: 'macos',
-    runner: 'macos-15',
-    buildRunner: 'mixdog-m4-build',
-    nextest: 'mac',
-    exe: '',
-  },
-  // Windows builds and tests in one job (release-gate.yml core-tests-windows), which has no legs here (no `maxLegs`): on the
-  // project's own PC (`mixdog-pc`), with the PC off on the hosted runner. The dev daemon (`mixdogd-windows`) and Windows
-  // lint (`core-lint (windows)`) use `mixdog-pc2` when online, falling back to `windows-2022`. The hosted runner's four cores
-  // took 47 minutes for the build (run 46606774374); an archive handed from a build job to test jobs cost the PC 12 minutes
-  // to pack and 10 to upload (run 46677447914), or 20.8 to download one built elsewhere (run 46517243897).
-  {
-    os: 'windows',
-    runner: 'windows-2022',
-    buildRunner: 'mixdog-pc',
-    daemonRunner: 'mixdog-pc2',
-    nextest: 'windows-tar',
-    exe: '.exe',
-  },
-];
+// Linux builds one archive and partitions the tests. Windows builds and tests in a single job.
+export const TESTS_PER_LEG = 3000;
+const LINUX = { os: 'linux', runner: 'ubuntu-22.04' };
+export const SYSTEMS = [LINUX, { os: 'windows', runner: 'windows-2022' }];
+const MAX_LEGS = 6;
 
 const HACK = 'mixdog-workspace-hack';
 // The nextest profiles of the #[ignore]d tests that need a Postgres runtime (native/core/.config/nextest.toml), each with the one
@@ -81,7 +32,7 @@ const WHOLE = [
   /^native\/rustfmt\.toml$/,
   /^native\/core\/(\.cargo|\.config|build-support)\//,
   /^rust-toolchain\.toml$/,
-  /^\.github\/workflows\/release-gate\.yml$/,
+  /^\.github\/workflows\/ci\.yml$/,
   /^\.github\/actions\/install-nextest\/action\.yml$/,
   /^scripts\/ci\//,
 ];
@@ -260,7 +211,7 @@ function classifyChanges({ changed, all, owner, readers }) {
     }
     // Outside the crates: a declared core input reaches every crate, since its readers are not provably complete; any other path
     // is read by no core job (scripts/ci/core-inputs.mjs: the wiring test fails on a core source that reads outside that set).
-    // The sources' mention of a path is no reader proof here: README.md, apps/desktop and the mobile workflows are named in
+    // The sources' mention of a path is no reader proof here: README.md and apps/desktop are named in
     // comments and messages of crates that never read them.
     if (isCoreInput(path)) {
       whole = true;
@@ -294,8 +245,7 @@ function affectedPackages({ crates, byName, direct, propagate }) {
 }
 
 // The #[ignore]d tests that need a Postgres runtime run from the same build; a profile whose package is not in the build
-// has nothing to run, and `--no-tests=fail` would fail it. Linux always, one leg per profile; macOS in the full gate (`all`),
-// both profiles inside `core-tests-macos`.
+// has nothing to run, and `--no-tests=fail` would fail it. Each profile gets its own Linux leg.
 function pgProfilesOf(selected) {
   return PG_PROFILES.filter((profile) => selected.some((crate) => crate.name === profile.package)).map(
     (profile) => profile.name
@@ -307,118 +257,14 @@ const DOCTEST_DIRS = JSON.parse(
   readFileSync(new URL('./coverage/plan.json', import.meta.url), 'utf8')
 ).rust.doctests.map((entry) => entry.manifestDir);
 
-// Where the macOS jobs outside the core's single-job build/test run while the project's own Mac is on (GitHub's macOS runners
-// are few: a job waiting for one was cancelled unacquired, run 46456221656, and a release failed for it).
-// `mixdog-m4-gate` is reserved for signing and packaging, except non-release `core-real (macos)` below.
-const OWN_MACS = { macos_side: 'mixdog-m4-build2' };
-
-// A push can overlap both Mac release builds. Releases retain the warm runners even when occupied.
-export function gateRunners(runners, event) {
-  return runners
-    .filter((r) => r.status === 'online' && !(event === 'push' && r.busy && r.name.startsWith('mixdog-m4-')))
-    .map((r) => r.name);
-}
-
-// core-real's systems, with the target of the shipped mixdogd the release's call boots.
-const REAL = {
-  // Only a manual shipping build uses the persistent release target. Release calls need this runner for arm64.
-  linux: { runner: 'ubuntu-22.04', ownRunner: 'mixdog-pc-linux2', unix: true, target: 'x86_64-unknown-linux-gnu' },
-  // On non-release runs, mixdog-m4-gate handles macOS core-real; on release/shipped calls (`reserveForMixdogd`), stay on
-  // hosted macos-15 so core-real never blocks signing/packaging on mixdog-m4-gate.
-  macos: { runner: 'macos-15', ownRunner: 'mixdog-m4-gate', unix: true, target: 'aarch64-apple-darwin' },
-  windows: { runner: 'windows-2022', unix: false, target: 'x86_64-pc-windows-msvc' },
-};
-function jobMatrices({
-  scope,
-  tests,
-  entry,
-  mixdogdDev,
-  mixdogdWindows,
-  windowsDaemonStored,
-  systems,
-  ownMachines,
-  release,
-  linuxShippingDone,
-}) {
-  // One test job per system, each needing only its own system's archive.
-  const test = {};
-  const build = {};
-  for (const { maxLegs, testsPerLeg = TESTS_PER_LEG, buildRunner, testRunner, daemonRunner, ...system } of SYSTEMS) {
-    const on = scope !== 'none' && systems.includes(system.os);
-    // release.yml waits for mixdogd-linux-x64 before calling this gate. An unnamed caller gives no such guarantee.
-    const buildReserved = release && !linuxShippingDone && buildRunner === 'mixdog-pc-linux';
-    const buildOwn = Boolean(buildRunner) && !buildReserved && ownMachines.includes(buildRunner);
-    // One build of the selection per system, on one runner.
-    const runner = buildOwn ? buildRunner : system.runner;
-    build[system.os] = on ? [{ os: system.os, runner }] : [];
-    // An own test runner runs every test of its system in one leg: it is one runner, so more legs would only queue.
-    // On full gates where Windows builds on `mixdog-pc` (the same PC that hosts `mixdog-pc-linux` in WSL), keep Linux
-    // tests on hosted `ubuntu-22.04` legs: run in WSL they take up to 19 GB of the PC's memory during Windows' peak
-    // compile wave and stall its big compiles.
-    const linuxSharesPcWithWindows =
-      system.os === 'linux' && systems.includes('windows') && ownMachines.includes('mixdog-pc');
-    const testReserved = release && testRunner === 'mixdog-pc-linux';
-    const testOwn =
-      Boolean(testRunner) && !testReserved && ownMachines.includes(testRunner) && !linuxSharesPcWithWindows;
-    let legs = 0;
-    if (on && maxLegs) legs = testOwn ? 1 : Math.min(maxLegs, Math.max(1, Math.ceil(tests / testsPerLeg)));
-    test[system.os] = Array.from({ length: legs }, (_, index) => ({
-      ...system,
-      runner: testOwn ? testRunner : system.runner,
-      part: index + 1,
-      of: legs,
-    }));
-  }
-  // The dev daemon is its own job per system (`mixdogd-linux`, `mixdogd-windows`), beside the archive build rather than after it. The Linux entry scenarios
-  // (core-entry) drive it even when no Node lane needs it. The Windows hidden-window app boot (desktop-computer) starts the
-  // app against this run's Windows dev daemon.
-  // When core-build-<os> already takes the project's own machine, keep mixdogd-<os> on the hosted runner so the two jobs run
-  // in parallel instead of queueing behind each other on the one machine. On release calls, keep the dev builds off
-  // the PC while it builds the Windows release and Linux test archive. A Windows daemon whose programs
-  // the store already holds builds nothing: its hand-off is a download and an upload, 21 s on a hosted runner (149142370413)
-  // against 249 s on the PC (48353916801), where core-lint (windows) queued behind it (12:47 in 48550744143).
-  const daemonMatrixFor = (os, wanted) => {
-    if (!wanted) return [];
-    const system = SYSTEMS.find((entry) => entry.os === os);
-    const archiveOnOwn = build[os].some((entry) => entry.runner === system.daemonRunner);
-    const reservedForRelease =
-      release && (system.daemonRunner === 'mixdog-pc2' || system.daemonRunner === 'mixdog-pc-linux');
-    const handoffOnly = os === 'windows' && windowsDaemonStored;
-    return [
-      {
-        os: system.os,
-        runner:
-          !archiveOnOwn &&
-          !reservedForRelease &&
-          !handoffOnly &&
-          system.daemonRunner &&
-          ownMachines.includes(system.daemonRunner)
-            ? system.daemonRunner
-            : system.runner,
-        exe: system.exe,
-      },
-    ];
-  };
-  const mixdogdLinuxMatrix = daemonMatrixFor('linux', mixdogdDev || entry);
-  const mixdogdWindowsMatrix = daemonMatrixFor('windows', mixdogdWindows);
-  return { mixdogdLinuxMatrix, mixdogdWindowsMatrix, test, build };
-}
-
 // The crate that owns a path: the one with the deepest directory containing it.
 const ownerOf = (crates) => (path) =>
   crates
     .filter((crate) => path === crate.dir || path.startsWith(`${crate.dir}/`))
     .sort((a, b) => b.dir.length - a.dir.length)[0];
 
-// The programs a job keeps in a store keyed by their inputs instead of building them again (release-gate.yml): the development
-// mixdogd with the two programs built beside it (jobs mixdogd-<os>), the release mixdogd (core-real), the relay (relay-rust).
-export const STORES = {
-  mixdogd_dev: ['mixdog-cli', 'mixdog-entry', 'mixdog-askpass'],
-  mixdogd: ['mixdog-cli'],
-  relay: ['mixdog-relay'],
-};
-// Only a hosted-compatible entry can turn the Windows daemon build into a hand-off.
-export const WINDOWS_DEV_STORE = 'mixdogd-dev-windows-X64-zstd-dev-controls-';
+// The three programs built together by mixdogd-linux for runtime-slow and core-entry.
+export const DEV_PACKAGES = ['mixdog-cli', 'mixdog-entry', 'mixdog-askpass'];
 
 /**
  * The inputs of a program built from `packages`, as indexes into `paths`: every tracked file of the crates its build compiles, the
@@ -458,7 +304,9 @@ export function storeInputs({ root, crates, stage, paths = stagePaths(stage), pa
     const manifest = readFileSync(join(root, dir, 'Cargo.toml'), 'utf8');
     for (const match of manifest.matchAll(/\bpath\s*=\s*"([^"]+)"/g)) read(posix.normalize(posix.join(dir, match[1])));
     // `name.workspace = true` takes the path the workspace manifest gives the dependency.
-    for (const match of manifest.matchAll(/^([\w-]+)(?:\.workspace\s*=\s*true|\s*=\s*\{[^}\n]*\bworkspace\s*=\s*true)/gm))
+    for (const match of manifest.matchAll(
+      /^([\w-]+)(?:\.workspace\s*=\s*true|\s*=\s*\{[^}\n]*\bworkspace\s*=\s*true)/gm
+    ))
       if (workspacePaths.has(match[1])) read(posix.normalize(posix.join('native/core', workspacePaths.get(match[1]))));
   };
   const workspacePaths = new Map();
@@ -545,54 +393,19 @@ export function devTestSource(path) {
 
 const stagePaths = (stage) => stage.map((entry) => entry.slice(entry.indexOf('\t') + 1));
 
-function programKeys({ root, crates, stage }) {
-  const keys = {};
+function devStoreKey({ root, crates, stage }) {
   const paths = stagePaths(stage);
-  for (const [name, packages] of Object.entries(STORES)) {
-    const { inputs } = storeInputs({ root, crates, paths, packages });
-    const key = (dev) => {
-      const hash = createHash('sha256').update(`${packages.join(',')}\n`);
-      for (const index of inputs) {
-        const entry = stage[index];
-        const path = paths[index];
-        // Keep the file set and modes: adding a module or replacing it with a link still invalidates the build.
-        hash.update(`${dev && devTestSource(path) ? entry.replace(/^(100\d+) [a-f0-9]+ /, '$1 - ') : entry}\n`);
-      }
-      return hash.digest('hex').slice(0, 40);
-    };
-    keys[`store_key_${name}`] = key(name === 'mixdogd_dev');
-    if (name === 'mixdogd') keys.store_key_mixdogd_nonshipping = key(true);
+  const { inputs } = storeInputs({ root, crates, paths, packages: DEV_PACKAGES });
+  const hash = createHash('sha256').update(`${DEV_PACKAGES.join(',')}\n`);
+  for (const index of inputs) {
+    const entry = stage[index];
+    // Keep file names and modes even for test sources that dev-store verifies are not compiled.
+    hash.update(`${devTestSource(paths[index]) ? entry.replace(/^(100\d+) [a-f0-9]+ /, '$1 - ') : entry}\n`);
   }
-  return keys;
+  return hash.digest('hex').slice(0, 40);
 }
 
-/**
- * @param {object} options
- * @param {boolean} [options.all] the full gate: every crate on the three systems, whatever changed (otherwise a push or a pull
- *   request: the crates the change can affect, on Linux)
- * @param {boolean} [options.shipped] a release commit whose base passed the full gate: no crate is selected, and core-real
- *   runs on the three systems, on the release's own build
- * @param {string[]} [options.stage] the tracked files (`git ls-files -s`), for the store keys
- * @param {string[]} [options.ownMachines] the project's own runners that are online now (SYSTEMS `buildRunner`): a system
- *   whose machine is among them builds its archive (and its dev daemon when core-build-<os> is not using that machine)
- *   there, any other on its hosted runner. None for a pull request from a fork.
- */
-export function selectCore({
-  root,
-  changed,
-  all = false,
-  shipped = false,
-  release = false,
-  event = '',
-  shippingDispatch = false,
-  gate = '',
-  ownMachines = [],
-  mixdogdDev = false,
-  mixdogdWindows = false,
-  storedKeys = new Set(),
-  metadata,
-  stage,
-}) {
+export function selectCore({ root, changed, all = false, mixdogdDev = false, metadata, stage }) {
   const crates = readWorkspace({ root, metadata });
   const byName = new Map(crates.map((crate) => [crate.name, crate]));
   const owner = ownerOf(crates);
@@ -624,76 +437,22 @@ export function selectCore({
       return [...enabled].map((feature) => `${crate.name}/${feature}`);
     })
     .join(',');
-  const pgProfiles = pgProfilesOf(selected);
-  const [linuxSystem] = SYSTEMS.filter((system) => system.os === 'linux').map(
-    ({ maxLegs, buildRunner, testRunner, daemonRunner, ...system }) => system
-  );
-  const pgMatrix = pgProfiles.map((profile) => ({ ...linuxSystem, profile }));
-  // The full gate tests on the three systems; a push and a pull request on Linux.
-  const systems = all ? SYSTEMS.map((system) => system.os) : ['linux'];
-  const pgMacos = all ? pgProfiles : [];
+  const pgMatrix = pgProfilesOf(selected).map((profile) => ({ ...LINUX, profile }));
   const entry = selected.some((crate) => crate.name === 'mixdog-entry');
-  // Only release.yml (`gate: release`) runs `mixdogd-build.yml` beside the gate; other workflow_call callers
-  // (`refresh-runtime-manifest.yml` -> `runtime-refresh`, `tidy-engines-mirror.yml` -> `mirror`) never build mixdogd.
-  const reserveForMixdogd = (release || shipped) && (!gate || gate === 'release');
-  const storeKeys = stage ? programKeys({ root, crates, stage }) : {};
-  const { mixdogdLinuxMatrix, mixdogdWindowsMatrix, test, build } = jobMatrices({
-    scope,
-    tests,
-    entry,
-    mixdogdDev,
-    mixdogdWindows,
-    windowsDaemonStored:
-      storeKeys.store_key_mixdogd_dev !== undefined &&
-      storedKeys.has(`${WINDOWS_DEV_STORE}${storeKeys.store_key_mixdogd_dev}`),
-    systems,
-    ownMachines,
-    release: reserveForMixdogd,
-    linuxShippingDone: gate === 'release',
-  });
-  const daemonOnPc2 = mixdogdWindowsMatrix.some((entry) => entry.runner === 'mixdog-pc2');
-  // During a release/shipped call (`reserveForMixdogd`), keep `core-real (macos)` off `mixdog-m4-gate` (run on hosted
-  // `macos-15`) so it never blocks signing/packaging on `mixdog-m4-gate`.
-  const real = (shipped ? SYSTEMS.map((system) => system.os) : systems).map((os) => {
-    const { ownRunner, ...system } = REAL[os];
-    const useOwn =
-      Boolean(ownRunner) && ownMachines.includes(ownRunner) &&
-      (os === 'linux' ? all && shippingDispatch && !release && !shipped : !reserveForMixdogd);
-    return { os, ...system, runner: useOwn ? ownRunner : system.runner };
-  });
-  const shippingOnLinux2 = real.some(({ runner }) => runner === 'mixdog-pc-linux2');
-  // Clippy and the plain stable compile on the systems the core is built for (the full gate's three, Linux otherwise).
-  const lint =
-    scope === 'none'
-      ? []
-      : // macOS lint runs on the M4's second build runner (`mixdog-m4-build2`), never on `mixdog-m4-build`, so it never
-        // delays core-tests-macos. Windows lint runs on `mixdog-pc2` when online on non-release runs so a 4-vCPU hosted
-        // runner does not recompile workspace crates, unless the dev daemon builds there: queued behind that build it ended
-        // the run (48550744143: 12:47 queued, 12:35 run), and on a hosted runner it ends (613-973 s on release calls) before
-        // desktop-computer, which waits for that build. Linux lint uses `mixdog-pc-linux2` unless a manual shipping
-        // build needs it (keeping `mixdog-pc-linux` free for `core-build-linux` and `mixdogd-linux`). On release calls, both stay on
-        // their hosted runners so `mixdog-pc2` and `mixdog-pc-linux2` stay free for `mixdogd-build.yml`.
-        SYSTEMS.filter((system) => systems.includes(system.os)).map(({ os, runner }) => ({
-          os,
-          runner:
-            os === 'macos' && ownMachines.includes(OWN_MACS.macos_side)
-              ? OWN_MACS.macos_side
-              : os === 'windows' && !reserveForMixdogd && !daemonOnPc2 && ownMachines.includes('mixdog-pc2')
-                ? 'mixdog-pc2'
-                : os === 'linux' && !reserveForMixdogd && !shippingOnLinux2 && ownMachines.includes('mixdog-pc-linux2')
-                  ? 'mixdog-pc-linux2'
-                  : runner,
-        }));
+  const daemon = mixdogdDev || entry;
+  const core = scope !== 'none';
+  // A workspace-wide change on a PR is still a partial gate: only --all enables Windows tests.
+  const systems = core ? (all ? SYSTEMS : [LINUX]) : [];
+  const legs = core ? Math.min(MAX_LEGS, Math.max(1, Math.ceil(tests / TESTS_PER_LEG))) : 0;
+  const partitions = Array.from({ length: legs }, (_, index) => ({ ...LINUX, part: index + 1, of: legs }));
   // The doctest packages (coverage/plan.json rust.doctests) the selection holds.
   const doctests = selected.filter((crate) => DOCTEST_DIRS.includes(crate.dir)).map((crate) => crate.name);
   return {
-    core: scope !== 'none',
-    core_systems: JSON.stringify(scope === 'none' ? [] : systems),
-    core_macos: scope !== 'none' && systems.includes('macos'),
-    core_windows: scope !== 'none' && systems.includes('windows'),
-    build_matrix_linux: JSON.stringify({ include: build.linux }),
-    core_real_matrix: JSON.stringify({ include: real }),
-    lint_matrix: JSON.stringify({ include: lint }),
+    core,
+    core_systems: JSON.stringify(systems.map(({ os }) => os)),
+    core_windows: core && all,
+    build_matrix_linux: JSON.stringify({ include: core ? [LINUX] : [] }),
+    lint_matrix: JSON.stringify({ include: core ? SYSTEMS : [] }),
     core_doctests: JSON.stringify(doctests),
     // Clippy lints the daemon, so it runs when the selection holds it.
     core_daemon: selected.some((crate) => crate.name === 'mixdog-app-server-daemon'),
@@ -704,45 +463,26 @@ export function selectCore({
     core_features: features,
     core_pg: pgMatrix.length > 0,
     core_pg_matrix: JSON.stringify({ include: pgMatrix }),
-    core_pg_macos_profiles: JSON.stringify(pgMacos),
     core_entry: entry,
     core_tests: tests,
-    core_build: scope !== 'none',
-    mixdogd_linux: mixdogdLinuxMatrix.length > 0,
-    mixdogd_windows: mixdogdWindowsMatrix.length > 0,
-    mixdogd_matrix_linux: JSON.stringify({ include: mixdogdLinuxMatrix }),
-    mixdogd_matrix_windows: JSON.stringify({ include: mixdogdWindowsMatrix }),
-    test_matrix_linux: JSON.stringify({ include: test.linux }),
-    // On pushes the independent jobs otherwise line up in front of lint on the same runner.
-    // A release keeps the local runner rather than depend on hosted macOS capacity.
-    macos_side:
-      ownMachines.includes(OWN_MACS.macos_side) &&
-      !(event === 'push' && !release && lint.some(({ runner }) => runner === OWN_MACS.macos_side))
-        ? OWN_MACS.macos_side
-        : 'macos-15',
-    // Where macOS builds and tests (core-tests-macos): the M4 while it is on.
-    macos_build: build.macos[0]?.runner ?? SYSTEMS.find((system) => system.os === 'macos').runner,
-    // Where Windows builds and tests (core-tests-windows): the PC while it is on.
-    windows_build: build.windows[0]?.runner ?? SYSTEMS.find((system) => system.os === 'windows').runner,
-    ...storeKeys,
+    core_build: core,
+    mixdogd_linux: daemon,
+    mixdogd_matrix_linux: JSON.stringify({ include: daemon ? [{ ...LINUX, exe: '' }] : [] }),
+    test_matrix_linux: JSON.stringify({ include: partitions }),
+    ...(stage ? { store_key_mixdogd_dev: devStoreKey({ root, crates, stage }) } : {}),
     reasons,
   };
 }
 
 function parseArgs(argv) {
-  const out = { all: false, release: false, mixdogdDev: false };
+  const out = { all: false, mixdogdDev: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--all') out.all = true;
-    else if (arg === '--shipped') out.shipped = true;
-    else if (arg === '--release') out.release = true;
-    else if (arg === '--shipping-dispatch') out.shippingDispatch = true;
-    else if (arg === '--gate') out.gate = argv[++i];
-    else if (arg === '--own-machines') out.ownMachines = argv[++i].split(',').filter(Boolean);
     else if (arg === '--changed') out.changed = argv[++i];
     else if (arg === '--mixdogd-dev') out.mixdogdDev = argv[++i] === 'true';
-    else if (arg === '--mixdogd-windows') out.mixdogdWindows = argv[++i] === 'true';
-    else if (arg === '--stored-keys') out.storedKeys = argv[++i];
+    else if (arg === '--mixdogd-windows' && argv[i + 1] === 'false')
+      i += 1; // ci.yml passes this explicitly.
     else if (arg === '--metadata') out.metadata = argv[++i];
     else if (arg === '--root') out.root = argv[++i];
     else throw new Error(`unknown argument ${arg}`);
@@ -758,15 +498,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     root,
     changed,
     all: args.all,
-    shipped: args.shipped,
-    release: args.release,
-    event: process.env.EVENT_NAME,
-    shippingDispatch: args.shippingDispatch,
-    gate: args.gate ?? process.env.GATE_NAME ?? '',
-    ownMachines: args.ownMachines,
     mixdogdDev: args.mixdogdDev,
-    mixdogdWindows: args.mixdogdWindows,
-    storedKeys: new Set(args.storedKeys ? readFileSync(args.storedKeys, 'utf8').split(/\r?\n/).filter(Boolean) : []),
     metadata: args.metadata ? JSON.parse(readFileSync(args.metadata, 'utf8')) : undefined,
     stage: execFileSync('git', ['ls-files', '-s', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 })
       .split('\0')
@@ -774,8 +506,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
   const { reasons, ...outputs } = result;
   for (const reason of reasons) console.error(`[core-select] ${reason}`);
-  console.error(
-    `[core-select] scope ${result.core_scope}: ${result.core_packages || '(every crate)'}; ${result.core_tests} tests, legs ${SYSTEMS.filter((system) => system.maxLegs).map((system) => `${system.os} ${JSON.parse(result[`test_matrix_${system.os}`]).include.length}`).join(', ')}`
-  );
+  const scope = result.core_scope === 'all' ? '(every crate)' : result.core_packages;
+  const legs = JSON.parse(result.test_matrix_linux).include.length;
+  console.error(`[core-select] scope ${result.core_scope}: ${scope}; ${result.core_tests} tests, legs linux ${legs}`);
   for (const [name, value] of Object.entries(outputs)) console.log(`${name}=${value}`);
 }

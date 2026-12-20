@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// How many shards the root default Node lane (release-gate.yml, job `runtime`) runs in, from the number of test files it
+// How many shards the root default Node lane (ci.yml, job `runtime`) runs in, from the number of test files it
 // discovers (scripts/test.mjs, the same discovery `npm test` uses), the way core-select.mjs sizes the Rust legs.
 //
 // A shard is its own machine and pays its own install (npm ci, the Office fonts), so a shard has to be long enough to cover that:
@@ -17,9 +17,7 @@ export const FILES_PER_SHARD = 250;
 export const MAX_SHARDS = 3;
 export const PROTOCOL_CLIENT_TEST_PATH = 'packages/protocol-client/test';
 
-export function shardsFor(files, { fullCoverage = false } = {}) {
-  // Coverage reconciliation requires the fixed linux/root-fast/1of1 leg.
-  if (fullCoverage) return 1;
+export function shardsFor(files) {
   return Math.min(MAX_SHARDS, Math.max(1, Math.ceil(files / FILES_PER_SHARD)));
 }
 
@@ -31,7 +29,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const delegated = process.env.PROTOCOL_IN_PACKAGES === 'true' ? PROTOCOL_CLIENT_TEST_PATH : '';
   const excludePaths = delegated ? [delegated] : [];
   const files = selectTestFiles(await discoverTestFiles(), { lane: 'fast', filters: [], excludePaths }).length;
-  const shards = shardsFor(files, { fullCoverage: process.env.FULL_COVERAGE === 'true' });
+  const shards = shardsFor(files);
   console.error(`[node-shards] ${files} fast-lane files, ${shards} shard(s)`);
   console.log(`runtime_files=${files}`);
   console.log(`runtime_shards=${shards}`);

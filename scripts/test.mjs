@@ -96,7 +96,7 @@ const inExcludedDir = (path) =>
   String(path)
     .split(/[\\/]/)
     .some((segment) => EXCLUDED_DIRS.has(segment));
-// core-real runs these with the built core (release-gate.yml).
+// These standalone suites need a built core, a process-tree helper or Cargo.
 const PATHS_NEEDING_BUILT_CORE = [
   'scripts/rust-core',
   'benchmarks/terminal-bench-2.1/harness/anthropic_oauth_preflight_rust.test.mjs',
@@ -326,7 +326,7 @@ export function skipReportArgs(env = process.env) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const leavesEvidence = Boolean(process.env.MIXDOG_RECEIPT) && !options.help && !options.list;
-  // A run that leaves evidence for the release proof is one execution of each test: a re-run that turns a failure green would hide it.
+  // A run that writes a CI receipt is one execution of each test: a re-run that turns a failure green would hide it.
   if (leavesEvidence && (options.rerunFailed ?? defaultRerunFailed()) > 0) {
     throw new Error(
       '--rerun-failed and MIXDOG_TEST_RERUN_FAILED are not allowed in a run that leaves release evidence (MIXDOG_RECEIPT)'

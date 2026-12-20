@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Leaves a cargo target directory holding only what a later run can reuse: the compiled third-party dependencies.
 //
-// The cached target directory is restored before a build and saved after one that missed (release-gate.yml). The workspace's own
+// The cached target directory is restored before a build and saved after one that missed (ci.yml). The workspace's own
 // crates and every test and binary executable are rebuilt by every run (a checkout's file times are new, so cargo rebuilds a
 // path package whatever is cached) and are by far the larger part of the directory, so they are removed before it is saved:
 // the entry stays the size of the dependencies (a few GB uncompressed for the 941 packages of Cargo.lock) and does not grow with

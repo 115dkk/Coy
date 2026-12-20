@@ -18,50 +18,25 @@ import { pathToFileURL } from 'node:url';
 const MAX_PAGES = 10;
 const PER_PAGE = 100;
 const REQUEST_TIMEOUT_MS = 30_000;
-const HEX_HASH = '[0-9a-f]{16,}';
 
 // Every cache family saved by workflows in this repository. Ordered specific-first; each regex
 // captures the canonical family identifier (group 1) so distinct OS/arch/tool/profile families
 // never collide while successive commits/versions in the same family share one group.
 export const CACHE_FAMILIES = [
-  // release-gate.yml
-  /^(computer-cargo-(?:Linux|macOS|Windows)-)/i,
-  /^(desktop-out-v8-)/i,
-  /^(electron-(?:Linux|macOS|Windows)-(?:X64|ARM64)-)/i,
-  /^(main-native-cargo-(?:Linux|macOS|Windows)-(?:X64|ARM64)-)/i,
-  /^(relay-release-linux-(?:X64|ARM64)-)/i,
+  // ci.yml
+  /^(computer-cargo-(?:Linux|Windows)-)/i,
   /^(patch-test-cargo-)/i,
   /^(graph-test-cargo-)/i,
-  /^(browser-import-cargo-(?:Linux|macOS|Windows)-)/i,
-  /^(secure-desktop-cargo-(?:Linux|macOS|Windows)-)/i,
-  /^(window-cargo-(?:Linux|macOS|Windows)-)/i,
-  /^(spawn-deps-(?:Linux|macOS|Windows)-(?:X64|ARM64)-)/i,
-  /^(core-deps-(?:linux|macos|windows)-(?:X64|ARM64)-)/i,
-  /^(mixdogd-dev-(?:linux|macos|windows)-(?:X64|ARM64)-(?:(?:zstd|gzip)-)?dev-controls-)/i,
-  /^(mixdogd-dev-(?:linux|macos|windows)-(?:X64|ARM64)-nonshipping-)/i,
-  /^(mixdogd-deps-(?:linux|macos|windows)-(?:X64|ARM64)-)/i,
-  /^(core-clippy-(?:linux|macos|windows)-(?:X64|ARM64)-)/i,
-  /^(mixdogd-release-(?:linux|macos|windows)-(?:X64|ARM64)-shipping-)/i,
-  /^(core-release-(?:linux|macos|windows)-(?:X64|ARM64)-(?:shipping|nolto)-)/i,
+  /^(secure-desktop-cargo-Windows-)/i,
+  /^(spawn-deps-Windows-(?:X64|ARM64)-)/i,
+  /^(core-deps-(?:linux|windows)-(?:X64|ARM64)-)/i,
+  /^(mixdogd-dev-linux-(?:X64|ARM64)-dev-controls-)/i,
+  /^(mixdogd-deps-linux-(?:X64|ARM64)-)/i,
+  /^(core-clippy-(?:linux|windows)-(?:X64|ARM64)-)/i,
+  // release.yml
+  /^(core-release-(?:linux|windows)-(?:X64|ARM64)-shipping-)/i,
   // dependency-audit.yml
-  /^(cargo-audit-(?:Linux|macOS|Windows)-)/i,
-  // linux-native-tools.yml
-  /^(native-glibc228-(?:x64|arm64)-(?:computer|graph|main-native)-)/i,
-  // graph-release.yml
-  /^(graph-cargo-(?:Linux|macOS|Windows)-(?:X64|ARM64)-)/i,
-  /^(graph-deps-v1-(?:darwin|linux|win32)-(?:x64|arm64)-)/i,
-  // desktop-package.yml (small compiled native helpers + Windows TrustedSigning module)
-  new RegExp(`^(desktop-browser-import-v1-(?:x64|arm64)-.+)-${HEX_HASH}$`, 'i'),
-  new RegExp(`^(desktop-secure-desktop-v1-(?:x64|arm64)-.+)-${HEX_HASH}-signer-[0-9a-f]+$`, 'i'),
-  new RegExp(`^(desktop-window-library-v2-(?:x64|arm64)-.+)-${HEX_HASH}$`, 'i'),
-  new RegExp(
-    `^(desktop-main-native-v1-(?:darwin|win32|linux)-(?:x64|arm64)-.+)-rust[^-]+-${HEX_HASH}-${HEX_HASH}$`,
-    'i'
-  ),
-  new RegExp(`^(desktop-computer-native-v1-(?:darwin|win32|linux)-(?:x64|arm64)-.+)-rust[^-]+-${HEX_HASH}$`, 'i'),
-  /^(trusted-signing-module-v1-)/i,
-  // .github/actions/office-runtime/action.yml (Linux .deb cache used by linux-desktop-verify.yml)
-  /^(office-debs-v1-(?:X64|ARM64)-)/i,
+  /^(cargo-audit-(?:Linux|Windows)-)/i,
 ];
 
 export function familyOfKey(key) {

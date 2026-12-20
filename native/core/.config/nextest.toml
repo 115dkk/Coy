@@ -1,13 +1,10 @@
 # WHERE EVERY TEST RUNS (the one list). A test is in exactly one of these places.
 #
-#   default / ci   Every test that is not #[ignore]d. CI runs the `ci` profile (below) over a nextest archive built once per OS
-#                  (release-gate.yml, job `core-build`), split into partitions run side by side (`core-tests`), on Linux x64,
-#                  macOS arm64 and Windows x64: the whole workspace on a push to main, a manual run and the release gate, the changed
-#                  crates and their reverse dependencies on a pull request (scripts/ci/core-select.mjs). The merge check runs `default`.
+#   default / ci   Every test that is not #[ignore]d. ci.yml partitions one Linux archive, and on full runs also builds and
+#                  tests on Windows. PRs select changed crates and their reverse dependencies (scripts/ci/core-select.mjs).
 #   agent          Local only: the profile the build gate asks for; it runs what `default` runs. CI does not use it.
 #   pg             #[ignore]d tests that compose the real core over a Postgres runtime (the daemon's compose, session_project, ssh_origin
-#                  and server modules). CI: release-gate.yml job `core-pg` from the `core-build` archive (Linux always, macOS
-#                  on a push to main and a manual run), when the archive holds mixdog-app-server-daemon; rust-core-unix.yml (manual) too.
+#                  and server modules). CI: `core-pg` from the Linux archive when it holds mixdog-app-server-daemon.
 #   services-pg    #[ignore]d memory tests that need only a Postgres runtime. CI: `core-pg`, when the archive holds mixdog-services.
 #   services-models, migration-corpus, office-throughput, pwsh-50-mib
 #                  #[ignore]d tests that need what a hosted runner does not have: real ONNX models and the network, the migration
@@ -26,9 +23,7 @@
 slow-timeout = { period = "30s", terminate-after = 4 }
 fail-fast = false
 
-# Every profile reports its terminal testcases as JUnit (target/nextest/<profile>/junit.xml): the release proof reads execution from it
-# (scripts/ci/run-nextest.mjs, scripts/ci/coverage/adapters.mjs). Profiles schedule work; they never define which tests exist
-# (docs/testing.md, "Release coverage").
+# Every profile reports its terminal cases as JUnit for scripts/ci/run-nextest.mjs and scripts/ci/coverage/adapters.mjs.
 [profile.default.junit]
 path = "junit.xml"
 

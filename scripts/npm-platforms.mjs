@@ -8,9 +8,9 @@
 //
 // win32-arm64 has no program of its own: Windows on Arm runs the x64 program (the same rule as
 // src/runtime/shared/native-asset.mjs `platformKeyCandidates`), so the launcher selects win32-x64 there. A native
-// Windows Arm leg is one more row here and one in .github/workflows/mixdogd-build.yml.
+// Windows Arm build would need its own platform key and release matrix entry.
 
-/** Rust target triple each platform's programs are built for in mixdogd-build.yml. */
+/** Rust target triple each platform's programs are built for. */
 export const PLATFORMS = Object.freeze([
   { key: 'win32-x64', platform: 'win32', arch: 'x64', target: 'x86_64-pc-windows-msvc' },
   { key: 'darwin-arm64', platform: 'darwin', arch: 'arm64', target: 'aarch64-apple-darwin' },

@@ -58,8 +58,7 @@ use windows::core::PCWSTR;
 
 use crate::winutil::{OwnedHandle, wide};
 
-/// The release signer, pinned at build time by the release workflow
-/// (`.github/workflows/desktop-package.yml`, read here with `option_env!`).
+/// The release signer, pinned at build time and read here with `option_env!`.
 /// Artifact Signing renews the signing certificate daily (72 h validity), so a
 /// thumbprint or key cannot be pinned. The subject DN is the publisher's
 /// validated identity; the certificate-profile EKU (`1.3.6.1.4.1.311.97.<id>`)

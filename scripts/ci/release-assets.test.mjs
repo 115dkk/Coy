@@ -7,30 +7,32 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import {
-  manifestBuild,
-  SERVER_PLATFORM_TARGETS,
-  serverBundleAsset,
-} from '../../apps/desktop/src/main/ssh/server-manifest.mjs';
-import { DESKTOP_ASSET_NAMES, SERVER_BUNDLE_ASSET_NAMES, serverBundleRecords, verifyAssets } from './release-assets.mjs';
+import { verifyAssets } from './release-assets.mjs';
+import { releaseState, stageDraft } from './release-state.mjs';
 
 const hex = (text) => createHash('sha256').update(text).digest('hex');
 
-/** The manifest of a 1.5.0 server set, as every installer of it carries. */
-function manifest() {
-  const binaries = Object.fromEntries(
-    Object.entries(SERVER_PLATFORM_TARGETS).map(([key, target], at) => [
-      key,
-      {
-        target,
-        sha256: hex(`mixdogd ${key}`),
-        size: 10 + at,
-        bundle: { asset: serverBundleAsset(key), sha256: hex(`bundle ${key}`), size: 100 + at, content: hex(`content ${key}`) },
-      },
-    ])
+test('a draft release is staged by its listing: a release of another commit is not resumed, a public one of this commit is (a re-run after publication), a listing that lacks the tag creates one', () => {
+  const draft = { id: 7, tag_name: 'v1.2.3', draft: true, target_commitish: 'a'.repeat(40) };
+  assert.deepEqual(releaseState([], 'v1.2.3'), { state: 'none' });
+  assert.equal(releaseState([draft], 'v1.2.3').state, 'draft');
+  assert.equal(releaseState([{ ...draft, draft: false }], 'v1.2.3').state, 'public');
+  assert.throws(() => releaseState([draft, { ...draft, id: 8 }], 'v1.2.3'), /refusing to pick one/);
+  assert.deepEqual(stageDraft([{ ...draft, tag_name: 'v1.2.2' }], 'v1.2.3', draft.target_commitish), {
+    action: 'create',
+  });
+  assert.deepEqual(stageDraft([draft], 'v1.2.3', draft.target_commitish), { action: 'resume', id: 7 });
+  // what a deploy that did not publish left does not stop the next one
+  assert.deepEqual(stageDraft([draft], 'v1.2.3', 'b'.repeat(40)), { action: 'replace', id: 7 });
+  assert.deepEqual(stageDraft([{ ...draft, draft: false }], 'v1.2.3', draft.target_commitish), {
+    action: 'resume',
+    id: 7,
+  });
+  assert.throws(
+    () => stageDraft([{ ...draft, draft: false }], 'v1.2.3', 'b'.repeat(40)),
+    /public release 7 .* not resumed/
   );
-  return { version: '1.5.0', build: manifestBuild(binaries), binaries };
-}
+});
 
 test('a completed draft asset with the same name and size must still match the verified bytes', () => {
   const expected = [{ name: 'package.zip', size: 27, digest: `sha256:${'a'.repeat(64)}` }];
@@ -39,39 +41,6 @@ test('a completed draft asset with the same name and size must still match the v
   assert.throws(
     () => verifyAssets([{ ...uploaded, digest: `sha256:${'b'.repeat(64)}` }], expected, ['package.zip']),
     /differs from the verified bytes/
-  );
-});
-
-test('the release is published only with every server bundle on the draft as the bytes the manifest lists', () => {
-  const carried = manifest();
-  const records = serverBundleRecords(carried, '1.5.0');
-  assert.deepEqual(
-    records.map(({ name }) => name).sort(),
-    ['mixdog-server-darwin-arm64.tgz', 'mixdog-server-darwin-x64.tgz', 'mixdog-server-linux-arm64.tgz', 'mixdog-server-linux-x64.tgz']
-  );
-  const linux = records.find(({ name }) => name === 'mixdog-server-linux-x64.tgz');
-  assert.deepEqual(linux, {
-    name: 'mixdog-server-linux-x64.tgz',
-    size: carried.binaries['linux-x64'].bundle.size,
-    digest: `sha256:${hex('bundle linux-x64')}`,
-  });
-  // The asset set publish checks names all four.
-  for (const name of records.map((record) => record.name)) assert.ok(DESKTOP_ASSET_NAMES.includes(name), name);
-
-  const draft = records.map((record) => ({ ...record, state: 'uploaded' }));
-  verifyAssets(draft, records, SERVER_BUNDLE_ASSET_NAMES);
-  assert.throws(
-    () => verifyAssets(draft.slice(1), records, SERVER_BUNDLE_ASSET_NAMES),
-    /must both cover the exact release asset set/,
-    'a bundle missing from the draft'
-  );
-  const otherBytes = draft.map((asset) =>
-    asset.name === 'mixdog-server-linux-x64.tgz' ? { ...asset, digest: `sha256:${hex('rebuilt')}` } : asset
-  );
-  assert.throws(
-    () => verifyAssets(otherBytes, records, SERVER_BUNDLE_ASSET_NAMES),
-    /mixdog-server-linux-x64\.tgz/,
-    'a bundle of other bytes'
   );
 });
 
@@ -149,7 +118,10 @@ function againstGithub(dir, { release, assets, env, uploads = false }, args, scr
       return next(specifier, context);
     }\n`
   );
-  writeFileSync(register, `import { register } from 'node:module';\nregister(${JSON.stringify(pathToFileURL(hooks).href)});\n`);
+  writeFileSync(
+    register,
+    `import { register } from 'node:module';\nregister(${JSON.stringify(pathToFileURL(hooks).href)});\n`
+  );
   writeFileSync(state, JSON.stringify({ repo: 'o/r', release, assets, uploads, calls: [] }));
   const output = join(dir, 'output');
   writeFileSync(output, '');
@@ -159,82 +131,6 @@ function againstGithub(dir, { release, assets, env, uploads = false }, args, scr
   });
   return { ...run, output: readFileSync(output, 'utf8'), ...JSON.parse(readFileSync(state, 'utf8')) };
 }
-
-test('a re-run after the release went public goes on where it holds exactly the run\'s assets, and changes nothing on it', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'release-assets-rerun-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const ref = 'a'.repeat(40);
-  const carried = manifest();
-  const bundles = serverBundleRecords(carried, '1.5.0');
-  const local = DESKTOP_ASSET_NAMES.filter((name) => !SERVER_BUNDLE_ASSET_NAMES.includes(name));
-  const records = local.map((name) => {
-    writeFileSync(join(dir, name), `bytes of ${name}`);
-    return { name, size: Buffer.byteLength(`bytes of ${name}`), digest: `sha256:${hex(`bytes of ${name}`)}` };
-  });
-  const feed = 'files:\n  - url: mixdog-desktop-linux-x86_64.AppImage\n  - url: mixdog-desktop-linux-amd64.deb\npath: mixdog-desktop-linux-x86_64.AppImage\n';
-  const assets = [...records, ...bundles].map((record, id) => ({
-    ...record,
-    id,
-    state: 'uploaded',
-    ...(record.name.startsWith('latest-linux') ? { content: feed } : {}),
-  }));
-  const release = { id: 42, tag_name: 'v1.5.0', target_commitish: ref, draft: false, prerelease: false, upload_url: 'https://uploads.github.com/repos/o/r/releases/42/assets{?name,label}' };
-  const env = {
-    GH_TOKEN: 'token',
-    GITHUB_REPOSITORY: 'o/r',
-    RELEASE_TAG: 'v1.5.0',
-    RELEASE_VERSION: '1.5.0',
-    RELEASE_REF: ref,
-    RELEASE_ID: '42',
-    SERVER_BUNDLES_MANIFEST: JSON.stringify(carried),
-    WINDOWS_ASSETS: JSON.stringify(records),
-    ...Object.fromEntries(
-      ['MAC_ARM64_ASSETS', 'MAC_X64_ASSETS', 'LINUX_ARM64_ASSETS', 'LINUX_X64_ASSETS', 'MERGED_FEED', 'NPM_RUNTIME_ASSETS'].map((key) => [key, '[]'])
-    ),
-  };
-  const runtimes = local.filter((name) => name.startsWith('mixdog-runtime-'));
-  writeFileSync(join(dir, 'notes.md'), 'notes');
-  const published = { release, assets, env };
-
-  const upload = againstGithub(dir, published, ['upload', ...runtimes.map((name) => join(dir, name))]);
-  assert.equal(upload.status, 0, upload.stderr);
-  assert.deepEqual(JSON.parse(upload.output.replace(/^assets=/, '')), records.filter(({ name }) => runtimes.includes(name)));
-  for (const command of [['verify-desktop'], ['publish-desktop', join(dir, 'notes.md')]]) {
-    const run = againstGithub(dir, published, command);
-    assert.equal(run.status, 0, run.stderr);
-    assert.ok(run.release.draft === false && run.calls.every((call) => call.startsWith('gh api ') && !call.includes('--method')), run.calls.join('\n'));
-  }
-
-  // Bytes the run did not make are never put on it, nor accepted from it.
-  const rebuilt = { ...published, assets: assets.map((asset) => (asset.name === runtimes[0] ? { ...asset, digest: `sha256:${hex('rebuilt')}` } : asset)) };
-  const refused = againstGithub(dir, rebuilt, ['upload', join(dir, runtimes[0])]);
-  assert.notEqual(refused.status, 0);
-  assert.match(refused.stderr, new RegExp(`v1\\.5\\.0 is public without ${runtimes[0].replaceAll('.', '\\.')} as these bytes, and a public release is never changed`));
-  assert.ok(refused.calls.every((call) => !call.startsWith('curl')), 'nothing was uploaded');
-  assert.match(againstGithub(dir, rebuilt, ['verify-desktop']).stderr, /differs from the verified bytes/);
-  const extra = { ...published, assets: [...assets, { id: 99, name: 'stray.zip', state: 'uploaded', size: 1, digest: `sha256:${hex('stray')}` }] };
-  assert.match(againstGithub(dir, extra, ['publish-desktop', join(dir, 'notes.md')]).stderr, /must both cover the exact release asset set/);
-  const elsewhere = { ...published, release: { ...release, target_commitish: 'b'.repeat(40) } };
-  assert.match(againstGithub(dir, elsewhere, ['verify-desktop']).stderr, /is not the expected release of v1\.5\.0/);
-
-  // The first attempt publishes the draft.
-  const draft = againstGithub(dir, { ...published, release: { ...release, draft: true } }, ['publish-desktop', join(dir, 'notes.md')]);
-  assert.equal(draft.status, 0, draft.stderr);
-  assert.equal(draft.release.draft, false);
-  assert.ok(draft.calls.some((call) => call.includes('--method PATCH')));
-
-  // A rehearsal's draft (release.yml DRAFT_TAG), complete as it is, stays a draft.
-  const tag = 'rehearsal-7-v1.5.0';
-  const rehearsal = againstGithub(
-    dir,
-    { ...published, release: { ...release, tag_name: tag, draft: true }, env: { ...env, RELEASE_TAG: tag } },
-    ['publish-desktop', join(dir, 'notes.md')]
-  );
-  assert.notEqual(rehearsal.status, 0);
-  assert.match(rehearsal.stderr, /rehearsal-7-v1\.5\.0 is not an app release tag/);
-  assert.equal(rehearsal.release.draft, true);
-  assert.ok(rehearsal.calls.every((call) => !call.includes('--method')), rehearsal.calls.join('\n'));
-});
 
 test('a runtime release (scripts/generate-runtime-manifest.mjs) is still published through publishDraft', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'release-assets-runtime-'));
@@ -264,64 +160,8 @@ test('a runtime release (scripts/generate-runtime-manifest.mjs) is still publish
   );
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.release.draft, false);
-  assert.ok(run.calls.some((call) => call.includes('--method PATCH') && call.includes('make_latest=false')), run.calls.join('\n'));
-});
-
-test('a package whose smoke failed after its transfer leaves no asset name its rebuilt retry is refused by', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'release-assets-staged-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const ref = 'd'.repeat(40);
-  const names = ['mixdog-desktop-mac-arm64.dmg', 'mixdog-desktop-mac-arm64.zip'];
-  const files = names.map((name) => join(dir, name));
-  const sign = (attempt) => {
-    for (const [at, name] of names.entries()) writeFileSync(files[at], `${name} signed by attempt ${attempt}`);
-  };
-  const release = {
-    id: 42,
-    tag_name: 'v1.5.0',
-    target_commitish: ref,
-    draft: true,
-    prerelease: false,
-    upload_url: 'https://uploads.github.com/repos/o/r/releases/42/assets{?name,label}',
-  };
-  const env = { GH_TOKEN: 'token', GITHUB_REPOSITORY: 'o/r', RELEASE_TAG: 'v1.5.0', RELEASE_REF: ref, RELEASE_ID: '42' };
-  const own = (run) => run.assets.filter(({ name }) => names.includes(name)).map(({ name }) => name);
-
-  // Attempt 1: the transfer completes, the smoke fails, so nothing is promoted.
-  sign(1);
-  const first = againstGithub(dir, { release, assets: [], env, uploads: true }, ['stage', ...files]);
-  assert.equal(first.status, 0, first.stderr);
-  assert.deepEqual(own(first), [], 'no asset of the release is named before its smoke passed');
-
-  // Attempt 2 signs new bytes: the staged uploads of attempt 1 are replaced, and the smoke's pass promotes them.
-  sign(2);
-  const second = againstGithub(dir, { release, assets: first.assets, env, uploads: true }, ['stage', ...files]);
-  assert.equal(second.status, 0, second.stderr);
-  const promoted = againstGithub(dir, { release, assets: second.assets, env }, ['promote', ...files]);
-  assert.equal(promoted.status, 0, promoted.stderr);
-  const records = names.map((name) => {
-    const bytes = `${name} signed by attempt 2`;
-    return { name, size: Buffer.byteLength(bytes), digest: `sha256:${hex(bytes)}` };
-  });
-  assert.deepEqual(JSON.parse(promoted.output.replace(/^assets=/, '')), records);
-  verifyAssets(promoted.assets, records, names);
-
-  // A promotion cut after its renames is run again and finds its own bytes under their names.
-  const again = againstGithub(dir, { release, assets: promoted.assets, env }, ['promote', ...files]);
-  assert.equal(again.status, 0, again.stderr);
-  verifyAssets(again.assets, records, names);
-
-  // A promotion never takes a name other bytes hold, nor promotes bytes other than the checked ones.
-  sign(3);
-  assert.match(againstGithub(dir, { release, assets: promoted.assets, env }, ['promote', ...files]).stderr, /occupied before/);
-  assert.match(againstGithub(dir, { release, assets: second.assets, env }, ['promote', ...files]).stderr, /No staged upload/);
-});
-
-test("no draft is published against a manifest that is missing, of another release or not a release's", () => {
-  assert.throws(() => serverBundleRecords(null, '1.5.0'), /not one of release 1\.5\.0/);
-  assert.throws(() => serverBundleRecords(manifest(), '1.5.1'), /it is version 1\.5\.0, the release is 1\.5\.1/);
-  const short = manifest();
-  delete short.binaries['darwin-x64'];
-  short.build = manifestBuild(short.binaries);
-  assert.throws(() => serverBundleRecords(short, '1.5.0'), /it lists darwin-arm64, linux-arm64, linux-x64, not/);
+  assert.ok(
+    run.calls.some((call) => call.includes('--method PATCH') && call.includes('make_latest=false')),
+    run.calls.join('\n')
+  );
 });

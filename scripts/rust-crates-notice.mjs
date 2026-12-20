@@ -16,7 +16,7 @@ const CORE = join(ROOT, 'native', 'core');
 const NOTICE = join(ROOT, 'LICENSES', 'rust-crates-NOTICE.txt');
 const MIT_TXT = join(ROOT, 'LICENSES', 'MIT.txt');
 
-// The release builds of .github/workflows/mixdogd-build.yml, each resolved as one cargo invocation (features unify within
+// The builds covered by the checked-in notice, each resolved as one cargo invocation (features unify within
 // it) for each target it ships on; the relay ships for x86_64 Linux only. Normal dependencies come from `cargo tree`, and
 // build dependencies resolve from `cargo metadata` against each target triple (each release target builds natively on its
 // own OS), so the notice is identical regardless of host OS.

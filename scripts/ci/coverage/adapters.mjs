@@ -1,4 +1,4 @@
-// Adapters from what the Rust runners emit to evidence records and expectations (docs/testing.md, "Release coverage"). Nothing here
+// Adapters from what the Rust runners emit to receipt records and target names. Nothing here
 // invents a start, a pass or a skip from a list: a record exists only for a terminal testcase a runner reported in its own report,
 // an ignored one included (nextest's `<skipped>` element); a listing only routes.
 import { readFileSync } from 'node:fs';

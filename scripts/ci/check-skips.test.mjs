@@ -12,13 +12,13 @@ import { appendPart, beginReceipt, finishReceipt } from './receipt.mjs';
 const SCRIPT = fileURLToPath(new URL('./check-skips.mjs', import.meta.url));
 const ENV = {
   GITHUB_REPOSITORY: 'o/r',
-  GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/w.yml@refs/heads/main',
+  GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/ci.yml@refs/heads/main',
   GITHUB_RUN_ID: '1',
   GITHUB_RUN_ATTEMPT: '1',
   MIXDOG_LEG: 'linux/x/1of1',
 };
 const PLATFORM = process.platform;
-const OS = { linux: 'linux', darwin: 'macos', win32: 'windows' }[PLATFORM];
+const OS = PLATFORM === 'win32' ? 'windows' : PLATFORM;
 const OTHER = OS === 'linux' ? 'windows' : 'linux';
 const id = (...parts) => ['node', 'src/a.test.mjs', ...parts];
 const exceptions = (...tuples) => ({ v: 1, exceptions: tuples });

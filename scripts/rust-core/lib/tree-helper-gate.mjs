@@ -1,5 +1,5 @@
-// The process-tree helper (`treerun`, scripts/rust-core/tree-helper) is built by CI before the tests that need it run
-// (release-gate.yml, rust-core job). Without it every such test would only throw or, worse, wait out its 30-60 s timeouts for
+// The process-tree helper (`treerun`, scripts/rust-core/tree-helper) must be built before these tests run.
+// Without it every such test would only throw or, worse, wait out its 30-60 s timeouts for
 // a child that never reports. The absence is one named condition instead: with the helper missing the run fails with a single
 // test that says how to build it, and the tests that need it are not registered. MIXDOG_TESTS_WITHOUT_TREE_HELPER=1 is the
 // explicit local opt-out (they are then skipped with the same reason); no lane sets it.
@@ -34,7 +34,7 @@ export function helperTest() {
     if (reported) return;
     reported = true;
     nodeTest('the process-tree helper is built', () => {
-      throw new Error(`${missing} (the rust-core job builds it; ${WITHOUT_HELPER_ENV}=1 skips these tests locally)`);
+      throw new Error(`${missing} (${WITHOUT_HELPER_ENV}=1 skips these tests locally)`);
     });
   };
 }

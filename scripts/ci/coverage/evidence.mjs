@@ -7,7 +7,7 @@ export const EVIDENCE_VERSION = 2;
 /** Terminal outcomes. `pass` is the only one that is execution; `skip` needs an exact reviewed exception; the rest are failures. */
 const STATUSES = new Set(['pass', 'fail', 'skip', 'todo', 'xfail', 'cancelled', 'ignored']);
 const KINDS = new Set(['case', 'suite']);
-/** The runners that write receipts (scripts/test.mjs and node-runner.mjs, run-nextest.mjs, run-receipt.mjs, run-shell-suite.mjs, run-doctest.mjs). */
+/** The runners that write receipts (scripts/test.mjs and node-runner.mjs, run-nextest.mjs, run-doctest.mjs). */
 export const PRODUCERS = new Set(['node', 'nextest', 'unittest', 'shell', 'doctest']);
 
 const FAMILIES = {
@@ -69,7 +69,7 @@ export function makeRecord(seq, event) {
   return record;
 }
 
-/** Why a receipt is not evidence of an intact invocation. Identity and coverage are the reconciler's job, not this one's. */
+/** Why a receipt is not evidence of an intact invocation. */
 export function integrityProblems(receipt) {
   const problems = [];
   if (receipt?.v !== EVIDENCE_VERSION) return [`is not version ${EVIDENCE_VERSION} evidence`];

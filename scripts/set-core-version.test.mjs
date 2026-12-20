@@ -62,25 +62,37 @@ test('the workspace version and the workspace-versioned binaries of Cargo.lock m
   assert.match(lock, /name = "mixdog-workspace-hack"\nversion = "0\.1\.0"/);
 });
 
-// The 1.5.1 release stopped in its gate: mixdog-spawn's lock still named the core crates at 1.5.0, and its `--locked` build
-// refused the release commit.
-test('every tracked lock that carries workspace crates is one the release moves, and the release commits it', async () => {
+test('a pre-release version is written to both the manifest and the lockfile', async () => {
+  const root = await tree();
+  assert.deepEqual(await setCoreVersion('0.1.0-pre.1', root), { from: '1.4.5', lockEntries: 1 });
+  assert.equal(await workspaceVersion(join(root, 'native/core/Cargo.toml')), '0.1.0-pre.1');
+  assert.match(
+    await readFile(join(root, 'native/core/Cargo.lock'), 'utf8'),
+    /name = "mixdog-a"\nversion = "0\.1\.0-pre\.1"/
+  );
+});
+
+test('the version stamp updates every tracked lock carrying workspace-versioned crates', async () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const version = await workspaceVersion(join(root, 'native/core/Cargo.toml'));
-  const member = new RegExp(`name = "mixdog-[^"]+"\\r?\\nversion = "${version.replaceAll('.', '\\.')}"\\r?\\n(?!source = )`);
-  const tracked = execFileSync('git', ['ls-files', '*Cargo.lock'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+  const member = new RegExp(
+    `name = "mixdog-[^"]+"\\r?\\nversion = "${version.replaceAll('.', '\\.')}"\\r?\\n(?!source = )`
+  );
+  const tracked = execFileSync('git', ['ls-files', '*Cargo.lock'], { cwd: root, encoding: 'utf8' })
+    .split('\n')
+    .filter(Boolean);
   const carrying = [];
   for (const path of tracked) if (member.test(await readFile(join(root, path), 'utf8'))) carrying.push(path);
   assert.deepEqual(carrying.sort(), [...CORE_VERSION_LOCKS].sort());
-  const deploy = await readFile(join(root, '.github/workflows/deploy.yml'), 'utf8');
-  const staged = /git add package\.json[\s\S]*?\n\s*if ! git diff --cached/.exec(deploy)[0];
-  for (const path of CORE_VERSION_LOCKS) assert.ok(staged.includes(path), `${path} is in the release commit`);
 });
 
-test('a version that is not strict non-zero MAJOR.MINOR.PATCH changes nothing', async () => {
+test('a version that is not a strict non-zero version changes nothing', async () => {
   const root = await tree();
   await assert.rejects(setCoreVersion('1.4', root), /strict/);
   await assert.rejects(setCoreVersion('0.0.0', root), /strict/);
+  await assert.rejects(setCoreVersion('1.2.3-', root), /strict/);
+  await assert.rejects(setCoreVersion('1.2.3-01', root), /strict/);
+  assert.equal(await readFile(join(root, 'native/core/Cargo.lock'), 'utf8'), LOCK);
   assert.equal(await readFile(join(root, 'native/core/Cargo.toml'), 'utf8'), MANIFEST);
 });
 
@@ -95,10 +107,14 @@ test('only the version-bearing binaries inherit the workspace version, and pinne
   ].map((match) => match[1]);
   assert.deepEqual(members.sort(), [...VERSION_BEARING_BINARIES].sort());
 
-  const manifests = execFileSync('git', ['ls-files', 'native/core/crates/*/Cargo.toml', 'native/core/crates/*/*/Cargo.toml'], {
-    cwd: root,
-    encoding: 'utf8',
-  })
+  const manifests = execFileSync(
+    'git',
+    ['ls-files', 'native/core/crates/*/Cargo.toml', 'native/core/crates/*/*/Cargo.toml'],
+    {
+      cwd: root,
+      encoding: 'utf8',
+    }
+  )
     .split('\n')
     .filter(Boolean);
   const inheriting = [];
@@ -132,5 +148,9 @@ test('only the version-bearing binaries inherit the workspace version, and pinne
       offenders.push(rel);
     }
   }
-  assert.deepEqual(offenders, [], `pinned 0.0.0 crates must read mixdog_rt::app_version(), not compile-time version: ${offenders.join(', ')}`);
+  assert.deepEqual(
+    offenders,
+    [],
+    `pinned 0.0.0 crates must read mixdog_rt::app_version(), not compile-time version: ${offenders.join(', ')}`
+  );
 });

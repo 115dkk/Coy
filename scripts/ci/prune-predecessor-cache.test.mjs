@@ -19,60 +19,21 @@ const KEY_OLD = `${PREFIX}1111111`;
 const KEY_NEW = `${PREFIX}2222222`;
 const KEY_NEWER = `${PREFIX}3333333`;
 
-test('familyOfKey groups successive versions per family without collapsing distinct platforms, runners, or profiles', () => {
-  const h1 = 'a'.repeat(64);
-  const h2 = 'b'.repeat(64);
-  assert.equal(familyOfKey(`${PREFIX}${h1}`), familyOfKey(`${PREFIX}${h2}`));
-  for (const flavor of ['zstd', 'gzip']) {
-    const prefix = `mixdogd-dev-windows-X64-${flavor}-dev-controls-`;
-    assert.equal(familyOfKey(`${prefix}${h1}`), prefix.toLowerCase());
+test('successive versions share a cache family, but systems, architectures and profiles stay separate', () => {
+  const prefixes = [
+    PREFIX,
+    'core-release-linux-X64-shipping-',
+    'core-release-windows-X64-shipping-',
+    'core-deps-linux-X64-',
+    'core-deps-linux-ARM64-',
+    'core-clippy-linux-X64-',
+    'spawn-deps-Windows-X64-',
+  ];
+  for (const prefix of prefixes) {
+    assert.equal(familyOfKey(`${prefix}old`), prefix.toLowerCase());
+    assert.equal(familyOfKey(`${prefix}new`), prefix.toLowerCase());
   }
-  assert.equal(familyOfKey(`mixdogd-dev-linux-X64-nonshipping-${h1}`), 'mixdogd-dev-linux-x64-nonshipping-');
-  assert.equal(
-    familyOfKey(`mixdogd-dev-linux-X64-nonshipping-${h1}`),
-    familyOfKey(`mixdogd-dev-linux-X64-nonshipping-${h2}`)
-  );
-  assert.notEqual(
-    familyOfKey(`${PREFIX}${h1}`),
-    familyOfKey(`mixdogd-dev-linux-X64-nonshipping-${h1}`)
-  );
-  assert.notEqual(
-    familyOfKey(`core-release-linux-X64-shipping-${h1}`),
-    familyOfKey(`core-release-linux-X64-nolto-${h1}`)
-  );
-  assert.equal(
-    familyOfKey(`desktop-browser-import-v1-x64-windows-2022-${h1}`),
-    familyOfKey(`desktop-browser-import-v1-x64-windows-2022-${h2}`)
-  );
-  assert.equal(
-    familyOfKey(`desktop-secure-desktop-v1-x64-windows-2022-${h1}-signer-085daa9ce51d2a71`),
-    familyOfKey(`desktop-secure-desktop-v1-x64-windows-2022-${h2}-signer-ffffffffffffffff`)
-  );
-  assert.equal(
-    familyOfKey(`desktop-main-native-v1-darwin-x64-mixdog-m4-gate-rust1.99.1-${h1}-${h2}`),
-    familyOfKey(`desktop-main-native-v1-darwin-x64-mixdog-m4-gate-rust1.99.2-${h2}-${h1}`)
-  );
-  assert.notEqual(
-    familyOfKey(`desktop-main-native-v1-darwin-x64-mixdog-m4-gate-rust1.99.1-${h1}-${h2}`),
-    familyOfKey(`desktop-main-native-v1-darwin-arm64-mixdog-m4-gate-rust1.99.1-${h1}-${h2}`)
-  );
-  assert.equal(familyOfKey('trusted-signing-module-v1-2026-11'), familyOfKey('trusted-signing-module-v1-2026-12'));
-  assert.equal(familyOfKey(`office-debs-v1-ARM64-${h1}`), familyOfKey(`office-debs-v1-ARM64-${h2}`));
-  assert.notEqual(familyOfKey(`office-debs-v1-ARM64-${h1}`), familyOfKey(`office-debs-v1-X64-${h1}`));
-  assert.equal(
-    familyOfKey(`native-glibc228-arm64-graph-manylinux_2_28-${h1}`),
-    familyOfKey(`native-glibc228-arm64-graph-manylinux_2_28-${h2}`)
-  );
-  assert.equal(familyOfKey(`graph-cargo-Linux-X64-${h1}`), 'graph-cargo-linux-x64-');
-  assert.equal(familyOfKey(`graph-cargo-Linux-X64-${h1}`), familyOfKey(`graph-cargo-Linux-X64-${h2}`));
-  assert.equal(familyOfKey(`graph-deps-v1-linux-x64-1.99.1-${h1}`), 'graph-deps-v1-linux-x64-');
-  assert.equal(familyOfKey(`graph-deps-v1-linux-x64-1.99.1-${h1}`), familyOfKey(`graph-deps-v1-linux-x64-1.99.2-${h2}`));
-  assert.equal(familyOfKey(`graph-deps-v1-darwin-arm64-1.99.1-${h1}`), 'graph-deps-v1-darwin-arm64-');
-  assert.notEqual(
-    familyOfKey(`graph-deps-v1-linux-x64-1.99.1-${h1}`),
-    familyOfKey(`graph-deps-v1-darwin-arm64-1.99.1-${h1}`)
-  );
-  assert.equal(familyOfKey(`desktop-node-modules-v1-ubuntu-22.04-linux-x64-${h1}`), null);
+  assert.equal(familyOfKey('unmanaged-abc'), null);
 });
 
 test('selectPredecessors selects older entries in the same family and ref, ignoring newer concurrent entries and other families', () => {
