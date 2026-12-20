@@ -1,14 +1,13 @@
-//! What a route's row says about Auto (the UI's "Auto" or "a level") equals what the turn judge does with the same
-//! route (it judges on a ladder, or the saved effort stands): listed, unlisted, no ladder, levels an endpoint refused,
-//! and Auto turned off on the route.
+//! ADR 0012: a route's row never says Auto (the UI's "Auto" against "a level") any more, whatever the model takes,
+//! whatever the route saved and whatever the endpoint refused. The turn judge that Auto once named never runs, so the
+//! row's old promise to match it is gone; the cases below cover every way the row used to decide.
 
 use std::collections::HashMap;
 
-use mixdog_ai::effort::{EffortAuto, RejectionEntry, anthropic_ladder_row, effort_items_for, effort_options_for, rejection_key};
+use mixdog_ai::effort::{RejectionEntry, anthropic_ladder_row, effort_items_for, effort_options_for, rejection_key};
 use mixdog_ai::service::admin_models::{HydrationFacts, hydrate_provider_model_row};
 use mixdog_ai::service::admin_route::Obj;
 use mixdog_ai::service::effort_configuration::{UnsupportedEfforts, effort_configuration_mode};
-use mixdog_services::effort_judge::ladder::{clamp_base, resolve_auto_effort};
 use serde_json::{Value, json};
 
 struct Real {
@@ -52,20 +51,7 @@ impl HydrationFacts for Real {
     }
 }
 
-/// The turn judge's decision for the route: it judges (the route's Auto is on and the base lies on the ladder of its
-/// options without the refused levels) or the saved effort stands.
-fn judges(facts: &Real, provider: &str, row: &Value, route_auto: Option<&Value>) -> bool {
-    let options = if provider.starts_with("anthropic") {
-        effort_options_for(provider, &anthropic_ladder_row(row["id"].as_str().unwrap(), facts.anthropic_levels.clone()), facts.rejected(provider, row))
-    } else {
-        effort_options_for(provider, row, facts.rejected(provider, row))
-    };
-    let base = clamp_base("medium", &options).unwrap_or("medium");
-    let enabled = route_auto.and_then(Value::as_bool).map(EffortAuto::from_bool).unwrap_or(EffortAuto::Auto);
-    enabled.is_auto() && resolve_auto_effort(base, &options, &[0.0, 1.0, 0.0, 0.0]).is_some()
-}
-
-/// What the UI labels: "Auto" when the core says the model takes it and the route has it on, else the saved level.
+/// Whether the row would make the UI label "Auto": the core says the model takes it and the saved route has it on.
 fn labels_auto(facts: &Real, provider: &str, row: &Value, route_auto: Option<&Value>) -> bool {
     let mut cfg = Obj::new();
     let flag = route_auto.and_then(Value::as_bool).unwrap_or(true);
@@ -75,7 +61,7 @@ fn labels_auto(facts: &Real, provider: &str, row: &Value, route_auto: Option<&Va
 }
 
 #[test]
-fn the_row_says_auto_exactly_when_the_judge_judges() {
+fn no_row_says_auto_any_more() {
     let levels = json!(["low", "medium", "high", "xhigh", "max", "ultra"]);
     let listed = json!({ "id": "gpt-6-astra", "provider": "openai-oauth", "reasoningLevels": levels });
     // A saved route's placeholder row: the id is GPT-6+, but nothing says what efforts it takes.
@@ -99,24 +85,23 @@ fn the_row_says_auto_exactly_when_the_judge_judges() {
     let opus = json!({ "id": "claude-opus-5-5", "provider": "anthropic-oauth" });
     let off = json!(false);
     let (with_levels, without_levels) = (adaptive(&["low", "medium", "high", "xhigh"]), adaptive(&[]));
-    let cases: [(&Real, &Value, Option<&Value>, bool); 10] = [
-        // An Anthropic route: its ladder is what its wire builder accepts, for the label and the judge alike.
-        (&with_levels, &opus, None, true),
-        (&without_levels, &opus, None, false),
-        (&with_levels, &opus, Some(&off), false),
-        (&plain, &listed, None, true),
-        (&plain, &unlisted, None, false),
-        (&plain, &no_ladder, None, false),
+    let cases: [(&Real, &Value, Option<&Value>); 10] = [
+        // An Anthropic route, with and without levels its wire builder accepts.
+        (&with_levels, &opus, None),
+        (&without_levels, &opus, None),
+        (&with_levels, &opus, Some(&off)),
+        (&plain, &listed, None),
+        (&plain, &unlisted, None),
+        (&plain, &no_ladder, None),
         // Auto turned off on the route: the saved level is what is labelled and sent.
-        (&plain, &listed, Some(&off), false),
-        (&refused(&["medium", "high", "xhigh"]), &listed, None, true),
+        (&plain, &listed, Some(&off)),
+        (&refused(&["medium", "high", "xhigh"]), &listed, None),
         // Every level Auto could move along was refused by the endpoint.
-        (&refused(&["low", "medium", "high", "xhigh"]), &listed, None, false),
-        (&plain, &listed, Some(&json!(true)), true),
+        (&refused(&["low", "medium", "high", "xhigh"]), &listed, None),
+        (&plain, &listed, Some(&json!(true))),
     ];
-    for (facts, row, route_auto, expected) in cases {
+    for (facts, row, route_auto) in cases {
         let provider = row["provider"].as_str().unwrap();
-        assert_eq!(labels_auto(facts, provider, row, route_auto), expected, "label for {row} {route_auto:?}");
-        assert_eq!(judges(facts, provider, row, route_auto), expected, "judge for {row} {route_auto:?}");
+        assert!(!labels_auto(facts, provider, row, route_auto), "label for {row} {route_auto:?}");
     }
 }
