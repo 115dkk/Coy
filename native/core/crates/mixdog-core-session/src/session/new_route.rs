@@ -25,10 +25,8 @@ pub fn draft_pick(route: &ModelSelection) -> Map<String, Value> {
     if let Some(fast) = route.fast {
         pick.insert("fast".into(), Value::Bool(fast));
     }
-    if let Some(flag) = route.effort_auto {
-        mixdog_ai::effort::EffortAuto::from_bool(flag).write_to(&mut pick);
-    } else if let Some(legacy) = route.auto_effort {
-        pick.insert("autoEffort".into(), Value::Bool(legacy));
+    if route.effort_auto.is_some() || route.auto_effort.is_some() {
+        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut pick);
     }
     if let Some(parameters) = &route.model_parameters {
         pick.insert("modelParameters".into(), Value::Object(parameters.iter().map(|(key, value)| (key.clone(), Value::String(value.clone()))).collect()));
@@ -45,7 +43,7 @@ pub fn draft_pick(route: &ModelSelection) -> Map<String, Value> {
     pick
 }
 
-pub(super) fn record_route(header: &Map<String, Value>, legacy_switch_on: bool) -> Option<Map<String, Value>> {
+pub(super) fn record_route(header: &Map<String, Value>) -> Option<Map<String, Value>> {
     if !mixdog_core_ports::ports::route::header_names_session(header) {
         return None;
     }
@@ -57,7 +55,7 @@ pub(super) fn record_route(header: &Map<String, Value>, legacy_switch_on: bool) 
         request.insert("effort".into(), effort.clone());
     }
     request.insert("fast".into(), Value::Bool(header.get("fast") == Some(&Value::Bool(true))));
-    mixdog_ai::effort::EffortAuto::resolve(header, legacy_switch_on).write_to(&mut request);
+    mixdog_ai::effort::EffortAuto::Manual.write_to(&mut request);
     let parameters = header.get("modelParameters").filter(|parameters| truthy(Some(parameters))).cloned();
     request.insert("modelParameters".into(), parameters.unwrap_or_else(|| Value::Object(Map::new())));
     if let Some(account) = header.get("account").filter(|account| truthy(Some(account))) {
@@ -101,8 +99,7 @@ impl NewThreadRoute for RouteService {
     }
 
     fn boot(&self, thread: &ThreadId, header: &Map<String, Value>) {
-        let legacy_switch_on = mixdog_ai::service::admin_route::config_default_auto_effort(&self.config.agent());
-        if let Some(request) = record_route(header, legacy_switch_on) {
+        if let Some(request) = record_route(header) {
             self.writer.boot(thread, &request);
         }
     }
@@ -138,45 +135,32 @@ mod tests {
         );
     }
 
-    /// `resumedRouteFor`: converts pre-update headers once using the legacy switch and preserves
-    /// explicit `effortAuto` regardless of the switch.
+    /// Resume the recorded effort, not the old Auto switch.
     #[test]
     fn a_records_route_asks_for_what_the_record_holds() {
         let header = |value: Value| value.as_object().cloned().expect("header");
-        let bare = record_route(&header(json!({ "provider": "p", "model": "m", "effort": null })), false).expect("a route");
+        let bare = record_route(&header(json!({ "provider": "p", "model": "m", "effort": null }))).expect("a route");
         assert_eq!(
             Value::Object(bare),
             json!({ "provider": "p", "model": "m", "fast": false, "effortAuto": false, "modelParameters": {}, "contextTokens": null })
         );
-        let pre_update_off = record_route(&header(json!({ "provider": "p", "model": "m", "effort": "high", "autoEffort": true })), false).expect("a route");
-        assert_eq!(
-            Value::Object(pre_update_off),
-            json!({ "provider": "p", "model": "m", "effort": "high", "fast": false, "effortAuto": false, "modelParameters": {}, "contextTokens": null })
-        );
-        let unflagged_on = record_route(&header(json!({ "provider": "p", "model": "m", "effort": "high" })), true).expect("a route");
-        assert_eq!(
-            Value::Object(unflagged_on),
-            json!({ "provider": "p", "model": "m", "effort": "high", "fast": false, "effortAuto": true, "modelParameters": {}, "contextTokens": null })
-        );
-        let pre_update_on = record_route(&header(json!({ "provider": "p", "model": "m", "effort": "high", "autoEffort": true })), true).expect("a route");
-        assert_eq!(
-            Value::Object(pre_update_on),
-            json!({ "provider": "p", "model": "m", "effort": "high", "fast": false, "effortAuto": true, "modelParameters": {}, "contextTokens": null })
-        );
-        let explicit_auto = record_route(&header(json!({ "provider": "p", "model": "m", "effort": "high", "effortAuto": true })), false).expect("a route");
-        assert_eq!(
-            Value::Object(explicit_auto),
-            json!({ "provider": "p", "model": "m", "effort": "high", "fast": false, "effortAuto": true, "modelParameters": {}, "contextTokens": null })
-        );
+        for flags in [json!({}), json!({"autoEffort": true}), json!({"effortAuto": true})] {
+            let mut saved = header(json!({ "provider": "p", "model": "m", "effort": "high" }));
+            saved.extend(header(flags));
+            let resumed = record_route(&saved).expect("a route");
+            assert_eq!(resumed["effort"], "high");
+            assert_eq!(resumed["effortAuto"], false);
+            assert!(!resumed.contains_key("autoEffort"));
+        }
         let held = header(json!({
             "provider": "p", "model": "m", "effort": "high", "fast": true, "effortAuto": false,
             "modelParameters": { "context": "1m" }, "contextPercent": 30, "preset": "full",
         }));
         assert_eq!(
-            Value::Object(record_route(&held, true).expect("a route")),
+            Value::Object(record_route(&held).expect("a route")),
             json!({ "provider": "p", "model": "m", "effort": "high", "fast": true, "effortAuto": false, "modelParameters": { "context": "1m" }, "contextPercent": 30 })
         );
-        assert_eq!(record_route(&header(json!({ "provider": "p", "model": "" })), true), None);
+        assert_eq!(record_route(&header(json!({ "provider": "p", "model": "" }))), None);
     }
 
     /// A draft or fork selection that names an account pin carries it to the route the thread is seated on, a `null`
@@ -190,13 +174,13 @@ mod tests {
         let unsaid: ModelSelection = serde_json::from_value(json!({ "provider": "p", "model": "m" })).expect("selection");
         assert_eq!(draft_pick(&unsaid).get("account"), None);
         let header = json!({ "provider": "p", "model": "m", "account": "acct-b" }).as_object().cloned().expect("header");
-        assert_eq!(record_route(&header, false).expect("a route").get("account"), Some(&json!("acct-b")));
+        assert_eq!(record_route(&header).expect("a route").get("account"), Some(&json!("acct-b")));
     }
 
     #[test]
     fn reopening_acp_distinguishes_an_old_default_from_a_selected_full_window() {
         let mut header = json!({ "provider": "acp-antigravity", "model": "gemini-4-neon", "contextPercent": 100, "selectedContextWindow": 1_048_576 });
-        let reopen = |header: &Value| record_route(header.as_object().unwrap(), false).unwrap();
+        let reopen = |header: &Value| record_route(header.as_object().unwrap()).unwrap();
         let automatic = reopen(&header);
         assert!(!automatic.contains_key("contextPercent"));
         assert_eq!(automatic.get("contextTokens"), Some(&Value::Null));
@@ -216,18 +200,18 @@ mod tests {
     }
 
     #[test]
-    fn explicit_effort_auto_and_legacy_flag_survive_draft_pick() {
+    fn explicit_effort_auto_and_legacy_flag_are_off_in_draft_pick() {
         for (label, state) in [("auto", true), ("manual", false)] {
             let input = json!({ "provider": "p", "model": "m", "effort": "high", "effortAuto": state });
             let selection: ModelSelection = serde_json::from_value(input).expect("selection");
             let pick = draft_pick(&selection);
-            assert_eq!(pick.get("effortAuto").and_then(Value::as_bool), Some(state), "draft_pick preserves {label}");
+            assert_eq!(pick.get("effortAuto").and_then(Value::as_bool), Some(false), "draft_pick disables {label}");
             assert!(pick.get("autoEffort").is_none());
         }
         let legacy: ModelSelection = serde_json::from_value(json!({ "provider": "p", "model": "m", "effort": "high", "autoEffort": true })).expect("legacy");
         let pick = draft_pick(&legacy);
-        assert_eq!(pick.get("autoEffort").and_then(Value::as_bool), Some(true));
-        assert!(pick.get("effortAuto").is_none());
+        assert_eq!(pick["effortAuto"], false);
+        assert!(pick.get("autoEffort").is_none());
     }
 }
 

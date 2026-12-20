@@ -460,7 +460,7 @@ mod tests {
         assert_eq!(
             Value::Object(change.set),
             json!({
-                "provider": "anthropic", "fast": false, "effortAuto": true, "effort": null, "modelParameters": {},
+                "provider": "anthropic", "fast": false, "effortAuto": false, "effort": null, "modelParameters": {},
                 "contextPercent": 30, "contextTokens": null, "selectedContextWindow": null,
             })
         );
@@ -977,17 +977,12 @@ fn route_fields(header: &Header, route: &Route) -> HeaderChange {
     if let Some(fast) = route.get("fast") {
         set(&mut change, "fast", json!(fast == &Value::Bool(true)));
     }
-    if let Some(mode) = mixdog_ai::effort::EffortAuto::read_explicit(route) {
-        set(&mut change, mixdog_ai::effort::EffortAuto::KEY, Value::Bool(mode.as_bool()));
-        unset(&mut change, mixdog_ai::effort::EffortAuto::LEGACY_KEY);
-    } else if route.contains_key(mixdog_ai::effort::EffortAuto::KEY) {
-        unset(&mut change, mixdog_ai::effort::EffortAuto::KEY);
-        unset(&mut change, mixdog_ai::effort::EffortAuto::LEGACY_KEY);
-    } else if route.contains_key(mixdog_ai::effort::EffortAuto::LEGACY_KEY) {
-        match route.get(mixdog_ai::effort::EffortAuto::LEGACY_KEY).and_then(Value::as_bool) {
-            Some(enabled) => set(&mut change, mixdog_ai::effort::EffortAuto::LEGACY_KEY, Value::Bool(enabled)),
-            None => unset(&mut change, mixdog_ai::effort::EffortAuto::LEGACY_KEY),
-        }
+    if route.get("effortAuto").is_some_and(Value::is_boolean) || route.get("autoEffort").is_some_and(Value::is_boolean) {
+        set(&mut change, "effortAuto", Value::Bool(false));
+        unset(&mut change, "autoEffort");
+    } else if route.contains_key("effortAuto") || route.contains_key("autoEffort") {
+        unset(&mut change, "effortAuto");
+        unset(&mut change, "autoEffort");
     }
     if let Some(effort) = route.get("effort") {
         set(&mut change, "effort", if truthy(Some(effort)) { effort.clone() } else { Value::Null });
@@ -1278,7 +1273,7 @@ mod auto_effort_tests {
     use mixdog_ai::effort::EffortAuto;
 
     #[test]
-    fn explicit_effort_auto_survives_session_header_save_and_load_and_strips_legacy() {
+    fn session_header_save_and_load_disable_auto_effort_and_strip_legacy() {
         let mut header: Header = json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "autoEffort": true }).as_object().cloned().unwrap();
         for (label, state) in [("auto", EffortAuto::Auto), ("manual", EffortAuto::Manual)] {
             let mut update = Route::new();
@@ -1289,13 +1284,12 @@ mod auto_effort_tests {
 
             let change = route_fields(&header, &update);
             header = applied(&header, &change);
-            assert_eq!(EffortAuto::read_explicit(&header), Some(state), "saved header preserves {label}");
+            assert_eq!(EffortAuto::read_explicit(&header), Some(EffortAuto::Manual), "saved header resolves {label} as manual");
             assert!(header.get("autoEffort").is_none(), "writing effortAuto clears legacy autoEffort");
 
-            let loaded_off = super::super::new_route::record_route(&header, false).expect("record_route");
-            let loaded_on = super::super::new_route::record_route(&header, true).expect("record_route");
-            assert_eq!(EffortAuto::read_explicit(&loaded_off), Some(state), "loaded record_route (switch off) preserves {label}");
-            assert_eq!(EffortAuto::read_explicit(&loaded_on), Some(state), "loaded record_route (switch on) preserves {label}");
+            let loaded = super::super::new_route::record_route(&header).expect("record_route");
+            assert_eq!(EffortAuto::read_explicit(&loaded), Some(EffortAuto::Manual));
+            assert_eq!(loaded["effort"], "high");
         }
     }
 }

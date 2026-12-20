@@ -4216,34 +4216,23 @@ async fn an_effort_change_between_two_turns_keeps_every_byte_the_earlier_request
     }
 }
 
-/// Resolves only when the test releases it, and says when it was entered.
-struct GatedJudge {
-    entered: std::sync::atomic::AtomicBool,
-    gate: tokio::sync::Notify,
-}
+#[derive(Default)]
+struct CountingJudge(std::sync::atomic::AtomicUsize);
 #[async_trait]
-impl mixdog_agent::step_effort::StepEffortJudge for GatedJudge {
-    async fn judge(&self, input: mixdog_agent::step_effort::StepInput) -> Option<mixdog_agent::step_effort::StepResult> {
-        assert_eq!(input.request, "do it");
-        assert_eq!(input.step, 1);
-        assert_eq!(input.calls[0].name, "echo");
-        assert!(input.calls[0].result.starts_with("echo:"));
-        self.entered.store(true, Ordering::SeqCst);
-        self.gate.notified().await;
+impl mixdog_agent::step_effort::StepEffortJudge for CountingJudge {
+    async fn judge(&self, _: mixdog_agent::step_effort::StepInput) -> Option<mixdog_agent::step_effort::StepResult> {
+        self.0.fetch_add(1, Ordering::SeqCst);
         Some(mixdog_agent::step_effort::StepResult { level: None, effort: Some("high".into()) })
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_next_request_waits_for_the_step_judgment_and_carries_it() {
+#[tokio::test]
+async fn step_effort_after_a_tool_batch_neither_waits_for_nor_consults_the_judge() {
     use mixdog_agent::effort::EffortMode;
     use mixdog_agent::effort::EffortRoute;
     use mixdog_agent::effort::EffortSnapshot;
     use mixdog_agent::effort::EffortWiring;
-    let mut h =
-        Harness::new(vec![turn(vec![call("c1", "echo", json!({"i": 1})), done(StopReason::ToolUse)]), turn(vec![text("ok"), done(StopReason::EndTurn)])]);
-    let timer = Arc::new(HeldTimer::default());
-    h.waiter = Arc::new(RecordedWait(Mutex::default(), Some(timer.clone())));
+    let h = Harness::new(vec![turn(vec![call("c1", "echo", json!({"i": 1})), done(StopReason::ToolUse)]), turn(vec![text("ok"), done(StopReason::EndTurn)])]);
     let adapter = Arc::new(RecordingEffort { provider: h.provider.clone(), seen: Mutex::new(Vec::new()) });
     let seed = EffortSnapshot {
         provider: "openai".into(),
@@ -4266,77 +4255,19 @@ async fn the_next_request_waits_for_the_step_judgment_and_carries_it() {
         adapter: adapter.clone(),
     });
     cfg.step_auto_effort = Some(mixdog_agent::step_effort::StepAutoEffort { request: "do it".into(), base: "low".into() });
-    let judge = Arc::new(GatedJudge { entered: Default::default(), gate: tokio::sync::Notify::new() });
+    let judge = Arc::new(CountingJudge::default());
     let mut run = h.run(cfg, vec![Echo::tool()], vec![AgentMessage::user("do it")]);
     run.set_step_judge(judge.clone());
-    let task = tokio::spawn(run.run());
-    mixdog_rt::time::timeout(Duration::from_secs(30), timer.waiting.notified()).await.expect("the next request waits out the step grace");
-    // The judge is held and the grace has not passed: the second request must not have been sent.
-    assert_eq!(h.provider.requests().len(), 1);
-    // The judgment resolves inside the grace, whose time never passes.
-    judge.gate.notify_one();
-    let output = mixdog_rt::time::timeout(Duration::from_secs(30), task).await.expect("the run ends once judged").unwrap().expect("run");
+    let output = run.run().await.expect("run");
+    assert_eq!(judge.0.load(Ordering::SeqCst), 0);
+    assert!(h.waiter.0.lock().unwrap().is_empty());
     assert_eq!(h.provider.requests().len(), 2);
-    let seen = adapter.seen.lock().unwrap().clone();
-    assert!(seen[0].as_ref().is_some_and(|p| p.updates.is_empty()), "the first request has nothing to update");
-    let second = seen[1].as_ref().expect("the judged effort is on the very next request");
-    assert_eq!(second.updates.iter().collect::<Vec<_>>(), [(&2, &"high".to_owned())]);
-    assert_eq!(output.transcript[2].effort.as_ref().map(|s| s.effort.as_str()), Some("high"));
+    let seen = adapter.seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    assert!(seen.iter().all(|p| p.as_ref().is_some_and(|p| p.initial_effort == "low" && p.updates.is_empty())));
+    assert!(output.transcript[2].effort.is_none());
 }
 
-/// Never answers.
-struct SilentJudge;
-#[async_trait]
-impl mixdog_agent::step_effort::StepEffortJudge for SilentJudge {
-    async fn judge(&self, _input: mixdog_agent::step_effort::StepInput) -> Option<mixdog_agent::step_effort::StepResult> {
-        std::future::pending().await
-    }
-}
-
-#[tokio::test]
-async fn a_step_judge_that_never_answers_holds_the_next_request_for_the_grace_only() {
-    use mixdog_agent::effort::EffortMode;
-    use mixdog_agent::effort::EffortRoute;
-    use mixdog_agent::effort::EffortSnapshot;
-    use mixdog_agent::effort::EffortWiring;
-    let mut h =
-        Harness::new(vec![turn(vec![call("c1", "echo", json!({"i": 1})), done(StopReason::ToolUse)]), turn(vec![text("ok"), done(StopReason::EndTurn)])]);
-    let timer = Arc::new(HeldTimer::default());
-    h.waiter = Arc::new(RecordedWait(Mutex::default(), Some(timer.clone())));
-    let adapter = Arc::new(RecordingEffort { provider: h.provider.clone(), seen: Mutex::new(Vec::new()) });
-    let seed = EffortSnapshot {
-        provider: "openai".into(),
-        model: "gpt-6-1".into(),
-        mode: EffortMode::Responses,
-        initial_effort: "low".into(),
-        effort: "low".into(),
-        judged: false,
-    };
-    let mut cfg = config();
-    cfg.effort = Some(EffortWiring {
-        route: EffortRoute {
-            provider: "openai".into(),
-            model: "gpt-6.1".into(),
-            mode: Some(EffortMode::Responses),
-            allowed: ["low", "high"].map(String::from).to_vec(),
-            seed: Some(seed),
-            wire: Arc::new(|e| Some(e.to_owned())),
-        },
-        adapter: adapter.clone(),
-    });
-    cfg.step_auto_effort = Some(mixdog_agent::step_effort::StepAutoEffort { request: "do it".into(), base: "low".into() });
-    let mut run = h.run(cfg, vec![Echo::tool()], vec![AgentMessage::user("do it")]);
-    run.set_step_judge(Arc::new(SilentJudge));
-    let task = tokio::spawn(run.run());
-    mixdog_rt::time::timeout(Duration::from_secs(30), timer.waiting.notified()).await.expect("the next request waits out the step grace");
-    assert_eq!(*h.waiter.0.lock().unwrap(), [mixdog_agent::step_effort::STEP_EFFORT_GRACE]);
-    assert_eq!(h.provider.requests().len(), 1, "held while the grace has not passed");
-    // The grace passes; the judge still has not answered.
-    timer.elapse.notify_one();
-    let output = mixdog_rt::time::timeout(Duration::from_secs(30), task).await.expect("the request goes out once the grace has passed").unwrap().expect("run");
-    assert_eq!(h.provider.requests().len(), 2);
-    assert!(output.transcript[2].effort.is_none(), "an unanswered step stays at the effort in force");
-}
 struct Artifacts(Mutex<Vec<String>>);
 #[async_trait]
 impl mixdog_agent::offload::ArtifactStore for Artifacts {

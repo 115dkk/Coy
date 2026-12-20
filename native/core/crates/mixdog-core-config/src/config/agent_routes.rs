@@ -35,8 +35,7 @@ pub fn route_of(agent: &Map<String, Value>, candidate: &Value) -> Option<Value> 
     let effective = crate::workflow::presets::effective(agent);
     let mut route = crate::workflow::presets::route_of_candidate(&effective.config, candidate).ok().flatten()?;
     if let Some(map) = route.as_object_mut() {
-        let legacy_switch_on = mixdog_ai::service::admin_route::config_default_auto_effort(agent);
-        crate::workflow::presets::resolve_route_map_effort_auto(map, legacy_switch_on);
+        crate::workflow::presets::resolve_route_map_effort_auto(map);
     }
     Some(route)
 }

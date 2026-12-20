@@ -80,7 +80,7 @@ fn a_fresh_turn_at_saved_effort_supersedes_the_previous_turns_stamp() {
 }
 
 #[tokio::test]
-async fn the_first_outbound_request_uses_judged_effort_without_changing_the_saved_route() {
+async fn turn_judge_cannot_override_the_saved_effort_even_with_an_env_override() {
     use super::super::super::auto_effort::{ConfigAutoEffort, EffortConfiguration, EffortDiagnostics, JudgeAnswer, TurnAutoEffort, TurnJudge, TurnJudgeInput};
     struct JudgeRoute;
     #[async_trait]
@@ -106,9 +106,8 @@ async fn the_first_outbound_request_uses_judged_effort_without_changing_the_save
     }
     #[async_trait]
     impl TurnJudge for JudgeRoute {
-        async fn judge(&self, input: TurnJudgeInput) -> JudgeAnswer {
-            assert_eq!(input.request, "hard problem");
-            JudgeAnswer::Probs { probs: vec![0.0, 0.0, 1.0, 0.0], ms: 0 }
+        async fn judge(&self, _: TurnJudgeInput) -> JudgeAnswer {
+            panic!("a saved Auto flag must not invoke the judge")
         }
     }
     impl EffortDiagnostics for JudgeRoute {
@@ -175,7 +174,7 @@ async fn the_first_outbound_request_uses_judged_effort_without_changing_the_save
         .unwrap();
     handle.request(request("turn/start", json!({ "threadId": id, "opId": "op-1", "input": { "prompt": "hard problem" } }), "op-1")).await.unwrap();
     eventually_on_awaiting(|| "the turn's usage record".to_owned(), &[&ledger.1], || (!lock(&ledger.0).is_empty()).then_some(())).await;
-    assert_eq!(lock(&provider.requests)[0].options.effort.as_deref(), Some("high"));
+    assert_eq!(lock(&provider.requests)[0].options.effort.as_deref(), Some("low"));
     assert_eq!(handle.live_header().header()["effort"], "low");
 }
 

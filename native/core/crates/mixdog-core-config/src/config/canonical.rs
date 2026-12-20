@@ -5,48 +5,36 @@
 //!
 //! [`read_file`]: super::read_file
 
-use mixdog_ai::effort::EffortAuto;
-use mixdog_ai::service::admin_route::config_default_auto_effort;
-use serde_json::Map;
+use mixdog_agent::agent_tool::flow::preset::disable_auto_effort;
 use serde_json::Value;
 
 use super::Doc;
 
-fn convert_route_with_fallbacks(route: &mut Map<String, Value>, legacy_switch_on: bool) {
-    EffortAuto::convert_on_load(route, legacy_switch_on);
-    if let Some(fallbacks) = route.get_mut("fallbacks").and_then(Value::as_array_mut) {
-        for entry in fallbacks.iter_mut().filter_map(Value::as_object_mut) {
-            EffortAuto::convert_on_load(entry, legacy_switch_on);
-        }
-    }
-}
-
-/// Load normalization for stored routes in `agent` (`modelSettings`, `presets`, `agents`,
-/// `workflowRoutes`, `maintenance`): converts legacy `autoEffort` to `effortAuto` and drops
-/// `autoEffort`, while leaving routes without either flag unflagged so they keep following the
-/// master switch.
+/// Normalize both versions of the retired Auto flag before any config consumer sees them.
 pub(super) fn convert_stored_routes(agent: &mut Doc) {
-    let legacy_switch_on = config_default_auto_effort(agent);
+    if agent.get("modules").and_then(|m| m.get("autoEffort")).is_some() {
+        crate::tool_modules::edit::set_module_enabled(agent, "autoEffort", false);
+    }
     if let Some(settings) = agent.get_mut("modelSettings").and_then(Value::as_object_mut) {
         for map in settings.values_mut().filter_map(Value::as_object_mut) {
-            EffortAuto::convert_on_load(map, legacy_switch_on);
+            disable_auto_effort(map);
         }
     }
     if let Some(presets) = agent.get_mut("presets").and_then(Value::as_array_mut) {
         for map in presets.iter_mut().filter_map(Value::as_object_mut) {
-            convert_route_with_fallbacks(map, legacy_switch_on);
+            disable_auto_effort(map);
         }
     }
     for key in ["agents", "workflowRoutes"] {
         if let Some(routes) = agent.get_mut(key).and_then(Value::as_object_mut) {
             for map in routes.values_mut().filter_map(Value::as_object_mut) {
-                convert_route_with_fallbacks(map, legacy_switch_on);
+                disable_auto_effort(map);
             }
         }
     }
     if let Some(maint) = agent.get_mut("maintenance").and_then(Value::as_object_mut) {
         for map in maint.values_mut().filter_map(Value::as_object_mut) {
-            EffortAuto::convert_on_load(map, legacy_switch_on);
+            disable_auto_effort(map);
         }
     }
 }
@@ -54,7 +42,6 @@ pub(super) fn convert_stored_routes(agent: &mut Doc) {
 /// The document a read or a save settles on.
 pub(super) fn canonicalize(mut next: Doc) -> Doc {
     super::desktop_separation::preserve_retention(&mut next);
-    let pre_v3 = super::separation::needs_separation(&next);
     let had_agent = next.get("agent").is_some_and(Value::is_object);
     let mut agent = next.get("agent").and_then(Value::as_object).cloned().unwrap_or_default();
 
@@ -101,9 +88,7 @@ pub(super) fn canonicalize(mut next: Doc) -> Doc {
     next.shift_remove("search");
     next.shift_remove("capabilities");
     if had_agent || !agent.is_empty() {
-        if !pre_v3 {
-            convert_stored_routes(&mut agent);
-        }
+        convert_stored_routes(&mut agent);
         next.insert("agent".into(), Value::Object(agent));
     }
     next

@@ -429,30 +429,6 @@ pub(super) fn separate_defaults_in_config(root: &Doc, data_dir: &Path) -> Doc {
             next.insert("agent".into(), Value::Object(separated));
         }
     }
-    if from < 3.0 && !root.is_empty() {
-        // Prior to v3, Auto effort defaulted to on and the writer stripped `enabled: true`,
-        // so an existing pre-v3 config with no key means Auto on. Materialize it once.
-        let mut agent = config_object(next.get("agent"));
-        let raw_entry = agent.get("modules").and_then(|modules| modules.get("autoEffort"));
-        let is_bool_shorthand = raw_entry.is_some_and(Value::is_boolean);
-        let explicit = raw_entry.and_then(|entry| match entry {
-            Value::Object(map) => map.get("enabled").and_then(Value::as_bool),
-            Value::Bool(flag) => Some(*flag),
-            _ => None,
-        });
-        match explicit {
-            Some(flag) => {
-                if is_bool_shorthand {
-                    crate::tool_modules::edit::set_module_enabled(&mut agent, "autoEffort", flag);
-                    next.insert("agent".into(), Value::Object(agent));
-                }
-            }
-            None => {
-                crate::tool_modules::edit::set_module_enabled(&mut agent, "autoEffort", true);
-                next.insert("agent".into(), Value::Object(agent));
-            }
-        }
-    }
     next
 }
 

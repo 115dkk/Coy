@@ -670,10 +670,12 @@ impl Run {
         provider: Arc<dyn ProviderAdapter>,
         tools: ToolSet,
         tool_env: ToolEnv,
-        config: RunConfig,
+        mut config: RunConfig,
         messages: Vec<AgentMessage>,
         carry: RunCarry,
     ) -> Self {
+        // ADR 0012: even a host supplying a step judge cannot override the route effort.
+        config.step_auto_effort = None;
         let model = config.model.clone();
         let retry = RetryStates::new(&model);
         let provider_state = config.options.provider_state.clone();

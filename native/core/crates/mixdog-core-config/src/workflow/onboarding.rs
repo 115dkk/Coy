@@ -1,4 +1,3 @@
-use mixdog_ai::service::admin_route::normalize_requested_workflow_route;
 use mixdog_ai::service::admin_route::upsert_workflow_preset;
 use mixdog_ai::service::admin_route::workflow_preset_id;
 use mixdog_ai::service::routes::WEB_SEARCH_DEFAULT_MODEL;
@@ -28,6 +27,14 @@ const STARTER_GUIDE_STEPS: [&str; 5] = ["provider", "project", "workflow", "exte
 const WORKFLOW_ROUTE_SLOTS: [&str; 3] = ["lead", "agent", "memory"];
 /// `FIXED_AGENT_SLOTS` ids.
 const FIXED_AGENT_IDS: [&str; 2] = ["maintainer", "explore"];
+
+fn requested_route(route: &Value, fallback: &Value) -> Result<Option<Value>, String> {
+    let mut normalized = mixdog_ai::service::admin_route::normalize_requested_workflow_route(route, fallback, true)?;
+    if let Some(Value::Object(map)) = &mut normalized {
+        mixdog_agent::agent_tool::flow::preset::disable_auto_effort(map);
+    }
+    Ok(normalized)
+}
 
 /// `storedStarterGuide(value)`: the stored copy read tolerantly, `Null` when there is none.
 fn stored_starter_guide(value: Option<&Value>) -> Value {
@@ -150,7 +157,7 @@ impl Draft {
     /// `payload.defaultRoute`: a sent route that normalizes becomes the Lead.
     fn apply_default_route(&mut self, payload: &Value, main: &Value) -> Result<(), String> {
         if has_own(payload, "defaultRoute")
-            && let Some(route) = normalize_requested_workflow_route(&payload["defaultRoute"], main, true)?
+            && let Some(route) = requested_route(&payload["defaultRoute"], main)?
         {
             self.choose_lead(route)?;
         }
@@ -164,7 +171,7 @@ impl Draft {
             if !has_own(&slots, slot) {
                 continue;
             }
-            let route = normalize_requested_workflow_route(&slots[slot], empty, true)?;
+            let route = requested_route(&slots[slot], empty)?;
             match slot {
                 "lead" => {
                     if let Some(route) = route {
@@ -189,7 +196,7 @@ impl Draft {
         }
         for id in configurable {
             if has_own(sent, &id) {
-                let route = normalize_requested_workflow_route(&sent[id.as_str()], empty, true)?;
+                let route = requested_route(&sent[id.as_str()], empty)?;
                 self.set_agent(&id, route);
             }
         }
@@ -257,7 +264,7 @@ mod auto_effort_tests {
     use super::*;
 
     #[test]
-    fn default_route_explicit_effort_overrides_main_auto_effort_and_lead_selection_forwards_auto() {
+    fn default_route_keeps_explicit_effort_and_lead_selection_disables_auto() {
         let main = json!({ "provider": "openai", "model": "gpt-5", "effort": "medium", "effortAuto": true });
         let payload = json!({ "defaultRoute": { "provider": "openai", "model": "gpt-5", "effort": "low" } });
         let done = completed(&Doc::new(), &payload, &main, &[], "2026-01-01T00:00:00Z").unwrap();
@@ -268,6 +275,6 @@ mod auto_effort_tests {
         let auto_payload = json!({ "defaultRoute": { "provider": "openai", "model": "gpt-5", "effort": "high", "effortAuto": true } });
         let done_auto = completed(&Doc::new(), &auto_payload, &main, &[], "2026-01-01T00:00:00Z").unwrap();
         let auto_lead = done_auto.lead.expect("auto lead");
-        assert_eq!(lead_selection(&auto_lead)["effortAuto"], json!(true));
+        assert_eq!(lead_selection(&auto_lead)["effortAuto"], json!(false));
     }
 }

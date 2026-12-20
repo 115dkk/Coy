@@ -48,6 +48,7 @@ pub(crate) fn normalize_maintenance_routes(raw: &Map<String, Value>) -> Map<Stri
             kept.insert("fast".into(), Value::Bool(true));
         }
         mixdog_ai::effort::EffortAuto::carry_field_map(route, &mut kept);
+        mixdog_agent::agent_tool::flow::preset::disable_auto_effort(&mut kept);
         out.insert(slot.clone(), Value::Object(kept));
     }
     out
@@ -97,6 +98,7 @@ pub(crate) fn normalize_preset(preset: &Value) -> Option<Value> {
     if let Some(fallbacks) = map.get("fallbacks").filter(|fallbacks| fallbacks.as_array().is_some_and(|list| !list.is_empty())) {
         out.insert("fallbacks".into(), fallbacks.clone());
     }
+    mixdog_agent::agent_tool::flow::preset::disable_auto_effort(&mut out);
     Some(Value::Object(out))
 }
 
@@ -234,13 +236,13 @@ mod tests {
             Value::Object(kept),
             json!({
                 "webhook": { "provider": "openai", "model": "gpt-x", "effort": "high", "fast": true, "effortAuto": false },
-                "plain": { "provider": "anthropic", "model": "m", "effortAuto": true },
+                "plain": { "provider": "anthropic", "model": "m", "effortAuto": false },
             })
         );
     }
 
     #[test]
-    fn explicit_effort_auto_survives_preset_storage_and_default_presets_follow_switch() {
+    fn stored_and_default_presets_resolve_to_manual() {
         let route = json!({ "provider": "openai", "model": "gpt-5", "effortAuto": true });
         let mut config = Obj::new();
         mixdog_ai::service::admin_route::persist_lead_route(&mut config, &route).unwrap();
@@ -249,10 +251,10 @@ mod tests {
         agent.insert("maintenance".into(), json!({ "webhook": { "provider": "openai", "model": "gpt-5", "effortAuto": true } }));
 
         let stored = crate::config::patch::stored_form(&agent);
-        assert_eq!(stored["presets"][0]["effortAuto"], json!(true), "Lead preset keeps explicit effortAuto: true");
-        assert_eq!(effective_presets(&agent)[0]["effortAuto"], json!(true), "effective Lead preset keeps explicit effortAuto: true");
+        assert_eq!(stored["presets"][0]["effortAuto"], json!(false));
+        assert_eq!(effective_presets(&agent)[0]["effortAuto"], json!(false));
         let maint = normalize_maintenance_routes(agent["maintenance"].as_object().unwrap());
-        assert_eq!(maint["webhook"]["effortAuto"], json!(true), "maintenance slot keeps explicit effortAuto: true");
+        assert_eq!(maint["webhook"]["effortAuto"], json!(false));
 
         // Shipped default presets always start at Manual regardless of the feature switch.
         let on_agent: Doc = serde_json::from_value(json!({ "modules": { "autoEffort": { "enabled": true } } })).unwrap();
@@ -351,13 +353,11 @@ pub fn effective_presets(agent: &Doc) -> Vec<Value> {
 pub(crate) fn effective(agent: &Doc) -> Effective {
     effective_keeping(agent, &[])
 }
-pub(crate) fn resolve_route_map_effort_auto(map: &mut Map<String, Value>, legacy_switch_on: bool) {
-    mixdog_ai::effort::EffortAuto::resolve(map, legacy_switch_on).write_to(map);
+pub(crate) fn resolve_route_map_effort_auto(map: &mut Map<String, Value>) {
+    mixdog_ai::effort::EffortAuto::Manual.write_to(map);
     if let Some(fallbacks) = map.get_mut("fallbacks").and_then(Value::as_array_mut) {
-        for entry in fallbacks {
-            if let Some(entry_map) = entry.as_object_mut() {
-                mixdog_ai::effort::EffortAuto::resolve(entry_map, legacy_switch_on).write_to(entry_map);
-            }
+        for entry in fallbacks.iter_mut().filter_map(Value::as_object_mut) {
+            mixdog_ai::effort::EffortAuto::Manual.write_to(entry);
         }
     }
 }
@@ -366,21 +366,15 @@ pub(crate) fn resolve_route_map_effort_auto(map: &mut Map<String, Value>, legacy
 /// runtime adopts the config it just saved without a reload, so those still hold what the
 /// loader's `normalizePreset` drops (a context window, a non-string parameter).
 pub(crate) fn effective_keeping(agent: &Doc, written: &[String]) -> Effective {
-    let legacy_switch_on = mixdog_ai::service::admin_route::config_default_auto_effort(agent);
     let stored = crate::config::patch::stored_form(agent);
     let default = stored.get("default").cloned().unwrap_or(Value::Null);
     let normalized = |preset: &Value| {
         let id = first_text(preset, &["id", "name"]);
-        if written.contains(&id) {
-            Some(preset.clone())
-        } else {
-            normalize_preset(preset).map(|mut p| {
-                if let Some(map) = p.as_object_mut() {
-                    resolve_route_map_effort_auto(map, legacy_switch_on);
-                }
-                p
-            })
+        let mut normalized = if written.contains(&id) { preset.clone() } else { normalize_preset(preset)? };
+        if let Some(map) = normalized.as_object_mut() {
+            resolve_route_map_effort_auto(map);
         }
+        Some(normalized)
     };
     let mut presets: Vec<Value> = agent
         .get("presets")
@@ -398,7 +392,7 @@ pub(crate) fn effective_keeping(agent: &Doc, written: &[String]) -> Effective {
     let mut agents = stored.get("agents").and_then(Value::as_object).cloned().unwrap_or_default();
     for route in agents.values_mut() {
         if let Some(map) = route.as_object_mut() {
-            resolve_route_map_effort_auto(map, legacy_switch_on);
+            resolve_route_map_effort_auto(map);
         }
     }
     let onboarding = agent.get("onboarding").and_then(Value::as_object).cloned().unwrap_or_default();
@@ -431,7 +425,7 @@ mod auto_effort_tests {
     use mixdog_ai::effort::EffortAuto;
 
     #[test]
-    fn effort_auto_states_survive_preset_storage() {
+    fn effort_auto_is_off_on_presets_fallbacks_and_maintenance_routes() {
         for (label, state) in [("auto", EffortAuto::Auto), ("manual", EffortAuto::Manual)] {
             let mut raw = json!({
                 "id": format!("p-{label}"),
@@ -445,19 +439,23 @@ mod auto_effort_tests {
             state.write_to(raw["fallbacks"][0].as_object_mut().unwrap());
 
             let normalized = normalize_preset(&raw).expect("normalized preset");
-            assert_eq!(EffortAuto::read_explicit_value(&normalized), Some(state), "normalize_preset preserves {label}");
-            assert_eq!(EffortAuto::read_explicit_value(&normalized["fallbacks"][0]), Some(state), "preset fallback preserves {label}");
+            assert_eq!(EffortAuto::read_explicit_value(&normalized), Some(EffortAuto::Manual), "normalize_preset resolves {label} as manual");
+            assert_eq!(EffortAuto::read_explicit_value(&normalized["fallbacks"][0]), Some(EffortAuto::Manual), "preset fallback resolves {label} as manual");
 
             let mut doc = Obj::new();
             doc.insert("presets".into(), json!([raw]));
             let presets = effective_presets(&doc);
             let stored = presets.iter().find(|p| p["id"] == json!(format!("p-{label}"))).expect("effective preset");
-            assert_eq!(EffortAuto::read_explicit_value(stored), Some(state), "effective_presets preserves {label}");
+            assert_eq!(EffortAuto::read_explicit_value(stored), Some(EffortAuto::Manual), "effective_presets resolves {label} as manual");
 
             let mut maint = json!({ "webhook": { "provider": "openai", "model": "gpt-5", "effort": "low" } });
             state.write_to(maint["webhook"].as_object_mut().unwrap());
             let normalized_maint = normalize_maintenance_routes(maint.as_object().unwrap());
-            assert_eq!(EffortAuto::read_explicit_value(&normalized_maint["webhook"]), Some(state), "normalize_maintenance_routes preserves {label}");
+            assert_eq!(
+                EffortAuto::read_explicit_value(&normalized_maint["webhook"]),
+                Some(EffortAuto::Manual),
+                "normalize_maintenance_routes resolves {label} as manual"
+            );
         }
     }
 }

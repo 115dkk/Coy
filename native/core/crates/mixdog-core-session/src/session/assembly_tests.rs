@@ -39,23 +39,14 @@ impl MemoryModule for Memory {
     }
 }
 
-/// `autoEffortMode`: a set `MIXDOG_AUTO_EFFORT` wins (an unknown spelling is off), else the
-/// `autoEffort` module of the agent config.
 #[test]
-fn auto_effort_mode_follows_the_env_then_the_config() {
-    let no_env = |_: &str| None;
+fn auto_effort_mode_ignores_env_and_config() {
     let on = json!({ "modules": { "autoEffort": { "enabled": true } } }).as_object().cloned().unwrap();
-    let off = json!({ "modules": { "autoEffort": { "enabled": false } } }).as_object().cloned().unwrap();
-    let mode = super::auto_effort_mode::auto_effort_mode;
-    assert_eq!(mode(Some(" ON "), &off, &no_env), "on");
-    assert_eq!(mode(Some("observe"), &off, &no_env), "observe");
-    assert_eq!(mode(Some("sometimes"), &on, &no_env), "off");
-    assert_eq!(mode(Some(""), &off, &no_env), "off");
-    let supported = mixdog_services::tool_state::onnx_runtime_supported();
-    assert_eq!(mode(None, &Map::new(), &no_env), "off");
-    assert_eq!(mode(None, &on, &no_env), if supported { "on" } else { "off" });
-    let forced = |name: &str| (name == "MIXDOG_FEATURE_AUTO_EFFORT").then(|| "0".to_owned());
-    assert_eq!(mode(None, &on, &forced), "off");
+    for env in [None, Some(" ON "), Some("observe"), Some("off")] {
+        for config in [&on, &Map::new()] {
+            assert_eq!(super::auto_effort_mode::auto_effort_mode(env, config, &|_| Some("1".into())), "off");
+        }
+    }
 }
 
 /// Thread feeds take the core's wire limits (`ringBytes` 4 MiB, `maxSnapshotBytes` 3 MiB) and

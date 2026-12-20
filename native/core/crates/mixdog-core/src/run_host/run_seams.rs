@@ -285,21 +285,11 @@ impl ConfigSeams for ConfigRunSeams {
         // `webSearchRouteOrDefault(config.webSearchRoute)`; a saved route that does not normalize leaves the seeded default in place.
         let configured = self.config.get("webSearchRoute").unwrap_or(Value::Null);
         let web_search_route = mixdog_ai::service::routes::web_search_route_or_default(&[&configured]).ok();
-        let legacy_switch_on = mixdog_ai::service::admin_route::config_default_auto_effort(&self.config.agent());
-        let effort_auto = if own("model").is_none() && held("model").is_none() {
-            self.main_route
-                .as_ref()
-                .map(|main| mixdog_ai::effort::EffortAuto::resolve(&main(), legacy_switch_on))
-                .unwrap_or_else(|| mixdog_ai::effort::EffortAuto::resolve(header, legacy_switch_on))
-        } else {
-            let selected = header.get("pendingRoute").and_then(Value::as_object).unwrap_or(header);
-            mixdog_ai::effort::EffortAuto::resolve(selected, legacy_switch_on)
-        };
         ThreadRoute {
             auto_clear: Some(Value::Object(mixdog_agent::compact::settings::get_auto_clear(&self.config.agent(), provider))),
             system_shell: Some(serde_json::json!({ "command": command, "effective": effective, "source": source })),
             web_search_route,
-            effort_auto: Some(effort_auto.as_bool()),
+            effort_auto: Some(false),
             provider: route_provider,
             model: route_model,
             ..Default::default()

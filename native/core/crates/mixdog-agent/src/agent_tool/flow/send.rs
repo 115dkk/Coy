@@ -158,10 +158,8 @@ fn route_field_matches(key: &str, preset: &Value, target: &Value, config: &Obj) 
         }
         "model" | "effort" | "account" => clean(preset.get(key)) == clean(target.get(key)),
         "fast" => (preset.get("fast") == Some(&Value::Bool(true))) == (target.get("fast") == Some(&Value::Bool(true))),
-        "effortAuto" => {
-            let legacy_switch_on = mixdog_ai::service::admin_route::config_default_auto_effort(config);
-            mixdog_ai::effort::EffortAuto::resolve_value(preset, legacy_switch_on) == mixdog_ai::effort::EffortAuto::resolve_value(target, legacy_switch_on)
-        }
+        // Retired flags alone must not trigger a route change (ADR 0012).
+        "effortAuto" => true,
         "modelParameters" => normalized_params(preset) == normalized_params(target),
         "contextPercent" => {
             mixdog_ai::service::admin_route::clean_context_percent(preset.get("contextPercent"))
@@ -246,8 +244,8 @@ fn route_to_set(keys: &[&str], preset: &Value, clear_context_tokens: bool) -> Va
                 route.insert("fast".into(), Value::Bool(preset.get("fast") == Some(&Value::Bool(true))));
             }
             "effortAuto" => {
-                if let Some(mode) = mixdog_ai::effort::EffortAuto::read_explicit_value(preset) {
-                    mode.write_to(&mut route);
+                if mixdog_ai::effort::EffortAuto::read_explicit_value(preset).is_some() {
+                    mixdog_ai::effort::EffortAuto::Manual.write_to(&mut route);
                 }
             }
             other => {
@@ -284,7 +282,7 @@ fn send_job_meta(session: &Value, id: &str, tag: Option<String>, reused: bool, r
         reused,
         respawned: false,
         resumed,
-        effort_auto: mixdog_ai::effort::EffortAuto::read_explicit_value(session),
+        effort_auto: mixdog_ai::effort::EffortAuto::read_explicit_value(session).map(|_| mixdog_ai::effort::EffortAuto::Manual),
         continues_task_id,
     }
 }
@@ -787,7 +785,7 @@ mod auto_effort_match_tests {
     use super::*;
 
     #[test]
-    fn route_field_matches_resolves_legacy_auto_effort_against_config_switch() {
+    fn route_field_matches_ignores_retired_auto_effort_flags() {
         let off = json!({ "modules": { "autoEffort": { "enabled": false } } }).as_object().cloned().unwrap();
         let on = json!({ "modules": { "autoEffort": { "enabled": true } } }).as_object().cloned().unwrap();
         let absent = json!({ "provider": "openai", "model": "gpt-5" });
@@ -795,11 +793,11 @@ mod auto_effort_match_tests {
         let explicit_true = json!({ "provider": "openai", "model": "gpt-5", "effortAuto": true });
         let explicit_false = json!({ "provider": "openai", "model": "gpt-5", "effortAuto": false });
 
-        assert!(!route_field_matches("effortAuto", &explicit_true, &absent, &off));
-        assert!(route_field_matches("effortAuto", &explicit_false, &absent, &off));
-        assert!(route_field_matches("effortAuto", &explicit_false, &legacy_true, &off), "legacy autoEffort: true resolves to false when switch is off");
-        assert!(route_field_matches("effortAuto", &explicit_true, &absent, &on), "absent effortAuto follows switch when switch is on");
-        assert!(route_field_matches("effortAuto", &explicit_true, &legacy_true, &on), "legacy autoEffort: true resolves to true when switch is on");
-        assert!(!route_field_matches("effortAuto", &explicit_false, &absent, &on));
+        for config in [&on, &off] {
+            for target in [&absent, &legacy_true, &explicit_true, &explicit_false] {
+                assert!(route_field_matches("effortAuto", &explicit_false, target, config));
+                assert!(route_field_matches("effortAuto", &explicit_true, target, config));
+            }
+        }
     }
 }
