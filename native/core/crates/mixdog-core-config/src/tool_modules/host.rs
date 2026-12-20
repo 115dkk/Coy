@@ -141,13 +141,13 @@ impl ToolModulesHost for ServicesToolModulesHost {
                     },
                     |embedder| embedder.info(),
                 ),
-                mixdog_scm::git_launch::git_on_path(None),
+                Some(mixdog_scm::git_launch::git_on_path(None)),
             )
         });
-        // A full or stopped lane reads as nothing installed; the next tick reads again.
+        // A full or stopped lane reads as nothing installed and Git as unchecked; the next tick reads again.
         let (embedding_info, git_available) = match read {
-            Ok(job) => job.await.unwrap_or((Value::Null, false)),
-            Err(_) => (Value::Null, false),
+            Ok(job) => job.await.unwrap_or((Value::Null, None)),
+            Err(_) => (Value::Null, None),
         };
         External {
             embedding_info,

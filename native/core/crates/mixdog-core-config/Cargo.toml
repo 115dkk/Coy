@@ -29,6 +29,7 @@ mixdog-scm = { workspace = true }
 mixdog-secrets = { workspace = true }
 mixdog-services = { workspace = true }
 mixdog-statefile = { workspace = true }
+# Session classes for harness.json classDisabledTools and the auto-mode tool policy.
 mixdog-tools = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -179,6 +179,12 @@ fn fast_is_saved_only_for_a_model_that_can_run_it_and_default_choices_are_not_sa
 #[test]
 fn route_and_workflow_resolution_ignore_old_flags_switches_and_overrides() {
     let known = |_: &str, _: &Obj| true;
+    let saved = obj(json!({
+        "modules": { "autoEffort": { "enabled": true } },
+        "modelSettings": { "openai/gpt-5": { "effort": "high" } }
+    }));
+    let route = resolve_route(&saved, &obj(json!({ "provider": "openai", "model": "gpt-5" })), &known).unwrap();
+    assert_eq!((&route["effort"], &route["effortAuto"]), (&json!("high"), &json!(false)));
     for enabled in [true, false] {
         let config = obj(json!({ "modules": { "autoEffort": { "enabled": enabled } } }));
         for env in [None, Some("1"), Some("off")] {

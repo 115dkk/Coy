@@ -56,6 +56,7 @@ fn failure_text(failure: SummaryFailure) -> String {
     match failure {
         SummaryFailure::Overflow(text) | SummaryFailure::NextRoute(text) | SummaryFailure::Failed(text) => text,
         SummaryFailure::Aborted => TIMED_OUT.into(),
+        SummaryFailure::NotSent => "summary request was refused before it was sent".into(),
     }
 }
 
@@ -99,6 +100,7 @@ mod tests {
                     provider_name: "p".into(),
                     model: "m".into(),
                     context_window: 1,
+                    model_window: 1,
                     calibration: 1.0,
                     fast: true,
                     effort: self.1.map(str::to_owned),

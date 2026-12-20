@@ -4346,7 +4346,6 @@ dependencies = [
  "mixdog-browser-engine",
  "mixdog-core-api",
  "mixdog-core-base",
- "mixdog-exthost",
  "mixdog-fsio",
  "mixdog-graph-host",
  "mixdog-image-egress",
@@ -4357,7 +4356,6 @@ dependencies = [
  "mixdog-rt",
  "mixdog-scm",
  "mixdog-secrets",
- "mixdog-services",
  "mixdog-spawn",
  "mixdog-store",
  "mixdog-testkit",
@@ -4583,7 +4581,6 @@ dependencies = [
  "mixdog-app-protocol",
  "mixdog-app-server",
  "mixdog-app-server-client",
- "mixdog-app-server-daemon",
  "mixdog-app-server-transport",
  "mixdog-browser-engine",
  "mixdog-browser-policy",
@@ -4750,7 +4747,7 @@ dependencies = [
 
 [[package]]
 name = "mixdog-cli"
-version = "1.5.7"
+version = "1.5.8"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5105,7 +5102,6 @@ dependencies = [
  "mixdog-core-api",
  "mixdog-core-base",
  "mixdog-core-config",
- "mixdog-core-domains",
  "mixdog-core-ports",
  "mixdog-exthost",
  "mixdog-fsio",
@@ -5844,7 +5840,7 @@ dependencies = [
 
 [[package]]
 name = "mixdog-entry"
-version = "1.5.7"
+version = "1.5.8"
 dependencies = [
  "fancy-regex",
  "flate2",
@@ -6985,8 +6981,6 @@ dependencies = [
  "mixdog-browser-engine",
  "mixdog-core-api",
  "mixdog-core-base",
- "mixdog-core-config",
- "mixdog-core-domains",
  "mixdog-exthost",
  "mixdog-fsio",
  "mixdog-graph",
@@ -6995,13 +6989,11 @@ dependencies = [
  "mixdog-imaging",
  "mixdog-js",
  "mixdog-mcp",
- "mixdog-migrate",
  "mixdog-protocol",
  "mixdog-remote",
  "mixdog-rt",
  "mixdog-scm",
  "mixdog-secrets",
- "mixdog-services",
  "mixdog-spawn",
  "mixdog-statefile",
  "mixdog-store",
