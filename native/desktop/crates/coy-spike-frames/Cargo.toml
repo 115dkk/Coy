@@ -1,0 +1,19 @@
+[package]
+name = "coy-spike-frames"
+description = "ADR 0001 spike S2: frames from another process over the frame channel, shown as a GPUI image, with input forwarded back and the timings reported."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "coy-spike-frames"
+path = "src/main.rs"
+
+[dependencies]
+gpui-kit.workspace = true
+log.workspace = true
+coy-frame-channel = { path = "../coy-frame-channel" }
+# The same majors GPUI 0.3 uses for RenderImage (image::Frame in a SmallVec).
+image = { version = "0.25", default-features = false }
+smallvec = "1"

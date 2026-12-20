@@ -120,13 +120,15 @@ for (const [label, workflow] of Object.entries({ 'ci.yml': gate, 'release.yml': 
 }
 
 test('the release gates the exact build commit and only publishes after both jobs pass', () => {
-  const { gate: call, build, publish } = release.jobs;
+  const { gate: call, build, desktop, publish } = release.jobs;
   assert.equal(call.uses, './.github/workflows/ci.yml');
   assert.equal(call.with.ref, '${{ needs.plan.outputs.sha }}');
-  assert.equal(stepsOf(build).find((step) => step.uses?.startsWith('actions/checkout@')).with.ref, call.with.ref);
+  for (const job of [build, desktop]) {
+    assert.equal(stepsOf(job).find((step) => step.uses?.startsWith('actions/checkout@')).with.ref, call.with.ref);
+  }
   assert.equal(call.if, "needs.plan.outputs.publish == 'true'");
   assert.equal(publish.if, call.if);
-  assert.deepEqual(needsOf(publish).sort(), ['build', 'gate', 'plan']);
+  assert.deepEqual(needsOf(publish).sort(), ['build', 'desktop', 'gate', 'plan']);
 });
 
 test('cache pruning recognizes the cache writers in CI, release, and dependency audit', () => {
@@ -483,14 +485,19 @@ const selected = (paths, options) =>
     .sort();
 
 test('CI path filters select consumers of shared inputs and both sides of a rename', () => {
-  const lanes = ['computer', 'graph', 'packages', 'patch', 'runtime', 'rustfmt', 'secure_desktop', 'spawn'];
+  const lanes = ['computer', 'desktop', 'graph', 'packages', 'patch', 'runtime', 'rustfmt', 'secure_desktop', 'spawn'];
   assert.deepEqual(selected(['docs/note.md'], { full: true }), ['full', ...lanes].sort());
   assert.deepEqual(selected(['docs/note.md']), []);
   assert.deepEqual(selected(['.github/workflows/ci.yml']), lanes);
   assert.deepEqual(
     selected(['rust-toolchain.toml']),
-    lanes.filter((name) => !['packages', 'runtime'].includes(name))
+    lanes.filter((name) => !['desktop', 'packages', 'runtime'].includes(name))
   );
+  // The desktop workspace pins its own toolchain; its sources select its lane and nothing of the core's.
+  assert.deepEqual(selected(['native/desktop/crates/coy-spike-ime/src/main.rs']), ['desktop', 'runtime', 'rustfmt']);
+  // The desktop job checks the desktop crates notice, so the notice and its generator select it.
+  assert.ok(selected(['LICENSES/rust-crates-desktop-NOTICE.txt']).includes('desktop'));
+  assert.ok(selected(['scripts/rust-crates-notice.mjs']).includes('desktop'));
   const standalone = ['computer', 'graph', 'patch', 'secure_desktop', 'spawn'];
   assert.deepEqual(selected(['.github/actions/install-nextest/action.yml']), standalone);
   assert.deepEqual(selected(['native/.config/nextest-standalone.toml']), [...standalone, 'runtime'].sort());

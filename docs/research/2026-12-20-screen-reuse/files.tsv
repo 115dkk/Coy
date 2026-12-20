@@ -1,0 +1,1595 @@
+ActivityRail.tsx	shell: rail, tabs, panes, docks, overlays	v1	503	lucide-react
+AgentActivityPane.tsx	agents pane: bots + rooms	deferred	849	lucide-react
+AgentIslandRow.tsx	agents: sub-agent sessions + profiles	v1	141	
+AgentProfilePane.tsx	agents: sub-agent sessions + profiles	v1	633	lucide-react
+AgentRoomPanel.tsx	agents pane: bots + rooms	deferred	278	lucide-react
+AgentRoomsSection.tsx	agents pane: bots + rooms	deferred	331	lucide-react
+AgentSessionPanel.tsx	agents: sub-agent sessions + profiles	v1	102	lucide-react
+AgentTodoMark.tsx	transcript / conversation	v1	109	
+App.tsx	shell: rail, tabs, panes, docks, overlays	v1	58	
+AppUpdateBanner.tsx	app update banners (Electron updater, phone shell)	drop	309	
+ApprovalCard.tsx	approvals + questions	v1	1632	lucide-react
+BottomPanel.tsx	shell: rail, tabs, panes, docks, overlays	v1	354	
+BranchChip.tsx	SCM: source control, diff, PR, review	v1	183	lucide-react
+BrowserApprovalHost.tsx	browser pane	v1	493	lucide-react
+BrowserImportDialog.tsx	browser pane	v1	449	lucide-react
+BrowserLoadingPlaceholder.tsx	browser pane	v1	21	
+BrowserPagePrompts.tsx	browser pane	v1	360	
+BrowserPane.lazy.tsx	browser pane	v1	636	lucide-react
+BrowserTabStrip.tsx	browser pane	v1	182	lucide-react
+BrowserZoomPill.tsx	browser pane	v1	2	
+BtwCard.tsx	approvals + questions	v1	264	lucide-react
+CapabilityIcon.tsx	extensions, skills, MCP, connectors	v1	279	
+CommandSurface.tsx	context inspector + command surfaces (/context, /usage, /doctor)	v1	230	
+Composer.tsx	composer	v1	1266	
+ComposerAddMenu.tsx	composer	v1	389	lucide-react
+ComposerBanners.tsx	composer	v1	24	
+ComposerDock.tsx	composer	v1	324	
+ComposerFooter.tsx	composer	v1	332	
+ComposerGoalDialog.tsx	composer	v1	131	
+ComposerIsland.tsx	composer	v1	376	
+ComposerPalette.tsx	composer	v1	101	
+ComposerPastedTextDialog.tsx	composer	v1	79	
+ComposerQuotaCard.tsx	composer	v1	298	
+ComposerTray.tsx	composer	v1	67	
+ConnectionStatusBanner.tsx	shell: rail, tabs, panes, docks, overlays	v1	399	
+ContextBody.tsx	context inspector + command surfaces (/context, /usage, /doctor)	v1	530	
+ContextInspector.tsx	context inspector + command surfaces (/context, /usage, /doctor)	v1	514	lucide-react
+Conversation.tsx	transcript / conversation	v1	312	
+ConversationFindBar.tsx	transcript / conversation	v1	422	lucide-react
+DateRangePicker.tsx	usage + quota	v1	224	lucide-react
+DiffView.lazy.tsx	SCM: source control, diff, PR, review	v1	105	git-diff-view
+EditorPane.lazy.tsx	editor, explorer, document preview	v1	610	Monaco
+EditorTextViews.tsx	editor, explorer, document preview	v1	107	
+ErrorNotice.tsx	shell: rail, tabs, panes, docks, overlays	v1	489	lucide-react
+ExplorerTree.tsx	editor, explorer, document preview	v1	777	lucide-react
+ExtensionsView.tsx	extensions, skills, MCP, connectors	v1	78	lucide-react
+GitDiffPane.tsx	SCM: source control, diff, PR, review	v1	358	lucide-react
+HostFolderBrowser.tsx	projects	v1	120	lucide-react
+ImageRefusalActions.tsx	approvals + questions	v1	284	
+InitialSurface.tsx	onboarding + starter guide	v1	36	
+IslandGitSegment.tsx	SCM: source control, diff, PR, review	v1	217	lucide-react
+IslandPanelFoot.tsx	composer	v1	123	lucide-react
+IsolatedBrowserView.tsx	browser pane	v1	392	
+MarkdownAstBody.tsx	markdown rendering	v1	192	unified/remark/rehype
+MarkdownBody.tsx	markdown rendering	v1	7	
+MarkdownDocumentView.tsx	editor, explorer, document preview	v1	205	
+MarkdownLink.tsx	markdown rendering	v1	885	
+MarkdownResponse.tsx	markdown rendering	v1	196	
+MarkdownSourceFallback.tsx	markdown rendering	v1	287	
+MessageUndoBand.tsx	transcript / conversation	v1	193	lucide-react
+MessageUndoDialog.tsx	transcript / conversation	v1	380	lucide-react
+ModelRouteEditor.tsx	settings: model routing + providers	v1	287	
+MxIcon.tsx	shell: rail, tabs, panes, docks, overlays	v1	129	lucide-react
+OpenSelect.tsx	shell: rail, tabs, panes, docks, overlays	v1	468	
+PaneDockFileSurface.tsx	editor, explorer, document preview	v1	126	
+PaneSplitLayout.tsx	shell: rail, tabs, panes, docks, overlays	v1	210	
+PaneSurfaceGate.tsx	shell: rail, tabs, panes, docks, overlays	v1	709	
+PaneWorkspace.tsx	shell: rail, tabs, panes, docks, overlays	v1	529	
+ProgressSpinner.tsx	shell: rail, tabs, panes, docks, overlays	v1	70	lucide-react
+ProjectAddDialogHost.tsx	projects	v1	217	lucide-react
+ProjectEditorDialog.tsx	projects	v1	739	lucide-react
+ProjectListSection.tsx	projects	v1	181	lucide-react
+ProjectMemoryRows.tsx	projects	v1	289	
+ProjectRecoveryNotice.tsx	projects	v1	35	
+ProjectRecoveryPanel.tsx	projects	v1	228	
+ProjectRecoverySurface.tsx	projects	v1	236	
+ProjectsView.tsx	projects	v1	19	
+ProviderAccountPicker.tsx	settings: model routing + providers	v1	131	lucide-react
+ProviderAccountsList.tsx	settings: model routing + providers	v1	306	lucide-react
+PullRequestCreateForm.tsx	SCM: source control, diff, PR, review	v1	123	lucide-react
+PullRequestEditor.tsx	SCM: source control, diff, PR, review	v1	233	lucide-react
+PullRequestRow.tsx	SCM: source control, diff, PR, review	v1	119	lucide-react
+PullRequestsPane.tsx	SCM: source control, diff, PR, review	v1	355	lucide-react
+QuestionCard.tsx	approvals + questions	v1	365	
+QuotaTrend.tsx	usage + quota	v1	683	d3-shape
+QuotaUsageBody.tsx	usage + quota	v1	933	lucide-react
+RailPinIcon.tsx	usage + quota	v1	14	lucide-react
+RailUpdateSlot.tsx	app update banners (Electron updater, phone shell)	drop	141	lucide-react
+RemoteBrowserChrome.tsx	phone/remote client + relay pairing	drop	507	lucide-react
+RemoteBrowserPane.tsx	phone/remote client + relay pairing	drop	910	lucide-react
+RemoteClaimPrompt.tsx	phone/remote client + relay pairing	drop	97	
+RemoteConnectionBanner.tsx	phone/remote client + relay pairing	drop	142	
+RemotePcSwitcher.tsx	phone/remote client + relay pairing	drop	555	lucide-react
+RemoteScreenChrome.tsx	phone/remote client + relay pairing	drop	58	lucide-react
+RemoteScreenHost.tsx	phone/remote client + relay pairing	drop	200	lucide-react
+RemoteScreenPane.tsx	phone/remote client + relay pairing	drop	696	lucide-react
+RendererRecovery.tsx	shell: rail, tabs, panes, docks, overlays	v1	554	lucide-react
+ReplyQuoteBlocks.tsx	markdown rendering	v1	27	lucide-react
+ReplySelectionMenu.tsx	transcript / conversation	v1	227	lucide-react
+ReviewPane.tsx	SCM: source control, diff, PR, review	v1	615	lucide-react
+RouteChainEditor.tsx	settings: model routing + providers	v1	197	lucide-react
+RouteEditor.tsx	settings: model routing + providers	v1	497	
+RoutinesPane.tsx	routines, schedules, webhooks, workflows	v1	238	
+RowOverflowMenu.tsx	shell: rail, tabs, panes, docks, overlays	v1	393	lucide-react
+SchedulesView.tsx	routines, schedules, webhooks, workflows	v1	814	lucide-react
+ScmContextMenu.tsx	SCM: source control, diff, PR, review	v1	347	lucide-react
+ScmPathText.tsx	SCM: source control, diff, PR, review	v1	191	
+ScmStatusIcon.tsx	SCM: source control, diff, PR, review	v1	92	
+SearchPane.tsx	editor, explorer, document preview	v1	485	lucide-react,tanstack-virtual
+ServerPortsPanel.tsx	SSH remote servers	v1	374	lucide-react
+SessionDiffPane.tsx	SCM: source control, diff, PR, review	v1	395	lucide-react
+SessionDiffTurnView.tsx	SCM: source control, diff, PR, review	v1	296	lucide-react
+SessionGoalIsland.tsx	composer	v1	879	
+SessionRail.tsx	sessions sidebar + session rail	v1	241	
+SessionRailCard.tsx	sessions sidebar + session rail	v1	167	
+SessionSearchDialog.tsx	sessions sidebar + session rail	v1	255	lucide-react
+SessionTerminalTabs.tsx	terminal + shell jobs	v1	528	lucide-react
+SetiFileIcon.tsx	editor, explorer, document preview	v1	20	
+SharedEditorSurface.tsx	editor, explorer, document preview	v1	118	
+ShellJobOutputView.tsx	terminal + shell jobs	v1	445	lucide-react
+SidebarUsage.tsx	usage + quota	v1	591	lucide-react
+SidebarUsageMenu.tsx	usage + quota	v1	244	lucide-react
+SkillsView.tsx	extensions, skills, MCP, connectors	v1	43	lucide-react
+SourceControlCommitForm.tsx	SCM: source control, diff, PR, review	v1	105	
+SourceControlDock.tsx	SCM: source control, diff, PR, review	v1	618	
+SourceControlErrorNotice.tsx	SCM: source control, diff, PR, review	v1	150	
+SourceControlViewControls.tsx	SCM: source control, diff, PR, review	v1	99	lucide-react
+StarterGuide.tsx	onboarding + starter guide	v1	685	lucide-react
+StarterTour.tsx	onboarding + starter guide	v1	474	lucide-react
+StreamingMarkdownBody.tsx	markdown rendering	v1	217	
+StudioPanel.tsx	studio (media generation)	deferred	254	lucide-react
+StudioView.tsx	studio (media generation)	deferred	902	
+TerminalFindBar.tsx	terminal + shell jobs	v1	157	lucide-react
+TerminalKeyBar.tsx	terminal + shell jobs	v1	52	
+TerminalPane.tsx	terminal + shell jobs	v1	1327	xterm.js
+TooltipLayer.tsx	shell: rail, tabs, panes, docks, overlays	v1	287	
+TranscriptAssistantRow.tsx	transcript / conversation	v1	13	
+TranscriptList.tsx	transcript / conversation	v1	2224	
+TranscriptView.tsx	transcript / conversation	v1	6	
+TurnChangesCard.tsx	SCM: source control, diff, PR, review	v1	760	lucide-react
+TurnReview.tsx	SCM: source control, diff, PR, review	v1	181	
+UsagePeriodControls.tsx	usage + quota	v1	244	lucide-react
+UsageRequestLog.tsx	usage + quota	v1	372	
+UsageStatsSurface.tsx	usage + quota	v1	569	lucide-react
+UsageSurface.tsx	usage + quota	v1	64	
+UsageTrend.tsx	usage + quota	v1	243	
+UtilityDock.tsx	shell: rail, tabs, panes, docks, overlays	v1	338	
+VisualizeElements.tsx	visualize	v1	404	lucide-react
+VisualizeFeedback.tsx	visualize	v1	613	
+VisualizeFeedbackCards.tsx	visualize	v1	217	lucide-react
+VisualizeInline.tsx	visualize	v1	107	
+VisualizePane.tsx	visualize	v1	1158	lucide-react
+VisualizePanelExtras.tsx	visualize	v1	351	lucide-react
+VisualizeSource.tsx	visualize	v1	114	lucide-react
+VisualizeTweaks.tsx	visualize	v1	167	lucide-react
+WebhooksView.tsx	routines, schedules, webhooks, workflows	v1	805	lucide-react
+WorkbenchOverlays.tsx	shell: rail, tabs, panes, docks, overlays	v1	615	lucide-react
+WorkbenchProblems.tsx	editor, explorer, document preview	v1	395	lucide-react
+WorkflowsView.tsx	routines, schedules, webhooks, workflows	v1	304	lucide-react
+WorkspaceEmptyState.tsx	shell: rail, tabs, panes, docks, overlays	v1	79	
+WorkspaceTabStrip.tsx	shell: rail, tabs, panes, docks, overlays	v1	454	lucide-react
+WorktreeIslandSegment.tsx	SCM: source control, diff, PR, review	v1	628	lucide-react
+ZoomFrame.tsx	editor, explorer, document preview	v1	293	
+ZoomPill.tsx	editor, explorer, document preview	v1	204	lucide-react
+acp-agent-status.ts	settings: model routing + providers	v1	230	
+activity-rail-navigation.tsx	shell: rail, tabs, panes, docks, overlays	v1	165	lucide-react
+activity-verbs.ts	transcript / conversation	v1	215	
+agent-activity-groups.tsx	agents pane: bots + rooms	deferred	557	lucide-react
+agent-activity-model.ts	agents pane: bots + rooms	deferred	931	
+agent-always-allowed.tsx	approvals + questions	v1	151	
+agent-avatar-image-cache.ts	agents pane: bots + rooms	deferred	74	
+agent-avatar-image.ts	agents pane: bots + rooms	deferred	79	
+agent-avatar.css	agents pane: bots + rooms	deferred	94	
+agent-avatar.tsx	agents pane: bots + rooms	deferred	384	
+agent-chat-header.tsx	agents pane: bots + rooms	deferred	55	
+agent-chat-mode.ts	agents pane: bots + rooms	deferred	64	
+agent-chat-place.ts	agents pane: bots + rooms	deferred	776	
+agent-chat-route.ts	agents pane: bots + rooms	deferred	72	
+agent-chat-row.tsx	agents pane: bots + rooms	deferred	539	lucide-react
+agent-chat-summary.ts	agents pane: bots + rooms	deferred	117	
+agent-chat.css	agents pane: bots + rooms	deferred	1030	
+agent-contacts-model.ts	agents pane: bots + rooms	deferred	189	
+agent-create-dialog.tsx	agents: sub-agent sessions + profiles	v1	331	lucide-react
+agent-dismiss.ts	agents pane: bots + rooms	deferred	164	
+agent-face-editor.tsx	agents pane: bots + rooms	deferred	335	
+agent-greeting.ts	agents pane: bots + rooms	deferred	40	
+agent-group-visibility.tsx	agents pane: bots + rooms	deferred	171	
+agent-heartbeat-switch.tsx	agents pane: bots + rooms	deferred	74	
+agent-instruction-editors.tsx	agents: sub-agent sessions + profiles	v1	126	
+agent-lead-rows.tsx	agents pane: bots + rooms	deferred	352	lucide-react
+agent-pane-header-actions.tsx	agents: sub-agent sessions + profiles	v1	68	lucide-react
+agent-panel-tab.ts	agents pane: bots + rooms	deferred	49	
+agent-profile-actions.ts	agents: sub-agent sessions + profiles	v1	340	
+agent-room-parts.tsx	agents pane: bots + rooms	deferred	96	
+agent-room-store.ts	agents pane: bots + rooms	deferred	44	
+agent-room-transcript.tsx	agents pane: bots + rooms	deferred	164	
+agent-rooms-model.ts	agents pane: bots + rooms	deferred	77	
+agent-rooms.css	agents pane: bots + rooms	deferred	505	
+agent-row-meta.ts	agents pane: bots + rooms	deferred	62	
+agent-row-parts.tsx	agents pane: bots + rooms	deferred	195	lucide-react
+agent-section-order.css	agents pane: bots + rooms	deferred	46	
+agent-section-order.tsx	agents pane: bots + rooms	deferred	50	
+agent-session-panel.css	agents: sub-agent sessions + profiles	v1	33	
+agent-subtree.css	transcript / conversation	v1	122	
+agent-subtree.tsx	transcript / conversation	v1	81	
+agent-task-events.ts	transcript / conversation	v1	3	
+agent-task-line.tsx	transcript / conversation	v1	316	lucide-react
+anchored-panel.ts	shell: rail, tabs, panes, docks, overlays	v1	235	
+app-confirm.tsx	shell: rail, tabs, panes, docks, overlays	v1	222	
+app-conversation-pane-surfaces.tsx	transcript / conversation	v1	44	
+app-desktop-state.ts	shell: rail, tabs, panes, docks, overlays	v1	112	
+app-project-actions.ts	projects	v1	101	
+app-root/AppShellLayout.tsx	shell: rail, tabs, panes, docks, overlays	v1	256	
+app-root/AppShellOverlays.tsx	shell: rail, tabs, panes, docks, overlays	v1	272	
+app-root/AppSidebarDrawer.tsx	shell: rail, tabs, panes, docks, overlays	v1	237	
+app-root/AppWorkspaceMain.tsx	shell: rail, tabs, panes, docks, overlays	v1	205	
+app-root/app-backdrops.tsx	shell: rail, tabs, panes, docks, overlays	v1	34	
+app-root/app-conversation-pane-renderer.tsx	transcript / conversation	v1	320	
+app-root/app-frame-boot-effects.ts	shell: rail, tabs, panes, docks, overlays	v1	17	
+app-root/app-frame-entry-intake.ts	shell: rail, tabs, panes, docks, overlays	v1	59	
+app-root/app-frame-navigation-state.ts	shell: rail, tabs, panes, docks, overlays	v1	62	
+app-root/app-frame-side-file-guard.ts	editor, explorer, document preview	v1	64	
+app-root/drawer-navigation.ts	shell: rail, tabs, panes, docks, overlays	v1	13	
+app-root/use-app-editor-state.ts	editor, explorer, document preview	v1	91	
+app-root/use-app-invocation.ts	shell: rail, tabs, panes, docks, overlays	v1	39	
+app-root/use-app-navigation-shell.ts	shell: rail, tabs, panes, docks, overlays	v1	211	
+app-root/use-app-pane-surfaces.ts	shell: rail, tabs, panes, docks, overlays	v1	135	
+app-root/use-app-selection-context.ts	shell: rail, tabs, panes, docks, overlays	v1	133	
+app-root/use-app-session-activity.ts	sessions sidebar + session rail	v1	102	
+app-root/use-app-session-commands.ts	sessions sidebar + session rail	v1	209	
+app-root/use-app-session-lifecycle.ts	sessions sidebar + session rail	v1	158	
+app-root/use-app-settings-router.ts	shell: rail, tabs, panes, docks, overlays	v1	150	
+app-root/use-app-sidebar-hub.ts	shell: rail, tabs, panes, docks, overlays	v1	362	
+app-root/use-app-tab-actions.ts	shell: rail, tabs, panes, docks, overlays	v1	466	
+app-root/use-app-tab-workflow.ts	shell: rail, tabs, panes, docks, overlays	v1	202	
+app-root/use-app-task-lifecycle.ts	shell: rail, tabs, panes, docks, overlays	v1	487	
+app-root/use-app-workbench-hubs.ts	shell: rail, tabs, panes, docks, overlays	v1	238	
+app-root/use-app-workbench-navigation-hub.ts	shell: rail, tabs, panes, docks, overlays	v1	172	
+app-root/use-app-workbench-view-wiring.ts	shell: rail, tabs, panes, docks, overlays	v1	209	
+app-root/use-app-workbench-views.tsx	shell: rail, tabs, panes, docks, overlays	v1	624	
+app-root/use-app-workspace-shell.ts	shell: rail, tabs, panes, docks, overlays	v1	88	
+app-root/use-pane-conversation-renderer.ts	transcript / conversation	v1	58	
+app-root/use-project-entry-rename.ts	projects	v1	121	
+app-root/use-settings-open-request.ts	shell: rail, tabs, panes, docks, overlays	v1	15	
+app-root/use-side-file-guard.ts	editor, explorer, document preview	v1	29	
+app-root/use-sidebar-focus-restore.ts	shell: rail, tabs, panes, docks, overlays	v1	15	
+app-root/use-startup-pane-selection.ts	shell: rail, tabs, panes, docks, overlays	v1	23	
+app-root/use-transcript-renderer-preload.ts	transcript / conversation	v1	12	
+app-root/use-unread-viewed-session.ts	sessions sidebar + session rail	v1	78	
+app-root/workspace-targets.ts	shell: rail, tabs, panes, docks, overlays	v1	31	
+app-route-preference.ts	settings (general panels)	v1	34	
+app-session-catalog.ts	sessions sidebar + session rail	v1	365	
+app-session-inheritance.ts	sessions sidebar + session rail	v1	83	
+app-session-snapshots.ts	sessions sidebar + session rail	v1	94	
+app-shell-components.tsx	shell: rail, tabs, panes, docks, overlays	v1	316	
+app-shell-mobile-back.ts	phone/remote client + relay pairing	drop	141	
+app-shell-pane-problems.tsx	shell: rail, tabs, panes, docks, overlays	v1	83	
+app-shell-session-open.ts	shell: rail, tabs, panes, docks, overlays	v1	92	
+app-shell-session-title.ts	shell: rail, tabs, panes, docks, overlays	v1	81	
+app-shell-side-dock.tsx	shell: rail, tabs, panes, docks, overlays	v1	523	
+app-shell-side-views.ts	shell: rail, tabs, panes, docks, overlays	v1	376	
+app-shell-tool-project.ts	shell: rail, tabs, panes, docks, overlays	v1	127	
+app-shell-ui-open-request.ts	shell: rail, tabs, panes, docks, overlays	v1	75	
+app-side-panel-flip.ts	shell: rail, tabs, panes, docks, overlays	v1	16	
+app-side-view-descriptors.ts	shell: rail, tabs, panes, docks, overlays	v1	131	lucide-react
+app-snapshot-views.tsx	shell: rail, tabs, panes, docks, overlays	v1	895	
+app-state-cache.ts	shell: rail, tabs, panes, docks, overlays	v1	32	
+app-unread-sessions.ts	sessions sidebar + session rail	v1	340	
+app-workbench-commands.ts	shell: rail, tabs, panes, docks, overlays	v1	453	
+app-workspace-shortcuts.ts	shell: rail, tabs, panes, docks, overlays	v1	406	
+appearance/font-settings.ts	settings (general panels)	v1	148	
+appearance/reading-surfaces.ts	settings (general panels)	v1	710	
+appearance/theme-file.ts	settings (general panels)	v1	491	
+appearance/theme-presets.ts	settings (general panels)	v1	547	
+appearance/theme-tokens.ts	settings (general panels)	v1	125	
+appearance/user-theme.ts	settings (general panels)	v1	256	
+approval-card-model.ts	approvals + questions	v1	574	
+approval-prompt-media.ts	approvals + questions	v1	52	
+approval-prompt.tsx	approvals + questions	v1	763	
+archived-bot-identity.ts	agents pane: bots + rooms	deferred	62	
+ask-user-record.tsx	approvals + questions	v1	237	
+attachment-card.tsx	composer	v1	279	lucide-react,unpdf
+attachment-context-menu.tsx	composer	v1	190	
+attachment-menu.ts	composer	v1	289	
+attachment-name.ts	composer	v1	15	
+auto-effort-store.ts	settings: model routing + providers	v1	196	
+automation-agent-picker.tsx	routines, schedules, webhooks, workflows	v1	242	
+automation-attachments.tsx	routines, schedules, webhooks, workflows	v1	225	
+automation-editor-support.ts	routines, schedules, webhooks, workflows	v1	61	
+avatar-motion.ts	agents pane: bots + rooms	deferred	138	
+background-jobs-dismissed-store.ts	terminal + shell jobs	v1	147	
+background-jobs-model.ts	terminal + shell jobs	v1	180	
+boot-metrics.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	354	
+boot-progress.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	163	
+boot-session-read.ts	sessions sidebar + session rail	v1	189	
+boot-warmup.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	234	
+bootstrap-styles.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	6	
+bootstrap.tsx	infra (non-visual: core link, boot, caches, i18n, perf)	infra	171	
+bot-order-store.ts	agents pane: bots + rooms	deferred	354	
+bot-reorder.css	agents pane: bots + rooms	deferred	8	
+bot-reorder.tsx	agents pane: bots + rooms	deferred	180	
+bottom-panel-pane-state.ts	shell: rail, tabs, panes, docks, overlays	v1	27	
+branch-menu-data.ts	SCM: source control, diff, PR, review	v1	211	
+branch-menu.tsx	SCM: source control, diff, PR, review	v1	1466	lucide-react
+branch-row-actions.tsx	SCM: source control, diff, PR, review	v1	273	lucide-react
+browser-address.ts	browser pane	v1	13	
+browser-agent-follow.ts	browser pane	v1	138	
+browser-approval-marks.ts	browser pane	v1	32	
+browser-approval-protocol.ts	browser pane	v1	235	
+browser-dialog-focus.ts	browser pane	v1	45	
+browser-display-health.ts	browser pane	v1	29	
+browser-feature-install.ts	browser pane	v1	60	
+browser-foreground-lifecycle.ts	browser pane	v1	43	
+browser-import-dialog.css	browser pane	v1	310	
+browser-load-failure.ts	browser pane	v1	15	
+browser-login-recovery.tsx	browser pane	v1	23	
+browser-main-request.ts	browser pane	v1	26	
+browser-nav-layout.ts	browser pane	v1	17	
+browser-page-client.ts	browser pane	v1	532	
+browser-page-identity.ts	browser pane	v1	106	
+browser-page-overlays.tsx	browser pane	v1	45	
+browser-page-recovery.ts	browser pane	v1	19	
+browser-page-request.ts	browser pane	v1	193	
+browser-page-view.ts	browser pane	v1	59	
+browser-pane-borrowed-tab.ts	browser pane	v1	60	
+browser-pane-hooks.ts	browser pane	v1	389	
+browser-pane-navigation.ts	browser pane	v1	74	
+browser-pane-page-state.ts	browser pane	v1	289	
+browser-pane-surface.ts	browser pane	v1	66	
+browser-pane-zoom.ts	browser pane	v1	136	
+browser-panel-presence.ts	browser pane	v1	10	
+browser-peek-line.tsx	browser pane	v1	220	lucide-react
+browser-pixel-presentation.ts	browser pane	v1	85	
+browser-presentation-loop.ts	browser pane	v1	55	
+browser-remote-drive.ts	browser pane	v1	34	
+browser-takeover-input.ts	browser pane	v1	50	
+browser-viewport-mode.ts	browser pane	v1	235	
+browser-zoom-level.ts	browser pane	v1	42	
+btw-side-question.ts	approvals + questions	v1	103	
+catalog-index-progress.tsx	context inspector + command surfaces (/context, /usage, /doctor)	v1	42	
+catalog-storage-scope.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	44	
+chat-text-size-preference.ts	settings (general panels)	v1	70	
+child-surface-peeks.tsx	shell: rail, tabs, panes, docks, overlays	v1	240	lucide-react
+chunk-prefetch.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	57	
+command-surface-body.tsx	context inspector + command surfaces (/context, /usage, /doctor)	v1	82	
+command-surface-cache.ts	context inspector + command surfaces (/context, /usage, /doctor)	v1	308	
+command-surface-doctor-event.ts	context inspector + command surfaces (/context, /usage, /doctor)	v1	7	
+command-surface-doctor.tsx	context inspector + command surfaces (/context, /usage, /doctor)	v1	283	lucide-react
+command-surface-inherit.tsx	context inspector + command surfaces (/context, /usage, /doctor)	v1	238	
+command-surface-lifecycle.ts	context inspector + command surfaces (/context, /usage, /doctor)	v1	259	
+command-surface-loader.ts	context inspector + command surfaces (/context, /usage, /doctor)	v1	13	
+command-surface-state.ts	context inspector + command surfaces (/context, /usage, /doctor)	v1	21	
+composer-attachment-restore.ts	composer	v1	303	
+composer-attachments.ts	composer	v1	787	
+composer-card-layout.ts	composer	v1	162	
+composer-context-chips.tsx	composer	v1	24	
+composer-diagnostics.ts	composer	v1	9	
+composer-draft.ts	composer	v1	666	
+composer-identity-switch.ts	composer	v1	132	
+composer-island-layout.ts	composer	v1	795	
+composer-island-state.ts	composer	v1	92	
+composer-mention-rows.ts	composer	v1	136	
+composer-parked-payloads.ts	composer	v1	236	
+composer-paste.ts	composer	v1	48	
+composer-queue-tray.tsx	composer	v1	90	lucide-react
+composer-room-ask.tsx	agents pane: bots + rooms	deferred	170	
+composer-route-choices.tsx	composer	v1	98	
+composer-route-label.tsx	composer	v1	74	
+composer-routine-readout.tsx	composer	v1	191	lucide-react
+composer-send-way.ts	composer	v1	52	
+composer-skill-mentions.tsx	composer	v1	527	
+composer-skill.ts	composer	v1	146	
+composer-slash-executor.ts	composer	v1	617	
+composer-style-preference.ts	composer	v1	46	
+composer-submit-error.ts	composer	v1	26	
+composer-support.tsx	composer	v1	239	lucide-react
+composer-surfaces.tsx	composer	v1	708	lucide-react
+composer-text-inbox.ts	composer	v1	37	
+composer-usage-readout.tsx	usage + quota	v1	515	lucide-react
+confirm-text.ts	composer	v1	14	
+connection-link-store.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	114	
+connection-status.css	shell: rail, tabs, panes, docks, overlays	v1	90	
+connections-core-api.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	302	
+connections-core-feed.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	186	
+connector-card.tsx	extensions, skills, MCP, connectors	v1	172	lucide-react
+connector-connect.ts	extensions, skills, MCP, connectors	v1	621	
+connector-icon.tsx	extensions, skills, MCP, connectors	v1	32	
+connector-login-dialogs.tsx	extensions, skills, MCP, connectors	v1	62	
+connector-step.tsx	extensions, skills, MCP, connectors	v1	55	
+connector-switches.tsx	extensions, skills, MCP, connectors	v1	261	lucide-react
+connector-tool-permissions.tsx	extensions, skills, MCP, connectors	v1	114	
+connectors-brand-icons.ts	extensions, skills, MCP, connectors	v1	78	
+connectors-copy.ts	extensions, skills, MCP, connectors	v1	31	
+connectors-model.ts	extensions, skills, MCP, connectors	v1	365	
+connectors.css	extensions, skills, MCP, connectors	v1	562	
+context-usage.ts	context inspector + command surfaces (/context, /usage, /doctor)	v1	40	
+conversation-find-highlight.ts	transcript / conversation	v1	134	
+conversation-find-hint.tsx	transcript / conversation	v1	72	
+conversation-find-model.ts	transcript / conversation	v1	303	
+conversation-find-store.ts	transcript / conversation	v1	40	
+conversation-pane-composer-actions.ts	composer	v1	35	
+conversation-pane-composer-dock.tsx	composer	v1	542	
+conversation-pane-paint-handoff.ts	transcript / conversation	v1	12	
+conversation-pane-props.ts	transcript / conversation	v1	113	
+conversation-pane-transcript.tsx	transcript / conversation	v1	383	
+conversation-pane-user-messages.ts	transcript / conversation	v1	32	
+conversation-prompt-items.ts	transcript / conversation	v1	235	
+conversation-release.ts	transcript / conversation	v1	53	
+conversation-support.tsx	transcript / conversation	v1	932	lucide-react
+conversation-turn-index.ts	transcript / conversation	v1	363	
+core-direct/api-capabilities.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	180	
+core-direct/api-files.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	580	
+core-direct/api-scm.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	32	
+core-direct/api-sessions.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	245	
+core-direct/api-settings.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	167	
+core-direct/api-takeover.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	31	
+core-direct/api-terminal.ts	terminal + shell jobs	v1	438	
+core-direct/client.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	129	
+core-direct/context.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	27	
+core-direct/errors.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	14	
+core-direct/host-platform.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	6	
+core-direct/install.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	105	
+core-direct/link-state.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	26	
+core-direct/port-connector.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	243	
+core-direct/renderer-connection.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	760	
+core-direct/sections.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	158	
+core-direct/server-gates.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	15	
+core-direct/session-states.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	197	
+core-direct/settings-events.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	99	
+core-direct/sized-call.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	139	
+core-direct/terminal-data-buffer.ts	terminal + shell jobs	v1	211	
+core-direct/terminal-feed.ts	terminal + shell jobs	v1	620	
+core-direct/terminal-session.ts	terminal + shell jobs	v1	38	
+core-direct/wake-check.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	91	
+core-link-store.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	64	
+decorative-motion-sync.ts	transcript / conversation	v1	224	
+deferred-module.ts	shell: rail, tabs, panes, docks, overlays	v1	76	
+desktop-api.d.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	3	
+desktop-connection.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	16	
+desktop-feature-config.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	72	
+desktop-notification-navigation.ts	settings (general panels)	v1	23	
+desktop-pet-approval.ts	skins + desktop pet	drop	115	
+desktop-pet-main.tsx	skins + desktop pet	drop	358	
+desktop-pet-menu.tsx	skins + desktop pet	drop	251	lucide-react
+desktop-pet-publisher.tsx	skins + desktop pet	drop	739	
+desktop-pet.css	skins + desktop pet	drop	927	
+desktop-provider-retry.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	55	
+desktop-skin.ts	skins + desktop pet	drop	689	
+desktop-snapshot-store.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	361	
+desktop-theme.ts	settings (general panels)	v1	345	
+desktop-toast-state.ts	shell: rail, tabs, panes, docks, overlays	v1	126	
+desktop-toasts.tsx	shell: rail, tabs, panes, docks, overlays	v1	457	lucide-react
+desktop-types.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	374	
+desktop.css	shell: rail, tabs, panes, docks, overlays	v1	55	
+desktop/01-tokens.css	shell: rail, tabs, panes, docks, overlays	v1	787	
+desktop/02-base.css	shell: rail, tabs, panes, docks, overlays	v1	251	
+desktop/03-titlebar.css	shell: rail, tabs, panes, docks, overlays	v1	221	
+desktop/04-workspace-tabs.css	shell: rail, tabs, panes, docks, overlays	v1	634	
+desktop/05-shell.css	shell: rail, tabs, panes, docks, overlays	v1	84	
+desktop/06-activity-rail.css	shell: rail, tabs, panes, docks, overlays	v1	379	
+desktop/07-mobile-chrome.css	phone/remote client + relay pairing	drop	2241	
+desktop/08-mobile-tabs.css	phone/remote client + relay pairing	drop	271	
+desktop/09-sidebar-chrome.css	shell: rail, tabs, panes, docks, overlays	v1	351	
+desktop/10-rail-pages.css	sessions sidebar + session rail	v1	2125	
+desktop/11-sidebar-usage.css	usage + quota	v1	836	
+desktop/12-transcript.css	transcript / conversation	v1	1244	
+desktop/13-tool-cards.css	transcript / conversation	v1	2258	
+desktop/14-live-activity.css	transcript / conversation	v1	616	
+desktop/15-approval-prompt.css	approvals + questions	v1	964	
+desktop/15-composer.css	composer	v1	4228	
+desktop/15-worktree-branch.css	SCM: source control, diff, PR, review	v1	564	
+desktop/16-overlays.css	shell: rail, tabs, panes, docks, overlays	v1	412	
+desktop/17-settings.css	settings (general panels)	v1	1353	
+desktop/18-surface-states.css	shell: rail, tabs, panes, docks, overlays	v1	316	
+desktop/19-studio.css	studio (media generation)	deferred	3759	
+desktop/20-automation.css	routines, schedules, webhooks, workflows	v1	1625	
+desktop/21-onboarding.css	onboarding + starter guide	v1	802	
+desktop/22-markdown.css	markdown rendering	v1	2134	
+desktop/23-route-editor.css	settings: model routing + providers	v1	1424	
+desktop/24-context-dock.css	context inspector + command surfaces (/context, /usage, /doctor)	v1	849	
+desktop/25-scm-dock.css	SCM: source control, diff, PR, review	v1	3165	
+desktop/26-editor.css	editor, explorer, document preview	v1	1704	
+desktop/27-search-review.css	SCM: source control, diff, PR, review	v1	1767	
+desktop/28-usage-explorer.css	usage + quota	v1	2167	
+desktop/30-dialogs.css	shell: rail, tabs, panes, docks, overlays	v1	1134	
+desktop/31-extensions.css	extensions, skills, MCP, connectors	v1	6	
+desktop/32-browser-pane.css	browser pane	v1	550	
+desktop/33-skin.css	skins + desktop pet	drop	522	
+desktop/browser-isolated-view.css	browser pane	v1	192	
+desktop/composer-add-menu.css	composer	v1	133	
+desktop/composer-queue.css	composer	v1	105	
+desktop/date-range-picker.css	usage + quota	v1	125	
+desktop/error-notice.css	shell: rail, tabs, panes, docks, overlays	v1	242	
+desktop/extension-dialog.css	extensions, skills, MCP, connectors	v1	736	
+desktop/extension-editors.css	extensions, skills, MCP, connectors	v1	190	
+desktop/extension-list.css	extensions, skills, MCP, connectors	v1	311	
+desktop/github-device-code.css	SCM: source control, diff, PR, review	v1	45	
+desktop/menu-items.css	shell: rail, tabs, panes, docks, overlays	v1	54	
+desktop/menu-sheets.css	shell: rail, tabs, panes, docks, overlays	v1	823	
+desktop/message-undo.css	transcript / conversation	v1	284	
+desktop/rail-controls.css	shell: rail, tabs, panes, docks, overlays	v1	158	
+desktop/session-status.css	sessions sidebar + session rail	v1	114	
+desktop/shell-overrides.css	shell: rail, tabs, panes, docks, overlays	v1	633	
+dev-console.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	4	
+diff-header-controls.tsx	SCM: source control, diff, PR, review	v1	120	lucide-react
+diff-stats.tsx	SCM: source control, diff, PR, review	v1	14	
+display-preference-source.ts	settings (general panels)	v1	46	
+dock-icon-visibility.tsx	settings (general panels)	v1	88	
+dock-panel-actions.ts	shell: rail, tabs, panes, docks, overlays	v1	45	
+draft-pane-prefs-store.ts	composer	v1	356	
+drawer-intent.ts	phone/remote client + relay pairing	drop	46	
+dreamina-connector.ts	studio (media generation)	deferred	147	
+early-ui-i18n.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	9	
+editor-ansi.ts	editor, explorer, document preview	v1	302	
+editor-breadcrumb-anchor.ts	editor, explorer, document preview	v1	35	
+editor-breadcrumb-parts.tsx	editor, explorer, document preview	v1	193	lucide-react
+editor-breadcrumbs.tsx	editor, explorer, document preview	v1	442	lucide-react
+editor-call-hierarchy-model.ts	editor, explorer, document preview	v1	147	Monaco
+editor-call-hierarchy-view.tsx	editor, explorer, document preview	v1	293	Monaco,lucide-react
+editor-call-hierarchy.tsx	editor, explorer, document preview	v1	352	Monaco
+editor-code-graph-providers.ts	editor, explorer, document preview	v1	138	Monaco
+editor-code-graph.ts	editor, explorer, document preview	v1	267	
+editor-command-binding.ts	editor, explorer, document preview	v1	34	Monaco
+editor-delimited-grid.tsx	editor, explorer, document preview	v1	608	react-data-grid
+editor-delimited.ts	editor, explorer, document preview	v1	297	Monaco
+editor-disk-watch.ts	editor, explorer, document preview	v1	35	
+editor-document-model.ts	editor, explorer, document preview	v1	65	
+editor-external-file.ts	editor, explorer, document preview	v1	41	
+editor-file-loader.ts	editor, explorer, document preview	v1	227	
+editor-format-document.ts	editor, explorer, document preview	v1	31	
+editor-graph-context.ts	editor, explorer, document preview	v1	179	Monaco
+editor-language-store.ts	editor, explorer, document preview	v1	680	
+editor-layout.ts	editor, explorer, document preview	v1	15	
+editor-lsp-conversion.ts	editor, explorer, document preview	v1	267	Monaco
+editor-lsp-providers.ts	editor, explorer, document preview	v1	842	Monaco
+editor-markdown-outline.tsx	editor, explorer, document preview	v1	163	
+editor-monaco-bootstrap.ts	editor, explorer, document preview	v1	44	
+editor-monaco-providers.ts	editor, explorer, document preview	v1	255	Monaco
+editor-office-install.ts	editor, explorer, document preview	v1	91	
+editor-pane-breadcrumb-actions.ts	editor, explorer, document preview	v1	29	
+editor-pane-document.tsx	editor, explorer, document preview	v1	245	
+editor-pane-model.ts	editor, explorer, document preview	v1	142	Monaco
+editor-pane-monaco-options.ts	editor, explorer, document preview	v1	70	Monaco
+editor-pane-session-disk-watch.ts	editor, explorer, document preview	v1	96	Monaco
+editor-pane-session-errors.ts	editor, explorer, document preview	v1	58	
+editor-pane-session-format.ts	editor, explorer, document preview	v1	32	Monaco
+editor-pane-session-layout.ts	editor, explorer, document preview	v1	29	Monaco
+editor-pane-session-load.ts	editor, explorer, document preview	v1	479	Monaco
+editor-pane-session-status.ts	editor, explorer, document preview	v1	53	Monaco
+editor-pane-surfaces.tsx	editor, explorer, document preview	v1	428	lucide-react
+editor-pane-text-body.tsx	editor, explorer, document preview	v1	168	Monaco
+editor-side-markdown-preview.tsx	editor, explorer, document preview	v1	168	Monaco
+editor-side-options.ts	editor, explorer, document preview	v1	66	Monaco
+editor-surface-pool.ts	editor, explorer, document preview	v1	58	Monaco
+editor-text-placeholder.tsx	editor, explorer, document preview	v1	147	
+editor-view-mode-store.ts	editor, explorer, document preview	v1	69	
+editor-view-switch.tsx	editor, explorer, document preview	v1	102	lucide-react
+element-registry.ts	shell: rail, tabs, panes, docks, overlays	v1	158	
+empty-state-host.ts	shell: rail, tabs, panes, docks, overlays	v1	22	
+error-copy.ts	shell: rail, tabs, panes, docks, overlays	v1	79	
+error-notice-copy.ts	shell: rail, tabs, panes, docks, overlays	v1	176	
+expanded-surface-flag.ts	shell: rail, tabs, panes, docks, overlays	v1	23	
+explorer-context-menu.tsx	editor, explorer, document preview	v1	242	
+explorer-dir-state.ts	editor, explorer, document preview	v1	298	
+explorer-edit-row.tsx	editor, explorer, document preview	v1	109	
+explorer-logic.ts	editor, explorer, document preview	v1	125	
+explorer-mutations.ts	editor, explorer, document preview	v1	90	
+explorer-root-cache.ts	editor, explorer, document preview	v1	127	
+explorer-row.tsx	editor, explorer, document preview	v1	103	lucide-react
+explorer-tree-keys.ts	editor, explorer, document preview	v1	117	
+explorer-tree-model.ts	editor, explorer, document preview	v1	177	
+extension-sections.ts	extensions, skills, MCP, connectors	v1	13	
+file-content.ts	editor, explorer, document preview	v1	16	
+file-download-panel.css	editor, explorer, document preview	v1	91	
+file-download-panel.tsx	editor, explorer, document preview	v1	373	lucide-react
+file-download-transfer.ts	editor, explorer, document preview	v1	971	
+file-drag.ts	editor, explorer, document preview	v1	169	
+file-launch-confirmation.tsx	editor, explorer, document preview	v1	86	
+file-thumbnail-art.tsx	editor, explorer, document preview	v1	280	
+first-screen-deferred.ts	onboarding + starter guide	v1	35	
+first-submit-stability.ts	composer	v1	118	
+focus-modality.ts	shell: rail, tabs, panes, docks, overlays	v1	62	
+font-faces-styles.ts	settings (general panels)	v1	8	codicons
+font-faces.css	settings (general panels)	v1	78	
+font-warmup.ts	settings (general panels)	v1	137	
+fontsource.d.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	4	
+generated-media-fallback.ts	studio (media generation)	deferred	81	
+git-diff-refresh.ts	SCM: source control, diff, PR, review	v1	31	
+git-refresh-scheduler.ts	SCM: source control, diff, PR, review	v1	161	
+github/GithubActionForm.tsx	SCM: source control, diff, PR, review	v1	223	
+github/GithubDetail.tsx	SCM: source control, diff, PR, review	v1	177	
+github/GithubDock.tsx	SCM: source control, diff, PR, review	v1	44	
+github/GithubPanel.tsx	SCM: source control, diff, PR, review	v1	390	
+github/GithubReviewForm.tsx	SCM: source control, diff, PR, review	v1	118	
+github/github-model.ts	SCM: source control, diff, PR, review	v1	66	
+github/github.css	SCM: source control, diff, PR, review	v1	196	
+global-capability-reads.ts	extensions, skills, MCP, connectors	v1	37	
+google-own-key.ts	settings: model routing + providers	v1	92	
+handoff-progress-text.ts	transcript / conversation	v1	46	
+host-display-sync.ts	settings (general panels)	v1	58	
+hover-popover.ts	shell: rail, tabs, panes, docks, overlays	v1	166	
+i18n.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	247	
+idle-reclaim.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	35	
+image-lightbox-host.ts	editor, explorer, document preview	v1	16	
+image-lightbox.tsx	editor, explorer, document preview	v1	410	lucide-react
+image-preview-store.ts	editor, explorer, document preview	v1	364	
+image-refusal.ts	approvals + questions	v1	155	
+immediate-overlay.ts	shell: rail, tabs, panes, docks, overlays	v1	25	
+import-conversation-events.ts	transcript / conversation	v1	13	
+import-job-store.ts	sessions sidebar + session rail	v1	86	
+initial-surface.css	onboarding + starter guide	v1	82	
+inline-diff.tsx	SCM: source control, diff, PR, review	v1	279	lucide-react
+interaction-frame-scheduler.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	114	
+island-agent-list.tsx	composer	v1	293	lucide-react
+island-git-request-text.ts	SCM: source control, diff, PR, review	v1	34	
+island-git-request.ts	SCM: source control, diff, PR, review	v1	294	
+island-marks.tsx	composer	v1	115	
+island-quota-resume.tsx	usage + quota	v1	103	
+island-session-usage.ts	usage + quota	v1	240	
+island-shell-list.tsx	terminal + shell jobs	v1	169	lucide-react
+katex-src.d.ts	markdown rendering	v1	19	
+katex-text-metrics.ts	markdown rendering	v1	188	KaTeX
+keyed-read-cache.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	148	
+layout-persistence.ts	shell: rail, tabs, panes, docks, overlays	v1	19	
+lazy-widgets.ts	markdown rendering	v1	154	
+lead-appearance-dialog.tsx	agents pane: bots + rooms	deferred	55	
+lead-appearance.css	agents pane: bots + rooms	deferred	17	
+lead-avatar-store.ts	agents pane: bots + rooms	deferred	122	
+link-kind-icon.tsx	editor, explorer, document preview	v1	81	lucide-react
+link-open-target.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	34	
+link-preview-preference.ts	settings (general panels)	v1	41	
+list-carry.ts	transcript / conversation	v1	271	
+list-navigation.ts	shell: rail, tabs, panes, docks, overlays	v1	12	
+load-image.ts	editor, explorer, document preview	v1	9	
+local-core-link.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	98	
+local-image-hold.ts	editor, explorer, document preview	v1	55	
+local-image-preview.ts	editor, explorer, document preview	v1	101	
+local-link-resolver.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	232	
+local-storage.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	8	
+localized-error.ts	shell: rail, tabs, panes, docks, overlays	v1	356	
+main.tsx	shell: rail, tabs, panes, docks, overlays	v1	75	
+markdown-ast-weight.ts	markdown rendering	v1	23	
+markdown-ast.ts	markdown rendering	v1	248	unified/remark/rehype
+markdown-block-parking.ts	markdown rendering	v1	602	
+markdown-block.tsx	markdown rendering	v1	25	
+markdown-body-loader.ts	markdown rendering	v1	16	
+markdown-code-lines.tsx	markdown rendering	v1	335	
+markdown-components.tsx	markdown rendering	v1	238	lucide-react
+markdown-document.ts	editor, explorer, document preview	v1	1533	
+markdown-file-link-fit.ts	markdown rendering	v1	45	
+markdown-local-image.tsx	markdown rendering	v1	83	
+markdown-math-detect.ts	markdown rendering	v1	45	
+markdown-math-plugins.ts	markdown rendering	v1	40	KaTeX
+markdown-mentions.ts	markdown rendering	v1	60	
+markdown-parse-offscreen.ts	markdown rendering	v1	13	
+markdown-parser.worker.ts	markdown rendering	v1	32	
+markdown-plugins.ts	markdown rendering	v1	779	unified/remark/rehype
+markdown-stream-fade.ts	markdown rendering	v1	641	
+markdown-url.ts	markdown rendering	v1	82	
+markdown-work-counts.ts	markdown rendering	v1	13	
+markdown-worker-client.ts	markdown rendering	v1	396	
+markdown-worker-host.ts	markdown rendering	v1	243	
+media-lifecycle.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	44	
+media-resume.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	304	
+menu-dismiss.ts	shell: rail, tabs, panes, docks, overlays	v1	183	
+message-attachment-summary.ts	composer	v1	30	
+message-reactions.tsx	transcript / conversation	v1	36	
+message-undo.tsx	transcript / conversation	v1	1004	
+migration-progress.tsx	infra (non-visual: core link, boot, caches, i18n, perf)	infra	32	
+mixdog-mark.tsx	shell: rail, tabs, panes, docks, overlays	v1	13	
+mixy-first.css	agents pane: bots + rooms	deferred	44	
+mixy-first.tsx	agents pane: bots + rooms	deferred	78	
+mixy-identity.ts	agents pane: bots + rooms	deferred	158	
+mobile-back.ts	phone/remote client + relay pairing	drop	758	
+mobile-surface.ts	phone/remote client + relay pairing	drop	169	
+mobile-web-runtime.css	phone/remote client + relay pairing	drop	69	
+modal-layer.ts	shell: rail, tabs, panes, docks, overlays	v1	58	
+model-catalog-cache.ts	settings: model routing + providers	v1	766	
+model-catalog.tsx	settings: model routing + providers	v1	643	lucide-react
+model-controls.tsx	settings: model routing + providers	v1	979	
+model-picker-event.ts	settings: model routing + providers	v1	8	
+model-route-utils.ts	settings: model routing + providers	v1	199	
+model-visibility.ts	settings: model routing + providers	v1	187	
+monaco-basic-languages.d.ts	editor, explorer, document preview	v1	8	Monaco
+monaco-chord-state.ts	editor, explorer, document preview	v1	20	
+monaco-eager-languages.ts	editor, explorer, document preview	v1	43	
+monaco-language-loader.ts	editor, explorer, document preview	v1	122	Monaco
+monaco-locale.ts	editor, explorer, document preview	v1	44	Monaco
+monaco-locales.d.ts	editor, explorer, document preview	v1	1	
+monaco-log-language.ts	editor, explorer, document preview	v1	46	Monaco
+monaco-setup.ts	editor, explorer, document preview	v1	313	Monaco
+monaco-typescript-external.ts	editor, explorer, document preview	v1	2	
+monaco-worker-lifecycle.ts	editor, explorer, document preview	v1	143	
+motion-visibility.ts	phone/remote client + relay pairing	drop	29	
+native-dictation.ts	phone/remote client + relay pairing	drop	96	
+native-download-hook.ts	phone/remote client + relay pairing	drop	44	
+native-image-paste.ts	phone/remote client + relay pairing	drop	51	
+native-push-bridge.ts	phone/remote client + relay pairing	drop	325	
+nav-types.ts	shell: rail, tabs, panes, docks, overlays	v1	54	
+navigation-history.ts	shell: rail, tabs, panes, docks, overlays	v1	143	
+navigation.tsx	shell: rail, tabs, panes, docks, overlays	v1	4	
+network-conditions.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	27	
+next-message-suggestion-preference.ts	composer	v1	36	
+next-message-suggestion.ts	composer	v1	97	
+notification-controls.css	settings (general panels)	v1	8	
+notification-controls.tsx	settings (general panels)	v1	139	lucide-react
+notification-overrides.ts	settings (general panels)	v1	202	
+notifications.tsx	settings (general panels)	v1	107	lucide-react
+oauth-failure-copy.ts	settings: model routing + providers	v1	67	
+open-auth-settings-event.ts	settings: model routing + providers	v1	7	
+open-dock-tab-event.ts	shell: rail, tabs, panes, docks, overlays	v1	18	
+open-provider-settings-event.ts	settings: model routing + providers	v1	7	
+orchestration-mode-store.ts	settings: model routing + providers	v1	156	
+own-scroll-writes.ts	transcript / conversation	v1	46	
+page-fetch-bridge.ts	editor, explorer, document preview	v1	498	
+pane-dock-chrome.tsx	shell: rail, tabs, panes, docks, overlays	v1	523	lucide-react
+pane-dock-diff-column.tsx	shell: rail, tabs, panes, docks, overlays	v1	39	
+pane-dock-files.tsx	editor, explorer, document preview	v1	126	lucide-react
+pane-dock-toggles.tsx	shell: rail, tabs, panes, docks, overlays	v1	339	lucide-react
+pane-drag-session.ts	shell: rail, tabs, panes, docks, overlays	v1	196	
+pane-drop-intent.ts	shell: rail, tabs, panes, docks, overlays	v1	418	
+pane-drop-zone.ts	shell: rail, tabs, panes, docks, overlays	v1	119	
+pane-key-context.ts	shell: rail, tabs, panes, docks, overlays	v1	9	
+pane-layout-parse.ts	shell: rail, tabs, panes, docks, overlays	v1	160	
+pane-layout.css	shell: rail, tabs, panes, docks, overlays	v1	1900	
+pane-layout.ts	shell: rail, tabs, panes, docks, overlays	v1	951	
+pane-presentation.ts	shell: rail, tabs, panes, docks, overlays	v1	58	
+pane-side-dock-bottom.css	shell: rail, tabs, panes, docks, overlays	v1	107	
+pane-side-dock-hooks.ts	shell: rail, tabs, panes, docks, overlays	v1	736	
+pane-side-dock-layout.ts	shell: rail, tabs, panes, docks, overlays	v1	100	
+pane-side-dock-model.ts	shell: rail, tabs, panes, docks, overlays	v1	927	
+pane-side-dock-state.ts	shell: rail, tabs, panes, docks, overlays	v1	569	
+pane-side-dock-surface-slot.tsx	shell: rail, tabs, panes, docks, overlays	v1	16	
+pane-side-dock.tsx	shell: rail, tabs, panes, docks, overlays	v1	1086	lucide-react
+pane-surface-model.ts	shell: rail, tabs, panes, docks, overlays	v1	516	
+pane-workspace-state.ts	shell: rail, tabs, panes, docks, overlays	v1	689	
+pane-workspace-storage.ts	shell: rail, tabs, panes, docks, overlays	v1	66	
+persisted-thumbnail.ts	editor, explorer, document preview	v1	164	
+persistent-effort.tsx	settings: model routing + providers	v1	46	
+phone-deferred-mount.tsx	phone/remote client + relay pairing	drop	12	
+phone-dock-switch.ts	phone/remote client + relay pairing	drop	84	lucide-react
+phone-sheet.tsx	phone/remote client + relay pairing	drop	170	lucide-react
+pixel-icon.tsx	agents pane: bots + rooms	deferred	114	
+preview-download-status.tsx	editor, explorer, document preview	v1	63	
+process-shim.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	10	
+profile-cache-storage.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	34	
+project-catalog-cache.ts	projects	v1	67	
+project-catalog-requests.ts	projects	v1	37	
+project-editor-data.ts	projects	v1	210	
+project-file-changes.ts	SCM: source control, diff, PR, review	v1	141	
+project-file-download.ts	editor, explorer, document preview	v1	58	
+project-folder-label.ts	projects	v1	14	
+provider-account-policy-menu.tsx	settings: model routing + providers	v1	150	lucide-react
+provider-account-pool.ts	settings: model routing + providers	v1	368	
+provider-account-reorder.ts	settings: model routing + providers	v1	151	
+provider-account-usage.tsx	settings: model routing + providers	v1	113	
+provider-accounts.css	settings: model routing + providers	v1	698	
+provider-display.tsx	settings: model routing + providers	v1	587	
+public/boot.js	infra (non-visual: core link, boot, caches, i18n, perf)	infra	549	
+public/sw-media.js	phone/remote client + relay pairing	drop	548	
+public/sw-shell.js	phone/remote client + relay pairing	drop	221	
+public/sw.js	phone/remote client + relay pairing	drop	496	
+public/ui-language.js	infra (non-visual: core link, boot, caches, i18n, perf)	infra	48	
+pull-request-editor-parts.tsx	SCM: source control, diff, PR, review	v1	312	lucide-react
+pull-requests-model.tsx	SCM: source control, diff, PR, review	v1	230	lucide-react
+push-notification-bridge.ts	phone/remote client + relay pairing	drop	624	
+question-card-keys.ts	approvals + questions	v1	78	
+question-card-logic.ts	approvals + questions	v1	166	
+question-confirm-preference.ts	approvals + questions	v1	36	
+quiet-cue.tsx	composer	v1	95	
+quota-continue.ts	usage + quota	v1	181	
+quota-usage-cache.ts	usage + quota	v1	93	
+quota-usage-model.ts	usage + quota	v1	73	
+rail-usage-pin-room.ts	usage + quota	v1	62	
+record-utils.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	14	
+recoverable-creation.ts	projects	v1	100	
+remote-browser-fallbacks.ts	phone/remote client + relay pairing	drop	90	
+remote-browser-identity.ts	phone/remote client + relay pairing	drop	74	
+remote-browser-input-client.ts	phone/remote client + relay pairing	drop	98	
+remote-browser-input.ts	phone/remote client + relay pairing	drop	133	
+remote-browser-touch.ts	phone/remote client + relay pairing	drop	347	
+remote-browser-view.ts	phone/remote client + relay pairing	drop	376	
+remote-bundle-start.ts	phone/remote client + relay pairing	drop	4	
+remote-call-deadline.ts	phone/remote client + relay pairing	drop	54	
+remote-capability-lane.ts	phone/remote client + relay pairing	drop	120	
+remote-chat-host.ts	phone/remote client + relay pairing	drop	457	
+remote-claim-events.ts	phone/remote client + relay pairing	drop	2	
+remote-claim-prompt-state.ts	phone/remote client + relay pairing	drop	19	
+remote-claim-queue.ts	phone/remote client + relay pairing	drop	59	
+remote-claim-store.ts	phone/remote client + relay pairing	drop	64	
+remote-client-kind-label.ts	phone/remote client + relay pairing	drop	28	
+remote-compact-frames.ts	phone/remote client + relay pairing	drop	48	
+remote-composition.ts	phone/remote client + relay pairing	drop	92	
+remote-connection-state.ts	phone/remote client + relay pairing	drop	259	
+remote-connection-timeline.ts	phone/remote client + relay pairing	drop	410	
+remote-conversation-privacy.ts	phone/remote client + relay pairing	drop	67	
+remote-external-link.ts	phone/remote client + relay pairing	drop	44	
+remote-file-grant-refresh.ts	phone/remote client + relay pairing	drop	242	
+remote-file-preview.ts	phone/remote client + relay pairing	drop	861	
+remote-file-range.ts	phone/remote client + relay pairing	drop	374	
+remote-first-screen-hold.ts	phone/remote client + relay pairing	drop	53	
+remote-fling.ts	phone/remote client + relay pairing	drop	61	
+remote-host-access-state.ts	phone/remote client + relay pairing	drop	39	
+remote-host-access.ts	phone/remote client + relay pairing	drop	19	
+remote-ice-candidate.ts	phone/remote client + relay pairing	drop	36	
+remote-idb.ts	phone/remote client + relay pairing	drop	18	
+remote-item-output.ts	phone/remote client + relay pairing	drop	57	
+remote-media-lane.ts	phone/remote client + relay pairing	drop	128	
+remote-media-session-state.ts	phone/remote client + relay pairing	drop	23	
+remote-output-notes.ts	phone/remote client + relay pairing	drop	25	
+remote-page-cache.ts	phone/remote client + relay pairing	drop	54	
+remote-page-inliner.ts	phone/remote client + relay pairing	drop	885	
+remote-page-module-specifiers.ts	phone/remote client + relay pairing	drop	123	
+remote-pairing-durable.ts	phone/remote client + relay pairing	drop	181	
+remote-pairing-recovery.ts	phone/remote client + relay pairing	drop	198	
+remote-pairing-screen.ts	phone/remote client + relay pairing	drop	616	
+remote-protocol-attachments.ts	phone/remote client + relay pairing	drop	160	
+remote-protocol-browser.ts	phone/remote client + relay pairing	drop	194	
+remote-protocol-capabilities.ts	phone/remote client + relay pairing	drop	56	
+remote-protocol-chat.ts	phone/remote client + relay pairing	drop	847	
+remote-protocol-files.ts	phone/remote client + relay pairing	drop	626	
+remote-protocol-notifications.ts	phone/remote client + relay pairing	drop	67	
+remote-protocol-queue.ts	phone/remote client + relay pairing	drop	525	
+remote-protocol-review.ts	phone/remote client + relay pairing	drop	33	
+remote-protocol-scm.ts	phone/remote client + relay pairing	drop	308	
+remote-protocol-screen.ts	phone/remote client + relay pairing	drop	24	
+remote-protocol-settings.ts	phone/remote client + relay pairing	drop	332	
+remote-protocol-terminal.ts	phone/remote client + relay pairing	drop	458	
+remote-protocol-visualize.ts	phone/remote client + relay pairing	drop	203	
+remote-protocol-worktree.ts	phone/remote client + relay pairing	drop	25	
+remote-roster-feed.ts	phone/remote client + relay pairing	drop	333	
+remote-saved-pcs.ts	phone/remote client + relay pairing	drop	128	
+remote-screen-controller-key.ts	phone/remote client + relay pairing	drop	148	
+remote-screen-gesture.ts	phone/remote client + relay pairing	drop	115	
+remote-screen-helper.ts	phone/remote client + relay pairing	drop	381	
+remote-screen-keys.ts	phone/remote client + relay pairing	drop	130	
+remote-screen-request.ts	phone/remote client + relay pairing	drop	35	
+remote-screen-state.ts	phone/remote client + relay pairing	drop	197	
+remote-screen-touch.ts	phone/remote client + relay pairing	drop	138	
+remote-screen-viewport.ts	phone/remote client + relay pairing	drop	59	
+remote-screen.css	phone/remote client + relay pairing	drop	431	
+remote-send-bar.ts	phone/remote client + relay pairing	drop	248	
+remote-session-inbox.ts	phone/remote client + relay pairing	drop	102	
+remote-session-states.ts	phone/remote client + relay pairing	drop	193	
+remote-shim-adapters.ts	phone/remote client + relay pairing	drop	30	
+remote-shim-api.ts	phone/remote client + relay pairing	drop	718	
+remote-shim-boot.ts	phone/remote client + relay pairing	drop	153	
+remote-shim-call-watch.ts	phone/remote client + relay pairing	drop	150	
+remote-shim-globals.d.ts	phone/remote client + relay pairing	drop	2	
+remote-shim-pairing.ts	phone/remote client + relay pairing	drop	493	
+remote-shim-payload-limit.ts	phone/remote client + relay pairing	drop	162	
+remote-shim-phone.ts	phone/remote client + relay pairing	drop	99	
+remote-shim-protocol.ts	phone/remote client + relay pairing	drop	358	
+remote-shim-state.ts	phone/remote client + relay pairing	drop	534	
+remote-shim.ts	phone/remote client + relay pairing	drop	7	
+remote-touch-gestures.ts	phone/remote client + relay pairing	drop	627	
+remote-transfer-call.ts	phone/remote client + relay pairing	drop	15	
+remote-transport-media-client.ts	phone/remote client + relay pairing	drop	176	
+remote-transport-peer-host/main.ts	phone/remote client + relay pairing	drop	428	
+remote-transport-peer.ts	phone/remote client + relay pairing	drop	1542	
+remote-ui-projection.ts	phone/remote client + relay pairing	drop	26	
+remote-view-sync.ts	phone/remote client + relay pairing	drop	101	
+remote-view-zoom.ts	phone/remote client + relay pairing	drop	97	
+remote-viewport.ts	phone/remote client + relay pairing	drop	330	
+remote-webrtc-bridge.ts	phone/remote client + relay pairing	drop	63	
+remote-webrtc-certificate.ts	phone/remote client + relay pairing	drop	12	
+remote-webrtc-sender/main.ts	phone/remote client + relay pairing	drop	349	
+remote-webrtc-sender/source-capture.ts	phone/remote client + relay pairing	drop	121	
+remote-webrtc-stats.ts	phone/remote client + relay pairing	drop	116	
+remote-webrtc-viewer.ts	phone/remote client + relay pairing	drop	927	
+renderer-cache-budget.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	84	
+renderer-load-metrics.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	112	
+renderer-logic.d.mts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	78	
+renderer-logic.mjs	infra (non-visual: core link, boot, caches, i18n, perf)	infra	203	
+renderer-lru-cache.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	109	
+renderer-perf-probe.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	121	
+renderer-value-weight.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	1	
+reply-quotes.ts	markdown rendering	v1	144	
+resize-gesture.ts	shell: rail, tabs, panes, docks, overlays	v1	89	
+review-invalidation.ts	SCM: source control, diff, PR, review	v1	22	
+rich-markdown/RichMarkdownEditor.tsx	editor, explorer, document preview	v1	430	Monaco,Tiptap
+rich-markdown/RichMarkdownNodeViews.tsx	editor, explorer, document preview	v1	94	Tiptap,lucide-react
+rich-markdown/RichMarkdownOverlays.tsx	editor, explorer, document preview	v1	401	lucide-react
+rich-markdown/RichMarkdownToolbar.tsx	editor, explorer, document preview	v1	302	Tiptap,lucide-react
+rich-markdown/rich-markdown-codec.ts	editor, explorer, document preview	v1	739	Tiptap,marked
+rich-markdown/rich-markdown-commands.ts	editor, explorer, document preview	v1	314	Tiptap
+rich-markdown/rich-markdown-context.ts	editor, explorer, document preview	v1	14	
+rich-markdown/rich-markdown-document.ts	editor, explorer, document preview	v1	43	Tiptap
+rich-markdown/rich-markdown-extensions.ts	editor, explorer, document preview	v1	325	Tiptap,marked
+rich-markdown/rich-markdown-frontmatter.ts	editor, explorer, document preview	v1	23	
+rich-markdown/rich-markdown-links.ts	editor, explorer, document preview	v1	38	
+rich-markdown/rich-markdown-model-sync.ts	editor, explorer, document preview	v1	557	Monaco,Tiptap
+rich-markdown/rich-markdown-paste.ts	editor, explorer, document preview	v1	36	Tiptap
+rich-markdown/rich-markdown-prompt-state.ts	editor, explorer, document preview	v1	103	Tiptap
+rich-markdown/rich-markdown-search.ts	editor, explorer, document preview	v1	140	Tiptap
+rich-markdown/rich-markdown-suggest.ts	editor, explorer, document preview	v1	60	Tiptap
+rich-markdown/rich-markdown-support.ts	editor, explorer, document preview	v1	128	marked
+rich-markdown/rich-markdown.css	editor, explorer, document preview	v1	629	
+rich-markdown/use-rich-markdown-history.ts	editor, explorer, document preview	v1	48	Tiptap
+rich-markdown/use-rich-markdown-model-sync.ts	editor, explorer, document preview	v1	85	Monaco,Tiptap
+rich-markdown/use-rich-markdown-search.ts	editor, explorer, document preview	v1	49	Tiptap
+route-account.ts	settings: model routing + providers	v1	74	
+route-auto-effort.ts	settings: model routing + providers	v1	68	
+route-chain-editor.css	settings: model routing + providers	v1	162	
+route-editor-auto-effort.tsx	settings: model routing + providers	v1	54	
+route-editor-context.ts	settings: model routing + providers	v1	121	
+route-editor-effects.ts	settings: model routing + providers	v1	82	
+route-editor-layout.ts	settings: model routing + providers	v1	256	
+route-editor-lifecycle.ts	settings: model routing + providers	v1	305	
+route-editor-logic.ts	settings: model routing + providers	v1	320	
+route-editor-pane-content.tsx	settings: model routing + providers	v1	213	
+route-editor-panes.tsx	settings: model routing + providers	v1	507	lucide-react
+route-editor-sheet.tsx	settings: model routing + providers	v1	311	lucide-react
+route-effort.ts	settings: model routing + providers	v1	107	
+route-menu-trigger.ts	settings: model routing + providers	v1	5	
+routine-editor-request.ts	routines, schedules, webhooks, workflows	v1	26	
+routine-list-item.tsx	routines, schedules, webhooks, workflows	v1	153	
+routine-notice.ts	routines, schedules, webhooks, workflows	v1	94	
+routine-sideview-model.ts	routines, schedules, webhooks, workflows	v1	170	
+routines-model.ts	routines, schedules, webhooks, workflows	v1	112	
+routines-tile.ts	routines, schedules, webhooks, workflows	v1	92	
+routines.css	routines, schedules, webhooks, workflows	v1	585	
+row-menu-geometry.ts	shell: rail, tabs, panes, docks, overlays	v1	82	
+sandboxed-page-preview.ts	editor, explorer, document preview	v1	237	
+schedule-error-text.ts	routines, schedules, webhooks, workflows	v1	38	
+scrim-dismiss.ts	shell: rail, tabs, panes, docks, overlays	v1	22	
+scroll-progress.ts	transcript / conversation	v1	110	
+scrollbar-metrics.ts	shell: rail, tabs, panes, docks, overlays	v1	77	
+section-capabilities.ts	extensions, skills, MCP, connectors	v1	125	
+section-store-model.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	243	
+section-store.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	40	
+server-file-transfer.ts	SSH remote servers	v1	152	
+server-ports.css	SSH remote servers	v1	56	
+server-transfers.css	SSH remote servers	v1	65	
+server-transfers.tsx	SSH remote servers	v1	275	lucide-react
+session-attention-index.ts	sessions sidebar + session rail	v1	210	
+session-browser-policy.ts	browser pane	v1	99	
+session-browser-surfaces.css	browser pane	v1	42	
+session-browser-surfaces.tsx	browser pane	v1	282	
+session-catalog-approvals.ts	sessions sidebar + session rail	v1	36	
+session-catalog-cache.ts	sessions sidebar + session rail	v1	172	
+session-changes-store.ts	SCM: source control, diff, PR, review	v1	1587	
+session-diff-cache.ts	SCM: source control, diff, PR, review	v1	323	
+session-diff-chrome.tsx	SCM: source control, diff, PR, review	v1	231	lucide-react
+session-diff-focus.ts	SCM: source control, diff, PR, review	v1	148	
+session-diff-model.ts	SCM: source control, diff, PR, review	v1	605	
+session-diff-row-index.ts	SCM: source control, diff, PR, review	v1	104	
+session-diff-scope.tsx	SCM: source control, diff, PR, review	v1	149	lucide-react
+session-diff-section.tsx	SCM: source control, diff, PR, review	v1	490	lucide-react
+session-diff-tab-strip.tsx	SCM: source control, diff, PR, review	v1	124	lucide-react
+session-display-title.ts	sessions sidebar + session rail	v1	28	
+session-fork-groups.ts	sessions sidebar + session rail	v1	91	
+session-glance-store.ts	sessions sidebar + session rail	v1	190	
+session-goal-presentation.ts	composer	v1	167	
+session-goal-submission.ts	composer	v1	45	
+session-inheritance.ts	sessions sidebar + session rail	v1	108	
+session-jobs.ts	sessions sidebar + session rail	v1	221	
+session-lane-cache.ts	sessions sidebar + session rail	v1	246	
+session-lane-store.ts	sessions sidebar + session rail	v1	1307	
+session-link-events.ts	sessions sidebar + session rail	v1	7	
+session-notice.ts	sessions sidebar + session rail	v1	330	
+session-open-intent.ts	sessions sidebar + session rail	v1	275	
+session-order.ts	sessions sidebar + session rail	v1	115	
+session-project-move.ts	sessions sidebar + session rail	v1	38	
+session-rail-changes.tsx	SCM: source control, diff, PR, review	v1	253	lucide-react
+session-rail-folds.ts	sessions sidebar + session rail	v1	266	
+session-rail-goal.tsx	sessions sidebar + session rail	v1	364	lucide-react
+session-rail-info.tsx	sessions sidebar + session rail	v1	2505	lucide-react
+session-rail-jobs.tsx	sessions sidebar + session rail	v1	194	
+session-rail-layout.ts	sessions sidebar + session rail	v1	213	
+session-rail-motion.ts	sessions sidebar + session rail	v1	246	
+session-rail-outputs.css	sessions sidebar + session rail	v1	121	
+session-rail-outputs.tsx	sessions sidebar + session rail	v1	147	lucide-react
+session-rail-parts.tsx	sessions sidebar + session rail	v1	188	lucide-react
+session-rail.css	sessions sidebar + session rail	v1	1242	
+session-read-diagnostics.ts	sessions sidebar + session rail	v1	191	
+session-read-request.ts	sessions sidebar + session rail	v1	310	
+session-search.ts	sessions sidebar + session rail	v1	89	
+session-side-surface-policy.ts	sessions sidebar + session rail	v1	468	
+session-sidebar-agents.ts	sessions sidebar + session rail	v1	100	
+session-sidebar-drawer-inert.ts	sessions sidebar + session rail	v1	106	
+session-sidebar-menus.tsx	sessions sidebar + session rail	v1	329	lucide-react
+session-sidebar-motion.ts	sessions sidebar + session rail	v1	381	
+session-sidebar-ordering.ts	sessions sidebar + session rail	v1	98	
+session-sidebar-render.tsx	sessions sidebar + session rail	v1	640	lucide-react
+session-sidebar-rows.tsx	sessions sidebar + session rail	v1	617	lucide-react
+session-sidebar-scroll.ts	sessions sidebar + session rail	v1	434	
+session-sidebar-sections.tsx	sessions sidebar + session rail	v1	1027	lucide-react
+session-sidebar-state.ts	sessions sidebar + session rail	v1	275	
+session-sidebar-status-groups.ts	sessions sidebar + session rail	v1	75	
+session-sidebar-virtual-rows.tsx	sessions sidebar + session rail	v1	319	tanstack-virtual
+session-sidebar.tsx	sessions sidebar + session rail	v1	1308	
+session-status-mark.tsx	sessions sidebar + session rail	v1	116	lucide-react
+session-tab-cleanup.ts	sessions sidebar + session rail	v1	68	
+session-tab-mode.ts	sessions sidebar + session rail	v1	65	
+session-terminal-surfaces.tsx	terminal + shell jobs	v1	366	
+session-terminal-tabs.ts	terminal + shell jobs	v1	226	
+session-unavailable-cover.tsx	sessions sidebar + session rail	v1	16	
+seti-icons.ts	editor, explorer, document preview	v1	906	
+settings/CapabilitySettings.tsx	extensions, skills, MCP, connectors	v1	458	
+settings/OnboardingWizard.tsx	onboarding + starter guide	v1	886	lucide-react
+settings/SettingsView.tsx	settings (general panels)	v1	549	lucide-react
+settings/about-panel.tsx	settings (general panels)	v1	141	
+settings/acp-agents.tsx	settings: model routing + providers	v1	804	lucide-react
+settings/appearance-choice.tsx	settings (general panels)	v1	236	lucide-react
+settings/appearance-panel.css	settings (general panels)	v1	62	
+settings/appearance-panel.tsx	settings (general panels)	v1	382	
+settings/auth-login-draft.ts	settings: model routing + providers	v1	39	
+settings/auth-panel.tsx	settings: model routing + providers	v1	598	lucide-react
+settings/auth-rows.ts	settings: model routing + providers	v1	120	
+settings/auto-cleanup-setting.tsx	settings (general panels)	v1	46	
+settings/auto-effort-status.ts	settings: model routing + providers	v1	17	
+settings/bot-handoff-limit-setting.tsx	agents pane: bots + rooms	deferred	90	
+settings/browser-permissions.tsx	browser pane	v1	134	
+settings/built-in-feature-info.tsx	extensions, skills, MCP, connectors	v1	180	
+settings/built-in-feature-registry.ts	extensions, skills, MCP, connectors	v1	77	
+settings/built-in-feature-request.ts	extensions, skills, MCP, connectors	v1	22	
+settings/built-in-features-panel.tsx	extensions, skills, MCP, connectors	v1	974	
+settings/built-in-install-progress.tsx	extensions, skills, MCP, connectors	v1	18	
+settings/capability-controls.tsx	extensions, skills, MCP, connectors	v1	516	lucide-react
+settings/capability-data.ts	extensions, skills, MCP, connectors	v1	557	
+settings/capability-panels.tsx	extensions, skills, MCP, connectors	v1	601	
+settings/changelog-dialog.css	settings (general panels)	v1	73	
+settings/changelog-dialog.tsx	settings (general panels)	v1	107	lucide-react
+settings/changelog-source.ts	settings (general panels)	v1	25	
+settings/changelog.ts	settings (general panels)	v1	30	
+settings/client-managed-providers.tsx	settings: model routing + providers	v1	34	
+settings/composer-style-preview.css	composer	v1	201	
+settings/composer-style-preview.tsx	composer	v1	172	
+settings/computer-readiness-section.tsx	computer use UI	deferred	208	lucide-react
+settings/computer-readiness.ts	computer use UI	deferred	280	
+settings/connection-dialogs.tsx	phone/remote client + relay pairing	drop	624	lucide-react
+settings/connection-info.ts	phone/remote client + relay pairing	drop	93	
+settings/connection-intent.ts	phone/remote client + relay pairing	drop	37	
+settings/connection-panel.tsx	phone/remote client + relay pairing	drop	917	lucide-react
+settings/connection-ui.tsx	phone/remote client + relay pairing	drop	43	lucide-react
+settings/connector-detail.tsx	extensions, skills, MCP, connectors	v1	407	lucide-react
+settings/connector-dialogs.tsx	extensions, skills, MCP, connectors	v1	652	lucide-react
+settings/connector-rows.tsx	extensions, skills, MCP, connectors	v1	328	lucide-react
+settings/connectors-panel.tsx	extensions, skills, MCP, connectors	v1	472	lucide-react
+settings/cookie-auto-import.tsx	browser pane	v1	191	
+settings/custom-model-editor.tsx	settings: model routing + providers	v1	460	
+settings/custom-provider-headers.tsx	settings: model routing + providers	v1	69	lucide-react
+settings/custom-provider-key-fields.tsx	settings: model routing + providers	v1	206	lucide-react
+settings/custom-provider-models-list.tsx	settings: model routing + providers	v1	127	lucide-react
+settings/custom-provider-section.tsx	settings: model routing + providers	v1	941	lucide-react
+settings/custom-request-options.tsx	settings: model routing + providers	v1	212	lucide-react
+settings/desktop-bridge.ts	settings (general panels)	v1	16	
+settings/desktop-pet-toggle.tsx	skins + desktop pet	drop	172	
+settings/desktop-status-cache.ts	settings (general panels)	v1	213	
+settings/developer-panel.tsx	settings (general panels)	v1	87	
+settings/dialog-modality.ts	settings (general panels)	v1	197	
+settings/dreamina-connector.tsx	studio (media generation)	deferred	312	
+settings/extension-detail.tsx	extensions, skills, MCP, connectors	v1	526	lucide-react
+settings/extension-panels.tsx	extensions, skills, MCP, connectors	v1	872	lucide-react
+settings/feedback-dialog.css	settings (general panels)	v1	192	
+settings/feedback-dialog.tsx	settings (general panels)	v1	419	lucide-react
+settings/general-panel.tsx	settings (general panels)	v1	466	
+settings/git-panel-info.ts	SCM: source control, diff, PR, review	v1	64	
+settings/git-panel.tsx	SCM: source control, diff, PR, review	v1	243	
+settings/github-device-code.tsx	SCM: source control, diff, PR, review	v1	81	
+settings/github-login-polling.ts	SCM: source control, diff, PR, review	v1	150	
+settings/github-star-storage.ts	SCM: source control, diff, PR, review	v1	32	
+settings/import-conversations-dialog.css	settings (general panels)	v1	311	
+settings/import-conversations-dialog.tsx	settings (general panels)	v1	97	
+settings/import-conversations-hooks.ts	settings (general panels)	v1	432	
+settings/import-conversations-model.ts	settings (general panels)	v1	194	
+settings/import-conversations-parts.tsx	settings (general panels)	v1	429	
+settings/instruction-editor.tsx	settings (general panels)	v1	212	lucide-react
+settings/local-provider-actions.ts	settings: model routing + providers	v1	80	
+settings/local-provider-context.tsx	settings: model routing + providers	v1	45	
+settings/local-provider-models.tsx	settings: model routing + providers	v1	61	
+settings/local-provider-status.ts	settings: model routing + providers	v1	44	
+settings/local-provider-table.tsx	settings: model routing + providers	v1	269	lucide-react
+settings/local-runtime-update.tsx	settings: model routing + providers	v1	254	lucide-react
+settings/mcp-editor-dialog.tsx	extensions, skills, MCP, connectors	v1	733	lucide-react
+settings/mcp-oauth-login.tsx	extensions, skills, MCP, connectors	v1	91	
+settings/media-generation-settings.tsx	studio (media generation)	deferred	347	
+settings/model-management-panel.tsx	settings: model routing + providers	v1	871	lucide-react
+settings/network-proxy-settings.css	settings (general panels)	v1	84	
+settings/network-proxy-settings.tsx	settings (general panels)	v1	423	
+settings/notification-panel.tsx	settings (general panels)	v1	490	lucide-react
+settings/notification-state.ts	settings (general panels)	v1	140	
+settings/oauth-login-flow.tsx	settings: model routing + providers	v1	586	lucide-react
+settings/onboarding-wizard-chrome.tsx	onboarding + starter guide	v1	91	lucide-react
+settings/onboarding-wizard-state.ts	onboarding + starter guide	v1	228	
+settings/pair-code-format.ts	phone/remote client + relay pairing	drop	15	
+settings/pair-code.tsx	phone/remote client + relay pairing	drop	186	lucide-react
+settings/pair-list-rows.tsx	phone/remote client + relay pairing	drop	106	lucide-react
+settings/phone-app-update-group.tsx	phone/remote client + relay pairing	drop	36	
+settings/plugin-info.tsx	extensions, skills, MCP, connectors	v1	46	
+settings/provider-panel.tsx	settings: model routing + providers	v1	808	lucide-react
+settings/push-notification-toggle.tsx	phone/remote client + relay pairing	drop	292	
+settings/quota-auto-resume-toggle.tsx	usage + quota	v1	49	
+settings/read-recovery.ts	settings (general panels)	v1	133	
+settings/relative-when.ts	settings (general panels)	v1	18	
+settings/remote-access-settings.ts	phone/remote client + relay pairing	drop	60	
+settings/remote-capability-guard.ts	phone/remote client + relay pairing	drop	62	
+settings/remote-hosts-panel.tsx	phone/remote client + relay pairing	drop	182	
+settings/reopen-server-windows-toggle.tsx	SSH remote servers	v1	37	
+settings/server-settings-scope.tsx	SSH remote servers	v1	22	
+settings/session-retention-settings.tsx	settings (general panels)	v1	104	
+settings/settings-items.ts	settings (general panels)	v1	324	
+settings/settings.css	settings (general panels)	v1	2190	
+settings/skill-editor.tsx	extensions, skills, MCP, connectors	v1	312	lucide-react
+settings/skill-sources.ts	extensions, skills, MCP, connectors	v1	100	
+settings/skin-custom-dialog.tsx	skins + desktop pet	drop	140	
+settings/skin-panel.css	skins + desktop pet	drop	454	
+settings/skin-panel.tsx	skins + desktop pet	drop	278	
+settings/ssh-address-dialog.tsx	SSH remote servers	v1	296	
+settings/ssh-askpass-prompt.tsx	SSH remote servers	v1	118	
+settings/ssh-connect-dialog.tsx	SSH remote servers	v1	126	
+settings/ssh-connect-view.ts	SSH remote servers	v1	62	
+settings/ssh-connect-views.tsx	SSH remote servers	v1	287	
+settings/ssh-error-text.ts	SSH remote servers	v1	32	
+settings/ssh-guidance.tsx	SSH remote servers	v1	242	
+settings/ssh-host-dialogs.tsx	SSH remote servers	v1	619	
+settings/ssh-host-key-views.tsx	SSH remote servers	v1	227	lucide-react
+settings/ssh-hosts.ts	SSH remote servers	v1	48	
+settings/ssh-log-dialogs.tsx	SSH remote servers	v1	146	
+settings/ssh-message-text.ts	SSH remote servers	v1	187	
+settings/ssh-server-logins-dialog.tsx	SSH remote servers	v1	374	
+settings/tidy-engines.tsx	extensions, skills, MCP, connectors	v1	107	
+settings/tidy-status.ts	extensions, skills, MCP, connectors	v1	314	
+settings/tool-name-input.tsx	extensions, skills, MCP, connectors	v1	287	
+settings/use-desktop-status.ts	settings (general panels)	v1	107	
+settings/use-oauth-usage-refresh.ts	usage + quota	v1	16	
+settings/use-ssh-connect-attempt.ts	SSH remote servers	v1	235	
+settings/use-ssh-server-login-flow.ts	SSH remote servers	v1	162	
+settings/use-whats-new-notice.ts	settings (general panels)	v1	92	
+settings/voice-vocabulary.tsx	voice dictation	deferred	134	
+settings/whats-new-dialog.tsx	settings (general panels)	v1	91	
+settings/whats-new.ts	settings (general panels)	v1	88	
+settings/worktree-list.tsx	SCM: source control, diff, PR, review	v1	386	lucide-react
+settings/worktree-settings-store.ts	SCM: source control, diff, PR, review	v1	175	
+settings/worktree-settings.tsx	SCM: source control, diff, PR, review	v1	266	lucide-react
+settings/worktrees-panel.css	SCM: source control, diff, PR, review	v1	147	
+settings/worktrees-panel.tsx	SCM: source control, diff, PR, review	v1	41	
+setup-change-refresh.ts	settings (general panels)	v1	92	
+setup-desktop-actions.ts	settings (general panels)	v1	437	
+setup-facts.ts	settings (general panels)	v1	51	
+sha256.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	80	
+share-target-intake.ts	phone/remote client + relay pairing	drop	154	
+shared-diff-lowlight.ts	SCM: source control, diff, PR, review	v1	169	
+shared-lowlight-extra.ts	markdown rendering	v1	407	highlight.js/lowlight
+shared-lowlight.ts	markdown rendering	v1	90	highlight.js/lowlight
+shared-pool-poll.ts	sessions sidebar + session rail	v1	43	
+shell-job-controls.tsx	terminal + shell jobs	v1	215	
+shell-update-state.ts	app update banners (Electron updater, phone shell)	drop	89	
+shell-viewport.ts	shell: rail, tabs, panes, docks, overlays	v1	106	
+side-file-editor-portals.tsx	editor, explorer, document preview	v1	114	
+side-file-guard.ts	editor, explorer, document preview	v1	208	
+side-file-problems.tsx	editor, explorer, document preview	v1	68	lucide-react
+side-file-status-layout.ts	editor, explorer, document preview	v1	17	
+side-file-status-row.tsx	editor, explorer, document preview	v1	85	lucide-react
+side-file-tabs.ts	editor, explorer, document preview	v1	181	
+side-panel-preferences.ts	shell: rail, tabs, panes, docks, overlays	v1	187	
+side-surface-strip.tsx	shell: rail, tabs, panes, docks, overlays	v1	333	lucide-react
+sidebar-dialog.tsx	shell: rail, tabs, panes, docks, overlays	v1	221	lucide-react
+sidebar-diff-column.tsx	shell: rail, tabs, panes, docks, overlays	v1	162	
+sidebar-hidden-bots-store.ts	agents pane: bots + rooms	deferred	90	
+sidebar-open-state.ts	shell: rail, tabs, panes, docks, overlays	v1	90	
+sidebar-panel-surface.tsx	shell: rail, tabs, panes, docks, overlays	v1	82	
+sidebar-reference-cache.ts	shell: rail, tabs, panes, docks, overlays	v1	870	
+sidebar-resource-row.tsx	shell: rail, tabs, panes, docks, overlays	v1	42	
+sidebar-section-toolbar.tsx	shell: rail, tabs, panes, docks, overlays	v1	42	lucide-react
+sidebar-view-layout.ts	shell: rail, tabs, panes, docks, overlays	v1	15	
+skill-presentation.ts	extensions, skills, MCP, connectors	v1	42	
+skin-boot-snapshot.ts	skins + desktop pet	drop	100	
+skin-color.ts	skins + desktop pet	drop	316	
+skin-companion-model.ts	skins + desktop pet	drop	101	
+skin-companion-paging.ts	skins + desktop pet	drop	371	
+skin-companion-pet.tsx	skins + desktop pet	drop	1138	lucide-react
+skin-manifest.ts	skins + desktop pet	drop	79	
+skin-media-store.ts	skins + desktop pet	drop	41	
+skin-motion.ts	skins + desktop pet	drop	105	
+slash-commands.ts	composer	v1	333	
+snapshot-transcript-decoration.ts	transcript / conversation	v1	85	
+source-control-action-failure.ts	SCM: source control, diff, PR, review	v1	12	
+source-control-actions.ts	SCM: source control, diff, PR, review	v1	462	
+source-control-branch-picker.tsx	SCM: source control, diff, PR, review	v1	340	lucide-react
+source-control-changes-header.tsx	SCM: source control, diff, PR, review	v1	283	lucide-react
+source-control-commit-detail.tsx	SCM: source control, diff, PR, review	v1	174	lucide-react
+source-control-commit-selection.ts	SCM: source control, diff, PR, review	v1	47	
+source-control-confirmations.ts	SCM: source control, diff, PR, review	v1	24	
+source-control-file-row.tsx	SCM: source control, diff, PR, review	v1	214	lucide-react
+source-control-history-list.tsx	SCM: source control, diff, PR, review	v1	150	lucide-react
+source-control-history-menu-items.ts	SCM: source control, diff, PR, review	v1	62	
+source-control-history-menu.ts	SCM: source control, diff, PR, review	v1	171	
+source-control-remote-actions.tsx	SCM: source control, diff, PR, review	v1	85	lucide-react
+source-control-support.tsx	SCM: source control, diff, PR, review	v1	301	
+starter-guide-gate.ts	onboarding + starter guide	v1	41	
+starter-guide.css	onboarding + starter guide	v1	268	
+starter-tour.css	onboarding + starter guide	v1	283	
+startup-reads.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	41	
+startup-view-preference.ts	settings (general panels)	v1	61	
+status-announcer.ts	transcript / conversation	v1	27	
+steer-actions.ts	composer	v1	355	
+stream-reveal-hold.ts	markdown rendering	v1	406	
+streaming-markdown.ts	markdown rendering	v1	860	
+studio-area-editor.tsx	studio (media generation)	deferred	553	lucide-react
+studio-asset-gallery.ts	studio (media generation)	deferred	369	
+studio-attach-drag.tsx	studio (media generation)	deferred	597	lucide-react
+studio-attach-menu.tsx	studio (media generation)	deferred	184	lucide-react
+studio-attachments.ts	studio (media generation)	deferred	635	
+studio-board-components.tsx	studio (media generation)	deferred	171	lucide-react
+studio-boards.ts	studio (media generation)	deferred	211	
+studio-cleanup.tsx	studio (media generation)	deferred	258	lucide-react
+studio-composer-notice.tsx	studio (media generation)	deferred	115	lucide-react
+studio-composer-popovers.tsx	studio (media generation)	deferred	206	lucide-react
+studio-composer.tsx	studio (media generation)	deferred	792	lucide-react
+studio-detail-edits.tsx	studio (media generation)	deferred	311	lucide-react
+studio-detail-info.tsx	studio (media generation)	deferred	312	DOMPurify,lucide-react
+studio-detail-stage.tsx	studio (media generation)	deferred	210	lucide-react
+studio-draft-cache.ts	studio (media generation)	deferred	700	
+studio-frame-slots.ts	studio (media generation)	deferred	318	
+studio-gallery-layout.ts	studio (media generation)	deferred	91	
+studio-gallery.tsx	studio (media generation)	deferred	1003	lucide-react
+studio-loader.ts	studio (media generation)	deferred	12	
+studio-media-components.tsx	studio (media generation)	deferred	298	lucide-react
+studio-media-decode.ts	studio (media generation)	deferred	132	
+studio-media-job-host.ts	studio (media generation)	deferred	540	
+studio-media-jobs-feed.ts	studio (media generation)	deferred	625	
+studio-media-state.ts	studio (media generation)	deferred	256	
+studio-media-types.ts	studio (media generation)	deferred	34	
+studio-media-urls.ts	studio (media generation)	deferred	95	
+studio-model-select.tsx	studio (media generation)	deferred	197	lucide-react
+studio-option-select.tsx	studio (media generation)	deferred	89	lucide-react
+studio-pane-asset-actions.ts	studio (media generation)	deferred	608	
+studio-pane-asset-labels.ts	studio (media generation)	deferred	28	
+studio-pane-asset-routes.ts	studio (media generation)	deferred	794	
+studio-pane-attachments.ts	studio (media generation)	deferred	220	
+studio-pane-boards.ts	studio (media generation)	deferred	93	
+studio-pane-catalog.ts	studio (media generation)	deferred	208	
+studio-pane-chrome.tsx	studio (media generation)	deferred	65	lucide-react
+studio-pane-detail-nav.ts	studio (media generation)	deferred	60	
+studio-pane-detail.ts	studio (media generation)	deferred	32	
+studio-pane-dock.tsx	studio (media generation)	deferred	257	
+studio-pane-drag.ts	studio (media generation)	deferred	170	
+studio-pane-edits.ts	studio (media generation)	deferred	110	
+studio-pane-generation.ts	studio (media generation)	deferred	516	
+studio-pane-geometry.ts	studio (media generation)	deferred	76	
+studio-pane-job-reveal.ts	studio (media generation)	deferred	71	
+studio-pane-layout.ts	studio (media generation)	deferred	143	
+studio-pane-media-actions.ts	studio (media generation)	deferred	191	
+studio-pane-models.ts	studio (media generation)	deferred	49	
+studio-pane-notices.ts	studio (media generation)	deferred	114	
+studio-pane-overlays.tsx	studio (media generation)	deferred	169	
+studio-pane-persisted.ts	studio (media generation)	deferred	100	
+studio-pane-preview.ts	studio (media generation)	deferred	65	
+studio-pane-references.ts	studio (media generation)	deferred	124	
+studio-pane-route.ts	studio (media generation)	deferred	81	
+studio-pane-selection.ts	studio (media generation)	deferred	133	
+studio-pane-state.ts	studio (media generation)	deferred	207	
+studio-pane-status.ts	studio (media generation)	deferred	50	
+studio-pane-support.tsx	studio (media generation)	deferred	427	
+studio-pane-thumbnails.ts	studio (media generation)	deferred	112	
+studio-panel-bridge.ts	studio (media generation)	deferred	92	
+studio-panel-model.ts	studio (media generation)	deferred	38	
+studio-price.ts	studio (media generation)	deferred	184	
+studio-rail.tsx	studio (media generation)	deferred	309	lucide-react
+studio-reference-ways.tsx	studio (media generation)	deferred	695	lucide-react
+studio-request-options.ts	studio (media generation)	deferred	298	
+studio-route-menu-model.ts	studio (media generation)	deferred	124	
+studio-route-menu-panes.tsx	studio (media generation)	deferred	367	lucide-react
+studio-scoped-feed.ts	studio (media generation)	deferred	143	
+studio-support.ts	studio (media generation)	deferred	534	
+studio-thumbnail-task.ts	studio (media generation)	deferred	30	
+studio-thumbnail.tsx	studio (media generation)	deferred	82	lucide-react
+studio-zoom-image.tsx	studio (media generation)	deferred	336	lucide-react
+styles.css	shell: rail, tabs, panes, docks, overlays	v1	751	
+submenu.tsx	shell: rail, tabs, panes, docks, overlays	v1	432	
+subscription-providers.ts	settings: model routing + providers	v1	30	
+surface-activity.ts	shell: rail, tabs, panes, docks, overlays	v1	32	
+surface-input-focus.ts	shell: rail, tabs, panes, docks, overlays	v1	130	
+surface-slot-remeasure.ts	shell: rail, tabs, panes, docks, overlays	v1	87	
+surface-slots.ts	shell: rail, tabs, panes, docks, overlays	v1	173	
+tab-strip-fades.ts	shell: rail, tabs, panes, docks, overlays	v1	41	
+tab-strip.css	shell: rail, tabs, panes, docks, overlays	v1	676	
+terminal-activity-store.ts	terminal + shell jobs	v1	134	
+terminal-clipboard-keys.ts	terminal + shell jobs	v1	53	xterm.js
+terminal-command-request.ts	terminal + shell jobs	v1	162	
+terminal-connect-gate.ts	terminal + shell jobs	v1	46	
+terminal-fit.ts	terminal + shell jobs	v1	130	
+terminal-ime-guard.ts	terminal + shell jobs	v1	109	
+terminal-key-bar.ts	terminal + shell jobs	v1	95	
+terminal-link-menu.ts	terminal + shell jobs	v1	53	xterm.js
+terminal-links.ts	terminal + shell jobs	v1	89	
+terminal-local-echo.ts	terminal + shell jobs	v1	269	
+terminal-output-subscription.ts	terminal + shell jobs	v1	69	
+terminal-peek-line.tsx	terminal + shell jobs	v1	46	lucide-react
+terminal-replay-state.ts	terminal + shell jobs	v1	65	
+terminal-run-status.ts	terminal + shell jobs	v1	130	
+terminal-scrollback-preference.ts	terminal + shell jobs	v1	45	
+terminal-shell-profiles.ts	terminal + shell jobs	v1	38	
+terminal-size-owner.ts	terminal + shell jobs	v1	64	
+terminal-view-discard.ts	terminal + shell jobs	v1	18	
+terminal-view-state.ts	terminal + shell jobs	v1	104	xterm.js
+terminal-write-pump.ts	terminal + shell jobs	v1	144	
+text-format.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	211	
+time-format-preference.ts	settings (general panels)	v1	60	
+titlebar-dim.ts	settings (general panels)	v1	226	
+titlebar.tsx	shell: rail, tabs, panes, docks, overlays	v1	104	
+tool-activity-expansion.ts	transcript / conversation	v1	108	
+tool-full-output.tsx	transcript / conversation	v1	577	
+tool-output-prefetch.ts	transcript / conversation	v1	151	
+tool-panel-window.tsx	transcript / conversation	v1	125	
+touch-gestures.ts	phone/remote client + relay pairing	drop	600	
+touch-zoom.ts	phone/remote client + relay pairing	drop	152	
+transcript-alignment.ts	transcript / conversation	v1	353	
+transcript-artifacts-ui.tsx	transcript / conversation	v1	565	lucide-react
+transcript-artifacts.ts	transcript / conversation	v1	145	
+transcript-attachments.tsx	transcript / conversation	v1	796	
+transcript-computer-card.tsx	computer use UI	deferred	117	lucide-react
+transcript-diff.tsx	transcript / conversation	v1	134	lucide-react
+transcript-disclosure-toggle.ts	transcript / conversation	v1	43	
+transcript-failure-text.ts	transcript / conversation	v1	247	
+transcript-flow-virtualizer.ts	transcript / conversation	v1	512	
+transcript-follow-rules.ts	transcript / conversation	v1	454	
+transcript-height-motion.tsx	transcript / conversation	v1	465	
+transcript-history.ts	transcript / conversation	v1	378	
+transcript-identity.ts	transcript / conversation	v1	314	
+transcript-jump.ts	transcript / conversation	v1	65	
+transcript-list-active-rows.ts	transcript / conversation	v1	29	
+transcript-list-anchor-override.ts	transcript / conversation	v1	8	
+transcript-list-arrivals.ts	transcript / conversation	v1	75	
+transcript-list-dock-inset.ts	transcript / conversation	v1	148	
+transcript-list-estimates.ts	transcript / conversation	v1	187	
+transcript-list-flow-row.tsx	transcript / conversation	v1	148	
+transcript-list-geometry.ts	transcript / conversation	v1	43	
+transcript-list-markdown-prefetch.ts	transcript / conversation	v1	33	
+transcript-list-reader-place.ts	transcript / conversation	v1	521	
+transcript-list-resize-patch.ts	transcript / conversation	v1	18	
+transcript-list-row-nodes.ts	transcript / conversation	v1	83	
+transcript-list-selection-pin.ts	transcript / conversation	v1	78	
+transcript-list-streaming-floors.ts	transcript / conversation	v1	256	
+transcript-list-touch-deviation.ts	transcript / conversation	v1	228	
+transcript-message-time.tsx	transcript / conversation	v1	61	
+transcript-metrics.ts	transcript / conversation	v1	64	
+transcript-primitives.tsx	transcript / conversation	v1	187	
+transcript-reading-point.ts	transcript / conversation	v1	11	
+transcript-row-estimates.ts	transcript / conversation	v1	310	
+transcript-row.tsx	transcript / conversation	v1	805	lucide-react
+transcript-rows.ts	transcript / conversation	v1	1086	
+transcript-scroll-diagnostics.ts	transcript / conversation	v1	44	
+transcript-selection-caret.ts	transcript / conversation	v1	67	
+transcript-selection-drag.ts	transcript / conversation	v1	343	
+transcript-status.tsx	transcript / conversation	v1	1411	lucide-react
+transcript-steer-status.tsx	transcript / conversation	v1	78	lucide-react
+transcript-stream-metrics.ts	transcript / conversation	v1	329	
+transcript-tool-core.ts	transcript / conversation	v1	1104	
+transcript-tool-format.ts	transcript / conversation	v1	1280	
+transcript-tool-model.ts	transcript / conversation	v1	1130	
+transcript-tool-panel.tsx	transcript / conversation	v1	449	
+transcript-tool-preview.ts	transcript / conversation	v1	133	
+transcript-tool-result.ts	transcript / conversation	v1	420	
+transcript-tool-sections.ts	transcript / conversation	v1	185	
+transcript-tool-ui.tsx	transcript / conversation	v1	1662	lucide-react
+transcript-virtual-cache.ts	transcript / conversation	v1	135	
+transcript-visualize-card.css	visualize	v1	260	
+transcript-visualize-card.tsx	visualize	v1	804	lucide-react
+trend-detail.tsx	usage + quota	v1	151	lucide-react
+turn-changes-actions.tsx	SCM: source control, diff, PR, review	v1	263	lucide-react
+turn-changes-file-list.tsx	SCM: source control, diff, PR, review	v1	114	lucide-react
+turn-changes-lines.tsx	SCM: source control, diff, PR, review	v1	91	lucide-react
+turn-changes-model.ts	SCM: source control, diff, PR, review	v1	1107	
+turn-changes-refusal.ts	SCM: source control, diff, PR, review	v1	28	
+turn-failures.ts	transcript / conversation	v1	119	
+turn-loop.ts	transcript / conversation	v1	138	
+turn-preview-model.ts	transcript / conversation	v1	229	
+turn-review-cache.ts	SCM: source control, diff, PR, review	v1	105	
+turn-review-digest-diff.tsx	SCM: source control, diff, PR, review	v1	117	
+turn-review-files-menu.tsx	SCM: source control, diff, PR, review	v1	567	lucide-react
+turn-review-model.ts	SCM: source control, diff, PR, review	v1	707	
+turn-review-parts.tsx	SCM: source control, diff, PR, review	v1	424	lucide-react
+turn-review-prefetch.ts	SCM: source control, diff, PR, review	v1	133	
+turn-review-scope.ts	SCM: source control, diff, PR, review	v1	57	
+ui-format.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	45	
+ui/primitives.tsx	shell: rail, tabs, panes, docks, overlays	v1	185	lucide-react
+ui/tokens.css	shell: rail, tabs, panes, docks, overlays	v1	183	
+usage-account-pools.ts	usage + quota	v1	219	
+usage-dashboard-store.ts	usage + quota	v1	2375	
+usage-format.ts	usage + quota	v1	37	
+usage-model-tier.ts	usage + quota	v1	27	
+usage-percent.ts	usage + quota	v1	20	
+usage-pin-entries.ts	usage + quota	v1	332	
+usage-reset-time.ts	usage + quota	v1	68	
+usage-stats-model.tsx	usage + quota	v1	343	
+usage-surface-mode.ts	usage + quota	v1	92	
+usage-window-text.ts	usage + quota	v1	51	
+use-activity-rail-pins.ts	usage + quota	v1	156	
+use-agent-browser-surface-requests.ts	browser pane	v1	154	
+use-anchored-placement.ts	shell: rail, tabs, panes, docks, overlays	v1	81	
+use-app-boot.ts	shell: rail, tabs, panes, docks, overlays	v1	478	
+use-app-pane-chrome.tsx	shell: rail, tabs, panes, docks, overlays	v1	212	
+use-app-persistent-pane-surfaces.tsx	shell: rail, tabs, panes, docks, overlays	v1	437	
+use-app-project-catalog.ts	projects	v1	131	
+use-app-session-actions.ts	shell: rail, tabs, panes, docks, overlays	v1	337	
+use-app-shell-panels.ts	shell: rail, tabs, panes, docks, overlays	v1	433	
+use-app-side-docks.ts	shell: rail, tabs, panes, docks, overlays	v1	314	
+use-app-sidebar-surface.tsx	shell: rail, tabs, panes, docks, overlays	v1	387	
+use-app-startup-restore.ts	shell: rail, tabs, panes, docks, overlays	v1	239	
+use-app-submit-routing.ts	shell: rail, tabs, panes, docks, overlays	v1	247	
+use-app-workspace-navigation.ts	shell: rail, tabs, panes, docks, overlays	v1	157	
+use-browser-page-input.ts	browser pane	v1	277	
+use-clock.ts	shell: rail, tabs, panes, docks, overlays	v1	37	
+use-codex-reset-credit.ts	usage + quota	v1	229	
+use-composer-attachments.ts	composer	v1	960	
+use-composer-capability.ts	composer	v1	40	
+use-composer-dictation.ts	voice dictation	deferred	737	
+use-composer-external-draft.ts	composer	v1	71	
+use-composer-file-drop.ts	composer	v1	133	
+use-composer-focus.ts	composer	v1	100	
+use-composer-history.ts	composer	v1	106	
+use-composer-ime.ts	composer	v1	117	
+use-composer-keyboard.ts	composer	v1	569	
+use-composer-lane-landing.ts	composer	v1	32	
+use-composer-message-selector.ts	composer	v1	101	
+use-composer-notice.ts	composer	v1	25	
+use-composer-palettes.ts	composer	v1	327	
+use-composer-prompt-restore.ts	composer	v1	99	
+use-composer-room-tags.ts	agents pane: bots + rooms	deferred	127	
+use-composer-share-intake.ts	composer	v1	28	
+use-composer-steer-handoff.ts	composer	v1	86	
+use-composer-submission.ts	composer	v1	851	
+use-conversation-approvals.tsx	approvals + questions	v1	341	
+use-conversation-follow-effects.ts	transcript / conversation	v1	91	
+use-conversation-island.ts	transcript / conversation	v1	56	
+use-conversation-link-surfaces.ts	transcript / conversation	v1	103	
+use-conversation-optimistic-prompts.ts	transcript / conversation	v1	509	
+use-conversation-pending-prompts.ts	transcript / conversation	v1	69	
+use-conversation-quota-card.ts	transcript / conversation	v1	164	
+use-conversation-retry.ts	transcript / conversation	v1	23	
+use-conversation-row-renderer.ts	transcript / conversation	v1	874	
+use-conversation-rows.ts	transcript / conversation	v1	744	
+use-conversation-steering.ts	transcript / conversation	v1	51	
+use-conversation-submission.ts	transcript / conversation	v1	249	
+use-conversation-timeline.ts	transcript / conversation	v1	462	
+use-conversation-transcript-identity.ts	transcript / conversation	v1	57	
+use-conversation-transcript-source.ts	transcript / conversation	v1	90	
+use-conversation-viewport.ts	transcript / conversation	v1	43	
+use-deferred-open.ts	shell: rail, tabs, panes, docks, overlays	v1	30	
+use-desktop-updater.ts	app update banners (Electron updater, phone shell)	drop	126	
+use-draft-pane-preferences.ts	composer	v1	306	
+use-draft-pane-prefs-sync.ts	composer	v1	233	
+use-draft-standby.ts	composer	v1	113	
+use-edge-swipe-drawers.ts	phone/remote client + relay pairing	drop	45	
+use-editor-active-document.ts	editor, explorer, document preview	v1	74	Monaco
+use-editor-appearance.ts	editor, explorer, document preview	v1	77	Monaco
+use-editor-backup.ts	editor, explorer, document preview	v1	158	Monaco
+use-editor-command-wiring.ts	editor, explorer, document preview	v1	116	Monaco
+use-editor-decorations.ts	editor, explorer, document preview	v1	215	Monaco
+use-editor-document-commands.ts	editor, explorer, document preview	v1	40	Monaco
+use-editor-document-pages.ts	editor, explorer, document preview	v1	213	
+use-editor-file-session.ts	editor, explorer, document preview	v1	547	Monaco
+use-editor-footer-slot.ts	editor, explorer, document preview	v1	10	
+use-editor-lsp-session.ts	editor, explorer, document preview	v1	495	Monaco
+use-editor-model-binding.ts	editor, explorer, document preview	v1	242	Monaco
+use-editor-model-catalog.ts	editor, explorer, document preview	v1	77	
+use-editor-mount-session.ts	editor, explorer, document preview	v1	105	Monaco
+use-editor-navigation.ts	editor, explorer, document preview	v1	239	
+use-editor-reveal-request.ts	editor, explorer, document preview	v1	43	Monaco
+use-editor-side-chrome.ts	editor, explorer, document preview	v1	195	
+use-editor-surface-lifecycle.ts	editor, explorer, document preview	v1	77	Monaco
+use-editor-view-mode.ts	editor, explorer, document preview	v1	90	Monaco
+use-focused-draft-route.ts	composer	v1	72	
+use-follow-content-observer.ts	transcript / conversation	v1	38	
+use-follow-jump.ts	transcript / conversation	v1	154	
+use-follow-programmatic.ts	transcript / conversation	v1	36	
+use-follow-scroll.ts	transcript / conversation	v1	240	
+use-follow-signals.ts	transcript / conversation	v1	59	
+use-follow-touch.ts	transcript / conversation	v1	245	
+use-model-catalog.ts	settings: model routing + providers	v1	298	
+use-model-selection.ts	settings: model routing + providers	v1	133	
+use-module-open-request.ts	editor, explorer, document preview	v1	55	
+use-pane-tab-close.ts	shell: rail, tabs, panes, docks, overlays	v1	275	
+use-pane-tab-navigation.ts	shell: rail, tabs, panes, docks, overlays	v1	114	
+use-pane-workspace-interactions.ts	shell: rail, tabs, panes, docks, overlays	v1	233	
+use-pane-workspace-restore.ts	shell: rail, tabs, panes, docks, overlays	v1	300	
+use-persisted-list-order.ts	sessions sidebar + session rail	v1	217	
+use-pull-request-create.ts	SCM: source control, diff, PR, review	v1	118	
+use-pull-request-list.ts	SCM: source control, diff, PR, review	v1	78	
+use-push-notification-navigation.ts	phone/remote client + relay pairing	drop	210	
+use-relayed-question.ts	approvals + questions	v1	70	
+use-remote-browser-stream.ts	phone/remote client + relay pairing	drop	376	
+use-remote-browser-tabs.ts	phone/remote client + relay pairing	drop	142	
+use-remote-screen.ts	phone/remote client + relay pairing	drop	323	
+use-remote-webrtc.ts	phone/remote client + relay pairing	drop	200	
+use-responsive-shell-bands.ts	shell: rail, tabs, panes, docks, overlays	v1	45	
+use-retired-approval.ts	approvals + questions	v1	58	
+use-screen-input.ts	phone/remote client + relay pairing	drop	130	
+use-screen-viewport.ts	phone/remote client + relay pairing	drop	183	
+use-session-diff-collapse.ts	SCM: source control, diff, PR, review	v1	115	
+use-session-diff-refresh.ts	SCM: source control, diff, PR, review	v1	205	
+use-session-diff-requests.ts	SCM: source control, diff, PR, review	v1	111	
+use-session-diff-revert.ts	SCM: source control, diff, PR, review	v1	94	
+use-session-diff-rows.ts	SCM: source control, diff, PR, review	v1	14	
+use-session-diff-tabs.ts	SCM: source control, diff, PR, review	v1	167	
+use-session-diff-turn.ts	SCM: source control, diff, PR, review	v1	210	
+use-session-entry-trace.ts	sessions sidebar + session rail	v1	64	
+use-session-lane-read.ts	sessions sidebar + session rail	v1	89	
+use-session-pane-surfaces.ts	sessions sidebar + session rail	v1	512	
+use-setup-desktop-request.ts	settings (general panels)	v1	406	
+use-shared-sidebar-order.ts	sessions sidebar + session rail	v1	45	
+use-shell-update-reload.ts	app update banners (Electron updater, phone shell)	drop	128	
+use-sidebar-capability-runner.ts	extensions, skills, MCP, connectors	v1	114	
+use-source-control-branches.ts	SCM: source control, diff, PR, review	v1	167	
+use-source-control-commit-detail.ts	SCM: source control, diff, PR, review	v1	74	
+use-source-control-commit.ts	SCM: source control, diff, PR, review	v1	97	
+use-source-control-files.ts	SCM: source control, diff, PR, review	v1	159	
+use-source-control-history.ts	SCM: source control, diff, PR, review	v1	136	
+use-source-control-runner.ts	SCM: source control, diff, PR, review	v1	84	
+use-stable-callback.ts	shell: rail, tabs, panes, docks, overlays	v1	21	
+use-stable-event.ts	shell: rail, tabs, panes, docks, overlays	v1	11	
+use-studio-route-menu-panels.ts	studio (media generation)	deferred	25	
+use-tab-strip-reveal.ts	shell: rail, tabs, panes, docks, overlays	v1	74	
+use-transcript-follow.ts	transcript / conversation	v1	766	
+use-transcript-history.ts	transcript / conversation	v1	1017	
+use-transcript-reveal.ts	transcript / conversation	v1	225	
+use-transcript-text-reveal.ts	transcript / conversation	v1	544	
+use-turn-changes-mutation.ts	SCM: source control, diff, PR, review	v1	67	
+use-turn-review-disclosure.ts	SCM: source control, diff, PR, review	v1	80	
+use-turn-review-reads.ts	SCM: source control, diff, PR, review	v1	408	
+use-turn-review-summaries.ts	SCM: source control, diff, PR, review	v1	228	
+use-usage-rail-pin.ts	usage + quota	v1	380	
+use-usage-reset-verification.ts	usage + quota	v1	35	
+use-utility-dock-git.ts	SCM: source control, diff, PR, review	v1	90	
+use-utility-dock-project.tsx	shell: rail, tabs, panes, docks, overlays	v1	101	
+use-viewer-device.ts	phone/remote client + relay pairing	drop	28	
+use-visible-sessions.ts	sessions sidebar + session rail	v1	183	
+use-visualize-feedback-bridge.ts	visualize	v1	253	
+use-workspace-search.ts	editor, explorer, document preview	v1	171	
+utility-dock-git-state.ts	SCM: source control, diff, PR, review	v1	140	
+view-change-log.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	93	
+virtual-modules.d.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	5	
+visible-refresh-cadence.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	65	
+visualize-blocked-network.ts	visualize	v1	60	
+visualize-card-model.ts	visualize	v1	657	
+visualize-comment-card.tsx	visualize	v1	166	
+visualize-comment-draft.ts	visualize	v1	41	
+visualize-comment-keys.ts	visualize	v1	78	
+visualize-comment-media.tsx	visualize	v1	157	lucide-react
+visualize-comment-pane.ts	visualize	v1	127	
+visualize-comment-picks.ts	visualize	v1	130	
+visualize-elements-store.ts	visualize	v1	56	
+visualize-failure.ts	visualize	v1	15	
+visualize-feedback-capture.ts	visualize	v1	362	
+visualize-feedback-gate.ts	visualize	v1	236	
+visualize-feedback-store.ts	visualize	v1	707	
+visualize-feedback.css	visualize	v1	456	
+visualize-frame-buffer.tsx	visualize	v1	300	
+visualize-frame-zoom.ts	visualize	v1	110	
+visualize-icon.ts	visualize	v1	7	lucide-react
+visualize-inline-body.ts	visualize	v1	113	
+visualize-inline-remote.ts	visualize	v1	15	ECharts
+visualize-inline.ts	visualize	v1	235	DOMPurify,ECharts,Mermaid,marked
+visualize-panel-width.ts	visualize	v1	38	
+visualize-remote-export.ts	visualize	v1	20	
+visualize-remote-pane.tsx	visualize	v1	629	
+visualize-solo-pane.ts	visualize	v1	46	
+visualize-source.ts	visualize	v1	101	
+visualize-store.ts	visualize	v1	1877	
+visualize-tweaks-store.ts	visualize	v1	162	
+visualize-tweaks.css	visualize	v1	104	
+visualize-zoom.ts	visualize	v1	337	
+visualize.css	visualize	v1	757	
+web-link-open.ts	infra (non-visual: core link, boot, caches, i18n, perf)	infra	91	
+webview-zoom.ts	phone/remote client + relay pairing	drop	38	
+whole-row-list.ts	transcript / conversation	v1	90	
+worded-error.ts	shell: rail, tabs, panes, docks, overlays	v1	2	
+workbench-overlays-loader.tsx	shell: rail, tabs, panes, docks, overlays	v1	38	
+workbench-panel-registry.ts	shell: rail, tabs, panes, docks, overlays	v1	7	
+workbench-side-view-layout.tsx	shell: rail, tabs, panes, docks, overlays	v1	1013	lucide-react
+workbench-side-view-model.ts	shell: rail, tabs, panes, docks, overlays	v1	321	
+workbench-workspace.ts	shell: rail, tabs, panes, docks, overlays	v1	24	
+workflow-dialogs.tsx	routines, schedules, webhooks, workflows	v1	451	
+workflow-options-cache.ts	routines, schedules, webhooks, workflows	v1	68	
+workflows-agent-rows.tsx	routines, schedules, webhooks, workflows	v1	230	lucide-react
+workflows-editors.tsx	routines, schedules, webhooks, workflows	v1	316	
+workflows-main-route.ts	routines, schedules, webhooks, workflows	v1	53	
+workflows-work-rules.tsx	routines, schedules, webhooks, workflows	v1	105	lucide-react
+workspace-cover.ts	shell: rail, tabs, panes, docks, overlays	v1	41	
+workspace-single-tab-title.tsx	shell: rail, tabs, panes, docks, overlays	v1	196	lucide-react
+workspace-tab-cell.tsx	shell: rail, tabs, panes, docks, overlays	v1	271	lucide-react
+workspace-tab-context-menu.tsx	shell: rail, tabs, panes, docks, overlays	v1	120	
+workspace-tab-glyphs.tsx	shell: rail, tabs, panes, docks, overlays	v1	77	lucide-react
+workspace-tab-layout.ts	shell: rail, tabs, panes, docks, overlays	v1	167	
+workspace-tab-strip-state.ts	shell: rail, tabs, panes, docks, overlays	v1	376	
+worktree-branch-model.ts	SCM: source control, diff, PR, review	v1	668	
+worktree-session-events.ts	SCM: source control, diff, PR, review	v1	17	
+zoom-bar-pref.ts	editor, explorer, document preview	v1	62	
+zoom-frame-hooks.ts	editor, explorer, document preview	v1	217	
+zoom-pill.css	editor, explorer, document preview	v1	160	
+zoom-range.ts	editor, explorer, document preview	v1	98	
+zoom-target.ts	editor, explorer, document preview	v1	89	

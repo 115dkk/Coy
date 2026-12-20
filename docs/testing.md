@@ -172,6 +172,10 @@ pull request may skip a job its change did not select and must pass every job it
   `core-tests-windows` (full gate only) builds and tests on Windows in one job.
 - **Node.** `runtime` (the root default lane, sharded by `scripts/ci/node-shards.mjs`), `runtime-slow` and `packages`.
 - **Native tools.** `spawn`, `patch`, `graph`, `secure-desktop` and `computer-backend`, each when its files change.
+- **Desktop.** `desktop` checks `native/desktop` (the GPUI workspace, ADR 0015) on Linux and Windows: format, clippy with
+  warnings denied, and the tests, with the workspace's own toolchain pin (GPUI needs Rust 1.100 or later). The Linux leg also
+  checks `LICENSES/rust-crates-desktop-NOTICE.txt` against the lockfile (`scripts/rust-crates-notice.mjs --set desktop
+  --check`).
 - **Caches.** Only a full build on main writes the compiled-dependency caches (`core-deps-*`, `mixdogd-deps-*`); pull requests
   read them. The development `mixdogd` is kept in a store keyed by its inputs (`core-select.mjs` `store_key_mixdogd_dev`).
   `cache-prune.yml` deletes superseded entries on main.
@@ -181,7 +185,10 @@ pull request may skip a job its change did not select and must pass every job it
 Every release is a GitHub pre-release and none is marked latest. Pushing a tag `vX.Y.Z-pre.N` runs the full gate for the
 tagged commit, builds the core's programs for Linux x64 and Windows x64 in the release profile (the version is stamped by
 `scripts/set-core-version.mjs` in the build checkout only), checks that `mixdogd --version` names it, packs one archive per
-platform (`scripts/npm-runtime-assets.mjs --from`), writes `SHA256SUMS` and publishes. A manual run with `tag` does the same for
+platform (`scripts/npm-runtime-assets.mjs --from`, with the licence and the crate notice added), builds the desktop spikes of
+ADR 0001 (`coy-spikes-*`: S1 Hangul composition, S2 engine frames, with a README for the person who runs them and their
+licence notices), runs each spike once with `--smoke` on the system it was built for (Linux in Xvfb with Mesa's software
+Vulkan, Windows on the WARP adapter), writes `SHA256SUMS` and publishes. A manual run with `tag` does the same for
 an existing tag; without it, and on a pull request that touches the workflow or what it runs, it builds and packs only.
 
 ### What each layer guarantees

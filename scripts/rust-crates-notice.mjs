@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// Writes LICENSES/rust-crates-NOTICE.txt: every third-party crate linked into the three native binaries, with its version,
-// licence expression and copyright lines, then the licence texts those crates carry beyond MIT.txt and Apache-2.0.txt.
-// Usage: node scripts/rust-crates-notice.mjs [--check]   (--check writes nothing and fails when the notice differs from
-// what this would write). A licence expression it cannot parse, a licence id it does not know, a crate without a licence
+// Writes LICENSES/rust-crates-NOTICE.txt (core, the default) or LICENSES/rust-crates-desktop-NOTICE.txt (desktop):
+// every third-party crate linked into the selected binaries, with its version, licence expression and copyright lines,
+// then the licence texts those crates carry beyond MIT.txt and Apache-2.0.txt.
+// Usage: node scripts/rust-crates-notice.mjs [--set core|desktop] [--check]
+// --check writes nothing and fails when the notice differs from what this would write.
+// A licence expression it cannot parse, a licence id it does not know, a crate without a licence
 // and a licence whose text no listed crate carries stop either run with the crate named. MIXDOG_CARGO, when set, is the
 // command run in place of cargo (a local build gate, e.g. `powershell -NoProfile -File <build-tools>\cargo-gate.ps1`);
 // nothing is compiled.
@@ -10,6 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CORE = join(ROOT, 'native', 'core');
@@ -101,11 +104,11 @@ const ATTRIBUTION_FILE =
 const CODE_FILE = /\.(rs|c|h|js|py|sh|toml|json|ya?ml)$/i;
 // Source files, whose comments carry copyright notices and at times the licence of code taken from elsewhere.
 const SOURCE_FILE = /\.(rs|c|cc|cpp|h|hpp|inl|s|asm|pl)$/i;
-function cargo(args) {
+function cargo(cwd, args) {
   // MIXDOG_CARGO is a command line (a program with its own arguments), which only a shell splits.
   const gate = process.env.MIXDOG_CARGO;
   const run = spawnSync(gate || 'cargo', args, {
-    cwd: CORE,
+    cwd,
     encoding: 'utf8',
     maxBuffer: 1 << 30,
     shell: Boolean(gate) || process.platform === 'win32',
@@ -220,7 +223,7 @@ export function compareCrates(a, b) {
   return order(a.name, b.name) || order(a.version, b.version);
 }
 
-/** The third-party packages of `metadata` the trees name: registry crates and the copies under native/core/vendor. */
+/** The third-party packages of `metadata` the trees name: registry crates and the workspace's vendored copies. */
 export function shippedPackages(metadata, names) {
   const vendor = join(metadata.workspace_root, 'vendor') + sep;
   const byKey = new Map();
@@ -247,6 +250,7 @@ const LICENCE_IDS = new Set([
   'BSL-1.0',
   'CC0-1.0',
   'CDLA-Permissive-2.0',
+  'GPL-2.0-only',
   'ISC',
   'MIT',
   'MIT-0',
@@ -331,6 +335,7 @@ export function chooseLicences(expression) {
 
 const FAMILIES = [
   ['MPL-2.0', /Mozilla Public License,? Version 2\.0/i],
+  ['GPL-2.0-only', /GNU GENERAL PUBLIC LICENSE Version 2, June 1991/],
   ['GPL', /GNU GENERAL PUBLIC LICENSE/],
   [
     'Apache-2.0',
@@ -361,6 +366,7 @@ const FAMILIES = [
   ],
   ['0BSD', /Permission to use, copy, modify, and\/or distribute this software for\s+any\s+purpose/i],
 ];
+const isGpl = (family) => family === 'GPL' || family === 'GPL-2.0-only';
 const APACHE_FULL_TEXT = /Apache License[\s,]*Version 2\.0, January 2004/i;
 // A short notice that names the licences a crate is offered under and points at their files.
 const POINTER = /dual[- ]licensed|at\s+your\s+option|either\s+licen[cs]e/i;
@@ -379,6 +385,7 @@ export function classify(text) {
     family === 'BSD' ? bsdClauses(flat) : family
   );
   const drop = new Set([...(found.includes('MIT-0') ? ['MIT'] : []), ...(found.includes('ISC') ? ['0BSD'] : [])]);
+  if (found.includes('GPL-2.0-only')) drop.add('GPL');
   const families = found.filter((family) => !drop.has(family));
   return !families.length && text.length < 2000 && POINTER.test(text) ? ['pointer'] : families;
 }
@@ -565,7 +572,7 @@ export function sourceNotices(dir) {
       if (!lines.length) continue;
       copyright.push(...lines);
       const families = classify(comment.text);
-      if (families.some((family) => !['Apache-2.0', 'pointer', 'GPL'].includes(family))) {
+      if (families.some((family) => !['Apache-2.0', 'pointer'].includes(family) && !isGpl(family))) {
         texts.push({
           path: `${path}:${comment.line}`,
           text: comment.text,
@@ -629,9 +636,7 @@ export function mitNoticeKey(mitTxt) {
 export function describeCrate(pkg, files, mitKey, source = { copyright: [], texts: [] }) {
   // The GNU licences carry the copyright of their own text, which is no notice of the crate's.
   const own = (file) =>
-    copyrightLines(file.text).filter(
-      (line) => !(file.families.includes('GPL') && /Free Software Foundation/.test(line))
-    );
+    copyrightLines(file.text).filter((line) => !(file.families.some(isGpl) && /Free Software Foundation/.test(line)));
   const copyright = [...new Set([...files.flatMap(own), ...source.copyright])];
   const texts = [...files, ...source.texts]
     .filter((file) => file.kept)
@@ -693,9 +698,45 @@ Every other licence text that a listed crate carries follows the list, verbatim 
 the crates sharing a text are named in its heading, and their copyright lines are in the list.
 `;
 
+const DESKTOP_HEADER = `Rust crates linked into the desktop programs (coy-spike-ime, coy-spike-frames, coy-frame-producer)
+==================================================================================================
+
+Generated by scripts/rust-crates-notice.mjs from native/desktop/Cargo.lock and each crate's own manifest, files and
+sources in the Cargo registry or native/desktop/vendor. The list includes normal and build dependencies of the three
+programs on Windows (x86_64-pc-windows-msvc) and Linux (x86_64-unknown-linux-gnu). It leaves out dev-dependencies
+and Coy's own crates.
+
+Each entry gives the crate's version, its SPDX licence expression and the copyright lines in its licence and attribution
+files (LICENSE, COPYING, COPYRIGHT, NOTICE, PATENTS, UNLICENSE, ACKNOWLEDGEMENTS, CREDITS and THIRD-PARTY), including
+those for licence alternatives not taken. It also includes copyright lines from comments in source files (.rs, .c, .cc,
+.cpp, .h, .hpp, .inl, .s, .asm and .pl files outside test, bench, example, doc, script and fuzz folders). A comment that
+also carries licence terms is reproduced below. If none of these files carries a copyright line, the entry gives the
+authors listed in the crate's manifest. Where a crate offers a choice (OR), the notice takes the MIT terms if offered,
+else Apache-2.0, else the first licence offered. Every licence in a conjunction (AND) applies.
+
+The MIT permission notice is in MIT.txt and the Apache License 2.0 in Apache-2.0.txt (both in this directory).
+Every other licence text that a listed crate carries follows the list, verbatim from the first crate that ships it;
+the crates sharing a text are named in its heading, and their copyright lines are in the list.
+`;
+
+const SETS = {
+  core: { cwd: CORE, builds: BUILDS, notice: NOTICE, header: HEADER },
+  desktop: {
+    cwd: join(ROOT, 'native', 'desktop'),
+    builds: [
+      {
+        packages: ['coy-spike-ime', 'coy-spike-frames', 'coy-frame-producer'],
+        targets: ['x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu'],
+      },
+    ],
+    notice: join(ROOT, 'LICENSES', 'rust-crates-desktop-NOTICE.txt'),
+    header: DESKTOP_HEADER,
+  },
+};
+
 /** The notice for `crates` (as describeCrate gives them, sorted). */
-export function renderNotice(crates) {
-  const lines = [HEADER, '## Crates', ''];
+export function renderNotice(crates, set = 'core') {
+  const lines = [SETS[set].header, '## Crates', ''];
   for (const crate of crates) {
     lines.push(`${crate.name} ${crate.version} [${crate.license}]`);
     if (crate.copyright.length) for (const line of crate.copyright) lines.push(`    ${line}`);
@@ -761,13 +802,13 @@ export function compareSets(before, after) {
   return { added: added.sort(), removed: removed.sort(), changed: changed.sort() };
 }
 
-function shippedNames(metadata) {
+function shippedNames(metadata, { cwd, builds }) {
   const names = new Set();
-  for (const { packages, targets } of BUILDS) {
+  for (const { packages, targets } of builds) {
     for (const target of targets) {
       const args = ['tree', '--locked', '--offline', '-e', 'normal', '--target', target];
       args.push('--prefix', 'none', '--format', '{p}', ...packages.flatMap((pkg) => ['-p', pkg]));
-      const normal = treePackages(cargo(args));
+      const normal = treePackages(cargo(cwd, args));
       for (const key of normal) names.add(key);
       for (const key of buildDependencies(metadata, normal, target)) names.add(key);
     }
@@ -790,15 +831,30 @@ export function describePackages(packages, mitKey) {
   return crates;
 }
 
+export function parseOptions(argv) {
+  const {
+    values: { set, check },
+  } = parseArgs({
+    args: argv,
+    options: {
+      set: { type: 'string', default: 'core' },
+      check: { type: 'boolean', default: false },
+    },
+  });
+  if (!Object.hasOwn(SETS, set)) throw new Error(`unknown --set value "${set}" (expected core or desktop)`);
+  return { set, check };
+}
+
 function main(argv) {
-  const check = argv.includes('--check');
-  const metadata = JSON.parse(cargo(['metadata', '--locked', '--offline', '--format-version', '1']));
-  const packages = shippedPackages(metadata, shippedNames(metadata));
+  const { set, check } = parseOptions(argv);
+  const config = SETS[set];
+  const metadata = JSON.parse(cargo(config.cwd, ['metadata', '--locked', '--offline', '--format-version', '1']));
+  const packages = shippedPackages(metadata, shippedNames(metadata, config));
   const shipped = new Set(packages.map((pkg) => `${pkg.name} ${pkg.version}`));
-  const existing = existsSync(NOTICE) ? readFileSync(NOTICE, 'utf8') : '';
+  const existing = existsSync(config.notice) ? readFileSync(config.notice, 'utf8') : '';
   const diff = compareSets(listedCrates(existing), shipped);
   const crates = describePackages(packages, mitNoticeKey(readFileSync(MIT_TXT, 'utf8')));
-  const notice = renderNotice(crates);
+  const notice = renderNotice(crates, set);
   const report = (label, items) => console.log(`${label} (${items.length}): ${items.join(', ') || '-'}`);
   if (check) {
     report('missing from the notice', diff.added);
@@ -808,8 +864,8 @@ function main(argv) {
     console.log(same ? `notice is up to date: ${shipped.size} shipped crates` : 'notice is out of date');
     return same ? 0 : 1;
   }
-  writeFileSync(NOTICE, notice);
-  console.log(`wrote ${relative(ROOT, NOTICE)}: ${crates.length} crates`);
+  writeFileSync(config.notice, notice);
+  console.log(`wrote ${relative(ROOT, config.notice)}: ${crates.length} crates`);
   report('added', diff.added);
   report('removed', diff.removed);
   report('re-versioned', diff.changed);

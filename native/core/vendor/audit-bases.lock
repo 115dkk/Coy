@@ -1,10 +1,10 @@
-# The crates.io releases the patched copies in this directory are copies of, in Cargo.lock form, for `cargo audit`.
-# A patched copy is a path package: its entry in ../Cargo.lock has no `source`, and cargo-audit skips a package
-# without one, so an advisory against the release a copy was made from would go unreported. This file gives those
-# releases back their registry identity. It is read by .github/workflows/dependency-audit.yml and by nothing else:
-# Cargo never sees it. One entry per copy in this directory, at the version of the copy's `Cargo.toml`; the workflow
-# fails on a copy or a path patch (of any tracked Cargo manifest) that is missing here, on a version that differs and
-# on an entry without its copy.
+# The crates.io releases the patched copies in this directory and in native/desktop/vendor are copies of, in Cargo.lock
+# form, for `cargo audit`. A patched copy is a path package: its entry in a workspace's Cargo.lock has no `source`, and
+# cargo-audit skips a package without one, so an advisory against the release a copy was made from would go unreported.
+# This file gives those releases back their registry identity. It is read by .github/workflows/dependency-audit.yml and
+# by nothing else: Cargo never sees it. One entry per tracked copy, at the version of the copy's `Cargo.toml`; the
+# workflow fails on a copy or a path patch (of any tracked Cargo manifest) that is missing here, on a version that
+# differs and on an entry without its copy.
 version = 4
 
 [[package]]
@@ -18,6 +18,12 @@ name = "fancy-regex"
 version = "0.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d301f5bf187b3c295fce6468d3875037a0bccc5f6b151c63cac2f85babf21912"
+
+[[package]]
+name = "gpui_platform_linux"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "661f1ddbc3dd778f083f4bdffc931dfc13ad02c6d4c1b6b434c4b85dbcf12f51"
 
 [[package]]
 name = "icu_collator"
@@ -60,3 +66,9 @@ name = "webrtc"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b621e736302bef784948cc8d8099fd0a8fdb5757693c80a344ffbe38c49387d2"
+
+[[package]]
+name = "zed-xim-parser"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b566e80ae6f9f91310138a094e57664ad37915c165f8bff497dbd30cb22539d"

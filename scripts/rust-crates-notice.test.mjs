@@ -18,6 +18,7 @@ import {
   matchesTarget,
   mitNoticeKey,
   parseExpression,
+  parseOptions,
   renderNotice,
   shippedPackages,
   sourceComments,
@@ -68,6 +69,27 @@ function crateDir(files) {
   return dir;
 }
 
+test('--set defaults to core and works with --check in either order', () => {
+  assert.deepEqual(parseOptions([]), { set: 'core', check: false });
+  assert.deepEqual(parseOptions(['--check']), { set: 'core', check: true });
+  assert.deepEqual(parseOptions(['--set', 'core']), { set: 'core', check: false });
+  assert.deepEqual(parseOptions(['--set', 'desktop']), { set: 'desktop', check: false });
+  assert.deepEqual(parseOptions(['--check', '--set', 'desktop']), { set: 'desktop', check: true });
+  assert.deepEqual(parseOptions(['--set', 'desktop', '--check']), { set: 'desktop', check: true });
+  assert.throws(() => parseOptions(['--set', 'mobile']), /unknown --set value "mobile"/);
+  assert.throws(() => parseOptions(['--set']), /--set/);
+});
+
+test('the desktop header names the shipped programs, lockfile and targets', () => {
+  const [header] = renderNotice([], 'desktop').split('## Crates');
+  assert.match(header, /coy-spike-ime, coy-spike-frames, coy-frame-producer/);
+  assert.match(header, /native\/desktop\/Cargo\.lock/);
+  assert.match(header, /x86_64-pc-windows-msvc/);
+  assert.match(header, /x86_64-unknown-linux-gnu/);
+  assert.doesNotMatch(header, /mixdog|native\/core/i);
+  assert.equal(renderNotice([]), renderNotice([], 'core'));
+});
+
 test('cargo tree lines give name and version, with path and proc-macro suffixes and repeats', () => {
   const tree = 'serde v1.0.228\nrtc v0.21.1 (/x/vendor/rtc)\nasync-trait v0.1.92 (proc-macro)\n\nserde v1.0.228 (*)\n';
   assert.deepEqual([...treePackages(tree)], ['serde 1.0.228', 'rtc 0.21.1', 'async-trait 0.1.92']);
@@ -113,6 +135,26 @@ test('a choice takes MIT, else Apache-2.0, and keeps every AND term', () => {
     ['Apache-2.0', 'Apache-2.0 WITH LLVM-exception'],
   ]);
   assert.deepEqual(ids(chooseLicences('Apache-2.0 AND ISC')), [['Apache-2.0', 'ISC'], []]);
+});
+
+test('GPL-2.0-only is declined beside Apache-2.0 and requires its own text when taken', () => {
+  const dir = crateDir({ 'LICENSE-APACHE': APACHE, 'LICENSE-GPLv2': `${GPL}\nGNU GENERAL PUBLIC LICENSE\n` });
+  const pkg = { name: 'example', version: '1.0.0', manifest_path: join(dir, 'Cargo.toml') };
+  const mitKey = mitNoticeKey(MIT_BODY);
+  try {
+    const [apache] = describePackages([{ ...pkg, license: 'Apache-2.0 OR GPL-2.0-only' }], mitKey);
+    assert.deepEqual(apache.taken, ['Apache-2.0']);
+    assert.deepEqual(apache.texts, []);
+    const [gpl] = describePackages([{ ...pkg, license: 'GPL-2.0-only' }], mitKey);
+    assert.deepEqual(
+      gpl.texts.map((text) => text.path),
+      ['LICENSE-GPLv2']
+    );
+    assert.throws(() => checkTexts([{ ...gpl, texts: [] }]), /no listed crate carries the text of GPL-2\.0-only/);
+    assert.deepEqual(classify('GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007'), ['GPL']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('an expression that is not whole, valid and known stops the run', () => {
@@ -396,8 +438,14 @@ test('target cfg predicates evaluate identically for every release target regard
   assert.equal(matchesTarget('cfg(windows)', 'x86_64-unknown-linux-gnu'), false);
   assert.equal(matchesTarget('cfg(unix)', 'aarch64-apple-darwin'), true);
   assert.equal(matchesTarget('cfg(unix)', 'x86_64-pc-windows-msvc'), false);
-  assert.equal(matchesTarget('cfg(all(target_os = "linux", target_arch = "aarch64"))', 'aarch64-unknown-linux-gnu'), true);
-  assert.equal(matchesTarget('cfg(all(target_os = "linux", target_arch = "aarch64"))', 'x86_64-unknown-linux-gnu'), false);
+  assert.equal(
+    matchesTarget('cfg(all(target_os = "linux", target_arch = "aarch64"))', 'aarch64-unknown-linux-gnu'),
+    true
+  );
+  assert.equal(
+    matchesTarget('cfg(all(target_os = "linux", target_arch = "aarch64"))', 'x86_64-unknown-linux-gnu'),
+    false
+  );
   assert.equal(matchesTarget('cfg(any(target_os = "macos", target_os = "windows"))', 'x86_64-apple-darwin'), true);
   assert.equal(matchesTarget('cfg(not(windows))', 'x86_64-unknown-linux-gnu'), true);
   assert.equal(matchesTarget('cfg(any())', 'x86_64-pc-windows-msvc'), false);
@@ -442,9 +490,10 @@ test('buildDependencies resolves target-conditional build dependencies against t
     },
   };
   const normal = new Set(['mixdog-cli 1.0.0']);
-  assert.deepEqual(
-    [...buildDependencies(metadata, normal, 'x86_64-pc-windows-msvc')].sort(),
-    ['toml 1.0.0', 'win-helper 0.1.0', 'winresource 0.1.34']
-  );
+  assert.deepEqual([...buildDependencies(metadata, normal, 'x86_64-pc-windows-msvc')].sort(), [
+    'toml 1.0.0',
+    'win-helper 0.1.0',
+    'winresource 0.1.34',
+  ]);
   assert.deepEqual([...buildDependencies(metadata, normal, 'x86_64-unknown-linux-gnu')], []);
 });

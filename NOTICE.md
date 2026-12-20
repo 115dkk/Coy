@@ -147,6 +147,36 @@ marked `mixdog` in the sources): the composite matchers put a capture
 environment back only when an arm changed it, instead of copying an unchanged
 one (`src/ops.rs`); the crate's tests are not vendored.
 
+### zed-xim-parser 0.3.0 — Copyright (c) 2020 Riey
+
+<https://github.com/zed-industries/xim-rs>
+
+The crate is vendored and compiled into the desktop programs on Linux, where
+GPUI's X11 client reads the X input method protocol with it. Its MIT license is
+kept beside the vendored tree as `LICENSE`; the MIT text is `LICENSES/MIT.txt`.
+
+- `native/desktop/vendor/zed-xim-parser/`
+
+Statement of changes (listed in `native/desktop/vendor/README.md` and marked
+`Coy:` in the source): an error code the XIM protocol does not define is read as
+`BadSomething` instead of failing the read (`src/parser.rs`).
+
+### gpui_platform_linux 0.3.0 — Copyright 2022 - 2025 Zed Industries, Inc.
+
+<https://github.com/zed-industries/gpui>
+
+The crate is vendored and compiled into the desktop programs on Linux as GPUI's
+Wayland and X11 backend. It is under the Apache License 2.0, kept beside the
+vendored tree as `LICENSE-APACHE`; the text is `LICENSES/Apache-2.0.txt`.
+
+- `native/desktop/vendor/gpui_platform_linux/`
+
+Statement of changes (listed in `native/desktop/vendor/README.md` and marked
+`Coy:` in the source): the X11 client sends no `SetIcValues` before the input
+method server has answered `CreateIc`, and keeps its input method connection
+when the server answers a request with `XIM_ERROR`
+(`src/linux/x11/client.rs`).
+
 ### marked 14.1.4 — Copyright (c) 2018+, MarkedJS; Copyright (c) 2011-2018, Christopher Jeffrey
 
 <https://github.com/markedjs/marked>

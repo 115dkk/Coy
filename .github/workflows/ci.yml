@@ -16,6 +16,7 @@ name: CI
 #      +-----------------------> core-tests-windows (full gate: build and test in one job)
 #      +-----------------------> mixdogd-linux --> core-entry, runtime-slow
 #      +--> runtime (Node sidecar, sharded), packages, spawn, patch, graph, secure-desktop, computer-backend
+#      +--> desktop (native/desktop: the GPUI workspace on its own toolchain, Linux and Windows)
 #   complete: the one check a merge needs.
 
 on:
@@ -64,6 +65,7 @@ jobs:
     outputs:
       full: ${{ steps.paths.outputs.full }}
       computer: ${{ steps.paths.outputs.computer }}
+      desktop: ${{ steps.paths.outputs.desktop }}
       graph: ${{ steps.paths.outputs.graph }}
       packages: ${{ steps.paths.outputs.packages }}
       patch: ${{ steps.paths.outputs.patch }}
@@ -110,7 +112,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          lanes=(computer graph packages patch runtime rustfmt secure_desktop spawn)
+          lanes=(computer desktop graph packages patch runtime rustfmt secure_desktop spawn)
           if [[ "$FULL_GATE" == true ]]; then
             echo "full=true" >> "$GITHUB_OUTPUT"
             : > /tmp/changed
@@ -147,6 +149,9 @@ jobs:
             if grep -Eq "$2" /tmp/changed; then echo "$1=true" >> "$GITHUB_OUTPUT"; else echo "$1=false" >> "$GITHUB_OUTPUT"; fi
           }
           flag computer "^(native/mixdog-computer/|scripts/computer-backend-smoke\.mjs$|src/runtime/computer-bridge/actions\.mjs$|${STANDALONE_NEXTEST_INPUTS})"
+          # The desktop workspace has its own toolchain pin and lockfile; the core's inputs do not reach it. Its job also checks
+          # the crate notice of the desktop programs, so the generator and that notice select it too.
+          flag desktop "^(native/desktop/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-desktop-NOTICE\.txt$|${WORKFLOW})"
           flag graph "^(native/mixdog-graph/|${ICON}|${STANDALONE_NEXTEST_INPUTS})"
           flag packages "$PACKAGES_RE"
           flag patch "$PATCH_RE"
@@ -242,6 +247,8 @@ jobs:
             done
           }
           for lock in native/*/Cargo.lock; do
+            # native/desktop pins a newer toolchain (GPUI); its own job checks its format with that rustfmt.
+            [[ "$lock" == native/desktop/* ]] && continue
             fmt_manifest "$(dirname "$lock")/Cargo.toml"
           done
           # Its own workspace under scripts/, below no rustfmt.toml: the default layout.
@@ -911,6 +918,92 @@ jobs:
         uses: ./.github/actions/upload-evidence
         with:
           name: windows-secure-desktop-1of1
+
+  # Coy's desktop (native/desktop, ADR 0015): a Cargo workspace of its own on a newer toolchain than the core (GPUI 0.3 needs
+  # Rust 1.100 or later; rustup reads native/desktop/rust-toolchain.toml because every step runs in that folder). Format,
+  # clippy and the tests on Linux and Windows; release.yml builds the programs.
+  desktop:
+    name: desktop (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    timeout-minutes: 60
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            runner: ubuntu-22.04
+          - os: windows
+            runner: windows-2022
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/desktop
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Put the Rust homes on drive D (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          printf 'CARGO_HOME=D:\\.cargo\nRUSTUP_HOME=D:\\.rustup\n' >> "$GITHUB_ENV"
+          printf 'D:\\.cargo\\bin\n' >> "$GITHUB_PATH"
+      # What GPUI links on Linux (measured: xcb, xkbcommon, xkbcommon-x11, freetype); Wayland and Vulkan load at run time.
+      - name: Install the libraries GPUI links (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 10))
+          done
+      - name: Read the desktop's Rust toolchain
+        id: rust-pin
+        run: echo "version=$(sed -n 's/^channel = "\([^" ]*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: ${{ steps.rust-pin.outputs.version }}
+          components: clippy, rustfmt
+      - name: Restore the compiled dependencies
+        id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.os == 'Windows' && 'D:/.cargo/registry' || '~/.cargo/registry' }}
+            ${{ runner.os == 'Windows' && 'D:/.cargo/git' || '~/.cargo/git' }}
+            native/desktop/target
+          key: desktop-deps-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-${{ hashFiles('native/desktop/Cargo.lock') }}
+          restore-keys: |
+            desktop-deps-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked
+      # LICENSES/rust-crates-desktop-NOTICE.txt lists every third-party crate the pre-release's desktop archives link, on
+      # Windows and Linux; `--check` writes nothing and fails when it differs from what the generator would write. The
+      # generator's cargo calls are offline, so every locked crate is fetched first, the Windows-only ones included.
+      # Map.groupBy needs Node 21 or later; the image's own node is older.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: runner.os == 'Linux'
+        with:
+          node-version: "22"
+      - name: Check the desktop crates notice against the lockfile
+        if: runner.os == 'Linux'
+        run: |
+          cargo fetch --locked
+          node ../../scripts/rust-crates-notice.mjs --set desktop --check
+      - name: Keep the compiled dependencies
+        if: github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.os == 'Windows' && 'D:/.cargo/registry' || '~/.cargo/registry' }}
+            ${{ runner.os == 'Windows' && 'D:/.cargo/git' || '~/.cargo/git' }}
+            native/desktop/target
+          key: ${{ steps.deps.outputs.cache-primary-key }}
 
   core-build-linux:
     name: core-build (linux)
@@ -1810,7 +1903,7 @@ jobs:
   # request may skip a job its change did not select, and must pass every job it did.
   complete:
     if: always()
-    needs: [changes, runtime, runtime-slow, computer-backend, spawn, packages, patch, graph, secure-desktop, core-build-linux, mixdogd-linux, core-tests-linux, core-tests-windows, core-doctests, core-entry, core-pg, core-lint]
+    needs: [changes, runtime, runtime-slow, computer-backend, spawn, packages, patch, graph, secure-desktop, desktop, core-build-linux, mixdogd-linux, core-tests-linux, core-tests-windows, core-doctests, core-entry, core-pg, core-lint]
     timeout-minutes: 5
     runs-on: ubuntu-22.04
     steps:
@@ -1826,6 +1919,7 @@ jobs:
           PATCH: ${{ needs.patch.result }}
           GRAPH: ${{ needs.graph.result }}
           SECURE_DESKTOP: ${{ needs.secure-desktop.result }}
+          DESKTOP: ${{ needs.desktop.result }}
           CORE_BUILD_LINUX: ${{ needs.core-build-linux.result }}
           MIXDOGD_LINUX: ${{ needs.mixdogd-linux.result }}
           CORE_TESTS_LINUX: ${{ needs.core-tests-linux.result }}
@@ -1842,6 +1936,7 @@ jobs:
           SEL_PATCH: ${{ needs.changes.outputs.patch == 'true' }}
           SEL_GRAPH: ${{ needs.changes.outputs.graph == 'true' }}
           SEL_SECURE_DESKTOP: ${{ needs.changes.outputs.secure_desktop == 'true' }}
+          SEL_DESKTOP: ${{ needs.changes.outputs.desktop == 'true' }}
           SEL_CORE_BUILD_LINUX: ${{ needs.changes.outputs.core_build == 'true' }}
           SEL_MIXDOGD_LINUX: ${{ needs.changes.outputs.mixdogd_linux == 'true' }}
           SEL_CORE_TESTS_LINUX: ${{ needs.changes.outputs.core == 'true' }}
@@ -1868,6 +1963,7 @@ jobs:
           gate patch "$SEL_PATCH" "$PATCH"
           gate graph "$SEL_GRAPH" "$GRAPH"
           gate secure-desktop "$SEL_SECURE_DESKTOP" "$SECURE_DESKTOP"
+          gate desktop "$SEL_DESKTOP" "$DESKTOP"
           gate core-build-linux "$SEL_CORE_BUILD_LINUX" "$CORE_BUILD_LINUX"
           gate mixdogd-linux "$SEL_MIXDOGD_LINUX" "$MIXDOGD_LINUX"
           gate core-tests-linux "$SEL_CORE_TESTS_LINUX" "$CORE_TESTS_LINUX"

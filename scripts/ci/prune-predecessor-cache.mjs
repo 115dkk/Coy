@@ -33,8 +33,10 @@ export const CACHE_FAMILIES = [
   /^(mixdogd-dev-linux-(?:X64|ARM64)-dev-controls-)/i,
   /^(mixdogd-deps-linux-(?:X64|ARM64)-)/i,
   /^(core-clippy-(?:linux|windows)-(?:X64|ARM64)-)/i,
+  /^(desktop-deps-(?:linux|windows)-(?:X64|ARM64)-)/i,
   // release.yml
   /^(core-release-(?:linux|windows)-(?:X64|ARM64)-shipping-)/i,
+  /^(desktop-release-(?:linux|windows)-(?:X64|ARM64)-)/i,
   // dependency-audit.yml
   /^(cargo-audit-(?:Linux|Windows)-)/i,
 ];

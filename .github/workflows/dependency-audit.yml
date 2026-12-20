@@ -9,9 +9,10 @@ name: dependency-audit
 # cargo audit fails on any vulnerability (unmaintained and yanked notices are
 # warnings), which is the stricter gate for the code that ships as mixdogd. A
 # copy of a registry crate in the tree (those in native/core/vendor, patched in
-# by the core and by the standalone workspaces) has no registry source in its
-# lock entry and cargo audit passes over it, so the releases those copies were
-# made from are audited from native/core/vendor/audit-bases.lock.
+# by the core and by the standalone workspaces, and those in
+# native/desktop/vendor, patched in by the desktop workspace) has no registry
+# source in its lock entry and cargo audit passes over it, so the releases those
+# copies were made from are audited from native/core/vendor/audit-bases.lock.
 on:
   pull_request:
     paths:
@@ -124,8 +125,8 @@ jobs:
 
           ROOT = pathlib.Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
           BASES = "native/core/vendor/audit-bases.lock"
-          # Mixdog's own packages whose names do not start with `mixdog`. Any other tracked package is a copy of a
-          # third-party crate, wherever it lives, and must be listed in the file.
+          # Coy's own packages whose names start with neither `coy` nor `mixdog`. Any other tracked package is a copy
+          # of a third-party crate, wherever it lives, and must be listed in the file.
           OWN = {
               "fancy-regex-differential": "native/core/vendor/fancy-regex-differential, the test of the fancy-regex copy",
               "treerun": "scripts/rust-core/tree-helper",
@@ -150,7 +151,7 @@ jobs:
 
 
           def own(name):
-              return name.startswith("mixdog") or name in OWN
+              return name.startswith(("coy", "mixdog")) or name in OWN
 
 
           manifests = {path: read(path) for path in tracked("*Cargo.toml")}

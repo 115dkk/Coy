@@ -8,10 +8,12 @@ name: Pre-release
 #   manual         with `tag`: the same for an existing pre-release tag. Without it: build and pack only.
 #   pull request   a change to this workflow or to what it runs rehearses the build and the packing, and publishes nothing.
 #
-# What a pre-release carries for now: the core's three programs (mixdogd, mixdog, mixdog-askpass) and the Office templates
-# the core reads beside mixdogd, one archive per platform, and SHA256SUMS. The programs keep their upstream names and data
-# folder until the rename (ADR 0007), and they never update themselves: the core treats an install outside node_modules as a
-# development install. The desktop app and the spike programs join the matrix as they exist. Nothing is signed yet.
+# What a pre-release carries for now, one archive per platform with SHA256SUMS:
+#   coy-core     the core's three programs (mixdogd, mixdog, mixdog-askpass) and the Office templates the core reads beside
+#                mixdogd. They keep their upstream names and data folder until the rename (ADR 0007), and they never update
+#                themselves: the core treats an install outside node_modules as a development install.
+#   coy-spikes   the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames) from native/desktop.
+# The desktop app joins as it exists. Nothing is signed yet.
 
 on:
   push:
@@ -33,6 +35,7 @@ on:
       - bin/runtime.mjs
       - scripts/core-layout.mjs
       - scripts/remote-js-roots.mjs
+      - native/desktop/**
 
 permissions:
   contents: read
@@ -191,7 +194,16 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/npm-runtime-assets.mjs --from native/core/target/release --key "$KEY" --out dist
+          # The runtime archive holds the programs and templates only; the licence, NOTICE.md and the notice of every
+          # third-party crate linked into the programs, with the licence texts it refers to, go in beside them.
+          mkdir -p notices/licenses
+          cp LICENSE NOTICE.md notices/
+          cp LICENSES/rust-crates-NOTICE.txt LICENSES/MIT.txt LICENSES/Apache-2.0.txt notices/licenses/
+          gzip -d "dist/mixdog-runtime-${KEY}.tar.gz"
+          tar -rf "dist/mixdog-runtime-${KEY}.tar" -C notices LICENSE NOTICE.md licenses
+          gzip -9 "dist/mixdog-runtime-${KEY}.tar"
           mv "dist/mixdog-runtime-${KEY}.tar.gz" "dist/coy-core-${VERSION}-${KEY}.tar.gz"
+          tar -tzf "dist/coy-core-${VERSION}-${KEY}.tar.gz" | grep -x 'licenses/rust-crates-NOTICE.txt'
           ls -l dist
       - name: Upload the archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -210,8 +222,131 @@ jobs:
             native/core/target
           key: ${{ steps.deps.outputs.cache-primary-key }}
 
+  # The desktop programs (native/desktop: its own workspace and toolchain pin, ADR 0015). For now the spikes of ADR 0001,
+  # which the owner runs on real input methods and displays; a pull request's rehearsal keeps them as artifacts.
+  desktop:
+    name: desktop (${{ matrix.key }})
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: linux-x64
+            os: linux
+            runner: ubuntu-22.04
+            exe: ""
+          - key: win32-x64
+            os: windows
+            runner: windows-2022
+            exe: ".exe"
+    defaults:
+      run:
+        shell: bash
+        working-directory: native/desktop
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - name: Put the Rust homes on drive D (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          printf 'CARGO_HOME=D:\\.cargo\nRUSTUP_HOME=D:\\.rustup\n' >> "$GITHUB_ENV"
+          printf 'D:\\.cargo\\bin\n' >> "$GITHUB_PATH"
+      # The libraries GPUI links, and for the smoke run below a virtual display (Xvfb) and Mesa's software Vulkan driver.
+      - name: Install the libraries GPUI links (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev xvfb xauth mesa-vulkan-drivers && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 10))
+          done
+      - name: Read the desktop's Rust toolchain
+        id: rust-pin
+        run: echo "version=$(sed -n 's/^channel = "\([^" ]*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: ${{ steps.rust-pin.outputs.version }}
+      - name: Restore the compiled release dependencies
+        id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.os == 'Windows' && 'D:/.cargo/registry' || '~/.cargo/registry' }}
+            ${{ runner.os == 'Windows' && 'D:/.cargo/git' || '~/.cargo/git' }}
+            native/desktop/target
+          key: desktop-release-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-${{ hashFiles('native/desktop/Cargo.lock') }}
+          restore-keys: |
+            desktop-release-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-
+      - name: Build the spikes (release profile)
+        run: cargo build --locked --release -p coy-spike-ime -p coy-spike-frames -p coy-frame-producer
+      # Each spike opens its window on this runner and quits once it has drawn (coy-spike-frames: 30 producer frames and
+      # one input round trip through the frame channel), or fails after two minutes, so a program that cannot start on the
+      # system it was built for never reaches the archive. Linux draws through Mesa's software Vulkan driver in Xvfb. The
+      # Windows runner has no GPU: GPUI's Direct3D 11 renderer takes the software adapter (WARP) that DXGI lists last.
+      - name: Smoke-run the spikes
+        env:
+          EXE: ${{ matrix.exe }}
+        run: |
+          set -euo pipefail
+          for program in coy-spike-ime coy-spike-frames; do
+            echo "::group::${program} --smoke"
+            if [[ "$RUNNER_OS" == Linux ]]; then
+              xvfb-run -a -s "-screen 0 1920x1080x24" "target/release/${program}${EXE}" --smoke
+            else
+              "target/release/${program}${EXE}" --smoke
+            fi
+            echo "::endgroup::"
+          done
+      - name: Pack the spikes
+        env:
+          KEY: ${{ matrix.key }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          EXE: ${{ matrix.exe }}
+        run: |
+          set -euo pipefail
+          dir="coy-spikes-${VERSION}-${KEY}"
+          mkdir -p "dist/$dir/licenses"
+          for program in coy-spike-ime coy-spike-frames coy-frame-producer; do
+            cp "target/release/${program}${EXE}" "dist/$dir/"
+          done
+          cp spikes-readme.txt "dist/$dir/README.txt"
+          # The licence of the programs, and the notice of every third-party crate linked into them with the licence
+          # texts it refers to.
+          cp ../../LICENSE "dist/$dir/LICENSE"
+          cp ../../LICENSES/rust-crates-desktop-NOTICE.txt "dist/$dir/licenses/rust-crates-NOTICE.txt"
+          cp ../../LICENSES/MIT.txt ../../LICENSES/Apache-2.0.txt "dist/$dir/licenses/"
+          cd dist
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            pwsh -NoLogo -NoProfile -Command "Compress-Archive -Path '$dir' -DestinationPath '$dir.zip'"
+          else
+            tar -czf "$dir.tar.gz" "$dir"
+          fi
+          ls -l
+      - name: Upload the archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pre-release-desktop-${{ matrix.key }}
+          path: |
+            native/desktop/dist/*.tar.gz
+            native/desktop/dist/*.zip
+          if-no-files-found: error
+          retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 14 }}
+      - name: Keep the compiled release dependencies
+        if: github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.os == 'Windows' && 'D:/.cargo/registry' || '~/.cargo/registry' }}
+            ${{ runner.os == 'Windows' && 'D:/.cargo/git' || '~/.cargo/git' }}
+            native/desktop/target
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
   publish:
-    needs: [plan, gate, build]
+    needs: [plan, gate, build, desktop]
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -230,14 +365,16 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum -- *.tar.gz > SHA256SUMS
+          sha256sum -- *.tar.gz *.zip > SHA256SUMS
           cat SHA256SUMS
           {
             echo "Coy ${TAG}: a pre-release built from ${SHA}."
             echo
-            echo '- One archive per platform holds the core'"'"'s programs (`mixdogd`, `mixdog`, `mixdog-askpass`) and the Office templates the core reads beside `mixdogd`. Check it against `SHA256SUMS`.'
+            echo '- `coy-core-*` holds the core'"'"'s programs (`mixdogd`, `mixdog`, `mixdog-askpass`) and the Office templates the core reads beside `mixdogd`, one archive per platform. Check each archive against `SHA256SUMS`.'
+            echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
             echo '- The programs still carry their upstream names and data folder until the rename lands (docs/adr/0007). On a machine with Mixdog installed, set `MIXDOG_HOME` to a separate folder before you run them.'
             echo '- They never update themselves, and nothing is signed yet.'
+            echo '- Each archive carries `LICENSE` and, under `licenses/`, the notice of every third-party crate linked into its programs.'
           } > ../notes.md
       - name: Publish the pre-release
         env:
@@ -245,4 +382,4 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
         run: >-
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false
-          --title "Coy $TAG" --notes-file notes.md dist/*.tar.gz dist/SHA256SUMS
+          --title "Coy $TAG" --notes-file notes.md dist/*.tar.gz dist/*.zip dist/SHA256SUMS

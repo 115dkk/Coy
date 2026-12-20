@@ -1,0 +1,30 @@
+# Coy's desktop (docs/adr/0001, docs/adr/0015): GPUI 0.3 and GPUI Kit 1.0 in a Cargo workspace of its own, apart from the core in
+# native/core. GPUI needs Rust 1.100 or later (rust-toolchain.toml beside this file; run cargo from this folder so rustup finds it)
+# and its roughly 500 dependencies stay out of the core's workspace hack. Core crates are path dependencies when a crate needs one.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# Patched copies of upstream crates (vendor/README.md): dependencies, never members, so the workspace's lints and format
+# rules do not apply to them.
+exclude = ["vendor"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# Pre-1.0: pinned exactly, upgraded in batches (ADR 0015).
+gpui-kit = { version = "=1.0.0" }
+unicode-segmentation = "1"
+log = { version = "0.4", features = ["std"] }
+
+[profile.release]
+debug = false
+strip = "symbols"
+
+# Two fixes for Hangul (and every input method) on X11 with fcitx5 5.1, carried until upstream has them; see vendor/README.md.
+[patch.crates-io]
+zed-xim-parser = { path = "vendor/zed-xim-parser" }
+gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
