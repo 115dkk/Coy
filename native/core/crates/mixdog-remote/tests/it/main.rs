@@ -13,7 +13,6 @@ mod live_view_writes;
 mod lr9_origin;
 mod native_push_kat;
 mod relay_closed;
-mod relay_interop;
 mod remote_modules;
 mod signal_tables;
 mod terminal_output_droppable;

@@ -1,4 +1,4 @@
-//! What the Node desktop host (`apps/desktop/src/main/computer`) answers that the helper does not: the `diagnose` report
+//! What the Node desktop host (`main/computer`) answers that the helper does not: the `diagnose` report
 //! (`observation/inspect.ts`, `diagnose-probes.ts`), on every platform, and the Linux capabilities it reports as permissions. The
 //! capture of a screen is not here: the desktop's computer host takes and encodes it (`host/computer/capture`), as does the display
 //! list (`host/computer/displays`).

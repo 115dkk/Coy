@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { stageCore } from '../../../apps/desktop/scripts/stage-core.mjs';
-import { SERVER_PLATFORM_TARGETS } from '../../../apps/desktop/src/main/ssh/server-manifest.mjs';
+import { stageCore } from '../../../scripts/stage-core.mjs';
+import { SERVER_PLATFORM_TARGETS } from '../../../scripts/server-manifest.mjs';
 import { runTree } from '../../../scripts/rust-core/lib/process-tree.mjs';
 
 const script = fileURLToPath(new URL('./prebake-rust.ps1', import.meta.url));

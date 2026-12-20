@@ -1,4 +1,4 @@
-//! What the PC-side model proxy keeps of Node's host (apps/desktop `model-proxy-host.ts`): the
+//! What the PC-side model proxy keeps of Node's host (legacy desktop `model-proxy-host.ts`): the
 //! attachment references a server may not make this PC read, the credential-shaped text that never
 //! leaves it, and what a server learns of the PC's providers. The call itself is typed
 //! (`mixdog_app_protocol::v2::model_proxy`).

@@ -1,5 +1,5 @@
 # Rust-core replacement of prebake.ps1 (the Node prebake): the dependency shell of a Terminal-Bench container is
-# the staged `mixdogd` bundle, not NodeSource node + `npm install -g mixdog`. apps/desktop/scripts/stage-core.mjs
+# the staged `mixdogd` bundle, not NodeSource node + `npm install -g mixdog`. scripts/stage-core.mjs
 # builds `<runtime>/server-cores/mixdog-server-linux-x64.tgz` (mixdogd + its JS runtime payload) beside the server
 # manifest that records its asset name and sha256; this script verifies that digest and the pinned version, and
 # copies the bundle to

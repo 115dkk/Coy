@@ -22,7 +22,7 @@ use unicode_normalization::UnicodeNormalization;
 
 pub const MEDIA_KINDS: [&str; 3] = ["image", "video", "audio"];
 /// Client WebSocket inbound frame cap (`MAX_INBOUND_BYTES` in
-/// `apps/desktop/src/main/protocol/ws-connector.ts`, `core-port/relay.ts`,
+/// `main/protocol/ws-connector.ts`, `core-port/relay.ts`,
 /// and `mixdog-app-server-client/src/ws.rs`).
 const LINK_INBOUND_FRAME_BYTES: u64 = 16 * 1024 * 1024;
 /// Headroom reserved in an inline `readMediaAsset` JSON-RPC reply for the asset

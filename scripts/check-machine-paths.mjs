@@ -37,37 +37,11 @@ export const ALLOW = [
   },
   {
     path: exact(
-      'native/mixdog-browser-import/dist/mixdog-browser-import.exe',
-      'native/mixdog-browser-import/dist/bitwarden_chromium_import_helper.exe'
-    ),
-    why: "prebuilt helpers embed the build machine's cargo registry path; open: rebuild with a path remap, then remove this entry",
-  },
-  // Recordings and recording-based tests still tracked: paths are what the recording machine saw, kept as data.
-  {
-    path: under(
-      'apps/desktop/src/renderer/remote-protocol-chat-live.core',
-      'apps/desktop/src/renderer/remote-protocol-chat-refusals.core'
-    ),
-    why: 'recorded data directories: nothing but recordings lives there',
-  },
-  {
-    path: exact(
-      'apps/desktop/src/renderer/transcript-tool-live-rows.fixture.json',
-      'apps/desktop/src/renderer/transcript-tool-row-pairs.test.mjs',
-      'apps/desktop/src/main/desktop-state-project.test.mjs',
       'packages/protocol-client/test/live-turn-items.json',
       'native/core/crates/mixdog-highlight/tests/corpus/bash.docs.txt',
       'native/core/crates/mixdog-markdown-ansi/tests/corpus/docs.json'
     ),
     why: 'recordings and recording-based tests, named file by file',
-  },
-  // Held by other owners, named file by file; delete each entry when its owner has rewritten the file.
-  {
-    path: exact(
-      'apps/desktop/src/main/protocol/service-route.test.mjs',
-      'apps/desktop/src/main/protocol/session-lane.test.mjs'
-    ),
-    why: 'frozen by the desktop protocol owner in this pass; remove once rewritten',
   },
 ];
 export function scan(files, read, allow = ALLOW) {

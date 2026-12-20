@@ -238,7 +238,7 @@ impl Drop for DeleteClaim {
 }
 
 /// The file a 1.4.5 desktop reads every session's archive state from, in its profile `<P>`: `readSessionMetadata`
-/// (`apps/desktop/src/main/session-metadata-file.ts` at 1.4.5) takes `archived` (id → stamp) of a `version: 2` object, and
+/// (`main/session-metadata-file.ts` at 1.4.5) takes `archived` (id → stamp) of a `version: 2` object, and
 /// `DesktopSessionMetadata.withArchiveFlags` (`desktop-session-metadata.ts`) marks a listed row archived when its id is there.
 /// 1.5.0 reads it only to convert sessions not converted yet (`mixdog-migrate` `desktop_profile/plan.rs`, `!sessions_converted`),
 /// so the mirror below is never read back as a source.

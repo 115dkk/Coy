@@ -1,5 +1,5 @@
 //! The one argument of `mixdogd server-ensure`: the base64 JSON of the desktop's
-//! `RemoteProgramArgs` (`apps/desktop/src/main/ssh/remote-install-program.ts`).
+//! `RemoteProgramArgs` (`main/ssh/remote-install-program.ts`).
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;

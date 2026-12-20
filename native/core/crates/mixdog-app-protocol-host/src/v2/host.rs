@@ -72,7 +72,7 @@ pub enum VisualizeHostValue {
     Text(String),
 }
 
-/// `VisualizeHostEvent` (`apps/desktop/src/shared/visualize.ts`), main → core: the change
+/// `VisualizeHostEvent`, main → core: the change
 /// `DesktopVisualizeEvent` carries, with host paths.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
@@ -1051,7 +1051,7 @@ pub struct HostBrowserFrameParams {
 
 /// Params of `browser/screenDisplays` (a granted phone's request, Node's
 /// `browserRemoteScreenDisplays`) and of `host/screen/displays` (core → host): none. Both answer
-/// `RemoteScreenDisplaySummary[]` (`apps/desktop/src/shared/remote-webrtc.ts`), unchanged.
+/// `RemoteScreenDisplaySummary[]`, unchanged.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(deny_unknown_fields)]

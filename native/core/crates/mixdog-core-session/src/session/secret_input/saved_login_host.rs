@@ -1,6 +1,6 @@
 //! The production [`SavedLoginVault`] of a Computer Use saved-login fill: one host method on
 //! `host/browser/command` (`saved_login_admit`, `saved_login_value`, `saved_login_release`; the desktop
-//! side is `apps/desktop/src/main/browser/saved-login-host.ts`). The worker steps (`saved_login_check`,
+//! side is `main/browser/saved-login-host.ts`). The worker steps (`saved_login_check`,
 //! `saved_login_type`) go to the session's computer helper instead.
 //!
 //! The desktop keeps the vault and the Auto login setting. For one fill it admits the fill (the core's

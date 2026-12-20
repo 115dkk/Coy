@@ -203,7 +203,7 @@ fn is_retired_pattern(name: &str) -> bool {
 }
 
 /// The legacy `agent.compaction` keys the 1.4.5 desktop drops when auto-compaction is
-/// switched (`apps/desktop/src/main/settings-store.ts` `update('autoCompact')`).
+/// switched (`main/settings-store.ts` `update('autoCompact')`).
 pub const LEGACY_COMPACTION_KEYS: &[&str] = &[
     "enabled",
     "type",

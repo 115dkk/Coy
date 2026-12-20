@@ -135,17 +135,19 @@ jobs:
           STANDALONE_NEXTEST_INPUTS="${TOOLCHAIN}|${WORKFLOW}|\.github/actions/install-nextest/action\.yml$|native/\.config/nextest-standalone\.toml$"
           # The Node sidecar: the plugin root, the launcher, the scripts and the tests the root default lane runs.
           RUNTIME_RE="^(\.github/workflows/|native/|scripts/|src/|packages/|apps/mixdogd-npm/|bin/|benchmarks/terminal-bench-2\.1/analysis/|benchmarks/terminal-bench-2\.1/harness/score-grep-terminal\.|${MANIFESTS})"
-          PATCH_RE="^(native/mixdog-patch/|${STANDALONE_NEXTEST_INPUTS}|${MANIFESTS})"
+          # The patch, graph and spawn programs embed the CLI's icon on Windows (their build.rs).
+          ICON="native/core/crates/mixdog-cli/assets/mixdog\.ico$"
+          PATCH_RE="^(native/mixdog-patch/|${ICON}|${STANDALONE_NEXTEST_INPUTS}|${MANIFESTS})"
           PACKAGES_RE="^(packages/|apps/mixdogd-npm/|scripts/test-tsx\.mjs$|package(-lock)?\.json$|${WORKFLOW})"
           # The core's process manager is the library of native/mixdog-spawn built through crates/mixdog-spawn; its
           # integration tests are in no other job. The core crates it compiles are its path dependencies and theirs.
           SPAWN_CORE_CRATES='mixdog-(app-protocol|app-protocol-host|app-protocol-params|app-wire|core-api|image-egress|js|protocol|rt|workspace-hack)'
-          SPAWN_RE="^(native/mixdog-spawn/|${CORE_WORKSPACE}|native/core/crates/${SPAWN_CORE_CRATES}/|native/core/vendor/(icu_collator|regress)/|native/core/build-support/|apps/desktop/build/mixdog\.ico$|${STANDALONE_NEXTEST_INPUTS})"
+          SPAWN_RE="^(native/mixdog-spawn/|${CORE_WORKSPACE}|native/core/crates/${SPAWN_CORE_CRATES}/|native/core/vendor/(icu_collator|regress)/|native/core/build-support/|native/core/crates/mixdog-cli/assets/mixdog\.ico$|${STANDALONE_NEXTEST_INPUTS})"
           flag() {
             if grep -Eq "$2" /tmp/changed; then echo "$1=true" >> "$GITHUB_OUTPUT"; else echo "$1=false" >> "$GITHUB_OUTPUT"; fi
           }
           flag computer "^(native/mixdog-computer/|scripts/computer-backend-smoke\.mjs$|src/runtime/computer-bridge/actions\.mjs$|${STANDALONE_NEXTEST_INPUTS})"
-          flag graph "^(native/mixdog-graph/|${STANDALONE_NEXTEST_INPUTS})"
+          flag graph "^(native/mixdog-graph/|${ICON}|${STANDALONE_NEXTEST_INPUTS})"
           flag packages "$PACKAGES_RE"
           flag patch "$PATCH_RE"
           flag runtime "$RUNTIME_RE"
@@ -242,8 +244,6 @@ jobs:
           for lock in native/*/Cargo.lock; do
             fmt_manifest "$(dirname "$lock")/Cargo.toml"
           done
-          # No Cargo.lock and path dependencies outside the repository: cargo cannot load it, rustfmt reads the sources alone.
-          run_bg rustfmt --check --edition 2021 native/mixdog-browser-import/src/main.rs
           # Its own workspace under scripts/, below no rustfmt.toml: the default layout.
           fmt_manifest scripts/rust-core/tree-helper/Cargo.toml
           status=0
@@ -376,20 +376,7 @@ jobs:
             sleep $((attempt * 10))
           done
           exit 1
-      # scripts/verify-runtime-dependency-versions.test.mjs reads @electron/asar from apps/desktop and skips without it: install that
-      # package alone (its 16-package closure from apps/desktop/package-lock.json), not the desktop tree.
-      - name: Install @electron/asar for the runtime dependency version suite
-        shell: bash
-        run: |
-          node scripts/ci/lock-subset.mjs ci-asar-subset --from apps/desktop @electron/asar
-          for attempt in 1 2 3; do
-            npm ci --prefix ci-asar-subset --ignore-scripts --prefer-offline --no-audit --no-fund && break
-            if [ "$attempt" -eq 3 ]; then exit 1; fi
-            sleep $((attempt * 10))
-          done
-          mkdir -p apps/desktop
-          cp -R ci-asar-subset/node_modules apps/desktop/node_modules
-          test -f apps/desktop/node_modules/@electron/asar/package.json      # Only the fonts: src/runtime/office/pptx-chart-styling.test.mjs measures text in
+      # Only the fonts: src/runtime/office/pptx-chart-styling.test.mjs measures text in
       # the deck's own faces through the system's fonts (Liberation for Arial, Carlito for
       # Calibri, NanumGothic for Hangul), and the Noto faces come from the runtime's own
       # provisioner. No root test renders through LibreOffice (the Office engine is Rust
@@ -699,8 +686,7 @@ jobs:
         with:
           name: ${{ format('{0}-spawn-1of1', startsWith(matrix.runner, 'ubuntu') && 'linux' || 'windows') }}
 
-  # The protocol packages: the desktop, the phone, the smokes and the TUI tooling import them,
-  # and their own suites ran in no job. packages/protocol has no dependencies of its own; its
+  # The protocol packages: the Node TUI tooling and the protocol tests import them. packages/protocol has no dependencies of its own; its
   # typecheck uses the compiler of the client package that imports it.
   packages:
     needs: changes
@@ -868,13 +854,7 @@ jobs:
         with:
           name: linux-graph-1of1
 
-  # The Chrome login importer's Rust tests (cookie decryption and schema
-  # binding, App-Bound key handling, snapshots, failure classification) guard
-  # the credential path and ran in no job. The crate links the pinned upstream
-  # chromium_importer and Windows-only APIs, so it runs here, on Windows, after
-  # fetching only the sparse upstream source build.ps1 itself would check out.
-  # native/mixdog-browser-import/test.mjs stages the wrapper against that
-  # checkout (and seeds its lockfile) before it runs cargo test.
+  # The secure desktop helper (Windows): its own lockfile, tested from its manifest on Windows.
   secure-desktop:
     needs: changes
     if: needs.changes.outputs.secure_desktop == 'true'
@@ -932,9 +912,6 @@ jobs:
         with:
           name: windows-secure-desktop-1of1
 
-  # The Mica window library (a Node-API module the desktop's main process loads on Windows; Win32 window-procedure and
-  # foreground-lease code) is built for packaging by prepare-runtime and was tested by no job. A standalone crate with
-  # its own lockfile and its own .cargo/config.toml (rust-lld, static CRT), so it runs from its manifest, on Windows.
   core-build-linux:
     name: core-build (linux)
     needs: changes
@@ -1036,8 +1013,8 @@ jobs:
             native/core/target
           key: ${{ steps.deps.outputs.cache-primary-key }}
 
-  # The development mixdogd with every replay control (mixdog-cli/dev-controls): desktop replays, the Windows app boot and the
-  # ignored core entry tests (core-entry) drive it. The terminal program and the ssh helper are built in the same invocation, with the
+  # The development mixdogd with every replay control (mixdog-cli/dev-controls): the ignored core entry tests (core-entry) and
+  # the slow Node lane drive it. The terminal program and the ssh helper are built in the same invocation, with the
   # feature on mixdog-cli only: scripts/check-npm-packages.slow.test.mjs packs the three programs into the npm packages and
   # starts them through the launcher, and skips without them (runtime-slow downloads this artifact). Its own runner, beside
   # core-build rather than after the archive in the same job: that order held every consumer of the archive and of the daemon
@@ -1122,7 +1099,7 @@ jobs:
       # `--features dev-controls`, the feature of the selected mixdog-cli. Cargo reads `mixdog-cli/dev-controls` as the feature of a
       # dependency named mixdog-cli, here mixdog-cli's own dev-dependency on itself, which a build of the programs never uses: the
       # programs got it only while mixdog depended on mixdog-cli, and the mixdogd of run 46145354382 was built without it.
-      - name: Build the mixdogd the desktop replays drive, and the programs the npm package check starts
+      - name: Build the dev mixdogd, and the programs the npm package check starts
         if: steps.store.outputs.cache-hit != 'true'
         run: |
           cd native/core && cargo build --locked --manifest-path Cargo.toml -p mixdog-cli --bin mixdogd -p mixdog-entry --bin mixdog -p mixdog-askpass --bin mixdog-askpass --features dev-controls
@@ -1194,8 +1171,8 @@ jobs:
       # The tracked tests that run `node` need the binary on the search path (the daemon's discovery tests, the Office
       # authoring script runtime), and one reads the checkout's node_modules: mixdog-office tests/pptx_script.rs, for
       # pptxgenjs, jszip and @napi-rs/canvas (the script's text metrics, src/runtime/office/portable/text-metrics.mjs). No other
-      # tracked test reads a package (the relay interop, the skill validators and the package-reading comparisons were
-      # Node-comparison tests, now removed). So the legs install those three packages (below) and need no npm download cache: a restore of the root tree's 250-470 MB cache entry would cost more than
+      # tracked test reads a package (the skill validators and the package-reading comparisons were Node-comparison tests,
+      # now removed). So the legs install those three packages (below) and need no npm download cache: a restore of the root tree's 250-470 MB cache entry would cost more than
       # the install it serves.
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -1232,8 +1209,7 @@ jobs:
       - run: mv "core-tests-${GATE_KEY}-linux.tar.zst" core-tests.tar.zst
       # Without the install scripts, as the full install was: the tests read no postinstall output (prune-embedding-runtime,
       # native-layout's js-runtime.json) and no addon build (sharp, onnxruntime-node, esbuild, fsevents, protobufjs); every
-      # test that needs a js-runtime.json writes its own beside the binary it starts. apps/relay is not installed: its
-      # dependencies served only the relay twin host, which no tracked test builds. The folder is inside the
+      # test that needs a js-runtime.json writes its own beside the binary it starts. The folder is inside the
       # workspace so the copy needs no path conversion on Windows.
       #
       # The check after the install is not a formality: pptx_script.rs returns early, as a pass, when node_modules/pptxgenjs

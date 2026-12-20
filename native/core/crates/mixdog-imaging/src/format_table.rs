@@ -1,7 +1,7 @@
 //! The one table of image file extensions and what is known of each: its media type, whether every model provider takes
 //! it, whether a web browser draws it, whether it is markup (which a viewer may run). The codec's [`Format`] is its
 //! source; a few types the codec does not decode (BMP, ICO, HEIC) are listed beside it so a desktop preview or open
-//! rule has every image extension fact in one place. The desktop's `apps/desktop/src/shared/image-types.generated.ts`
+//! rule has every image extension fact in one place. The reference fixture `tests/fixtures/image-types.generated.ts`
 //! is rendered from it by [`typescript`], and a test fails when the file differs.
 
 use crate::decode::Format;

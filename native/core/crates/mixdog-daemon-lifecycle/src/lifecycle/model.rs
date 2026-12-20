@@ -26,7 +26,7 @@ pub const FORCED_STOP_TEXT: &str = "desktop quit: forced stop";
 pub const OWNER_ENDED_TEXT: &str = "desktop exited: forced stop";
 
 /// How long a core its owner released waits for the next app to adopt it, from when the owner released it: the limit a deploy gives
-/// the new app to serve (apps/desktop/scripts/deploy-readiness.mjs).
+/// the new app to serve (deploy-readiness.mjs).
 pub const HANDOFF_WINDOW: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// What the registrant tells the core about a unit of work.

@@ -10,20 +10,13 @@
     "ignoreUnknown": true,
     "includes": [
       "src/**",
-      "apps/desktop/src/**",
-      "apps/desktop/scripts/**",
-      "apps/relay/**",
       "scripts/**",
-      "apps/mobile/**",
       "packages/**",
       "benchmarks/token-lang/**",
       "!**/vendor",
       "!**/native/mixdog-graph/tests",
       "!benchmarks/token-lang/data",
       "!benchmarks/token-lang/results",
-      "!apps/mobile/ios",
-      "!apps/mobile/android",
-      "!apps/mobile/test-vectors",
       "!packages/protocol-client/conformance",
       "!packages/protocol/src/index.ts",
       "!packages/protocol-client/package-lock.json",
@@ -42,16 +35,8 @@
       "!**/.bench*",
       "!**/node_modules",
       "!**/*.min.js",
-      "!apps/desktop/src/renderer/public/boot.js",
       "!src/defaults/skills/pptx/scripts/review-deck.mjs",
-      "!apps/desktop/src/renderer/test-support/whole-outcome.mjs",
-      "!apps/desktop/src/renderer/test-support/phone-world.mjs",
-      "!apps/desktop/src/renderer/remote-protocol-chat-node-export.mjs",
-      "!apps/desktop/src/shared/test-recorded/*.recorded.mjs",
-      "!apps/desktop/src/renderer/remote-protocol-chat-harness/lib/pg-version.json",
-      "!apps/desktop/src/renderer/*.core/*.json",
       "!scripts/rust-core/recorded",
-      "!apps/desktop/src/renderer/public/ui-language.js",
       "!scripts/generate-voice-runtime-manifest.mjs",
       "!scripts/build-voice-runtime-windows.ps1",
       "!scripts/build-voice-runtime-unix.sh",
@@ -106,16 +91,6 @@
         "rules": {
           "suspicious": {
             "noTemplateCurlyInString": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": ["apps/desktop/src/renderer/**/*.css"],
-      "linter": {
-        "rules": {
-          "complexity": {
-            "noImportantStyles": "off"
           }
         }
       }

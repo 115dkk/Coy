@@ -1,5 +1,5 @@
 //! The one-time defaults separation of the `desktop` section: Node's `DesktopSettingsStore.separateDefaults`
-//! (`apps/desktop/src/main/settings-store.ts`), which the desktop app ran in its own process at app-ready.
+//! (`main/settings-store.ts`), which the desktop app ran in its own process at app-ready.
 //! The daemon is the only config writer from K1 on, so it runs the pass: a config whose `desktop` section has no
 //! `defaultsSeparationVersion` marker is copied to `<data>/backups/defaults-separation-<timestamp>[-n]/mixdog-config.json`
 //! (the pre-image as `JSON.stringify(…, null, 2)`, not the file's bytes), loses the toggles equal to their default, the dead

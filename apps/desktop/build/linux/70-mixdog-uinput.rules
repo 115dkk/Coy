@@ -1,3 +1,0 @@
-# Mixdog Computer Use: grant the active local seat user access to /dev/uinput
-# (uaccess ACL; no group membership or re-login needed).
-KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

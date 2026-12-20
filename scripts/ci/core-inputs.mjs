@@ -40,16 +40,6 @@ export const CORE_INPUTS = [
   /^packages\//,
   /^bin\//,
   /^package(-lock)?\.json$/,
-  // mixdog-cli build.rs (the Windows icon), mixdog-relay tests/tool_coturn.rs and tests/pages.rs.
-  /^apps\/desktop\/build\/mixdog\.ico$/,
-  /^apps\/relay\/deploy\/coturn\//,
-  /^apps\/mobile\/src\/index\.html$/,
-  /^apps\/desktop\/src\/renderer\/remote-pairing-screen\.ts$/,
-  // mixdog-app-server-daemon compose_connections_language.rs embeds the catalogs; mixdog-imaging tests/features.rs reads the
-  // generated image types; mixdog-browser-engine approval/{classify,payment}.rs embed the approval classification corpus.
-  /^apps\/desktop\/src\/shared\/native-ui-catalogs\.json$/,
-  /^apps\/desktop\/src\/shared\/image-types\.generated\.ts$/,
-  /^apps\/desktop\/src\/main\/browser\/fixtures\/approval-classification\.json$/,
 ];
 
 /** A path, or a folder named without its trailing slash, that a core job reads. */
@@ -77,10 +67,6 @@ export const REVIEWED = {
   'native/core/crates/mixdog-mcp/build.rs': {
     reads: ['src/runtime/shared/google-oauth-client.generated.json'],
     why: 'the gitignored OAuth client file it embeds, watched through its nearest existing folder',
-  },
-  'native/core/crates/mixdog-relay/tests/pages.rs': {
-    reads: ['apps/mobile/src/index.html', 'apps/desktop/src/renderer/remote-pairing-screen.ts'],
-    why: 'repo_file() of the two pages that carry the pairing CSS',
   },
   'native/core/crates/mixdog-skill-scripts/tests/launch.rs': {
     reads: ['src/'],

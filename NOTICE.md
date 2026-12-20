@@ -4,7 +4,7 @@ Coy
 Copyright (c) 2026 115dkk
 
 Coy is a fork of Mixdog (https://github.com/tribgames/mixdog), licensed under
-the Apache License 2.0. Mixdog's notice follows unchanged.
+the Apache License 2.0. The following notice covers the retained components of Mixdog.
 
 ---
 
@@ -24,20 +24,12 @@ Full license texts live in `LICENSES/`:
   carried forward as Apache-2.0 section 4(d) requires.
 - `LICENSES/ripgrep-NOTICE.txt` — the ripgrep notice for the search crates
   compiled into the native binaries.
-- `LICENSES/editor-assets-NOTICE.txt` — the editor icon and language-data
-  notice referenced by the generated files.
-- `LICENSES/browser-import-NOTICE.txt` — source and license boundary for the
-  optional GPL Chrome password import sidecar.
-- `LICENSES/simple-icons-CC0-1.0.txt` — the CC0 1.0 dedication of the Simple
-  Icons brand marks used for connectors.
 - `LICENSES/rust-crates-NOTICE.txt` — every Rust crate in the dependency
   closure of the native binaries with its version, licence expression and
   copyright lines, followed by the licence texts those crates carry beyond MIT
   and Apache-2.0 (see the Rust crates section below).
 - `LICENSES/libvpx-BSD-3-Clause.txt` — the libvpx licence and patent grant
   for the prebuilt libvpx linked into the native binaries.
-- `LICENSES/highlightjs-vue-BSD-3-Clause.txt` — BSD-3-Clause licence for the
-  Vue syntax grammar embedded in the desktop renderer.
 - Texts for the code ported or embedded in the Rust core, named in the Ported
   and embedded works section below (`pdfium-*`, `adobe-cmap-*`, `openjpeg-*`,
   `liberation-fonts-*`, `skia-*`, `highlight.js-*`, `cli-highlight-*`,
@@ -47,67 +39,13 @@ Full license texts live in `LICENSES/`:
 
 ## MIT
 
-### Visual Studio Code — Copyright (c) Microsoft Corporation
-
-<https://github.com/microsoft/vscode>
-
-Explorer name-validation and sort grammar, editor/terminal defaults, the Seti
-icon-theme resolution rules, shell-profile detection, and the built-in
-language contributions used to generate the Monaco pane languages.
-
-- `apps/desktop/src/renderer/explorer-logic.ts`, `ExplorerTree.tsx`,
-  `editor-ansi.ts`, `seti-icons.ts`
-- `apps/desktop/src/shared/editor-languages.ts`
-- `apps/desktop/scripts/generate-seti-icons.mjs`,
-  `apps/desktop/scripts/generate-editor-languages.mjs`
-
-`explorer-logic.ts` reuses the Explorer validation messages verbatim,
-`editor-ansi.ts` the terminal ANSI palette values, and `seti-icons.ts` /
-`editor-languages.ts` are generated from the shipped extension data.
-
-### Visual Studio Code Codicons — Copyright (c) Microsoft Corporation
-
-<https://github.com/microsoft/vscode-codicons>
-
-The chrome-level UI glyph font used by the desktop and web renderer. The code
-is MIT; the icons themselves are licensed under Creative Commons Attribution
-4.0 International (CC BY 4.0).
-
-### Octicons — Copyright (c) GitHub, Inc.
-
-<https://github.com/primer/octicons>
-
-The five changed-file status glyphs in
-`apps/desktop/src/renderer/ScmStatusIcon.tsx` carry Octicons 16px path data
-unmodified: `diffAdded`, `diffModified`, `diffRemoved`, `diffRenamed` and
-`alert`.
-
-### GitHub Pull Requests extension — Copyright (c) Microsoft Corporation
-
-<https://github.com/microsoft/vscode-pull-request-github>
-
-The default pull-request query set and its category labels in
-`native/core/crates/mixdog-scm/src/gh/pr.rs`.
-
-### Seti UI — Copyright (c) 2014 Jesse Weed
-
-Bundled glyphs and colour tables. Full license text in
-`apps/desktop/THIRD-PARTY-NOTICES.txt`.
-
-### @git-diff-view/lowlight 0.1.8 — Copyright (c) 2022 MrWangJustToDo
-
-<https://github.com/MrWangJustToDo/git-diff-view> (`packages/lowlight`)
-
-The `processAST` line-token walker and diff syntax highlighter adapter in
-`apps/desktop/src/renderer/shared-diff-lowlight.ts` are adapted from
-`@git-diff-view/lowlight`. Full license text: `LICENSES/MIT.txt`.
-
 ### Colour theme presets
 
 The community presets in
-`apps/desktop/src/renderer/appearance/theme-presets.ts` (Settings ›
-Appearance › Color theme) carry the published palette values of these themes,
-mapped onto Mixdog's theme roles; no source file of theirs is copied. Each
+`native/desktop/assets/theme/reference/theme-presets.ts` (Mixdog's Settings ›
+Appearance › Color theme, kept for the desktop's theme builder) and the terminal
+presets in `src/tui/themes/` and `mixdog-tui-style` carry the published palette
+values of these themes, mapped onto Mixdog's theme roles; no source file of theirs is copied. Each
 keeps its upstream name. Full license text: `LICENSES/MIT.txt` (Tokyo Night:
 Apache License 2.0 section below).
 
@@ -375,7 +313,8 @@ Rust; no pdf.js source file is distributed.
 
 The Night and Day palette values (`extras/lua/tokyonight_night.lua`,
 `tokyonight_day.lua`) of the Tokyo Night colour theme preset in
-`apps/desktop/src/renderer/appearance/theme-presets.ts`. The repository is
+`native/desktop/assets/theme/reference/theme-presets.ts`, and the Night values
+in `src/tui/themes/tokyonight.mjs` and `mixdog-tui-style`. The repository is
 licensed under the Apache License 2.0 and carries no NOTICE file.
 
 Statement of changes (Apache-2.0 section 4(b)): only colour values are taken,
@@ -399,14 +338,6 @@ authors, with the WebM patent license grant (PATENTS); both are in
 `LICENSES/libvpx-BSD-3-Clause.txt`, taken from the libvpx v1.17.0 tree.
 
 ## BSD-3-Clause, BSD-2-Clause, ISC and Unicode-3.0 works
-
-### Desktop renderer
-
-- **highlightjs-vue** (Copyright (c) 2019, Sara Lissette Luis Ibáñez,
-  BSD-3-Clause; <https://github.com/highlightjs/highlightjs-vue>): the
-  `hljsDefineVue` Vue SFC syntax grammar embedded in
-  `apps/desktop/src/renderer/shared-lowlight-extra.ts`. Full license text:
-  `LICENSES/highlightjs-vue-BSD-3-Clause.txt`.
 
 ### Ported and embedded works in the Rust core
 
@@ -480,8 +411,7 @@ strings do (`CollatorBorrowed::compare_raw_utf16`; `src/elements.rs`,
 ## Rust crates
 
 The Rust core links about 760 third-party crates (`native/core/Cargo.lock`; the
-normal and build dependencies of `mixdogd`, `mixdog`, `mixdog-askpass` and
-`mixdog-relay` on the targets they are released for, listed by
+normal and build dependencies of `mixdogd`, `mixdog` and `mixdog-askpass` on the targets they are released for, listed by
 `scripts/rust-crates-notice.mjs`). Most are MIT OR Apache-2.0, as is usual for
 the ecosystem. Where a crate offers a choice (OR), Mixdog takes the MIT terms if
 offered (as for ripgrep above), else Apache-2.0, else the first license offered;
@@ -555,32 +485,6 @@ the object code in a physical product give access to the source. The full text
 is `LICENSES/liberation-fonts-GPL-2.0-with-exception.txt` (as shipped with
 pdf.js's `standard_fonts/LICENSE_LIBERATION`). The fonts are data files kept
 separate from Mixdog's code, which stays under Apache-2.0.
-
-## CC0-1.0
-
-### Simple Icons 16.35.0
-
-<https://simpleicons.org> · <https://github.com/simple-icons/simple-icons>
-
-The connector brand marks in
-`apps/desktop/src/renderer/connectors-brand-icons.ts` carry Simple Icons path
-data and brand colours unmodified (Airtable, Blender, Confluence,
-Dropbox, Figma, GitHub, Gmail, Google Calendar, Google Drive, Hugging Face,
-Jira, Linear, Notion, PostgreSQL, Sentry, Stripe, Supabase, Trello,
-Unity, Vercel); Unity's mark is drawn in black, as its listed colour is white.
-Simple Icons is dedicated to the public domain under CC0 1.0; each
-mark remains the trademark of its owner and is shown only to name that
-service. Slack is not in Simple Icons and its mark is not openly licensed, so
-it is shown as a letter tile. Full text: `LICENSES/simple-icons-CC0-1.0.txt`.
-
-## GPL-3.0-only
-
-### Chrome password import sidecar
-
-The Windows password importer is a separate process built from the
-pinned source and Mixdog wrapper recorded in
-`LICENSES/browser-import-NOTICE.txt`. It is not linked into the Apache-2.0 desktop
-application. Its complete GPL text ships beside the two native executables.
 
 ## Tidy engines
 

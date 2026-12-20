@@ -48,11 +48,9 @@ updates:
       - /native/core/vendor/fancy-regex-differential
       - /native/mixdog-computer
       - /native/mixdog-graph
-      - /native/mixdog-main-native
       - /native/mixdog-patch
       - /native/mixdog-secure-desktop
       - /native/mixdog-spawn
-      - /native/mixdog-window
       - /scripts/rust-core/tree-helper
     schedule:
       interval: weekly

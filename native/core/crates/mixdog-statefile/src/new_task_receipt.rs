@@ -1,4 +1,4 @@
-//! The receipt of one new-task submission (`apps/desktop/src/main/new-task-requests.ts`): the bytes Node keeps in
+//! The receipt of one new-task submission (`main/new-task-requests.ts`): the bytes Node keeps in
 //! `<userData>/new-task-receipts/<sha256(id)>.json`, read and written here as Node does, so the same file is read by either.
 //! Pure: the lane jobs that read and write it belong to the caller.
 

@@ -1463,7 +1463,7 @@ mod tests {
 
     #[test]
     fn shared_classification_corpus_matches_desktop() {
-        let raw = include_str!("../../../../../../apps/desktop/src/main/browser/fixtures/approval-classification.json");
+        let raw = include_str!("approval-classification.json");
         let corpus: Value = serde_json::from_str(raw).expect("valid fixture json");
         for entry in corpus["cases"].as_array().expect("cases array") {
             let name = entry["name"].as_str().expect("case name");

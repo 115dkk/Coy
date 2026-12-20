@@ -6,16 +6,14 @@
 // release's assets. A fix committed under native/<tool>/ therefore reaches
 // users only when a new `<kind>-v*` release is published AND the manifest pin
 // moves. This script answers, for every tool, "does the source differ from the
-// release the app pins?" The development scripts use this result to warn about stale local binaries.
+// release the app pins?"
 //
 //   node scripts/native-release-status.mjs            table
 //   node scripts/native-release-status.mjs --json
 //   node scripts/native-release-status.mjs --check    exit 1 when a tool is unreleased
 //   node scripts/native-release-status.mjs --warn-dev warnings for a dev build, exit 0
 //
-// native/mixdog-computer, native/mixdog-browser-import, native/mixdog-secure-desktop
-// and native/gnome-extension have no release/manifest: the desktop package builds them from source, keyed
-// on a hash of that source, so they cannot go stale.
+// The computer and secure-desktop helpers and the GNOME extension have no release manifest.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';

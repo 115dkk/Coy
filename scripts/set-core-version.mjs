@@ -16,7 +16,7 @@ const DEFAULT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const IDENT = '(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)';
 const STRICT = new RegExp(`^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-${IDENT}(?:\\.${IDENT})*)?$`);
 // Every lock that carries workspace-versioned crates: only `native/core/Cargo.lock` carries `mixdog-cli` and
-// `mixdog-entry`. Library crates linked by path from outside locks (`native/mixdog-main-native`, `native/mixdog-spawn`)
+// `mixdog-entry`. Library crates linked by path from outside locks (`native/mixdog-spawn`)
 // stay pinned at `0.0.0`.
 export const CORE_VERSION_LOCKS = ['native/core/Cargo.lock'];
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

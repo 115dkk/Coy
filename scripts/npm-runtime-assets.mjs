@@ -6,8 +6,7 @@
 //     side (<artifacts>/mixdogd-<target>/{mixdogd,mixdog-askpass} and <artifacts>/mixdog-entry-<target>/mixdog): the three
 //     programs and the Office templates the core reads beside mixdogd, as they sit in the runtime folder. Then, into the
 //     package folder, bin/runtime-manifest.json, made from the archives as written, and src/cli.mjs, the command an install
-//     made by 1.4.5 links to. The tree carries neither: both are written for the pack (the desktop's package, made from the
-//     same tree, refuses src/cli.mjs, a path K1 removed).
+//     made by 1.4.5 links to. The tree carries neither: both are written for the pack.
 //   node scripts/npm-runtime-assets.mjs --from <folder> [--from <folder>]... --key <key> --out <folder>
 //     the archive of one platform, from folders that hold its built programs.
 // The multi-platform npm manifest uses the root package version and the supplied build id.
@@ -18,7 +17,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createGzip } from 'node:zlib';
 
-import { OFFICE_TEMPLATES_DIR, OFFICE_TEMPLATES_SOURCE, OFFICE_TEMPLATE_FILES } from '../apps/desktop/scripts/core-layout.mjs';
+import { OFFICE_TEMPLATES_DIR, OFFICE_TEMPLATES_SOURCE, OFFICE_TEMPLATE_FILES } from './core-layout.mjs';
 import { RUNTIME_MANIFEST, manifestProblems } from '../bin/runtime.mjs';
 import { NATIVE_PROGRAMS, PLATFORMS, platformOf, programFile, runtimeAssetName } from './npm-platforms.mjs';
 

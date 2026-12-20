@@ -211,7 +211,7 @@ function classifyChanges({ changed, all, owner, readers }) {
     }
     // Outside the crates: a declared core input reaches every crate, since its readers are not provably complete; any other path
     // is read by no core job (scripts/ci/core-inputs.mjs: the wiring test fails on a core source that reads outside that set).
-    // The sources' mention of a path is no reader proof here: README.md and apps/desktop are named in
+    // The sources' mention of a path is no reader proof here: README.md is named in
     // comments and messages of crates that never read them.
     if (isCoreInput(path)) {
       whole = true;

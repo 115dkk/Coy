@@ -1,4 +1,4 @@
-//! Single-range `Range` parsing (apps/relay/lib/media-http.mjs `parseRange`) and the
+//! Single-range `Range` parsing (media-http.mjs `parseRange`) and the
 //! segment-aligned window one request is answered with.
 
 use super::crypto::MEDIA_SEGMENT_BYTES;

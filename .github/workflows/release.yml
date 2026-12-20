@@ -31,7 +31,8 @@ on:
       - scripts/set-core-version.mjs
       - scripts/check-release-version.mjs
       - bin/runtime.mjs
-      - apps/desktop/scripts/core-layout.mjs
+      - scripts/core-layout.mjs
+      - scripts/remote-js-roots.mjs
 
 permissions:
   contents: read

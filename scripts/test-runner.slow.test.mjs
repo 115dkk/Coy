@@ -154,33 +154,24 @@ test('lane names are suffix-based, case-sensitive, and default to fast', () => {
   assert.equal(laneOf('scripts/a-test.mjs'), 'fast');
   assert.equal(laneOf('src/a.slow.test.mjs'), 'slow');
   assert.equal(laneOf('scripts/a.live.test.mjs'), 'live');
-  assert.equal(laneOf('src/a.electron.test.mjs'), 'electron');
   assert.equal(laneOf('src/a.LIVE.test.mjs'), 'fast');
-  assert.equal(laneOf('src/electron/a.test.mjs'), 'fast');
   assert.equal(laneOf('src/slow/a.test.mjs'), 'fast');
 });
 
-test('the electron lane stays out of the default lane and is selected by name or by all', () => {
-  // Electron and window-capture tests need a real desktop and cannot run twice
-  // at once, so a plain run never starts them.
-  assert.equal(laneSelected('fast', 'electron'), false);
+test('only the fast lane runs by default and exclusions can narrow all lanes', () => {
   assert.equal(laneSelected('fast', 'slow'), false);
   assert.equal(laneSelected('fast', 'live'), false);
-  assert.equal(laneSelected('electron', 'electron'), true);
-  assert.equal(laneSelected('electron', 'fast'), false);
-  assert.equal(laneSelected('all', 'electron'), true);
-  const files = ['src/a.test.mjs', 'src/overlay.electron.test.mjs', 'src/z.slow.test.mjs'];
+  const files = ['src/a.test.mjs', 'src/b.live.test.mjs', 'src/z.slow.test.mjs'];
   assert.deepEqual(selectTestFiles(files, parseArgs([])), ['src/a.test.mjs']);
-  assert.deepEqual(selectTestFiles(files, parseArgs(['--lane=electron'])), ['src/overlay.electron.test.mjs']);
   assert.deepEqual(
-    selectTestFiles(files, parseArgs(['--lane=all', '--exclude-lane=electron', '--exclude-lane=slow'])),
+    selectTestFiles(files, parseArgs(['--lane=all', '--exclude-lane=live', '--exclude-lane=slow'])),
     ['src/a.test.mjs']
   );
   assert.throws(() => parseArgs(['--exclude-lane=nightly']), {
-    message: 'unknown excluded lane "nightly" (fast|slow|live|electron)',
+    message: 'unknown excluded lane "nightly" (fast|slow|live)',
   });
   assert.throws(() => parseArgs(['--exclude-lane=all']), {
-    message: 'unknown excluded lane "all" (fast|slow|live|electron)',
+    message: 'unknown excluded lane "all" (fast|slow|live)',
   });
 });
 
@@ -208,10 +199,10 @@ test('arguments preserve defaults, flag forwarding, last lane, and normalized fi
     }
   );
   assert.throws(() => parseArgs(['--lane=nightly']), {
-    message: 'unknown lane "nightly" (fast|slow|live|electron|all)',
+    message: 'unknown lane "nightly" (fast|slow|live|all)',
   });
   assert.throws(() => parseArgs(['--lane']), {
-    message: 'unknown lane "undefined" (fast|slow|live|electron|all)',
+    message: 'unknown lane "undefined" (fast|slow|live|all)',
   });
 });
 
@@ -219,7 +210,7 @@ test('re-run, exclusion and help flags stay opt-in and reject unusable values', 
   // (absent flags leaving the options untouched is pinned by the defaults case above)
   assert.equal(parseArgs(['--rerun-failed', '3']).rerunFailed, 3);
   assert.equal(parseArgs(['--rerun-failed=0']).rerunFailed, 0);
-  assert.deepEqual(parseArgs(['--exclude-lane=electron', '--exclude-lane', 'slow']).excludeLanes, ['electron', 'slow']);
+  assert.deepEqual(parseArgs(['--exclude-lane=live', '--exclude-lane', 'slow']).excludeLanes, ['live', 'slow']);
   assert.equal(parseArgs(['--help']).help, true);
   assert.equal(parseArgs(['-h']).help, true);
   assert.deepEqual(parseArgs(['--rerun-failed', '2', 'src/a']).filters, ['src/a']);
@@ -358,13 +349,12 @@ test('re-run classification separates flaky from failed and always states the ex
   assert.match(policyLine(0), /every failure fails the run/);
   assert.match(USAGE, /--rerun-failed <n>/);
   assert.match(USAGE, /every failure still fails the run/);
-  assert.match(USAGE, /--exclude-lane electron/);
+  assert.match(USAGE, /--exclude-lane <lane>/);
 });
 
 test('discovery covers the package root, src, scripts, lib and deploy, excludes whole directory segments, and sorts paths', async (t) => {
   const cwd = await fixture(t, {
     'src/a.test.mjs': '',
-    // apps/relay keeps its suites beside its entry point and in lib/ + deploy/.
     'lib/leg.test.mjs': '',
     'deploy/release.test.mjs': '',
     'src/feature.slow.test.mjs': '',
@@ -379,7 +369,7 @@ test('discovery covers the package root, src, scripts, lib and deploy, excludes 
     'outside.test.mjs': '',
     'packages/protocol/test/rule.test.ts': '',
     'apps/mixdogd-npm/test/launcher.test.mjs': '',
-    'apps/desktop/src/ignored.test.mjs': '',
+    'apps/sample/src/ignored.test.mjs': '',
     'src/node_modules/ignored.test.mjs': '',
     'src/.runtime/ignored.test.mjs': '',
     'src/out/ignored.test.mjs': '',
@@ -392,7 +382,7 @@ test('discovery covers the package root, src, scripts, lib and deploy, excludes 
     'apps/mixdogd-npm/test/launcher.test.mjs',
     'deploy/release.test.mjs',
     'lib/leg.test.mjs',
-    // The package root is shallow, so a nested workspace package (apps/desktop
+    // The package root is shallow, so a nested workspace package (apps/sample
     // above) never joins the invoking package's suite.
     'outside.test.mjs',
     'packages/protocol/test/rule.test.ts',
@@ -424,7 +414,6 @@ test('discovery accepts absent roots and empty workspaces', async (t) => {
 });
 
 test('selection combines lane and OR substring filters without reordering inputs', () => {
-  // (electron-lane selection is pinned in its own case above)
   const files = ['src/z.slow.test.mjs', 'scripts/b-test.mjs', 'src/a.live.test.mjs', 'src/c.test.mjs'];
   assert.deepEqual(selectTestFiles(files, parseArgs([])), ['scripts/b-test.mjs', 'src/c.test.mjs']);
   assert.deepEqual(selectTestFiles(files, parseArgs(['--lane=all'])), files);
@@ -441,23 +430,15 @@ test('CLI listing uses its working directory, sorted lanes, filters, and an empt
     'src/alpha.test.mjs': '',
     'src/beta.live.test.mjs': '',
     'src/omega.slow.test.mjs': '',
-    'src/overlay.electron.test.mjs': '',
     'scripts/zeta-test.mjs': '',
   });
   const fast = runNode(cwd, [runnerPath, '--list']);
   assert.equal(fast.status, 0);
-  // The default lane leaves the electron files to their own lane.
   assert.equal(fast.stdout, 'fast  scripts/zeta-test.mjs\nfast  src/alpha.test.mjs\n');
   assert.equal(fast.stderr, '');
-  const withoutElectron = runNode(cwd, [runnerPath, '--lane=all', '--exclude-lane', 'electron', '--list']);
-  assert.equal(withoutElectron.status, 0);
-  assert.equal(
-    withoutElectron.stdout,
-    'fast  scripts/zeta-test.mjs\nfast  src/alpha.test.mjs\nlive  src/beta.live.test.mjs\nslow  src/omega.slow.test.mjs\n'
-  );
-  const electronOnly = runNode(cwd, [runnerPath, '--lane=electron', '--list']);
-  assert.equal(electronOnly.status, 0);
-  assert.equal(electronOnly.stdout, 'electron src/overlay.electron.test.mjs\n');
+  const withoutLive = runNode(cwd, [runnerPath, '--lane=all', '--exclude-lane', 'live', '--list']);
+  assert.equal(withoutLive.status, 0);
+  assert.equal(withoutLive.stdout, 'fast  scripts/zeta-test.mjs\nfast  src/alpha.test.mjs\nslow  src/omega.slow.test.mjs\n');
   const help = runNode(cwd, [runnerPath, '--help']);
   assert.equal(help.status, 0);
   assert.equal(help.stdout, `${USAGE}\n`);
@@ -466,7 +447,7 @@ test('CLI listing uses its working directory, sorted lanes, filters, and an empt
   assert.equal(all.status, 0);
   assert.equal(
     all.stdout,
-    'fast  scripts/zeta-test.mjs\nfast  src/alpha.test.mjs\nlive  src/beta.live.test.mjs\nslow  src/omega.slow.test.mjs\nelectron src/overlay.electron.test.mjs\n'
+    'fast  scripts/zeta-test.mjs\nfast  src/alpha.test.mjs\nlive  src/beta.live.test.mjs\nslow  src/omega.slow.test.mjs\n'
   );
   const filtered = runNode(cwd, [runnerPath, '--lane', 'all', '--list', 'omega', 'zeta']);
   assert.equal(filtered.status, 0);
@@ -491,21 +472,21 @@ test('--changed lists readers of deleted modules and runtime inputs only in the 
     'src/retired/guide.md': '# Unreferenced',
     'native/fixtures/connectors/accepted.json': '{}',
     'native/crates/protocol/capability.rs': '',
-    'apps/relay/src/contract.mjs': '',
-    'apps/desktop/src/connector-api.test.mjs': "import '../../relay/src/contract.mjs';",
-    'apps/desktop/src/connector-coverage.test.mjs':
+    'apps/service/src/contract.mjs': '',
+    'apps/sample/src/connector-api.test.mjs': "import '../../service/src/contract.mjs';",
+    'apps/sample/src/connector-coverage.test.mjs':
       "const rule = new URL('../../../native/crates/protocol/capability.rs', import.meta.url);",
-    'apps/desktop/src/connector-destination.test.mjs': "import './replacement.mjs';",
-    'apps/desktop/src/connector-directory.test.mjs': "import './former-module.mjs';",
-    'apps/desktop/src/connector-dual.test.mjs': "import './connector.mjs';\nimport './replacement.mjs';",
-    'apps/desktop/src/connector-fixtures.test.mjs': '// @test-input ../../../native/fixtures/connectors/',
-    'apps/desktop/src/connector-style.test.mjs': "const css = new URL('./connectors.css', import.meta.url);",
-    'apps/desktop/src/connectors.css': '',
-    'apps/desktop/src/connector.test.mjs': "import './connector';",
-    'apps/desktop/src/connector.mjs': '',
-    'apps/desktop/src/connector.ts': '',
-    'apps/desktop/src/former-module.mjs': 'export const previous = true;',
-    'apps/desktop/src/unrelated.test.mjs': '// @test-input ../../../native/fixtures/connectors-other/',
+    'apps/sample/src/connector-destination.test.mjs': "import './replacement.mjs';",
+    'apps/sample/src/connector-directory.test.mjs': "import './former-module.mjs';",
+    'apps/sample/src/connector-dual.test.mjs': "import './connector.mjs';\nimport './replacement.mjs';",
+    'apps/sample/src/connector-fixtures.test.mjs': '// @test-input ../../../native/fixtures/connectors/',
+    'apps/sample/src/connector-style.test.mjs': "const css = new URL('./connectors.css', import.meta.url);",
+    'apps/sample/src/connectors.css': '',
+    'apps/sample/src/connector.test.mjs': "import './connector';",
+    'apps/sample/src/connector.mjs': '',
+    'apps/sample/src/connector.ts': '',
+    'apps/sample/src/former-module.mjs': 'export const previous = true;',
+    'apps/sample/src/unrelated.test.mjs': '// @test-input ../../../native/fixtures/connectors-other/',
   });
   const git = (...args) => {
     const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
@@ -523,28 +504,28 @@ test('--changed lists readers of deleted modules and runtime inputs only in the 
   await writeFile(join(cwd, 'src/skills/skill-creator/references/a new guide.md'), '# Another guide');
   await rm(join(cwd, 'native/fixtures/connectors/accepted.json'));
   await writeFile(join(cwd, 'native/crates/protocol/capability.rs'), 'pub const CHANGED: bool = true;');
-  await writeFile(join(cwd, 'apps/relay/src/contract.mjs'), 'export const changed = true;');
-  await rm(join(cwd, 'apps/desktop/src/connectors.css'));
-  await rm(join(cwd, 'apps/desktop/src/former-module.mjs'));
-  await mkdir(join(cwd, 'apps/desktop/src/former-module.mjs'));
-  git('mv', 'apps/desktop/src/connector.mjs', 'apps/desktop/src/replacement.mjs');
+  await writeFile(join(cwd, 'apps/service/src/contract.mjs'), 'export const changed = true;');
+  await rm(join(cwd, 'apps/sample/src/connectors.css'));
+  await rm(join(cwd, 'apps/sample/src/former-module.mjs'));
+  await mkdir(join(cwd, 'apps/sample/src/former-module.mjs'));
+  git('mv', 'apps/sample/src/connector.mjs', 'apps/sample/src/replacement.mjs');
 
   const root = runNode(cwd, [runnerPath, '--changed', '--list']);
   assert.equal(root.status, 0, root.stderr);
   assert.equal(root.stdout, 'fast  src/skill.test.mjs\n');
   assert.match(root.stderr, /7 changed file\(s\) not accounted for by this selection:/);
-  assert.match(root.stderr, / {2}apps\/desktop\/src\/connector\.mjs \(outside this package\)/);
-  assert.match(root.stderr, / {2}apps\/relay\/src\/contract\.mjs \(outside this package\)/);
+  assert.match(root.stderr, / {2}apps\/sample\/src\/connector\.mjs \(outside this package\)/);
+  assert.match(root.stderr, / {2}apps\/service\/src\/contract\.mjs \(outside this package\)/);
   assert.match(root.stderr, / {2}native\/crates\/protocol\/capability\.rs \(outside this package\)/);
   const slow = runNode(cwd, [runnerPath, '--changed', '--list', '--lane=slow']);
   assert.equal(slow.status, 0, slow.stderr);
   assert.equal(slow.stdout, 'slow  src/skill.slow.test.mjs\n');
   assert.match(slow.stderr, /7 changed file\(s\) not accounted for by this selection:/);
 
-  const desktop = runNode(join(cwd, 'apps/desktop'), [runnerPath, '--changed', '--list']);
-  assert.equal(desktop.status, 0, desktop.stderr);
+  const sample = runNode(join(cwd, 'apps/sample'), [runnerPath, '--changed', '--list']);
+  assert.equal(sample.status, 0, sample.stderr);
   assert.equal(
-    desktop.stdout,
+    sample.stdout,
     [
       'fast  src/connector-api.test.mjs',
       'fast  src/connector-coverage.test.mjs',
@@ -557,10 +538,10 @@ test('--changed lists readers of deleted modules and runtime inputs only in the 
       '',
     ].join('\n')
   );
-  assert.match(desktop.stderr, /2 changed file\(s\) not accounted for by this selection:/);
-  assert.match(desktop.stderr, / {2}\.\.\/\.\.\/src\/skills\/skill-creator\/SKILL\.md \(outside this package\)/);
+  assert.match(sample.stderr, /2 changed file\(s\) not accounted for by this selection:/);
+  assert.match(sample.stderr, / {2}\.\.\/\.\.\/src\/skills\/skill-creator\/SKILL\.md \(outside this package\)/);
   assert.match(
-    desktop.stderr,
+    sample.stderr,
     / {2}\.\.\/\.\.\/src\/skills\/skill-creator\/references\/a new guide\.md \(outside this package\)/
   );
 
@@ -622,9 +603,9 @@ test('--changed-paths and --changed-paths-file ignore unrelated dirty files and 
     'src/b.test.mjs': "import './b.mjs';\n",
     'src/noise.test.mjs': "import './noise.mjs';\n",
     'native/core/crates/demo/src/lib.rs': 'pub fn x() {}\n',
-    'apps/desktop/src/ui.mjs': 'export const ui = 1;\n',
-    'apps/desktop/src/ui.test.mjs': "import './ui.mjs';\n",
-    'apps/desktop/src/removed.test.mjs': "import './removed.mjs';\n",
+    'apps/sample/src/ui.mjs': 'export const ui = 1;\n',
+    'apps/sample/src/ui.test.mjs': "import './ui.mjs';\n",
+    'apps/sample/src/removed.test.mjs': "import './removed.mjs';\n",
   });
   const git = (...args) => {
     const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
@@ -658,27 +639,27 @@ test('--changed-paths and --changed-paths-file ignore unrelated dirty files and 
   const nulFile = join(cwd, 'changed.nul');
   await writeFile(
     nulFile,
-    'apps/desktop/src/ui.mjs\0apps/desktop/src/removed.mjs\0native/core/crates/demo/src/lib.rs\0'
+    'apps/sample/src/ui.mjs\0apps/sample/src/removed.mjs\0native/core/crates/demo/src/lib.rs\0'
   );
-  const desktopCwd = join(cwd, 'apps/desktop');
+  const sampleCwd = join(cwd, 'apps/sample');
   assert.deepEqual(
     normalizeChangedPaths(
       [
-        'apps/desktop/src/ui.mjs',
-        'apps/desktop/src/removed.mjs',
+        'apps/sample/src/ui.mjs',
+        'apps/sample/src/removed.mjs',
         'native/core/crates/demo/src/lib.rs',
-        join(desktopCwd, 'src/ui.mjs'),
+        join(sampleCwd, 'src/ui.mjs'),
       ],
-      desktopCwd
+      sampleCwd
     ),
     ['../../native/core/crates/demo/src/lib.rs', 'src/removed.mjs', 'src/ui.mjs']
   );
-  const desktopFromFile = runNode(desktopCwd, [runnerPath, '--changed-paths-file', nulFile, '--list']);
-  assert.equal(desktopFromFile.status, 0, desktopFromFile.stderr);
-  assert.equal(desktopFromFile.stdout, 'fast  src/removed.test.mjs\nfast  src/ui.test.mjs\n');
-  assert.match(desktopFromFile.stderr, /1 changed file\(s\) not accounted for by this selection:/);
+  const sampleFromFile = runNode(sampleCwd, [runnerPath, '--changed-paths-file', nulFile, '--list']);
+  assert.equal(sampleFromFile.status, 0, sampleFromFile.stderr);
+  assert.equal(sampleFromFile.stdout, 'fast  src/removed.test.mjs\nfast  src/ui.test.mjs\n');
+  assert.match(sampleFromFile.stderr, /1 changed file\(s\) not accounted for by this selection:/);
   assert.match(
-    desktopFromFile.stderr,
+    sampleFromFile.stderr,
     / {2}\.\.\/\.\.\/native\/core\/crates\/demo\/src\/lib\.rs \(outside this package\)/
   );
 });
@@ -819,15 +800,15 @@ test('--changed-paths keeps both candidates when a bare path is ambiguous betwee
   const cwd = await fixture(t, {
     'package.json': '{"name":"root"}\n',
     'scripts/lib/stale-temp.mjs': 'export function prune() {}\n',
-    'apps/desktop/package.json': '{"name":"desktop"}\n',
-    'apps/desktop/scripts/test-env.mjs': [
+    'apps/sample/package.json': '{"name":"sample"}\n',
+    'apps/sample/scripts/test-env.mjs': [
       "import { prune } from '../../../scripts/lib/stale-temp.mjs';",
       "const rootPkg = new URL('../../../package.json', import.meta.url);",
       'export { prune, rootPkg };',
       '',
     ].join('\n'),
-    'apps/desktop/src/pkg.test.mjs': "const localPkg = new URL('../package.json', import.meta.url);\n",
-    'apps/desktop/src/other.test.mjs': "import test from 'node:test';\ntest('other', () => {});\n",
+    'apps/sample/src/pkg.test.mjs': "const localPkg = new URL('../package.json', import.meta.url);\n",
+    'apps/sample/src/other.test.mjs': "import test from 'node:test';\ntest('other', () => {});\n",
   });
   const git = (...args) => {
     const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' });
@@ -838,12 +819,12 @@ test('--changed-paths keeps both candidates when a bare path is ambiguous betwee
   git('add', '.');
   git('commit', '-qm', 'base');
 
-  const desktopCwd = join(cwd, 'apps/desktop');
-  assert.deepEqual(normalizeChangedPaths(['package.json'], desktopCwd), ['../../package.json', 'package.json']);
-  assert.deepEqual(normalizeChangedPaths(['./package.json'], desktopCwd), ['package.json']);
+  const sampleCwd = join(cwd, 'apps/sample');
+  assert.deepEqual(normalizeChangedPaths(['package.json'], sampleCwd), ['../../package.json', 'package.json']);
+  assert.deepEqual(normalizeChangedPaths(['./package.json'], sampleCwd), ['package.json']);
 
   // Bare `package.json` keeps both candidates, so the preload's root package.json edge selects every fast test.
-  const ambiguousLive = runNode(desktopCwd, [
+  const ambiguousLive = runNode(sampleCwd, [
     runnerPath,
     '--import',
     './scripts/test-env.mjs',
@@ -857,7 +838,7 @@ test('--changed-paths keeps both candidates when a bare path is ambiguous betwee
   assert.doesNotMatch(ambiguousLive.stderr, /not accounted for/);
 
   // Explicit `./package.json` stays scoped to the package file.
-  const localOnly = runNode(desktopCwd, [
+  const localOnly = runNode(sampleCwd, [
     runnerPath,
     '--import',
     './scripts/test-env.mjs',
@@ -870,11 +851,11 @@ test('--changed-paths keeps both candidates when a bare path is ambiguous betwee
 
   // A deleted root file under a shared top-level directory (`scripts/`) also keeps both candidates.
   await rm(join(cwd, 'scripts/lib/stale-temp.mjs'));
-  assert.deepEqual(normalizeChangedPaths(['scripts/lib/stale-temp.mjs'], desktopCwd), [
+  assert.deepEqual(normalizeChangedPaths(['scripts/lib/stale-temp.mjs'], sampleCwd), [
     '../../scripts/lib/stale-temp.mjs',
     'scripts/lib/stale-temp.mjs',
   ]);
-  const ambiguousDeleted = runNode(desktopCwd, [
+  const ambiguousDeleted = runNode(sampleCwd, [
     runnerPath,
     '--import',
     './scripts/test-env.mjs',
@@ -930,7 +911,7 @@ test('CLI argument and empty-selection errors retain their messages, streams, an
   const invalid = runNode(cwd, [runnerPath, '--lane=nightly', '--list']);
   assert.equal(invalid.status, 1);
   assert.equal(invalid.stdout, '');
-  assert.match(invalid.stderr, /unknown lane "nightly" \(fast\|slow\|live\|electron\|all\)/);
+  assert.match(invalid.stderr, /unknown lane "nightly" \(fast\|slow\|live\|all\)/);
   const invalidRerun = runNode(cwd, [runnerPath, '--rerun-failed=x']);
   assert.equal(invalidRerun.status, 1);
   assert.equal(invalidRerun.stdout, '');
@@ -969,7 +950,7 @@ test('CLI spawn preserves exact flags, reporters, selected paths, stdio, and chi
                 stdio: options.stdio,
                 inheritsEnvironment: Object.keys(process.env).every(
                   (key) =>
-                    ${JSON.stringify(['MIXDOG_TEST_FAILURE_RECORDS', 'MIXDOG_TEST_BROWSER_POOL', 'MIXDOG_TEST_DURATIONS', 'MIXDOG_TEST_BUNDLE_CACHE_DIR', ...Object.keys(testIsolationEnv('scratch'))])}.includes(key) ||
+                    ${JSON.stringify(['MIXDOG_TEST_FAILURE_RECORDS', 'MIXDOG_TEST_DURATIONS', ...Object.keys(testIsolationEnv('scratch'))])}.includes(key) ||
                     options.env[key] === process.env[key]
                 ),
                 dataDir: options.env.MIXDOG_DATA_DIR,

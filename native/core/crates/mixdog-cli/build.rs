@@ -40,7 +40,7 @@ fn segment_heap() {
 
 #[cfg(windows)]
 fn stamp_identity() {
-    println!("cargo:rerun-if-changed=../../../../apps/desktop/build/mixdog.ico");
+    println!("cargo:rerun-if-changed=assets/mixdog.ico");
     let mut resource = winresource::WindowsResource::new();
     resource
         .set("ProductName", "Mixdog")
@@ -48,7 +48,7 @@ fn stamp_identity() {
         .set("FileDescription", "Mixdog")
         .set("OriginalFilename", "mixdogd.exe")
         .set("LegalCopyright", "Copyright (C) Mixdog")
-        .set_icon("../../../../apps/desktop/build/mixdog.ico");
+        .set_icon("assets/mixdog.ico");
     if let Err(error) = resource.compile() {
         println!("cargo:warning=mixdogd version resource skipped: {error}");
     }

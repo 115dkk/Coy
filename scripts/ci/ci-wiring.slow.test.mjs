@@ -308,7 +308,7 @@ test('standalone tests record their listing and check the receipt before upload'
   }
 });
 
-test('ci.yml: core-tests install only the packages the tests read, without scripts, and no relay twin host; the machine-path check runs in changes', () => {
+test('ci.yml: core-tests install only the packages the tests read, without scripts; the machine-path check runs in changes', () => {
   const tests = stepsOf(gate.jobs['core-tests-linux'])
     .map((step) => step.run ?? '')
     .join('\n');
@@ -317,7 +317,6 @@ test('ci.yml: core-tests install only the packages the tests read, without scrip
   // mixdog-office tests/pptx_script.rs passes by returning early without the package, so the leg proves it is there
   assert.match(tests, /test -f node_modules\/pptxgenjs\/package\.json/);
   assert.match(tests, /test -f node_modules\/@napi-rs\/canvas\/package\.json/);
-  assert.doesNotMatch(tests, /apps\/relay/);
   assert.doesNotMatch(
     JSON.stringify(gate.jobs['core-tests-linux']),
     /setup-node-ci/,
@@ -624,20 +623,20 @@ test('the core inputs cover every path outside native/core that a tracked core s
     );
   assert.ok(!problems.some((problem) => /comment\.txt|string\.txt/.test(problem)), problems.join('; '));
   // the daemon's embedded catalogs and browser-engine's approval classification corpus are core inputs
-  assert.ok(isCoreInput('apps/desktop/src/shared/native-ui-catalogs.json'));
-  assert.ok(isCoreInput('apps/desktop/src/main/browser/fixtures/approval-classification.json'));
+  assert.ok(isCoreInput('native/core/crates/mixdog-app-server-daemon/src/native-ui-catalogs.json'));
+  assert.ok(isCoreInput('native/core/crates/mixdog-browser-engine/src/approval/approval-classification.json'));
   // and a reach to the repository root is accepted only with what it reads reviewed, inside the declared set
   assert.ok(
     isCoreInput('src/runtime/agent/x.json') &&
       isCoreInput('native/core/Cargo.lock') &&
-      !isCoreInput('apps/desktop/src/x.ts')
+      !isCoreInput('apps/sample/src/x.ts')
   );
 });
 
 test('ci.yml: the format check runs in changes before downstream fan-out, follows its files on PRs, and fails on format drift', () => {
   for (const path of [
-    'native/mixdog-browser-import/src/main.rs',
-    'native/mixdog-window/src/lib.rs',
+    'native/mixdog-computer/src/main.rs',
+    'native/mixdog-spawn/src/lib.rs',
     'native/rustfmt.toml',
     'scripts/rust-core/tree-helper/src/main.rs',
   ])
@@ -669,7 +668,6 @@ test('ci.yml: the format check runs in changes before downstream fan-out, follow
     for (const file of [
       'native/core/Cargo.lock',
       'native/mixdog-spawn/Cargo.lock',
-      'native/mixdog-browser-import/src/main.rs',
       'scripts/rust-core/tree-helper/Cargo.toml',
     ]) {
       mkdirSync(dirname(join(dir, file)), { recursive: true });
@@ -708,7 +706,7 @@ if [ "$FAIL_CARGO" = 1 ]; then exit 1; fi
     );
     writeFileSync(
       join(bin, 'rustfmt'),
-      `#!/bin/sh\necho "rustfmt $*" >> "${slash(callsLog)}"\nif [ "$FAIL_RUSTFMT" = 1 ]; then exit 1; fi\n`,
+      `#!/bin/sh\necho "rustfmt $*" >> "${slash(callsLog)}"\n`,
       { mode: 0o755 }
     );
     const scriptPath = join(dir, 'fmt.sh');
@@ -722,7 +720,6 @@ if [ "$FAIL_CARGO" = 1 ]; then exit 1; fi
           ...process.env,
           PATH: `${bin}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH}`,
           FAIL_CARGO: '0',
-          FAIL_RUSTFMT: '0',
           ...extraEnv,
         },
       });
@@ -754,10 +751,8 @@ if [ "$FAIL_CARGO" = 1 ]; then exit 1; fi
     assert.ok(
       ok.calls.includes('cargo fmt --manifest-path scripts/rust-core/tree-helper/Cargo.toml -p tree-helper -- --check')
     );
-    assert.ok(ok.calls.includes('rustfmt --check --edition 2021 native/mixdog-browser-import/src/main.rs'));
 
     assert.notEqual(runFmt({ FAIL_CARGO: '1' }).status, 0, 'cargo fmt mismatch fails changes');
-    assert.notEqual(runFmt({ FAIL_RUSTFMT: '1' }).status, 0, 'standalone rustfmt mismatch fails changes');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

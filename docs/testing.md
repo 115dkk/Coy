@@ -5,26 +5,23 @@ test lives in the built-in `test-suite` skill, not here.
 
 ## Discovery and lanes
 
-`npm test` (root and `apps/desktop`) runs `scripts/test.mjs`, which globs every
-`*.test.mjs` and `*-test.mjs` under `src/` and `scripts/` of the invoking
-package. A file joins the suite by existing; `package.json` lists no test
-paths. The root package also discovers `packages/**` (the workspace packages,
-`*.test.ts` included, run through tsx) and `apps/mixdogd-npm`, so those tests
-run in the root fast and slow lanes. The lane comes from the file name:
+`npm test` runs `scripts/test.mjs`, which globs every `*.test.mjs` and
+`*-test.mjs` under `src/` and `scripts/`. A file joins the suite by existing;
+`package.json` lists no test paths. It also discovers `packages/**` (the
+workspace packages, `*.test.ts` included, run through tsx) and
+`apps/mixdogd-npm`, so those tests run in the fast and slow lanes. The lane
+comes from the file name:
 
-| Name                  | Lane     | Runs                                                                                                             |
-| --------------------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
-| `*.test.mjs`          | fast     | `npm test`; every pull request and push in `ci.yml` (job `runtime`)                                              |
-| `*.slow.test.mjs`     | slow     | `npm run test:slow`; its own gate job beside the fast one                                                        |
-| `*.live.test.mjs`     | live     | `npm run test:live --prefix apps/desktop` (the root has no live test); needs a built artifact or live system     |
-| `*.electron.test.mjs` | electron | `npm run test:electron` (apps/desktop); needs a real Electron and window-capture surface, never two runs at once |
+| Name              | Lane | Runs                                                                                         |
+| ----------------- | ---- | -------------------------------------------------------------------------------------------- |
+| `*.test.mjs`      | fast | `npm test`; every pull request and push in `ci.yml` (job `runtime`)                          |
+| `*.slow.test.mjs` | slow | `npm run test:slow`; its own gate job beside the fast one                                    |
+| `*.live.test.mjs` | live | `node scripts/test.mjs --lane live`; needs a built artifact or a live system (no file today) |
 
 A file over ~10s alone is renamed `*.slow.test.mjs`; nothing else changes. The
-desktop fast lane is split three ways and the slow lane six ways, one machine
-per shard. `scripts/test.mjs` assigns files using `scripts/ci/desktop-shard-weights.json`
-before calling `node --test`. The root default lane is sharded by
-`scripts/ci/node-shards.mjs`, which sizes the count from the files
-the lane discovers (one shard per 250 files, at most three; one today).
+default lane is sharded by `scripts/ci/node-shards.mjs`, which sizes the count
+from the files the lane discovers (one shard per 250 files, at most three; one
+today).
 
 ## Runner flags
 
@@ -60,13 +57,6 @@ the lane discovers (one shard per 250 files, at most three; one today).
   unfiltered report in a unique temporary directory.
 - The runner supplies a temporary `MIXDOG_TEST_OOXML_CACHE_DIR` for the pinned
   Office schema validator; downloads are lazy and serialized across processes.
-- The desktop tests that bundle the renderer call `build` from
-  `apps/desktop/src/renderer/test-support/cached-build.mjs`, not esbuild's: one
-  entry per build's options in `MIXDOG_TEST_BUNDLE_CACHE_DIR` (the runner gives
-  each run a temporary one; without it every call is a plain esbuild build),
-  served only while every file the metafile lists,
-  every plugin-loaded module and the package/tsconfig files beside them are
-  byte-identical; processes asking for one entry at once build it once.
 
 ## Local runs
 
@@ -210,28 +200,24 @@ third only points.
      message) and the runner closes it with the totals and the exit status. The check fails a receipt that is missing,
      unreadable, incomplete, from a run that failed, with **zero tests**, from another system, or whose id another receipt
      carries. Several commands in one step (the Windows Computer Use suites) have one receipt each.
-   - Node lanes: `scripts/test.mjs` (`npm test`, `test:slow`, `test:electron`, the desktop and relay lanes), the direct runs
-     through `scripts/ci/node-runner.mjs` (`packages/protocol-client`) and `apps/mobile/scripts/run-tests.mjs`
-     (`npm test` and `test:e2e`), selected by `MIXDOG_RECEIPT=<file>`.
-   - A runner a test starts for a suite whose result counts (today `web-push-electron-runtime.slow.test.mjs`, which runs
-     `web-push.test.mjs` under Electron through `node-runner.mjs`) finds `MIXDOG_CHILD_RECEIPTS` and leaves a receipt in
-     `<receipt>.children/`, which the check reads with its parent. Runners that tests start over throw-away fixtures
-     (`scripts/test-runner*.slow.test.mjs`, `node-runner.test.mjs`, `check-skips.test.mjs`) are deliberately
-     synthetic: `scripts/test.mjs` drops the receipt variable from the tests' environment and only `node-runner.mjs` and the mobile
-     runner look for the children folder, so a fixture's skips never reach a lane.
+   - Node lanes: `scripts/test.mjs` (`npm test`, `test:slow`) and the direct runs through `scripts/ci/node-runner.mjs`
+     (`packages/protocol-client`), selected by `MIXDOG_RECEIPT=<file>`.
+   - A runner a test starts for a suite whose result counts finds `MIXDOG_CHILD_RECEIPTS` and leaves a receipt in
+     `<receipt>.children/`, which the check reads with its parent (no suite does so today). Runners that tests start over
+     throw-away fixtures (`scripts/test-runner*.slow.test.mjs`, `node-runner.test.mjs`, `check-skips.test.mjs`) are
+     deliberately synthetic: `scripts/test.mjs` drops the receipt variable from the tests' environment and only
+     `node-runner.mjs` looks for the children folder, so a fixture's skips never reach a lane.
    - Standalone Rust (`native/mixdog-{computer,spawn,patch,graph,secure-desktop}`, the process-tree helper) runs through
      `scripts/ci/run-nextest.mjs`, whose receipt records nextest's own JUnit testcases and listing; the workspace partitions and
-     profile legs do the same, and `run-doctest.mjs` records the doctests. The Python `unittest` suites (mobile scripts, the
-     benchmark harness) run through `scripts/ci/run-receipt.mjs` and `py-runner.py`. `check-skips.mjs --strict` accepts no skip at
+     profile legs do the same, and `run-doctest.mjs` records the doctests. `check-skips.mjs --strict` accepts no skip at
      all.
 
-   A skipped or todo Node test, an ignored Rust test and a skipped Python test fails the job unless an exact tuple in
+   A skipped or todo Node test and an ignored Rust test fail the job unless an exact tuple in
    `scripts/ci/coverage/exceptions.json` names it (see "Deliberate exceptions" below).
 
    What this does not see: a test that **returns early without reporting a skip** (`if (!existsSync(p)) return;`) counts as a
    pass and no layer here can see it; the advisory scan `scripts/ci/scan-silent-returns.mjs` points at those shapes. Lanes the gate
-   does not run (the live lane except `packaging-artifact.live.test.mjs`, the `*:integration` harnesses,
-   `*.electron.test.mjs` off the Windows Computer Use leg) have no receipt. The Node `platforms` of an entry are only checked by the
+   does not run (the live lane) have no receipt. The Node `platforms` of an entry are only checked by the
    gate's own runs on those systems.
 3. **A static scan points at likely readers early (advice, not a proof; it never fails the job).**
    `check-clean-checkout.mjs --readers` in `changes` (`continue-on-error`, hits are warning annotations, like the silent-return
@@ -244,26 +230,11 @@ third only points.
    reviewed. `check-clean-checkout.mjs --build` (`core-build-*`, `mixdogd`, `core-lint`) is a different check: it fails a Rust build that has
    an untracked Cargo test target, by looking at the files themselves.
 
-- Built-artifact checks run after their build: `verify:packaging-artifact`
-  (`packaging-artifact.live.test.mjs`) in the desktop build job. A local run
-  needs the same handoff: before packaging, ensure the lane's unpacked output
-  does not exist and record `Date.now()` as `MIXDOG_PACKAGED_BUILD_STARTED_AT`.
-  Set `MIXDOG_PACKAGED_OUTPUT` to the exact Electron Builder output directory
-  name under `apps/desktop/dist` (for example, `win-unpacked` on Windows x64).
-  The smoke rejects a missing handoff or an output created before that build.
 - `npm run typecheck:packages` type-checks `packages/protocol-client` and
   `packages/protocol` (it needs `npm ci --prefix packages/protocol-client`).
 - `npm run test:bench-tools` runs the two terminal-bench harness suites for
   the Rust core (`benchmarks/terminal-bench-2.1/harness/anthropic_oauth_preflight_rust.test.mjs`
   and `prebake-rust.test.mjs`).
-- The desktop live lane is `packaging-artifact.live.test.mjs` only in CI
-  (`verify:packaging-artifact`); the cursor-theme and clipboard live tests are
-  manual Windows checks, and the `*:integration` desktop harnesses
-  (`browser-host`, `browser-profile-import`, `remote-webrtc-sender`,
-  `computer-host`) are manual with no CI owner.
-- `suite-health.yml` runs every `test:*`/`smoke:*` script weekly through the
-  opt-out enumeration in `scripts/suite-health.mjs` (stale exclusions fail
-  closed, new scripts join) and opens a tracked issue on failure.
 
 ## Deliberate exceptions
 
@@ -271,76 +242,10 @@ A test reads product source text only when the code has no surface a test can
 run. Each such file carries a why-comment at its source read. A new one needs a
 reason below, or a different test.
 
-**Original four** (Electron main modules a renderer test cannot import, where
-they pin ordering invariants):
-`apps/desktop/src/shared/remote-payload-limit.test.mjs`,
-`apps/desktop/src/renderer/side-surface-background-errors.test.mjs`,
-`apps/desktop/src/main/packaging.test.mjs` and
-`src/runtime/office/office-live-runtime.test.mjs`.
-
 **GitHub workflow YAML** (runs only on GitHub runners):
 `scripts/ci/ci-wiring.slow.test.mjs`.
-
-**Native code a test cannot run** (PowerShell host, C#, Rust; needs a real
-desktop or the native toolchain):
-`apps/desktop/src/main/computer/host/host-source-pins.test.mjs`,
-`apps/desktop/src/main/computer/host/action-coverage.test.mjs`,
-`apps/desktop/src/main/computer/overlay/cursor-glide.test.mjs`,
-`apps/desktop/src/main/computer/backend/shared-input-observation.slow.test.mjs`
-(asserts the C# declarations it patches before compiling the source) and
-`apps/desktop/src/shared/secure-desktop-grant.test.mjs`.
-
-**Electron main, entry or build modules that cannot be imported** (`index.ts`,
-`electron.vite.config.ts`, an injected script string):
-`apps/desktop/src/main/remote-access-window.test.mjs`,
-`apps/desktop/src/main/desktop-pet-window.test.mjs`,
-`apps/desktop/src/main/ssh/remote-bootstrap.test.mjs`,
-`apps/desktop/src/renderer/monaco-setup.test.mjs` (the Vite config lines),
-`apps/desktop/src/main/packaging-artifact.live.test.mjs` (the built `daemon.cjs`
-is checked for an `electron` import before it is loaded).
-
-**Built documents stamped at build time:**
-`apps/desktop/src/main/remote-webrtc/sender-session.test.mjs` (the sender HTML
-source carries the CSP placeholder the build stamps).
-
-**Renderer surfaces that need Monaco, xterm or bundler-only modules:**
-`apps/desktop/src/renderer/editor-format-document.test.mjs`,
-`apps/desktop/src/renderer/editor-top-row.test.mjs`,
-`apps/desktop/src/renderer/monaco-setup.test.mjs` (the `?worker` switch),
-`apps/desktop/src/renderer/terminal-local-echo.test.mjs` and
-`apps/desktop/src/renderer/remote-screen-helper.test.mjs` (a private copy table
-inside a pane that needs the whole remote-screen stack to mount).
-
-**Document-to-source audits:**
-`src/runtime/office/pptx-skill-kit.slow.test.mjs` (every hard rule in the skill
-documents names a review code that appears in the runtime sources).
-
-**TypeScript tables and private literals Node cannot import:**
-`apps/desktop/src/renderer/transcript-tool-row-pairs.test.mjs` (guidance
-sentences private to runtime tool modules).
-
-**Office COM:** `src/runtime/office/office-runtime-com.test.mjs` (the
-PowerShell COM host runs only against installed Microsoft Office).
-
-**Cross-stylesheet invariants and rules jsdom cannot cascade** (the sheets are
-parsed, not rendered):
-`apps/desktop/src/renderer/appearance/theme-file.test.mjs`,
-`apps/desktop/src/renderer/pane-cover-mark.test.mjs`,
-`apps/desktop/src/renderer/pane-dock-chrome.test.mjs`,
-`apps/desktop/src/renderer/side-panel-position.test.mjs`,
-`apps/desktop/src/renderer/skin-transparency.slow.test.mjs`,
-`apps/desktop/src/renderer/skin-companion.slow.test.mjs`,
-`apps/desktop/src/renderer/mobile-surface.test.mjs` (the phone pill height is a
-custom property that jsdom leaves as an unresolved `var()`),
-`apps/desktop/src/renderer/connect-copy.test.mjs` (one rule text shared by
-three surfaces), `apps/desktop/src/renderer/edge-swipe.test.mjs` (jsdom does
-not expose `touch-action`, so the absence of a blanket rule is read from the
-sheet) and `apps/desktop/src/renderer/mobile-chrome-layout.test.mjs` (the
-address-field `min-width` sits inside `@media (max-width: 640px)`, which jsdom's
-`getComputedStyle` does not evaluate).
 
 ## Published packages carry no tests
 
 `package.json` `files` excludes `src/**/*.test.mjs`, `src/**/*.test.jsx` and
-`scripts/*.test.mjs`; test sources are also excluded from the prepared-runtime
-cache key in `desktop-runtime.yml`.
+`scripts/*.test.mjs`.

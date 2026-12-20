@@ -2475,7 +2475,7 @@ async fn a_device_paired_before_device_keys_can_be_taken_first_and_the_pc_record
 /// hello binds its key. It is not the attack on a device paired before device keys: there the relay removes the offer from the
 /// challenge before the phone answers, and the phone's keyless hello is taken (see
 /// [`a_device_the_relay_keeps_off_its_key_is_shown_refused_once_another_device_binds_it`], and the page's own refusal once it has
-/// seen the offer, `apps/mobile/src/relay-session.test.ts`).
+/// seen the offer, `relay-session.test.ts`).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_signed_hello_whose_device_members_are_stripped_fails_and_records_nothing() {
     let dir = tempfile::tempdir().unwrap();

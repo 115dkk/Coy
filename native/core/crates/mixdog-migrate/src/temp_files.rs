@@ -10,7 +10,7 @@
 //! | `<id>.json.<12 hex>.tmp` | session saves, `session/store.mjs:336,:634`; `store/lifecycle-barriers.mjs:116` |
 //! | `<name>.lock.<pid>.<16 hex>.tmp` | `publishLock`, `src/runtime/shared/file-lock.mjs:345` |
 //! | `daemon-owner.json.<pid>.<ms>.tmp`, `memory-runtime-owner.json.<pid>.<ms>.tmp` | `refreshSingletonOwnerAsync`, `src/runtime/shared/singleton-owner.mjs:182`, over the two owner files |
-//! | `state-<uuid>.tmp` | `writeRecoveryState`, `apps/desktop/src/main/project-recovery-store.ts:338` |
+//! | `state-<uuid>.tmp` | `writeRecoveryState`, `main/project-recovery-store.ts:338` |
 //!
 //! Where each applies is decided by the caller from the store the 1.4.5 writer writes to.
 

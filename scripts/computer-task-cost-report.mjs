@@ -105,7 +105,7 @@ export function buildReport(model, host, sequence, paths) {
 function main() {
   const paths = {
     model: arg('model', 'artifacts/computer-use/computer-schema-sequence-guided-full.json'),
-    host: arg('host', 'apps/desktop/artifacts/computer-use/scenario-repeat-further-optimized-v5.json'),
+    host: arg('host', 'artifacts/computer-use/scenario-repeat-further-optimized-v5.json'),
     sequence: arg('sequence', 'artifacts/computer-use/sequence-performance-final.json'),
   };
   const outputPath = resolve(arg('output', 'artifacts/computer-use/computer-task-cost-final.json'));

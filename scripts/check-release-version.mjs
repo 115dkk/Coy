@@ -19,17 +19,9 @@ const packageVersion = async (file) => JSON.parse(await readFile(file, 'utf8')).
 /** Returns the release version, or throws naming every place that differs from it. */
 export async function checkReleaseVersion(root = repoRoot) {
   const release = await packageVersion(join(root, 'package.json'));
-  const found = {
-    'apps/desktop/package.json': await packageVersion(join(root, 'apps/desktop/package.json')),
-    // scripts/deploy-remote.ps1 names the VPS release tag (v<version>) from this file.
-    'apps/relay/package.json': await packageVersion(join(root, 'apps/relay/package.json')),
-    'native/core/Cargo.toml [workspace.package]': await workspaceVersion(join(root, 'native/core/Cargo.toml')),
-  };
-  const wrong = Object.entries(found).filter(([, version]) => version !== release);
-  if (wrong.length > 0) {
-    const list = wrong.map(([where, version]) => `${where} is ${version}`).join('; ');
-    throw new Error(`release version is ${release} (package.json), but ${list}`);
-  }
+  const core = await workspaceVersion(join(root, 'native/core/Cargo.toml'));
+  if (core !== release)
+    throw new Error(`release version is ${release} (package.json), but native/core/Cargo.toml [workspace.package] is ${core}`);
   return release;
 }
 

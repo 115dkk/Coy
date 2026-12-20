@@ -17,7 +17,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFile
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { stageOfficeTemplates } from '../apps/desktop/scripts/core-layout.mjs';
+import { stageOfficeTemplates } from './core-layout.mjs';
 import { NATIVE_PROGRAMS, PLATFORMS, platformOf, platformPackageName, programFile } from './npm-platforms.mjs';
 
 export { NATIVE_PROGRAMS };

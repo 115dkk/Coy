@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 export const ARTIFACT_PATH = '.runtime/coverage/coverage.json';
 
 // The runner's own lane patterns: *.test.mjs and *-test.mjs (plus the jsx/ts
-// spellings used by apps/desktop). A test executing itself proves nothing.
+// spellings of other packages). A test executing itself proves nothing.
 const TEST_FILE = /[.-]test\.[cm]?[jt]sx?$/;
 // tsx transpiles TypeScript before V8 sees it, so the offsets V8 reports for a
 // .ts file describe the transpiled output instead of the file on disk.

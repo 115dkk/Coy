@@ -1,5 +1,5 @@
 //! Params and results of the PC access methods: the secure-desktop service as Computer Use setup on
-//! Windows grants it (`apps/desktop/src/main/pc-access.ts`), read and approved through the core.
+//! Windows grants it (`main/pc-access.ts`), read and approved through the core.
 
 use serde::Deserialize;
 use serde::Serialize;

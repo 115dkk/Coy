@@ -1,4 +1,4 @@
-//! The service end of the live-view signalling (`apps/desktop/src/main/remote-webrtc/relay.ts` at
+//! The service end of the live-view signalling (`main/remote-webrtc/relay.ts` at
 //! b6f10295a): validates a phone's signal, checks the client streams the source it names, forwards
 //! it to the viewer host, and carries the host's signals to that one phone.
 //!

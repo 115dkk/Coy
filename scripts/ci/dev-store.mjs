@@ -2,10 +2,33 @@ import { readFileSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { parseDepInfo } from '../../apps/desktop/scripts/deploy-core-artifact.mjs';
 import { devTestSource } from './core-select.mjs';
 
 const programs = { mixdogd: 'mixdog-cli', mixdog: 'mixdog-entry', 'mixdog-askpass': 'mixdog-askpass' };
+
+/** The files a cargo dep-info names (the first rule; `\ ` is a space inside a path). */
+function parseDepInfo(text) {
+  const rule = text.replace(/\\\r?\n/g, ' ').split(/\r?\n/)[0] ?? '';
+  const colon = rule.indexOf(': ');
+  if (colon < 0) return [];
+  const body = rule.slice(colon + 2);
+  const files = [];
+  let current = '';
+  for (let index = 0; index < body.length; index += 1) {
+    const char = body[index];
+    if (char === '\\' && body[index + 1] === ' ') {
+      current += ' ';
+      index += 1;
+    } else if (char === ' ') {
+      if (current) files.push(current);
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  if (current) files.push(current);
+  return files;
+}
 
 export function devStoreProblem(root, names, read) {
   for (const name of names) {

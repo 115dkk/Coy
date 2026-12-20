@@ -210,7 +210,6 @@ export const BACKEND_PROCESS_ENTRIES = [
   'native/core/crates/mixdog-cli/src/exec/mod.rs',
   'native/core/crates/mixdog-exthost-worker/src/methods/document_engine.rs',
   'native/core/crates/mixdog-office-com/src/host/mod.rs',
-  'native/core/crates/mixdog-relay/src/server/mod.rs',
 ];
 
 export const BACKEND_INSTALLERS = [

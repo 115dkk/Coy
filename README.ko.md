@@ -42,7 +42,7 @@ Coy는 2026-12-20에 Mixdog를 포크해 시작했습니다. 지금까지는 설
 
 ## 테스트
 
-Mixdog의 테스트를 그대로 씁니다. `npm test`, `npm test --prefix apps/desktop`, 그리고 `native/core` 워크스페이스의 Rust 테스트입니다. [docs/testing.md](docs/testing.md)를 보십시오.
+Mixdog의 테스트를 그대로 씁니다. `npm test`와 `native/core` 워크스페이스의 Rust 테스트입니다. [docs/testing.md](docs/testing.md)를 보십시오.
 
 ## 기여
 

@@ -8,7 +8,7 @@ param(
 )
 
 # Reproducible build of the secure-desktop bridge into dist/, with its licence
-# notice. Mirrors native/mixdog-browser-import/build.ps1 in shape, but this
+# notice. This
 # crate is built entirely from in-repo source (no pinned upstream checkout).
 # Runs cargo at Idle priority so a build never makes the workstation sluggish.
 

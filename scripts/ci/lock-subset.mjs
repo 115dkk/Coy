@@ -6,8 +6,7 @@
 // a full install slow.
 //
 // Usage: node scripts/ci/lock-subset.mjs <output folder> [--from <package folder>] <package>...
-//   --from names another package of the repository (apps/desktop: its devDependency @electron/asar, which
-//   scripts/verify-runtime-dependency-versions.test.mjs reads); a dependency or a devDependency of that package may be named.
+//   --from selects a different package's manifest and lockfile, including its devDependencies.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';

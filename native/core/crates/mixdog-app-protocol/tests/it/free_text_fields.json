@@ -1508,7 +1508,7 @@
    },
    "lsp/request": {
     "/request": {
-     "source": "native/core/crates/mixdog-workspace/src/service.rs lsp/request, lsp.rs request (forwarded as given; the fields are those of the params of each method Node allows, apps/desktop/src/shared/contract-workspace.ts DESKTOP_LSP_REQUEST_METHODS, by the LSP 3.17 specification)",
+     "source": "native/core/crates/mixdog-workspace/src/service.rs lsp/request, lsp.rs request (forwarded as given; the fields are those of the params of each method Node allows, shared/contract-workspace.ts DESKTOP_LSP_REQUEST_METHODS, by the LSP 3.17 specification)",
      "fields": [
       "/relPath",
       "/languageId",
@@ -1781,7 +1781,7 @@
    },
    "browser/command": {
     "/input": {
-     "source": "native/core/crates/mixdog-app-server-daemon/src/live_view.rs BrowserPage::dispatch (forwards it); the host reads it: apps/desktop/src/main/browser/page-surface-control.ts createPageInputDispatcher",
+     "source": "native/core/crates/mixdog-app-server-daemon/src/live_view.rs BrowserPage::dispatch (forwards it); the host reads it: main/browser/page-surface-control.ts createPageInputDispatcher",
      "fields": [
       "/type",
       "/url",
@@ -1815,7 +1815,7 @@
    },
    "host/state/set": {
     "/value": {
-     "source": "native/core/crates/mixdog-core-domains/src/domains/host.rs state_set; the desktop sends browserTabs (apps/desktop/src/main/host/browser-tabs.ts `{tabs}`, protocol/desktop-operation-route.ts the tab list itself: shared/contract-browser.ts DesktopRemoteBrowserTab), browserImport (DesktopBrowserImportProgress) and displayPreferences (protocol/section-reads.ts readDisplayPreferences: {theme, language})",
+     "source": "native/core/crates/mixdog-core-domains/src/domains/host.rs state_set; the desktop sends browserTabs (main/host/browser-tabs.ts `{tabs}`, protocol/desktop-operation-route.ts the tab list itself: shared/contract-browser.ts DesktopRemoteBrowserTab), browserImport (DesktopBrowserImportProgress) and displayPreferences (protocol/section-reads.ts readDisplayPreferences: {theme, language})",
      "fields": [
       "/tabs/*/id",
       "/tabs/*/title",
@@ -1941,7 +1941,7 @@
    },
    "transfer/authorizeRead": {
     "/source/input": {
-     "source": "native/core/crates/mixdog-workspace/src/service.rs transfer/authorizeRead (DownloadRequest::Export, its sessionId replaced by the validated conversation's); mixdog-app-server-daemon/src/compose_domains/export.rs render; apps/desktop/src/main/ipc-validation.ts visualizeExportCommand ({sessionId, tabId, format, pane?})",
+     "source": "native/core/crates/mixdog-workspace/src/service.rs transfer/authorizeRead (DownloadRequest::Export, its sessionId replaced by the validated conversation's); mixdog-app-server-daemon/src/compose_domains/export.rs render; main/ipc-validation.ts visualizeExportCommand ({sessionId, tabId, format, pane?})",
      "fields": [
       "/sessionId",
       "/tabId",
@@ -2063,7 +2063,7 @@
   "notification": {
    "host/update/report": {
     "/state": {
-     "source": "native/core/crates/mixdog-core-domains/src/domains/host.rs notify; apps/desktop/src/shared/contract-session.ts DesktopUpdaterState",
+     "source": "native/core/crates/mixdog-core-domains/src/domains/host.rs notify; shared/contract-session.ts DesktopUpdaterState",
      "fields": [
       "/status",
       "/version",
@@ -2194,7 +2194,7 @@
    },
    "host/update/command": {
     "": {
-     "source": "native/core/crates/mixdog-core-domains/src/domains/update.rs; apps/desktop/src/shared/contract-session.ts DesktopUpdaterState",
+     "source": "native/core/crates/mixdog-core-domains/src/domains/update.rs; shared/contract-session.ts DesktopUpdaterState",
      "fields": [
       "/status",
       "/version",
@@ -2282,7 +2282,7 @@
    },
    "host/browser/page/eval": {
     "/value": {
-     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and apps/desktop/src/main/browser (the host that produced it)",
+     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and main/browser (the host that produced it)",
      "open": {
       "": {
        "class": "free",
@@ -2293,7 +2293,7 @@
    },
    "host/browser/page/read": {
     "/payload": {
-     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and apps/desktop/src/main/browser (the host that produced it)",
+     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and main/browser (the host that produced it)",
      "open": {
       "": {
        "class": "free",
@@ -2304,7 +2304,7 @@
    },
    "host/browser/ref/call": {
     "/value": {
-     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and apps/desktop/src/main/browser (the host that produced it)",
+     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and main/browser (the host that produced it)",
      "open": {
       "": {
        "class": "free",
@@ -2315,7 +2315,7 @@
    },
    "host/browser/cdp/send": {
     "/result": {
-     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and apps/desktop/src/main/browser (the host that produced it)",
+     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and main/browser (the host that produced it)",
      "open": {
       "": {
        "class": "free",
@@ -2326,7 +2326,7 @@
    },
    "host/browser/cookies": {
     "/cookies/*": {
-     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and apps/desktop/src/main/browser (the host that produced it)",
+     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and main/browser (the host that produced it)",
      "open": {
       "": {
        "class": "free",
@@ -2337,7 +2337,7 @@
    },
    "host/browser/storage": {
     "/entries": {
-     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and apps/desktop/src/main/browser (the host that produced it)",
+     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and main/browser (the host that produced it)",
      "open": {
       "": {
        "class": "free",
@@ -2348,7 +2348,7 @@
    },
    "host/browser/performance": {
     "/metrics": {
-     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and apps/desktop/src/main/browser (the host that produced it)",
+     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and main/browser (the host that produced it)",
      "open": {
       "": {
        "class": "free",
@@ -2357,7 +2357,7 @@
      }
     },
     "/summary": {
-     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and apps/desktop/src/main/browser (the host that produced it)",
+     "source": "native/core/crates/mixdog-browser-engine (the engine reads it into the tool's text) and main/browser (the host that produced it)",
      "open": {
       "": {
        "class": "free",
@@ -2368,7 +2368,7 @@
    },
    "host/computer/permissions": {
     "/linux": {
-     "source": "apps/desktop/src/main/computer/host/permission-reads.ts (the Linux readiness probe)",
+     "source": "main/computer/host/permission-reads.ts (the Linux readiness probe)",
      "open": {
       "": {
        "class": "refused",
@@ -5177,7 +5177,7 @@
   },
   {
    "class": "free",
-   "reason": "Language-server params that carry document text, a message or a label, sent back as the editor holds them: a trigger or typed character (the character typed into the document), a completion item's label, sort and filter text and commit characters, an inlay hint's label parts, a signature parameter's label, and a diagnostic's source, message and related message (the shipped editor sends `marker.message` in every code action request, apps/desktop/src/renderer/editor-lsp-providers.ts, and a diagnostic may quote document text). Node forwards a lone unit as its JSON escape and the server reads it; the core forwards U+FFFD, the replacement glyph either way (decisions.md \"frame-lone-surrogate\"; recorded: native/core/fixtures/lone-surrogate-wire lsp-code-action-diagnostic-lone)",
+   "reason": "Language-server params that carry document text, a message or a label, sent back as the editor holds them: a trigger or typed character (the character typed into the document), a completion item's label, sort and filter text and commit characters, an inlay hint's label parts, a signature parameter's label, and a diagnostic's source, message and related message (the shipped editor sends `marker.message` in every code action request, renderer/editor-lsp-providers.ts, and a diagnostic may quote document text). Node forwards a lone unit as its JSON escape and the server reads it; the core forwards U+FFFD, the replacement glyph either way (decisions.md \"frame-lone-surrogate\"; recorded: native/core/fixtures/lone-surrogate-wire lsp-code-action-diagnostic-lone)",
    "fields": [
     "request lsp/request /request/params/context/triggerCharacter",
     "request lsp/request /request/params/ch",

@@ -1,8 +1,0 @@
-/* Per-conversation notification controls (issue #221). */
-.session-row-muted {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  margin-inline-start: 4px;
-  color: var(--mx-text-faint);
-}

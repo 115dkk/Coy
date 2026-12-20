@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { makeTempDirSync } from '../../scripts/lib/scoped-temp.mjs';
-import { CORE_PLATFORM_TARGETS } from '../desktop/src/main/ssh/server-manifest.mjs';
+import { CORE_PLATFORM_TARGETS } from '../../scripts/server-manifest.mjs';
 import { PLATFORM_KEYS, platformPackageName, resolveMixdogd } from './platform.mjs';
 import { stageNpm } from './scripts/stage-npm.mjs';
 

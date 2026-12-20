@@ -72,15 +72,23 @@ test('a pre-release version is written to both the manifest and the lockfile', a
   );
 });
 
+// Compare the working tree, even when a removed crate is still in the index.
+function trackedFiles(root, ...patterns) {
+  const files = (...flags) =>
+    execFileSync('git', ['ls-files', '-z', ...flags, '--', ...patterns], { cwd: root, encoding: 'utf8' })
+      .split('\0')
+      .filter(Boolean);
+  const deleted = new Set(files('--deleted'));
+  return files('--cached').filter((path) => !deleted.has(path));
+}
+
 test('the version stamp updates every tracked lock carrying workspace-versioned crates', async () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const version = await workspaceVersion(join(root, 'native/core/Cargo.toml'));
   const member = new RegExp(
     `name = "mixdog-[^"]+"\\r?\\nversion = "${version.replaceAll('.', '\\.')}"\\r?\\n(?!source = )`
   );
-  const tracked = execFileSync('git', ['ls-files', '*Cargo.lock'], { cwd: root, encoding: 'utf8' })
-    .split('\n')
-    .filter(Boolean);
+  const tracked = trackedFiles(root, '*Cargo.lock');
   const carrying = [];
   for (const path of tracked) if (member.test(await readFile(join(root, path), 'utf8'))) carrying.push(path);
   assert.deepEqual(carrying.sort(), [...CORE_VERSION_LOCKS].sort());
@@ -107,16 +115,7 @@ test('only the version-bearing binaries inherit the workspace version, and pinne
   ].map((match) => match[1]);
   assert.deepEqual(members.sort(), [...VERSION_BEARING_BINARIES].sort());
 
-  const manifests = execFileSync(
-    'git',
-    ['ls-files', 'native/core/crates/*/Cargo.toml', 'native/core/crates/*/*/Cargo.toml'],
-    {
-      cwd: root,
-      encoding: 'utf8',
-    }
-  )
-    .split('\n')
-    .filter(Boolean);
+  const manifests = trackedFiles(root, 'native/core/crates/*/Cargo.toml', 'native/core/crates/*/*/Cargo.toml');
   const inheriting = [];
   const pinnedCrateDirs = [];
   for (const rel of manifests) {
@@ -133,9 +132,7 @@ test('only the version-bearing binaries inherit the workspace version, and pinne
   );
 
   // Guard against any 0.0.0 library silently reading CARGO_PKG_VERSION or clap's compile-time version attribute.
-  const rustFiles = execFileSync('git', ['ls-files', 'native/core/crates/*.rs'], { cwd: root, encoding: 'utf8' })
-    .split('\n')
-    .filter(Boolean);
+  const rustFiles = trackedFiles(root, 'native/core/crates/*.rs');
   const offenders = [];
   for (const rel of rustFiles) {
     if (!pinnedCrateDirs.some((dir) => rel.startsWith(`${dir}/`))) continue;

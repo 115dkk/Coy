@@ -706,7 +706,7 @@ fn file_bytes(len: usize) -> String {
 }
 
 /// The phone's download reads one page per `transfer/readRange` call and keeps this many in flight
-/// (`apps/desktop/src/renderer/remote-protocol-files.ts` `DOWNLOAD_RPC_PAGE_BYTES`, `DOWNLOAD_RPC_PAGES_IN_FLIGHT`).
+/// (`renderer/remote-protocol-files.ts` `DOWNLOAD_RPC_PAGE_BYTES`, `DOWNLOAD_RPC_PAGES_IN_FLIGHT`).
 const DOWNLOAD_PAGE_BYTES: usize = 180 * 1024;
 const DOWNLOAD_PAGES_IN_FLIGHT: u64 = 6;
 

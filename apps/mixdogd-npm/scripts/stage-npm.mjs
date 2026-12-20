@@ -3,7 +3,7 @@ import { chmod, copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/pro
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { CORE_PLATFORM_TARGETS } from '../../desktop/src/main/ssh/server-manifest.mjs';
+import { CORE_PLATFORM_TARGETS } from '../../../scripts/server-manifest.mjs';
 import { binaryFileName, platformPackageName } from '../platform.mjs';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');

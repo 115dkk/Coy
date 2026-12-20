@@ -72,7 +72,6 @@ members = [
     "crates/mixdog-app-server-daemon",
     "crates/mixdog-app-server-client",
     "crates/mixdog-askpass",
-    "crates/mixdog-relay",
     "crates/mixdog-ssh",
     "crates/mixdog-connections",
     "crates/mixdog-exthost-worker",
@@ -176,7 +175,7 @@ strip = "symbols"
 codegen-units = 16
 panic = "abort"
 
-# The build `update:dev:fast` installs on the PC that builds it (apps/desktop/scripts/dev-update-windows.ps1): release
+# Local builds only: release
 # with opt-level 1 by default for workspace crates and more codegen units, while keeping dependencies at
 # opt-level 3. Never CI or a published build. Cargo sets a build script's PROFILE to `release` for any profile
 # inheriting it, so build-support/dev_only.rs refuses the development-only features here as in `release`.
@@ -198,13 +197,6 @@ opt-level = 0
 
 [profile.release-local.package.mixdog-app-server-daemon]
 opt-level = 0
-
-# The relay is one server for every user: a panic in one connection's handler is answered (500, a dead socket, a logged
-# frame) and the others go on, so it unwinds. Every build of the shipped relay names this profile
-# (apps/desktop/scripts/linux-build-core-old-glibc.sh for deploy-remote.ps1 -LocalRelayBuild).
-[profile.release-relay]
-inherits = "release"
-panic = "unwind"
 
 # Registry and git dependencies are compiled optimised; the workspace's own crates stay unoptimised, so an edit
 # rebuilds as fast as before. A dependency is compiled once per checkout and never again on an edit, while the
@@ -341,7 +333,6 @@ mixdog-termtext = { path = "crates/mixdog-termtext" }
 mixdog-tui-style = { path = "crates/mixdog-tui-style" }
 mixdog-view-model = { path = "crates/mixdog-view-model" }
 mixdog-askpass = { path = "crates/mixdog-askpass" }
-mixdog-relay = { path = "crates/mixdog-relay" }
 
 # External crates. Versions match codex-rs/Cargo.toml wherever Codex uses the same crate;
 # the few not in Codex are marked. Declared once here, referenced with `workspace = true`.

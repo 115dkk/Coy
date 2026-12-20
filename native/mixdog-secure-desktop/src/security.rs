@@ -111,7 +111,7 @@ impl DelegationPolicy {
 
 /// The maximum number of enrolled phone keys. Reuses the relay's cap on clients
 /// paired to one desktop, `MAX_PAIRED_CLIENTS_PER_DEVICE` (256) in
-/// `apps/relay/lib/device-store-auth.mjs`, so the helper never holds more keys
+/// `device-store-auth.mjs`, so the helper never holds more keys
 /// than the relay would ever pair to this PC.
 pub const MAX_CONTROLLER_KEYS: usize = 256;
 
@@ -318,7 +318,7 @@ pub const GRANT_CONTEXT: &[u8] = b"mixdog-secure-desktop-grant-v1";
 
 /// How often the helper issues a fresh challenge while control is active: the
 /// relay's liveness probe, `DESKTOP_LIVENESS_PROBE_MS` (2 s,
-/// `apps/relay/lib/relay-legs.mjs`) — the time a silent leg gets to answer a
+/// `relay-legs.mjs`) — the time a silent leg gets to answer a
 /// ping. Grants ride the path that carries the phone's input, so the phone
 /// proves it is still signing at the rate the relay proves a leg is alive.
 pub const GRANT_REFRESH: Duration = Duration::from_secs(2);

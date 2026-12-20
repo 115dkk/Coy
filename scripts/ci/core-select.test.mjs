@@ -27,7 +27,7 @@ const crate = (name, deps = []) => ({
   name,
   manifest_path: join(root, 'native/core/crates', name, 'Cargo.toml'),
   dependencies: deps.map((dep) => ({ name: dep })),
-  targets: name === 'mixdog-relay' ? [{ kind: ['test'], 'required-features': ['test-support'] }] : [],
+  targets: name === 'fixture' ? [{ kind: ['test'], 'required-features': ['test-support'] }] : [],
 });
 const metadata = {
   packages: [
@@ -91,9 +91,6 @@ test('a fixture or product file no crate names selects the whole workspace, neve
     `native/core/${'fixtures'}/orphan/x.json`,
     'src/unread/file.mjs',
     'packages/protocol/src/index.ts',
-    'apps/relay/deploy/coturn/turnserver.conf',
-    'apps/desktop/src/shared/native-ui-catalogs.json',
-    'apps/desktop/src/main/browser/fixtures/approval-classification.json',
   ]) {
     const result = select([path]);
     assert.equal(result.core_scope, 'all', path);
@@ -141,8 +138,8 @@ test('the standalone nextest config does not select workspace builds or tests', 
 test('a path outside the core inputs selects no core job, on a partial run', () => {
   for (const path of [
     'docs/internal/plan.md',
-    'apps/desktop/src/renderer/app.tsx',
-    'apps/relay/server.mjs',
+    'apps/sample/src/app.tsx',
+    'apps/sample/server.mjs',
     '.github/workflows/cache-prune.yml',
     'CHANGELOG.md',
     'removed-shared-input.json',
@@ -199,7 +196,6 @@ test("a stored program's key moves with the inputs its build compiles, and with 
     const meta = {
       packages: [
         member('mixdog-cli', [['alpha'], ['codegen', 'build'], ['probe', 'dev']]),
-        member('mixdog-relay'),
         member('alpha'),
         member('codegen'),
         member('probe'),
@@ -336,32 +332,32 @@ test("the standalone native tools are the core's crates of the same name", () =>
   );
 });
 
-test("the relay's test-support feature is named only when the relay is built", () => {
-  const withRelay = { packages: [...metadata.packages, crate('mixdog-relay')] };
-  file('native/core/crates/mixdog-relay/src/lib.rs', '');
+test('required test features are named only when their crate is built', () => {
+  const withFixture = { packages: [...metadata.packages, crate('fixture')] };
+  file('native/core/crates/fixture/src/lib.rs', '');
   assert.equal(
-    selectCore({ root, changed: ['native/core/crates/mixdog-relay/src/lib.rs'], metadata: withRelay }).core_features,
-    'mixdog-relay/test-support'
+    selectCore({ root, changed: ['native/core/crates/fixture/src/lib.rs'], metadata: withFixture }).core_features,
+    'fixture/test-support'
   );
   assert.equal(
-    selectCore({ root, changed: ['native/core/crates/delta/src/lib.rs'], metadata: withRelay }).core_features,
+    selectCore({ root, changed: ['native/core/crates/delta/src/lib.rs'], metadata: withFixture }).core_features,
     ''
   );
   assert.equal(
-    selectCore({ root, changed: [], all: true, metadata: withRelay }).core_features,
-    'mixdog-relay/test-support'
+    selectCore({ root, changed: [], all: true, metadata: withFixture }).core_features,
+    'fixture/test-support'
   );
 });
 
 test('a package-only archive gets the selected crate’s own test features on the first resolution', () => {
   const local = { ...crate('delta'), metadata: { mixdog: { 'test-features': ['probe', 'test-support'] } } };
-  const metadata = { packages: [local, crate('mixdog-relay')] };
+  const metadata = { packages: [local, crate('fixture')] };
   const result = select(['native/core/crates/delta/tests/it.rs'], { metadata });
   assert.equal(result.core_archive_args, '-p delta');
   assert.equal(result.core_features, 'delta/probe,delta/test-support');
   assert.equal(
-    select(['native/core/crates/mixdog-relay/src/lib.rs'], { metadata }).core_features,
-    'mixdog-relay/test-support'
+    select(['native/core/crates/fixture/src/lib.rs'], { metadata }).core_features,
+    'fixture/test-support'
   );
 });
 

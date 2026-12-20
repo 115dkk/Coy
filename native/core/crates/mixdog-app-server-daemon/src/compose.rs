@@ -85,7 +85,7 @@ impl StopReasonCell {
 type StopStep = std::pin::Pin<Box<dyn Future<Output = ()> + Send>>;
 
 /// The ordered stop steps and the one run of them in progress. A stop that overlaps one in progress awaits that same run (Node's
-/// `SessionHost.dispose` hands every caller the one `disposePromise`, `apps/desktop/src/main/session-host.ts:1209-1210`): it never
+/// `SessionHost.dispose` hands every caller the one `disposePromise`, `main/session-host.ts:1209-1210`): it never
 /// returns before the cleanup has ended, and nothing runs twice. A call after a run has ended runs only the steps registered since.
 #[derive(Default)]
 pub(crate) struct StopSteps {

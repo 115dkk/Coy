@@ -3,9 +3,7 @@ import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, st
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { splitOptionArgs } from './explicit-test-files.mjs';
 import { pruneStaleTempDirs } from './stale-temp.mjs';
-import { startBrowserPool } from './test-browser-pool.mjs';
 import { FAILURE_RECORDS_ENV, spawnLedgerPath } from './test-failure-records.mjs';
 import { classifyRerunOutcomes, formatFailureSummary } from './test-failure-summary.mjs';
 import { DURATIONS_ENV } from './test-timing-reporter.mjs';
@@ -155,11 +153,6 @@ export function testTimeoutArg(nodeArgs, env = process.env, defaultMs = DEFAULT_
 const concurrencyFlag = (arg) => arg === '--test-concurrency' || arg.startsWith('--test-concurrency=');
 const shardFlag = (arg) => arg === '--test-shard' || arg.startsWith('--test-shard=');
 
-// A single named file runs on its own as before the pool existed; sharing only helps across multiple files.
-export function shouldStartBrowserPool(fileArgs) {
-  return splitOptionArgs(fileArgs).positional.length !== 1;
-}
-
 // The file-process count a run was given (flag or env), else Node's default.
 function concurrencyOf(runArgs, fileArgs) {
   const args = [...runArgs, ...fileArgs];
@@ -182,7 +175,7 @@ export function testIsolationEnv(scratchDir) {
     MIXDOG_TEST_FRESH_TMP: '1',
     // A fixture must never write into the signed-in app's data (~/.mixdog):
     // schedule/webhook logs, design-library bindings and the like resolve the
-    // default data dir. The desktop preload already does this per process.
+    // default data dir.
     MIXDOG_DATA_DIR: join(scratchDir, 'data'),
     // Config writes back the data dir up beside the home (~/.mixdog/backups),
     // not inside it, so the private data dir alone leaves them in the real one.
@@ -197,11 +190,11 @@ export function testIsolationEnv(scratchDir) {
 export const DEFAULT_TEST_TIMEOUT_MS = 120_000;
 export const LONG_TEST_TIMEOUT_MS = 600_000;
 
-/** Per-file timeout default for explicitly named files: a `.slow`/`.live`/
- *  `.electron` test file keeps its lane's long bound (scripts/test.mjs laneOf)
+/** Per-file timeout default for explicitly named files: a `.slow`/`.live`
+ *  test file keeps its lane's long bound (scripts/test.mjs laneOf)
  *  even when run outside the lane runner. */
 export function explicitFilesTimeoutMs(fileArgs) {
-  return fileArgs.some((arg) => /\.(slow|live|electron)\.test\.mjs$/.test(String(arg)))
+  return fileArgs.some((arg) => /\.(slow|live)\.test\.mjs$/.test(String(arg)))
     ? LONG_TEST_TIMEOUT_MS
     : DEFAULT_TEST_TIMEOUT_MS;
 }
@@ -471,18 +464,16 @@ export async function runNodeTests(nodeArgs, fileArgs, options = {}) {
   const batchAnchors = [];
   const activePids = new Set();
   let status = 1;
-  let pool = null;
   let interrupted = null;
   const signals = process.platform === 'win32' ? ['SIGINT', 'SIGTERM', 'SIGBREAK'] : ['SIGINT', 'SIGTERM'];
   const onSignal = (signal) => {
     const code = signal === 'SIGINT' || signal === 'SIGBREAK' ? 130 : 143;
     if (interrupted !== null) {
-      // Second signal: exit immediately; pooled Chromes still exit via --remote-debugging-pipe.
+      // Second signal: exit immediately.
       process.exit(code);
     }
     interrupted = code;
     process.exitCode = code;
-    void pool?.close();
     for (const pid of activePids) {
       if (process.platform === 'win32') void killTree(pid);
       else {
@@ -497,13 +488,6 @@ export async function runNodeTests(nodeArgs, fileArgs, options = {}) {
   const isInterrupted = () => interrupted !== null;
   for (const signal of signals) process.on(signal, onSignal);
   try {
-    if (!isInterrupted() && shouldStartBrowserPool(fileArgs)) {
-      pool = await startBrowserPool({ profileRoot: join(scratchDir, 'browser-pool') });
-      if (isInterrupted()) {
-        await pool.close();
-        pool = null;
-      }
-    }
     if (!isInterrupted()) {
       status = await executeRun(nodeArgs, fileArgs, options, {
         logPath,
@@ -512,7 +496,6 @@ export async function runNodeTests(nodeArgs, fileArgs, options = {}) {
         batchAnchors,
         activePids,
         isInterrupted,
-        poolEnv: pool?.env ?? {},
       });
     }
     if (interrupted !== null) {
@@ -521,8 +504,6 @@ export async function runNodeTests(nodeArgs, fileArgs, options = {}) {
     }
   } finally {
     for (const signal of signals) process.off(signal, onSignal);
-    // Its browsers keep their profiles in scratchDir.
-    await pool?.close();
     await removeTempDir(failureDir);
     // Leftover processes are already killed when tracked; if a clean batch still
     // left a handle in scratchDir, sweep before retrying removal.
@@ -681,19 +662,15 @@ async function runBatches(
 
 function batchSpawnSettings(
   nodeArgs,
-  { coverageDir, scratchDir, poolEnv, recordDurations, activePids, isInterrupted }
+  { coverageDir, scratchDir, recordDurations, activePids, isInterrupted }
 ) {
   // Node 24's test runner drops V8 flags from each test process's execArgv; the environment still reaches it.
   const heapOptions = nodeArgs.filter((arg) => HEAP_FLAG.test(arg));
   const nodeOptions = [process.env.NODE_OPTIONS, ...heapOptions].filter(Boolean).join(' ');
-  const { MIXDOG_GATE_BUNDLE_CACHE_DIR: gateBundles, ...inherited } = process.env;
   const childEnv = (recordsPath) => ({
-    ...inherited,
+    ...process.env,
     ...testIsolationEnv(scratchDir),
     MIXDOG_TEST_OOXML_CACHE_DIR: process.env.MIXDOG_TEST_OOXML_CACHE_DIR || join(scratchDir, 'ooxml-cache'),
-    // The local gate owns its shards' cache until the last shard exits. Nested runners get their own.
-    MIXDOG_TEST_BUNDLE_CACHE_DIR: gateBundles || join(scratchDir, 'bundle-cache'),
-    ...poolEnv,
     [FAILURE_RECORDS_ENV]: recordsPath,
     ...(recordDurations ? { [DURATIONS_ENV]: durationsPath(recordsPath) } : {}),
     ...(coverageDir ? { NODE_V8_COVERAGE: coverageDir } : {}),
@@ -721,7 +698,7 @@ async function executeRun(
     orderByDuration = false,
     durationHints,
   },
-  { logPath, failureDir, scratchDir, batchAnchors, activePids, isInterrupted, poolEnv }
+  { logPath, failureDir, scratchDir, batchAnchors, activePids, isInterrupted }
 ) {
   const exclusive = await exclusiveTestFiles(fileArgs);
   if (isInterrupted()) return 1;
@@ -742,7 +719,6 @@ async function executeRun(
   const { childEnv, batchOptions } = batchSpawnSettings(nodeArgs, {
     coverageDir,
     scratchDir,
-    poolEnv,
     recordDurations: orderByDuration,
     activePids,
     isInterrupted,
