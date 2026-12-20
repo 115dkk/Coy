@@ -1,24 +1,10 @@
-## Issue
+## Summary
 
-<!-- Required. Every pull request links a confirmed issue in this repository. -->
+<!-- What this pull request changes and why, in a few sentences. Link the ADR or issue it follows, if any. -->
 
-Fixes #
+## Checks
 
-## Problem
+<!-- The commands you ran and what they showed. -->
 
-<!-- What goes wrong for users, in one or two sentences. -->
-
-## Change
-
-<!-- What you changed and why this is the smallest fix. -->
-
-## Testing
-
-<!-- The test that fails before this change and passes after it, and the commands you ran. Attach screenshots for visible changes. -->
-
-## Checklist
-
-- [ ] This pull request fixes one problem and links its issue.
-- [ ] It includes a test that fails before the change and passes after it.
-- [ ] I understand every line and ran it myself.
-- [ ] `npm test`, `npm test --prefix apps/desktop` and `npm run typecheck --prefix apps/desktop` pass.
+- [ ] The formatters pass for the files touched (`cargo fmt`, Biome, dprint, Taplo).
+- [ ] The tests for what changed pass, or the reason none apply is given above.

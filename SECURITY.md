@@ -2,29 +2,12 @@
 
 ## Supported versions
 
-Only the latest release of Mixdog receives security fixes. Update before
-reporting, and check whether the problem still occurs.
+Coy has no releases yet, so no version is supported. The code in this repository is Mixdog 1.5.7 while it is being rebuilt.
 
 ## Reporting a vulnerability
 
-**Do not report vulnerabilities in public issues, discussions, or pull requests.**
+**Do not report vulnerabilities in public issues, discussions or pull requests.**
 
-Report privately through
-[GitHub private vulnerability reporting](https://github.com/tribgames/mixdog/security/advisories/new).
-Include:
+Report privately through [GitHub private vulnerability reporting](https://github.com/115dkk/Coy/security/advisories/new) on this repository. Include what an attacker can do and what they need first, steps to reproduce, and the commit you tested.
 
-- What an attacker can do, and what they need first (local access, a crafted
-  file, a malicious website, a signed-in account).
-- Steps to reproduce or a proof of concept, against the latest release.
-- The affected version and operating system.
-
-Keep the details private until a fix is released. We credit reporters in the
-release notes unless you ask us not to.
-
-## Out of scope
-
-- A dependency with a known CVE, without showing that Mixdog actually reaches
-  the vulnerable code.
-- Actions that need the user to run commands or approve tools they were warned
-  about.
-- Problems in third-party model providers or MCP servers themselves.
+If the problem is in Mixdog as tribgames publishes it, report it to them as [their security policy](https://github.com/tribgames/mixdog/security/policy) describes.

@@ -1,5 +1,13 @@
 # NOTICE
 
+Coy
+Copyright (c) 2026 115dkk
+
+Coy is a fork of Mixdog (https://github.com/tribgames/mixdog), licensed under
+the Apache License 2.0. Mixdog's notice follows unchanged.
+
+---
+
 Mixdog
 Copyright (c) 2026 tribgames
 

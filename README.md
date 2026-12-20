@@ -1,196 +1,67 @@
-<p align="center">
-  <img
-    src="https://raw.githubusercontent.com/tribgames/mixdog/main/apps/desktop/build/mixdog.png"
-    width="80"
-    alt="Mixdog"
-  >
-</p>
+# Coy
 
-<h1 align="center">Mixdog</h1>
+**English** | [한국어](README.ko.md)
 
-<p align="center">
-  The open-source coding agent that uses 63% fewer tokens.
-  <br>
-  <a href="#installation"><b>Download ↓</b></a>
-</p>
+Coy is a fork of [Mixdog 1.5.7](https://github.com/tribgames/mixdog), an open-source coding agent, that is being rebuilt to go its own way: a native desktop app for Windows and Linux, remote control from an Android phone without any developer-run server, and a harness chosen per model.
 
-https://github.com/user-attachments/assets/af515dc9-b0fb-4b6a-aaa1-1d82db792ed0
+Nothing has been rebuilt yet. The code in this repository is still Mixdog 1.5.7 under Mixdog's names, and it still checks Mixdog's update channels, so do not install or build it expecting Coy.
 
-<p align="center">
-  <a href="https://github.com/tribgames/mixdog/releases/latest/download/mixdog-desktop-win-x64.exe"><img src="https://raw.githubusercontent.com/tribgames/mixdog/main/docs/assets/download-windows.svg" alt="Download for Windows" height="48"></a>
-  &nbsp;
-  <a href="https://github.com/tribgames/mixdog/releases/latest/download/mixdog-desktop-mac-arm64.dmg"><img src="https://raw.githubusercontent.com/tribgames/mixdog/main/docs/assets/download-macos.svg" alt="Download for macOS" height="48"></a>
-  &nbsp;
-  <a href="https://github.com/tribgames/mixdog/releases/latest/download/mixdog-desktop-linux-x86_64.AppImage"><img src="https://raw.githubusercontent.com/tribgames/mixdog/main/docs/assets/download-linux.svg" alt="Download for Linux" height="48"></a>
-  <br>
-  <sub>macOS button is for Apple Silicon (M1 and later). Intel Mac? <a href="https://github.com/tribgames/mixdog/releases/latest/download/mixdog-desktop-mac-x64.dmg">Download for Intel Mac</a>. Linux button is the x64 AppImage; .deb and ARM64 builds are listed below.</sub>
-</p>
+The decisions behind the rebuild are in [docs/adr/](docs/adr/), and the words the project uses are defined in [CONTEXT.md](CONTEXT.md).
 
-<p align="center">
-  <a href="https://github.com/tribgames/mixdog/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/tribgames/mixdog?style=flat-square"></a>
-  <a href="https://www.npmjs.com/package/mixdog"><img alt="npm" src="https://img.shields.io/npm/v/mixdog?style=flat-square"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square"></a>
-  <a href="https://github.com/sponsors/JYP8877"><img alt="GitHub Sponsors" src="https://img.shields.io/github/sponsors/JYP8877?style=flat-square&logo=githubsponsors&label=Sponsors"></a>
-</p>
+## Project Status
 
-<p align="center">
-  <a href="https://mixdog.ai/"><b>Website</b></a> ·
-  <a href="benchmarks/terminal-bench-2.1/"><b>Benchmarks</b></a> ·
-  <a href="#documentation"><b>Docs</b></a>
-</p>
+Coy forked from Mixdog on 2026-12-20. So far only the design exists: the stack was chosen and recorded in [#1](https://github.com/115dkk/Coy/pull/1).
 
-## Highlights
+Planned work areas:
 
-- [63% fewer tokens](#benchmarks) than Codex CLI on the same model, at the
-  same success rate.
-- [**Auto reasoning effort**](docs/auto-reasoning-effort.md) — each message
-  and tool step gets the effort it needs, judged in about 0.1 s by a 150 MB
-  model that runs locally on the CPU. On by default.
-- Use the **Claude, ChatGPT, Grok, or Muse Code** subscription you already have, API
-  keys, or local models on your own GPU.
-- Mix models by role and scale from **Solo to Swarm** — a strong model leads
-  while cheaper ones search, edit, and review in parallel. Switch the workflow
-  or mode mid-conversation, and set fallback models for usage limits.
-- **Bots and rooms** — your own bots with their own models, tools, and
-  permissions, group rooms where they talk together, and a representative bot
-  that sits above the composer on your desktop.
-- A full workspace: editor, terminals, Git and GitHub, code graph, and
-  language servers, with themes and photo skins.
-- Keeps working on its own with **Goals, schedules, and webhooks** — and
-  continues from your phone, end-to-end encrypted.
-- Goes beyond code with **browser and desktop control**, Office and PDF
-  documents, and image and video generation.
-- Runs on Windows, macOS, and Linux. No config files.
+1. Native GUI ([ADR 0001](docs/adr/0001-desktop-on-gpui-phone-on-compose.md)). The Electron desktop app is replaced with a Rust app on GPUI and GPUI Kit. Two experiments come first: whether Korean (Hangul) input composes correctly on Windows and Linux, and whether pages rendered by the browser engine can be shown at 30 frames per second. If either fails, the fallback is Qt 6 QML.
+2. Browser engine ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). No WebKit or Blink. The browser pane, Browser Use and web page rendering move to Servo in a separate process. Sites Servo cannot handle yet go to the user's own Firefox, driven over WebDriver BiDi.
+3. Remote control ([ADR 0003](docs/adr/0003-direct-remote-connections-without-a-developer-relay.md)). The phone connects to the PC directly: on the same network, through a router port the app opens or the user forwards, or through a fixed address. Mixdog's relay server goes away, and so does support for iOS and macOS.
+4. Harness profiles ([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)). Each model gets its own prompt, tool set, timeouts and context handling, chosen by measuring on Terminal-Bench.
+5. A separate identity ([ADR 0007](docs/adr/0007-coy-coexists-with-mixdog.md)). Coy gets its own names, data folder and update source, so it installs beside Mixdog without touching it.
+
+## Features
+
+None yet. Coy's own features start with the work areas above.
 
 ## Installation
 
-Download the desktop app:
-
-| Platform                | Download                                                                                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Windows (x64)           | [`mixdog-desktop-win-x64.exe`](https://github.com/tribgames/mixdog/releases/latest/download/mixdog-desktop-win-x64.exe)                     |
-| macOS (Apple Silicon)   | [`mixdog-desktop-mac-arm64.dmg`](https://github.com/tribgames/mixdog/releases/latest/download/mixdog-desktop-mac-arm64.dmg)                 |
-| macOS (Intel)           | [`mixdog-desktop-mac-x64.dmg`](https://github.com/tribgames/mixdog/releases/latest/download/mixdog-desktop-mac-x64.dmg)                     |
-| Linux (x64, AppImage)   | [`mixdog-desktop-linux-x86_64.AppImage`](https://github.com/tribgames/mixdog/releases/latest/download/mixdog-desktop-linux-x86_64.AppImage) |
-| Linux (x64, .deb)       | [`mixdog-desktop-linux-amd64.deb`](https://github.com/tribgames/mixdog/releases/latest/download/mixdog-desktop-linux-amd64.deb)             |
-| Linux (ARM64, AppImage) | [`mixdog-desktop-linux-arm64.AppImage`](https://github.com/tribgames/mixdog/releases/latest/download/mixdog-desktop-linux-arm64.AppImage)   |
-| Linux (ARM64, .deb)     | [`mixdog-desktop-linux-arm64.deb`](https://github.com/tribgames/mixdog/releases/latest/download/mixdog-desktop-linux-arm64.deb)             |
-
-Then sign in with a ChatGPT, Claude, Grok, or Muse Code account, or paste an API key. A
-five-step tutorial walks you through the rest.
-
-> [!NOTE]
-> The Windows installer and app are code-signed, and the Mac app is signed and
-> notarized. If SmartScreen still appears, choose **More info → Run anyway**.
-
-<details>
-<summary>Supported providers</summary>
-
-- Anthropic API keys and Claude account OAuth
-- OpenAI API keys and ChatGPT/Codex account OAuth
-- Google Gemini API keys
-- xAI API keys and Grok account OAuth
-- Muse Code (Meta) account OAuth
-- OpenRouter, DeepSeek, and OpenCode Go
-- Built-in **Local Provider** — download and run models in the app
-  (Windows x64 with an NVIDIA GPU)
-
-Cursor, Antigravity (Gemini), and MiMo OAuth are off by default under
-**Settings → Developer**; using them through OAuth risks account restrictions.
-
-</details>
-
-<details>
-<summary>Headless <code>mixdogd exec</code></summary>
-
-`mixdogd exec` runs one non-interactive, single-model session without personal
-memory, prior sessions, skills, MCP servers, or plugins:
-
-```bash
-mixdogd exec --provider openai-oauth --model gpt-5.6-sol --effort xhigh "fix the failing test"
-```
-
-Web search is off by default (`--web-search` enables it). This does not block
-shell networking — headless exec is not an offline sandbox. Run
-`mixdogd exec --help` for the full reference.
-
-</details>
-
-## Benchmarks
-
-<p align="center">
-  <picture>
-    <source
-      media="(prefers-color-scheme: dark)"
-      srcset="https://raw.githubusercontent.com/tribgames/mixdog/main/design/promo/tb21-sol-vs-codex-dark.svg"
-    >
-    <source
-      media="(prefers-color-scheme: light)"
-      srcset="https://raw.githubusercontent.com/tribgames/mixdog/main/design/promo/tb21-sol-vs-codex-light.svg"
-    >
-    <img
-      alt="Bar chart: Mixdog vs Codex CLI on Terminal-Bench 2.1"
-      src="https://raw.githubusercontent.com/tribgames/mixdog/main/design/promo/tb21-sol-vs-codex-light.svg"
-    >
-  </picture>
-</p>
-
-<p align="center">
-  <i>All 89 Terminal-Bench 2.1 tasks × 5 trials on GPT-5.6 Sol xhigh, scored by the official Harbor verifier.</i>
-</p>
-
-Mixdog used fewer tokens on 87 of 89 tasks. With Claude Opus 5, it solved 2
-more tasks than Claude Code at 19% lower cost. Every verdict, log, and script
-is published in [`benchmarks/terminal-bench-2.1/`](benchmarks/terminal-bench-2.1/),
-and [Context efficiency](docs/context-efficiency.md) explains where the
-savings come from.
-
-<details>
-<summary><b>Benchmark history</b></summary>
-
-Newest first. Each run links to its details, records, and caveats.
-
-| Run                                                                        | Model · trials            | vs          | Score           | Cost     | Final context             | Time / trial |
-| -------------------------------------------------------------------------- | ------------------------- | ----------- | --------------- | -------- | ------------------------- | ------------ |
-| [2026-10-15](benchmarks/terminal-bench-2.1/#bench-log)                     | GPT-6.1 Sol xhigh · `k=1` | Codex CLI   | 77 vs 78 /89    | **−55%** | **−68%** (10.8K vs 33.6K) | 344s vs 380s |
-| [2026-08-25](benchmarks/terminal-bench-2.1/#gpt-56-sol-xhigh-vs-codex-cli) | GPT-5.6 Sol xhigh · `k=5` | Codex CLI   | 385 vs 383 /445 | **−39%** | **−46%** (18.5K vs 34.3K) | 415s vs 437s |
-| [2026-08-25](benchmarks/terminal-bench-2.1/#claude-opus-5-vs-claude-code)  | Claude Opus 5 · `k=1`     | Claude Code | 79 vs 77 /89    | **−19%** | **−28%** (27.6K vs 38.2K) | 610s vs 708s |
-
-The 2026-10-15 run is the first full run with the
-[effort judge](docs/auto-reasoning-effort.md) active on OpenAI routes, with web
-search on for both sides. It is a single pass, so the `k=5` chart above stays
-the reference.
-
-</details>
+There is nothing to install yet. Releases will appear on the [Releases page](https://github.com/115dkk/Coy/releases) once the rebuild produces something usable. Until then, if you want a working coding agent, use [Mixdog](https://github.com/tribgames/mixdog) itself.
 
 ## Documentation
 
-- [Context efficiency](docs/context-efficiency.md)
-- [Auto reasoning effort](docs/auto-reasoning-effort.md)
-- [Benchmarks](benchmarks/terminal-bench-2.1/)
-- [Code Tidy](docs/code-tidy.md)
-- [Git & GitHub](docs/git-github-integration.md)
-- [SSH servers](docs/ssh-remote.md) (Korean, with an English summary)
-- [Language servers](docs/language-servers.md)
-- [Development, configuration, and testing](docs/development.md)
+- [docs/adr/](docs/adr/): one file per decision.
+- [CONTEXT.md](CONTEXT.md): the words the design and the code use.
+- [docs/research/](docs/research/): the research the decisions rest on, with sources.
 
-## Feedback
+The rest of [docs/](docs/) is Mixdog's documentation of the code as it is today.
 
-Found a bug or missing a feature?
-[Open an issue](https://github.com/tribgames/mixdog/issues). If Mixdog saves
-you tokens, a star helps others find it.
+## Building
 
-## Sponsor
+For now the tree builds the way Mixdog does, with Node.js 22.19 or newer (or 24) and Rust 1.99.1, which `rust-toolchain.toml` pins. See [docs/development.md](docs/development.md). This changes as the rebuild lands.
 
-Mixdog is free and open source. Sponsorship pays for development time and the
-model tokens used for testing:
-[github.com/sponsors/JYP8877](https://github.com/sponsors/JYP8877).
+## Tests
 
-### Supporters
+Mixdog's test suites still apply: `npm test`, `npm test --prefix apps/desktop`, and the Rust tests of the workspace under `native/core`. See [docs/testing.md](docs/testing.md).
 
-Your name here — [become a sponsor](https://github.com/sponsors/JYP8877).
+## Contributing
+
+Contributions are paused while Coy is rebuilt from the ground up; see [CONTRIBUTING.md](CONTRIBUTING.md). Report security vulnerabilities privately as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 
-Mixdog is licensed under [Apache-2.0](LICENSE). Third-party components retain
-their respective licenses; see [NOTICE.md](NOTICE.md).
+Coy is licensed under the Apache License 2.0 ([LICENSE](LICENSE)), as Mixdog is. Mixdog's notices are kept in [NOTICE.md](NOTICE.md) and [LICENSES/](LICENSES/). Coy plans to move to GPL-3.0-or-later in the commit that first brings in code from Zed ([ADR 0005](docs/adr/0005-gpl-switch-when-zed-code-lands.md)).
+
+Mixdog is the name of tribgames' project. Coy is a separate project and is not affiliated with or endorsed by tribgames.
+
+## Origin
+
+Coy builds on the code that tribgames and the Mixdog contributors published under the Apache License 2.0.
+
+## Sponsoring
+
+Development can be supported through [GitHub Sponsors](https://github.com/sponsors/115dkk). The money goes to:
+
+- AI subscriptions
+- The hardware keys AI companies keep asking for
+- The developer's mortgage
