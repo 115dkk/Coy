@@ -737,7 +737,7 @@ mod tests {
         }
 
         fn settings(&self) -> PolicySettings {
-            PolicySettings { allow_all_actions: self.allow_all.load(Ordering::SeqCst) }
+            PolicySettings { allow_all_actions: self.allow_all.load(Ordering::SeqCst), ..Default::default() }
         }
 
         fn session_grants(&self, thread: &ThreadId) -> SessionGrants {

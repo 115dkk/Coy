@@ -34,6 +34,7 @@
 
 pub mod agent_routes;
 mod agent_store;
+pub mod auto_mode;
 mod canonical;
 mod desktop_separation;
 mod guard;

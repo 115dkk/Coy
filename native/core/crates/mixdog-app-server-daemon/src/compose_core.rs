@@ -41,6 +41,17 @@ pub fn build_policy(tokens: &LaneTokens, data_dir: &Path) -> PolicyParts {
     PolicyParts { policy: Arc::new(ToolPolicy::new(grants.clone(), connectors.clone())), connectors, grants, connector_policy }
 }
 
+/// Finish the shared policy once the same live route services as Explore are available.
+pub fn with_auto_mode(
+    policy: ToolPolicy,
+    config: mixdog_core_run::run_host::hop_host::ConfigSnapshot,
+    providers: Arc<dyn mixdog_core_ports::ports::route_facts::RouteFacts>,
+    directory: Arc<mixdog_core::run_host::compose_parts::LateDirectory>,
+) -> Arc<ToolPolicy> {
+    let judge = mixdog_core::run_host::auto_mode_judge::AutoModeJudge::new(config, providers);
+    Arc::new(policy.with_judge(Arc::new(judge)).with_judge_context(directory))
+}
+
 /// The one MCP hub and the hook bus that dispatches through it. Tool-result artifacts land under
 /// `<data>/tool-results`.
 pub struct McpParts {

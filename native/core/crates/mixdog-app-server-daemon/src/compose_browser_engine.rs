@@ -514,7 +514,7 @@ impl ApprovalContext for BrowserApprovalContext {
     }
 
     fn settings(&self) -> PolicySettings {
-        PolicySettings { allow_all_actions: self.allow_all.allow_all_actions() }
+        PolicySettings { allow_all_actions: self.allow_all.allow_all_actions(), ..Default::default() }
     }
 
     fn session_grants(&self, thread: &ThreadId) -> SessionGrants {

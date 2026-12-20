@@ -4,6 +4,7 @@ pub mod admission;
 pub mod agent_dispatch;
 pub mod agent_home_deps;
 pub mod assemble;
+pub mod auto_mode_judge;
 pub mod dispatch_sessions;
 pub mod factory;
 mod failed_turn_rewind;

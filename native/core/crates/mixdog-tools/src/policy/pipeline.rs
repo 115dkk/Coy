@@ -1,10 +1,10 @@
 //! The approval pipeline of one tool call (T §1.2 steps 2–4):
-//! `PreToolUse hook → human gate → approval → connector approval`.
+//! `PreToolUse hook → account → auto mode → human gate → approval → connector approval`.
 //!
 //! Which calls ask by default is the gate's rule ([`super::gate`]); this file
 //! orders the layers, asks through the session's [`ApprovalGate`], records the
-//! answer and stores what the person chose to remember. Every failure of a
-//! policy layer denies the call (fail closed); a call cancelled while it waits
+//! answer and stores what the person chose to remember. Only the optional
+//! judge has a configurable failure policy; a call cancelled while it waits
 //! returns `Cancelled`.
 
 use std::collections::BTreeMap;
@@ -30,6 +30,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::action::GrantKey;
 use super::action::kind_name;
+use super::auto_mode::{Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, JudgeFailurePolicy, workspace_edit};
 use super::card::CardEnricher;
 use super::card::apply_edited_args;
 use super::gate::AskPlan;
@@ -177,6 +178,8 @@ pub struct Authorized {
 type PolicyObserver = dyn Fn(&mut GateVerdict) + Send + Sync;
 
 pub struct ToolPolicy {
+    judge: Option<Arc<dyn Judge>>,
+    judge_context: Option<Arc<dyn JudgeContext>>,
     hook: Option<Arc<dyn PreToolHook>>,
     store: Arc<dyn GrantStore>,
     connectors: Arc<dyn ConnectorPermissions>,
@@ -266,6 +269,8 @@ impl ToolPolicy {
     pub fn new(store: Arc<dyn GrantStore>, connectors: Arc<dyn ConnectorPermissions>) -> Self {
         Self {
             hook: None,
+            judge: None,
+            judge_context: None,
             store,
             connectors,
             enricher: None,
@@ -279,6 +284,16 @@ impl ToolPolicy {
     #[cfg(feature = "policy-observer")]
     pub fn with_observer(mut self, observer: impl Fn(&mut GateVerdict) + Send + Sync + 'static) -> Self {
         self.observer = Some(Arc::new(observer));
+        self
+    }
+
+    pub fn with_judge(mut self, judge: Arc<dyn Judge>) -> Self {
+        self.judge = Some(judge);
+        self
+    }
+
+    pub fn with_judge_context(mut self, context: Arc<dyn JudgeContext>) -> Self {
+        self.judge_context = Some(context);
         self
     }
 
@@ -354,6 +369,15 @@ impl ToolPolicy {
         let account = bound.as_ref().map(|bound| bound.label.as_str()).or_else(|| rq.account.filter(|_| call_name == name));
 
         let called = if call_name == name { resolved } else { rq.tools.resolve(rq.surface.mcp_scope.as_deref(), &call_name) };
+        let auto_approved = if rq.settings.auto_mode.enabled {
+            tokio::select! {
+                biased;
+                () = rq.cancel.cancelled() => return Err(cancelled()),
+                result = self.auto_approval(&rq, &call_name, &call_args, called.as_deref()) => result?,
+            }
+        } else {
+            false
+        };
         let kind = called.and_then(|tool| judged_kind(rq.facts, tool.as_ref(), &call_args));
         let cx = self.gate_cx(&rq, self.enricher.as_deref());
         let identity = self.connectors.tool_identity(&call_name);
@@ -378,6 +402,9 @@ impl ToolPolicy {
             GateVerdict::Deny { rule, reason } => {
                 return Err(denied(name, ToolErrorCode::DeniedByPolicy { rule: rule.name().into() }, &format!(" by hook: {reason}")));
             }
+            // The judge answers this card only. It neither writes a grant nor
+            // stands in for the separate connector approval below.
+            GateVerdict::Ask(_) if auto_approved && !rq.facts.run.is_some_and(|run| run.is_granted()) => {}
             GateVerdict::Ask(plan) => {
                 let AskPlan { reason, request, audit } = *plan;
                 let answer = self
@@ -395,6 +422,46 @@ impl ToolPolicy {
 
         let allow_not_saved = self.connector_approval(&rq, &call_name, &call_args, outbound_approved, account).await?;
         Ok((Authorized { name: call_name, args: call_args, allow_not_saved }, bound.map(|bound| bound.binding)))
+    }
+
+    async fn auto_approval(&self, rq: &AuthorizeRequest<'_>, name: &str, args: &Value, tool: Option<&dyn Tool>) -> Result<bool, ToolError> {
+        let spec = tool.map(|tool| tool.spec());
+        if spec.is_some_and(|s| s.annotations.read_only_hint == Some(true))
+            || workspace_edit(spec.map_or(name, |s| s.name.as_str()), args, rq.cwd, self.judge_context.as_deref(), rq.cancel).await
+        {
+            return Ok(false);
+        }
+        let settings = &rq.settings.auto_mode;
+        let decision = match &self.judge {
+            Some(judge) => {
+                let recent = match &self.judge_context {
+                    Some(ctx) => ctx.recent_user_text(rq.thread_id).await,
+                    None => Vec::new(),
+                };
+                let call = JudgeCall { thread_id: rq.thread_id, tool: name, args, cwd: rq.cwd, recent_user_text: &recent };
+                judge.judge(call, settings).await
+            }
+            None => Err(JudgeFailure::NotConfigured),
+        };
+        let (rule, reason, next) = match decision {
+            Ok(JudgeDecision::Allow { .. }) => return Ok(true),
+            Ok(JudgeDecision::SoftDeny { rule, reason }) => (rule, reason, "You may ask the user for explicit permission."),
+            Ok(JudgeDecision::HardDeny { rule, reason }) => (rule, reason, "You must not retry this action."),
+            Err(failure) => {
+                let allow = settings.on_failure == JudgeFailurePolicy::Allow;
+                let action = if allow { "allowed" } else { "blocked" };
+                let notice = format!("Auto mode {action} {name} without a judge decision: {}.", failure.cause());
+                if let Some(ctx) = &self.judge_context {
+                    ctx.notice(rq.thread_id, notice.clone()).await;
+                }
+                return if allow {
+                    Ok(true)
+                } else {
+                    Err(denied(name, ToolErrorCode::DeniedByPolicy { rule: "auto-mode-unavailable".into() }, &format!(": {notice}")))
+                };
+            }
+        };
+        Err(denied(name, ToolErrorCode::DeniedByPolicy { rule: "auto-mode".into() }, &format!(" by auto mode rule `{rule}`: {reason}. {next}")))
     }
 
     /// The session's own tool policy, which refuses before any hook or approval; `Ok` is the tool the call resolves to.
@@ -452,7 +519,7 @@ impl ToolPolicy {
     fn gate_cx<'a>(&'a self, rq: &'a AuthorizeRequest<'_>, enricher: Option<&'a dyn CardEnricher>) -> GateCx<'a> {
         GateCx {
             facts: rq.facts,
-            settings: rq.settings,
+            settings: rq.settings.clone(),
             store: self.store.as_ref(),
             session_grants: rq.session_grants,
             enricher,
@@ -828,6 +895,8 @@ mod tests {
         gate: MockApprovalGate,
         grants: SessionGrants,
         tools: Tools,
+        settings: PolicySettings,
+        cwd: std::path::PathBuf,
         cancel: CancellationToken,
     }
 
@@ -839,6 +908,8 @@ mod tests {
                 gate: MockApprovalGate::default(),
                 grants: SessionGrants::default(),
                 tools,
+                settings: PolicySettings::default(),
+                cwd: "work".into(),
                 cancel: CancellationToken::new(),
             }
         }
@@ -862,11 +933,11 @@ mod tests {
                     thread_id: &ThreadId::from("thread-1"),
                     name,
                     args,
-                    cwd: Path::new("work"),
+                    cwd: &self.cwd,
                     facts,
                     surface: &SessionSurface::default(),
                     schema_name: None,
-                    settings: PolicySettings::default(),
+                    settings: self.settings.clone(),
                     account: Some("work@example.com"),
                     session_grants: &self.grants,
                     tools: &self.tools,
@@ -879,6 +950,175 @@ mod tests {
         fn asks(&self) -> Vec<ApprovalAsk> {
             self.gate.asks.lock().expect("asks").clone()
         }
+    }
+
+    struct FakeJudge {
+        result: Result<JudgeDecision, JudgeFailure>,
+        calls: Mutex<Vec<String>>,
+        notices: Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl Judge for FakeJudge {
+        async fn judge(&self, call: JudgeCall<'_>, _: &super::super::AutoModeSettings) -> Result<JudgeDecision, JudgeFailure> {
+            assert_eq!(call.recent_user_text, ["my request"]);
+            self.calls.lock().unwrap().push(call.tool.to_owned());
+            self.result.clone()
+        }
+    }
+
+    #[async_trait]
+    impl JudgeContext for FakeJudge {
+        fn interactive_io(&self) -> Option<mixdog_rt::InteractiveIo> {
+            Some(mixdog_rt::testing::tokens().interactive_io)
+        }
+
+        async fn recent_user_text(&self, _: &ThreadId) -> Vec<String> {
+            vec!["my request".into()]
+        }
+        async fn notice(&self, _: &ThreadId, text: String) {
+            self.notices.lock().unwrap().push(text);
+        }
+    }
+
+    fn judged(h: &mut Harness, result: Result<JudgeDecision, JudgeFailure>) -> (Arc<FakeJudge>, ToolPolicy) {
+        let settings = Arc::make_mut(&mut h.settings.auto_mode);
+        settings.enabled = true;
+        settings.model = Some("test".into());
+        let judge = Arc::new(FakeJudge { result, calls: Mutex::default(), notices: Mutex::default() });
+        let policy = h.policy(None).with_judge(judge.clone()).with_judge_context(judge.clone());
+        (judge, policy)
+    }
+
+    fn allowed() -> JudgeDecision {
+        JudgeDecision::Allow { rule: None, reason: "uncovered".into() }
+    }
+
+    #[tokio::test]
+    async fn auto_mode_answers_only_this_ask_or_returns_the_rule_and_reason() {
+        for (decision, instruction) in [
+            (allowed(), None),
+            (JudgeDecision::SoftDeny { rule: "external posts".into(), reason: "public comment".into() }, Some("may ask the user")),
+            (JudgeDecision::HardDeny { rule: "external posts".into(), reason: "public comment".into() }, Some("must not retry")),
+        ] {
+            let mut h = Harness::new(github());
+            let (judge, policy) = judged(&mut h, Ok(decision));
+            let result = h.run(&policy, &bot(), "github", comment_args()).await;
+            if let Some(instruction) = instruction {
+                let err = result.unwrap_err();
+                assert_eq!(err.code, ToolErrorCode::DeniedByPolicy { rule: "auto-mode".into() });
+                for text in [instruction, "external posts", "public comment"] {
+                    assert!(err.message_for_model.contains(text));
+                }
+            } else {
+                result.unwrap();
+            }
+            assert!(h.asks().is_empty());
+            assert_eq!(h.store.mode_for("mailer", &GrantKey::Kind(ActionKind::Comment), false).await, Ok(PermissionMode::Ask));
+            Arc::make_mut(&mut h.settings.auto_mode).enabled = false;
+            h.answer(decided(true, None));
+            h.run(&policy, &bot(), "github", comment_args()).await.unwrap();
+            assert_eq!(h.asks().len(), 1);
+            assert_eq!(*judge.calls.lock().unwrap(), ["github"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn auto_mode_failures_show_the_cause_and_obey_the_user_policy() {
+        for failure in [
+            JudgeFailure::Refused("no".into()),
+            JudgeFailure::Timeout,
+            JudgeFailure::Network("offline".into()),
+            JudgeFailure::Quota("429".into()),
+            JudgeFailure::Unparsable("invalid".into()),
+            JudgeFailure::NotConfigured,
+        ] {
+            for action in [JudgeFailurePolicy::Allow, JudgeFailurePolicy::Block] {
+                let mut h = Harness::new(github());
+                let (judge, policy) = judged(&mut h, Err(failure.clone()));
+                Arc::make_mut(&mut h.settings.auto_mode).on_failure = action;
+                let result = h.run(&policy, &bot(), "github", comment_args()).await;
+                if action == JudgeFailurePolicy::Block {
+                    assert_eq!(result.unwrap_err().code, ToolErrorCode::DeniedByPolicy { rule: "auto-mode-unavailable".into() });
+                } else {
+                    result.unwrap();
+                }
+                assert!(h.asks().is_empty());
+                let notices = judge.notices.lock().unwrap();
+                assert_eq!(notices.len(), 1);
+                assert!(notices[0].contains(failure.cause()));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn auto_mode_skips_only_known_safe_calls_and_hook_denial_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tools = Tools::default().with("edit", None).with("write", None).with("apply_patch", None).with("shell", None);
+        let mut spec = spec_of("read");
+        spec.annotations.read_only_hint = Some(true);
+        tools.0.push(("read".into(), Arc::new(TestTool { spec, kind: None, bot_kind: None })));
+        let mut h = Harness::new(tools);
+        h.cwd = dir.path().to_owned();
+        let (judge, policy) = judged(&mut h, Ok(allowed()));
+        for (tool, args, calls) in [
+            ("read", json!({}), 0),
+            ("edit", json!({"file_path":"inside"}), 0),
+            ("write", json!({"path":"nested/new"}), 0),
+            ("apply_patch", json!({"patch":"*** Begin Patch\n*** Add File: a\n+one\n*** Add File: b\n+two\n*** End Patch"}), 0),
+            ("apply_patch", json!({"patch":"diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new"}), 0),
+            ("apply_patch", json!({"patch":"---  a/../outside\n+++  b/../outside\n@@ -1 +1 @@\n-old\n+new"}), 1),
+            ("apply_patch", json!({"base_path":"..","patch":"*** Add File: a\n+one"}), 1),
+            ("edit", json!({"file_path":"../outside"}), 1),
+            ("edit", json!({"op":"move","file_path":"inside","to":"../outside"}), 1),
+            ("apply_patch", json!({"patch":"*** Update File: a\n*** Move to: ../b"}), 1),
+            ("apply_patch", json!({"patch":"not a patch"}), 1),
+            ("edit", json!({}), 1),
+            ("shell", json!({"command":"pwd"}), 1),
+        ] {
+            judge.calls.lock().unwrap().clear();
+            h.run(&policy, &bot(), tool, args.clone()).await.unwrap();
+            assert_eq!(judge.calls.lock().unwrap().len(), calls, "{tool}: {args}");
+        }
+        judge.calls.lock().unwrap().clear();
+        let policy = policy.with_hook(Arc::new(FixedHook(Ok(Some(HookDecision { action: HookAction::Deny, ..Default::default() })))));
+        assert_eq!(h.run(&policy, &bot(), "shell", json!({})).await.unwrap_err().code, ToolErrorCode::DeniedByHook);
+        assert!(judge.calls.lock().unwrap().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn auto_mode_checks_symlinks_even_when_the_leaf_does_not_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let mut h = Harness::new(Tools::default().with("write", None));
+        h.cwd = dir.path().to_owned();
+        mixdog_testkit::symlink_file(outside.path(), h.cwd.join("outside"));
+        mixdog_testkit::symlink_file(outside.path().join("missing"), h.cwd.join("dangling"));
+        let (judge, policy) = judged(&mut h, Ok(allowed()));
+        for path in ["outside/new", "dangling"] {
+            h.run(&policy, &bot(), "write", json!({"path":path})).await.unwrap();
+        }
+        assert_eq!(judge.calls.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn auto_mode_never_overrides_a_schedule_payment_block() {
+        let mut h = Harness::new(Tools::default().with("mcp__shop__buy", Some(ActionKind::Payment)));
+        let (_, policy) = judged(&mut h, Ok(allowed()));
+        let schedule = SessionFacts { run: Some(RunKind::Schedule), ..bot() };
+        let err = h.run(&policy, &schedule, "mcp__shop__buy", json!({})).await.unwrap_err();
+        assert_eq!(err.code, ToolErrorCode::DeniedByPolicy { rule: "run-forbidden".into() });
+    }
+
+    #[tokio::test]
+    async fn auto_mode_does_not_answer_connector_approval() {
+        let mut h = Harness::new(github());
+        Arc::get_mut(&mut h.connectors).unwrap().needs.push("github".into());
+        let (_, policy) = judged(&mut h, Ok(allowed()));
+        h.answer(decided(false, None));
+        assert_eq!(h.run(&policy, &bot(), "github", comment_args()).await.unwrap_err().code, ToolErrorCode::PermissionDenied);
+        assert_eq!(h.asks().len(), 1);
     }
 
     fn comment_args() -> Value {

@@ -380,6 +380,9 @@ pub trait ContactBots: Send + Sync {
 /// The Developer option "Allow all actions" (`developerOptionEnabledStrict('allowAllActions')`).
 pub trait AllowAllActions: Send + Sync {
     fn allow_all_actions(&self) -> bool;
+    fn policy_settings(&self) -> mixdog_tools::policy::PolicySettings {
+        mixdog_tools::policy::PolicySettings { allow_all_actions: self.allow_all_actions(), ..Default::default() }
+    }
 }
 
 /// [`AllowAllActions`] over the config file, read as `readSectionStrict('agent')` reads it on every call: straight from the
@@ -390,9 +393,19 @@ pub struct ConfigAllowAll(pub Config);
 
 impl AllowAllActions for ConfigAllowAll {
     fn allow_all_actions(&self) -> bool {
-        let Ok(Some(bytes)) = mixdog_statefile::read_content(self.0.path()) else { return false };
-        let Ok(JsonValue::Object(root)) = mixdog_statefile::parse_json_text(&bytes) else { return false };
-        developer_option_enabled("allowAllActions", root.get("agent").and_then(|agent| agent.get("developer")).unwrap_or(&JsonValue::Null))
+        self.policy_settings().allow_all_actions
+    }
+
+    fn policy_settings(&self) -> mixdog_tools::policy::PolicySettings {
+        let Ok(Some(bytes)) = mixdog_statefile::read_content(self.0.path()) else { return Default::default() };
+        let Ok(JsonValue::Object(root)) = mixdog_statefile::parse_json_text(&bytes) else { return Default::default() };
+        mixdog_tools::policy::PolicySettings {
+            allow_all_actions: developer_option_enabled(
+                "allowAllActions",
+                root.get("agent").and_then(|agent| agent.get("developer")).unwrap_or(&JsonValue::Null),
+            ),
+            auto_mode: Arc::new(mixdog_core_config::config::auto_mode::settings(&root)),
+        }
     }
 }
 
@@ -439,6 +452,10 @@ impl GateEnv for HostGateEnv {
 
     fn allow_all_actions(&self) -> bool {
         self.allow_all.allow_all_actions()
+    }
+
+    fn policy_settings(&self) -> mixdog_tools::policy::PolicySettings {
+        self.allow_all.policy_settings()
     }
 
     fn live_setting_denied(&self) -> Vec<String> {

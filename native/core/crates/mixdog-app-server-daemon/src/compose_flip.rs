@@ -2055,11 +2055,9 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         let source: mixdog_mcp::pre_tool::CommonSource = Arc::new(move |thread: &mixdog_protocol::ThreadId| common(thread.as_str()));
         // `describeEmails` (human-gate/gate.mjs): a mail or trash card of the Gmail connector names the account and the messages, asked of the connector's server.
         let enricher = Arc::new(mixdog_mcp::policy::GmailCardEnricher::new(hub.clone()));
-        Arc::new(
-            mixdog_tools::policy::ToolPolicy::new(grants.clone(), connectors.clone())
-                .with_hook(Arc::new(mixdog_mcp::pre_tool::BusPreToolHook::new(hook_bus.clone(), source)))
-                .with_enricher(enricher),
-        )
+        mixdog_tools::policy::ToolPolicy::new(grants.clone(), connectors.clone())
+            .with_hook(Arc::new(mixdog_mcp::pre_tool::BusPreToolHook::new(hook_bus.clone(), source)))
+            .with_enricher(enricher)
     };
     // The heartbeat state file: the user-activity probe and the `session` tool's suggestions share the one store.
     let heartbeat_store = mixdog_services::bots::beat::HeartbeatStore::new(mixdog_services::bots::state_json::StateJson::new(
@@ -3581,6 +3579,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let contacts = Arc::new(mixdog_core_agents::agents::ContactIds::new(mcp.agents.clone()));
     let thread_state = Arc::new(LateThreads(late.clone()));
     let late_requests = Arc::new(crate::late_session::LateRequests::default());
+    let policy = crate::compose_core::with_auto_mode(policy, config_snapshot.clone(), provider_facts.clone(), late.clone());
     let (dispatch_policy, dispatch_connectors) = (policy.clone(), connectors.clone()); // both move into the turn path parts
     // The project registry is the `projects` rows of the core state, the one the workspace's `project/*` methods write: the code-graph trust and the `session` tool's
     // project listing read it too. A profile that came from Node brings its `projects.json` into the rows once, here, before anything reads them.
