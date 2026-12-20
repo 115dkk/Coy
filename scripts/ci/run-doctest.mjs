@@ -2,7 +2,7 @@
 // Runs `cargo test --doc` for one package and leaves the receipt of the invocation (scripts/ci/receipt.mjs): nextest does not run
 // doctests, so this is their runner. libtest prints one `test <name> ... ok|FAILED|ignored` line per doctest on stdout; each is a
 // record of the package's lib target, identified `['rust', <manifest>, 'doctest', <lib name>, <name>]`. Output and exit status are
-// cargo's; a run that reported no doctest leaves no record, which the reconciliation reports as a target that ran no case.
+// cargo's; a run that reported no doctest leaves no record.
 //
 //   MIXDOG_RECEIPT=<file> node scripts/ci/run-doctest.mjs -p <package> [more cargo test args]
 import { spawn, spawnSync } from 'node:child_process';

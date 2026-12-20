@@ -12,7 +12,6 @@ use std::collections::HashSet;
 use super::dispatch::IdleOutcome;
 
 /// `IDLE_RELEASE_MS`: how long an idle agent waits before its runtime is parked.
-/// Also read by `apps/desktop/scripts/dev-isolated.mjs` as the idle backstop for isolated capture instances.
 pub const IDLE_RELEASE_MS: f64 = 600_000.0;
 
 #[derive(Default)]

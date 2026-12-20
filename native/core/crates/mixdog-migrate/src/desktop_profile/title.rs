@@ -1,5 +1,5 @@
 //! The desktop's session-title read model: `generatedSessionTitle` and
-//! `normalizeSessionTitle` (`apps/desktop/src/shared/session-title.mjs`) with the
+//! `normalizeSessionTitle` (`shared/session-title.mjs`) with the
 //! injected-block stripping they call (`src/runtime/shared/injected-display-text.mjs`).
 //! Stored titles pass through the same functions on every desktop read, so the migrated
 //! title is what the desktop shows today.

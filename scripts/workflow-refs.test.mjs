@@ -5,20 +5,19 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 // What a workflow runs must exist on the branch: every script, manifest and action it names by a repository path, and
-// every npm script it runs. Build outputs (apps/desktop/dist, .runtime, native/*/target) and the mobile workflows, whose
-// paths are relative to apps/mobile, are not repository files and are left out.
+// every npm script it runs. Build outputs and prose in action descriptions are not executable references.
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => readFileSync(join(ROOT, file), 'utf8');
 const scriptsOf = (dir) => Object.keys(JSON.parse(read(`${dir}package.json`)).scripts ?? {});
 const NPM_SCRIPTS = {
   '': scriptsOf(''),
-  'apps/desktop': scriptsOf('apps/desktop/'),
-  'apps/relay': scriptsOf('apps/relay/'),
+  'packages/protocol-client': scriptsOf('packages/protocol-client/'),
+  'apps/mixdogd-npm': scriptsOf('apps/mixdogd-npm/'),
 };
 
 function workflowFiles() {
   const files = readdirSync(join(ROOT, '.github/workflows'))
-    .filter((name) => name.endsWith('.yml') && !name.startsWith('mobile-'))
+    .filter((name) => name.endsWith('.yml'))
     .map((name) => `.github/workflows/${name}`);
   for (const action of readdirSync(join(ROOT, '.github/actions'))) files.push(`.github/actions/${action}/action.yml`);
   return files;
@@ -56,23 +55,25 @@ function missingPathReferences(
   return missing;
 }
 
-test('every repository path a workflow names exists', () => {
+test('every repository path a workflow uses exists', () => {
   const missing = [];
   for (const file of workflowFiles()) {
-    read(file)
-      .split('\n')
-      .forEach((line, index) => {
-        for (const path of missingPathReferences(line)) {
-          missing.push(`${file}:${index + 1} ${path}`);
-        }
-      });
+    const lines = read(file).split('\n');
+    const start = file.startsWith('.github/actions/') ? lines.findIndex((line) => /^runs:/.test(line)) : 0;
+    assert.ok(start >= 0, `${file} has no runs section`);
+    lines.forEach((line, index) => {
+      if (index < start) return;
+      for (const path of missingPathReferences(line)) {
+        missing.push(`${file}:${index + 1} ${path}`);
+      }
+    });
   }
   assert.deepEqual(missing, []);
 });
 
-test('one missing desktop test file fails validation even if the other selector resolves', () => {
-  const line = 'npm test --prefix apps/desktop -- scripts/first.test.mjs src/main/second.test.mjs src/renderer/';
-  const paths = ['apps/desktop/scripts/first.test.mjs', 'apps/desktop/src/main/second.test.mjs'];
+test('one missing package test file fails validation even if the other selector resolves', () => {
+  const line = 'npm test --prefix apps/sample -- scripts/first.test.mjs src/main/second.test.mjs src/renderer/';
+  const paths = ['apps/sample/scripts/first.test.mjs', 'apps/sample/src/main/second.test.mjs'];
   for (const path of paths) {
     assert.deepEqual(
       missingPathReferences(line, { isFile: (candidate) => candidate === path }),
@@ -91,8 +92,7 @@ test('every npm script a workflow runs exists in the package it runs it in', () 
           const name = match[2] ?? match[3];
           const prefix = (match[1] ?? match[4] ?? '').replace(/^["']|["']$/g, '').replace(/\/$/, '');
           if (prefix && !(prefix in NPM_SCRIPTS)) continue;
-          // `working-directory:` is not part of the line: a name that exists in the root or the desktop package passes.
-          const known = prefix ? NPM_SCRIPTS[prefix] : [...NPM_SCRIPTS[''], ...NPM_SCRIPTS['apps/desktop']];
+          const known = prefix ? NPM_SCRIPTS[prefix] : Object.values(NPM_SCRIPTS).flat();
           if (!known.includes(name))
             missing.push(`${file}:${index + 1} npm run ${name}${prefix ? ` --prefix ${prefix}` : ''}`);
         }

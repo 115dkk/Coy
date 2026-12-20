@@ -82,7 +82,7 @@ function sample(cwd) {
           { functionName: 'idle', isBlockCoverage: true, ranges: [range(IDLE_SOURCE, IDLE, 0)] },
         ]),
         // Excluded, each for its own recorded reason.
-        scriptEntry(url('apps/desktop/src/main.ts'), [
+        scriptEntry(url('apps/sample/src/main.ts'), [
           { functionName: 'bootstrap', isBlockCoverage: true, ranges: [{ startOffset: 0, endOffset: 40, count: 1 }] },
         ]),
         scriptEntry(url('src/nested/generated.mjs'), [
@@ -160,7 +160,7 @@ test('folding records excluded paths with their reason and drops the rest silent
   const cwd = await fixture(t);
   const artifact = await foldCoverage(sample(cwd), { root: cwd });
   assert.deepEqual(artifact.excluded, [
-    { path: 'apps/desktop/src/main.ts', reason: 'transpiled-by-tsx' },
+    { path: 'apps/sample/src/main.ts', reason: 'transpiled-by-tsx' },
     { path: 'src/nested/generated.mjs', reason: 'offsets-beyond-source' },
   ]);
   assert.deepEqual(artifact.exclusionReasons, EXCLUSION_REASONS);
@@ -255,8 +255,8 @@ test('the query answers an unknown file and an excluded file with their own stat
     generatedAt: artifact.generatedAt,
     changedSinceCollection: false,
   });
-  assert.deepEqual(await ask('apps/desktop/src/main.ts', 2), {
-    path: 'apps/desktop/src/main.ts',
+  assert.deepEqual(await ask('apps/sample/src/main.ts', 2), {
+    path: 'apps/sample/src/main.ts',
     line: 2,
     status: 'excluded',
     reason: 'transpiled-by-tsx',
@@ -385,8 +385,8 @@ test('answers are one line each and name the function they came from', async (t)
     `NO COVERAGE src/nested/absent.mjs:1 — the run collected ${artifact.generatedAt} recorded no coverage for this file; if a test was added since, re-run \`node scripts/test.mjs --coverage\``
   );
   assert.match(
-    await answer('apps/desktop/src/main.ts', 1),
-    /^EXCLUDED apps\/desktop\/src\/main\.ts:1 — not in the artifact/
+    await answer('apps/sample/src/main.ts', 1),
+    /^EXCLUDED apps\/sample\/src\/main\.ts:1 — not in the artifact/
   );
   for (const [file, line] of [
     ['src/nested/app.mjs', 7],

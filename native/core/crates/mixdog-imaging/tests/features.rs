@@ -968,7 +968,7 @@ fn file_extensions_name_the_codecs_formats_and_browsers_draw_all_but_tiff() {
 /// module; this renders it from the codec's table and fails when the committed file differs.
 #[test]
 fn the_desktop_image_table_is_rendered_from_the_codec() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../apps/desktop/src/shared/image-types.generated.ts");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/image-types.generated.ts");
     let committed = std::fs::read_to_string(path).expect("the generated desktop table").replace("\r\n", "\n");
     assert_eq!(committed, mixdog_imaging::format_table::typescript());
 }

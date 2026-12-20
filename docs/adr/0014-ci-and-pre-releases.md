@@ -1,0 +1,42 @@
+---
+status: accepted (2026-12-20)
+---
+
+# CI runs on hosted Linux and Windows runners, and every release is a pre-release
+
+The upstream CI (27 workflows, about 13,000 lines, with about 21,500 lines of scripts beside them) served Mixdog's release model: an Electron desktop for five targets, an npm package, a relay deployment, iOS TestFlight and Android releases, the upstream author's own runners (PCs and Macs), and signing with the upstream's certificates. Coy has none of that: the desktop moves to GPUI (ADR 0001), the relay goes (ADR 0003), the product is separate from Mixdog (ADR 0007), and the self-hosted runners and secrets were never Coy's. Coy therefore replaces the CI instead of pruning it, keeping the parts that test the kept Rust core and Node sidecar.
+
+## Decisions
+
+1. **Runners:** GitHub-hosted only (`ubuntu-22.04`, `windows-2022`). The repository is public, so hosted minutes cost nothing; wall time is the only cost.
+2. **Systems:** Linux and Windows, the desktop's platforms (ADR 0001). No macOS job.
+3. **The gate, `ci.yml`:**
+   - A pull request runs the lanes its change can affect. The Rust core is tested on Linux for the crates the change touches and the crates that depend on them (`scripts/ci/core-select.mjs`), and linted with clippy on Linux and Windows.
+   - A push to main is the full gate: every lane, every crate, the core tested on Linux and Windows. It also refreshes the dependency caches pull requests restore.
+   - `complete` is the one check a merge needs.
+   - Kept from upstream: crate selection, the nextest archive with test legs, the Postgres profiles, doctests, the root Node lane, and the native tools' lanes (spawn, patch, graph, secure desktop, computer use backend).
+   - Dropped: the coverage reconciliation and source inventory (they proved that a release for five targets had run every leg everywhere; the job graph of `complete` and the reviewed-skip check are enough for one owner), the release-commit proof, the shipped-program job (`core-real`), the Windows dev daemon job, and everything macOS or self-hosted.
+4. **Releases, `release.yml`:** pre-releases only.
+   - A pre-release tag (`vX.Y.Z-pre.N`, a semver pre-release) or a manual run naming one runs the full gate for the tagged commit, builds Linux x64 and Windows x64 on hosted runners, packs one archive per platform with `SHA256SUMS`, and publishes a GitHub pre-release that is never marked latest.
+   - No npm publication, no bot commit to main (the version is stamped in the build checkout only), and no signing yet.
+   - A pull request that touches the workflow or what it runs rehearses the build and the packing and publishes nothing.
+   - Pushing a pre-release tag is a publication, so it is the owner's decision.
+5. **What a pre-release carries for now:** the core's three programs (`mixdogd`, `mixdog`, `mixdog-askpass`) and the Office templates the core reads beside `mixdogd`.
+   - Not an npm package: its name `mixdog` would replace an installed Mixdog (ADR 0007).
+   - The programs never update themselves, because the core's updater treats an install outside `node_modules` as a development install.
+   - The GPUI desktop and the spike programs join the build matrix as they exist.
+6. **Upstream assets:** the Postgres runtime that `core-pg` tests with is the upstream release asset named in `src/runtime/memory/data/runtime-manifest.json`, pinned by SHA-256. Tests keep using it until Coy builds its own runtime as part of the Brand move.
+7. **Dependency audit:** the root npm production dependencies and every `Cargo.lock`, weekly and on lockfile changes. Dependabot covers the root npm manifest, `packages/protocol-client`, the Cargo workspaces and the actions.
+
+## Considered options
+
+- **Prune the upstream gate in place:** its own tests pin its expressions, and its inventory demands evidence from every lane, so each removed lane forces edits through the coverage scripts, and the result would still carry the self-hosted and macOS branches.
+- **Self-hosted runners:** Coy has none. The owner's PCs are for the spikes that need a display, an IME or Windows (ADR 0001).
+- **An npm package now:** blocked by the name collision until the rename.
+
+## Consequences
+
+- A Windows-only failure in a crate's tests shows on main's full gate, not on the pull request, which only lints Windows. A hosted Windows build of every crate takes about 47 minutes.
+- The Electron desktop, the relay and the Capacitor phone are no longer tested and leave the tree in the next change.
+- Signing (Authenticode, and later Android) is decided when there is a desktop app to sign.
+- When the GPUI desktop crates land, they get a lane in `ci.yml` and a row in the build matrix of `release.yml`.

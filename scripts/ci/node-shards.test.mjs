@@ -18,9 +18,3 @@ test('the matrix numbers every shard from one, over the same total', () => {
     ['1/3', '2/3', '3/3']
   );
 });
-
-test('full coverage emits the reviewed single Linux leg even above the PR shard threshold', () => {
-  assert.deepEqual(shardMatrix(shardsFor(FILES_PER_SHARD + 1, { fullCoverage: true })), {
-    include: [{ shard: 1, of: 1 }],
-  });
-});

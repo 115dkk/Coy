@@ -1554,7 +1554,7 @@ pub(crate) fn slow_wait_line(tool: &str, lane: LaneKind, waited: Duration, ran: 
 }
 
 /// Runs one dequeued job. A cancelled job is answered cancelled unrun (RL §7.1). A panicking job, in a program that unwinds
-/// (the relay's `release-relay` profile, the tests), resolves its handle with `JobDropped` and leaves the thread serving the
+/// (such as in tests), resolves its handle with `JobDropped` and leaves the thread serving the
 /// next one; in `mixdogd` (`panic = "abort"`, or [`crate::abort_on_panic`] in a build that unwinds) it ends the process.
 fn run_job(stats: &LaneStats, job: QueuedJob) {
     let waited = job.enqueued_at().elapsed();

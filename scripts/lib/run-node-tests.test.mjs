@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { durationQueues, planBatches, shouldStartBrowserPool } from './run-node-tests.mjs';
+import { durationQueues, planBatches } from './run-node-tests.mjs';
 
 const RUNNER_URL = new URL('./run-node-tests.mjs', import.meta.url).href;
 test('files are partitioned into queues balanced by recorded time', () => {
@@ -65,21 +65,6 @@ test('unweighted --test-shard keeps a single batch so warm and cold shards stay 
     assert.deepEqual(sharded.batches, [files]);
     assert.equal(sharded.overlapped, false);
   }
-});
-
-test('a single-file run does not start the browser pool', () => {
-  assert.equal(shouldStartBrowserPool(['src/foo.slow.test.mjs']), false);
-  assert.equal(shouldStartBrowserPool(['--test-name-pattern=bar', 'src/foo.slow.test.mjs']), false);
-  assert.equal(shouldStartBrowserPool(['--test-name-pattern', 'bar', 'src/foo.slow.test.mjs']), false);
-  assert.equal(
-    shouldStartBrowserPool(['--import', './setup.mjs', '--test-timeout', '5000', 'src/foo.slow.test.mjs']),
-    false
-  );
-  assert.equal(shouldStartBrowserPool(['--', 'src/foo.slow.test.mjs']), false);
-  assert.equal(shouldStartBrowserPool(['src/a.slow.test.mjs', 'src/b.slow.test.mjs']), true);
-  assert.equal(shouldStartBrowserPool(['--test-name-pattern', 'bar', 'src/a.slow.test.mjs', 'src/b.slow.test.mjs']), true);
-  assert.equal(shouldStartBrowserPool(['--test-name-pattern', 'bar']), true);
-  assert.equal(shouldStartBrowserPool([]), true);
 });
 
 async function runRunnerChild(script, { cwd, tempDir }) {

@@ -1,4 +1,4 @@
-//! How a room member's finished turn is read (`apps/desktop/src/main/agent-room-turn.ts`,
+//! How a room member's finished turn is read (`main/agent-room-turn.ts`,
 //! `session-final-answer.ts`): the final answer of a session snapshot, a turn that finished
 //! without reply text, its tool summaries, and the words a turn posts. Snapshots are the session
 //! service's JSON, read as Node reads them.

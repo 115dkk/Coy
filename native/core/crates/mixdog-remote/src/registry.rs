@@ -14,7 +14,7 @@ use mixdog_js::slice_utf16;
 pub const MIXDOG_DESKTOP_CLIENT_BROWSER: &str = "Mixdog Desktop";
 
 /// What Node stamps for a connection with no device name: `connectionDevice()`,
-/// `(await client?.deviceName?.()) || 'Web app'` (apps/desktop/src/main/remote-session-methods.ts:42).
+/// `(await client?.deviceName?.()) || 'Web app'` (main/remote-session-methods.ts:42).
 pub const DEFAULT_DEVICE_NAME: &str = "Web app";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

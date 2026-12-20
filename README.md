@@ -42,7 +42,7 @@ For now the tree builds the way Mixdog does, with Node.js 22.19 or newer (or 24)
 
 ## Tests
 
-Mixdog's test suites still apply: `npm test`, `npm test --prefix apps/desktop`, and the Rust tests of the workspace under `native/core`. See [docs/testing.md](docs/testing.md).
+Mixdog's test suites still apply: `npm test` and the Rust tests of the workspace under `native/core`. See [docs/testing.md](docs/testing.md).
 
 ## Contributing
 

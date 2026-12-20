@@ -1,5 +1,5 @@
 //! The receipt gate of a new task (`new_task.rs`) at `thread/start`: a request that arrives again starts one task, with the receipts,
-//! phases and replies of `apps/desktop/src/main/new-task-requests.ts`. Each test names the behaviour a revert of it breaks.
+//! phases and replies of `main/new-task-requests.ts`. Each test names the behaviour a revert of it breaks.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;

@@ -1,5 +1,5 @@
 //! What a member's turn in a room needs from the room host, and the state of the exchange it runs in
-//! (`RunState`, `RoomTurnHost`, `MemberLabel` of `apps/desktop/src/main/agent-room-turn.ts`).
+//! (`RunState`, `RoomTurnHost`, `MemberLabel` of `main/agent-room-turn.ts`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};

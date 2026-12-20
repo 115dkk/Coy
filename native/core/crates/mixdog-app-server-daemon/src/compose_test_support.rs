@@ -65,8 +65,7 @@
 //!   stalls is bounded by nextest's time limit for the test, which kills the test process: on Windows its jobs are kill-on-close, so what they hold
 //!   ends with it; on Unix the child's process group survives it (a limit). Filesystem calls are not wrapped in threads to time them out.
 //! - The walk does not descend into a data directory it found.
-//! - The Unix-only code (process groups, the unreaped leader, the Linux reaper and pidfd waits, the macOS kqueue waits) cannot run on the PC it was
-//!   written on: it is proven by reading and by its first run in `.github/workflows/rust-core-unix.yml`.
+//! - The Linux `core-pg` job in `.github/workflows/ci.yml` exercises the process groups, unreaped leader, reaper and pidfd waits.
 //!
 //! Limits: the runner cannot end a process that left the child's tree other than a postmaster by its data directory; such a process shows as an open output
 //! (if it inherited it) or, on Linux, in step 5, and is reported, not ended.

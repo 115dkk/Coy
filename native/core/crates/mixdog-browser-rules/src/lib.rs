@@ -1,6 +1,5 @@
 //! The pure rules the Browser Use host applies to every URL and every string that leaves it: one Rust implementation, with
-//! no async runtime and no workspace-hack, so that the Electron main process links exactly these rules
-//! (`native/mixdog-main-native`) and the daemon links them through `mixdog-browser-policy`, which re-exports the modules.
+//! no async runtime and no workspace-hack. `mixdog-browser-policy` re-exports these modules for the daemon.
 //!
 //! - [`url_policy`]: scheme, embedded credentials, agent-input secret tokens (lifted only for the exact link of a mail the
 //!   runtime read), cloud metadata endpoints, private networks and the optional domain allow-list.

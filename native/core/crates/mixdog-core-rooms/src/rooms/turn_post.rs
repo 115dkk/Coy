@@ -1,4 +1,4 @@
-//! The room host's side of a member's turn (`apps/desktop/src/main/agent-room-turn.ts`): waiting for
+//! The room host's side of a member's turn (`main/agent-room-turn.ts`): waiting for
 //! the member's answer (`pollForAnswer`), posting the failures held (`postFailures`) and posting
 //! the member's words (`postSpeech`).
 

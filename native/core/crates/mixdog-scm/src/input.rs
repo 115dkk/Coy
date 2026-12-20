@@ -1,5 +1,5 @@
 //! The argument grammar of the source-control calls, as Node's host applied it before it acted on a call
-//! (apps/desktop main/remote-methods.ts:396-587 over ipc-validation.ts and git-contract.mjs; the shared copies are
+//! (main/remote-methods.ts:396-587 over ipc-validation.ts and git-contract.mjs; the shared copies are
 //! shared/scm-input.ts and shared/git-contract.mjs). The phone's page applies the same grammar, but the page runs
 //! on the phone: a caller that speaks the protocol without it reaches the core directly, so the core refuses what
 //! Node's host refused, with Node's text. Each refusal was a plain `TypeError` there: a message and no code.

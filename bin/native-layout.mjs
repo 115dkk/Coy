@@ -15,7 +15,7 @@ import { renameWithRetry } from './rename.mjs';
 
 export const MANIFEST_FILE = 'js-runtime.json';
 
-/** The library file onnxruntime-node's binding loads, per platform (apps/desktop/scripts/core-layout.mjs ORT_LIBRARY_FILE). */
+/** The library file onnxruntime-node's binding loads, per platform (scripts/core-layout.mjs ORT_LIBRARY_FILE). */
 const ORT_LIBRARY_FILE = { win32: 'onnxruntime.dll', linux: 'libonnxruntime.so.1', darwin: 'libonnxruntime.1.dylib' };
 
 const forward = (path) => path.split('\\').join('/');

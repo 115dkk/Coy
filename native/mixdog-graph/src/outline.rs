@@ -53,7 +53,7 @@
 // `rawImports` holds the import edges the FILE ITSELF declares — import/require
 // syntax in the parsed source tree. Module specifiers that only appear INSIDE
 // string contents are not edges, even when the string is later compiled as
-// code: `apps/desktop/src/renderer/*.slow.test.mjs` passes a whole React
+// code: a renderer test can pass a whole React
 // component to esbuild through `stdin: { contents: "...import ... from
 // './use-composer-focus'..." }`, and that specifier belongs to the generated
 // bundle, not to the test file. `require`-like CALLS are still edges at any

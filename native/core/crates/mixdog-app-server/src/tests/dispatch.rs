@@ -270,7 +270,7 @@ async fn handoff_secrets_accept_local_and_ssh_desktops_but_refuse_relay() {
     }
 }
 
-/// The capabilities no remote client may call (`REMOTE_BLOCKED_CAPABILITY_NAMES`, apps/desktop/src/shared/remote-blocked-capabilities.ts:
+/// The capabilities no remote client may call (`REMOTE_BLOCKED_CAPABILITY_NAMES`, shared/remote-blocked-capabilities.ts:
 /// the media resolver and conversation import) are refused by the core to a relay connection itself, whatever the page sends: the
 /// method table gives them no `Relay` origin, so the phone's page is not the boundary.
 #[tokio::test(start_paused = true)]

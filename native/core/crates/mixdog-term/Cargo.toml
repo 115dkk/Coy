@@ -23,6 +23,7 @@ serde_json = { workspace = true }
 # The VT test grid (testing.rs) replays frames for the tests of this crate and of the crates above it, so it is a
 # regular dependency.
 vte = { workspace = true }
+mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

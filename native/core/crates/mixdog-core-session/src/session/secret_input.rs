@@ -1,4 +1,4 @@
-//! Secret input (Node's `apps/desktop/src/main/secret-input.ts` over `secret-requests.ts`): the
+//! Secret input (Node's `main/secret-input.ts` over `secret-requests.ts`): the
 //! value the card or a paired phone hands `approval/provideSecret` for a human-gate `secret`
 //! request is held in a one-shot slot under the request id the runtime minted, and the request
 //! is bound to the session and target it was made for. The fill that consumes the slot

@@ -1,0 +1,16 @@
+[package]
+name = "coy-spike-ime"
+description = "ADR 0001 spike S1: Hangul composition in a GPUI Kit textarea, a Kit input and a plain GPUI text field, with an IME event log and a report."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "coy-spike-ime"
+path = "src/main.rs"
+
+[dependencies]
+gpui-kit.workspace = true
+unicode-segmentation.workspace = true
+log.workspace = true

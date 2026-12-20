@@ -123,7 +123,7 @@ export function entryPoints(tree) {
   const add = (set, file) => {
     if (SOURCE.test(file)) set.add(file);
   };
-  for (const dir of ['apps/desktop', 'apps/mobile', 'apps/relay', 'apps/mixdogd-npm', 'scripts', 'bin'])
+  for (const dir of ['apps/mixdogd-npm', 'scripts', 'bin'])
     walk(join(tree, dir), (f) => add(production, f));
   for (const pkg of safeDirs(join(tree, 'packages'))) walk(join(tree, 'packages', pkg), (f) => add(production, f));
   for (const rel of ['src/skill-script-entry.mjs', 'src/runtime/office/authoring/pptx-script-entry.mjs'])

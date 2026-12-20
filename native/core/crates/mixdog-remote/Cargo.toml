@@ -58,8 +58,6 @@ shiguredo_libvpx = { workspace = true, features = ["source-build"] }
 
 [dev-dependencies]
 mixdog-testkit = { workspace = true }
-# The interop test runs the leg against the Rust relay started in-process as well as the Node relay.
-mixdog-relay = { workspace = true, features = ["test-support"] }
 # WP-WEBRTC tests
 mixdog-rt = { workspace = true, features = ["test-support", "virtual-clock"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "macros", "net", "test-util"] }

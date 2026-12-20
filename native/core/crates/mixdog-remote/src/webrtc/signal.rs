@@ -1,4 +1,4 @@
-//! The live view's wire contract with a paired phone (`apps/desktop/src/shared/remote-webrtc.ts`,
+//! The live view's wire contract with a paired phone (`shared/remote-webrtc.ts`,
 //! version 1): the signals both ends exchange over the E2EE relay, the messages on the
 //! `mixdog-input` data channel, and the validators that decide what a phone may say. Every check,
 //! its order and its error text are Node's (`tests/live_view_signals.rs` replays the recorded

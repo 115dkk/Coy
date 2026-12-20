@@ -5845,7 +5845,7 @@ export type ScopedFeedKind = "fs" | "search" | "process" | "login" | "git" | "ls
 /**
  * Params of `browser/screenDisplays` (a granted phone's request, Node's
  * `browserRemoteScreenDisplays`) and of `host/screen/displays` (core → host): none. Both answer
- * `RemoteScreenDisplaySummary[]` (`apps/desktop/src/shared/remote-webrtc.ts`), unchanged.
+ * `RemoteScreenDisplaySummary[]`, unchanged.
  */
 export type ScreenDisplaysParams = Record<string, never>;
 
@@ -8446,7 +8446,7 @@ at: number, open: boolean, };
 export type VisualizeHistoryKind = "html" | "document" | "pdf" | "image" | "audio" | "video" | "inline" | "mermaid" | "svg" | "chart" | "markdown" | "split";
 
 /**
- * `VisualizeHostEvent` (`apps/desktop/src/shared/visualize.ts`), main → core: the change
+ * `VisualizeHostEvent`, main → core: the change
  * `DesktopVisualizeEvent` carries, with host paths.
  */
 export type VisualizeHostEvent = { sessionId: string, state?: VisualizeHostState, reveal?: boolean,

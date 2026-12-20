@@ -540,7 +540,7 @@ mod tests {
         assert_eq!(frame["method"], json!("item/tool/requestApproval"));
     }
     /// A takeover card the core times out is announced to clients as `serverRequest/resolved`: that
-    /// frame is what ends the page the desktop handed over (`apps/desktop/src/main/takeover-feed.ts`),
+    /// frame is what ends the page the desktop handed over (`main/takeover-feed.ts`),
     /// and the request it answers is what started the takeover there.
     #[test]
     fn a_takeover_card_that_times_out_is_announced_resolved_to_the_clients() {

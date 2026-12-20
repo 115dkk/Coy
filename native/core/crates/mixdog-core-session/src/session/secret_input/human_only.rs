@@ -1,4 +1,4 @@
-//! The human-only approval lock (Node `apps/desktop/src/main/human-only-approval.ts`), kept by the
+//! The human-only approval lock (Node `main/human-only-approval.ts`), kept by the
 //! core: the core sends the agent's Computer Use input to its own helper (D-DESKTOP), so none of it
 //! meets the desktop's lock (`command-attempt.ts` `beginComputerOperation`) any more. While a
 //! human-only approval is pending, Computer Use refuses every new operation with Node's text, before

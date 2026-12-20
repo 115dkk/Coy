@@ -1,5 +1,5 @@
 //! `takeover/ready`: a client asks whether the person may act on a takeover it shows (the desktop's old `takeoverReady` IPC,
-//! `apps/desktop/src/main/takeover-gate.ts` `ready`), answered by the core's takeover owner once the session's commands
+//! `main/takeover-gate.ts` `ready`), answered by the core's takeover owner once the session's commands
 //! stopped and drained, or with `false` when the takeover ends first or is never seen.
 
 use serde::Deserialize;

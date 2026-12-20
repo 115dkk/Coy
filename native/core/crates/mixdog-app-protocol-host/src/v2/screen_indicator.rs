@@ -1,5 +1,5 @@
 //! The on-PC pill shown while a paired phone views or controls this PC's screen, driven by the core's screen sessions.
-//! The pill is the desktop's window (`apps/desktop/src/main/remote-screen/screen-indicator*.ts`): the core tells it what to show
+//! The pill is the desktop's window (`main/remote-screen/screen-indicator*.ts`): the core tells it what to show
 //! (`host/screen/indicator`, core to desktop) and the desktop reports its Stop button (`host/screen/indicator/stop`, desktop to core).
 //! One pill serves every active phone and its Stop ends every session, so the desktop sends one stop per session it shows.
 

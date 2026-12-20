@@ -7,7 +7,7 @@ import { basename, join } from 'node:path';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 
-import { OFFICE_TEMPLATES_DIR, OFFICE_TEMPLATES_SOURCE, OFFICE_TEMPLATE_FILES } from '../apps/desktop/scripts/core-layout.mjs';
+import { OFFICE_TEMPLATES_DIR, OFFICE_TEMPLATES_SOURCE, OFFICE_TEMPLATE_FILES } from './core-layout.mjs';
 import { isStagedInstall, ownsLocation, runCli } from '../bin/mixdog-runtime.mjs';
 import {
   READY_FILE,

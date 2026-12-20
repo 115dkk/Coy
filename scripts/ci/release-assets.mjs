@@ -5,14 +5,6 @@ import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-import {
-  SERVER_PLATFORM_TARGETS,
-  serverBundleAsset,
-  serverManifestProblems,
-} from '../../apps/desktop/src/main/ssh/server-manifest.mjs';
-import { PLATFORMS, runtimeAssetName } from '../npm-platforms.mjs';
-import { APP_TAG_RE } from '../release-guard.mjs';
-
 const curl = promisify(execFile);
 const sha256 = /^sha256:[a-f0-9]{64}$/;
 const assetName = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
@@ -150,21 +142,11 @@ export function requirePublished(assets, expected) {
   }
 }
 
-/** The name a staged upload holds until `promoteAssets` gives it the asset's own: never a name of the release's asset set. */
-export const stagedName = (name) => `${name}.staged`;
-
-/**
- * Uploads `files` to the hidden draft, under their own names or (`staged`) under `stagedName`. A staged name belongs to the
- * job that stages it: whatever an earlier attempt left there is replaced, so a failed check after the transfer leaves nothing
- * a rebuilt retry is refused by.
- */
-export async function uploadAssets(files, { staged = false } = {}) {
+export async function uploadAssets(files) {
   if (!files.length) throw new Error('Expected files to upload');
-  const expected = (await Promise.all(files.map(recordFile))).map((record) =>
-    staged ? { ...record, name: stagedName(record.name) } : record
-  );
+  const expected = await Promise.all(files.map(recordFile));
   if (new Set(expected.map(({ name }) => name)).size !== expected.length) throw new Error('Duplicate local asset name');
-  const release = readRelease(staged || null);
+  const release = readRelease(null);
   // A re-run after this run published the release finds every asset already there, as these bytes.
   if (!release.draft) {
     requirePublished(readAssets(), expected);
@@ -182,8 +164,7 @@ export async function uploadAssets(files, { staged = false } = {}) {
       if (occupants.length > 1) throw new Error(`Multiple assets occupy ${name}`);
       const [existing] = occupants;
       if (existing && sameAsset(existing, record)) return;
-      if (existing && staged) gh(['api', '--method', 'DELETE', `repos/${repo}/releases/assets/${existing.id}`]);
-      else if (existing) {
+      if (existing) {
         // A failed upload can leave a zero-byte GitHub "starter" record.
         if (!incompleteStarter(existing)) {
           throw new Error(`Draft asset name ${name} is occupied by different or unverified bytes`);
@@ -225,90 +206,6 @@ export async function uploadAssets(files, { staged = false } = {}) {
   return expected;
 }
 
-/** Gives each staged upload of `files` its own name in the hidden draft, once the checks of those bytes passed. */
-export async function promoteAssets(files) {
-  if (!files.length) throw new Error('Expected files to promote');
-  const expected = await Promise.all(files.map(recordFile));
-  readRelease(true);
-  const assets = readAssets();
-  for (const record of expected) {
-    const named = assets.filter((asset) => asset.name === record.name);
-    const staged = assets.filter((asset) => asset.name === stagedName(record.name));
-    // An earlier attempt that was cut after this rename already gave these bytes their name.
-    if (named.length === 1 && !staged.length && sameAsset(named[0], record)) continue;
-    if (named.length) throw new Error(`Draft asset name ${record.name} is occupied before its staged upload is promoted`);
-    if (staged.length !== 1 || !sameAsset(staged[0], { ...record, name: stagedName(record.name) }))
-      throw new Error(`No staged upload of ${record.name} holds the verified bytes`);
-    const renamed = api(`repos/${repo}/releases/assets/${staged[0].id}`, ['--method', 'PATCH', '-f', `name=${record.name}`]);
-    if (!sameAsset(renamed, record)) throw new Error(`Promoting ${record.name} did not keep the verified bytes under its name`);
-  }
-  return expected;
-}
-
-/** The server bundles: assets of the release the desktop fetches when an ssh install needs one. */
-export const SERVER_BUNDLE_ASSET_NAMES = Object.freeze(Object.keys(SERVER_PLATFORM_TARGETS).map(serverBundleAsset));
-
-export const DESKTOP_ASSET_NAMES = Object.freeze([
-  'latest.yml',
-  'mixdog-desktop-win-x64.exe',
-  'mixdog-desktop-win-x64.exe.blockmap',
-  'latest-mac.yml',
-  ...['arm64', 'x64'].flatMap((arch) =>
-    ['dmg', 'zip', 'zip.blockmap'].map((ext) => `mixdog-desktop-mac-${arch}.${ext}`)
-  ),
-  'latest-linux.yml',
-  'latest-linux-arm64.yml',
-  'mixdog-desktop-linux-arm64.AppImage',
-  'mixdog-desktop-linux-arm64.deb',
-  'mixdog-desktop-linux-x86_64.AppImage',
-  'mixdog-desktop-linux-amd64.deb',
-  ...SERVER_BUNDLE_ASSET_NAMES,
-  ...PLATFORMS.map(({ key }) => runtimeAssetName(key)),
-]);
-
-/** The records the draft's server bundles must match: the length and sha256 the manifest every installer of `version`
- *  carries lists for each, which is the only description of them a desktop trusts. */
-export function serverBundleRecords(manifest, version) {
-  const problems = serverManifestProblems(manifest, { version });
-  if (problems.length) throw new Error(`The server manifest is not one of release ${version}:\n- ${problems.join('\n- ')}`);
-  return Object.values(manifest.binaries).map(({ bundle }) => ({
-    name: bundle.asset,
-    size: bundle.size,
-    digest: `sha256:${bundle.sha256}`,
-  }));
-}
-
-const desktopRecords = () => [
-  ...[
-    'WINDOWS_ASSETS',
-    'MAC_ARM64_ASSETS',
-    'MAC_X64_ASSETS',
-    'LINUX_ARM64_ASSETS',
-    'LINUX_X64_ASSETS',
-    'MERGED_FEED',
-    // The runtime archives the npm package names (scripts/ci/publish-npm.mjs upload-runtime).
-    'NPM_RUNTIME_ASSETS',
-  ].flatMap((key) => JSON.parse(process.env[key])),
-  ...serverBundleRecords(JSON.parse(process.env.SERVER_BUNDLES_MANIFEST || 'null'), process.env.RELEASE_VERSION),
-];
-
-function verifyDesktop() {
-  readRelease(null);
-  const assets = readAssets();
-  verifyAssets(assets, desktopRecords(), DESKTOP_ASSET_NAMES);
-  for (const name of ['latest-linux.yml', 'latest-linux-arm64.yml']) {
-    const { id: feedId } = assets.find((asset) => asset.name === name);
-    const feed = gh(['api', `repos/${repo}/releases/assets/${feedId}`, '-H', 'Accept: application/octet-stream']);
-    const referenced = [...feed.matchAll(/^\s*(?:-\s+)?(?:url|path):\s*['"]?([^'"\s]+)['"]?\s*$/gm)].map((m) => m[1]);
-    if (
-      referenced.some((file) => !DESKTOP_ASSET_NAMES.includes(file)) ||
-      ['.AppImage', '.deb'].some((ext) => !referenced.some((file) => file.endsWith(ext)))
-    ) {
-      throw new Error(`${name} must reference draft assets including both an AppImage and a .deb`);
-    }
-  }
-}
-
 export function publishDraft({ expected, names, latest, notes }) {
   const id = releaseId();
   const release = readRelease(null);
@@ -331,23 +228,7 @@ export function publishDraft({ expected, names, latest, notes }) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const [command, ...args] = process.argv.slice(2);
-  if (command === 'upload' || command === 'record' || command === 'promote') {
-    const records =
-      command === 'upload'
-        ? await uploadAssets(args)
-        : command === 'promote'
-          ? await promoteAssets(args)
-          : await Promise.all(args.map(recordFile));
-    appendFileSync(process.env.GITHUB_OUTPUT, `assets=${JSON.stringify(records)}\n`);
-  } else if (command === 'stage') {
-    await uploadAssets(args, { staged: true });
-  } else if (command === 'verify-desktop') {
-    verifyDesktop();
-  } else if (command === 'publish-desktop') {
-    // A rehearsal's draft (release.yml DRAFT_TAG) is never published.
-    if (!APP_TAG_RE.test(tag ?? '')) throw new Error(`${tag} is not an app release tag: its draft is never published`);
-    publishDraft({ expected: desktopRecords(), names: DESKTOP_ASSET_NAMES, latest: true, notes: args[0] });
-  } else {
-    throw new Error(`Unknown release asset command: ${command}`);
-  }
+  if (command !== 'upload') throw new Error('Expected upload');
+  const records = await uploadAssets(args);
+  appendFileSync(process.env.GITHUB_OUTPUT, `assets=${JSON.stringify(records)}\n`);
 }

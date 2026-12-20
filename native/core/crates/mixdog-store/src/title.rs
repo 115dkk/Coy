@@ -1,4 +1,4 @@
-//! The desktop session title (`apps/desktop/src/shared/session-title.mjs`
+//! The desktop session title (`shared/session-title.mjs`
 //! `sessionSummaryTitle`) and its placeholder labels, for the catalog's title fold
 //! (FORMAT.md §8.2). Patterns are the JavaScript ones run by an ECMAScript engine, and
 //! lengths count UTF-16 code units, so the result equals the desktop's.

@@ -1,0 +1,4 @@
+# GPUI 0.3 uses APIs stabilized in Rust 1.100 (str::trim_prefix); the core stays on the repository pin (../../rust-toolchain.toml).
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]

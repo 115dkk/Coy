@@ -1,24 +1,21 @@
 #!/usr/bin/env node
-// Regression of the protocol clients other than the desktop window: packages/protocol-client, the phone app
-// (apps/mobile) and the TUI, against the integrated tree.
+// Regression of the protocol client library, the TUI and the wire corpus.
 //   1. protocol-client typecheck and tests.
-//   2. apps/mobile typecheck and tests, and the check that docs/internal/mobile-imports-of-desktop.md lists every file
-//      outside apps/mobile that the phone app reaches through its imports (the deletion tasks keep those files).
-//   3. The TUI smoke: a real `mixdogd serve` on an isolated profile, the protocol client of kind tui, a thread started
+//   2. The TUI smoke: a real `mixdogd serve` on an isolated profile, the protocol client of kind tui, a thread started
 //      and a status call answered (scripts/rust-core/smoke-mixdogd.mjs bootOnce).
-//   4. The corpus native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/clients-accepted.json (every call
+//   3. The corpus native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/clients-accepted.json (every call
 //      the TUI, the phone, the protocol client and the desktop send) sent over a real connection of each client kind to
 //      a serving core: a refusal of a row (invalidParams, permissionDenied, methodNotFound) fails the run. Other errors
 //      (a thread that does not exist, a host that is not attached) are not refusals of the row.
 // A step whose prerequisite is not on this machine (a dependency that is not installed, no mixdogd binary) is reported
 // as blocked with the reason and the run exits 2; a failed step exits 1; all passed exits 0.
-// Usage: node scripts/regress-clients.mjs [--mixdogd <path>] [--only <step>[,<step>...]] [--list-mobile-imports]
-//   --mixdogd defaults to $MIXDOGD_BIN. Steps: protocol-client, mobile, mobile-imports, tui-smoke, corpus.
+// Usage: node scripts/regress-clients.mjs [--mixdogd <path>] [--only <step>[,<step>...]]
+//   --mixdogd defaults to $MIXDOGD_BIN. Steps: protocol-client, tui-smoke, corpus.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
@@ -26,7 +23,6 @@ const CORPUS = join(
   ROOT,
   'native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/clients-accepted.json'
 );
-const IMPORTS_DOC = join(ROOT, 'docs/internal/mobile-imports-of-desktop.md');
 const REFUSALS = new Set(['invalidParams', 'permissionDenied', 'methodNotFound']);
 const CALL_MS = 15_000;
 const COMMAND_MS = 20 * 60_000;
@@ -59,9 +55,9 @@ function node(cwd, args, label) {
   return totals.map((line) => line.slice(2)).join(', ');
 }
 
-/** The file `specifier` resolves to from `dir`, else from the desktop app's dependencies (the one install the tools live in), or a Blocked. */
+/** The file `specifier` resolves to from `dir`, else from the repository root, or a Blocked. */
 function need(dir, specifier) {
-  for (const from of [dir, join(ROOT, 'apps/desktop'), ROOT]) {
+  for (const from of [dir, ROOT]) {
     try {
       return createRequire(join(from, 'package.json')).resolve(specifier);
     } catch {
@@ -82,83 +78,6 @@ function protocolClient() {
     ['--import', pathToFileURL(need(dir, 'tsx/esm')).href, '--test', 'test/*.test.ts', 'test/rows/*.test.mjs'],
     'protocol-client tests'
   );
-}
-
-function mobile() {
-  const dir = join(ROOT, 'apps/mobile');
-  need(dir, '@capacitor/core');
-  need(dir, '@capacitor-mlkit/barcode-scanning');
-  const tsc = need(dir, 'typescript/bin/tsc');
-  node(dir, [tsc, '--noEmit'], 'mobile typecheck');
-  return node(
-    dir,
-    ['--import', pathToFileURL(need(dir, 'tsx/esm')).href, '--test', 'src/**/*.test.ts'],
-    'mobile tests'
-  );
-}
-
-// ---- the files outside apps/mobile that the phone app imports ----------------------------------------------------------
-
-const IMPORT = /(?:\bfrom|\bimport|\bimport\s*\(|\brequire\s*\()\s*['"](\.{1,2}\/[^'"]+)['"]/g;
-const EXTENSIONS = ['', '.ts', '.tsx', '.mts', '.mjs', '.js', '.d.ts', '/index.ts', '/index.mjs'];
-
-function resolveImport(from, specifier) {
-  const base = resolve(dirname(from), specifier);
-  for (const extension of EXTENSIONS) {
-    const file = base + extension;
-    if (existsSync(file) && statSync(file).isFile()) return file;
-  }
-  return null;
-}
-
-function sourcesOf(dir) {
-  const out = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...sourcesOf(path));
-    else if (/\.(ts|tsx|mts)$/.test(entry.name)) out.push(path);
-  }
-  return out;
-}
-
-/**
- * Every file outside apps/mobile/src that the phone app (src, tests included) reaches by relative imports, followed
- * transitively through the files it reaches. `direct` are the ones its own files name, `closure` all of them;
- * repository-relative paths.
- */
-export function mobileImports() {
-  const mobileSrc = join(ROOT, 'apps/mobile/src');
-  const direct = new Set();
-  const closure = new Set();
-  const queue = [];
-  const visit = (file, isMobile) => {
-    for (const m of readFileSync(file, 'utf8').matchAll(IMPORT)) {
-      const target = resolveImport(file, m[1]);
-      if (!target || target.startsWith(mobileSrc + sep)) continue;
-      if (isMobile) direct.add(target);
-      if (closure.has(target)) continue;
-      closure.add(target);
-      queue.push(target);
-    }
-  };
-  for (const file of sourcesOf(mobileSrc)) visit(file, true);
-  while (queue.length) visit(queue.pop(), false);
-  const rel = (set) => [...set].map((f) => relative(ROOT, f).split(sep).join('/')).sort();
-  return { direct: rel(direct), closure: rel(closure) };
-}
-
-function mobileImportsDoc() {
-  if (!existsSync(IMPORTS_DOC)) throw new Error(`${relative(ROOT, IMPORTS_DOC)} does not exist`);
-  const listed = new Set([...readFileSync(IMPORTS_DOC, 'utf8').matchAll(/^- `([^`]+)`/gm)].map((m) => m[1]));
-  const { closure } = mobileImports();
-  const missing = closure.filter((f) => !listed.has(f));
-  const gone = [...listed].filter((f) => !existsSync(join(ROOT, f)));
-  if (missing.length || gone.length) {
-    throw new Error(
-      `${relative(ROOT, IMPORTS_DOC)} is out of date. Imported by the phone app but not listed: ${missing.join(', ') || 'none'}. Listed but not on disk: ${gone.join(', ') || 'none'}.`
-    );
-  }
-  return `${listed.size} files listed`;
 }
 
 // ---- a real connection ------------------------------------------------------------------------------------------------
@@ -329,14 +248,10 @@ async function settle(work) {
   }
 }
 
-const STEPS = ['protocol-client', 'mobile', 'mobile-imports', 'tui-smoke', 'corpus'];
+const STEPS = ['protocol-client', 'tui-smoke', 'corpus'];
 
 export async function main(argv) {
   const arg = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
-  if (argv.includes('--list-mobile-imports')) {
-    console.log(JSON.stringify(mobileImports(), null, 2));
-    return 0;
-  }
   const only = arg('--only');
   const want = new Set(only ? only.split(',') : STEPS);
   for (const step of want)
@@ -350,8 +265,6 @@ export async function main(argv) {
   };
   const steps = {
     'protocol-client': protocolClient,
-    mobile,
-    'mobile-imports': mobileImportsDoc,
     'tui-smoke': withCore(tuiSmoke),
     corpus: withCore(corpus),
   };

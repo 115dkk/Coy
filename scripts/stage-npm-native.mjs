@@ -6,7 +6,7 @@
 //     templates the core reads beside mixdogd. `js-runtime.json` is not staged: it names the package root and the ONNX
 //     Runtime library of the install, which only the install knows (bin/native-layout.mjs writes it).
 //   node scripts/stage-npm-native.mjs --artifacts <folder> --out <folder>
-//     the same for every platform, from the artifacts of mixdogd-build.yml downloaded side by side:
+//     the same for every platform, from per-target build artifacts downloaded side by side:
 //     <folder>/mixdogd-<target>/{mixdogd,mixdog-askpass} and <folder>/mixdog-entry-<target>/mixdog for each target.
 //   node scripts/stage-npm-native.mjs --lock-optional-dependencies
 //     rewrites optionalDependencies of the root package.json to every platform package at its own version. The committed
@@ -17,7 +17,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFile
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { stageOfficeTemplates } from '../apps/desktop/scripts/core-layout.mjs';
+import { stageOfficeTemplates } from './core-layout.mjs';
 import { NATIVE_PROGRAMS, PLATFORMS, platformOf, platformPackageName, programFile } from './npm-platforms.mjs';
 
 export { NATIVE_PROGRAMS };

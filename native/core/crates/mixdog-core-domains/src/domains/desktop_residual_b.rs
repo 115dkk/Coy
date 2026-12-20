@@ -709,7 +709,7 @@ pub fn write_user_file(lane: &InLane<DurabilityIo>, path: &Path, data: &[u8]) ->
 
 const UINPUT_DEVICE: &str = "/dev/uinput";
 const RULE_FILE: &str = "70-mixdog-uinput.rules";
-// Identical to apps/desktop/build/linux/70-mixdog-uinput.rules and mixdog-uinput.conf.
+// Linux uinput device rules and module loading configuration.
 const RULE_LINES: [&str; 3] = [
     "# Mixdog Computer Use: grant the active local seat user access to /dev/uinput",
     "# (uaccess ACL; no group membership or re-login needed).",

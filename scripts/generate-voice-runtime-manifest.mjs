@@ -7,7 +7,6 @@ import { pathToFileURL } from 'node:url'
 const CONFIG_URL = new URL('./voice-runtime-config.json', import.meta.url)
 const RELEASE_HASH_INPUTS = [
   CONFIG_URL,
-  new URL('../.github/workflows/build-voice-runtime.yml', import.meta.url),
   new URL('./build-voice-runtime-unix.sh', import.meta.url),
   new URL('./build-voice-runtime-windows.ps1', import.meta.url),
   new URL('./build-ffmpeg-runtime.sh', import.meta.url),

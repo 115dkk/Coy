@@ -12,6 +12,7 @@ mixdog-js = { workspace = true }
 # `utf16`: the engine matches over UTF-16 code units, as the JavaScript strings highlight.js indexes.
 regress = { workspace = true, features = ["utf16"] }
 serde_json = { workspace = true }
+mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
 
 [dev-dependencies]
 # Every workspace crate this crate's tests build, with its test-only features, so a test build has one feature set

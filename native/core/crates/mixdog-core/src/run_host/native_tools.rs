@@ -4,7 +4,7 @@
 //! - graph (`code-graph/graph-binary.mjs` `_graphBinaryPath`): `MIXDOG_GRAPH_BIN` when it names an
 //!   existing file, then a local cargo build (`native/mixdog-graph/target/release/`), then the
 //!   package's `native-tools/`, then a binary a verified download cached (`findCachedGraphBinary`).
-//! - computer (`apps/desktop/src/main/index.ts:356`, where the desktop's main process picks its
+//! - computer (`main/index.ts:356`, where the desktop's main process picks its
 //!   helper): `MIXDOG_COMPUTER_BIN` as given (even a name that is no file: the spawn fails on it), else the bundled `native-tools/mixdog-computer`
 //!   of the package root, else the one beside the packaged core (`<core dir>/../native-tools`, where the desktop installs it, for a core
 //!   the desktop did not start and so gave no variable), else the local cargo build (`native/mixdog-computer/target/release/`). Unlike Node, which keeps a
@@ -173,7 +173,7 @@ pub struct NativeToolPaths {
 }
 
 /// The session a request without one belongs to (`request.session_id || 'default'`,
-/// `apps/desktop/src/main/computer/backend/worker-pool.ts:70`).
+/// `main/computer/backend/worker-pool.ts:70`).
 const DEFAULT_SESSION: &str = "default";
 
 /// `DEFERRED_SESSION_RELEASE_MS` (`computer-bridge/client.mjs:41`).

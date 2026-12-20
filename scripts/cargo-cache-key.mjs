@@ -4,7 +4,7 @@
  * Version-neutral digest of the Rust workspace manifest and lockfiles for release cache keys.
  *
  * Deploy rewrites the workspace version in native/core/Cargo.toml and the version of every workspace crate in
- * native/core/Cargo.lock and native/mixdog-main-native/Cargo.lock (scripts/set-core-version.mjs), so hashFiles() over
+ * native/core/Cargo.lock (scripts/set-core-version.mjs), so hashFiles() over
  * them misses on every release. Only the versions of the crates that live in the repository (a lock entry with no
  * `source`) and the [workspace.package] version are blanked; every dependency, feature and patch stays in the digest. A
  * folder (the workspace's crates) adds the dependency tables of each member manifest below it (crateDependencyTables).

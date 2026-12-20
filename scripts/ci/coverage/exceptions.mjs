@@ -4,9 +4,9 @@ import { idKey } from './ids.mjs';
 import { obligationOf } from './plan.mjs';
 
 export const EXCEPTIONS = new URL('./exceptions.json', import.meta.url);
-const OSES = new Set(['linux', 'macos', 'windows']);
+const OSES = new Set(['linux', 'windows']);
 const KINDS = new Set(['skip', 'todo', 'ignored']);
-export const OS_OF = { linux: 'linux', darwin: 'macos', win32: 'windows' };
+export const OS_OF = { linux: 'linux', win32: 'windows' };
 
 export function loadExceptions(plan, path = EXCEPTIONS) {
   const list = JSON.parse(readFileSync(path, 'utf8'));
@@ -16,7 +16,7 @@ export function loadExceptions(plan, path = EXCEPTIONS) {
 }
 
 /**
- * Where an excepted case is executed instead, in a form the reconciler enforces:
+ * Where an excepted case is executed instead, as recorded in the reviewed exception:
  *   {kind: 'runs', in: [<leg>#<slot>, ...]}  a pass of the same case on one of these planned obligations
  *   {kind: 'parent', parents: [<id>, ...]}   the case is a child process of these tests, each of which must pass in the run that
  *                                            reported the child (a build variant's test and profile legs run one archive)
@@ -97,7 +97,7 @@ export function exceptionProblems(list, plan) {
       continue;
     }
     if (entry.id[0] === 'node-suite') problems.push(`${label}: suites are not excepted, their leaves are`);
-    if (!OSES.has(entry.platform)) problems.push(`${label}: platform must be linux, macos or windows`);
+    if (!OSES.has(entry.platform)) problems.push(`${label}: platform must be linux or windows`);
     if (!KINDS.has(entry.kind)) problems.push(`${label}: kind must be skip, todo or ignored`);
     if (!entry.reasonCode || !/^[a-z0-9-]+$/.test(entry.reasonCode)) problems.push(`${label}: needs a reasonCode`);
     if (

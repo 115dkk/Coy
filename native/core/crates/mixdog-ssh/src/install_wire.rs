@@ -507,7 +507,7 @@ pub fn remote_shell_command(script: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Manifest (`servers.json`, apps/desktop/src/main/ssh/server-manifest.mjs)
+// Manifest (`servers.json`, scripts/server-manifest.mjs)
 // ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -4,7 +4,7 @@
 // is never reused). Each test process the invocation starts writes what it saw to a part file of its own in `<receipt>.parts/` (a single
 // writer per stream); the runner closes the receipt after the last process ended: records joined in part-file order, `complete: true`,
 // the exit status, the trailer. A runner a test starts for a real suite finds `MIXDOG_CHILD_RECEIPTS` (the parent's
-// `<receipt>.children`) and writes a receipt of its own there under a child slot; the reconciler reads those too.
+// `<receipt>.children`) and writes a receipt of its own there under a child slot.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';

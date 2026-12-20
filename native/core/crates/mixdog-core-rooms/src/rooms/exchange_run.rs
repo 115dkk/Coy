@@ -1,4 +1,4 @@
-//! One bounded exchange of a group room (`apps/desktop/src/main/agent-room-exchange.ts`; the
+//! One bounded exchange of a group room (`main/agent-room-exchange.ts`; the
 //! scheduler, `calls.rs`, starts it): the user's addressees speak first, then a supervisor step on
 //! the Maintainer model picks each next speaker or ends the talk, under hard caps. A request sent
 //! meanwhile waits in `Run::pending`, and the scheduler runs it as the next exchange straight away.

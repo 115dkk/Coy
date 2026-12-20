@@ -1,7 +1,7 @@
 //! The `export` source of `transfer/authorizeRead`: a PNG or PDF of a visualize pane, rendered by
 //! the desktop host into a temp file and handed to the asking device as its download.
 //!
-//! Node: `visualizeExport` (`apps/desktop/src/main/remote-visualize.ts:315-338`) validates the
+//! Node: `visualizeExport` (`main/remote-visualize.ts:315-338`) validates the
 //! tab command (`requiredVisualizeTabCommand`, format `png`/`pdf` only), asks the host to render
 //! it (`hostRequest('visualizeExport')`, main's `exportForDevice`), then `registerExport`
 //! (`file-downloads.ts:913-931`) accepts only a file inside a `mixdog-visualize-export-*` folder,

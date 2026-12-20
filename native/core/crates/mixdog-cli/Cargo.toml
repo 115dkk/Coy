@@ -21,7 +21,7 @@ workspace = true
 alloc-profile = ["windows-sys/Win32_System_Diagnostics_Debug", "windows-sys/Win32_System_ProcessStatus", "windows-sys/Win32_System_Threading"]
 # The controls a replay drives a spawned core with. Each is off until its environment variable switches it on, and is
 # for development builds only (build.rs fails a release-profile build with one; native/core/build-support/dev_only.rs).
-# The phone terminal replay (apps/desktop/src/renderer/remote-protocol-terminal.scenario.mjs): the terminal size leases
+# Terminal replay: the terminal size leases
 # on a clock the replay steps (mixdog-spawn `lease-clock`, MIXDOG_TERMINAL_LEASE_CLOCK).
 terminal-lease-clock = ["mixdog-spawn/lease-clock"]
 # The download recording's controls (mixdog-workspace, replay_controls.rs) and the tool-failure recording's held flush

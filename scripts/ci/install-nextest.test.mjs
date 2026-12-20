@@ -11,7 +11,7 @@ const [{ run }] = parse(readFileSync(action, 'utf8')).runs.steps;
 const bash =
   process.platform === 'win32' ? `${process.env.ProgramFiles || 'C:/Program Files'}/Git/bin/bash.exe` : 'bash';
 
-test('install-nextest creates a fresh Cargo bin on macOS and only extracts a verified download', (t) => {
+test('install-nextest creates a fresh Cargo bin on Linux and only extracts a verified download', (t) => {
   const install = (download, installed) => {
     const cwd = mkdtempSync(join(tmpdir(), 'mixdog-nextest-'));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -22,7 +22,7 @@ test('install-nextest creates a fresh Cargo bin on macOS and only extracts a ver
     }
     const result = spawnSync(bash, ['--noprofile', '--norc', '-eo', 'pipefail'], {
       cwd,
-      env: { ...process.env, RUNNER_OS: 'macOS', RUNNER_ARCH: 'ARM64', NEXTEST_FIXTURE: download },
+      env: { ...process.env, RUNNER_OS: 'Linux', RUNNER_ARCH: 'X64', NEXTEST_FIXTURE: download },
       encoding: 'utf8',
       input: `
         export CARGO_HOME="$PWD/cargo home" GITHUB_PATH="$PWD/github-path" TMPDIR="$PWD"
@@ -41,7 +41,7 @@ test('install-nextest creates a fresh Cargo bin on macOS and only extracts a ver
           done
           cat "$PWD/$NEXTEST_FIXTURE.tar.gz"
         }
-        shasum() {
+        sha256sum() {
           read -r checksum archive
           [[ $checksum =~ ^[0-9a-f]{64}$ ]] && cmp -s "$TMPDIR/verified.tar.gz" "$archive"
         }
@@ -56,7 +56,7 @@ test('install-nextest creates a fresh Cargo bin on macOS and only extracts a ver
   assert.equal(readFileSync(join(good.cwd, 'cargo home', 'bin', 'cargo-nextest'), 'utf8'), 'verified\n');
   assert.match(readFileSync(join(good.cwd, 'github-path'), 'utf8').trim(), /\/cargo home\/bin$/);
 
-  // another runner of the machine may be executing the installed program: the same one is left as it is, an older one replaced
+  // An identical install is left alone; an older one is replaced.
   const same = install('verified', 'verified\n');
   assert.equal(same.status, 0, same.stderr);
   assert.equal(statSync(join(same.cwd, 'cargo home', 'bin', 'cargo-nextest')).mtimeMs, 1_000_000_000_000);

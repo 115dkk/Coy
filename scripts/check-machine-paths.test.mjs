@@ -102,14 +102,8 @@ test('checkMachinePaths fails on an unlisted file, reads a deleted tracked file 
 
 test('production files beside allow-listed material are still scanned', () => {
   const beside = [
-    'apps/desktop/src/renderer/remote-protocol-files.ts',
-    'apps/desktop/src/renderer/transcript-tool-ui.tsx',
-    'apps/desktop/src/renderer/other.record.mjs',
-    'apps/desktop/src/renderer/remote-protocol-chat-history.node.ts',
-    'apps/desktop/src/main/protocol/service-route.ts',
     'packages/protocol-client/test/live-turn-other.json',
     'native/core/crates/mixdog-entry/src/main.rs',
-    'native/mixdog-browser-import/dist/other.exe',
     'benchmarks/terminal-bench-2.1/records-extra/a.json',
   ];
   assert.equal(scan(beside, () => samples[5]).length, beside.length);
@@ -117,8 +111,7 @@ test('production files beside allow-listed material are still scanned', () => {
 
 test('the allow-listed material itself is exempt', () => {
   const exempt = [
-    'apps/desktop/src/renderer/remote-protocol-chat-live.core/01.json',
-    'apps/desktop/src/renderer/transcript-tool-live-rows.fixture.json',
+    'packages/protocol-client/test/live-turn-items.json',
     'benchmarks/terminal-bench-2.1/records/run/out.log',
   ];
   assert.deepEqual(

@@ -54,7 +54,7 @@ impl HostCapability {
     /// channel: `Outgoing::ask` is the only place that enforces it. A request that outlives it
     /// fails as `capabilityUnavailable{desktopHost, timedOut}`.
     ///
-    /// Node's values: `systemProxy` 3 s (`apps/desktop/src/main/system-proxy.ts:16`
+    /// Node's values: `systemProxy` 3 s (`main/system-proxy.ts:16`
     /// `SYSTEM_PROXY_RESOLVE_TIMEOUT_MS`, applied at `desktop-service.ts:1120`); the notification
     /// status read 3 s (`desktop-service.ts:842`). Browser, visualize, files, updater, power and
     /// the model proxy have none in Node: a browser takeover may wait for a person for minutes. A Computer Use command

@@ -28,7 +28,6 @@ include = [
     "native/core/crates/mixdog-rt/clippy.toml",
     "native/core/crates/mixdog-secure-desktop/Cargo.toml",
     "native/core/crates/mixdog-testkit/clippy.toml",
-    "native/mixdog-browser-import/Cargo.toml",
     "native/mixdog-computer/Cargo.toml",
     "native/mixdog-secure-desktop/Cargo.toml",
 ]

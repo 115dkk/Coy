@@ -6,15 +6,9 @@ name: Cache Prune
 on:
   workflow_run:
     workflows:
-      - Release Gate
-      - Deploy
-      - Recover v1.5.6 web relay
+      - CI
+      - Pre-release
       - dependency-audit
-      - Suite Health
-      - linux-desktop-verify
-      - linux-native-tools
-      - Refresh Runtime Manifest
-      - tidy-engines-mirror
     types: [completed]
   workflow_dispatch:
 

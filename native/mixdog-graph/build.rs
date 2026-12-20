@@ -11,6 +11,7 @@ fn bundle_outline_rules() {
 #[cfg(windows)]
 fn main() {
     bundle_outline_rules();
+    println!("cargo:rerun-if-changed=../core/crates/mixdog-cli/assets/mixdog.ico");
     let mut resource = winresource::WindowsResource::new();
     resource
         .set("ProductName", "Mixdog")
@@ -18,7 +19,7 @@ fn main() {
         .set("FileDescription", "Mixdog")
         .set("OriginalFilename", "mixdog-graph.exe")
         .set("LegalCopyright", "Copyright (C) Mixdog")
-        .set_icon("../../apps/desktop/build/mixdog.ico");
+        .set_icon("../core/crates/mixdog-cli/assets/mixdog.ico");
     // Resource metadata is cosmetic: a machine without the Windows SDK
     // resource compiler must still produce a working binary, so a failure
     // downgrades to the previous "no version info" behaviour instead of

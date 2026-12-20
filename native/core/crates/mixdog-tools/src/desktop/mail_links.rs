@@ -1,6 +1,6 @@
 //! Links in mails the core itself read for a session through Mixdog's own Gmail connector: the one way a link carrying a token (a
 //! sign-up or sign-in confirmation) becomes navigable in Browser Use, whose desktop host refuses every other agent URL with one
-//! (`apps/desktop/src/main/browser/url-policy.ts`). Node's `browser-bridge/mail-links.mjs`: a link is recorded from the
+//! (`main/browser/url-policy.ts`). Node's `browser-bridge/mail-links.mjs`: a link is recorded from the
 //! `read_email` result the core received, never from anything the model passes, and is offered (as `mail_link` on a `navigate`)
 //! only for that exact link, in the same session, for a short time; the desktop checks it again.
 //!

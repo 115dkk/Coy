@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import { parse } from 'yaml';
 
-import { gateRunners, SYSTEMS, selectCore, TESTS_PER_LEG, WINDOWS_DEV_STORE } from './core-select.mjs';
+import { SYSTEMS, selectCore, TESTS_PER_LEG } from './core-select.mjs';
 import { devStoreProblem } from './dev-store.mjs';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'core-select-')));
@@ -27,7 +27,7 @@ const crate = (name, deps = []) => ({
   name,
   manifest_path: join(root, 'native/core/crates', name, 'Cargo.toml'),
   dependencies: deps.map((dep) => ({ name: dep })),
-  targets: name === 'mixdog-relay' ? [{ kind: ['test'], 'required-features': ['test-support'] }] : [],
+  targets: name === 'fixture' ? [{ kind: ['test'], 'required-features': ['test-support'] }] : [],
 });
 const metadata = {
   packages: [
@@ -91,9 +91,6 @@ test('a fixture or product file no crate names selects the whole workspace, neve
     `native/core/${'fixtures'}/orphan/x.json`,
     'src/unread/file.mjs',
     'packages/protocol/src/index.ts',
-    'apps/relay/deploy/coturn/turnserver.conf',
-    'apps/desktop/src/shared/native-ui-catalogs.json',
-    'apps/desktop/src/main/browser/fixtures/approval-classification.json',
   ]) {
     const result = select([path]);
     assert.equal(result.core_scope, 'all', path);
@@ -112,7 +109,7 @@ test("the build's own inputs and the gate itself reach every crate", () => {
     'native/core/build-support/dev_only.rs',
     'native/core/crates/mixdog-workspace-hack/Cargo.toml',
     'rust-toolchain.toml',
-    '.github/workflows/release-gate.yml',
+    '.github/workflows/ci.yml',
     '.github/actions/install-nextest/action.yml',
     'scripts/ci/core-select.mjs',
   ]) {
@@ -138,12 +135,12 @@ test('the standalone nextest config does not select workspace builds or tests', 
   assert.deepEqual(packages(select([config, 'native/core/crates/delta/src/lib.rs'])), ['delta']);
 });
 
-test('a path outside the core inputs selects no core job, on a pull request and on a push', () => {
+test('a path outside the core inputs selects no core job, on a partial run', () => {
   for (const path of [
     'docs/internal/plan.md',
-    'apps/desktop/src/renderer/app.tsx',
-    'apps/relay/server.mjs',
-    '.github/workflows/mobile-ios.yml',
+    'apps/sample/src/app.tsx',
+    'apps/sample/server.mjs',
+    '.github/workflows/cache-prune.yml',
     'CHANGELOG.md',
     'removed-shared-input.json',
   ]) {
@@ -163,22 +160,19 @@ test('outside the full gate the core runs on Linux: the crates a change can affe
     const result = select([path]);
     assert.equal(result.core_scope, scope, path);
     assert.deepEqual(JSON.parse(result.core_systems), ['linux']);
-    assert.deepEqual([result.core_macos, result.core_windows], [false, false]);
+    assert.equal(result.core_windows, false);
+    assert.deepEqual(JSON.parse(result.lint_matrix).include, SYSTEMS);
     assert.deepEqual(JSON.parse(result.build_matrix_linux).include, [{ os: 'linux', runner: 'ubuntu-22.04' }]);
-    assert.deepEqual(
-      JSON.parse(result.core_real_matrix).include.map((entry) => entry.os),
-      ['linux']
-    );
   }
   assert.deepEqual(packages(select(['native/core/crates/delta/src/lib.rs'])), ['delta']);
 });
 
-test('clippy and the plain compile run where the archive is built; doctests only for the doctest packages the selection holds', () => {
+test('clippy and the plain compile run on both systems; doctests only for the doctest packages the selection holds', () => {
   file('native/core/crates/mixdog-core-api/src/lib.rs', '/// ```\n/// assert!(true);\n/// ```\npub fn f() {}\n');
   const withDoc = { packages: [...metadata.packages, crate('mixdog-core-api', ['alpha'])] };
   const lint = (result) => JSON.parse(result.lint_matrix).include.map((entry) => entry.os);
-  assert.deepEqual(lint(select(['native/core/crates/delta/src/lib.rs'], { metadata: withDoc })), ['linux']);
-  assert.deepEqual(lint(select([], { all: true, metadata: withDoc })), ['linux', 'macos', 'windows']);
+  assert.deepEqual(lint(select(['native/core/crates/delta/src/lib.rs'], { metadata: withDoc })), ['linux', 'windows']);
+  assert.deepEqual(lint(select([], { all: true, metadata: withDoc })), ['linux', 'windows']);
   assert.deepEqual(lint(select(['docs/notes.md'], { metadata: withDoc })), []);
   assert.deepEqual(
     JSON.parse(select(['native/core/crates/delta/src/lib.rs'], { metadata: withDoc }).core_doctests),
@@ -202,7 +196,6 @@ test("a stored program's key moves with the inputs its build compiles, and with 
     const meta = {
       packages: [
         member('mixdog-cli', [['alpha'], ['codegen', 'build'], ['probe', 'dev']]),
-        member('mixdog-relay'),
         member('alpha'),
         member('codegen'),
         member('probe'),
@@ -254,16 +247,11 @@ test("a stored program's key moves with the inputs its build compiles, and with 
       files.map((path, i) => `100644 ${(path === changed ? 'f' : String(i % 10)).repeat(40)} 0\t${path}`);
     const keys = (changed) => selectCore({ root: where, changed: [], metadata: meta, stage: stage(changed) });
     const base = keys();
-    assert.notEqual(base.store_key_mixdogd, base.store_key_mixdogd_dev);
+    assert.match(base.store_key_mixdogd_dev, /^[a-f0-9]{40}$/);
     for (const path of ['native/core/crates/alpha/tests/it.rs', 'native/core/crates/alpha/src/exec/tests.rs']) {
       const edited = keys(path);
       assert.equal(edited.store_key_mixdogd_dev, base.store_key_mixdogd_dev, `dev controls rebuild for ${path}`);
-      assert.equal(edited.store_key_mixdogd_nonshipping, base.store_key_mixdogd_nonshipping);
-      assert.notEqual(edited.store_key_mixdogd, base.store_key_mixdogd, 'the shipping key still covers every file');
     }
-    const production = keys('native/core/crates/alpha/src/lib.rs');
-    assert.notEqual(production.store_key_mixdogd_dev, base.store_key_mixdogd_dev);
-    assert.notEqual(production.store_key_mixdogd_nonshipping, base.store_key_mixdogd_nonshipping);
     for (const path of [
       'native/core/crates/alpha/src/lib.rs',
       'native/core/crates/codegen/src/lib.rs',
@@ -274,8 +262,7 @@ test("a stored program's key moves with the inputs its build compiles, and with 
       'native/mixdog-tool/src/lib.rs',
       'native/mixdog-tool/src/inner.rs',
     ])
-      assert.notEqual(keys(path).store_key_mixdogd, base.store_key_mixdogd, path);
-    assert.equal(keys('native/mixdog-tool/src/inner.rs').store_key_relay, base.store_key_relay);
+      assert.notEqual(keys(path).store_key_mixdogd_dev, base.store_key_mixdogd_dev, path);
     // a dev-dependency, a crate the build does not reach, a core input no compiled source reads, this gate's scripts
     for (const path of [
       'native/core/crates/probe/src/lib.rs',
@@ -284,14 +271,8 @@ test("a stored program's key moves with the inputs its build compiles, and with 
       'scripts/ci/gate.mjs',
       'docs/notes.md',
     ])
-      assert.equal(keys(path).store_key_mixdogd, base.store_key_mixdogd, path);
-    assert.equal(
-      keys('src/runtime/manifest.json').store_key_relay,
-      base.store_key_relay,
-      'the relay reads no manifest'
-    );
-    assert.equal(keys('native/core/crates/alpha/src/lib.rs').store_key_relay, base.store_key_relay);
-    assert.equal(select([]).store_key_mixdogd, undefined, 'no key without the tracked files');
+      assert.equal(keys(path).store_key_mixdogd_dev, base.store_key_mixdogd_dev, path);
+    assert.equal(select([]).store_key_mixdogd_dev, undefined, 'no key without the tracked files');
   } finally {
     rmSync(where, { recursive: true, force: true });
   }
@@ -306,307 +287,34 @@ test('a dev key may omit test edits only when every cached program excludes thos
     );
   assert.equal(check('mixdog-core-session/src/session/tests.rs'), null);
   assert.match(check('alpha/src/exec/tests.rs'), /mixdog reads native\/core\/crates\/alpha\/src\/exec\/tests\.rs/);
-  assert.match(devStoreProblem(root, ['mixdogd'], () => ''), /missing main source/);
+  assert.match(
+    devStoreProblem(root, ['mixdogd'], () => ''),
+    /missing main source/
+  );
 });
 
-test('a push does not queue on busy Mac build runners; a release keeps the warm machines', () => {
-  const runners = [
-    { name: 'mixdog-m4-build', status: 'online', busy: true },
-    { name: 'mixdog-m4-build2', status: 'online', busy: false },
-    { name: 'mixdog-m4-gate', status: 'offline', busy: false },
-    { name: 'mixdog-pc', status: 'online', busy: true },
-  ];
-  const push = select([], { all: true, event: 'push', ownMachines: gateRunners(runners, 'push') });
-  assert.equal(push.macos_build, 'macos-15');
-  assert.equal(push.macos_side, 'macos-15', 'independent checks do not queue before or after the Mac lint build');
-  assert.equal(JSON.parse(push.lint_matrix).include.find(({ os }) => os === 'macos').runner, 'mixdog-m4-build2');
-  assert.equal(push.windows_build, 'mixdog-pc');
-  const release = select([], { all: true, release: true, ownMachines: gateRunners(runners, 'workflow_dispatch') });
-  assert.equal(release.macos_build, 'mixdog-m4-build');
-  assert.equal(release.macos_side, 'mixdog-m4-build2');
-  assert.ok(!gateRunners(runners, 'push').includes('mixdog-m4-gate'));
-});
-
-test('the full gate (a call, a manual full run) selects every crate on the three systems whatever changed', () => {
+test('the full gate tests every crate on Linux and Windows, and every lint leg uses a hosted runner', () => {
   const result = select([], { all: true });
   assert.equal(result.core_scope, 'all');
   assert.equal(result.core_tests, 3 + 2 + 1 + 1 + 1 + 0);
-  assert.deepEqual(JSON.parse(result.core_systems), ['linux', 'macos', 'windows']);
-  assert.deepEqual([result.core_macos, result.core_windows], [true, true]);
-  // Linux's archive is one build on one runner; macOS and Windows each build in the job that tests
-  assert.deepEqual(
-    JSON.parse(result.build_matrix_linux).include.map((entry) => entry.os),
-    ['linux']
-  );
-  assert.equal(result.macos_build, 'macos-15');
-  assert.equal(result.windows_build, 'windows-2022');
-  // a system whose own build runner is online builds there, and mixdog-m4-gate never builds core-tests
-  const buildRunners = (ownMachines) => {
-    const run = select([], { all: true, ownMachines });
-    return [JSON.parse(run.build_matrix_linux).include[0].runner, run.macos_build, run.windows_build];
-  };
-  assert.deepEqual(buildRunners([]), ['ubuntu-22.04', 'macos-15', 'windows-2022']);
-  assert.deepEqual(buildRunners(['mixdog-m4-gate']), ['ubuntu-22.04', 'macos-15', 'windows-2022']);
-  assert.deepEqual(buildRunners(['mixdog-m4-build']), ['ubuntu-22.04', 'mixdog-m4-build', 'windows-2022']);
-  assert.deepEqual(buildRunners(['mixdog-pc', 'mixdog-m4-build', 'another']), [
-    'ubuntu-22.04',
-    'mixdog-m4-build',
-    'mixdog-pc',
+  assert.deepEqual(JSON.parse(result.core_systems), ['linux', 'windows']);
+  assert.equal(result.core_windows, true);
+  assert.deepEqual(JSON.parse(result.lint_matrix).include, [
+    { os: 'linux', runner: 'ubuntu-22.04' },
+    { os: 'windows', runner: 'windows-2022' },
   ]);
-  assert.deepEqual(buildRunners(['mixdog-pc2']), ['ubuntu-22.04', 'macos-15', 'windows-2022']);
-  assert.deepEqual(buildRunners(['mixdog-pc-linux']), ['mixdog-pc-linux', 'macos-15', 'windows-2022']);
-  // macOS gate jobs split across mixdog-m4-build (core-tests), mixdog-m4-build2 (lint, side),
-  // and mixdog-m4-gate (core-real on non-release runs, kept free on release calls for signing/packaging)
-  const macRunners = (ownMachines) => {
-    const run = select([], { all: true, ownMachines });
-    const of = (matrix) => JSON.parse(run[matrix]).include.find((entry) => entry.os === 'macos').runner;
-    return [run.macos_build, run.macos_side, of('lint_matrix'), of('core_real_matrix')];
-  };
-  assert.deepEqual(macRunners([]), ['macos-15', 'macos-15', 'macos-15', 'macos-15']);
-  assert.deepEqual(macRunners(['mixdog-m4-gate']), ['macos-15', 'macos-15', 'macos-15', 'mixdog-m4-gate']);
-  assert.deepEqual(macRunners(['mixdog-m4-gate', 'mixdog-m4-build', 'mixdog-m4-build2', 'mixdog-pc']), [
-    'mixdog-m4-build',
-    'mixdog-m4-build2',
-    'mixdog-m4-build2',
-    'mixdog-m4-gate',
-  ]);
-  assert.deepEqual(macRunners(['mixdog-m4-build']), ['mixdog-m4-build', 'macos-15', 'macos-15', 'macos-15']);
-  assert.deepEqual(macRunners(['mixdog-m4-build2']), ['macos-15', 'mixdog-m4-build2', 'mixdog-m4-build2', 'macos-15']);
-  // a release commit whose base passed the full gate: no crate, and the shipped mixdogd of every system
-  const shipped = select([], { shipped: true });
-  assert.deepEqual(
-    [shipped.core, shipped.core_build, shipped.mixdogd_linux, shipped.mixdogd_windows],
-    [false, false, false, false]
-  );
-  assert.deepEqual(
-    JSON.parse(shipped.core_real_matrix).include.map((entry) => entry.os),
-    ['linux', 'macos', 'windows']
-  );
-  // macOS and Windows each build and test in one job, on their own machine while it is on
-  const onOwn = select([], { all: true, ownMachines: ['mixdog-pc', 'mixdog-m4-build'] });
-  assert.equal(onOwn.macos_build, 'mixdog-m4-build');
-  assert.equal(onOwn.windows_build, 'mixdog-pc');
-  assert.equal(select([], { all: true, ownMachines: ['mixdog-m4-build'] }).windows_build, 'windows-2022');
-  assert.deepEqual(
-    [...new Set(JSON.parse(onOwn.test_matrix_linux).include.map((leg) => leg.runner))],
-    ['ubuntu-22.04']
-  );
-  // Full gate with both mixdog-pc and mixdog-pc-linux online keeps Linux tests on hosted ubuntu-22.04 so WSL goes
-  // idle after core-build-linux instead of competing with Windows builds for RAM/CPU; Linux-only runs and runs
-  // without mixdog-pc still run Linux tests on mixdog-pc-linux.
-  const pcAndLinuxFull = select([], { all: true, ownMachines: ['mixdog-pc', 'mixdog-pc-linux'] });
-  assert.deepEqual(JSON.parse(pcAndLinuxFull.build_matrix_linux).include, [{ os: 'linux', runner: 'mixdog-pc-linux' }]);
-  assert.deepEqual(
-    [...new Set(JSON.parse(pcAndLinuxFull.test_matrix_linux).include.map((leg) => leg.runner))],
-    ['ubuntu-22.04']
-  );
-  const pcAndLinuxPr = select(['native/core/crates/delta/src/lib.rs'], {
-    ownMachines: ['mixdog-pc', 'mixdog-pc-linux'],
-  });
-  assert.deepEqual(
-    JSON.parse(pcAndLinuxPr.test_matrix_linux).include.map((leg) => [leg.runner, leg.part, leg.of]),
-    [['mixdog-pc-linux', 1, 1]]
-  );
-  const linuxOnlyOwnFull = select([], { all: true, ownMachines: ['mixdog-pc-linux'] });
-  assert.deepEqual(
-    JSON.parse(linuxOnlyOwnFull.test_matrix_linux).include.map((leg) => [leg.runner, leg.part, leg.of]),
-    [['mixdog-pc-linux', 1, 1]]
-  );
-  assert.deepEqual(
-    JSON.parse(result.core_real_matrix).include.map((entry) => `${entry.os}:${entry.target}`),
-    ['linux:x86_64-unknown-linux-gnu', 'macos:aarch64-apple-darwin', 'windows:x86_64-pc-windows-msvc']
-  );
-  // A manual shipping build has a persistent Linux target separate from the test archive.
-  const realAndLint = (ownMachines, opts = {}) => {
-    const run = select([], { all: true, ownMachines, ...opts });
-    const of = (matrix, os) => JSON.parse(run[matrix]).include.find((entry) => entry.os === os).runner;
-    return [of('core_real_matrix', 'linux'), of('lint_matrix', 'linux'), of('lint_matrix', 'windows')];
-  };
-  assert.deepEqual(realAndLint([]), ['ubuntu-22.04', 'ubuntu-22.04', 'windows-2022']);
-  assert.deepEqual(realAndLint(['mixdog-pc-linux']), ['ubuntu-22.04', 'ubuntu-22.04', 'windows-2022']);
-  assert.deepEqual(realAndLint(['mixdog-pc-linux2', 'mixdog-pc2']), ['ubuntu-22.04', 'mixdog-pc-linux2', 'mixdog-pc2']);
-  const manual = { shippingDispatch: true };
-  assert.deepEqual(realAndLint(['mixdog-pc-linux'], manual), ['ubuntu-22.04', 'ubuntu-22.04', 'windows-2022']);
-  assert.deepEqual(realAndLint(['mixdog-pc-linux2', 'mixdog-pc2'], manual), ['mixdog-pc-linux2', 'ubuntu-22.04', 'mixdog-pc2']);
-  assert.deepEqual(realAndLint(['mixdog-pc-linux2'], { ...manual, release: true, gate: 'release' }), [
-    'ubuntu-22.04',
-    'ubuntu-22.04',
-    'windows-2022',
-  ]);
-  assert.deepEqual(realAndLint(['mixdog-pc-linux2', 'mixdog-pc2'], { release: true }), [
-    'ubuntu-22.04',
-    'ubuntu-22.04',
-    'windows-2022',
-  ]);
-  // A push/PR Linux-only change also routes core-lint (linux) to mixdog-pc-linux2 when online
-  assert.deepEqual(
-    JSON.parse(select(['native/core/crates/delta/src/lib.rs'], { ownMachines: ['mixdog-pc-linux', 'mixdog-pc-linux2'] }).lint_matrix).include,
-    [{ os: 'linux', runner: 'mixdog-pc-linux2' }]
-  );
-  assert.deepEqual(
-    JSON.parse(select(['native/core/crates/delta/src/lib.rs'], { ownMachines: ['mixdog-pc-linux'] }).lint_matrix).include,
-    [{ os: 'linux', runner: 'ubuntu-22.04' }]
-  );
-  const releaseLinuxOwn = select([], {
-    all: true,
-    release: true,
-    gate: 'release',
-    mixdogdDev: true,
-    mixdogdWindows: true,
-    ownMachines: ['mixdog-pc', 'mixdog-pc2', 'mixdog-pc-linux', 'mixdog-pc-linux2', 'mixdog-m4-build', 'mixdog-m4-build2', 'mixdog-m4-gate'],
-  });
-  assert.deepEqual(JSON.parse(releaseLinuxOwn.build_matrix_linux).include, [
-    { os: 'linux', runner: 'mixdog-pc-linux' },
-  ]);
-  const releaseArchive = (gate, ownMachines) =>
-    JSON.parse(select([], { all: true, release: true, gate, ownMachines }).build_matrix_linux).include[0].runner;
-  assert.equal(releaseArchive('release', ['mixdog-pc-linux2']), 'ubuntu-22.04');
-  assert.equal(releaseArchive('', ['mixdog-pc-linux']), 'ubuntu-22.04');
-  assert.deepEqual(
-    [...new Set(JSON.parse(releaseLinuxOwn.test_matrix_linux).include.map((leg) => leg.runner))],
-    ['ubuntu-22.04']
-  );
-  assert.deepEqual(JSON.parse(releaseLinuxOwn.mixdogd_matrix_linux).include, [
-    { os: 'linux', runner: 'ubuntu-22.04', exe: '' },
-  ]);
-  assert.deepEqual(JSON.parse(releaseLinuxOwn.mixdogd_matrix_windows).include, [
-    { os: 'windows', runner: 'windows-2022', exe: '.exe' },
-  ]);
-  // A release keeps macOS build/lint/side on the M4 build runners and frees mixdog-m4-gate for signing/packaging.
-  assert.equal(releaseLinuxOwn.macos_side, 'mixdog-m4-build2');
-  assert.equal(releaseLinuxOwn.macos_build, 'mixdog-m4-build');
-  assert.equal(
-    JSON.parse(releaseLinuxOwn.core_real_matrix).include.find((entry) => entry.os === 'macos').runner,
-    'macos-15'
-  );
-  assert.equal(
-    JSON.parse(releaseLinuxOwn.lint_matrix).include.find((entry) => entry.os === 'linux').runner,
-    'ubuntu-22.04'
-  );
-  assert.equal(
-    JSON.parse(releaseLinuxOwn.lint_matrix).include.find((entry) => entry.os === 'macos').runner,
-    'mixdog-m4-build2'
-  );
-  assert.equal(
-    JSON.parse(releaseLinuxOwn.lint_matrix).include.find((entry) => entry.os === 'windows').runner,
-    'windows-2022'
-  );
-  // Non-release workflow_call gates (runtime-refresh, mirror) never run mixdogd-build.yml and keep all own runners.
-  for (const gateName of ['runtime-refresh', 'mirror']) {
-    const nonReleaseCall = select([], {
-      all: true,
-      release: true,
-      gate: gateName,
-      mixdogdDev: true,
-      mixdogdWindows: true,
-      ownMachines: [
-        'mixdog-pc',
-        'mixdog-pc2',
-        'mixdog-pc-linux',
-        'mixdog-pc-linux2',
-        'mixdog-m4-build',
-        'mixdog-m4-build2',
-        'mixdog-m4-gate',
-      ],
-    });
-    assert.deepEqual(
-      JSON.parse(nonReleaseCall.build_matrix_linux).include,
-      [{ os: 'linux', runner: 'mixdog-pc-linux' }],
-      gateName
-    );
-    assert.equal(
-      JSON.parse(nonReleaseCall.core_real_matrix).include.find((entry) => entry.os === 'linux').runner,
-      'ubuntu-22.04',
-      gateName
-    );
-    assert.equal(
-      JSON.parse(nonReleaseCall.core_real_matrix).include.find((entry) => entry.os === 'macos').runner,
-      'mixdog-m4-gate',
-      gateName
-    );
-    assert.deepEqual(
-      JSON.parse(nonReleaseCall.mixdogd_matrix_windows).include,
-      [{ os: 'windows', runner: 'mixdog-pc2', exe: '.exe' }],
-      gateName
-    );
-    assert.equal(nonReleaseCall.macos_side, 'mixdog-m4-build2', gateName);
-    assert.equal(
-      JSON.parse(nonReleaseCall.lint_matrix).include.find((entry) => entry.os === 'linux').runner,
-      'mixdog-pc-linux2',
-      gateName
-    );
-    assert.equal(
-      JSON.parse(nonReleaseCall.lint_matrix).include.find((entry) => entry.os === 'macos').runner,
-      'mixdog-m4-build2',
-      gateName
-    );
-    // the dev daemon builds on mixdog-pc2 here, so core-lint does not queue behind it there
-    assert.equal(
-      JSON.parse(nonReleaseCall.lint_matrix).include.find((entry) => entry.os === 'windows').runner,
-      'windows-2022',
-      gateName
-    );
-  }
-  const shippedOnOwn = select([], {
-    shipped: true,
-    ownMachines: ['mixdog-pc-linux2', 'mixdog-pc2', 'mixdog-m4-gate'],
-  });
-  assert.deepEqual(
-    JSON.parse(shippedOnOwn.core_real_matrix).include.map((entry) => [entry.os, entry.runner]),
-    [
-      ['linux', 'ubuntu-22.04'],
-      ['macos', 'macos-15'],
-      ['windows', 'windows-2022'],
-    ]
-  );
-  assert.deepEqual(JSON.parse(result.core_pg_macos_profiles), [], 'the fixture holds no Postgres crate');
-});
-
-test('mixdog-pc2 never takes both the Windows dev daemon and core-lint: a stored daemon hands off on a hosted runner', () => {
-  const stage = [`100644 ${'a'.repeat(40)} 0\tnative/core/crates/alpha/src/lib.rs`];
-  const routed = (storedKeys) => {
-    const run = select([], {
-      all: true,
-      mixdogdWindows: true,
-      ownMachines: ['mixdog-pc', 'mixdog-pc2', 'mixdog-pc-linux'],
-      stage,
-      storedKeys,
-    });
-    return {
-      key: run.store_key_mixdogd_dev,
-      runners: [
-        JSON.parse(run.mixdogd_matrix_windows).include[0].runner,
-        JSON.parse(run.lint_matrix).include.find((entry) => entry.os === 'windows').runner,
-      ],
-    };
-  };
-  const build = routed(new Set());
-  // a build keeps the PC's warm folder, and core-lint runs beside it on a hosted runner instead of queueing behind it
-  assert.deepEqual(build.runners, ['mixdog-pc2', 'windows-2022']);
-  // the store holds this key's programs: a 21 s hand-off on a hosted runner, and core-lint takes the PC
-  assert.deepEqual(routed(new Set([`${WINDOWS_DEV_STORE}${build.key}`])).runners, ['windows-2022', 'mixdog-pc2']);
-  // an entry of other inputs is no hit
-  assert.deepEqual(routed(new Set([`${WINDOWS_DEV_STORE}${'0'.repeat(40)}`])).runners, ['mixdog-pc2', 'windows-2022']);
-  for (const prefix of ['mixdogd-dev-windows-X64-gzip-dev-controls-', 'mixdogd-dev-windows-X64-dev-controls-']) {
-    assert.deepEqual(routed(new Set([`${prefix}${build.key}`])).runners, ['mixdog-pc2', 'windows-2022']);
+  assert.deepEqual(JSON.parse(result.build_matrix_linux).include, [SYSTEMS[0]]);
+  for (const output of [result, select([]), select(['rust-toolchain.toml'])]) {
+    assert.doesNotMatch(JSON.stringify(output), /macos|core_real_matrix|windows_build|mixdogd_\w*windows/i);
   }
 });
 
-test('the stored key core-select looks for is the one mixdogd-windows keeps', () => {
-  const gate = parse(readFileSync(new URL('../../.github/workflows/release-gate.yml', import.meta.url), 'utf8'));
-  const steps = gate.jobs['mixdogd-windows'].steps;
-  const compression = steps.find((step) => step.id === 'store-compression');
-  const store = steps.find((step) => step.id === 'store');
-  assert.ok(compression && steps.indexOf(compression) < steps.indexOf(store));
-  const key = store.with.key
-    .replace('${{ matrix.os }}', 'windows')
-    .replace('${{ runner.arch }}', 'X64')
-    .replace('${{ steps.store-compression.outputs.flavor }}', 'zstd')
-    .replace('${{ needs.changes.outputs.store_key_mixdogd_dev }}', '');
-  assert.equal(key, WINDOWS_DEV_STORE);
-  assert.match(
-    gate.jobs.changes.steps.find((step) => step.id === 'core').run,
-    new RegExp(`caches\\?key=${WINDOWS_DEV_STORE}&`)
+test('ci.yml restores the dev programs with the key selected for this checkout', () => {
+  const gate = parse(readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8'));
+  const store = gate.jobs['mixdogd-linux'].steps.find((step) => step.id === 'store');
+  assert.equal(
+    store.with.key,
+    'mixdogd-dev-${{ matrix.os }}-${{ runner.arch }}-dev-controls-${{ needs.changes.outputs.store_key_mixdogd_dev }}'
   );
 });
 
@@ -624,145 +332,79 @@ test("the standalone native tools are the core's crates of the same name", () =>
   );
 });
 
-test("the relay's test-support feature is named only when the relay is built", () => {
-  const withRelay = { packages: [...metadata.packages, crate('mixdog-relay')] };
-  file('native/core/crates/mixdog-relay/src/lib.rs', '');
+test('required test features are named only when their crate is built', () => {
+  const withFixture = { packages: [...metadata.packages, crate('fixture')] };
+  file('native/core/crates/fixture/src/lib.rs', '');
   assert.equal(
-    selectCore({ root, changed: ['native/core/crates/mixdog-relay/src/lib.rs'], metadata: withRelay }).core_features,
-    'mixdog-relay/test-support'
+    selectCore({ root, changed: ['native/core/crates/fixture/src/lib.rs'], metadata: withFixture }).core_features,
+    'fixture/test-support'
   );
   assert.equal(
-    selectCore({ root, changed: ['native/core/crates/delta/src/lib.rs'], metadata: withRelay }).core_features,
+    selectCore({ root, changed: ['native/core/crates/delta/src/lib.rs'], metadata: withFixture }).core_features,
     ''
   );
   assert.equal(
-    selectCore({ root, changed: [], all: true, metadata: withRelay }).core_features,
-    'mixdog-relay/test-support'
+    selectCore({ root, changed: [], all: true, metadata: withFixture }).core_features,
+    'fixture/test-support'
   );
 });
 
 test('a package-only archive gets the selected crate’s own test features on the first resolution', () => {
   const local = { ...crate('delta'), metadata: { mixdog: { 'test-features': ['probe', 'test-support'] } } };
-  const metadata = { packages: [local, crate('mixdog-relay')] };
+  const metadata = { packages: [local, crate('fixture')] };
   const result = select(['native/core/crates/delta/tests/it.rs'], { metadata });
   assert.equal(result.core_archive_args, '-p delta');
   assert.equal(result.core_features, 'delta/probe,delta/test-support');
-  assert.equal(select(['native/core/crates/mixdog-relay/src/lib.rs'], { metadata }).core_features, 'mixdog-relay/test-support');
+  assert.equal(
+    select(['native/core/crates/fixture/src/lib.rs'], { metadata }).core_features,
+    'fixture/test-support'
+  );
 });
 
-// macOS and Windows have no legs: one job builds and tests on each.
 const legsOf = (result) =>
-  Object.fromEntries(
-    SYSTEMS.filter((system) => system.maxLegs).map((system) => [
-      system.os,
-      JSON.parse(result[`test_matrix_${system.os}`]).include.map((leg) => `${leg.os}:${leg.part}/${leg.of}`),
-    ])
-  );
+  JSON.parse(result.test_matrix_linux).include.map((leg) => {
+    assert.equal(leg.runner, 'ubuntu-22.04');
+    return `${leg.os}:${leg.part}/${leg.of}`;
+  });
 
 test('Linux gets a test matrix with as many legs as the tests need', () => {
   const small = select(['native/core/crates/delta/src/lib.rs']);
   assert.equal(small.core_build, true);
-  assert.deepEqual(legsOf(small), { linux: ['linux:1/1'] });
-  assert.deepEqual(legsOf(select([], { all: true })), { linux: ['linux:1/1'] });
+  assert.deepEqual(legsOf(small), ['linux:1/1']);
+  assert.deepEqual(legsOf(select([], { all: true })), ['linux:1/1']);
 
   // Enough tests for three legs (Linux takes 3,000 a leg), and for more than the most a run has (Linux stops at six).
   file('native/core/crates/delta/src/many.rs', tests(TESTS_PER_LEG * 2 + 1));
   const three = legsOf(select([], { all: true }));
-  assert.equal(three.linux.length, 3);
+  assert.equal(three.length, 3);
   file('native/core/crates/delta/src/more.rs', tests(TESTS_PER_LEG * 5));
   const big = legsOf(select([], { all: true }));
-  assert.deepEqual(big.linux, ['linux:1/6', 'linux:2/6', 'linux:3/6', 'linux:4/6', 'linux:5/6', 'linux:6/6']);
+  assert.deepEqual(big, ['linux:1/6', 'linux:2/6', 'linux:3/6', 'linux:4/6', 'linux:5/6', 'linux:6/6']);
   rmSync(join(root, 'native/core/crates/delta/src/many.rs'));
   rmSync(join(root, 'native/core/crates/delta/src/more.rs'));
 });
 
-const daemons = (result) => ['linux', 'windows'].filter((os) => result[`mixdogd_${os}`]);
-
-test('an empty diff still builds the Linux daemon needed by desktop replay, and no archive', () => {
+test('an empty diff still builds the Linux daemon needed by runtime-slow, and no archive', () => {
   assert.deepEqual(JSON.parse(select([]).mixdogd_matrix_linux).include, []);
   const result = select([], { mixdogdDev: true });
   assert.equal(result.core, false);
   assert.equal(result.core_build, false);
-  assert.deepEqual(daemons(result), ['linux']);
+  assert.equal(result.mixdogd_linux, true);
   assert.deepEqual(JSON.parse(result.mixdogd_matrix_linux).include, [{ os: 'linux', runner: 'ubuntu-22.04', exe: '' }]);
-  assert.deepEqual(
-    JSON.parse(select([], { mixdogdDev: true, ownMachines: ['mixdog-pc'] }).mixdogd_matrix_linux).include,
-    [{ os: 'linux', runner: 'ubuntu-22.04', exe: '' }]
-  );
-  assert.deepEqual(
-    JSON.parse(select([], { mixdogdDev: true, ownMachines: ['mixdog-pc-linux'] }).mixdogd_matrix_linux).include,
-    [{ os: 'linux', runner: 'mixdog-pc-linux', exe: '' }]
-  );
-  // When core-build-linux already takes mixdog-pc-linux, mixdogd-linux stays on ubuntu-22.04 so neither queues
-  const partialOnOwn = select(['native/core/crates/delta/src/lib.rs'], {
-    mixdogdDev: true,
-    ownMachines: ['mixdog-pc-linux'],
-  });
-  assert.deepEqual(JSON.parse(partialOnOwn.build_matrix_linux).include, [{ os: 'linux', runner: 'mixdog-pc-linux' }]);
-  assert.deepEqual(JSON.parse(partialOnOwn.mixdogd_matrix_linux).include, [
-    { os: 'linux', runner: 'ubuntu-22.04', exe: '' },
-  ]);
-  const fullOnOwn = select([], { all: true, mixdogdDev: true, ownMachines: ['mixdog-pc-linux'] });
-  assert.deepEqual(JSON.parse(fullOnOwn.build_matrix_linux).include, [{ os: 'linux', runner: 'mixdog-pc-linux' }]);
-  assert.deepEqual(JSON.parse(fullOnOwn.mixdogd_matrix_linux).include, [
-    { os: 'linux', runner: 'ubuntu-22.04', exe: '' },
-  ]);
-  assert.deepEqual(legsOf(result), { linux: [] });
-  assert.deepEqual(daemons(select([])), []);
+  assert.deepEqual(legsOf(result), []);
+  assert.equal(select([]).mixdogd_linux, false);
 });
 
-test('the Windows boot asks for the Windows dev daemon alone, beside the archive when there is one', () => {
-  assert.deepEqual(JSON.parse(select([]).mixdogd_matrix_windows).include, []);
-  const hosted = select([], { mixdogdWindows: true });
-  assert.deepEqual(daemons(hosted), ['windows']);
-  assert.deepEqual(JSON.parse(hosted.mixdogd_matrix_windows).include, [
-    { os: 'windows', runner: 'windows-2022', exe: '.exe' },
-  ]);
-  assert.deepEqual(
-    JSON.parse(select([], { mixdogdWindows: true, ownMachines: ['mixdog-pc-linux'] }).mixdogd_matrix_windows).include,
-    [{ os: 'windows', runner: 'windows-2022', exe: '.exe' }]
-  );
-  assert.deepEqual(
-    JSON.parse(select([], { mixdogdWindows: true, ownMachines: ['mixdog-pc'] }).mixdogd_matrix_windows).include,
-    [{ os: 'windows', runner: 'windows-2022', exe: '.exe' }]
-  );
-  assert.deepEqual(
-    JSON.parse(select([], { mixdogdWindows: true, ownMachines: ['mixdog-pc', 'mixdog-pc2'] }).mixdogd_matrix_windows)
-      .include,
-    [{ os: 'windows', runner: 'mixdog-pc2', exe: '.exe' }]
-  );
-  // core-tests-windows builds on mixdog-pc; the dev daemon uses mixdog-pc2 when online on non-release runs,
-  // and stays on windows-2022 during release calls so mixdog-pc2 stays free for mixdogd-build.yml
-  const fullOnOwn = select([], { all: true, mixdogdWindows: true, ownMachines: ['mixdog-pc', 'mixdog-pc2'] });
-  assert.equal(fullOnOwn.windows_build, 'mixdog-pc');
-  assert.deepEqual(JSON.parse(fullOnOwn.mixdogd_matrix_windows).include, [
-    { os: 'windows', runner: 'mixdog-pc2', exe: '.exe' },
-  ]);
-  const releaseOnOwn = select([], {
-    all: true,
-    release: true,
-    mixdogdWindows: true,
-    ownMachines: ['mixdog-pc', 'mixdog-pc2'],
-  });
-  assert.equal(releaseOnOwn.windows_build, 'mixdog-pc');
-  assert.deepEqual(JSON.parse(releaseOnOwn.mixdogd_matrix_windows).include, [
-    { os: 'windows', runner: 'windows-2022', exe: '.exe' },
-  ]);
-  const both = select(['native/core/crates/delta/src/lib.rs'], { mixdogdWindows: true });
-  assert.equal(both.core_build, true);
-  assert.deepEqual(daemons(both), ['windows']);
-});
-
-test('an archive with the entry tests selects core-entry and the Linux dev daemon without either slow Node lane', () => {
+test('an archive with the entry tests selects core-entry and the Linux dev daemon without runtime-slow', () => {
   file('native/core/crates/mixdog-entry/tests/node_free.rs', '#[test]\n#[ignore]\nfn entry() {}\n');
   const withEntry = { packages: [...metadata.packages, crate('mixdog-entry')] };
   const nextest = select(['.github/actions/install-nextest/action.yml', 'native/.config/nextest-standalone.toml'], {
     metadata: withEntry,
   });
-  assert.deepEqual([nextest.core_entry, daemons(nextest)], [true, ['linux']]);
+  assert.deepEqual([nextest.core_entry, nextest.mixdogd_linux], [true, true]);
   // test legs alone need no daemon: the partitions depend on the archives only
   const other = select(['native/core/crates/delta/src/lib.rs'], { metadata: withEntry });
-  assert.deepEqual([other.core, other.core_entry, daemons(other)], [true, false, []]);
+  assert.deepEqual([other.core, other.core_entry, other.mixdogd_linux], [true, false, false]);
 });
 
 test('a crate that includes another crate test module is selected without a Cargo dependency', () => {
@@ -818,22 +460,21 @@ test('gated target features and the real worker binary travel with the archive',
   assert.match(result.core_features, /mixdog-exthost-worker\/test-support/);
 });
 
-test('the Postgres-backed tests get a Linux leg per profile whose crate the archive holds, and macOS profiles outside a pull request', () => {
+test('the Postgres-backed tests get a Linux leg per profile whose crate the archive holds', () => {
   const withPg = (...names) => {
     for (const name of names) file(`native/core/crates/${name}/src/lib.rs`, tests(1));
     return { packages: [...metadata.packages, ...names.map((name) => crate(name))] };
   };
   const legs = (result) => JSON.parse(result.core_pg_matrix).include.map((leg) => `${leg.os}:${leg.profile}`);
-  const macos = (result) => JSON.parse(result.core_pg_macos_profiles);
   const both = withPg('mixdog-services', 'mixdog-app-server-daemon');
   const all = selectCore({ root, changed: [], all: true, metadata: both });
   assert.equal(all.core_pg, true);
   assert.deepEqual(legs(all), ['linux:services-pg', 'linux:pg']);
-  assert.deepEqual(macos(all), ['services-pg', 'pg']);
-  // a pull request that changes the services crate: its profile on Linux; the daemon is not in the archive; no macOS profiles
+  assert.equal(all.core_daemon, true);
+  // a pull request that changes the services crate: its profile on Linux; the daemon is not in the archive
   const services = selectCore({ root, changed: ['native/core/crates/mixdog-services/src/lib.rs'], metadata: both });
   assert.deepEqual(legs(services), ['linux:services-pg']);
-  assert.deepEqual(macos(services), []);
+  assert.equal(services.core_daemon, false);
   // a change elsewhere in the workspace selects neither crate: no Postgres job
   const other = select(['native/core/crates/delta/src/lib.rs']);
   assert.deepEqual([other.core_pg, other.core_pg_matrix], [false, '{"include":[]}']);

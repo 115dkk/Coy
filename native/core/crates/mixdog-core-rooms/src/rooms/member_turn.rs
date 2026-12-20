@@ -1,4 +1,4 @@
-//! One member's turn in a group room (`apps/desktop/src/main/agent-room-turn.ts`; the room exchange
+//! One member's turn in a group room (`main/agent-room-turn.ts`; the room exchange
 //! drives it): hand the member the rows new since it last spoke, wait for its answer while relaying
 //! any approval it asks for, then post its words or a pass. `speak_in_room` is the turn with the
 //! calls other sessions wait on for it: each is told how the turn ended.

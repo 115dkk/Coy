@@ -1,4 +1,4 @@
-// Folds `thread/snapshot` and thread feed notifications into `DesktopSessionState` (apps/desktop/src/shared/contract-session.ts, protocol.md §2.5, §5.1, §8.5).
+// Folds `thread/snapshot` and thread feed notifications into `DesktopSessionState` (shared/contract-session.ts, protocol.md §2.5, §5.1, §8.5).
 import type {
   Json,
   JsonRpcNotification,

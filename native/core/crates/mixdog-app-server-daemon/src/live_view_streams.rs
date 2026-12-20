@@ -1,5 +1,5 @@
 //! The phones' subscriptions to a browser session's live view and their JPEG view, as Node's relay paces them
-//! (`apps/desktop/src/main/remote-browser-streams.ts` at b6f10295a): a subscription per phone and session that lapses 4 s after
+//! (`main/remote-browser-streams.ts` at b6f10295a): a subscription per phone and session that lapses 4 s after
 //! its last renewal; the largest options of a session's subscribers told to the desktop on every change (`null` when the last one
 //! ends); a take-over's fit, under which a phone is shown no picture until the fitted layout's first one; and the frames, one in
 //! flight per subscription until the phone acknowledges it or 1.5 s pass, the newest one always next, the session's newest frame

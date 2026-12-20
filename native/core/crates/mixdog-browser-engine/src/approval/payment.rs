@@ -686,7 +686,7 @@ mod tests {
         assert!(expr.contains(&serde_json::to_string(&rules.checkout_entry_label).unwrap()));
 
         // Evaluate the exact shared label corpus against the compiled rules from approval-rules.json.
-        let raw = include_str!("../../../../../../apps/desktop/src/main/browser/fixtures/approval-classification.json");
+        let raw = include_str!("approval-classification.json");
         let corpus: Value = serde_json::from_str(raw).expect("valid fixture json");
         let cases = corpus["paymentLabelCases"].as_array().expect("paymentLabelCases array");
         assert!(cases.len() >= 20);

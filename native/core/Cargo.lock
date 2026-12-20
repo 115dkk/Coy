@@ -1538,7 +1538,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
 dependencies = [
  "const-oid",
- "pem-rfc7468",
  "zeroize",
 ]
 
@@ -1770,7 +1769,6 @@ dependencies = [
  "group",
  "hkdf 0.13.0",
  "hybrid-array",
- "pem-rfc7468",
  "pkcs8",
  "rand_core 0.10.1",
  "sec1",
@@ -4438,6 +4436,7 @@ dependencies = [
 name = "mixdog-alloc-report"
 version = "0.0.0"
 dependencies = [
+ "mixdog-workspace-hack",
  "rustc-demangle",
  "serde_json",
 ]
@@ -6083,6 +6082,7 @@ name = "mixdog-highlight"
 version = "0.0.0"
 dependencies = [
  "mixdog-js",
+ "mixdog-workspace-hack",
  "regress",
  "serde_json",
 ]
@@ -6166,6 +6166,7 @@ dependencies = [
 name = "mixdog-jssyntax"
 version = "0.0.0"
 dependencies = [
+ "mixdog-workspace-hack",
  "regress",
  "serde_json",
  "tree-sitter",
@@ -6654,6 +6655,7 @@ dependencies = [
  "mixdog-raster",
  "mixdog-rt",
  "mixdog-testkit",
+ "mixdog-workspace-hack",
  "serde_json",
  "sha2 0.10.9",
  "tracing",
@@ -6708,48 +6710,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mixdog-relay"
-version = "0.0.0"
-dependencies = [
- "base64 0.22.1",
- "base64ct",
- "bytes",
- "flate2",
- "futures",
- "hmac 0.12.1",
- "httparse",
- "libc",
- "md-5 0.10.6",
- "mixdog-fsio",
- "mixdog-js",
- "mixdog-relay",
- "mixdog-rt",
- "mixdog-testkit",
- "mixdog-workspace-hack",
- "p256",
- "pem 3.0.6",
- "rand 0.9.5",
- "rcgen",
- "regex",
- "reqwest",
- "ring",
- "rustls",
- "serde",
- "serde_json",
- "sha1",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
- "url",
- "uuid",
- "webpki-roots",
- "zeroize",
-]
-
-[[package]]
 name = "mixdog-remote"
 version = "0.0.0"
 dependencies = [
@@ -6771,7 +6731,6 @@ dependencies = [
  "mixdog-image-egress",
  "mixdog-js",
  "mixdog-protocol",
- "mixdog-relay",
  "mixdog-rt",
  "mixdog-store",
  "mixdog-testkit",
@@ -7244,6 +7203,7 @@ dependencies = [
  "mixdog-rt",
  "mixdog-termtext",
  "mixdog-tui-style",
+ "mixdog-workspace-hack",
  "portable-pty",
  "serde",
  "serde_json",
@@ -7259,6 +7219,7 @@ name = "mixdog-termtext"
 version = "0.0.0"
 dependencies = [
  "mixdog-js",
+ "mixdog-workspace-hack",
  "serde_json",
  "unicode-normalization",
  "unicode-segmentation",
@@ -7426,6 +7387,7 @@ name = "mixdog-tui-style"
 version = "0.0.0"
 dependencies = [
  "mixdog-js",
+ "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -7442,6 +7404,7 @@ dependencies = [
  "mixdog-termtext",
  "mixdog-tui-style",
  "mixdog-view-model",
+ "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -7522,13 +7485,10 @@ dependencies = [
  "crypto-common 0.1.7",
  "crypto-common 0.2.2",
  "ctutils",
- "der",
  "digest 0.10.7",
  "digest 0.11.3",
  "displaydoc",
- "ecdsa",
  "either",
- "elliptic-curve",
  "errno",
  "fastrand",
  "flate2",
@@ -7566,7 +7526,6 @@ dependencies = [
  "num-traits",
  "objc2-core-foundation",
  "once_cell",
- "p256",
  "percent-encoding",
  "potential_utf",
  "rand_core 0.6.4",
@@ -7579,7 +7538,6 @@ dependencies = [
  "rustix",
  "rustls",
  "scopeguard",
- "sec1",
  "serde",
  "serde_core",
  "serde_json",
@@ -7587,7 +7545,6 @@ dependencies = [
  "simd-adler32",
  "slab",
  "smallvec",
- "spki",
  "stable_deref_trait",
  "subtle",
  "syn 2.0.119",
@@ -8184,15 +8141,6 @@ checksum = "d354a98a3d1251555de99e8fdd8afda05573c31b82f59063a7b0a29b5527f120"
 dependencies = [
  "base64 0.23.1",
  "serde_core",
-]
-
-[[package]]
-name = "pem-rfc7468"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6305423e0e7738146434843d1694d621cce767262b2a86910beab705e4493d9"
-dependencies = [
- "base64ct",
 ]
 
 [[package]]

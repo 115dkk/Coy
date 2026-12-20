@@ -1,8 +1,8 @@
 name: Upload the evidence of this leg
 description: >-
-  Uploads the receipts this job's test invocations left (scripts/ci/receipt.mjs) as one artifact named by gate invocation (GATE_KEY of release-gate.yml) and
-  leg. The release reconciler (scripts/ci/coverage/reconcile.mjs) reads these artifacts and compares them with the leg and slot plan;
-  an absent artifact is a missing leg, never a skip.
+  Uploads the receipts this job's test invocations left (scripts/ci/receipt.mjs) as one artifact named by gate invocation
+  (GATE_KEY of ci.yml) and leg, so a run's receipts can be read after the job ends. The job itself checks them first
+  (scripts/ci/check-skips.mjs).
 inputs:
   name:
     description: "The leg id with every / replaced by - (an artifact name cannot hold a slash), e.g. linux-root-fast-1of1"

@@ -1936,7 +1936,7 @@
     },
     "ScreenDisplaysParams": {
       "additionalProperties": false,
-      "description": "Params of `browser/screenDisplays` (a granted phone's request, Node's `browserRemoteScreenDisplays`) and of `host/screen/displays` (core → host): none. Both answer `RemoteScreenDisplaySummary[]` (`apps/desktop/src/shared/remote-webrtc.ts`), unchanged.",
+      "description": "Params of `browser/screenDisplays` (a granted phone's request, Node's `browserRemoteScreenDisplays`) and of `host/screen/displays` (core → host): none. Both answer `RemoteScreenDisplaySummary[]`, unchanged.",
       "type": "object"
     },
     "ScreenIndicatorStopParams": {

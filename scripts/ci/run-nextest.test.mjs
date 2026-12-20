@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -742,7 +742,7 @@ test('runParallelPlan runs 4 partitions concurrently, deduplicates ignored cases
     const blockedRun = await runParallelPlan({
       ...baseOpts(
         'ok',
-        { PATH: 'C:\\WINDOWS\\system32;' + 'X'.repeat(8150) },
+        { PATH: `C:\\WINDOWS\\system32;${'X'.repeat(8150)}` },
         {
           scope: [
             '--binaries-metadata',
@@ -772,13 +772,13 @@ test('runParallelPlan runs 4 partitions concurrently, deduplicates ignored cases
   }
 });
 
-test('PATH-check failure closes MIXDOG_RECEIPT with exit status 1 and the limit error so reconcile reports the real cause', () => {
+test('PATH-check failure closes MIXDOG_RECEIPT with exit status 1 and the limit error to report the real cause', () => {
   const work = mkdtempSync(join(tmpdir(), 'mixdog-path-receipt-test-'));
   try {
     const receiptFile = join(work, 'ci.json');
     const envStub = {
       GITHUB_REPOSITORY: 'org/repo',
-      GITHUB_WORKFLOW_REF: 'org/repo/.github/workflows/release-gate.yml@refs/heads/main',
+      GITHUB_WORKFLOW_REF: 'org/repo/.github/workflows/ci.yml@refs/heads/main',
       GITHUB_RUN_ID: '1',
       GITHUB_RUN_ATTEMPT: '1',
       MIXDOG_LEG: 'windows/core-tests/1of1',

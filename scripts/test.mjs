@@ -7,7 +7,7 @@ import { beginReceipt, childrenOf, finishReceipt } from './ci/receipt.mjs';
 import { DEFAULT_TEST_TIMEOUT_MS, LONG_TEST_TIMEOUT_MS, runNodeTests } from './lib/run-node-tests.mjs';
 import { extractShardOption, loadShardWeights, selectWeightedShard, weightForFile } from './lib/weighted-shard.mjs';
 
-const FILE_LANES = ['fast', 'slow', 'live', 'electron'];
+const FILE_LANES = ['fast', 'slow', 'live'];
 const LANES = [...FILE_LANES, 'all'];
 
 export const USAGE = `Usage: node scripts/test.mjs [--lane ${LANES.join('|')}] [--exclude-lane <lane>]...
@@ -35,11 +35,8 @@ export const USAGE = `Usage: node scripts/test.mjs [--lane ${LANES.join('|')}] [
   --changed-paths-file <file>
                   read explicit changed paths from <file> (one per line or
                   NUL-separated; "-" reads stdin), repeatable.
-  --lane          fast is the default; electron needs a real desktop and only
-                  runs with --lane electron or --lane all.
-  --exclude-lane  drop one lane from the selection, repeatable. Electron and
-                  window-capture tests cannot run twice at once, so a second
-                  concurrent --lane all run uses --exclude-lane electron.
+  --lane          fast is the default.
+  --exclude-lane  drop one lane from the selection, repeatable.
   --exclude-path  omit one file or directory relative to the invoking package,
                   repeatable.
   --rerun-failed <n>  re-run the failed files up to n times to classify flaky
@@ -48,7 +45,7 @@ export const USAGE = `Usage: node scripts/test.mjs [--lane ${LANES.join('|')}] [
                   reported as flaky; every failure still fails the run.
   Per-file timeout: --test-timeout (default 120000 ms for the fast lane, 600000
                   ms otherwise); MIXDOG_TEST_TIMEOUT_MS overrides, 0 disables.
-  --import        forwarded to node (desktop passes its test-env and tsx loaders).
+  --import        forwarded to node.
   --expose-gc     forwarded to node (the retention suites skip without it).
   --test-*        forwarded to node --test (e.g. --test-name-pattern, --test-only).
   --coverage      collect V8 coverage (NODE_V8_COVERAGE, no dependency) and fold
@@ -96,7 +93,7 @@ const inExcludedDir = (path) =>
   String(path)
     .split(/[\\/]/)
     .some((segment) => EXCLUDED_DIRS.has(segment));
-// core-real runs these with the built core (release-gate.yml).
+// These standalone suites need a built core, a process-tree helper or Cargo.
 const PATHS_NEEDING_BUILT_CORE = [
   'scripts/rust-core',
   'benchmarks/terminal-bench-2.1/harness/anthropic_oauth_preflight_rust.test.mjs',
@@ -125,7 +122,6 @@ function isDiscoverableLiteralPath(file) {
 export function laneOf(file) {
   if (/\.live\.test\.mjs$/.test(file)) return 'live';
   if (/\.slow\.test\.mjs$/.test(file)) return 'slow';
-  if (/\.electron\.test\.mjs$/.test(file)) return 'electron';
   return 'fast';
 }
 
@@ -326,7 +322,7 @@ export function skipReportArgs(env = process.env) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const leavesEvidence = Boolean(process.env.MIXDOG_RECEIPT) && !options.help && !options.list;
-  // A run that leaves evidence for the release proof is one execution of each test: a re-run that turns a failure green would hide it.
+  // A run that writes a CI receipt is one execution of each test: a re-run that turns a failure green would hide it.
   if (leavesEvidence && (options.rerunFailed ?? defaultRerunFailed()) > 0) {
     throw new Error(
       '--rerun-failed and MIXDOG_TEST_RERUN_FAILED are not allowed in a run that leaves release evidence (MIXDOG_RECEIPT)'
@@ -425,7 +421,7 @@ async function run(options) {
     console.log(USAGE);
     return;
   }
-  // The root package loads TypeScript through tsx; apps/desktop passes its own loader, apps/relay has none.
+  // The root package loads TypeScript through tsx.
   const rootPackage = resolve(fileURLToPath(new URL('..', import.meta.url)));
   const rootLoader =
     resolve(process.cwd()) === rootPackage ? ['--import', new URL('./test-tsx.mjs', import.meta.url).href] : [];

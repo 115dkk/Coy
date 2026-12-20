@@ -6,11 +6,11 @@
 //
 // Fixture: native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/clients-accepted.json
 //   [{ client: "tui"|"phone"|"protocol-client"|"desktop", method, params, source: "file:symbol", case? }]
-// Every row is an input a client sends today and the core must accept: the Rust validators (s2a-core-val-*) and the
+// Every row is a current or historical input the core must accept: the Rust validators (s2a-core-val-*) and the
 // TypeScript tests replay it. `params` is absent for a notification the protocol gives no params (`initialized`).
 //
 // Where the rows come from: the method list of each client is re-derived from its sender files (`SENDERS`: a literal
-// method name that the protocol's method table lists) and from the session actions of packages/protocol-client
+// method name in the protocol), the legacy phone and desktop method lists and the actions of packages/protocol-client
 // (`SESSION_ACTIONS` resolved by `resolveAction`, the function the clients call). The param shapes come from the
 // protocol's JSON schema (schema/client_request.json, client_notification.json), so a row is schema-valid by
 // construction (`validate` below re-checks every row on --check); `EDGES` adds the shapes a schema example does not
@@ -32,18 +32,7 @@ const SENDERS = {
     ['native/core/crates/mixdog-cli/src', /\.rs$/],
     ['native/core/crates/mixdog-app-server-client/src', /\.rs$/],
   ],
-  phone: [
-    ['apps/mobile/src', /\.ts$/],
-    ['apps/desktop/src/renderer', /^remote-.*\.(ts|tsx)$/],
-    ['apps/desktop/src/shared/core-lanes/service-route.ts', null],
-    ['apps/desktop/src/shared/core-lanes/capability-route.ts', null],
-  ],
   'protocol-client': [['packages/protocol-client/src/client.ts', null]],
-  desktop: [
-    ['apps/desktop/src/main', /\.(ts|tsx)$/],
-    ['apps/desktop/src/renderer', /\.(ts|tsx)$/],
-    ['apps/desktop/src/shared/core-lanes', /\.(ts|tsx)$/],
-  ],
 };
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -333,7 +322,11 @@ function literalsIn(text) {
 /** client -> method -> source ("file:method") of the first sender file naming it. */
 function derivedSenders() {
   const out = Object.fromEntries(CLIENTS.map((c) => [c, new Map()]));
-  for (const client of CLIENTS) {
+  // Keep the wire cases of the retired clients, including their original order, without their source trees.
+  const legacy = `${PROTOCOL_DIR}/src/boundary/validate/fixtures/legacy-client-methods.json`;
+  for (const [client, methods] of Object.entries(readJson(legacy)))
+    for (const method of methods) out[client].set(method, `${legacy}:${method}`);
+  for (const client of Object.keys(SENDERS)) {
     for (const spec of SENDERS[client]) {
       for (const file of filesOf(spec)) {
         for (const method of literalsIn(read(file)))

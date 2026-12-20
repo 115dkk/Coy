@@ -1,4 +1,4 @@
-//! The live-view host (`apps/desktop/src/main/remote-webrtc/host.ts` at b6f10295a): one
+//! The live-view host (`main/remote-webrtc/host.ts` at b6f10295a): one
 //! [`Viewer`] per paired client × source (a browser page or the whole-PC screen), the sources' newest pictures, and the peer
 //! connections' events routed back to their viewer. Phone signals arrive validated by the relay.
 //!

@@ -1,5 +1,5 @@
 //! One viewer (paired client × browser or screen source) of the WebRTC live view
-//! (`apps/desktop/src/main/remote-webrtc/viewer.ts` at b6f10295a): the transport state machine of
+//! (`main/remote-webrtc/viewer.ts` at b6f10295a): the transport state machine of
 //! [`TransportState`], desktop-authoritative. It keeps the JPEG relay view as the fallback that is
 //! never torn down first, moves input ownership only across an epoch barrier, and never applies a
 //! channel input twice or after its epoch ended.

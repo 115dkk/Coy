@@ -2,8 +2,8 @@
 // Sets the release version of the Rust workspace: `native/core/Cargo.toml` [workspace.package] `version` (inherited only
 // by the version-bearing shipped binaries `mixdog-cli` and `mixdog-entry`; library crates stay pinned at `0.0.0` so a
 // release bump does not recompile them) and their entries in `native/core/Cargo.lock`, so a `--locked` build accepts it.
-// Deploy runs it beside `npm version`; `scripts/check-release-version.mjs` checks that the versions agree afterwards.
-//   node scripts/set-core-version.mjs 1.4.6
+// The pre-release workflow runs it in its build checkout and commits nothing.
+//   node scripts/set-core-version.mjs 0.1.0-pre.1
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -11,9 +11,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { workspaceVersion } from './check-release-version.mjs';
 
 const DEFAULT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const STRICT = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+// MAJOR.MINOR.PATCH with an optional semver pre-release (`0.1.0-pre.1`): Coy publishes pre-releases only for now
+// (.github/workflows/release.yml, docs/adr/0014-ci-and-pre-releases.md).
+const IDENT = '(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)';
+const STRICT = new RegExp(`^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-${IDENT}(?:\\.${IDENT})*)?$`);
 // Every lock that carries workspace-versioned crates: only `native/core/Cargo.lock` carries `mixdog-cli` and
-// `mixdog-entry`. Library crates linked by path from outside locks (`native/mixdog-main-native`, `native/mixdog-spawn`)
+// `mixdog-entry`. Library crates linked by path from outside locks (`native/mixdog-spawn`)
 // stay pinned at `0.0.0`.
 export const CORE_VERSION_LOCKS = ['native/core/Cargo.lock'];
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -21,7 +24,7 @@ const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** @returns {Promise<{from: string, lockEntries: number}>} */
 export async function setCoreVersion(version, root = DEFAULT_ROOT) {
   if (!STRICT.test(version) || version === '0.0.0') {
-    throw new Error(`not a strict non-zero MAJOR.MINOR.PATCH version: ${version}`);
+    throw new Error(`not a strict non-zero MAJOR.MINOR.PATCH[-PRERELEASE] version: ${version}`);
   }
   const manifestPath = join(root, 'native/core/Cargo.toml');
   const lockPaths = CORE_VERSION_LOCKS.map((path) => join(root, path));

@@ -2,9 +2,8 @@
 //! fixed texts of a server's notifications (the attachment word of a toast title among them).
 //!
 //! The language is what the desktop publishes in `host/state/set` key `displayPreferences` (`language`: one of its supported tags).
-//! The catalogs are the desktop's native ones (`apps/desktop/src/shared/native-ui-catalogs.json`, written by `i18n:sync` from the
-//! phrases of `scripts/i18n/core-native-keys.json`), built into the binary: a phrase is looked up by its English text, and the English
-//! text itself is the answer where the language is not known, is English, or has no entry.
+//! The embedded catalogs use the English phrase as the key and fall back to the phrase itself for an unknown
+//! language, English, or a missing translation.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
@@ -16,7 +15,7 @@ use mixdog_protocol::SectionName;
 
 type Catalogs = BTreeMap<String, BTreeMap<String, String>>;
 
-const CATALOGS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../apps/desktop/src/shared/native-ui-catalogs.json"));
+const CATALOGS: &str = include_str!("native-ui-catalogs.json");
 
 fn catalogs() -> &'static Catalogs {
     static PARSED: OnceLock<Catalogs> = OnceLock::new();

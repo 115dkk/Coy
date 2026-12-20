@@ -252,7 +252,7 @@ pub enum SerializationScope {
     ChannelClient,
 }
 
-/// `requiredRepositoryCwd` of Node's host (apps/desktop main/git-contract.mjs:3-7): the directory a repository call names is
+/// `requiredRepositoryCwd` of Node's host (main/git-contract.mjs:3-7): the directory a repository call names is
 /// a string, trimmed of JavaScript's white space, not empty, and absolute by `path.isAbsolute` of the platform the core runs
 /// on; it is acted on trimmed. `None` is Node's refusal (`A project directory is required.`), which the owner answers. A
 /// repository-scoped request is keyed by the same value, so two spellings the owner acts on as one directory share one queue,
@@ -265,7 +265,7 @@ pub fn repository_cwd(value: Option<&mixdog_protocol::JsonValue>) -> Option<&str
     (!cwd.is_empty() && path_is_absolute(cwd)).then_some(cwd)
 }
 
-/// `requiredString(value, name, maximum)` of Node's host (apps/desktop main/ipc-validation.ts:656-661): a string, trimmed of
+/// `requiredString(value, name, maximum)` of Node's host (main/ipc-validation.ts:656-661): a string, trimmed of
 /// JavaScript's white space, not empty and at most `maximum` UTF-16 units; it is acted on trimmed. `None` is a refusal, which
 /// the owner answers with Node's text.
 pub fn required_text(value: Option<&mixdog_protocol::JsonValue>, maximum: usize) -> Option<&str> {

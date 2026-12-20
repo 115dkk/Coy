@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The Rust-core lanes that stand in for the Node CI steps the cut removed (release.yml `rust-lanes`). Each lane is one
+// Standalone Rust-core lanes for former Node scenarios. Each lane is one
 // `cargo test` run per filter over tests that exist in a clean checkout of native/core: the lane filters are kept to
 // modules and test binaries that are tracked. cargo passes a filter that matches nothing, and libtest skips an
 // ignored test it matched, so each run first lists what the filter selects (`-- --list`, less `-- --list --ignored`)
@@ -27,7 +27,7 @@ export const LANES = {
     filters: ['exec::direct::tests'],
   },
   'advisory-lock': {
-    replaces: 'advisory-lock.slow.test.mjs (release-gate runtime-slow)',
+    replaces: 'advisory-lock.slow.test.mjs',
     pkg: 'mixdog-tools',
     filters: ['the_advisory_lock_waits_for_a_live_holder', 'edit_and_apply_patch_wait_for_the_advisory_lock'],
   },
@@ -84,7 +84,7 @@ export const LANES = {
       'the handoff and summary wording byte for byte: the tests that compared it with the Node recording are retired, and no selected test asserts the wording',
   },
   'turn-contract': {
-    replaces: 'scripts/run-advisory-spec.mjs (runtime-turn-contract-test.mjs)',
+    replaces: 'runtime-turn-contract-test.mjs',
     pkg: 'mixdog-agent',
     filters: ['run_loop', 'turns::'],
   },
@@ -210,7 +210,6 @@ export const BACKEND_PROCESS_ENTRIES = [
   'native/core/crates/mixdog-cli/src/exec/mod.rs',
   'native/core/crates/mixdog-exthost-worker/src/methods/document_engine.rs',
   'native/core/crates/mixdog-office-com/src/host/mod.rs',
-  'native/core/crates/mixdog-relay/src/server/mod.rs',
 ];
 
 export const BACKEND_INSTALLERS = [

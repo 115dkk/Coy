@@ -1,6 +1,6 @@
 //! The PC end of the model proxy in production: the three seams of `ProxyRunner`
 //! (`mixdog_core_domains::domains::ai_admin::model_proxy`) over the services the daemon already holds.
-//! Node's PC runtime is `createModelProxyRuntime` + `execute` (`apps/desktop/src/main/model-proxy-host.ts`).
+//! Node's PC runtime is `createModelProxyRuntime` + `execute` (`main/model-proxy-host.ts`).
 //!
 //! - [`PcProviderConfig`] is `providerConfig` (host.ts `createModelProxyRuntime().providerConfig`, then
 //!   `publicProviderConfig`): the providers config the daemon's other hosts read, applied to the registry,

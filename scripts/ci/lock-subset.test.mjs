@@ -94,16 +94,29 @@ test('a name listed as a required peer and as an optional dependency is optional
 
 const readRepo = (name) => JSON.parse(readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8'));
 
-test("@napi-rs/canvas is optional in the desktop-computer subset (unpdf's optional peer) and required where it is named", () => {
-  const subset = (names) =>
-    lockSubset({ lock: readRepo('package-lock.json'), manifest: readRepo('package.json'), names }).lock.packages;
-  const boot = subset(['onnxruntime-node', 'pptxgenjs', 'jszip', 'strip-ansi', 'unpdf']);
-  const core = subset(['pptxgenjs', 'jszip', '@napi-rs/canvas']);
-  assert.equal(boot['node_modules/@napi-rs/canvas'].optional, true);
-  assert.equal(boot['node_modules/@napi-rs/canvas-android-arm64'].optional, true);
-  assert.equal('optional' in core['node_modules/@napi-rs/canvas'], false);
-  assert.equal(core['node_modules/@napi-rs/canvas-android-arm64'].optional, true);
-  assert.equal('optional' in boot['node_modules/unpdf'], false);
+test('an optional peer and its children are optional unless requested directly', () => {
+  const manifest = { dependencies: { app: '1', peer: '1' } };
+  const lock = {
+    lockfileVersion: 3,
+    packages: {
+      'node_modules/app': {
+        version: '1.0.0',
+        integrity: 'sha512-a',
+        peerDependencies: { peer: '1' },
+        peerDependenciesMeta: { peer: { optional: true } },
+      },
+      'node_modules/peer': { version: '1.0.0', integrity: 'sha512-p', optionalDependencies: { native: '1' } },
+      'node_modules/native': { version: '1.0.0', integrity: 'sha512-n' },
+    },
+  };
+  const subset = (names) => lockSubset({ lock, manifest, names }).lock.packages;
+  const indirect = subset(['app']);
+  const direct = subset(['app', 'peer']);
+  assert.equal(indirect['node_modules/peer'].optional, true);
+  assert.equal(indirect['node_modules/native'].optional, true);
+  assert.equal('optional' in direct['node_modules/peer'], false);
+  assert.equal(direct['node_modules/native'].optional, true);
+  assert.equal('optional' in indirect['node_modules/app'], false);
 });
 
 test('a name that is not a root dependency, or not in the lockfile, or a dependency the lockfile lacks, fails', () => {
@@ -164,18 +177,14 @@ test("the repository's own lockfile yields the packages the Rust office tests re
   assert.equal(Object.keys(sub.packages).length - 1, 18);
 });
 
-test('a devDependency of another package is installable (apps/desktop: @electron/asar), with its own lockfile closure', () => {
-  const read = (name) => JSON.parse(readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8'));
+test('a devDependency of another package is installable with its own lockfile closure', () => {
   const { manifest, lock } = lockSubset({
-    lock: read('apps/desktop/package-lock.json'),
-    manifest: read('apps/desktop/package.json'),
-    names: ['@electron/asar'],
+    lock: readRepo('packages/protocol-client/package-lock.json'),
+    manifest: readRepo('packages/protocol-client/package.json'),
+    names: ['@types/node'],
   });
-  assert.ok(manifest.dependencies['@electron/asar']);
-  assert.ok(lock.packages['node_modules/@electron/asar']);
-  assert.equal(Object.keys(lock.packages).length - 1, 16);
-  assert.deepEqual(
-    Object.keys(lock.packages).filter((key) => lock.packages[key].optional),
-    []
-  );
+  assert.ok(manifest.dependencies['@types/node']);
+  assert.ok(lock.packages['node_modules/@types/node']);
+  assert.ok(lock.packages['node_modules/undici-types']);
+  assert.equal(Object.keys(lock.packages).length - 1, 2);
 });

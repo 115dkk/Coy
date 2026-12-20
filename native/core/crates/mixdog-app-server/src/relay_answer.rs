@@ -1,5 +1,5 @@
 //! What a relay client (a paired phone) is told of a request that failed: the desktop relay's answer frame
-//! (`apps/desktop/src/main/remote-methods.ts` `executeRemoteFrame`), which the core now owes it itself.
+//! (`main/remote-methods.ts` `executeRemoteFrame`), which the core now owes it itself.
 //!
 //! * The failure's text and its public params lose the call's own secrets, as `redactRemoteError` removed them: every string of
 //!   the arguments of a secret-bearing call, six characters or longer (a handoff secret, whole), plain and as a JSON string escapes

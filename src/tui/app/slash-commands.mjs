@@ -139,8 +139,7 @@ for (const command of SLASH_COMMANDS) {
 }
 
 /**
- * The registered command a prompt runs, by the renderer's rule
- * (apps/desktop renderer/slash-commands.ts recognisedSlashSpan): the text,
+ * The registered command a prompt runs: the text,
  * trimmed, begins with `/` and its first whitespace-delimited token names a
  * command or alias. Returns that token lowercased, else null: any other
  * leading `/` (an absolute path, a stray word) is ordinary message text.

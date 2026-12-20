@@ -111,7 +111,7 @@ test('the scripted turn provokes the failure in the real core', {
 }, async () => {
   assert.ok(
     process.env.MIXDOGD_BIN,
-    'MIXDOGD_BIN is not set: the lane that runs this file (release-gate.yml, rust-core job) builds mixdogd and sets it'
+    'MIXDOGD_BIN is not set: build mixdogd and set MIXDOGD_BIN before running this suite'
   );
   const row = await toolFailureCheck(process.env.MIXDOGD_BIN);
   assert.equal(row.tool_name, 'read');

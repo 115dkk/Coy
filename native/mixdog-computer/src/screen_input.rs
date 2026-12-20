@@ -1,5 +1,4 @@
-//! `--screen-input`: the remote screen's input process (apps/desktop
-//! remote-screen/screen-input-host.ts), which took over from the PowerShell
+//! `--screen-input`: the remote screen's input process, which took over from the PowerShell
 //! `MixdogScreenHost`. It injects the phone's input through the helper's own
 //! checked `SendInput` transport and ownership receipt, and reports which
 //! desktop takes input and whether an elevation prompt or the sign-in screen

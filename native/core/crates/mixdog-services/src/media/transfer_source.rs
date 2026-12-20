@@ -1,5 +1,5 @@
 //! The `mediaAsset` source of `transfer/beginRead`. It authorizes and opens an asset exactly as
-//! the desktop's download path does (`apps/desktop/src/main/file-downloads.ts`:
+//! the desktop's download path does (`main/file-downloads.ts`:
 //! `authorizeMediaAsset` over `openRegularFile`): the asset's original is resolved from our own
 //! index, the path must be absolute, local and a regular file, the open handle must prove it is
 //! the file at that path, and a file over 256 MiB is refused. The name is the stored file name

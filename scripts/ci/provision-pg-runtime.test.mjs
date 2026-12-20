@@ -12,7 +12,6 @@ const manifest = JSON.parse(
 test('the hosted runners of the gate each have an asset in the shipped manifest', () => {
   for (const [platform, arch] of [
     ['linux', 'x64'],
-    ['darwin', 'arm64'],
     ['win32', 'x64'],
   ]) {
     const asset = assetFor(manifest, platformKey(platform, arch));

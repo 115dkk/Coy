@@ -9,13 +9,13 @@ const KIB: u64 = 1024;
 const MIB: u64 = 1024 * 1024;
 
 /// The live view's pixel bound per dimension (`MAX_PIXEL_DIMENSION` in
-/// `apps/desktop/src/shared/remote-webrtc.ts`, = `MAX_STREAM_DIMENSION` of `remote-browser.ts`).
+/// `shared/remote-webrtc.ts`, = `MAX_STREAM_DIMENSION` of `remote-browser.ts`).
 pub const LIVE_VIEW_MAX_WIDTH: u64 = 4096;
 pub const LIVE_VIEW_MAX_HEIGHT: u64 = 4096;
 
 /// What Node lets accumulate for one phone that is not draining (`RELAY_LEG_QUEUE_BYTES`,
-/// `apps/desktop/src/shared/remote-transport.ts:90`; `PHONE_QUEUE_LIMIT_BYTES`,
-/// `apps/relay/lib/relay-transport.mjs:198`). The budget bounds accumulation, not one frame's size: an idle
+/// `shared/remote-transport.ts:90`; `PHONE_QUEUE_LIMIT_BYTES`,
+/// `relay-transport.mjs:198`). The budget bounds accumulation, not one frame's size: an idle
 /// leg always takes one frame, and a frame that would take a leg already holding something past the budget
 /// cuts it (`admitFrame`, `relay-transport.mjs:301-314`: `queued > 0 && queued + size > budget`).
 const NODE_LEG_QUEUE_BYTES: u64 = 8 * MIB;

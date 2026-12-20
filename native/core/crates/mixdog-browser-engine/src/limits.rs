@@ -1,4 +1,4 @@
-//! The limits every engine module shares (`apps/desktop/src/main/browser/command.ts`, the contract and limits part) and
+//! The limits every engine module shares (`main/browser/command.ts`, the contract and limits part) and
 //! the action sets that file derives from the command contract.
 
 use std::time::Duration;

@@ -1,4 +1,4 @@
-// Case identity for the release coverage proof (docs/testing.md, "Release coverage"). An identity is a typed array of exact name
+// Case identity for receipts and reviewed skip exceptions. An identity is a typed array of exact name
 // components, never a string that has to be split again: ['node', file, ...suites, leaf], ['rust', manifest, kind, target, path],
 // ['python', file, class, test]. Line numbers, matrix indices and ordinals are not part of it. Sets of identities are compared by
 // the canonical JSON of the array, so no suffix or case-folding match can pair two different tests.
