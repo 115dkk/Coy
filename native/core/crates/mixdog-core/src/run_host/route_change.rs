@@ -6,6 +6,7 @@ use mixdog_store::schema::record::{Header, HeaderChange};
 use serde_json::{Value, json};
 
 use mixdog_core_ports::ports::route::Route;
+use mixdog_core_prompt::prompt::source_files::FileSnapshot;
 use mixdog_core_run::run_host::session_context_meta::ContextMeta;
 use mixdog_core_session::session::route_session::RouteChange;
 use mixdog_core_session::session::route_session::RouteLookups;
@@ -23,22 +24,25 @@ pub trait RouteFacts: Send + Sync {
     /// others, `None` when the provider has none.
     fn cache_opts(&self, provider: &str, session_id: &str, agent: Option<&str>, header: &Header) -> Option<Value>;
 
-    /// Synchronous and pure, over the skill list [`RouteFacts::surface_lookup`] collected for the header on the session's actor, before the
-    /// change ran. Nothing by default (facts that rebuild no surface).
+    /// Synchronous and pure, over the skills and rules [`RouteFacts::surface_lookup`] collected for this header.
     fn surface_change(&self, _header: &Header, _previous: &Route, _lookup: &SurfaceLookup) -> HeaderChange {
         HeaderChange::default()
     }
 
-    /// The skill list the surface is resolved from, collected now (Node collects it inside the call):
-    /// the working folder it was collected for, and the listing or why there is none. Nothing by
-    /// default.
+    /// Collect the inputs for the tool surface and BP1 before the synchronous change. Nothing by default.
     async fn surface_lookup(&self, _header: &Header, _previous: &Route) -> SurfaceLookup {
-        None
+        SurfaceLookup::default()
     }
 }
 
-/// What [`RouteFacts::surface_lookup`] collected: the working folder and its skill listing.
-pub type SurfaceLookup = Option<(std::path::PathBuf, Result<bool, String>)>;
+/// What [`RouteFacts::surface_lookup`] collected for a route change, off the session's actor, before its synchronous step.
+#[derive(Debug, Default)]
+pub struct SurfaceLookup {
+    /// The working folder and its skill listing, or why there is none.
+    pub skills: Option<(std::path::PathBuf, Result<bool, String>)>,
+    /// The rule files and prompt layers BP1 is composed from (ADR 0011), read on the io-interactive lane.
+    pub rule_files: Option<FileSnapshot>,
+}
 
 /// `providerCacheKey(provider)`.
 pub fn provider_cache_key(provider: &str) -> String {
@@ -381,12 +385,12 @@ impl RouteChange for RunHostRouteChange {
                 previous.insert(key.to_owned(), value.clone());
             }
         }
-        let lookup: SurfaceLookup = if route_changed(route, &previous) { self.facts.surface_lookup(header, &previous).await } else { None };
+        let lookup = if route_changed(route, &previous) { self.facts.surface_lookup(header, &previous).await } else { SurfaceLookup::default() };
         Box::new(lookup)
     }
 
     fn route_change(&self, header: &Header, route: &Route, previous: &Route, cross_provider: bool, lookups: &RouteLookups) -> HeaderChange {
-        let none: SurfaceLookup = None;
+        let none = SurfaceLookup::default();
         let lookup = lookups.downcast_ref::<SurfaceLookup>().unwrap_or(&none);
         let route_changed = route_changed(route, previous);
         let mut change = HeaderChange::default();

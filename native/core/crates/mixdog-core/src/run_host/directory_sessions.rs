@@ -17,6 +17,7 @@ use mixdog_store::schema::record::Header;
 use mixdog_tools::orch::util::PortError;
 use serde_json::{Map, Value, json};
 
+use mixdog_core_ports::ports::route::Route;
 use mixdog_core_ports::ports::threads::ThreadState;
 use mixdog_core_rooms::rooms::RoomError;
 use mixdog_core_rooms::rooms::sessions::SessionOps;
@@ -38,8 +39,7 @@ pub struct DirectorySessions {
     state: Arc<dyn ThreadState>,
     /// The archive stamps the host's own archive hands out too (Node's one `lastArchiveStamp`).
     stamps: Arc<ArchiveStamps>,
-    /// `updateSessionRoute`: a created session's first route is seated through it (its model's window with it); without it
-    /// the route is written as plain header fields.
+    /// `updateSessionRoute` seats the first route and applies later changes. Without it the route is written as plain header fields.
     routes: Option<Arc<dyn mixdog_core_ports::ports::route::RouteSession>>,
 }
 
@@ -48,7 +48,7 @@ impl DirectorySessions {
         Self { directory, state, stamps: Arc::default(), routes: None }
     }
 
-    /// Seats a created session's first route through the session route adapter.
+    /// Seats and switches routes through the session route adapter.
     pub fn with_routes(self, routes: Arc<dyn mixdog_core_ports::ports::route::RouteSession>) -> Self {
         Self { routes: Some(routes), ..self }
     }
@@ -209,15 +209,28 @@ impl SessionOps for DirectorySessions {
     }
 
     async fn set_route(&self, session_id: &str, route: &Value) -> Result<(), RoomError> {
-        let mut set: Map<String, Value> =
+        let mut fields: Route =
             ["provider", "model", "effort"].iter().filter_map(|key| route.get(*key).filter(|v| !v.is_null()).map(|v| ((*key).to_owned(), v.clone()))).collect();
-        // The definition's pin replaces the thread's; a definition without one clears it.
         if let Some(account) = mixdog_ai::service::admin_route::route_account(route) {
-            set.insert("account".into(), json!(account));
-        } else if self.header(session_id).await?.is_some_and(|header| header.contains_key("account")) {
-            return self.patch_unset(session_id, set, vec!["account".to_owned()]).await;
+            fields.insert("account".into(), json!(account));
         }
-        self.patch(session_id, set).await
+        if let Some(routes) = &self.routes {
+            let Some(header) = self.header(session_id).await? else { return Ok(()) };
+            let cross_provider = fields.get("provider").is_some_and(|provider| Some(provider) != header.get("provider"));
+            // A move drops an omitted pin, but a same-model update keeps it unless explicitly cleared.
+            if !fields.contains_key("account")
+                && header.contains_key("account")
+                && !mixdog_core_session::session::route_session::route_changed(&fields, &header)
+            {
+                fields.insert("account".into(), Value::Null);
+            }
+            routes.update_route(&ThreadId::from(session_id), fields, cross_provider).await.map_err(port)?;
+            return Ok(());
+        }
+        if !fields.contains_key("account") && self.header(session_id).await?.is_some_and(|header| header.contains_key("account")) {
+            return self.patch_unset(session_id, fields, vec!["account".to_owned()]).await;
+        }
+        self.patch(session_id, fields).await
     }
 
     async fn set_archived(&self, session_id: &str, archived: bool) -> Result<(), RoomError> {
@@ -370,18 +383,49 @@ mod tests {
         assert_eq!(stamp("room_c").await, Some(json!(now + 6)));
     }
 
+    use mixdog_core_ports::ports::route::RouteSession;
+
+    type Steps = Arc<std::sync::Mutex<Vec<Value>>>;
+    fn push(steps: &Steps, step: Value) {
+        steps.lock().unwrap().push(step);
+    }
+
+    struct Seats(Steps);
+    #[async_trait]
+    impl RouteSession for Seats {
+        fn generation(&self, _: &ThreadId) -> u64 {
+            0
+        }
+        async fn live_turn_messages(&self, _: &ThreadId) -> Result<Vec<Value>, PortError> {
+            Ok(Vec::new())
+        }
+        fn has_user_conversation(&self, _: &[Value]) -> bool {
+            false
+        }
+        async fn update_route(&self, thread: &ThreadId, fields: Route, cross_provider: bool) -> Result<bool, PortError> {
+            push(&self.0, json!(["route", thread.as_str(), fields, cross_provider]));
+            Ok(true)
+        }
+        async fn record_boundary(&self, _: &ThreadId, _: &str, _: Value) -> Result<bool, PortError> {
+            unreachable!("no route change")
+        }
+        async fn rebuild_tool_surface(&self, _: &ThreadId, _: &str) -> Result<(), PortError> {
+            unreachable!("no route change")
+        }
+        async fn owner_fallbacks(&self, _: &ThreadId, _: &Header, _: &str, _: &str) -> Result<Option<Vec<Value>>, PortError> {
+            unreachable!("no route change")
+        }
+        fn write_statusline(&self, _: &ThreadId, _: &Route) {}
+        fn invalidate_context_status(&self, _: &ThreadId) {}
+    }
+
     /// Node creates a home or room seat with the seat's route (`createSession(sessionId, { ...routeParams(route) })`,
     /// `agent-home-sessions.ts`, `agent-rooms.ts`) and boots its runtime on it (`createRuntime`, `lifecycle.mjs`): the seat's
     /// live route boots on its route before the seat is seeded, and the route is then seated on its header through the route
     /// change path. A seat whose creator passed no route boots on none (the create's own boot sees a header without a model).
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_seat_boots_on_its_route_before_it_is_seeded_then_takes_it_onto_its_header() {
-        use mixdog_core_ports::ports::route::{Route, RouteSession};
         use mixdog_core_session::session::{NewThreadRoute, NewThreadTools};
-        type Steps = Arc<std::sync::Mutex<Vec<Value>>>;
-        fn push(steps: &Steps, step: Value) {
-            steps.lock().unwrap().push(step);
-        }
         struct Boots(Steps);
         #[async_trait]
         impl NewThreadRoute for Boots {
@@ -406,34 +450,6 @@ mod tests {
                 Ok(header.clone())
             }
         }
-        struct Seats(Steps);
-        #[async_trait]
-        impl RouteSession for Seats {
-            fn generation(&self, _: &ThreadId) -> u64 {
-                0
-            }
-            async fn live_turn_messages(&self, _: &ThreadId) -> Result<Vec<Value>, PortError> {
-                Ok(Vec::new())
-            }
-            fn has_user_conversation(&self, _: &[Value]) -> bool {
-                false
-            }
-            async fn update_route(&self, thread: &ThreadId, fields: Route, _: bool) -> Result<bool, PortError> {
-                push(&self.0, json!(["route", thread.as_str(), fields.get("model"), fields.get("account")]));
-                Ok(true)
-            }
-            async fn record_boundary(&self, _: &ThreadId, _: &str, _: Value) -> Result<bool, PortError> {
-                unreachable!("no route change")
-            }
-            async fn rebuild_tool_surface(&self, _: &ThreadId, _: &str) -> Result<(), PortError> {
-                unreachable!("no route change")
-            }
-            async fn owner_fallbacks(&self, _: &ThreadId, _: &Header, _: &str, _: &str) -> Result<Option<Vec<Value>>, PortError> {
-                unreachable!("no route change")
-            }
-            fn write_statusline(&self, _: &ThreadId, _: &Route) {}
-            fn invalidate_context_status(&self, _: &ThreadId) {}
-        }
         let rig = Rig::new();
         let steps: Steps = Arc::default();
         let mut deps = rig.deps_parts(rig.store.clone());
@@ -450,14 +466,36 @@ mod tests {
                 json!(["boot", "home_seat", "gpt-x"]),
                 json!(["boot", "home_seat", null]),
                 json!(["seed", "home_seat", null]),
-                json!(["route", "home_seat", "gpt-x", null]),
+                json!(["route", "home_seat", {"provider": "openai", "model": "gpt-x"}, false]),
                 json!(["boot", "room_bare", null]),
                 json!(["boot", "room_bare", null]),
                 json!(["seed", "room_bare", null]),
                 json!(["boot", "pinned_seat", "gpt-x"]),
                 json!(["boot", "pinned_seat", null]),
                 json!(["seed", "pinned_seat", null]),
-                json!(["route", "pinned_seat", "gpt-x", "acct-b"]),
+                json!(["route", "pinned_seat", {"provider": "openai", "model": "gpt-x", "account": "acct-b"}, false]),
+            ]
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_reopened_home_updates_its_route_through_the_session_adapter() {
+        let rig = Rig::new();
+        let directory = Arc::new(SessionDirectory::new(rig.deps()));
+        let sessions = DirectorySessions::new(directory.clone(), Arc::new(SessionThreads::new(directory)));
+        sessions.create("home_seat", &json!({"provider": "openai", "model": "gpt-x", "account": "acct-a"})).await.unwrap();
+        // Seats only records the calls, so each reopen starts from the same pinned header.
+        let steps = Steps::default();
+        let sessions = sessions.with_routes(Arc::new(Seats(steps.clone())));
+        sessions.set_route("home_seat", &json!({"provider": "anthropic", "model": "opus", "effort": "high", "account": " acct-b "})).await.unwrap();
+        sessions.set_route("home_seat", &json!({"provider": "openai", "model": "gpt-y", "effort": null})).await.unwrap();
+        sessions.set_route("home_seat", &json!({"provider": "openai", "model": "gpt-x"})).await.unwrap();
+        assert_eq!(
+            *steps.lock().unwrap(),
+            [
+                json!(["route", "home_seat", {"provider": "anthropic", "model": "opus", "effort": "high", "account": "acct-b"}, true]),
+                json!(["route", "home_seat", {"provider": "openai", "model": "gpt-y"}, false]),
+                json!(["route", "home_seat", {"provider": "openai", "model": "gpt-x", "account": null}, false]),
             ]
         );
     }
