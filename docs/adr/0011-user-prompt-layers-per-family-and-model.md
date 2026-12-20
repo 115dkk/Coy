@@ -21,3 +21,13 @@ Before the harness work goes further, the owner requires (2026-12-20) that users
 - The folder is `<data>/prompt-layers`, not `<data>/prompts`: the scheduler already keeps its prompt files in `<data>/prompts` (`<name>.md`, no frontmatter), and reading them as layers would have put every schedule prompt into every conversation.
 - The switch rebuild finds BP1 by the previous route's shipped rules, alone or followed by layers, so a layer edited since the prompt was composed does not stop it. It leaves out what the composition leaves out (denied tools, and `worktree` in a readonly thread). A thread composed with denials the route change cannot see keeps its BP1 until the next full rebuild.
 - Layer files are read only when they are regular files; a link or a named pipe in the folder is passed over.
+
+## Amended after merging Mixdog 1.5.8 (2026-12-21)
+
+Upstream's 1.5.8 added a harness configuration with three neighbours of the prompt layers. Coy keeps all of them, and keeps the layers:
+
+- **Rule overrides and custom system rules** (`<data>/rules/`): a user's copy of a shipped rule file is read in its place, and rules the user adds join the shared rules. They change the shipped part of BP1; the layers still follow it, family layers then model layers.
+- **Model rules** (`rules/models/*.md`, the user's in `<data>/rules/models/`): text matched by provider, model, response language and role, sent as a tail reminder near the end of the conversation, not in BP1. A layer is the place for standing instructions that should sit in the cached prefix; a model rule is the place for a short reminder the model should read last. Model rules have no `families:` key; a family is written there as a model pattern (`claude-*`).
+- The switch rebuild finds the previous BP1 by its shipped part with the user's overrides applied, so an override does not hide the block either.
+
+Removal of shipped text, which this ADR left to ADR 0006, now exists as a rule override; ADR 0006's profiles remain the place for a model-wide choice of prompt slices.

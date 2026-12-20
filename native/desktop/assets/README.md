@@ -1,7 +1,8 @@
 # Assets carried over from Mixdog's desktop
 
 ADR 0015 keeps Mixdog's screens, words and theme and rebuilds them on GPUI Kit. These files are what crosses from
-Mixdog's Electron renderer, unchanged, so the removal of `apps/desktop` does not take them along. Nothing here is built
+Mixdog's Electron renderer, unchanged, so the removal of `apps/desktop` does not take them along. Merges of
+upstream Mixdog keep them current (they are at Mixdog 1.5.8). Nothing here is built
 yet: the desktop's catalog layer (decision 8) reads the catalogs, and its theme builder (decision 7) is ported from the
 reference sources and checked against the presets.
 
