@@ -26,6 +26,22 @@ _Avoid_: browser host, webview, Chromium
 One engine behind the engine host's seam: Servo (primary), Firefox over WebDriver BiDi (fallback), or a test fake.
 _Avoid_: backend, driver
 
+**Engine supervisor**:
+The core module that starts `coy-engine` when no connection serves the browser engine and starts it again after a crash.
+_Avoid_: launcher, watchdog
+
+**Page agent**:
+The script every engine adapter injects into pages to build snapshots and refs and to run ref calls, so both engines answer the Browser Use brain alike.
+_Avoid_: content script, helper script
+
+**Browser pane**:
+The desktop element that shows one engine view and forwards the person's input and IME to it.
+_Avoid_: webview, browser window
+
+**Frame channel**:
+The shared memory and local socket between `coy-engine` and the desktop for one view: frames one way; input, IME, navigation and the engine's requests for popups, pickers and dialogs the other. The desktop gets its address and a one-time token through the core, with a request that only local desktop windows may send.
+_Avoid_: texture share, video stream
+
 ### Harness
 
 **Harness profile**:
@@ -67,6 +83,17 @@ The stored result of a pairing ceremony on each side: keys, address list and set
 **Standalone relay**:
 A relay the user runs themselves for networks where no reach mode works (CGNAT); it forwards ciphertext only.
 _Avoid_: cloud relay, the relay (upstream's developer relay no longer exists)
+
+**Remote gateway**:
+The core module that attaches a Reach connection to the app server as a Relay-origin connection whose principal is the device's certificate.
+
+**Phone core**:
+The Rust library inside the Android app, bound with UniFFI, that dials the address list, checks the pinned TLS and runs the protocol client.
+_Avoid_: mobile SDK, bridge
+
+**Push keeper**:
+The Android foreground service that holds one connection per association and turns approval requests into notifications.
+_Avoid_: push service (there is no push server)
 
 ### Identity
 
