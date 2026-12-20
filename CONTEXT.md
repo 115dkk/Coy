@@ -19,7 +19,7 @@ The core's requests to the machine it runs on (`host/*`: browser, computer, wind
 _Avoid_: Electron main, native bridge
 
 **Engine host**:
-The `coy-engine` process that the core starts to render and drive web pages; it serves the `host/browser/*` lane and shares frames with the GUI.
+The `coy-engine` process that the core starts to render and drive web pages; it joins the core as a host-role client, serves the `host/browser/*` lane and shares frames with the GUI.
 _Avoid_: browser host, webview, Chromium
 
 **Engine adapter**:
@@ -57,8 +57,32 @@ The harness profile with one eager shell tool, model-chosen timeouts, self-manag
 **Tier table**:
 The shipped mapping from model to harness profile, set by measurement and overridable per model by the user.
 
+**Model family**:
+The vendor line of a model, read from its id (`claude-*`, `gpt-*`, `gemini-*`, and so on), independent of the provider route that serves it.
+_Avoid_: provider (a provider is the route, such as `anthropic-oauth` or a custom endpoint)
+
+**Prompt layer**:
+Text a user adds for one model family or one model pattern, read from `<data>/prompts/` and appended after the shipped rules.
+_Avoid_: custom system prompt, persona
+
 **Meter**:
 The per-turn status the model sees under the lean profile: context size, tokens and cached share, cost and elapsed time.
+
+### Auto mode
+
+**Auto mode**:
+The mode in which a separate Judge decides the tool calls that would otherwise run unchecked or wait for a person, using only rules the user wrote.
+_Avoid_: YOLO mode, autopilot
+
+**Judge**:
+The one-shot model call, with its own provider, model and effort, that reads one tool call, the latest user messages and the rule lists, and answers allow, soft deny or hard deny.
+_Avoid_: classifier, reviewer, effort judge (removed by ADR 0012)
+
+**Rule lists**:
+The user's four lists for the Judge: environment, allow, soft deny and hard deny. All start empty.
+
+**Judge failure policy**:
+The user's choice of what a call does when the Judge cannot answer (refusal, timeout, network error, spent quota, unparsable answer): pass, the default, or block.
 
 ### Remote
 
