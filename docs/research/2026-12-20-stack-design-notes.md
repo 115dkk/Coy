@@ -195,7 +195,7 @@ User's three purposes (verbatim intent):
   (mixdog-exthost/src/browser.rs 737 lines; mixdog-tools/src/web/render.rs, cdp.rs) with throwaway profiles, Fetch
   interception answered by core HTTP client.
 - Browser Use: brain = Rust mixdog-browser-engine 33.7K (ledgers, queue, refs/snapshots, settling, approvals) driving pages
-  via typed host/browser/* lane (42 wire names) served by Electron main/host/browser-engine. CDP crosses the seam via two
+  via typed host/browser/* lane (41 wire names: 33 requests, 2 core->host and 6 host->core notifications; corrected 2026-12-20) served by Electron main/host/browser-engine. CDP crosses the seam via two
   allowlists: CDP_SEND_ALLOWED (16) and BROWSER_ENGINE_EVENT_METHODS (26). Electron main uses ~110 CDP methods in 14
   domains (Accessibility.getFullAXTree, DOMSnapshot.captureSnapshot, DOM incl setFileInputFiles, Runtime evaluate/
   callFunctionOn/addBinding/isolated worlds, Page screenshot/screencast/printToPDF/init scripts/dialogs/file chooser,
@@ -234,7 +234,7 @@ User's three purposes (verbatim intent):
 
 - Candidates differ on: GUI toolkit, engine placement+engine, phone UI, JS runtime. Shared section: remote, harness profiles, rename.
 - State weights + v1 scope assumption in Criteria and again under "what would change the answer". No pause to ask.
-- Score Servo/Gecko against the real seam (42 host/browser names, 2 CDP allowlists, 27+6 tool actions).
+- Score Servo/Gecko against the real seam (41 host/browser names, 2 CDP allowlists, 27+6 tool actions).
 - Pane = offscreen frames + forwarded input -> toolkit only shows frames and forwards input/IME -> toolkit and engine decouple.
 - Each candidate: which process owns the engine (GUI client vs daemon-started host) -> decides replacing 2nd Chromium
   (web_fetch/office layout) + Visualize. Ban on launching installed Chrome = user decision.

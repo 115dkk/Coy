@@ -19,12 +19,28 @@ The core's requests to the machine it runs on (`host/*`: browser, computer, wind
 _Avoid_: Electron main, native bridge
 
 **Engine host**:
-The `coy-engine` process that the core starts to render and drive web pages; it serves the `host/browser/*` lane and shares frames with the GUI.
+The `coy-engine` process that the core starts to render and drive web pages; it joins the core as a host-role client, serves the `host/browser/*` lane and shares frames with the GUI.
 _Avoid_: browser host, webview, Chromium
 
 **Engine adapter**:
 One engine behind the engine host's seam: Servo (primary), Firefox over WebDriver BiDi (fallback), or a test fake.
 _Avoid_: backend, driver
+
+**Engine supervisor**:
+The core module that starts `coy-engine` when no connection serves the browser engine and starts it again after a crash.
+_Avoid_: launcher, watchdog
+
+**Page agent**:
+The script every engine adapter injects into pages to build snapshots and refs and to run ref calls, so both engines answer the Browser Use brain alike.
+_Avoid_: content script, helper script
+
+**Browser pane**:
+The desktop element that shows one engine view and forwards the person's input and IME to it.
+_Avoid_: webview, browser window
+
+**Frame channel**:
+The shared memory and local socket between `coy-engine` and the desktop for one view: frames one way; input, IME, navigation and the engine's requests for popups, pickers and dialogs the other. The desktop gets its address and a one-time token through the core, with a request that only local desktop windows may send.
+_Avoid_: texture share, video stream
 
 ### Harness
 
@@ -41,8 +57,32 @@ The harness profile with one eager shell tool, model-chosen timeouts, self-manag
 **Tier table**:
 The shipped mapping from model to harness profile, set by measurement and overridable per model by the user.
 
+**Model family**:
+The vendor line of a model, read from its id (`claude-*`, `gpt-*`, `gemini-*`, and so on), independent of the provider route that serves it.
+_Avoid_: provider (a provider is the route, such as `anthropic-oauth` or a custom endpoint)
+
+**Prompt layer**:
+Text a user adds for one model family or one model pattern, read from `<data>/prompts/` and appended after the shipped rules.
+_Avoid_: custom system prompt, persona
+
 **Meter**:
 The per-turn status the model sees under the lean profile: context size, tokens and cached share, cost and elapsed time.
+
+### Auto mode
+
+**Auto mode**:
+The mode in which a separate Judge decides the tool calls that would otherwise run unchecked or wait for a person, using only rules the user wrote.
+_Avoid_: YOLO mode, autopilot
+
+**Judge**:
+The one-shot model call, with its own provider, model and effort, that reads one tool call, the latest user messages and the rule lists, and answers allow, soft deny or hard deny.
+_Avoid_: classifier, reviewer, effort judge (removed by ADR 0012)
+
+**Rule lists**:
+The user's four lists for the Judge: environment, allow, soft deny and hard deny. All start empty.
+
+**Judge failure policy**:
+The user's choice of what a call does when the Judge cannot answer (refusal, timeout, network error, spent quota, unparsable answer): pass, the default, or block.
 
 ### Remote
 
@@ -67,6 +107,17 @@ The stored result of a pairing ceremony on each side: keys, address list and set
 **Standalone relay**:
 A relay the user runs themselves for networks where no reach mode works (CGNAT); it forwards ciphertext only.
 _Avoid_: cloud relay, the relay (upstream's developer relay no longer exists)
+
+**Remote gateway**:
+The core module that attaches a Reach connection to the app server as a Relay-origin connection whose principal is the device's certificate.
+
+**Phone core**:
+The Rust library inside the Android app, bound with UniFFI, that dials the address list, checks the pinned TLS and runs the protocol client.
+_Avoid_: mobile SDK, bridge
+
+**Push keeper**:
+The Android foreground service that holds one connection per association and turns approval requests into notifications.
+_Avoid_: push service (there is no push server)
 
 ### Identity
 

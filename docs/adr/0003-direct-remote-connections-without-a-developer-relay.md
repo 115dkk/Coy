@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-20); media transport needs a spike
+status: accepted (2026-12-20); media transport needs a spike; the "Kept" line for the end-to-end layer and the stream core is superseded by ADR 0010
 ---
 
 # Phones reach the PC directly; the developer relay is removed
@@ -17,7 +17,7 @@ Upstream's remote control runs through one developer-operated VPS: pairing codes
 
 ## Consequences
 
-- Kept, because they are carrier-agnostic: the end-to-end encryption layer, the stream core (repair and resume), the daemon's WebRTC live view and the Windows screen and secure-desktop stack.
+- Kept, because they are carrier-agnostic: the end-to-end encryption layer, the stream core (repair and resume), the daemon's WebRTC live view and the Windows screen and secure-desktop stack. (Superseded by ADR 0010 for the end-to-end layer and the stream core.)
 - Push becomes one steady connection per PC held by an Android foreground service (optionally a UnifiedPush distributor the user picks). Webhooks arrive on the PC's own reachable port or a tunnel the user chooses. Feedback goes to GitHub issues. The paired PC tells the phone about updates.
 - **Media needs a spike:** live video today falls back to TURN on the relay box. The plan is frames over the pinned TCP channel through the stream core as the baseline that always works, upgraded to WebRTC with STUN-only ICE over a mapped UDP port when UDP reaches. Measure latency and frame rate on LTE first.
 - The UAC crates come in under ADR 0004.
