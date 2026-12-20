@@ -48,6 +48,9 @@ pub trait GateEnv: Send + Sync {
     async fn is_contact_bot(&self, agent_id: &str) -> bool;
     /// `developerOptionEnabledStrict('allowAllActions')`: unreadable or malformed is `false`.
     fn allow_all_actions(&self) -> bool;
+    fn policy_settings(&self) -> PolicySettings {
+        PolicySettings { allow_all_actions: self.allow_all_actions(), ..Default::default() }
+    }
     /// `resolveMcpToolAccount(name, args, { scopeId, conversation })`: the account a connector call
     /// is bound to, `Ok(None)` when its server holds none; `Err` is the refusal the model sees.
     async fn connector_account(&self, thread: &ThreadId, header: &Header, call: &GateCall) -> Result<Option<BoundAccount>, String>;
@@ -139,7 +142,7 @@ impl GateSession for SessionGate {
     }
 
     fn settings(&self) -> PolicySettings {
-        PolicySettings { allow_all_actions: self.env.allow_all_actions() }
+        self.env.policy_settings()
     }
 
     async fn account(&self, call: &GateCall) -> Result<Option<BoundAccount>, String> {

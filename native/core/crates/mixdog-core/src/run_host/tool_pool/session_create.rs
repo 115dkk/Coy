@@ -162,17 +162,13 @@ fn choices(rows: &[&Value]) -> String {
     if rows.len() > CHOICE_LIMIT { format!("{shown}; … ({} total)", rows.len()) } else { shown }
 }
 
-/// `withEffort(route, value, rows)`: the route with the effort level `value` ("auto" clears it);
-/// a chosen level turns Auto effort off.
+/// Apply a concrete level; the retired "auto" choice leaves the route effort alone.
 fn with_effort(mut route: Map<String, Value>, value: &Value, rows: &[Value]) -> Result<Map<String, Value>, String> {
     let level = check_effort(value, &clean(route.get("provider")), &clean(route.get("model")), rows)?;
-    route.shift_remove("effort");
     if let Some(level) = level {
         route.insert("effort".into(), json!(level));
     }
-    if let Some(mode) = mixdog_ai::effort::EffortAuto::implied_by_effort(Some(value)) {
-        mode.write_to(&mut route);
-    }
+    mixdog_ai::effort::EffortAuto::Manual.write_to(&mut route);
     Ok(route)
 }
 

@@ -168,6 +168,10 @@ impl LeadWrite {
     }
 }
 
+pub(super) fn needs_manual_repair(route: &Obj) -> bool {
+    ["effortAuto", "autoEffort"].iter().any(|key| route.get(*key) == Some(&Value::Bool(true)))
+}
+
 fn same_pick(a: &Obj, b: &Obj) -> bool {
     let fast = |route: &Obj| route.get("fast") == Some(&Value::Bool(true));
     same_model(a, b) && fast(a) == fast(b) && facade_effort(a) == facade_effort(b)
@@ -244,11 +248,17 @@ impl RouteService {
     fn complete_request(&self, config: &Obj, live: &Route, next: &Obj) -> Result<Obj, String> {
         let mut requested = next.clone();
         validate_requested_model_selector(config, &requested)?;
+        if mixdog_ai::effort::is_auto_effort(requested.get("effort")) {
+            requested.shift_remove("effort");
+            if same_model(&requested, live)
+                && let Some(level) = live.get("effort")
+            {
+                requested.insert("effort".into(), level.clone());
+            }
+        }
+        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut requested);
         if !requested.contains_key("effort") && !truthy(requested.get("provider")) && !truthy(requested.get("model")) && live.contains_key("effort") {
             requested.insert("effort".into(), live["effort"].clone());
-            if !requested.contains_key("effortAuto") && !requested.contains_key("autoEffort") {
-                mixdog_ai::effort::EffortAuto::carry_field_map(live, &mut requested);
-            }
         }
         if !truthy(requested.get("provider")) && truthy(requested.get("model")) && find_preset(config, requested.get("model")).is_none() {
             requested.insert("provider".into(), live.get("provider").cloned().unwrap_or(Value::Null));
@@ -285,7 +295,6 @@ impl RouteService {
                 self.resolved_effort(&provider, &model, selected.get("effort").and_then(Value::as_str), effort_meta.as_ref().unwrap_or(&meta), fast, params);
             self.facts.fast_capable(&provider, &meta, effort.as_deref(), params)
         });
-        let auto_capable = selection_auto_effort_capable(|| self.facts.auto_effort_capable(&provider, &model, &meta, params));
         let window = self.facts.window_meta(&provider, &model, &meta);
         let state = resolve_route_context_state(&selected, window.as_ref());
         let mut fields = selected;
@@ -304,9 +313,6 @@ impl RouteService {
         };
         let fast = fast_capable && fields.get("fast") == Some(&Value::Bool(true));
         fields.insert("fast".into(), Value::Bool(fast));
-        if !auto_capable {
-            mixdog_ai::effort::EffortAuto::Manual.write_to(&mut fields);
-        }
         // Lets the saved model settings tell a chosen window from the default.
         if let Some(percent) = state.context_default_percent {
             fields.insert("contextDefaultPercent".into(), jnum(percent));
@@ -660,7 +666,8 @@ impl RouteService {
     pub(super) async fn selected_route(&self, thread: &ThreadId) -> Result<Route, PortError> {
         let pick = self.session.tuning_pick(thread).await?;
         let live = self.writer.route(thread);
-        Ok(pick.filter(|pick| !same_pick(pick, &live)).unwrap_or(live))
+        // Preserve stale flags until session-only planning can distinguish a repair from a no-op.
+        Ok(pick.filter(|pick| !same_pick(pick, &live) || needs_manual_repair(pick)).unwrap_or(live))
     }
 
     /// `setFast(value)`: whether Fast is on afterwards.
@@ -762,7 +769,7 @@ impl RouteService {
                             } else {
                                 preset.insert("effort".into(), saved["effort"].clone());
                             }
-                            mixdog_ai::effort::EffortAuto::carry_field_map(&saved, preset);
+                            mixdog_ai::effort::EffortAuto::Manual.write_to(preset);
                         }
                     }
                     save_model_settings(agent, &saved, fast_capable);
@@ -781,19 +788,18 @@ impl RouteService {
 
     /// `setEffort(value, { sessionOnly })`: the live route afterwards.
     pub async fn set_effort(&self, thread: &ThreadId, value: &Value, session_only: bool) -> Result<Value, String> {
+        if mixdog_ai::effort::is_auto_effort(Some(value)) {
+            return Ok(Value::Object(self.writer.route(thread)));
+        }
         let normalized = normalize_effort_input(Some(value))?;
-        let implied = mixdog_ai::effort::EffortAuto::implied_by_effort(Some(value));
         let lease = self.session.open_lease(thread, None);
-        // An explicit level turns the route's Auto off; `"auto"` turns it on.
         let (mut route, compact_before_switch) = self.tuning_route(thread).await?;
         let (provider, model) = (clean(route.get("provider")), clean(route.get("model")));
         let params = route.get("modelParameters").cloned().unwrap_or(Value::Null);
         route.insert("effort".into(), normalized.clone().map_or(Value::Null, Value::from));
-        if let Some(mode) = implied
-            && let Some((base, meta)) = self.grouped_effort_base(&provider, &model, normalized.as_deref(), &params)
-        {
+        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut route);
+        if let Some((base, meta)) = self.grouped_effort_base(&provider, &model, normalized.as_deref(), &params) {
             route.insert("model".into(), Value::from(base));
-            mode.write_to(&mut route);
             let follow = FollowOptions {
                 apply_to_current_session: true,
                 switch_established: true,
@@ -805,12 +811,6 @@ impl RouteService {
             return Ok(Value::Object(self.writer.route(thread)));
         }
         let meta = self.facts.model_meta(&provider, &model);
-        if let Some(mode) = implied {
-            // Auto asked of a model whose row offers none stays Manual, as the picker shows it.
-            let offered = !matches!(mode, mixdog_ai::effort::EffortAuto::Auto)
-                || selection_auto_effort_capable(|| self.facts.auto_effort_capable(&provider, &model, &meta, &params));
-            if offered { mode } else { mixdog_ai::effort::EffortAuto::Manual }.write_to(&mut route);
-        }
         self.writer.set_route_state(thread, route);
         let route = self.writer.route(thread);
         let fast_capable = selection_fast_capable(Some(&meta), || {

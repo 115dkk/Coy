@@ -179,7 +179,7 @@ pub fn worker_status_row(input: &WorkerStatus<'_>) -> Map<String, Value> {
     row.insert("preset".into(), or_null(session, "presetName"));
     row.insert("effort".into(), or_null(&route, "effort"));
     row.insert("fast".into(), json!(route.get("fast") == Some(&Value::Bool(true))));
-    mixdog_ai::effort::EffortAuto::carry_field_map(session, &mut row);
+    mixdog_ai::effort::project_manual_effort(session, &mut row);
     if let Some(parameters) = session.get("modelParameters").and_then(Value::as_object).filter(|p| !p.is_empty()) {
         row.insert("modelParameters".into(), Value::Object(parameters.clone()));
     }

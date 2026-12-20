@@ -48,11 +48,10 @@ pub use value::adopted_stored_agent;
 pub use value::builtin_feature_active;
 pub use value::feature_env_var;
 
-/// `EFFORT_JUDGE_UNSUPPORTED`.
-pub const EFFORT_JUDGE_UNSUPPORTED: &str = "Auto effort is unsupported on darwin-x64 (no onnxruntime-node binding)";
+const AUTO_EFFORT_REMOVED: &str = "Auto reasoning effort was removed in Coy (ADR 0012).";
 
-const TOGGLEABLE_BUILTINS: [&str; 8] = ["git", "office", "tidy", "localProvider", "autoEffort", "visualize", "media", "acpAgents"];
-const INSTALLABLE_BUILTINS: [&str; 7] = ["git", "memory", "office", "tidy", "localProvider", "autoEffort", "acpAgents"];
+const TOGGLEABLE_BUILTINS: [&str; 7] = ["git", "office", "tidy", "localProvider", "visualize", "media", "acpAgents"];
+const INSTALLABLE_BUILTINS: [&str; 6] = ["git", "memory", "office", "tidy", "localProvider", "acpAgents"];
 const ACP_AGENTS_OFF: &str = "Antigravity ACP is off. Turn it on in Settings > Providers to install it.";
 
 /// What the config cannot tell and the side effects the setters trigger. The owners of the
@@ -296,10 +295,11 @@ impl ToolModules {
 
     /// `setBuiltinToolEnabled`.
     pub async fn set_builtin_tool_enabled(&self, name: &str, enabled: bool) -> Result<Value, ToolModulesError> {
+        if name == "autoEffort" {
+            return Err(ToolModulesError::Failed(AUTO_EFFORT_REMOVED.into()));
+        }
         if !TOGGLEABLE_BUILTINS.contains(&name) {
-            return Err(ToolModulesError::InvalidArgument(
-                "Built-in tool must be git, office, tidy, localProvider, autoEffort, visualize, media, or acpAgents.".into(),
-            ));
+            return Err(ToolModulesError::InvalidArgument("Built-in tool must be git, office, tidy, localProvider, visualize, media, or acpAgents.".into()));
         }
         // Turned on while it is on, the core looks at every agent's programs again, and the value tells what it finds.
         if name == "acpAgents" && enabled && value::builtin_feature_active(&self.config.agent(), name, &*self.env, false) {
@@ -324,13 +324,6 @@ impl ToolModules {
             }
             return Ok(self.refresh().await);
         }
-        let external = self.host.external().await;
-        if name == "autoEffort" && enabled && !external.onnx_supported {
-            return Err(ToolModulesError::Failed(EFFORT_JUDGE_UNSUPPORTED.into()));
-        }
-        if name == "autoEffort" && enabled {
-            let _ = self.prepare(name, None).await?;
-        }
         let owned = name.to_owned();
         self.write(move |doc| {
             edit::set_module_enabled(doc, &owned, enabled);
@@ -339,10 +332,6 @@ impl ToolModules {
             }
         })
         .await?;
-        // Turning Auto on loads nothing: the judge starts on its first turn.
-        if name == "autoEffort" && !enabled {
-            self.host.shutdown_effort_judge().await;
-        }
         Ok(self.refresh().await)
     }
 
@@ -376,10 +365,11 @@ impl ToolModules {
     /// `installBuiltinFeature`: prepare, then mark installed and enabled in one step. With
     /// `engines` for `tidy` it only fetches those engines and leaves the state as set.
     pub async fn install_builtin_feature(&self, name: &str, engines: Option<Vec<String>>) -> Result<Value, ToolModulesError> {
+        if name == "autoEffort" {
+            return Err(ToolModulesError::Failed(AUTO_EFFORT_REMOVED.into()));
+        }
         if !INSTALLABLE_BUILTINS.contains(&name) {
-            return Err(ToolModulesError::InvalidArgument(
-                "Built-in feature must be git, memory, office, tidy, localProvider, autoEffort, or acpAgents.".into(),
-            ));
+            return Err(ToolModulesError::InvalidArgument("Built-in feature must be git, memory, office, tidy, localProvider, or acpAgents.".into()));
         }
         if name == "acpAgents" {
             // The agents do nothing while they are switched off, an install included.
@@ -395,9 +385,6 @@ impl ToolModules {
             self.host.prepare_local_provider(epoch).await.map_err(ToolModulesError::Failed)?;
             self.activate_local_provider(epoch).await?;
             return Ok(self.refresh().await);
-        }
-        if name == "autoEffort" && !self.host.external().await.onnx_supported {
-            return Err(ToolModulesError::Failed(EFFORT_JUDGE_UNSUPPORTED.into()));
         }
         if name == "tidy" && engines.is_some() {
             let outcome = self.prepare(name, engines.as_deref()).await?;

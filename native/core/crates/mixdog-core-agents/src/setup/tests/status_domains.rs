@@ -211,7 +211,7 @@ async fn features_status_keeps_the_switches_the_bridges_the_heartbeat_reactions_
 
 fn live() -> Arc<Live> {
     Arc::new(Live {
-        route: json!({ "provider": "openai", "model": "gpt-x", "effort": "high", "fast": true, "effortAuto": false, "effortOptions": ["low", "high"] }),
+        route: json!({ "provider": "openai", "model": "gpt-x", "effort": "high", "fast": true, "effortAuto": true, "effortOptions": ["low", "high"] }),
         positions: json!({ "sessions": [{ "id": "s1" }] }),
     })
 }
@@ -240,7 +240,9 @@ async fn model_status_shows_the_live_route_its_fallbacks_effort_choices_and_chai
     let shown = read(&table, "model", |service, _, _| service.with_status(Arc::new(ModelStatus::new(live())))).await;
     assert_eq!(shown["route"]["model"], "gpt-x");
     assert_eq!((shown["route"]["fast"].clone(), shown["route"]["fastCapable"].clone()), (json!(true), json!(false)));
-    assert_eq!(shown["route"]["effortAuto"], false, "explicit effortAuto: false is preserved");
+    for key in ["route", "thisSession", "saved"] {
+        assert_eq!(shown[key]["effortAuto"], false, "{key} reports Manual for an old Auto route");
+    }
     assert_eq!(shown["route"]["fallbacks"], json!([{ "provider": "anthropic", "model": "claude-x" }]));
     assert_eq!(shown["route"]["modelParameters"], json!({}));
     assert_eq!(shown["route"]["contextPercent"], Value::Null);

@@ -52,7 +52,6 @@ pub fn feature_env_var(name: &str) -> Option<&'static str> {
         "git" => Some("MIXDOG_FEATURE_GIT"),
         "office" => Some("MIXDOG_FEATURE_OFFICE"),
         "tidy" => Some("MIXDOG_FEATURE_TIDY"),
-        "autoEffort" => Some("MIXDOG_FEATURE_AUTO_EFFORT"),
         "visualize" => Some("MIXDOG_FEATURE_VISUALIZE"),
         "media" => Some("MIXDOG_FEATURE_MEDIA"),
         "acpAgents" => Some(ACP_AGENTS_ENV),
@@ -81,7 +80,7 @@ fn entry<'a>(doc: &'a Doc, section: &str, name: &str) -> Option<&'a Value> {
 }
 
 pub fn module_enabled(doc: &Doc, name: &str) -> bool {
-    section_enabled(entry(doc, "modules", name), true)
+    name != "autoEffort" && section_enabled(entry(doc, "modules", name), true)
 }
 
 const GRANDFATHERED_BUILTIN_IDS: [&str; 3] = ["git", "memory", "office"];
@@ -130,7 +129,7 @@ fn memory_tools_enabled(doc: &Doc) -> bool {
 }
 
 /// `builtinFeatureActive` for the ids the settings value reports.
-pub fn builtin_feature_active(doc: &Doc, id: &str, env: Env<'_>, onnx_supported: bool) -> bool {
+pub fn builtin_feature_active(doc: &Doc, id: &str, env: Env<'_>, _onnx_supported: bool) -> bool {
     let var = |name: &str| feature_env_override(env, name);
     match id {
         "webSearch" => var("MIXDOG_FEATURE_WEB_SEARCH").unwrap_or_else(|| module_enabled(doc, id)),
@@ -139,12 +138,6 @@ pub fn builtin_feature_active(doc: &Doc, id: &str, env: Env<'_>, onnx_supported:
         "tidy" => installed_and_enabled(doc, id, var("MIXDOG_FEATURE_TIDY")),
         "git" => installed_and_enabled(doc, id, var("MIXDOG_FEATURE_GIT")),
         "localProvider" => builtin_installed(doc, id) && module_enabled(doc, id),
-        // Off until turned on: a config that says nothing of it (a fresh install) has it off.
-        "autoEffort" => {
-            onnx_supported
-                && var("MIXDOG_FEATURE_AUTO_EFFORT")
-                    .unwrap_or_else(|| entry(doc, "modules", id).and_then(|module| module.get("enabled")) == Some(&Value::Bool(true)))
-        }
         "media" => var("MIXDOG_FEATURE_MEDIA").unwrap_or_else(|| module_enabled(doc, id)),
         // Off until turned on in Providers, which runs the user's own CLI.
         "acpAgents" => installed_and_enabled(doc, id, var(ACP_AGENTS_ENV)),
@@ -279,7 +272,7 @@ pub fn tool_module_settings(doc: &Doc, external: &External, env: Env<'_>) -> Val
         "media": always_on("media", "MIXDOG_FEATURE_MEDIA"),
         "localProvider": Value::Object(local_provider),
         "autoEffort": {
-            "supported": onnx,
+            "supported": false,
             "enabled": active("autoEffort"),
             "installed": judge.available,
             "installing": judge.installing,

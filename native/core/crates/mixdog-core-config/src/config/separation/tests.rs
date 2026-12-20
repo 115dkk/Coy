@@ -69,11 +69,9 @@ fn backup_count(dir: &Path) -> usize {
 
 const UPGRADE_MS: i64 = 1_800_000_000_123;
 
-/// Existing v1.5.3 installs had Auto effort on by default with `enabled: true` stripped by the writer.
-/// Upgrading materializes `modules.autoEffort.enabled: true` once, preserves it across restarts,
-/// and never re-runs after `defaultsVersion` reaches 3.
+/// A pre-v3 install must not acquire an enabled Auto module during migration.
 #[tokio::test]
-async fn pre_v3_upgrade_preserves_auto_effort_on_across_restart_and_runs_once() {
+async fn pre_v3_upgrade_leaves_auto_effort_off_across_restart_and_runs_once() {
     let dir = tempfile::tempdir().expect("dir");
     put(dir.path().join("mixdog-config.json"), serde_json::to_string(&json!({ "defaultsVersion": 2, "agent": { "default": "workflow-lead" } })).unwrap()).await;
 
@@ -82,17 +80,17 @@ async fn pre_v3_upgrade_preserves_auto_effort_on_across_restart_and_runs_once() 
 
     let on_disk = read_disk_json(dir.path());
     assert_eq!(on_disk["defaultsVersion"], json!(3));
-    assert_eq!(on_disk["agent"]["modules"]["autoEffort"]["enabled"], json!(true));
-    assert!(crate::tool_modules::value::builtin_feature_active(&config.agent(), "autoEffort", &|_| None, true));
-    assert!(mixdog_ai::service::admin_route::config_default_auto_effort(&config.agent()));
-    assert_eq!(backup_count(dir.path()), 1);
+    assert!(on_disk["agent"].get("modules").is_none());
+    assert!(!crate::tool_modules::value::builtin_feature_active(&config.agent(), "autoEffort", &|_| None, true));
+    assert!(!mixdog_ai::service::admin_route::config_default_auto_effort(&config.agent()));
+    assert_eq!(backup_count(dir.path()), 0);
 
-    // Simulated restart: Auto stays on and the migration does not run a second time.
+    // The version marker alone does not need a backup. On restart: Auto stays off and the migration does not run a second time.
     let restarted = open(dir.path()).await;
     restarted.separate_defaults(UPGRADE_MS + 60_000).await.expect("restart");
-    assert_eq!(read_disk_json(dir.path())["agent"]["modules"]["autoEffort"]["enabled"], json!(true));
-    assert!(mixdog_ai::service::admin_route::config_default_auto_effort(&restarted.agent()));
-    assert_eq!(backup_count(dir.path()), 1);
+    assert!(read_disk_json(dir.path())["agent"].get("modules").is_none());
+    assert!(!mixdog_ai::service::admin_route::config_default_auto_effort(&restarted.agent()));
+    assert_eq!(backup_count(dir.path()), 0);
 
     // Once at v3, even if the key is later turned off or removed, the upgrade step never runs again.
     restarted
@@ -106,7 +104,7 @@ async fn pre_v3_upgrade_preserves_auto_effort_on_across_restart_and_runs_once() 
     after_clear.separate_defaults(UPGRADE_MS + 120_000).await.expect("second restart");
     assert!(read_disk_json(dir.path())["agent"].get("modules").is_none());
     assert!(!mixdog_ai::service::admin_route::config_default_auto_effort(&after_clear.agent()));
-    assert_eq!(backup_count(dir.path()), 1);
+    assert_eq!(backup_count(dir.path()), 0);
 }
 
 /// A fresh install starts at `high` with Auto effort off, stamps `defaultsVersion: 3` on first write,
@@ -162,19 +160,19 @@ async fn pre_v3_explicit_auto_effort_false_stays_off_after_upgrade() {
     assert!(!mixdog_ai::service::admin_route::config_default_auto_effort(&restarted.agent()));
 }
 
-/// Stored routes without an explicit `effortAuto` flag are not stamped to permanent `false` on load
-/// or upgrade, so they keep following the master switch off and back on again.
+/// Loading old flags must not change the chosen effort or stamp unrelated routes.
 #[tokio::test]
-async fn unflagged_stored_routes_follow_master_switch_after_upgrade() {
+async fn stored_routes_ignore_auto_effort_after_upgrade() {
     let dir = tempfile::tempdir().expect("dir");
     put(
         dir.path().join("mixdog-config.json"),
         serde_json::to_string(&json!({
             "defaultsVersion": 2,
             "agent": {
+                "modules": { "autoEffort": { "enabled": true } },
                 "default": "workflow-lead",
-                "presets": [{ "id": "workflow-lead", "name": "WORKFLOW LEAD", "provider": "openai", "model": "gpt-5", "effort": "high" }],
-                "agents": { "worker": { "provider": "openai", "model": "gpt-5", "effort": "medium" } },
+                "presets": [{ "id": "workflow-lead", "name": "WORKFLOW LEAD", "provider": "openai", "model": "gpt-5", "effort": "high", "effortAuto": true }],
+                "agents": { "worker": { "provider": "openai", "model": "gpt-5", "effort": "medium", "autoEffort": true } },
                 "modelSettings": { "openai/gpt-5": { "effort": "high", "fast": false } }
             }
         }))
@@ -185,54 +183,14 @@ async fn unflagged_stored_routes_follow_master_switch_after_upgrade() {
     let config = open(dir.path()).await;
     config.separate_defaults(UPGRADE_MS).await.expect("upgrade");
 
-    // Stored routes on disk stay unflagged.
-    let on_disk = read_disk_json(dir.path());
-    assert!(on_disk["agent"]["presets"][0].get("effortAuto").is_none());
-    assert!(on_disk["agent"]["agents"]["worker"].get("effortAuto").is_none());
-    assert!(on_disk["agent"]["modelSettings"]["openai/gpt-5"].get("effortAuto").is_none());
-
-    // Master switch ON (upgraded): unflagged routes resolve to Auto.
-    let agent_on = config.agent();
-    let lead_on = crate::workflow::presets::effective_presets(&agent_on).into_iter().find(|p| p["id"] == "workflow-lead").expect("lead preset");
-    assert_eq!(lead_on["effortAuto"], json!(true));
-    assert_eq!(crate::config::agent_routes::route_of(&agent_on, &agent_on["agents"]["worker"]).expect("worker route")["effortAuto"], json!(true));
-    let resolved_on = mixdog_ai::service::admin_route::resolve_route(&agent_on, &Map::new(), &|_, _| true).expect("resolved");
-    assert_eq!(resolved_on["effortAuto"], json!(true));
-
-    // Turn master switch OFF and reload: stored routes stay unflagged on disk and resolve to Manual.
-    config
-        .update_agent(|agent| {
-            crate::tool_modules::edit::set_module_enabled(agent, "autoEffort", false);
-            Ok(())
-        })
-        .await
-        .expect("turn off");
-    let off_disk = read_disk_json(dir.path());
-    assert!(off_disk["agent"]["presets"][0].get("effortAuto").is_none());
-    assert!(off_disk["agent"]["agents"]["worker"].get("effortAuto").is_none());
-    assert!(off_disk["agent"]["modelSettings"]["openai/gpt-5"].get("effortAuto").is_none());
-
-    let reloaded_off = open(dir.path()).await;
-    let agent_off = reloaded_off.agent();
-    let lead_off = crate::workflow::presets::effective_presets(&agent_off).into_iter().find(|p| p["id"] == "workflow-lead").expect("lead preset");
-    assert_eq!(lead_off["effortAuto"], json!(false));
-    assert_eq!(crate::config::agent_routes::route_of(&agent_off, &agent_off["agents"]["worker"]).expect("worker route")["effortAuto"], json!(false));
-    let resolved_off = mixdog_ai::service::admin_route::resolve_route(&agent_off, &Map::new(), &|_, _| true).expect("resolved");
-    assert_eq!(resolved_off["effortAuto"], json!(false));
-
-    // Turn master switch BACK ON and reload: unflagged routes resolve to Auto again.
-    reloaded_off
-        .update_agent(|agent| {
-            crate::tool_modules::edit::set_module_enabled(agent, "autoEffort", true);
-            Ok(())
-        })
-        .await
-        .expect("turn back on");
-    let reloaded_on = open(dir.path()).await;
-    let agent_back_on = reloaded_on.agent();
-    let lead_back_on = crate::workflow::presets::effective_presets(&agent_back_on).into_iter().find(|p| p["id"] == "workflow-lead").expect("lead preset");
-    assert_eq!(lead_back_on["effortAuto"], json!(true));
-    assert_eq!(crate::config::agent_routes::route_of(&agent_back_on, &agent_back_on["agents"]["worker"]).expect("worker route")["effortAuto"], json!(true));
-    let resolved_back_on = mixdog_ai::service::admin_route::resolve_route(&agent_back_on, &Map::new(), &|_, _| true).expect("resolved");
-    assert_eq!(resolved_back_on["effortAuto"], json!(true));
+    let agent = open(dir.path()).await.agent();
+    assert_eq!(agent["modules"]["autoEffort"]["enabled"], false);
+    assert!(agent["modelSettings"]["openai/gpt-5"].get("effortAuto").is_none());
+    let lead = crate::workflow::presets::effective_presets(&agent).into_iter().find(|p| p["id"] == "workflow-lead").expect("lead preset");
+    assert_eq!((&lead["effortAuto"], &lead["effort"]), (&json!(false), &json!("high")));
+    let worker = crate::config::agent_routes::route_of(&agent, &agent["agents"]["worker"]).expect("worker route");
+    assert_eq!((&worker["effortAuto"], &worker["effort"]), (&json!(false), &json!("medium")));
+    assert!(worker.get("autoEffort").is_none());
+    let resolved = mixdog_ai::service::admin_route::resolve_route(&agent, &Map::new(), &|_, _| true).expect("resolved");
+    assert_eq!(resolved["effortAuto"], false);
 }

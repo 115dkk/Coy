@@ -124,7 +124,7 @@ async fn set_route_writes_the_fields_a_route_may_carry_as_an_explicit_main_model
     let answer = run(&actions, "t", json!({ "action": "set_route", "route": { "provider": " openai ", "model": " gpt-5 ", "effort": "high", "fast": true } }))
         .await
         .unwrap();
-    let route = json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "fast": true });
+    let route = json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "fast": true, "effortAuto": false });
     assert_eq!(answer, json!({ "route": route }), "no chain edited, no receipt");
     assert_eq!(
         *writes.calls.lock().unwrap(),
@@ -207,14 +207,17 @@ async fn resetting_a_session_that_hopped_returns_it_to_its_primary_route() {
     assert_eq!(
         *writes.calls.lock().unwrap(),
         [
-            json!({ "call": "setRoute", "route": { "provider": "openai", "model": "primary-model", "effort": "high" }, "keepMainModel": null, "sessionOnly": true, "switchEstablished": true, "defer": true })
+            json!({ "call": "setRoute", "route": { "provider": "openai", "model": "primary-model", "effort": "high", "effortAuto": false }, "keepMainModel": null, "sessionOnly": true, "switchEstablished": true, "defer": true })
         ],
         "the session's own pick, from its next turn, with only the switchable fields"
     );
 
     let other = run(&actions, "me", json!({ "action": "reset_route_fallback", "sessionId": "s2" })).await.unwrap();
     assert_eq!(other["reset"][0]["sessionId"], "s2");
-    assert_eq!(sessions.controls.lock().unwrap()[0], json!(["s2", "setRoute", { "provider": "openai", "model": "primary-model", "effort": "high" }]));
+    assert_eq!(
+        sessions.controls.lock().unwrap()[0],
+        json!(["s2", "setRoute", { "provider": "openai", "model": "primary-model", "effort": "high", "effortAuto": false }])
+    );
 
     let idle = run(&actions, "me", json!({ "action": "reset_route_fallback", "sessionId": "s3" })).await.unwrap();
     assert_eq!(

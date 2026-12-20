@@ -112,14 +112,14 @@ fn what_the_request_states_overrides_what_is_saved() {
     let route = ask(json!({"effort": "HIGH", "fast": true, "effortAuto": false, "modelParameters": {" k ": " v ", "empty": " "}}));
     assert_eq!((route["effort"].clone(), route["fast"].clone(), route["effortAuto"].clone()), (json!("high"), json!(true), json!(false)));
     assert_eq!(route["modelParameters"], json!({"k": "v"}), "keys and values are trimmed and an empty one is dropped");
-    assert_eq!(ask(json!({"effort": "auto"}))["effort"], Value::Null, "auto means no fixed effort");
+    assert_eq!(ask(json!({"effort": "auto"}))["effort"], json!("low"), "auto keeps the saved effort");
     assert_eq!(ask(json!({"effort": ""}))["effort"], Value::Null);
 }
 
 #[test]
 fn an_effort_the_product_does_not_know_refuses_the_request() {
     let error = resolve_route(&Obj::new(), &obj(json!({"provider": "p", "model": "m", "effort": "bogus"})), &known(&[])).unwrap_err();
-    assert!(error.starts_with("effort must be one of auto, "), "{error}");
+    assert!(error.starts_with("effort must be one of none, "), "{error}");
 }
 
 #[test]
@@ -170,98 +170,38 @@ fn fast_is_saved_only_for_a_model_that_can_run_it_and_default_choices_are_not_sa
     save_model_settings(&mut config, &route, false);
     let saved = &config["modelSettings"]["p/m"];
     assert_eq!(saved["fast"], false, "a model without Fast saves it off");
-    assert_eq!(saved["effortAuto"], true, "explicit Auto choice is preserved so the legacy switch never overrides it");
+    assert_eq!(saved["effortAuto"], false, "saved settings always report Manual");
     for gone in ["effort", "modelParameters", "contextPercent", "contextTokens"] {
         assert!(saved.get(gone).is_none(), "{gone}");
     }
 }
 
 #[test]
-fn effort_auto_and_legacy_conversion_survive_route_resolution_and_workflow_normalization() {
+fn route_and_workflow_resolution_ignore_old_flags_switches_and_overrides() {
     let known = |_: &str, _: &Obj| true;
-    let default_on = obj(json!({ "modules": { "autoEffort": { "enabled": true } } }));
-    let switch_off = obj(json!({ "modules": { "autoEffort": { "enabled": false } } }));
-
-    // New route without explicit effortAuto always starts at Manual even when the switch is on.
-    let unflagged_on = resolve_route(&default_on, &obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "high" })), &known).unwrap();
-    assert_eq!((&unflagged_on["effort"], &unflagged_on["effortAuto"]), (&json!("high"), &json!(false)));
-    let unflagged_off = resolve_route(&switch_off, &obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "high" })), &known).unwrap();
-    assert_eq!((&unflagged_off["effort"], &unflagged_off["effortAuto"]), (&json!("high"), &json!(false)));
-
-    // Pre-update legacy `autoEffort: true` is converted with the switch: OFF -> Manual, ON -> Auto.
-    let legacy_true_off =
-        resolve_route(&switch_off, &obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "autoEffort": true })), &known).unwrap();
-    assert_eq!(legacy_true_off["effortAuto"], json!(false), "legacy autoEffort: true is Manual when switch is off");
-    let legacy_true_on =
-        resolve_route(&default_on, &obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "autoEffort": true })), &known).unwrap();
-    assert_eq!(legacy_true_on["effortAuto"], json!(true), "legacy autoEffort: true is Auto when switch is on");
-
-    let explicit_off =
-        resolve_route(&default_on, &obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "effortAuto": false })), &known).unwrap();
-    assert_eq!((&explicit_off["effort"], &explicit_off["effortAuto"]), (&json!("high"), &json!(false)));
-
-    let picked_auto = resolve_route(&switch_off, &obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "auto" })), &known).unwrap();
-    assert_eq!((&picked_auto["effort"], &picked_auto["effortAuto"]), (&Value::Null, &json!(true)));
-
-    let unpicked_off = resolve_route(&switch_off, &obj(json!({ "provider": "openai", "model": "gpt-5" })), &known).unwrap();
-    assert_eq!(unpicked_off["effortAuto"], json!(false));
-    let unpicked_on = resolve_route(&default_on, &obj(json!({ "provider": "openai", "model": "gpt-5" })), &known).unwrap();
-    assert_eq!(unpicked_on["effortAuto"], json!(false));
-
-    for (label, flag) in [("auto", true), ("manual", false)] {
-        let stored = obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "effortAuto": flag }));
-        let chain = start_chain_entry(&default_on, &obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "low" })), &stored, &known).unwrap();
-        assert_eq!(chain["effortAuto"], json!(flag), "start_chain_entry preserves {label}");
-
-        let preset_route = obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "effortAuto": flag }));
-        let presets = upsert_workflow_preset(&json!([]), "lead", &Value::Object(preset_route)).expect("upsert_workflow_preset");
-        assert_eq!(presets[0]["effortAuto"], json!(flag), "upsert_workflow_preset preserves {label}");
+    for enabled in [true, false] {
+        let config = obj(json!({ "modules": { "autoEffort": { "enabled": enabled } } }));
+        for env in [None, Some("1"), Some("off")] {
+            assert!(!mixdog_ai::service::admin_route::config_default_auto_effort_with(&config, env, true));
+        }
+        for flags in [json!({}), json!({"autoEffort": true}), json!({"effortAuto": true}), json!({"effortAuto": false})] {
+            let mut stored = obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "high" }));
+            stored.extend(obj(flags));
+            let route = resolve_route(&config, &stored, &known).unwrap();
+            assert_eq!((&route["effort"], &route["effortAuto"]), (&json!("high"), &json!(false)));
+            let request = obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "auto" }));
+            let chain = start_chain_entry(&config, &request, &stored, &known).unwrap();
+            assert_eq!((&chain["effort"], &chain["effortAuto"]), (&json!("high"), &json!(false)));
+            let presets = upsert_workflow_preset(&json!([]), "lead", &Value::Object(chain)).unwrap();
+            assert_eq!(presets[0]["effortAuto"], false);
+        }
     }
-
-    let requested_override = mixdog_ai::service::admin_route::normalize_requested_workflow_route(
-        &json!({ "provider": "openai", "model": "gpt-5", "effort": "high" }),
-        &json!({ "provider": "openai", "model": "gpt-5", "effort": "medium", "effortAuto": true }),
-        true,
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(requested_override["effortAuto"], json!(false), "route's own explicit effort overrides fallback effortAuto");
-
-    let requested_inherit = mixdog_ai::service::admin_route::normalize_requested_workflow_route(
-        &json!({ "provider": "openai", "model": "gpt-5" }),
-        &json!({ "provider": "openai", "model": "gpt-5", "effortAuto": true }),
-        true,
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(requested_inherit["effortAuto"], json!(true));
-
-    let requested_auto = mixdog_ai::service::admin_route::normalize_requested_workflow_route(
-        &json!({ "provider": "openai", "model": "gpt-5", "effort": "auto" }),
-        &json!({ "provider": "openai", "model": "gpt-5", "effortAuto": false }),
-        true,
-    )
-    .unwrap()
-    .unwrap();
-    assert!(requested_auto.get("effort").is_none());
-    assert_eq!(requested_auto["effortAuto"], json!(true));
-
-    let wf_auto = normalize_workflow_route(&json!({ "provider": "openai", "model": "gpt-5", "effortAuto": true }), &json!({}), false).unwrap().unwrap();
-    assert_eq!(wf_auto["effortAuto"], json!(true));
-
-    assert!(mixdog_ai::service::admin_route::config_default_auto_effort_with(&default_on, None, true), "turned on, Auto is the default");
-    assert!(!mixdog_ai::service::admin_route::config_default_auto_effort_with(&obj(json!({})), None, true), "a fresh config has Auto off");
-    assert!(!mixdog_ai::service::admin_route::config_default_auto_effort_with(&default_on, None, false), "unsupported ONNX disables default Auto");
-    assert!(
-        !mixdog_ai::service::admin_route::config_default_auto_effort_with(&default_on, Some("0"), true),
-        "MIXDOG_FEATURE_AUTO_EFFORT=0 disables default Auto"
-    );
-    assert!(!mixdog_ai::service::admin_route::config_default_auto_effort_with(&default_on, Some("off"), true));
-    assert!(
-        mixdog_ai::service::admin_route::config_default_auto_effort_with(&switch_off, Some("1"), true),
-        "MIXDOG_FEATURE_AUTO_EFFORT=1 enables default Auto"
-    );
-    assert!(!mixdog_ai::service::admin_route::config_default_auto_effort_with(&switch_off, Some(""), true), "empty env falls back to config");
+    let fallback = json!({ "provider": "openai", "model": "gpt-5", "effort": "medium", "effortAuto": true });
+    for (request, level) in [(json!({}), "medium"), (json!({"effort": "auto"}), "medium"), (json!({"effort": "low"}), "low")] {
+        let route = mixdog_ai::service::admin_route::normalize_requested_workflow_route(&request, &fallback, false).unwrap().unwrap();
+        assert_eq!(route["effort"], level);
+        assert_eq!(route["effortAuto"], false);
+    }
 }
 
 #[test]
@@ -534,43 +474,33 @@ fn a_chain_entry_inherits_the_stored_choices_of_the_same_model_only() {
 fn a_chain_entry_may_run_fast_only_where_the_model_row_says_so_and_unknown_rows_are_not_a_no() {
     let selected = || obj(json!({"provider": "openai-oauth", "model": "gpt-5", "fast": true}));
     let resolved = json!({"id": "gpt-5", "provider": "openai-oauth", "display": "GPT-5"});
-    let no_fast = finish_chain_entry(selected(), Some(&resolved), Some(&resolved), |_| false, |_| Some(false));
+    let no_fast = finish_chain_entry(selected(), Some(&resolved), Some(&resolved), |_| false);
     assert_eq!(no_fast["fast"], false);
-    let fast = finish_chain_entry(selected(), Some(&resolved), Some(&resolved), |_| true, |_| Some(false));
+    let fast = finish_chain_entry(selected(), Some(&resolved), Some(&resolved), |_| true);
     assert_eq!(fast["fast"], true);
     // A row that says nothing beyond its id and provider is a placeholder: Fast is not asked of the catalog.
     let placeholder = json!({"id": "gpt-5", "provider": "openai-oauth"});
-    let unknown = finish_chain_entry(selected(), Some(&placeholder), Some(&placeholder), |_| panic!("not asked"), |_| None);
+    let unknown = finish_chain_entry(selected(), Some(&placeholder), Some(&placeholder), |_| panic!("not asked"));
     assert_eq!(unknown["fast"], true);
 }
 
 #[test]
-fn a_chain_entry_clamps_effort_auto_on_non_auto_capable_rows_and_keeps_placeholder_requests() {
-    let selected = |auto: bool| obj(json!({"provider": "grok-oauth", "model": "grok-4.7", "effortAuto": auto}));
-    let resolved = json!({"id": "grok-4.7", "provider": "grok-oauth", "display": "Grok 4.7"});
-    let clamped = finish_chain_entry(selected(true), Some(&resolved), Some(&resolved), |_| false, |_| Some(false));
-    assert_eq!(clamped["effortAuto"], false);
-    let capable = finish_chain_entry(selected(true), Some(&resolved), Some(&resolved), |_| false, |_| Some(true));
-    assert_eq!(capable["effortAuto"], true);
-    let capable_off = finish_chain_entry(selected(false), Some(&resolved), Some(&resolved), |_| false, |_| Some(true));
-    assert_eq!(capable_off["effortAuto"], false);
-    // Even a named row keeps requested Auto while its effort facts are pending (`None`).
-    let pending_named_on = finish_chain_entry(selected(true), Some(&resolved), Some(&resolved), |_| false, |_| None);
-    assert_eq!(pending_named_on["effortAuto"], true);
-    let pending_named_off = finish_chain_entry(selected(false), Some(&resolved), Some(&resolved), |_| false, |_| None);
-    assert_eq!(pending_named_off["effortAuto"], false);
-    let placeholder = json!({"id": "grok-4.7", "provider": "grok-oauth"});
-    let unknown_on = finish_chain_entry(selected(true), Some(&placeholder), Some(&placeholder), |_| panic!("not asked"), |_| None);
-    assert_eq!(unknown_on["effortAuto"], true);
-    let unknown_off = finish_chain_entry(selected(false), Some(&placeholder), Some(&placeholder), |_| panic!("not asked"), |_| None);
-    assert_eq!(unknown_off["effortAuto"], false);
+fn every_chain_entry_finishes_manual_even_with_placeholder_metadata() {
+    for meta in [json!({"id": "m", "display": "Model"}), json!({"id": "m"})] {
+        for flag in [true, false] {
+            let selected = obj(json!({"provider": "openai", "model": "m", "effortAuto": flag, "effort": "max"}));
+            let route = finish_chain_entry(selected, Some(&meta), Some(&meta), |_| false);
+            assert_eq!(route["effortAuto"], false);
+            assert_eq!(route["effort"], "max");
+        }
+    }
 }
 
 #[test]
 fn a_chain_entrys_token_count_is_clamped_to_the_models_window() {
     let meta = json!({"id": "m", "provider": "openai", "contextWindow": 200_000, "maxContextWindow": 400_000});
     let selected = obj(json!({"provider": "openai", "model": "m", "contextTokens": 900_000}));
-    let out = finish_chain_entry(selected, Some(&meta), Some(&meta), |_| false, |_| Some(false));
+    let out = finish_chain_entry(selected, Some(&meta), Some(&meta), |_| false);
     assert_eq!(out["contextTokens"], 400_000);
 }
 

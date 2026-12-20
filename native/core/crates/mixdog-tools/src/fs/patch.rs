@@ -126,6 +126,44 @@ impl ApplyPatchTool {
         }
     }
 
+    /// Parse all headers before relocation. The flag marks a source that must
+    /// already exist for a caller to rely on the header without redirection.
+    pub(crate) fn parse_targets(args: &JsonValue) -> Option<Vec<(String, bool)>> {
+        let args = salvage_shattered(args);
+        let patch = salvage_opening(arg_str(&args, "patch")?);
+        let requested = arg_str(&args, "format").unwrap_or_default().to_lowercase();
+        if !matches!(requested.as_str(), "" | "unified" | "v4a") || patch.len() > PATCH_MAX_BYTES || is_compacted_placeholder(&patch) {
+            return None;
+        }
+        let mut targets = Vec::new();
+        match parse_request(&patch, &requested).ok()? {
+            Parsed::Sections(sections, _) => {
+                for section in sections {
+                    targets.push((section.path, section.kind != Kind::Add));
+                    if let Some(dest) = section.move_path {
+                        targets.push((dest, false));
+                    }
+                }
+            }
+            Parsed::Unified(files) => {
+                for file in files {
+                    let old = file.old_name.as_deref()?;
+                    let new = file.new_name.as_deref()?;
+                    if old.is_empty() || new.is_empty() || (old == "/dev/null" && new == "/dev/null") || (new != "/dev/null" && file.hunks.is_empty()) {
+                        return None;
+                    }
+                    if old != "/dev/null" {
+                        targets.push((strip_diff_prefix(old).to_owned(), true));
+                    }
+                    if new != "/dev/null" {
+                        targets.push((strip_diff_prefix(new).to_owned(), false));
+                    }
+                }
+            }
+        }
+        (!targets.is_empty()).then_some(targets)
+    }
+
     /// The read state shared with `read`, keyed by the call's thread.
     #[must_use]
     pub fn with_state(mut self, state: Arc<ReadState>) -> Self {

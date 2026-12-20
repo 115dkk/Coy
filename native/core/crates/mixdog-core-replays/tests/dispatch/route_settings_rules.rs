@@ -40,30 +40,37 @@ fn a_routes_key_is_provider_slash_model_and_nothing_when_either_is_empty() {
 #[test]
 fn saving_a_route_keeps_its_effort_and_its_fast_choice_only_where_fast_is_possible() {
     let route = json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "fast": true });
-    assert_eq!(saved(&save(json!({}), route.clone(), true)), json!({ "effort": "high", "fast": true }));
-    assert_eq!(saved(&save(json!({}), route, false)), json!({ "effort": "high", "fast": false }), "a model that cannot go fast saves it off");
+    assert_eq!(saved(&save(json!({}), route.clone(), true)), json!({ "effort": "high", "fast": true, "effortAuto": false }));
+    assert_eq!(
+        saved(&save(json!({}), route, false)),
+        json!({ "effort": "high", "fast": false, "effortAuto": false }),
+        "a model that cannot go fast saves it off"
+    );
 }
 
 #[test]
 fn a_route_without_effort_clears_the_saved_one_and_leaves_other_models_alone() {
     let config = json!({ "modelSettings": { "openai/gpt-5": { "effort": "low", "fast": true }, "other/m": { "effort": "low" } } });
     let after = save(config, json!({ "provider": "openai", "model": "gpt-5" }), true);
-    assert_eq!(saved(&after), json!({ "fast": false }));
+    assert_eq!(saved(&after), json!({ "fast": false, "effortAuto": false }));
     assert_eq!(after["modelSettings"]["other/m"], json!({ "effort": "low" }));
 }
 
+/// ADR 0012: a saved route is Manual whatever the route or the old saved settings say, and an `auto` effort keeps the
+/// saved level.
 #[test]
-fn effort_auto_saves_explicit_true_and_false_while_absent_leaves_saved_state_alone() {
-    let base = json!({ "modelSettings": { "openai/gpt-5": { "effortAuto": false } } });
+fn a_saved_route_is_always_manual_and_auto_keeps_the_saved_effort() {
+    let base = json!({ "modelSettings": { "openai/gpt-5": { "effort": "low", "effortAuto": true } } });
     let route = |extra: Value| {
         let mut route = json!({ "provider": "openai", "model": "gpt-5" });
         route.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         route
     };
-    assert_eq!(saved(&save(json!({}), route(json!({ "effortAuto": false })), true))["effortAuto"], false);
-    assert_eq!(saved(&save(base.clone(), route(json!({ "effortAuto": true })), true))["effortAuto"], true);
-    assert_eq!(saved(&save(base, route(json!({})), true))["effortAuto"], false);
-    assert!(saved(&save(json!({}), route(json!({})), true)).get("effortAuto").is_none());
+    for extra in [json!({ "effortAuto": true }), json!({ "effortAuto": false }), json!({ "autoEffort": true }), json!({})] {
+        assert_eq!(saved(&save(base.clone(), route(extra.clone()), true))["effortAuto"], false, "{extra}");
+        assert_eq!(saved(&save(json!({}), route(extra.clone()), true))["effortAuto"], false, "{extra}");
+    }
+    assert_eq!(saved(&save(base, route(json!({ "effort": "auto" })), true))["effort"], "low");
 }
 
 #[test]

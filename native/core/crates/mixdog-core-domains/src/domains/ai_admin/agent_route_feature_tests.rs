@@ -37,11 +37,10 @@ impl RouteContext for Context {
     }
 }
 
-/// The entry as `start_chain_entry` answers it: its Auto choice stated, as the stored route holds it.
+/// The entry as `start_chain_entry` answers it: always Manual.
 pub(super) fn resolved_entry(requested: &Obj) -> Obj {
     let mut entry = requested.clone();
-    let switch_on = mixdog_ai::service::admin_route::config_default_auto_effort(&Obj::new());
-    mixdog_ai::effort::EffortAuto::resolve(&entry, switch_on).write_to(&mut entry);
+    mixdog_ai::effort::EffortAuto::Manual.write_to(&mut entry);
     entry
 }
 

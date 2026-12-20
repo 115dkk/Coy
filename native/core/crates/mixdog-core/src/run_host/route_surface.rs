@@ -1,5 +1,6 @@
 type HiddenAgentLookup = dyn Fn(Option<&str>) -> bool + Send + Sync;
 
+use std::path::Path;
 use std::sync::Arc;
 
 use mixdog_agent::env::Clock;
@@ -11,9 +12,13 @@ use serde_json::{Map, Value};
 
 use mixdog_core_ports::ports::route::Route;
 use mixdog_core_prompt::prompt::blocks::SystemBlocks;
+use mixdog_core_prompt::prompt::source_files::{FileReads, FileSnapshot, PromptFiles};
+use mixdog_rt::{CancellationToken, InteractiveIo};
 
 use super::deferred_manifest::apply_initial_manifest;
+use super::prewarm::PromptFacts;
 use super::route_change::{RouteFacts, SurfaceLookup};
+use super::rules::{ConfigRulesPolicy, RulesPolicy, refresh_rule_variants};
 use super::session_cache_opts::route_cache_opts;
 use super::session_tools::header_scope;
 use super::surface_host::thread_mode;
@@ -458,6 +463,11 @@ pub struct AiRouteFacts {
     pub scopes: Arc<dyn McpScopes>,
     /// `restoreResumedToolSurface` after a resumed thread's manager step.
     pub resumed_surface: Arc<dyn ResumedSurface>,
+    /// The install tree and data directory the prompt is composed from: a route change composes BP1 again from their
+    /// rules and prompt layers ([`route_rules_change`]).
+    pub prompt_facts: Arc<PromptFacts>,
+    /// The same lane that reads a new thread's prompt sources.
+    pub interactive_io: InteractiveIo,
 }
 
 /// Whether `thread` holds `scope` for its resume. An agent's exposure is built again from the connected servers'
@@ -563,22 +573,82 @@ impl RouteFacts for AiRouteFacts {
 
     async fn surface_lookup(&self, header: &Header, previous: &Route) -> SurfaceLookup {
         if is_first_route(previous) {
-            return None;
+            return SurfaceLookup::default();
         }
         let cwd = super::resume_tools::header_cwd(header);
         let listed = self.prepare_tools.skills_listed(&cwd).await;
-        Some((cwd, listed))
+        let rule_files = read_route_rules(self.interactive_io, self.prompt_facts.clone()).await;
+        SurfaceLookup { skills: Some((cwd, listed)), rule_files }
     }
 
     fn surface_change(&self, header: &Header, previous: &Route, lookup: &SurfaceLookup) -> HeaderChange {
-        let prepared = match lookup {
+        let prepared = match &lookup.skills {
             Some((_, Ok(listed))) if !is_first_route(previous) => self.prepare_tools.prepare_with(header, *listed),
             _ => None,
         };
         let surface = ToolSurface { host: self.surface_host.as_ref(), clock: self.clock.as_ref() };
         let agent = header.get("agent").and_then(Value::as_str);
-        route_surface_change(&surface, self.clock.as_ref(), header, previous, prepared, (self.hidden_agent)(agent))
+        let mut change = route_surface_change(&surface, self.clock.as_ref(), header, previous, prepared, (self.hidden_agent)(agent));
+        super::route_change::merge(&mut change, lookup.rules_change(header, previous, &self.prompt_facts));
+        change
     }
+}
+
+async fn read_route_rules(io: InteractiveIo, facts: Arc<PromptFacts>) -> Option<FileSnapshot> {
+    let read = super::prewarm::waited(io, &CancellationToken::new(), "route rule read", move |lane| {
+        let files = FileReads::new(lane);
+        super::rules::read_base_rule_files(&files, &facts.plugin_root, Some(&facts.data_dir));
+        files.snapshot()
+    })
+    .await;
+    match read {
+        Ok(snapshot) => Some(snapshot),
+        Err(error) => {
+            tracing::warn!(%error, "[session] route change keeps BP1 because the rule read failed");
+            None
+        }
+    }
+}
+
+impl SurfaceLookup {
+    fn rules_change(&self, header: &Header, previous: &Route, facts: &PromptFacts) -> HeaderChange {
+        let Some(snapshot) = &self.rule_files else { return HeaderChange::default() };
+        let change = route_rules_change(header, previous, snapshot, &facts.plugin_root, Some(&facts.data_dir), &ConfigRulesPolicy);
+        if let Some(question) = snapshot.gap() {
+            tracing::warn!(%question, "[session] route change keeps BP1 because the rule snapshot is incomplete");
+            return HeaderChange::default();
+        }
+        change
+    }
+}
+
+/// BP1 composed again for the route `header` now names (`_refreshSessionRuleVariantsForModel`, ADR 0011): the new model's
+/// route rules and prompt layers in place of the previous route's, as the header change that lands them. Nothing for a
+/// thread's first route, whose prompt is composed for it, and nothing when the stored BP1 is not the one the previous route
+/// composes ([`refresh_rule_variants`]).
+pub(crate) fn route_rules_change(
+    header: &Header,
+    previous: &Route,
+    files: &dyn PromptFiles,
+    plugin_root: &Path,
+    data_dir: Option<&Path>,
+    policy: &dyn RulesPolicy,
+) -> HeaderChange {
+    if is_first_route(previous) {
+        return HeaderChange::default();
+    }
+    let blocks = SystemBlocks::from_header(header);
+    let mut session = Value::Object(header.clone());
+    session["messages"] = Value::Array(blocks.node_messages());
+    let (model, provider) = (clean(previous.get("model")), clean(previous.get("provider")));
+    let provider = Some(provider.as_str()).filter(|provider| !provider.is_empty());
+    if !refresh_rule_variants(&mut session, files, plugin_root, data_dir, &model, provider, policy) {
+        return HeaderChange::default();
+    }
+    let Some(Value::Array(messages)) = session.get("messages") else { return HeaderChange::default() };
+    let Ok(mut rebuilt) = SystemBlocks::from_node_messages(messages) else { return HeaderChange::default() };
+    rebuilt.combined = blocks.combined;
+    rebuilt.change_from(&blocks)
 }
 
 /// `SessionDeps.resumed_tools`: `_refreshResumedTools(session, sessionId, toolSpecForMode(getMode()))`
@@ -620,6 +690,48 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+
+    async fn rule_switch(root: &Path) -> (Arc<PromptFacts>, SurfaceLookup, Header, Route) {
+        let facts = Arc::new(PromptFacts::from_process(root.join("plugin"), root.join("data"), None));
+        let rules = facts.plugin_root.join("rules");
+        let layers = super::super::rules::prompt_layer_dir(&facts.data_dir);
+        for dir in [rules.join("shared"), rules.join("routes"), layers.clone()] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(rules.join("shared/base.md"), "Shared rules.").unwrap();
+        std::fs::write(rules.join("routes/next.md"), "---\nproviders: anthropic\n---\nNext route.").unwrap();
+        std::fs::write(layers.join("next.md"), "---\nfamilies: claude\n---\nNext layer.").unwrap();
+        let previous = json!({"provider": "openai", "model": "gpt-5"}).as_object().unwrap().clone();
+        let header = json!({"provider": "anthropic", "model": "claude-opus-5-5", "promptBase": "Shared rules."}).as_object().unwrap().clone();
+        let rule_files = read_route_rules(mixdog_rt::testing::tokens().interactive_io, facts.clone()).await;
+        (facts, SurfaceLookup { skills: None, rule_files }, header, previous)
+    }
+
+    #[tokio::test]
+    async fn a_switch_composes_the_same_bp1_from_the_lane_snapshot_as_from_disk() {
+        use mixdog_core_prompt::prompt::source_files::LiveFiles;
+        let root = tempfile::tempdir().unwrap();
+        let (facts, lookup, header, previous) = rule_switch(root.path()).await;
+        let live = route_rules_change(&header, &previous, &LiveFiles, &facts.plugin_root, Some(&facts.data_dir), &ConfigRulesPolicy);
+        let base = live.set["promptBase"].as_str().unwrap();
+        assert!(base.contains("Next route.") && base.contains("Next layer."), "{base}");
+        root.close().unwrap(); // Only the snapshot is left when the synchronous change runs.
+        assert_eq!(lookup.rules_change(&header, &previous, &facts), live);
+    }
+
+    #[tokio::test]
+    async fn a_switch_discards_a_partial_bp1_when_the_snapshot_has_a_gap() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut facts, lookup, header, previous) = rule_switch(root.path()).await;
+        // The shipped rules alone would produce a change, but this layer directory was never read.
+        Arc::get_mut(&mut facts).unwrap().data_dir = root.path().join("unread");
+        let snapshot = lookup.rule_files.as_ref().unwrap();
+        assert_eq!(snapshot.gap(), None);
+        assert_eq!(lookup.rules_change(&header, &previous, &facts), HeaderChange::default());
+        assert!(snapshot.gap().unwrap().contains("unread"));
+        let partial = route_rules_change(&header, &previous, snapshot, &facts.plugin_root, Some(&facts.data_dir), &ConfigRulesPolicy);
+        assert!(partial.set.contains_key("promptBase"));
+    }
 
     struct Fixed;
     impl Clock for Fixed {

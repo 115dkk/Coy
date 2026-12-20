@@ -7,7 +7,7 @@
 //! `Tool::bot_outbound_kind`, which classifies the shell's `gh` writes); this
 //! module never looks at a tool name to classify a call.
 //!
-//! * [`ToolPolicy::authorize`] runs `hook → gate → approval → connector`.
+//! * [`ToolPolicy::authorize`] runs `hook → account → auto mode → gate → approval → connector`.
 //! * [`gate`] is the human-gate rule; [`grants`] and [`session_grants`] are
 //!   what a person may choose to remember, [`offer`] which of it a card
 //!   offers and the writer stores; [`run_policy`] is the schedule and
@@ -15,6 +15,7 @@
 //! * [`exec`] is the verdict a shell command receives before it is spawned.
 
 pub mod action;
+pub mod auto_mode;
 pub mod card;
 pub mod exec;
 pub mod file_store;
@@ -27,6 +28,7 @@ pub mod session_grants;
 pub mod surface;
 
 pub use action::GrantKey;
+pub use auto_mode::{AutoModeRules, AutoModeSettings, Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, JudgeFailurePolicy};
 pub use card::CardEnricher;
 pub use card::OutboundCard;
 pub use exec::CommandPolicy;

@@ -26,7 +26,6 @@ use mixdog_services::tidy::InstallJob;
 use mixdog_services::tidy::core_install::CoreInstall;
 use mixdog_services::tidy::core_install::run_core_install;
 use mixdog_services::tidy::process::Processes;
-use mixdog_services::tool_state::JudgeStatus;
 use mixdog_services::tool_state::StateTick;
 use mixdog_services::tool_state::onnx_runtime_supported;
 use serde_json::Value;
@@ -131,7 +130,6 @@ impl ServicesToolModulesHost {
 impl ToolModulesHost for ServicesToolModulesHost {
     async fn external(&self) -> External {
         let parts = &self.parts;
-        let judge = parts.judge.clone();
         let embedder = parts.embedder.clone();
         // The info readers stat and read files.
         let read = parts.read_lane.submit(&CancellationToken::new(), move |_| {
@@ -143,15 +141,13 @@ impl ToolModulesHost for ServicesToolModulesHost {
                     },
                     |embedder| embedder.info(),
                 ),
-                judge.status(),
                 mixdog_scm::git_launch::git_on_path(None),
             )
         });
         // A full or stopped lane reads as nothing installed; the next tick reads again.
-        let nothing = || (Value::Null, JudgeStatus { available: false, installing: false, ready: false, last_error: String::new(), info: Value::Null }, false);
-        let (embedding_info, status, git_available) = match read {
-            Ok(job) => job.await.unwrap_or_else(|_| nothing()),
-            Err(_) => nothing(),
+        let (embedding_info, git_available) = match read {
+            Ok(job) => job.await.unwrap_or((Value::Null, false)),
+            Err(_) => (Value::Null, false),
         };
         External {
             embedding_info,
@@ -160,13 +156,7 @@ impl ToolModulesHost for ServicesToolModulesHost {
             // A catalog that cannot be read yet reads as nothing; the next tick reads again.
             local_provider: parts.local_provider.status().await.unwrap_or(Value::Null),
             installation_command_error: (parts.installation_command_error)(),
-            effort_judge: EffortJudgeState {
-                available: status.available,
-                installing: status.installing,
-                ready: status.ready,
-                last_error: Value::String(status.last_error),
-                info: status.info,
-            },
+            effort_judge: EffortJudgeState { available: false, installing: false, ready: false, last_error: Value::String(String::new()), info: Value::Null },
         }
     }
 
@@ -188,8 +178,7 @@ impl ToolModulesHost for ServicesToolModulesHost {
                 Ok(None)
             }
             "tidy" => self.prepare_tidy(engines).await.map(Some),
-            // Downloads the judge model (verified per file) unless it is current.
-            "autoEffort" => self.parts.judge.install(&self.parts.judge_manifest, None, &self.cancel).await.map(|_| None).map_err(|error| error.to_string()),
+            "autoEffort" => Err(super::AUTO_EFFORT_REMOVED.into()),
             "acpAgents" => {
                 self.parts.effects.verify_acp_agents().await;
                 Ok(None)

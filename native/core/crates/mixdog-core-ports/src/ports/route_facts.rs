@@ -103,40 +103,35 @@ pub trait RouteFacts: Send + Sync {
     }
 }
 
-/// Clamps a chain entry's window, Fast and Auto-effort fields against `facts` through
+/// Keeps a chain entry Manual and clamps its window and Fast fields against `facts` through
 /// [`mixdog_ai::service::admin_route::finish_chain_entry`].
-pub fn clamp_chain_entry(facts: &dyn RouteFacts, config: &Obj, selected: Obj) -> Obj {
+pub fn clamp_chain_entry(facts: &dyn RouteFacts, config: &Obj, mut selected: Obj) -> Obj {
     let provider = mixdog_ai::service::admin_route::clean(selected.get("provider"));
     let model = mixdog_ai::service::admin_route::clean(selected.get("model"));
     if provider.is_empty() || model.is_empty() {
+        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut selected);
         return selected;
     }
     let meta = facts.model_meta(&provider, &model);
     let window = facts.window_meta(&provider, &model, &meta);
-    mixdog_ai::service::admin_route::finish_chain_entry(
-        selected,
-        Some(&meta),
-        window.as_ref(),
-        |route| {
-            let params = route.get("modelParameters").unwrap_or(&Value::Null);
-            let provider_effort = mixdog_ai::effort::configured_provider_effort(config, &provider).or_else(|| facts.provider_effort(&provider));
-            let rejected = facts.effort_rejection(&provider, &model);
-            let effort_meta = facts.effort_meta(&provider, &model);
-            let effort = mixdog_ai::effort::resolve_route_effort(&mixdog_ai::effort::EffortResolveInput {
-                provider: &provider,
-                model: &model,
-                route_effort: route.get("effort").and_then(Value::as_str),
-                provider_effort: provider_effort.as_deref(),
-                model_meta: Some(effort_meta.as_ref().unwrap_or(&meta)),
-                rejected: rejected.as_ref(),
-                fast: route.get("fast") == Some(&Value::Bool(true)),
-                model_parameters: Some(params),
-                ..mixdog_ai::effort::EffortResolveInput::default()
-            });
-            facts.fast_capable(&provider, &meta, effort.as_deref(), params)
-        },
-        |route| facts.auto_effort_capable(&provider, &model, &meta, route.get("modelParameters").unwrap_or(&Value::Null)),
-    )
+    mixdog_ai::service::admin_route::finish_chain_entry(selected, Some(&meta), window.as_ref(), |route| {
+        let params = route.get("modelParameters").unwrap_or(&Value::Null);
+        let provider_effort = mixdog_ai::effort::configured_provider_effort(config, &provider).or_else(|| facts.provider_effort(&provider));
+        let rejected = facts.effort_rejection(&provider, &model);
+        let effort_meta = facts.effort_meta(&provider, &model);
+        let effort = mixdog_ai::effort::resolve_route_effort(&mixdog_ai::effort::EffortResolveInput {
+            provider: &provider,
+            model: &model,
+            route_effort: route.get("effort").and_then(Value::as_str),
+            provider_effort: provider_effort.as_deref(),
+            model_meta: Some(effort_meta.as_ref().unwrap_or(&meta)),
+            rejected: rejected.as_ref(),
+            fast: route.get("fast") == Some(&Value::Bool(true)),
+            model_parameters: Some(params),
+            ..mixdog_ai::effort::EffortResolveInput::default()
+        });
+        facts.fast_capable(&provider, &meta, effort.as_deref(), params)
+    })
 }
 
 /// Who sends on a route: a one-shot request (a summary, a title, a heartbeat), or a run of the loop.

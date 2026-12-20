@@ -158,10 +158,6 @@ fn route_field_matches(key: &str, preset: &Value, target: &Value, config: &Obj) 
         }
         "model" | "effort" | "account" => clean(preset.get(key)) == clean(target.get(key)),
         "fast" => (preset.get("fast") == Some(&Value::Bool(true))) == (target.get("fast") == Some(&Value::Bool(true))),
-        "effortAuto" => {
-            let legacy_switch_on = mixdog_ai::service::admin_route::config_default_auto_effort(config);
-            mixdog_ai::effort::EffortAuto::resolve_value(preset, legacy_switch_on) == mixdog_ai::effort::EffortAuto::resolve_value(target, legacy_switch_on)
-        }
         "modelParameters" => normalized_params(preset) == normalized_params(target),
         "contextPercent" => {
             mixdog_ai::service::admin_route::clean_context_percent(preset.get("contextPercent"))
@@ -185,7 +181,13 @@ fn route_field_matches(key: &str, preset: &Value, target: &Value, config: &Obj) 
 }
 
 fn route_matches(keys: &[&str], preset: &Value, target: &Value, config: &Obj) -> bool {
-    keys.iter().all(|key| route_field_matches(key, preset, target, config))
+    // A stale flag needs correction, but is not a change of assignment: never bounce a healthy fallback.
+    keys.iter().all(|key| *key == "effortAuto" || route_field_matches(key, preset, target, config))
+}
+
+fn manual_correction(session: &Value) -> Option<Value> {
+    let stale = ["effortAuto", "autoEffort"].iter().any(|key| session.get(*key) == Some(&Value::Bool(true)));
+    stale.then(|| serde_json::json!({ "effortAuto": false }))
 }
 
 fn fallback_source_changed(session: &Value, preset: &Value) -> bool {
@@ -245,11 +247,7 @@ fn route_to_set(keys: &[&str], preset: &Value, clear_context_tokens: bool) -> Va
             "fast" => {
                 route.insert("fast".into(), Value::Bool(preset.get("fast") == Some(&Value::Bool(true))));
             }
-            "effortAuto" => {
-                if let Some(mode) = mixdog_ai::effort::EffortAuto::read_explicit_value(preset) {
-                    mode.write_to(&mut route);
-                }
-            }
+            "effortAuto" => mixdog_ai::effort::EffortAuto::Manual.write_to(&mut route),
             other => {
                 route.insert(other.into(), preset[other].clone());
             }
@@ -284,7 +282,7 @@ fn send_job_meta(session: &Value, id: &str, tag: Option<String>, reused: bool, r
         reused,
         respawned: false,
         resumed,
-        effort_auto: mixdog_ai::effort::EffortAuto::read_explicit_value(session),
+        effort_auto: mixdog_ai::effort::EffortAuto::read_explicit_value(session).map(|_| mixdog_ai::effort::EffortAuto::Manual),
         continues_task_id,
     }
 }
@@ -486,7 +484,7 @@ impl SendFlowImpl {
         let own = [format!("agent-{agent}"), agent_preset_name(&agent), preset_key(Some(preset))];
         let named = current.preset_name.as_str().is_some_and(|n| n == spawned_on);
         if spawned_on.is_empty() || !(own.contains(&spawned_on) || named) {
-            return Ok(None);
+            return Ok(manual_correction(session));
         }
         if !truthy(preset.get("provider")) || !truthy(preset.get("model")) {
             return Ok(None);
@@ -506,7 +504,7 @@ impl SendFlowImpl {
             if truthy(session.get("heldRoute")) {
                 self.world.hold_session_route(&id, None);
             }
-            return Ok(None);
+            return Ok(manual_correction(session));
         }
         // Keep an active fallback route only when the agent's configured assignment has not changed
         // and the active fallback is still permitted by the current fallback chain.
@@ -526,7 +524,7 @@ impl SendFlowImpl {
                 if truthy(session.get("heldRoute")) {
                     self.world.hold_session_route(&id, None);
                 }
-                return Ok(None);
+                return Ok(manual_correction(session));
             }
         }
         if let Some(held) = session.get("heldRoute").filter(|h| truthy(Some(h))) {
@@ -554,7 +552,7 @@ impl SendFlowImpl {
             && !self.world.surface_runs(&session).await
         {
             if !self.world.is_busy(id).await {
-                let cross = route.get("provider") != session.get("provider") || route.get("model") != session.get("model");
+                let cross = ["provider", "model"].iter().any(|key| route.get(*key).is_some_and(|value| Some(value) != session.get(*key)));
                 self.world.update_session_route(id, route, &session, cross);
             } else {
                 self.world.hold_session_route(id, Some(route));
@@ -777,29 +775,5 @@ impl SendFlow for Arc<SendFlowImpl> {
 
     async fn dispatch_to_existing_session(&self, prepared: &Prepared, notify: &Caller, options: DispatchOptions) -> Result<AgentReply, String> {
         SendFlowImpl::dispatch_to_existing_session(self, prepared, &notify.into(), options).await
-    }
-}
-
-#[cfg(test)]
-mod auto_effort_match_tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn route_field_matches_resolves_legacy_auto_effort_against_config_switch() {
-        let off = json!({ "modules": { "autoEffort": { "enabled": false } } }).as_object().cloned().unwrap();
-        let on = json!({ "modules": { "autoEffort": { "enabled": true } } }).as_object().cloned().unwrap();
-        let absent = json!({ "provider": "openai", "model": "gpt-5" });
-        let legacy_true = json!({ "provider": "openai", "model": "gpt-5", "autoEffort": true });
-        let explicit_true = json!({ "provider": "openai", "model": "gpt-5", "effortAuto": true });
-        let explicit_false = json!({ "provider": "openai", "model": "gpt-5", "effortAuto": false });
-
-        assert!(!route_field_matches("effortAuto", &explicit_true, &absent, &off));
-        assert!(route_field_matches("effortAuto", &explicit_false, &absent, &off));
-        assert!(route_field_matches("effortAuto", &explicit_false, &legacy_true, &off), "legacy autoEffort: true resolves to false when switch is off");
-        assert!(route_field_matches("effortAuto", &explicit_true, &absent, &on), "absent effortAuto follows switch when switch is on");
-        assert!(route_field_matches("effortAuto", &explicit_true, &legacy_true, &on), "legacy autoEffort: true resolves to true when switch is on");
-        assert!(!route_field_matches("effortAuto", &explicit_false, &absent, &on));
     }
 }

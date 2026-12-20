@@ -4,6 +4,7 @@ pub mod admission;
 pub mod agent_dispatch;
 pub mod agent_home_deps;
 pub mod assemble;
+pub mod auto_mode_judge;
 pub mod dispatch_sessions;
 pub mod factory;
 mod failed_turn_rewind;
@@ -15,6 +16,7 @@ pub mod manual_compaction;
 pub mod mcp_fold;
 #[cfg(test)]
 mod mixy_readers_tests;
+pub mod model_family;
 pub mod prewarm;
 #[cfg(test)]
 mod process_tests;

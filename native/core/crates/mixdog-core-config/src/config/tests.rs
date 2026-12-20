@@ -47,6 +47,61 @@ fn published(publisher: &MockStatePublisher) -> Vec<String> {
 }
 
 #[test]
+fn auto_mode_defaults_and_malformed_values_are_disabled_and_empty() {
+    for raw in [Value::Null, json!({"enabled":"yes", "judge":{"timeoutMs":0,"model":42,"effort":"unknown"},"rules":{"allow":true},"onJudgeFailure":"unknown"})]
+    {
+        let mut doc = Doc::new();
+        if !raw.is_null() {
+            doc.insert("autoMode".into(), raw);
+        }
+        let settings = auto_mode::settings(&doc);
+        assert!(!settings.enabled);
+        assert_eq!(settings.rules, mixdog_tools::policy::AutoModeRules::default());
+        assert_eq!(settings.on_failure, mixdog_tools::policy::JudgeFailurePolicy::Allow);
+        assert_eq!(settings.timeout, std::time::Duration::from_secs(20));
+        assert_eq!((settings.provider, settings.model, settings.effort), (None, None, None));
+    }
+}
+
+#[test]
+fn auto_mode_preserves_block_and_valid_fields_beside_malformed_values() {
+    let mut doc = Doc::new();
+    doc.insert(
+        "autoMode".into(),
+        json!({"enabled": true, "onJudgeFailure": "Block",
+        "judge": {"provider": "p", "model": 9, "effort": "unknown", "timeoutMs": -1},
+        "rules": {"allow": 1, "hardDeny": [false, "erase", " "]}}),
+    );
+    let settings = auto_mode::settings(&doc);
+    assert!(settings.enabled);
+    assert_eq!(settings.on_failure, mixdog_tools::policy::JudgeFailurePolicy::Block);
+    assert_eq!(settings.provider.as_deref(), Some("p"));
+    assert_eq!((settings.model, settings.effort), (None, None));
+    assert_eq!(settings.timeout, std::time::Duration::from_secs(20));
+    assert_eq!(settings.rules.hard_deny, ["erase"]);
+}
+
+#[test]
+fn auto_mode_round_trips_as_one_section() {
+    let dir = tempfile::tempdir().unwrap();
+    let section = json!({"enabled":true,"judge":{"provider":"p","model":"m","effort":"high","timeoutMs":1234},"onJudgeFailure":"block",
+        "rules":{"environment":["test"],"allow":["build"],"softDeny":["post"],"hardDeny":["delete"]}});
+    let (config, _) = open(&dir, None);
+    config.write("autoMode", section.clone(), replace()).unwrap();
+    assert_eq!(on_disk(&dir)["autoMode"], section);
+    let (reloaded, _) = open(&dir, None);
+    let settings = auto_mode::settings(&reloaded.full());
+    assert!(settings.enabled);
+    assert_eq!((settings.provider.as_deref(), settings.model.as_deref(), settings.effort.as_deref()), (Some("p"), Some("m"), Some("high")));
+    assert_eq!(settings.timeout.as_millis(), 1234);
+    assert_eq!(settings.on_failure, mixdog_tools::policy::JudgeFailurePolicy::Block);
+    assert_eq!(settings.rules.environment, ["test"]);
+    assert_eq!(settings.rules.allow, ["build"]);
+    assert_eq!(settings.rules.soft_deny, ["post"]);
+    assert_eq!(settings.rules.hard_deny, ["delete"]);
+}
+
+#[test]
 fn writes_keep_the_whole_document_secrets_included() {
     let dir = tempfile::tempdir().unwrap();
     let initial = json!({ "providers": { "openai": { "apiKey": "sk-secret" } }, "desktop": {} });

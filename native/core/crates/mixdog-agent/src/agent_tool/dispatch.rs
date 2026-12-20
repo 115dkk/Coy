@@ -177,12 +177,8 @@ pub(crate) fn requested_route(args: &Value) -> Option<Value> {
     if let Some(fast) = args.get("fast") {
         route.insert("fast".into(), Value::Bool(fast == &Value::Bool(true)));
     }
-    if let Some(mode) =
-        mixdog_ai::effort::EffortAuto::read_explicit_value(args).or_else(|| mixdog_ai::effort::EffortAuto::implied_by_effort(args.get("effort")))
-    {
-        mode.write_to(&mut route);
-    } else if let Some(Value::Bool(legacy)) = args.get(mixdog_ai::effort::EffortAuto::LEGACY_KEY) {
-        route.insert(mixdog_ai::effort::EffortAuto::LEGACY_KEY.into(), Value::Bool(*legacy));
+    if !effort.is_empty() || args.get("effortAuto").is_some_and(Value::is_boolean) || args.get("autoEffort").is_some_and(Value::is_boolean) {
+        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut route);
     }
     (!route.is_empty()).then_some(Value::Object(route))
 }
@@ -1258,13 +1254,13 @@ mod auto_effort_tests {
     use super::requested_route;
 
     #[test]
-    fn requested_route_explicit_effort_disables_auto_and_auto_enables_it() {
+    fn requested_route_never_enables_auto() {
         let explicit = requested_route(&json!({ "model": "openai/gpt-5", "effort": "high" })).expect("route");
         assert_eq!(explicit["effort"], "high");
         assert_eq!(explicit["effortAuto"], false);
 
         let auto = requested_route(&json!({ "model": "openai/gpt-5", "effort": "auto" })).expect("route");
         assert!(auto.get("effort").is_none(), "auto is not written as a literal concrete effort");
-        assert_eq!(auto["effortAuto"], true);
+        assert_eq!(auto["effortAuto"], false);
     }
 }

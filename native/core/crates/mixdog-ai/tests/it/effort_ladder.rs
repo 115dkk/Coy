@@ -38,7 +38,7 @@ fn an_effort_input_is_a_known_level_lowercased_or_auto_or_an_error() {
     assert_eq!(normalize_effort_input(None), Ok(None));
     assert_eq!(
         normalize_effort_input(Some(&json!("turbo"))),
-        Err("effort must be one of auto, none, minimal, low, medium, high, xhigh, max, ultra, persistent".to_owned())
+        Err("effort must be one of none, minimal, low, medium, high, xhigh, max, ultra, persistent".to_owned())
     );
 }
 

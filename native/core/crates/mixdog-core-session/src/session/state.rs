@@ -265,15 +265,15 @@ pub(crate) struct SessionState {
 fn merge_route(held: ThreadRoute, new: ThreadRoute) -> ThreadRoute {
     let route_changed = (new.provider.is_some() && new.provider != held.provider)
         || (new.model.is_some() && new.model != held.model)
-        || new.effort_auto == Some(false)
-        || new.auto_effort == Some(false);
+        || new.effort_auto.is_some()
+        || new.auto_effort.is_some();
     ThreadRoute {
         session_provider: new.session_provider.or(held.session_provider),
         session_model: new.session_model.or(held.session_model),
         fast: new.fast.or(held.fast),
         fast_capable: new.fast_capable.or(held.fast_capable),
-        auto_effort: new.auto_effort.or(held.auto_effort),
-        effort_auto: new.effort_auto.or(held.effort_auto),
+        auto_effort: new.auto_effort.or(held.auto_effort).map(|_| false),
+        effort_auto: new.effort_auto.or(held.effort_auto).map(|_| false),
         model_parameters: new.model_parameters.or(held.model_parameters),
         selected_context_window: new.selected_context_window.or(held.selected_context_window),
         effort: new.effort.or(held.effort),
@@ -1152,7 +1152,7 @@ impl SessionState {
             fast: Some(selected.get("fast") == Some(&Value::Bool(true))),
             fast_capable: Some(false),
             auto_effort: None,
-            effort_auto: mixdog_ai::effort::EffortAuto::read_explicit(selected).map(mixdog_ai::effort::EffortAuto::as_bool),
+            effort_auto: mixdog_ai::effort::EffortAuto::read_explicit(selected).map(|_| false),
             model_parameters: Some(model_parameters),
             selected_context_window: selected_window,
             effort: mixdog_core_ports::ports::route::facade_effort(selected).and_then(Value::as_str).map(str::to_owned),

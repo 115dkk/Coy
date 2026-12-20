@@ -75,11 +75,12 @@ impl SessionFacts {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct PolicySettings {
     /// The "Allow all actions" developer option. An unreadable or malformed
     /// setting is `false`.
     pub allow_all_actions: bool,
+    pub auto_mode: std::sync::Arc<super::AutoModeSettings>,
 }
 
 /// What a PreToolUse hook decided; `Block` is `Deny`, `Modify` is `Rewrite`.
@@ -230,7 +231,7 @@ fn tool_grant_key(identity: &str, kind: Option<ActionKind>) -> Option<GrantKey> 
     GrantKey::tool(identity)
 }
 
-fn skips_approval(kind: Option<ActionKind>, settings: PolicySettings) -> bool {
+fn skips_approval(kind: Option<ActionKind>, settings: &PolicySettings) -> bool {
     settings.allow_all_actions && kind.is_none_or(ActionKind::rememberable)
 }
 
@@ -317,7 +318,7 @@ pub async fn decide(cx: &GateCx<'_>, call: &GateCall<'_>) -> Result<GateVerdict,
         return Ok(GateVerdict::Deny { rule: DenyRule::Blocked, reason: BLOCKED_ACTION_REASON });
     }
     // The bot's `ask` mode (and a hook's `ask`) is bypassed; a payment or delete is not.
-    if skips_approval(Some(kind), cx.settings) {
+    if skips_approval(Some(kind), &cx.settings) {
         record(DEV_ALLOW_ALL_DECISION).await?;
         return Ok(GateVerdict::Run { remembered: false });
     }
@@ -391,7 +392,7 @@ async fn decide_plain(cx: &GateCx<'_>, call: &GateCall<'_>) -> Result<GateVerdic
 /// What answers a hook's ask on a call no outbound rule covers without a card: the audit decision, and the grant that
 /// answered it; `None` when a card has to ask.
 async fn hook_ask_answer(cx: &GateCx<'_>, call: &GateCall<'_>) -> Result<Option<(&'static str, Option<GrantKey>)>, StoreError> {
-    if skips_approval(call.kind, cx.settings) {
+    if skips_approval(call.kind, &cx.settings) {
         return Ok(Some((DEV_ALLOW_ALL_DECISION, None)));
     }
     // Remembered strictly per tool (never a category, never a payment or permanent
@@ -662,10 +663,10 @@ mod tests {
     #[tokio::test]
     async fn payments_and_deletes_ask_every_time_and_offer_only_once() {
         let f = Fixture::new();
-        let allow_all = PolicySettings { allow_all_actions: true };
+        let allow_all = PolicySettings { allow_all_actions: true, ..Default::default() };
         for kind in [ActionKind::Payment, ActionKind::Delete] {
             assert!(!f.grants.grant("mailer", &GrantKey::Kind(kind), "life"));
-            let plan = ask(f.run(&bot(), allow_all, "mcp__shop__buy", Some(kind), HookAction::Allow).await);
+            let plan = ask(f.run(&bot(), allow_all.clone(), "mcp__shop__buy", Some(kind), HookAction::Allow).await);
             let AskRequest::Outbound { remember, .. } = plan.request else {
                 panic!("outbound request");
             };
@@ -676,15 +677,15 @@ mod tests {
     #[tokio::test]
     async fn allow_all_actions_skips_every_other_ask_and_audits_it() {
         let f = Fixture::new();
-        let allow_all = PolicySettings { allow_all_actions: true };
-        let verdict = f.run(&bot(), allow_all, "github", Some(ActionKind::Comment), HookAction::Allow).await;
+        let allow_all = PolicySettings { allow_all_actions: true, ..Default::default() };
+        let verdict = f.run(&bot(), allow_all.clone(), "github", Some(ActionKind::Comment), HookAction::Allow).await;
         assert_eq!(verdict, GateVerdict::Run { remembered: false });
-        let verdict = f.run(&lead(), allow_all, "shell", None, HookAction::Ask).await;
+        let verdict = f.run(&lead(), allow_all.clone(), "shell", None, HookAction::Ask).await;
         assert_eq!(verdict, GateVerdict::Run { remembered: false });
         assert_eq!(f.audit_decisions(), [DEV_ALLOW_ALL_DECISION, DEV_ALLOW_ALL_DECISION]);
         // A block still denies.
         f.store.set_mode("mailer", &GrantKey::Kind(ActionKind::Comment), PermissionMode::Block);
-        let verdict = f.run(&bot(), allow_all, "github", Some(ActionKind::Comment), HookAction::Allow).await;
+        let verdict = f.run(&bot(), allow_all.clone(), "github", Some(ActionKind::Comment), HookAction::Allow).await;
         assert!(matches!(verdict, GateVerdict::Deny { rule: DenyRule::Blocked, .. }));
     }
 

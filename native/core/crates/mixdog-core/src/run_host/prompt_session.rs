@@ -62,7 +62,7 @@ pub fn read_session_prompt_files(input: &SessionPromptInput, paths: &PromptPaths
     let plan = Plan::of(input);
     let (files, root) = (paths.files, paths.plugin_root);
     if !plan.skip_rules {
-        read_base_rule_files(files, root);
+        read_base_rule_files(files, root, Some(paths.data_dir));
         files.read(&if input.owner_is_agent { agent_role_file(root) } else { lead_role_file(root) });
     }
     if plan.agent_mode {
@@ -486,7 +486,16 @@ pub fn compose_session_prompt(input: &SessionPromptInput, paths: &PromptPaths, s
     let injected_rules = if plan.skip_rules {
         String::new()
     } else {
-        build_base_rules(paths.files, paths.plugin_root, input.provider, input.model, input.rule_omit_tools, input.allow_tools, input.owner_is_agent)
+        build_base_rules(
+            paths.files,
+            paths.plugin_root,
+            Some(paths.data_dir),
+            input.provider,
+            input.model,
+            input.rule_omit_tools,
+            input.allow_tools,
+            input.owner_is_agent,
+        )
     };
     let role = role_fields(input, &plan, paths, sources);
     let instruction_files = instruction_files(input, &plan, sources);
@@ -794,5 +803,53 @@ mod tests {
         let notice = isolated_worker_notice("/tmp/iso/w-1");
         assert_eq!(env, format!("{shared_env}\n\n{notice}"));
         assert!(isolated.environment_tail.contains("/tmp/iso/w-1"));
+    }
+
+    /// ADR 0011: a model switch in place composes BP1 again, the bundled rules and the prompt layers alike, into what a
+    /// new thread on the new model is composed with; a BP1 that is not the previous route's is left alone.
+    #[test]
+    #[allow(clippy::disallowed_methods, reason = "the test writes its prompt layers on the test thread")]
+    fn a_model_switch_composes_bp1_again_with_the_new_models_rules_and_layers() {
+        use crate::run_host::route_surface::route_rules_change;
+        use crate::run_host::rules::ConfigRulesPolicy;
+        use crate::run_host::tool_surface::unused_model_edit_tool_name;
+        use mixdog_core_prompt::prompt::source_files::LiveFiles;
+        use mixdog_store::schema::record::HeaderChange;
+
+        let plugin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src");
+        let data = tempfile::tempdir().unwrap();
+        let layers = crate::run_host::rules::prompt_layer_dir(data.path());
+        std::fs::create_dir(&layers).unwrap();
+        std::fs::write(layers.join("claude.md"), "---\nfamilies: [claude]\n---\n- Claude layer.").unwrap();
+        std::fs::write(layers.join("gpt.md"), "---\nfamilies: [gpt]\n---\n- GPT layer.").unwrap();
+        let denied = vec!["worktree".to_owned()];
+        // BP1 as a thread's prompt is composed (`prompt_rebuild::prepare_owned`): its denied tools and the edit tool its
+        // model never calls left out.
+        let base = |provider: &str, model: &str| {
+            let omit: Vec<String> = denied.iter().cloned().chain([unused_model_edit_tool_name(model).to_owned()]).collect();
+            let input = SessionPromptInput { session_id: "s1", provider, model, rule_omit_tools: &omit, ..SessionPromptInput::default() };
+            compose_session_prompt(&input, &PromptPaths { plugin_root: &plugin, data_dir: data.path(), files: &LiveFiles }, &Sources)
+        };
+        let on_gpt = base("openai", "gpt-5");
+        let mut header = Header::new();
+        on_gpt.write(&mut header);
+        let stored = header["promptBase"].as_str().unwrap().to_owned();
+        assert!(stored.contains("- GPT layer.") && stored.contains("Author files with `apply_patch`.") && !stored.contains("- Claude layer."), "{stored}");
+
+        header.insert("disallowedTools".into(), json!(denied));
+        header.insert("provider".into(), json!("anthropic"));
+        header.insert("model".into(), json!("claude-opus-5-5"));
+        let previous: Map<String, Value> = json!({ "provider": "openai", "model": "gpt-5" }).as_object().cloned().unwrap();
+        let switch =
+            |header: &Header, previous: &Map<String, Value>| route_rules_change(header, previous, &LiveFiles, &plugin, Some(data.path()), &ConfigRulesPolicy);
+        let change = switch(&header, &previous);
+        let next = base("anthropic", "claude-opus-5-5").blocks.base.unwrap();
+        assert_eq!(change.set.get("promptBase"), Some(&json!(next)), "BP1 is the one a new thread on the new model is composed with");
+        assert!(next.contains("- Claude layer.") && next.contains("Author files with `edit`.") && !next.contains("apply_patch"), "{next}");
+        assert!(change.set.len() == 1 && change.unset.is_empty(), "only BP1 moves: {change:?}");
+
+        assert_eq!(switch(&header, &Map::new()), HeaderChange::default(), "a thread's first route is composed for it");
+        header.insert("promptBase".into(), json!("custom rules"));
+        assert_eq!(switch(&header, &previous), HeaderChange::default(), "a BP1 the previous route does not compose is kept");
     }
 }

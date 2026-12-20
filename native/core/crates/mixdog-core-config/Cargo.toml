@@ -29,6 +29,7 @@ mixdog-scm = { workspace = true }
 mixdog-secrets = { workspace = true }
 mixdog-services = { workspace = true }
 mixdog-statefile = { workspace = true }
+mixdog-tools = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

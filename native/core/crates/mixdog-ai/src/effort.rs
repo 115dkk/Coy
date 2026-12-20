@@ -144,8 +144,31 @@ pub fn anthropic_ladder_row(model: &str, levels: Vec<String>) -> Value {
     serde_json::json!({ "id": model, "reasoningLevels": levels, "customReasoning": true })
 }
 
-/// The explicit two-state choice of how a route picks reasoning effort:
-/// - `Auto` (`"effortAuto": true`): the judge picks a level per turn.
+/// ADR 0012: accept either historical spelling without altering a route's chosen effort.
+/// Unflagged stored routes stay unflagged; resolved routes always report Manual.
+pub fn disable_auto_effort(route: &mut serde_json::Map<String, Value>) {
+    let disable = |map: &mut serde_json::Map<String, Value>| {
+        if map.contains_key(EffortAuto::KEY) || map.contains_key(EffortAuto::LEGACY_KEY) {
+            EffortAuto::Manual.write_to(map);
+        }
+    };
+    disable(route);
+    if let Some(fallbacks) = route.get_mut("fallbacks").and_then(Value::as_array_mut) {
+        for entry in fallbacks.iter_mut().filter_map(Value::as_object_mut) {
+            disable(entry);
+        }
+    }
+}
+
+/// A sparse status or stored route reports Manual when either historical flag was present.
+pub fn project_manual_effort(src: &serde_json::Map<String, Value>, dst: &mut serde_json::Map<String, Value>) {
+    if [EffortAuto::KEY, EffortAuto::LEGACY_KEY].iter().any(|key| src.get(*key).is_some_and(Value::is_boolean)) {
+        EffortAuto::Manual.write_to(dst);
+    }
+}
+
+/// Compatibility representation of the historical choice of reasoning effort:
+/// - `Auto` (`"effortAuto": true`): retired, only read from old data.
 /// - `Manual` (`"effortAuto": false`): the stored/chosen level runs.
 ///
 /// Legacy `"autoEffort"` keeps its pre-update meaning ("not turned off") and is read ONLY
@@ -318,6 +341,11 @@ pub fn parse_rejections(bytes: Option<&[u8]>) -> std::collections::HashMap<Strin
     models
 }
 
+/// Legacy clients still send `auto`. Treat it as an omitted pick, not an explicit clear.
+pub fn is_auto_effort(value: Option<&Value>) -> bool {
+    value.and_then(Value::as_str).is_some_and(|s| mixdog_js::js_trim(s).eq_ignore_ascii_case("auto"))
+}
+
 /// `normalizeEffortInput`: `None` for empty / `auto`; a level, or the error text.
 pub fn normalize_effort_input(value: Option<&Value>) -> Result<Option<String>, String> {
     let v = clean(value).to_lowercase();
@@ -325,7 +353,7 @@ pub fn normalize_effort_input(value: Option<&Value>) -> Result<Option<String>, S
         return Ok(None);
     }
     if !ALL_EFFORT_LEVELS.contains(&v.as_str()) {
-        return Err(format!("effort must be one of auto, {}", ALL_EFFORT_LEVELS.join(", ")));
+        return Err(format!("effort must be one of {}", ALL_EFFORT_LEVELS.join(", ")));
     }
     Ok(Some(v))
 }

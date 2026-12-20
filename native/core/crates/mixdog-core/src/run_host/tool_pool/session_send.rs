@@ -77,7 +77,7 @@ pub trait ModelRows: Send + Sync {
 }
 
 /// `configureSession({ action: 'setEffort', args: [level, { sessionOnly: true }] })`: the
-/// session's route takes the level (`None`: auto), never the user's saved settings.
+/// session's route takes the level (`None`: explicit clear), never the user's saved settings.
 #[async_trait]
 pub trait SessionEffort: Send + Sync {
     async fn set_effort(&self, thread: &ThreadId, level: Option<&str>) -> Result<(), String>;
@@ -302,8 +302,20 @@ fn assert_send_request(args: &Value, session_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// `checkEffort(value, route, rows)`: the effort level `value` names for the route (`None`:
-/// auto), refused with the model's levels when unknown or unsupported.
+/// Omission and the retired `auto` choice do not request a write. Null and empty still clear.
+fn effort_pick(args: &Value) -> Option<&Value> {
+    args.get("effort").filter(|value| !mixdog_ai::effort::is_auto_effort(Some(value)))
+}
+
+/// Only an explicit choice reaches the target; a clear is a write of `None`.
+async fn write_effort(target: &dyn SessionEffort, session_id: &str, level: Option<Option<String>>) -> Result<(), String> {
+    if let Some(level) = level {
+        target.set_effort(&ThreadId::from(session_id), level.as_deref()).await?;
+    }
+    Ok(())
+}
+
+/// Check a level or explicit clear against the target model's supported levels.
 pub fn check_effort(value: &Value, provider: &str, model: &str, rows: &[Value]) -> Result<Option<String>, String> {
     let lower = |v: Option<&Value>| clean(v).to_lowercase();
     let row_id = |row: &Value| {
@@ -314,12 +326,13 @@ pub fn check_effort(value: &Value, provider: &str, model: &str, rows: &[Value]) 
     let allowed: Option<Vec<String>> = row.map(|row| {
         row.get("effortOptions")
             .and_then(Value::as_array)
-            .map(|options| options.iter().map(|o| o.get("value").map(mixdog_js::value_to_string).unwrap_or_else(|| "undefined".into())).collect())
+            .map(|options| {
+                options.iter().filter_map(|o| o.get("value")).filter(|v| !mixdog_ai::effort::is_auto_effort(Some(v))).map(mixdog_js::value_to_string).collect()
+            })
             .unwrap_or_default()
     });
-    let offer = allowed
-        .as_ref()
-        .map_or(String::new(), |allowed| format!("; {provider}/{model} supports: auto{}", allowed.iter().map(|l| format!(", {l}")).collect::<String>()));
+    let offer =
+        allowed.as_ref().filter(|levels| !levels.is_empty()).map_or_else(String::new, |levels| format!("; {provider}/{model} supports: {}", levels.join(", ")));
     let level = normalize_effort_input(Some(value)).map_err(|error| format!("session: {error}{offer}"))?;
     if let (Some(level), Some(allowed)) = (&level, &allowed)
         && !allowed.contains(level)
@@ -482,7 +495,7 @@ impl SessionSend {
 
     /// The menu's effort pick on the target: checked now, applied just before the prompt is queued.
     async fn requested_effort(&self, args: &Value, in_room: bool, session_id: &str, this: &str, caller: &str) -> Result<Option<Option<String>>, String> {
-        let Some(effort) = args.get("effort") else { return Ok(None) };
+        let Some(effort) = effort_pick(args) else { return Ok(None) };
         if in_room {
             return Err("session: effort applies to a session, not a group room".into());
         }
@@ -499,9 +512,7 @@ impl SessionSend {
     /// The effort goes on first, then the service takes the prompt: a session it does not hold is refused there
     /// (`submitSession`), after the effort check.
     async fn apply_effort(&self, session_id: &str, level: Option<Option<String>>, in_room: bool) -> Result<(), String> {
-        if let Some(level) = level {
-            self.effort.set_effort(&ThreadId::from(session_id), level.as_deref()).await?;
-        }
+        write_effort(self.effort.as_ref(), session_id, level).await?;
         if !in_room && self.header(session_id).await.is_none() {
             return Err(format!("session {session_id} is not available"));
         }
@@ -573,20 +584,47 @@ mod tests {
     }
 
     #[test]
-    fn an_effort_the_model_offers_is_taken_and_auto_clears_it() {
+    fn an_effort_the_model_offers_is_taken_and_null_or_empty_clears_it() {
         assert_eq!(check_effort(&json!("high"), "openai", "gpt-5", &catalog()), Ok(Some("high".to_owned())));
         assert_eq!(check_effort(&json!("high"), "openai", "GPT-5", &catalog()), Ok(Some("high".to_owned())), "the model is matched without case");
-        assert_eq!(check_effort(&json!("auto"), "openai", "gpt-5", &catalog()), Ok(None));
+        for clear in [Value::Null, json!("")] {
+            assert_eq!(check_effort(&clear, "openai", "gpt-5", &catalog()), Ok(None));
+        }
+    }
+
+    #[tokio::test]
+    async fn session_send_auto_leaves_the_target_sessions_effort_unchanged() {
+        struct Target(std::sync::Mutex<Option<String>>);
+        #[async_trait]
+        impl SessionEffort for Target {
+            async fn set_effort(&self, _: &ThreadId, level: Option<&str>) -> Result<(), String> {
+                *self.0.lock().unwrap() = level.map(str::to_owned);
+                Ok(())
+            }
+        }
+        for (args, expected) in [
+            (json!({ "effort": "auto" }), Some("max")),
+            (json!({ "effort": " AUTO " }), Some("max")),
+            (json!({}), Some("max")),
+            (json!({ "effort": "high" }), Some("high")),
+            (json!({ "effort": null }), None),
+            (json!({ "effort": "" }), None),
+        ] {
+            let target = Target(std::sync::Mutex::new(Some("max".to_owned())));
+            let level = effort_pick(&args).map(|pick| check_effort(pick, "openai", "gpt-5", &catalog()).unwrap());
+            write_effort(&target, "target", level).await.unwrap();
+            assert_eq!(target.0.lock().unwrap().as_deref(), expected, "{args}");
+        }
     }
 
     #[test]
     fn an_effort_the_model_does_not_offer_is_refused_with_the_levels_it_does() {
         assert_eq!(
             check_effort(&json!("xhigh"), "openai", "gpt-5", &catalog()),
-            Err("session: effort \"xhigh\" is not supported; openai/gpt-5 supports: auto, low, high".to_owned())
+            Err("session: effort \"xhigh\" is not supported; openai/gpt-5 supports: low, high".to_owned())
         );
         let unknown_word = check_effort(&json!("loud"), "openai", "gpt-5", &catalog()).expect_err("not an effort");
-        assert!(unknown_word.starts_with("session: ") && unknown_word.ends_with("; openai/gpt-5 supports: auto, low, high"), "{unknown_word}");
+        assert!(unknown_word.starts_with("session: ") && unknown_word.ends_with("; openai/gpt-5 supports: low, high"), "{unknown_word}");
     }
 
     #[test]

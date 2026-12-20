@@ -289,7 +289,7 @@ impl HydrationFacts for Facts {
         self.ultrafast
     }
     fn effort_items(&self, _: &str, _: &Value) -> Value {
-        json!([{"value": "low"}, {"value": "high"}])
+        json!([{"value": "auto"}, {"value": "low"}, {"value": "high"}])
     }
     fn effort_configuration_mode(&self, _: &str, _: &str, _: &Value) -> bool {
         self.auto_by_mode
@@ -311,7 +311,7 @@ fn a_row_carries_the_users_saved_settings_for_its_model() {
     let cfg = config(json!({
         "providers": {"custom-x": {"name": "  My Box  ", "protocol": "openai-chat"}},
         "modelSettings": {"custom-x/m1": {
-            "alias": "  Quick  ", "fast": true, "effort": "high", "effortAuto": false, "modelParameters": {"context": "1m"},
+            "alias": "  Quick  ", "fast": true, "effort": "high", "effortAuto": true, "modelParameters": {"context": "1m"},
             "contextPercent": 50, "contextTokens": 0, "hidden": true, "favorite": true,
         }},
     }));

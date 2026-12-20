@@ -45,21 +45,9 @@ impl ConfigAutoEffort {
         auto_effort_mode((self.env)("MIXDOG_AUTO_EFFORT").as_deref(), &self.config.agent(), &|name| (self.env)(name))
     }
 
-    /// Effective Auto effort mode for one route:
-    /// - The feature switch (`self.mode()`) is the master gate: off means no route judges.
-    /// - Resolves explicit `effortAuto`, or runs the single legacy conversion on pre-update headers
-    ///   (`legacy_switch_on && old autoEffort != false`).
-    /// - A Manual route never runs the judge.
-    pub fn route_mode(&self, header: &Header) -> &'static str {
-        let mode = self.mode();
-        if mode == "off" {
-            return "off";
-        }
-        let legacy_switch_on = mixdog_ai::service::admin_route::config_default_auto_effort(&self.config.agent());
-        if !mixdog_ai::effort::EffortAuto::resolve(header, legacy_switch_on).is_auto() {
-            return "off";
-        }
-        mode
+    /// ADR 0012: route flags can no longer opt in, even on a resumed thread.
+    pub fn route_mode(&self, _header: &Header) -> &'static str {
+        self.mode()
     }
 
     /// `autoEffortBaseSetting(config)`: `low`, `medium` or `high`.
@@ -78,8 +66,7 @@ impl AutoEffortSource for ConfigAutoEffort {
     }
 
     fn steps_enabled(&self) -> bool {
-        let raw = (self.env)("MIXDOG_AUTO_EFFORT_STEPS").unwrap_or_default();
-        js_trim(&raw).to_lowercase() != "off"
+        false
     }
 }
 
@@ -590,7 +577,6 @@ mod route_configuration_tests {
 #[cfg(test)]
 mod turn_auto_effort_tests {
     use super::*;
-    use mixdog_ai::effort::EffortAuto;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct StubJudge {
@@ -667,280 +653,23 @@ mod turn_auto_effort_tests {
     }
 
     #[tokio::test]
-    async fn explicit_route_effort_is_never_replaced_by_judge() {
-        let (auto, judge, _) =
+    async fn turn_judge_is_never_consulted_even_for_legacy_auto_routes() {
+        let (auto, judge, diagnostics) =
             harness(json!({ "modules": { "autoEffort": { "enabled": true } } }), JudgeAnswer::Probs { probs: vec![0.0, 0.0, 1.0, 0.0], ms: 5 }).await;
-        let header = json!({ "provider": "openai", "model": "gpt-5", "effort": "low", "effortAuto": false }).as_object().cloned().unwrap();
-        let input =
-            TurnAutoEffortInput { session_id: "s1", header: &header, messages: &[], prompt: "hard problem", injected: false, content_text: &|_| String::new() };
-        assert!(auto.resolve(&input).await.is_none());
-        assert_eq!(judge.calls.load(Ordering::SeqCst), 0);
-    }
-
-    #[tokio::test]
-    async fn master_switch_gates_all_routes_and_only_explicit_or_legacy_true_judges() {
-        let (auto_off, judge_off, _) =
-            harness(json!({ "modules": { "autoEffort": { "enabled": false } } }), JudgeAnswer::Probs { probs: vec![0.0, 0.0, 1.0, 0.0], ms: 5 }).await;
-        let unpicked = json!({ "provider": "openai", "model": "gpt-5", "effort": "low" }).as_object().cloned().unwrap();
-        let picked_auto = json!({ "provider": "openai", "model": "gpt-5", "effort": "low", "effortAuto": true }).as_object().cloned().unwrap();
-        let legacy_true = json!({ "provider": "openai", "model": "gpt-5", "effort": "low", "autoEffort": true }).as_object().cloned().unwrap();
-        for header in [&unpicked, &picked_auto, &legacy_true] {
-            let input =
-                TurnAutoEffortInput { session_id: "s1", header, messages: &[], prompt: "hard problem", injected: false, content_text: &|_| String::new() };
-            assert!(auto_off.resolve(&input).await.is_none(), "master switch off gates every route");
-        }
-        assert_eq!(judge_off.calls.load(Ordering::SeqCst), 0);
-
-        // Fresh config (absent enabled) also keeps the master switch off.
-        let (auto_fresh, judge_fresh, _) = harness(json!({}), JudgeAnswer::Probs { probs: vec![0.0, 0.0, 1.0, 0.0], ms: 5 }).await;
-        let input = TurnAutoEffortInput {
-            session_id: "s1",
-            header: &picked_auto,
-            messages: &[],
-            prompt: "hard problem",
-            injected: false,
-            content_text: &|_| String::new(),
-        };
-        assert!(auto_fresh.resolve(&input).await.is_none(), "absent modules.autoEffort.enabled keeps master switch off");
-        assert_eq!(judge_fresh.calls.load(Ordering::SeqCst), 0);
-
-        // With master switch ON, explicit effortAuto: false stays Manual; unflagged, explicit true, and legacy true judge.
-        let (auto_on, judge_on, _) =
-            harness(json!({ "modules": { "autoEffort": { "enabled": true } } }), JudgeAnswer::Probs { probs: vec![0.0, 0.0, 1.0, 0.0], ms: 5 }).await;
-        let picked_manual = json!({ "provider": "openai", "model": "gpt-5", "effort": "low", "effortAuto": false }).as_object().cloned().unwrap();
-        let manual_input = TurnAutoEffortInput {
-            session_id: "s2",
-            header: &picked_manual,
-            messages: &[],
-            prompt: "hard problem",
-            injected: false,
-            content_text: &|_| String::new(),
-        };
-        assert!(auto_on.resolve(&manual_input).await.is_none(), "explicit effortAuto: false stays manual even with switch on");
-        for header in [&unpicked, &picked_auto, &legacy_true] {
-            let input =
-                TurnAutoEffortInput { session_id: "s2", header, messages: &[], prompt: "hard problem", injected: false, content_text: &|_| String::new() };
-            let decision = auto_on.resolve(&input).await.expect("unflagged, explicit true, or legacy true judges when switch is on");
-            assert_eq!((decision.base, decision.effort, decision.applied), ("high", "high", true));
-        }
-        assert_eq!(judge_on.calls.load(Ordering::SeqCst), 3);
-    }
-
-    #[tokio::test]
-    async fn late_judge_falls_back_only_to_last_judged_turn_never_manual_turns_or_when_model_missing() {
-        let (auto, _, diagnostics) = harness(json!({ "modules": { "autoEffort": { "enabled": true } } }), JudgeAnswer::Skipped("timeout".into())).await;
-        for (model, stamped) in [("gpt-5.5", "gpt-5-5"), ("claude-sonnet-4.5-20250929", "claude-sonnet-4-5")] {
-            let header = json!({ "provider": "openai", "model": model, "effort": "low", "effortAuto": true }).as_object().cloned().unwrap();
-            let prior = [
-                json!({
-                    "role": "user",
-                    "content": "earlier judged task",
-                    "meta": { "effortConfiguration": { "provider": "openai", "model": stamped, "mode": "responses", "initialEffort": "high", "effort": "high", "judged": true } }
-                }),
-                json!({ "role": "assistant", "content": "done" }),
-                // A newer manual turn (no `judged: true`) must NOT override the last judged level.
-                json!({
-                    "role": "user",
-                    "content": "manual turn",
-                    "meta": { "effortConfiguration": { "provider": "openai", "model": stamped, "mode": "responses", "initialEffort": "low", "effort": "low" } }
-                }),
-                json!({ "role": "assistant", "content": "done" }),
-            ];
+        for flags in [json!({}), json!({"effortAuto": false}), json!({"effortAuto": true}), json!({"autoEffort": true})] {
+            let mut header = json!({ "provider": "openai", "model": "gpt-5", "effort": "low" }).as_object().cloned().unwrap();
+            header.extend(flags.as_object().unwrap().clone());
             let input = TurnAutoEffortInput {
                 session_id: "s1",
                 header: &header,
-                messages: &prior,
-                prompt: "follow up",
-                injected: false,
-                content_text: &|_| String::new(),
-            };
-            let decision = auto.resolve(&input).await.expect("timeout falls back to last judged level");
-            assert_eq!((decision.effort, decision.applied), ("high", true), "{model} matches {stamped}");
-            assert!(decision.level.is_none(), "fallback is not stamped as freshly judged");
-        }
-        assert_eq!(diagnostics.0.lock().unwrap()[0]["fallback"], json!("high"));
-        assert_eq!(diagnostics.0.lock().unwrap()[1]["fallback"], json!("high"));
-
-        // No judged turn yet (a session from before the update): the stored level runs, not the base.
-        let header = json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "effortAuto": true }).as_object().cloned().unwrap();
-        let input =
-            TurnAutoEffortInput { session_id: "s1", header: &header, messages: &[], prompt: "first turn", injected: false, content_text: &|_| String::new() };
-        assert!(auto.resolve(&input).await.is_none());
-
-        // When the judge is NOT installed (`model-missing`), TurnAutoEffort returns None directly
-        // so the stored/configured effort runs rather than replaying an earlier turn's level.
-        let (missing_judge, _, _) = harness(json!({ "modules": { "autoEffort": { "enabled": true } } }), JudgeAnswer::Skipped("model-missing".into())).await;
-        let header = json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "effortAuto": true }).as_object().cloned().unwrap();
-        let prior = [json!({
-            "role": "user",
-            "content": "earlier turn",
-            "meta": { "effortConfiguration": { "provider": "openai", "model": "gpt-5", "mode": "responses", "initialEffort": "low", "effort": "low", "judged": true } }
-        })];
-        let input =
-            TurnAutoEffortInput { session_id: "s1", header: &header, messages: &prior, prompt: "next", injected: false, content_text: &|_| String::new() };
-        assert!(missing_judge.resolve(&input).await.is_none(), "missing judge returns None so route's stored level runs");
-    }
-
-    #[tokio::test]
-    async fn subagent_brief_starting_with_angle_bracket_is_judged_while_runtime_blocks_skip() {
-        let (auto, judge, _) =
-            harness(json!({ "modules": { "autoEffort": { "enabled": true } } }), JudgeAnswer::Probs { probs: vec![0.0, 0.0, 1.0, 0.0], ms: 3 }).await;
-        let header = json!({ "provider": "openai", "model": "gpt-5", "effortAuto": true }).as_object().cloned().unwrap();
-        let brief = TurnAutoEffortInput {
-            session_id: "s1",
-            header: &header,
-            messages: &[],
-            prompt: "<brief>Refactor the parser</brief>",
-            injected: false,
-            content_text: &|_| String::new(),
-        };
-        assert_eq!(auto.resolve(&brief).await.map(|d| d.effort), Some("high"));
-
-        let runtime = TurnAutoEffortInput {
-            session_id: "s1",
-            header: &header,
-            messages: &[],
-            prompt: "<task-notification>done</task-notification>",
-            injected: false,
-            content_text: &|_| String::new(),
-        };
-        assert!(auto.resolve(&runtime).await.is_none());
-        assert_eq!(judge.calls.load(Ordering::SeqCst), 1);
-    }
-
-    fn load_v150_fixture_header() -> serde_json::Map<String, Value> {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../mixdog-store/fixtures/dev-1.5.0-04b0508714/sess_24468_1795314060915_1795314060915_0c98a09bb8f446c28fe31940371d0292/log.000000");
-        let raw = std::fs::read_to_string(&path).expect("read 1.5.0 fixture");
-        for line in raw.lines().rev() {
-            if let Some(idx) = line.find('{') {
-                if let Ok(val) = serde_json::from_str::<Value>(&line[idx..]) {
-                    if val.get("k") == Some(&json!("checkpoint")) {
-                        let header = val["state"]["inline"]["header"].as_object().expect("checkpoint header").clone();
-                        assert!(header.get("effortAuto").is_none() && header.get("autoEffort").is_none());
-                        return header;
-                    }
-                }
-            }
-        }
-        panic!("1.5.0 fixture checkpoint not found");
-    }
-
-    #[tokio::test]
-    async fn update_regression_v150_fixture_and_legacy_hidden_header_across_three_user_states() {
-        let v150_header = load_v150_fixture_header();
-        // Old hidden-session header written by pre-update heartbeat_host.rs (`autoEffort: route != false`).
-        let legacy_hidden: serde_json::Map<String, Value> =
-            json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "autoEffort": true }).as_object().cloned().unwrap();
-
-        // 1. Switch-ON user: the unflagged v1.5.0 fixture header stays unflagged on load and follows the switch (Auto -> judged);
-        //    the legacy hidden header (`autoEffort: true`) converts to explicit `effortAuto: true` and gets judged.
-        let (auto_on, judge_on, _) =
-            harness(json!({ "modules": { "autoEffort": { "enabled": true } } }), JudgeAnswer::Probs { probs: vec![0.0, 0.0, 1.0, 0.0], ms: 5 }).await;
-        {
-            let mut header = v150_header.clone();
-            header.insert("provider".into(), json!("openai"));
-            header.insert("model".into(), json!("gpt-5"));
-            assert_eq!(EffortAuto::convert_on_load(&mut header, true), EffortAuto::Auto, "switch-on resolves unflagged v1.5.0 fixture to Auto");
-            assert!(header.get("autoEffort").is_none());
-            assert!(header.get("effortAuto").is_none(), "loading an unflagged header must not stamp effortAuto");
-            let input = TurnAutoEffortInput {
-                session_id: "s-on",
-                header: &header,
                 messages: &[],
-                prompt: "solve this",
+                prompt: "hard problem",
                 injected: false,
                 content_text: &|_| String::new(),
             };
-            let decision = auto_on.resolve(&input).await.expect("unflagged v1.5.0 fixture is judged when switch is on");
-            assert_eq!((decision.effort, decision.applied), ("high", true));
+            assert!(auto.resolve(&input).await.is_none());
         }
-        {
-            let mut header = legacy_hidden.clone();
-            header.insert("provider".into(), json!("openai"));
-            header.insert("model".into(), json!("gpt-5"));
-            assert_eq!(EffortAuto::convert_on_load(&mut header, true), EffortAuto::Auto, "switch-on converts legacy hidden header to Auto");
-            assert!(header.get("autoEffort").is_none());
-            assert_eq!(header.get("effortAuto"), Some(&json!(true)));
-            let input = TurnAutoEffortInput {
-                session_id: "s-on",
-                header: &header,
-                messages: &[],
-                prompt: "solve this",
-                injected: false,
-                content_text: &|_| String::new(),
-            };
-            let decision = auto_on.resolve(&input).await.expect("switch-on user legacy autoEffort: true is judged");
-            assert_eq!((decision.effort, decision.applied), ("high", true));
-        }
-        assert_eq!(judge_on.calls.load(Ordering::SeqCst), 2);
-
-        // 2. Switch-OFF user: NEITHER the 1.5.0 fixture header NOR legacy `autoEffort: true` gets judged!
-        //    Loading the unflagged 1.5.0 fixture while switch is off does NOT stamp permanent `effortAuto: false`.
-        let (auto_off, judge_off, _) =
-            harness(json!({ "modules": { "autoEffort": { "enabled": false } } }), JudgeAnswer::Probs { probs: vec![0.0, 0.0, 1.0, 0.0], ms: 5 }).await;
-        for (label, mut header, expect_stamped) in [("v1.5.0 fixture", v150_header.clone(), false), ("legacy hidden header", legacy_hidden.clone(), true)] {
-            header.insert("provider".into(), json!("openai"));
-            header.insert("model".into(), json!("gpt-5"));
-            // Even before explicit convert_on_load, TurnAutoEffort resolves legacy data via the switch.
-            let raw_input = TurnAutoEffortInput {
-                session_id: "s-off",
-                header: &header,
-                messages: &[],
-                prompt: "solve this",
-                injected: false,
-                content_text: &|_| String::new(),
-            };
-            assert!(auto_off.resolve(&raw_input).await.is_none(), "switch-off never judges raw {label}");
-            assert_eq!(EffortAuto::convert_on_load(&mut header, false), EffortAuto::Manual, "switch-off converts {label} to Manual");
-            assert!(header.get("autoEffort").is_none());
-            let expected = expect_stamped.then(|| json!(false));
-            assert_eq!(header.get("effortAuto"), expected.as_ref());
-            let converted_input = TurnAutoEffortInput {
-                session_id: "s-off",
-                header: &header,
-                messages: &[],
-                prompt: "solve this",
-                injected: false,
-                content_text: &|_| String::new(),
-            };
-            assert!(auto_off.resolve(&converted_input).await.is_none(), "switch-off never judges converted {label}");
-            let status = crate::run_host::tool_pool::session_control::status("s-off", &header, false, false, Value::Null, false);
-            assert_eq!(status["effortAuto"], json!(false), "session status reports Auto off for {label}");
-            if !expect_stamped {
-                let reenabled = auto_on.resolve(&converted_input).await.expect("turning switch back on restores Auto on unflagged header");
-                assert_eq!((reenabled.effort, reenabled.applied), ("high", true));
-            }
-        }
-        assert_eq!(judge_off.calls.load(Ordering::SeqCst), 0);
-        // Also verify session status on raw unconverted headers with switch OFF reports false.
-        assert_eq!(crate::run_host::tool_pool::session_control::status("s-raw", &v150_header, false, false, Value::Null, false)["effortAuto"], json!(false));
-        assert_eq!(
-            crate::run_host::tool_pool::session_control::status("s-raw-h", &legacy_hidden, false, false, Value::Null, false)["effortAuto"],
-            json!(false)
-        );
-
-        // 3. Judge-NOT-installed user (switch ON, judge returns model-missing): stored level runs, prior manual level is NOT replayed.
-        let (no_judge, _, _) = harness(json!({ "modules": { "autoEffort": { "enabled": true } } }), JudgeAnswer::Skipped("model-missing".into())).await;
-        let prior_manual = [json!({
-            "role": "user",
-            "content": "prior manual turn",
-            "meta": { "effortConfiguration": { "provider": "openai", "model": "gpt-5", "mode": "responses", "initialEffort": "low", "effort": "low" } }
-        })];
-        for (label, mut header) in [("v1.5.0 fixture", v150_header), ("legacy hidden header", legacy_hidden)] {
-            header.insert("provider".into(), json!("openai"));
-            header.insert("model".into(), json!("gpt-5"));
-            header.insert("effort".into(), json!("high"));
-            EffortAuto::convert_on_load(&mut header, true);
-            let input = TurnAutoEffortInput {
-                session_id: "s-no-judge",
-                header: &header,
-                messages: &prior_manual,
-                prompt: "solve this",
-                injected: false,
-                content_text: &|_| String::new(),
-            };
-            assert!(no_judge.resolve(&input).await.is_none(), "uninstalled judge leaves stored effort in force for {label}");
-        }
+        assert_eq!(judge.calls.load(Ordering::SeqCst), 0);
+        assert!(diagnostics.0.lock().unwrap().is_empty());
     }
 }
