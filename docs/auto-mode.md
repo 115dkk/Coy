@@ -23,10 +23,24 @@ Auto mode is off by default. To enable it, add a top-level `autoMode` section to
 }
 ```
 
-The Judge makes one separate model request per eligible tool call. It receives the rules, tool name, arguments, working directory and up to three recent user messages (2,000 characters each). Long arguments are shortened. Provider, model and effort default to `null`.
+The judge makes a separate model request for each eligible call. **Its provider can differ from the conversation’s provider and receives the call’s arguments.** It also receives your rules, the tool name, the working directory and up to three recent messages you typed (2,000 characters each). Provider, model and effort default to `null`. The timeout covers both reading recent messages and requesting a verdict.
 
-`environment` supplies facts. `hardDeny` always blocks when the Judge applies it. `softDeny` blocks unless you clearly requested the action in this conversation. `allow` lets matching actions through. Uncovered actions are allowed. An allow answers a human-gate question once, without saving permission. Hook denials, run restrictions and connector approvals still apply.
+## What the judge decides
 
-`ask_user`, `handoff_user`, tools marked read-only, and file edits whose targets all resolve inside the working directory skip the Judge. Moves check both paths. Unresolved targets, outside edits and shell commands go to the Judge.
+`environment` supplies facts. `hardDeny` always blocks when the judge applies it. `softDeny` blocks unless you clearly requested the action in this conversation. `allow` permits matching actions. Uncovered actions are allowed.
 
-A refusal, timeout, network or quota error, unreadable answer, or missing Judge configuration produces a transcript notice. **The default `allow` lets the call proceed as if the Judge had allowed it: no human-gate question is asked, and a hard-deny rule that would have applied does not.** Set `onJudgeFailure` to `"block"` to deny calls when the Judge cannot answer.
+An allow can answer a bot’s approval card once for an action whose permission can be remembered. The audit records `auto-mode`, but no permission is saved. **The judge never answers a payment, a permanent delete or a question asked by a `PreToolUse` hook.** Hook denials, run restrictions and separate connector approvals still apply.
+
+## Which calls skip the judge
+
+- `ask_user` and `handoff_user` already ask you directly.
+- A built-in read-only tool skips only if it is not marked open-world and the call has no outbound action. Fetches such as `web_fetch` can send data in a URL, so they go to the judge. MCP tools always go to the judge, even if the server marks them read-only.
+- Built-in file edits skip only if all targets resolve inside the working directory. Hidden files and directories such as `.envrc`, `.git/hooks` and `.github/workflows` never skip, including through a link. Moves check both paths. `apply_patch` uses the patch tool’s own parser and format selection. Updates, deletions and move sources must already be regular files so the tool cannot redirect a missing source. Additions and move destinations are checked through their nearest existing ancestor.
+
+Shell commands, outside edits and uncertain targets go to the judge.
+
+## Argument size and failures
+
+At any depth, the judge gets these fields in full: `command`, `cmd`, `script`, `code`, `path`, `file_path`, `paths`, `to`, `from`, `url`, `uri`, `urls`, `recipient`, `recipients`, `cc`, `bcc`, `patch`, `base_path`, `query`, `sql`, `args`. Other argument strings longer than 8,000 characters keep the first and last 4,000 characters around `[… N characters omitted …]`. If the resulting call payload exceeds 64,000 characters, it is not sent.
+
+An oversized payload, refusal, timeout, network or quota error, missing configuration, rejected request, substituted model or account, or unreadable answer produces a transcript notice. **`onJudgeFailure: "allow"` (the default) means the usual approvals apply, as if auto mode were off for that call.** The judge enforces no rules, including hard denials, and answers no cards. Set `onJudgeFailure` to `"block"` to deny the call instead.

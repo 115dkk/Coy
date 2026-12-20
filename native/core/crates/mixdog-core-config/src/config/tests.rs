@@ -64,6 +64,24 @@ fn auto_mode_defaults_and_malformed_values_are_disabled_and_empty() {
 }
 
 #[test]
+fn auto_mode_preserves_block_and_valid_fields_beside_malformed_values() {
+    let mut doc = Doc::new();
+    doc.insert(
+        "autoMode".into(),
+        json!({"enabled": true, "onJudgeFailure": "Block",
+        "judge": {"provider": "p", "model": 9, "effort": "unknown", "timeoutMs": -1},
+        "rules": {"allow": 1, "hardDeny": [false, "erase", " "]}}),
+    );
+    let settings = auto_mode::settings(&doc);
+    assert!(settings.enabled);
+    assert_eq!(settings.on_failure, mixdog_tools::policy::JudgeFailurePolicy::Block);
+    assert_eq!(settings.provider.as_deref(), Some("p"));
+    assert_eq!((settings.model, settings.effort), (None, None));
+    assert_eq!(settings.timeout, std::time::Duration::from_secs(20));
+    assert_eq!(settings.rules.hard_deny, ["erase"]);
+}
+
+#[test]
 fn auto_mode_round_trips_as_one_section() {
     let dir = tempfile::tempdir().unwrap();
     let section = json!({"enabled":true,"judge":{"provider":"p","model":"m","effort":"high","timeoutMs":1234},"onJudgeFailure":"block",

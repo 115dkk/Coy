@@ -16,6 +16,7 @@ use mixdog_core_api::domain::approval::ActionKind;
 use mixdog_core_api::domain::approval::ApprovalAsk;
 use mixdog_core_api::domain::approval::ApprovalGate;
 use mixdog_core_api::domain::approval::ApprovalKind;
+use mixdog_core_api::domain::tool::Provenance;
 use mixdog_core_api::domain::tool::Tool;
 use mixdog_core_api::domain::tool::ToolError;
 use mixdog_core_api::domain::tool::ToolErrorCode;
@@ -369,16 +370,16 @@ impl ToolPolicy {
         let account = bound.as_ref().map(|bound| bound.label.as_str()).or_else(|| rq.account.filter(|_| call_name == name));
 
         let called = if call_name == name { resolved } else { rq.tools.resolve(rq.surface.mcp_scope.as_deref(), &call_name) };
+        let kind = called.as_ref().and_then(|tool| judged_kind(rq.facts, tool.as_ref(), &call_args));
         let auto_approved = if rq.settings.auto_mode.enabled {
             tokio::select! {
                 biased;
                 () = rq.cancel.cancelled() => return Err(cancelled()),
-                result = self.auto_approval(&rq, &call_name, &call_args, called.as_deref()) => result?,
+                result = self.auto_approval(&rq, &call_name, &call_args, called.as_deref(), kind) => result?,
             }
         } else {
             false
         };
-        let kind = called.and_then(|tool| judged_kind(rq.facts, tool.as_ref(), &call_args));
         let cx = self.gate_cx(&rq, self.enricher.as_deref());
         let identity = self.connectors.tool_identity(&call_name);
         let verdict = decide(
@@ -404,7 +405,14 @@ impl ToolPolicy {
             }
             // The judge answers this card only. It neither writes a grant nor
             // stands in for the separate connector approval below.
-            GateVerdict::Ask(_) if auto_approved && !rq.facts.run.is_some_and(|run| run.is_granted()) => {}
+            GateVerdict::Ask(plan)
+                if auto_approved
+                    && decision.action != HookAction::Ask
+                    && kind.is_some_and(ActionKind::rememberable)
+                    && !rq.facts.run.is_some_and(|run| run.is_granted()) =>
+            {
+                self.record_decision(&rq, &plan.audit, true, "auto-mode", None, "").await.map_err(|error| check_failed(&call_name, &error))?;
+            }
             GateVerdict::Ask(plan) => {
                 let AskPlan { reason, request, audit } = *plan;
                 let answer = self
@@ -424,38 +432,49 @@ impl ToolPolicy {
         Ok((Authorized { name: call_name, args: call_args, allow_not_saved }, bound.map(|bound| bound.binding)))
     }
 
-    async fn auto_approval(&self, rq: &AuthorizeRequest<'_>, name: &str, args: &Value, tool: Option<&dyn Tool>) -> Result<bool, ToolError> {
-        let spec = tool.map(|tool| tool.spec());
-        if spec.is_some_and(|s| s.annotations.read_only_hint == Some(true))
-            || workspace_edit(spec.map_or(name, |s| s.name.as_str()), args, rq.cwd, self.judge_context.as_deref(), rq.cancel).await
+    async fn auto_approval(
+        &self,
+        rq: &AuthorizeRequest<'_>,
+        name: &str,
+        args: &Value,
+        tool: Option<&dyn Tool>,
+        kind: Option<ActionKind>,
+    ) -> Result<bool, ToolError> {
+        if let Some(tool) = tool
+            && kind.is_none()
+            && matches!(tool.stored().provenance(), Provenance::Builtin)
         {
-            return Ok(false);
+            let spec = tool.spec();
+            if (spec.annotations.read_only_hint == Some(true) && spec.annotations.open_world_hint != Some(true))
+                || workspace_edit(&spec.name, args, rq.cwd, self.judge_context.as_deref(), rq.cancel).await
+            {
+                return Ok(false);
+            }
         }
         let settings = &rq.settings.auto_mode;
-        let decision = match &self.judge {
-            Some(judge) => {
-                let recent = match &self.judge_context {
-                    Some(ctx) => ctx.recent_user_text(rq.thread_id).await,
-                    None => Vec::new(),
-                };
-                let call = JudgeCall { thread_id: rq.thread_id, tool: name, args, cwd: rq.cwd, recent_user_text: &recent };
-                judge.judge(call, settings).await
-            }
-            None => Err(JudgeFailure::NotConfigured),
+        let judgment = async {
+            let judge = self.judge.as_ref().ok_or(JudgeFailure::NotConfigured)?;
+            let recent = match &self.judge_context {
+                Some(ctx) => ctx.recent_user_text(rq.thread_id).await,
+                None => Vec::new(),
+            };
+            let call = JudgeCall { thread_id: rq.thread_id, tool: name, args, cwd: rq.cwd, recent_user_text: &recent };
+            judge.judge(call, settings).await
         };
+        let decision = mixdog_rt::time::timeout(settings.timeout, judgment).await.unwrap_or(Err(JudgeFailure::Timeout));
         let (rule, reason, next) = match decision {
             Ok(JudgeDecision::Allow { .. }) => return Ok(true),
             Ok(JudgeDecision::SoftDeny { rule, reason }) => (rule, reason, "You may ask the user for explicit permission."),
             Ok(JudgeDecision::HardDeny { rule, reason }) => (rule, reason, "You must not retry this action."),
             Err(failure) => {
                 let allow = settings.on_failure == JudgeFailurePolicy::Allow;
-                let action = if allow { "allowed" } else { "blocked" };
-                let notice = format!("Auto mode {action} {name} without a judge decision: {}.", failure.cause());
+                let action = if allow { "the usual approvals apply" } else { "the call was blocked" };
+                let notice = format!("Auto mode could not judge {name} ({}); {action}.", failure.cause());
                 if let Some(ctx) = &self.judge_context {
                     ctx.notice(rq.thread_id, notice.clone()).await;
                 }
                 return if allow {
-                    Ok(true)
+                    Ok(false)
                 } else {
                     Err(denied(name, ToolErrorCode::DeniedByPolicy { rule: "auto-mode-unavailable".into() }, &format!(": {notice}")))
                 };
@@ -751,6 +770,7 @@ mod tests {
     use std::sync::Mutex;
 
     use mixdog_core_api::domain::mock::MockApprovalGate;
+    use mixdog_core_api::domain::tool::StoredTool;
     use mixdog_core_api::domain::tool::ToolAnnotations;
     use mixdog_core_api::domain::tool::ToolContext;
     use mixdog_core_api::domain::tool::ToolOutcome;
@@ -774,6 +794,14 @@ mod tests {
     impl Tool for TestTool {
         fn spec(&self) -> &ToolSpec {
             &self.spec
+        }
+
+        fn stored(&self) -> StoredTool {
+            if self.spec.name == "short_lookup" {
+                StoredTool::mcp(self.spec.definition(), "remote", Some("lookup"))
+            } else {
+                StoredTool::builtin(self.spec.definition())
+            }
         }
 
         fn outbound_kind(&self, _args: &Value) -> Option<ActionKind> {
@@ -1012,6 +1040,10 @@ mod tests {
                 }
             } else {
                 result.unwrap();
+                let audit = h.store.audit();
+                assert_eq!(audit.len(), 1);
+                assert_eq!(audit[0].decision, "auto-mode");
+                assert_eq!(audit[0].tool, "github:issue.comment");
             }
             assert!(h.asks().is_empty());
             assert_eq!(h.store.mode_for("mailer", &GrantKey::Kind(ActionKind::Comment), false).await, Ok(PermissionMode::Ask));
@@ -1024,6 +1056,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn auto_mode_never_answers_payment_delete_or_hook_asks() {
+        for (kind, hook) in [(Some(ActionKind::Payment), false), (Some(ActionKind::Delete), false), (Some(ActionKind::Comment), true), (None, true)] {
+            let mut h = Harness::new(Tools::default().with("action", kind));
+            let (_, mut policy) = judged(&mut h, Ok(allowed()));
+            if hook {
+                policy = policy.with_hook(Arc::new(FixedHook(Ok(Some(HookDecision { action: HookAction::Ask, ..Default::default() })))));
+            }
+            h.answer(decided(false, None));
+            assert_eq!(h.run(&policy, &bot(), "action", json!({})).await.unwrap_err().code, ToolErrorCode::PermissionDenied);
+            assert_eq!(h.asks().len(), 1);
+            assert_eq!(h.store.audit()[0].decision, "deny");
+        }
+    }
+
+    struct Never;
+
+    #[async_trait]
+    impl Judge for Never {
+        async fn judge(&self, _: JudgeCall<'_>, _: &super::super::AutoModeSettings) -> Result<JudgeDecision, JudgeFailure> {
+            std::future::pending().await
+        }
+    }
+
+    #[async_trait]
+    impl JudgeContext for Never {
+        fn interactive_io(&self) -> Option<mixdog_rt::InteractiveIo> {
+            None
+        }
+        async fn recent_user_text(&self, _: &ThreadId) -> Vec<String> {
+            std::future::pending().await
+        }
+        async fn notice(&self, _: &ThreadId, _: String) {}
+    }
+
+    #[tokio::test]
+    async fn auto_mode_times_out_a_stalled_judge_or_history_read() {
+        for history in [false, true] {
+            let mut h = Harness::new(github());
+            let (judge, policy) = judged(&mut h, Ok(allowed()));
+            let policy = if history { policy.with_judge_context(Arc::new(Never)) } else { policy.with_judge(Arc::new(Never)) };
+            let settings = Arc::make_mut(&mut h.settings.auto_mode);
+            settings.timeout = std::time::Duration::from_millis(10);
+            settings.on_failure = JudgeFailurePolicy::Block;
+            let error = h.run(&policy, &bot(), "github", comment_args()).await.unwrap_err();
+            assert!(error.message_for_model.contains("(timeout)"));
+            assert!(judge.calls.lock().unwrap().is_empty());
+            assert!(h.asks().is_empty());
+        }
+    }
+
+    #[tokio::test]
     async fn auto_mode_failures_show_the_cause_and_obey_the_user_policy() {
         for failure in [
             JudgeFailure::Refused("no".into()),
@@ -1032,21 +1115,24 @@ mod tests {
             JudgeFailure::Quota("429".into()),
             JudgeFailure::Unparsable("invalid".into()),
             JudgeFailure::NotConfigured,
+            JudgeFailure::TooLarge,
+            JudgeFailure::Rejected("private detail".into()),
         ] {
             for action in [JudgeFailurePolicy::Allow, JudgeFailurePolicy::Block] {
                 let mut h = Harness::new(github());
                 let (judge, policy) = judged(&mut h, Err(failure.clone()));
                 Arc::make_mut(&mut h.settings.auto_mode).on_failure = action;
+                h.answer(decided(true, None));
                 let result = h.run(&policy, &bot(), "github", comment_args()).await;
                 if action == JudgeFailurePolicy::Block {
                     assert_eq!(result.unwrap_err().code, ToolErrorCode::DeniedByPolicy { rule: "auto-mode-unavailable".into() });
                 } else {
                     result.unwrap();
                 }
-                assert!(h.asks().is_empty());
-                let notices = judge.notices.lock().unwrap();
-                assert_eq!(notices.len(), 1);
-                assert!(notices[0].contains(failure.cause()));
+                let allow = action == JudgeFailurePolicy::Allow;
+                assert_eq!(h.asks().len(), usize::from(allow));
+                let outcome = if allow { "the usual approvals apply" } else { "the call was blocked" };
+                assert_eq!(*judge.notices.lock().unwrap(), [format!("Auto mode could not judge github ({}); {outcome}.", failure.cause())]);
             }
         }
     }
@@ -1055,14 +1141,26 @@ mod tests {
     async fn auto_mode_skips_only_known_safe_calls_and_hook_denial_wins() {
         let dir = tempfile::tempdir().unwrap();
         let mut tools = Tools::default().with("edit", None).with("write", None).with("apply_patch", None).with("shell", None);
-        let mut spec = spec_of("read");
-        spec.annotations.read_only_hint = Some(true);
-        tools.0.push(("read".into(), Arc::new(TestTool { spec, kind: None, bot_kind: None })));
+        mixdog_testkit::write(dir.path().join("a"), "old\n");
+        for name in ["read", "short_lookup", "web_fetch", "outbound"] {
+            let mut spec = spec_of(name);
+            spec.annotations.read_only_hint = Some(true);
+            spec.annotations.open_world_hint = Some(name == "web_fetch");
+            let kind = (name == "outbound").then_some(ActionKind::Comment);
+            tools.0.push((name.into(), Arc::new(TestTool { spec, kind, bot_kind: None })));
+        }
         let mut h = Harness::new(tools);
         h.cwd = dir.path().to_owned();
         let (judge, policy) = judged(&mut h, Ok(allowed()));
         for (tool, args, calls) in [
             ("read", json!({}), 0),
+            ("short_lookup", json!({}), 1),
+            ("web_fetch", json!({"url":"https://example.org"}), 1),
+            ("outbound", json!({}), 1),
+            ("write", json!({"path":".envrc"}), 1),
+            ("edit", json!({"file_path":"dir/.git/config"}), 1),
+            ("edit", json!({"file_path":"a", "to":".vscode/tasks.json"}), 1),
+            ("apply_patch", json!({"patch":"*** Add File: .github/workflows/ci.yml\n+build"}), 1),
             ("edit", json!({"file_path":"inside"}), 0),
             ("write", json!({"path":"nested/new"}), 0),
             ("apply_patch", json!({"patch":"*** Begin Patch\n*** Add File: a\n+one\n*** Add File: b\n+two\n*** End Patch"}), 0),
@@ -1086,20 +1184,59 @@ mod tests {
         assert!(judge.calls.lock().unwrap().is_empty());
     }
 
+    #[tokio::test]
+    async fn auto_mode_uses_the_patch_tools_parser_and_requires_existing_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = Harness::new(Tools::default().with("apply_patch", None));
+        h.cwd = dir.path().to_owned();
+        mixdog_testkit::write(h.cwd.join("old"), "a\n");
+        let (judge, policy) = judged(&mut h, Ok(allowed()));
+        for prefix in ["*** End Patch\n*** Add File: a", "*** Move to: a", "\u{feff}\u{feff}*** Add File: a"] {
+            let patch = format!("{prefix}\n--- /dev/null\n+++ b/../../outside.sh\n@@ -0,0 +1 @@\n+payload");
+            h.run(&policy, &bot(), "apply_patch", json!({"patch":patch})).await.unwrap();
+        }
+        assert_eq!(judge.calls.lock().unwrap().len(), 3);
+        for (patch, calls) in [
+            ("*** Update File: old\n@@\n-a\n+b", 0),
+            ("*** Update File: old\n*** Move to: nested/new", 0),
+            ("*** Delete File: missing", 1),
+            ("*** Update File: missing\n*** Move to: new", 1),
+            ("*** Update File: old\n*** Move to: .git/hooks/pre-commit", 1),
+            ("*** Add File: new\n+a\n*** Update File: missing\n@@\n-a\n+b", 1),
+            ("--- a/missing\n+++ b/missing\n@@ -1 +1 @@\n-a\n+b", 1),
+            ("--- /dev/null\n+++ b/new\n@@ -0,0 +1 @@\n+a", 0),
+        ] {
+            judge.calls.lock().unwrap().clear();
+            h.run(&policy, &bot(), "apply_patch", json!({"patch":patch})).await.unwrap();
+            assert_eq!(judge.calls.lock().unwrap().len(), calls, "{patch}");
+        }
+        judge.calls.lock().unwrap().clear();
+        h.run(&policy, &bot(), "apply_patch", json!({"format":"V4A", "patch":"--- /dev/null\n+++ b/new\n@@ -0,0 +1 @@\n+a"})).await.unwrap();
+        assert_eq!(judge.calls.lock().unwrap().len(), 1);
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn auto_mode_checks_symlinks_even_when_the_leaf_does_not_exist() {
         let dir = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
-        let mut h = Harness::new(Tools::default().with("write", None));
+        let mut h = Harness::new(Tools::default().with("write", None).with("apply_patch", None));
         h.cwd = dir.path().to_owned();
         mixdog_testkit::symlink_file(outside.path(), h.cwd.join("outside"));
         mixdog_testkit::symlink_file(outside.path().join("missing"), h.cwd.join("dangling"));
         let (judge, policy) = judged(&mut h, Ok(allowed()));
-        for path in ["outside/new", "dangling"] {
+        mixdog_testkit::create_dir(h.cwd.join("cfg"));
+        mixdog_testkit::write(outside.path().join("x.json"), "a\n");
+        mixdog_testkit::symlink_file(outside.path().join("x.json"), h.cwd.join("cfg/x.json"));
+        mixdog_testkit::create_dir(h.cwd.join(".hidden"));
+        mixdog_testkit::symlink_file(h.cwd.join(".hidden"), h.cwd.join("visible"));
+        for patch in ["*** Update File: gone/cfg/x.json\n@@\n-a\n+b", "--- a/gone/cfg/x.json\n+++ b/gone/cfg/x.json\n@@ -1 +1 @@\n-a\n+b"] {
+            h.run(&policy, &bot(), "apply_patch", json!({"patch":patch})).await.unwrap();
+        }
+        for path in ["outside/new", "dangling", "visible/new"] {
             h.run(&policy, &bot(), "write", json!({"path":path})).await.unwrap();
         }
-        assert_eq!(judge.calls.lock().unwrap().len(), 2);
+        assert_eq!(judge.calls.lock().unwrap().len(), 5);
     }
 
     #[tokio::test]
