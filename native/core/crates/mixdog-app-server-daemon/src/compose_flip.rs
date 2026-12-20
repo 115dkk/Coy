@@ -4358,6 +4358,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         hidden_agent: Arc::new(|agent| agent.is_some_and(|a| mixdog_core_config::config::hidden_agents::hidden_agents().contains(a))),
         scopes: mcp.glue.clone(),              // a resumed thread takes (or opens) its MCP scope
         resumed_surface: surface_host.clone(), // `restoreResumedToolSurface`: the Lead surface host puts a resumed thread's deferred surface back
+        prompt_facts: prompt_facts.clone(),    // the rules and prompt layers a route change composes BP1 again from (ADR 0011)
     });
     let route_facts: Arc<dyn mixdog_core::run_host::route_change::RouteFacts> = route_facts_ai.clone();
     let delegated = mixdog_core_session::session::delegated_host::DelegatedApprovalHost::new(); // also the hub below and `HostHandoffs`

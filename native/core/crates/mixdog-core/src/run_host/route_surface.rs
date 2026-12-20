@@ -1,5 +1,6 @@
 type HiddenAgentLookup = dyn Fn(Option<&str>) -> bool + Send + Sync;
 
+use std::path::Path;
 use std::sync::Arc;
 
 use mixdog_agent::env::Clock;
@@ -11,9 +12,12 @@ use serde_json::{Map, Value};
 
 use mixdog_core_ports::ports::route::Route;
 use mixdog_core_prompt::prompt::blocks::SystemBlocks;
+use mixdog_core_prompt::prompt::source_files::{LiveFiles, PromptFiles};
 
 use super::deferred_manifest::apply_initial_manifest;
+use super::prewarm::PromptFacts;
 use super::route_change::{RouteFacts, SurfaceLookup};
+use super::rules::{ConfigRulesPolicy, RulesPolicy, refresh_rule_variants};
 use super::session_cache_opts::route_cache_opts;
 use super::session_tools::header_scope;
 use super::surface_host::thread_mode;
@@ -458,6 +462,9 @@ pub struct AiRouteFacts {
     pub scopes: Arc<dyn McpScopes>,
     /// `restoreResumedToolSurface` after a resumed thread's manager step.
     pub resumed_surface: Arc<dyn ResumedSurface>,
+    /// The install tree and data directory the prompt is composed from: a route change composes BP1 again from their
+    /// rules and prompt layers ([`route_rules_change`]).
+    pub prompt_facts: Arc<PromptFacts>,
 }
 
 /// Whether `thread` holds `scope` for its resume. An agent's exposure is built again from the connected servers'
@@ -577,8 +584,45 @@ impl RouteFacts for AiRouteFacts {
         };
         let surface = ToolSurface { host: self.surface_host.as_ref(), clock: self.clock.as_ref() };
         let agent = header.get("agent").and_then(Value::as_str);
-        route_surface_change(&surface, self.clock.as_ref(), header, previous, prepared, (self.hidden_agent)(agent))
+        let mut change = route_surface_change(&surface, self.clock.as_ref(), header, previous, prepared, (self.hidden_agent)(agent));
+        // The surface leaves BP1 as it is. Its rules are read from the disk where the route change runs, on the session's
+        // actor, not on a lane.
+        let facts = &self.prompt_facts;
+        super::route_change::merge(
+            &mut change,
+            route_rules_change(header, previous, &LiveFiles, &facts.plugin_root, Some(&facts.data_dir), &ConfigRulesPolicy),
+        );
+        change
     }
+}
+
+/// BP1 composed again for the route `header` now names (`_refreshSessionRuleVariantsForModel`, ADR 0011): the new model's
+/// route rules and prompt layers in place of the previous route's, as the header change that lands them. Nothing for a
+/// thread's first route, whose prompt is composed for it, and nothing when the stored BP1 is not the one the previous route
+/// composes ([`refresh_rule_variants`]).
+pub(crate) fn route_rules_change(
+    header: &Header,
+    previous: &Route,
+    files: &dyn PromptFiles,
+    plugin_root: &Path,
+    data_dir: Option<&Path>,
+    policy: &dyn RulesPolicy,
+) -> HeaderChange {
+    if is_first_route(previous) {
+        return HeaderChange::default();
+    }
+    let blocks = SystemBlocks::from_header(header);
+    let mut session = Value::Object(header.clone());
+    session["messages"] = Value::Array(blocks.node_messages());
+    let (model, provider) = (clean(previous.get("model")), clean(previous.get("provider")));
+    let provider = Some(provider.as_str()).filter(|provider| !provider.is_empty());
+    if !refresh_rule_variants(&mut session, files, plugin_root, data_dir, &model, provider, policy) {
+        return HeaderChange::default();
+    }
+    let Some(Value::Array(messages)) = session.get("messages") else { return HeaderChange::default() };
+    let Ok(mut rebuilt) = SystemBlocks::from_node_messages(messages) else { return HeaderChange::default() };
+    rebuilt.combined = blocks.combined;
+    rebuilt.change_from(&blocks)
 }
 
 /// `SessionDeps.resumed_tools`: `_refreshResumedTools(session, sessionId, toolSpecForMode(getMode()))`

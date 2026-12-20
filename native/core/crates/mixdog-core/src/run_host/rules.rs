@@ -4,11 +4,11 @@ use std::sync::LazyLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
-use mixdog_core_prompt::prompt::source_files::LiveFiles;
 use mixdog_core_prompt::prompt::source_files::PromptFiles;
 use mixdog_js::{JsRegex, js_trim};
 use serde_json::Value;
 
+use super::model_family::model_family;
 use super::tool_pool::model_surface::workflow_disallows_agent_tool;
 use super::tool_surface::unused_model_edit_tool_name;
 use mixdog_core_config::config::hidden_agents::hidden_agents;
@@ -56,14 +56,20 @@ fn read_markdown_directory(files: &dyn PromptFiles, dir: &Path) -> String {
     names.iter().map(|n| read_optional(files, &dir.join(n))).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
 }
 
-/// Reads, through `files`, the rule files [`build_base_rules`] asks for.
-pub fn read_base_rule_files(files: &dyn PromptFiles, plugin_root: &Path) {
+/// Reads, through `files`, the rule files [`build_base_rules`] asks for: the shipped shared and route rules, and the
+/// prompt layers of `data_dir` when there is one.
+pub fn read_base_rule_files(files: &dyn PromptFiles, plugin_root: &Path, data_dir: Option<&Path>) {
     let rules = plugin_root.join("rules");
-    for dir in [rules.join("shared"), rules.join("routes")] {
+    for dir in [rules.join("shared"), rules.join("routes")].into_iter().chain(data_dir.map(prompt_layer_dir)) {
         for name in markdown_names(files, &dir).unwrap_or_default() {
             files.read(&dir.join(name));
         }
     }
+}
+
+/// The folder of a user's prompt layers (ADR 0011): `<data>/prompts`, whose `.md` files [`build_base_rules`] adds to BP1.
+pub fn prompt_layer_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("prompts")
 }
 
 /// The file [`build_lead_role_content`] reads.
@@ -229,10 +235,14 @@ fn route_pattern_matches(pattern: &str, value: &str) -> bool {
     true
 }
 
-fn route_rules_apply(meta: &[(String, String)], provider: &str, model: &str) -> bool {
-    let field = |key: &str| meta.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
-    let providers = route_list(field("providers"));
-    let models = route_list(field("models"));
+/// The raw value of a frontmatter key; the last of a repeated key.
+fn frontmatter_field<'a>(meta: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    meta.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+}
+
+/// Whether the route meets a `providers:` list (the lower-cased provider id) and a `models:` list (a pattern over the
+/// model id or its last `/` segment); an empty list is met by any route.
+fn route_matches(providers: &[String], models: &[String], provider: &str, model: &str) -> bool {
     let provider_id = js_trim(provider).to_lowercase();
     let model_id = js_trim(model).to_lowercase();
     let leaf = model_id.rsplit('/').next().unwrap_or_default();
@@ -240,6 +250,10 @@ fn route_rules_apply(meta: &[(String, String)], provider: &str, model: &str) -> 
         return false;
     }
     models.is_empty() || models.iter().any(|p| route_pattern_matches(p, &model_id) || route_pattern_matches(p, leaf))
+}
+
+fn route_rules_apply(meta: &[(String, String)], provider: &str, model: &str) -> bool {
+    route_matches(&route_list(frontmatter_field(meta, "providers")), &route_list(frontmatter_field(meta, "models")), provider, model)
 }
 
 /// `buildRouteRulesContent`: the `rules/routes/*.md` files bound to this provider and model.
@@ -266,21 +280,102 @@ pub fn build_route_rules_content(
     omit_tool_routes(&parts.join("\n"), omit_tools, allow_tools, false)
 }
 
-/// `_buildBaseRules` (BP1): the shared tool policy, then this route's rules.
+/// What a prompt layer's frontmatter asks of the route: `families:`, `models:` and `providers:`, each one line of
+/// comma-separated items, optionally bracketed (`[claude, gpt]`). An empty list asks nothing.
+struct LayerKeys {
+    families: Vec<String>,
+    models: Vec<String>,
+    providers: Vec<String>,
+}
+
+impl LayerKeys {
+    fn of(meta: &[(String, String)]) -> Self {
+        let list = |key: &str| {
+            let value = frontmatter_field(meta, key).map(|value| value.strip_prefix('[').and_then(|v| v.strip_suffix(']')).unwrap_or(value));
+            route_list(value)
+        };
+        Self { families: list("families"), models: list("models"), providers: list("providers") }
+    }
+
+    /// Every key the layer gives is met: `families` by the model's family, `models` and `providers` as a route rule's.
+    fn apply(&self, provider: &str, model: &str) -> bool {
+        route_matches(&self.providers, &self.models, provider, model)
+            && (self.families.is_empty() || model_family(model).is_some_and(|family| self.families.iter().any(|f| f == family)))
+    }
+
+    /// Where the layer goes in BP1: the layers that give neither `families` nor `models`, then the family layers, then
+    /// the model layers, so the more specific text comes last.
+    fn rank(&self) -> u8 {
+        if !self.models.is_empty() {
+            2
+        } else if !self.families.is_empty() {
+            1
+        } else {
+            0
+        }
+    }
+}
+
+/// A prompt layer as BP1 carries it: its file name and its body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppliedLayer {
+    pub file: String,
+    pub body: String,
+}
+
+/// The prompt layers of `data_dir` (ADR 0011) that apply to this provider and model, in BP1's order (see
+/// [`LayerKeys::rank`]; file-name order within a rank), each body without its frontmatter and with the
+/// `<!-- tools: … -->` blocks of tools the session may not call dropped, as route rules drop them. A layer whose body
+/// is left empty is not listed.
+pub fn applied_prompt_layers(
+    files: &dyn PromptFiles,
+    data_dir: &Path,
+    provider: &str,
+    model: &str,
+    omit_tools: &[String],
+    allow_tools: Option<&[String]>,
+) -> Vec<AppliedLayer> {
+    let dir = prompt_layer_dir(data_dir);
+    let mut layers = Vec::new();
+    for name in markdown_names(files, &dir).unwrap_or_default() {
+        let raw = read_optional(files, &dir.join(&name));
+        if raw.is_empty() {
+            continue;
+        }
+        let keys = LayerKeys::of(&parse_route_frontmatter(&raw));
+        if !keys.apply(provider, model) {
+            continue;
+        }
+        let body = omit_tool_routes(&strip_frontmatter(&raw), omit_tools, allow_tools, false);
+        if !body.is_empty() {
+            layers.push((keys.rank(), AppliedLayer { file: name, body }));
+        }
+    }
+    // Stable: file-name order stays within a rank.
+    layers.sort_by_key(|(rank, _)| *rank);
+    layers.into_iter().map(|(_, layer)| layer).collect()
+}
+
+/// `_buildBaseRules` (BP1): the shared tool policy, then this route's rules, then the prompt layers of `data_dir` that
+/// apply to it ([`applied_prompt_layers`]); no layers without a data directory.
+#[allow(clippy::too_many_arguments, reason = "the composition's inputs as its callers hold them")]
 pub fn build_base_rules(
     files: &dyn PromptFiles,
     plugin_root: &Path,
+    data_dir: Option<&Path>,
     provider: &str,
     model: &str,
     omit_tools: &[String],
     allow_tools: Option<&[String]>,
     owner_is_agent: bool,
 ) -> String {
+    let layers = data_dir.map(|data| applied_prompt_layers(files, data, provider, model, omit_tools, allow_tools)).unwrap_or_default();
     [
         build_shared_tool_content(files, plugin_root, omit_tools, allow_tools, owner_is_agent),
         build_route_rules_content(files, plugin_root, provider, model, omit_tools, allow_tools),
     ]
     .into_iter()
+    .chain(layers.into_iter().map(|layer| layer.body))
     .filter(|s| !s.is_empty())
     .collect::<Vec<_>>()
     .join("\n\n---\n\n")
@@ -386,9 +481,18 @@ fn is_agent_owner(session: &Value) -> bool {
 }
 
 /// `_refreshSessionRuleVariantsForModel`: the BP1 block is identified by its exact previous
-/// content (rebuilt from the same inputs) and replaced by the new route's variant; a custom prompt
-/// without that block, and a same-variant switch, are left alone. Whether a message was replaced.
-pub fn refresh_rule_variants(session: &mut Value, plugin_root: &Path, previous_model: &str, previous_provider: Option<&str>, policy: &dyn RulesPolicy) -> bool {
+/// content (rebuilt from the same inputs) and replaced by the new route's variant, its route rules
+/// and the prompt layers of `data_dir` included; a custom prompt without that block, and a
+/// same-variant switch, are left alone. Whether a message was replaced.
+pub fn refresh_rule_variants(
+    session: &mut Value,
+    files: &dyn PromptFiles,
+    plugin_root: &Path,
+    data_dir: Option<&Path>,
+    previous_model: &str,
+    previous_provider: Option<&str>,
+    policy: &dyn RulesPolicy,
+) -> bool {
     let owner_is_agent = is_agent_owner(session);
     let agent = session.get("agent").and_then(Value::as_str).filter(|a| !a.is_empty()).map(str::to_owned);
     let mut deny: Vec<String> = session.get("disallowedTools").and_then(Value::as_array).map_or_else(Vec::new, |d| d.iter().map(lowered).collect());
@@ -407,8 +511,8 @@ pub fn refresh_rule_variants(session: &mut Value, plugin_root: &Path, previous_m
     let (provider, model) = (text("provider"), text("model"));
     let previous_provider = previous_provider.map_or_else(|| provider.clone(), str::to_owned);
     let omit = |model: &str| -> Vec<String> { deny.iter().cloned().chain(std::iter::once(unused_model_edit_tool_name(model).to_owned())).collect() };
-    let previous = build_base_rules(&LiveFiles, plugin_root, &previous_provider, previous_model, &omit(previous_model), allow.as_deref(), owner_is_agent);
-    let next = build_base_rules(&LiveFiles, plugin_root, &provider, &model, &omit(&model), allow.as_deref(), owner_is_agent);
+    let previous = build_base_rules(files, plugin_root, data_dir, &previous_provider, previous_model, &omit(previous_model), allow.as_deref(), owner_is_agent);
+    let next = build_base_rules(files, plugin_root, data_dir, &provider, &model, &omit(&model), allow.as_deref(), owner_is_agent);
     if previous.is_empty() || previous == next {
         return false;
     }
@@ -427,6 +531,7 @@ pub fn refresh_rule_variants(session: &mut Value, plugin_root: &Path, previous_m
 #[cfg(test)]
 #[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "test setup builds fixture trees")]
 mod tests {
+    use mixdog_core_prompt::prompt::source_files::LiveFiles;
     use serde_json::json;
 
     use super::*;
@@ -540,5 +645,151 @@ mod tests {
         let warnings: Vec<String> =
             lines.lock().unwrap().iter().map(|(_, _, line)| line.clone()).filter(|line| line.contains("LEAD_PROGRESS_PASSAGE")).collect();
         assert_eq!(warnings.len(), 1, "expected one warning logged once, got {warnings:?}");
+    }
+
+    /// Files held in memory, each question asked of them kept: `entries` lists a folder's own files (`None` for a folder
+    /// that holds none, as for a missing one), `read` answers a held file.
+    #[derive(Default)]
+    struct MemoryFiles {
+        files: std::collections::BTreeMap<PathBuf, String>,
+        asked: std::cell::RefCell<std::collections::BTreeSet<String>>,
+    }
+
+    impl MemoryFiles {
+        fn of(files: &[(&str, &str)]) -> Self {
+            Self { files: files.iter().map(|(path, text)| (PathBuf::from(path), (*text).to_owned())).collect(), ..Self::default() }
+        }
+
+        fn ask(&self, question: String) {
+            self.asked.borrow_mut().insert(question);
+        }
+    }
+
+    impl PromptFiles for MemoryFiles {
+        fn read(&self, path: &Path) -> Option<Vec<u8>> {
+            self.ask(format!("read {}", path.display()));
+            self.files.get(path).map(|text| text.as_bytes().to_vec())
+        }
+        fn exists(&self, path: &Path) -> bool {
+            self.ask(format!("exists {}", path.display()));
+            self.files.contains_key(path)
+        }
+        fn entries(&self, dir: &Path) -> Option<Vec<mixdog_core_prompt::prompt::source_files::Entry>> {
+            use mixdog_core_prompt::prompt::source_files::{Entry, EntryKind};
+            self.ask(format!("entries {}", dir.display()));
+            let held: Vec<Entry> = self
+                .files
+                .keys()
+                .filter(|path| path.parent() == Some(dir))
+                .filter_map(|path| Some(Entry { name: path.file_name()?.to_owned(), kind: Some(EntryKind { dir: false, file: true }) }))
+                .collect();
+            (!held.is_empty()).then_some(held)
+        }
+        fn repository_root(&self, _: &str) -> mixdog_core_prompt::prompt::source_files::RepositoryRoot {
+            None
+        }
+        fn instruction_head(&self, _: &Path, _: Option<&Path>) -> mixdog_core_prompt::prompt::source_files::InstructionHead {
+            mixdog_core_prompt::prompt::source_files::InstructionHead::NotAFile
+        }
+    }
+
+    /// A plugin tree with one shared and one route rule, and a data folder whose layers cover each key.
+    fn layered() -> MemoryFiles {
+        MemoryFiles::of(&[
+            ("/plugin/rules/shared/10-tools.md", "# Tools\n\n- Shared rule."),
+            ("/plugin/rules/routes/anthropic.md", "---\nproviders: anthropic\n---\n- Anthropic route rule."),
+            ("/data/prompts/05-opus.md", "---\nmodels: claude-opus-*\n---\n- Opus layer."),
+            ("/data/prompts/10-everyone.md", "- Layer for every model."),
+            ("/data/prompts/20-claude.md", "---\nfamilies: [claude]\n---\n- Claude layer."),
+            ("/data/prompts/30-gpt.md", "---\nfamilies: gpt\n---\n- GPT layer."),
+            ("/data/prompts/40-gpt-on-openai.md", "---\nfamilies: [gpt]\nproviders: [openai]\n---\n- GPT on OpenAI layer."),
+            ("/data/prompts/50-on-anthropic.md", "---\nproviders: anthropic\n---\n- Anthropic layer."),
+            ("/data/prompts/60-sonnet.md", "---\nmodels: [claude-sonnet-*, \"gpt-5\"]\n---\n- Sonnet or GPT-5 layer."),
+            ("/data/prompts/notes.txt", "- Not a layer."),
+        ])
+    }
+
+    fn base_rules(files: &dyn PromptFiles, data_dir: Option<&str>, provider: &str, model: &str) -> String {
+        build_base_rules(files, Path::new("/plugin"), data_dir.map(Path::new), provider, model, &[], None, false)
+    }
+
+    /// After the shared and route rules come the layers that name no family and no model, then the family layers, then
+    /// the model layers; file-name order within each. A layer applies only when every key it gives matches.
+    #[test]
+    fn prompt_layers_follow_the_route_rules_from_the_general_to_the_specific() {
+        let files = layered();
+        let opus = base_rules(&files, Some("/data"), "anthropic", "claude-opus-5-5");
+        assert_eq!(
+            opus.split("\n\n---\n\n").collect::<Vec<_>>(),
+            ["# Tools\n\n- Shared rule.", "- Anthropic route rule.", "- Layer for every model.", "- Anthropic layer.", "- Claude layer.", "- Opus layer."]
+        );
+        let gpt = base_rules(&files, Some("/data"), "openai", "gpt-5");
+        assert_eq!(
+            gpt.split("\n\n---\n\n").collect::<Vec<_>>(),
+            ["# Tools\n\n- Shared rule.", "- Layer for every model.", "- GPT layer.", "- GPT on OpenAI layer.", "- Sonnet or GPT-5 layer."]
+        );
+        let routed = base_rules(&files, Some("/data"), "openrouter", "openai/gpt-5-codex");
+        assert_eq!(routed.split("\n\n---\n\n").collect::<Vec<_>>(), ["# Tools\n\n- Shared rule.", "- Layer for every model.", "- GPT layer."]);
+        let custom = base_rules(&files, Some("/data"), "my-route", "acme-coder-7b");
+        assert_eq!(custom, "# Tools\n\n- Shared rule.\n\n---\n\n- Layer for every model.");
+        assert_eq!(base_rules(&files, None, "anthropic", "claude-opus-5-5"), "# Tools\n\n- Shared rule.\n\n---\n\n- Anthropic route rule.");
+        let names: Vec<String> =
+            applied_prompt_layers(&files, Path::new("/data"), "anthropic", "claude-sonnet-4-5", &[], None).into_iter().map(|layer| layer.file).collect();
+        assert_eq!(names, ["10-everyone.md", "50-on-anthropic.md", "20-claude.md", "60-sonnet.md"]);
+    }
+
+    /// Each key is one line of comma-separated items, bracketed or not, quoted or not; the examples of
+    /// `docs/prompt-layers.md` among them.
+    #[test]
+    fn a_layer_key_reads_a_bracketed_or_a_bare_list() {
+        let keys = |frontmatter: &str| LayerKeys::of(&parse_route_frontmatter(&format!("---\n{frontmatter}\n---\nBody.")));
+        for written in ["families: [claude]", "families: claude", "families: [ 'claude' ]", "Families: \"claude\""] {
+            assert_eq!(keys(written).families, ["claude"], "{written}");
+        }
+        assert_eq!(keys("families: [claude, gpt]").families, ["claude", "gpt"]);
+        assert!(keys("families:\n  - claude").families.is_empty(), "a YAML list on the following lines is not read");
+        for written in ["models: [claude-opus-*]", "models: claude-opus-*"] {
+            let opus = keys(written);
+            assert_eq!(opus.models, ["claude-opus-*"], "{written}");
+            assert!(opus.apply("anthropic", "claude-opus-5-5") && opus.apply("openrouter", "anthropic/claude-opus-4-1"), "{written}");
+            assert!(!opus.apply("anthropic", "claude-sonnet-4-5"), "{written}");
+        }
+        let claude = keys("families: [claude]");
+        assert!(claude.apply("bedrock", "us.anthropic.claude-opus-5-5") && !claude.apply("openai", "gpt-5"));
+        assert!(!keys("models: [claude-opus-*]").apply("bedrock", "us.anthropic.claude-opus-5-5"));
+        assert!(keys("models: [*claude-opus-*]").apply("bedrock", "us.anthropic.claude-opus-5-5"), "a vendor prefix needs a leading `*`");
+        assert!(keys("families: [gpt]\nproviders: [openai]").apply("openai", "o3") && !keys("families: [gpt]\nproviders: [openai]").apply("azure", "o3"));
+    }
+
+    /// A layer's `<!-- tools: … -->` blocks are kept or dropped as a route rule's are.
+    #[test]
+    fn a_layer_drops_the_blocks_of_tools_the_session_may_not_call() {
+        let files = MemoryFiles::of(&[("/data/prompts/tools.md", "<!-- tools: worktree -->\n- Use the worktree tool.\n\n- Always said.")]);
+        let layer = |omit: &[&str], allow: Option<&[&str]>| {
+            let omit: Vec<String> = omit.iter().map(|name| (*name).to_owned()).collect();
+            let allow: Option<Vec<String>> = allow.map(|names| names.iter().map(|name| (*name).to_owned()).collect());
+            build_base_rules(&files, Path::new("/plugin"), Some(Path::new("/data")), "openai", "gpt-5", &omit, allow.as_deref(), false)
+        };
+        assert_eq!(layer(&[], None), "- Use the worktree tool.\n\n- Always said.");
+        assert_eq!(layer(&["worktree"], None), "- Always said.");
+        assert_eq!(layer(&[], Some(&["read"])), "- Always said.");
+    }
+
+    /// The composition asks only what the read step asked first, so it composes over the files the read step kept: the
+    /// prompt layers' folder is listed even when it is missing, and each layer read at the path the composition reads.
+    #[test]
+    fn the_read_step_asks_everything_the_base_rules_ask() {
+        for data in [Some("/data"), Some("/nowhere"), None] {
+            let read = layered();
+            read_base_rule_files(&read, Path::new("/plugin"), data.map(Path::new));
+            let read = read.asked.into_inner();
+            for (provider, model) in [("anthropic", "claude-opus-5-5"), ("openai", "gpt-5"), ("my-route", "acme-coder-7b")] {
+                let composed = layered();
+                base_rules(&composed, data, provider, model);
+                let unread: Vec<String> = composed.asked.into_inner().difference(&read).cloned().collect();
+                assert!(unread.is_empty(), "{data:?} {model}: the composition asked {unread:?}, which the read step did not");
+            }
+            assert_eq!(read.contains("entries /nowhere/prompts"), data == Some("/nowhere"));
+        }
     }
 }
