@@ -485,13 +485,14 @@ impl UpdateService {
         }
     }
 
-    /// Run once right after boot: one forced release check, remembered as the check
-    /// state without touching the phase. When `update.auto` is on, this is not a dev install and
-    /// a newer version was found, that version is staged in the background and announced once
-    /// the staging is complete ([`Self::stage_and_announce`]).
+    /// Check once at boot only if automatic updates are enabled. Check the setting
+    /// again before staging in case it changed while the request was in flight.
     pub fn start_boot_check(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
         let service = self.clone();
         mixdog_rt::spawn("update-boot-check", mixdog_rt::TaskClass::Work, async move {
+            if !(service.config.auto_update)() {
+                return;
+            }
             let checked = service.check_latest(&mixdog_rt::CancellationToken::new(), true).await;
             let version = checked.latest_version.clone().filter(|_| checked.update_available);
             service.state().check = Self::check_state(checked);

@@ -244,6 +244,25 @@ async fn the_packaged_desktop_core_never_stages_or_announces_an_update() {
     assert!(call(&plain, "config/getUpdateSettings", json!({}), None).await.unwrap().get("managedBy").is_none());
 }
 
+#[tokio::test]
+async fn the_boot_check_respects_the_stored_switch_without_blocking_manual_checks() {
+    let (url, hits) = registry(200, NEWER);
+    let installer = Installer::new(Ok(None));
+    let rig = rig(url, installer.clone(), "1.4.5").await;
+    let off = call(&rig, "config/setAutoUpdate", json!({ "enabled": false }), Some(1)).await.unwrap();
+    rig.service.start_boot_check().await.unwrap();
+    assert_eq!(hits.load(AtomicOrdering::SeqCst), 0);
+    assert_eq!(rig.service.settings(), off);
+    assert!(installer.staged.lock().unwrap().is_empty());
+
+    call(&rig, "update/checkForUpdate", json!({ "options": { "force": true } }), Some(2)).await.unwrap();
+    assert_eq!(hits.load(AtomicOrdering::SeqCst), 1);
+    call(&rig, "config/setAutoUpdate", json!({ "enabled": true }), Some(3)).await.unwrap();
+    rig.service.start_boot_check().await.unwrap();
+    assert_eq!(hits.load(AtomicOrdering::SeqCst), 2);
+    assert_eq!(*installer.staged.lock().unwrap(), ["9.9.9"]);
+}
+
 /// `startBootCheck()`: one forced check at boot fills the settings (`latestVersion`) that a
 /// read answers, and leaves the phase alone.
 #[tokio::test]
