@@ -1,0 +1,171 @@
+use indexmap::IndexMap;
+use mixdog_app_protocol::v2::approval::{ApprovalEnvelope, ToolApprovalKind};
+use mixdog_app_server_client::{Json, ReplyAddress, RequestId, ServerRequest};
+use mixdog_protocol::{ThreadActiveFlag, ThreadStatus, ThreadSummary};
+use serde::Deserialize;
+
+use crate::ChangeSet;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lane {
+    pub thread_id: String,
+    pub title: String,
+    pub status: Option<ThreadStatus>,
+    pub working: bool,
+    pub awaiting_approval: bool,
+    pub awaiting_question: bool,
+}
+
+impl From<ThreadSummary> for Lane {
+    fn from(s: ThreadSummary) -> Self {
+        let mut lane = Self { thread_id: s.id.0, title: s.title, status: None, working: false, awaiting_approval: false, awaiting_question: false };
+        if let Some(status) = s.status {
+            lane.set_status(status);
+        }
+        lane.working = s.working.unwrap_or(lane.working) || s.lead_working == Some(true) || s.agent_working == Some(true);
+        lane.awaiting_approval |= s.awaiting_approval == Some(true);
+        lane.awaiting_question |= s.awaiting_question == Some(true);
+        lane
+    }
+}
+
+impl Lane {
+    pub(crate) fn set_status(&mut self, status: ThreadStatus) {
+        let flags = match &status {
+            ThreadStatus::Active { active_flags } => active_flags.as_slice(),
+            _ => &[],
+        };
+        self.working = matches!(status, ThreadStatus::Active { .. });
+        self.awaiting_approval = flags.contains(&ThreadActiveFlag::WaitingOnApproval);
+        self.awaiting_question = flags.contains(&ThreadActiveFlag::WaitingOnUserInput);
+        self.status = Some(status);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    pub question: String,
+    pub header: Option<String>,
+    #[serde(default)]
+    pub options: Vec<Choice>,
+    #[serde(default)]
+    pub multi_select: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Choice {
+    pub label: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApprovalKind {
+    Tool { kind: ToolApprovalKind, tool: String },
+    Question(Vec<Question>),
+    Permissions { scopes: Vec<String> },
+    Browser { action: String },
+    Computer,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Approval {
+    pub id: RequestId,
+    pub envelope: ApprovalEnvelope,
+    pub kind: ApprovalKind,
+    pub reason: Option<String>,
+    pub target: Option<String>,
+    pub can_answer: bool,
+}
+
+impl Approval {
+    pub fn thread_id(&self) -> &str {
+        self.envelope.surface_thread_id.as_ref().unwrap_or(&self.envelope.thread_id).as_str()
+    }
+
+    fn parse(request: &ServerRequest, can_answer: bool) -> Option<Self> {
+        let (envelope, kind, body) = match request {
+            ServerRequest::ToolRequestApproval { params, .. } => {
+                (&params.envelope, ApprovalKind::Tool { kind: params.kind, tool: params.tool.clone() }, &params.request)
+            }
+            ServerRequest::ToolRequestUserInput { params, .. } => {
+                let questions = params
+                    .questions
+                    .iter()
+                    .map(|q| {
+                        Question::deserialize(q).unwrap_or_else(|_| Question {
+                            question: q.as_str().map(str::to_owned).unwrap_or_else(|| q.to_string()),
+                            header: None,
+                            options: vec![],
+                            multi_select: false,
+                        })
+                    })
+                    .collect();
+                (&params.envelope, ApprovalKind::Question(questions), &Json::Null)
+            }
+            ServerRequest::PermissionsRequestApproval { params, .. } => {
+                let scopes = params.scopes.iter().filter_map(|s| s.as_str().or_else(|| s["id"].as_str())).map(str::to_owned).collect();
+                (&params.envelope, ApprovalKind::Permissions { scopes }, &params.request)
+            }
+            ServerRequest::BrowserRequestApproval { params, .. } => {
+                (&params.envelope, ApprovalKind::Browser { action: params.action.clone() }, &params.request)
+            }
+            ServerRequest::ComputerRequestApproval { params, .. } => (&params.envelope, ApprovalKind::Computer, &params.request),
+            _ => return None,
+        };
+        let text = |key: &str| body[key].as_str().map(str::to_owned);
+        Some(Self {
+            id: request.id().clone(),
+            envelope: envelope.clone(),
+            kind,
+            reason: text("reason"),
+            target: text("target").or_else(|| body["args"]["command"].as_str().map(str::to_owned)),
+            can_answer,
+        })
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Pending(IndexMap<RequestId, (Approval, Option<ReplyAddress>)>);
+
+impl Pending {
+    pub fn list(&self) -> Vec<Approval> {
+        let mut list: Vec<_> = self.0.values().map(|(approval, _)| approval.clone()).collect();
+        list.sort_by_key(|a| a.envelope.order);
+        list
+    }
+
+    pub fn address(&self, id: &RequestId) -> Option<ReplyAddress> {
+        self.0.get(id)?.1.clone()
+    }
+
+    pub fn overlay(&self, mut lane: Lane) -> Lane {
+        for (a, _) in self.0.values().filter(|(a, _)| a.thread_id() == lane.thread_id) {
+            if matches!(a.kind, ApprovalKind::Question(_)) {
+                lane.awaiting_question = true;
+            } else {
+                lane.awaiting_approval = true;
+            }
+        }
+        lane
+    }
+
+    pub fn insert(&mut self, request: &ServerRequest, address: Option<ReplyAddress>) -> Option<ChangeSet> {
+        let approval = Approval::parse(request, address.is_some())?;
+        let mut change = ChangeSet::thread(approval.thread_id());
+        change.approvals_changed = true;
+        let entry = (approval, address);
+        if self.0.get(request.id()) == Some(&entry) {
+            return None;
+        }
+        self.0.insert(request.id().clone(), entry);
+        Some(change)
+    }
+
+    pub fn remove(&mut self, id: &RequestId) -> Option<ChangeSet> {
+        let (a, _) = self.0.shift_remove(id)?;
+        let mut change = ChangeSet::thread(a.thread_id());
+        change.approvals_changed = true;
+        Some(change)
+    }
+}

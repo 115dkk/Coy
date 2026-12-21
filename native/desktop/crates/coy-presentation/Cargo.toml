@@ -1,0 +1,19 @@
+[package]
+name = "coy-presentation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mixdog-app-server-client = { path = "../../../core/crates/mixdog-app-server-client" }
+mixdog-protocol = { path = "../../../core/crates/mixdog-protocol" }
+mixdog-app-protocol = { path = "../../../core/crates/mixdog-app-protocol" }
+mixdog-view-model = { path = "../../../core/crates/mixdog-view-model" }
+indexmap = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "sync"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "time"] }

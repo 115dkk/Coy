@@ -1,0 +1,290 @@
+use std::{sync::Arc, time::Duration};
+
+use coy_presentation::{ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, NullReducer, PresentationModel, Row};
+use mixdog_app_server_client::{
+    ClientError, ConnectOptions, Json, ProtocolClient, Target, connect,
+    engine::Client,
+    mock::{MockConn, MockNetwork},
+};
+use mixdog_protocol::TurnEndChangeState;
+use serde_json::json;
+use tokio::time::timeout;
+
+const WAIT: Duration = Duration::from_secs(5);
+
+fn options() -> Json {
+    serde_json::from_str(include_str!("../../../../../packages/protocol-client/conformance/options.json")).unwrap()
+}
+
+fn summary(title: &str) -> Json {
+    json!({"id":"t", "title":title,"preview":"", "updatedAt":1,"messageCount":0,"cwd":"/w","classification":{},"projectPath":null})
+}
+
+fn subscription() -> Json {
+    json!({"id":"s", "mode":"snapshot", "epoch":"e", "startSeq":1})
+}
+
+async fn next(conn: &MockConn) -> Json {
+    serde_json::from_str(&timeout(WAIT, conn.next_sent()).await.expect("outgoing frame")).unwrap()
+}
+
+async fn reply(conn: &MockConn, method: &str, result: Json) -> Json {
+    let call = next(conn).await;
+    assert_eq!(call["method"], method);
+    conn.server_send(&json!({"id":call["id"],"result":result}));
+    call["params"].clone()
+}
+
+async fn handshake(net: &MockNetwork) -> MockConn {
+    let conn = timeout(WAIT, net.accept()).await.unwrap();
+    let mut result = options()["initializeResult"].clone();
+    result["serverInstanceId"] = json!("core");
+    reply(&conn, "initialize", result).await;
+    assert_eq!(next(&conn).await["method"], "initialized");
+    conn
+}
+
+async fn connect_mock() -> (Arc<MockNetwork>, MockConn, Arc<Client>) {
+    let net = Arc::new(MockNetwork::default());
+    let mut opts = ConnectOptions::new(Target { id: "local".into() }, net.clone(), serde_json::from_value(options()["clientInfo"].clone()).unwrap());
+    opts.thread_reducer = Some(Arc::new(NullReducer));
+    let connecting = tokio::spawn(connect(opts));
+    let conn = handshake(&net).await;
+    (net, conn, Arc::new(connecting.await.unwrap().unwrap()))
+}
+
+struct Peer {
+    net: Arc<MockNetwork>,
+    conn: MockConn,
+    client: Arc<Client>,
+    model: Arc<PresentationModel>,
+    changes: ChangeReceiver,
+}
+
+impl Peer {
+    async fn open() -> Self {
+        let (net, conn, client) = connect_mock().await;
+        let (model, changes) = PresentationModel::new();
+        client.set_thread_observer(Some(model.clone()));
+        model.attach(client.clone());
+        reply(&conn, "app/subscribe", json!({"subscription":subscription()})).await;
+        reply(&conn, "thread/list", json!({"data":[]})).await;
+        let (opened, _) = tokio::join!(model.open("t"), reply(&conn, "thread/resume", json!({"thread":summary("Title"),"subscription":subscription()})));
+        opened.unwrap();
+        let mut peer = Self { net, conn, client, model, changes };
+        assert!(peer.change().await.lanes_changed);
+        peer
+    }
+
+    fn send(&self, id: &str, seq: u64, method: &str, params: Json) {
+        self.conn.server_send(&json!({"method":method, "feed":{"id":id,"epoch":"e","seq":seq}, "params":params}));
+    }
+
+    async fn change(&mut self) -> ChangeSet {
+        let change = timeout(WAIT, self.changes.recv()).await.expect("change").unwrap();
+        assert_eq!(change.thread_id.as_deref(), Some("t"));
+        change
+    }
+
+    async fn snapshot(&mut self, items: Json) -> ChangeSet {
+        self.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"items":items}));
+        let change = self.change().await;
+        assert!(change.reset);
+        assert_eq!(self.client.store().thread("t").unwrap().state, Json::Null);
+        change
+    }
+}
+
+fn agent(id: &str, text: &str) -> Json {
+    json!({"type":"agentMessage", "id":id, "text":text})
+}
+
+#[tokio::test]
+async fn snapshots_streaming_completion_and_history_reset_share_unchanged_rows() {
+    let mut peer = Peer::open().await;
+    let tool = json!({"type":"toolCall","id":"c","name":"bash","input":{"command":"ls"},"run":{"result":"[exit code: 0]\nx"}});
+    let first = peer.snapshot(json!([agent("z", "prior"), tool, agent("a", "he")])).await;
+    assert_eq!(first.inserted, ["z", "c", "a"]);
+    let rows = peer.model.rows("t");
+    assert_eq!(rows.iter().map(|row| row.id()).collect::<Vec<_>>(), ["z", "c", "a"]);
+    assert!(matches!(rows[1].as_ref(),Row::ToolCall { card, verdict:None, .. } if !card.label_text.is_empty() && !card.pending));
+    peer.send("t", 2, "item/agentMessage/delta", json!({"itemId":"a","delta":"llo"}));
+    let update = peer.change().await;
+    assert_eq!(update, ChangeSet { thread_id: Some("t".into()), updated: vec!["a".into()], ..Default::default() });
+    assert!(matches!(&*rows[2],Row::AgentMessage {text,..} if text=="he"));
+    assert!(matches!(&*peer.model.row("t","a").unwrap(),Row::AgentMessage {text,..} if text=="hello"));
+    for old in &rows[..2] {
+        assert!(Arc::ptr_eq(old, &peer.model.row("t", old.id()).unwrap()));
+    }
+    peer.send("t", 3, "item/completed", json!({"item":agent("a","authoritative")}));
+    assert_eq!(peer.change().await, update);
+    assert!(matches!(&*peer.model.row("t","a").unwrap(),Row::AgentMessage {text,..} if text=="authoritative"));
+    peer.send("t", 4, "thread/historyReset", json!({"fromItemId":"z"}));
+    assert_eq!(peer.change().await.removed, ["c", "a"]);
+    assert_eq!(peer.model.rows("t").len(), 1);
+    assert_eq!(peer.client.store().thread("t").unwrap().state, Json::Null);
+}
+
+#[tokio::test]
+async fn reasoning_parts_are_independent_and_close_removes_the_lane_and_rows() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([])).await;
+    peer.send("t", 2, "item/started", json!({"item":{"type":"reasoning","id":"r","summary":["one"]}}));
+    assert_eq!(peer.change().await.inserted, ["r"]);
+    peer.send("t", 3, "item/reasoning/textDelta", json!({"itemId":"r","delta":"body"}));
+    peer.send("t", 4, "item/reasoning/summaryTextDelta", json!({"itemId":"r","index":1,"delta":"two"}));
+    for _ in 0..2 {
+        assert_eq!(peer.change().await.updated, ["r"]);
+    }
+    assert!(matches!(&*peer.model.row("t","r").unwrap(),Row::Reasoning{content,summary,..} if content==&["body"] && summary==&["one","two"]));
+    let (closed, _) = tokio::join!(peer.model.close("t"), reply(&peer.conn, "thread/unsubscribe", json!({})));
+    closed.unwrap();
+    let change = peer.change().await;
+    assert!(change.lanes_changed && peer.model.lanes().is_empty());
+    assert_eq!(change.removed, ["r"]);
+    assert!(peer.changes.try_recv().is_none());
+}
+
+#[tokio::test]
+async fn restored_snapshot_replaces_instead_of_appending() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([agent("a", "old"), agent("b", "gone"), agent("c", "same")])).await;
+    peer.conn.server_close(1006, "lost");
+    peer.conn = handshake(&peer.net).await;
+    for _ in 0..3 {
+        let call = next(&peer.conn).await;
+        let result = match call["method"].as_str().unwrap() {
+            "app/subscribe" => json!({"subscription":subscription()}),
+            "thread/resume" => {
+                assert_eq!(call["params"]["resumeFrom"]["seq"], 1);
+                json!({"subscription":subscription(),"thread":summary("Title")})
+            }
+            "thread/list" => json!({"data":[]}),
+            other => panic!("unexpected {other}"),
+        };
+        peer.conn.server_send(&json!({"id":call["id"],"result":result}));
+    }
+    let reset = peer.snapshot(json!([agent("c", "same"), agent("a", "new"), agent("z", "last")])).await;
+    assert_eq!(reset.inserted, ["z"]);
+    assert_eq!(reset.updated, ["a"]);
+    assert_eq!(reset.removed, ["b"]);
+    assert_eq!(peer.model.rows("t").iter().map(|r| r.id()).collect::<Vec<_>>(), ["c", "a", "z"]);
+}
+
+fn approval() -> Json {
+    json!({"method":"item/tool/requestApproval","id":"req","params":{"threadId":"t","kind":"shell","tool":"bash","order":2,"requestedAt":1,"request":{"reason":"check"}}})
+}
+
+#[tokio::test]
+async fn answers_keep_the_original_address_and_only_resolution_removes_the_card() {
+    let mut peer = Peer::open().await;
+    peer.conn.server_send(&approval());
+    let change = peer.change().await;
+    assert!(change.approvals_changed && change.lanes_changed);
+    assert!(peer.model.lanes()[0].awaiting_approval);
+    let id = peer.model.approvals()[0].id.clone();
+    let decision = json!({"approved":false,"reason":"no"});
+    peer.model.answer(&id, serde_json::from_value(decision.clone()).unwrap()).await.unwrap();
+    assert_eq!(next(&peer.conn).await, json!({"id":"req","result":decision}));
+    assert_eq!(peer.model.approvals().len(), 1);
+    peer.conn.server_send(&json!({"method":"item/tool/requestUserInput","id":"ask","params":{"threadId":"child","surfaceThreadId":"t","order":1,"requestedAt":2,"questions":[{"question":"Which?"}]}}));
+    assert!(peer.change().await.approvals_changed);
+    assert!(matches!(&peer.model.approvals()[0].kind, ApprovalKind::Question(questions) if questions[0].question=="Which?"));
+    peer.conn.server_send(&json!({"method":"serverRequest/resolved","params":{"threadId":"t","requestId":"req","resolution":{"kind":"cancelled","at":3}}}));
+    assert!(peer.change().await.approvals_changed);
+    let lane = &peer.model.lanes()[0];
+    assert!(lane.awaiting_question && !lane.awaiting_approval);
+    assert!(matches!(peer.model.answer(&id, serde_json::from_value(decision).unwrap()).await, Err(ClientError::StaleAttachment)));
+}
+
+#[tokio::test]
+async fn held_requests_are_seeded_and_the_concrete_client_keeps_their_addresses() {
+    let (_net, conn, client) = connect_mock().await;
+    let mut events = client.events();
+    conn.server_send(&approval());
+    timeout(WAIT, events.recv()).await.unwrap().unwrap();
+    let (model, _changes) = PresentationModel::new();
+    model.attach_client(client.clone());
+    let pending = model.approvals();
+    assert!(pending[0].can_answer);
+    reply(&conn, "app/subscribe", json!({"subscription":subscription()})).await;
+    reply(&conn, "thread/list", json!({"data":[]})).await;
+    model.answer(&pending[0].id, serde_json::from_value(json!({"approved":true})).unwrap()).await.unwrap();
+    assert_eq!(next(&conn).await, json!({"id":"req","result":{"approved":true}}));
+}
+
+#[tokio::test]
+async fn open_lanes_follow_list_and_app_events() {
+    let mut peer = Peer::open().await;
+    let (listed, _) = tokio::join!(peer.model.refresh_lanes(), reply(&peer.conn, "thread/list", json!({"data":[summary("Listed")]})));
+    listed.unwrap();
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.lanes()[0].title, "Listed");
+    peer.send("app", 1, "thread/started", json!({"thread":summary("Started")}));
+    assert!(peer.change().await.lanes_changed);
+    let mut updated = summary("Running");
+    updated["status"] = json!({"type":"active","activeFlags":["waitingOnUserInput"]});
+    peer.send("app", 2, "thread/summary/updated", json!({"thread":updated}));
+    assert!(peer.change().await.lanes_changed);
+    let lane = &peer.model.lanes()[0];
+    assert!(lane.working && lane.awaiting_question && lane.title == "Running");
+    peer.send("app", 3, "thread/archived", json!({"threadId":"t"}));
+    assert!(peer.change().await.lanes_changed && peer.model.lanes().is_empty());
+}
+
+#[tokio::test]
+async fn overflow_still_wakes_the_reader_after_the_last_delta() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([agent("a", "")])).await;
+    for seq in 2..=201 {
+        peer.send("t", seq, "item/agentMessage/delta", json!({"itemId":"a","delta":"x"}));
+    }
+    timeout(WAIT, async {
+        while peer.client.store().thread("t").unwrap().feed.seq != 201 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let change = peer.change().await;
+    assert!(change.reset && change.updated.is_empty());
+    assert!(peer.changes.try_recv().is_none());
+    assert!(matches!(&*peer.model.row("t","a").unwrap(), Row::AgentMessage {text,..} if text.len()==200));
+}
+
+#[tokio::test]
+async fn turn_review_requests_a_summary_and_parses_renames() {
+    let peer = Peer::open().await;
+    let files = json!({"files":[{"path":"new","oldPath":"old","status":"R","additions":2,"deletions":1,"state":"reverted"}]});
+    let (result, params) =
+        tokio::join!(peer.model.diff("t", DiffScope::Turn { checkpoint_id: Some("cp".into()) }), reply(&peer.conn, "review/diff/get", files));
+    assert_eq!(params, json!({"scope":"turn","checkpointId":"cp","threadId":"t","summary":true}));
+    let file = &result.unwrap()[0];
+    assert_eq!(file.old_path.as_deref(), Some("old"));
+    assert_eq!(file.state, Some(TurnEndChangeState::Reverted));
+    assert!(!file.binary);
+}
+
+#[tokio::test]
+async fn a_slow_list_does_not_delay_requests_or_overwrite_a_newer_app_event() {
+    let (_net, conn, client) = connect_mock().await;
+    let (model, mut changes) = PresentationModel::new();
+    model.attach_client(client.clone());
+    // Open while the app subscription is in flight, so this lane is part of the initial listing.
+    let subscribe = next(&conn).await;
+    assert_eq!(subscribe["method"], "app/subscribe");
+    let (opened, _) = tokio::join!(model.open("t"), reply(&conn, "thread/resume", json!({"thread":summary("Title"),"subscription":subscription()})));
+    opened.unwrap();
+    assert!(changes.try_recv().unwrap().lanes_changed);
+    conn.server_send(&json!({"id":subscribe["id"],"result":{"subscription":subscription()}}));
+    let list = next(&conn).await;
+    assert_eq!(list["method"], "thread/list");
+    conn.server_send(&approval());
+    assert!(timeout(WAIT, changes.recv()).await.unwrap().unwrap().approvals_changed);
+    conn.server_send(&json!({"method":"thread/summary/updated","feed":{"id":"app","epoch":"e","seq":1},"params":{"thread":summary("Latest")}}));
+    assert!(timeout(WAIT, changes.recv()).await.unwrap().unwrap().lanes_changed);
+    conn.server_send(&json!({"id":list["id"],"result":{"data":[summary("Old")],"nextCursor":"page-2"}}));
+    assert_eq!(reply(&conn, "thread/list", json!({"data":[]})).await["cursor"], "page-2");
+    assert_eq!(model.lanes()[0].title, "Latest");
+    assert!(model.lanes()[0].awaiting_approval);
+}

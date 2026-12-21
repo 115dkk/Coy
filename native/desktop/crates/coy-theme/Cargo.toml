@@ -1,0 +1,11 @@
+[package]
+name = "coy-theme"
+description = "The desktop's theme builder without GPUI (ADR 0015, decision 7): Mixdog's theme file and contrast guard, and its token CSS evaluated to the final value of every interface token."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = "1"
+serde_json = "1"

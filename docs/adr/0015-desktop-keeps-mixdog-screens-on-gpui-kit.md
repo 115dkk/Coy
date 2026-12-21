@@ -32,3 +32,7 @@ ADR 0001 moves the desktop to GPUI 0.3 and GPUI Kit 1.0, so none of Mixdog's ren
 - Syntax highlighting needs the Kit's `tree-sitter` feature. The Kit editor is a simple editor (its source says about 50,000 lines), so Monaco-only features such as call hierarchy, the code graph and breadcrumbs are deferred.
 - The Kit textarea has no completion popup, so the `@` and `/` palette anchors itself to the caret through GPUI's input handler bounds.
 - CI has a desktop lane (format, Clippy and tests on Linux and Windows, and the desktop crate notice), and `release.yml` builds the spikes on both systems, runs each once in smoke mode and packs them with their licence notices.
+
+## Amended: the presentation model (2026-12-21)
+
+Decision 6 started the presentation model from `mixdog-session-view`. ADR 0017 builds it on the client library instead, through a thread observer, because session-view projects and clones one whole JSON value per frame.

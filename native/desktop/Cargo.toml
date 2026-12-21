@@ -28,3 +28,6 @@ strip = "symbols"
 [patch.crates-io]
 zed-xim-parser = { path = "vendor/zed-xim-parser" }
 gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
+# Match the core's collation and regular expression behaviour in the path dependencies.
+regress = { path = "../core/vendor/regress" }
+icu_collator = { path = "../core/vendor/icu_collator" }

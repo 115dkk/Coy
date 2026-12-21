@@ -154,9 +154,13 @@ jobs:
             if grep -Eq "$2" /tmp/changed; then echo "$1=true" >> "$GITHUB_OUTPUT"; else echo "$1=false" >> "$GITHUB_OUTPUT"; fi
           }
           flag computer "^(native/mixdog-computer/|scripts/computer-backend-smoke\.mjs$|src/runtime/computer-bridge/actions\.mjs$|${STANDALONE_NEXTEST_INPUTS})"
-          # The desktop workspace has its own toolchain pin and lockfile; the core's inputs do not reach it. Its job also checks
-          # the crate notice of the desktop programs, so the generator and that notice select it too.
-          flag desktop "^(native/desktop/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-desktop-NOTICE\.txt$|${WORKFLOW})"
+          # The desktop workspace has its own toolchain pin and lockfile, but it builds the core's client library and the crates
+          # under it by path (coy-presentation, ADR 0017), and its `cargo fmt --all` checks them: those crates, the core
+          # manifest they inherit from, the build support mixdog-rt's build script reads and the two vendored crates both
+          # workspaces patch select it. Its job also checks the crate notice of the desktop programs, so the generator and
+          # that notice select it too.
+          DESKTOP_CORE_CRATES='mixdog-(app-protocol|app-protocol-host|app-protocol-params|app-server-client|app-wire|brand|js|protocol|rt|termtext|tui-style|view-model|workspace-hack)'
+          flag desktop "^(native/desktop/|native/core/crates/${DESKTOP_CORE_CRATES}/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-desktop-NOTICE\.txt$|${WORKFLOW})"
           flag graph "^(native/mixdog-graph/|${ICON}|${STANDALONE_NEXTEST_INPUTS})"
           flag packages "$PACKAGES_RE"
           flag patch "$PATCH_RE"

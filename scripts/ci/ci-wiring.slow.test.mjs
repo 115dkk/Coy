@@ -504,7 +504,11 @@ test('CI path filters select consumers of shared inputs and both sides of a rena
   assert.deepEqual(selected(['scripts/computer-backend-smoke.mjs']), ['computer', 'runtime']);
   assert.deepEqual(selected(['src/runtime/computer-bridge/actions.mjs']), ['computer', 'runtime']);
   assert.deepEqual(selected(['packages/protocol-client/src/index.ts']), ['packages', 'runtime']);
-  assert.deepEqual(selected(['native/core/Cargo.toml']), ['runtime', 'rustfmt', 'spawn']);
+  // The core crates the desktop builds by path inherit from the core manifest, so it selects the desktop too.
+  assert.deepEqual(selected(['native/core/Cargo.toml']), ['desktop', 'runtime', 'rustfmt', 'spawn']);
+  // A core crate the desktop builds selects its lane; one it does not build leaves the lane alone.
+  assert.ok(selected(['native/core/crates/mixdog-app-server-client/src/engine.rs']).includes('desktop'));
+  assert.ok(!selected(['native/core/crates/mixdog-core/src/lib.rs']).includes('desktop'));
   const changedOut = [];
   const move = ['native/mixdog-graph/src/lib.rs', 'native/mixdog-patch/src/lib.rs'];
   assert.deepEqual(selected([], { renames: [move], changedOut }), ['graph', 'patch', 'runtime', 'rustfmt']);
@@ -813,6 +817,21 @@ test('ci.yml: `changes` resolves a partial selection against the whole build onc
   assert.equal(gate.jobs.changes.outputs.core_build_features, '${{ steps.align.outputs.features }}');
   // no job builds part of an archive or merges one
   for (const name of Object.keys(gate.jobs)) assert.doesNotMatch(name, /merge|half/, name);
+});
+
+test('ci.yml: DESKTOP_CORE_CRATES matches the core crates native/desktop builds by path', () => {
+  const pathsRun = stepsOf(gate.jobs.changes).find((step) => step.id === 'paths').run;
+  const match = /DESKTOP_CORE_CRATES='mixdog-\(([^)]+)\)'/.exec(pathsRun);
+  assert.ok(match, 'DESKTOP_CORE_CRATES pattern present in changes.paths');
+  const listed = match[1]
+    .split('|')
+    .map((suffix) => `mixdog-${suffix}`)
+    .sort();
+  // Every mixdog- package in the desktop's lockfile is a core crate it builds by path (none comes from a registry).
+  const lock = read('native/desktop/Cargo.lock');
+  const actual = [...lock.matchAll(/^name = "(mixdog-[^"]+)"$/gm)].map(([, name]) => name).sort();
+  assert.deepEqual(listed, actual);
+  assert.match(pathsRun, /flag desktop "\^\(native\/desktop\/\|native\/core\/crates\/\$\{DESKTOP_CORE_CRATES\}\//);
 });
 
 test('ci.yml: SPAWN_CORE_CRATES matches native/mixdog-spawn core path-dependency closure', () => {

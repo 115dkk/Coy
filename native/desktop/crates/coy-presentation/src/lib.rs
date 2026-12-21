@@ -1,0 +1,337 @@
+//! Typed desktop state over the client's ordered feeds (ADR 0017).
+//!
+//! Use `NullReducer` in the connection options. Keep the client alive, call `attach_client` on its Tokio runtime,
+//! then `open` the threads of interest. A foreground reader can await `ChangeReceiver::recv` on any executor.
+
+mod changes;
+mod diff;
+mod rows;
+mod sessions;
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, OnceLock, Weak},
+};
+
+use indexmap::IndexMap;
+use mixdog_app_protocol::v2::thread::ThreadListResponse;
+use mixdog_app_server_client::{
+    ClientError, ClientEvent, ConnectionStatus, FeedStamp, Json, ProtocolClient, ProtocolClientExt, ReplyAddress, RequestId, ResumeWindow, RpcNotification,
+    ServerRequest, ServerRequestAnswer, ThreadId, ThreadObserver, ThreadReducer, engine::Client,
+};
+use mixdog_protocol::{ThreadStatus, ThreadSummary, ToolApprovalDecision};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::sync::broadcast::error::RecvError;
+
+pub use changes::{ChangeReceiver, ChangeSet};
+pub use diff::{DiffFile, DiffScope};
+use rows::Transcript;
+pub use rows::{AutoVerdict, Row, RowMeta, ToolCard};
+use sessions::Pending;
+pub use sessions::{Approval, ApprovalKind, Choice, Lane, Question};
+
+/// The observer owns the rows; the client need only remember each feed's position.
+pub struct NullReducer;
+
+impl ThreadReducer for NullReducer {
+    fn initial(&self, _: &Json) -> Json {
+        Json::Null
+    }
+    fn apply(&self, _: &Json, _: &RpcNotification) -> Json {
+        Json::Null
+    }
+}
+
+#[derive(Default)]
+struct State {
+    threads: HashMap<String, Transcript>,
+    lanes: IndexMap<String, Lane>,
+    pending: Pending,
+}
+
+/// The client owns its observer, so its observer must not own the client. Never call the client under `state`:
+/// folds take the client's lock first and then `state`.
+pub struct PresentationModel {
+    state: Mutex<State>,
+    changes: changes::Changes,
+    client: OnceLock<Weak<dyn ProtocolClient>>,
+}
+
+impl PresentationModel {
+    pub fn new() -> (Arc<Self>, ChangeReceiver) {
+        let (changes, receiver) = changes::channel();
+        (Arc::new(Self { state: Mutex::default(), changes, client: OnceLock::new() }), receiver)
+    }
+
+    pub fn rows(&self, thread_id: &str) -> Vec<Arc<Row>> {
+        self.state.lock().unwrap().threads.get(thread_id).map(|t| t.0.values().cloned().collect()).unwrap_or_default()
+    }
+
+    pub fn row(&self, thread_id: &str, item_id: &str) -> Option<Arc<Row>> {
+        self.state.lock().unwrap().threads.get(thread_id)?.0.get(item_id).cloned()
+    }
+
+    pub fn lanes(&self) -> Vec<Lane> {
+        let state = self.state.lock().unwrap();
+        state.lanes.values().cloned().map(|lane| state.pending.overlay(lane)).collect()
+    }
+
+    pub fn approvals(&self) -> Vec<Approval> {
+        self.state.lock().unwrap().pending.list()
+    }
+
+    fn client(&self) -> Result<Arc<dyn ProtocolClient>, ClientError> {
+        self.client.get().and_then(Weak::upgrade).ok_or(ClientError::ClientClosed)
+    }
+
+    /// Install the observer and attach. Prefer this for the concrete client: `pending_replies` also provides
+    /// the original socket addresses for requests received before attachment or during an event overrun.
+    pub fn attach_client(self: &Arc<Self>, client: Arc<Client>) {
+        client.set_thread_observer(Some(self.clone()));
+        let concrete = Arc::downgrade(&client);
+        self.start(client, Some(concrete));
+    }
+
+    /// Call once on the client's runtime, after installing the observer. Keep a strong client handle.
+    /// A trait object lists held requests without their reply addresses. Those are read-only until redelivered.
+    pub fn attach(self: &Arc<Self>, client: Arc<dyn ProtocolClient>) {
+        self.start(client, None);
+    }
+
+    fn start(self: &Arc<Self>, client: Arc<dyn ProtocolClient>, concrete: Option<Weak<Client>>) {
+        assert!(self.client.set(Arc::downgrade(&client)).is_ok(), "already attached");
+        let mut events = client.events();
+        self.sync_pending(&*client, concrete.as_ref());
+        let model = Arc::downgrade(self);
+        // The list may have many pages. Never hold up a prompt or a resolution while waiting on it.
+        let mut listing = self.refresh_in_background(true);
+        tokio::spawn(async move {
+            loop {
+                let event = events.recv().await;
+                let Some(model) = model.upgrade() else { break };
+                match event {
+                    Ok(ClientEvent::ServerRequest(request, address)) => model.request(&request, Some(address)),
+                    Ok(ClientEvent::ServerRequestResolved(params)) => model.resolve(&params.request_id),
+                    Ok(ClientEvent::Notification(n)) => model.app_event(&n),
+                    Ok(ClientEvent::Status(ConnectionStatus::Ready { .. })) | Err(RecvError::Lagged(_)) => {
+                        let Ok(client) = model.client() else { break };
+                        model.sync_pending(&*client, concrete.as_ref());
+                        listing.abort();
+                        listing = model.refresh_in_background(false);
+                    }
+                    Ok(ClientEvent::SubscriptionLost { thread_id, .. }) if thread_id == mixdog_app_server_client::APP_FEED_ID => {
+                        listing.abort();
+                        listing = model.refresh_in_background(true);
+                    }
+                    Ok(ClientEvent::Status(ConnectionStatus::Reconnecting { .. })) => model.clear_pending(),
+                    Ok(ClientEvent::Status(ConnectionStatus::Closed { .. })) | Err(RecvError::Closed) => {
+                        model.clear_pending();
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            listing.abort();
+        });
+    }
+
+    fn refresh_in_background(self: &Arc<Self>, subscribe: bool) -> tokio::task::JoinHandle<()> {
+        let model = self.clone();
+        tokio::spawn(async move {
+            if subscribe && let Ok(client) = model.client() {
+                let _ = client.subscribe_app().await;
+            }
+            let _ = model.refresh_lanes().await;
+        })
+    }
+
+    fn sync_pending(&self, client: &dyn ProtocolClient, concrete: Option<&Weak<Client>>) {
+        self.clear_pending();
+        if let Some(client) = concrete.and_then(Weak::upgrade) {
+            for (request, address) in client.pending_replies() {
+                self.request(&request, Some(address));
+            }
+        } else {
+            for request in client.pending_server_requests() {
+                self.request(&request, None);
+            }
+        }
+    }
+
+    fn clear_pending(&self) {
+        for a in self.approvals() {
+            self.resolve(&a.id);
+        }
+    }
+
+    fn request(&self, request: &ServerRequest, address: Option<ReplyAddress>) {
+        let mut state = self.state.lock().unwrap();
+        if let Some(mut change) = state.pending.insert(request, address) {
+            change.lanes_changed = state.lanes.contains_key(change.thread_id.as_deref().unwrap());
+            self.changes.send(change);
+        }
+    }
+
+    fn resolve(&self, id: &RequestId) {
+        let mut state = self.state.lock().unwrap();
+        if let Some(mut change) = state.pending.remove(id) {
+            change.lanes_changed = state.lanes.contains_key(change.thread_id.as_deref().unwrap());
+            self.changes.send(change);
+        }
+    }
+
+    /// A sent answer stays pending until the core resolves the request for every client.
+    pub async fn answer(&self, approval_id: &RequestId, decision: ToolApprovalDecision) -> Result<(), ClientError> {
+        let address = self.state.lock().unwrap().pending.address(approval_id).ok_or(ClientError::StaleAttachment)?;
+        self.client()?.respond(address, ServerRequestAnswer::Result(json!(decision))).await
+    }
+
+    pub async fn open(&self, thread_id: &str) -> Result<(), ClientError> {
+        let response = self.client()?.resume_thread(&ThreadId::from(thread_id), ResumeWindow::LastItems { last_items: 512 }).await?;
+        let mut state = self.state.lock().unwrap();
+        // The fold task can have already received the snapshot before this caller wakes up.
+        if !state.lanes.contains_key(thread_id) {
+            state.lanes.insert(thread_id.into(), response.thread.into());
+            self.lane_changed(thread_id);
+        }
+        Ok(())
+    }
+
+    pub async fn close(&self, thread_id: &str) -> Result<(), ClientError> {
+        self.client()?.unsubscribe_thread(&ThreadId::from(thread_id)).await
+    }
+
+    fn lane_changed(&self, id: &str) {
+        self.changes.send(ChangeSet { lanes_changed: true, ..ChangeSet::thread(id) });
+    }
+
+    /// Refresh open lanes, never open every thread in the user's history. Newer feed messages win over a slow list.
+    pub async fn refresh_lanes(&self) -> Result<(), ClientError> {
+        let client = self.client()?;
+        let before = self.state.lock().unwrap().lanes.clone();
+        let mut params = json!({});
+        loop {
+            let page: ThreadListResponse = client.call_typed("thread/list", &params, Default::default()).await?;
+            for summary in page.data {
+                let id = summary.id.as_str();
+                if let Some(previous) = before.get(id) {
+                    self.update_summary(summary, Some(previous));
+                }
+            }
+            let Some(cursor) = page.next_cursor.filter(|c| !c.is_empty()) else { return Ok(()) };
+            if params["cursor"] == cursor {
+                return Err(ClientError::ProtocolViolation("repeated thread/list cursor".into()));
+            }
+            params["cursor"] = cursor.into();
+        }
+    }
+
+    fn update_summary(&self, summary: ThreadSummary, previous: Option<&Lane>) {
+        let mut state = self.state.lock().unwrap();
+        let id = summary.id.as_str();
+        let Some(lane) = state.lanes.get_mut(id) else { return };
+        if previous.is_some_and(|old| old != lane) {
+            return;
+        }
+        if summary.archived == Some(true) {
+            drop(state);
+            self.retire(id);
+        } else {
+            let next = Lane::from(summary);
+            if *lane != next {
+                *lane = next;
+                self.lane_changed(&lane.thread_id);
+            }
+        }
+    }
+
+    // A removed lane must not reappear from a reconnect's restored snapshot.
+    fn retire(&self, id: &str) {
+        if !self.state.lock().unwrap().lanes.contains_key(id) {
+            return;
+        }
+        self.dropped(id);
+        if let Ok(client) = self.client() {
+            let thread = ThreadId::from(id);
+            tokio::spawn(async move {
+                let _ = client.unsubscribe_thread(&thread).await;
+            });
+        }
+    }
+
+    fn app_event(&self, n: &RpcNotification) {
+        let Some(p) = &n.params else { return };
+        match n.method.as_str() {
+            "thread/started" | "thread/summary/updated" => {
+                if let Ok(summary) = ThreadSummary::deserialize(&p["thread"]) {
+                    self.update_summary(summary, None);
+                }
+            }
+            "thread/deleted" | "thread/archived" | "thread/unlisted" => {
+                if let Some(id) = p["threadId"].as_str() {
+                    self.retire(id);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl ThreadObserver for PresentationModel {
+    fn snapshot(&self, thread_id: &str, _: &FeedStamp, params: &Json) {
+        let mut state = self.state.lock().unwrap();
+        let mut change = ChangeSet::thread(thread_id);
+        state.threads.entry(thread_id.into()).or_default().snapshot(params, &mut change);
+        if let Ok(summary) = ThreadSummary::deserialize(&params["thread"]) {
+            let lane = Lane::from(summary);
+            change.lanes_changed = state.lanes.get(thread_id) != Some(&lane);
+            state.lanes.insert(thread_id.into(), lane);
+        }
+        self.changes.send(change);
+    }
+
+    fn notification(&self, thread_id: &str, _: &FeedStamp, notification: &RpcNotification) {
+        let Some(p) = &notification.params else { return };
+        let mut state = self.state.lock().unwrap();
+        let Some(thread) = state.threads.get_mut(thread_id) else { return };
+        let mut change = ChangeSet::thread(thread_id);
+        let method = notification.method.as_str();
+        thread.apply(method, p, &mut change);
+        if let Some(lane) = state.lanes.get_mut(thread_id) {
+            match method {
+                "thread/status/changed" => {
+                    if let Ok(status) = ThreadStatus::deserialize(&p["status"]) {
+                        let previous = lane.clone();
+                        lane.set_status(status);
+                        change.lanes_changed = previous != *lane;
+                    }
+                }
+                "thread/name/updated" => {
+                    if let Some(title) = p["title"].as_str()
+                        && title != lane.title
+                    {
+                        lane.title = title.into();
+                        change.lanes_changed = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if change.lanes_changed || !change.inserted.is_empty() || !change.updated.is_empty() || !change.removed.is_empty() {
+            self.changes.send(change);
+        }
+    }
+
+    fn dropped(&self, thread_id: &str) {
+        let mut state = self.state.lock().unwrap();
+        let mut change = ChangeSet::thread(thread_id);
+        change.lanes_changed = state.lanes.shift_remove(thread_id).is_some();
+        if let Some(thread) = state.threads.remove(thread_id) {
+            change.removed.extend(thread.0.into_keys());
+        }
+        if change.lanes_changed || !change.removed.is_empty() {
+            self.changes.send(change);
+        }
+    }
+}

@@ -1,0 +1,97 @@
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
+use crate::Locale;
+
+pub(crate) type Catalog = HashMap<String, String>;
+
+pub(crate) fn catalog(locale: Locale) -> &'static Catalog {
+    // Each expansion has its own static. A switch back to a previous language reuses it.
+    macro_rules! translated {
+        ($tag:literal) => {{
+            static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
+                serde_json::from_str(include_str!(concat!("../../../assets/i18n/locales/", $tag, ".json"))).expect(concat!("invalid catalog: ", $tag))
+            });
+            &CATALOG
+        }};
+    }
+    match locale {
+        Locale::En => &ENGLISH,
+        Locale::Ko => translated!("ko"),
+        Locale::Ja => translated!("ja"),
+        Locale::ZhCn => translated!("zh-CN"),
+        Locale::ZhTw => translated!("zh-TW"),
+        Locale::Es => translated!("es"),
+        Locale::Fr => translated!("fr"),
+        Locale::De => translated!("de"),
+        Locale::It => translated!("it"),
+        Locale::PtBr => translated!("pt-BR"),
+        Locale::Ru => translated!("ru"),
+        Locale::Vi => translated!("vi"),
+    }
+}
+
+// Only keys registered in reference/i18n.ts lose their context. A colon in
+// ordinary interface copy (e.g. "Error: {{message}}") is part of the text.
+const CONTEXT_KEYS: &[&str] = &[
+    "Goal state: In progress",
+    "State: Open",
+    "Island: {{count}} agents",
+    "Island: {{count}} shells",
+    "Island: {{count}} files",
+    "Island: View changes",
+    "Git remote: Fetch",
+    "Git remote: Fetch {{name}}",
+    "Profile: Title",
+    "Always allowed: Ask again",
+    "Approval: Deny",
+    "Imported: Starred",
+    "Setup: {{current}} of {{total}}",
+    "Effort: None",
+    "Effort: Minimal",
+    "Effort: Low",
+    "Effort: Medium",
+    "Effort: High",
+    "Effort: XHigh",
+    "Effort: Max",
+    "Island: Running",
+    "Island: Exited",
+    "Island: Close all",
+    "Island: Git actions",
+    "Island: {{cost}} est. cost",
+    "Turn changes: {{count}} files changed",
+    "Preview badge: New",
+    "Session send: Sent to {{name}}",
+    "Action: Undo",
+    "Model rule: Lead",
+    "Model rule: Fallback",
+    "Model rule: Language unknown",
+    "Model rule: No match",
+    "Model rule: Not configured",
+    "Model rule: Provider",
+    "Model rule: Response language",
+    "Model rule: Applies to",
+];
+
+pub(crate) static ENGLISH: LazyLock<Catalog> = LazyLock::new(|| {
+    let mut english = Catalog::new();
+    for &key in CONTEXT_KEYS {
+        let (_, label) = key.split_once(": ").unwrap();
+        english.insert(key.into(), label.into());
+    }
+    english.insert("Island: Exited {{code}}".into(), "Exited · code {{code}}".into());
+    english.insert("Island: Failed {{code}}".into(), "Failed · exit code {{code}}".into());
+    english.insert(
+        "The app on the server restarts, and {{count}} running sessions stop._one".into(),
+        "The app on the server restarts, and {{count}} running session stops.".into(),
+    );
+
+    let plurals: Catalog = serde_json::from_str(include_str!("../../../assets/i18n/ui-plurals.json")).expect("invalid English plural sources");
+    for (key, singular) in plurals {
+        english.insert(format!("{key}_one"), singular);
+        let plural = english.get(&key).unwrap_or(&key).clone();
+        english.insert(format!("{key}_other"), plural);
+        // Unsuffixed English keys already fall back to themselves.
+    }
+    english
+});
