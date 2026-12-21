@@ -24,12 +24,15 @@ fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) {
 }
 
 /// Every entry of `root` with its modification time, type, length and content hash, one line each, so a failing comparison
-/// names the entries that changed.
+/// names the entries that changed. The metadata is the file's own (`symlink_metadata`): on Windows walkdir's
+/// `DirEntry::metadata` is what the directory listing reported, the copy NTFS keeps in the parent's index, which it brings up
+/// to date lazily (after the last handle of a file just written closes, a scanner's included), so two listings of an
+/// untouched tree could differ.
 fn listing(root: &Path) -> Vec<String> {
     let mut lines = Vec::new();
     for item in WalkDir::new(root).sort_by_file_name() {
         let entry = item.unwrap();
-        let meta = entry.metadata().unwrap();
+        let meta = fs::symlink_metadata(entry.path()).unwrap();
         let mut line = format!("{:?} {:?} {:?} {}", entry.path(), meta.modified().unwrap(), meta.file_type(), meta.len());
         if meta.is_file() {
             line.push_str(&format!(" sha256:{:x}", Sha256::digest(fs::read(entry.path()).unwrap())));
