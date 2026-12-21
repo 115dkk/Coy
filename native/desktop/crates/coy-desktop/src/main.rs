@@ -1,4 +1,6 @@
 //! `coy-desktop`: one window titled "Coy" over the local core, which it finds or starts.
+// A release build on Windows is a window program: started from Explorer it opens no console window beside the app.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use coy_desktop::assets::CoyAssets;
 use coy_desktop::shell::Shell;

@@ -1,7 +1,8 @@
 //! `coy-desktop --smoke`: the pre-release check of a packed desktop. The window opens and the start path runs as it always
 //! does (find or start the core, connect, attach); the program ends with status 0 once the link is ready, which means the
 //! core accepted this desktop's `initialize` and with it its version, and with status 1 when the link ends first or no
-//! answer comes within [`LIMIT`]. Every line goes to stderr, for the release job's log.
+//! answer comes within [`LIMIT`]. The verdict goes to stderr, and to the file `COY_DESKTOP_SMOKE_REPORT` names when it is
+//! set: a release build on Windows has no console of its own, so the check reads the file.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -20,9 +21,18 @@ pub fn start() {
     }
     std::thread::spawn(|| {
         std::thread::sleep(LIMIT);
-        eprintln!("coy-desktop --smoke: no ready link within {} s", LIMIT.as_secs());
-        std::process::exit(1);
+        finish(1, &format!("no ready link within {} s", LIMIT.as_secs()));
     });
+}
+
+/// Says the verdict and ends the process with `code`.
+fn finish(code: i32, why: &str) -> ! {
+    let line = format!("coy-desktop --smoke: {why}");
+    eprintln!("{line}");
+    if let Some(report) = std::env::var_os("COY_DESKTOP_SMOKE_REPORT") {
+        let _ = std::fs::write(report, format!("{line}\n"));
+    }
+    std::process::exit(code);
 }
 
 /// Whether this process is a smoke run.
@@ -54,14 +64,8 @@ pub fn observe(status: &LinkStatus) {
     }
     match verdict(status) {
         Verdict::Wait => {}
-        Verdict::Pass(why) => {
-            eprintln!("coy-desktop --smoke: {why}");
-            std::process::exit(0);
-        }
-        Verdict::Fail(why) => {
-            eprintln!("coy-desktop --smoke: {why}");
-            std::process::exit(1);
-        }
+        Verdict::Pass(why) => finish(0, &why),
+        Verdict::Fail(why) => finish(1, &why),
     }
 }
 

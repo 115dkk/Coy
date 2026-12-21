@@ -29,7 +29,13 @@ const LIMIT_MS = 180_000;
 
 /** Runs the desktop's smoke check; resolves with its exit status and what it wrote. */
 async function smoke(paths) {
-  const env = isolatedEnv(paths, { COY_DAEMON_SKIP_MEMORY: '1', COY_DESKTOP_LOG: 'info' });
+  // The verdict also goes to a file: a release build on Windows is a window program and may have no stderr to read.
+  const report = join(paths.root, 'smoke-report.txt');
+  const env = isolatedEnv(paths, {
+    COY_DAEMON_SKIP_MEMORY: '1',
+    COY_DESKTOP_LOG: 'info',
+    COY_DESKTOP_SMOKE_REPORT: report,
+  });
   const [command, args] =
     process.platform === 'linux'
       ? ['xvfb-run', ['-a', '-s', '-screen 0 1920x1080x24', desktop, '--smoke']]
@@ -51,6 +57,7 @@ async function smoke(paths) {
     await exited.catch(() => {});
     return { code: null, said };
   }
+  if (existsSync(report)) said += readFileSync(report, 'utf8');
   return { code: outcome[0], said };
 }
 
