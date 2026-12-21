@@ -17,7 +17,8 @@ const ignored = exclude.map(({ glob }) => {
   return new RegExp(`^${pattern}$`);
 });
 const rules = literals.map(({ pattern, to }) => [new RegExp(pattern, 'g'), to]);
-const names = /(?<![A-Za-z0-9_])MIXDOG_[A-Za-z0-9_]*(?![A-Za-z0-9_])/g;
+// A name also starts right after an escaped newline, return or tab (`\n`, as in JSON strings and string literals).
+const names = /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))MIXDOG_[A-Za-z0-9_]*(?![A-Za-z0-9_])/g;
 const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 << 20 });
 for (const file of files.split('\0')) {
   if (!file || ignored.some((rule) => rule.test(file))) continue;

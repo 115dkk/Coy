@@ -4485,6 +4485,13 @@
         "native/core/crates/mixdog-services/src/tidy/runners/psscriptanalyzer.rs:125"
       ]
     },
+    "MIXDOG_TOKEN": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-connections/src/ops_tests.rs:506"
+      ]
+    },
     "MIXDOG_TOKEN_CALIBRATION_ANTHROPIC": {
       "class": "setting",
       "to": "COY_TOKEN_CALIBRATION_ANTHROPIC",
@@ -5042,17 +5049,17 @@
   "literals": [
     {
       "id": "data-folder",
-      "pattern": "(?<![A-Za-z0-9_])\\.mixdog(?![A-Za-z0-9_]|\\.invalid|-(?:edit|preview|contact|source|html|compare|theme)|\\.json)",
+      "pattern": "(?:(?<![A-Za-z0-9_])|(?<=\\\\[nrt]))\\.mixdog(?![A-Za-z0-9_]|\\.invalid|-(?:edit|preview|contact|source|html|compare|theme)|\\.json)",
       "to": ".coy"
     },
     {
       "id": "daemon-program",
-      "pattern": "(?<![A-Za-z0-9_-])mixdogd(?![A-Za-z0-9_-])",
+      "pattern": "(?:(?<![A-Za-z0-9_-])|(?<=\\\\[nrt]))mixdogd(?![A-Za-z0-9_-])",
       "to": "coyd"
     },
     {
       "id": "daemon-override",
-      "pattern": "\\bMIXDOGD_BIN\\b",
+      "pattern": "(?:\\b|(?<=\\\\[nrt]))MIXDOGD_BIN\\b",
       "to": "COY_DAEMON_BIN"
     },
     {

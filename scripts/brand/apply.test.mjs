@@ -49,3 +49,14 @@ test('tracked whole names only, with exemptions, binary safety and idempotent wr
     assert.equal(run('--check').status, 0);
   }
 });
+
+test('a name right after an escaped newline, as in JSON strings, is still a name', (t) => {
+  const text = '{"log": "started\\nMIXDOG_GRAPH_BIN=1\\n.mixdog/x\\tmixdogd"}\n';
+  const { run, read } = fixture(t, { 'fixture.json': text });
+  const result = run('--check');
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, 'fixture.json:1: MIXDOG_GRAPH_BIN\nfixture.json:1: .mixdog\nfixture.json:1: mixdogd\n');
+  assert.equal(run('--write').status, 0);
+  assert.equal(read('fixture.json'), '{"log": "started\\nCOY_GRAPH_BIN=1\\n.coy/x\\tcoyd"}\n');
+  assert.equal(run('--check').status, 0);
+});
