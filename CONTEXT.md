@@ -136,5 +136,9 @@ The one module that holds every user-visible name: product name, binary names, d
 The first-run copy of a Mixdog data folder into Coy's; it never moves or modifies Mixdog's files. It copies only from a quiet Mixdog into an empty Coy folder, carries API keys but not sign-ins, and is the command `coyd import-mixdog` (ADR 0016).
 _Avoid_: migration (that word means the core's on-disk format upgrades)
 
+**Shipped tree**:
+The files under `src/` the core reads at run time (rules, output styles, agents, built-in skills, workflows and the like). `coyd` embeds them and unpacks them once per build into its data folder, so it starts without a separate package or a JavaScript runtime (ADR 0018).
+_Avoid_: package root (that is where a JavaScript runtime's manifest points), plugin root
+
 **Upstream**:
 `tribgames/mixdog`, the project Coy started from; fixes are cherry-picked from it through the rename mapping.
