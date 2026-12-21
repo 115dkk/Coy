@@ -1,0 +1,4 @@
+es: Up to {{count}} pins per message. Send or remove some first._many
+es: {{count}} errors_many
+it: Up to {{count}} pins per message. Send or remove some first._many
+it: {{count}} errors_many
