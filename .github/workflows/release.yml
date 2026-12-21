@@ -32,7 +32,6 @@ on:
       - scripts/npm-platforms.mjs
       - scripts/set-core-version.mjs
       - scripts/check-release-version.mjs
-      - bin/runtime.mjs
       - scripts/core-layout.mjs
       - scripts/remote-js-roots.mjs
       - native/desktop/**

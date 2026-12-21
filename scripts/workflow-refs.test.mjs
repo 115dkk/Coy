@@ -12,7 +12,6 @@ const scriptsOf = (dir) => Object.keys(JSON.parse(read(`${dir}package.json`)).sc
 const NPM_SCRIPTS = {
   '': scriptsOf(''),
   'packages/protocol-client': scriptsOf('packages/protocol-client/'),
-  'apps/mixdogd-npm': scriptsOf('apps/mixdogd-npm/'),
 };
 
 function workflowFiles() {
