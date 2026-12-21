@@ -40,6 +40,10 @@ fn install_log() {
 
 fn main() {
     install_log();
+    // `--smoke`: the release job's check of a packed desktop (smoke.rs).
+    if std::env::args_os().skip(1).any(|arg| arg == "--smoke") {
+        coy_desktop::smoke::start();
+    }
     mixdog_rt::set_app_version(release_version());
     let locale = strings::system_locale();
     gpui_kit::application().with_assets(CoyAssets).run(move |cx: &mut App| {
