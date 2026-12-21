@@ -30,6 +30,10 @@ for (const key of ['HOME', 'TMPDIR', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CAC
 }
 env.USERPROFILE = env.HOME;
 const options = { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] };
+// Coy runs in a project inside the home folder, as most projects are: walking up from it for a project's folder reaches the
+// home folder, where `.mixdog` is Mixdog's data folder and must not be read as a project's.
+const project = join(env.HOME, 'work', 'proj');
+mkdirSync(project, { recursive: true });
 const log = join(root, 'trace');
 // Each daemon requires a runtime manifest beside its executable, so the programs are staged in a folder of their own:
 // hard links where the file system allows them, copies elsewhere.
@@ -97,7 +101,7 @@ try {
   assert(live(upstream.pid, old));
   const ports = [upstream.core.rpc.port, upstream.core.control.port, upstream.endpoints.session.port];
   assert(ports.every((port) => Number.isInteger(port) && port > 0));
-  tracer = spawn('strace', ['-f', '-s', '4096', '-e', 'trace=%file,%network,%process', '-o', log, cli, '--plain', '--provider', 'openai', '--model', 'local-placeholder'], options);
+  tracer = spawn('strace', ['-f', '-s', '4096', '-e', 'trace=%file,%network,%process', '-o', log, cli, '--plain', '--provider', 'openai', '--model', 'local-placeholder'], { ...options, cwd: project });
   ended = once(tracer, 'close');
   tracer.stdout.on('data', (s) => { output += s; });
   tracer.stderr.on('data', (s) => { error += s; });
