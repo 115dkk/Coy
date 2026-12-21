@@ -41,10 +41,13 @@ updates:
         update-types:
           - version-update:semver-major
 
+  # Each directory is a workspace root with its own Cargo.lock. A member crate
+  # (native/core/crates/*) is updated through its root: listed on its own it has
+  # no lockfile, and Dependabot stops the whole cargo run there ("No Cargo.toml!").
+  # scripts/ci/dependabot-config.test.mjs holds the list to that.
   - package-ecosystem: cargo
     directories:
       - /native/core
-      - /native/core/crates/mixdog-spawn
       - /native/core/vendor/fancy-regex-differential
       - /native/mixdog-computer
       - /native/mixdog-graph
