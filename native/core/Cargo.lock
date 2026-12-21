@@ -4794,6 +4794,7 @@ dependencies = [
  "mixdog-graph-host",
  "mixdog-image-egress",
  "mixdog-imaging",
+ "mixdog-import",
  "mixdog-js",
  "mixdog-launch",
  "mixdog-mcp",
@@ -6155,6 +6156,32 @@ dependencies = [
  "windows",
  "zune-core 0.5.1",
  "zune-jpeg 0.5.12",
+]
+
+[[package]]
+name = "mixdog-import"
+version = "1.5.8"
+dependencies = [
+ "anyhow",
+ "libc",
+ "mixdog-ai",
+ "mixdog-brand",
+ "mixdog-core-api",
+ "mixdog-core-config",
+ "mixdog-daemon-lifecycle",
+ "mixdog-ledger",
+ "mixdog-rt",
+ "mixdog-services",
+ "mixdog-store",
+ "mixdog-workspace-hack",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "url",
+ "walkdir",
 ]
 
 [[package]]
@@ -7559,6 +7586,7 @@ dependencies = [
  "regex-syntax",
  "regress",
  "reqwest",
+ "rusqlite",
  "rustix",
  "rustls",
  "scopeguard",

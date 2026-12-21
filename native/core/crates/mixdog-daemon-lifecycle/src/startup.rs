@@ -118,6 +118,8 @@ pub async fn start(
     let cancel = CancellationToken::new();
     let data_dir = startup.data_dir.clone();
     let ownership = Arc::new(on_lane(lanes.maintenance, &cancel, move |_| ownership::acquire(&data_dir)).await??);
+    let data = startup.data_dir.clone();
+    on_lane(lanes.maintenance, &cancel, move |_| require_finished_import(&data)).await?.map_err(StartupError::Migration)?;
     let Startup { discovery_path, record, interrupt, releases, .. } = startup;
     let mut gate = {
         let ownership = ownership.clone();
@@ -181,9 +183,21 @@ async fn on_lane<L: LaneToken, R: Send + 'static>(
     lane.submit(cancel, job).map_err(|_| StartupError::Lane)?.await.map_err(|_| StartupError::Lane)
 }
 
+/// Neither daemon startup nor a manual migration may open a half-published tree.
+#[allow(clippy::disallowed_methods, reason = "startup probe under L on the maintenance or durability lane")]
+pub fn require_finished_import(data: &std::path::Path) -> Result<(), String> {
+    let dir = data.join("import/mixdog");
+    let exists = |name: &str| dir.join(name).try_exists().map_err(|e| format!("checking the Mixdog import: {e}"));
+    if exists("plan.json")? && !exists("done.json")? {
+        return Err("unfinished Mixdog import: run `coyd import-mixdog` to resume, or `coyd import-mixdog --abandon` before the first move".into());
+    }
+    Ok(())
+}
+
 /// The manual converter has no control listener. It may cross the same
 /// barrier as `serve`, but never waits for or releases a prior owner itself.
 pub fn require_migration_barrier(lane: &mixdog_rt::InLane<DurabilityIo>, ownership: Arc<CoreOwnership>) -> Result<(), String> {
+    require_finished_import(ownership.data_dir().path())?;
     let root = crate::discovery::runtime_root();
     let record = BarrierRecord { version: mixdog_rt::app_version().into(), update_text: crate::control::UPDATE_TEXT.into() };
     let mut gate = Gate::new(ownership, crate::discovery::path(&root), record).map_err(|error| error.to_string())?;
@@ -257,6 +271,17 @@ mod tests {
 
     async fn ok_init() -> Result<(), String> {
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn unfinished_import_blocks_start_before_migration() {
+        let temp = TempData::new();
+        let dir = temp.data().join("import/mixdog");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("plan.json"), b"{}").unwrap();
+        let (config, _release) = startup(&temp);
+        let result = start(config, lanes(), Arc::new(Log::default()), ok_init(), |_| panic!("must not migrate")).await;
+        assert!(matches!(result, Err(StartupError::Migration(message)) if message.contains("import-mixdog --abandon")));
     }
 
     /// LR §3 step 2 runs after `L` and before everything else; a failed init is a failed start.

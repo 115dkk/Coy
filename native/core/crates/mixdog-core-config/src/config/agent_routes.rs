@@ -314,6 +314,11 @@ fn store_roster(agent: &mut Map<String, Value>, ids: &[String]) {
     }
 }
 
+/// Apply the same roster delta to a staged config as switching a bot off in the running core.
+pub fn disable_stored_bot(agent: &mut Map<String, Value>, id: &str) {
+    with_disabled(agent, &agent_id_key(id), true);
+}
+
 /// `withAgentDisabled`, over the stored agent section.
 fn with_disabled(agent: &mut Map<String, Value>, key: &str, disabled: bool) {
     if key.is_empty() {

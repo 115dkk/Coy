@@ -1,0 +1,309 @@
+//! Only staged files are edited. Transforms are idempotent, including their
+//! report entries, so a stop before Prepared can safely repeat this pass.
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use anyhow::{Context, Result, ensure};
+use mixdog_ai::registry::keys::{api_key_account, custom_key_account};
+use mixdog_core_config::config;
+use mixdog_rt::{DurabilityIo, InLane};
+use mixdog_store::{
+    blobs::BlobStore,
+    fold::NoIndex,
+    log::{self, ForwardEnd, LogStatus},
+};
+use serde_json::{Value, json};
+
+use crate::{CONFIG, Journal, Plan, Report, checks, database, journal::write_json, plan::category, read_json};
+
+fn readable(lane: &InLane<DurabilityIo>, dir: &Path, blobs: &BlobStore) -> Result<()> {
+    let opened = log::open_log(lane, dir, blobs, &NoIndex)?;
+    ensure!(opened.status == LogStatus::Clean, "log status: {:?}", opened.status);
+    // open_log can start at the last checkpoint. Also decode the earlier segments.
+    let mut next = log::first_frame(lane, dir)?;
+    loop {
+        match log::read_forward(lane, dir, next, 4 * 1024 * 1024)?.next {
+            ForwardEnd::More(pos) => next = pos,
+            ForwardEnd::Done { torn: false, .. } => return Ok(()),
+            end => anyhow::bail!("unreadable log: {end:?}"),
+        }
+    }
+}
+
+fn rewrite(value: &mut Value, plan: &Plan) {
+    let Some(path) = value.as_str().map(Path::new).filter(|path| path.is_absolute()) else { return };
+    if let Ok(suffix) = path.strip_prefix(&plan.source) {
+        let dest = match suffix.strip_prefix("data") {
+            Ok(rest) => plan.data.join(rest),
+            Err(_) => plan.home.join(suffix),
+        };
+        *value = Value::from(dest.to_string_lossy().as_ref());
+    }
+}
+
+fn pause(row: &mut Value, name: &str, report: &mut Report) -> Result<()> {
+    row.as_object_mut().with_context(|| format!("Invalid automation record: {name}"))?.insert("enabled".into(), false.into());
+    report.paused.insert(format!("{name}: enabled=false"));
+    Ok(())
+}
+
+fn routines(data: &Path, report: &mut Report) -> Result<()> {
+    let path = data.join(database::STATE);
+    for suffix in ["-wal", "-shm", "-journal"] {
+        checks::no_link(&data.join(format!("{}{suffix}", database::STATE)))?;
+    }
+    let mut db = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
+    db.pragma_update(None, "trusted_schema", false)?;
+    let tx = db.transaction()?;
+    let rows = tx
+        .prepare("SELECT key,value FROM meta WHERE key GLOB 'schedule:*' OR key GLOB 'webhook:endpoint:*'")?
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (key, text) in rows {
+        let mut row = serde_json::from_str(&text)?;
+        pause(&mut row, &key, report)?;
+        tx.execute("UPDATE meta SET value=? WHERE key=?", [row.to_string(), key])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn references(value: &Value, path: &str, report: &mut Report) {
+    match value {
+        Value::Object(obj) => {
+            if let Some(provider) = value["provider"].as_str() {
+                if mixdog_ai::accounts::ACCOUNT_PROVIDERS.contains(&provider) || provider.ends_with("-oauth") {
+                    if let Some(account) = value["account"].as_str().filter(|s| !s.is_empty()) {
+                        report.account_references.insert(format!("{path}: {provider}/{account}"));
+                    }
+                } else {
+                    report.keychain_accounts.insert(api_key_account(provider));
+                }
+            }
+            for (key, v) in obj {
+                if v.is_array() || v.is_object() {
+                    references(v, &format!("{path}.{key}"), report);
+                }
+            }
+        }
+        Value::Array(rows) => {
+            for (i, v) in rows.iter().enumerate() {
+                references(v, &format!("{path}[{i}]"), report);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn settings(doc: &mut Value, plan: &Plan, bots: BTreeSet<String>, report: &mut Report) -> Result<()> {
+    let map = doc.as_object_mut().context("Expected an object in the Mixdog config")?;
+    for (key, section) in map.iter() {
+        if !config::registered_setting(key)
+            && !matches!(
+                key.as_str(),
+                "defaultsVersion"
+                    | "channels"
+                    | "memory"
+                    | "voice"
+                    | "skills"
+                    | "extensions"
+                    | "providers"
+                    | "theme"
+                    | "mcp"
+                    | "tools"
+                    | "plugins"
+                    | "harness"
+                    | "browser"
+                    | "models"
+                    | "workflows"
+            )
+        {
+            report.unknown_config_keys.insert(key.clone());
+        }
+        if let Some(fields) = section.as_object() {
+            for (field, v) in fields {
+                let path = format!("{key}.{field}");
+                if key == "agent" && (v.get("apiKey").is_some() || v.get("extraApiKeys").is_some()) {
+                    report.keychain_accounts.insert(api_key_account(field));
+                    for extra in v["extraApiKeys"].as_array().into_iter().flatten() {
+                        if let Some(id) = extra["id"].as_str() {
+                            report.keychain_accounts.insert(custom_key_account(field, id));
+                        }
+                    }
+                    continue;
+                }
+                if key == "desktop" && field != "defaultsSeparationVersion" && !config::registered_setting(&path)
+                    || key == "agent" && !known_agent_key(field) && !config::registered_setting(&path)
+                {
+                    report.unknown_config_keys.insert(path);
+                }
+            }
+        }
+    }
+    for (id, provider) in doc.pointer("/agent/providers").and_then(Value::as_object).into_iter().flatten() {
+        if !mixdog_ai::accounts::ACCOUNT_PROVIDERS.contains(&id.as_str()) && provider["auth"] != "none" {
+            report.keychain_accounts.insert(api_key_account(id));
+        }
+    }
+    if let Some(root) = doc.pointer_mut("/desktop/unclassifiedWorkspaceRoot") {
+        rewrite(root, plan);
+    }
+    if let Some(channels) = doc.get_mut("channels").and_then(Value::as_object_mut) {
+        for (key, row) in channels {
+            if row.is_object() {
+                pause(row, &format!("channels.{key}"), report)?;
+            }
+            if let Some(endpoints) = row.get_mut("endpoints").and_then(Value::as_object_mut) {
+                for (id, endpoint) in endpoints {
+                    pause(endpoint, &format!("channels.{key}.endpoints.{id}"), report)?;
+                }
+            }
+            if let Some(rules) = row.get_mut("rules").and_then(Value::as_array_mut) {
+                for (i, rule) in rules.iter_mut().enumerate() {
+                    pause(rule, &format!("channels.{key}.rules[{i}]"), report)?;
+                }
+            }
+        }
+    }
+    if !bots.is_empty() && doc.get("agent").is_none() {
+        doc["agent"] = json!({});
+    }
+    if let Some(agent) = doc.get_mut("agent") {
+        let agent = agent.as_object_mut().context("Invalid agent settings")?;
+        config::remove_auto_effort(agent);
+        if let Some(heartbeat) = agent.get_mut("heartbeat") {
+            *heartbeat = false.into();
+            report.paused.insert("agent.heartbeat=false".into());
+        }
+        if let Some(entries) = agent.get_mut("heartbeatBots").and_then(Value::as_object_mut) {
+            for (id, entry) in entries {
+                ensure!(entry.is_object(), "Invalid heartbeat for {id}");
+                entry["heartbeat"] = false.into();
+                report.paused.insert(format!("agent.heartbeatBots.{id}.heartbeat=false"));
+            }
+        }
+        for bot in bots {
+            if bot != "mixy" {
+                config::agent_routes::disable_stored_bot(agent, &bot);
+                report.paused.insert(format!("{bot}: agent.disabledAgents"));
+            }
+        }
+    }
+    references(doc, "config", report);
+    Ok(())
+}
+
+fn known_agent_key(name: &str) -> bool {
+    matches!(
+        name,
+        "agents"
+            | "maintenance"
+            | "modules"
+            | "modelSettings"
+            | "presets"
+            | "defaultPreset"
+            | "workflowRoutes"
+            | "webSearchRoute"
+            | "disabledAgents"
+            | "enabledAgents"
+            | "heartbeat"
+            | "heartbeatBots"
+            | "heartbeatIntervalMinutes"
+            | "skills"
+            | "providers"
+            | "customProviders"
+            | "instructionFiles"
+            | "developer"
+            | "model"
+            | "provider"
+            | "effort"
+            | "account"
+            | "orchestration"
+            | "autoEffortBase"
+            | "extensions"
+            | "memory"
+            | "tools"
+            | "shell"
+            | "mcpServers"
+            | "outputStyle"
+            | "fallbacks"
+            | "fast"
+            | "webSearch"
+            | "modelParameters"
+    )
+}
+
+pub fn prepare(lane: &InLane<DurabilityIo>, stage: &Path, plan: &Plan, journal: &mut Journal) -> Result<Report> {
+    let data = stage.join("data");
+    let blobs = BlobStore::new(&data);
+    let mut report = Report { memory: plan.memory.replace("compatible:", "carried:"), excluded: plan.excluded.clone(), ..Report::default() };
+    let mut bots = BTreeSet::new();
+    for file in &plan.files {
+        let rel = file.relative();
+        let cat = category(rel);
+        let path = stage.join(&file.path);
+        if cat == "sessions" && rel.components().count() == 2 && !file.is_file() {
+            let id = rel.file_name().unwrap().to_string_lossy().into_owned();
+            if !journal.omitted.contains_key(&id)
+                && let Err(e) = readable(lane, &path, &blobs)
+            {
+                journal.omit(id.clone(), e.to_string())?;
+            }
+            if journal.omitted.contains_key(&id) && path.try_exists()? {
+                fs::remove_dir_all(&path)?;
+            }
+        }
+        if cat == "bots" && rel.components().count() == 2 && !file.is_file() {
+            bots.insert(rel.file_name().unwrap().to_string_lossy().into_owned());
+        }
+        if !file.is_file() {
+            continue;
+        }
+        if cat == "sessions" && rel.iter().nth(1).and_then(|id| id.to_str()).is_some_and(|id| journal.omitted.contains_key(id)) {
+            *report.excluded.entry("unreadable-sessions".into()).or_default() += 1;
+            continue;
+        }
+        *report.copied.entry(cat.into()).or_default() += 1;
+        if matches!(cat, "schedules" | "webhooks") && rel.extension().is_some_and(|s| s == "json") {
+            let mut row = read_json(&path)?;
+            pause(&mut row, &rel.display().to_string(), &mut report)?;
+            write_json(&path, &row)?;
+        }
+        if matches!(cat, "agents" | "bots") && rel.components().count() == 3 && rel.ends_with("agent.json") {
+            references(&read_json(&path)?, &rel.display().to_string(), &mut report);
+        }
+        if rel == Path::new("plugins/registry.json") {
+            let mut registry = read_json(&path)?;
+            for row in registry["plugins"].as_array_mut().into_iter().flatten() {
+                if let Some(root) = row.get_mut("root") {
+                    rewrite(root, plan);
+                }
+            }
+            write_json(&path, &registry)?;
+        }
+    }
+    report.omitted_sessions = journal.omitted.clone();
+    let marker = plan.source.join("data").join(config::secret_changes::MARKER_FILE);
+    if marker.is_file() && !marker.is_symlink() {
+        for key in read_json(&marker)?.as_object().into_iter().flat_map(|o| o.keys()) {
+            if key != config::secret_changes::DELETED_KEY && !key.starts_with("mcp-oauth.") {
+                report.keychain_accounts.insert(key.clone());
+            }
+        }
+    }
+    let path = data.join(CONFIG);
+    checks::no_link(&path)?;
+    if path.try_exists()? || !bots.is_empty() {
+        let mut doc = if path.try_exists()? { read_json(&path)? } else { json!({}) };
+        settings(&mut doc, plan, bots, &mut report)?;
+        write_json(&path, &doc)?;
+    }
+    #[cfg(unix)]
+    if data.join("secrets").is_dir() {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(data.join("secrets"), fs::Permissions::from_mode(0o700))?;
+    }
+    routines(&data, &mut report)?;
+    Ok(report)
+}

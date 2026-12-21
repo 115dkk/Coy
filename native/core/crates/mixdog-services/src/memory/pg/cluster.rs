@@ -548,6 +548,12 @@ async fn read_postmaster_pid(lane: DurabilityIo, data_dir: &Path) -> Option<u32>
     read_postmaster(lane, data_dir).await.pid
 }
 
+/// Offline copies may proceed only when the recorded postmaster is proven gone.
+/// Unlike cluster startup this never cleans up the pid file or signals a process.
+pub fn postmaster_gone(text: &str, data_dir: &Path) -> std::io::Result<bool> {
+    Ok(matches!(checked_writer(text, data_dir)?, Writer::Gone(_)))
+}
+
 /// What a `postmaster.pid` of `text` says of its writer, its pid line checked: a line that is not a pid is an error, never absence.
 fn checked_writer(text: &str, data_dir: &Path) -> std::io::Result<Writer> {
     match text.lines().next().map(str::trim).filter(|line| !line.is_empty()) {

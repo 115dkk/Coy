@@ -40,11 +40,11 @@ pub(super) struct BarrierPin {
     _file: File,
 }
 
-pub(super) fn lock(dir: &DataDir) -> Result<LockFile, AcquireError> {
+pub(super) fn lock(dir: &DataDir, read_only: bool) -> Result<LockFile, AcquireError> {
     let file = OpenOptions::new()
         .read(true)
-        .write(true)
-        .create(true)
+        .write(!read_only)
+        .create(!read_only)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
         .open(dir.path().join(LOCK_FILE))
         .map_err(AcquireError::Unavailable)?;

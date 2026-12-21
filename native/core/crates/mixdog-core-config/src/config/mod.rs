@@ -36,6 +36,13 @@ pub mod agent_routes;
 mod agent_store;
 pub mod auto_mode;
 mod canonical;
+pub use canonical::remove_auto_effort;
+
+/// Paths recognized by the settings registry, including intermediate sections.
+pub fn registered_setting(path: &str) -> bool {
+    let keys = schema::registry();
+    schema::lookup(&keys, path).is_some() || keys.iter().any(|k| k.path.strip_prefix(path).is_some_and(|rest| rest.starts_with('.')))
+}
 mod desktop_separation;
 mod guard;
 mod separation;

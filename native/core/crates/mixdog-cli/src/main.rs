@@ -57,6 +57,21 @@ enum Command {
     Ctl(CtlArgs),
     /// Convert a 1.4.5 data directory (one-shot).
     Migrate(MigrateCliArgs),
+    /// Copy a stopped Mixdog installation into an empty Coy folder. Keep Mixdog closed until this finishes.
+    ImportMixdog {
+        /// Mixdog home folder (defaults to the current user's Mixdog home).
+        #[arg(long)]
+        from: Option<PathBuf>,
+        /// Check readiness without starting a copy.
+        #[arg(long, conflicts_with = "abandon")]
+        check: bool,
+        /// Emit progress and the result as JSON lines on stdout.
+        #[arg(long)]
+        json: bool,
+        /// Discard an interrupted import before the first move.
+        #[arg(long)]
+        abandon: bool,
+    },
     /// Install-time entry run on an SSH server.
     ServerEnsure {
         /// The desktop's base64 JSON `RemoteProgramArgs`.
@@ -165,6 +180,7 @@ fn main() -> ExitCode {
             serve(desktop_confirmation_pipe, owner_stdin)
         }
         Command::Ctl(args) => ctl(args),
+        Command::ImportMixdog { from, check, json, abandon } => import_mixdog(from, check, json, abandon),
         Command::Migrate(args) => {
             let args = MigrateArgs { data_dir: args.data_dir, home: args.home, desktop_profile: args.desktop_profile };
             migrate(&args)
@@ -201,6 +217,81 @@ fn tie_children() -> Result<(), ExitCode> {
 /// Runs the migration on this thread, outside every async context: the runtime only carries the
 /// extension host, whose office extractor signs a recovered turn's context as Node does, and the
 /// migration drives it with the runtime's handle. The host stops when the migration returns.
+fn import_mixdog(from: Option<PathBuf>, check: bool, json: bool, abandon: bool) -> ExitCode {
+    use mixdog_import::{Mode, Refusal};
+    let mode = if check {
+        Mode::Check
+    } else if abandon {
+        Mode::Abandon
+    } else {
+        Mode::Import
+    };
+    let failure = |message: String| Refusal { code: "executor", message };
+    let run = || {
+        let (executors, tokens) = mixdog_app_server_daemon::boot_executors().map_err(|e| failure(e.to_string()))?;
+        executors.handle(TaskClass::Work).block_on(async move {
+            tokens
+                .durability_io
+                .submit(&CancellationToken::new(), move |lane| {
+                    mixdog_import::run(lane, from, mode, |message| {
+                        if json { println!("{}", serde_json::json!({"type":"progress","message":message})) } else { println!("{message}") }
+                    })
+                })
+                .map_err(|e| failure(e.to_string()))?
+                .await
+                .map_err(|e| failure(e.to_string()))?
+        })
+    };
+    match run() {
+        Err(error) => {
+            if json {
+                println!("{}", serde_json::json!({"type":"error","code":error.code,"message":error.message}));
+            } else {
+                eprintln!("coyd import-mixdog [{}]: {}", error.code, error.message);
+            }
+            ExitCode::FAILURE
+        }
+        Ok(report) => {
+            let status = if check {
+                "Ready to import"
+            } else if abandon {
+                "Import abandoned"
+            } else {
+                "Import complete"
+            };
+            if json {
+                println!("{}", serde_json::json!({"type":"result","status":status,"report":report}));
+            } else {
+                println!("{status}");
+                if !abandon {
+                    println!("Memory: {}", report.memory);
+                }
+                if mode == Mode::Import {
+                    for (label, counts) in [("Copied", report.copied), ("Left out", report.excluded)] {
+                        for (name, count) in counts {
+                            println!("{label} {name}: {count}");
+                        }
+                    }
+                    for (id, reason) in report.omitted_sessions {
+                        println!("Left out session {id}: {reason}");
+                    }
+                    for (label, items) in [
+                        ("Paused", report.paused),
+                        ("Unknown config key", report.unknown_config_keys),
+                        ("Sign in again", report.account_references),
+                        ("Keychain account not copied", report.keychain_accounts),
+                    ] {
+                        for item in items {
+                            println!("{label}: {item}");
+                        }
+                    }
+                }
+            }
+            ExitCode::SUCCESS
+        }
+    }
+}
+
 fn migrate(args: &MigrateArgs) -> ExitCode {
     let roots = match mixdog_migrate::run::cli::roots(args) {
         Ok(roots) => roots,

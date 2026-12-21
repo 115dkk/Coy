@@ -1,0 +1,461 @@
+use std::sync::Arc;
+
+use mixdog_core_api::domain::mock::MockOwnership;
+use mixdog_daemon_lifecycle::{startup, verdict::current_identity};
+use mixdog_rt::{CancellationToken, LaneToken, testing::tokens};
+use mixdog_store::{
+    blobs::BlobStore,
+    encode::Encoded,
+    fold::NoIndex,
+    log::{LogWriter, OsIo, WriterDeps},
+    schema::sql,
+    state::CoreState,
+};
+use rusqlite::Connection;
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use walkdir::WalkDir;
+
+use super::*;
+
+fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) {
+    fs::create_dir_all(path.as_ref().parent().unwrap()).unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
+fn snapshot(root: &Path) -> Vec<u8> {
+    let mut hash = Sha256::new();
+    for item in WalkDir::new(root).sort_by_file_name() {
+        let entry = item.unwrap();
+        let meta = entry.metadata().unwrap();
+        hash.update(format!("{:?} {:?} {:?} {}", entry.path(), meta.modified().unwrap(), meta.file_type(), meta.len()));
+        if meta.is_file() {
+            hash.update(fs::read(entry.path()).unwrap());
+        }
+        if meta.is_symlink() {
+            hash.update(format!("{:?}", fs::read_link(entry.path()).unwrap()));
+        }
+    }
+    hash.finalize().to_vec()
+}
+
+fn databases(data: &Path) {
+    for dir in ["state", "usage"] {
+        fs::create_dir_all(data.join(dir)).unwrap();
+    }
+    let t = tokens();
+    let (state, _) = CoreState::open(t.sqlite_writer_thread, t.interactive_io, &data.join(database::STATE)).unwrap();
+    state.close();
+    mixdog_ledger::schema::prepare(&mut Connection::open(data.join(database::LEDGER)).unwrap()).unwrap();
+}
+
+struct Fixture {
+    _temp: tempfile::TempDir,
+    source: PathBuf,
+    data: PathBuf,
+    roots: Roots,
+}
+impl Fixture {
+    fn new(lane: &InLane<DurabilityIo>) -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().canonicalize().unwrap().join("source");
+        let data = source.join("data");
+        let home = temp.path().join("target");
+        let roots = Roots { data: home.join("data"), home, discovery: temp.path().join("daemon.json") };
+        databases(&data);
+        write(data.join(ownership::LOCK_FILE), b"untouched");
+        write(data.join("migration/complete.json"), b"{}");
+        write(data.join("pgdata/PG_VERSION"), b"16\n");
+        write(data.join("pgdata/postmaster.pid"), b"2147483647\n");
+        let db = Connection::open(data.join(database::STATE)).unwrap();
+        for name in ["schedule:daily", "webhook:endpoint:push"] {
+            db.execute("INSERT INTO meta VALUES (?,?)", [name, r#"{"enabled":true,"name":"example"}"#]).unwrap();
+        }
+        for id in ["one", "two"] {
+            let session = json!({"k":"session","v":2,"id":id,"log_id":"0123456789abcdef01234567","header":{"inline":{"title":"example"}}});
+            let deps = WriterDeps { io: Arc::new(OsIo), blobs: BlobStore::new(&data), ownership: Arc::new(MockOwnership::default()), index: Arc::new(NoIndex) };
+            let encoded = Encoded::new(serde_json::from_value(session).unwrap(), Vec::new()).unwrap();
+            LogWriter::create(lane, &data.join("sessions").join(id), encoded, deps).unwrap();
+        }
+        write(data.join("sessions/newer/log.000000"), b"unknown format");
+        write(data.join("rules/a.md"), b"original");
+        write(data.join(CONFIG),json!({
+            "future":42,"desktop":{"unclassifiedWorkspaceRoot":data.join("userdata/workspace/unclassified"),"unfamiliar":true},
+            "agent":{"autoEffortBase":true,"modules":{"autoEffort":true},"heartbeat":true,"heartbeatBots":{"scout":{"heartbeat":true}},"enabledAgents":["scout"],
+                "presets":[{"provider":"example-oauth","model":"unit","account":"slot","effortAuto":true}],
+                "agents":{"worker":{"provider":"example-oauth","account":"slot"}},"maintenance":{"cleanup":{"provider":"example-oauth","account":"slot"}}},
+            "channels":{"webhook":{"enabled":true,"endpoints":{"incoming":{}}},"events":{"rules":[{}]},"chat":{"enabled":true}}
+        }).to_string());
+        write(data.join("bots/scout/agent.json"), br#"{"route":{"provider":"example-oauth","account":"bot-slot"}}"#);
+        write(data.join("plugins/registry.json"), json!({"plugins":[{"root":source.join("data/plugins/demo")},{"root":"outside"}]}).to_string());
+        Self { _temp: temp, source, data, roots }
+    }
+    fn started(&self) {
+        let data = &self.roots.data;
+        databases(data);
+        fs::create_dir_all(data.join("index")).unwrap();
+        let index = Connection::open(data.join(database::INDEX)).unwrap();
+        index.execute_batch(sql::INDEX_DDL).unwrap();
+        for name in ["installation-id", "installation_id", "daemon-owner.json", ".coy-user-data.json", "migration/complete.json"] {
+            write(data.join(name), b"coy");
+        }
+    }
+    // Every call, including every refusal and each interrupted attempt, brackets the
+    // entire command with a tree digest. Test setup may deliberately alter the fixture.
+    fn run(&self, lane: &InLane<DurabilityIo>, mode: Mode) -> Result<Report> {
+        self.at(lane, mode, &self.roots, Some(self.source.clone()))
+    }
+    fn at(&self, lane: &InLane<DurabilityIo>, mode: Mode, roots: &Roots, from: Option<PathBuf>) -> Result<Report> {
+        let before = snapshot(&self.source);
+        let result = execute(lane, roots, from, mode, &mut |_| {});
+        assert_eq!(snapshot(&self.source), before, "source bytes or modification times changed");
+        result
+    }
+    fn refusal(&self, lane: &InLane<DurabilityIo>, mode: Mode, code: &str) {
+        let err = self.run(lane, mode).unwrap_err();
+        assert_eq!(err.downcast_ref::<Refusal>().map(|e| e.code), Some(code), "{err:#}");
+    }
+}
+async fn fixture(f: impl FnOnce(&InLane<DurabilityIo>, &Fixture) + Send + 'static) {
+    tokens()
+        .durability_io
+        .submit(&CancellationToken::new(), move |lane| {
+            let rig = Fixture::new(lane);
+            f(lane, &rig);
+        })
+        .unwrap()
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn imports_a_pristine_folder_and_pauses_only_staged_automation() {
+    fixture(|lane, r| {
+        let copied = [
+            "harness.json",
+            "projects/a.md",
+            "prompt-layers/a.md",
+            "output-styles/a.md",
+            "blobs/sha256/a",
+            "agents/user/AGENT.md",
+            "workflows/job/workflow.md",
+            "hooks.json",
+            "hooks/hooks.json",
+            "goals/id.json",
+            "human-gate/grants.json",
+            "prompts/p.md",
+            "events/job",
+            "skills/a/SKILL.md",
+            "userdata/ssh-hosts.json",
+            "userdata/port-forwards.json",
+            "desktop/ssh-hosts.json",
+            "desktop/port-forwards.json",
+            "userdata/workspace/unclassified/file",
+            "tool-results/out",
+            "secrets/a.dpapi",
+            "secrets/b.secret",
+            "pgdata/base/1",
+        ];
+        let ignored = [
+            "sessions-rewrite-unused/a",
+            "index/store.sqlite",
+            "runtime/a",
+            "daemon.log",
+            "daemon-crash/a",
+            "migration/abc",
+            "quarantine/a",
+            "user-data-backups/a",
+            "worktrees/a",
+            "worktrees.json",
+            "remote/device.json",
+            "remote-hosts.json",
+            "provider-accounts/id/token",
+            "mcp/oauth",
+            "acp/home/a",
+            "example-oauth.json",
+            "secrets/other",
+            "secrets/mcp-oauth.example.secret",
+            "secrets/mcp-oauth.example.dpapi",
+            "worktrees-v1/registry.json",
+            "userdata/remote-hosts.json",
+            "prompt-attachments/sha256/a",
+            "rules/temp.tmp",
+            "update-check-cache.json",
+            "userdata/editor-backups/a",
+            "projects/a.jsonl",
+        ];
+        for name in copied.iter().chain(ignored.iter()) {
+            write(r.data.join(name), b"example bytes\0");
+        }
+        write(r.source.join("projects.json"), b"[]");
+        write(r.source.join("projects/a/log.jsonl"), b"omit");
+        write(r.data.join("mixdog-secrets-changed.json"), br##"{"agent.demo.apiKey":"stamp","#deleted":"stamp"}"##);
+        for name in ["schedules/job.json", "webhooks/job.json"] {
+            write(r.data.join(name), b"{}");
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("a.md", r.data.join("rules/link")).unwrap();
+        let out = &r.roots.data;
+        r.run(lane, Mode::Check).unwrap();
+        assert!(!out.join(WORK).exists());
+        let report = r.run(lane, Mode::Import).unwrap();
+        for name in copied.iter().chain(["sessions/one/log.000000", "sessions/two/log.000000"].iter()) {
+            assert_eq!(fs::read(out.join(name)).unwrap(), fs::read(r.data.join(name)).unwrap(), "{name}");
+        }
+        for name in ignored.iter().chain(["pgdata/postmaster.pid", "sessions/newer"].iter()) {
+            assert!(!out.join(name).exists(), "{name}");
+        }
+        assert!(report.omitted_sessions.contains_key("newer"));
+        assert_eq!(report.omitted_sessions.len(), 1);
+        assert!(report.memory.starts_with("carried"));
+        assert_eq!(report.account_references.len(), 4);
+        assert_eq!(report.keychain_accounts, BTreeSet::from(["agent.demo.apiKey".into()]));
+        assert!(report.unknown_config_keys.contains("future") && report.unknown_config_keys.contains("desktop.unfamiliar"));
+        assert!(r.roots.home.join("projects.json").exists());
+        assert!(!r.roots.home.join("projects").exists());
+        #[cfg(unix)]
+        assert_eq!(fs::read_link(out.join("rules/link")).unwrap(), Path::new("a.md"));
+        let doc = read_json(&out.join(CONFIG)).unwrap();
+        assert_eq!(doc["future"], 42);
+        assert_eq!(doc["desktop"]["unclassifiedWorkspaceRoot"], json!(out.join("userdata/workspace/unclassified")));
+        assert_eq!(doc["agent"]["heartbeat"], false);
+        assert!(doc["agent"]["autoEffortBase"].is_null() && doc["agent"]["presets"][0]["effortAuto"].is_null());
+        assert!(mixdog_core_config::config::agent_routes::agent_disabled(doc["agent"].as_object().unwrap(), "scout"));
+        for path in [
+            "/agent/heartbeatBots/scout/heartbeat",
+            "/channels/webhook/enabled",
+            "/channels/webhook/endpoints/incoming/enabled",
+            "/channels/events/rules/0/enabled",
+            "/channels/chat/enabled",
+        ] {
+            assert_eq!(doc.pointer(path), Some(&Value::Bool(false)));
+        }
+        let registry = read_json(&out.join("plugins/registry.json")).unwrap();
+        assert_eq!(registry["plugins"][0]["root"], json!(out.join("plugins/demo")));
+        assert_eq!(registry["plugins"][1]["root"], "outside");
+        for name in ["schedules/job.json", "webhooks/job.json"] {
+            assert_eq!(read_json(&out.join(name)).unwrap()["enabled"], false);
+        }
+        for (name, version) in [(database::STATE, 2), (database::LEDGER, 5)] {
+            let db = Connection::open(out.join(name)).unwrap();
+            assert_eq!(db.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0)).unwrap(), version);
+            if name == database::STATE {
+                assert_eq!(db.query_row("SELECT count(*) FROM meta WHERE json_extract(value,'$.enabled')=0", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+            }
+        }
+        assert!(out.join(WORK).join("done.json").exists());
+        startup::require_finished_import(out).unwrap();
+        r.refusal(lane, Mode::Import, "already_imported");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn replaces_only_first_start_stores_and_skips_incompatible_memory() {
+    fixture(|lane, r| {
+        r.started();
+        write(r.data.join("pgdata/PG_VERSION"), b"99");
+        let report = r.run(lane, Mode::Import).unwrap();
+        assert!(report.memory.starts_with("omitted"));
+        let out = &r.roots.data;
+        assert!(!out.join("index").exists() && !out.join("pgdata").exists());
+        for name in ["installation-id", "installation_id", "daemon-owner.json", ".coy-user-data.json", "migration/complete.json"] {
+            assert_eq!(fs::read(out.join(name)).unwrap(), b"coy");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn refuses_busy_or_unfinished_sources_and_nonempty_destinations() {
+    fixture(|lane, r| {
+        let check = |code| r.refusal(lane, Mode::Check, code);
+        let id = current_identity().unwrap();
+        write(&r.roots.discovery, json!({"pid":id.pid,"core":{"processStartTime":id.start_ms.to_string()}}).to_string());
+        check("daemon_running");
+        write(&r.roots.discovery, b"{}");
+        check("discovery");
+        fs::remove_file(&r.roots.discovery).unwrap();
+        let lock = ownership::acquire(&r.data).unwrap();
+        check("source_locked");
+        drop(lock);
+        let lock = ownership::acquire(&r.roots.data).unwrap();
+        check("coy_locked");
+        drop(lock);
+        for (name, code) in [("pgdata/postmaster.pid", "postmaster_running"), ("sessions-rewrite/tmp", "rewrite_pending")] {
+            write(r.data.join(name), id.pid.to_string());
+            check(code);
+            fs::remove_file(r.data.join(name)).unwrap();
+        }
+        for (name, code) in [(ownership::LOCK_FILE, "source_locked"), ("migration/complete.json", "migration_incomplete")] {
+            fs::remove_file(r.data.join(name)).unwrap();
+            check(code);
+            write(r.data.join(name), b"{}");
+        }
+        for name in [CONFIG, "sessions/id/log.000000", "rules/user.md"] {
+            write(r.roots.data.join(name), b"used");
+            check("coy_not_empty");
+            let path = r.roots.data.join(name);
+            if name == CONFIG {
+                fs::remove_file(path).unwrap();
+            } else {
+                fs::remove_dir_all(r.roots.data.join(plan::category(Path::new(name)))).unwrap();
+            }
+        }
+        r.started();
+        Connection::open(r.roots.data.join(database::STATE)).unwrap().execute("INSERT INTO meta VALUES ('custom','1')", []).unwrap();
+        check("coy_not_empty");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn unknown_database_identity_and_version_refuse_check_and_import() {
+    fixture(|lane, r| {
+        for (name, code) in [(database::STATE, "state_version"), (database::LEDGER, "ledger_version")] {
+            for field in ["application_id", "user_version"] {
+                let open = || Connection::open(r.data.join(name)).unwrap();
+                let old = open().pragma_query_value(None, field, |r| r.get::<_, i32>(0)).unwrap();
+                open().pragma_update(None, field, 9999).unwrap();
+                for mode in [Mode::Check, Mode::Import] {
+                    r.refusal(lane, mode, code);
+                }
+                open().pragma_update(None, field, old).unwrap();
+            }
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn resume_each_synced_record_and_refuse_abandon_after_the_first_move() {
+    fixture(|lane, r| {
+        r.started();
+        let work = r.roots.data.join(WORK);
+        let mut moved = false;
+        for _ in 0..120 {
+            journal::STOP.with(|c| c.set(1));
+            let result = if work.join("plan.json").exists() { r.at(lane, Mode::Import, &r.roots, None) } else { r.run(lane, Mode::Import) };
+            if let Ok(report) = result {
+                assert!(moved);
+                assert!(report.omitted_sessions.contains_key("newer"));
+                assert!(work.join("done.json").exists());
+                return;
+            }
+            let err = result.unwrap_err();
+            assert_eq!(err.downcast_ref::<Refusal>().map(|e| e.code), Some("interrupted"), "{err:#}");
+            assert!(startup::require_finished_import(&r.roots.data).is_err());
+            if !moved && fs::read_to_string(work.join("journal.jsonl")).unwrap().contains("\"moved\"") {
+                moved = true;
+                r.refusal(lane, Mode::Abandon, "publish_started");
+            }
+        }
+        panic!("resume stopped making progress");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn abandon_before_publish_and_detect_a_changed_source() {
+    fixture(|lane, r| {
+        r.refusal(lane, Mode::Abandon, "no_import");
+        journal::STOP.with(|c| c.set(2));
+        r.refusal(lane, Mode::Import, "interrupted");
+        write(r.data.join("rules/a.md"), b"changed after planning");
+        r.refusal(lane, Mode::Import, "source_changed");
+        r.run(lane, Mode::Abandon).unwrap();
+        assert!(!r.roots.data.join(WORK).exists());
+        startup::require_finished_import(&r.roots.data).unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn wal_is_backed_up_without_touching_even_the_source_shm() {
+    fixture(|lane, r| {
+        let source = Connection::open(r.data.join(database::STATE)).unwrap();
+        source.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; INSERT INTO meta VALUES ('latest','wal')").unwrap();
+        r.run(lane, Mode::Import).unwrap();
+        let target = Connection::open(r.roots.data.join(database::STATE)).unwrap();
+        assert_eq!(target.query_row("SELECT value FROM meta WHERE key='latest'", [], |row| row.get::<_, String>(0)).unwrap(), "wal");
+    })
+    .await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn existing_read_only_lock_is_sufficient() {
+    use std::os::unix::fs::PermissionsExt;
+    fixture(|lane, r| {
+        fs::set_permissions(r.data.join(ownership::LOCK_FILE), fs::Permissions::from_mode(0o400)).unwrap();
+        // Root bypasses write permissions; the same test is also run unprivileged.
+        r.run(lane, Mode::Import).unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn overlap_missing_source_and_changed_resume_roots_are_refused() {
+    fixture(|lane, r| {
+        let code = |roots: &Roots, source: PathBuf| r.at(lane, Mode::Check, roots, Some(source)).unwrap_err().downcast::<Refusal>().unwrap().code;
+        let mut roots = r.roots.clone();
+        roots.data = r.data.join("nested");
+        assert_eq!(code(&roots, r.source.clone()), "overlap");
+        assert_eq!(code(&r.roots, r.source.join("missing")), "source_missing");
+        journal::STOP.with(|c| c.set(1));
+        r.refusal(lane, Mode::Import, "interrupted");
+        assert_eq!(code(&r.roots, r.data.clone()), "different_roots");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn nonempty_ledger_and_used_index_are_not_discarded() {
+    fixture(|lane, r| {
+        r.started();
+        let db = Connection::open(r.roots.data.join(database::LEDGER)).unwrap();
+        db.execute("INSERT INTO metadata VALUES ('liveSince','1')", []).unwrap();
+        r.refusal(lane, Mode::Check, "coy_not_empty");
+        db.execute("DELETE FROM metadata WHERE key='liveSince'", []).unwrap();
+        let index = Connection::open(r.roots.data.join(database::INDEX)).unwrap();
+        index.execute_batch("ALTER TABLE sessions RENAME TO former_sessions; CREATE TABLE sessions(id TEXT); INSERT INTO sessions VALUES ('live')").unwrap();
+        r.refusal(lane, Mode::Import, "coy_not_empty");
+    })
+    .await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn staged_link_cannot_redirect_an_edit_into_mixdog() {
+    fixture(|lane, r| {
+        let stage = r.roots.data.join(WORK).join("stage/data");
+        journal::STOP.with(|c| c.set(1));
+        r.refusal(lane, Mode::Import, "interrupted");
+        std::os::unix::fs::symlink(r.data.join("state"), stage.join("state")).unwrap();
+        r.refusal(lane, Mode::Import, "unsafe_path");
+        r.run(lane, Mode::Abandon).unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_torn_receipt_after_rename_can_only_resume() {
+    fixture(|lane, r| {
+        let path = r.roots.data.join(WORK).join("journal.jsonl");
+        for _ in 0..100 {
+            journal::STOP.with(|c| c.set(1));
+            r.refusal(lane, Mode::Import, "interrupted");
+            let mut log = fs::read_to_string(&path).unwrap();
+            if log.lines().last().unwrap().contains("\"moved\"") {
+                log.truncate(log.len() - 4);
+                write(&path, log);
+                r.refusal(lane, Mode::Abandon, "publish_started");
+                r.run(lane, Mode::Import).unwrap();
+                assert!(r.roots.data.join("sessions/one/log.000000").is_file());
+                return;
+            }
+        }
+        panic!("no move recorded");
+    })
+    .await;
+}
