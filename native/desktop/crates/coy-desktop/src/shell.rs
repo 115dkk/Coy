@@ -1,0 +1,1115 @@
+//! The window (App.tsx, ActivityRail.tsx and the shell's CSS layers): the title bar, the 48px activity rail, the
+//! Sessions panel, and the main panel with its tab strip, the connection banner, the transcript and the composer dock.
+
+use std::collections::HashSet;
+
+use coy_presentation::Approval;
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use mixdog_app_server_client::ClientError;
+use mixdog_protocol::ThreadSummary;
+use tokio::sync::mpsc::UnboundedReceiver;
+
+use crate::approval::{self, PlateIcon};
+use crate::bridge;
+use crate::composer::{Composer, ComposerEvent, RouteLabel};
+use crate::connection::{Attachment, Core, Link, LinkEvent, LinkState, LinkStatus};
+use crate::import_gate::{self, Gate};
+use crate::import_view::{ImportEvent, ImportView};
+use crate::prefs::Prefs;
+use crate::sessions::{self, SessionIndex};
+use crate::settings::SettingsView;
+use crate::strings::{I18n, t, t_with};
+use crate::theme::{self, AppTheme};
+use crate::transcript::{COLUMN, TranscriptView};
+use crate::wizard::{WizardEvent, WizardView};
+use mixdog_app_server_client::{ProtocolClient, StoreChange};
+use mixdog_protocol::SectionName;
+
+/// The side panel's width (`DESKTOP_SIDEBAR_DEFAULT_WIDTH`).
+const SIDE_PANEL_WIDTH: f32 = 280.0;
+/// The panel title band, the same height as the tab strip and its edge (`--mx-rail-panel-band`).
+const PANEL_BAND: f32 = 44.0;
+
+struct Tab {
+    /// The session, once the tab has one; a new task's tab has none until its first prompt starts it.
+    thread_id: Option<String>,
+    transcript: Option<Entity<TranscriptView>>,
+    composer: Entity<Composer>,
+    /// A first prompt on its way: the thread is being started.
+    starting: bool,
+    /// The model has had this tab's thread as a lane: a lane that goes later (archived, deleted, lost) takes the tab.
+    opened: bool,
+}
+
+/// What the main area shows: the sessions with their tabs, or Settings.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Sessions,
+    Settings,
+}
+
+pub struct Shell {
+    /// The runtime of the current link; Retry drops it with its tasks and starts another.
+    link: Option<Link>,
+    /// The tasks that follow the current link: its events, the model's change sets, the section store.
+    link_tasks: Vec<Task<()>>,
+    core: Option<Core>,
+    state: LinkState,
+    /// The import offer, shown before any core starts (ADR 0016); `None` once it is answered or not needed.
+    gate: Option<Entity<ImportView>>,
+    page: Page,
+    settings: Option<Entity<SettingsView>>,
+    wizard: Option<Entity<WizardView>>,
+    /// The wizard finished or was skipped in this run: a section read before the core's push does not reopen it.
+    wizard_done: bool,
+    sessions: SessionIndex,
+    tabs: Vec<Tab>,
+    active: usize,
+    /// The folder a new task starts in (the project chip).
+    project: Option<String>,
+    /// The route a new task starts on (the Lead's home route).
+    default_route: Option<RouteLabel>,
+    /// Approvals answered here and not yet resolved by the core.
+    answering: HashSet<String>,
+    /// The last failure of a request this window made, shown under the banner until the next one succeeds.
+    notice: Option<SharedString>,
+    mode: coy_theme::Mode,
+    _tasks: Vec<Task<()>>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl Shell {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mode = theme::mode_for(crate::prefs::Prefs::get(cx).appearance, window.appearance());
+        theme::apply(mode, cx);
+        let appearance = cx.observe_window_appearance(window, |this, window, cx| {
+            let mode = theme::mode_for(crate::prefs::Prefs::get(cx).appearance, window.appearance());
+            if mode != this.mode {
+                this.mode = mode;
+                theme::apply(mode, cx);
+            }
+        });
+        let project = std::env::current_dir().ok().map(|dir| dir.display().to_string());
+        let mut shell = Shell {
+            link: None,
+            link_tasks: Vec::new(),
+            core: None,
+            state: LinkState::default(),
+            gate: None,
+            page: Page::Sessions,
+            settings: None,
+            wizard: None,
+            wizard_done: false,
+            sessions: SessionIndex::default(),
+            tabs: Vec::new(),
+            active: 0,
+            project,
+            default_route: None,
+            answering: HashSet::new(),
+            notice: None,
+            mode,
+            _tasks: Vec::new(),
+            _subscriptions: vec![appearance],
+        };
+        shell.new_task(window, cx);
+        match import_gate_of(cx) {
+            Gate::Start => shell.start_link(window, cx),
+            gate => {
+                let view = cx.new(|_| ImportView::new(gate));
+                let answered = cx.subscribe_in(&view, window, |this, _, event: &ImportEvent, window, cx| match event {
+                    ImportEvent::Start => {
+                        this.gate = None;
+                        this.start_link(window, cx);
+                        cx.notify();
+                    }
+                });
+                shell._subscriptions.push(answered);
+                shell.gate = Some(view);
+            }
+        }
+        shell.sync_composers(cx);
+        shell
+    }
+
+    /// The batch 1 start path: find or start the core, connect, attach the model. Retry runs it again.
+    fn start_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match Link::start() {
+            Ok((link, events)) => {
+                self.link = Some(link);
+                self.link_tasks.push(Self::follow_link(events, self.state.generation(), window, cx));
+            }
+            Err(error) => {
+                self.state.on_status(self.state.generation(), LinkStatus::Closed { reason: error.to_string() });
+            }
+        }
+        self.sync_composers(cx);
+    }
+
+    /// Connection lost's Retry: the old link, its client, model and tasks go; the tabs keep their sessions and open
+    /// them again once the new link attaches.
+    fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.retry().is_none() {
+            return;
+        }
+        self.link_tasks.clear();
+        self.link = None;
+        self.core = None;
+        for tab in &mut self.tabs {
+            tab.transcript = None;
+            tab.opened = false;
+            tab.starting = false;
+        }
+        self.answering.clear();
+        self.notice = None;
+        self.wizard = None;
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.set_core(None, cx));
+        }
+        self.start_link(window, cx);
+        cx.notify();
+    }
+
+    fn follow_link(mut events: UnboundedReceiver<LinkEvent>, generation: u64, window: &Window, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(event) = events.recv().await {
+                if this.update_in(cx, |shell, window, cx| shell.on_link(generation, event, window, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    /// `account/updated` and the onboarding status reach the client's section store, not its notifications: the
+    /// Settings page and the wizard follow the store.
+    fn follow_sections(core: &Core, window: &Window, cx: &mut Context<Self>) -> Task<()> {
+        let mut changes = core.client.store().subscribe();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let change = match changes.recv().await {
+                    Ok(change) => Some(change),
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                };
+                let accounts = match &change {
+                    Some(StoreChange::Section { section, .. }) => matches!(section, SectionName::ProviderSetup | SectionName::ProviderAccounts),
+                    Some(StoreChange::Thread { .. }) => false,
+                    None => true,
+                };
+                let onboarding = match &change {
+                    Some(StoreChange::Section { section: SectionName::Config, key }) => key.as_deref() == Some("onboarding"),
+                    Some(_) => false,
+                    None => true,
+                };
+                if !accounts && !onboarding {
+                    continue;
+                }
+                let updated = this.update_in(cx, |shell, window, cx| {
+                    if accounts {
+                        shell.sections_changed(cx);
+                    }
+                    if onboarding {
+                        shell.check_onboarding(window, cx);
+                    }
+                });
+                if updated.is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    fn sections_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.sections_changed(cx));
+        }
+        if let Some(wizard) = &self.wizard {
+            wizard.update(cx, |wizard, cx| wizard.sections_changed(cx));
+        }
+    }
+
+    /// The first-run wizard opens when the core says onboarding is not complete (`config` section, key `onboarding`).
+    fn check_onboarding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        if self.wizard.is_some() || self.wizard_done {
+            return;
+        }
+        let incomplete =
+            core.section(SectionName::Config, Some("onboarding")).is_some_and(|status| status.get("completed") == Some(&serde_json::Value::Bool(false)));
+        if !incomplete {
+            return;
+        }
+        let wizard = cx.new(|cx| WizardView::new(core, window, cx));
+        let done = cx.subscribe_in(&wizard, window, |this, _, event: &WizardEvent, _, cx| match event {
+            WizardEvent::Done => {
+                this.wizard = None;
+                this.wizard_done = true;
+                cx.notify();
+            }
+        });
+        self._subscriptions.push(done);
+        self.wizard = Some(wizard);
+        cx.notify();
+    }
+
+    fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if page == Page::Settings && self.settings.is_none() {
+            let core = self.core.clone();
+            self.settings = Some(cx.new(|cx| SettingsView::new(core, cx)));
+        }
+        self.page = page;
+        cx.notify();
+    }
+
+    fn on_link(&mut self, generation: u64, event: LinkEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if generation != self.state.generation() {
+            return;
+        }
+        match event {
+            LinkEvent::Status(status) => {
+                self.state.on_status(generation, status);
+                self.sync_composers(cx);
+            }
+            LinkEvent::Attached(Attachment { core, changes }) => {
+                self.core = Some(core.clone());
+                self.link_tasks.push(Self::follow_changes(changes, window, cx));
+                self.link_tasks.push(Self::follow_sections(&core, window, cx));
+                if let Some(settings) = &self.settings {
+                    let core = core.clone();
+                    settings.update(cx, |settings, cx| settings.set_core(Some(core), cx));
+                }
+                self.check_onboarding(window, cx);
+                self.relist(cx);
+                let route = core.spawn(Core::default_route_value(core.client.clone()));
+                cx.spawn(async move |this, cx| {
+                    if let Some(Some(route)) = route.await {
+                        let _ = this.update(cx, |shell, cx| {
+                            shell.default_route = RouteLabel::from_value(&route);
+                            shell.sync_composers(cx);
+                        });
+                    }
+                })
+                .detach();
+                // Tabs that kept a session across Retry get their transcript back and open their threads again.
+                for tab in &mut self.tabs {
+                    if let Some(thread) = tab.thread_id.clone().filter(|_| tab.transcript.is_none()) {
+                        tab.transcript = Some(cx.new(|cx| TranscriptView::new(thread, &core.model, cx)));
+                    }
+                }
+                for thread in self.tabs.iter().filter_map(|tab| tab.thread_id.clone()).collect::<Vec<_>>() {
+                    self.open_thread(thread, cx);
+                }
+            }
+            LinkEvent::App(notification) => {
+                if self.sessions.apply(&notification) {
+                    cx.notify();
+                }
+            }
+            LinkEvent::Relist => self.relist(cx),
+        }
+        cx.notify();
+    }
+
+    /// The bridge's foreground half: each wakeup drains what is queued, merges it, and updates the entities it names.
+    fn follow_changes(mut changes: coy_presentation::ChangeReceiver, window: &Window, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(first) = changes.recv().await {
+                let mut queued = vec![first];
+                while let Some(more) = changes.try_recv() {
+                    queued.push(more);
+                }
+                let batch = bridge::coalesce(queued);
+                if this.update_in(cx, |shell, window, cx| shell.apply_batch(batch, window, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    fn apply_batch(&mut self, batch: bridge::Batch, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        for tab in &self.tabs {
+            let (Some(thread), Some(transcript)) = (&tab.thread_id, &tab.transcript) else { continue };
+            if let Some(delta) = batch.delta(thread) {
+                transcript.update(cx, |view, cx| view.apply(&core.model, &delta, cx));
+            }
+        }
+        // The tabs follow the model's lanes: a lane that went (archived, deleted, its subscription lost) takes its tab.
+        if batch.lanes || batch.everything {
+            let open: HashSet<String> = core.model.lanes().into_iter().map(|lane| lane.thread_id).collect();
+            for tab in &mut self.tabs {
+                tab.opened |= tab.thread_id.as_ref().is_some_and(|thread| open.contains(thread));
+            }
+            let retired: Vec<usize> =
+                (0..self.tabs.len()).filter(|&i| self.tabs[i].opened && self.tabs[i].thread_id.as_ref().is_some_and(|thread| !open.contains(thread))).collect();
+            for index in retired.into_iter().rev() {
+                self.remove_tab(index, false, window, cx);
+            }
+        }
+        if batch.approvals {
+            let pending: HashSet<String> = core.model.approvals().iter().map(request_key).collect();
+            self.answering.retain(|id| pending.contains(id));
+        }
+        if batch.lanes || batch.approvals {
+            self.sync_composers(cx);
+            cx.notify();
+        }
+    }
+
+    fn relist(&mut self, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        let listing = core.spawn(Core::list_threads(core.client.clone()));
+        cx.spawn(async move |this, cx| {
+            if let Some(Ok(threads)) = listing.await {
+                let _ = this.update(cx, |shell, cx| {
+                    shell.sessions.replace(threads);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn blocked_reason(&self, cx: &App) -> Option<SharedString> {
+        match &self.state.status {
+            LinkStatus::Ready => None,
+            LinkStatus::Connecting => Some(t(cx, "Connecting…")),
+            LinkStatus::Reconnecting { .. } => Some(t(cx, "Reconnecting…")),
+            LinkStatus::Closed { .. } | LinkStatus::Exited { .. } => Some(t(cx, "Not connected")),
+        }
+    }
+
+    /// Hands every composer what it shows: whether it may send, its folder and its route.
+    fn sync_composers(&mut self, cx: &mut Context<Self>) {
+        let blocked = self.blocked_reason(cx);
+        let model = self.core.as_ref().map(|core| core.model.clone());
+        for tab in &self.tabs {
+            let (folder, route) = match &tab.thread_id {
+                Some(thread) => {
+                    let route = model.as_ref().and_then(|model| model.route(thread)).map(|route| RouteLabel {
+                        provider: route.provider,
+                        model: route.model.unwrap_or_default(),
+                        effort: route.effort,
+                    });
+                    (
+                        self.sessions.get(thread).and_then(|summary| summary.project_path.clone().or_else(|| Some(summary.cwd.clone()))),
+                        route.filter(|r| !r.model.is_empty()),
+                    )
+                }
+                None => (self.project.clone(), self.default_route.clone()),
+            };
+            let draft = tab.thread_id.is_none();
+            let blocked = blocked.clone();
+            tab.composer.update(cx, |composer, cx| {
+                composer.set_blocked(blocked, cx);
+                composer.set_draft(draft, cx);
+                composer.set_folder(folder, cx);
+                composer.set_route(route, cx);
+            });
+        }
+    }
+
+    fn make_tab(&mut self, thread_id: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Tab {
+        let composer = cx.new(|cx| Composer::new(thread_id.is_none(), window, cx));
+        let subscription = cx.subscribe_in(&composer, window, |this, composer, event: &ComposerEvent, window, cx| match event {
+            ComposerEvent::Send(prompt) => {
+                if let Some(index) = this.tabs.iter().position(|tab| &tab.composer == composer) {
+                    this.send(index, prompt.clone(), window, cx);
+                }
+            }
+            ComposerEvent::PickFolder => this.pick_folder(cx),
+        });
+        self._subscriptions.push(subscription);
+        let transcript = match (&thread_id, &self.core) {
+            (Some(thread), Some(core)) => Some(cx.new(|cx| TranscriptView::new(thread.clone(), &core.model, cx))),
+            _ => None,
+        };
+        Tab { thread_id, transcript, composer, starting: false, opened: false }
+    }
+
+    /// Opens a new task tab (the tab strip's `+` and the panel's New task).
+    pub fn new_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = self.make_tab(None, window, cx);
+        tab.composer.update(cx, |composer, cx| composer.focus(window, cx));
+        self.tabs.push(tab);
+        self.active = self.tabs.len() - 1;
+        self.sync_composers(cx);
+        cx.notify();
+    }
+
+    /// Shows a session: its tab when one is open, else a new tab subscribed to it.
+    fn show_session(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(index) = self.tabs.iter().position(|tab| tab.thread_id.as_deref() == Some(thread.as_str())) {
+            self.active = index;
+        } else {
+            // An untouched new task's tab gives its place to the session.
+            let reuse = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none() && !tab.starting && tab.composer.read(cx).is_empty(cx));
+            let tab = self.make_tab(Some(thread.clone()), window, cx);
+            if reuse {
+                self.tabs[self.active] = tab;
+            } else {
+                self.tabs.push(tab);
+                self.active = self.tabs.len() - 1;
+            }
+            self.open_thread(thread, cx);
+        }
+        self.sync_composers(cx);
+        cx.notify();
+    }
+
+    fn open_thread(&mut self, thread: String, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        let model = core.model.clone();
+        let opened = thread.clone();
+        let opening = core.spawn(async move { model.open(&thread).await });
+        cx.spawn(async move |this, cx| {
+            let result = opening.await;
+            let _ = this.update(cx, |shell, cx| {
+                if matches!(result, Some(Ok(()))) {
+                    for tab in shell.tabs.iter_mut().filter(|tab| tab.thread_id.as_deref() == Some(opened.as_str())) {
+                        tab.opened = true;
+                    }
+                }
+                shell.report(result, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Closing a tab ends its subscription (`PresentationModel::close`), not the session.
+    fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.remove_tab(index, true, window, cx);
+    }
+
+    fn remove_tab(&mut self, index: usize, unsubscribe: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        let tab = self.tabs.remove(index);
+        if let (true, Some(thread), Some(core)) = (unsubscribe, tab.thread_id, self.core.clone()) {
+            let model = core.model.clone();
+            let closing = core.spawn(async move { model.close(&thread).await });
+            cx.spawn(async move |this, cx| {
+                let result = closing.await;
+                let _ = this.update(cx, |shell, cx| shell.report(result, cx));
+            })
+            .detach();
+        }
+        if self.tabs.is_empty() {
+            self.new_task(window, cx);
+        } else if self.active > index {
+            self.active -= 1;
+        }
+        self.active = self.active.min(self.tabs.len() - 1);
+        cx.notify();
+    }
+
+    fn report(&mut self, result: Option<Result<(), ClientError>>, cx: &mut Context<Self>) {
+        match result {
+            Some(Err(error)) => {
+                log::warn!("request failed: {error}");
+                self.notice = Some(SharedString::from(error.to_string()));
+            }
+            _ => self.notice = None,
+        }
+        cx.notify();
+    }
+
+    /// The composer's prompt: a turn in an open session, or a new thread in the project folder and then its turn.
+    fn send(&mut self, index: usize, prompt: String, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        let Some(tab) = self.tabs.get_mut(index) else { return };
+        if let Some(thread) = tab.thread_id.clone() {
+            let turn = core.spawn(Core::start_turn(core.client.clone(), thread, prompt));
+            cx.spawn(async move |this, cx| {
+                let result = turn.await;
+                let _ = this.update(cx, |shell, cx| shell.report(result, cx));
+            })
+            .detach();
+            return;
+        }
+        if tab.starting {
+            return;
+        }
+        tab.starting = true;
+        let composer = tab.composer.clone();
+        let folder = self.project.clone();
+        let starting = core.spawn(Core::start_thread(core.client.clone(), folder));
+        cx.spawn(async move |this, cx| {
+            let started = starting.await;
+            let _ = this.update(cx, |shell, cx| shell.thread_started(composer, started, prompt, cx));
+        })
+        .detach();
+    }
+
+    fn thread_started(&mut self, composer: Entity<Composer>, started: Option<Result<ThreadSummary, ClientError>>, prompt: String, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        let Some(index) = self.tabs.iter().position(|tab| tab.composer == composer) else { return };
+        self.tabs[index].starting = false;
+        let summary = match started {
+            Some(Ok(summary)) => summary,
+            other => {
+                self.report(other.map(|result| result.map(|_| ())), cx);
+                return;
+            }
+        };
+        let thread = summary.id.0.clone();
+        self.sessions.upsert(summary);
+        let transcript = cx.new(|cx| TranscriptView::new(thread.clone(), &core.model, cx));
+        let tab = &mut self.tabs[index];
+        tab.thread_id = Some(thread.clone());
+        tab.transcript = Some(transcript);
+        let model = core.model.clone();
+        let client = core.client.clone();
+        let opening = core.spawn(async move {
+            model.open(&thread).await?;
+            Core::start_turn(client, thread, prompt).await
+        });
+        cx.spawn(async move |this, cx| {
+            let result = opening.await;
+            let _ = this.update(cx, |shell, cx| shell.report(result, cx));
+        })
+        .detach();
+        self.sync_composers(cx);
+        cx.notify();
+    }
+
+    fn pick_folder(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = paths.await
+                && let Some(folder) = paths.into_iter().next()
+            {
+                let _ = this.update(cx, |shell, cx| {
+                    shell.project = Some(folder.display().to_string());
+                    shell.sync_composers(cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn answer(&mut self, approval: &Approval, decision: mixdog_protocol::ToolApprovalDecision, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        self.answering.insert(request_key(approval));
+        let model = core.model.clone();
+        let id = approval.id.clone();
+        let answering = core.spawn(async move { model.answer(&id, decision).await });
+        let key = request_key(approval);
+        cx.spawn(async move |this, cx| {
+            let result = answering.await;
+            let _ = this.update(cx, |shell, cx| {
+                if matches!(result, Some(Err(_))) {
+                    shell.answering.remove(&key);
+                }
+                shell.report(result, cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn active_thread(&self) -> Option<&str> {
+        self.tabs.get(self.active)?.thread_id.as_deref()
+    }
+
+    fn title_of(&self, thread: &str, cx: &App) -> SharedString {
+        let lane_title = self.core.as_ref().and_then(|core| core.model.lanes().into_iter().find(|lane| lane.thread_id == thread)).map(|lane| lane.title);
+        let title = lane_title
+            .filter(|title| !title.trim().is_empty())
+            .or_else(|| self.sessions.get(thread).map(|summary| summary.title.clone()).filter(|title| !title.trim().is_empty()));
+        title.map(SharedString::from).unwrap_or_else(|| t(cx, "Untitled session"))
+    }
+
+    // ── the frame ──
+
+    fn title_bar(&self, app: &AppTheme) -> impl IntoElement {
+        TitleBar::new().h(app.titlebar_height).bg(app.window_band).border_color(app.border_structure)
+    }
+
+    fn rail(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
+        let cell = |id: &'static str, active: bool| {
+            div()
+                .id(id)
+                .relative()
+                .w(px(47.))
+                .h(px(44.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_none()
+                .cursor_pointer()
+                .when(active, |cell| {
+                    cell.text_color(app.text)
+                        .child(div().absolute().top(px(4.)).bottom(px(4.)).left(px(6.)).right(px(6.)).rounded(app.radius_md).bg(app.rail_tile_active))
+                })
+                .when(!active, |cell| cell.hover(|style| style.text_color(app.text)))
+        };
+        let sessions_label = t(cx, "Sessions");
+        let settings_label = t(cx, "Settings");
+        v_flex()
+            .w(px(48.))
+            .h_full()
+            .flex_none()
+            .border_r_1()
+            .border_color(app.border_structure)
+            .bg(app.window_band)
+            .text_color(app.rail_ink)
+            .child(
+                cell("rail-sessions", self.page == Page::Sessions)
+                    .child(Icon::new(gpui_kit::assets::IconName::MessageSquare).size(px(20.)))
+                    .tooltip(move |window, cx| Tooltip::new(sessions_label.clone()).build(window, cx))
+                    .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Sessions, cx))),
+            )
+            .child(div().flex_1())
+            .child(
+                cell("rail-settings", self.page == Page::Settings)
+                    .child(Icon::new(IconName::Settings).size(px(22.)))
+                    .tooltip(move |window, cx| Tooltip::new(settings_label.clone()).build(window, cx))
+                    .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Settings, cx))),
+            )
+    }
+
+    fn side_panel(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
+        let new_task = t(cx, "New task");
+        let model = self.core.as_ref().map(|core| core.model.clone());
+        let lanes = model.as_ref().map(|model| model.lanes()).unwrap_or_default();
+        let approvals = model.as_ref().map(|model| model.approvals()).unwrap_or_default();
+        let active = self.active_thread().map(str::to_owned);
+        let listed: Vec<ThreadSummary> = self.sessions.listed().into_iter().cloned().collect();
+        let empty = listed.is_empty();
+        let rows = listed.into_iter().map(|summary| {
+            let id = summary.id.0.clone();
+            let lane = lanes.iter().find(|lane| lane.thread_id == id);
+            let marks = sessions::marks(&summary, lane, &approvals);
+            let selected = active.as_deref() == Some(id.as_str());
+            let title = lane.map(|lane| lane.title.clone()).filter(|title| !title.trim().is_empty()).unwrap_or_else(|| summary.title.clone());
+            let title = if title.trim().is_empty() { t(cx, "Untitled session") } else { SharedString::from(title) };
+            let status = if marks.question {
+                Some(Icon::new(gpui_kit::assets::IconName::MessageCircleQuestionMark).size(px(12.)).text_color(app.status_needs_you).into_any_element())
+            } else if marks.approval {
+                Some(Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element())
+            } else if marks.working {
+                Some(Spinner::new().color(app.status_running).with_size(gpui_kit::component::Size::XSmall).into_any_element())
+            } else {
+                None
+            };
+            h_flex()
+                .id(SharedString::from(format!("session-{id}")))
+                .h(px(36.))
+                .flex_none()
+                .gap(px(8.))
+                .px(px(12.))
+                .rounded(app.radius_lg)
+                .cursor_pointer()
+                .text_size(app.font_ui)
+                .text_color(if selected { app.row_title_active } else { app.row_title })
+                .when(selected, |row| row.bg(app.row_selected))
+                .when(!selected, |row| row.hover(|style| style.bg(app.row_hover).text_color(app.row_title_active)))
+                .child(div().min_w_0().flex_1().truncate().child(title))
+                .children(status)
+                .on_click(cx.listener(move |this, _, window, cx| this.show_session(id.clone(), window, cx)))
+        });
+        v_flex()
+            .w(px(SIDE_PANEL_WIDTH))
+            .h_full()
+            .flex_none()
+            .px(px(8.))
+            .pb(px(8.))
+            .border_r_1()
+            .border_color(app.border_structure)
+            .bg(app.side_panel)
+            .child(
+                h_flex()
+                    .h(px(PANEL_BAND))
+                    .flex_none()
+                    .gap(px(6.))
+                    .pl(px(6.))
+                    .pr(px(4.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(app.font_panel_title)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(app.text)
+                            .child(t(cx, "Sessions")),
+                    )
+                    .child(
+                        div()
+                            .id("new-task")
+                            .size(px(28.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(app.radius_md)
+                            .cursor_pointer()
+                            .text_color(app.icon_muted)
+                            .hover(|style| style.bg(app.hover).text_color(app.text))
+                            .child(Icon::new(IconName::Plus).size(px(16.)))
+                            .tooltip(move |window, cx| Tooltip::new(new_task.clone()).build(window, cx))
+                            .on_click(cx.listener(|this, _, window, cx| this.new_task(window, cx))),
+                    ),
+            )
+            .child(
+                v_flex().id("session-list").flex_1().min_h_0().overflow_y_scroll().pt(px(4.)).gap(px(1.)).children(rows).when(empty, |list| {
+                    list.child(div().px(px(12.)).py(px(8.)).text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "No sessions.")))
+                }),
+            )
+    }
+
+    fn tab_strip(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
+        let tabs = self.tabs.iter().enumerate().map(|(index, tab)| {
+            let active = index == self.active;
+            let title = match &tab.thread_id {
+                Some(thread) => self.title_of(thread, cx),
+                None => t(cx, "New task"),
+            };
+            let close = t(cx, "Close tab");
+            let group = SharedString::from(format!("tab-{index}"));
+            h_flex()
+                .id(("tab", index))
+                .group(group.clone())
+                .relative()
+                .h(px(43.))
+                .max_w(px(240.))
+                .min_w(px(56.))
+                .px(px(12.))
+                .gap(px(4.))
+                .cursor_pointer()
+                .text_size(app.font_ui)
+                .text_color(if active { app.text } else { app.tab_idle_ink })
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(7.))
+                        .bottom(px(6.))
+                        .left(px(3.))
+                        .right(px(3.))
+                        .rounded(app.radius_md)
+                        .when(active, |plate| plate.bg(app.tab_plate))
+                        .when(!active, |plate| plate.group_hover(group.clone(), |style| style.bg(app.hover))),
+                )
+                .child(Icon::new(gpui_kit::assets::IconName::MessageSquare).size(px(15.)).flex_none())
+                .child(div().min_w_0().truncate().when(active, |label| label.font_weight(FontWeight::MEDIUM)).child(title))
+                .child(
+                    div()
+                        .id(("tab-close", index))
+                        .size(px(18.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(app.radius_sm)
+                        .text_color(app.text_muted)
+                        .when(!active, |button| button.invisible().group_hover(group.clone(), |style| style.visible()))
+                        .hover(|style| style.bg(app.hover).text_color(app.text))
+                        .child(Icon::new(IconName::Close).size(px(12.)))
+                        .tooltip(move |window, cx| Tooltip::new(close.clone()).build(window, cx))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.close_tab(index, window, cx);
+                        })),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.active = index;
+                    this.tabs[index].composer.update(cx, |composer, cx| composer.focus(window, cx));
+                    cx.notify();
+                }))
+        });
+        let new_task = t(cx, "New task");
+        // The strip has no closing hairline: the selected tab's plate carries the selection (04-workspace-tabs.css).
+        h_flex().h(px(PANEL_BAND)).flex_none().pl(px(4.)).bg(app.sheet).children(tabs).child(
+            div()
+                .id("tab-new")
+                .w(px(30.))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .child(
+                    div()
+                        .size(px(28.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(app.radius_md)
+                        .text_color(app.text_soft)
+                        .hover(|style| style.bg(app.hover).text_color(app.text))
+                        .child(Icon::new(IconName::Plus).size(px(16.))),
+                )
+                .tooltip(move |window, cx| Tooltip::new(new_task.clone()).build(window, cx))
+                .on_click(cx.listener(|this, _, window, cx| this.new_task(window, cx))),
+        )
+    }
+
+    /// The core link's state (ConnectionStatusBanner.tsx `CoreLinkStatus`): hidden while ready; Connection lost says
+    /// why and offers Reconnect, which runs the start path again.
+    fn banner(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let (spinning, title, detail) = match &self.state.status {
+            LinkStatus::Ready => return self.notice.clone().map(|notice| banner_pill(app, false, notice, None, None)),
+            LinkStatus::Connecting => (true, t(cx, "Connecting…"), None),
+            LinkStatus::Reconnecting { attempt } => {
+                let attempt = (*attempt as i64).max(1);
+                (true, t_with(cx, "Reconnecting (attempt {{attempt}})", &[("attempt", coy_i18n::Arg::Int(attempt))]), Some(t(cx, "Trying now…")))
+            }
+            LinkStatus::Closed { reason } => (false, t(cx, "Connection lost"), Some(SharedString::from(reason.clone()))),
+            LinkStatus::Exited { exit } => {
+                (false, t(cx, "Connection lost"), Some(t_with(cx, "The core stopped: {{reason}}", &[("reason", coy_i18n::Arg::Str(exit))])))
+            }
+        };
+        let retry = self.state.can_retry().then(|| {
+            div()
+                .id("banner-retry")
+                .h(px(28.))
+                .flex_none()
+                .px(px(11.))
+                .flex()
+                .items_center()
+                .rounded(app.radius_md)
+                .bg(app.accent_bg)
+                .text_color(app.accent_fg)
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .hover(|style| style.bg(app.accent_bg_hover))
+                .child(t(cx, "Reconnect"))
+                .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx)))
+                .into_any_element()
+        });
+        Some(banner_pill(app, spinning, title, detail, retry))
+    }
+
+    fn approval_card(&self, approval: &Approval, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
+        let strings = cx.global::<I18n>().0;
+        let answering = self.answering.contains(&request_key(approval));
+        let can_answer = approval.can_answer && !answering && self.state.status == LinkStatus::Ready;
+        let plate = approval::plate(&strings, approval);
+        let verdict = self.verdict_of(approval);
+        let buttons = approval::choices(&strings, approval).into_iter().enumerate().map(|(index, choice)| {
+            let approval = approval.clone();
+            let decision = choice.decision.clone();
+            div()
+                .id(("approval-choice", index))
+                .h(px(30.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .rounded(px(8.))
+                .text_size(app.font_meta)
+                .font_weight(FontWeight::MEDIUM)
+                .map(|button| {
+                    if choice.primary {
+                        button.bg(app.accent_bg).text_color(app.accent_fg).hover(|style| style.bg(app.accent_bg_hover))
+                    } else {
+                        button.bg(app.approval_button).text_color(app.text).hover(|style| style.bg(app.approval_button_hover))
+                    }
+                })
+                .map(|button| {
+                    if can_answer {
+                        button.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.answer(&approval, decision.clone(), cx)))
+                    } else {
+                        button.opacity(0.6)
+                    }
+                })
+                .child(choice.label)
+        });
+        let preview = approval.target.clone();
+        v_flex()
+            .w_full()
+            .p(px(16.))
+            .gap(px(12.))
+            .rounded(app.radius_xl)
+            .border_1()
+            .border_color(app.border_muted)
+            .bg(app.popup_bg)
+            .shadow(vec![
+                BoxShadow { color: hsla(0., 0., 0., 0.28), offset: point(px(0.), px(12.)), blur_radius: px(28.), spread_radius: px(0.), inset: false },
+                BoxShadow { color: hsla(0., 0., 0., 0.16), offset: point(px(0.), px(2.)), blur_radius: px(6.), spread_radius: px(0.), inset: false },
+            ])
+            .text_size(app.font_ui)
+            .line_height(app.line_ui)
+            .text_color(app.text)
+            .child(div().text_size(app.font_body).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).child(approval::title(&strings, approval)))
+            .child(div().text_color(app.text_muted).child(approval::text(&strings, approval)))
+            // The auto-mode verdict's place: its rule and reason, once the core sends one (ADR 0017, decision 6).
+            .when_some(verdict, |card, verdict| {
+                card.child(
+                    div().text_size(app.font_meta).text_color(app.text_muted).child(format!("{} · {} · {}", verdict.rule, verdict.decision, verdict.reason)),
+                )
+            })
+            .when(plate.is_some() || preview.is_some(), |card| {
+                card.child(
+                    v_flex()
+                        .w_full()
+                        .overflow_hidden()
+                        .rounded(app.radius_lg)
+                        .bg(app.surface_plate)
+                        .border_1()
+                        .border_color(app.border_muted)
+                        .when_some(plate, |frame, plate| {
+                            let icon = match plate.icon {
+                                PlateIcon::Terminal => Icon::new(IconName::SquareTerminal),
+                                PlateIcon::File => Icon::new(IconName::FileText),
+                                PlateIcon::Plug => Icon::new(gpui_kit::assets::IconName::Plug),
+                            };
+                            frame.child(
+                                h_flex()
+                                    .h(px(28.))
+                                    .gap(px(8.))
+                                    .px(px(10.))
+                                    .text_size(app.font_meta)
+                                    .child(icon.size(px(14.)).text_color(app.icon_muted).flex_none())
+                                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(plate.title))
+                                    .when_some(plate.address, |head, address| head.child(div().min_w_0().truncate().text_color(app.text_muted).child(address))),
+                            )
+                        })
+                        .when_some(preview, |frame, preview| {
+                            frame.child(
+                                div()
+                                    .w_full()
+                                    .px(px(10.))
+                                    .py(px(6.))
+                                    .border_t_1()
+                                    .border_color(app.border_muted)
+                                    .font_family(gpui_kit::component::ActiveTheme::theme(&**cx).mono_font_family.clone())
+                                    .text_size(app.font_code)
+                                    .child(preview),
+                            )
+                        }),
+                )
+            })
+            .child(h_flex().w_full().justify_end().gap(px(8.)).children(buttons))
+    }
+
+    /// The auto-mode verdict on the tool call an approval asks about: the presentation model's tool row carries it (always
+    /// `None` until the core sends one).
+    fn verdict_of(&self, approval: &Approval) -> Option<coy_presentation::AutoVerdict> {
+        let model = &self.core.as_ref()?.model;
+        let item = approval.envelope.item_id.as_ref()?.to_string();
+        let thread = approval.envelope.thread_id.as_str();
+        let row = model.row(thread, &format!("call:{item}")).or_else(|| model.row(thread, &item))?;
+        match row.as_ref() {
+            coy_presentation::Row::ToolCall { verdict, .. } => verdict.clone(),
+            _ => None,
+        }
+    }
+
+    fn conversation(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
+        let tab = &self.tabs[self.active];
+        let approval = tab.thread_id.as_deref().and_then(|thread| {
+            let approvals = self.core.as_ref()?.model.approvals();
+            approvals.into_iter().find(|approval| approval.thread_id() == thread)
+        });
+        let transcript = tab.transcript.clone().filter(|view| !view.read(cx).is_empty());
+        let empty_line = t(cx, "Start a fresh chat");
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .relative()
+            .child(match transcript {
+                Some(view) => div().flex_1().min_h_0().w_full().child(view).into_any_element(),
+                None => v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .items_center()
+                    .justify_center()
+                    .text_size(app.font_body)
+                    .text_color(app.text_muted)
+                    .child(empty_line)
+                    .into_any_element(),
+            })
+            .child(
+                h_flex().w_full().flex_none().justify_center().child(
+                    v_flex()
+                        .w_full()
+                        .max_w(px(COLUMN))
+                        .px(px(24.))
+                        .when_some(approval, |dock, approval| dock.child(div().pt(px(8.)).child(self.approval_card(&approval, app, cx))))
+                        .child(tab.composer.clone()),
+                ),
+            )
+            .children(self.banner(app, cx).map(|banner| div().absolute().top(px(12.)).left_0().right_0().flex().justify_center().child(banner)))
+    }
+}
+
+/// An approval's key while it is answered (the request id as text).
+fn request_key(approval: &Approval) -> String {
+    serde_json::to_string(&approval.id).unwrap_or_default()
+}
+
+fn banner_pill(app: &AppTheme, spinning: bool, title: SharedString, detail: Option<SharedString>, action: Option<AnyElement>) -> Div {
+    h_flex()
+        .max_w(px(640.))
+        .gap(px(10.))
+        .px(px(14.))
+        .py(px(8.))
+        .rounded(app.radius_xl)
+        .border_1()
+        .border_color(app.border_muted)
+        .bg(app.popup_bg)
+        .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.24), offset: point(px(0.), px(8.)), blur_radius: px(20.), spread_radius: px(0.), inset: false }])
+        .text_size(app.font_meta)
+        .child(if spinning {
+            Spinner::new().color(app.status_running).with_size(gpui_kit::component::Size::Small).into_any_element()
+        } else {
+            Icon::new(IconName::TriangleAlert).size(px(14.)).text_color(app.warning).into_any_element()
+        })
+        .child(
+            v_flex()
+                .min_w_0()
+                .flex_1()
+                .child(div().font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(title))
+                .when_some(detail, |copy, detail| copy.child(div().text_color(app.text_muted).child(detail))),
+        )
+        .children(action)
+}
+
+/// What the desktop does before it starts or finds a core: Coy's and Mixdog's folders as the core finds them, and the
+/// person's earlier Not now (`desktop.json` in Coy's home).
+fn import_gate_of(cx: &App) -> Gate {
+    let Some(folders) = import_gate::Folders::from_process() else { return Gate::Start };
+    let data = match import_gate::coy_data_state(&folders) {
+        Ok(data) => data,
+        Err(error) => {
+            log::warn!("import: reading {} failed: {error}", folders.coy_data.display());
+            return Gate::Start;
+        }
+    };
+    let mixdog = folders.mixdog_home.as_deref().is_some_and(import_gate::mixdog_present);
+    let gate = import_gate::gate(&data, mixdog, Prefs::get(cx).mixdog_import_declined);
+    log::info!("import: coy data {data:?}, mixdog {mixdog}, gate {gate:?}");
+    gate
+}
+
+impl Render for Shell {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = AppTheme::global(cx).clone();
+        let root = v_flex().relative().size_full().bg(app.window_band).text_color(app.text).text_size(app.font_ui).child(self.title_bar(&app));
+        if let Some(gate) = &self.gate {
+            return root.child(div().flex_1().min_h_0().w_full().child(gate.clone()));
+        }
+        let main = match (self.page, self.settings.clone()) {
+            (Page::Settings, Some(settings)) => div().flex_1().min_w_0().h_full().child(settings).into_any_element(),
+            _ => h_flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .items_start()
+                .child(self.side_panel(&app, cx))
+                .child(v_flex().flex_1().min_w_0().h_full().bg(app.sheet).child(self.tab_strip(&app, cx)).child(self.conversation(&app, cx)))
+                .into_any_element(),
+        };
+        let banner = if self.page == Page::Settings { self.banner(&app, cx).map(IntoElement::into_any_element) } else { None };
+        let rail = self.rail(&app, cx);
+        root.child(h_flex().flex_1().min_h_0().w_full().items_start().child(rail).child(main))
+            .children(banner.map(|banner| div().absolute().top(px(56.)).left_0().right_0().flex().justify_center().child(banner)))
+            .children(self.wizard.clone().map(|wizard| div().absolute().inset_0().child(wizard)))
+    }
+}

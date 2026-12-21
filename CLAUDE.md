@@ -19,6 +19,21 @@ and CI mechanics in `docs/testing.md`.
   its own CI passes.
 - After a merge, watch the `main` run it starts until it ends, as for any push.
 
+## Before pushing a change to the Rust core
+
+The checks that pull-request CI runs on a core change and that a narrower local run tends to miss:
+
+- `npm test` at the repository root. Among other things it checks that only coyd's and coy's crates inherit the
+  workspace version (`scripts/set-core-version.test.mjs`); every other crate pins `0.0.0`.
+- `python3 scripts/rust-core/unify-test-features.py native/core` reports no manifest to change (core-lint). A new crate
+  gets its block with `--write`.
+- `native/desktop` and `native/mixdog-spawn` build core crates by path, `mixdog-workspace-hack` among them. After a change
+  to their manifests or to the hack crate, update those lockfiles (`cargo metadata --offline` in each) and check that
+  `cargo metadata --locked` passes there.
+- `node scripts/rust-crates-notice.mjs --check` and `--set desktop --check`.
+- Tests that fail only as root (file permissions) pass as an unprivileged user; rerun such a test binary with
+  `setpriv --reuid=65534 --regid=65534 --clear-groups` from a directory that user can read before calling it a failure.
+
 ## Merging upstream Mixdog
 
 - Bring upstream (`tribgames/mixdog`) in with `git merge`, never by cherry-picking or squashing. The next merge then

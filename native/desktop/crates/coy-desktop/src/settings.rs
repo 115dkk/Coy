@@ -1,0 +1,253 @@
+//! The Settings page (SettingsView.tsx, 17-settings.css, settings.css): Mixdog's category list and panel, in the main
+//! area. This package's categories are Providers, Appearance and About; Mixdog's others come later and are not shown.
+
+use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use mixdog_app_server_client::ProtocolClient;
+
+use crate::connection::Core;
+use crate::import_gate::Appearance;
+use crate::prefs::Prefs;
+use crate::providers::{PanelMode, ProvidersPanel};
+use crate::strings::t;
+use crate::theme::{self, AppTheme};
+use crate::widgets;
+
+/// A category of the settings list, with Mixdog's label and Lucide icon (`CATEGORY_ICONS`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Category {
+    Providers,
+    Appearance,
+    About,
+}
+
+impl Category {
+    pub const ALL: [Category; 3] = [Category::Providers, Category::Appearance, Category::About];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Category::Providers => "Providers",
+            Category::Appearance => "Appearance",
+            Category::About => "About",
+        }
+    }
+
+    fn icon(self) -> gpui_kit::assets::IconName {
+        match self {
+            Category::Providers => gpui_kit::assets::IconName::Cable,
+            Category::Appearance => gpui_kit::assets::IconName::Palette,
+            Category::About => gpui_kit::assets::IconName::Heart,
+        }
+    }
+}
+
+/// The Appearance tiles (appearance-choice.tsx `THEME_TILES`): System, Dark, Light.
+pub const APPEARANCES: [(Appearance, &str); 3] = [(Appearance::System, "System"), (Appearance::Dark, "Dark"), (Appearance::Light, "Light")];
+
+pub struct SettingsView {
+    category: Category,
+    core: Option<Core>,
+    providers: Entity<ProvidersPanel>,
+}
+
+impl SettingsView {
+    pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
+        let providers = cx.new(|cx| ProvidersPanel::new(PanelMode::Settings, core.clone(), cx));
+        SettingsView { category: Category::Providers, core, providers }
+    }
+
+    pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
+        self.core = core.clone();
+        self.providers.update(cx, |panel, cx| panel.set_core(core, cx));
+        cx.notify();
+    }
+
+    pub fn sections_changed(&mut self, cx: &mut Context<Self>) {
+        self.providers.update(cx, |panel, cx| panel.sections_changed(cx));
+    }
+
+    pub fn show(&mut self, category: Category, cx: &mut Context<Self>) {
+        self.category = category;
+        cx.notify();
+    }
+
+    fn rail(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
+        let buttons = Category::ALL.map(|category| {
+            let active = category == self.category;
+            h_flex()
+                .id(category.label())
+                .w_full()
+                .min_h(px(32.))
+                .gap(px(10.))
+                .px(px(10.))
+                .py(px(4.))
+                .rounded(app.radius_lg)
+                .cursor_pointer()
+                .text_size(app.font_body)
+                .when(active, |row| row.bg(app.pressed).text_color(app.text).font_weight(FontWeight::MEDIUM))
+                .when(!active, |row| row.text_color(app.text_soft).hover(|style| style.bg(app.hover).text_color(app.text)))
+                .child(Icon::new(category.icon()).size(px(16.)).text_color(if active { app.icon } else { app.text_soft }))
+                .child(t(cx, category.label()))
+                .on_click(cx.listener(move |this, _, _, cx| this.show(category, cx)))
+        });
+        v_flex().w(px(240.)).h_full().flex_none().p(px(16.)).gap(px(4.)).border_r_1().border_color(app.border_muted).bg(app.window_band).children(buttons)
+    }
+
+    fn appearance(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        appearance_tiles(app, cx).into_any_element()
+    }
+
+    fn about(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let core_version = self.core.as_ref().map(|core| core.client.server().server_version).filter(|version| !version.is_empty());
+        let mut rows = vec![
+            widgets::row(mixdog_rt_name(), vec![], Some(SharedString::from(format!("{} {}", t(cx, "Version"), mixdog_rt::app_version()))), vec![], false, app)
+                .into_any_element(),
+            widgets::row(
+                t(cx, "Core"),
+                vec![],
+                Some(core_version.map(|version| SharedString::from(format!("{} {version}", t(cx, "Version")))).unwrap_or_else(|| t(cx, "Not connected"))),
+                vec![],
+                false,
+                app,
+            )
+            .into_any_element(),
+        ];
+        let (folder, detail) = licence_place();
+        let open = folder.clone();
+        rows.push(
+            widgets::row(
+                t(cx, "Licenses"),
+                vec![],
+                Some(SharedString::from(detail)),
+                open.filter(|path| path.exists())
+                    .map(|path| {
+                        widgets::action("about-licences", t(cx, "Open folder"), widgets::Look::Plain, true, app)
+                            .on_click(move |_, _, cx| cx.reveal_path(&path))
+                            .into_any_element()
+                    })
+                    .into_iter()
+                    .collect(),
+                true,
+                app,
+            )
+            .into_any_element(),
+        );
+        // The page title already says About: the rows sit on their card alone.
+        widgets::card(rows, app).into_any_element()
+    }
+}
+
+/// The program's name as people read it (`mixdog_brand::PRODUCT_NAME`); never translated.
+fn mixdog_rt_name() -> SharedString {
+    SharedString::new_static("Coy")
+}
+
+/// Where the licences are: an archive's `licenses` folder beside the program (release.yml packs `LICENSE` and the crate
+/// notice there), else the repository's `LICENSES/` with the desktop's and the core's crate notices.
+fn licence_place() -> (Option<std::path::PathBuf>, String) {
+    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("licenses")));
+    match beside.filter(|dir| dir.is_dir()) {
+        Some(dir) => (Some(dir.clone()), format!("{} · LICENSE, rust-crates-NOTICE.txt", dir.display())),
+        None => (None, "LICENSES/ · rust-crates-desktop-NOTICE.txt, rust-crates-NOTICE.txt".to_owned()),
+    }
+}
+
+/// The three Appearance tiles; choosing one saves it and applies it at once (Settings and the wizard share them).
+pub fn appearance_tiles(app: &AppTheme, cx: &mut App) -> Div {
+    let current = Prefs::get(cx).appearance;
+    let tiles = APPEARANCES.map(|(appearance, label)| {
+        let selected = appearance == current;
+        let (band, sheet, ink) = match appearance {
+            Appearance::Dark => (gpui_kit::rgb(0x1a1a1c), gpui_kit::rgb(0x222225), gpui_kit::rgb(0xe6e6e6)),
+            Appearance::Light => (gpui_kit::rgb(0xf3f3f3), gpui_kit::rgb(0xffffff), gpui_kit::rgb(0x1f1f1f)),
+            Appearance::System => (gpui_kit::rgb(0x1a1a1c), gpui_kit::rgb(0xffffff), gpui_kit::rgb(0x8a8a8a)),
+        };
+        let thumb = h_flex()
+            .w_full()
+            .h(px(72.))
+            .rounded(app.radius_lg)
+            .overflow_hidden()
+            .border_1()
+            .border_color(if selected { app.text } else { app.border_muted })
+            .child(div().w(px(28.)).h_full().bg(band))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .h_full()
+                    .bg(sheet)
+                    .p(px(10.))
+                    .gap(px(6.))
+                    .child(div().w(px(48.)).h(px(6.)).rounded_full().bg(ink))
+                    .child(div().w(px(72.)).h(px(6.)).rounded_full().bg(ink).opacity(0.5)),
+            );
+        v_flex()
+            .id(label)
+            .w(px(150.))
+            .gap(px(8.))
+            .p(px(6.))
+            .rounded(app.radius_xl)
+            .cursor_pointer()
+            .when(selected, |tile| tile.bg(app.pressed))
+            .when(!selected, |tile| tile.hover(|style| style.bg(app.hover)))
+            .child(thumb)
+            .child(div().text_size(app.font_ui).text_color(app.text).when(selected, |label| label.font_weight(FontWeight::MEDIUM)).child(t(cx, label)))
+            .on_click(move |_, window, cx| {
+                Prefs::update(cx, |prefs| prefs.appearance = appearance);
+                theme::apply(theme::mode_for(appearance, window.appearance()), cx);
+            })
+    });
+    v_flex().gap(px(12.)).child(h_flex().gap(px(12.)).children(tiles))
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = AppTheme::global(cx).clone();
+        let body: AnyElement = match self.category {
+            Category::Providers => self.providers.clone().into_any_element(),
+            Category::Appearance => v_flex()
+                .gap(px(16.))
+                .child(div().text_size(app.font_body).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(t(cx, "Choose an appearance")))
+                .child(self.appearance(&app, cx))
+                .into_any_element(),
+            Category::About => self.about(&app, cx),
+        };
+        h_flex().size_full().min_h_0().child(self.rail(&app, cx)).child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .bg(app.bg_base)
+                .child(
+                    h_flex().h(px(64.)).flex_none().pl(px(40.)).pr(px(20.)).child(
+                        div()
+                            .text_size(app.font_page_title)
+                            .line_height(app.line_page_title)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(app.text)
+                            .child(t(cx, self.category.label())),
+                    ),
+                )
+                .child(
+                    div()
+                        .id("settings-body")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(v_flex().w_full().max_w(px(860.)).pt(px(8.)).px(px(40.)).pb(px(40.)).child(body)),
+                ),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{APPEARANCES, Category};
+    use crate::import_gate::Appearance;
+
+    #[test]
+    fn the_categories_are_this_packages_three_in_mixdogs_order() {
+        assert_eq!(Category::ALL.map(Category::label), ["Providers", "Appearance", "About"]);
+        assert_eq!(APPEARANCES.map(|(appearance, _)| appearance), [Appearance::System, Appearance::Dark, Appearance::Light]);
+    }
+}

@@ -1283,6 +1283,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "coy-desktop"
+version = "0.0.0"
+dependencies = [
+ "coy-i18n",
+ "coy-presentation",
+ "coy-theme",
+ "gpui-kit",
+ "indexmap",
+ "log",
+ "mixdog-app-protocol",
+ "mixdog-app-server-client",
+ "mixdog-launch",
+ "mixdog-protocol",
+ "mixdog-rt",
+ "serde",
+ "serde_json",
+ "sys-locale",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "coy-frame-channel"
 version = "0.0.0"
 dependencies = [
@@ -4578,6 +4600,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "mixdog-core-api"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "mixdog-app-wire",
+ "mixdog-image-egress",
+ "mixdog-js",
+ "mixdog-protocol",
+ "mixdog-rt",
+ "mixdog-workspace-hack",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "mixdog-fsio"
+version = "0.0.0"
+dependencies = [
+ "mixdog-rt",
+ "mixdog-workspace-hack",
+]
+
+[[package]]
+name = "mixdog-image-egress"
+version = "0.0.0"
+dependencies = [
+ "mixdog-workspace-hack",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "mixdog-js"
 version = "0.0.0"
 dependencies = [
@@ -4591,6 +4648,23 @@ dependencies = [
  "rand 0.9.5",
  "regress",
  "serde_json",
+]
+
+[[package]]
+name = "mixdog-launch"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "mixdog-app-server-client",
+ "mixdog-brand",
+ "mixdog-js",
+ "mixdog-rt",
+ "mixdog-statefile",
+ "mixdog-store",
+ "mixdog-workspace-hack",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4614,6 +4688,50 @@ dependencies = [
  "tokio",
  "tokio-util",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mixdog-statefile"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "mixdog-fsio",
+ "mixdog-js",
+ "mixdog-rt",
+ "mixdog-workspace-hack",
+ "rand 0.9.5",
+ "serde_json",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mixdog-store"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "indexmap",
+ "libc",
+ "mixdog-brand",
+ "mixdog-core-api",
+ "mixdog-fsio",
+ "mixdog-js",
+ "mixdog-protocol",
+ "mixdog-rt",
+ "mixdog-statefile",
+ "mixdog-workspace-hack",
+ "rand 0.9.5",
+ "regex",
+ "regress",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "windows-sys 0.61.2",
+ "zstd",
 ]
 
 [[package]]
@@ -9870,6 +9988,34 @@ dependencies = [
  "tracing",
  "windows-sys 0.61.2",
  "zocket",
+]
+
+[[package]]
+name = "zstd"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b04655dc7bf4abd8ebe23dac6bef20fceea52a29ad19e37a4101b3951d7e8b45"
+dependencies = [
+ "zstd-safe",
+]
+
+[[package]]
+name = "zstd-safe"
+version = "7.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df2575690b2a3eccad509fe7898cdde32a5afca06a06449ff4dcfb318c7b7281"
+dependencies = [
+ "zstd-sys",
+]
+
+[[package]]
+name = "zstd-sys"
+version = "2.2.0+zstd.1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
+dependencies = [
+ "cc",
+ "pkg-config",
 ]
 
 [[package]]

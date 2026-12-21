@@ -99,8 +99,8 @@ fn failure(action: &str, error: &secret_service::Error) -> SecretError {
     SecretError { message, no_provider, unrun: false }
 }
 
-fn attributes(account: &str) -> HashMap<&str, &str> {
-    HashMap::from([("service", SERVICE), ("account", account)])
+fn attributes<'a>(service: &'static str, account: &'a str) -> HashMap<&'static str, &'a str> {
+    HashMap::from([("service", service), ("account", account)])
 }
 
 pub struct SecretServiceStore;
@@ -112,6 +112,7 @@ impl SecretServiceStore {
 }
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module, reason = "provider tests are grouped with the store definition")]
 mod tests {
     use super::*;
 
@@ -429,21 +430,21 @@ fn session_bus() -> Result<(), SecretError> {
     }
     Ok(())
 }
-async fn lookup_on(service: &SecretService<'_>, account: &str) -> Result<Option<String>, secret_service::Error> {
-    let found = service.search_items(attributes(account)).await?;
+async fn lookup_on(service: &SecretService<'_>, name: &'static str, account: &str) -> Result<Option<String>, secret_service::Error> {
+    let found = service.search_items(attributes(name, account)).await?;
     let Some(item) = found.unlocked.iter().chain(found.locked.iter()).next() else { return Ok(None) };
     item.ensure_unlocked().await?;
     let secret = item.get_secret().await?;
     Ok(Some(String::from_utf8_lossy(&secret).into_owned()))
 }
-async fn store_on(service: &SecretService<'_>, account: &str, value: &str) -> Result<(), secret_service::Error> {
+async fn store_on(service: &SecretService<'_>, account: &str, value: &str, replace: bool) -> Result<(), secret_service::Error> {
     let collection = service.get_default_collection().await?;
     collection.ensure_unlocked().await?;
-    collection.create_item(&format!("{SERVICE} {account}"), attributes(account), value.as_bytes(), true, "text/plain").await?;
+    collection.create_item(&format!("{SERVICE} {account}"), attributes(SERVICE, account), value.as_bytes(), replace, "text/plain").await?;
     Ok(())
 }
 async fn clear_on(service: &SecretService<'_>, account: &str) -> Result<(), secret_service::Error> {
-    let found = service.search_items(attributes(account)).await?;
+    let found = service.search_items(attributes(SERVICE, account)).await?;
     for item in found.unlocked.iter().chain(found.locked.iter()) {
         item.ensure_unlocked().await?;
         item.delete().await?;
@@ -453,14 +454,22 @@ async fn clear_on(service: &SecretService<'_>, account: &str) -> Result<(), secr
 async fn default_unlocked(service: &SecretService<'_>) -> Result<(), secret_service::Error> {
     service.get_default_collection().await?.ensure_unlocked().await
 }
-async fn lookup(account: &str) -> Result<Option<String>, SecretError> {
+async fn lookup(name: &'static str, account: &str) -> Result<Option<String>, SecretError> {
     #[cfg(feature = "count-work")]
     crate::work::secret_read();
-    call("lookup", Kind::Read, |service| async move { lookup_on(&service, account).await }).await
+    call("lookup", Kind::Read, |service| async move { lookup_on(&service, name, account).await }).await
 }
 async fn store(account: &str, value: &str) -> Result<(), SecretError> {
-    call("store", Kind::Change, |service| async move { store_on(&service, account, value).await }).await
+    call("store", Kind::Change, |service| async move { store_on(&service, account, value, true).await }).await
 }
+pub(super) async fn read_only(name: &'static str, account: &str) -> Result<Option<String>, SecretError> {
+    bounded("lookup", lookup(name, account)).await
+}
+
+pub(super) async fn insert(account: &str, value: &str) -> Result<(), SecretError> {
+    bounded("store", call("store", Kind::Change, |service| async move { store_on(&service, account, value, false).await })).await
+}
+
 async fn clear(account: &str) -> Result<(), SecretError> {
     call("clear", Kind::Change, |service| async move { clear_on(&service, account).await }).await
 }
@@ -490,7 +499,7 @@ impl SecretStore for SecretServiceStore {
     }
 
     async fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
-        bounded("lookup", lookup(account)).await
+        read_only(SERVICE, account).await
     }
 
     async fn set(&self, account: &str, value: &str) -> Result<(), SecretError> {

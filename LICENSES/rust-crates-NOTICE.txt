@@ -558,7 +558,7 @@ gif 0.13.3 [MIT OR Apache-2.0]
     Copyright (c) 2015 nwin
 gif 0.14.1 [MIT OR Apache-2.0]
     Copyright (c) 2015 nwin
-gix 0.89.0 [MIT OR Apache-2.0]
+gix 0.90.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-actor 0.44.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
@@ -570,7 +570,7 @@ gix-chunk 0.10.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-command 0.12.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
-gix-commitgraph 0.41.0 [MIT OR Apache-2.0]
+gix-commitgraph 0.42.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Conor Davis <gitoxide@conor.fastmail.fm>; Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-config 0.62.2 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Edward Shen <code@eddie.sh>
@@ -578,9 +578,9 @@ gix-config-value 0.21.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-date 0.18.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
-gix-diff 0.69.0 [MIT OR Apache-2.0]
+gix-diff 0.70.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
-gix-dir 0.31.0 [MIT OR Apache-2.0]
+gix-dir 0.32.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-discover 0.57.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
@@ -600,7 +600,7 @@ gix-ignore 0.24.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-imara-diff 0.3.3 [Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: pascalkuthe <pascalkuthe@pm.me>; Sebastian Thiel <sebastian.thiel@icloud.com>
-gix-index 0.57.0 [MIT OR Apache-2.0]
+gix-index 0.58.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-lock 26.0.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
@@ -608,9 +608,9 @@ gix-macros 0.2.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Jiahao XU <Jiahao_XU@outlook.com>; Andre Bogus <bogusandre@gmail.com>; Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-object 0.66.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
-gix-odb 0.86.0 [MIT OR Apache-2.0]
+gix-odb 0.87.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
-gix-pack 0.76.0 [MIT OR Apache-2.0]
+gix-pack 0.77.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-packetline 0.24.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
@@ -620,7 +620,7 @@ gix-path 0.14.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-pathspec 0.22.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
-gix-protocol 0.67.0 [MIT OR Apache-2.0]
+gix-protocol 0.68.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-quote 0.10.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
@@ -628,15 +628,15 @@ gix-ref 0.69.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-refspec 0.47.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
-gix-revision 0.51.0 [MIT OR Apache-2.0]
+gix-revision 0.52.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
-gix-revwalk 0.37.0 [MIT OR Apache-2.0]
+gix-revwalk 0.38.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-sec 0.16.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-shallow 0.15.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
-gix-status 0.36.0 [MIT OR Apache-2.0]
+gix-status 0.37.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>; Pascal Kuthe <pascal.kuthe@semimod.de>
 gix-submodule 0.36.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
@@ -644,9 +644,9 @@ gix-tempfile 26.0.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-trace 0.3.1 [MIT OR Apache-2.0]
     Copyright (c) Quinn Okabayashi
-gix-transport 0.61.0 [MIT OR Apache-2.0]
+gix-transport 0.62.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
-gix-traverse 0.63.0 [MIT OR Apache-2.0]
+gix-traverse 0.64.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-url 0.40.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
@@ -654,9 +654,9 @@ gix-utils 0.5.2 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gix-validate 0.13.1 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
-gix-worktree 0.58.0 [MIT OR Apache-2.0]
+gix-worktree 0.59.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
-gix-zlib 0.3.0 [MIT OR Apache-2.0]
+gix-zlib 0.4.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Sebastian Thiel <sebastian.thiel@icloud.com>
 gjson 0.8.1 [MIT]
     Copyright (c) 2021 Josh Baker

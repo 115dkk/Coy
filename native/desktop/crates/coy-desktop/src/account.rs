@@ -1,0 +1,493 @@
+//! The account and config calls the Settings page and the first-run wizard make (`account/*`, `config/*`), and the
+//! provider sign-in as a state machine without a window (oauth-login-flow.tsx `useOAuthLoginFlow`): begin, follow the
+//! flow's status by polling `account/getOAuthProviderLoginStatus`, complete with a pasted code, cancel on close.
+
+use std::sync::Arc;
+
+use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient, engine::Client};
+use serde_json::{Value, json};
+
+use crate::provider_model::{Flow, FlowState};
+
+/// How often a pending sign-in's status is read (Mixdog's recovery read: every 500 ms).
+pub const STATUS_POLL_MS: u64 = 500;
+
+/// A sign-in the core did not start: its catalog key, which the dialog looks up when it shows it.
+pub const NOT_STARTED: &str = "The sign-in did not start.";
+
+type Answer = Result<Value, ClientError>;
+
+async fn call(client: &Client, method: &str, params: Value) -> Answer {
+    client.call_raw(method, params, CallOptions::default()).await
+}
+
+/// `account/refreshProviderSetup`: recomputes the `providerSetup` section (its answer is empty; the section carries
+/// the setup). `force` re-reads credentials, as Mixdog's `getProviderSetup({ force: true })` did.
+pub async fn refresh_provider_setup(client: Arc<Client>, force: bool) -> Answer {
+    call(&client, "account/refreshProviderSetup", json!({ "force": force })).await
+}
+
+/// `account/refreshProviderSetup` asking the owning core to unlock the keyring (Mixdog's Unlock keyring).
+pub async fn unlock_keychain(client: Arc<Client>) -> Answer {
+    call(&client, "account/refreshProviderSetup", json!({ "force": true, "unlockKeychain": true })).await
+}
+
+/// `account/saveProviderApiKey`.
+pub async fn save_api_key(client: Arc<Client>, provider: String, secret: String) -> Answer {
+    call(&client, "account/saveProviderApiKey", json!({ "providerId": provider, "secret": secret })).await
+}
+
+/// `account/forgetProviderAuth`: the provider's saved key, or one OAuth account.
+pub async fn forget(client: Arc<Client>, provider: String, account: Option<String>) -> Answer {
+    let mut params = json!({ "providerId": provider });
+    if let Some(account) = account {
+        params["accountId"] = json!(account);
+    }
+    call(&client, "account/forgetProviderAuth", params).await
+}
+
+/// What a sign-in signs in to (OAuthControl's `loginArgs`): a first sign-in, another account, or one account again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignInTarget {
+    First,
+    AddAccount,
+    Account(String),
+}
+
+impl SignInTarget {
+    fn options(&self) -> Option<Value> {
+        match self {
+            SignInTarget::First => None,
+            SignInTarget::AddAccount => Some(json!({ "addAccount": true })),
+            SignInTarget::Account(id) => Some(json!({ "accountId": id })),
+        }
+    }
+}
+
+/// `account/beginOAuthProviderLogin`: the flow's first status record.
+pub async fn begin_sign_in(client: Arc<Client>, provider: String, target: SignInTarget) -> Answer {
+    let mut params = json!({ "providerId": provider });
+    if let Some(options) = target.options() {
+        params["options"] = options;
+    }
+    call(&client, "account/beginOAuthProviderLogin", params).await
+}
+
+/// `account/getOAuthProviderLoginStatus`.
+pub async fn sign_in_status(client: Arc<Client>, flow_id: String) -> Answer {
+    call(&client, "account/getOAuthProviderLoginStatus", json!({ "flowId": flow_id })).await
+}
+
+/// `account/completeOAuthProviderLogin` with the pasted redirect address or code.
+pub async fn complete_sign_in(client: Arc<Client>, flow_id: String, code: String) -> Answer {
+    call(&client, "account/completeOAuthProviderLogin", json!({ "flowId": flow_id, "callbackUrl": code })).await
+}
+
+/// `account/cancelOAuthProviderLogin`.
+pub async fn cancel_sign_in(client: Arc<Client>, flow_id: String) -> Answer {
+    call(&client, "account/cancelOAuthProviderLogin", json!({ "flowId": flow_id })).await
+}
+
+/// `account/testCustomProvider`.
+pub async fn test_custom(client: Arc<Client>, input: Value) -> Answer {
+    call(&client, "account/testCustomProvider", json!({ "input": input })).await
+}
+
+/// `account/discoverCustomProviderModels`.
+pub async fn discover_custom(client: Arc<Client>, input: Value) -> Answer {
+    call(&client, "account/discoverCustomProviderModels", json!({ "input": input })).await
+}
+
+/// `account/saveCustomProvider`.
+pub async fn save_custom(client: Arc<Client>, input: Value) -> Answer {
+    call(&client, "account/saveCustomProvider", json!({ "input": input })).await
+}
+
+/// `account/removeCustomProvider`.
+pub async fn remove_custom(client: Arc<Client>, provider: String) -> Answer {
+    call(&client, "account/removeCustomProvider", json!({ "providerId": provider })).await
+}
+
+/// `config/getProfile`: the profile with its picker lists.
+pub async fn get_profile(client: Arc<Client>) -> Answer {
+    call(&client, "config/getProfile", json!({})).await
+}
+
+/// `config/setProfile` with the fields that changed.
+pub async fn set_profile(client: Arc<Client>, patch: Value) -> Answer {
+    call(&client, "config/setProfile", json!({ "input": patch })).await
+}
+
+/// `config/completeOnboarding`: the wizard's Finish. Every step saved as it changed, so the payload names nothing.
+pub async fn complete_onboarding(client: Arc<Client>) -> Answer {
+    call(&client, "config/completeOnboarding", json!({ "payload": {} })).await
+}
+
+/// `config/skipOnboarding`: the wizard's Skip setup, after its confirmation.
+pub async fn skip_onboarding(client: Arc<Client>) -> Answer {
+    call(&client, "config/skipOnboarding", json!({})).await
+}
+
+/// A failed call's text for the screen: a domain error's own message (`data.message`), else the error itself.
+pub fn error_text(error: &ClientError) -> String {
+    if let ClientError::Rpc(body) = error
+        && let Some(message) = body.data.as_ref().and_then(|data| data.get("message")).and_then(Value::as_str).filter(|text| !text.trim().is_empty())
+    {
+        return message.to_owned();
+    }
+    error.to_string()
+}
+
+/// Where a sign-in stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignInPhase {
+    /// `beginOAuthProviderLogin` is on its way.
+    Starting,
+    /// The core's flow: pending until it completes, fails, is cancelled or expires.
+    Flow(Flow),
+    /// The begin call failed: its message.
+    Failed(String),
+}
+
+/// One provider's sign-in as the dialog shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignIn {
+    pub provider: String,
+    pub target: SignInTarget,
+    pub phase: SignInPhase,
+    /// The status read failed (Mixdog's `statusError`); cleared by the next good read.
+    pub status_failed: bool,
+    /// A pasted code was sent and is being checked.
+    pub pasted: bool,
+    /// The paste's own error, apart from the flow's.
+    pub paste_error: Option<String>,
+    /// The flow completed but the provider list could not be read again afterwards.
+    pub refresh_failed: bool,
+}
+
+impl SignIn {
+    pub fn new(provider: impl Into<String>, target: SignInTarget) -> SignIn {
+        SignIn {
+            provider: provider.into(),
+            target,
+            phase: SignInPhase::Starting,
+            status_failed: false,
+            pasted: false,
+            paste_error: None,
+            refresh_failed: false,
+        }
+    }
+
+    pub fn flow(&self) -> Option<&Flow> {
+        match &self.phase {
+            SignInPhase::Flow(flow) => Some(flow),
+            _ => None,
+        }
+    }
+
+    /// The flow id while the flow is pending: what the status poll reads and what closing cancels.
+    pub fn pending_flow(&self) -> Option<&str> {
+        self.flow().filter(|flow| flow.state == FlowState::Pending).map(|flow| flow.flow_id.as_str())
+    }
+
+    pub fn completed(&self) -> bool {
+        self.flow().is_some_and(|flow| flow.state == FlowState::Complete)
+    }
+
+    /// The begin call's answer.
+    pub fn on_begun(&mut self, answer: Result<Value, String>) {
+        if !matches!(self.phase, SignInPhase::Starting) {
+            return;
+        }
+        self.phase = match answer.as_ref().map(Flow::from_status) {
+            Ok(Some(flow)) => SignInPhase::Flow(flow),
+            Ok(None) => SignInPhase::Failed(NOT_STARTED.to_owned()),
+            Err(message) => SignInPhase::Failed(message.clone()),
+        };
+    }
+
+    /// A status read's answer, adopted only for this pending flow (`mergeFlowStatus`). True when what the dialog shows
+    /// changed.
+    pub fn on_status(&mut self, answer: Result<Value, String>) -> bool {
+        let SignInPhase::Flow(current) = &self.phase else { return false };
+        if current.state.terminal() {
+            return false;
+        }
+        match answer.as_ref().map(Flow::from_status) {
+            Ok(Some(next)) => {
+                let merged = current.merged(&next);
+                let changed = merged != *current || self.status_failed;
+                self.status_failed = false;
+                if merged.state.terminal() {
+                    self.pasted = false;
+                }
+                self.phase = SignInPhase::Flow(merged);
+                changed
+            }
+            _ => {
+                let changed = !self.status_failed;
+                self.status_failed = true;
+                changed
+            }
+        }
+    }
+
+    /// A pasted code went out.
+    pub fn on_paste_sent(&mut self) {
+        self.pasted = true;
+        self.paste_error = None;
+    }
+
+    /// The completion call's answer: its status is adopted like a status read; a refusal is the paste's error.
+    pub fn on_pasted(&mut self, answer: Result<Value, String>) {
+        match answer {
+            Ok(status) => {
+                if Flow::from_status(&status).is_none() {
+                    self.pasted = false;
+                    self.paste_error = Some("Sign-in could not be completed with this authorization code.".to_owned());
+                } else {
+                    self.on_status(Ok(status));
+                }
+            }
+            Err(message) => {
+                self.pasted = false;
+                self.paste_error = Some(message);
+            }
+        }
+    }
+
+    /// Closing the dialog: the flow to cancel when it is still pending and not settling (closing a settling sign-in
+    /// cancels nothing).
+    pub fn close(&self) -> Option<String> {
+        self.flow().filter(|flow| flow.state == FlowState::Pending && !flow.settling).map(|flow| flow.flow_id.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+    use std::time::Duration;
+
+    use mixdog_app_server_client::{
+        ConnectOptions, Json, Target, connect,
+        mock::{MockConn, MockNetwork},
+    };
+    use tokio::time::timeout;
+
+    use super::*;
+    use crate::provider_model::flow_failure;
+
+    const WAIT: Duration = Duration::from_secs(5);
+
+    fn options() -> Json {
+        serde_json::from_str(include_str!("../../../../../packages/protocol-client/conformance/options.json")).unwrap()
+    }
+
+    async fn next(conn: &MockConn) -> Json {
+        serde_json::from_str(&timeout(WAIT, conn.next_sent()).await.expect("outgoing frame")).unwrap()
+    }
+
+    async fn open() -> (MockConn, Arc<Client>) {
+        let net = Arc::new(MockNetwork::default());
+        let opts = ConnectOptions::new(Target { id: "local".into() }, net.clone(), serde_json::from_value(options()["clientInfo"].clone()).unwrap());
+        let connecting = tokio::spawn(connect(opts));
+        let conn = timeout(WAIT, net.accept()).await.unwrap();
+        let call = next(&conn).await;
+        assert_eq!(call["method"], "initialize");
+        let mut result = options()["initializeResult"].clone();
+        result["serverInstanceId"] = json!("core");
+        conn.server_send(&json!({"id":call["id"],"result":result}));
+        assert_eq!(next(&conn).await["method"], "initialized");
+        (conn, Arc::new(connecting.await.unwrap().unwrap()))
+    }
+
+    /// Runs `request` against the mock core: checks the method and params it sent, answers with `reply` (a result, or
+    /// an error when it has `code`), and returns what the call came to, as the dialog sees it.
+    async fn exchange(
+        conn: &MockConn,
+        request: impl Future<Output = Answer> + Send + 'static,
+        method: &str,
+        params: Json,
+        reply: Json,
+    ) -> Result<Value, String> {
+        let pending = tokio::spawn(request);
+        let sent = next(conn).await;
+        assert_eq!(sent["method"], method);
+        for (key, value) in params.as_object().unwrap() {
+            assert_eq!(&sent["params"][key], value, "{method} {key}");
+        }
+        if reply.get("code").is_some() {
+            conn.server_send(&json!({"id":sent["id"],"error":reply}));
+        } else {
+            conn.server_send(&json!({"id":sent["id"],"result":reply}));
+        }
+        pending.await.unwrap().map_err(|error| error_text(&error))
+    }
+
+    fn status(flow: &str, state: &str, extra: Json) -> Json {
+        let mut value = json!({
+            "flowId": flow, "provider": "anthropic-oauth", "url": null, "manualUrl": null, "userCode": null, "state": state,
+            "completed": state == "complete", "settling": false, "error": null, "manualCodeSupported": false
+        });
+        for (key, field) in extra.as_object().unwrap() {
+            value[key] = field.clone();
+        }
+        value
+    }
+
+    const PAGE: &str = "https://claude.com/cai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback";
+
+    #[tokio::test]
+    async fn a_sign_in_begins_follows_its_status_and_completes() {
+        let (conn, client) = open().await;
+        let mut sign_in = SignIn::new("anthropic-oauth", SignInTarget::First);
+        assert_eq!(sign_in.phase, SignInPhase::Starting);
+        let begun = exchange(
+            &conn,
+            begin_sign_in(client.clone(), "anthropic-oauth".into(), SignInTarget::First),
+            "account/beginOAuthProviderLogin",
+            json!({"providerId":"anthropic-oauth"}),
+            status("oauth_a_1", "pending", json!({"url": PAGE, "manualUrl": PAGE, "manualCodeSupported": true})),
+        )
+        .await;
+        sign_in.on_begun(begun);
+        let flow = sign_in.flow().unwrap();
+        assert_eq!(flow.page_host().as_deref(), Some("claude.com"));
+        assert!(flow.shows_paste(), "Anthropic takes the code pasted back");
+        assert_eq!(sign_in.pending_flow(), Some("oauth_a_1"));
+
+        // A status that omits the page keeps it while the flow is pending.
+        let read = exchange(
+            &conn,
+            sign_in_status(client.clone(), "oauth_a_1".into()),
+            "account/getOAuthProviderLoginStatus",
+            json!({"flowId":"oauth_a_1"}),
+            status("oauth_a_1", "pending", json!({"manualCodeSupported": true})),
+        )
+        .await;
+        assert!(!sign_in.on_status(read), "nothing the dialog shows changed");
+        assert_eq!(sign_in.flow().unwrap().page_url(), Some(PAGE));
+
+        // A failed read says so and the next good one clears it.
+        let failed = exchange(
+            &conn,
+            sign_in_status(client.clone(), "oauth_a_1".into()),
+            "account/getOAuthProviderLoginStatus",
+            json!({}),
+            json!({"code":-32603,"message":"internal"}),
+        )
+        .await;
+        assert!(sign_in.on_status(failed));
+        assert!(sign_in.status_failed);
+
+        let done = exchange(
+            &conn,
+            sign_in_status(client.clone(), "oauth_a_1".into()),
+            "account/getOAuthProviderLoginStatus",
+            json!({}),
+            status("oauth_a_1", "complete", json!({})),
+        )
+        .await;
+        assert!(sign_in.on_status(done));
+        assert!(sign_in.completed() && !sign_in.status_failed);
+        assert_eq!(sign_in.flow().unwrap().page_url(), None, "a terminal status drops the page");
+        assert_eq!(sign_in.pending_flow(), None, "nothing left to poll");
+        assert_eq!(sign_in.close(), None, "closing a completed sign-in cancels nothing");
+    }
+
+    #[tokio::test]
+    async fn a_failed_sign_in_shows_why_and_a_pasted_code_is_checked() {
+        let (conn, client) = open().await;
+        let mut sign_in = SignIn::new("anthropic-oauth", SignInTarget::AddAccount);
+        let begun = exchange(
+            &conn,
+            begin_sign_in(client.clone(), "anthropic-oauth".into(), SignInTarget::AddAccount),
+            "account/beginOAuthProviderLogin",
+            json!({"providerId":"anthropic-oauth","options":{"addAccount":true}}),
+            status("oauth_a_2", "pending", json!({"url": PAGE, "manualUrl": PAGE, "manualCodeSupported": true})),
+        )
+        .await;
+        sign_in.on_begun(begun);
+
+        sign_in.on_paste_sent();
+        let refused = exchange(
+            &conn,
+            complete_sign_in(client.clone(), "oauth_a_2".into(), "bad#code".into()),
+            "account/completeOAuthProviderLogin",
+            json!({"flowId":"oauth_a_2","callbackUrl":"bad#code"}),
+            json!({"code":-32600,"message":"domainError","data":{"reason":"domainError","domain":"account","message":"Invalid authorization code."}}),
+        )
+        .await;
+        sign_in.on_pasted(refused);
+        assert_eq!(sign_in.paste_error.as_deref(), Some("Invalid authorization code."));
+        assert!(!sign_in.pasted);
+        assert_eq!(sign_in.pending_flow(), Some("oauth_a_2"), "a refused code leaves the flow pending");
+
+        let failed = exchange(
+            &conn,
+            sign_in_status(client.clone(), "oauth_a_2".into()),
+            "account/getOAuthProviderLoginStatus",
+            json!({}),
+            status("oauth_a_2", "failed", json!({"error":"DEVIN_OAUTH_LOGIN_TIMED_OUT: no callback"})),
+        )
+        .await;
+        sign_in.on_status(failed);
+        let failure = flow_failure(sign_in.flow().unwrap()).unwrap();
+        assert_eq!(failure.summary, "The Devin sign-in was not finished in time.");
+        assert_eq!(failure.detail.as_deref(), Some("DEVIN_OAUTH_LOGIN_TIMED_OUT: no callback"));
+        assert!(!sign_in.on_status(Ok(status("oauth_a_2", "complete", json!({})))), "an ended flow takes no later status");
+    }
+
+    #[tokio::test]
+    async fn closing_a_pending_sign_in_cancels_its_flow() {
+        let (conn, client) = open().await;
+        let mut sign_in = SignIn::new("openai-oauth", SignInTarget::Account("acct-2".into()));
+        let begun = exchange(
+            &conn,
+            begin_sign_in(client.clone(), "openai-oauth".into(), SignInTarget::Account("acct-2".into())),
+            "account/beginOAuthProviderLogin",
+            json!({"providerId":"openai-oauth","options":{"accountId":"acct-2"}}),
+            status("oauth_b_1", "pending", json!({"provider":"openai-oauth","url":"https://auth.openai.com/codex/device","userCode":"EBF6-E8KI8"})),
+        )
+        .await;
+        sign_in.on_begun(begun);
+        assert_eq!(sign_in.flow().unwrap().code_to_enter(), Some("EBF6-E8KI8"));
+        assert!(!sign_in.flow().unwrap().shows_paste(), "a device code is typed on the provider's page, not pasted here");
+        let flow = sign_in.close().expect("a pending flow is cancelled on close");
+        let cancelled = exchange(
+            &conn,
+            cancel_sign_in(client.clone(), flow),
+            "account/cancelOAuthProviderLogin",
+            json!({"flowId":"oauth_b_1"}),
+            status("oauth_b_1", "cancelled", json!({"provider":"openai-oauth"})),
+        )
+        .await;
+        sign_in.on_status(cancelled);
+        assert_eq!(sign_in.flow().unwrap().state, FlowState::Cancelled);
+        assert_eq!(flow_failure(sign_in.flow().unwrap()), None, "a cancellation the person asked for needs no explanation");
+    }
+
+    #[tokio::test]
+    async fn an_expired_or_refused_sign_in_says_what_to_do() {
+        let (conn, client) = open().await;
+        let mut refused = SignIn::new("nope-oauth", SignInTarget::First);
+        let answer = exchange(
+            &conn,
+            begin_sign_in(client.clone(), "nope-oauth".into(), SignInTarget::First),
+            "account/beginOAuthProviderLogin",
+            json!({"providerId":"nope-oauth"}),
+            json!({"code":-32600,"message":"domainError","data":{"reason":"domainError","domain":"account","message":"Unknown OAuth provider."}}),
+        )
+        .await;
+        refused.on_begun(answer);
+        assert_eq!(refused.phase, SignInPhase::Failed("Unknown OAuth provider.".into()));
+        assert_eq!(refused.close(), None);
+
+        let mut expired = SignIn::new("anthropic-oauth", SignInTarget::First);
+        expired.on_begun(Ok(status("oauth_c_1", "pending", json!({"url": PAGE}))));
+        expired.on_status(Ok(status("oauth_c_1", "expired", json!({"error":"The authorization request expired."}))));
+        let failure = flow_failure(expired.flow().unwrap()).unwrap();
+        assert_eq!(failure.summary, "This sign-in expired before it was finished.");
+        assert_eq!(failure.recovery, Some("Close this dialog and sign in again."));
+    }
+}

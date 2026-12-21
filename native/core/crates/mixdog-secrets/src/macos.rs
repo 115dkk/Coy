@@ -18,6 +18,22 @@ use super::on_lane;
 /// `errSecItemNotFound`: the keychain answered that the account holds nothing (`security` exits 44).
 const ITEM_NOT_FOUND: i32 = -25300;
 
+// The importer already runs on the durability lane. Only a definitive
+// not-found result permits it to add an item, never a locked keychain.
+pub(super) fn read_only(service: &str, account: &str) -> Result<Option<String>, SecretError> {
+    match get_generic_password(service, account) {
+        Ok(bytes) => Ok(Some(js_trim_end(&String::from_utf8_lossy(&bytes)).to_owned())),
+        Err(error) if error.code() == ITEM_NOT_FOUND => Ok(None),
+        Err(error) => Err(SecretError::new(error.to_string())),
+    }
+}
+
+pub(super) fn insert(account: &str, value: &str) -> Result<(), SecretError> {
+    security_framework::os::macos::keychain::SecKeychain::default()
+        .and_then(|chain| chain.add_generic_password(SERVICE, account, value.as_bytes()))
+        .map_err(|error| SecretError::new(error.to_string()))
+}
+
 pub struct KeychainStore {
     io: DurabilityIo,
 }
@@ -35,13 +51,8 @@ impl SecretStore for KeychainStore {
         on_lane(self.io, move || {
             #[cfg(feature = "count-work")]
             crate::work::secret_read();
-            match get_generic_password(SERVICE, &account) {
-                // `security ... -w` prints the value and a newline; Node drops trailing whitespace.
-                Ok(bytes) => Ok(Some(js_trim_end(&String::from_utf8_lossy(&bytes)).to_owned())),
-                Err(error) if error.code() == ITEM_NOT_FOUND => Ok(None),
-                // Node reads any other failure as "nothing stored".
-                Err(_) => Ok(None),
-            }
+            // Normal reads treat a locked store as absent, as before.
+            Ok(read_only(SERVICE, &account).unwrap_or_default())
         })
         .await?
     }

@@ -29,7 +29,7 @@ pub use diff::{DiffFile, DiffScope};
 use rows::Transcript;
 pub use rows::{AutoVerdict, Row, RowMeta, ToolCard};
 use sessions::Pending;
-pub use sessions::{Approval, ApprovalKind, Choice, Lane, Question};
+pub use sessions::{Approval, ApprovalKind, Choice, Lane, Question, Route};
 
 /// The observer owns the rows; the client need only remember each feed's position.
 pub struct NullReducer;
@@ -47,6 +47,7 @@ impl ThreadReducer for NullReducer {
 struct State {
     threads: HashMap<String, Transcript>,
     lanes: IndexMap<String, Lane>,
+    routes: HashMap<String, Route>,
     pending: Pending,
 }
 
@@ -79,6 +80,11 @@ impl PresentationModel {
 
     pub fn approvals(&self) -> Vec<Approval> {
         self.state.lock().unwrap().pending.list()
+    }
+
+    /// The route of an open thread; a change of it comes as `lanes_changed`.
+    pub fn route(&self, thread_id: &str) -> Option<Route> {
+        self.state.lock().unwrap().routes.get(thread_id).cloned()
     }
 
     fn client(&self) -> Result<Arc<dyn ProtocolClient>, ClientError> {
@@ -283,9 +289,17 @@ impl ThreadObserver for PresentationModel {
         let mut state = self.state.lock().unwrap();
         let mut change = ChangeSet::thread(thread_id);
         state.threads.entry(thread_id.into()).or_default().snapshot(params, &mut change);
+        let route = Route::read(&params["state"]["route"]);
+        if state.routes.get(thread_id) != route.as_ref() {
+            change.lanes_changed = true;
+            match route {
+                Some(route) => state.routes.insert(thread_id.into(), route),
+                None => state.routes.remove(thread_id),
+            };
+        }
         if let Ok(summary) = ThreadSummary::deserialize(&params["thread"]) {
             let lane = Lane::from(summary);
-            change.lanes_changed = state.lanes.get(thread_id) != Some(&lane);
+            change.lanes_changed |= state.lanes.get(thread_id) != Some(&lane);
             state.lanes.insert(thread_id.into(), lane);
         }
         self.changes.send(change);
@@ -298,6 +312,13 @@ impl ThreadObserver for PresentationModel {
         let mut change = ChangeSet::thread(thread_id);
         let method = notification.method.as_str();
         thread.apply(method, p, &mut change);
+        if method == "thread/route/updated"
+            && let Some(route) = Route::read(&p["value"])
+            && state.routes.get(thread_id) != Some(&route)
+        {
+            state.routes.insert(thread_id.into(), route);
+            change.lanes_changed = true;
+        }
         if let Some(lane) = state.lanes.get_mut(thread_id) {
             match method {
                 "thread/status/changed" => {
@@ -327,6 +348,7 @@ impl ThreadObserver for PresentationModel {
         let mut state = self.state.lock().unwrap();
         let mut change = ChangeSet::thread(thread_id);
         change.lanes_changed = state.lanes.shift_remove(thread_id).is_some();
+        state.routes.remove(thread_id);
         if let Some(thread) = state.threads.remove(thread_id) {
             change.removed.extend(thread.0.into_keys());
         }

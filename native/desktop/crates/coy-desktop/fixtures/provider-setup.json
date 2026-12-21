@@ -1,0 +1,418 @@
+{
+ "recorded": "coyd 1.5.8 (development build), account/updated after saveProviderApiKey (openrouter) and saveCustomProvider; providerAccounts and config/onboarding from the app snapshot",
+ "providerSetup": {
+  "api": [
+   {
+    "id": "openrouter",
+    "name": "OpenRouter",
+    "env": false,
+    "url": "https://openrouter.ai/keys",
+    "group": "api",
+    "type": "api-key",
+    "enabled": true,
+    "authenticated": true,
+    "stored": true,
+    "envName": "OPENROUTER_API_KEY",
+    "status": "Set",
+    "detail": "stored in private file",
+    "credentialSource": "private-file"
+   },
+   {
+    "id": "openai",
+    "name": "OpenAI API",
+    "env": false,
+    "url": "https://platform.openai.com/api-keys",
+    "group": "api",
+    "type": "api-key",
+    "enabled": false,
+    "authenticated": false,
+    "stored": false,
+    "envName": "OPENAI_API_KEY",
+    "status": "Off",
+    "detail": "OPENAI_API_KEY"
+   },
+   {
+    "id": "anthropic",
+    "name": "Anthropic API",
+    "env": false,
+    "url": "https://console.anthropic.com/settings/keys",
+    "group": "api",
+    "type": "api-key",
+    "enabled": false,
+    "authenticated": false,
+    "stored": false,
+    "envName": "ANTHROPIC_API_KEY",
+    "status": "Off",
+    "detail": "ANTHROPIC_API_KEY"
+   },
+   {
+    "id": "gemini",
+    "name": "Gemini API",
+    "env": false,
+    "url": "https://aistudio.google.com/apikey",
+    "group": "api",
+    "type": "api-key",
+    "enabled": false,
+    "authenticated": false,
+    "stored": false,
+    "envName": "GEMINI_API_KEY",
+    "status": "Off",
+    "detail": "GEMINI_API_KEY"
+   },
+   {
+    "id": "vertex-ai",
+    "name": "Vertex AI",
+    "env": false,
+    "url": null,
+    "group": "api",
+    "type": "api-key",
+    "authKind": "service-account",
+    "authMode": "service-account",
+    "adc": {
+     "state": "missing",
+     "message": "No gcloud login found. Run `gcloud auth application-default login`."
+    },
+    "enabled": false,
+    "authenticated": false,
+    "stored": false,
+    "envName": null,
+    "status": "Off",
+    "detail": "Location: global",
+    "location": "global",
+    "locationSource": "default",
+    "projectId": null
+   },
+   {
+    "id": "deepseek",
+    "name": "DeepSeek API",
+    "env": false,
+    "url": "https://platform.deepseek.com/api_keys",
+    "group": "api",
+    "type": "api-key",
+    "enabled": false,
+    "authenticated": false,
+    "stored": false,
+    "envName": "DEEPSEEK_API_KEY",
+    "status": "Off",
+    "detail": "DEEPSEEK_API_KEY"
+   },
+   {
+    "id": "xai",
+    "name": "xAI API",
+    "env": false,
+    "url": "https://console.x.ai",
+    "group": "api",
+    "type": "api-key",
+    "enabled": false,
+    "authenticated": false,
+    "stored": false,
+    "envName": "XAI_API_KEY",
+    "status": "Off",
+    "detail": "XAI_API_KEY"
+   },
+   {
+    "id": "stepfun",
+    "name": "StepFun",
+    "env": false,
+    "url": "https://platform.stepfun.ai/interface-key",
+    "group": "api",
+    "type": "api-key",
+    "enabled": false,
+    "authenticated": false,
+    "stored": false,
+    "envName": "STEPFUN_API_KEY",
+    "status": "Off",
+    "detail": "STEPFUN_API_KEY"
+   },
+   {
+    "id": "custom-11111111-1111-4111-8111-111111111111",
+    "name": "Stand-in",
+    "protocol": "openai-chat",
+    "baseURL": "http://127.0.0.1:18431",
+    "models": [
+     {
+      "id": "smoke",
+      "hidden": false,
+      "manual": true,
+      "inherited": {
+       "name": "smoke",
+       "contextWindow": 0,
+       "maxOutputTokens": null
+      },
+      "supportsReasoning": false,
+      "customReasoning": {
+       "wireFormat": "standard",
+       "wireValues": {},
+       "replay": false
+      }
+     }
+    ],
+    "custom": true,
+    "group": "api",
+    "type": "api-key",
+    "enabled": true,
+    "authenticated": true,
+    "stored": false,
+    "env": false,
+    "envName": null,
+    "status": "Keyless",
+    "detail": "no API key required",
+    "schemaVersion": 2,
+    "auth": "none",
+    "discovery": {
+     "newModelsHidden": true
+    },
+    "modelOverrides": {
+     "smoke": {
+      "manual": true,
+      "hidden": false
+     }
+    }
+   },
+   {
+    "id": "custom-093728ef-a6d1-4e87-94f6-c2c8dd66b6d4",
+    "name": "Probe key",
+    "protocol": "openai-chat",
+    "baseURL": "http://127.0.0.1:18431",
+    "models": [
+     {
+      "id": "smoke",
+      "hidden": false,
+      "manual": true,
+      "inherited": {
+       "name": "smoke",
+       "contextWindow": 0,
+       "maxOutputTokens": null
+      },
+      "supportsReasoning": false,
+      "customReasoning": {
+       "wireFormat": "standard",
+       "wireValues": {},
+       "replay": false
+      }
+     }
+    ],
+    "custom": true,
+    "group": "api",
+    "type": "api-key",
+    "enabled": true,
+    "authenticated": true,
+    "stored": true,
+    "env": false,
+    "envName": null,
+    "status": "Set",
+    "detail": "stored in private file",
+    "schemaVersion": 2,
+    "auth": "key",
+    "discovery": {
+     "newModelsHidden": false
+    },
+    "modelOverrides": {
+     "smoke": {
+      "manual": true
+     }
+    }
+   }
+  ],
+  "oauth": [
+   {
+    "id": "openai-oauth",
+    "name": "OpenAI OAuth",
+    "desc": "Mixdog OAuth credentials",
+    "group": "oauth",
+    "type": "oauth",
+    "enabled": false,
+    "authenticated": false,
+    "status": "Not Set",
+    "detail": "Mixdog token store",
+    "expiresAt": null,
+    "plan": null,
+    "usable": false,
+    "refreshable": false,
+    "reauthRequired": false
+   },
+   {
+    "id": "anthropic-oauth",
+    "name": "Anthropic OAuth",
+    "desc": "Mixdog OAuth credentials",
+    "group": "oauth",
+    "type": "oauth",
+    "enabled": false,
+    "authenticated": false,
+    "status": "Not Set",
+    "detail": "Mixdog OAuth credentials",
+    "expiresAt": null,
+    "plan": null,
+    "usable": false,
+    "refreshable": false,
+    "reauthRequired": false
+   },
+   {
+    "id": "grok-oauth",
+    "name": "Grok OAuth",
+    "desc": "Mixdog OAuth credentials (Grok Build)",
+    "group": "oauth",
+    "type": "oauth",
+    "enabled": false,
+    "authenticated": false,
+    "status": "Not Set",
+    "detail": "Mixdog token store",
+    "expiresAt": null,
+    "plan": null,
+    "usable": false,
+    "refreshable": false,
+    "reauthRequired": false
+   },
+   {
+    "id": "muse-code-oauth",
+    "name": "Muse Code",
+    "desc": "Sign in with your Meta account (Muse Code subscription)",
+    "group": "oauth",
+    "type": "oauth",
+    "enabled": false,
+    "authenticated": false,
+    "status": "Not Set",
+    "detail": "Mixdog token store",
+    "expiresAt": null,
+    "plan": null,
+    "usable": false,
+    "refreshable": false,
+    "reauthRequired": false
+   },
+   {
+    "id": "command-code-oauth",
+    "name": "Command Code",
+    "desc": "Sign in with your Command Code account",
+    "group": "oauth",
+    "type": "oauth",
+    "enabled": false,
+    "authenticated": false,
+    "status": "Not Set",
+    "detail": "Mixdog token store",
+    "expiresAt": null,
+    "plan": null,
+    "usable": false,
+    "refreshable": false,
+    "reauthRequired": false
+   },
+   {
+    "id": "opencode-go-oauth",
+    "name": "OpenCode Go OAuth",
+    "desc": "Sign in with your OpenCode account (OpenCode Go subscription)",
+    "group": "oauth",
+    "type": "oauth",
+    "enabled": false,
+    "authenticated": false,
+    "status": "Not Set",
+    "detail": "Mixdog token store",
+    "expiresAt": null,
+    "plan": null,
+    "usable": false,
+    "refreshable": false,
+    "reauthRequired": false
+   },
+   {
+    "id": "acp-antigravity",
+    "name": "Antigravity ACP",
+    "desc": "Sign in with Google (Gemini, Claude, GPT + image & web search)",
+    "group": "oauth",
+    "type": "oauth",
+    "enabled": false,
+    "authenticated": false,
+    "status": "Not Set",
+    "detail": "Mixdog token store",
+    "expiresAt": null,
+    "plan": null,
+    "usable": false,
+    "refreshable": false,
+    "reauthRequired": false
+   }
+  ],
+  "local": [
+   {
+    "id": "mixdog-local",
+    "name": "Local Provider",
+    "desc": "Models managed on this PC by Mixdog",
+    "group": "local",
+    "type": "local",
+    "enabled": false,
+    "detected": false,
+    "authenticated": false,
+    "usable": false,
+    "status": "Not Installed",
+    "detail": "Install a recommended model from Built-in"
+   }
+  ]
+ },
+ "providerAccounts": {
+  "acp-antigravity": {
+   "provider": "acp-antigravity",
+   "auto": true,
+   "policy": "limit",
+   "useCredits": false,
+   "selectedId": null,
+   "accounts": []
+  },
+  "anthropic-oauth": {
+   "provider": "anthropic-oauth",
+   "auto": true,
+   "policy": "limit",
+   "useCredits": false,
+   "selectedId": null,
+   "accounts": []
+  },
+  "command-code-oauth": {
+   "provider": "command-code-oauth",
+   "auto": true,
+   "policy": "limit",
+   "useCredits": false,
+   "selectedId": null,
+   "accounts": []
+  },
+  "grok-oauth": {
+   "provider": "grok-oauth",
+   "auto": true,
+   "policy": "limit",
+   "useCredits": false,
+   "selectedId": null,
+   "accounts": []
+  },
+  "muse-code-oauth": {
+   "provider": "muse-code-oauth",
+   "auto": true,
+   "policy": "limit",
+   "useCredits": false,
+   "selectedId": null,
+   "accounts": []
+  },
+  "openai-oauth": {
+   "provider": "openai-oauth",
+   "auto": true,
+   "policy": "limit",
+   "useCredits": false,
+   "selectedId": null,
+   "accounts": []
+  },
+  "opencode-go-oauth": {
+   "provider": "opencode-go-oauth",
+   "auto": true,
+   "policy": "limit",
+   "useCredits": false,
+   "selectedId": null,
+   "accounts": []
+  }
+ },
+ "onboarding": {
+  "completed": true,
+  "version": 1,
+  "default": "workflow-lead",
+  "workflowRoutes": {
+   "lead": {
+    "provider": "custom-11111111-1111-4111-8111-111111111111",
+    "model": "smoke",
+    "effort": "high"
+   }
+  },
+  "starterGuide": null
+ }
+}

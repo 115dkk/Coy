@@ -113,7 +113,7 @@ impl Fixture {
     }
     fn at(&self, lane: &InLane<DurabilityIo>, mode: Mode, roots: &Roots, from: Option<PathBuf>) -> Result<Report> {
         let before = listing(&self.source);
-        let result = execute(lane, roots, from, mode, &mut |_| {});
+        let result = execute(lane, roots, from, mode, &mut |_| {}, &mut |_| KeyResult::Reenter);
         let after = listing(&self.source);
         if after != before {
             let gone: Vec<&String> = before.iter().filter(|line| !after.contains(line)).collect();
@@ -163,8 +163,8 @@ async fn imports_a_pristine_folder_and_pauses_only_staged_automation() {
             "desktop/port-forwards.json",
             "userdata/workspace/unclassified/file",
             "tool-results/out",
-            "secrets/a.dpapi",
-            "secrets/b.secret",
+            "secrets/agent.a.apiKey.dpapi",
+            "secrets/agent.b.apiKey.secret",
             "pgdata/base/1",
         ];
         let ignored = [
@@ -223,6 +223,11 @@ async fn imports_a_pristine_folder_and_pauses_only_staged_automation() {
         assert_eq!(report.keychain_accounts, BTreeSet::from(["agent.demo.apiKey".into()]));
         assert!(report.unknown_config_keys.contains("future") && report.unknown_config_keys.contains("desktop.unfamiliar"));
         assert!(r.roots.home.join("projects.json").exists());
+        // A folder Coy never started gets a completion record, so the core's migration does not take the stores for Node's.
+        let complete: mixdog_store::schema::migration::Complete =
+            serde_json::from_slice(&fs::read(out.join(mixdog_store::schema::migration::COMPLETE_PATH)).unwrap()).unwrap();
+        assert_eq!(complete.format, mixdog_store::schema::migration::COMPLETE_FORMAT);
+        assert_eq!(complete.kinds.data.quarantined_expected + complete.kinds.data.quarantined_unexpected, 0);
         assert!(!r.roots.home.join("projects").exists());
         #[cfg(unix)]
         assert_eq!(fs::read_link(out.join("rules/link")).unwrap(), Path::new("a.md"));
@@ -274,6 +279,32 @@ async fn replaces_only_first_start_stores_and_skips_incompatible_memory() {
         for name in ["installation-id", "installation_id", "daemon-owner.json", ".coy-user-data.json", "migration/complete.json"] {
             assert_eq!(fs::read(out.join(name)).unwrap(), b"coy");
         }
+    })
+    .await;
+}
+
+/// The keys Coy's own config writer stores in the agent section are not reported as settings this Coy does not know.
+#[tokio::test]
+async fn the_agent_keys_coy_writes_are_known() {
+    fixture(|lane, r| {
+        let mut doc = read_json(&r.data.join(CONFIG)).unwrap();
+        for key in ["default", "profile", "onboarding", "builtins", "workflow", "orchestrationMode", "update", "recap", "pluginMcp"] {
+            doc["agent"][key] = json!({});
+        }
+        write(r.data.join(CONFIG), doc.to_string());
+        let report = r.run(lane, Mode::Import).unwrap();
+        assert!(report.unknown_config_keys.iter().all(|key| !key.starts_with("agent.")), "{:?}", report.unknown_config_keys);
+    })
+    .await;
+}
+
+/// A Coy folder holding a migration of its own that never finished is refused: the import would publish a completion record
+/// over it.
+#[tokio::test]
+async fn an_unfinished_coy_migration_is_refused() {
+    fixture(|lane, r| {
+        write(r.roots.data.join("migration/journal.000000"), b"coy");
+        r.refusal(lane, Mode::Check, "coy_migration_unfinished");
     })
     .await;
 }
@@ -515,6 +546,290 @@ async fn a_torn_receipt_after_rename_can_only_resume() {
             }
         }
         panic!("no move recorded");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn amended_stores_and_unlisted_top_level_entries() {
+    fixture(|lane, r| {
+        let copied = [
+            ".mcp.json",
+            "project-connectors.json",
+            "session-hidden.json",
+            "tui-prompt-history/history.json",
+            "core-memory.json",
+            "routine-results.json",
+            "work-provenance.json",
+            "heartbeat.json",
+            "heartbeat/scout",
+        ];
+        let excluded = [
+            "connector-accounts-by-conversation.json",
+            "connector-accounts-in-use.json",
+            "quota-resume.json",
+            "gateway-session-routes.json",
+            "desktop/server-windows.json",
+            "server-windows.json",
+            "window-state.json",
+            "userdata/pane-layout.json",
+            "desktop/desktop-pet.json",
+            "window-state-ssh-0123456789abcdef.json",
+            "pane-layout-ssh-abcdef0123456789.json",
+        ];
+        write(r.data.join("pgdata/PG_VERSION"), "99");
+        for name in copied.iter().chain(&excluded) {
+            write(r.data.join(name), "{}");
+        }
+        write(r.source.join("future"), "");
+        write(r.data.join("unknown/nested"), "");
+        fs::create_dir(r.data.join("empty")).unwrap();
+        let expected =
+            BTreeSet::from(["future".into(), Path::new("data").join("unknown").display().to_string(), Path::new("data").join("empty").display().to_string()]);
+        assert_eq!(r.run(lane, Mode::Check).unwrap().unlisted_entries, expected);
+        let report = r.run(lane, Mode::Import).unwrap();
+        assert_eq!(report.unlisted_entries, expected);
+        assert_eq!(report.excluded["desktop-state"], 7);
+        assert_eq!(report.excluded["in-flight"], 2);
+        assert_eq!(report.excluded["sign-ins"], 2);
+        for name in copied {
+            assert_eq!(fs::read(r.roots.data.join(name)).unwrap(), b"{}");
+        }
+        for name in excluded.iter().chain(["unknown", "empty"].iter()) {
+            assert!(!r.roots.data.join(name).exists());
+        }
+        assert!(!r.roots.home.join("future").exists());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn paths_in_configuration_keys_and_values_but_not_history() {
+    fixture(|lane, r| {
+        let old = r.data.join("tools").join("server");
+        let home = r.source.join("bin");
+        let outside = r.source.with_file_name("source-extra");
+        let doc = json!({"servers":[{"args":[old, home, outside, "relative", r.data.join("../..")]}]});
+        write(r.data.join(".mcp.json"), doc.to_string());
+        write(r.data.join("project-connectors.json"), json!({"projects":{(old.display().to_string()):{"off":["x"]}}}).to_string());
+        let history = ["routine-results.json", "work-provenance.json", "tui-prompt-history/p.json"];
+        for file in history {
+            write(r.data.join(file), doc.to_string());
+        }
+        let preview = r.run(lane, Mode::Check).unwrap();
+        let report = r.run(lane, Mode::Import).unwrap();
+        assert_eq!(preview.path_rewrites, report.path_rewrites);
+        assert_eq!(report.path_rewrites.len(), 5);
+        for file in [".mcp.json", "project-connectors.json"] {
+            assert!(report.path_rewrites.contains(&PathRewrite {
+                file: file.into(),
+                old_path: old.display().to_string(),
+                new_path: r.roots.data.join("tools").join("server").display().to_string()
+            }));
+        }
+        let args = read_json(&r.roots.data.join(".mcp.json")).unwrap();
+        assert_eq!(
+            args["servers"][0]["args"],
+            json!([r.roots.data.join("tools").join("server"), r.roots.home.join("bin"), outside, "relative", r.data.join("../..")])
+        );
+        let projects = read_json(&r.roots.data.join("project-connectors.json")).unwrap();
+        assert_eq!(projects["projects"][r.roots.data.join("tools").join("server").display().to_string()]["off"], json!(["x"]));
+        for file in history {
+            assert_eq!(fs::read_to_string(r.roots.data.join(file)).unwrap(), doc.to_string());
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn only_api_key_files_are_carried() {
+    fixture(|lane, r| {
+        let allowed = ["agent.demo.apiKey.dpapi", "agent.demo.apiKey.secret", "agent.custom.apiKey.second%20key.secret", "agent.custom.apiKey.second.dpapi"];
+        let skipped = [
+            "agent.demo.token.dpapi",
+            "agent.example-oauth.apiKey.secret",
+            "mcp-oauth.id.secret",
+            "unknown.secret",
+            "login.dpapi",
+            "agent.demo.apiKeyToo.secret",
+            "other/agent.demo.apiKey.dpapi",
+        ];
+        for name in allowed.iter().chain(&skipped) {
+            write(r.data.join("secrets").join(name), [0, 0xff, 1]);
+        }
+        write(r.data.join("mixdog-secrets-changed.json"), r#"{"agent.demo.apiKey":"stamp","login":"stamp","mcp-oauth.id":"stamp"}"#);
+        let report = r.run(lane, Mode::Import).unwrap();
+        assert_eq!(report.keychain_accounts, BTreeSet::from(["agent.demo.apiKey".into()]));
+        #[cfg(any(windows, target_os = "linux"))]
+        assert_eq!(report.keychain_results["agent.demo.apiKey"], KeyResult::FileCopied);
+        let dest = r.roots.data.join("secrets");
+        for name in allowed {
+            assert_eq!(fs::read(dest.join(name)).unwrap(), [0, 0xff, 1]);
+        }
+        for name in skipped {
+            assert!(!dest.join(name).exists());
+        }
+    })
+    .await;
+}
+
+#[test]
+fn keychain_receipts_resume_after_publish_without_overwriting_or_disclosing_keys() {
+    use mixdog_secrets::{MemoryStore, SecretError, SecretStore};
+    #[derive(Default)]
+    struct Pair {
+        source: MemoryStore,
+        target: MemoryStore,
+        writes: std::cell::Cell<usize>,
+    }
+    impl keys::Keychain for Pair {
+        async fn read(&self, service: &'static str, account: &str) -> Result<Option<String>, SecretError> {
+            match service {
+                SOURCE_SERVICE => self.source.get(account).await,
+                mixdog_secrets::SERVICE if account == "agent.locked.apiKey" => Err(SecretError::new("private failure")),
+                mixdog_secrets::SERVICE => self.target.get(account).await,
+                _ => panic!("unexpected service"),
+            }
+        }
+        async fn insert(&self, account: &str, value: &str) -> Result<(), SecretError> {
+            self.writes.set(self.writes.get() + 1);
+            self.target.set(account, value).await
+        }
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let handle = runtime.handle().clone();
+    let job = tokens()
+        .durability_io
+        .submit(&CancellationToken::new(), move |lane| {
+            let r = Fixture::new(lane);
+            let pair = Pair::default();
+            let copied = "agent.demo.apiKey";
+            let conflict = "agent.demo.apiKey.extra";
+            let equal = "agent.equal.apiKey";
+            let locked = "agent.locked.apiKey";
+            let mut doc = read_json(&r.data.join(CONFIG)).unwrap();
+            doc["agent"]["demo"] = json!({"extraApiKeys":[{"id":"extra"}]});
+            write(r.data.join(CONFIG), doc.to_string());
+            write(r.data.join("mixdog-secrets-changed.json"), json!({(equal):"stamp",(locked):"stamp"}).to_string());
+            for account in [copied, conflict, equal, locked] {
+                handle.block_on(pair.source.set(account, "private source")).unwrap();
+            }
+            handle.block_on(pair.target.set(equal, "private source")).unwrap();
+            handle.block_on(pair.target.set(conflict, "private target")).unwrap();
+            let original = listing(&r.source);
+            let work = r.roots.data.join(WORK);
+            let log = work.join("journal.jsonl");
+            let run = || {
+                execute(lane, &r.roots, Some(r.source.clone()), Mode::Import, &mut |_| {}, &mut |account| {
+                    assert!(r.roots.data.join(CONFIG).is_file());
+                    assert!(ownership::acquire(&r.roots.data).is_err());
+                    assert!(!work.join("done.json").exists());
+                    handle.block_on(keys::copy(&pair, account))
+                })
+            };
+            for _ in 0..100 {
+                journal::STOP.with(|c| c.set(1));
+                assert_eq!(run().unwrap_err().downcast::<Refusal>().unwrap().code, "interrupted");
+                if pair.writes.get() == 1 {
+                    break;
+                }
+            }
+            assert_eq!(pair.writes.get(), 1);
+            // Lose the receipt for a successful write. The retry must compare, not replace.
+            let text = fs::read_to_string(&log).unwrap();
+            assert!(text.lines().last().unwrap().contains("copied"));
+            write(&log, &text[..text.len() - 3]);
+            let report = run().unwrap();
+            assert_eq!(
+                report.keychain_results,
+                BTreeMap::from([
+                    (copied.into(), KeyResult::Equal),
+                    (conflict.into(), KeyResult::Conflict),
+                    (equal.into(), KeyResult::Equal),
+                    (locked.into(), KeyResult::Reenter)
+                ])
+            );
+            assert_eq!(pair.writes.get(), 1);
+            assert_eq!(handle.block_on(pair.target.get(copied)).unwrap().as_deref(), Some("private source"));
+            assert_eq!(handle.block_on(pair.target.get(conflict)).unwrap().as_deref(), Some("private target"));
+            assert_eq!(listing(&r.source), original);
+            for file in [log, work.join("done.json")] {
+                assert!(!fs::read_to_string(file).unwrap().contains("private"));
+            }
+        })
+        .unwrap();
+    runtime.block_on(job).unwrap();
+}
+
+fn task(lane: &InLane<DurabilityIo>, r: &Fixture, id: &str, cwd: &Path) -> Vec<u8> {
+    let dir = r.data.join("sessions").join(id);
+    let session = json!({"k":"session","v":2,"id":id,"log_id":"0123456789abcdef01234567","header":{"inline":{
+        "title":"original", "cwd":cwd, "desktopSession":{"classification":"task","projectPath":null},
+        "workspace":{"cwd":cwd,"projectPath":cwd,"revision":7}
+    }}});
+    let deps = WriterDeps { io: Arc::new(OsIo), blobs: BlobStore::new(&r.data), ownership: Arc::new(MockOwnership::default()), index: Arc::new(NoIndex) };
+    LogWriter::create(lane, &dir, Encoded::new(serde_json::from_value(session).unwrap(), Vec::new()).unwrap(), deps).unwrap();
+    fs::read(dir.join("log.000000")).unwrap()
+}
+
+fn moved_once(lane: &InLane<DurabilityIo>, data: &Path, id: &str, original: &[u8], target: &Path) {
+    use mixdog_store::{log, schema::record::Record};
+    let dir = data.join("sessions").join(id);
+    let bytes = fs::read(dir.join("log.000000")).unwrap();
+    assert!(bytes.starts_with(original));
+    let opened = log::open_log(lane, &dir, &BlobStore::new(data), &NoIndex).unwrap();
+    assert_eq!(opened.fold.header.get("cwd"), Some(&json!(target)));
+    let workspace = opened.fold.header.get("workspace").unwrap();
+    assert_eq!(workspace["cwd"], json!(target));
+    assert_eq!(workspace["projectPath"], json!(target));
+    assert_eq!(workspace["revision"], 8);
+    let records = log::read_forward(lane, &dir, log::first_frame(lane, &dir).unwrap(), 65536).unwrap();
+    assert_eq!(records.frames.iter().filter(|(rec, _, _)| matches!(rec, Record::Meta(_))).count(), 1);
+}
+
+#[tokio::test]
+async fn only_the_unclassified_workspace_moves_with_one_header_record() {
+    fixture(|lane, r| {
+        let old = plan::unclassified(&r.data);
+        write(old.join("note"), "content");
+        let original = task(lane, r, "task", &old);
+        let other = task(lane, r, "other", &old.with_file_name("unclassified-other"));
+        r.run(lane, Mode::Import).unwrap();
+        moved_once(lane, &r.roots.data, "task", &original, &plan::unclassified(&r.roots.data));
+        assert_eq!(fs::read(r.roots.data.join("sessions/other/log.000000")).unwrap(), other);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn resumed_session_move_verifies_the_append_even_after_a_torn_receipt() {
+    fixture(|lane, r| {
+        let old = plan::unclassified(&r.data).join("sub");
+        write(old.join("note"), "content");
+        let original = task(lane, r, "task", &old);
+        let target = plan::unclassified(&r.roots.data).join("sub");
+        let work = r.roots.data.join(WORK);
+        let log = work.join("journal.jsonl");
+        for _ in 0..100 {
+            journal::STOP.with(|c| c.set(1));
+            r.refusal(lane, Mode::Import, "interrupted");
+            let text = fs::read_to_string(&log).unwrap();
+            if text.lines().last().unwrap().contains("rehomed") {
+                moved_once(lane, &work.join("stage/data"), "task", &original, &target);
+                write(&log, &text[..text.len() - 3]);
+                journal::STOP.with(|c| c.set(1));
+                r.refusal(lane, Mode::Import, "interrupted");
+                let file = work.join("stage/data/sessions/task/log.000000");
+                let good = fs::read(&file).unwrap();
+                write(&file, &original);
+                assert!(r.run(lane, Mode::Import).unwrap_err().to_string().contains("Staged session changed"));
+                write(&file, good);
+                r.run(lane, Mode::Import).unwrap();
+                moved_once(lane, &r.roots.data, "task", &original, &target);
+                return;
+            }
+        }
+        panic!("no session move");
     })
     .await;
 }

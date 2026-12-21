@@ -1,0 +1,357 @@
+//! The transcript (Conversation.tsx, 12-transcript.css, 13-tool-cards.css, 22-markdown.css): the open session's rows
+//! in GPUI Kit's message scroller (measured rows, tail-follow at the bottom, a jump-to-latest control above it). Each
+//! row is an entity of its own, so a streamed delta re-renders that row alone.
+
+use std::sync::Arc;
+
+use coy_presentation::{PresentationModel, Row};
+use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::text::{TextView, TextViewState};
+use gpui_kit::component::{Icon, IconName, Sizable, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use crate::bridge::{Mirror, RowOp, ThreadDelta};
+use crate::rows::{self, Shape, ToolState};
+use crate::strings::{I18n, t};
+use crate::theme::AppTheme;
+
+/// The reading column: 768px of text plus the pane and text insets on each side (12-transcript.css `--pane-column`).
+pub const COLUMN: f32 = 768.0 + 2.0 * (24.0 + 16.0);
+/// The inset rows and the composer's typed text share.
+pub const TEXT_INSET: f32 = 24.0 + 16.0;
+
+pub struct TranscriptView {
+    thread_id: String,
+    mirror: Mirror,
+    rows: Vec<Entity<RowView>>,
+    scroller: Entity<MessageScrollerState>,
+}
+
+impl TranscriptView {
+    pub fn new(thread_id: String, model: &PresentationModel, cx: &mut Context<Self>) -> Self {
+        let mut mirror = Mirror::default();
+        mirror.reorder(model.rows(&thread_id));
+        let rows: Vec<_> = mirror.rows().iter().map(|row| cx.new(|cx| RowView::new(row.clone(), cx))).collect();
+        let count = rows.len();
+        let scroller = cx.new(|cx| MessageScrollerState::new(count, cx));
+        TranscriptView { thread_id, mirror, rows, scroller }
+    }
+
+    pub fn thread_id(&self) -> &str {
+        &self.thread_id
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.mirror.is_empty()
+    }
+
+    /// One batch's worth of this thread's changes: splices for rows that came or went, an update for each row that
+    /// changed in place.
+    pub fn apply(&mut self, model: &PresentationModel, delta: &ThreadDelta, cx: &mut Context<Self>) {
+        let ops = self.mirror.apply(model, &self.thread_id, delta);
+        for op in ops {
+            match op {
+                RowOp::Splice { at, remove, insert } => {
+                    let fresh: Vec<_> = self.mirror.rows()[at..at + insert].iter().map(|row| cx.new(|cx| RowView::new(row.clone(), cx))).collect();
+                    self.rows.splice(at..at + remove, fresh);
+                    self.scroller.update(cx, |scroller, cx| {
+                        if !scroller.splice(at..at + remove, insert, cx) {
+                            scroller.reset(self.rows.len(), cx);
+                        }
+                    });
+                }
+                RowOp::Update(at) => {
+                    let row = self.mirror.rows()[at].clone();
+                    self.rows[at].update(cx, |view, cx| view.set_row(row, cx));
+                    self.scroller.update(cx, |scroller, cx| {
+                        scroller.remeasure_items(at..at + 1, cx);
+                    });
+                }
+            }
+        }
+        cx.notify();
+    }
+}
+
+impl Render for TranscriptView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = AppTheme::global(cx).clone();
+        let rows = self.rows.clone();
+        let shapes: Vec<Shape> = self.mirror.rows().iter().map(|row| rows::shape(row)).collect();
+        MessageScroller::new(SharedString::from(format!("transcript-{}", self.thread_id)), self.scroller.clone(), move |index, _, _| {
+            let gap = rows::gap_before(index.checked_sub(1).and_then(|previous| shapes.get(previous).copied()), shapes[index]);
+            div().w_full().flex().justify_center().pt(px(gap)).child(div().w_full().max_w(px(COLUMN)).px(px(TEXT_INSET)).child(rows[index].clone()))
+        })
+        .with_row_style(StyleRefinement::default().px(px(0.)).pb(px(0.)))
+        .with_list_style(StyleRefinement::default().pt(px(0.)).pb(px(24.)))
+        .with_jump_button_label(t(cx, "Jump to latest"))
+        .with_bottom_fade(app.sheet)
+        .size_full()
+    }
+}
+
+/// One transcript row.
+pub struct RowView {
+    row: Arc<Row>,
+    open: bool,
+    markdown: Option<Entity<TextViewState>>,
+}
+
+impl RowView {
+    pub fn new(row: Arc<Row>, cx: &mut Context<Self>) -> Self {
+        let markdown = match row.as_ref() {
+            Row::AgentMessage { text, .. } => Some(cx.new(|cx| TextViewState::markdown(text, cx))),
+            Row::Reasoning { .. } => {
+                let text = rows::reasoning_text(&row);
+                Some(cx.new(|cx| TextViewState::markdown(&text, cx)))
+            }
+            _ => None,
+        };
+        let open = rows::starts_open(&row);
+        RowView { row, open, markdown }
+    }
+
+    /// A newer value of the same row: Markdown that extends the last text is appended, not parsed again.
+    pub fn set_row(&mut self, row: Arc<Row>, cx: &mut Context<Self>) {
+        if let Some(markdown) = &self.markdown {
+            let text = match row.as_ref() {
+                Row::AgentMessage { text, .. } => Some(text.clone()),
+                Row::Reasoning { .. } => Some(rows::reasoning_text(&row)),
+                _ => None,
+            };
+            if let Some(text) = text {
+                markdown.update(cx, |state, cx| state.set_text(&text, cx));
+            }
+        }
+        self.row = row;
+        cx.notify();
+    }
+
+    fn toggle(&mut self, cx: &mut Context<Self>) {
+        self.open = !self.open;
+        cx.notify();
+    }
+
+    fn user(&self, app: &AppTheme, text: &str) -> AnyElement {
+        h_flex()
+            .w_full()
+            .justify_end()
+            .child(
+                div()
+                    .max_w(relative(0.82))
+                    .px(px(16.))
+                    .py(px(9.))
+                    .rounded(app.radius_sheet)
+                    .bg(app.user_bubble)
+                    .text_color(app.text)
+                    .text_size(app.font_reply)
+                    .line_height(app.line_prose)
+                    .child(text.to_owned()),
+            )
+            .into_any_element()
+    }
+
+    fn agent(&self, app: &AppTheme) -> AnyElement {
+        let Some(markdown) = &self.markdown else { return div().into_any_element() };
+        div()
+            .w_full()
+            .text_color(app.text)
+            .text_size(app.font_reply)
+            .line_height(app.line_prose)
+            .child(TextView::new(markdown).selectable(true))
+            .into_any_element()
+    }
+
+    fn reasoning(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let strings = cx.global::<I18n>().0;
+        let title = rows::reasoning_title(&strings, &self.row);
+        let summary = rows::reasoning_summary(&self.row);
+        let open = self.open;
+        v_flex()
+            .w_full()
+            .gap(px(6.))
+            .child(
+                h_flex()
+                    .id("reasoning-toggle")
+                    .gap(px(6.))
+                    .min_h(px(24.))
+                    .cursor_pointer()
+                    .text_size(app.font_ui)
+                    .text_color(app.text_muted)
+                    .hover(|style| style.text_color(app.text))
+                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(title))
+                    .when_some(summary.filter(|_| !open), |line, summary| line.child(div().min_w_0().truncate().text_color(app.text_muted).child(summary)))
+                    .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)).flex_none())
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle(cx))),
+            )
+            .when(open, |column| {
+                column.child(
+                    div()
+                        .w_full()
+                        .pl(px(12.))
+                        .border_l_1()
+                        .border_color(app.border_muted)
+                        .text_size(app.font_ui)
+                        .line_height(app.line_body)
+                        .text_color(app.text_muted)
+                        .children(self.markdown.as_ref().map(|markdown| TextView::new(markdown).selectable(true))),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn tool(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let Row::ToolCall { card, verdict, .. } = self.row.as_ref() else { return div().into_any_element() };
+        let state = rows::tool_state(card);
+        let has_body = rows::tool_has_body(card);
+        let open = self.open && has_body;
+        let mark = match state {
+            ToolState::Running => Spinner::new().color(app.status_running).with_size(gpui_kit::component::Size::Small).into_any_element(),
+            ToolState::Failed => Icon::new(IconName::CircleX).size(px(14.)).text_color(app.danger).into_any_element(),
+            ToolState::Done => Icon::new(IconName::Check).size(px(14.)).text_color(app.text_muted).into_any_element(),
+        };
+        let header = h_flex()
+            .id("tool-header")
+            .w_full()
+            .min_h(px(34.))
+            .gap(px(6.))
+            .pl(px(10.))
+            .pr(px(6.))
+            .bg(app.card_header)
+            .text_size(app.font_code)
+            .line_height(app.line_ui)
+            .child(Icon::new(IconName::SquareTerminal).size(px(14.)).text_color(app.icon_muted).flex_none())
+            .child(div().flex_none().text_color(app.text_muted).child(card.label_text.clone()))
+            .child(div().min_w_0().flex_1().truncate().text_color(app.text_soft).font_family(cx.theme_mono()).child(card.summary_text.clone()))
+            .when_some(rows::tool_outcome(card).filter(|_| state != ToolState::Running).map(str::to_owned), |line, outcome| {
+                // A failure's first line is the part that gives way (up to 60% of the row), so the command stays readable.
+                line.child(
+                    div()
+                        .min_w_0()
+                        .max_w(relative(0.6))
+                        .truncate()
+                        .text_size(app.font_meta)
+                        .text_color(if state == ToolState::Failed { app.danger } else { app.text_muted })
+                        .child(outcome),
+                )
+            })
+            .child(div().flex_none().child(mark))
+            .when(has_body, |line| {
+                line.cursor_pointer()
+                    .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)).text_color(app.icon_muted).flex_none())
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle(cx)))
+            });
+        v_flex()
+            .w_full()
+            .overflow_hidden()
+            .rounded(app.radius_lg)
+            .border_1()
+            .border_color(app.border_muted)
+            .child(header)
+            .when(open, |frame| {
+                frame.child(
+                    div()
+                        .w_full()
+                        .px(px(12.))
+                        .py(px(8.))
+                        .border_t_1()
+                        .border_color(app.border_muted)
+                        .bg(app.code_surface)
+                        .text_color(app.code_ink)
+                        .text_size(app.font_code)
+                        .line_height(app.line_ui)
+                        .font_family(cx.theme_mono())
+                        .child(card.displayed_result_body_text.clone()),
+                )
+            })
+            // The auto-mode verdict has its place under the header; the core sends none yet (ADR 0017, decision 6).
+            .when_some(verdict.as_ref(), |frame, verdict| {
+                frame.child(
+                    div()
+                        .px(px(12.))
+                        .py(px(6.))
+                        .border_t_1()
+                        .border_color(app.border_muted)
+                        .text_size(app.font_meta)
+                        .text_color(app.text_muted)
+                        .child(verdict.reason.clone()),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn turn_end(&self, app: &AppTheme, cx: &App) -> AnyElement {
+        let Row::TurnEnd { status, elapsed_ms, .. } = self.row.as_ref() else { return div().into_any_element() };
+        let strings = cx.global::<I18n>().0;
+        let stopped = rows::turn_end_stopped(*status);
+        h_flex()
+            .min_h(px(24.))
+            .gap(px(7.))
+            .text_size(app.font_meta)
+            .text_color(app.text_muted)
+            .when(stopped, |line| line.child(Icon::new(IconName::Close).size(px(14.)).text_color(app.text_muted)))
+            .child(rows::turn_end_text(&strings, *status, *elapsed_ms))
+            .into_any_element()
+    }
+
+    fn compaction(&self, app: &AppTheme, cx: &App) -> AnyElement {
+        let strings = cx.global::<I18n>().0;
+        let rule = || div().h(px(1.)).flex_1().bg(app.border_muted);
+        h_flex()
+            .w_full()
+            .min_h(px(24.))
+            .gap(px(8.))
+            .text_size(app.font_ui)
+            .text_color(app.text_muted)
+            .child(rule())
+            .child(Icon::new(gpui_kit::assets::IconName::FoldVertical).size(px(16.)).text_color(app.icon_muted))
+            .child(rows::compaction_text(&strings, &self.row))
+            .child(rule())
+            .into_any_element()
+    }
+
+    fn line(&self, app: &AppTheme) -> AnyElement {
+        let icon = matches!(self.row.as_ref(), Row::SubAgentActivity { .. } | Row::AgentJob { .. }).then_some(IconName::Bot);
+        h_flex()
+            .w_full()
+            .min_h(px(24.))
+            .gap(px(6.))
+            .text_size(app.font_meta)
+            .text_color(app.text_muted)
+            .when_some(icon, |line, icon| line.child(Icon::new(icon).size(px(14.)).text_color(app.icon_muted).flex_none()))
+            .child(div().min_w_0().truncate().child(rows::line_text(&self.row)))
+            .into_any_element()
+    }
+}
+
+/// The mono family the Kit resolved for this system.
+trait MonoFont {
+    fn theme_mono(&self) -> SharedString;
+}
+
+impl<T> MonoFont for Context<'_, T> {
+    fn theme_mono(&self) -> SharedString {
+        gpui_kit::component::ActiveTheme::theme(&**self).mono_font_family.clone()
+    }
+}
+
+impl Render for RowView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = AppTheme::global(cx).clone();
+        let row = self.row.clone();
+        match rows::shape(&row) {
+            Shape::User => match row.as_ref() {
+                Row::UserMessage { text, .. } => self.user(&app, text),
+                _ => div().into_any_element(),
+            },
+            Shape::Agent => self.agent(&app),
+            Shape::Reasoning => self.reasoning(&app, cx),
+            Shape::Tool => self.tool(&app, cx),
+            Shape::TurnEnd => self.turn_end(&app, cx),
+            Shape::Compaction => self.compaction(&app, cx),
+            Shape::Line => self.line(&app),
+        }
+    }
+}

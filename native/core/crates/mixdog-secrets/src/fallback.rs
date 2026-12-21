@@ -38,7 +38,7 @@ pub enum Unsafe {
 }
 
 /// `encodeURIComponent` of an account name (the file name).
-fn encode_component(account: &str) -> String {
+pub(super) fn encode_component(account: &str) -> String {
     let mut out = String::new();
     for byte in account.bytes() {
         if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
@@ -65,7 +65,7 @@ impl SecretsFiles {
     }
 
     fn file(&self, account: &str) -> PathBuf {
-        self.dir.join(format!("{}.secret", encode_component(account)))
+        self.dir.join(super::fallback_filename(account))
     }
 }
 
@@ -330,6 +330,7 @@ impl SecretStore for FallbackStore {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "fixtures set up and check actual permissions on private files")]
 mod tests {
     use super::*;
 

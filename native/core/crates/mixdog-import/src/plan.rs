@@ -31,10 +31,32 @@ const TREES: &[&str] = &[
     "plugins",
     "skills",
     "tool-results",
+    "heartbeat",
+    "tui-prompt-history",
 ];
-const FILES: &[&str] =
-    &[CONFIG, "harness.json", "hooks.json", "userdata/ssh-hosts.json", "userdata/port-forwards.json", "desktop/ssh-hosts.json", "desktop/port-forwards.json"];
-const WORKSPACE: &str = "userdata/workspace/unclassified";
+const FILES: &[&str] = &[
+    CONFIG,
+    ".mcp.json",
+    "project-connectors.json",
+    "session-hidden.json",
+    "core-memory.json",
+    "routine-results.json",
+    "work-provenance.json",
+    "heartbeat.json",
+    "harness.json",
+    "hooks.json",
+    "userdata/ssh-hosts.json",
+    "userdata/port-forwards.json",
+    "desktop/ssh-hosts.json",
+    "desktop/port-forwards.json",
+];
+pub const WORKSPACE: &str = "userdata/workspace/unclassified";
+
+/// The unclassified workspace under a data folder, joined part by part so that on Windows it has the platform's separators:
+/// it becomes the folder of the sessions the import moves, in their headers.
+pub fn unclassified(data: &Path) -> PathBuf {
+    WORKSPACE.split('/').fold(data.to_path_buf(), |path, part| path.join(part))
+}
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Entry {
@@ -57,9 +79,37 @@ pub struct Plan {
     pub excluded: BTreeMap<String, usize>,
 }
 
+fn desktop_state(name: &str) -> bool {
+    matches!(name, "server-windows.json" | "window-state.json" | "pane-layout.json" | "desktop-pet.json")
+        || ["window-state-ssh-", "pane-layout-ssh-"].iter().any(|prefix| {
+            name.strip_prefix(prefix).and_then(|s| s.strip_suffix(".json")).is_some_and(|id| id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+        })
+}
+
+// Keep the check shallow: neither a walk through history nor a hash of the
+// stores is needed to identify a new store. Names are relative to the home.
+pub fn unlisted(source: &Path) -> Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
+    for dir in ["", "data"] {
+        for entry in fs::read_dir(source.join(dir))? {
+            let path = Path::new(dir).join(entry?.file_name());
+            if path == Path::new("data") {
+                continue;
+            }
+            if matches!(classify(&path, true), Err("home" | "other")) {
+                names.insert(path.to_string_lossy().into_owned());
+            }
+        }
+    }
+    Ok(names)
+}
+
 fn classify(path: &Path, memory: bool) -> Result<(), &'static str> {
     if path == Path::new("projects.json") {
         return Ok(());
+    }
+    if path.components().count() == 1 && desktop_state(category(path)) {
+        return Err("desktop-state");
     }
     let Ok(rel) = path.strip_prefix("data") else {
         return Err(if path.starts_with("projects") { "transcripts" } else { "home" });
@@ -79,6 +129,9 @@ fn classify(path: &Path, memory: bool) -> Result<(), &'static str> {
     }) {
         return Err("temporary");
     }
+    if desktop_state(name) && (rel.components().count() == 1 || (rel.components().count() == 2 && matches!(root, "desktop" | "userdata"))) {
+        return Err("desktop-state");
+    }
     if rel == Path::new("userdata/remote-hosts.json") || rel == Path::new("desktop/remote-hosts.json") {
         return Err("identity");
     }
@@ -93,10 +146,16 @@ fn classify(path: &Path, memory: bool) -> Result<(), &'static str> {
     }
     match root {
         "projects" if rel.components().count() == 2 && name.ends_with(".md") => Ok(()),
-        "secrets" if rel.components().count() == 2 && (name.ends_with(".dpapi") || name.ends_with(".secret")) && !name.starts_with("mcp-oauth.") => Ok(()),
+        "secrets" if rel.components().count() == 2 && crate::keys::api_file(name) => Ok(()),
         "pgdata" if memory => Ok(()),
         "pgdata" => Err("memory"),
         "state" | "usage" if name.ends_with("-wal") || name.ends_with("-shm") => Err("sqlite-sidecars"),
+        "connector-accounts-by-conversation.json" | "connector-accounts-in-use.json" => Err("sign-ins"),
+        "quota-resume.json" | "gateway-session-routes.json" => Err("in-flight"),
+        "projects" | "state" | "usage" | "desktop" | "userdata" if rel.components().count() == 1 => Err("container"),
+        // brand-keep-next-line: Mixdog's own user-data marker, in the Mixdog folder the import reads.
+        "sessions-rewrite" | ".mixdog-user-data.json" | mixdog_core_config::config::secret_changes::MARKER_FILE => Err("bookkeeping"),
+        "last-exit.json" | "watchdog-exit.json" => Err("lifecycle"),
         "index" | "cache" | "runtime" | "runtimes" | "helpers" | "update-check-cache.json" | "channels" => Err("derived"),
         "remote" | "remote-hosts.json" | "installation-id" | "installation_id" => Err("identity"),
         "migration" | "quarantine" | "user-data-backups" | "backups" => Err("bookkeeping"),
@@ -114,7 +173,7 @@ fn classify(path: &Path, memory: bool) -> Result<(), &'static str> {
 pub fn category(path: &Path) -> &str {
     path.iter().next().and_then(|s| s.to_str()).unwrap_or_default()
 }
-fn digest(path: &Path) -> Result<String> {
+pub fn digest(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
     io::copy(&mut File::open(path)?, &mut hash)?;
     Ok(format!("{:x}", hash.finalize()))
@@ -268,7 +327,7 @@ impl Plan {
             }
             let rel = entry.relative();
             let needs_inspection = match category(rel) {
-                CONFIG | "state" | "usage" => true,
+                "blobs" | CONFIG | ".mcp.json" | "project-connectors.json" | "secrets" | "state" | "usage" => true,
                 "sessions" => rel.components().count() <= 2 || rel.file_name().is_some_and(|s| s.to_string_lossy().starts_with("log.")),
                 "schedules" | "webhooks" => rel.extension().is_none_or(|s| s == "json"),
                 "bots" | "agents" => rel.components().count() <= 2 || rel.ends_with("agent.json"),

@@ -8,7 +8,9 @@
 mod checks;
 mod database;
 mod journal;
+mod keys;
 mod plan;
+mod sessions;
 mod stage;
 #[cfg(test)]
 mod tests;
@@ -27,7 +29,7 @@ use journal::Journal;
 use plan::Plan;
 
 const SOURCE_HOME_FOLDER: &str = ".mixdog"; // brand-keep: Mixdog's home, read only by the import
-const SOURCE_SERVICE: &str = "mixdog"; // Mixdog's keychain service (names only) and discovery directory stem.
+const SOURCE_SERVICE: &str = "mixdog"; // Mixdog's keychain service and discovery directory stem.
 const CONFIG: &str = "mixdog-config.json";
 const WORK: &str = "import/mixdog";
 
@@ -38,6 +40,14 @@ pub enum Mode {
     Abandon,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PathRewrite {
+    pub file: String,
+    pub old_path: String,
+    pub new_path: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
@@ -45,10 +55,26 @@ pub struct Report {
     pub excluded: BTreeMap<String, usize>,
     pub omitted_sessions: BTreeMap<String, String>,
     pub paused: BTreeSet<String>,
+    #[serde(default)]
+    pub unlisted_entries: BTreeSet<String>,
+    #[serde(default)]
+    pub path_rewrites: Vec<PathRewrite>,
     pub unknown_config_keys: BTreeSet<String>,
     pub memory: String,
     pub account_references: BTreeSet<String>,
     pub keychain_accounts: BTreeSet<String>,
+    #[serde(default)]
+    pub keychain_results: BTreeMap<String, KeyResult>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum KeyResult {
+    Copied,
+    Equal,
+    Conflict,
+    FileCopied,
+    Reenter,
 }
 
 #[derive(Debug, Serialize)]
@@ -91,21 +117,37 @@ impl Roots {
 }
 
 /// The callback receives only progress, never config values or credentials.
-pub fn run(lane: &InLane<DurabilityIo>, from: Option<PathBuf>, mode: Mode, mut progress: impl FnMut(&str)) -> Result<Report, Refusal> {
-    Roots::process().and_then(|roots| execute(lane, &roots, from, mode, &mut progress)).map_err(|error| {
-        let code = error.downcast_ref::<Refusal>().map_or("import_failed", |e| e.code);
-        Refusal { code, message: format!("{error:#}") }
-    })
+pub fn run(
+    lane: &InLane<DurabilityIo>,
+    runtime: &tokio::runtime::Handle,
+    from: Option<PathBuf>,
+    mode: Mode,
+    mut progress: impl FnMut(&str),
+) -> Result<Report, Refusal> {
+    Roots::process()
+        .and_then(|roots| execute(lane, &roots, from, mode, &mut progress, &mut |account| runtime.block_on(keys::copy(&keys::System(lane), account))))
+        .map_err(|error| {
+            let code = error.downcast_ref::<Refusal>().map_or("import_failed", |e| e.code);
+            Refusal { code, message: format!("{error:#}") }
+        })
 }
 
-fn execute(lane: &InLane<DurabilityIo>, roots: &Roots, from: Option<PathBuf>, mode: Mode, progress: &mut dyn FnMut(&str)) -> Result<Report> {
+fn execute(
+    lane: &InLane<DurabilityIo>,
+    roots: &Roots,
+    from: Option<PathBuf>,
+    mode: Mode,
+    progress: &mut dyn FnMut(&str),
+    copy_key: &mut dyn FnMut(&str) -> KeyResult,
+) -> Result<Report> {
     let work = roots.data.join(WORK);
     // Check aliases before even creating Coy's lock. A resume uses the source recorded in its plan.
     let default = std::env::home_dir().map(|h| h.join(SOURCE_HOME_FOLDER));
     if let Some(path) = from.as_ref().or(default.as_ref()) {
         checks::disjoint(path, roots)?;
     }
-    let _owner = ownership::acquire(&roots.data).map_err(|e| refuse("coy_locked", format!("Quit Coy and check its data folder permissions: {e}")))?;
+    let owner =
+        std::sync::Arc::new(ownership::acquire(&roots.data).map_err(|e| refuse("coy_locked", format!("Quit Coy and check its data folder permissions: {e}")))?);
     for path in [
         roots.data.join("import"),
         work.clone(),
@@ -144,7 +186,9 @@ fn execute(lane: &InLane<DurabilityIo>, roots: &Roots, from: Option<PathBuf>, mo
         }
     }
     if mode == Mode::Check {
-        return Ok(Report { memory, ..Report::default() });
+        let mut report = Report { memory, unlisted_entries: plan::unlisted(&source)?, ..Report::default() };
+        stage::configuration(&source, roots, None, &mut report)?;
+        return Ok(report);
     }
     let plan = match existing {
         Some(plan) => plan,
@@ -173,13 +217,13 @@ fn execute(lane: &InLane<DurabilityIo>, roots: &Roots, from: Option<PathBuf>, mo
         plan.copy(&stage, &mut journal)?;
         plan.verify_stage(&stage, &journal)?;
         progress("Reading staged logs and pausing automation");
-        let report = stage::prepare(lane, &stage, &plan, &mut journal)?;
+        let report = stage::prepare(lane, &stage, &plan, roots, &mut journal, owner.clone())?;
         plan.unchanged()?;
         checks::empty(roots)?;
         journal.ready(report, roots)?;
     }
     progress("Publishing the staged stores");
-    journal.publish(roots)
+    journal.publish(roots, copy_key)
 }
 
 fn read_json(path: &Path) -> Result<Value> {
