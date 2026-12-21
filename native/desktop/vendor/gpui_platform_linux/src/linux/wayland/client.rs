@@ -2132,8 +2132,18 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                         compose.reset();
                     }
                     state.pre_edit_text.take();
+                    // Coy: a syllable the input method is still composing is committed to this window, as GTK and
+                    // Qt do. Deleting it lost it on GNOME with IBus, which commits it to no window after a focus
+                    // change; sway routes fcitx5's commit to the window that took focus, which then gets it too.
+                    let composing = std::mem::take(&mut state.composing);
+                    state.ime_pre_edit = None;
+                    state.ime_pre_edit_range = None;
                     drop(state);
-                    window.handle_ime(ImeInput::DeleteText);
+                    window.handle_ime(if composing {
+                        ImeInput::UnmarkText
+                    } else {
+                        ImeInput::DeleteText
+                    });
                     window.set_focused(false);
                 }
             }
