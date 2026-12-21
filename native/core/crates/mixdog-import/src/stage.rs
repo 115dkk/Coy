@@ -244,10 +244,32 @@ fn settings(doc: &mut Value, bots: BTreeSet<String>, report: &mut Report) -> Res
     Ok(())
 }
 
+/// The agent section's keys: what Coy's own config writer stores there (`mixdog-core-config`'s `config/patch.rs`) and what its
+/// readers take. A key outside this list and the registered settings is reported as unknown.
 fn known_agent_key(name: &str) -> bool {
     matches!(
         name,
-        "agents"
+        "default"
+            | "profile"
+            | "onboarding"
+            | "workflow"
+            | "orchestrationMode"
+            | "extensionScopes"
+            | "autoClear"
+            | "compaction"
+            | "update"
+            | "recap"
+            | "worktree"
+            | "networkProxy"
+            | "builtins"
+            | "pluginMcp"
+            | "aiSessionTitles"
+            | "botOrder"
+            | "leadAvatar"
+            | "memoryTools"
+            | "promptCacheWarming"
+            | "reactions"
+            | "agents"
             | "maintenance"
             | "modules"
             | "modelSettings"

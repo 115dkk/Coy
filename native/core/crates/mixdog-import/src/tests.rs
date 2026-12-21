@@ -283,6 +283,21 @@ async fn replaces_only_first_start_stores_and_skips_incompatible_memory() {
     .await;
 }
 
+/// The keys Coy's own config writer stores in the agent section are not reported as settings this Coy does not know.
+#[tokio::test]
+async fn the_agent_keys_coy_writes_are_known() {
+    fixture(|lane, r| {
+        let mut doc = read_json(&r.data.join(CONFIG)).unwrap();
+        for key in ["default", "profile", "onboarding", "builtins", "workflow", "orchestrationMode", "update", "recap", "pluginMcp"] {
+            doc["agent"][key] = json!({});
+        }
+        write(r.data.join(CONFIG), doc.to_string());
+        let report = r.run(lane, Mode::Import).unwrap();
+        assert!(report.unknown_config_keys.iter().all(|key| !key.starts_with("agent.")), "{:?}", report.unknown_config_keys);
+    })
+    .await;
+}
+
 /// A Coy folder holding a migration of its own that never finished is refused: the import would publish a completion record
 /// over it.
 #[tokio::test]
