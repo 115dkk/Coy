@@ -25,6 +25,7 @@ members = [
     "crates/mixdog-fonts",
     "crates/mixdog-testkit",
     "crates/mixdog-js",
+    "crates/mixdog-brand",
     "crates/mixdog-browser-policy",
     "crates/mixdog-browser-rules",
     "crates/mixdog-browser-engine",
@@ -245,6 +246,7 @@ mixdog-fsio = { path = "crates/mixdog-fsio" }
 mixdog-fonts = { path = "crates/mixdog-fonts" }
 mixdog-testkit = { path = "crates/mixdog-testkit" }
 mixdog-js = { path = "crates/mixdog-js" }
+mixdog-brand = { path = "crates/mixdog-brand" }
 mixdog-browser-policy = { path = "crates/mixdog-browser-policy" }
 mixdog-browser-engine = { path = "crates/mixdog-browser-engine" }
 mixdog-trace = { path = "crates/mixdog-trace" }

@@ -12,6 +12,7 @@ mixdog-rt = { workspace = true }
 mixdog-fsio = { workspace = true }
 mixdog-statefile = { workspace = true }
 mixdog-spawn = { workspace = true, features = ["core"] }
+mixdog-brand = { workspace = true }
 mixdog-core-api = { workspace = true }
 mixdog-protocol = { workspace = true }
 mixdog-app-protocol = { workspace = true }

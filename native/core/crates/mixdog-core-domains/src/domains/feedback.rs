@@ -242,7 +242,9 @@ impl FeedbackService {
     async fn upload(&self, req: &CoreRequest) -> Result<Reply, CoreError> {
         let params: FeedbackUploadParams = decode(req)?;
         let body = normalize(&params.input).map_err(|message| failed(DOMAIN, message))?;
-        let relay = (self.relay)().map_err(|message| failed(DOMAIN, message))?.ok_or_else(|| failed(DOMAIN, "Feedback service is unavailable."))?;
+        let relay = (self.relay)()
+            .map_err(|message| failed(DOMAIN, message))?
+            .ok_or_else(|| failed(DOMAIN, format!("Coy has no feedback server. Report it at {}", mixdog_brand::NEW_ISSUE_URL)))?;
         let url = endpoint(&relay).ok_or_else(|| failed(DOMAIN, "MIXDOG_RELAY_URL is invalid."))?;
         let with_attachments = body.get("attachments").is_some();
         let receipt = json!({ "id": body["id"], "status": "accepted" });

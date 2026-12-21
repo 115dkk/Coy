@@ -1,6 +1,6 @@
 //! The daemon's one network stack: the OS proxy decision, the routing policy over it and the
 //! routed clients that follow the policy. Built once; the policy goes to `ProcessInputs.network`
-//! (every provider link), the policy, the clients and the system proxy to `DomainSeams`.
+//! (every provider link), the policy and clients to `DomainSeams`.
 //!
 //! Node's order (`cli.mjs:35` `adoptSystemProxyAsync`, then the `networkProxy` of the config
 //! read per request): [`NetworkStack::start`] settles the OS decision, then adopts the stored
@@ -32,7 +32,7 @@ use crate::transport::link::routed_builder;
 pub struct NetworkStack {
     /// The one policy: `ProcessInputs.network` and `DomainSeams.network_proxy`.
     pub policy: Arc<NetworkProxy>,
-    /// The same OS decision the policy asks (a clone shares its state): `DomainSeams.system_proxy`.
+    /// The same OS decision the policy asks (a clone shares its state).
     pub system: Arc<SystemProxy>,
     /// `DomainSeams.routed_clients`, the clients of `config/testNetworkProxy`.
     pub clients: Arc<RoutedClients>,

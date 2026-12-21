@@ -1,11 +1,9 @@
 //! The `update` domain: `update/getUpdateStatus`, `update/checkForUpdate`,
 //! `update/runUpdateNow` and `update/desktop/command`.
 //!
-//! The first three are the self-update controller: a registry check of
-//! the `latest` dist-tag cached in `update-check-cache.json` for 24 h, and a staged install
-//! of the version found. What stages and applies a version is the installer's
-//! ([`UpdateInstaller`]). `update/desktop/command` has the desktop updater check or install,
-//! through `host/update/command`; its state comes back as `host/update/report`.
+//! Coy checks its GitHub releases and caches the result in `update-check-cache.json` for 24 h.
+//! [`ManualInstaller`] leaves installation to the person who downloads the archive.
+//! `update/desktop/command` forwards a command to a host that declared the updater capability.
 
 use std::cmp::Ordering;
 use std::path::PathBuf;
@@ -51,12 +49,19 @@ use mixdog_core_base::support::on_lane;
 use mixdog_core_base::support::wrong_method;
 
 const DOMAIN: &str = "update";
-/// `https://registry.npmjs.org/mixdog/latest`.
-pub const REGISTRY_URL: &str = "https://registry.npmjs.org/mixdog/latest";
 const CACHE_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 const CACHE_FILE: &str = "update-check-cache.json";
-/// What `update/runUpdateNow` answers in the packaged desktop, and what the Doctor's update row says in its place.
-pub const MANAGED_BY_DESKTOP: &str = "updates are installed by the Mixdog desktop app";
+
+pub(super) fn manual_update_message(newer: Option<&str>) -> String {
+    let name = mixdog_brand::PRODUCT_NAME;
+    match newer.filter(|version| !version.is_empty()) {
+        Some(version) => {
+            let page = mixdog_brand::release_page(&format!("v{version}"));
+            format!("{name} does not update itself yet. Download {version} from {page}")
+        }
+        None => format!("{name} does not update itself yet. New versions are published at {}", mixdog_brand::RELEASES_PAGE),
+    }
+}
 
 /// Stages the next version; the swap into place happens at the next clean launch.
 #[async_trait]
@@ -69,26 +74,44 @@ pub trait UpdateInstaller: Send + Sync {
         false
     }
     /// Stages and verifies `version`. `Ok` carries the version actually staged when it differs;
-    /// `Err` is the failure text the user reads (`npm install exited with code 1`, …).
+    /// `Err` is the failure text the user reads.
     async fn stage(&self, version: &str) -> Result<Option<String>, String>;
     /// `isStagedComplete(version)`: a verified package of `version` sits in the staging area.
     async fn is_staged(&self, version: &str) -> bool;
 }
 
-/// One GET of the registry: `Some` when a response arrived, whatever its status.
+/// Coy ships archives, not a self-updating package (ADR 0014).
+pub struct ManualInstaller;
+
+#[async_trait]
+impl UpdateInstaller for ManualInstaller {
+    fn is_dev_install(&self) -> bool {
+        true
+    }
+
+    async fn stage(&self, version: &str) -> Result<Option<String>, String> {
+        Err(manual_update_message(Some(version)))
+    }
+
+    async fn is_staged(&self, _version: &str) -> bool {
+        false
+    }
+}
+
+/// One GET of the release listing: `Some` when a response arrived, whatever its status.
 pub struct RegistryAnswer {
     pub success: bool,
     pub body: Vec<u8>,
 }
 
-/// The registry the update check asks. Production is [`ReqwestRegistry`]; tests inject a fake, so
+/// The release listing the update check asks for. Production is [`ReqwestRegistry`]; tests inject a fake, so
 /// none of them reaches a network.
 #[async_trait]
 pub trait RegistryHttp: Send + Sync {
     async fn get(&self, url: &str) -> Option<RegistryAnswer>;
 }
 
-/// The real registry client (`fetch` of `update-checker.mjs`, the `UPDATE_CHECK` deadline).
+/// GitHub release listing client with the `UPDATE_CHECK` deadline.
 pub struct ReqwestRegistry;
 
 #[async_trait]
@@ -99,9 +122,19 @@ impl RegistryHttp for ReqwestRegistry {
     }
 }
 
-/// The registry GET over `http`, under the update check's own window.
+/// The release listing GET over `http`, under the update check's own window.
 async fn get_through(http: &dyn HttpSend, url: &str) -> Option<RegistryAnswer> {
-    let request = WireRequest { transport: TransportKind::Http1, method: "GET".to_owned(), url: url.to_owned(), headers: Vec::new(), body: Vec::new() };
+    let request = WireRequest {
+        transport: TransportKind::Http1,
+        method: "GET".to_owned(),
+        url: url.to_owned(),
+        headers: vec![
+            ("Accept".into(), "application/vnd.github+json".into()),
+            ("X-GitHub-Api-Version".into(), "2022-11-28".into()),
+            ("User-Agent".into(), mixdog_brand::user_agent(mixdog_rt::app_version())),
+        ],
+        body: Vec::new(),
+    };
     let response = http.send(request, UPDATE_CHECK).await.ok()?;
     let success = response.is_success();
     if !success {
@@ -133,11 +166,11 @@ impl AutoUpdateSwitch for Settings {
 }
 
 pub struct UpdateConfig {
-    /// The running version (`package.json` `version`).
+    /// The running program version from [`mixdog_rt::app_version`].
     pub current_version: String,
-    /// [`REGISTRY_URL`], except in tests.
+    /// The release listing URL ([`mixdog_brand::RELEASES_API_URL`] in production).
     pub registry_url: String,
-    /// What asks the registry.
+    /// What fetches the release listing.
     pub registry: Arc<dyn RegistryHttp>,
     /// `emitNotification('update ready', { kind: 'update-notice', version })`: tells the user a
     /// staged version waits for a restart.
@@ -358,11 +391,15 @@ impl UpdateService {
             return None;
         }
         let body: Value = serde_json::from_slice(&answer.body).ok()?;
-        let version = match body.get("version") {
-            Some(Value::String(version)) => mixdog_core_base::support::js_trim(version).to_owned(),
-            _ => String::new(),
-        };
-        (!version.is_empty()).then_some(version)
+        // `parse_semver` deliberately tolerates partial and malformed versions. Validate
+        // the entire tag first, then use the same ordering as the running-version check.
+        body.as_array()?
+            .iter()
+            .filter(|release| release.get("draft").and_then(Value::as_bool) != Some(true))
+            .filter_map(|release| release.get("tag_name")?.as_str()?.strip_prefix('v'))
+            .filter(|version| semver::Version::parse(version).is_ok())
+            .max_by(|a, b| compare_semver(a, b))
+            .map(str::to_owned)
     }
 
     /// `checkLatestVersion({force})`: never fails.
@@ -399,7 +436,7 @@ impl UpdateService {
                 current_version: current,
             };
         }
-        // Registry unreachable: a stale cache, read again for a forced call, beats no answer.
+        // Release listing unavailable: a stale cache, read again for a forced call, beats no answer.
         let stale = match cache {
             Some(cache) => Some(cache),
             None => on_lane(self.interactive, cancel, move |_| read_cache(&dir)).await.ok().flatten(),
@@ -448,7 +485,7 @@ impl UpdateService {
         }
     }
 
-    /// Run once right after boot: one forced registry check, remembered as the check
+    /// Run once right after boot: one forced release check, remembered as the check
     /// state without touching the phase. When `update.auto` is on, this is not a dev install and
     /// a newer version was found, that version is staged in the background and announced once
     /// the staging is complete ([`Self::stage_and_announce`]).
@@ -513,17 +550,12 @@ impl UpdateService {
                 busy.insert("ok".into(), json!(false));
                 return Value::Object(busy);
             }
-            if self.installer.managed_by_desktop() {
-                state.process = ProcessState { phase: Phase::Failed, version: None, error: Some(MANAGED_BY_DESKTOP.into()) };
+            let newer = state.check.latest_version.as_deref().filter(|_| state.check.update_available);
+            if self.installer.is_dev_install() || self.installer.managed_by_desktop() {
+                state.process = ProcessState { phase: Phase::Failed, version: None, error: Some(manual_update_message(newer)) };
                 return Self::with_ok(&state.process);
             }
-            if self.installer.is_dev_install() {
-                state.process = ProcessState { phase: Phase::Failed, version: None, error: Some("dev install — update skipped".into()) };
-                return Self::with_ok(&state.process);
-            }
-            let latest = state.check.latest_version.clone();
-            let available = state.check.update_available;
-            match latest.filter(|_| available) {
+            match newer.map(str::to_owned) {
                 Some(version) => {
                     state.process = ProcessState { phase: Phase::Installing, version: Some(version.clone()), error: None };
                     version

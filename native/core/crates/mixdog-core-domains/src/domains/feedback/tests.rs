@@ -148,7 +148,7 @@ async fn every_failure_has_the_sentence_the_desktop_gave() {
 async fn invalid_input_and_a_switched_off_relay_are_refused_before_any_request() {
     let dir = tempfile::tempdir().unwrap();
     let off = service(dir.path(), Ok(None)).await;
-    assert_eq!(message(upload(&off, 40, input()).await.unwrap_err()), "Feedback service is unavailable.");
+    assert_eq!(message(upload(&off, 40, input()).await.unwrap_err()), format!("Coy has no feedback server. Report it at {}", mixdog_brand::NEW_ISSUE_URL));
     assert_eq!(message(upload(&off, 41, json!("x")).await.unwrap_err()), "Feedback is invalid.");
     let mut bad_reply = input();
     bad_reply["replyTo"] = json!("nobody");

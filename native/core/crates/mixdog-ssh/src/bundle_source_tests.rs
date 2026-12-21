@@ -6,6 +6,11 @@ use tokio::net::TcpListener;
 
 use super::fetch_with;
 
+#[test]
+fn missing_bundle_links_to_the_matching_coy_release() {
+    assert_eq!(super::release_page("0.1.0-pre.3"), format!("{}/tag/v0.1.0-pre.3", mixdog_brand::RELEASES_PAGE));
+}
+
 /// Serves one HTTP answer of `status` with `body`, with its `Content-Length` when `advertised`, then closes the connection.
 async fn release_answering(status: &str, body: &'static [u8], advertised: bool) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

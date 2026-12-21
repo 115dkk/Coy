@@ -173,23 +173,25 @@ fn the_session_log_row_shows_the_upgrade_steps_when_the_core_gives_them() {
     assert_eq!(session_log_row(&fresh).expect("a row").detail_text(), "nothing to migrate · upgrade steps: legacyRoutines: none");
 }
 
-/// In the packaged desktop the update row names the desktop app as the installer instead of offering `/update` (and says
-/// "ok": the user has nothing to run); elsewhere it is Node's row.
 #[test]
-fn the_update_row_names_the_desktop_app_where_it_installs_updates() {
-    let mut update = json!({ "currentVersion": "1.5.0", "latestVersion": "1.5.1", "updateAvailable": true });
-    let row = report_update(None, &update).expect("a row");
-    assert!(row.level == Level::Warn);
-    assert_eq!(row.detail_text(), "v1.5.0 · update available → v1.5.1");
-    assert!(row.fix.is_some(), "the CLI row offers /update");
-
-    update["managedBy"] = json!("desktop");
-    let row = report_update(None, &update).expect("a row");
-    assert!(row.level == Level::Ok);
-    assert_eq!(row.detail_text(), "v1.5.0 · update available → v1.5.1 · installed by the Mixdog desktop app");
-    assert!(row.fix.is_none(), "no /update command: the desktop's updater is the only path");
-    update["updateAvailable"] = json!(false);
-    assert_eq!(report_update(None, &update).expect("a row").detail_text(), "v1.5.0 · up to date · updates are installed by the Mixdog desktop app");
+fn the_update_row_points_to_manual_downloads_instead_of_an_install_command() {
+    for managed in [Value::Null, json!("desktop")] {
+        let mut update = json!({ "currentVersion": "1.5.0", "latestVersion": "1.5.1", "updateAvailable": true, "managedBy": managed });
+        let row = report_update(None, &update).expect("a row");
+        assert!(row.level == Level::Warn);
+        assert_eq!(
+            row.detail_text(),
+            format!("v1.5.0 · update available → v1.5.1 · Coy does not update itself yet. Download 1.5.1 from {}", mixdog_brand::release_page("v1.5.1"))
+        );
+        assert!(row.fix.is_none());
+        update["updateAvailable"] = json!(false);
+        let row = report_update(None, &update).expect("a row");
+        assert!(row.level == Level::Ok);
+        assert_eq!(
+            row.detail_text(),
+            format!("v1.5.0 · up to date · Coy does not update itself yet. New versions are published at {}", mixdog_brand::RELEASES_PAGE)
+        );
+    }
 }
 
 /// The migration's own counts follow the row: all quiet is an ok row; data quarantined unexpectedly makes it a warning that
@@ -422,8 +424,15 @@ fn a_skill_off_for_its_scope_is_outside_this_project() {
 fn a_row_carries_its_clauses_for_the_desktop_to_word() {
     let update = json!({ "currentVersion": "1.5.0", "latestVersion": "1.5.1", "updateAvailable": true });
     let row = row_json("mixdog", "mixdog", &report_update(None, &update).expect("a row"));
-    assert_eq!(row["detail"], "v1.5.0 · update available → v1.5.1");
-    assert_eq!(row["phrases"], json!([{ "text": "v{{current}} · update available → v{{latest}}", "args": { "current": "1.5.0", "latest": "1.5.1" } }]));
+    let message = crate::domains::update::manual_update_message(Some("1.5.1"));
+    assert_eq!(row["detail"], format!("v1.5.0 · update available → v1.5.1 · {message}"));
+    assert_eq!(
+        row["phrases"],
+        json!([
+            { "text": "v{{current}} · update available → v{{latest}}", "args": { "current": "1.5.0", "latest": "1.5.1" } },
+            { "text": "{{message}}", "args": { "message": message } }
+        ])
+    );
 
     let status = json!({"skills": [
         {"name": "review", "state": "inUse", "enabled": true, "broken": true},

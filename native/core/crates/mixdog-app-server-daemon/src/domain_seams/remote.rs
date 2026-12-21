@@ -247,18 +247,13 @@ fn host_name() -> String {
     String::from_utf8_lossy(&buffer[..end]).into_owned()
 }
 
-/// Packaged default of the desktop pairing relay (`DEFAULT_RELAY_URL`, `remote-relay-device.ts`).
-const DEFAULT_RELAY_URL: &str = "wss://192-255-139-161.sslip.io";
-
-/// `resolveRelayUrl(env)` of `remote-relay-device.ts` over `MIXDOG_RELAY_URL`: `Ok(None)` when
-/// switched off (`0`, `false`, `off`), the validated URL otherwise; the error is the desktop's
-/// sentence (not the webhook tunnel's, which words them differently).
+/// Only an explicit `MIXDOG_RELAY_URL` enables the relay. A missing or blank setting,
+/// `0`, `false` and `off` all leave it disabled.
 pub fn resolve_relay_url(raw: Option<&str>) -> Result<Option<String>, String> {
     let raw = js_trim(raw.unwrap_or_default());
-    if matches!(raw.to_lowercase().as_str(), "0" | "false" | "off") {
+    if matches!(raw.to_lowercase().as_str(), "" | "0" | "false" | "off") {
         return Ok(None);
     }
-    let raw = if raw.is_empty() { DEFAULT_RELAY_URL } else { raw };
     validated_relay_url(raw).map(|url| Some(url.to_string())).map_err(|error| error.to_string())
 }
 pub struct RemoteInputs {
@@ -492,16 +487,15 @@ mod tests {
     }
 
     #[test]
-    fn the_relay_url_resolves_to_the_default_off_a_normalized_url_or_the_refusal() {
-        const DEFAULT: &str = "wss://192-255-139-161.sslip.io/";
+    fn the_relay_url_resolves_to_off_a_normalized_url_or_the_refusal() {
         const SCHEME: &str = "MIXDOG_RELAY_URL must use wss://; ws:// is allowed only for loopback development.";
         const CREDENTIALS: &str = "MIXDOG_RELAY_URL must not contain credentials.";
         // What a relay URL setting resolves to: the URL, none, or the refusal's words.
         type RelayUrlOutcome<'a> = Result<Option<&'a str>, &'a str>;
         let cases: [(Option<&str>, RelayUrlOutcome); 17] = [
-            (None, Ok(Some(DEFAULT))),
-            (Some(""), Ok(Some(DEFAULT))),
-            (Some("   "), Ok(Some(DEFAULT))),
+            (None, Ok(None)),
+            (Some(""), Ok(None)),
+            (Some("   "), Ok(None)),
             (Some("0"), Ok(None)),
             (Some("false"), Ok(None)),
             (Some("OFF"), Ok(None)),

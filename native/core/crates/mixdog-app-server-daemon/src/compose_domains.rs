@@ -24,7 +24,6 @@ use std::sync::Arc;
 use mixdog_ai::catalog::CatalogService;
 use mixdog_ai::netproxy::NetworkProxy;
 use mixdog_ai::netproxy::clients::RoutedClients;
-use mixdog_ai::netproxy::system::SystemProxy;
 use mixdog_ai::service::network_proxy::NetworkProxyService;
 use mixdog_app_protocol::limits::Limits;
 use mixdog_core_agents::setup::ConfigStatus;
@@ -150,9 +149,6 @@ pub struct DomainPaths {
     pub user_data_dir: PathBuf,
     /// The package root: the shipped `orchestration/`, `output-styles/`, `workflows/` and `agents/` are under its `src/` (`mixdogRoot()`).
     pub package_root: PathBuf,
-    /// This core is the packaged desktop's (`js-runtime.json` of the install says `electron`): the desktop's own updater
-    /// replaces the app and the core in it, so the core never stages an update of its own.
-    pub packaged_desktop: bool,
 }
 
 /// Traits the other owners' services implement; each field says whose.
@@ -185,8 +181,6 @@ pub struct DomainSeams {
     pub browser_input: Arc<mixdog_exthost::InputGateSlot>,
     /// Drops the prompt-rules and context-status caches and publishes the profile change: WP-SESSION.
     pub instructions_changed: Arc<dyn InstructionsChanged>,
-    /// The one OS proxy decision of the process: WP-AI-SVC.
-    pub system_proxy: Arc<SystemProxy>,
     pub plugins: PluginSeams,
     /// Tells the session whose setup request it is that a desktop surface should claim it
     /// (`notifySessionUi`): WP-SESSION.
@@ -449,7 +443,7 @@ pub async fn compose_domains_post(inputs: &DomainInputs, post: PostSeams, pre: P
     let rows =
         rows::build(inputs, &config, state.publisher.clone(), tool_modules.clone(), post.session_attachments, post.harness_tools, post.doctor.clone()).await?;
     update_cell.bind(rows.update.clone());
-    // Node starts its self-update controller's boot check with the runtime (`wireSelfUpdate`).
+    // Check for new Coy releases once at boot.
     drop(rows.update.start_boot_check());
     services.extend(rows.services);
     transfer_sources.extend(rows.transfer_sources);

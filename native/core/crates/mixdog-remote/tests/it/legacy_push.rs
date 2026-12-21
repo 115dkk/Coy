@@ -27,7 +27,7 @@ fn vapid_header_verifies_against_the_public_key() {
     verifier.verify(signing_input.as_bytes(), &signature).unwrap();
     let payload = signing_input.split('.').nth(1).unwrap();
     let claims: serde_json::Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap();
-    assert_eq!(claims, serde_json::json!({ "aud": "https://push.example", "exp": 1_700_000_000u64 + 43_200, "sub": VAPID_SUBJECT }));
+    assert_eq!(claims, serde_json::json!({ "aud": "https://push.example", "exp": 1_700_000_000u64 + 43_200, "sub": mixdog_brand::HOMEPAGE }));
 }
 
 #[test]

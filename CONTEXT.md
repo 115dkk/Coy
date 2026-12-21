@@ -130,7 +130,7 @@ _Avoid_: push service (there is no push server)
 ### Identity
 
 **Brand**:
-The one module that holds every user-visible name: product name, binary names, data folder, environment prefix, keychain service, URL schemes and update source.
+The one module that holds every user-visible name: product name, binary names, data folder, environment prefix, keychain service, URL schemes and update source. It is the crate `mixdog-brand` until the scripted rename (ADR 0007).
 
 **Mixdog import**:
 The first-run copy of a Mixdog data folder into Coy's; it never moves or modifies Mixdog's files.

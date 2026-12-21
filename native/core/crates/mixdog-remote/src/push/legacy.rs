@@ -30,7 +30,7 @@ const VAPID_LIFETIME_SECONDS: u64 = 12 * 60 * 60;
 const DEFAULT_TTL_SECONDS: u64 = 24 * 60 * 60;
 pub const SEND_TIMEOUT_MS: u64 = 10_000;
 /// RFC 8292 wants a contactable sender (push-notifier.ts `VAPID_SUBJECT`).
-pub const VAPID_SUBJECT: &str = "mailto:support@mixdog.ai";
+pub const VAPID_SUBJECT: &str = mixdog_brand::HOMEPAGE;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LegacyPushError {

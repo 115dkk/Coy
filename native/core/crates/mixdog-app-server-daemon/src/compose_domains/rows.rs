@@ -19,7 +19,7 @@ use mixdog_core_domains::domains::feedback::RelayUrl;
 use mixdog_core_domains::domains::host::HostService;
 use mixdog_core_domains::domains::instructions::InstructionPaths;
 use mixdog_core_domains::domains::instructions::InstructionsService;
-use mixdog_core_domains::domains::update::REGISTRY_URL;
+use mixdog_core_domains::domains::update::ManualInstaller;
 use mixdog_core_domains::domains::update::UpdateConfig;
 use mixdog_core_domains::domains::update::UpdateService;
 use mixdog_store::blobs::BlobStore;
@@ -31,8 +31,6 @@ use super::ComposeDomainsError;
 use super::DomainInputs;
 use super::adapters::ActivityInput;
 use super::adapters::RemotePower;
-use crate::update_installer::StagedConfig;
-use crate::update_installer::StagedInstaller;
 
 /// `resolveRelayUrl(process.env)` of the desktop over `MIXDOG_RELAY_URL`: the one rule of
 /// [`crate::domain_seams::remote::resolve_relay_url`], which the remote runtime resolves with too.
@@ -42,7 +40,7 @@ fn relay_url(env: &super::EnvReader) -> RelayUrl {
 }
 
 /// The `version` of the installed `package.json` (`localPackageVersion`): an unreadable, malformed or version-less file
-/// reads as `0.0.0`, so a damaged file never stops the service and the update check offers the registry's release.
+/// reads as `0.0.0`, so a damaged file never stops the service.
 #[allow(clippy::disallowed_methods, reason = "runs as an interactive-io lane job")]
 pub(crate) async fn package_version(package_root: &std::path::Path, lane: mixdog_rt::InteractiveIo) -> String {
     let path = package_root.join("package.json");
@@ -144,35 +142,13 @@ pub(super) async fn build(
     crate::server::install_param_refs(blobs.clone(), tokens, &inputs.limits);
     transfer_sources.push(AttachmentSource::new(blobs, session_attachments, tokens));
 
-    let dev = on_lane(tokens.interactive_io, &CancellationToken::new(), {
-        let root = inputs.paths.package_root.clone();
-        move |lane| StagedInstaller::probe_dev_install(lane, &root)
-    })
-    .await
-    .map_err(|error| ComposeDomainsError::Build(format!("probing the install: {error:?}")))?;
-    let installer = StagedInstaller::new(
-        StagedConfig { data_dir: inputs.paths.data_dir.clone(), package_root: inputs.paths.package_root.clone() },
-        tokens.maintenance_io,
-        seams.system_proxy.clone(),
-        Arc::new(mixdog_scm::exec::Exec::new(inputs.processes.manager())),
-        dev,
-    )
-    // The packaged desktop's updater is the only path there: this core neither stages nor announces an update.
-    .for_packaged_desktop(inputs.paths.packaged_desktop);
     let auto = config.clone();
     let update = UpdateService::new(
         UpdateConfig {
-            current_version: inputs.package_version.clone(),
-            registry_url: REGISTRY_URL.to_owned(),
+            current_version: mixdog_rt::app_version().to_owned(),
+            registry_url: mixdog_brand::RELEASES_API_URL.to_owned(),
             registry: Arc::new(mixdog_core_domains::domains::update::ReqwestRegistry),
-            // Node's `emitNotification('update ready', { kind: 'update-notice', version })` reaches the
-            // user as a notice; here it is the `notice` section entry the desktop words as a toast.
-            ready_notice: {
-                let notices = mixdog_core_domains::notify::desktop_notice::DesktopNotices::new(inputs.state.publisher.clone());
-                Arc::new(move |version: &str| {
-                    notices.raise("update-ready", "update-ready", &[("version", version)]);
-                })
-            },
+            ready_notice: Arc::new(|_| {}), // A manual install never has a staged update to announce.
             data_dir: inputs.paths.data_dir.clone(),
             // `config.update.auto !== false` of the agent config, read on each use.
             auto_update: Arc::new(move || {
@@ -180,7 +156,7 @@ pub(super) async fn build(
             }),
             auto_switch: Arc::new(Settings::new(config.clone(), seams.settings_effects.clone(), inputs.env.clone())),
         },
-        Arc::new(installer),
+        Arc::new(ManualInstaller),
         inputs.host.clone(),
         inputs.scopes.scopes("update")?,
         inputs.scopes.scopes("config")?,

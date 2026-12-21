@@ -15,7 +15,7 @@ use crate::exec::ExecSpec;
 
 const INSTALL_LIMIT: Duration = Duration::from_secs(10 * 60);
 const HOSTNAME: &str = "github.com";
-const STAR_REPOSITORY: &str = "tribgames/mixdog";
+const STAR_REPOSITORY: &str = mixdog_brand::REPOSITORY;
 
 /// The login `gh auth status` names: gh >= 2.40 prints "Logged in to github.com account <login>",
 /// older builds "Logged in to github.com as <login>".
@@ -100,6 +100,11 @@ mod tests {
     #[async_trait]
     impl ProcessManager for Scripted {
         async fn spawn(&self, request: SpawnRequest) -> Result<SpawnedProcess, ProcessError> {
+            if let mixdog_core_api::domain::process::CommandSpec::Argv { program, args } = &request.command
+                && program == "gh"
+            {
+                assert!(args.contains(&format!("user/starred/{}", mixdog_brand::REPOSITORY)), "{args:?}");
+            }
             match self.0 {
                 Start::Missing => Err(ProcessError::ProgramNotFound { program: format!("{:?}", request.command) }),
                 Start::Refused => Err(ProcessError::PermissionDenied { program: "gh".to_owned(), os_code: None }),
