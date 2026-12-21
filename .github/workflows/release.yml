@@ -40,6 +40,7 @@ on:
       - scripts/check-release-version.mjs
       - scripts/core-layout.mjs
       - scripts/check-archive-serve.mjs
+      - scripts/check-archive-turn.mjs
       - scripts/check-desktop-bundle.mjs
       - scripts/rust-core/lib/core-session.mjs
       - native/desktop/**
@@ -240,6 +241,11 @@ jobs:
           mkdir unpacked
           tar -xzf "dist/coy-core-${VERSION}-${KEY}.tar.gz" -C unpacked
           node scripts/check-archive-serve.mjs --programs unpacked
+      # The first pre-release's definition of done, on the same unpacked programs and with no network: a provider registered
+      # as the desktop's Settings does it, one turn whose tool call waits for the person's approval, answered once, and the
+      # turn's end with the file written. The model is a local fake that streams two replies (scripts/check-archive-turn.mjs).
+      - name: Run one approved turn on the unpacked archive
+        run: node scripts/check-archive-turn.mjs --programs unpacked
       - name: Upload the archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
