@@ -2529,7 +2529,7 @@
   "Enable Computer Use": "Computer Use を有効化",
   "Enable MCP": "MCPを有効化",
   "Enable plugin MCP": "プラグインの MCP を有効化",
-  "Enable the Mixdog Windows extension so Mixdog can list and control windows (gnome-extensions enable mixdog-windows@mixdog.io).": "ウィンドウの一覧表示と操作を有効にするには、Mixdog Windows 拡張機能を有効にしてください（gnome-extensions enable mixdog-windows@mixdog.io）。",
+  "Enable the Mixdog Windows extension so Mixdog can list and control windows (gnome-extensions enable coy-windows@115dkk.github.io).": "ウィンドウの一覧表示と操作を有効にするには、Mixdog Windows 拡張機能を有効にしてください（gnome-extensions enable coy-windows@115dkk.github.io）。",
   "Enable voice": "音声を有効化",
   "Enabled": "有効",
   "enabled · {{rules}} rules · {{events}} configured events": "有効 · ルール {{rules}} 件 · 設定済みイベント {{events}} 件",

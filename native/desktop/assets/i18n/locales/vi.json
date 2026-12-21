@@ -2529,7 +2529,7 @@
   "Enable Computer Use": "Bật Computer Use",
   "Enable MCP": "Bật MCP",
   "Enable plugin MCP": "Bật MCP của plugin",
-  "Enable the Mixdog Windows extension so Mixdog can list and control windows (gnome-extensions enable mixdog-windows@mixdog.io).": "Bật tiện ích mở rộng Mixdog Windows để liệt kê và điều khiển cửa sổ (gnome-extensions enable mixdog-windows@mixdog.io).",
+  "Enable the Mixdog Windows extension so Mixdog can list and control windows (gnome-extensions enable coy-windows@115dkk.github.io).": "Bật tiện ích mở rộng Mixdog Windows để liệt kê và điều khiển cửa sổ (gnome-extensions enable coy-windows@115dkk.github.io).",
   "Enable voice": "Bật giọng nói",
   "Enabled": "Đã bật",
   "enabled · {{rules}} rules · {{events}} configured events": "đã bật · {{rules}} quy tắc · {{events}} sự kiện đã cấu hình",

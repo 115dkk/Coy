@@ -223,7 +223,7 @@ pub fn stderr_log_path(var: &impl Fn(&str) -> Option<String>, temp_dir: &Path) -
     if let Some(path) = non_empty("COY_TUI_STDERR_LOG") {
         return PathBuf::from(path);
     }
-    let root = non_empty("COY_RUNTIME_ROOT").map_or_else(|| temp_dir.join(crate::brand::RUNTIME_FOLDER), PathBuf::from);
+    let root = non_empty("COY_RUNTIME_ROOT").map_or_else(|| temp_dir.join(mixdog_brand::RUNTIME_FOLDER), PathBuf::from);
     root.join(STDERR_LOG_NAME)
 }
 
@@ -826,12 +826,12 @@ mod tests {
     #[test]
     fn the_stderr_log_path() {
         let temp = Path::new("/tmp");
-        assert_eq!(stderr_log_path(&vars(&[]), temp), Path::new("/tmp").join(crate::brand::RUNTIME_FOLDER).join(STDERR_LOG_NAME));
+        assert_eq!(stderr_log_path(&vars(&[]), temp), Path::new("/tmp").join(mixdog_brand::RUNTIME_FOLDER).join(STDERR_LOG_NAME));
         assert_eq!(stderr_log_path(&vars(&[("COY_RUNTIME_ROOT", "/run/mx")]), temp), Path::new("/run/mx").join(STDERR_LOG_NAME));
         assert_eq!(stderr_log_path(&vars(&[("COY_RUNTIME_ROOT", "/run/mx"), ("COY_TUI_STDERR_LOG", "/x/e.log")]), temp), Path::new("/x/e.log"));
         assert_eq!(
             stderr_log_path(&vars(&[("COY_TUI_STDERR_LOG", ""), ("COY_RUNTIME_ROOT", "")]), temp),
-            Path::new("/tmp").join(crate::brand::RUNTIME_FOLDER).join(STDERR_LOG_NAME)
+            Path::new("/tmp").join(mixdog_brand::RUNTIME_FOLDER).join(STDERR_LOG_NAME)
         );
     }
 

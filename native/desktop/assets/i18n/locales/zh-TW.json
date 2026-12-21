@@ -2529,7 +2529,7 @@
   "Enable Computer Use": "啟用電腦使用",
   "Enable MCP": "啟用 MCP",
   "Enable plugin MCP": "啟用外掛 MCP",
-  "Enable the Mixdog Windows extension so Mixdog can list and control windows (gnome-extensions enable mixdog-windows@mixdog.io).": "請啟用 Mixdog Windows 擴充功能以列出並控制視窗（gnome-extensions enable mixdog-windows@mixdog.io）。",
+  "Enable the Mixdog Windows extension so Mixdog can list and control windows (gnome-extensions enable coy-windows@115dkk.github.io).": "請啟用 Mixdog Windows 擴充功能以列出並控制視窗（gnome-extensions enable coy-windows@115dkk.github.io）。",
   "Enable voice": "啟用語音",
   "Enabled": "已啟用",
   "enabled · {{rules}} rules · {{events}} configured events": "已啟用 · {{rules}} 條規則 · {{events}} 個已設定事件",

@@ -543,9 +543,8 @@ markers are read with `status desktop`.
   stays): confirm with the user first. Even then only a branch Mixdog created
   goes, once git considers it merged (into the merge target or the branch's
   upstream); its commits stay reachable, and any other branch stays.
-  Commits a removal would drop are kept under `refs/mixdog/recovered/`
-  (earlier builds used `refs/mixdog/removed/`; neither is cleaned up): list
-  them with `git for-each-ref refs/mixdog/recovered/ refs/mixdog/removed/`. The
+  Commits a removal would drop are kept under `refs/coy/recovered/`, which
+  is never cleaned up: list them with `git for-each-ref refs/coy/recovered/`. The
   size warning is bytes in the tool (the page shows GB); `0` never asks.
 - `set_cache_warming_enabled` covers Anthropic models only (their cache
   expires): it warms a conversation's cache only once its own return times show

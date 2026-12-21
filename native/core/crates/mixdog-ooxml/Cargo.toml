@@ -13,6 +13,7 @@ name = "it"
 path = "tests/it/main.rs"
 
 [dependencies]
+mixdog-brand = { workspace = true }
 mixdog-fsio = { workspace = true }
 mixdog-js = { workspace = true }
 mixdog-office-base = { workspace = true }

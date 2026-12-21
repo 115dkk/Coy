@@ -305,7 +305,7 @@ pub(super) fn redact(raw: &str, cwd: Option<&str>) -> String {
     }
     let env = |key: &str| std::env::var(key).ok().map(|v| v.replace('\\', "/")).filter(|v| !v.is_empty());
     let home = home_dir().map(|h| h.replace('\\', "/"));
-    let mixdog_home = env("COY_HOME").or_else(|| home.as_ref().map(|h| format!("{h}/{}", mixdog_rt::brand::DATA_FOLDER)));
+    let mixdog_home = env("COY_HOME").or_else(|| home.as_ref().map(|h| format!("{h}/{}", mixdog_brand::DATA_FOLDER)));
     let data = env("COY_DATA_DIR").or_else(|| mixdog_home.map(|h| format!("{h}/data")));
     for (prefix, label) in [(env("COY_RUNTIME_ROOT"), "<runtime>"), (data, "<mixdog-data>"), (env("COY_ROOT"), "<mixdog-root>"), (home, "~")] {
         if let Some(prefix) = prefix

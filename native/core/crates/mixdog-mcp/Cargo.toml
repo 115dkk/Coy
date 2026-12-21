@@ -25,6 +25,7 @@ required-features = ["test-support"]
 [dependencies]
 # `providers::file_text::inline_file_kind`: the one classifier of inline file kinds, which a resource blob is sorted by.
 mixdog-ai = { workspace = true }
+mixdog-brand = { workspace = true }
 mixdog-rt = { workspace = true }
 mixdog-protocol = { workspace = true }
 mixdog-core-api = { workspace = true }

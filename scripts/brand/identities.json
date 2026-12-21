@@ -5054,6 +5054,31 @@
       "id": "daemon-override",
       "pattern": "\\bMIXDOGD_BIN\\b",
       "to": "COY_DAEMON_BIN"
+    },
+    {
+      "id": "git-refs",
+      "pattern": "refs/mixdog/",
+      "to": "refs/coy/"
+    },
+    {
+      "id": "gnome-extension",
+      "pattern": "mixdog-windows@mixdog\\.io",
+      "to": "coy-windows@115dkk.github.io"
+    },
+    {
+      "id": "windows-interface",
+      "pattern": "io\\.mixdog\\.Windows",
+      "to": "io.github._115dkk.coy.Windows"
+    },
+    {
+      "id": "windows-path",
+      "pattern": "/io/mixdog/Windows",
+      "to": "/io/github/_115dkk/coy/Windows"
+    },
+    {
+      "id": "app-user-model-id",
+      "pattern": "io\\.mixdog\\.desktop",
+      "to": "io.github._115dkk.coy.desktop"
     }
   ]
 }

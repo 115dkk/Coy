@@ -361,7 +361,7 @@ fn runtime_root(env: &Env) -> std::path::PathBuf {
 
 #[cfg(windows)]
 fn default_runtime_root(tmp: &std::path::Path) -> std::path::PathBuf {
-    tmp.join(mixdog_rt::brand::RUNTIME_FOLDER)
+    tmp.join(mixdog_brand::RUNTIME_FOLDER)
 }
 
 /// Always use the per-user discovery root.
@@ -369,7 +369,7 @@ fn default_runtime_root(tmp: &std::path::Path) -> std::path::PathBuf {
 fn default_runtime_root(tmp: &std::path::Path) -> std::path::PathBuf {
     // SAFETY: `getuid` has no preconditions and cannot fail.
     let uid = unsafe { libc::getuid() };
-    tmp.join(mixdog_rt::brand::discovery_folder_name(uid))
+    tmp.join(mixdog_brand::discovery_folder_name(uid))
 }
 
 /// The `autoDetect` target an entry names, as any message or status shows it: credential shapes typed there are scrubbed.

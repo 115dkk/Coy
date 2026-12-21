@@ -19,6 +19,7 @@ required-features = ["fake-core"]
 [dependencies]
 # Discovery (`Discovery::read`) and the client error a version refusal arrives as.
 mixdog-app-server-client = { workspace = true }
+mixdog-brand = { workspace = true }
 mixdog-statefile = { workspace = true }
 mixdog-store = { workspace = true }
 mixdog-js = { workspace = true }

@@ -43,7 +43,7 @@ pub const EXIT_NO_DATA_DIR: u8 = 2;
 /// (`os.homedir()`); `None` when neither the arguments nor the environment give a home.
 pub fn resolve_roots(args: &MigrateArgs, env: &dyn Fn(&str) -> Option<OsString>, user_home: Option<PathBuf>) -> Option<MigrationRoots> {
     let set = |name: &str| env(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let mixdog_home = || user_home.as_ref().map(|h| h.join(mixdog_mcp::brand::DATA_FOLDER));
+    let mixdog_home = || user_home.as_ref().map(|h| h.join(mixdog_brand::DATA_FOLDER));
     // The data dir the daemon serves; the migration has no plugin root to resolve, so the
     // package root `Paths` only reads for that is left empty.
     let data = match &args.data_dir {

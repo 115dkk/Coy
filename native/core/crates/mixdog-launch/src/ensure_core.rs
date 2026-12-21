@@ -295,7 +295,7 @@ pub fn core_binary() -> PathBuf {
     if let Some(bin) = std::env::var_os("COY_DAEMON_BIN").filter(|bin| !bin.is_empty()) {
         return PathBuf::from(bin);
     }
-    let name = format!("{}{}", mixdog_rt::brand::DAEMON_BINARY, std::env::consts::EXE_SUFFIX);
+    let name = format!("{}{}", mixdog_brand::DAEMON_BINARY, std::env::consts::EXE_SUFFIX);
     if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf)) {
         for candidate in [dir.join(&name), dir.join("core").join(&name)] {
             if candidate.is_file() {

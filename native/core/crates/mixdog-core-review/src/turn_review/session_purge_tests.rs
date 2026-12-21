@@ -1282,7 +1282,7 @@ async fn purge_blocks_on_sibling_pending_undo_on_same_root_and_allows_unrelated_
 }
 
 /// The ownership manifest is the sole positive owner proof: purge never discovers or deletes Git
-/// refs (including stray `refs/mixdog/sessions/...` files), and any unexpected ref blocks
+/// refs (including stray `refs/coy/sessions/...` files), and any unexpected ref blocks
 /// whole-directory removal and taints the manifest instead of removing the store.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn purge_ignores_stray_session_refs_and_preserves_store_with_unexpected_ref() {
@@ -1320,7 +1320,7 @@ async fn purge_ignores_stray_session_refs_and_preserves_store_with_unexpected_re
     assert_eq!(manifest["legacyTainted"], Value::Bool(true));
     assert!(manifest["sessions"].get(shadow_session_key("s1")).is_none());
 
-    // Without a manifest, a stray `refs/mixdog/sessions/...` alone is not discovered or touched.
+    // Without a manifest, a stray `refs/coy/sessions/...` alone is not discovered or touched.
     std::fs::remove_file(shadow_dir.join(SHADOW_OWNERSHIP_FILE)).unwrap();
     std::fs::write(shadow_dir.join("index"), b"keep-index").unwrap();
     restarted.purge_session_checkpoints("s1").await.unwrap();

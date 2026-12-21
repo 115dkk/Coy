@@ -42,7 +42,7 @@ pub use status::StatusTracker;
 pub use status::TrackedStore;
 
 /// The keychain service every item is stored under.
-pub const SERVICE: &str = mixdog_rt::brand::KEYCHAIN_SERVICE;
+pub const SERVICE: &str = mixdog_brand::KEYCHAIN_SERVICE;
 
 /// A secret store failure (a locked or unavailable keychain).
 #[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]

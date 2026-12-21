@@ -2648,7 +2648,7 @@
   "Enable Computer Use": "Attiva Computer Use",
   "Enable MCP": "Abilita MCP",
   "Enable plugin MCP": "Attiva MCP del plugin",
-  "Enable the Mixdog Windows extension so Mixdog can list and control windows (gnome-extensions enable mixdog-windows@mixdog.io).": "Abilita l’estensione Mixdog Windows per elencare e controllare le finestre (gnome-extensions enable mixdog-windows@mixdog.io).",
+  "Enable the Mixdog Windows extension so Mixdog can list and control windows (gnome-extensions enable coy-windows@115dkk.github.io).": "Abilita l’estensione Mixdog Windows per elencare e controllare le finestre (gnome-extensions enable coy-windows@115dkk.github.io).",
   "Enable voice": "Abilita voce",
   "Enabled": "Abilitato",
   "enabled · {{rules}} rules · {{events}} configured events": "attivato · {{rules}} regole · {{events}} eventi configurati",

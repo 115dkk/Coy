@@ -18,12 +18,12 @@ use std::process::Stdio;
 
 /// The file name of `coyd`.
 fn daemon_name() -> String {
-    format!("{}{}", mixdog_rt::brand::DAEMON_BINARY, std::env::consts::EXE_SUFFIX)
+    format!("{}{}", mixdog_brand::DAEMON_BINARY, std::env::consts::EXE_SUFFIX)
 }
 
 /// What `coyd --version` prints for the build this program is of.
 fn own_version() -> String {
-    format!("{} {}", mixdog_rt::brand::DAEMON_BINARY, env!("CARGO_PKG_VERSION"))
+    format!("{} {}", mixdog_brand::DAEMON_BINARY, env!("CARGO_PKG_VERSION"))
 }
 
 /// The `coyd` beside `program`, refused (the line that says why) when there is none or it reports another version than this

@@ -579,11 +579,11 @@ impl Worktrees {
         Ok(ok && !first_line(&stdout).is_empty())
     }
 
-    /// Keeps `commit` reachable at `refs/mixdog/recovered/<id>/<commit>`, created only where
+    /// Keeps `commit` reachable at `refs/coy/recovered/<id>/<commit>`, created only where
     /// none is, so nothing is ever overwritten.
     async fn keep_commit(&self, record: &WorktreeRecord, commit: &str, cancel: &CancellationToken) -> Result<String, ScmFailure> {
         let cwd = repo_cwd(record);
-        let reference = format!("refs/mixdog/recovered/{}/{commit}", record.id);
+        let reference = format!("refs/coy/recovered/{}/{commit}", record.id);
         let message = format!("mixdog: removed worktree {}", record.id);
         let (made, _, stderr) = self.git_try(cancel, &cwd, &["update-ref", "-m", &message, &reference, commit, ""]).await?;
         if !made {

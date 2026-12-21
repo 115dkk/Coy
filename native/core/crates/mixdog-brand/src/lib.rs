@@ -22,11 +22,11 @@ pub const RUNTIME_FOLDER: &str = "coy";
 /// The service under which accounts are stored.
 pub const KEYCHAIN_SERVICE: &str = "coy";
 /// Windows taskbar grouping of the core and its helpers.
-pub const APP_USER_MODEL_ID: &str = "io.coy.desktop";
+pub const APP_USER_MODEL_ID: &str = "io.github._115dkk.coy.desktop";
 /// The GNOME Shell extension and its exported D-Bus object.
-pub const GNOME_UUID: &str = "coy-windows@coy.io";
-pub const GNOME_INTERFACE: &str = "io.coy.Windows";
-pub const GNOME_PATH: &str = "/io/coy/Windows";
+pub const GNOME_UUID: &str = "coy-windows@115dkk.github.io";
+pub const GNOME_INTERFACE: &str = "io.github._115dkk.coy.Windows";
+pub const GNOME_PATH: &str = "/io/github/_115dkk/coy/Windows";
 
 /// `coy-<uid>` under the Unix temporary folder.
 pub fn discovery_folder_name(uid: u32) -> String {

@@ -145,7 +145,7 @@ impl IsolatedWorkers {
         let checkouts_root = self.store.checkouts_root(&common_dir);
         let worktree_root = checkouts_root.join(&slug);
         let build_dir = self.store.build_dir(&id);
-        let base_ref = format!("refs/mixdog/isolated/{id}/base");
+        let base_ref = format!("refs/coy/isolated/{id}/base");
 
         // Pin baseline tree so git gc cannot prune objects referenced by this worker.
         self.pin_tree_ref(&top_level, &base_ref, &baseline.tree, &[&baseline.head], &format!("mixdog: isolated worker {id} baseline"), cancel).await?;
@@ -715,13 +715,13 @@ impl IsolatedWorkers {
     /// Startup housekeeping: never writes Lead's destination tree and never deletes a copy holding
     /// work. Removes only persisted workers whose checkout directory is already missing or whose
     /// session is not live AND whose copy is proven unchanged from its baseline, plus orphaned
-    /// build directories and unreferenced `refs/mixdog/isolated/*` refs.
+    /// build directories and unreferenced `refs/coy/isolated/*` refs.
     pub async fn recover_on_startup(&self, live_worker_ids: &HashSet<String>, cancel: &CancellationToken) -> Result<usize, IsolationError> {
         self.sweep_orphans(live_worker_ids, cancel).await
     }
 
     /// Sweeps only copies proven empty/missing, orphaned build directories, pruned git worktree
-    /// admins, and unreferenced `refs/mixdog/isolated/*` refs. Never touches Lead's working tree
+    /// admins, and unreferenced `refs/coy/isolated/*` refs. Never touches Lead's working tree
     /// and never deletes any copy that holds work.
     pub async fn sweep_orphans(&self, live_worker_ids: &HashSet<String>, cancel: &CancellationToken) -> Result<usize, IsolationError> {
         let mut cleaned = 0usize;
@@ -775,7 +775,7 @@ impl IsolatedWorkers {
                 .worktrees
                 .scm()
                 .git
-                .outcome(cancel, &common_dir, &["--git-dir", &git_dir, "for-each-ref", "--format=%(refname)", "refs/mixdog/isolated/"], &RunOptions::default())
+                .outcome(cancel, &common_dir, &["--git-dir", &git_dir, "for-each-ref", "--format=%(refname)", "refs/coy/isolated/"], &RunOptions::default())
                 .await;
             if let Ok(out) = refs_out
                 && out.success()

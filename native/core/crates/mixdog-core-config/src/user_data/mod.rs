@@ -193,7 +193,7 @@ impl Env {
     fn mixdog_home(&self) -> io::Result<PathBuf> {
         match self.set("COY_HOME") {
             Some(home) => Ok(PathBuf::from(home)),
-            None => Ok(self.home.clone().ok_or_else(|| io::Error::other("no home directory"))?.join(mixdog_rt::brand::DATA_FOLDER)),
+            None => Ok(self.home.clone().ok_or_else(|| io::Error::other("no home directory"))?.join(mixdog_brand::DATA_FOLDER)),
         }
     }
 
@@ -216,7 +216,7 @@ impl Env {
         }
         let home = match self.set("COY_CONFIG_DIR") {
             Some(home) => PathBuf::from(home),
-            None => self.home.clone().ok_or_else(|| io::Error::other("no home directory"))?.join(mixdog_rt::brand::DATA_FOLDER),
+            None => self.home.clone().ok_or_else(|| io::Error::other("no home directory"))?.join(mixdog_brand::DATA_FOLDER),
         };
         Ok(join(&home, &["backups", "user-data"]))
     }

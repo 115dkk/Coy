@@ -312,7 +312,7 @@ fn scrubbed_env(
     key_env: Option<&str>,
 ) -> BTreeMap<String, Option<String>> {
     let mut env: BTreeMap<String, Option<String>> = BTreeMap::new();
-    for name in host_env.keys().filter(|name| name.starts_with(mixdog_rt::brand::ENV_PREFIX)) {
+    for name in host_env.keys().filter(|name| name.starts_with(mixdog_brand::ENV_PREFIX)) {
         env.insert(name.clone(), None);
     }
     for entry in contract["oauthProviders"].as_object().expect("oauthProviders").values() {

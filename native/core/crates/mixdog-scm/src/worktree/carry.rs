@@ -11,7 +11,7 @@
 //! tracked changes, deletions and untracked files). The carry, in order:
 //!   1. refuse what cannot move faithfully ([`Worktrees::assert_carryable`]);
 //!   2. snapshot the project checkout and keep it at a named recovery ref
-//!      (`refs/mixdog/carry/<id>-<time>`: a commit of the working tree whose first parent is
+//!      (`refs/coy/carry/<id>-<time>`: a commit of the working tree whose first parent is
 //!      HEAD and whose second parent is the commit of the index);
 //!   3. write it into the fresh worktree and verify the worktree snapshots identically;
 //!   4. re-snapshot the project checkout (unchanged since 2, else refuse), then clear it:
@@ -45,7 +45,7 @@ use crate::worktree::errors::DirtyDetail;
 use crate::worktree::manager::Worktrees;
 
 const IDENTITY_PATH: &str = ".coy/project.id";
-const RECOVERY_REF_PREFIX: &str = "refs/mixdog/carry/";
+const RECOVERY_REF_PREFIX: &str = "refs/coy/carry/";
 /// Untracked files beyond these limits are refused rather than snapshotted.
 pub(crate) const UNTRACKED_MAX_BYTES: u64 = 256 * 1024 * 1024;
 pub(crate) const UNTRACKED_MAX_FILES: usize = 10_000;

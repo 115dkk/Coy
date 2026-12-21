@@ -769,7 +769,7 @@ mod tests {
 fn report_path(configured: Option<std::ffi::OsString>, home: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
     configured
         .map(std::path::PathBuf::from)
-        .or_else(|| home.map(|home| std::path::PathBuf::from(home).join(mixdog_rt::brand::DATA_FOLDER).join("data").join("alloc-profile.txt")))
+        .or_else(|| home.map(|home| std::path::PathBuf::from(home).join(mixdog_brand::DATA_FOLDER).join("data").join("alloc-profile.txt")))
 }
 
 /// `<report file><suffix>`: `.now` is the marker that asks for a report, `.made` carries the same rows for the bytes each stack

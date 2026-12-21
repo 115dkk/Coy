@@ -2709,7 +2709,7 @@
   "Enable Computer Use": "Включить Computer Use",
   "Enable MCP": "Включить MCP",
   "Enable plugin MCP": "Включить MCP плагина",
-  "Enable the Mixdog Windows extension so Mixdog can list and control windows (gnome-extensions enable mixdog-windows@mixdog.io).": "Включите расширение Mixdog Windows, чтобы получать список окон и управлять ими (gnome-extensions enable mixdog-windows@mixdog.io).",
+  "Enable the Mixdog Windows extension so Mixdog can list and control windows (gnome-extensions enable coy-windows@115dkk.github.io).": "Включите расширение Mixdog Windows, чтобы получать список окон и управлять ими (gnome-extensions enable coy-windows@115dkk.github.io).",
   "Enable voice": "Включить голос",
   "Enabled": "Включено",
   "enabled · {{rules}} rules · {{events}} configured events": "включено · правил: {{rules}} · настроенных событий: {{events}}",

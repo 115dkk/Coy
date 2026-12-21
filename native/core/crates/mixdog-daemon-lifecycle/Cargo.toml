@@ -20,6 +20,7 @@ bytes = { workspace = true }
 mixdog-app-protocol = { workspace = true }
 mixdog-app-server-client = { workspace = true }
 mixdog-app-server-transport = { workspace = true }
+mixdog-brand = { workspace = true }
 mixdog-core-api = { workspace = true }
 mixdog-core-base = { workspace = true }
 mixdog-exthost = { workspace = true }

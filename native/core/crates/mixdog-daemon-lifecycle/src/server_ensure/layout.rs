@@ -7,7 +7,7 @@ use super::error::EnsureError;
 
 pub const STATE_DIRECTORY: &str = ".coy-remote";
 /// The one self-contained binary in a version directory.
-pub const BINARY_NAME: &str = mixdog_rt::brand::DAEMON_BINARY;
+pub const BINARY_NAME: &str = mixdog_brand::DAEMON_BINARY;
 pub const COMPLETE_MARKER: &str = ".install-complete";
 
 #[derive(Debug, Clone)]

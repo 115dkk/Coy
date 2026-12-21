@@ -47,6 +47,7 @@ dev-controls = ["crash-gates", "replay-bytes", "replay-controls", "replay-settle
 # Reached through mixdog-app-server-daemon; named here only so the features above reach them.
 fancy-regex = { workspace = true, optional = true }
 mixdog-agent = { workspace = true, optional = true }
+mixdog-brand = { workspace = true }
 mixdog-browser-engine = { workspace = true, optional = true }
 mixdog-core-base = { workspace = true, optional = true }
 mixdog-core-domains = { workspace = true, optional = true }

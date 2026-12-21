@@ -591,10 +591,10 @@ async fn the_window_helper_version_is_read_from_the_shells_answer_and_nothing_el
         "--dest",
         "org.gnome.Shell",
         "--object-path",
-        "/io/coy/Windows",
+        "/io/github/_115dkk/coy/Windows",
         "--method",
         "org.freedesktop.DBus.Properties.Get",
-        "io.coy.Windows",
+        "io.github._115dkk.coy.Windows",
         "Version",
     ];
     for (answer, want) in [((0, "(<uint32 3>,)\n"), Some(3)), ((0, "(<uint32 12>,)"), Some(12)), ((1, ""), None), ((0, "(<'x'>,)"), None), ((0, ""), None)] {
@@ -606,12 +606,12 @@ async fn the_window_helper_version_is_read_from_the_shells_answer_and_nothing_el
 
 #[tokio::test(start_paused = true)]
 async fn the_extension_is_installed_when_its_metadata_is_in_the_users_or_the_systems_folder_and_enabled_when_the_shell_lists_it() {
-    let user = "/home/u/.local/share/gnome-shell/extensions/coy-windows@coy.io";
-    let system = "/usr/share/gnome-shell/extensions/coy-windows@coy.io";
+    let user = "/home/u/.local/share/gnome-shell/extensions/coy-windows@115dkk.github.io";
+    let system = "/usr/share/gnome-shell/extensions/coy-windows@115dkk.github.io";
     let answer = move |disabled: &'static str, present: &'static str| {
         move |program: &str, args: &[String]| match program {
             SH => (i32::from(args[3] != present), String::new()),
-            "gsettings" if args[2] == "enabled-extensions" => (0, "['other@x', 'coy-windows@coy.io']".to_owned()),
+            "gsettings" if args[2] == "enabled-extensions" => (0, "['other@x', 'coy-windows@115dkk.github.io']".to_owned()),
             "gsettings" => (0, disabled.to_owned()),
             _ => (1, String::new()),
         }
@@ -629,7 +629,7 @@ async fn the_extension_is_installed_when_its_metadata_is_in_the_users_or_the_sys
         ]
     );
     // User extensions switched off in the shell leave an installed extension disabled.
-    let data = "/data/gnome-shell/extensions/coy-windows@coy.io";
+    let data = "/data/gnome-shell/extensions/coy-windows@115dkk.github.io";
     let manager = Script::new(answer("true", data));
     let status = SystemProbes::new(manager.clone(), env(&[("XDG_DATA_HOME", "/data"), ("HOME", "/home/u")])).window_helper_status().await;
     assert_eq!(status, HelperStatus { installed: true, enabled: false }, "XDG_DATA_HOME takes the place of ~/.local/share");

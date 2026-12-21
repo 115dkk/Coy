@@ -101,6 +101,11 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ inputs.ref || github.sha }}
+      # ADR 0007: scripts/brand/identities.json maps every name Coy would otherwise share with an installed Mixdog to Coy's
+      # own. A merge from upstream brings Mixdog's names back; `--check` changes nothing and fails on a name the table maps,
+      # on one it has not classified, and on the bare prefix. Every pull request runs it, whatever it changes.
+      - name: Check that no name shared with Mixdog came back (ADR 0007)
+        run: node scripts/brand/apply.mjs --check
 
       - name: Select incremental gates
         id: paths

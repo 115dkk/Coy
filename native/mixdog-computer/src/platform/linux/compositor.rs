@@ -10,8 +10,8 @@ use std::process::Command;
 pub enum Compositor {
     Sway,
     Hyprland,
-    /// GNOME Shell with Mixdog's own extension (coy-windows@coy.io) and
-    /// its io.coy.Windows D-Bus interface.
+    /// GNOME Shell with Mixdog's own extension (coy-windows@115dkk.github.io) and
+    /// its io.github._115dkk.coy.Windows D-Bus interface.
     Gnome,
     None,
 }
@@ -21,8 +21,8 @@ fn json_command(program: &str, args: &[&str]) -> Option<Value> {
     output.status.success().then(|| serde_json::from_slice(&output.stdout).ok()).flatten()
 }
 
-const GNOME_PATH: &str = "/io/coy/Windows";
-const GNOME_INTERFACE: &str = "io.coy.Windows";
+const GNOME_PATH: &str = "/io/github/_115dkk/coy/Windows";
+const GNOME_INTERFACE: &str = "io.github._115dkk.coy.Windows";
 
 fn gnome_call<B>(method: &str, body: &B) -> Result<zbus::Message, String>
 where

@@ -636,7 +636,7 @@ async fn unmerged_worker_edits_survive_close_gone_session_and_startup_sweep() {
     let orphan_build = data.join(ISOLATED_STORE_DIR).join("builds").join("iso_orphan_build");
     std::fs::create_dir_all(&orphan_build).unwrap();
     let head_oid = git(&repo, &["rev-parse", "HEAD"]).trim().to_owned();
-    git(&repo, &["update-ref", "refs/mixdog/isolated/iso_orphan/base", &head_oid]);
+    git(&repo, &["update-ref", "refs/coy/isolated/iso_orphan/base", &head_oid]);
 
     // (a) Closing the session drops only the build dir and keeps the copy with all edits.
     iso.remove_build_for_session("sess-dirty", &cancel).await.unwrap();
@@ -654,7 +654,7 @@ async fn unmerged_worker_edits_survive_close_gone_session_and_startup_sweep() {
     assert!(restarted.get_worker(&w_dirty.id, &cancel).await.unwrap().is_some());
     assert!(!Path::new(&w_clean.worktree_root).exists(), "unchanged gone copy must be swept");
     assert!(!orphan_build.exists(), "orphan build dir must be swept");
-    assert!(!git(&repo, &["for-each-ref", "--format=%(refname)", "refs/mixdog/isolated/"]).contains("iso_orphan"), "orphan ref must be removed");
+    assert!(!git(&repo, &["for-each-ref", "--format=%(refname)", "refs/coy/isolated/"]).contains("iso_orphan"), "orphan ref must be removed");
 
     // (c) Lead can still integrate the surviving copy after restart.
     let res = restarted

@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 # `worktree_name_error`, which names what a `--worktree` value may not be.
 mixdog-app-protocol = { workspace = true }
+mixdog-brand = { workspace = true }
 # The process lifecycle and the live-session mark a start goes through before an interactive run, and the command words this
 # program shares with `coyd exec` (`command`).
 mixdog-launch = { workspace = true }

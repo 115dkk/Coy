@@ -286,7 +286,7 @@ impl mixdog_core_api::domain::process::ProcessManager for DirtiesBeforeRestore {
     ) -> Result<mixdog_core_api::domain::process::SpawnedProcess, mixdog_core_api::domain::process::ProcessError> {
         if let mixdog_core_api::domain::process::CommandSpec::Argv { args, .. } = &request.command
             && args.iter().any(|a| a == "rev-parse")
-            && args.last().is_some_and(|a| a.starts_with("refs/mixdog/") && a.ends_with("^1"))
+            && args.last().is_some_and(|a| a.starts_with("refs/coy/") && a.ends_with("^1"))
             && self.armed.swap(false, Ordering::SeqCst)
         {
             std::fs::write(request.cwd.as_path().join("changed-meanwhile.txt"), "x").unwrap();
@@ -746,7 +746,7 @@ async fn claim_fails_after_a_carry(dirty: bool) -> (tempfile::TempDir, Result<()
     std::fs::write(root.join(".owners"), "in the way").unwrap();
     let result = ops.create_for_session(&project, TxScope { session: "s1", tx_id: "tx1" }, "feat", Some("carry"), false, &cancel).await.map(drop);
     let rows = worktrees.list(None, &KeepAll, &cancel).await.unwrap();
-    let carry_refs = git(&repo, &["for-each-ref", "refs/mixdog/carry"]);
+    let carry_refs = git(&repo, &["for-each-ref", "refs/coy/carry"]);
     let folder = std::fs::read_to_string(repo.join("f.txt")).unwrap();
     (dir, result, rows, carry_refs, folder)
 }
@@ -768,7 +768,7 @@ async fn a_refused_restore_keeps_the_worktree_and_the_recovery_ref() {
     assert!(result.is_err());
     assert_eq!(rows.len(), 1, "the worktree that holds the carried changes stays");
     assert!(std::path::Path::new(rows[0]["path"].as_str().unwrap()).exists());
-    assert!(carry_refs.contains("refs/mixdog/carry"), "{carry_refs}");
+    assert!(carry_refs.contains("refs/coy/carry"), "{carry_refs}");
 }
 /// A carry clears the project folder, so another session working in it (a running turn, or a background shell) refuses it before
 /// anything moves (`withProjectFolder` + `assertCheckoutQuiet`); once the folder is quiet the carry goes through.

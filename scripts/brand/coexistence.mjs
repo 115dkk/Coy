@@ -1,13 +1,27 @@
-// Linux integration probe. Keep the trace for inspection, not the temporary profiles or discovery tokens.
+// Runs Coy beside a running Mixdog and proves from a system-call trace that Coy's whole process tree touches neither
+// Mixdog's data folder nor its discovery folder and never connects to its daemon (ADR 0007). Linux only (strace).
+//
+//   node scripts/brand/coexistence.mjs --mixdog <folder holding mixdogd> [--coy <folder holding coy, coyd, coy-askpass>]
+//
+// Any build from before the rename stands in for Mixdog; --coy defaults to native/core/target/debug. The fake home and
+// temp folders are made under the system temp folder and removed afterwards; only the trace is kept, for inspection.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, linkSync, writeFileSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, linkSync, writeFileSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const scratch = '/tmp/claude-0/s/078406685183/scratchpad';
-const root = mkdtempSync(join(scratch, 'coexist-'));
+const args = process.argv.slice(2);
+const option = (flag) => {
+  const at = args.indexOf(flag);
+  return at < 0 ? undefined : args[at + 1];
+};
+const mixdogDir = option('--mixdog');
+if (!mixdogDir) throw new Error('Usage: node scripts/brand/coexistence.mjs --mixdog <folder holding mixdogd> [--coy <folder>]');
+const coyDir = resolve(option('--coy') ?? 'native/core/target/debug');
+const root = mkdtempSync(join(tmpdir(), 'coy-coexist-'));
 // A fresh profile needs a route to open the REPL. No model request is made.
 const env = { COY_DISABLE_PROVIDER_WARMUP: '1', COY_DISABLE_MODEL_CATALOG_WARMUP: '1', SHELL: '/bin/bash', PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' };
 for (const key of ['HOME', 'TMPDIR', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR']) {
@@ -17,13 +31,23 @@ for (const key of ['HOME', 'TMPDIR', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CAC
 env.USERPROFILE = env.HOME;
 const options = { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] };
 const log = join(root, 'trace');
-// Stage hard links: each daemon requires a runtime manifest beside its executable.
+// Each daemon requires a runtime manifest beside its executable, so the programs are staged in a folder of their own:
+// hard links where the file system allows them, copies elsewhere.
 const bin = join(root, 'bin');
 mkdirSync(bin);
+const stage = (from, to) => {
+  try {
+    linkSync(from, to);
+  } catch (error) {
+    if (error.code !== 'EXDEV') throw error;
+    copyFileSync(from, to);
+    chmodSync(to, 0o755);
+  }
+};
 const old = join(bin, 'mixdogd');
 const cli = join(bin, 'coy');
-linkSync(join(scratch, 'mixdog-standin/mixdogd'), old);
-for (const name of ['coy', 'coyd', 'coy-askpass']) linkSync(resolve('native/core/target/debug', name), join(bin, name));
+stage(join(resolve(mixdogDir), 'mixdogd'), old);
+for (const name of ['coy', 'coyd', 'coy-askpass']) stage(join(coyDir, name), join(bin, name));
 writeFileSync(join(bin, 'js-runtime.json'), JSON.stringify({ program: process.execPath, packageRoot: resolve('.') }));
 const runtime = (name) => join(env.TMPDIR, `${name}-${process.getuid()}`);
 const data = (name) => join(env.HOME, `.${name}`);

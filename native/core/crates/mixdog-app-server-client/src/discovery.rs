@@ -46,10 +46,10 @@ fn root_from(var: Var) -> PathBuf {
         }
     }
     #[cfg(windows)]
-    let name = String::from(mixdog_rt::brand::RUNTIME_FOLDER);
+    let name = String::from(mixdog_brand::RUNTIME_FOLDER);
     #[cfg(unix)]
     // SAFETY: `getuid` has no preconditions and cannot fail.
-    let name = mixdog_rt::brand::discovery_folder_name(unsafe { libc::getuid() });
+    let name = mixdog_brand::discovery_folder_name(unsafe { libc::getuid() });
     node_tmpdir(var).join(name)
 }
 

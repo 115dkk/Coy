@@ -372,7 +372,7 @@ jobs:
             echo
             echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`) and the Office templates the core reads beside `coyd`, one archive per platform. Check each archive against `SHA256SUMS`.'
             echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
-            echo '- The programs still carry their upstream names and data folder until the rename lands (docs/adr/0007). On a machine with Mixdog installed, set `COY_HOME` to a separate folder before you run them.'
+            echo '- The programs have their own names, data folder (`~/.coy`), daemon and keychain entries, so they run beside an installed Mixdog without reading or changing its data (docs/adr/0007).'
             echo '- They never update themselves, and nothing is signed yet.'
             echo '- Each archive carries `LICENSE` and, under `licenses/`, the notice of every third-party crate linked into its programs.'
           } > ../notes.md

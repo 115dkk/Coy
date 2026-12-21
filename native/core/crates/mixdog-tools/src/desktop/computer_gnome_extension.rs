@@ -1,4 +1,4 @@
-//! Keeps Mixdog's own GNOME Shell extension (`coy-windows@coy.io`) in place while Computer Use is on: it is what lets the
+//! Keeps Mixdog's own GNOME Shell extension (`coy-windows@115dkk.github.io`) in place while Computer Use is on: it is what lets the
 //! native backend list and control windows on GNOME Wayland (port of `host/gnome-extension.ts`). The .deb ships it system-wide;
 //! every other install gets the bundled copy under `~/.local/share/gnome-shell/extensions`. Turning Computer Use off disables it
 //! again and leaves the files. Only this uuid is ever touched, nothing prompts, and every step is idempotent.
@@ -177,7 +177,7 @@ fn bundled_dir_in_job(env: &Env, exe_dir: &Path) -> Option<PathBuf> {
     candidates.extend(exe_dir.parent().map(|dir| dir.join("gnome-extension")));
     candidates.extend(exe_dir.ancestors().map(|dir| dir.join("native").join("gnome-extension")));
     // The source directory retains its upstream name; only install a bundle declaring Coy’s UUID.
-    candidates.into_iter().flat_map(|dir| [dir.join(GNOME_EXTENSION_UUID), dir.join("mixdog-windows@mixdog.io")]).find(|dir| {
+    candidates.into_iter().flat_map(|dir| [dir.join(GNOME_EXTENSION_UUID), dir.join("coy-windows@115dkk.github.io")]).find(|dir| {
         std::fs::read(dir.join("metadata.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
@@ -240,10 +240,10 @@ async fn shell_answers(host: &dyn Host) -> bool {
             "--dest",
             "org.gnome.Shell",
             "--object-path",
-            mixdog_rt::brand::GNOME_PATH,
+            mixdog_brand::GNOME_PATH,
             "--method",
             "org.freedesktop.DBus.Properties.Get",
-            mixdog_rt::brand::GNOME_INTERFACE,
+            mixdog_brand::GNOME_INTERFACE,
             "Version",
         ],
     )
@@ -312,9 +312,9 @@ mod tests {
 
     use super::*;
 
-    const BUNDLED: &str = "/app/resources/gnome-extension/coy-windows@coy.io";
-    const USER_DIR: &str = "/home/u/.local/share/gnome-shell/extensions/coy-windows@coy.io";
-    const SYSTEM_DIR: &str = "/usr/share/gnome-shell/extensions/coy-windows@coy.io";
+    const BUNDLED: &str = "/app/resources/gnome-extension/coy-windows@115dkk.github.io";
+    const USER_DIR: &str = "/home/u/.local/share/gnome-shell/extensions/coy-windows@115dkk.github.io";
+    const SYSTEM_DIR: &str = "/usr/share/gnome-shell/extensions/coy-windows@115dkk.github.io";
 
     struct Fake {
         files: Mutex<HashMap<String, String>>,

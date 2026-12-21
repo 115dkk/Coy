@@ -199,7 +199,7 @@ pub(crate) fn collect_trusted_projects_bytes(bytes: &[u8], out: &mut HashSet<Str
 
 /// The plugin status row and the bus must agree on the same two files.
 pub(crate) fn plugin_hook_files(root: &Path) -> [PathBuf; 2] {
-    [root.join("hooks/hooks.json"), mixdog_rt::brand::project::entry_to_read(root, "hooks.json")]
+    [root.join("hooks/hooks.json"), mixdog_brand::project::entry_to_read(root, "hooks.json")]
 }
 
 pub struct HookSources<'a> {
@@ -220,7 +220,7 @@ pub fn config_entries(sources: &HookSources<'_>) -> Vec<HookConfigEntry> {
         let project = std::path::absolute(sources.project_dir).unwrap_or_else(|_| sources.project_dir.to_path_buf());
         let untrusted = !sources.trusted_projects.contains(&path_key(&project));
         for relative in ["hooks.json", "hooks/hooks.json"] {
-            let mut e = entry(mixdog_rt::brand::project::entry_to_read(&project, relative), SourceType::Project);
+            let mut e = entry(mixdog_brand::project::entry_to_read(&project, relative), SourceType::Project);
             e.untrusted = untrusted;
             all.push(e);
         }

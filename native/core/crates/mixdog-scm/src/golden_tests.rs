@@ -552,7 +552,7 @@ async fn creation_carries_pending_changes_and_the_env_file_and_the_recovery_ref_
     let restored = git(&repo, &["status", "--porcelain", "--untracked-files=all"]);
     assert!(restored.contains("M  src/b.mjs") && restored.contains("?? new.txt"), "{restored}");
     worktrees.drop_recovery_ref(&top, &reference, &cancel).await.unwrap();
-    assert!(git(&repo, &["for-each-ref", "refs/mixdog/carry"]).is_empty());
+    assert!(git(&repo, &["for-each-ref", "refs/coy/carry"]).is_empty());
     let _ = head;
     // The same worktree comes off with its links and lock lifted.
     git(work, &["reset", "--hard", "--quiet"]);

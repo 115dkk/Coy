@@ -59,7 +59,7 @@ impl Repo {
         let git = &self.scm.git;
         // One builder for both sides of a review, so their scratch index names cannot collide.
         let tree = crate::inspect::review::work_tree_tree(git, self.scm.lane, &self.cancel, &root, &self.scm.scratch_dir().join("review")).await?;
-        let pin = format!("refs/mixdog/review/{tree}");
+        let pin = format!("refs/coy/review/{tree}");
         git.text(&self.cancel, &root, &["update-ref", &pin, &tree], &RunOptions::default()).await?;
         Ok(ObjectId(tree))
     }

@@ -17,6 +17,7 @@ path = "src/bin/skill_run_probe.rs"
 required-features = ["test-support"]
 
 [dependencies]
+mixdog-brand = { workspace = true }
 mixdog-fsio = { workspace = true }
 mixdog-js = { workspace = true }
 mixdog-mcp = { workspace = true }

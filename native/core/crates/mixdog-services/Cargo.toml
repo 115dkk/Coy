@@ -21,6 +21,7 @@ workspace = true
 
 [dependencies]
 mixdog-ai = { workspace = true }
+mixdog-brand = { workspace = true }
 mixdog-tools = { workspace = true }
 mixdog-store = { workspace = true }
 mixdog-core-api = { workspace = true }
