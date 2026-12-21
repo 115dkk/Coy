@@ -111,9 +111,9 @@ pub(super) async fn build(
     }
     harness_tools.refresh_harness().await;
     let instructions_changed = Arc::new(RefreshingInstructionsChanged::new(seams.instructions_changed.clone(), harness_tools.clone()));
-    let shipped_rules = inputs.paths.package_root.join("src").join("rules");
+    let shipped_rules = inputs.paths.shipped_root.join("rules");
     let harness_preview = Arc::new(DaemonHarnessPreview::new(
-        inputs.paths.package_root.join("src"),
+        inputs.paths.shipped_root.clone(),
         inputs.paths.data_dir.clone(),
         config.clone(),
         harness_tools,
@@ -123,8 +123,8 @@ pub(super) async fn build(
     ));
     services.push(InstructionsService::new(
         InstructionPaths {
-            shipped_orchestration: inputs.paths.package_root.join("src").join("orchestration"),
-            shipped_output_styles: inputs.paths.package_root.join("src").join("output-styles"),
+            shipped_orchestration: inputs.paths.shipped_root.join("orchestration"),
+            shipped_output_styles: inputs.paths.shipped_root.join("output-styles"),
             shipped_rules,
             data_dir: inputs.paths.data_dir.clone(),
         },

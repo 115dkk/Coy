@@ -67,3 +67,16 @@ fn an_interpreter_that_is_not_there_says_so_and_points_at_html() {
     assert!(error.starts_with("A pptxgenjs script cannot run: the script interpreter "), "{error}");
     assert!(error.ends_with("Author the deck as HTML slides (a source that opens with <) instead."), "{error}");
 }
+
+#[test]
+fn authoring_without_an_interpreter_names_the_required_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("deck.pptx");
+    let error = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(mixdog_office::author::script_runtime::run_pptx_script("new PptxGenJS()", &output, dir.path()))
+        .unwrap_err();
+    assert!(error.contains("js_runtime_required") && error.contains("JavaScript runtime"), "{error}");
+    assert!(!output.exists());
+}

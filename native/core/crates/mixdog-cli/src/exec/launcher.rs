@@ -23,7 +23,7 @@ use mixdog_app_server_client::api::ThreadId;
 use mixdog_app_server_client::api::ThreadReducer;
 use mixdog_app_server_daemon::compose::ComposeConfig;
 use mixdog_app_server_daemon::compose::ComposedCore;
-use mixdog_app_server_daemon::compose::JsRuntime;
+use mixdog_app_server_daemon::compose::Install;
 use mixdog_app_server_daemon::server::Shutdown;
 use mixdog_core_api::domain::ownership::FenceReason;
 use mixdog_core_api::domain::ownership::Ownership;
@@ -96,7 +96,7 @@ impl HostCredentials for ResolvedCredentials {
 pub struct InProcessLauncher {
     executors: Arc<Executors>,
     tokens: LaneTokens,
-    install: std::sync::Mutex<Option<(JsRuntime, OrtRuntime)>>,
+    install: std::sync::Mutex<Option<(Install, OrtRuntime)>>,
     agent_presets: Vec<AgentPreset>,
     /// The host's own folder of the ACP agents: the builds the app installed and the sign-ins it keeps.
     acp_data_dir: PathBuf,
@@ -109,7 +109,7 @@ impl InProcessLauncher {
     pub fn new(
         executors: Arc<Executors>,
         tokens: LaneTokens,
-        js_runtime: JsRuntime,
+        js_runtime: impl Into<Install>,
         ort_library: OrtRuntime,
         agent_presets: Vec<AgentPreset>,
         host_data_dir: &Path,
@@ -118,7 +118,7 @@ impl InProcessLauncher {
         Self {
             executors,
             tokens,
-            install: std::sync::Mutex::new(Some((js_runtime, ort_library))),
+            install: std::sync::Mutex::new(Some((js_runtime.into(), ort_library))),
             agent_presets,
             acp_data_dir: mixdog_app_server_daemon::acp_tools::acp_data_dir(host_data_dir),
         }

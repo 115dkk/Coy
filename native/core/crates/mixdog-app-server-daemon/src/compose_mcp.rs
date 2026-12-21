@@ -521,18 +521,18 @@ pub struct AgentSeams {
 
 /// The agent definitions, built once. `ConfigHosts` (the compaction and workflow hosts of
 /// `compose_domains`) and `mcp_services` both take this `Arc`, so it is built before either; it needs
-/// nothing `compose_domains` produces. The shipped `agents/` is `<package_root>/src/agents` (`mixdogRoot()` is the `src` folder).
+/// nothing `compose_domains` produces. The shipped `agents/` is `<shipped_root>/agents` (`mixdogRoot()` is the `src` folder).
 pub fn build_agents(
     tokens: &LaneTokens,
     config: &Config,
-    package_root: &Path,
+    shipped_root: &Path,
     data_dir: &Path,
     task_workspace: &Path,
     seams: AgentSeams,
 ) -> Arc<AgentDefinitions> {
     Arc::new(
         AgentDefinitions::new(
-            package_root.join("src"),
+            shipped_root.to_owned(),
             data_dir.to_path_buf(),
             tokens.interactive_io,
             AgentRoutes::new(config.clone(), data_dir.to_path_buf()),
@@ -567,8 +567,8 @@ pub struct McpInputs {
     pub tokens: LaneTokens,
     /// `resolvePluginData()`.
     pub data_dir: PathBuf,
-    /// The package root: shipped `agents/`, `output-styles/`, `defaults/` (the bundled skills).
-    pub package_root: PathBuf,
+    /// The shipped tree: `agents/`, `output-styles/`, `defaults/` (the bundled skills).
+    pub shipped_root: PathBuf,
     /// The user's home folder (the connector folders, `~` in a server config).
     pub home: PathBuf,
     /// The process environment as one map (server configs expand `${VAR}` against it).
@@ -626,13 +626,13 @@ pub struct McpComposed {
 }
 
 pub fn mcp_services(inputs: McpInputs) -> McpComposed {
-    let McpInputs { tokens, data_dir, package_root, home, process_env, env, hub, config, tool_modules, extensions, extension_host, plugins, workflow, .. } =
+    let McpInputs { tokens, data_dir, shipped_root, home, process_env, env, hub, config, tool_modules, extensions, extension_host, plugins, workflow, .. } =
         &inputs;
     let ext_config: Arc<dyn ExtensionConfig> = extensions.clone();
     let host: Arc<dyn ExtensionHost> = extension_host.clone();
     let admin = Arc::new(PluginAdmin::new(data_dir.clone(), inputs.git.clone(), inputs.announce.clone()));
     let settings: Arc<dyn SkillSettingsSource> = Arc::new(ConfigSkillSettings::new(ext_config.clone(), env.clone(), inputs.bridges.clone()));
-    let defaults = package_root.join("src").join("defaults");
+    let defaults = shipped_root.join("defaults");
     let catalog = SkillCatalog::new(
         data_dir.clone(),
         tokens.maintenance_io,
@@ -693,7 +693,7 @@ pub fn mcp_services(inputs: McpInputs) -> McpComposed {
     let automation = Arc::new(AutomationActions::new(inputs.setup.automation.clone(), agents.clone(), callers.clone()));
     let mut setup = SetupService::new(config.clone(), tool_modules.clone(), callers.clone(), inputs.setup.desktop.clone(), inputs.setup.voice.clone())
         .with_settings(Settings::new(config.clone(), inputs.settings_effects.clone(), env.clone()))
-        .with_output_styles(OutputStyles::new(config.clone(), package_root.join("src").join("output-styles"), data_dir))
+        .with_output_styles(OutputStyles::new(config.clone(), shipped_root.join("output-styles"), data_dir))
         .with_actions(Arc::new(McpSetup::new(runtime)))
         .with_actions(Arc::new(HookRuleSetup::new(hook_rules_path(env, data_dir), tokens.maintenance_io, inputs.hooks.clone(), inputs.hook_observer.clone())))
         .with_actions(automation.clone())
@@ -1145,7 +1145,7 @@ mod tests {
         let agents = build_agents(
             &tokens,
             &config,
-            &dir.path().join("package"),
+            &dir.path().join("package/src"),
             &data,
             &dir.path().join("tasks"),
             AgentSeams {
@@ -1160,7 +1160,7 @@ mod tests {
         let composed = mcp_services(McpInputs {
             tokens,
             data_dir: data.clone(),
-            package_root: dir.path().join("package"),
+            shipped_root: dir.path().join("package/src"),
             home: dir.path().join("home"),
             process_env: Env::default(),
             env,

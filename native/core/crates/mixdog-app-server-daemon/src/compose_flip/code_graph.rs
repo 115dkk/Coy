@@ -21,7 +21,7 @@ pub(super) fn build_code_graph(
     // (`Real::session_shutdown_step`). Nothing but a call starts it.
     let code_graph_dir = b.data_dir.join("code-graph-cache");
     let (code_graph_host, code_graph_driver) = mixdog_graph_host::GraphHost::new(mixdog_graph_host::HostConfig::new(
-        mixdog_graph_host::OwnedCommand::new(b.js_runtime.core_program.clone()).arg("graph-worker").arg("--cache-dir").arg(code_graph_dir.clone()),
+        mixdog_graph_host::OwnedCommand::new(b.core_program.clone()).arg("graph-worker").arg("--cache-dir").arg(code_graph_dir.clone()),
         super::code_graph_drain_limit(),
     ));
     drop(mixdog_rt::spawn("code-graph-host", mixdog_rt::TaskClass::Work, code_graph_driver));

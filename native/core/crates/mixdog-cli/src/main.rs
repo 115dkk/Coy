@@ -326,7 +326,10 @@ fn migrate(args: &MigrateArgs) -> ExitCode {
         eprintln!("coyd migrate: {error}");
         return ExitCode::FAILURE;
     }
-    let js = match mixdog_app_server_daemon::js_runtime::resolve_current() {
+    let js = match mixdog_app_server_daemon::js_runtime::current_install().and_then(|(mut install, _)| {
+        install.prepare(&roots.data, Some(&ownership))?;
+        Ok(install)
+    }) {
         Ok(js) => js,
         Err(err) => {
             eprintln!("coyd migrate: resolving the JS runtime: {err}");

@@ -115,6 +115,7 @@ pub mod session_sweep;
 pub mod setup_host;
 pub mod setup_status;
 pub mod shell_name;
+mod shipped;
 #[cfg(test)]
 mod ssh_origin_tests;
 pub mod statusline_port;
@@ -132,7 +133,7 @@ pub mod worktree_cache_cleanups;
 pub enum ServeError {
     #[error("composing the core: {0}")]
     Compose(#[from] compose::ComposeError),
-    #[error("resolving the JS runtime: {0}")]
+    #[error("resolving the install: {0}")]
     JsRuntime(#[from] js_runtime::JsRuntimeError),
     #[error("no data directory (set COY_DATA_DIR or HOME)")]
     NoDataDir,
@@ -223,7 +224,7 @@ fn adopt_login_shell_environment(started_from_terminal: bool) {
 /// The core is the real composition (see [`compose`]); the transport and the server attach here.
 async fn serve(executors: &Arc<Executors>, tokens: LaneTokens, desktop_confirmation_pipe: bool, owner: bool) -> Result<(), ServeError> {
     let booted_at = daemon_log::boot_clock();
-    // Every install ships the manifest: a missing or broken one is a startup error.
+    // Validate an explicit manifest before boot, but do not write the shipped tree before taking the lock.
     let (js_runtime, ort_library) = js_runtime::resolve_install_on(tokens.interactive_io).await?;
     let runtime_resolved = std::time::Instant::now();
     // The install names its ONNX Runtime library in the same manifest; one that names none has no models.
@@ -232,7 +233,7 @@ async fn serve(executors: &Arc<Executors>, tokens: LaneTokens, desktop_confirmat
         None => mixdog_services::onnx::OrtRuntime::NoBinding,
     };
     // Node's `resolvePluginData()`, the dir `coyd migrate` converts.
-    let data_dir = mixdog_store::paths::Paths::from_process(&js_runtime.package_root).ok_or(ServeError::NoDataDir)?.data_dir;
+    let data_dir = mixdog_store::paths::Paths::from_process(std::path::Path::new("")).ok_or(ServeError::NoDataDir)?.data_dir;
     let outgoing = mixdog_app_server::Outgoing::new();
     // LR §3 steps 1 to 5 (`boot`): the data-directory lock `L` (every log writer revalidates it), the control listener, the prior-owner verdict, barrier `B` and the
     // migration, all before the core is composed. The release decision of a blocked verdict is bound on `Booting::release`. The idle sweep and the event pipeline
@@ -254,6 +255,14 @@ async fn serve(executors: &Arc<Executors>, tokens: LaneTokens, desktop_confirmat
     let boot::Begun { started, booting, watch, behind } = begun;
     // Until the core serves, a start that fails gives back what the boot published and started (`boot::abandon`).
     let published = booting.discovery.clone();
+    let js_runtime = match js_runtime.prepare_serve(tokens.maintenance_io, started.ownership().clone()).await {
+        Ok(install) => install,
+        Err(error) => {
+            drop(booting);
+            boot::abandon(&tokens, Some(published), behind).await;
+            return Err(error.into());
+        }
+    };
     let catalog_http = match catalog::production_http() {
         Ok(http) => http,
         Err(error) => {

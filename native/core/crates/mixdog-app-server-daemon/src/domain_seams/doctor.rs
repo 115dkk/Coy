@@ -214,7 +214,7 @@ pub struct ScriptRuntime {
 
 pub struct DoctorInputs {
     pub data_dir: PathBuf,
-    pub runtime: ScriptRuntime,
+    pub runtime: Option<ScriptRuntime>,
     /// The installed package whose engines.node defines the requirement.
     pub package_root: PathBuf,
     pub io: InteractiveIo,
@@ -445,8 +445,8 @@ fn run_probe(runtime: &ScriptRuntime, cancel: &CancellationToken, output: &Path)
 #[async_trait]
 impl DoctorHost for DaemonDoctorHost {
     async fn node_runtime(&self) -> Probe {
+        let Some(runtime) = self.inputs.runtime.clone() else { return Ok(None) };
         let engines = read_engines(self.inputs.io, &self.inputs.package_root).await?;
-        let runtime = self.inputs.runtime.clone();
         // Dropped with this future (the check's deadline), the token tells the running probe to kill its child and end.
         let cancel = CancellationToken::new();
         let _ends_with_the_check = cancel.clone().drop_guard();

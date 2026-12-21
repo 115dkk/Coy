@@ -38,8 +38,8 @@ const ENTRY: &str = "src/runtime/office/authoring/pptx-script-entry.mjs";
 /// The limit of a script is 90 s (`PPTX_SCRIPT_CONTRACT.timeoutMs`) and is enforced inside the interpreter; a script that
 /// never yields to it (a loop with no `await`) is ended here.
 const HARD_LIMIT: Duration = Duration::from_secs(150);
-const NO_RUNTIME: &str =
-    "A pptxgenjs script cannot run: this install has no script interpreter. Author the deck as HTML slides (a source that opens with <) instead.";
+pub(crate) const NO_RUNTIME: &str =
+    "js_runtime_required: PowerPoint authoring scripts need the JavaScript runtime. Author the deck as HTML slides (a source that opens with <) instead.";
 
 /// `runPptxAuthoringScript(script, output, { cwd })` on the installed interpreter: `Ok` is the answer of the function, `Err` what
 /// it threw or why the interpreter could not answer.

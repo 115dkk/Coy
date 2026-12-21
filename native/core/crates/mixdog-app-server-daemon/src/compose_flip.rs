@@ -53,6 +53,7 @@ pub(crate) fn workers_step(workers: Arc<mixdog_core_session::session::agent_regi
 /// Where the boot retirement reads the shipped files (`defaults/shipped-history.json`, skills, agents, ...): the one root every reader of
 /// the shipped files uses, `COY_ROOT` or else `<package>/src`. A packaged desktop sets `COY_ROOT` to the unpacked tree, as the
 /// archive itself cannot be read as files.
+#[cfg(test)]
 pub(crate) fn retirement_paths(
     package_root: &std::path::Path,
     data_dir: &std::path::Path,
@@ -1048,7 +1049,9 @@ pub struct Built {
     /// `ComposeConfig::runtime_root`.
     pub runtime_root: std::path::PathBuf,
     pub package_root: std::path::PathBuf,
-    pub js_runtime: crate::compose::JsRuntime,
+    pub shipped_root: std::path::PathBuf,
+    pub core_program: std::path::PathBuf,
+    pub js_runtime: Option<crate::compose::JsRuntime>,
     /// `ComposeConfig::agent_presets`.
     pub agent_presets: Vec<mixdog_acp::preset::AgentPreset>,
     /// `ComposeConfig::acp_data_dir`.
@@ -1742,7 +1745,7 @@ async fn open_state_and_config(b: &Built) -> Result<(Arc<StateRuntime>, Config, 
     // Node's `prepareStandaloneEnvironment` (once per process and data dir, at the first runtime start, before any config load) retires the user's untouched copies of
     // shipped skills, workflows, agents, output styles and orchestration modes into `backups/`, so the shipped versions apply again.
     {
-        let paths = retirement_paths(&b.package_root, &b.data_dir, &|name| (b.env)(name).map(std::ffi::OsString::from));
+        let paths = mixdog_core_config::workflow::WorkflowPaths { root: b.shipped_root.clone(), data: b.data_dir.clone() };
         mixdog_core_base::support::on_lane(b.tokens.maintenance_io, &mixdog_rt::CancellationToken::new(), move |lane| {
             mixdog_core_config::workflow::retire::retire_seeded_copies(lane, &paths, &|| {
                 mixdog_rt::utc_now!().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
@@ -1776,7 +1779,7 @@ async fn open_state_and_config(b: &Built) -> Result<(Arc<StateRuntime>, Config, 
 
 /// The voice runtime installer's manifest: the raw JSON of the bundled file (`local.rs::voice_manifest` parses the same file for the voice service; read twice, once per owner).
 async fn read_voice_manifest(b: &Built) -> Result<serde_json::Value, ComposeError> {
-    let path = b.package_root.join("src").join("runtime").join("channels").join("data").join("voice-runtime-manifest.json");
+    let path = b.shipped_root.join("runtime").join("channels").join("data").join("voice-runtime-manifest.json");
     let shown = path.display().to_string();
     #[allow(clippy::disallowed_methods, reason = "the body of an interactive-io lane job")]
     let text = mixdog_core_base::support::on_lane(b.tokens.interactive_io, &mixdog_rt::CancellationToken::new(), move |_lane| std::fs::read_to_string(path))
@@ -2095,7 +2098,11 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let heartbeats = mixdog_services::bots::HeartbeatSessions::new();
     let extension_host = crate::compose_mcp::LateExtensionHost::new();
     let late_dialer = Arc::new(crate::domain_seams::remote::LateDialer::default());
-    let build_version = crate::compose_domains::package_version(&b.package_root, b.tokens.interactive_io).await;
+    let build_version = if b.js_runtime.is_some() {
+        crate::compose_domains::package_version(&b.package_root, b.tokens.interactive_io).await
+    } else {
+        mixdog_rt::app_version().to_owned()
+    };
     let plugins_announce = crate::domain_seams::plugin_announce::plugins_announce(b.data_dir.clone(), b.tokens.durability_io);
     let late_threads = Arc::new(LateThreads(late.clone()));
     let late_headers = Arc::new(LateHeaders(late.clone()));
@@ -2576,7 +2583,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let agents = build_agents(
         &b.tokens,
         &config,
-        &b.package_root,
+        &b.shipped_root,
         &b.data_dir,
         &task_workspace,
         AgentSeams {
@@ -2605,7 +2612,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         agents.clone(),
         config.changes(),
         agent_list_changed.clone(),
-        mixdog_core_config::section_watch::Watched { roots: vec![b.package_root.join("src").join("agents"), b.data_dir.join("agents")], files: Vec::new() },
+        mixdog_core_config::section_watch::Watched { roots: vec![b.shipped_root.join("agents"), b.data_dir.join("agents")], files: Vec::new() },
         agent_listed.clone(),
         state.publisher.clone(),
         b.cancel.clone(),
@@ -2967,7 +2974,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         package_version: build_version.clone(),
         voice_manifest,
         tokens: b.tokens,
-        paths: DomainPaths { data_dir: b.data_dir.clone(), user_data_dir: b.user_data_dir.clone(), package_root: b.package_root.clone() },
+        paths: DomainPaths { data_dir: b.data_dir.clone(), user_data_dir: b.user_data_dir.clone(), shipped_root: b.shipped_root.clone() },
         env: b.env.clone(),
         app_feed: b.app_feed.clone(),
         state: state.clone(),
@@ -3059,7 +3066,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         project_workspaces: project_workspaces.clone(),
         tokens: b.tokens,
         data_dir: b.data_dir.clone(),
-        package_root: b.package_root.clone(),
+        shipped_root: b.shipped_root.clone(),
         home: process.home_dir.clone(),
         process_env: std::env::vars().collect(),
         env: b.env.clone(),
@@ -3356,7 +3363,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // The explorer (flip-agent-worlds-15): `AgentExplorer::standalone` over the shared lanes; the host is bound to the finished pool below.
     let explorer_host =
         Arc::new(mixdog_core::run_host::explorer_host::ConfigExplorerHost::new(config_snapshot.clone(), provider_facts.clone()).with_prompt_sources(
-            b.package_root.join("src"),
+            b.shipped_root.clone(),
             b.data_dir.clone(),
             b.tokens.interactive_io,
         ));
@@ -3918,7 +3925,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     };
     let compaction_world = Arc::new(mixdog_core::run_host::compaction_world::ProcessCompactionWorld::new(compaction_services));
     let config_seams = Arc::new(
-        mixdog_core::run_host::run_seams::ConfigRunSeams::new(config.clone(), agents.clone(), b.package_root.join("src"), b.data_dir.clone(), b.env.clone())
+        mixdog_core::run_host::run_seams::ConfigRunSeams::new(config.clone(), agents.clone(), b.shipped_root.clone(), b.data_dir.clone(), b.env.clone())
             .with_main_route({
                 let main = main_route.clone();
                 Arc::new(move || main.route())
@@ -3950,11 +3957,11 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let startup_probes = Arc::new(mixdog_core::run_host::prewarm::StartupProbes::new(tool_io, b.tokens.cpu_interactive, b.process_manager.clone()));
     let startup_observed = Arc::new(mixdog_core_prompt::prompt::probes::StartupObservations::new(clock_agent.clone()));
     let prompt_facts =
-        Arc::new(mixdog_core::run_host::prewarm::PromptFacts::from_process(b.package_root.join("src"), b.data_dir.clone(), config.stored_instruction_files()));
+        Arc::new(mixdog_core::run_host::prewarm::PromptFacts::from_process(b.shipped_root.clone(), b.data_dir.clone(), config.stored_instruction_files()));
     let run_workflow_surface =
         Arc::new(mixdog_core::run_host::workflow_surface::RunWorkflowSurface::new(mixdog_core::run_host::workflow_surface::SurfaceParts {
             lane: b.tokens.interactive_io,
-            paths: mixdog_core_config::workflow::WorkflowPaths { root: b.package_root.join("src"), data: b.data_dir.clone() },
+            paths: mixdog_core_config::workflow::WorkflowPaths { root: b.shipped_root.clone(), data: b.data_dir.clone() },
             config: config.clone(),
             agents: agents.clone(),
             probes: Arc::new(crate::feature_probes::HostFeatureProbes::new(bridges.clone(), b.tokens.interactive_io, b.env.clone(), clock_agent.clone())),
@@ -4271,7 +4278,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         })),
         tokens: b.tokens,
         clock: clock_agent.clone(),
-        paths: mixdog_store::paths::Paths { plugin_root: b.package_root.join("src"), data_dir: b.data_dir.clone() },
+        paths: mixdog_store::paths::Paths { plugin_root: b.shipped_root.clone(), data_dir: b.data_dir.clone() },
         side: side_wiring.requests(),
         next: side_wiring.next(),
         files: b.files.clone(),
@@ -5052,7 +5059,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             doctor: crate::domain_seams::doctor::DaemonDoctorHost::new(crate::domain_seams::doctor::DoctorInputs {
                 data_dir: b.data_dir.clone(),
                 package_root: b.package_root.clone(),
-                runtime: crate::domain_seams::doctor::ScriptRuntime { program: b.js_runtime.program.clone(), electron: b.js_runtime.electron },
+                runtime: b.js_runtime.as_ref().map(|js| crate::domain_seams::doctor::ScriptRuntime { program: js.program.clone(), electron: js.electron }),
                 io: b.tokens.interactive_io,
                 providers: provider_setup.clone(),
                 routes: config_hosts.clone(),
