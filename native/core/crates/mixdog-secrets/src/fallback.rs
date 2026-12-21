@@ -160,7 +160,7 @@ mod fs_unix {
         let dir = dir(files, true, false).map_err(|e| std::io::Error::other(e.message))?.expect("created");
         let target = files.file(account);
         let temporary = dir.join(format!(
-            "{}.mixdog-tmp-{}-{:08x}",
+            "{}.coy-tmp-{}-{:08x}",
             target.file_name().and_then(|n| n.to_str()).unwrap_or("secret"),
             std::process::id(),
             rand::random::<u32>()

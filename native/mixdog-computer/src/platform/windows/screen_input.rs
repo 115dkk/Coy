@@ -33,7 +33,7 @@ impl Out {
 }
 
 fn marker() -> Option<i64> {
-    let value: i64 = std::env::var("MIXDOG_SCREEN_INPUT_MARKER").ok()?.trim().parse().ok()?;
+    let value: i64 = std::env::var("COY_SCREEN_INPUT_MARKER").ok()?.trim().parse().ok()?;
     (1..=i64::from(i32::MAX)).contains(&value).then_some(value)
 }
 

@@ -146,7 +146,7 @@ pub trait ProviderBuilder: Send + Sync {
 }
 
 /// The providers section of another machine, which this registry applies in place of its own: a server in the model-proxy
-/// client mode (`MIXDOG_MODEL_PROXY=client`) holds no model credentials and serves the providers the connected PC reports
+/// client mode (`COY_MODEL_PROXY=client`) holds no model credentials and serves the providers the connected PC reports
 /// (Node's `initProviders`, whose config is `loadModelProxyProviderConfig()` in that mode).
 #[async_trait]
 pub trait RemoteProviders: Send + Sync {

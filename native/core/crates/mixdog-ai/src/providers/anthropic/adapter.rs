@@ -1615,7 +1615,7 @@ impl AnthropicAdapter {
 
     /// The model submission of `request`: the windows this route declares (the fallback policy fills the rest) and how an
     /// expiry of each phase reads. The head is bounded as the SDK's `headersTimeout` bounded it (600 s), the first payload by
-    /// `PROVIDER_FIRST_BYTE_TIMEOUT_MS` (`message_start`), idle by `PROVIDER_SSE_IDLE_TIMEOUT_MS` (`MIXDOG_ENABLE_STREAM_WATCHDOG=0`
+    /// `PROVIDER_FIRST_BYTE_TIMEOUT_MS` (`message_start`), idle by `PROVIDER_SSE_IDLE_TIMEOUT_MS` (`COY_ENABLE_STREAM_WATCHDOG=0`
     /// drops it to the fallback), and the non-streaming `recovery` by `PROVIDER_NONSTREAM_TOTAL_TIMEOUT_MS` (300 s, the
     /// `x-stainless-timeout` it sends). No window is declared for the first output: the fallback's.
     fn model_call(&self, request: &ModelRequest, recovery: bool) -> ModelCall {
@@ -1637,7 +1637,7 @@ impl AnthropicAdapter {
     /// The client's `fetch` (`createAnthropicApiKeyFetch`, the subscription's `postMessages`): one request, compressed
     /// as `sendWithCompression` compresses it (`request-compression.mjs:75-82`): a POST to the official messages URL
     /// with a body of at least `GZIP_MIN_BYTES` that carries no `content-encoding`, unless the process latch or
-    /// `MIXDOG_ANTHROPIC_REQ_GZIP=0` turned compression off; a compression failure sends the body plain. A 400/415 to
+    /// `COY_ANTHROPIC_REQ_GZIP=0` turned compression off; a compression failure sends the body plain. A 400/415 to
     /// the compressed body is drained and the same request sent once plain; when that plain send succeeds,
     /// compression is off for the rest of the process.
     #[allow(clippy::result_large_err, reason = "Keep the canonical structured failure by value and preserve this contract without an extra boxing allocation")]
@@ -1663,7 +1663,7 @@ impl AnthropicAdapter {
             && official_messages_url(&head.url)
             && plain.len() >= GZIP_MIN_BYTES
             && !GZIP_LATCHED.load(Ordering::SeqCst)
-            && (self.settings)("MIXDOG_ANTHROPIC_REQ_GZIP").as_deref() != Some("0")
+            && (self.settings)("COY_ANTHROPIC_REQ_GZIP").as_deref() != Some("0")
             && !head.headers.iter().any(|h| h.0.eq_ignore_ascii_case("content-encoding"));
         let packed = if eligible {
             // The lane needs an owned input, but a refused write may still need the exact same bytes.
@@ -1926,7 +1926,7 @@ impl AnthropicAdapter {
         }
     }
 
-    /// `PROVIDER_SSE_IDLE_TIMEOUT_MS` unless `MIXDOG_ENABLE_STREAM_WATCHDOG` turns the idle watchdog off.
+    /// `PROVIDER_SSE_IDLE_TIMEOUT_MS` unless `COY_ENABLE_STREAM_WATCHDOG` turns the idle watchdog off.
     fn stream_idle_ms(&self) -> Option<f64> {
         crate::providers::google::cache::policy::sse_idle_ms(|name| (self.settings)(name))
     }

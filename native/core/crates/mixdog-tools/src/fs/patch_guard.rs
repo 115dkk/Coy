@@ -515,7 +515,7 @@ fn quarantine_path_for(path: &Path) -> std::io::Result<PathBuf> {
     for _ in 0..8 {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
         let token = nanos ^ (QUARANTINE_SEQ.fetch_add(1, Ordering::Relaxed) << 48) ^ u64::from(std::process::id());
-        let candidate = dir.join(format!("{name}.mixdog-delete-{token:016x}"));
+        let candidate = dir.join(format!("{name}.coy-delete-{token:016x}"));
         match fs::symlink_metadata(&candidate) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(candidate),
             Err(e) => return Err(e),

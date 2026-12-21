@@ -25,8 +25,8 @@ test('font registration passes the name and path as data, never as script text',
   assert.equal(command, 'powershell.exe');
   const script = args.at(-1);
   assert.ok(!script.includes("O'Brien") && !script.includes('Probe O'), script);
-  assert.equal(env.MIXDOG_FONT_PATH, QUOTED_PATH);
-  assert.equal(env.MIXDOG_FONT_NAME, PROBE_FONT.registryName);
+  assert.equal(env.COY_FONT_PATH, QUOTED_PATH);
+  assert.equal(env.COY_FONT_NAME, PROBE_FONT.registryName);
 });
 
 test('font registration hands PowerShell the path unchanged', {

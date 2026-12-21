@@ -1,4 +1,4 @@
-//! A test-only end of `mixdogd serve` right after the crash recorder is installed (`MIXDOG_TEST_BOOT_FAULT`): what a
+//! A test-only end of `coyd serve` right after the crash recorder is installed (`MIXDOG_TEST_BOOT_FAULT`): what a
 //! recording of Node's ends (an uncaught exception, a fatal boot error, an exit with no reason, a kill, an abort that runs
 //! no hook) needs the real start-up to do. Compiled only into a build that asks for `crash-gates`.
 #![allow(clippy::disallowed_methods, reason = "a test build's fault point reads its variables, the launcher's stdin and ends the process")]

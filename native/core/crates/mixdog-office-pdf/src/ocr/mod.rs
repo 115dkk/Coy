@@ -50,7 +50,7 @@ pub struct OcrContext {
     /// What the page render reports its writes to; OCR renders in memory, so it hears of none.
     pub note: Arc<dyn WriteNote>,
     pub engines: Arc<OcrEngines>,
-    /// The data folder (`MIXDOG_DATA_DIR`): the program, its languages and a page's files live under `office/ocr`.
+    /// The data folder (`COY_DATA_DIR`): the program, its languages and a page's files live under `office/ocr`.
     pub data_dir: PathBuf,
 }
 

@@ -33,14 +33,14 @@ mod tests {
     #[test]
     fn one_reader_turns_the_watchdog_off_for_every_family() {
         for off in ["0", "false", "no", "off"] {
-            let get = move |name: &str| (name == "MIXDOG_ENABLE_STREAM_WATCHDOG").then(|| off.to_owned());
+            let get = move |name: &str| (name == "COY_ENABLE_STREAM_WATCHDOG").then(|| off.to_owned());
             assert!(!policy::stream_watchdog_enabled(&get), "{off}");
             assert_eq!(policy::semantic_idle_ms(get), None, "compat and the OpenAI HTTP stream: {off}");
             assert_eq!(policy::sse_idle_ms(get), None, "Anthropic: {off}");
             assert_eq!(policy::ws_semantic_idle_ms(get), None, "the OpenAI WebSocket: {off}");
         }
         for on in [None, Some(""), Some("1"), Some("true"), Some("yes")] {
-            let get = move |name: &str| (name == "MIXDOG_ENABLE_STREAM_WATCHDOG").then(|| on.map(str::to_owned)).flatten();
+            let get = move |name: &str| (name == "COY_ENABLE_STREAM_WATCHDOG").then(|| on.map(str::to_owned)).flatten();
             assert!(policy::stream_watchdog_enabled(&get), "{on:?}");
             assert_eq!(policy::semantic_idle_ms(get), Some(300_000.0), "{on:?}");
             assert_eq!(policy::sse_idle_ms(get), Some(120_000.0), "{on:?}");
@@ -50,7 +50,7 @@ mod tests {
 
     #[test]
     fn the_windows_read_their_node_variables() {
-        let get = env(&[("MIXDOG_PROVIDER_SSE_IDLE_TIMEOUT_MS", "45000"), ("MIXDOG_PROVIDER_WS_OUTPUT_IDLE_TIMEOUT_MS", "20000")]);
+        let get = env(&[("COY_PROVIDER_SSE_IDLE_TIMEOUT_MS", "45000"), ("COY_PROVIDER_WS_OUTPUT_IDLE_TIMEOUT_MS", "20000")]);
         assert_eq!(policy::sse_idle_ms(&get), Some(45_000.0));
         assert_eq!(policy::semantic_idle_ms(&get), Some(45_000.0), "the semantic window falls back to the SSE variable");
         assert_eq!(policy::ws_semantic_idle_ms(&get), Some(20_000.0));
@@ -60,9 +60,9 @@ mod tests {
     fn the_ping_variables_move_the_websocket_schedule_and_nothing_else() {
         let base = mixdog_core_api::domain::keepalive::KeepaliveSchedule::SPEC.ws;
         assert_eq!(policy::ws_ping(|_| None, base), base);
-        let tuned = policy::ws_ping(env(&[("MIXDOG_PROVIDER_WS_PING_INTERVAL_MS", "12000"), ("MIXDOG_PROVIDER_WS_PONG_TIMEOUT_MS", "3000")]), base);
+        let tuned = policy::ws_ping(env(&[("COY_PROVIDER_WS_PING_INTERVAL_MS", "12000"), ("COY_PROVIDER_WS_PONG_TIMEOUT_MS", "3000")]), base);
         assert_eq!((tuned.interval, tuned.timeout, tuned.while_idle), (Duration::from_secs(12), Duration::from_secs(3), base.while_idle));
-        let floor = policy::ws_ping(env(&[("MIXDOG_PROVIDER_WS_PING_INTERVAL_MS", "10"), ("MIXDOG_PROVIDER_WS_PONG_TIMEOUT_MS", "999999")]), base);
+        let floor = policy::ws_ping(env(&[("COY_PROVIDER_WS_PING_INTERVAL_MS", "10"), ("COY_PROVIDER_WS_PONG_TIMEOUT_MS", "999999")]), base);
         assert_eq!((floor.interval, floor.timeout), (Duration::from_secs(5), Duration::from_secs(60)));
     }
 }

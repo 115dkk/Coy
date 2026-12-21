@@ -407,9 +407,9 @@ fn flag(cfg: &Value, key: &str) -> Option<bool> {
     cfg.get(key).and_then(Value::as_bool)
 }
 
-/// `MIXDOG_ANTHROPIC_MAX_OUTPUT_TOKENS` when it is a positive number (invalid reads as unset).
+/// `COY_ANTHROPIC_MAX_OUTPUT_TOKENS` when it is a positive number (invalid reads as unset).
 fn anthropic_max_output_tokens(env: &dyn super::keys::Environment) -> Option<u32> {
-    let raw = env.var("MIXDOG_ANTHROPIC_MAX_OUTPUT_TOKENS")?;
+    let raw = env.var("COY_ANTHROPIC_MAX_OUTPUT_TOKENS")?;
     let trimmed = mixdog_js::js_trim(&raw);
     if trimmed.is_empty() {
         return None;
@@ -854,7 +854,7 @@ impl ApiKeySource for OpenCodeKey {
 }
 
 /// The wire and WebSocket mode `openai` and `openai-oauth` speak
-/// (`MIXDOG_OAI_TRANSPORT` through `resolveOpenAiTransportPolicy`): `http-sse`
+/// (`COY_OAI_TRANSPORT` through `resolveOpenAiTransportPolicy`): `http-sse`
 /// pins HTTP/SSE, `ws-full` pins full frames, `ws-delta` pins delta frames,
 /// and `auto` (unset or unknown) is WebSocket-first with the HTTP replay on a
 /// WebSocket failure.
@@ -868,7 +868,7 @@ fn openai_transport(raw: Option<String>) -> (TransportKind, TransportMode) {
     }
 }
 
-/// The pin `MIXDOG_OAI_TRANSPORT` puts on the WebSocket: `ws-full` sends full frames, `ws-delta` delta frames, every other`n/// setting leaves it `auto`.
+/// The pin `COY_OAI_TRANSPORT` puts on the WebSocket: `ws-full` sends full frames, `ws-delta` delta frames, every other`n/// setting leaves it `auto`.
 pub fn openai_mode(raw: Option<String>) -> TransportMode {
     openai_transport(raw).1
 }
@@ -976,13 +976,13 @@ impl DefaultProviderBuilder {
     fn build_openai(&self, name: &str, cfg: &Value) -> Result<Arc<dyn ProviderAdapter>, String> {
         let context: Arc<dyn WireContext> = self.env.openai_context.clone();
         let facts = self.env.openai_facts.clone();
-        let (transport, mode) = openai_transport(self.env.env.var("MIXDOG_OAI_TRANSPORT"));
+        let (transport, mode) = openai_transport(self.env.env.var("COY_OAI_TRANSPORT"));
         let (config, credentials): (OpenAiConfig, Arc<dyn CredentialSource>) = if name == "openai" {
             let store = flag(cfg, "store").unwrap_or(true)
                 && !self
                     .env
                     .env
-                    .var("MIXDOG_OAI_STORE")
+                    .var("COY_OAI_STORE")
                     .is_some_and(|raw| matches!(mixdog_js::js_trim(&raw).to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no"));
             (OpenAiConfig::api_key(store, facts, context), Arc::new(OpenAiKey(self.key_source(name, cfg))))
         } else {
@@ -1058,8 +1058,8 @@ impl DefaultProviderBuilder {
     /// The provider default; the gateway applies any per-request override.
     fn xai_wire(&self, cfg: &Value) -> Wire {
         let raw = Self::xai_config_value(cfg, "apiMode", "xaiApiMode")
-            .or_else(|| self.env.env.var("MIXDOG_XAI_API_MODE"))
-            .or_else(|| self.env.env.var("MIXDOG_XAI_RESPONSES"));
+            .or_else(|| self.env.env.var("COY_XAI_API_MODE"))
+            .or_else(|| self.env.env.var("COY_XAI_RESPONSES"));
         crate::providers::compat::xai_transport::request_wire(raw.as_deref(), Wire::Responses)
     }
 
@@ -1469,7 +1469,7 @@ impl DefaultProviderBuilder {
             self.google_traits(name),
             self.env.env.clone(),
             Box::new(now_ms_u64),
-            self.env.env.var("MIXDOG_ANTIGRAVITY_FC_MODE").as_deref(),
+            self.env.env.var("COY_ANTIGRAVITY_FC_MODE").as_deref(),
         )
         .await
         .map_err(|e| e.into_message())?;

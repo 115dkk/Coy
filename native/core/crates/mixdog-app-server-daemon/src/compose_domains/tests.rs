@@ -469,7 +469,7 @@ impl SetupUiSurface for Quiet {
 }
 
 #[test]
-#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
 #[allow(clippy::disallowed_methods, reason = "test setup")]
 fn every_method_of_the_domains_built_here_has_a_real_service() {
     crate::compose_test_support::in_child(

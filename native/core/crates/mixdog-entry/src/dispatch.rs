@@ -89,7 +89,7 @@ mod tests {
         exec_line(words, options).words()
     }
 
-    /// `mixdogd exec` reads the handed line as this program read its own: the route and flags given anywhere, the message's words
+    /// `coyd exec` reads the handed line as this program read its own: the route and flags given anywhere, the message's words
     /// as given after `--`. A flag is read from the whole line, past a `--` too, as Node's `argv.includes` reads it; a word that is
     /// a flag only once trimmed is message text on both sides.
     #[test]
@@ -144,7 +144,7 @@ fn end_on_panic(lifecycle: Option<Arc<Mutex<Option<LifecycleHandle>>>>) {
     }));
 }
 
-/// The exec `mixdogd` runs for an exec line: its message's words and the options an exec takes.
+/// The exec `coyd` runs for an exec line: its message's words and the options an exec takes.
 fn exec_line(words: &[String], options: &Options) -> ExecLine {
     ExecLine {
         message: words.to_vec(),

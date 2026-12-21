@@ -1,5 +1,5 @@
-//! The `mixdogd` subcommands whose flow is a library of its own: the headless exec and the helper processes a core starts, both of
-//! which the terminal program `mixdog` hands to the `mixdogd` beside it.
+//! The `coyd` subcommands whose flow is a library of its own: the headless exec and the helper processes a core starts, both of
+//! which the terminal program `mixdog` hands to the `coyd` beside it.
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

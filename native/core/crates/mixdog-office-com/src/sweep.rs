@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn a_host_whose_pid_is_taken_by_another_process_is_gone_and_one_that_cannot_be_asked_is_alive() {
         let platform = FakePlatform::new();
-        platform.add_process(5, "mixdogd", 100);
+        platform.add_process(5, "coyd", 100);
         assert!(host_alive(&platform, 5, 100));
         assert!(!host_alive(&platform, 5, 101), "same pid, another start time: the host died and the pid was reused");
         assert!(host_alive(&platform, 5, 0), "a record that could not read its host's start time tells it by pid only");

@@ -67,16 +67,16 @@ impl XaiSocket {
         let raw = explicit
             .map(str::to_owned)
             .or_else(|| self.0.configured.clone())
-            .or_else(|| self.0.env.var("MIXDOG_XAI_RESPONSES_TRANSPORT"))
-            .or_else(|| self.0.env.var("MIXDOG_XAI_TRANSPORT"));
-        let shared = self.0.env.var("MIXDOG_OAI_TRANSPORT");
-        let fallback = self.0.env.var("MIXDOG_XAI_WS_HTTP_FALLBACK");
+            .or_else(|| self.0.env.var("COY_XAI_RESPONSES_TRANSPORT"))
+            .or_else(|| self.0.env.var("COY_XAI_TRANSPORT"));
+        let shared = self.0.env.var("COY_OAI_TRANSPORT");
+        let fallback = self.0.env.var("COY_XAI_WS_HTTP_FALLBACK");
         select(raw.as_deref(), shared.as_deref(), fallback.as_deref())
     }
 
     /// The xAI capability of the shared transport policy carries delta frames (`RESPONSES_TRANSPORT_CAPABILITIES.xai`).
     fn delta(&self) -> bool {
-        transport_policy::resolve_openai(self.0.env.var("MIXDOG_OAI_TRANSPORT").as_deref()).delta.opt_in
+        transport_policy::resolve_openai(self.0.env.var("COY_OAI_TRANSPORT").as_deref()).delta.opt_in
     }
 
     pub async fn open(&self, account: &CompatAdapter, request: &ModelRequest) -> Result<Box<dyn ModelStream>, ProviderError> {

@@ -1,4 +1,4 @@
-//! The `MIXDOG_RESULT` of every mode, as `remote-install-program.ts` documents it.
+//! The `COY_RESULT` of every mode, as `remote-install-program.ts` documents it.
 
 use serde::Serialize;
 
@@ -36,7 +36,7 @@ pub struct Report {
     pub uid: u32,
     pub runtime_root: String,
     pub version_dir: String,
-    /// This build's `mixdogd` exists on the server.
+    /// This build's `coyd` exists on the server.
     pub installed: bool,
     /// The raw discovery file of the core, when one runs (LR §4).
     pub daemon_json: Option<String>,
@@ -94,12 +94,12 @@ pub fn result_line(result: &Result<Report, EnsureError>) -> String {
     match result {
         Ok(report) => {
             let json = serde_json::to_string(report).expect("reports serialize");
-            format!("MIXDOG_RESULT {json}\n")
+            format!("COY_RESULT {json}\n")
         }
         Err(error) => {
             let drain = match error {
                 EnsureError::Busy { drain, .. } => {
-                    format!("MIXDOG_DRAIN {}\n", serde_json::to_string(drain).expect("drains serialize"))
+                    format!("COY_DRAIN {}\n", serde_json::to_string(drain).expect("drains serialize"))
                 }
                 _ => String::new(),
             };
@@ -107,7 +107,7 @@ pub fn result_line(result: &Result<Report, EnsureError>) -> String {
             // The sentence by code, with its parameters, for the desktop to word in the user's language; the error line keeps the
             // English for older desktops and logs.
             let notice = serde_json::to_string(&error.said().message).expect("messages serialize");
-            format!("{drain}MIXDOG_ERROR {} {message}\nMIXDOG_NOTICE {notice}\n", error.code())
+            format!("{drain}COY_ERROR {} {message}\nMIXDOG_NOTICE {notice}\n", error.code())
         }
     }
 }

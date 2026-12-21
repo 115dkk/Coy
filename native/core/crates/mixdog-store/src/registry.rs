@@ -1,4 +1,4 @@
-//! The user-registered project registry: `<MIXDOG_HOME>/projects.json`, a Node-exact port of
+//! The user-registered project registry: `<COY_HOME>/projects.json`, a Node-exact port of
 //! `src/runtime/shared/projects.mjs`. Shape `{projects:[{name, path, addedAt, lastSelectedAt?}]}`,
 //! listed most recently selected first (then by name, then by path).
 //!
@@ -383,7 +383,7 @@ impl Registry {
 
 use mixdog_rt::time::now_ms;
 
-/// `ensureProjectIdMarker`: `<project>/.mixdog/project.id` holds the project's id so the registry
+/// `ensureProjectIdMarker`: `<project>/.coy/project.id` holds the project's id so the registry
 /// and memory classification agree. An existing marker with data is kept; nothing is created
 /// for a missing folder, an empty name or `common`. Best effort: a failure is swallowed. Shared by
 /// [`Registry`] and the core's project catalog (`project/create`, `project/touch`).
@@ -392,14 +392,14 @@ pub fn ensure_project_id_marker<L: WriteLane>(lane: &InLane<L>, abs: &str, name:
 }
 
 fn try_marker<L: WriteLane>(lane: &InLane<L>, abs: &str, name: &str) -> io::Result<()> {
-    if std::env::var("MIXDOG_DISABLE_PROJECT_MARKERS").as_deref() == Ok("1") || abs.is_empty() {
+    if std::env::var("COY_DISABLE_PROJECT_MARKERS").as_deref() == Ok("1") || abs.is_empty() {
         return Ok(());
     }
     let dir = Path::new(abs);
     if !dir.is_dir() {
         return Ok(());
     }
-    let marker = dir.join(".mixdog").join("project.id");
+    let marker = dir.join(".coy").join("project.id");
     let present = marker.exists();
     if present && !holds_no_data(&fs::read(&marker)?) {
         return Ok(());
@@ -480,7 +480,7 @@ mod tests {
         let listed = on_lane(move |lane| registry.list(lane));
         assert_eq!(listed, vec![added]);
         assert_eq!(
-            fs::read_to_string(work.join("alpha").join(".mixdog").join("project.id")).unwrap(),
+            fs::read_to_string(work.join("alpha").join(".coy").join("project.id")).unwrap(),
             "alpha\n",
             "the project-id marker is written beside the project"
         );

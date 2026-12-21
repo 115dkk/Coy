@@ -160,8 +160,8 @@ fn cfg_value(cfg: &Header, key: &str) -> Option<Value> {
 /// `resolveCompactBufferRatio(cfg)`.
 fn compact_buffer_ratio(env: &dyn Vars, cfg: &Header) -> f64 {
     let resolved = buffer_ratio_candidate(
-        &[cfg_value(cfg, "bufferPercent"), cfg_value(cfg, "bufferPct"), env_text(env, "MIXDOG_AGENT_COMPACT_BUFFER_PERCENT")],
-        &[cfg_value(cfg, "bufferRatio"), cfg_value(cfg, "bufferFraction"), env_text(env, "MIXDOG_AGENT_COMPACT_BUFFER_RATIO")],
+        &[cfg_value(cfg, "bufferPercent"), cfg_value(cfg, "bufferPct"), env_text(env, "COY_AGENT_COMPACT_BUFFER_PERCENT")],
+        &[cfg_value(cfg, "bufferRatio"), cfg_value(cfg, "bufferFraction"), env_text(env, "COY_AGENT_COMPACT_BUFFER_RATIO")],
     );
     normalize_buffer_ratio(resolved, DEFAULT_COMPACTION_BUFFER_RATIO)
 }
@@ -182,10 +182,10 @@ fn main_buffer_setting(env: &dyn Vars, cfg: &Header) -> Option<MainBuffer> {
     ) {
         return Some(MainBuffer::Ratio(ratio));
     }
-    if let Some(tokens) = positive_int(env_text(env, "MIXDOG_MAIN_COMPACT_BUFFER_TOKENS").as_ref()) {
+    if let Some(tokens) = positive_int(env_text(env, "COY_MAIN_COMPACT_BUFFER_TOKENS").as_ref()) {
         return Some(MainBuffer::Tokens(tokens));
     }
-    buffer_ratio_candidate(&[env_text(env, "MIXDOG_MAIN_COMPACT_BUFFER_PERCENT")], &[env_text(env, "MIXDOG_MAIN_COMPACT_BUFFER_RATIO")]).map(MainBuffer::Ratio)
+    buffer_ratio_candidate(&[env_text(env, "COY_MAIN_COMPACT_BUFFER_PERCENT")], &[env_text(env, "COY_MAIN_COMPACT_BUFFER_RATIO")]).map(MainBuffer::Ratio)
 }
 
 /// `compactionBufferTokensForBoundary(boundary, { explicitTokens, ratio, maxRatio })`.
@@ -206,10 +206,10 @@ fn buffer_tokens_for_boundary(boundary_tokens: f64, explicit_tokens: f64, ratio:
 
 /// `bufferTelemetryBaseline(cfg, boundary)`.
 fn buffer_telemetry_baseline(env: &dyn Vars, cfg: &Header, boundary: Option<f64>) -> bool {
-    if boundary.is_none() || env_positive_int(env, "MIXDOG_AGENT_COMPACT_BUFFER_TOKENS").is_some() {
+    if boundary.is_none() || env_positive_int(env, "COY_AGENT_COMPACT_BUFFER_TOKENS").is_some() {
         return false;
     }
-    for name in ["MIXDOG_AGENT_COMPACT_BUFFER_PERCENT", "MIXDOG_AGENT_COMPACT_BUFFER_RATIO"] {
+    for name in ["COY_AGENT_COMPACT_BUFFER_PERCENT", "COY_AGENT_COMPACT_BUFFER_RATIO"] {
         let n = number(env_text(env, name).as_ref());
         if finite(n) && n > 0.0 {
             return false;
@@ -263,7 +263,7 @@ fn compact_buffer_tokens(env: &dyn Vars, boundary: f64, cfg: &Header) -> f64 {
         }
     }
     let configured = first_positive(&[nullish(get(&effective, "bufferTokens"), get(&effective, "buffer"))])
-        .or_else(|| env_positive_int(env, "MIXDOG_AGENT_COMPACT_BUFFER_TOKENS"))
+        .or_else(|| env_positive_int(env, "COY_AGENT_COMPACT_BUFFER_TOKENS"))
         .unwrap_or(0.0);
     buffer_tokens_for_boundary(boundary, configured, compact_buffer_ratio(env, &effective), MAX_COMPACTION_BUFFER_RATIO)
 }
@@ -342,16 +342,16 @@ pub fn provider_token_calibration(env: &dyn Vars, provider: Option<&Value>) -> f
         (finite(n) && n > 0.0).then(|| n.clamp(0.25, 3.0))
     };
     if p.starts_with("anthropic") {
-        tuned("MIXDOG_TOKEN_CALIBRATION_ANTHROPIC").unwrap_or(1.4)
+        tuned("COY_TOKEN_CALIBRATION_ANTHROPIC").unwrap_or(1.4)
     } else if p.starts_with("gemini") || p.starts_with("google") {
-        tuned("MIXDOG_TOKEN_CALIBRATION_GEMINI").unwrap_or(1.15)
+        tuned("COY_TOKEN_CALIBRATION_GEMINI").unwrap_or(1.15)
     } else {
-        tuned("MIXDOG_TOKEN_CALIBRATION_DEFAULT").unwrap_or(1.0)
+        tuned("COY_TOKEN_CALIBRATION_DEFAULT").unwrap_or(1.0)
     }
 }
 
 fn compact_target_ratio(env: &dyn Vars, cfg: &Header) -> f64 {
-    let vars = ["MIXDOG_AGENT_COMPACT_TARGET_PERCENT", "MIXDOG_COMPACT_TARGET_PERCENT"].map(|name| env_text(env, name));
+    let vars = ["COY_AGENT_COMPACT_TARGET_PERCENT", "COY_COMPACT_TARGET_PERCENT"].map(|name| env_text(env, name));
     let raw = [get(cfg, "targetPercent"), get(cfg, "targetPct"), get(cfg, "targetRatio"), get(cfg, "targetFraction")]
         .into_iter()
         .chain(vars.iter().map(Option::as_ref))
@@ -372,15 +372,15 @@ fn compact_target_tokens(env: &dyn Vars, boundary: f64, cfg: &Header) -> Option<
         return None;
     }
     let explicit = positive_int(nullish(get(cfg, "targetTokens"), get(cfg, "target")))
-        .or_else(|| env_positive_int(env, "MIXDOG_AGENT_COMPACT_TARGET_TOKENS"))
-        .or_else(|| env_positive_int(env, "MIXDOG_COMPACT_TARGET_TOKENS"));
+        .or_else(|| env_positive_int(env, "COY_AGENT_COMPACT_TARGET_TOKENS"))
+        .or_else(|| env_positive_int(env, "COY_COMPACT_TARGET_TOKENS"));
     if let Some(explicit) = explicit {
         return Some(explicit.min(boundary).max(1.0));
     }
     let min_target = boundary.min(
         positive_int(nullish(get(cfg, "targetMinTokens"), get(cfg, "minTargetTokens")))
-            .or_else(|| env_positive_int(env, "MIXDOG_AGENT_COMPACT_TARGET_MIN_TOKENS"))
-            .or_else(|| env_positive_int(env, "MIXDOG_COMPACT_TARGET_MIN_TOKENS"))
+            .or_else(|| env_positive_int(env, "COY_AGENT_COMPACT_TARGET_MIN_TOKENS"))
+            .or_else(|| env_positive_int(env, "COY_COMPACT_TARGET_MIN_TOKENS"))
             .unwrap_or(COMPACT_TARGET_MIN_TOKENS),
     );
     let by_ratio = (boundary * compact_target_ratio(env, cfg)).floor().max(1.0);
@@ -396,7 +396,7 @@ enum Worker {
 fn worker_policy(env: &dyn Vars, session: &Header, tools: &RequestTools<'_>, agent_mode: bool, model_window: Option<f64>) -> Option<Worker> {
     let empty = Map::new();
     let cfg = get(session, "compaction").filter(|v| truthy(Some(v))).and_then(Value::as_object).unwrap_or(&empty);
-    let auto = (get(cfg, "auto") != Some(&Value::Bool(false)) || agent_mode) && env_flag(env, "MIXDOG_AGENT_COMPACT_AUTO", true);
+    let auto = (get(cfg, "auto") != Some(&Value::Bool(false)) || agent_mode) && env_flag(env, "COY_AGENT_COMPACT_AUTO", true);
     if !auto {
         return Some(Worker::Off);
     }
@@ -411,7 +411,7 @@ fn worker_policy(env: &dyn Vars, session: &Header, tools: &RequestTools<'_>, age
     }?;
     let compact_boundary = (boundary_tokens * COMPACT_SAFETY_PERCENT).floor().max(1.0);
     let policy = session_compact_policy(env, session, Some(compact_boundary));
-    let configured = first_positive(&[get(cfg, "reservedTokens")]).or_else(|| env_positive_int(env, "MIXDOG_AGENT_COMPACT_RESERVED_TOKENS")).unwrap_or(0.0);
+    let configured = first_positive(&[get(cfg, "reservedTokens")]).or_else(|| env_positive_int(env, "COY_AGENT_COMPACT_RESERVED_TOKENS")).unwrap_or(0.0);
     let request_reserve = estimate_request_reserve_tokens(tools) as f64;
     let reserve = request_reserve + configured;
     let target = compact_target_tokens(env, compact_boundary, cfg).unwrap_or(compact_boundary);
@@ -1184,7 +1184,7 @@ fn plan_reserve_tokens(input: &StatusInput<'_>, aligned: Option<&Policy>, compac
     let request = estimate_request_reserve_tokens(&input.session_tools) as f64;
     let configured = compaction
         .and_then(|c| positive_int(get(c, "reservedTokens")))
-        .or_else(|| env_positive_int(input.env, "MIXDOG_AGENT_COMPACT_RESERVED_TOKENS"))
+        .or_else(|| env_positive_int(input.env, "COY_AGENT_COMPACT_RESERVED_TOKENS"))
         .unwrap_or(0.0);
     request + configured
 }

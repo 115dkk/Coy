@@ -761,7 +761,7 @@ fn batch_safety_plan(facts: &Facts, target: &str, operations: &[Value]) -> Safet
         _ => String::new(),
     };
     let needs_com_checkpoint = facts.microsoft_office() && facts.mode == Mode::Background && imports.is_some();
-    let backup = if !facts.microsoft_office() || needs_com_checkpoint { format!("{target}.mixdog-backup-{}", unique_dashed()) } else { String::new() };
+    let backup = if !facts.microsoft_office() || needs_com_checkpoint { format!("{target}.coy-backup-{}", unique_dashed()) } else { String::new() };
     let replacement_source = if empty_deck_replacement && first.get("slides").is_some_and(Value::is_array) {
         std::env::temp_dir().join(format!("mixdog-pptx-selection-{}.pptx", unique_dashed())).to_string_lossy().into_owned()
     } else {

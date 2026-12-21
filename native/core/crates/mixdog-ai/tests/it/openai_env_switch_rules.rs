@@ -1,5 +1,5 @@
-//! The environment switches of the OpenAI wire: `MIXDOG_OAI_STATELESS_HTTP` and `MIXDOG_OAI_DISABLE_REASONING_REPLAY`
-//! change the HTTP/SSE request the Codex route sends, and `MIXDOG_OAI_TRANSPORT` picks the WebSocket mode.
+//! The environment switches of the OpenAI wire: `COY_OAI_STATELESS_HTTP` and `COY_OAI_DISABLE_REASONING_REPLAY`
+//! change the HTTP/SSE request the Codex route sends, and `COY_OAI_TRANSPORT` picks the WebSocket mode.
 
 use std::sync::Arc;
 
@@ -84,7 +84,7 @@ fn a_codex_http_request_names_its_conversation_in_three_headers_unless_stateless
     for name in ["session_id", "session-id", "thread-id"] {
         assert!(has_header(&headers, name), "{name} anchors the conversation");
     }
-    let (headers, _) = http_request(Some(("MIXDOG_OAI_STATELESS_HTTP", "1")));
+    let (headers, _) = http_request(Some(("COY_OAI_STATELESS_HTTP", "1")));
     for name in ["session_id", "session-id", "thread-id"] {
         assert!(!has_header(&headers, name), "{name} is dropped by the stateless switch");
     }
@@ -94,11 +94,11 @@ fn a_codex_http_request_names_its_conversation_in_three_headers_unless_stateless
 #[test]
 fn only_the_documented_on_spellings_turn_a_switch_on() {
     for on in ["1", "true", "TRUE", "yes", "on", " On "] {
-        let (headers, _) = http_request(Some(("MIXDOG_OAI_STATELESS_HTTP", on)));
+        let (headers, _) = http_request(Some(("COY_OAI_STATELESS_HTTP", on)));
         assert!(!has_header(&headers, "thread-id"), "{on:?} is on");
     }
     for off in ["0", "false", "off", "", "enabled", "2"] {
-        let (headers, _) = http_request(Some(("MIXDOG_OAI_STATELESS_HTTP", off)));
+        let (headers, _) = http_request(Some(("COY_OAI_STATELESS_HTTP", off)));
         assert!(has_header(&headers, "thread-id"), "{off:?} is off");
     }
 }
@@ -107,9 +107,9 @@ fn only_the_documented_on_spellings_turn_a_switch_on() {
 fn the_reasoning_replay_kill_switch_drops_the_reasoning_items_of_earlier_turns() {
     let (_, body) = http_request(None);
     assert!(carries_reasoning(&body), "reasoning is replayed by default");
-    let (_, body) = http_request(Some(("MIXDOG_OAI_DISABLE_REASONING_REPLAY", "true")));
+    let (_, body) = http_request(Some(("COY_OAI_DISABLE_REASONING_REPLAY", "true")));
     assert!(!carries_reasoning(&body), "the switch drops it");
-    let (_, body) = http_request(Some(("MIXDOG_OAI_DISABLE_REASONING_REPLAY", "no")));
+    let (_, body) = http_request(Some(("COY_OAI_DISABLE_REASONING_REPLAY", "no")));
     assert!(carries_reasoning(&body), "an unknown spelling leaves it on");
 }
 
@@ -130,7 +130,7 @@ fn the_oauth_limit_follows_the_opt_in_at_each_payload_and_the_public_api_is_inde
     let setting = Arc::new(std::sync::Mutex::new(None::<String>));
     let read = setting.clone();
     let context = Arc::new(
-        SessionContext::new().with_var(move |name| (name == "MIXDOG_OPENAI_OAUTH_SEND_MAX_OUTPUT_TOKENS").then(|| read.lock().unwrap().clone()).flatten()),
+        SessionContext::new().with_var(move |name| (name == "COY_OPENAI_OAUTH_SEND_MAX_OUTPUT_TOKENS").then(|| read.lock().unwrap().clone()).flatten()),
     );
     let identity = CodexIdentity { installation_id: "inst".into(), user_agent: "codex/1".into(), version: "0.1.0".into(), beta_features: "none".into() };
     let oauth = OpenAiConfig::codex(false, identity, Arc::new(Facts), context.clone());

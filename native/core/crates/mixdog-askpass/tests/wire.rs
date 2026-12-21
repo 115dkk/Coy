@@ -124,8 +124,8 @@ fn run(args: &[&str], reply: Option<&str>) -> Run {
     });
     let output = Command::new(helper_bin())
         .args(args)
-        .env("MIXDOG_ASKPASS_ENDPOINT", &name)
-        .env("MIXDOG_ASKPASS_TOKEN", "tok\"en")
+        .env("COY_ASKPASS_ENDPOINT", &name)
+        .env("COY_ASKPASS_TOKEN", "tok\"en")
         .stdin(Stdio::null())
         .output()
         .expect("spawn helper");
@@ -176,12 +176,12 @@ fn request_stays_within_64_kib() {
 fn exit_2_without_env() {
     let status = |endpoint: Option<&str>, token: Option<&str>| {
         let mut command = Command::new(helper_bin());
-        command.env_remove("MIXDOG_ASKPASS_ENDPOINT").env_remove("MIXDOG_ASKPASS_TOKEN").stdin(Stdio::null());
+        command.env_remove("COY_ASKPASS_ENDPOINT").env_remove("COY_ASKPASS_TOKEN").stdin(Stdio::null());
         if let Some(endpoint) = endpoint {
-            command.env("MIXDOG_ASKPASS_ENDPOINT", endpoint);
+            command.env("COY_ASKPASS_ENDPOINT", endpoint);
         }
         if let Some(token) = token {
-            command.env("MIXDOG_ASKPASS_TOKEN", token);
+            command.env("COY_ASKPASS_TOKEN", token);
         }
         command.output().expect("spawn helper").status.code()
     };

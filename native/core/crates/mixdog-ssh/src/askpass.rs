@@ -27,7 +27,7 @@ use zeroize::Zeroizing;
 use crate::context::{AskpassEnv, Platform};
 
 /// The variable that hands an ssh invocation its number; its askpass helper sends the number back with every question.
-pub const CHILD_VARIABLE: &str = "MIXDOG_ASKPASS_CHILD";
+pub const CHILD_VARIABLE: &str = "COY_ASKPASS_CHILD";
 
 /// How long a question waits for the user before it counts as cancelled.
 pub const ASKPASS_TIMEOUT_MS: u64 = 120_000;
@@ -204,8 +204,8 @@ impl AskpassServer {
         Ok(AskpassSession {
             env: vec![
                 ("SSH_ASKPASS".to_owned(), script.to_string_lossy().into_owned()),
-                ("MIXDOG_ASKPASS_ENDPOINT".to_owned(), endpoint),
-                ("MIXDOG_ASKPASS_TOKEN".to_owned(), token),
+                ("COY_ASKPASS_ENDPOINT".to_owned(), endpoint),
+                ("COY_ASKPASS_TOKEN".to_owned(), token),
             ],
             control_dir,
             folders: std::mem::take(folders),

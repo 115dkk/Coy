@@ -1,7 +1,7 @@
 //! The production `QuotaUsage` of the session resume host: Node's `providerQuotaUsable`
 //! (`providers/quota-reading.mjs`), the answer a quota resume asks before it fires.
 //!
-//! In proxy-client mode (`MIXDOG_MODEL_PROXY=client`, read at every call) the PC owns the
+//! In proxy-client mode (`COY_MODEL_PROXY=client`, read at every call) the PC owns the
 //! accounts and answers `quotaUsable` itself; a disconnected PC is `ProxyUnavailable` with the
 //! channel's message, so the scheduler defers without spending an attempt. Otherwise one forced
 //! usage reading per roster account (or the single credential) is taken by the usage service

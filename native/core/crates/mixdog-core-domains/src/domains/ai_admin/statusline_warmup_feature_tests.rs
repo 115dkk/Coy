@@ -111,7 +111,7 @@ struct Built {
     prep: Arc<Recorded>,
 }
 
-const NO_DELAY: &[(&str, &str)] = &[("MIXDOG_STATUSLINE_USAGE_WARMUP_DELAY_MS", "0")];
+const NO_DELAY: &[(&str, &str)] = &[("COY_STATUSLINE_USAGE_WARMUP_DELAY_MS", "0")];
 
 /// The warm-up bound to a profile whose default route is `scenario`'s.
 async fn built(scenario: Value, env: &'static [(&'static str, &'static str)]) -> Built {

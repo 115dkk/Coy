@@ -247,7 +247,7 @@ fn host_name() -> String {
     String::from_utf8_lossy(&buffer[..end]).into_owned()
 }
 
-/// Only an explicit `MIXDOG_RELAY_URL` enables the relay. A missing or blank setting,
+/// Only an explicit `COY_RELAY_URL` enables the relay. A missing or blank setting,
 /// `0`, `false` and `off` all leave it disabled.
 pub fn resolve_relay_url(raw: Option<&str>) -> Result<Option<String>, String> {
     let raw = js_trim(raw.unwrap_or_default());
@@ -261,7 +261,7 @@ pub struct RemoteInputs {
     pub dir: PathBuf,
     /// A 1.4.5 activation stamp moved into `remote.activatedAt` by profile migration.
     pub migrated_activation: bool,
-    /// `MIXDOG_RELAY_URL` as read from the environment.
+    /// `COY_RELAY_URL` as read from the environment.
     pub relay_env: Option<String>,
     /// `(version, build)` of this install.
     pub app_version: (String, Option<String>),
@@ -330,7 +330,7 @@ pub async fn start_remote(remote: &BuiltRemote, publisher: Arc<dyn StatePublishe
 fn host_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_default()
 }
-/// §F steps 1 and 2. `Err` is the relay URL's sentence (`MIXDOG_RELAY_URL is invalid`, …).
+/// §F steps 1 and 2. `Err` is the relay URL's sentence (`COY_RELAY_URL is invalid`, …).
 pub fn build_remote(inputs: RemoteInputs) -> Result<BuiltRemote, String> {
     let relay_url = resolve_relay_url(inputs.relay_env.as_deref())?;
     let registry = Arc::new(DeviceRegistry::default());
@@ -488,8 +488,8 @@ mod tests {
 
     #[test]
     fn the_relay_url_resolves_to_off_a_normalized_url_or_the_refusal() {
-        const SCHEME: &str = "MIXDOG_RELAY_URL must use wss://; ws:// is allowed only for loopback development.";
-        const CREDENTIALS: &str = "MIXDOG_RELAY_URL must not contain credentials.";
+        const SCHEME: &str = "COY_RELAY_URL must use wss://; ws:// is allowed only for loopback development.";
+        const CREDENTIALS: &str = "COY_RELAY_URL must not contain credentials.";
         // What a relay URL setting resolves to: the URL, none, or the refusal's words.
         type RelayUrlOutcome<'a> = Result<Option<&'a str>, &'a str>;
         let cases: [(Option<&str>, RelayUrlOutcome); 17] = [
@@ -507,7 +507,7 @@ mod tests {
             (Some("ws://[::1]:9"), Ok(Some("ws://[::1]:9/"))),
             (Some("ws://relay.example"), Err(SCHEME)),
             (Some("https://relay.example"), Err(SCHEME)),
-            (Some("not a url"), Err("MIXDOG_RELAY_URL is invalid.")),
+            (Some("not a url"), Err("COY_RELAY_URL is invalid.")),
             (Some("wss://user:pw@relay.example"), Err(CREDENTIALS)),
             (Some("wss://u@relay.example"), Err(CREDENTIALS)),
         ];

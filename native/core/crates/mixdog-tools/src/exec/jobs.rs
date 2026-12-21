@@ -2640,13 +2640,13 @@ mod tests {
     }
 }
 
-/// `MIXDOG_SHELL_OUTPUT_SILENCE_WARN_MS` (`resolveTimeoutMs`: a positive number, at least 1 s),
+/// `COY_SHELL_OUTPUT_SILENCE_WARN_MS` (`resolveTimeoutMs`: a positive number, at least 1 s),
 /// else the agent stall budget `STALL_TIMEOUT_S` (default 600 s).
 pub fn silence_warn_ms() -> f64 {
     static WARN: LazyLock<f64> = LazyLock::new(|| {
         let abort_s = std::env::var("STALL_TIMEOUT_S").ok().and_then(|raw| super::delivery::parse_int_prefix(&raw)).filter(|n| *n > 0).unwrap_or(600);
         let fallback = (abort_s as f64 * 1000.0).max(1_000.0);
-        std::env::var("MIXDOG_SHELL_OUTPUT_SILENCE_WARN_MS")
+        std::env::var("COY_SHELL_OUTPUT_SILENCE_WARN_MS")
             .ok()
             .filter(|raw| !raw.is_empty())
             .map(|raw| mixdog_js::string_to_number(&raw))

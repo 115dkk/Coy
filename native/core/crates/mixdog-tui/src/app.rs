@@ -220,7 +220,7 @@ pub struct AppState {
     /// The session the transcript window was laid out for.
     pub(crate) window_session: String,
     /// The spinner row's progress while the row is mounted, when the next animation tick is due, and whether motion is reduced
-    /// (`MIXDOG_REDUCED_MOTION`, read once).
+    /// (`COY_REDUCED_MOTION`, read once).
     pub(crate) spinner_progress: Option<mixdog_tui_widgets::spinner::SpinnerProgress>,
     pub(crate) spinner_tick_due: Option<u64>,
     pub(crate) reduced_motion: bool,
@@ -313,7 +313,7 @@ impl AppState {
             window_session: String::new(),
             spinner_progress: None,
             spinner_tick_due: None,
-            reduced_motion: mixdog_tui_style::spinner_meta::is_reduced_motion(std::env::var("MIXDOG_REDUCED_MOTION").ok().as_deref()),
+            reduced_motion: mixdog_tui_style::spinner_meta::is_reduced_motion(std::env::var("COY_REDUCED_MOTION").ok().as_deref()),
             welcome: crate::view::hint::WelcomePromptHint::default(),
             welcome_seen: None,
             welcome_pending: None,

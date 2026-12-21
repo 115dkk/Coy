@@ -8,9 +8,9 @@ fn slow_tool_settings_follow_the_environment() {
     let default = t::SlowTool::from_env(&get(&[]));
     assert_eq!(default.threshold_ms, 3000);
     assert_eq!(default.names, Some(vec!["recall".into(), "grep".into(), "code_graph".into()]));
-    let all = t::SlowTool::from_env(&get(&[("MIXDOG_SLOW_TOOL_TRACE_MS", "10x"), ("MIXDOG_SLOW_TOOL_TRACE_NAMES", " * ")]));
+    let all = t::SlowTool::from_env(&get(&[("COY_SLOW_TOOL_TRACE_MS", "10x"), ("COY_SLOW_TOOL_TRACE_NAMES", " * ")]));
     assert_eq!((all.threshold_ms, all.names), (10, None));
-    let bad = t::SlowTool::from_env(&get(&[("MIXDOG_SLOW_TOOL_TRACE_MS", "-5")]));
+    let bad = t::SlowTool::from_env(&get(&[("COY_SLOW_TOOL_TRACE_MS", "-5")]));
     assert_eq!(bad.threshold_ms, 3000);
 }
 

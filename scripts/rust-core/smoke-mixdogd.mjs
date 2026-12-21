@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Starts the real `mixdogd serve` on an isolated profile, connects the protocol client (packages/protocol-client, the
+// Starts the real `coyd serve` on an isolated profile, connects the protocol client (packages/protocol-client, the
 // client the TUI and desktop use), opens a thread and answers a status call.
 //   Boot: the core composes, binds its sessions and announces ready, each once and in that order (its daemon.log
 //   marks), answers thread/start and toolsStatus, and exits with code 0 on its own stop (judgeBoot). The times from the
@@ -306,5 +306,5 @@ if (
     for (const problem of problems) console.error(`FAILED: ${problem}`);
     process.exit(1);
   }
-  console.log(`mixdogd boot smoke passed (${runs} run${runs === 1 ? '' : 's'})`);
+  console.log(`coyd boot smoke passed (${runs} run${runs === 1 ? '' : 's'})`);
 }

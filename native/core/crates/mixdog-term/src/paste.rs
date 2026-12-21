@@ -385,8 +385,8 @@ const MAX_HELPER_STDOUT: usize = 16 * 1024 * 1024;
 const IMAGE_TIMEOUT: Duration = Duration::from_millis(5000);
 const READ_TIMEOUT: Duration = Duration::from_millis(3000);
 
-/// The PowerShell that saves the clipboard image to the path in `MIXDOG_CLIPBOARD_IMAGE_PATH` (exit 2: no image).
-pub const WINDOWS_CLIPBOARD_IMAGE_SCRIPT: &str = "$p=$env:MIXDOG_CLIPBOARD_IMAGE_PATH; Add-Type -AssemblyName System.Drawing; $img=Get-Clipboard -Format Image; if ($null -eq $img) { exit 2 }; $img.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)";
+/// The PowerShell that saves the clipboard image to the path in `COY_CLIPBOARD_IMAGE_PATH` (exit 2: no image).
+pub const WINDOWS_CLIPBOARD_IMAGE_SCRIPT: &str = "$p=$env:COY_CLIPBOARD_IMAGE_PATH; Add-Type -AssemblyName System.Drawing; $img=Get-Clipboard -Format Image; if ($null -eq $img) { exit 2 }; $img.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)";
 /// Base64 of `bytes` (the standard alphabet, padded).
 pub fn base64_encode(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
@@ -609,7 +609,7 @@ fn read_clipboard_image_via_file(
     let outcome = match platform {
         Platform::Windows => {
             let mut command = powershell(WINDOWS_CLIPBOARD_IMAGE_SCRIPT, IMAGE_TIMEOUT);
-            command.env.push(("MIXDOG_CLIPBOARD_IMAGE_PATH".to_owned(), out_text.clone()));
+            command.env.push(("COY_CLIPBOARD_IMAGE_PATH".to_owned(), out_text.clone()));
             runner.run(&command)
         }
         Platform::Macos => runner.run(&capture("osascript", &["-e", &macos_clipboard_image_script(&out_text)], IMAGE_TIMEOUT)),

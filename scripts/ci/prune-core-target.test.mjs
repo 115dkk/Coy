@@ -51,10 +51,10 @@ const REMOVED = [
   `debug/.fingerprint/mixdog-core-${H}/lib-mixdog_core.json`,
   `debug/build/mixdog-cli-${H}/output`,
   `debug/incremental/mixdog_core-abc/x`,
-  `debug/mixdogd`,
-  `debug/mixdogd.exe`,
-  `debug/mixdogd.pdb`,
-  `debug/mixdogd.d`,
+  `debug/coyd`,
+  `debug/coyd.exe`,
+  `debug/coyd.pdb`,
+  `debug/coyd.d`,
   `nextest/ci/junit.xml`,
 ];
 

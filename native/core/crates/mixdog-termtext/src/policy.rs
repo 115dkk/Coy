@@ -9,7 +9,7 @@
 //! the policy off the result is `string_width` unchanged.
 //!
 //! The policy is on by default on Windows or when `WT_SESSION` is set (Windows Terminal reached from another host);
-//! `MIXDOG_TUI_AMBIGUOUS_WIDE` set to exactly `1` forces it on and to exactly `0` forces it off. It is resolved once
+//! `COY_TUI_AMBIGUOUS_WIDE` set to exactly `1` forces it on and to exactly `0` forces it off. It is resolved once
 //! per process.
 
 use std::sync::OnceLock;
@@ -18,7 +18,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::width::{StringWidthOptions, string_width};
 
-const OVERRIDE_VARIABLE: &str = "MIXDOG_TUI_AMBIGUOUS_WIDE";
+const OVERRIDE_VARIABLE: &str = "COY_TUI_AMBIGUOUS_WIDE";
 const WINDOWS_TERMINAL_VARIABLE: &str = "WT_SESSION";
 
 /// A code point the policy widens: U+2460 to U+24FF and U+2194 to U+21FF, except U+21BB.

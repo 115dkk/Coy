@@ -749,7 +749,7 @@ fn the_budget_a_summary_is_asked_to_fit_is_the_target_in_the_providers_calibrate
 
 #[test]
 fn each_calibration_variable_changes_only_its_providers_budget_and_is_clamped_to_a_quarter_up_to_three() {
-    let anthropic = |value| MapVars(vec![("MIXDOG_TOKEN_CALIBRATION_ANTHROPIC", value)]);
+    let anthropic = |value| MapVars(vec![("COY_TOKEN_CALIBRATION_ANTHROPIC", value)]);
     assert_eq!(budget_with(&anthropic("2"), "anthropic"), Some(7_500.0));
     assert_eq!(budget_with(&anthropic("2"), "openai"), Some(15_000.0), "another provider keeps its own");
     assert_eq!(budget_with(&anthropic("10"), "anthropic"), Some(5_000.0), "capped at 3");
@@ -757,11 +757,11 @@ fn each_calibration_variable_changes_only_its_providers_budget_and_is_clamped_to
     for unusable in ["0", "-1", "abc", ""] {
         assert_eq!(budget_with(&anthropic(unusable), "anthropic"), Some(10_714.0), "{unusable:?} falls back to the default");
     }
-    let gemini = MapVars(vec![("MIXDOG_TOKEN_CALIBRATION_GEMINI", "1.5")]);
+    let gemini = MapVars(vec![("COY_TOKEN_CALIBRATION_GEMINI", "1.5")]);
     assert_eq!(budget_with(&gemini, "gemini"), Some(10_000.0));
     assert_eq!(budget_with(&gemini, "google"), Some(10_000.0), "google reads the gemini variable");
     assert_eq!(budget_with(&gemini, "anthropic"), Some(10_714.0));
-    let default = MapVars(vec![("MIXDOG_TOKEN_CALIBRATION_DEFAULT", "1.25")]);
+    let default = MapVars(vec![("COY_TOKEN_CALIBRATION_DEFAULT", "1.25")]);
     assert_eq!(budget_with(&default, "openai"), Some(12_000.0));
     assert_eq!(budget_with(&default, "anthropic"), Some(10_714.0), "the default variable is for the other providers");
 }
@@ -772,7 +772,7 @@ fn the_calibration_variable_scales_what_the_gauge_estimates_too() {
     let messages = small_conversation();
     let session = header(json!({ "id": "s1", "provider": "anthropic", "model": "m", "contextWindow": 200_000 }));
     let est = meter.messages(&messages);
-    let two = MapVars(vec![("MIXDOG_TOKEN_CALIBRATION_ANTHROPIC", "2")]);
+    let two = MapVars(vec![("COY_TOKEN_CALIBRATION_ANTHROPIC", "2")]);
     let shown = context_status(&status_in(&two, &session, &messages, true, &[], &meter, &signer));
     assert_eq!(shown["usedTokens"], est * 2);
 }
@@ -789,7 +789,7 @@ fn checks_under(auto_header: Option<bool>, agent_mode: bool, vars: &MapVars) -> 
 
 #[test]
 fn automatic_compaction_runs_only_when_neither_the_header_nor_the_switch_variable_turns_it_off() {
-    let switch = |value| MapVars(vec![("MIXDOG_AGENT_COMPACT_AUTO", value)]);
+    let switch = |value| MapVars(vec![("COY_AGENT_COMPACT_AUTO", value)]);
     // The header's own setting, with the variable absent.
     assert!(checks_under(None, false, &MapVars(Vec::new())));
     assert!(checks_under(Some(true), false, &MapVars(Vec::new())));
@@ -808,7 +808,7 @@ fn automatic_compaction_runs_only_when_neither_the_header_nor_the_switch_variabl
 
 #[test]
 fn an_agent_mode_thread_ignores_the_headers_off_but_not_the_switch_variable() {
-    let switch = |value| MapVars(vec![("MIXDOG_AGENT_COMPACT_AUTO", value)]);
+    let switch = |value| MapVars(vec![("COY_AGENT_COMPACT_AUTO", value)]);
     assert!(checks_under(Some(false), true, &MapVars(Vec::new())));
     assert!(checks_under(Some(false), true, &switch("1")));
     assert!(!checks_under(Some(false), true, &switch("0")));

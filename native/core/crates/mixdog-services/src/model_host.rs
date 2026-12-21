@@ -10,7 +10,7 @@ use mixdog_exthost::Containment;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio_util::sync::CancellationToken;
 
-const PARENT_ENV: &str = "MIXDOG_MODEL_HOST_PARENT";
+const PARENT_ENV: &str = "COY_MODEL_HOST_PARENT";
 
 /// The host's end of "the host ends when the core ends". Windows and Linux enforce it from the
 /// core's side when the host is started (a kill-on-close job object; the parent-death signal); macOS

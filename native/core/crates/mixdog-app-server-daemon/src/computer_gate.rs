@@ -10,7 +10,7 @@ use mixdog_core_config::config::DesktopSettings;
 pub trait HostPresence: Send + Sync {
     /// A connection holds the host claim with `capabilities.host.computer`.
     fn computer_claimed(&self) -> bool;
-    /// The core is TUI-hosted and the helper binary resolves (`MIXDOG_COMPUTER_BIN`, bundled, local build).
+    /// The core is TUI-hosted and the helper binary resolves (`COY_COMPUTER_BIN`, bundled, local build).
     fn tui_helper_resolvable(&self) -> bool;
 }
 

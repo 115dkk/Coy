@@ -119,7 +119,7 @@ pub fn native_web_search_tool(args: &Value, tool_type: &str, family: &str) -> Va
 }
 
 /// `nativeWebSearchToolTypes`: the environment's tool type
-/// (`MIXDOG_NATIVE_WEB_SEARCH_TOOL_TYPE`), else the route's, else the family's.
+/// (`COY_NATIVE_WEB_SEARCH_TOOL_TYPE`), else the route's, else the family's.
 pub fn native_web_search_tool_types(route: &Value, family: &str, env_tool_type: Option<&str>) -> Vec<String> {
     let from_env = env_tool_type.map(|v| mixdog_js::js_trim(v).to_owned()).unwrap_or_default();
     if !from_env.is_empty() {

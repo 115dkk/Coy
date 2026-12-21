@@ -899,7 +899,7 @@ fn folder_accepts_a_file_with(dir: &std::path::Path, cancel: &CancellationToken,
     while !cancel.is_cancelled() {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_nanos());
         let count = PROBES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = dir.join(format!(".mixdog-doctor-write-probe-{}-{count}-{nanos:x}", std::process::id()));
+        let path = dir.join(format!(".coy-doctor-write-probe-{}-{count}-{nanos:x}", std::process::id()));
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => {
                 drop(file);
@@ -918,7 +918,7 @@ fn data_folder(dir: &std::path::Path, cancel: &CancellationToken) -> Option<Verd
     match std::fs::metadata(dir) {
         Ok(meta) if meta.is_dir() && folder_accepts_a_file(dir, cancel) => verdict(Level::Ok, [phrase_with("writable · {{path}}", [shown])]),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            with_hint(Level::Fail, [phrase_with("not found · {{path}}", [shown])], phrase("create the folder or point MIXDOG_DATA_DIR at an existing one"))
+            with_hint(Level::Fail, [phrase_with("not found · {{path}}", [shown])], phrase("create the folder or point COY_DATA_DIR at an existing one"))
         }
         _ => with_hint(Level::Fail, [phrase_with("not writable · {{path}}", [shown])], phrase("check the folder permissions")),
     }

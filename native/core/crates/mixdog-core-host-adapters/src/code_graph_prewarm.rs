@@ -15,9 +15,9 @@ use tokio::task::JoinHandle;
 /// What the timer reads of the runtime and the one thing it starts.
 #[async_trait]
 pub trait PrewarmWorld: Send + Sync {
-    /// `codeGraphPrewarmEnabled` (`MIXDOG_DISABLE_CODE_GRAPH_PREWARM` unset).
+    /// `codeGraphPrewarmEnabled` (`COY_DISABLE_CODE_GRAPH_PREWARM` unset).
     fn enabled(&self) -> bool;
-    /// `codeGraphPrewarmDelayMs` (`MIXDOG_CODE_GRAPH_PREWARM_DELAY_MS`, 250 by default).
+    /// `codeGraphPrewarmDelayMs` (`COY_CODE_GRAPH_PREWARM_DELAY_MS`, 250 by default).
     fn delay(&self) -> Duration;
     fn close_requested(&self) -> bool;
     /// `busyReason()`: `turn-active` while a turn runs, `session-create` while one is being created.

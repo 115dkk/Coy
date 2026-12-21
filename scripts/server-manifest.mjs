@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 
 export const SERVER_MANIFEST_FILE = 'servers.json';
 
-/** Server platforms a desktop ships `mixdogd` for (LR §8.1) and the Rust
+/** Server platforms a desktop ships `coyd` for (LR §8.1) and the Rust
  *  target each is built for: Linux x64/arm64 on glibc, macOS x64/arm64. */
 export const SERVER_PLATFORM_TARGETS = Object.freeze({
   'linux-x64': 'x86_64-unknown-linux-gnu',
@@ -16,7 +16,7 @@ export const SERVER_PLATFORM_TARGETS = Object.freeze({
   'darwin-arm64': 'aarch64-apple-darwin',
 });
 
-/** Every platform `mixdogd` is built for (the servers above plus Windows,
+/** Every platform `coyd` is built for (the servers above plus Windows,
  *  where only a desktop or a terminal runs it) and the Rust target of each. */
 export const CORE_PLATFORM_TARGETS = Object.freeze({
   'win32-x64': 'x86_64-pc-windows-msvc',
@@ -58,7 +58,7 @@ export function serverManifestProblems(manifest, { version } = {}) {
     const target = SERVER_PLATFORM_TARGETS[key];
     if (!target) continue;
     if (entry?.target !== target) problems.push(`${key}: the target is ${entry?.target}, not ${target}`);
-    if (!SHA256.test(entry?.sha256 ?? '') || !positive(entry?.size)) problems.push(`${key}: the mixdogd sha256 or size is missing`);
+    if (!SHA256.test(entry?.sha256 ?? '') || !positive(entry?.size)) problems.push(`${key}: the coyd sha256 or size is missing`);
     const bundle = entry?.bundle;
     if (bundle?.asset !== serverBundleAsset(key))
       problems.push(`${key}: the bundle asset is ${bundle?.asset}, not ${serverBundleAsset(key)}`);

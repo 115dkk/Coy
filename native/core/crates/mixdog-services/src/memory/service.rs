@@ -289,7 +289,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+    #[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
     async fn the_memory_tool_names_an_unknown_action_and_asks_for_the_attachment_of_the_cycle_pieces() {
         use crate::memory::ingest::embed_flush::RawEmbedFlush;
         use crate::memory::pg::db::Schema;

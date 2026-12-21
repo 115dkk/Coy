@@ -16,7 +16,7 @@ pub struct SessionRoute {
     /// `sessionRef.contextWindow`, when the session holds one.
     pub context_window: Option<u64>,
     /// `resolveHandoffSummaryModel(sessionRef)`: the model an operator configured for the summary
-    /// (`compaction.summaryModel`, else `MIXDOG_AGENT_COMPACT_SUMMARY_MODEL`). The session step
+    /// (`compaction.summaryModel`, else `COY_AGENT_COMPACT_SUMMARY_MODEL`). The session step
     /// runs on it, on the conversation's own provider; `None` is the conversation's own model.
     pub summary_model: Option<String>,
     /// The account the session's route is pinned to; its own provider's steps send through it.

@@ -248,7 +248,7 @@ pub fn emit(origin: Origin, channel: Channel, line: &str) {
     }
 }
 
-/// `process.env.MIXDOG_DEBUG_SESSION_LOG` is set (non-empty): the session manager's informational stderr lines are written.
+/// `process.env.COY_DEBUG_SESSION_LOG` is set (non-empty): the session manager's informational stderr lines are written.
 pub fn debug_session_log() -> bool {
-    std::env::var_os("MIXDOG_DEBUG_SESSION_LOG").is_some_and(|value| !value.is_empty())
+    std::env::var_os("COY_DEBUG_SESSION_LOG").is_some_and(|value| !value.is_empty())
 }

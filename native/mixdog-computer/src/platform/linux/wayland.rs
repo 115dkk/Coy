@@ -21,7 +21,7 @@ pub struct WaylandDesktop {
 /// The desktop area from the compositor, or the one the desktop app reports.
 fn desktop_bounds(compositor: Compositor) -> Option<(i32, i32, i32, i32)> {
     compositor.desktop_bounds().or_else(|| {
-        let text = std::env::var("MIXDOG_COMPUTER_DESKTOP_BOUNDS").ok()?;
+        let text = std::env::var("COY_COMPUTER_DESKTOP_BOUNDS").ok()?;
         let parts: Vec<i32> = text.split(',').filter_map(|part| part.trim().parse().ok()).collect();
         (parts.len() == 4 && parts[2] > 0 && parts[3] > 0).then(|| (parts[0], parts[1], parts[2], parts[3]))
     })

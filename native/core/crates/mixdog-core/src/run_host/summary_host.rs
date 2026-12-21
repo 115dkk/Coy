@@ -222,13 +222,13 @@ pub(crate) fn trimmed(value: Option<&Value>) -> String {
 }
 
 /// `resolveHandoffSummaryModel(sessionRef)` (`loop/compact-policy.mjs`): the session's own
-/// `compaction.summaryModel`, else `MIXDOG_AGENT_COMPACT_SUMMARY_MODEL`, each trimmed. There is no
+/// `compaction.summaryModel`, else `COY_AGENT_COMPACT_SUMMARY_MODEL`, each trimmed. There is no
 /// automatic downshift: without either the summary runs on the session's own model.
 pub(crate) fn handoff_summary_model(header: &Header, env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
     let configured = trimmed(header.get("compaction").filter(|compaction| compaction.is_object()).and_then(|compaction| compaction.get("summaryModel")));
     Some(configured)
         .filter(|model| !model.is_empty())
-        .or_else(|| env("MIXDOG_AGENT_COMPACT_SUMMARY_MODEL").map(|model| mixdog_js::js_trim(&model).to_owned()).filter(|model| !model.is_empty()))
+        .or_else(|| env("COY_AGENT_COMPACT_SUMMARY_MODEL").map(|model| mixdog_js::js_trim(&model).to_owned()).filter(|model| !model.is_empty()))
 }
 
 /// The protocol's word for why an agent stopped, as a provider's stop.
@@ -438,14 +438,14 @@ mod tests {
     }
 
     /// `resolveHandoffSummaryModel` (`loop/compact-policy.mjs:951-957`):
-    /// `String(cfg.summaryModel || '').trim() || String(process.env.MIXDOG_AGENT_COMPACT_SUMMARY_MODEL || '').trim()`, else null.
+    /// `String(cfg.summaryModel || '').trim() || String(process.env.COY_AGENT_COMPACT_SUMMARY_MODEL || '').trim()`, else null.
     #[test]
     fn the_summary_model_is_the_sessions_configured_one_then_the_environments() {
         let header = |compaction: Value| -> Header {
             json!({ "provider": "p", "model": "m", "compaction": compaction }).as_object().cloned().unwrap().into_iter().collect()
         };
         let none = |_: &str| None;
-        let env = |name: &str| (name == "MIXDOG_AGENT_COMPACT_SUMMARY_MODEL").then(|| "  env-model ".to_owned());
+        let env = |name: &str| (name == "COY_AGENT_COMPACT_SUMMARY_MODEL").then(|| "  env-model ".to_owned());
         assert_eq!(handoff_summary_model(&header(json!({ "summaryModel": " haiku " })), &none).as_deref(), Some("haiku"));
         assert_eq!(handoff_summary_model(&header(json!({ "summaryModel": " haiku " })), &env).as_deref(), Some("haiku"), "the session's own wins");
         for unset in [json!({}), json!({ "summaryModel": null }), json!({ "summaryModel": "   " }), json!({ "summaryModel": false }), json!("x"), json!(null)] {

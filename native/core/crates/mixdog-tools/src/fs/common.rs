@@ -26,24 +26,24 @@ use mixdog_rt::LaneToken;
 
 pub(crate) use super::path_admit::Access;
 
-/// Model-facing byte cap of one tool result (`TOOL_OUTPUT_MAX_BYTES`, `MIXDOG_TOOL_OUTPUT_MAX_BYTES`).
+/// Model-facing byte cap of one tool result (`TOOL_OUTPUT_MAX_BYTES`, `COY_TOOL_OUTPUT_MAX_BYTES`).
 pub(crate) fn output_max_bytes() -> usize {
     static MAX: std::sync::LazyLock<usize> =
-        std::sync::LazyLock::new(|| crate::env_int::positive_env_int(std::env::var("MIXDOG_TOOL_OUTPUT_MAX_BYTES").ok().as_deref(), 50 * 1024));
+        std::sync::LazyLock::new(|| crate::env_int::positive_env_int(std::env::var("COY_TOOL_OUTPUT_MAX_BYTES").ok().as_deref(), 50 * 1024));
     *MAX
 }
 
-/// Model-facing byte cap of locator tools: find, glob, list (`LOCATOR_OUTPUT_MAX_BYTES`, `MIXDOG_LOCATOR_OUTPUT_MAX_BYTES`).
+/// Model-facing byte cap of locator tools: find, glob, list (`LOCATOR_OUTPUT_MAX_BYTES`, `COY_LOCATOR_OUTPUT_MAX_BYTES`).
 pub(crate) fn locator_max_bytes() -> usize {
     static MAX: std::sync::LazyLock<usize> =
-        std::sync::LazyLock::new(|| crate::env_int::positive_env_int(std::env::var("MIXDOG_LOCATOR_OUTPUT_MAX_BYTES").ok().as_deref(), 20 * 1024));
+        std::sync::LazyLock::new(|| crate::env_int::positive_env_int(std::env::var("COY_LOCATOR_OUTPUT_MAX_BYTES").ok().as_deref(), 20 * 1024));
     *MAX
 }
 
-/// Model-facing byte cap of grep (`GREP_OUTPUT_MAX_BYTES`, `MIXDOG_GREP_OUTPUT_MAX_BYTES`).
+/// Model-facing byte cap of grep (`GREP_OUTPUT_MAX_BYTES`, `COY_GREP_OUTPUT_MAX_BYTES`).
 pub(crate) fn grep_max_bytes() -> usize {
     static MAX: std::sync::LazyLock<usize> =
-        std::sync::LazyLock::new(|| crate::env_int::positive_env_int(std::env::var("MIXDOG_GREP_OUTPUT_MAX_BYTES").ok().as_deref(), 48 * 1024));
+        std::sync::LazyLock::new(|| crate::env_int::positive_env_int(std::env::var("COY_GREP_OUTPUT_MAX_BYTES").ok().as_deref(), 48 * 1024));
     *MAX
 }
 

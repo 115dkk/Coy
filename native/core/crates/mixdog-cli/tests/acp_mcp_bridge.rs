@@ -1,4 +1,4 @@
-//! `mixdogd acp-mcp-bridge`: the program an ACP agent that takes no HTTP MCP server starts as its session's tool server.
+//! `coyd acp-mcp-bridge`: the program an ACP agent that takes no HTTP MCP server starts as its session's tool server.
 #![allow(clippy::disallowed_methods, reason = "the test runs the binary and is the listener it talks to")]
 
 use std::io::BufRead;
@@ -46,7 +46,7 @@ fn the_bridge_subcommand_passes_a_message_to_the_sessions_listener_and_writes_ba
             .expect("the answer");
     });
 
-    let mut bridge = Command::new(mixdog_testkit::bin_exe!("mixdogd"))
+    let mut bridge = Command::new(mixdog_testkit::bin_exe!("coyd"))
         .arg(SUBCOMMAND)
         .env(PORT_ENV, port.to_string())
         .env(TOKEN_ENV, "the-session-token")

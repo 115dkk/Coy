@@ -173,7 +173,7 @@ impl EventSource<ProcessEvent> for Replay {
 type ExtractGate = (String, Arc<Notify>, Arc<Notify>, CancellationToken);
 
 /// Fake `ProcessManager` that handles archive extraction (writes extracted files from `archive_files`
-/// keyed by archive filename into `$MIXDOG_LOCAL_DESTINATION`), `nvidia-smi` hardware probes,
+/// keyed by archive filename into `$COY_LOCAL_DESTINATION`), `nvidia-smi` hardware probes,
 /// and `--version` smoke checks.
 struct FakeProcesses {
     /// archive filename -> list of `(relative_path, content)` written on extract
@@ -235,8 +235,8 @@ impl ProcessManager for FakeProcesses {
             if let Some(err) = self.extract_error.lock().unwrap().clone() {
                 (1, OutputStream::Stderr, err)
             } else {
-                let archive = env("MIXDOG_LOCAL_ARCHIVE").expect("archive env");
-                let dest = env("MIXDOG_LOCAL_DESTINATION").expect("dest env");
+                let archive = env("COY_LOCAL_ARCHIVE").expect("archive env");
+                let dest = env("COY_LOCAL_DESTINATION").expect("dest env");
                 let name = Path::new(&archive).file_name().unwrap().to_string_lossy().into_owned();
                 matched_gate = {
                     let mut gate = self.extract_gate.lock().unwrap();
@@ -535,7 +535,7 @@ fn seed_runtime_at(dir: &Path, version: &str) {
         "executable": "llama-server.exe",
         "executableSha256": sha256_hex(bytes.as_bytes()),
     });
-    fs::write(rt_dir.join(".mixdog-runtime-verification.json"), receipt.to_string()).unwrap();
+    fs::write(rt_dir.join(".coy-runtime-verification.json"), receipt.to_string()).unwrap();
 }
 
 fn runtime_version_dirs(provider: &LocalProvider) -> Vec<String> {
@@ -2437,7 +2437,7 @@ async fn receipt_verification_allows_legacy_refuses_tampered_and_install_repairs
     assert_eq!(status["runtime"]["update"]["lastError"]["operation"], "revert");
 
     // 2. Legacy v1.4.x runtime without a receipt -> revert and launch both succeed.
-    fs::remove_file(rt_root.join("b10621").join(".mixdog-runtime-verification.json")).unwrap();
+    fs::remove_file(rt_root.join("b10621").join(".coy-runtime-verification.json")).unwrap();
     let reverted = provider.revert_runtime().await.unwrap();
     assert_eq!(reverted["activeVersion"], "b10621");
     let launched = provider.ensure_server("test-model", None).await.unwrap();
@@ -2446,7 +2446,7 @@ async fn receipt_verification_allows_legacy_refuses_tampered_and_install_repairs
 
     // 3. Per-process check: a second ensure_server call while the server is already running reuses
     //    the running process without re-verifying/re-hashing on every model request.
-    fs::write(rt_root.join("b10621").join(".mixdog-runtime-verification.json"), r#"{"executableSha256":"0000000000000000000000000000000000000000000000000000000000000000","version":"b10621","executable":"llama-server.exe","platform":"win32-x64-nvidia"}"#).unwrap();
+    fs::write(rt_root.join("b10621").join(".coy-runtime-verification.json"), r#"{"executableSha256":"0000000000000000000000000000000000000000000000000000000000000000","version":"b10621","executable":"llama-server.exe","platform":"win32-x64-nvidia"}"#).unwrap();
     let reused = provider.ensure_server("test-model", None).await.unwrap();
     assert_eq!(reused["baseURL"], launched["baseURL"]);
 

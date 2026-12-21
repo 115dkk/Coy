@@ -86,7 +86,7 @@ fn env_on(turn_review: Option<Arc<dyn mixdog_core_api::turn_review::TurnReviewAp
         backup_clock,
     )
     .unwrap();
-    // Registered as a row: `project/create` also leaves `.mixdog/project.id` in the folder, which
+    // Registered as a row: `project/create` also leaves `.coy/project.id` in the folder, which
     // the recorded folder listings of this project do not have.
     let row = mixdog_store::state::ProjectRow {
         path: root.to_string_lossy().into_owned(),
@@ -1544,7 +1544,7 @@ fn futures_block<F: std::future::Future>(f: F) -> F::Output {
     tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(f))
 }
 
-/// `project/create` leaves `<project>/.mixdog/project.id` holding the folder's name and a newline (memory classification reads only
+/// `project/create` leaves `<project>/.coy/project.id` holding the folder's name and a newline (memory classification reads only
 /// that), a path given with a trailing separator or a `..` spelling is the same project, and `project/touch` leaves the marker for a
 /// project that was registered without one.
 #[tokio::test(flavor = "multi_thread")]
@@ -1566,7 +1566,7 @@ async fn project_create_and_touch_leave_the_project_id_marker() {
                 call(&env, "project/touch", json!({ "path": path })).await.unwrap();
             }
         }
-        let marker = std::fs::read_to_string(root.join(sub).join(".mixdog").join("project.id")).unwrap_or_default();
+        let marker = std::fs::read_to_string(root.join(sub).join(".coy").join("project.id")).unwrap_or_default();
         assert_eq!(marker, format!("{}\n", sub.rsplit('/').next().unwrap()), "{phase}: marker of {sub}");
     }
 }

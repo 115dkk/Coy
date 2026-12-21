@@ -3225,7 +3225,7 @@
    }
   ],
   "env": {
-   "MIXDOG_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "0"
+   "COY_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "0"
   }
  },
  {
@@ -3246,7 +3246,7 @@
    }
   ],
   "env": {
-   "MIXDOG_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "0"
+   "COY_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "0"
   }
  },
  {
@@ -3267,7 +3267,7 @@
    }
   ],
   "env": {
-   "MIXDOG_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "1"
+   "COY_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "1"
   }
  },
  {
@@ -3288,7 +3288,7 @@
    }
   ],
   "env": {
-   "MIXDOG_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "1"
+   "COY_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "1"
   }
  },
  {
@@ -3309,7 +3309,7 @@
    }
   ],
   "env": {
-   "MIXDOG_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "3"
+   "COY_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "3"
   }
  },
  {
@@ -3330,7 +3330,7 @@
    }
   ],
   "env": {
-   "MIXDOG_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "3"
+   "COY_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "3"
   }
  },
  {
@@ -3351,7 +3351,7 @@
    }
   ],
   "env": {
-   "MIXDOG_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "abc"
+   "COY_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "abc"
   }
  },
  {
@@ -3372,7 +3372,7 @@
    }
   ],
   "env": {
-   "MIXDOG_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "abc"
+   "COY_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "abc"
   }
  },
  {
@@ -3391,7 +3391,7 @@
    }
   ],
   "env": {
-   "MIXDOG_TUI_EXPANDED_MAX_ROWS": "2"
+   "COY_TUI_EXPANDED_MAX_ROWS": "2"
   }
  },
  {
@@ -3410,8 +3410,8 @@
    }
   ],
   "env": {
-   "MIXDOG_TUI_EXPANDED_MAX_ROWS": "2",
-   "MIXDOG_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "0"
+   "COY_TUI_EXPANDED_MAX_ROWS": "2",
+   "COY_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": "0"
   }
  },
  {

@@ -1,5 +1,5 @@
-//! The process Microsoft Office automation runs in: `mixdogd office-com-host` (one request, one answer) and
-//! `mixdogd office-com-host --session` (one request per line until stdin ends). It speaks the line protocol of the
+//! The process Microsoft Office automation runs in: `coyd office-com-host` (one request, one answer) and
+//! `coyd office-com-host --session` (one request per line until stdin ends). It speaks the line protocol of the
 //! PowerShell hosts it replaces and carries the guarantee they gave: whatever a request answers, the cleanup of the
 //! document and the application the host owns runs before the process ends. A panic is the exception: it aborts the
 //! host before any answer or cleanup, and the transport sweeps what the host's [`ledger`] names (`crate::sweep`).
@@ -72,20 +72,20 @@ pub fn run_with(args: &[OsString], parts: Handlers) -> i32 {
     let (executors, tokens) = match mixdog_rt::exec::boot(RtConfig::for_cores(1)) {
         Ok(booted) => booted,
         Err(error) => {
-            eprintln!("mixdogd office-com-host: starting the executors: {error}");
+            eprintln!("coyd office-com-host: starting the executors: {error}");
             return 1;
         }
     };
     let (sender, inbox) = match apartment::channel() {
         Ok(channel) => channel,
         Err(error) => {
-            eprintln!("mixdogd office-com-host: {error}");
+            eprintln!("coyd office-com-host: {error}");
             return 1;
         }
     };
     let reader = std::thread::Builder::new().name("office-com-host-stdin".to_owned()).spawn(move || apartment::pump(session, std::io::stdin(), &sender));
     if let Err(error) = reader {
-        eprintln!("mixdogd office-com-host: starting the stdin reader: {error}");
+        eprintln!("coyd office-com-host: starting the stdin reader: {error}");
         return 1;
     }
     let job = tokens.maintenance_io.submit(&CancellationToken::new(), move |lane| host(lane, session, data_dir.as_deref(), parts, &inbox));
@@ -93,12 +93,12 @@ pub fn run_with(args: &[OsString], parts: Handlers) -> i32 {
         Ok(handle) => match executors.handle(TaskClass::Work).block_on(handle) {
             Ok(code) => code,
             Err(error) => {
-                eprintln!("mixdogd office-com-host: the host thread ended without an exit code: {error}");
+                eprintln!("coyd office-com-host: the host thread ended without an exit code: {error}");
                 1
             }
         },
         Err(full) => {
-            eprintln!("mixdogd office-com-host: {full}");
+            eprintln!("coyd office-com-host: {full}");
             1
         }
     }

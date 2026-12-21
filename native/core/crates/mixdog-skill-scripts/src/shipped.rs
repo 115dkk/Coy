@@ -190,7 +190,7 @@ pub fn shipped_script<P: ReadProof>(proof: &P, path: &Path, skills_root: &Path) 
 }
 /// Runs a native shipped script with its command-line arguments. `today` is the date `inventory` reports. The office
 /// scripts run against this process's office engine ([`crate::source_extract::install_office_engine`]), its working
-/// folder and the `mixdogd` that `MIXDOGD_BIN` names (or the one on the search path).
+/// folder and the `coyd` that `COY_DAEMON_BIN` names (or the one on the search path).
 pub fn run_native<P: WriteProof>(proof: &P, native: Native, args: &[String], today: &str) -> Outcome {
     match native {
         Native::ValidateSkill => crate::validate_skill::run_validate_skill(proof, args),

@@ -1355,7 +1355,7 @@
       "type": "object"
     },
     "BrowserEngineTestRunParams": {
-      "description": "`test/browserEngine/run`: one tool call run through the engine. Registered only when mixdogd starts with MIXDOGD_TEST_HOOKS=1.",
+      "description": "`test/browserEngine/run`: one tool call run through the engine. Registered only when coyd starts with MIXDOGD_TEST_HOOKS=1.",
       "properties": {
         "args": true,
         "threadId": {
@@ -5299,7 +5299,7 @@
       "type": "object"
     },
     "HostClaimResources": {
-      "description": "Where the desktop keeps what the core launches: `host/claim` `resources`. The core reads them after the environment variables `MIXDOG_SERVER_CORES_DIR` and `MIXDOG_ASKPASS_HELPER`.",
+      "description": "Where the desktop keeps what the core launches: `host/claim` `resources`. The core reads them after the environment variables `COY_SERVER_CORES_DIR` and `COY_ASKPASS_HELPER`.",
       "properties": {
         "askpassHelper": {
           "description": "The `mixdog-askpass` binary ssh runs as `SSH_ASKPASS`.",
@@ -11981,7 +11981,7 @@
       "type": "string"
     },
     "SshOpenEphemeralParams": {
-      "description": "`connections/ssh/openEphemeral`: a dev window for `MIXDOG_SSH_TARGET`, not remembered.",
+      "description": "`connections/ssh/openEphemeral`: a dev window for `COY_SSH_TARGET`, not remembered.",
       "properties": {
         "name": {
           "type": "string"
@@ -13603,7 +13603,7 @@
           ]
         },
         "memory": {
-          "description": "The memory feature switch for this session (`MIXDOG_FEATURE_MEMORY`).",
+          "description": "The memory feature switch for this session (`COY_FEATURE_MEMORY`).",
           "type": [
             "boolean",
             "null"
@@ -13632,7 +13632,7 @@
           "description": "Node default `interactive`."
         },
         "webSearch": {
-          "description": "The web-search feature switch for this session (`MIXDOG_FEATURE_WEB_SEARCH`).",
+          "description": "The web-search feature switch for this session (`COY_FEATURE_WEB_SEARCH`).",
           "type": [
             "boolean",
             "null"
@@ -27908,7 +27908,7 @@
       "type": "object"
     },
     {
-      "description": "Open a server window for `MIXDOG_SSH_TARGET` that is not remembered; the desktop host's own call. Caller: H.",
+      "description": "Open a server window for `COY_SSH_TARGET` that is not remembered; the desktop host's own call. Caller: H.",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"

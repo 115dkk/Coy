@@ -170,7 +170,7 @@ export async function runReview({ input, output, provider, model, effort = 'high
       cwd: directory,
       webSearch: false,
       usageLogPath: `${target}.usage.json`,
-      // Node's read-only runtime (its runtimeFactory with toolMode 'readonly') is `mixdogd exec --tool-mode readonly`.
+      // Node's read-only runtime (its runtimeFactory with toolMode 'readonly') is `coyd exec --tool-mode readonly`.
       toolMode: 'readonly',
       write: (chunk) => {
         raw += chunk;

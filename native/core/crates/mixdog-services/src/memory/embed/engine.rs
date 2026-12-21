@@ -200,7 +200,7 @@ impl Embedder {
             .filter(|n| *n > 0)
             .unwrap_or(512) as usize;
         // The worker's loadExtractor: DirectML is asked for by name and a failure to register it fails the load.
-        let gpu = config::prefers_gpu(&model_id, std::env::var("MIXDOG_MEMORY_EMBED_DEVICE").ok().as_deref(), cfg!(windows));
+        let gpu = config::prefers_gpu(&model_id, std::env::var("COY_MEMORY_EMBED_DEVICE").ok().as_deref(), cfg!(windows));
         let count = config.sessions.max(1);
         let library = config.ort_library.clone();
         let (tokenizer, sessions) = run_on_lane(config.lane, move || open_sessions(&tokenizer_path, max_length, &library, &graph, count, gpu))

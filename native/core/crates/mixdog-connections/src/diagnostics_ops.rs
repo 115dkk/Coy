@@ -22,7 +22,7 @@ use crate::restore::attempt_context;
 const SSH_VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const SSH_CONFIG_TIMEOUT: Duration = Duration::from_secs(8);
 const DAEMON_LOG_TIMEOUT: Duration = Duration::from_secs(20);
-const DAEMON_LOG_COMMAND: &str = "tail -n 200 \"$HOME/.mixdog-remote/daemon.log\" 2>&1 || true";
+const DAEMON_LOG_COMMAND: &str = "tail -n 200 \"$HOME/.coy-remote/daemon.log\" 2>&1 || true";
 const EMPTY_LOG: &str = "(daemon.log is empty or does not exist yet)";
 const UNRESOLVED: &str = "(ssh could not resolve this address)";
 

@@ -28,7 +28,7 @@ async fn settings(dir: &tempfile::TempDir, agent: &Value, shell_env: Option<Stri
     std::fs::write(&path, serde_json::to_vec(&json!({ "agent": agent, "desktop": { "zoom": 1 } })).unwrap()).unwrap();
     let (config, _) = Config::open(path, Arc::new(MockStatePublisher::default()), lanes).await.unwrap();
     let effects = Arc::new(Recorded::default());
-    let env: SettingsEnv = Arc::new(move |name| if name == "MIXDOG_SHELL" { shell_env.clone() } else { None });
+    let env: SettingsEnv = Arc::new(move |name| if name == "COY_SHELL" { shell_env.clone() } else { None });
     (Settings::new(config, effects.clone(), env), effects)
 }
 

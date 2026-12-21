@@ -209,7 +209,7 @@ impl AskpassEnv for Live {
 }
 
 fn live(control_dir: Option<&str>, closed: bool) -> AttemptContext {
-    let vars = vec![("SSH_ASKPASS".to_owned(), "H:askpass.sh".to_owned()), ("MIXDOG_ASKPASS_TOKEN".to_owned(), "t".to_owned())];
+    let vars = vec![("SSH_ASKPASS".to_owned(), "H:askpass.sh".to_owned()), ("COY_ASKPASS_TOKEN".to_owned(), "t".to_owned())];
     AttemptContext { askpass: Some(Arc::new(Live { vars, control_dir: control_dir.map(PathBuf::from), closed })), ..Default::default() }
 }
 

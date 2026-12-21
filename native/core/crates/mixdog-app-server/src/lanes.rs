@@ -2,7 +2,7 @@
 //! `src/standalone/session-transport/call-lanes.mjs` (three lanes) over `src/runtime/shared/fair-call-scheduler.mjs` and its
 //! `fair-call-scheduler/owner-groups.mjs` (one queue per owner, shares by owner count, smooth round-robin between owners).
 //!
-//! There is no active-call cap (Node's default; the `MIXDOG_SESSION_*` limits are not read). A call starts at once when its lane
+//! There is no active-call cap (Node's default; the `COY_SESSION_*` limits are not read). A call starts at once when its lane
 //! does not yield; the normal and interactive lanes yield, so their calls queue and start one per event-loop turn
 //! ([`CallLanes::check_phase`], Node's `setImmediate` check phase). Past a lane's queue a call is refused with Node's message.
 //! Nothing here waits or spawns: the owner of the lanes decides when a check phase runs.

@@ -22,8 +22,8 @@ const DEFAULT_ANTIGRAVITY_BACKOFF_MS: [i64; 4] = [1000, 1000, 2000, 4000];
 const DEFAULT_ANTIGRAVITY_ATTEMPTS: u32 = 4;
 
 /// What Node reads from the environment for the first-response budgets (`stall-policy.mjs` `STALL_TIMEOUT_S`,
-/// `MIXDOG_PROVIDER_FIRST_BYTE_TIMEOUT_MS`; `gemini-stream.mjs` `MIXDOG_GEMINI_FIRST_BYTE_TIMEOUT_MS`;
-/// `antigravity-retry-policy.mjs` `MIXDOG_ANTIGRAVITY_*`), read once, with Node's defaults and bounds.
+/// `COY_PROVIDER_FIRST_BYTE_TIMEOUT_MS`; `gemini-stream.mjs` `COY_GEMINI_FIRST_BYTE_TIMEOUT_MS`;
+/// `antigravity-retry-policy.mjs` `COY_ANTIGRAVITY_*`), read once, with Node's defaults and bounds.
 #[derive(Clone, PartialEq, Debug)]
 pub struct FirstByteSettings {
     /// `PROVIDER_MAX_BEFORE_WARN_MS`: warn threshold less one 15 s tick (285 s at the defaults); no first-byte window is
@@ -35,22 +35,22 @@ pub struct FirstByteSettings {
     /// an Antigravity model without a Gemini family keeps.
     pub gemini_ms: i64,
     /// The first-byte window of every Gemini route (the Gemini API, Antigravity Flash, Vertex AI): the long one,
-    /// `MIXDOG_GEMINI_FIRST_BYTE_TIMEOUT_MS`, else 300 s held to the ceiling (285 s at the defaults), the same as Antigravity
+    /// `COY_GEMINI_FIRST_BYTE_TIMEOUT_MS`, else 300 s held to the ceiling (285 s at the defaults), the same as Antigravity
     /// Pro's. A model that is slow to answer is waited for, not cut at the shared 60 s.
     pub gemini_long_ms: i64,
     /// `ANTIGRAVITY_FIRST_BYTE_TIMEOUT_MS`: the Pro-class window.
     pub antigravity_pro_ms: i64,
-    /// `MIXDOG_ANTIGRAVITY_RETRY_MAX_ATTEMPTS`: sends of the same-host ladder.
+    /// `COY_ANTIGRAVITY_RETRY_MAX_ATTEMPTS`: sends of the same-host ladder.
     pub antigravity_attempts: u32,
-    /// `MIXDOG_ANTIGRAVITY_RETRY_BACKOFF_MS`: index n is the wait before attempt n.
+    /// `COY_ANTIGRAVITY_RETRY_BACKOFF_MS`: index n is the wait before attempt n.
     pub antigravity_backoff_ms: Vec<i64>,
-    /// `MIXDOG_ANTIGRAVITY_FIRST_BYTE_RETRIES`.
+    /// `COY_ANTIGRAVITY_FIRST_BYTE_RETRIES`.
     pub antigravity_first_byte_retries: u32,
-    /// `PROVIDER_RETRY_JITTER_RATIO` (`MIXDOG_PROVIDER_RETRY_JITTER_RATIO`, default 0.2, at most 1): the backoff jitter of
+    /// `PROVIDER_RETRY_JITTER_RATIO` (`COY_PROVIDER_RETRY_JITTER_RATIO`, default 0.2, at most 1): the backoff jitter of
     /// every retry schedule that names no ratio of its own ([`Self::default_jitter`]).
     pub retry_jitter_ratio: f64,
     /// `PROVIDER_SEMANTIC_IDLE_TIMEOUT_MS`: the idle window of an OpenAI-compatible stream; `None` when
-    /// `MIXDOG_ENABLE_STREAM_WATCHDOG` turns the idle watchdog off.
+    /// `COY_ENABLE_STREAM_WATCHDOG` turns the idle watchdog off.
     pub semantic_idle_ms: Option<i64>,
     /// `PROVIDER_FIRST_OUTPUT_TIMEOUT_MS`: how long an OpenAI-compatible stream may wait for its first output, never shorter
     /// than [`Self::semantic_idle_ms`]; `None` with the watchdog off.
@@ -121,7 +121,7 @@ mod tests {
     use super::*;
 
     fn jitter_of(raw: Option<&str>) -> f64 {
-        retry_jitter_ratio(&|name| (name == "MIXDOG_PROVIDER_RETRY_JITTER_RATIO").then(|| raw.map(str::to_owned)).flatten())
+        retry_jitter_ratio(&|name| (name == "COY_PROVIDER_RETRY_JITTER_RATIO").then(|| raw.map(str::to_owned)).flatten())
     }
 
     #[test]
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn the_settings_carry_the_retry_jitter_ratio() {
-        let settings = FirstByteSettings::from_env(|name| (name == "MIXDOG_PROVIDER_RETRY_JITTER_RATIO").then(|| "0.6".to_owned()));
+        let settings = FirstByteSettings::from_env(|name| (name == "COY_PROVIDER_RETRY_JITTER_RATIO").then(|| "0.6".to_owned()));
         assert_eq!(settings.jitter(), Jitter::symmetric(0.6));
         assert_eq!(FirstByteSettings::from_env(|_| None).jitter(), Jitter::symmetric(0.2));
     }
@@ -165,10 +165,10 @@ impl FirstByteSettings {
 
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Self {
         let (_, max) = stall_windows_ms(&get);
-        let provider = resolve_timeout_ms(&get, &["MIXDOG_PROVIDER_FIRST_BYTE_TIMEOUT_MS"], 60_000.0, 30_000.0, max);
-        let gemini = resolve_timeout_ms(&get, &["MIXDOG_GEMINI_FIRST_BYTE_TIMEOUT_MS"], provider, 30_000.0, max);
-        let gemini_long = resolve_timeout_ms(&get, &["MIXDOG_GEMINI_FIRST_BYTE_TIMEOUT_MS"], 300_000.0, 30_000.0, max);
-        let pro = resolve_timeout_ms(&get, &["MIXDOG_ANTIGRAVITY_FIRST_BYTE_TIMEOUT_MS"], 300_000.0, 30_000.0, max);
+        let provider = resolve_timeout_ms(&get, &["COY_PROVIDER_FIRST_BYTE_TIMEOUT_MS"], 60_000.0, 30_000.0, max);
+        let gemini = resolve_timeout_ms(&get, &["COY_GEMINI_FIRST_BYTE_TIMEOUT_MS"], provider, 30_000.0, max);
+        let gemini_long = resolve_timeout_ms(&get, &["COY_GEMINI_FIRST_BYTE_TIMEOUT_MS"], 300_000.0, 30_000.0, max);
+        let pro = resolve_timeout_ms(&get, &["COY_ANTIGRAVITY_FIRST_BYTE_TIMEOUT_MS"], 300_000.0, 30_000.0, max);
         // `envInt`: unset, blank or not an integer is the fallback; otherwise clamped.
         let int = |name: &str, fallback: u32, min: u32, max: u32| {
             let Some(raw) = get(name).filter(|raw| !js_trim(raw).is_empty()) else { return fallback };
@@ -176,7 +176,7 @@ impl FirstByteSettings {
             if n.is_finite() && n.fract() == 0.0 { n.clamp(f64::from(min), f64::from(max)) as u32 } else { fallback }
         };
         // `envBackoffMs`: every comma-separated step a non-negative integer, else the default.
-        let backoff = get("MIXDOG_ANTIGRAVITY_RETRY_BACKOFF_MS")
+        let backoff = get("COY_ANTIGRAVITY_RETRY_BACKOFF_MS")
             .map(|raw| js_trim(&raw).to_owned())
             .filter(|raw| !raw.is_empty())
             .and_then(|raw| {
@@ -194,12 +194,12 @@ impl FirstByteSettings {
             gemini_ms: gemini as i64,
             gemini_long_ms: gemini_long as i64,
             antigravity_pro_ms: pro as i64,
-            antigravity_attempts: int("MIXDOG_ANTIGRAVITY_RETRY_MAX_ATTEMPTS", DEFAULT_ANTIGRAVITY_ATTEMPTS, 1, 6),
+            antigravity_attempts: int("COY_ANTIGRAVITY_RETRY_MAX_ATTEMPTS", DEFAULT_ANTIGRAVITY_ATTEMPTS, 1, 6),
             antigravity_backoff_ms: backoff,
-            antigravity_first_byte_retries: int("MIXDOG_ANTIGRAVITY_FIRST_BYTE_RETRIES", 1, 0, 5),
+            antigravity_first_byte_retries: int("COY_ANTIGRAVITY_FIRST_BYTE_RETRIES", 1, 0, 5),
             retry_jitter_ratio: retry_jitter_ratio(&get),
             semantic_idle_ms: crate::providers::google::cache::policy::semantic_idle_ms(&get).map(|ms| ms as i64),
-            generate_total_ms: resolve_timeout_ms(&get, &["MIXDOG_PROVIDER_GENERATE_TOTAL_TIMEOUT_MS"], max, provider, max) as i64,
+            generate_total_ms: resolve_timeout_ms(&get, &["COY_PROVIDER_GENERATE_TOTAL_TIMEOUT_MS"], max, provider, max) as i64,
             first_output_ms: crate::providers::google::cache::policy::semantic_idle_ms(&get)
                 .map(|idle| crate::providers::google::cache::policy::first_output_ms(&get, Some(idle)) as i64),
         }
@@ -234,7 +234,7 @@ impl FirstByteSettings {
 
     /// The first-byte policy of every Gemini route that has one (the Gemini API, an Antigravity Flash model): the one long
     /// window, and Antigravity Pro's retry count (`antigravity-retry-policy.mjs:76`, `:96-124`): the first attempt and
-    /// `MIXDOG_ANTIGRAVITY_FIRST_BYTE_RETRIES` (one) retry, headers and first-chunk timeouts counted together.
+    /// `COY_ANTIGRAVITY_FIRST_BYTE_RETRIES` (one) retry, headers and first-chunk timeouts counted together.
     pub fn gemini_policy(&self) -> FirstBytePolicy {
         let retries = Some(self.antigravity_first_byte_retries.min(self.antigravity_attempts - 1));
         FirstBytePolicy { timeout_ms: self.gemini_long_ms, max_ms: self.max_before_warn_ms, retries }

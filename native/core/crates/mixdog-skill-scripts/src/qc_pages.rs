@@ -50,7 +50,7 @@ const QC_MAX_ROUNDS: usize = 2;
 
 /// The features the model turn's child process runs with: the office tool alone.
 const CHILD_FEATURES: [(&str, &str); 4] =
-    [("MIXDOG_FEATURE_OFFICE", "1"), ("MIXDOG_FEATURE_GIT", "0"), ("MIXDOG_FEATURE_BROWSER", "0"), ("MIXDOG_FEATURE_COMPUTER", "0")];
+    [("COY_FEATURE_OFFICE", "1"), ("COY_FEATURE_GIT", "0"), ("COY_FEATURE_BROWSER", "0"), ("COY_FEATURE_COMPUTER", "0")];
 
 const USAGE: &str = "Usage: qc-pages.mjs deck.pptx --provider <provider> --model <model> --output qc-report.json [--pages 1-12] [--no-vision]";
 
@@ -730,7 +730,7 @@ mod tests {
         let calls = fixer.calls.lock().expect("calls");
         assert_eq!(calls[0].tool_mode, ToolMode::Full);
         assert_eq!(calls[0].effort.as_deref(), Some("medium"));
-        assert!(calls[0].env.contains(&("MIXDOG_FEATURE_OFFICE".to_owned(), "1".to_owned())));
+        assert!(calls[0].env.contains(&("COY_FEATURE_OFFICE".to_owned(), "1".to_owned())));
         assert!(calls[0].usage_log_path.as_deref().is_some_and(|log| log.ends_with("qc.json.page-1.usage.json")));
         let engine_calls = engine.calls.lock().expect("calls");
         let actions: Vec<&str> = engine_calls.iter().map(|call| call["action"].as_str().expect("action")).collect();

@@ -376,13 +376,13 @@ impl ListingLookup {
     }
 
     /// `sanitizeModelList(rows, { provider })`, read against the resident
-    /// models.dev table, the clock and `MIXDOG_MODEL_STALE_MONTHS`.
+    /// models.dev table, the clock and `COY_MODEL_STALE_MONTHS`.
     pub fn sanitize_listed(&self, provider: &str, rows: Vec<ModelRecord>) -> Vec<ModelRecord> {
         self.with(|_, models_dev| {
             let ctx = Context {
                 models_dev,
                 now_ms: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64),
-                stale_months: stale_months(std::env::var("MIXDOG_MODEL_STALE_MONTHS").ok().as_deref()),
+                stale_months: stale_months(std::env::var("COY_MODEL_STALE_MONTHS").ok().as_deref()),
             };
             sanitize_model_list(rows, provider, &ctx)
         })

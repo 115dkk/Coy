@@ -46,31 +46,31 @@ pub(super) struct EnvInputs {
     pub(super) ledger_path: Option<PathBuf>,
     /// The desktop can own a foreground lease for the helper (`computer_lease::owner_available`).
     pub(super) host_lock_offered: bool,
-    /// The `MIXDOG_ABORT_*` variables of an `--abort-cleanup` run (`computer_abort::env`); none for the resident helper.
+    /// The `COY_ABORT_*` variables of an `--abort-cleanup` run (`computer_abort::env`); none for the resident helper.
     pub(super) abort: Vec<(String, String)>,
 }
 
 /// The variables a helper run is started with.
 pub(super) fn helper_env(inputs: &EnvInputs) -> Vec<(String, String)> {
     let mut set = vec![
-        ("MIXDOG_COMPUTER_READ_ACTIONS".to_owned(), READ_ACTIONS.join(",")),
-        ("MIXDOG_COMPUTER_RETAIN_REF_ACTIONS".to_owned(), READ_ACTIONS.iter().chain(RETAIN_REF_ACTIONS.iter()).copied().collect::<Vec<_>>().join(",")),
-        ("MIXDOG_COMPUTER_SEQUENCE_SETTLE_MS".to_owned(), inputs.sequence_settle_ms.to_string()),
-        ("MIXDOG_COMPUTER_MAX_FOREGROUND_TEXT".to_owned(), inputs.max_foreground_text.to_string()),
-        ("MIXDOG_COMPUTER_INPUT_MARKER".to_owned(), inputs.marker.to_string()),
+        ("COY_COMPUTER_READ_ACTIONS".to_owned(), READ_ACTIONS.join(",")),
+        ("COY_COMPUTER_RETAIN_REF_ACTIONS".to_owned(), READ_ACTIONS.iter().chain(RETAIN_REF_ACTIONS.iter()).copied().collect::<Vec<_>>().join(",")),
+        ("COY_COMPUTER_SEQUENCE_SETTLE_MS".to_owned(), inputs.sequence_settle_ms.to_string()),
+        ("COY_COMPUTER_MAX_FOREGROUND_TEXT".to_owned(), inputs.max_foreground_text.to_string()),
+        ("COY_COMPUTER_INPUT_MARKER".to_owned(), inputs.marker.to_string()),
     ];
     if let Some(path) = &inputs.ledger_path {
-        set.push(("MIXDOG_COMPUTER_INACTIVE_LEDGER".to_owned(), path.to_string_lossy().into_owned()));
+        set.push(("COY_COMPUTER_INACTIVE_LEDGER".to_owned(), path.to_string_lossy().into_owned()));
     }
     // `MixForegroundLock.cs:349-353` reads exactly "1".
     if inputs.host_lock_offered {
-        set.push(("MIXDOG_COMPUTER_HOST_FOREGROUND_LOCK".to_owned(), "1".to_owned()));
+        set.push(("COY_COMPUTER_HOST_FOREGROUND_LOCK".to_owned(), "1".to_owned()));
     }
     set.extend(inputs.abort.iter().cloned());
     set
 }
 
-/// `MIXDOG_COMPUTER_DESKTOP_BOUNDS` (`desktopBoundsEnvironment`, `host/powershell-host.ts`): the union of every display in native
+/// `COY_COMPUTER_DESKTOP_BOUNDS` (`desktopBoundsEnvironment`, `host/powershell-host.ts`): the union of every display in native
 /// coordinates, `left,top,width,height`, which the Wayland input device spans when the compositor cannot report its outputs
 /// (`platform/linux/wayland.rs`). Each display's rectangle is its origin and its size in physical pixels (the size the host reports
 /// times the scale, as `nativeDisplayGeometry`). `None` without a display: the helper then has no bounds to be told.
@@ -85,7 +85,7 @@ pub(super) fn desktop_bounds_env(displays: &[HostComputerDisplay]) -> Option<(St
     let top = areas.iter().map(|area| area.1).min()?;
     let right = areas.iter().map(|area| area.2).max()?;
     let bottom = areas.iter().map(|area| area.3).max()?;
-    Some(("MIXDOG_COMPUTER_DESKTOP_BOUNDS".to_owned(), format!("{left},{top},{},{}", right - left, bottom - top)))
+    Some(("COY_COMPUTER_DESKTOP_BOUNDS".to_owned(), format!("{left},{top},{},{}", right - left, bottom - top)))
 }
 
 /// A fresh input marker in `1..=i32::MAX`, the helper's range (`config.rs` `input_marker`), from the OS random source behind
@@ -153,24 +153,24 @@ mod tests {
     #[test]
     fn the_marker_the_ledger_and_the_offered_lock_are_sent() {
         let env = helper_env(&inputs());
-        assert_eq!(value(&env, "MIXDOG_COMPUTER_INPUT_MARKER"), Some("77"));
-        assert_eq!(value(&env, "MIXDOG_COMPUTER_SEQUENCE_SETTLE_MS"), Some("350"));
-        assert_eq!(value(&env, "MIXDOG_COMPUTER_MAX_FOREGROUND_TEXT"), Some("4000"));
-        assert!(value(&env, "MIXDOG_COMPUTER_READ_ACTIONS").is_some_and(|reads| reads.split(',').any(|action| action == "list_apps")));
-        assert_eq!(value(&env, "MIXDOG_COMPUTER_INACTIVE_LEDGER"), Some("/data/computer/ledgers/s1-77.ledger"));
-        assert_eq!(value(&env, "MIXDOG_COMPUTER_HOST_FOREGROUND_LOCK"), Some("1"));
+        assert_eq!(value(&env, "COY_COMPUTER_INPUT_MARKER"), Some("77"));
+        assert_eq!(value(&env, "COY_COMPUTER_SEQUENCE_SETTLE_MS"), Some("350"));
+        assert_eq!(value(&env, "COY_COMPUTER_MAX_FOREGROUND_TEXT"), Some("4000"));
+        assert!(value(&env, "COY_COMPUTER_READ_ACTIONS").is_some_and(|reads| reads.split(',').any(|action| action == "list_apps")));
+        assert_eq!(value(&env, "COY_COMPUTER_INACTIVE_LEDGER"), Some("/data/computer/ledgers/s1-77.ledger"));
+        assert_eq!(value(&env, "COY_COMPUTER_HOST_FOREGROUND_LOCK"), Some("1"));
         let bare = helper_env(&EnvInputs { ledger_path: None, host_lock_offered: false, ..inputs() });
-        assert!(value(&bare, "MIXDOG_COMPUTER_INACTIVE_LEDGER").is_none() && value(&bare, "MIXDOG_COMPUTER_HOST_FOREGROUND_LOCK").is_none());
+        assert!(value(&bare, "COY_COMPUTER_INACTIVE_LEDGER").is_none() && value(&bare, "COY_COMPUTER_HOST_FOREGROUND_LOCK").is_none());
     }
 
     /// An `--abort-cleanup` run carries its recovery variables after the shared ones.
     #[test]
     fn an_abort_run_carries_its_recovery_variables() {
-        let abort = vec![("MIXDOG_ABORT_TARGET".to_owned(), "hwnd:0x10".to_owned())];
+        let abort = vec![("COY_ABORT_TARGET".to_owned(), "hwnd:0x10".to_owned())];
         let env = helper_env(&EnvInputs { abort: abort.clone(), ..inputs() });
         assert_eq!(env.last(), abort.last());
-        assert_eq!(value(&env, "MIXDOG_COMPUTER_INPUT_MARKER"), Some("77"));
-        assert_eq!(value(&env, "MIXDOG_COMPUTER_INACTIVE_LEDGER"), Some("/data/computer/ledgers/s1-77.ledger"));
+        assert_eq!(value(&env, "COY_COMPUTER_INPUT_MARKER"), Some("77"));
+        assert_eq!(value(&env, "COY_COMPUTER_INACTIVE_LEDGER"), Some("/data/computer/ledgers/s1-77.ledger"));
     }
 
     #[test]
@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn the_bounds_are_the_union_of_the_displays_in_native_pixels() {
         let one = [display(0, 0, 0, 1920, 1080, 1.0)];
-        assert_eq!(desktop_bounds_env(&one), Some(("MIXDOG_COMPUTER_DESKTOP_BOUNDS".to_owned(), "0,0,1920,1080".to_owned())));
+        assert_eq!(desktop_bounds_env(&one), Some(("COY_COMPUTER_DESKTOP_BOUNDS".to_owned(), "0,0,1920,1080".to_owned())));
         let two = [display(0, 0, 0, 1280, 720, 1.5), display(1, -1920, -200, 1920, 1080, 1.0)];
         assert_eq!(desktop_bounds_env(&two).map(|(_, bounds)| bounds), Some("-1920,-200,3840,1280".to_owned()));
         assert_eq!(desktop_bounds_env(&[]), None);

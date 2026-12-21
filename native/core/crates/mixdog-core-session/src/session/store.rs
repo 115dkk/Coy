@@ -4835,7 +4835,7 @@ impl super::seams::CloseIngest for MemoryCloseIngest {
     fn prepare<'a>(&'a self, id: &'a ThreadId, cwd: &'a str) -> Option<Box<super::seams::CloseSubmit<'a>>> {
         let memory = self.memory.as_ref()?;
         // Taken at every close, as the runtime that held the module ends with it.
-        if !memory.take_session_use(id.as_str()) || std::env::var("MIXDOG_DISABLE_MEMORY_INGEST").as_deref() == Ok("1") {
+        if !memory.take_session_use(id.as_str()) || std::env::var("COY_DISABLE_MEMORY_INGEST").as_deref() == Ok("1") {
             return None;
         }
         Some(Box::new(move |messages| {

@@ -125,7 +125,7 @@ pub mod client {
     }
 }
 
-/// The sentences the server program says over its `MIXDOG_NOTICE` line (`server_ensure`).
+/// The sentences the server program says over its `COY_NOTICE` line (`server_ensure`).
 pub mod server {
     crate::texts! {
         ENSURE_INSTALL_LOCKED = "ensure-install-locked", "Another installation on the server holds {lock} ({owner}). Try again when it has finished.";

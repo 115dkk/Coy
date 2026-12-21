@@ -323,7 +323,7 @@ async fn codex_listing_reports_disabled_lookups_when_env_flag_is_set() {
     struct DisabledEnv;
     impl mixdog_ai::registry::keys::Environment for DisabledEnv {
         fn var(&self, name: &str) -> Option<String> {
-            (name == "MIXDOG_DISABLE_LIVE_CLI_VERSIONS").then(|| "1".to_owned())
+            (name == "COY_DISABLE_LIVE_CLI_VERSIONS").then(|| "1".to_owned())
         }
     }
 
@@ -346,8 +346,8 @@ async fn codex_listing_reports_disabled_lookups_when_env_flag_is_set() {
 
     let err = models.list_roster().await.unwrap_err();
     assert!(err.user_can_act() && err.delivery == DeliveryState::NotSent, "{err:?}");
-    assert!(err.message.contains("MIXDOG_DISABLE_LIVE_CLI_VERSIONS"), "{err:?}");
-    assert!(err.message.contains("MIXDOG_CODEX_VERSION"), "{err:?}");
+    assert!(err.message.contains("COY_DISABLE_LIVE_CLI_VERSIONS"), "{err:?}");
+    assert!(err.message.contains("COY_CODEX_VERSION"), "{err:?}");
     assert!(!err.message.contains("network"), "{err:?}");
     assert!(endpoint.seen.lock().unwrap().is_empty());
 }

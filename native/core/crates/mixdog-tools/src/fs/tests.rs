@@ -2269,7 +2269,7 @@ async fn a_patch_cancelled_between_two_quarantined_deletes_puts_both_back() {
     let cancel = CancellationToken::new();
     let token = cancel.clone();
     let after_rename: PathHook = Box::new(move |to: &Path| {
-        if to.file_name().is_some_and(|name| name.to_string_lossy().contains(".mixdog-delete-")) {
+        if to.file_name().is_some_and(|name| name.to_string_lossy().contains(".coy-delete-")) {
             token.cancel();
         }
     });
@@ -2719,9 +2719,9 @@ b/zz.rs"
 #[test]
 fn the_output_caps_default_to_the_documented_sizes() {
     for (name, got, default) in [
-        ("MIXDOG_TOOL_OUTPUT_MAX_BYTES", super::common::output_max_bytes(), 50 * 1024),
-        ("MIXDOG_LOCATOR_OUTPUT_MAX_BYTES", super::common::locator_max_bytes(), 20 * 1024),
-        ("MIXDOG_GREP_OUTPUT_MAX_BYTES", super::common::grep_max_bytes(), 48 * 1024),
+        ("COY_TOOL_OUTPUT_MAX_BYTES", super::common::output_max_bytes(), 50 * 1024),
+        ("COY_LOCATOR_OUTPUT_MAX_BYTES", super::common::locator_max_bytes(), 20 * 1024),
+        ("COY_GREP_OUTPUT_MAX_BYTES", super::common::grep_max_bytes(), 48 * 1024),
     ] {
         if std::env::var(name).is_err() {
             assert_eq!(got, default, "{name}");

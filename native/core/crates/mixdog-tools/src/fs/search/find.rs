@@ -44,7 +44,7 @@ impl FindTool {
         let limit = match arg_u64(&args, "limit") {
             Some(0) => FIND_UNLIMITED_CAP,
             Some(n) => n as usize,
-            None => env_default_limit("MIXDOG_FIND_DEFAULT_HEAD_LIMIT", FIND_DEFAULT_LIMIT),
+            None => env_default_limit("COY_FIND_DEFAULT_HEAD_LIMIT", FIND_DEFAULT_LIMIT),
         };
         let include_noise = arg_bool(&args, "include_noise");
         // find-files-tool.mjs `fuzzyFindRequest`: dot-directories are searched unless `hidden:false`; `depth` bounds the walk.

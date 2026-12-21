@@ -405,7 +405,7 @@ pub struct OpenAiAdapter {
     compress_lane: CpuBulk,
     /// `PROVIDER_HTTP_RESPONSE_TIMEOUT_MS`: Node reads it once, when the provider's modules load.
     http_response_ms: f64,
-    /// `PROVIDER_SEMANTIC_IDLE_TIMEOUT_MS` (read once, as the modules load); `None` when `MIXDOG_ENABLE_STREAM_WATCHDOG` turns
+    /// `PROVIDER_SEMANTIC_IDLE_TIMEOUT_MS` (read once, as the modules load); `None` when `COY_ENABLE_STREAM_WATCHDOG` turns
     /// the idle watchdog off.
     http_idle_ms: Option<f64>,
     /// `PROVIDER_FIRST_OUTPUT_TIMEOUT_MS` of the HTTP transport.
@@ -417,7 +417,7 @@ pub struct OpenAiAdapter {
 pub(crate) const WS_STREAM_LABEL: &str = "Responses WS";
 
 /// The windows of a Responses WebSocket stream (`openai-ws-watchdogs.mjs`), the same for every route that speaks it:
-/// `PROVIDER_WS_SEMANTIC_IDLE_TIMEOUT_MS` (`None` when `MIXDOG_ENABLE_STREAM_WATCHDOG` turns the idle watchdog off), its
+/// `PROVIDER_WS_SEMANTIC_IDLE_TIMEOUT_MS` (`None` when `COY_ENABLE_STREAM_WATCHDOG` turns the idle watchdog off), its
 /// `PROVIDER_FIRST_OUTPUT_TIMEOUT_MS`, and the no-first-frame window after the request frame.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct WsTimers {
@@ -508,13 +508,13 @@ impl OpenAiAdapter {
         self.mode.http_fallback()
             && !self
                 .context
-                .var("MIXDOG_OPENAI_HTTP_FALLBACK")
+                .var("COY_OPENAI_HTTP_FALLBACK")
                 .is_some_and(|raw| matches!(raw.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off"))
     }
 
     fn starts_on_http(&self, request: &ModelRequest) -> bool {
         self.codec.transport() != TransportKind::WebSocket
-            || (self.mode.http_fallback() && self.codec.route() == Route::Codex && self.context.flag("MIXDOG_OPENAI_OAUTH_FORCE_HTTP_FALLBACK"))
+            || (self.mode.http_fallback() && self.codec.route() == Route::Codex && self.context.flag("COY_OPENAI_OAUTH_FORCE_HTTP_FALLBACK"))
             || (self.http_fallback_enabled()
                 && self.pool.http_active(&request_scope(request).into_iter().chain(request.options.session_id.as_deref()).collect::<Vec<_>>()))
     }
@@ -541,13 +541,13 @@ impl OpenAiAdapter {
     }
 
     /// `preconnect(CODEX_BACKEND_ORIGIN)` (`shared/llm/http-agent.mjs:496-527`): a fire-and-forget HEAD that lands a
-    /// kept-alive socket, gated by a TTL of `MIXDOG_LLM_KEEPALIVE_MS` (60 s) less 10 s, at least 5 s. Any failure only
+    /// kept-alive socket, gated by a TTL of `COY_LLM_KEEPALIVE_MS` (60 s) less 10 s, at least 5 s. Any failure only
     /// clears the stamp so the next call warms again; nothing is surfaced.
     fn preconnect(&self) {
         if self.codec.route() != Route::Codex {
             return;
         }
-        crate::transport::preconnect::preconnect(&self.http, CODEX_BACKEND_ORIGIN, self.context.now_unix_ms(), self.context.var("MIXDOG_LLM_KEEPALIVE_MS"));
+        crate::transport::preconnect::preconnect(&self.http, CODEX_BACKEND_ORIGIN, self.context.now_unix_ms(), self.context.var("COY_LLM_KEEPALIVE_MS"));
     }
 
     fn authorize(&self, mut wire: WireRequest, credential: &Credential) -> WireRequest {
@@ -582,7 +582,7 @@ impl OpenAiAdapter {
     async fn compressed(&self, wire: &mut WireRequest) -> Option<WireRequest> {
         if self.codec.route() != Route::Codex
             || ZSTD_LATCHED.load(Ordering::Relaxed)
-            || self.context.var("MIXDOG_OPENAI_REQ_ZSTD").as_deref() == Some("0")
+            || self.context.var("COY_OPENAI_REQ_ZSTD").as_deref() == Some("0")
             || wire.body.len() < ZSTD_MIN_BYTES
             || wire.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("content-encoding"))
         {
@@ -792,7 +792,7 @@ impl OpenAiAdapter {
         };
         let (socket, upgrade) = match dialed {
             Ok((socket, upgrade)) => {
-                // The ping schedule `MIXDOG_PROVIDER_WS_PING_INTERVAL_MS` and `MIXDOG_PROVIDER_WS_PONG_TIMEOUT_MS`
+                // The ping schedule `COY_PROVIDER_WS_PING_INTERVAL_MS` and `COY_PROVIDER_WS_PONG_TIMEOUT_MS`
                 // tune replaces the dialer's before the first frame; a link that cannot take it keeps the dialer's.
                 let _ = socket.link().arm(&self.keepalive);
                 (socket, upgrade)

@@ -15,10 +15,10 @@ const dataDir = path.join(root, 'data');
 fs.mkdirSync(dataDir);
 const saved = new Map();
 for (const [key, value] of Object.entries({
-  MIXDOG_DATA_DIR: dataDir,
-  MIXDOG_HOME: path.join(root, 'home'),
-  MIXDOG_CONFIG_DIR: path.join(root, 'config'),
-  MIXDOG_USER_DATA_BACKUP_ROOT: path.join(root, 'backups'),
+  COY_DATA_DIR: dataDir,
+  COY_HOME: path.join(root, 'home'),
+  COY_CONFIG_DIR: path.join(root, 'config'),
+  COY_USER_DATA_BACKUP_ROOT: path.join(root, 'backups'),
 })) {
   saved.set(key, process.env[key]);
   process.env[key] = value;

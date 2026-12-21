@@ -70,13 +70,13 @@ export function scrubProviderSecrets(env) {
 
 export function scrubRuntimeRootVars(env) {
   if (!env || typeof env !== 'object') return env;
-  delete env.MIXDOG_ROOT;
+  delete env.COY_ROOT;
   delete env.NODE_ENV;
-  delete env.MIXDOG_DAEMON_HOST;
-  delete env.MIXDOG_WORKER_MODE;
-  delete env.MIXDOG_DAEMON_SPAWNED_FOR;
-  delete env.MIXDOG_SUPERVISOR_PID;
-  delete env.MIXDOG_SERVER_PID;
+  delete env.COY_DAEMON_HOST;
+  delete env.COY_WORKER_MODE;
+  delete env.COY_DAEMON_SPAWNED_FOR;
+  delete env.COY_SUPERVISOR_PID;
+  delete env.COY_SERVER_PID;
   delete env.ELECTRON_RUN_AS_NODE;
   return env;
 }

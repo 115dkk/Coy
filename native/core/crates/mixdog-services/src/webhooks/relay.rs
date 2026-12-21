@@ -20,7 +20,7 @@ use super::tunnel::{MAX_HOOK_FRAME_BYTES, answer};
 
 const IDENTITY_FILE: &str = "relay-hook-device.json";
 
-/// Only an explicit `MIXDOG_RELAY_URL` enables the relay. A missing or blank setting,
+/// Only an explicit `COY_RELAY_URL` enables the relay. A missing or blank setting,
 /// `0`, `false` and `off` all leave it disabled.
 pub fn resolve_relay_url(raw: Option<&str>) -> Result<Option<String>, String> {
     let raw = js_trim(raw.unwrap_or(""));
@@ -40,7 +40,7 @@ pub fn hook_public_base(relay_url: &str, device_id: &str) -> Result<String, Stri
 pub struct RelayTunnelStarter {
     lane: DurabilityIo,
     data_dir: PathBuf,
-    /// `MIXDOG_RELAY_URL`, read by the composition root.
+    /// `COY_RELAY_URL`, read by the composition root.
     relay_url_env: Option<String>,
 }
 
@@ -262,7 +262,7 @@ mod tests {
         assert_eq!(resolve_relay_url(Some("ws://127.0.0.1:9800")), Ok(Some("ws://127.0.0.1:9800/".into())));
         assert!(resolve_relay_url(Some("ws://relay.example")).unwrap_err().contains("must use wss"));
         assert!(resolve_relay_url(Some("wss://token@relay.example")).unwrap_err().contains("must not contain credentials"));
-        assert_eq!(resolve_relay_url(Some("not a url")), Err("MIXDOG_RELAY_URL is invalid".into()));
+        assert_eq!(resolve_relay_url(Some("not a url")), Err("COY_RELAY_URL is invalid".into()));
         assert_eq!(resolve_relay_url(None), Ok(None));
         assert_eq!(resolve_relay_url(Some("  ")), Ok(None));
         assert_eq!(hook_public_base("wss://relay.example/", "dev-1").unwrap(), "https://relay.example/hook/dev-1");

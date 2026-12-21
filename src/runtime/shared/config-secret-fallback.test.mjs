@@ -22,14 +22,14 @@ function setEnv(key, value) {
   if (value === undefined) delete process.env[key];
   else process.env[key] = value;
 }
-setEnv('MIXDOG_DATA_DIR', dirs.data);
-setEnv('MIXDOG_HOME', dirs.home);
-setEnv('MIXDOG_CONFIG_DIR', dirs.config);
-setEnv('MIXDOG_USER_DATA_BACKUP_ROOT', dirs.backups);
+setEnv('COY_DATA_DIR', dirs.data);
+setEnv('COY_HOME', dirs.home);
+setEnv('COY_CONFIG_DIR', dirs.config);
+setEnv('COY_USER_DATA_BACKUP_ROOT', dirs.backups);
 setEnv('HOME', dirs.home);
 setEnv('USERPROFILE', dirs.home);
 setEnv('PATH', dirs.bin); // no secret-tool, no gdbus
-for (const key of ['OPENAI_API_KEY', 'MIXDOG_AGENT_OPENAI_APIKEY']) setEnv(key, undefined);
+for (const key of ['OPENAI_API_KEY', 'COY_AGENT_OPENAI_APIKEY']) setEnv(key, undefined);
 
 const config = await import('./config.mjs');
 

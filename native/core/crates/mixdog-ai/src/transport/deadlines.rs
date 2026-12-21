@@ -184,7 +184,7 @@ pub const DEVIN_STREAM: Exchange = Exchange::new(Liveness::stream(secs(600)), Re
 /// Cursor run over HTTP/2 (`cursor-wire-transport.mjs`): no redirect handling in Node, and the errors are
 /// the `http2` session's own (`openCursorStream`, `request.on('error')` `:231-232`). The only timer before the response
 /// head is `CONNECT_TIMEOUT_MS` 30_000 (`:21`, armed `:151`, cleared by the head `:223`); the body has none unless
-/// `MIXDOG_CURSOR_H2_IDLE_TIMEOUT_MS` is set (`:155`).
+/// `COY_CURSOR_H2_IDLE_TIMEOUT_MS` is set (`:155`).
 pub const CURSOR_RUN: Exchange = Exchange::new(Liveness::stream(secs(30)), Redirect::Manual, Surface::SocketConnect);
 
 /// The OpenCode Console requests (device code and token, refresh, `/api/user`, `/api/orgs`, config):

@@ -29,19 +29,19 @@ pub struct External {
     pub installation_command_error: Option<String>,
 }
 
-/// `MIXDOG_FEATURE_*` lookups; the process environment in production.
+/// `COY_FEATURE_*` lookups; the process environment in production.
 pub type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
-/// The `MIXDOG_FEATURE_*` environment variable that overrides `name`, if any.
+/// The `COY_FEATURE_*` environment variable that overrides `name`, if any.
 pub fn feature_env_var(name: &str) -> Option<&'static str> {
     match name {
-        "webSearch" => Some("MIXDOG_FEATURE_WEB_SEARCH"),
-        "memory" => Some("MIXDOG_FEATURE_MEMORY"),
-        "git" => Some("MIXDOG_FEATURE_GIT"),
-        "office" => Some("MIXDOG_FEATURE_OFFICE"),
-        "tidy" => Some("MIXDOG_FEATURE_TIDY"),
-        "visualize" => Some("MIXDOG_FEATURE_VISUALIZE"),
-        "media" => Some("MIXDOG_FEATURE_MEDIA"),
+        "webSearch" => Some("COY_FEATURE_WEB_SEARCH"),
+        "memory" => Some("COY_FEATURE_MEMORY"),
+        "git" => Some("COY_FEATURE_GIT"),
+        "office" => Some("COY_FEATURE_OFFICE"),
+        "tidy" => Some("COY_FEATURE_TIDY"),
+        "visualize" => Some("COY_FEATURE_VISUALIZE"),
+        "media" => Some("COY_FEATURE_MEDIA"),
         "acpAgents" => Some(ACP_AGENTS_ENV),
         _ => None,
     }
@@ -120,13 +120,13 @@ fn memory_tools_enabled(doc: &Doc) -> bool {
 pub fn builtin_feature_active(doc: &Doc, id: &str, env: Env<'_>, _onnx_supported: bool) -> bool {
     let var = |name: &str| feature_env_override(env, name);
     match id {
-        "webSearch" => var("MIXDOG_FEATURE_WEB_SEARCH").unwrap_or_else(|| module_enabled(doc, id)),
-        "memory" => var("MIXDOG_FEATURE_MEMORY").unwrap_or_else(|| builtin_installed(doc, id) && memory_tools_enabled(doc)),
-        "office" => installed_and_enabled(doc, id, var("MIXDOG_FEATURE_OFFICE")),
-        "tidy" => installed_and_enabled(doc, id, var("MIXDOG_FEATURE_TIDY")),
-        "git" => installed_and_enabled(doc, id, var("MIXDOG_FEATURE_GIT")),
+        "webSearch" => var("COY_FEATURE_WEB_SEARCH").unwrap_or_else(|| module_enabled(doc, id)),
+        "memory" => var("COY_FEATURE_MEMORY").unwrap_or_else(|| builtin_installed(doc, id) && memory_tools_enabled(doc)),
+        "office" => installed_and_enabled(doc, id, var("COY_FEATURE_OFFICE")),
+        "tidy" => installed_and_enabled(doc, id, var("COY_FEATURE_TIDY")),
+        "git" => installed_and_enabled(doc, id, var("COY_FEATURE_GIT")),
         "localProvider" => builtin_installed(doc, id) && module_enabled(doc, id),
-        "media" => var("MIXDOG_FEATURE_MEDIA").unwrap_or_else(|| module_enabled(doc, id)),
+        "media" => var("COY_FEATURE_MEDIA").unwrap_or_else(|| module_enabled(doc, id)),
         // Off until turned on in Providers, which runs the user's own CLI.
         "acpAgents" => installed_and_enabled(doc, id, var(ACP_AGENTS_ENV)),
         _ => false,
@@ -138,7 +138,7 @@ fn installed_and_enabled(doc: &Doc, id: &str, over: Option<bool>) -> bool {
 }
 
 /// The environment's override of the ACP agents' switch.
-const ACP_AGENTS_ENV: &str = "MIXDOG_FEATURE_ACP_AGENTS";
+const ACP_AGENTS_ENV: &str = "COY_FEATURE_ACP_AGENTS";
 
 /// Whether a run that names an ACP agent itself may run it: that naming is the user's request for the run, so the agents
 /// run unless switched off (in Providers or by the environment's override), as they did before they waited to be turned
@@ -214,7 +214,7 @@ pub fn tool_module_settings(doc: &Doc, external: &External, env: Env<'_>) -> Val
     let installed = |id: &str| builtin_installed(doc, id);
     let local = external.local_provider.as_object().cloned().unwrap_or_default();
     let runtime_installed = local.get("runtime").and_then(|runtime| runtime.get("installed")).is_some_and(|v| *v == Value::Bool(true));
-    let git_override = feature_env_override(env, "MIXDOG_FEATURE_GIT");
+    let git_override = feature_env_override(env, "COY_FEATURE_GIT");
     let git_enabled = git_override.unwrap_or_else(|| module_enabled(doc, "git"));
     let local_git_available = git_override.unwrap_or(external.git_available == Some(true));
     let mut git = json!({
@@ -224,7 +224,7 @@ pub fn tool_module_settings(doc: &Doc, external: &External, env: Env<'_>) -> Val
     });
     if !local_git_available {
         let (code, reason) = if git_override == Some(false) {
-            (Some(mixdog_protocol::LocalGitUnavailableCode::EnvDisabled), "Disabled by MIXDOG_FEATURE_GIT.")
+            (Some(mixdog_protocol::LocalGitUnavailableCode::EnvDisabled), "Disabled by COY_FEATURE_GIT.")
         } else if external.git_available.is_none() {
             // No code: a client that predates `localGitChecked` reads only that Git is unavailable, with this reason.
             git["localGitChecked"] = Value::Bool(false);
@@ -261,8 +261,8 @@ pub fn tool_module_settings(doc: &Doc, external: &External, env: Env<'_>) -> Val
         "git": git,
         "office": { "enabled": active("office"), "installed": installed("office") },
         "tidy": { "enabled": active("tidy"), "installed": installed("tidy") },
-        "visualize": always_on("visualize", "MIXDOG_FEATURE_VISUALIZE"),
-        "media": always_on("media", "MIXDOG_FEATURE_MEDIA"),
+        "visualize": always_on("visualize", "COY_FEATURE_VISUALIZE"),
+        "media": always_on("media", "COY_FEATURE_MEDIA"),
         "localProvider": Value::Object(local_provider),
         "autoEffort": {
             "supported": false,

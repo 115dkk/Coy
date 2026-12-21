@@ -155,7 +155,7 @@ pub struct RawEmbedFlush {
     provider: Option<Arc<EmbeddingProvider>>,
     cache_ready: AtomicBool,
     pruned_at: Mutex<i64>,
-    /// The cache cap, read from `MIXDOG_EMBED_CACHE_MAX_ROWS` once (Node reads it at module load).
+    /// The cache cap, read from `COY_EMBED_CACHE_MAX_ROWS` once (Node reads it at module load).
     cache_max_rows: i64,
     /// Each `flush` call (limit, ids), in order.
     #[cfg(test)]
@@ -245,7 +245,7 @@ impl RawEmbedFlush {
 /// The text is bounded before it is hashed or embedded: a huge row would
 /// otherwise build a giant tensor, and identical truncations share a cache row.
 fn truncate_for_embed(text: &str) -> String {
-    let limit = std::env::var("MIXDOG_EMBED_MAX_CHARS")
+    let limit = std::env::var("COY_EMBED_MAX_CHARS")
         .ok()
         .map(|raw| string_to_number(&raw))
         .filter(|n| n.is_finite() && *n > 0.0)
@@ -259,7 +259,7 @@ impl RawEmbedFlush {
             provider,
             cache_ready: AtomicBool::new(false),
             pruned_at: Mutex::new(0),
-            cache_max_rows: resolve_cache_max_rows(std::env::var("MIXDOG_EMBED_CACHE_MAX_ROWS").ok().as_deref()),
+            cache_max_rows: resolve_cache_max_rows(std::env::var("COY_EMBED_CACHE_MAX_ROWS").ok().as_deref()),
             #[cfg(test)]
             calls: Mutex::new(Vec::new()),
             #[cfg(test)]

@@ -87,9 +87,9 @@ function withFreshDefaultsVersion(fresh, root) {
 let _configReadCache = null; // { raw, path, stat, atMs } | null
 // While a change notification runs its listeners (runConfigChangeListeners).
 let _inNotificationPass = false;
-// MIXDOG_CONFIG_READ_TTL_MS > 0 skips the freshness stat within the window; 0 stats on every read.
+// COY_CONFIG_READ_TTL_MS > 0 skips the freshness stat within the window; 0 stats on every read.
 const CONFIG_READ_TTL_MS = (() => {
-  const n = Number(process.env.MIXDOG_CONFIG_READ_TTL_MS);
+  const n = Number(process.env.COY_CONFIG_READ_TTL_MS);
   return Number.isFinite(n) && n >= 0 ? n : 0;
 })();
 
@@ -990,7 +990,7 @@ export const SECRET_ACCOUNTS = Object.freeze({
 // file (read by _getSecret when the keychain has nothing) → null.
 
 function _envKey(account) {
-  // 'agent.openai.apiKey' → 'MIXDOG_AGENT_OPENAI_APIKEY'
+  // 'agent.openai.apiKey' → 'COY_AGENT_OPENAI_APIKEY'
   return `MIXDOG_${account.replace(/[.\s]+/g, '_').toUpperCase()}`;
 }
 
@@ -1010,7 +1010,7 @@ export function getOpenAIUsageSessionKey() {
     process.env.OPENAI_USAGE_SESSION_KEY ||
     process.env.OPENAI_DASHBOARD_SESSION_KEY ||
     process.env.OPENAI_SESSION_KEY ||
-    process.env.MIXDOG_OPENAI_USAGE_SESSION_KEY ||
+    process.env.COY_OPENAI_USAGE_SESSION_KEY ||
     _readSecret(SECRET_ACCOUNTS.openaiUsageSessionKey)
   );
 }

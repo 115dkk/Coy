@@ -110,7 +110,7 @@ pub trait ChannelSettings: Send + Sync {
 
 /// The relay tunnel's public base URL, once it has a hook identity (`readHookPublicBase`).
 /// `Ok(None)` is Node's `null` (the relay is switched off, or no tunnel has started yet); `Err`
-/// is what Node throws (an invalid `MIXDOG_RELAY_URL`, or a read that never ran).
+/// is what Node throws (an invalid `COY_RELAY_URL`, or a read that never ran).
 #[async_trait]
 pub trait PublicBase: Send + Sync {
     async fn hook_public_base(&self) -> Result<Option<String>, String>;

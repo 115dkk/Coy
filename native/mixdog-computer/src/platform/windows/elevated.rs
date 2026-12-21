@@ -686,10 +686,10 @@ pub fn worker(args: &[String], validate: fn(&Req) -> Result<(), String>) -> i32 
         1
     };
     if let Some(marker) = launch.marker {
-        std::env::set_var("MIXDOG_COMPUTER_INPUT_MARKER", marker.to_string());
+        std::env::set_var("COY_COMPUTER_INPUT_MARKER", marker.to_string());
     }
     if let Some(ledger) = &launch.ledger {
-        std::env::set_var("MIXDOG_COMPUTER_INACTIVE_LEDGER", ledger);
+        std::env::set_var("COY_COMPUTER_INACTIVE_LEDGER", ledger);
     }
     let started = Instant::now();
     let mut deadline = started + WORKER_DEADLINE;

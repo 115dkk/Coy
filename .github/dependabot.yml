@@ -2,7 +2,7 @@
 # one grouped pull request per directory each week; semver-major updates are
 # ignored here and handled by hand. The root manifest is what the Node sidecar
 # installs; packages/protocol-client is the TypeScript client library; the Cargo
-# lockfiles are the core (mixdogd) and the standalone native crates. The
+# lockfiles are the core (coyd) and the standalone native crates. The
 # Electron desktop, the relay and the Capacitor phone are not updated: Coy does
 # not ship them (ADR 0001, ADR 0003).
 version: 2

@@ -29,13 +29,13 @@ export function setBeforeStoredKeyRead(hook) {
 }
 
 function providerSecretEnv(provider) {
-  return `MIXDOG_AGENT_${String(provider || '')
+  return `COY_AGENT_${String(provider || '')
     .replace(/[.\s]+/g, '_')
     .toUpperCase()}_APIKEY`;
 }
 
 // The environment variable that supplies a provider's key, in the resolver's
-// precedence (standard name, MIXDOG_AGENT_<ID>_APIKEY, then aliases); null when none is set.
+// precedence (standard name, COY_AGENT_<ID>_APIKEY, then aliases); null when none is set.
 function environmentKeyName(id) {
   const standardEnv = AGENT_PROVIDER_ENV[id];
   if (standardEnv && process.env[standardEnv]) return standardEnv;

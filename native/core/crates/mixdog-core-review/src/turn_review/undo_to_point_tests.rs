@@ -938,10 +938,10 @@ async fn exercise_cross_volume_roundtrip(ws_dir: tempfile::TempDir, data_dir: te
     assert!(reclaimed.removed_operation_dir);
     assert!(reclaimed.preserved_artifacts.is_empty());
 
-    // No stray `.mixdog-undo-*` sibling artifacts left in the workspace.
+    // No stray `.coy-undo-*` sibling artifacts left in the workspace.
     for entry in std::fs::read_dir(&rig.ws).unwrap() {
         let name = entry.unwrap().file_name().to_string_lossy().into_owned();
-        assert!(!name.starts_with(".mixdog-undo-"), "stray undo artifact left in workspace: {name}");
+        assert!(!name.starts_with(".coy-undo-"), "stray undo artifact left in workspace: {name}");
     }
 }
 
@@ -1113,7 +1113,7 @@ async fn undo_to_point_unix_swap_race_and_crash_preserves_and_reports_displaced_
         mode: 0o644,
         file_id: stage_fid,
     };
-    let hidden_stage_rel = "dir/.mixdog-undo-tag-slot01.install-stage";
+    let hidden_stage_rel = "dir/.coy-undo-tag-slot01.install-stage";
     let siblings = SiblingInspects {
         install_stage: SiblingInspect {
             rel_path: hidden_stage_rel.into(),
@@ -1125,9 +1125,9 @@ async fn undo_to_point_unix_swap_race_and_crash_preserves_and_reports_displaced_
                 file_id: user1_fid,
             },
         },
-        install_disp: SiblingInspect { rel_path: "dir/.mixdog-undo-tag-slot01.install-disp".into(), state: WorkspaceInspect::Absent },
-        rollback_stage: SiblingInspect { rel_path: "dir/.mixdog-undo-tag-slot01.rollback-stage".into(), state: WorkspaceInspect::Absent },
-        rollback_disp: SiblingInspect { rel_path: "dir/.mixdog-undo-tag-slot01.rollback-disp".into(), state: WorkspaceInspect::Absent },
+        install_disp: SiblingInspect { rel_path: "dir/.coy-undo-tag-slot01.install-disp".into(), state: WorkspaceInspect::Absent },
+        rollback_stage: SiblingInspect { rel_path: "dir/.coy-undo-tag-slot01.rollback-stage".into(), state: WorkspaceInspect::Absent },
+        rollback_disp: SiblingInspect { rel_path: "dir/.coy-undo-tag-slot01.rollback-disp".into(), state: WorkspaceInspect::Absent },
     };
     let class = classify_path_state(&plan, Some(&ev), &target_has_staged, &siblings);
     match class {

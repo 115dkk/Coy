@@ -180,10 +180,10 @@ pub struct Engine<P: Platform> {
     pins: Mutex<ThreadPins>,
 }
 
-/// `MIXDOG_OFFICE_TRACE`: one line per call (`<action>\t<ms>\t<path or session>`) so a slow run maps itself. `1` writes to stderr, any
+/// `COY_OFFICE_TRACE`: one line per call (`<action>\t<ms>\t<path or session>`) so a slow run maps itself. `1` writes to stderr, any
 /// other value names a file.
 fn trace(proof: &impl WriteProof, args: &Value, started: Instant) {
-    let Ok(target) = std::env::var("MIXDOG_OFFICE_TRACE") else { return };
+    let Ok(target) = std::env::var("COY_OFFICE_TRACE") else { return };
     if target.is_empty() {
         return;
     }

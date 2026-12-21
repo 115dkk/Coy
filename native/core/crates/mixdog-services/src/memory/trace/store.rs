@@ -57,7 +57,7 @@ pub fn trace_marker_name() -> &'static str {
     TRACE_ENABLE_MARKER
 }
 
-/// `traceEnabled(dataDir)`: `MIXDOG_TRACE` 1/true/on/yes is on, any other non-empty value off,
+/// `traceEnabled(dataDir)`: `COY_TRACE` 1/true/on/yes is on, any other non-empty value off,
 /// else whether the marker file exists (`marker_exists`, checked by the caller on a lane).
 pub fn trace_enabled(env_value: Option<&str>, marker_exists: bool) -> bool {
     let configured = mixdog_js::js_to_lowercase(mixdog_js::js_trim(env_value.unwrap_or_default()));
@@ -68,7 +68,7 @@ pub fn trace_enabled(env_value: Option<&str>, marker_exists: bool) -> bool {
     }
 }
 
-/// `MIXDOG_TRACE_RETENTION_DAYS`: unset/empty/invalid is 7; 0 keeps everything.
+/// `COY_TRACE_RETENTION_DAYS`: unset/empty/invalid is 7; 0 keeps everything.
 pub fn retention_days(env_value: Option<&str>) -> i64 {
     match env_value {
         None | Some("") => 7,

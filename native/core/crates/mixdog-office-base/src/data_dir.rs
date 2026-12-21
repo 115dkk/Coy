@@ -31,17 +31,17 @@ pub fn resolve_from_process_cwd(path: &Path) -> io::Result<PathBuf> {
     Ok(resolve_path(&std::env::current_dir()?, path))
 }
 
-/// `defaultOfficeDataDir` over an explicit environment: `MIXDOG_DATA_DIR`, else `<MIXDOG_HOME, else ~/.mixdog>/data`,
+/// `defaultOfficeDataDir` over an explicit environment: `COY_DATA_DIR`, else `<COY_HOME, else ~/.coy>/data`,
 /// resolved against `cwd`. A variable that is set but empty counts as unset (`||`), and the home directory is asked
-/// only when `MIXDOG_HOME` is not set.
+/// only when `COY_HOME` is not set.
 pub fn office_data_dir_from(env: &dyn Fn(&str) -> Option<String>, home: &dyn Fn() -> Option<PathBuf>, cwd: &Path) -> io::Result<PathBuf> {
     let set = |name: &str| env(name).filter(|value| !value.is_empty());
-    let dir = match set("MIXDOG_DATA_DIR") {
+    let dir = match set("COY_DATA_DIR") {
         Some(dir) => PathBuf::from(dir),
         None => {
-            let mixdog_home = match set("MIXDOG_HOME") {
+            let mixdog_home = match set("COY_HOME") {
                 Some(dir) => PathBuf::from(dir),
-                None => home().ok_or_else(|| io::Error::other("no home directory"))?.join(".mixdog"),
+                None => home().ok_or_else(|| io::Error::other("no home directory"))?.join(".coy"),
             };
             mixdog_home.join("data")
         }
@@ -72,20 +72,20 @@ mod tests {
         let base = root();
         let data = base.join("d").display().to_string();
         let mixdog_home = base.join("h").display().to_string();
-        assert_eq!(from(&[("MIXDOG_DATA_DIR", &data), ("MIXDOG_HOME", &mixdog_home)], None).unwrap(), base.join("d"));
-        assert_eq!(from(&[("MIXDOG_HOME", &mixdog_home)], None).unwrap(), base.join("h").join("data"));
-        assert_eq!(from(&[], Some(base.join("home"))).unwrap(), base.join("home").join(".mixdog").join("data"));
+        assert_eq!(from(&[("COY_DATA_DIR", &data), ("COY_HOME", &mixdog_home)], None).unwrap(), base.join("d"));
+        assert_eq!(from(&[("COY_HOME", &mixdog_home)], None).unwrap(), base.join("h").join("data"));
+        assert_eq!(from(&[], Some(base.join("home"))).unwrap(), base.join("home").join(".coy").join("data"));
         // A set but empty variable counts as unset.
-        assert_eq!(from(&[("MIXDOG_DATA_DIR", ""), ("MIXDOG_HOME", "")], Some(base.join("home"))).unwrap(), base.join("home").join(".mixdog").join("data"));
+        assert_eq!(from(&[("COY_DATA_DIR", ""), ("COY_HOME", "")], Some(base.join("home"))).unwrap(), base.join("home").join(".coy").join("data"));
         assert!(from(&[], None).is_err());
     }
 
     #[test]
     fn a_relative_or_dotted_value_is_resolved_against_the_working_directory() {
         let base = root();
-        assert_eq!(from(&[("MIXDOG_DATA_DIR", "rel/dir")], None).unwrap(), base.join("cwd").join("rel").join("dir"));
+        assert_eq!(from(&[("COY_DATA_DIR", "rel/dir")], None).unwrap(), base.join("cwd").join("rel").join("dir"));
         let dotted = format!("{}/a/../b/./c", base.display());
-        assert_eq!(from(&[("MIXDOG_DATA_DIR", &dotted)], None).unwrap(), base.join("b").join("c"));
+        assert_eq!(from(&[("COY_DATA_DIR", &dotted)], None).unwrap(), base.join("b").join("c"));
     }
 
     #[test]

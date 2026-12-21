@@ -429,7 +429,7 @@ impl SessionHandle {
     }
 
     /// Today's `explicitSessionCwd()` inside this session's scope: its cwd, else
-    /// `MIXDOG_SESSION_CWD`, else `<data>/user-cwd.txt`.
+    /// `COY_SESSION_CWD`, else `<data>/user-cwd.txt`.
     pub async fn explicit_cwd(&self) -> Result<Option<String>, CoreError> {
         let header = self.cell.header.load_full();
         let scoped = header.get("cwd").and_then(Value::as_str);
@@ -437,7 +437,7 @@ impl SessionHandle {
     }
 
     /// Today's `captureOriginalUserCwd()` inside this session's scope: the explicit cwd, then
-    /// `MIXDOG_PROJECT_DIR`, then the process cwd. Relative paths and the prompt's env cwd resolve here.
+    /// `COY_PROJECT_DIR`, then the process cwd. Relative paths and the prompt's env cwd resolve here.
     pub async fn captured_cwd(&self) -> Result<Option<String>, CoreError> {
         let header = self.cell.header.load_full();
         let scoped = header.get("cwd").and_then(Value::as_str);

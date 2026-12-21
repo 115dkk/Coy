@@ -86,13 +86,13 @@ use tab::{Tab, TabFilter, TabState};
 /// Variables of the daemon's own identity that a user-facing child must not inherit (the
 /// environment scrub of `env-scrub.mjs`).
 pub const CHILD_ENV_SCRUB: &[&str] = &[
-    "MIXDOG_ROOT",
+    "COY_ROOT",
     "NODE_ENV",
-    "MIXDOG_DAEMON_HOST",
-    "MIXDOG_WORKER_MODE",
-    "MIXDOG_DAEMON_SPAWNED_FOR",
-    "MIXDOG_SUPERVISOR_PID",
-    "MIXDOG_SERVER_PID",
+    "COY_DAEMON_HOST",
+    "COY_WORKER_MODE",
+    "COY_DAEMON_SPAWNED_FOR",
+    "COY_SUPERVISOR_PID",
+    "COY_SERVER_PID",
     "ELECTRON_RUN_AS_NODE",
 ];
 

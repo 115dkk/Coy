@@ -183,8 +183,8 @@ pub(super) fn build_with_tool_outputs(
     let facts = config.facts.facts(&request.model);
     let caps = Capabilities::resolve(route, &facts);
     let codex = route == Route::Codex;
-    let disable_reasoning_replay = caps.reasoning && config.context.flag("MIXDOG_OAI_DISABLE_REASONING_REPLAY");
-    let oauth_send_max_output_tokens = codex && config.context.flag("MIXDOG_OPENAI_OAUTH_SEND_MAX_OUTPUT_TOKENS");
+    let disable_reasoning_replay = caps.reasoning && config.context.flag("COY_OAI_DISABLE_REASONING_REPLAY");
+    let oauth_send_max_output_tokens = codex && config.context.flag("COY_OPENAI_OAUTH_SEND_MAX_OUTPUT_TOKENS");
     let derive = |prefix: &cache_key::Prefix<'_>| {
         let var = |name: &str| config.context.var(name);
         if codex {
@@ -220,8 +220,8 @@ pub(super) fn build_ws_with_recipe(config: &OpenAiConfig, request: &ModelRequest
     let facts = config.facts.facts(&request.model);
     let caps = Capabilities::resolve(route, &facts);
     let codex = route == Route::Codex;
-    let disable_reasoning_replay = caps.reasoning && config.context.flag("MIXDOG_OAI_DISABLE_REASONING_REPLAY");
-    let oauth_send_max_output_tokens = codex && config.context.flag("MIXDOG_OPENAI_OAUTH_SEND_MAX_OUTPUT_TOKENS");
+    let disable_reasoning_replay = caps.reasoning && config.context.flag("COY_OAI_DISABLE_REASONING_REPLAY");
+    let oauth_send_max_output_tokens = codex && config.context.flag("COY_OPENAI_OAUTH_SEND_MAX_OUTPUT_TOKENS");
     let derived_cache_key = RefCell::new(String::new());
     let derive = |prefix: &cache_key::Prefix<'_>| {
         let var = |name: &str| config.context.var(name);

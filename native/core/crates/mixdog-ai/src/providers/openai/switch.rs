@@ -8,7 +8,7 @@ use mixdog_core_api::domain::provider::TransportFault;
 
 use super::config::Route;
 
-/// The transport policy switch (`MIXDOG_OAI_TRANSPORT`) for a WebSocket
+/// The transport policy switch (`COY_OAI_TRANSPORT`) for a WebSocket
 /// codec: `ws-full` and `ws-delta` pin the socket, `auto` may fall back.
 /// (`http-sse` is an HTTP codec.)
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

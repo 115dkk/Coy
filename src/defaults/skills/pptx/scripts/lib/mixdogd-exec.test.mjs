@@ -21,7 +21,7 @@ function fakeSpawn(calls, { out = '', err = '', code = 0, fail = null } = {}) {
   };
 }
 
-test('a run is one hidden `mixdogd exec` with the route, folder, usage log and tool mode; answer and errors are streamed', async () => {
+test('a run is one hidden `coyd exec` with the route, folder, usage log and tool mode; answer and errors are streamed', async () => {
   const calls = [];
   let out = '';
   let err = '';
@@ -38,12 +38,12 @@ test('a run is one hidden `mixdogd exec` with the route, folder, usage log and t
       write: (chunk) => (out += chunk),
       writeErr: (chunk) => (err += chunk),
     },
-    { spawnImpl: fakeSpawn(calls, { out: 'answer', err: 'warn', code: 3 }), env: { MIXDOGD_BIN: '/bin/mixdogd' } }
+    { spawnImpl: fakeSpawn(calls, { out: 'answer', err: 'warn', code: 3 }), env: { COY_DAEMON_BIN: '/bin/coyd' } }
   );
   assert.equal(code, 3);
   assert.equal(out, 'answer');
   assert.equal(err, 'warn');
-  assert.equal(calls[0].bin, '/bin/mixdogd');
+  assert.equal(calls[0].bin, '/bin/coyd');
   assert.deepEqual(calls[0].args, [
     'exec',
     '--provider',
@@ -64,12 +64,12 @@ test('a run is one hidden `mixdogd exec` with the route, folder, usage log and t
   assert.equal(calls[0].options.windowsHide, true);
 });
 
-test('a mixdogd that cannot start is exit code 1 with the reason on stderr', async () => {
+test('a coyd that cannot start is exit code 1 with the reason on stderr', async () => {
   let err = '';
   const code = await runMixdogdExec(
     { message: 'x', provider: 'p', model: 'm', writeErr: (chunk) => (err += chunk) },
-    { spawnImpl: fakeSpawn([], { fail: new Error('spawn mixdogd ENOENT') }), env: {} }
+    { spawnImpl: fakeSpawn([], { fail: new Error('spawn coyd ENOENT') }), env: {} }
   );
   assert.equal(code, 1);
-  assert.match(err, /mixdogd exec could not start: spawn mixdogd ENOENT/);
+  assert.match(err, /coyd exec could not start: spawn coyd ENOENT/);
 });

@@ -56,8 +56,8 @@ test('secret scrub preserves public build keys and non-secret provider configura
 });
 
 test('web-search disabled preserves ordinary shell network environment', () => {
-  const previous = process.env.MIXDOG_FEATURE_WEB_SEARCH;
-  process.env.MIXDOG_FEATURE_WEB_SEARCH = '0';
+  const previous = process.env.COY_FEATURE_WEB_SEARCH;
+  process.env.COY_FEATURE_WEB_SEARCH = '0';
   try {
     const env = {
       HTTP_PROXY: 'http://proxy.example:8080',
@@ -71,8 +71,8 @@ test('web-search disabled preserves ordinary shell network environment', () => {
       NO_PROXY: 'localhost',
     });
   } finally {
-    if (previous === undefined) delete process.env.MIXDOG_FEATURE_WEB_SEARCH;
-    else process.env.MIXDOG_FEATURE_WEB_SEARCH = previous;
+    if (previous === undefined) delete process.env.COY_FEATURE_WEB_SEARCH;
+    else process.env.COY_FEATURE_WEB_SEARCH = previous;
   }
 });
 
@@ -83,24 +83,24 @@ test('spawned children never inherit the Electron execution-mode switch', () => 
   const env = {
     ELECTRON_RUN_AS_NODE: '1',
     PATH: '/usr/bin',
-    MIXDOG_DATA_DIR: '/home/u/.mixdog/data',
+    COY_DATA_DIR: '/home/u/.coy/data',
   };
   scrubRuntimeRootVars(env);
   assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
   // The child still needs to locate its tools and user data.
   assert.equal(env.PATH, '/usr/bin');
-  assert.equal(env.MIXDOG_DATA_DIR, '/home/u/.mixdog/data');
+  assert.equal(env.COY_DATA_DIR, '/home/u/.coy/data');
 });
 
 test('runtime-root scrub clears host identity and leaves user environment intact', () => {
   const env = {
-    MIXDOG_ROOT: '/app/resources/runtime.asar',
+    COY_ROOT: '/app/resources/runtime.asar',
     NODE_ENV: 'production',
-    MIXDOG_DAEMON_HOST: '1',
-    MIXDOG_WORKER_MODE: '1',
-    MIXDOG_DAEMON_SPAWNED_FOR: 'session',
-    MIXDOG_SUPERVISOR_PID: '4242',
-    MIXDOG_SERVER_PID: '74976',
+    COY_DAEMON_HOST: '1',
+    COY_WORKER_MODE: '1',
+    COY_DAEMON_SPAWNED_FOR: 'session',
+    COY_SUPERVISOR_PID: '4242',
+    COY_SERVER_PID: '74976',
     ELECTRON_RUN_AS_NODE: '1',
     HOME: '/home/u',
   };

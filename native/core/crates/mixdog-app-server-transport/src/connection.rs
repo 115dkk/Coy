@@ -18,7 +18,7 @@ pub enum ConnectionOrigin {
     SshTunnel,
     /// One paired phone's relay channel.
     Relay { peer_id: String },
-    /// A client in this process (headless `mixdogd exec`). It holds the local user's authority,
+    /// A client in this process (headless `coyd exec`). It holds the local user's authority,
     /// so the method table scopes it as `Origin::Local`: the protocol has no separate origin.
     InProcess,
     /// One desktop window's socket: it named itself with `Mixdog-Window` on the loopback

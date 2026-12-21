@@ -104,17 +104,17 @@ impl CatalogRefresh for MetadataRefresh {
 }
 
 /// `warmup/catalog-warmup.mjs`: the first warm-up runs `modelCatalogWarmupDelayMs` after boot
-/// (`MIXDOG_MODEL_CATALOG_WARMUP_DELAY_MS`, default 200, 0 to 60 000) unless
-/// `MIXDOG_DISABLE_MODEL_CATALOG_WARMUP` turns the loop off.
+/// (`COY_MODEL_CATALOG_WARMUP_DELAY_MS`, default 200, 0 to 60 000) unless
+/// `COY_DISABLE_MODEL_CATALOG_WARMUP` turns the loop off.
 fn first_warm_delay(env: &dyn Fn(&str) -> Option<String>) -> Option<Duration> {
     const DEFAULT_MS: f64 = 200.0;
     let disabled =
-        env("MIXDOG_DISABLE_MODEL_CATALOG_WARMUP").is_some_and(|raw| matches!(mixdog_js::js_trim(&raw).to_lowercase().as_str(), "1" | "true" | "yes" | "on"));
+        env("COY_DISABLE_MODEL_CATALOG_WARMUP").is_some_and(|raw| matches!(mixdog_js::js_trim(&raw).to_lowercase().as_str(), "1" | "true" | "yes" | "on"));
     if disabled {
         return None;
     }
     // `envDelayMs`: unset or empty keeps the default; a non-number too; the rest is floored and clamped.
-    let ms = match env("MIXDOG_MODEL_CATALOG_WARMUP_DELAY_MS").filter(|raw| !raw.is_empty()).map(|raw| mixdog_js::string_to_number(&raw)) {
+    let ms = match env("COY_MODEL_CATALOG_WARMUP_DELAY_MS").filter(|raw| !raw.is_empty()).map(|raw| mixdog_js::string_to_number(&raw)) {
         Some(n) if n.is_finite() => n.floor().clamp(0.0, 60_000.0),
         _ => DEFAULT_MS,
     };
@@ -270,8 +270,8 @@ mod tests {
     /// `runtime-tunables.mjs` `modelCatalogWarmupDelayMs` (`envDelayMs`) and `modelCatalogWarmupEnabled` (`envFlag`).
     #[test]
     fn the_first_warm_up_follows_nodes_delay_and_switch() {
-        const DELAY: &str = "MIXDOG_MODEL_CATALOG_WARMUP_DELAY_MS";
-        const OFF: &str = "MIXDOG_DISABLE_MODEL_CATALOG_WARMUP";
+        const DELAY: &str = "COY_MODEL_CATALOG_WARMUP_DELAY_MS";
+        const OFF: &str = "COY_DISABLE_MODEL_CATALOG_WARMUP";
         assert_eq!(delay(&[]), Some(Duration::from_millis(200)));
         assert_eq!(delay(&[(DELAY, "")]), Some(Duration::from_millis(200)));
         assert_eq!(delay(&[(DELAY, "x")]), Some(Duration::from_millis(200)), "not a number keeps the default");

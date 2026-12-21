@@ -1,4 +1,4 @@
-//! The session-summary temp sweep: a temp the writer names `<target>.mixdog-tmp-<16 hex>` goes at ten minutes and not a millisecond before, and is not swept while a writer holds
+//! The session-summary temp sweep: a temp the writer names `<target>.coy-tmp-<16 hex>` goes at ten minutes and not a millisecond before, and is not swept while a writer holds
 //! the index lock.
 
 use std::time::Duration;

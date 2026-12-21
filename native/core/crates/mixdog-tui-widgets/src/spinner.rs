@@ -5,7 +5,7 @@
 //! calls [`render_spinner`] at the tick it wants ([`FRAME_MS`], or [`REDUCED_MOTION_TICK_MS`] under reduced motion) with
 //! the time of that tick, and keeps one [`SpinnerProgress`] for as long as the row is mounted. The progress holds what
 //! the hook keeps in refs: the pause accounting, the stall smoothing and the animated token counter. Whether motion is
-//! reduced (`MIXDOG_REDUCED_MOTION`, read through `mixdog_tui_style::spinner_meta::is_reduced_motion`) is the owner's
+//! reduced (`COY_REDUCED_MOTION`, read through `mixdog_tui_style::spinner_meta::is_reduced_motion`) is the owner's
 //! to read once, like the clock.
 
 use mixdog_js::math::round;

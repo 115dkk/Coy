@@ -14,8 +14,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Import-time sweeps delete real user data: every user dir is a fresh temp dir first.
 const sandbox = mkdtempSync(join(tmpdir(), 'create-goldens-'));
-for (const key of ['MIXDOG_DATA_DIR', 'MIXDOG_HOME', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA']) process.env[key] = sandbox;
-process.env.MIXDOG_SKIP_USER_DATA_BACKUP = '1';
+for (const key of ['COY_DATA_DIR', 'COY_HOME', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA']) process.env[key] = sandbox;
+process.env.COY_SKIP_USER_DATA_BACKUP = '1';
 process.env.TZ = 'UTC';
 
 const ROOT = process.argv[2];

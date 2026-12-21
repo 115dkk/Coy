@@ -953,7 +953,7 @@ test('CLI spawn preserves exact flags, reporters, selected paths, stdio, and chi
                     ${JSON.stringify(['MIXDOG_TEST_FAILURE_RECORDS', 'MIXDOG_TEST_DURATIONS', ...Object.keys(testIsolationEnv('scratch'))])}.includes(key) ||
                     options.env[key] === process.env[key]
                 ),
-                dataDir: options.env.MIXDOG_DATA_DIR,
+                dataDir: options.env.COY_DATA_DIR,
                 failureRecords: options.env.MIXDOG_TEST_FAILURE_RECORDS,
                 scratch: [options.env.TEMP, options.env.TMP, options.env.TMPDIR],
                 event,

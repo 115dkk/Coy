@@ -1,4 +1,4 @@
-# mixdogd release build notes
+# coyd release build notes
 
 Release version: the root `package.json` `version` (checked by `scripts/check-release-version.mjs`). Coy builds its
 pre-releases with `.github/workflows/release.yml` (docs/adr/0014-ci-and-pre-releases.md): the three programs for Linux x64 and
@@ -29,11 +29,11 @@ Coy's CI does not build them.
      The archive holds only the library and its bindings; libvpx's licence and patent grant are in
      `LICENSES/libvpx-BSD-3-Clause.txt` (see `NOTICE.md`).
 - **JS runtime (desktop and remote alike).** The core finds its interpreter and package through
-  `js-runtime.json` next to `mixdogd` (`js_runtime::resolve_current`); only the manifest differs.
+  `js-runtime.json` next to `coyd` (`js_runtime::resolve_current`); only the manifest differs.
   - Desktop: `resources/core/js-runtime.json` points at the app executable in node mode
     (`electron: true`) and at `runtime.asar/node_modules/mixdog`.
   - Remote: each `mixdog-server-<os>-<arch>.tgz` (an asset of the GitHub release; the desktop carries only its
-    manifest `server-cores/servers.json` and fetches the one a server needs) holds `mixdogd` and `payload/`: the pinned
+    manifest `server-cores/servers.json` and fetches the one a server needs) holds `coyd` and `payload/`: the pinned
     Node binary (`js/node`, `js/LICENSE-node`), the production package root
     (`js/pkg/node_modules/mixdog`, with `src/skill-script-entry.mjs`, the pptxgenjs authoring entry under `src/runtime/office/` and
     the production dependencies they reach) and `js-runtime.json`
@@ -45,7 +45,7 @@ Coy's CI does not build them.
     --omit=dev --ignore-scripts` per target platform), the same sources the desktop runtime.asar
     is built from. Bumping either pin changes the build id (`manifestBuild` hashes the bundle
     content), so servers reinstall.
-  - Workflow plan (WP-INTEGRATE): after the per-target `mixdogd` builds, the release job runs
+  - Workflow plan (WP-INTEGRATE): after the per-target `coyd` builds, the release job runs
     `node apps/desktop/scripts/stage-core.mjs` once on a runner with network access to
     nodejs.org and the npm registry. It downloads the pinned Node archives (cache
     `actions/cache` keyed on `node-pin.json`), runs the per-platform production install and writes

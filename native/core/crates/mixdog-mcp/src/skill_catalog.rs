@@ -134,9 +134,9 @@ mod tests {
     }
 }
 
-/// `MIXDOG_DISABLE_SKILLS`:`1`, `true`, `on` or `yes`.
+/// `COY_DISABLE_SKILLS`:`1`, `true`, `on` or `yes`.
 pub fn skills_disabled_by_env() -> bool {
-    std::env::var("MIXDOG_DISABLE_SKILLS").is_ok_and(|value| skills_disabled(&value))
+    std::env::var("COY_DISABLE_SKILLS").is_ok_and(|value| skills_disabled(&value))
 }
 
 pub fn skills_disabled(value: &str) -> bool {

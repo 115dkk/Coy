@@ -1,0 +1,5052 @@
+{
+  "adr": "docs/adr/0007-coy-coexists-with-mixdog.md",
+  "exclude": [
+    {
+      "glob": "changelog/**",
+      "why": "history"
+    },
+    {
+      "glob": "LICENSES/**",
+      "why": "third-party notices"
+    },
+    {
+      "glob": "docs/**",
+      "why": "documentation"
+    },
+    {
+      "glob": "NOTICE.md",
+      "why": "attribution"
+    },
+    {
+      "glob": "CONTEXT.md",
+      "why": "project glossary"
+    },
+    {
+      "glob": "CLAUDE.md",
+      "why": "project instructions"
+    },
+    {
+      "glob": "benchmarks/**",
+      "why": "benchmarks"
+    },
+    {
+      "glob": "native/core/vendor/**",
+      "why": "vendored code"
+    },
+    {
+      "glob": "**/corpus/**",
+      "why": "recorded external content"
+    },
+    {
+      "glob": "apps/mixdogd-npm/**",
+      "why": "npm package metadata"
+    },
+    {
+      "glob": "**/*.lock",
+      "why": "lock files"
+    },
+    {
+      "glob": "**/package-lock.json",
+      "why": "npm lock files"
+    },
+    {
+      "glob": "native/desktop/crates/**",
+      "why": "desktop implementation"
+    },
+    {
+      "glob": "native/desktop/vendor/**",
+      "why": "desktop vendored code"
+    },
+    {
+      "glob": "scripts/brand/**",
+      "why": "mapping, fixtures and coexistence probe"
+    },
+    {
+      "glob": "native/core/crates/mixdog-store/fixtures/**",
+      "why": "recorded store sessions with checksums"
+    },
+    {
+      "glob": "CHANGELOG.md",
+      "why": "recorded upstream release history"
+    }
+  ],
+  "env": {
+    "MIXDOG_ABORT_": {
+      "class": "contract",
+      "to": "COY_ABORT_",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_abort.rs:21",
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:49"
+      ]
+    },
+    "MIXDOG_ABORT_CURSOR_X": {
+      "class": "contract",
+      "to": "COY_ABORT_CURSOR_X",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_abort.rs:60",
+        "native/mixdog-computer/src/abort.rs:36",
+        "native/core/crates/mixdog-tools/src/desktop/computer_abort.rs:32"
+      ]
+    },
+    "MIXDOG_ABORT_CURSOR_Y": {
+      "class": "contract",
+      "to": "COY_ABORT_CURSOR_Y",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_abort.rs:61",
+        "native/mixdog-computer/src/abort.rs:36",
+        "native/core/crates/mixdog-tools/src/desktop/computer_abort.rs:33"
+      ]
+    },
+    "MIXDOG_ABORT_LEDGERS": {
+      "class": "contract",
+      "to": "COY_ABORT_LEDGERS",
+      "seen": [
+        "native/mixdog-computer/src/platform/windows/ledger.rs:213",
+        "native/core/crates/mixdog-tools/src/desktop/computer_backend/sweep.rs:136",
+        "native/mixdog-computer/src/platform/windows/ledger.rs:210"
+      ]
+    },
+    "MIXDOG_ABORT_RESTORE": {
+      "class": "contract",
+      "to": "COY_ABORT_RESTORE",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_abort.rs:59",
+        "native/mixdog-computer/src/abort.rs:35",
+        "native/core/crates/mixdog-tools/src/desktop/computer_abort.rs:31"
+      ]
+    },
+    "MIXDOG_ABORT_TARGET": {
+      "class": "contract",
+      "to": "COY_ABORT_TARGET",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_abort.rs:58",
+        "native/mixdog-computer/src/abort.rs:34",
+        "native/core/crates/mixdog-tools/src/desktop/computer_abort.rs:30"
+      ]
+    },
+    "MIXDOG_ACP_AUTH_URL": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-acp/src/login.rs:73"
+      ]
+    },
+    "MIXDOG_ACP_MCP_PORT": {
+      "class": "contract",
+      "to": "COY_ACP_MCP_PORT",
+      "seen": [
+        "native/core/crates/mixdog-acp/src/mcp_bridge.rs:17",
+        "native/core/crates/mixdog-ai/src/providers/antigravity_cli/mcp_bridge.rs:45"
+      ]
+    },
+    "MIXDOG_ACP_MCP_TOKEN": {
+      "class": "contract",
+      "to": "COY_ACP_MCP_TOKEN",
+      "seen": [
+        "native/core/crates/mixdog-acp/src/mcp_bridge.rs:18",
+        "native/core/crates/mixdog-ai/src/providers/antigravity_cli/mcp_bridge.rs:48"
+      ]
+    },
+    "MIXDOG_ADMISSION_HEAL_MS": {
+      "class": "setting",
+      "to": "COY_ADMISSION_HEAL_MS",
+      "seen": [
+        "native/core/crates/mixdog-scm/src/worktree/activity.rs:651"
+      ]
+    },
+    "MIXDOG_ADMISSION_SYNC_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_ADMISSION_SYNC_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-scm/src/worktree/activity.rs:702"
+      ]
+    },
+    "MIXDOG_AGENT_": {
+      "class": "setting",
+      "to": "COY_AGENT_",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/registry/keys.rs:125",
+        "src/runtime/shared/provider-api-key.mjs:32",
+        "native/core/crates/mixdog-ai/src/registry/keys.rs:110"
+      ]
+    },
+    "MIXDOG_AGENT_COMPACT_AUTO": {
+      "class": "setting",
+      "to": "COY_AGENT_COMPACT_AUTO",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:399",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:115",
+        "native/core/crates/mixdog-agent/tests/it/compact_status_rules.rs:792"
+      ]
+    },
+    "MIXDOG_AGENT_COMPACT_BUFFER_PERCENT": {
+      "class": "setting",
+      "to": "COY_AGENT_COMPACT_BUFFER_PERCENT",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:163",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:162",
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:212"
+      ]
+    },
+    "MIXDOG_AGENT_COMPACT_BUFFER_RATIO": {
+      "class": "setting",
+      "to": "COY_AGENT_COMPACT_BUFFER_RATIO",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:164",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:163",
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:212"
+      ]
+    },
+    "MIXDOG_AGENT_COMPACT_BUFFER_TOKENS": {
+      "class": "setting",
+      "to": "COY_AGENT_COMPACT_BUFFER_TOKENS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:209",
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:266",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:159"
+      ]
+    },
+    "MIXDOG_AGENT_COMPACT_RESERVED_TOKENS": {
+      "class": "setting",
+      "to": "COY_AGENT_COMPACT_RESERVED_TOKENS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:414",
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:1187",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:133"
+      ]
+    },
+    "MIXDOG_AGENT_COMPACT_SUMMARY_MODEL": {
+      "class": "setting",
+      "to": "COY_AGENT_COMPACT_SUMMARY_MODEL",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/summary_host.rs:231",
+        "native/core/crates/mixdog-core/src/run_host/summary_host.rs:448",
+        "native/core/crates/mixdog-core/src/run_host/summary_host.rs:441"
+      ]
+    },
+    "MIXDOG_AGENT_COMPACT_TARGET_MIN_TOKENS": {
+      "class": "setting",
+      "to": "COY_AGENT_COMPACT_TARGET_MIN_TOKENS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:382",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:191"
+      ]
+    },
+    "MIXDOG_AGENT_COMPACT_TARGET_PERCENT": {
+      "class": "setting",
+      "to": "COY_AGENT_COMPACT_TARGET_PERCENT",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:354",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:193"
+      ]
+    },
+    "MIXDOG_AGENT_COMPACT_TARGET_TOKENS": {
+      "class": "setting",
+      "to": "COY_AGENT_COMPACT_TARGET_TOKENS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:375",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:188",
+        "native/core/crates/mixdog-core-replays/tests/dispatch/run_seams.rs:215"
+      ]
+    },
+    "MIXDOG_AGENT_COMPACT_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_AGENT_COMPACT_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status/send_check.rs:112",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:135"
+      ]
+    },
+    "MIXDOG_AGENT_CUSTOM": {
+      "class": "setting",
+      "to": "COY_AGENT_CUSTOM",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/registry/keys.rs:474"
+      ]
+    },
+    "MIXDOG_AGENT_FIRST_RESPONSE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_AGENT_FIRST_RESPONSE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/agent_tool/watchdog.rs:153"
+      ]
+    },
+    "MIXDOG_AGENT_FIRST_VISIBLE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_AGENT_FIRST_VISIBLE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/agent_tool/watchdog.rs:157"
+      ]
+    },
+    "MIXDOG_AGENT_OPENAI_APIKEY": {
+      "class": "setting",
+      "to": "COY_AGENT_OPENAI_APIKEY",
+      "seen": [
+        "src/runtime/shared/config.mjs:993",
+        "src/runtime/shared/config-secret-fallback.test.mjs:32",
+        "src/runtime/shared/config-change-watch.test.mjs:30"
+      ]
+    },
+    "MIXDOG_AGENT_OPENAI_USAGESESSIONKEY": {
+      "class": "setting",
+      "to": "COY_AGENT_OPENAI_USAGESESSIONKEY",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/service/api_usage.rs:250"
+      ]
+    },
+    "MIXDOG_AGENT_SPAWN_PREP_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_AGENT_SPAWN_PREP_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/agent_tool/flow/spawn.rs:57"
+      ]
+    },
+    "MIXDOG_AGENT_STALE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_AGENT_STALE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/agent_tool/watchdog.rs:172",
+        "native/core/crates/mixdog-agent/src/agent_tool/watchdog.rs:27"
+      ]
+    },
+    "MIXDOG_AGENT_TRACE_DISABLE": {
+      "class": "setting",
+      "to": "COY_AGENT_TRACE_DISABLE",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/config.rs:85",
+        "native/core/crates/mixdog-trace/src/config.rs:15",
+        "native/core/crates/mixdog-trace/tests/it/golden.rs:49"
+      ]
+    },
+    "MIXDOG_AGENT_TRACE_LOCAL_DISABLE": {
+      "class": "setting",
+      "to": "COY_AGENT_TRACE_LOCAL_DISABLE",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/config.rs:68"
+      ]
+    },
+    "MIXDOG_AGENT_TRACE_PATH": {
+      "class": "setting",
+      "to": "COY_AGENT_TRACE_PATH",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/config.rs:66",
+        "native/core/crates/mixdog-trace/src/config.rs:8",
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:26"
+      ]
+    },
+    "MIXDOG_AGENT_TRACE_ROTATE_CHECK_MS": {
+      "class": "setting",
+      "to": "COY_AGENT_TRACE_ROTATE_CHECK_MS",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/config.rs:89",
+        "native/core/crates/mixdog-trace/tests/it/rows_and_builders.rs:247",
+        "native/core/crates/mixdog-trace/tests/it/tool_failure_log.rs:75"
+      ]
+    },
+    "MIXDOG_AGENT_TRACE_ROTATE_KEEP": {
+      "class": "setting",
+      "to": "COY_AGENT_TRACE_ROTATE_KEEP",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/config.rs:88",
+        "native/core/crates/mixdog-trace/tests/it/tool_failure_log.rs:108"
+      ]
+    },
+    "MIXDOG_AGENT_TRACE_TIMING": {
+      "class": "setting",
+      "to": "COY_AGENT_TRACE_TIMING",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/config.rs:91",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_flip.rs:3251",
+        "native/core/crates/mixdog-core-run/src/run_host/failure_log.rs:594"
+      ]
+    },
+    "MIXDOG_AGENT_TRACE_VERBOSE": {
+      "class": "setting",
+      "to": "COY_AGENT_TRACE_VERBOSE",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/config.rs:91",
+        "native/core/crates/mixdog-agent/src/env.rs:1825",
+        "native/core/crates/mixdog-core-run/src/run_host/failure_log.rs:284"
+      ]
+    },
+    "MIXDOG_AGENT_XAI_APIKEY": {
+      "class": "setting",
+      "to": "COY_AGENT_XAI_APIKEY",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/registry/keys.rs:479"
+      ]
+    },
+    "MIXDOG_AGY_BIN": {
+      "class": "setting",
+      "to": "COY_AGY_BIN",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/antigravity_cli/binary.rs:44",
+        "native/core/crates/mixdog-ai/src/providers/antigravity_cli/binary.rs:190",
+        "native/core/crates/mixdog-ai/src/providers/antigravity_cli/binary.rs:203"
+      ]
+    },
+    "MIXDOG_ALLOC_PROFILE": {
+      "class": "setting",
+      "to": "COY_ALLOC_PROFILE",
+      "seen": [
+        "native/core/crates/mixdog-cli/src/alloc_profile.rs:825",
+        "native/core/crates/mixdog-cli/src/alloc_profile.rs:11",
+        "native/core/crates/mixdog-cli/src/alloc_profile.rs:767"
+      ]
+    },
+    "MIXDOG_ALLOC_PROFILE_SECS": {
+      "class": "setting",
+      "to": "COY_ALLOC_PROFILE_SECS",
+      "seen": [
+        "native/core/crates/mixdog-cli/src/alloc_profile.rs:828",
+        "native/core/crates/mixdog-cli/src/alloc_profile.rs:14"
+      ]
+    },
+    "MIXDOG_ANTHROPIC_ADMIN_API_KEY": {
+      "class": "setting",
+      "to": "COY_ANTHROPIC_ADMIN_API_KEY",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/service/api_usage.rs:235"
+      ]
+    },
+    "MIXDOG_ANTHROPIC_ALWAYS_ENABLE_EFFORT": {
+      "class": "setting",
+      "to": "COY_ANTHROPIC_ALWAYS_ENABLE_EFFORT",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/catalog/service.rs:435",
+        "native/core/crates/mixdog-ai/src/providers/anthropic/catalog_caps.rs:81",
+        "native/core/crates/mixdog-ai/src/providers/anthropic/catalog_caps.rs:75"
+      ]
+    },
+    "MIXDOG_ANTHROPIC_MAX_OUTPUT_TOKENS": {
+      "class": "setting",
+      "to": "COY_ANTHROPIC_MAX_OUTPUT_TOKENS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/registry/builder.rs:412",
+        "native/core/crates/mixdog-core/src/run_host/turn_inputs.rs:108",
+        "native/core/crates/mixdog-ai/src/registry/builder.rs:410"
+      ]
+    },
+    "MIXDOG_ANTHROPIC_MESSAGE_THREADS": {
+      "class": "setting",
+      "to": "COY_ANTHROPIC_MESSAGE_THREADS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/anthropic/codec.rs:137",
+        "native/core/crates/mixdog-ai/src/providers/anthropic/codec.rs:91",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:172"
+      ]
+    },
+    "MIXDOG_ANTHROPIC_OAUTH_REFRESH_DISABLED": {
+      "class": "setting",
+      "to": "COY_ANTHROPIC_OAUTH_REFRESH_DISABLED",
+      "seen": [
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:31"
+      ]
+    },
+    "MIXDOG_ANTHROPIC_REQ_GZIP": {
+      "class": "setting",
+      "to": "COY_ANTHROPIC_REQ_GZIP",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/anthropic/adapter.rs:1666",
+        "native/core/crates/mixdog-ai/src/providers/anthropic/adapter.rs:1640",
+        "native/core/crates/mixdog-ai/tests/it/anthropic_send.rs:240"
+      ]
+    },
+    "MIXDOG_ANTIGRAVITY_": {
+      "class": "setting",
+      "to": "COY_ANTIGRAVITY_",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:26"
+      ]
+    },
+    "MIXDOG_ANTIGRAVITY_DUMP_DIR": {
+      "class": "setting",
+      "to": "COY_ANTIGRAVITY_DUMP_DIR",
+      "seen": [
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:28"
+      ]
+    },
+    "MIXDOG_ANTIGRAVITY_FC_MODE": {
+      "class": "setting",
+      "to": "COY_ANTIGRAVITY_FC_MODE",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/google/codec.rs:95",
+        "native/core/crates/mixdog-ai/src/registry/builder.rs:1472",
+        "native/core/crates/mixdog-ai/src/providers/google/codec.rs:89"
+      ]
+    },
+    "MIXDOG_ANTIGRAVITY_FIRST_BYTE_RETRIES": {
+      "class": "setting",
+      "to": "COY_ANTIGRAVITY_FIRST_BYTE_RETRIES",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:199",
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:47",
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:237"
+      ]
+    },
+    "MIXDOG_ANTIGRAVITY_FIRST_BYTE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_ANTIGRAVITY_FIRST_BYTE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:171",
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:187"
+      ]
+    },
+    "MIXDOG_ANTIGRAVITY_RETRY_BACKOFF_MS": {
+      "class": "setting",
+      "to": "COY_ANTIGRAVITY_RETRY_BACKOFF_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:179",
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:45"
+      ]
+    },
+    "MIXDOG_ANTIGRAVITY_RETRY_MAX_ATTEMPTS": {
+      "class": "setting",
+      "to": "COY_ANTIGRAVITY_RETRY_MAX_ATTEMPTS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:197",
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:43"
+      ]
+    },
+    "MIXDOG_ANTIGRAVITY_VERSION": {
+      "class": "setting",
+      "to": "COY_ANTIGRAVITY_VERSION",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/client_versions.rs:516",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:239",
+        "native/core/crates/mixdog-core/src/run_host/process_tests.rs:185"
+      ]
+    },
+    "MIXDOG_APP_CLIENT_BROWSER": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-domains/src/notify/presence.rs:11"
+      ]
+    },
+    "MIXDOG_ASKPASS_CHILD": {
+      "class": "contract",
+      "to": "COY_ASKPASS_CHILD",
+      "seen": [
+        "native/core/crates/mixdog-askpass/src/main.rs:63",
+        "native/core/crates/mixdog-ssh/src/askpass.rs:30"
+      ]
+    },
+    "MIXDOG_ASKPASS_ENDPOINT": {
+      "class": "contract",
+      "to": "COY_ASKPASS_ENDPOINT",
+      "seen": [
+        "native/core/crates/mixdog-askpass/src/main.rs:46",
+        "native/core/crates/mixdog-ssh/src/askpass.rs:207",
+        "native/core/crates/mixdog-askpass/src/main.rs:4"
+      ]
+    },
+    "MIXDOG_ASKPASS_HELPER": {
+      "class": "setting",
+      "to": "COY_ASKPASS_HELPER",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_connections.rs:88",
+        "native/core/crates/mixdog-ssh/src/context.rs:259",
+        "native/core/crates/mixdog-app-protocol-host/src/v2/connections.rs:1330"
+      ]
+    },
+    "MIXDOG_ASKPASS_TOKEN": {
+      "class": "contract",
+      "to": "COY_ASKPASS_TOKEN",
+      "seen": [
+        "native/core/crates/mixdog-askpass/src/main.rs:47",
+        "native/core/crates/mixdog-ssh/src/askpass.rs:208",
+        "native/core/crates/mixdog-askpass/src/main.rs:5"
+      ]
+    },
+    "MIXDOG_ASSIGNED_PG_PORT": {
+      "class": "setting",
+      "to": "COY_ASSIGNED_PG_PORT",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/pg/cluster.rs:886",
+        "native/core/crates/mixdog-services/src/memory/pg/cluster.rs:883"
+      ]
+    },
+    "MIXDOG_ATOMIC_FSYNC": {
+      "class": "setting",
+      "to": "COY_ATOMIC_FSYNC",
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/localfs.rs:5603",
+        "native/core/crates/mixdog-workspace/src/localfs.rs:5601"
+      ]
+    },
+    "MIXDOG_ATOMIC_JOB_CHILD_CREATED": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/tests/atomic_job.rs:44"
+      ]
+    },
+    "MIXDOG_ATOMIC_JOB_PROGRAM": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/tests/atomic_job.rs:43"
+      ]
+    },
+    "MIXDOG_BASH_SNAPSHOT": {
+      "class": "setting",
+      "to": "COY_BASH_SNAPSHOT",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/exec/shell.rs:1209"
+      ]
+    },
+    "MIXDOG_BENCH_CHANGES_DIR": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-review/src/turn_review/store_tests.rs:1004",
+        "native/core/crates/mixdog-core-review/src/turn_review/store_tests.rs:995",
+        "native/core/crates/mixdog-core-review/src/turn_review/store_tests.rs:996"
+      ]
+    },
+    "MIXDOG_BG_PRIORITY": {
+      "class": "setting",
+      "to": "COY_BG_PRIORITY",
+      "seen": [
+        "native/mixdog-spawn/src/priority.rs:14",
+        "native/mixdog-spawn/src/priority.rs:9",
+        "native/core/crates/mixdog-tools/src/exec/tests/admission.rs:411"
+      ]
+    },
+    "MIXDOG_BOOT_CORE_MEMORY": {
+      "class": "setting",
+      "to": "COY_BOOT_CORE_MEMORY",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_flip.rs:3964",
+        "native/core/crates/mixdog-app-server-daemon/src/host_runtime_draft.rs:39",
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:10"
+      ]
+    },
+    "MIXDOG_BOOT_INSTRUCTION_FILES": {
+      "class": "setting",
+      "to": "COY_BOOT_INSTRUCTION_FILES",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/prewarm.rs:243",
+        "native/core/crates/mixdog-core-prompt/src/prompt/real_sources.rs:78",
+        "native/core/crates/mixdog-core/src/run_host/prewarm.rs:241"
+      ]
+    },
+    "MIXDOG_BOOT_PROFILE": {
+      "class": "setting",
+      "to": "COY_BOOT_PROFILE",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/run.rs:95",
+        "native/core/crates/mixdog-tui/src/run.rs:544",
+        "src/lib/keychain-cjs.cjs:155"
+      ]
+    },
+    "MIXDOG_BRIDGE_DISCOVERY_DIR": {
+      "class": "setting",
+      "to": "COY_BRIDGE_DISCOVERY_DIR",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/mcp_surface.rs:53",
+        "native/core/crates/mixdog-app-server-daemon/src/mcp_surface.rs:49"
+      ]
+    },
+    "MIXDOG_BROAD_SEARCH_MAX_INFLIGHT": {
+      "class": "setting",
+      "to": "COY_BROAD_SEARCH_MAX_INFLIGHT",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/fs/search.rs:276",
+        "native/core/crates/mixdog-tools/src/fs/search.rs:272"
+      ]
+    },
+    "MIXDOG_BROWSER_ALLOWED_DOMAINS": {
+      "class": "setting",
+      "to": "COY_BROWSER_ALLOWED_DOMAINS",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_browser_engine.rs:86",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_browser_engine.rs:83"
+      ]
+    },
+    "MIXDOG_BROWSER_CONFIRM_ACTIONS": {
+      "class": "setting",
+      "to": "COY_BROWSER_CONFIRM_ACTIONS",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_browser_engine.rs:495",
+        "native/core/crates/mixdog-browser-engine/src/approval/classify.rs:119",
+        "native/core/crates/mixdog-browser-engine/src/approval/classify.rs:147"
+      ]
+    },
+    "MIXDOG_BROWSER_CONFIRM_SUBMIT": {
+      "class": "setting",
+      "to": "COY_BROWSER_CONFIRM_SUBMIT",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_browser_engine.rs:497",
+        "native/core/crates/mixdog-browser-engine/src/approval/classify.rs:119",
+        "src/defaults/skills/setup/references/surfaces.md:221"
+      ]
+    },
+    "MIXDOG_BROWSER_DENY_ACTIONS": {
+      "class": "setting",
+      "to": "COY_BROWSER_DENY_ACTIONS",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_browser_engine.rs:496",
+        "native/core/crates/mixdog-browser-engine/src/approval/classify.rs:71",
+        "native/core/crates/mixdog-browser-engine/src/approval/classify.rs:119"
+      ]
+    },
+    "MIXDOG_BUILD_ROOT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        ".github/actions/rustc-threads/action.yml:16",
+        ".github/actions/rustc-threads/action.yml:22"
+      ]
+    },
+    "MIXDOG_CACHE_MESSAGES_TTL": {
+      "class": "setting",
+      "to": "COY_CACHE_MESSAGES_TTL",
+      "seen": [
+        "native/core/crates/mixdog-core-host-adapters/src/session_cache_opts.rs:158",
+        "native/core/crates/mixdog-core-host-adapters/src/session_cache_opts.rs:172",
+        "native/core/crates/mixdog-core-host-adapters/src/session_cache_opts.rs:186"
+      ]
+    },
+    "MIXDOG_CALL_RULE_FILES": {
+      "class": "setting",
+      "to": "COY_CALL_RULE_FILES",
+      "seen": [
+        "native/mixdog-graph/build_rules.rs:78"
+      ]
+    },
+    "MIXDOG_CARGO": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/protocol-codegen.mjs:44",
+        "scripts/protocol-codegen.mjs:45",
+        "scripts/rust-core/k1-lanes.mjs:122"
+      ]
+    },
+    "MIXDOG_CARGO_GATE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/protocol-codegen.mjs:43",
+        "scripts/protocol-codegen.test.mjs:12",
+        "scripts/protocol-codegen.test.mjs:13"
+      ]
+    },
+    "MIXDOG_CHANNELS_WHISPER_LANGUAGE": {
+      "class": "setting",
+      "to": "COY_CHANNELS_WHISPER_LANGUAGE",
+      "seen": [
+        "native/core/crates/mixdog-services/src/voice/pipeline.rs:521"
+      ]
+    },
+    "MIXDOG_CHILD_RECEIPTS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/ci/node-runner.mjs:33",
+        "scripts/ci/node-runner.mjs:34",
+        "scripts/ci/node-runner.mjs:37"
+      ]
+    },
+    "MIXDOG_CLIPBOARD_IMAGE_PATH": {
+      "class": "contract",
+      "to": "COY_CLIPBOARD_IMAGE_PATH",
+      "seen": [
+        "native/core/crates/mixdog-term/src/paste.rs:389",
+        "native/core/crates/mixdog-term/src/paste.rs:612",
+        "native/core/crates/mixdog-term/src/paste.rs:388"
+      ]
+    },
+    "MIXDOG_CLIPPY_ALL_TARGETS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/ci/clippy-dispatch.test.mjs:97",
+        "scripts/ci/clippy-dispatch.rs:267",
+        "scripts/ci/clippy-dispatch.test.mjs:118"
+      ]
+    },
+    "MIXDOG_CLIPPY_DRIVER": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/ci/clippy-dispatch.rs:281",
+        "scripts/ci/clippy-dispatch.test.mjs:96",
+        "scripts/ci/clippy-dispatch.test.mjs:254"
+      ]
+    },
+    "MIXDOG_CLIPPY_LIB_TARGETS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/ci/clippy-dispatch.test.mjs:98",
+        "scripts/ci/clippy-dispatch.rs:268",
+        "scripts/ci/clippy-dispatch.test.mjs:119"
+      ]
+    },
+    "MIXDOG_CLIPPY_WARNINGS_FILE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/ci/clippy-dispatch.rs:240",
+        "scripts/ci/clippy-dispatch.test.mjs:99",
+        "scripts/ci/clippy-dispatch.rs:243"
+      ]
+    },
+    "MIXDOG_CLI_VERSION": {
+      "class": "setting",
+      "to": "COY_CLI_VERSION",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/client_versions.rs:654",
+        "native/core/crates/mixdog-ai/src/providers/anthropic/oauth.rs:410",
+        "native/core/crates/mixdog-ai/src/service/usage_ports_tests.rs:183"
+      ]
+    },
+    "MIXDOG_CODEX_BETA_FEATURES": {
+      "class": "setting",
+      "to": "COY_CODEX_BETA_FEATURES",
+      "seen": [
+        "native/core/crates/mixdog-core-host-adapters/src/builder_env.rs:65",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:260",
+        "native/core/crates/mixdog-core/src/run_host/process_tests.rs:182"
+      ]
+    },
+    "MIXDOG_CODEX_INSTALLATION_ID": {
+      "class": "setting",
+      "to": "COY_CODEX_INSTALLATION_ID",
+      "seen": [
+        "native/core/crates/mixdog-core-host-adapters/src/process.rs:169",
+        "native/core/crates/mixdog-core-host-adapters/src/process.rs:164",
+        "native/core/crates/mixdog-core/src/run_host/process_tests.rs:215"
+      ]
+    },
+    "MIXDOG_CODEX_ORIGINATOR": {
+      "class": "setting",
+      "to": "COY_CODEX_ORIGINATOR",
+      "seen": [
+        "native/core/crates/mixdog-core-host-adapters/src/builder_env.rs:58",
+        "native/core/crates/mixdog-services/src/media/provider_layer.rs:379",
+        "native/core/crates/mixdog-services/src/media/provider_layer.rs:335"
+      ]
+    },
+    "MIXDOG_CODEX_USER_AGENT": {
+      "class": "setting",
+      "to": "COY_CODEX_USER_AGENT",
+      "seen": [
+        "native/core/crates/mixdog-core-host-adapters/src/builder_env.rs:57",
+        "native/core/crates/mixdog-core/src/run_host/process_tests.rs:192",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:258"
+      ]
+    },
+    "MIXDOG_CODEX_VERSION": {
+      "class": "setting",
+      "to": "COY_CODEX_VERSION",
+      "seen": [
+        "native/core/crates/mixdog-core-host-adapters/src/builder_env.rs:64",
+        "native/core/crates/mixdog-ai/src/providers/openai/models.rs:85",
+        "native/core/crates/mixdog-ai/src/providers/openai/models.rs:90"
+      ]
+    },
+    "MIXDOG_CODE_GRAPH_CACHE_MAX_MB": {
+      "class": "setting",
+      "to": "COY_CODE_GRAPH_CACHE_MAX_MB",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/code_graph/cache.rs:935",
+        "native/core/crates/mixdog-tools/src/code_graph/cache.rs:1031",
+        "native/core/crates/mixdog-tools/src/code_graph/cache.rs:11"
+      ]
+    },
+    "MIXDOG_CODE_GRAPH_FEDERATION_CAP": {
+      "class": "setting",
+      "to": "COY_CODE_GRAPH_FEDERATION_CAP",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/code_graph/roots.rs:228",
+        "native/core/crates/mixdog-tools/src/code_graph/roots.rs:214",
+        "native/core/crates/mixdog-tools/src/code_graph/roots.rs:225"
+      ]
+    },
+    "MIXDOG_CODE_GRAPH_FRESHNESS_MS": {
+      "class": "setting",
+      "to": "COY_CODE_GRAPH_FRESHNESS_MS",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/code_graph/cache.rs:1005",
+        "native/core/crates/mixdog-tools/src/code_graph/cache.rs:43"
+      ]
+    },
+    "MIXDOG_CODE_GRAPH_HEAP_MAX_MB": {
+      "class": "setting",
+      "to": "COY_CODE_GRAPH_HEAP_MAX_MB",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/code_graph/cache.rs:1045"
+      ]
+    },
+    "MIXDOG_CODE_GRAPH_MEMORY_MAX_ENTRIES": {
+      "class": "setting",
+      "to": "COY_CODE_GRAPH_MEMORY_MAX_ENTRIES",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/code_graph/cache.rs:1055"
+      ]
+    },
+    "MIXDOG_CODE_GRAPH_MEMORY_MAX_MB": {
+      "class": "setting",
+      "to": "COY_CODE_GRAPH_MEMORY_MAX_MB",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/code_graph/cache.rs:1056"
+      ]
+    },
+    "MIXDOG_CODE_GRAPH_OUTPUT_MAX_BYTES": {
+      "class": "setting",
+      "to": "COY_CODE_GRAPH_OUTPUT_MAX_BYTES",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/code_graph/output.rs:161"
+      ]
+    },
+    "MIXDOG_CODE_GRAPH_PREWARM_DELAY_MS": {
+      "class": "setting",
+      "to": "COY_CODE_GRAPH_PREWARM_DELAY_MS",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/prewarm_world.rs:95",
+        "native/core/crates/mixdog-app-server-daemon/src/prewarm_world.rs:93",
+        "native/core/crates/mixdog-core-host-adapters/src/code_graph_prewarm.rs:20"
+      ]
+    },
+    "MIXDOG_CODE_GRAPH_PREWARM_EAGER": {
+      "class": "setting",
+      "to": "COY_CODE_GRAPH_PREWARM_EAGER",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/prewarm_world.rs:82",
+        "native/core/crates/mixdog-app-server-daemon/src/prewarm_world.rs:90",
+        "native/core/crates/mixdog-app-server-daemon/src/prewarm_world.rs:88"
+      ]
+    },
+    "MIXDOG_COMPACT_TARGET_MIN_TOKENS": {
+      "class": "setting",
+      "to": "COY_COMPACT_TARGET_MIN_TOKENS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:383",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:192"
+      ]
+    },
+    "MIXDOG_COMPACT_TARGET_PERCENT": {
+      "class": "setting",
+      "to": "COY_COMPACT_TARGET_PERCENT",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:354",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:193"
+      ]
+    },
+    "MIXDOG_COMPACT_TARGET_TOKENS": {
+      "class": "setting",
+      "to": "COY_COMPACT_TARGET_TOKENS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:376",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:189"
+      ]
+    },
+    "MIXDOG_COMPOSED_TEST_DIR": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_test_support.rs:88"
+      ]
+    },
+    "MIXDOG_COMPOSED_TEST_SINK": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_test_support.rs:90"
+      ]
+    },
+    "MIXDOG_COMPOSED_TEST_SPAWN": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_test_support.rs:92"
+      ]
+    },
+    "MIXDOG_COMPUTER_BIN": {
+      "class": "setting",
+      "to": "COY_COMPUTER_BIN",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/native_tools.rs:112",
+        "native/core/crates/mixdog-core/src/run_host/native_tools.rs:1706",
+        "native/core/crates/mixdog-core/src/run_host/native_tools.rs:1718"
+      ]
+    },
+    "MIXDOG_COMPUTER_DESKTOP_BOUNDS": {
+      "class": "contract",
+      "to": "COY_COMPUTER_DESKTOP_BOUNDS",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:198",
+        "native/mixdog-computer/src/platform/linux/wayland.rs:24",
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:88"
+      ]
+    },
+    "MIXDOG_COMPUTER_HOST_FOREGROUND_LOCK": {
+      "class": "contract",
+      "to": "COY_COMPUTER_HOST_FOREGROUND_LOCK",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:161",
+        "native/mixdog-computer/src/config.rs:44",
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:67"
+      ]
+    },
+    "MIXDOG_COMPUTER_INACTIVE_LEDGER": {
+      "class": "contract",
+      "to": "COY_COMPUTER_INACTIVE_LEDGER",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:160",
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:173",
+        "native/mixdog-computer/src/config.rs:52"
+      ]
+    },
+    "MIXDOG_COMPUTER_INPUT_MARKER": {
+      "class": "contract",
+      "to": "COY_COMPUTER_INPUT_MARKER",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:156",
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:172",
+        "native/core/crates/mixdog-tools/src/desktop/computer_screen_input.rs:631"
+      ]
+    },
+    "MIXDOG_COMPUTER_LIVE_TESTS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-computer/tests/windows_backend.rs:26",
+        "native/mixdog-computer/tests/windows_backend.rs:7",
+        "native/mixdog-computer/tests/windows_backend.rs:266"
+      ]
+    },
+    "MIXDOG_COMPUTER_MAX_FOREGROUND_TEXT": {
+      "class": "contract",
+      "to": "COY_COMPUTER_MAX_FOREGROUND_TEXT",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:158",
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:59",
+        "native/mixdog-computer/src/config.rs:61"
+      ]
+    },
+    "MIXDOG_COMPUTER_POLICY_FILE": {
+      "class": "contract",
+      "to": "COY_COMPUTER_POLICY_FILE",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_launch_policy.rs:25",
+        "native/core/crates/mixdog-tools/src/desktop/computer_launch_policy.rs:4",
+        "native/core/crates/mixdog-tools/src/desktop/computer_policy.rs:3"
+      ]
+    },
+    "MIXDOG_COMPUTER_READ_ACTIONS": {
+      "class": "contract",
+      "to": "COY_COMPUTER_READ_ACTIONS",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:159",
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:56",
+        "native/mixdog-computer/src/config.rs:58"
+      ]
+    },
+    "MIXDOG_COMPUTER_RECEIPT_FILE": {
+      "class": "contract",
+      "to": "COY_COMPUTER_RECEIPT_FILE",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_backend/sweep.rs:18",
+        "native/mixdog-computer/src/platform/windows/input/receipt.rs:19",
+        "native/mixdog-computer/src/platform/windows/input.rs:136"
+      ]
+    },
+    "MIXDOG_COMPUTER_RETAIN_REF_ACTIONS": {
+      "class": "contract",
+      "to": "COY_COMPUTER_RETAIN_REF_ACTIONS",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:57",
+        "native/mixdog-computer/src/config.rs:59",
+        "native/mixdog-computer/tests/windows_backend.rs:200"
+      ]
+    },
+    "MIXDOG_COMPUTER_SEQUENCE_SETTLE_MS": {
+      "class": "contract",
+      "to": "COY_COMPUTER_SEQUENCE_SETTLE_MS",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:157",
+        "native/core/crates/mixdog-tools/src/desktop/computer_env.rs:58",
+        "native/mixdog-computer/src/config.rs:60"
+      ]
+    },
+    "MIXDOG_CONFIG_DIR": {
+      "class": "setting",
+      "to": "COY_CONFIG_DIR",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/statusline_port.rs:85",
+        "native/core/crates/mixdog-app-server-daemon/src/statusline_port.rs:317",
+        "native/core/crates/mixdog-tui/src/footer/process.rs:24"
+      ]
+    },
+    "MIXDOG_CONFIG_READ_TTL_MS": {
+      "class": "setting",
+      "to": "COY_CONFIG_READ_TTL_MS",
+      "seen": [
+        "src/runtime/shared/config.mjs:92",
+        "src/runtime/shared/config.mjs:90"
+      ]
+    },
+    "MIXDOG_CONTAINMENT_MARK": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-office-com/tests/containment_live.rs:56"
+      ]
+    },
+    "MIXDOG_CONTAINMENT_ROLE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-office-com/tests/containment_live.rs:55",
+        "native/core/crates/mixdog-office-com/tests/containment_live.rs:9"
+      ]
+    },
+    "MIXDOG_CORPUS_DATA_DIR": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/.config/nextest.toml:103"
+      ]
+    },
+    "MIXDOG_CURSOR_CLIENT_VERSION": {
+      "class": "setting",
+      "to": "COY_CURSOR_CLIENT_VERSION",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/client_versions.rs:673",
+        "native/core/crates/mixdog-ai/src/providers/cursor/mod.rs:281",
+        "native/core/crates/mixdog-ai/src/client_versions.rs:624"
+      ]
+    },
+    "MIXDOG_CURSOR_H2_IDLE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_CURSOR_H2_IDLE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/transport/deadlines.rs:187"
+      ]
+    },
+    "MIXDOG_CWD_ONLY": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/src/winspawn.rs:591",
+        "native/mixdog-spawn/src/winspawn.rs:617"
+      ]
+    },
+    "MIXDOG_DAEMON_ALLOW_STDERR": {
+      "class": "setting",
+      "to": "COY_DAEMON_ALLOW_STDERR",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/lib.rs:376",
+        "native/core/crates/mixdog-app-server-daemon/src/lib.rs:375",
+        "native/core/crates/mixdog-daemon-lifecycle/src/daemon_log.rs:383"
+      ]
+    },
+    "MIXDOG_DAEMON_HOST": {
+      "class": "contract",
+      "to": "COY_DAEMON_HOST",
+      "seen": [
+        "src/runtime/agent/orchestrator/tools/env-scrub.mjs:75",
+        "native/core/crates/mixdog-exthost-worker/src/methods/soffice.rs:23",
+        "native/core/crates/mixdog-mcp/src/hook_bus/runners.rs:51"
+      ]
+    },
+    "MIXDOG_DAEMON_READY_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_DAEMON_READY_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-launch/src/ensure_core.rs:288",
+        "packages/protocol-client/src/launch/ensure-core.mjs:238",
+        "native/core/crates/mixdog-launch/src/ensure_core.rs:285"
+      ]
+    },
+    "MIXDOG_DAEMON_SKIP_MEMORY": {
+      "class": "setting",
+      "to": "COY_DAEMON_SKIP_MEMORY",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_flip.rs:3698",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_flip.rs:1384",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_flip.rs:1266"
+      ]
+    },
+    "MIXDOG_DAEMON_SPAWNED_FOR": {
+      "class": "contract",
+      "to": "COY_DAEMON_SPAWNED_FOR",
+      "seen": [
+        "src/runtime/agent/orchestrator/tools/env-scrub.mjs:77",
+        "native/core/crates/mixdog-exthost-worker/src/methods/soffice.rs:25",
+        "native/core/crates/mixdog-mcp/src/hook_bus/runners.rs:53"
+      ]
+    },
+    "MIXDOG_DATA_DIR": {
+      "class": "setting",
+      "to": "COY_DATA_DIR",
+      "seen": [
+        "bin/runtime.mjs:34",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_connections.rs:262",
+        "native/core/crates/mixdog-cli/src/exec/boundary.rs:333"
+      ]
+    },
+    "MIXDOG_DEBUG": {
+      "class": "setting",
+      "to": "COY_DEBUG",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/config.rs:58"
+      ]
+    },
+    "MIXDOG_DEBUG_SESSION_LOG": {
+      "class": "setting",
+      "to": "COY_DEBUG_SESSION_LOG",
+      "seen": [
+        "native/core/crates/mixdog-rt/src/node_log.rs:253",
+        "native/core/crates/mixdog-rt/src/node_log.rs:251",
+        "native/core/crates/mixdog-cli/src/log_filter.rs:22"
+      ]
+    },
+    "MIXDOG_DEBUG_WEBRTC_LOG": {
+      "class": "setting",
+      "to": "COY_DEBUG_WEBRTC_LOG",
+      "seen": [
+        "native/core/crates/mixdog-cli/src/log_filter.rs:23"
+      ]
+    },
+    "MIXDOG_DESKTOP_CLIENT_BROWSER": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-remote/src/registry.rs:14",
+        "native/core/crates/mixdog-remote/src/registry.rs:220",
+        "native/core/crates/mixdog-remote/src/registry.rs:231"
+      ]
+    },
+    "MIXDOG_DESKTOP_PERF": {
+      "class": "setting",
+      "to": "COY_DESKTOP_PERF",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_domains/rows.rs:85",
+        "native/core/crates/mixdog-core-domains/src/domains/client.rs:4",
+        "native/core/crates/mixdog-core-domains/src/domains/client.rs:56"
+      ]
+    },
+    "MIXDOG_DESKTOP_USER_DATA": {
+      "class": "setting",
+      "to": "COY_DESKTOP_USER_DATA",
+      "seen": [
+        "native/core/crates/mixdog-migrate/src/desktop_profile/locate.rs:8",
+        "native/core/crates/mixdog-ssh/src/mixdog_config.rs:196",
+        "native/core/crates/mixdog-app-server-daemon/src/boot.rs:1147"
+      ]
+    },
+    "MIXDOG_DETACHED_PID_FILE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/src/detached.rs:81"
+      ]
+    },
+    "MIXDOG_DIAGNOSTICS": {
+      "class": "setting",
+      "to": "COY_DIAGNOSTICS",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/config.rs:50",
+        "native/core/crates/mixdog-trace/src/config.rs:46",
+        "native/core/crates/mixdog-core-run/src/run_host/failure_log_tests.rs:111"
+      ]
+    },
+    "MIXDOG_DISABLE_CHANNEL_START": {
+      "class": "setting",
+      "to": "COY_DISABLE_CHANNEL_START",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_flip/channels.rs:136",
+        "native/core/crates/mixdog-services/src/channels/admin.rs:75",
+        "native/core/crates/mixdog-services/src/channels/admin.rs:448"
+      ]
+    },
+    "MIXDOG_DISABLE_CODE_GRAPH_PREWARM": {
+      "class": "setting",
+      "to": "COY_DISABLE_CODE_GRAPH_PREWARM",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/prewarm_world.rs:90",
+        "native/core/crates/mixdog-app-server-daemon/src/prewarm_world.rs:88",
+        "native/core/crates/mixdog-core-host-adapters/src/code_graph_prewarm.rs:18"
+      ]
+    },
+    "MIXDOG_DISABLE_LIVE_CLI_VERSIONS": {
+      "class": "setting",
+      "to": "COY_DISABLE_LIVE_CLI_VERSIONS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/client_versions.rs:229",
+        "native/core/crates/mixdog-ai/src/providers/openai/models.rs:85",
+        "native/core/crates/mixdog-ai/src/client_versions.rs:15"
+      ]
+    },
+    "MIXDOG_DISABLE_MCP": {
+      "class": "setting",
+      "to": "COY_DISABLE_MCP",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/mcp_glue.rs:268",
+        "native/core/crates/mixdog-mcp/src/mcp_glue.rs:266",
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:8"
+      ]
+    },
+    "MIXDOG_DISABLE_MEMORY_INGEST": {
+      "class": "setting",
+      "to": "COY_DISABLE_MEMORY_INGEST",
+      "seen": [
+        "native/core/crates/mixdog-core-session/src/session/store.rs:4838",
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:13",
+        "native/core/crates/mixdog-core-session/src/session/assembly_tests.rs:120"
+      ]
+    },
+    "MIXDOG_DISABLE_MODEL_CATALOG_WARMUP": {
+      "class": "setting",
+      "to": "COY_DISABLE_MODEL_CATALOG_WARMUP",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/catalog.rs:112",
+        "native/core/crates/mixdog-app-server-daemon/src/catalog.rs:274",
+        "native/core/crates/mixdog-app-server-daemon/src/catalog.rs:108"
+      ]
+    },
+    "MIXDOG_DISABLE_MODEL_PREFETCH": {
+      "class": "setting",
+      "to": "COY_DISABLE_MODEL_PREFETCH",
+      "seen": [
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/model_warmup.rs:105",
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/model_warmup.rs:10",
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:33"
+      ]
+    },
+    "MIXDOG_DISABLE_PROJECT_MARKERS": {
+      "class": "setting",
+      "to": "COY_DISABLE_PROJECT_MARKERS",
+      "seen": [
+        "native/core/crates/mixdog-store/src/registry.rs:395"
+      ]
+    },
+    "MIXDOG_DISABLE_PROVIDER_WARMUP": {
+      "class": "setting",
+      "to": "COY_DISABLE_PROVIDER_WARMUP",
+      "seen": [
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/model_warmup.rs:105",
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/provider_warmup.rs:50",
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/model_warmup.rs:10"
+      ]
+    },
+    "MIXDOG_DISABLE_SKILLS": {
+      "class": "setting",
+      "to": "COY_DISABLE_SKILLS",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/workflow_surface/denials.rs:105",
+        "native/core/crates/mixdog-core/src/run_host/workflow_surface/denials.rs:307",
+        "native/core/crates/mixdog-mcp/src/skill_catalog.rs:139"
+      ]
+    },
+    "MIXDOG_DISABLE_STAGED_INSTALL": {
+      "class": "setting",
+      "to": "COY_DISABLE_STAGED_INSTALL",
+      "seen": [
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:16"
+      ]
+    },
+    "MIXDOG_DISABLE_STAGED_SWAP": {
+      "class": "setting",
+      "to": "COY_DISABLE_STAGED_SWAP",
+      "seen": [
+        "bin/staged-swap.mjs:371",
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:17",
+        "scripts/staged-swap.test.mjs:223"
+      ]
+    },
+    "MIXDOG_DISABLE_TOOL_PREWARM": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-entry/tests/support/sandbox.rs:164"
+      ]
+    },
+    "MIXDOG_DISCOVERY_TEST_ENSURE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-daemon-lifecycle/src/discovery/tests.rs:435",
+        "native/core/crates/mixdog-daemon-lifecycle/src/discovery/tests.rs:455"
+      ]
+    },
+    "MIXDOG_DISCOVERY_TEST_PID": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-daemon-lifecycle/src/discovery/tests.rs:447",
+        "native/core/crates/mixdog-daemon-lifecycle/src/discovery/tests.rs:454"
+      ]
+    },
+    "MIXDOG_DISCOVERY_TEST_ROOT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-daemon-lifecycle/src/discovery/tests.rs:394",
+        "native/core/crates/mixdog-daemon-lifecycle/src/discovery/tests.rs:420",
+        "native/core/crates/mixdog-daemon-lifecycle/src/discovery/tests.rs:436"
+      ]
+    },
+    "MIXDOG_DONE_": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/tests/terminal.rs:898"
+      ]
+    },
+    "MIXDOG_DONE_2": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/tests/terminal.rs:903"
+      ]
+    },
+    "MIXDOG_DOWNLOAD_REPLAY_DIR": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/domain_seams/remote/e2e.rs:533",
+        "native/core/crates/mixdog-workspace/src/replay_controls.rs:30",
+        "native/core/crates/mixdog-workspace/src/replay_controls.rs:5"
+      ]
+    },
+    "MIXDOG_DRAIN": {
+      "class": "contract",
+      "to": "COY_DRAIN",
+      "seen": [
+        "native/core/crates/mixdog-daemon-lifecycle/src/server_ensure/report.rs:102",
+        "native/core/crates/mixdog-ssh/src/bootstrap.rs:188",
+        "native/core/crates/mixdog-ssh/src/bootstrap.rs:186"
+      ]
+    },
+    "MIXDOG_E2E_CLIP_OUT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-tui/tests/support/daemon.rs:152",
+        "native/core/crates/mixdog-tui/tests/support/daemon.rs:210",
+        "native/core/crates/mixdog-tui/tests/support/daemon.rs:203"
+      ]
+    },
+    "MIXDOG_EMBED_CACHE_MAX_ROWS": {
+      "class": "setting",
+      "to": "COY_EMBED_CACHE_MAX_ROWS",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/ingest/embed_flush.rs:262",
+        "native/core/crates/mixdog-services/src/memory/ingest/embed_flush.rs:158"
+      ]
+    },
+    "MIXDOG_EMBED_DTYPE": {
+      "class": "setting",
+      "to": "COY_EMBED_DTYPE",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/embed/config.rs:198",
+        "native/core/crates/mixdog-services/src/memory/embed/config.rs:86"
+      ]
+    },
+    "MIXDOG_EMBED_FLUSH_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_EMBED_FLUSH_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/ingest/embed_flush/root.rs:82",
+        "native/core/crates/mixdog-services/src/memory/ingest/embed_flush/root.rs:80"
+      ]
+    },
+    "MIXDOG_EMBED_MAX_CHARS": {
+      "class": "setting",
+      "to": "COY_EMBED_MAX_CHARS",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/ingest/embed_flush.rs:248"
+      ]
+    },
+    "MIXDOG_EMBED_MODEL": {
+      "class": "setting",
+      "to": "COY_EMBED_MODEL",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/embed/config.rs:198",
+        "native/core/crates/mixdog-services/src/memory/embed/config.rs:86"
+      ]
+    },
+    "MIXDOG_EMBED_TARGET_ARCH": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/prune-embedding-runtime.mjs:53"
+      ]
+    },
+    "MIXDOG_EMBED_TARGET_PLATFORM": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/prune-embedding-runtime.mjs:52"
+      ]
+    },
+    "MIXDOG_ENABLE_CODE_GRAPH_PREWARM": {
+      "class": "setting",
+      "to": "COY_ENABLE_CODE_GRAPH_PREWARM",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/prewarm_world.rs:90",
+        "native/core/crates/mixdog-app-server-daemon/src/prewarm_world.rs:88"
+      ]
+    },
+    "MIXDOG_ENABLE_PROVIDER_WARMUP": {
+      "class": "setting",
+      "to": "COY_ENABLE_PROVIDER_WARMUP",
+      "seen": [
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/provider_warmup.rs:51",
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/provider_warmup.rs:9"
+      ]
+    },
+    "MIXDOG_ENABLE_STREAM_WATCHDOG": {
+      "class": "setting",
+      "to": "COY_ENABLE_STREAM_WATCHDOG",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:83",
+        "native/core/crates/mixdog-ai/src/providers/idle.rs:36",
+        "native/core/crates/mixdog-ai/src/providers/idle.rs:43"
+      ]
+    },
+    "MIXDOG_ERROR": {
+      "class": "contract",
+      "to": "COY_ERROR",
+      "seen": [
+        "native/core/crates/mixdog-daemon-lifecycle/src/server_ensure/report.rs:110",
+        "native/core/crates/mixdog-ssh/src/bootstrap.rs:218",
+        "native/core/crates/mixdog-ssh/src/bootstrap.rs:335"
+      ]
+    },
+    "MIXDOG_FAILURE_FLUSH_HELD": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-run/src/run_host/failure_log.rs:143",
+        "native/core/crates/mixdog-core-run/src/run_host/failure_log.rs:138",
+        "native/core/crates/mixdog-core-run/Cargo.toml:37"
+      ]
+    },
+    "MIXDOG_FAKE_SOFFICE_CHILD_PID_FILE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-ooxml/tests/soffice_lifecycle.rs:11"
+      ]
+    },
+    "MIXDOG_FAKE_SOFFICE_CODE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-ooxml/tests/soffice_lifecycle.rs:78",
+        "native/core/crates/mixdog-ooxml/tests/soffice_lifecycle.rs:204",
+        "native/core/crates/mixdog-ooxml/tests/soffice_lifecycle.rs:206"
+      ]
+    },
+    "MIXDOG_FAKE_SOFFICE_JOB": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-ooxml/tests/soffice_lifecycle.rs:9",
+        "scripts/ci/coverage/exceptions.json:3051",
+        "scripts/ci/coverage/exceptions.json:3078"
+      ]
+    },
+    "MIXDOG_FAKE_SOFFICE_PID_FILE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-ooxml/tests/soffice_lifecycle.rs:10"
+      ]
+    },
+    "MIXDOG_FAKE_SOFFICE_SAY": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-ooxml/tests/soffice_lifecycle.rs:73",
+        "native/core/crates/mixdog-ooxml/tests/soffice_lifecycle.rs:204"
+      ]
+    },
+    "MIXDOG_FEATURE_": {
+      "class": "setting",
+      "to": "COY_FEATURE_",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_mcp.rs:154",
+        "native/core/crates/mixdog-core-config/src/tool_modules/mod.rs:217",
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:32"
+      ]
+    },
+    "MIXDOG_FEATURE_ACP_AGENTS": {
+      "class": "setting",
+      "to": "COY_FEATURE_ACP_AGENTS",
+      "seen": [
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:141",
+        "native/core/crates/mixdog-cli/src/exec/tests/acp_tests.rs:196",
+        "native/core/crates/mixdog-entry/tests/support/sandbox.rs:165"
+      ]
+    },
+    "MIXDOG_FEATURE_BROWSER": {
+      "class": "setting",
+      "to": "COY_FEATURE_BROWSER",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/workflow_surface/denials.rs:85",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_mcp.rs:789",
+        "native/core/crates/mixdog-skill-scripts/src/qc_pages.rs:53"
+      ]
+    },
+    "MIXDOG_FEATURE_COMPUTER": {
+      "class": "setting",
+      "to": "COY_FEATURE_COMPUTER",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_mcp.rs:807",
+        "native/core/crates/mixdog-core/src/run_host/workflow_surface/denials.rs:86",
+        "native/core/crates/mixdog-skill-scripts/src/qc_pages.rs:53"
+      ]
+    },
+    "MIXDOG_FEATURE_GIT": {
+      "class": "setting",
+      "to": "COY_FEATURE_GIT",
+      "seen": [
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:127",
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:217",
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:227"
+      ]
+    },
+    "MIXDOG_FEATURE_MEDIA": {
+      "class": "setting",
+      "to": "COY_FEATURE_MEDIA",
+      "seen": [
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:129",
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:44",
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:265"
+      ]
+    },
+    "MIXDOG_FEATURE_MEMORY": {
+      "class": "setting",
+      "to": "COY_FEATURE_MEMORY",
+      "seen": [
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:124",
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:39",
+        "native/core/crates/mixdog-app-protocol-params/src/v2/thread.rs:132"
+      ]
+    },
+    "MIXDOG_FEATURE_OFFICE": {
+      "class": "setting",
+      "to": "COY_FEATURE_OFFICE",
+      "seen": [
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:125",
+        "native/core/crates/mixdog-skill-scripts/src/qc_pages.rs:733",
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:41"
+      ]
+    },
+    "MIXDOG_FEATURE_TERMINAL": {
+      "class": "setting",
+      "to": "COY_FEATURE_TERMINAL",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/workflow_surface/denials.rs:87",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_mcp.rs:789"
+      ]
+    },
+    "MIXDOG_FEATURE_TIDY": {
+      "class": "setting",
+      "to": "COY_FEATURE_TIDY",
+      "seen": [
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:126",
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:42"
+      ]
+    },
+    "MIXDOG_FEATURE_VISUALIZE": {
+      "class": "setting",
+      "to": "COY_FEATURE_VISUALIZE",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/workflow_surface/denials.rs:90",
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:43",
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:264"
+      ]
+    },
+    "MIXDOG_FEATURE_WEB_SEARCH": {
+      "class": "setting",
+      "to": "COY_FEATURE_WEB_SEARCH",
+      "seen": [
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:123",
+        "native/core/crates/mixdog-core-config/src/tool_modules/value.rs:38",
+        "native/core/crates/mixdog-app-protocol-params/src/v2/thread.rs:129"
+      ]
+    },
+    "MIXDOG_FFMPEG_PATH": {
+      "class": "setting",
+      "to": "COY_FFMPEG_PATH",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_domains/local.rs:245",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_domains/local.rs:242",
+        "native/core/crates/mixdog-services/src/media/renditions.rs:290"
+      ]
+    },
+    "MIXDOG_FGLOCK": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_lease.rs:22",
+        "native/mixdog-computer/src/protocol.rs:16",
+        "native/core/crates/mixdog-app-protocol-host/src/v2/host.rs:493"
+      ]
+    },
+    "MIXDOG_FGLOCK_REPLY": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_lease.rs:24",
+        "native/core/crates/mixdog-tools/src/desktop/computer_lease.rs:296",
+        "native/core/crates/mixdog-tools/src/desktop/computer_lease.rs:302"
+      ]
+    },
+    "MIXDOG_FILE_IO_MAX_CONCURRENCY": {
+      "class": "setting",
+      "to": "COY_FILE_IO_MAX_CONCURRENCY",
+      "seen": [
+        "src/runtime/shared/atomic-file.mjs:35",
+        "src/runtime/shared/atomic-file.test.mjs:209"
+      ]
+    },
+    "MIXDOG_FIND_DEFAULT_HEAD_LIMIT": {
+      "class": "setting",
+      "to": "COY_FIND_DEFAULT_HEAD_LIMIT",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/fs/search/find.rs:47"
+      ]
+    },
+    "MIXDOG_FIXED_NOW_MS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-remote/src/access/runtime.rs:777",
+        "native/core/crates/mixdog-workspace/src/editorcfg.rs:743",
+        "native/core/crates/mixdog-remote/src/access/runtime.rs:773"
+      ]
+    },
+    "MIXDOG_FIXTURE_MARKER": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/tests/terminal.rs:1031",
+        "native/mixdog-spawn/tests/terminal.rs:1036",
+        "native/mixdog-spawn/tests/fixtures/terminal-corpus.json:40"
+      ]
+    },
+    "MIXDOG_FONT_NAME": {
+      "class": "contract",
+      "to": "COY_FONT_NAME",
+      "seen": [
+        "native/core/crates/mixdog-fonts/src/install.rs:128",
+        "native/core/crates/mixdog-fonts/src/install.rs:133",
+        "src/runtime/office/portable/font-provisioner.mjs:145"
+      ]
+    },
+    "MIXDOG_FONT_PATH": {
+      "class": "contract",
+      "to": "COY_FONT_PATH",
+      "seen": [
+        "native/core/crates/mixdog-fonts/src/install.rs:129",
+        "native/core/crates/mixdog-fonts/src/install.rs:133",
+        "src/runtime/office/portable/font-provisioner.mjs:145"
+      ]
+    },
+    "MIXDOG_GEMINI_CACHE_REFRESH_EVERY": {
+      "class": "setting",
+      "to": "COY_GEMINI_CACHE_REFRESH_EVERY",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:216"
+      ]
+    },
+    "MIXDOG_GEMINI_CACHE_TTL_SECONDS": {
+      "class": "setting",
+      "to": "COY_GEMINI_CACHE_TTL_SECONDS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:217"
+      ]
+    },
+    "MIXDOG_GEMINI_EXPLICIT_CACHE": {
+      "class": "setting",
+      "to": "COY_GEMINI_EXPLICIT_CACHE",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:213",
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:23",
+        "native/core/crates/mixdog-ai/src/providers/google/cache/tests.rs:111"
+      ]
+    },
+    "MIXDOG_GEMINI_FIRST_BYTE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_GEMINI_FIRST_BYTE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:169",
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:170",
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:181"
+      ]
+    },
+    "MIXDOG_GLOB_DEFAULT_HEAD_LIMIT": {
+      "class": "setting",
+      "to": "COY_GLOB_DEFAULT_HEAD_LIMIT",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/fs/search/glob.rs:976"
+      ]
+    },
+    "MIXDOG_GNOME_EXTENSION_DIR": {
+      "class": "setting",
+      "to": "COY_GNOME_EXTENSION_DIR",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_gnome_extension.rs:172",
+        "native/core/crates/mixdog-tools/src/desktop/computer_gnome_extension.rs:161"
+      ]
+    },
+    "MIXDOG_GOOGLE_OAUTH_CLIENT_ID": {
+      "class": "setting",
+      "to": "COY_GOOGLE_OAUTH_CLIENT_ID",
+      "seen": [
+        "native/core/crates/mixdog-mcp/build.rs:15",
+        "native/core/crates/mixdog-mcp/src/connectors.rs:223",
+        "native/core/crates/mixdog-mcp/build.rs:2"
+      ]
+    },
+    "MIXDOG_GOOGLE_OAUTH_CLIENT_SECRET": {
+      "class": "setting",
+      "to": "COY_GOOGLE_OAUTH_CLIENT_SECRET",
+      "seen": [
+        "native/core/crates/mixdog-mcp/build.rs:16",
+        "native/core/crates/mixdog-mcp/src/connectors.rs:225",
+        "native/core/crates/mixdog-mcp/build.rs:3"
+      ]
+    },
+    "MIXDOG_GRANT": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/mixdog-computer/src/platform/mod.rs:501"
+      ]
+    },
+    "MIXDOG_GRAPH_BIN": {
+      "class": "setting",
+      "to": "COY_GRAPH_BIN",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/native_tools.rs:111",
+        "native/core/crates/mixdog-core/src/run_host/native_tools.rs:1693",
+        "native/core/crates/mixdog-core/src/run_host/native_tools.rs:1695"
+      ]
+    },
+    "MIXDOG_GRAPH_PARITY_FORCE_SETTLE_MS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/graph-parity.mjs:17"
+      ]
+    },
+    "MIXDOG_GRAPH_PARITY_TIMEOUT_MS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/graph-parity.mjs:16"
+      ]
+    },
+    "MIXDOG_GREP_CONTEXT_OUTPUT_MAX_BYTES": {
+      "class": "setting",
+      "to": "COY_GREP_CONTEXT_OUTPUT_MAX_BYTES",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/fs/grep_context.rs:38",
+        "native/core/crates/mixdog-tools/src/fs/grep_context.rs:34"
+      ]
+    },
+    "MIXDOG_GREP_DEFAULT_HEAD_LIMIT": {
+      "class": "setting",
+      "to": "COY_GREP_DEFAULT_HEAD_LIMIT",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/fs/search/grep.rs:573"
+      ]
+    },
+    "MIXDOG_GREP_OUTPUT_MAX_BYTES": {
+      "class": "setting",
+      "to": "COY_GREP_OUTPUT_MAX_BYTES",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/fs/common.rs:46",
+        "native/core/crates/mixdog-tools/src/fs/common.rs:43",
+        "native/core/crates/mixdog-tools/src/fs/tests.rs:2724"
+      ]
+    },
+    "MIXDOG_GROK_CACHE_LANE_AUTO": {
+      "class": "setting",
+      "to": "COY_GROK_CACHE_LANE_AUTO",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_cache.rs:39"
+      ]
+    },
+    "MIXDOG_GROK_CACHE_LANE_SHARDS": {
+      "class": "setting",
+      "to": "COY_GROK_CACHE_LANE_SHARDS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_cache.rs:29",
+        "native/core/crates/mixdog-ai/tests/it/compat_responses_rules.rs:473"
+      ]
+    },
+    "MIXDOG_GROK_CLIENT_VERSION": {
+      "class": "setting",
+      "to": "COY_GROK_CLIENT_VERSION",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/client_versions.rs:672",
+        "native/core/crates/mixdog-ai/src/client_versions.rs:624",
+        "native/core/crates/mixdog-ai/src/providers/grok/version_gate_tests.rs:104"
+      ]
+    },
+    "MIXDOG_GROK_OAUTH_CACHE_LANE_AUTO": {
+      "class": "setting",
+      "to": "COY_GROK_OAUTH_CACHE_LANE_AUTO",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_cache.rs:41"
+      ]
+    },
+    "MIXDOG_GROK_OAUTH_CACHE_LANE_SHARDS": {
+      "class": "setting",
+      "to": "COY_GROK_OAUTH_CACHE_LANE_SHARDS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_cache.rs:31"
+      ]
+    },
+    "MIXDOG_GROK_OAUTH_RESPONSES_CACHE_LANE_AUTO": {
+      "class": "setting",
+      "to": "COY_GROK_OAUTH_RESPONSES_CACHE_LANE_AUTO",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_cache.rs:42"
+      ]
+    },
+    "MIXDOG_GROK_OAUTH_RESPONSES_CACHE_LANE_SHARDS": {
+      "class": "setting",
+      "to": "COY_GROK_OAUTH_RESPONSES_CACHE_LANE_SHARDS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_cache.rs:32"
+      ]
+    },
+    "MIXDOG_GROK_RESPONSES_CACHE_LANE_AUTO": {
+      "class": "setting",
+      "to": "COY_GROK_RESPONSES_CACHE_LANE_AUTO",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_cache.rs:40"
+      ]
+    },
+    "MIXDOG_GROK_RESPONSES_CACHE_LANE_SHARDS": {
+      "class": "setting",
+      "to": "COY_GROK_RESPONSES_CACHE_LANE_SHARDS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_cache.rs:30"
+      ]
+    },
+    "MIXDOG_HOME": {
+      "class": "setting",
+      "to": "COY_HOME",
+      "seen": [
+        "bin/runtime.mjs:35",
+        "native/core/crates/mixdog-app-server-daemon/src/boot.rs:552",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_flip.rs:2127"
+      ]
+    },
+    "MIXDOG_HOOKS_FILE": {
+      "class": "setting",
+      "to": "COY_HOOKS_FILE",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/domain_seams/hook_status.rs:332",
+        "native/core/crates/mixdog-app-server-daemon/src/domain_seams/hook_status.rs:416",
+        "native/core/crates/mixdog-app-server-daemon/src/domain_seams/hook_status.rs:491"
+      ]
+    },
+    "MIXDOG_IDLE_SECS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-workspace/tests/no_polling.rs:164"
+      ]
+    },
+    "MIXDOG_INPUT_JOB_PROBE": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/mixdog-computer/src/platform/windows/elevated.rs:1359"
+      ]
+    },
+    "MIXDOG_IO_TOOL_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_IO_TOOL_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/tools.rs:1344",
+        "native/core/crates/mixdog-agent/src/tools.rs:1337"
+      ]
+    },
+    "MIXDOG_ISOLATED_FROM_USERPROFILE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/ci/run-nextest.mjs:130",
+        "scripts/ci/run-nextest.mjs:131",
+        "scripts/ci/run-nextest.mjs:794"
+      ]
+    },
+    "MIXDOG_ISOLATION_BUILD_DIR": {
+      "class": "contract",
+      "to": "COY_ISOLATION_BUILD_DIR",
+      "seen": [
+        "native/core/crates/mixdog-core-host-adapters/src/isolated_processes.rs:410",
+        "native/core/crates/mixdog-core-host-adapters/src/isolated_processes.rs:93",
+        "native/core/crates/mixdog-scm/src/worktree/isolated/snapshot.rs:1058"
+      ]
+    },
+    "MIXDOG_ISOLATION_ROOT": {
+      "class": "contract",
+      "to": "COY_ISOLATION_ROOT",
+      "seen": [
+        "native/core/crates/mixdog-core-host-adapters/src/isolated_processes.rs:415",
+        "native/core/crates/mixdog-core-host-adapters/src/isolated_processes.rs:460",
+        "native/core/crates/mixdog-core-host-adapters/src/isolated_processes.rs:77"
+      ]
+    },
+    "MIXDOG_JS_REGEX_CORPUS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-js/src/regex.rs:834",
+        "native/core/crates/mixdog-js/src/regex.rs:830"
+      ]
+    },
+    "MIXDOG_KEYCHAIN_CACHE_TTL_MS": {
+      "class": "setting",
+      "to": "COY_KEYCHAIN_CACHE_TTL_MS",
+      "seen": [
+        "src/lib/keychain-cjs.cjs:17",
+        "src/lib/keychain-cjs-fallback-read.test.mjs:131"
+      ]
+    },
+    "MIXDOG_KEYCHAIN_DEBUG": {
+      "class": "setting",
+      "to": "COY_KEYCHAIN_DEBUG",
+      "seen": [
+        "src/lib/keychain-cjs.cjs:397"
+      ]
+    },
+    "MIXDOG_KEYCHAIN_INTERACTIVE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_KEYCHAIN_INTERACTIVE_TIMEOUT_MS",
+      "seen": [
+        "src/lib/keychain-cjs.cjs:586",
+        "src/lib/keychain-cjs.test.mjs:317"
+      ]
+    },
+    "MIXDOG_KEYCHAIN_PREWARM_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_KEYCHAIN_PREWARM_TIMEOUT_MS",
+      "seen": [
+        "src/lib/keychain-cjs.cjs:583",
+        "src/lib/keychain-cjs.test.mjs:913",
+        "src/lib/keychain-cjs.test.mjs:934"
+      ]
+    },
+    "MIXDOG_KEYCHAIN_RECHECK_MIN_MS": {
+      "class": "setting",
+      "to": "COY_KEYCHAIN_RECHECK_MIN_MS",
+      "seen": [
+        "src/lib/keychain-cjs.cjs:588",
+        "src/lib/keychain-cjs.test.mjs:1336"
+      ]
+    },
+    "MIXDOG_KEYCHAIN_RETRY_MS": {
+      "class": "setting",
+      "to": "COY_KEYCHAIN_RETRY_MS",
+      "seen": [
+        "src/lib/keychain-cjs.cjs:584",
+        "src/lib/keychain-cjs.test.mjs:317",
+        "src/lib/keychain-cjs.test.mjs:681"
+      ]
+    },
+    "MIXDOG_KEYCHAIN_SNAPSHOT_TTL_MS": {
+      "class": "setting",
+      "to": "COY_KEYCHAIN_SNAPSHOT_TTL_MS",
+      "seen": [
+        "src/lib/keychain-cjs.cjs:596",
+        "src/lib/keychain-cjs.test.mjs:1153",
+        "src/lib/keychain-cjs.test.mjs:1188"
+      ]
+    },
+    "MIXDOG_KEYCHAIN_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_KEYCHAIN_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-secrets/src/lib.rs:107",
+        "src/lib/keychain-cjs.cjs:13",
+        "native/core/crates/mixdog-secrets/src/lib.rs:104"
+      ]
+    },
+    "MIXDOG_KILL_AT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/killpoint.rs:7",
+        "native/core/crates/mixdog-services/src/media/store.rs:1289",
+        "native/core/crates/mixdog-services/src/media/store.rs:1240"
+      ]
+    },
+    "MIXDOG_KILL_ROOT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-workspace/tests/it/kill_points.rs:20",
+        "native/core/crates/mixdog-workspace/tests/it/kill_points.rs:45"
+      ]
+    },
+    "MIXDOG_KILL_STORE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-workspace/tests/it/kill_points.rs:20",
+        "native/core/crates/mixdog-workspace/tests/it/kill_points.rs:46"
+      ]
+    },
+    "MIXDOG_LEG": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/ci/ci-wiring.slow.test.mjs:778",
+        "scripts/ci/coverage/evidence.mjs:47",
+        "scripts/ci/check-skips.test.mjs:18"
+      ]
+    },
+    "MIXDOG_LEG_OS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/ci/coverage/evidence.mjs:48",
+        "scripts/ci/run-nextest.test.mjs:828",
+        ".github/workflows/ci.yml:361"
+      ]
+    },
+    "MIXDOG_LIBC": {
+      "class": "contract",
+      "to": "COY_LIBC",
+      "seen": [
+        "native/core/crates/mixdog-ssh/src/install_wire.rs:348",
+        "native/core/crates/mixdog-ssh/src/install_wire.rs:351",
+        "native/core/crates/mixdog-ssh/src/install_wire.rs:353"
+      ]
+    },
+    "MIXDOG_LINT_STAMP": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        ".github/workflows/ci.yml:1837",
+        ".github/workflows/ci.yml:1839",
+        ".github/workflows/ci.yml:1841"
+      ]
+    },
+    "MIXDOG_LIST_DEFAULT_HEAD_LIMIT": {
+      "class": "setting",
+      "to": "COY_LIST_DEFAULT_HEAD_LIMIT",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/fs/list.rs:560",
+        "native/core/crates/mixdog-tools/src/fs/list/tree.rs:69"
+      ]
+    },
+    "MIXDOG_LIVE_RESTART": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-secrets/src/linux.rs:235",
+        "native/core/crates/mixdog-secrets/src/linux.rs:223"
+      ]
+    },
+    "MIXDOG_LIVE_SECRET_SERVICE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-secrets/src/linux.rs:246",
+        "native/core/crates/mixdog-secrets/src/linux.rs:223",
+        "scripts/ci/coverage/exceptions.json:5333"
+      ]
+    },
+    "MIXDOG_LLM_KEEPALIVE_MS": {
+      "class": "setting",
+      "to": "COY_LLM_KEEPALIVE_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/grok/auth.rs:1143",
+        "native/core/crates/mixdog-ai/src/providers/openai/adapter.rs:550",
+        "native/core/crates/mixdog-ai/src/transport/preconnect.rs:46"
+      ]
+    },
+    "MIXDOG_LOCAL_ACCESS_DENIED": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/desktop_grants.rs:498",
+        "native/core/crates/mixdog-workspace/src/desktop_grants.rs:670",
+        "native/core/crates/mixdog-workspace/src/inplace.rs:84"
+      ]
+    },
+    "MIXDOG_LOCAL_ARCHIVE": {
+      "class": "contract",
+      "to": "COY_LOCAL_ARCHIVE",
+      "seen": [
+        "native/core/crates/mixdog-services/src/local_provider/assets/staging.rs:55",
+        "native/core/crates/mixdog-services/src/local_provider/assets/staging.rs:63",
+        "native/core/crates/mixdog-services/src/local_provider/extract_tests.rs:47"
+      ]
+    },
+    "MIXDOG_LOCAL_DESTINATION": {
+      "class": "contract",
+      "to": "COY_LOCAL_DESTINATION",
+      "seen": [
+        "native/core/crates/mixdog-services/src/local_provider/assets/staging.rs:56",
+        "native/core/crates/mixdog-services/src/local_provider/assets/staging.rs:63",
+        "native/core/crates/mixdog-services/src/local_provider/extract_tests.rs:47"
+      ]
+    },
+    "MIXDOG_LOCATOR_OUTPUT_MAX_BYTES": {
+      "class": "setting",
+      "to": "COY_LOCATOR_OUTPUT_MAX_BYTES",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/fs/common.rs:39",
+        "native/core/crates/mixdog-tools/src/fs/common.rs:36",
+        "native/core/crates/mixdog-tools/src/fs/tests.rs:2723"
+      ]
+    },
+    "MIXDOG_LOCK_PREFIX": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-scm/src/worktree/removal.rs:46",
+        "native/core/crates/mixdog-scm/src/worktree/removal.rs:166",
+        "native/core/crates/mixdog-scm/src/worktree/removal.rs:369"
+      ]
+    },
+    "MIXDOG_LOCK_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_LOCK_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-services/src/media/store.rs:1268",
+        "native/core/crates/mixdog-statefile/src/lock.rs:38",
+        "src/runtime/shared/file-lock.mjs:24"
+      ]
+    },
+    "MIXDOG_MAIN_COMPACT_BUFFER_PERCENT": {
+      "class": "setting",
+      "to": "COY_MAIN_COMPACT_BUFFER_PERCENT",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:188",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:181"
+      ]
+    },
+    "MIXDOG_MAIN_COMPACT_BUFFER_RATIO": {
+      "class": "setting",
+      "to": "COY_MAIN_COMPACT_BUFFER_RATIO",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:188",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:181"
+      ]
+    },
+    "MIXDOG_MAIN_COMPACT_BUFFER_TOKENS": {
+      "class": "setting",
+      "to": "COY_MAIN_COMPACT_BUFFER_TOKENS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:185",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:178",
+        "native/core/crates/mixdog-core-replays/tests/dispatch/run_seams.rs:207"
+      ]
+    },
+    "MIXDOG_MAX_CONCURRENT_AGENTS": {
+      "class": "setting",
+      "to": "COY_MAX_CONCURRENT_AGENTS",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/admission.rs:75",
+        "native/core/crates/mixdog-core/src/run_host/admission.rs:662"
+      ]
+    },
+    "MIXDOG_MAX_CONCURRENT_HIGH_LOAD": {
+      "class": "setting",
+      "to": "COY_MAX_CONCURRENT_HIGH_LOAD",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/admission.rs:77",
+        "native/core/crates/mixdog-core/src/run_host/admission.rs:665"
+      ]
+    },
+    "MIXDOG_MAX_CONCURRENT_SHELLS": {
+      "class": "setting",
+      "to": "COY_MAX_CONCURRENT_SHELLS",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/admission.rs:903",
+        "native/core/crates/mixdog-tools/src/exec/admission.rs:127",
+        "native/core/crates/mixdog-core/src/run_host/admission.rs:76"
+      ]
+    },
+    "MIXDOG_MCP_": {
+      "class": "setting",
+      "to": "COY_MCP_",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/config.rs:803"
+      ]
+    },
+    "MIXDOG_MCP_AGENT_GRACE_MS": {
+      "class": "setting",
+      "to": "COY_MCP_AGENT_GRACE_MS",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/surface_host.rs:1935",
+        "native/core/crates/mixdog-core-session/src/session/agent_registry/flow.rs:1743"
+      ]
+    },
+    "MIXDOG_MCP_CALL_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_MCP_CALL_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/config.rs:839"
+      ]
+    },
+    "MIXDOG_MCP_MAX_INFLIGHT": {
+      "class": "setting",
+      "to": "COY_MCP_MAX_INFLIGHT",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/config.rs:843"
+      ]
+    },
+    "MIXDOG_MCP_MAX_QUEUE": {
+      "class": "setting",
+      "to": "COY_MCP_MAX_QUEUE",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/config.rs:849",
+        "native/core/crates/mixdog-mcp/src/config.rs:1071",
+        "native/core/crates/mixdog-mcp/src/config.rs:1072"
+      ]
+    },
+    "MIXDOG_MCP_MAX_TOTAL_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_MCP_MAX_TOTAL_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/config.rs:729",
+        "native/core/crates/mixdog-mcp/src/config.rs:1084",
+        "native/core/crates/mixdog-mcp/src/config.rs:1086"
+      ]
+    },
+    "MIXDOG_MCP_SERVER_NAME": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/antigravity_cli/acp_wire.rs:55",
+        "native/core/crates/mixdog-ai/src/providers/antigravity_cli/acp_wire.rs:782",
+        "native/core/crates/mixdog-ai/src/providers/antigravity_cli/acp_wire.rs:787"
+      ]
+    },
+    "MIXDOG_MCP_STARTUP_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_MCP_STARTUP_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/config.rs:651",
+        "native/core/crates/mixdog-mcp/src/server.rs:175",
+        "native/core/crates/mixdog-mcp/src/config.rs:1141"
+      ]
+    },
+    "MIXDOG_MCP_WAIT_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_MCP_WAIT_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/config.rs:853",
+        "native/core/crates/mixdog-mcp/src/config.rs:1078",
+        "native/core/crates/mixdog-mcp/src/config.rs:1079"
+      ]
+    },
+    "MIXDOG_MEDIA_KILL_DIR": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-services/src/media/store.rs:1243",
+        "native/core/crates/mixdog-services/src/media/store.rs:1289"
+      ]
+    },
+    "MIXDOG_MEDIA_MAX_ACTIVE_JOBS": {
+      "class": "setting",
+      "to": "COY_MEDIA_MAX_ACTIVE_JOBS",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_domains/local.rs:105",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_domains/local.rs:102"
+      ]
+    },
+    "MIXDOG_MEDIA_SAVE_DIR": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-services/src/media/store.rs:1253",
+        "native/core/crates/mixdog-services/src/media/store.rs:1266"
+      ]
+    },
+    "MIXDOG_MEMORY_CLIENT_GRACE_MS": {
+      "class": "setting",
+      "to": "COY_MEMORY_CLIENT_GRACE_MS",
+      "seen": [
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:21"
+      ]
+    },
+    "MIXDOG_MEMORY_CYCLE_COALESCE_MAX_DRAINS": {
+      "class": "setting",
+      "to": "COY_MEMORY_CYCLE_COALESCE_MAX_DRAINS",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/cycles/requests.rs:181",
+        "native/core/crates/mixdog-services/tests/features/memory_cycle_rules.rs:35"
+      ]
+    },
+    "MIXDOG_MEMORY_CYCLE_COALESCE_MAX_RETRIES": {
+      "class": "setting",
+      "to": "COY_MEMORY_CYCLE_COALESCE_MAX_RETRIES",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/cycles/requests.rs:189"
+      ]
+    },
+    "MIXDOG_MEMORY_CYCLE_COALESCE_RETRY_MS": {
+      "class": "setting",
+      "to": "COY_MEMORY_CYCLE_COALESCE_RETRY_MS",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/cycles/requests.rs:185"
+      ]
+    },
+    "MIXDOG_MEMORY_DISABLE_CYCLES": {
+      "class": "setting",
+      "to": "COY_MEMORY_DISABLE_CYCLES",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/cycles/config.rs:46",
+        "native/core/crates/mixdog-services/src/memory/boot.rs:568",
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:20"
+      ]
+    },
+    "MIXDOG_MEMORY_EMBED_DEVICE": {
+      "class": "setting",
+      "to": "COY_MEMORY_EMBED_DEVICE",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/embed/engine.rs:203",
+        "native/core/crates/mixdog-services/src/memory/embed/config.rs:98"
+      ]
+    },
+    "MIXDOG_MEMORY_MODELS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/tests/reindex.rs:130",
+        "native/core/crates/mixdog-services/src/memory/tests/embeddings.rs:3",
+        "native/core/crates/mixdog-services/src/memory/tests/reindex.rs:150"
+      ]
+    },
+    "MIXDOG_MEMORY_SECONDARY": {
+      "class": "setting",
+      "to": "COY_MEMORY_SECONDARY",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/cycles/config.rs:46"
+      ]
+    },
+    "MIXDOG_MEMORY_TOOL_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_MEMORY_TOOL_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/tool.rs:189"
+      ]
+    },
+    "MIXDOG_MID_TURN_SUMMARY": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-acp/tests/it/mid_turn_compaction.rs:14",
+        "native/core/crates/mixdog-acp/tests/it/mid_turn_compaction.rs:32",
+        "native/core/crates/mixdog-acp/tests/it/rollover.rs:1191"
+      ]
+    },
+    "MIXDOG_MIGRATION_CORPUS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-agent/src/message_row.rs:878",
+        "native/core/crates/mixdog-agent/src/message_row.rs:897",
+        "native/core/crates/mixdog-agent/src/message_row.rs:934"
+      ]
+    },
+    "MIXDOG_MODE": {
+      "class": "setting",
+      "to": "COY_MODE",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/config.rs:53",
+        "native/core/crates/mixdog-trace/tests/it/golden.rs:30",
+        "native/core/crates/mixdog-trace/tests/it/golden.rs:45"
+      ]
+    },
+    "MIXDOG_MODEL_CATALOG_WARMUP_DELAY_MS": {
+      "class": "setting",
+      "to": "COY_MODEL_CATALOG_WARMUP_DELAY_MS",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/catalog.rs:117",
+        "native/core/crates/mixdog-app-server-daemon/src/catalog.rs:273",
+        "native/core/crates/mixdog-app-server-daemon/src/catalog.rs:107"
+      ]
+    },
+    "MIXDOG_MODEL_DUMP": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-store/src/sqlite/model_tests.rs:506"
+      ]
+    },
+    "MIXDOG_MODEL_HOST_PARENT": {
+      "class": "contract",
+      "to": "COY_MODEL_HOST_PARENT",
+      "seen": [
+        "native/core/crates/mixdog-services/src/model_host.rs:13"
+      ]
+    },
+    "MIXDOG_MODEL_PROXY": {
+      "class": "setting",
+      "to": "COY_MODEL_PROXY",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/service/admin_models.rs:409",
+        "native/core/crates/mixdog-core-domains/src/domains/ai_account/admin.rs:51",
+        "native/core/crates/mixdog-daemon-lifecycle/src/server_ensure/flow.rs:219"
+      ]
+    },
+    "MIXDOG_MODEL_SEEDS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-store/src/sqlite/model_tests.rs:566",
+        "native/core/crates/mixdog-store/src/sqlite/model_tests.rs:517",
+        "native/core/crates/mixdog-store/src/sqlite/model_tests.rs:563"
+      ]
+    },
+    "MIXDOG_MODEL_STALE_MONTHS": {
+      "class": "setting",
+      "to": "COY_MODEL_STALE_MONTHS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/catalog/listing.rs:385",
+        "native/core/crates/mixdog-ai/src/catalog/listing.rs:379",
+        "native/core/crates/mixdog-ai/src/catalog/sanitize.rs:281"
+      ]
+    },
+    "MIXDOG_NATIVE_ATOMIC_FSYNC": {
+      "class": "setting",
+      "to": "COY_NATIVE_ATOMIC_FSYNC",
+      "seen": [
+        "native/mixdog-patch/src/fs_atomic.rs:26"
+      ]
+    },
+    "MIXDOG_NATIVE_WEB_SEARCH_TOOL_TYPE": {
+      "class": "setting",
+      "to": "COY_NATIVE_WEB_SEARCH_TOOL_TYPE",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/web/hosted_search.rs:29",
+        "native/core/crates/mixdog-ai/src/service/web_search.rs:122"
+      ]
+    },
+    "MIXDOG_NEW": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-domains/src/domains/desktop_residual_b_tests.rs:731",
+        "native/core/crates/mixdog-core-domains/src/domains/desktop_residual_b_tests.rs:741"
+      ]
+    },
+    "MIXDOG_NEW_TASK_CRASH_AT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-session/src/session/new_task.rs:363",
+        "native/core/crates/mixdog-core-session/src/session/new_task.rs:357",
+        "native/core/crates/mixdog-core-session/Cargo.toml:67"
+      ]
+    },
+    "MIXDOG_NEW_TASK_QUIT_AT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-session/src/session/new_task.rs:371"
+      ]
+    },
+    "MIXDOG_NONSTREAM_TOTAL_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_NONSTREAM_TOTAL_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:35"
+      ]
+    },
+    "MIXDOG_NOTICE": {
+      "class": "contract",
+      "to": "COY_NOTICE",
+      "seen": [
+        "native/core/crates/mixdog-ssh/src/bootstrap.rs:238",
+        "native/core/crates/mixdog-ssh/src/install_wire.rs:423",
+        "native/core/crates/mixdog-app-protocol-host/src/message.rs:128"
+      ]
+    },
+    "MIXDOG_NO_SUCH_KEY_VARIABLE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/tests/credential_reads_tests.rs:43"
+      ]
+    },
+    "MIXDOG_OAI_CACHE_KEY_SHARED": {
+      "class": "setting",
+      "to": "COY_OAI_CACHE_KEY_SHARED",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/openai/cache_key.rs:128",
+        "native/core/crates/mixdog-ai/src/providers/openai/cache_key.rs:194",
+        "native/core/crates/mixdog-ai/src/providers/openai/cache_key.rs:270"
+      ]
+    },
+    "MIXDOG_OAI_CODEX_THREAD_CACHE_KEY": {
+      "class": "setting",
+      "to": "COY_OAI_CODEX_THREAD_CACHE_KEY",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/openai/cache_key.rs:129",
+        "native/core/crates/mixdog-ai/src/providers/openai/cache_key.rs:320",
+        "native/core/crates/mixdog-ai/src/providers/openai/cache_key.rs:118"
+      ]
+    },
+    "MIXDOG_OAI_DISABLE_REASONING_REPLAY": {
+      "class": "setting",
+      "to": "COY_OAI_DISABLE_REASONING_REPLAY",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/openai/body.rs:186",
+        "native/core/crates/mixdog-ai/src/providers/openai/body.rs:223",
+        "native/core/crates/mixdog-ai/tests/it/openai_env_switch_rules.rs:110"
+      ]
+    },
+    "MIXDOG_OAI_STATELESS_HTTP": {
+      "class": "setting",
+      "to": "COY_OAI_STATELESS_HTTP",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/openai/codec.rs:89",
+        "native/core/crates/mixdog-ai/tests/it/openai_env_switch_rules.rs:87",
+        "native/core/crates/mixdog-ai/tests/it/openai_env_switch_rules.rs:97"
+      ]
+    },
+    "MIXDOG_OAI_STORE": {
+      "class": "setting",
+      "to": "COY_OAI_STORE",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/registry/builder.rs:985",
+        "native/core/crates/mixdog-ai/src/registry/builder/tests.rs:638",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:268"
+      ]
+    },
+    "MIXDOG_OAI_TRANSPORT": {
+      "class": "setting",
+      "to": "COY_OAI_TRANSPORT",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_transport.rs:72",
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_transport.rs:79",
+        "native/core/crates/mixdog-ai/src/registry/builder.rs:979"
+      ]
+    },
+    "MIXDOG_OAI_WS_DUMP_DIR": {
+      "class": "setting",
+      "to": "COY_OAI_WS_DUMP_DIR",
+      "seen": [
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:40"
+      ]
+    },
+    "MIXDOG_OCR_FONT": {
+      "class": "setting",
+      "to": "COY_OCR_FONT",
+      "seen": [
+        "native/core/crates/mixdog-pdf/src/embed/mod.rs:788",
+        "native/core/crates/mixdog-pdf/src/embed/mod.rs:620",
+        "native/core/crates/mixdog-pdf/src/embed/mod.rs:11"
+      ]
+    },
+    "MIXDOG_OFFICE_CLEANUP": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-office-com/src/cleanup.rs:9",
+        "native/core/crates/mixdog-office-com/src/cleanup.rs:104",
+        "native/core/crates/mixdog-office-com/src/host/emit.rs:15"
+      ]
+    },
+    "MIXDOG_OFFICE_DESIGN_LIBRARY_CONFIG": {
+      "class": "setting",
+      "to": "COY_OFFICE_DESIGN_LIBRARY_CONFIG",
+      "seen": [
+        "native/core/crates/mixdog-office-design/src/library/core.rs:417",
+        "native/core/crates/mixdog-office-design/src/library/core.rs:3",
+        "native/core/crates/mixdog-office-design/src/library/core.rs:337"
+      ]
+    },
+    "MIXDOG_OFFICE_DESIGN_PACK_KEY_ID": {
+      "class": "setting",
+      "to": "COY_OFFICE_DESIGN_PACK_KEY_ID",
+      "seen": [
+        "native/core/crates/mixdog-office-design/src/library/core.rs:419",
+        "native/core/crates/mixdog-office-design/src/library/core.rs:3"
+      ]
+    },
+    "MIXDOG_OFFICE_DESIGN_PACK_PUBLIC_KEY": {
+      "class": "setting",
+      "to": "COY_OFFICE_DESIGN_PACK_PUBLIC_KEY",
+      "seen": [
+        "native/core/crates/mixdog-office-design/src/library/core.rs:420",
+        "native/core/crates/mixdog-office-design/src/library/core.rs:4"
+      ]
+    },
+    "MIXDOG_OFFICE_DESIGN_PACK_URL": {
+      "class": "setting",
+      "to": "COY_OFFICE_DESIGN_PACK_URL",
+      "seen": [
+        "native/core/crates/mixdog-office-design/src/library/core.rs:418",
+        "native/core/crates/mixdog-office-design/src/library/core.rs:3"
+      ]
+    },
+    "MIXDOG_OFFICE_TEMPLATE_DIRS": {
+      "class": "setting",
+      "to": "COY_OFFICE_TEMPLATE_DIRS",
+      "seen": [
+        "native/core/crates/mixdog-office-design/src/library/core.rs:421",
+        "native/core/crates/mixdog-office-design/src/library/core.rs:4"
+      ]
+    },
+    "MIXDOG_OFFICE_TRACE": {
+      "class": "setting",
+      "to": "COY_OFFICE_TRACE",
+      "seen": [
+        "native/core/crates/mixdog-office/src/engine.rs:186",
+        "native/core/crates/mixdog-office/src/engine.rs:183"
+      ]
+    },
+    "MIXDOG_OOXML_VALIDATOR_CLI": {
+      "class": "setting",
+      "to": "COY_OOXML_VALIDATOR_CLI",
+      "seen": [
+        "native/core/crates/mixdog-ooxml/src/ooxml_validator.rs:187",
+        "native/core/crates/mixdog-ooxml/src/ooxml_validator.rs:11",
+        "native/core/crates/mixdog-ooxml/src/ooxml_validator.rs:172"
+      ]
+    },
+    "MIXDOG_OOXML_VALIDATOR_DISABLED": {
+      "class": "setting",
+      "to": "COY_OOXML_VALIDATOR_DISABLED",
+      "seen": [
+        "native/core/crates/mixdog-ooxml/src/ooxml_validator.rs:188",
+        "native/core/crates/mixdog-ooxml/src/ooxml_validator.rs:11",
+        "native/core/crates/mixdog-ooxml/src/ooxml_validator.rs:174"
+      ]
+    },
+    "MIXDOG_OPENAI_CACHE_LANE_SHARDS": {
+      "class": "setting",
+      "to": "COY_OPENAI_CACHE_LANE_SHARDS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_cache.rs:36",
+        "native/core/crates/mixdog-ai/src/providers/openai/cache_key/lanes.rs:126",
+        "native/core/crates/mixdog-ai/tests/it/cache_wire_rules.rs:65"
+      ]
+    },
+    "MIXDOG_OPENAI_CACHE_MAX_PARALLEL": {
+      "class": "setting",
+      "to": "COY_OPENAI_CACHE_MAX_PARALLEL",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/openai/cache_key/lanes.rs:137",
+        "native/core/crates/mixdog-ai/tests/it/cache_wire_rules.rs:82",
+        "native/core/crates/mixdog-ai/tests/it/cache_wire_rules.rs:67"
+      ]
+    },
+    "MIXDOG_OPENAI_HTTP_FALLBACK": {
+      "class": "setting",
+      "to": "COY_OPENAI_HTTP_FALLBACK",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/openai/adapter.rs:511",
+        "native/core/crates/mixdog-ai/src/providers/openai/recovery_tests.rs:76",
+        "native/core/crates/mixdog-ai/src/providers/openai/recovery_tests.rs:332"
+      ]
+    },
+    "MIXDOG_OPENAI_OAUTH_CACHE_LANE_SHARDS": {
+      "class": "setting",
+      "to": "COY_OPENAI_OAUTH_CACHE_LANE_SHARDS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/openai/cache_key/lanes.rs:126"
+      ]
+    },
+    "MIXDOG_OPENAI_OAUTH_CACHE_MAX_PARALLEL": {
+      "class": "setting",
+      "to": "COY_OPENAI_OAUTH_CACHE_MAX_PARALLEL",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/openai/cache_key/lanes.rs:137",
+        "native/core/crates/mixdog-ai/tests/it/cache_wire_rules.rs:82"
+      ]
+    },
+    "MIXDOG_OPENAI_OAUTH_FORCE_HTTP_FALLBACK": {
+      "class": "setting",
+      "to": "COY_OPENAI_OAUTH_FORCE_HTTP_FALLBACK",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/openai/adapter.rs:517",
+        "native/core/crates/mixdog-ai/src/providers/openai/recovery_tests.rs:333"
+      ]
+    },
+    "MIXDOG_OPENAI_OAUTH_SEND_MAX_OUTPUT_TOKENS": {
+      "class": "setting",
+      "to": "COY_OPENAI_OAUTH_SEND_MAX_OUTPUT_TOKENS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/openai/body.rs:187",
+        "native/core/crates/mixdog-ai/src/providers/openai/body.rs:224",
+        "native/core/crates/mixdog-ai/tests/it/openai_env_switch_rules.rs:133"
+      ]
+    },
+    "MIXDOG_OPENAI_REQ_ZSTD": {
+      "class": "setting",
+      "to": "COY_OPENAI_REQ_ZSTD",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/openai/adapter.rs:585",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:160"
+      ]
+    },
+    "MIXDOG_OPENAI_USAGE_SESSION_KEY": {
+      "class": "setting",
+      "to": "COY_OPENAI_USAGE_SESSION_KEY",
+      "seen": [
+        "src/runtime/shared/config.mjs:1013",
+        "native/core/crates/mixdog-ai/src/service/api_usage.rs:249"
+      ]
+    },
+    "MIXDOG_ORT_LIBRARY": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/tests/embeddings.rs:19",
+        "native/core/crates/mixdog-services/src/memory/tests/reindex.rs:131",
+        "native/core/crates/mixdog-services/src/memory/tests/embeddings.rs:3"
+      ]
+    },
+    "MIXDOG_OUTLINE_RULE_FILES": {
+      "class": "setting",
+      "to": "COY_OUTLINE_RULE_FILES",
+      "seen": [
+        "native/mixdog-graph/src/outline/rules.rs:319",
+        "native/mixdog-graph/build_rules.rs:77"
+      ]
+    },
+    "MIXDOG_OWNED_PARENT": {
+      "class": "contract",
+      "to": "COY_OWNED_PARENT",
+      "seen": [
+        "native/mixdog-spawn/src/owned.rs:28"
+      ]
+    },
+    "MIXDOG_OWNER_LOCK_CONTENDER_DATA_DIR": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-daemon-lifecycle/src/ownership/tests.rs:34"
+      ]
+    },
+    "MIXDOG_OWN_IDLE_CHILD": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-daemon-lifecycle/src/verdict/tests.rs:429",
+        "native/core/crates/mixdog-daemon-lifecycle/src/verdict/tests.rs:441",
+        "scripts/ci/coverage/exceptions.json:951"
+      ]
+    },
+    "MIXDOG_OWN_IDLE_LISTEN": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-daemon-lifecycle/src/verdict/tests.rs:432",
+        "native/core/crates/mixdog-daemon-lifecycle/src/verdict/tests.rs:443"
+      ]
+    },
+    "MIXDOG_PATCH_ENGINE_CONTRACT": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/mixdog-patch/src/main.rs:123",
+        "native/mixdog-patch/src/tests.rs:229"
+      ]
+    },
+    "MIXDOG_PATCH_SERVER_IDLE_MS": {
+      "class": "setting",
+      "to": "COY_PATCH_SERVER_IDLE_MS",
+      "seen": [
+        "native/mixdog-patch/src/server.rs:41",
+        "native/mixdog-patch/src/server.rs:39",
+        "native/mixdog-patch/tests/protocol.rs:9"
+      ]
+    },
+    "MIXDOG_PG_RUNTIME": {
+      "class": "setting",
+      "to": "COY_PG_RUNTIME",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose.rs:415",
+        "native/core/crates/mixdog-app-server-daemon/src/compose.rs:449",
+        "native/core/crates/mixdog-app-server-daemon/src/compose.rs:552"
+      ]
+    },
+    "MIXDOG_PLATFORM": {
+      "class": "contract",
+      "to": "COY_PLATFORM",
+      "seen": [
+        "native/core/crates/mixdog-ssh/src/bootstrap.rs:335",
+        "native/core/crates/mixdog-ssh/src/install_wire.rs:358",
+        "native/core/crates/mixdog-ssh/src/install_wire.rs:376"
+      ]
+    },
+    "MIXDOG_PLUGIN_DATA": {
+      "class": "contract",
+      "to": "COY_PLUGIN_DATA",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/plugin_servers.rs:35",
+        "native/core/crates/mixdog-mcp/src/hook_bus/runners.rs:64",
+        "native/core/crates/mixdog-mcp/src/hook_bus/runners.rs:457"
+      ]
+    },
+    "MIXDOG_PLUGIN_ROOT": {
+      "class": "contract",
+      "to": "COY_PLUGIN_ROOT",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/plugin_servers.rs:35",
+        "native/core/crates/mixdog-mcp/src/plugin_servers.rs:530",
+        "native/core/crates/mixdog-mcp/src/hook_bus/runners.rs:63"
+      ]
+    },
+    "MIXDOG_POINTER": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_feedback.rs:18",
+        "native/mixdog-computer/src/protocol.rs:11",
+        "native/core/crates/mixdog-app-protocol-host/src/v2/host.rs:583"
+      ]
+    },
+    "MIXDOG_PROBE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-services/src/local_provider/server_process.rs:778",
+        "native/core/crates/mixdog-services/src/local_provider/server_process.rs:777"
+      ]
+    },
+    "MIXDOG_PROFILE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-domains/src/domains/desktop_residual_b_tests.rs:726",
+        "native/core/crates/mixdog-core-domains/src/domains/desktop_residual_b_tests.rs:730"
+      ]
+    },
+    "MIXDOG_PROJECT_DIR": {
+      "class": "setting",
+      "to": "COY_PROJECT_DIR",
+      "seen": [
+        "native/core/crates/mixdog-core-session/src/session/user_cwd.rs:77",
+        "native/core/crates/mixdog-mcp/src/hook_bus/runners.rs:62",
+        "native/core/crates/mixdog-mcp/src/hook_bus/runners.rs:455"
+      ]
+    },
+    "MIXDOG_PROMPT_HISTORY_CACHE_LIMIT": {
+      "class": "setting",
+      "to": "COY_PROMPT_HISTORY_CACHE_LIMIT",
+      "seen": [
+        "native/core/crates/mixdog-core-files/src/prompt_history.rs:322",
+        "native/core/crates/mixdog-core-files/src/prompt_history.rs:101",
+        "native/core/crates/mixdog-tui/src/history.rs:4"
+      ]
+    },
+    "MIXDOG_PROVIDER_ADMISSION_MAX_QUEUE": {
+      "class": "setting",
+      "to": "COY_PROVIDER_ADMISSION_MAX_QUEUE",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/admission/settings.rs:39",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_flip/warm.rs:85",
+        "native/core/crates/mixdog-ai/src/admission/settings.rs:2"
+      ]
+    },
+    "MIXDOG_PROVIDER_CACHE_CREATE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_CACHE_CREATE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:205"
+      ]
+    },
+    "MIXDOG_PROVIDER_CACHE_CREATE_TOTAL_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_CACHE_CREATE_TOTAL_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:208"
+      ]
+    },
+    "MIXDOG_PROVIDER_FIRST_BYTE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_FIRST_BYTE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/agent_tool/watchdog.rs:144",
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:168",
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:172"
+      ]
+    },
+    "MIXDOG_PROVIDER_GENERATE_TOTAL_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_GENERATE_TOTAL_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:202",
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:203"
+      ]
+    },
+    "MIXDOG_PROVIDER_HTTP_RESPONSE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_HTTP_RESPONSE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:166",
+        "native/core/crates/mixdog-ai/tests/it/openai_adapter.rs:748",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:198"
+      ]
+    },
+    "MIXDOG_PROVIDER_MODEL_WARMUP_DELAY_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_MODEL_WARMUP_DELAY_MS",
+      "seen": [
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/model_warmup.rs:106",
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/provider_warmup.rs:54",
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/model_warmup.rs:11"
+      ]
+    },
+    "MIXDOG_PROVIDER_RETRY_JITTER_RATIO": {
+      "class": "setting",
+      "to": "COY_PROVIDER_RETRY_JITTER_RATIO",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/retry.rs:155",
+        "native/core/crates/mixdog-ai/src/providers/first_byte.rs:141",
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:194"
+      ]
+    },
+    "MIXDOG_PROVIDER_SEMANTIC_IDLE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_SEMANTIC_IDLE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/agent_tool/watchdog.rs:146",
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:92",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:203"
+      ]
+    },
+    "MIXDOG_PROVIDER_SETUP_WARMUP_DELAY_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_SETUP_WARMUP_DELAY_MS",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/setup_host.rs:30",
+        "native/core/crates/mixdog-app-server-daemon/src/setup_host.rs:6",
+        "native/core/crates/mixdog-app-server-daemon/src/setup_host.rs:29"
+      ]
+    },
+    "MIXDOG_PROVIDER_SSE_IDLE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_SSE_IDLE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/agent_tool/watchdog.rs:146",
+        "native/core/crates/mixdog-ai/src/providers/idle.rs:53",
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:92"
+      ]
+    },
+    "MIXDOG_PROVIDER_WARMUP_BEFORE_FIRST_TURN": {
+      "class": "setting",
+      "to": "COY_PROVIDER_WARMUP_BEFORE_FIRST_TURN",
+      "seen": [
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/model_warmup.rs:107",
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/provider_warmup.rs:48",
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/model_warmup.rs:98"
+      ]
+    },
+    "MIXDOG_PROVIDER_WARMUP_DELAY_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_WARMUP_DELAY_MS",
+      "seen": [
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/provider_warmup.rs:55",
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/provider_warmup.rs:53",
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/provider_warmup.rs:10"
+      ]
+    },
+    "MIXDOG_PROVIDER_WS_ACQUIRE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_WS_ACQUIRE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:158",
+        "native/core/crates/mixdog-ai/src/providers/openai/hedge.rs:31",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:228"
+      ]
+    },
+    "MIXDOG_PROVIDER_WS_HEDGE_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_WS_HEDGE_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:157",
+        "native/core/crates/mixdog-ai/src/providers/openai/hedge.rs:31",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:228"
+      ]
+    },
+    "MIXDOG_PROVIDER_WS_OUTPUT_IDLE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_WS_OUTPUT_IDLE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/agent_tool/watchdog.rs:148",
+        "native/core/crates/mixdog-ai/src/providers/idle.rs:53",
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:117"
+      ]
+    },
+    "MIXDOG_PROVIDER_WS_PING_INTERVAL_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_WS_PING_INTERVAL_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/idle.rs:63",
+        "native/core/crates/mixdog-ai/src/providers/idle.rs:65",
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:148"
+      ]
+    },
+    "MIXDOG_PROVIDER_WS_PONG_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_WS_PONG_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/idle.rs:63",
+        "native/core/crates/mixdog-ai/src/providers/idle.rs:65",
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:149"
+      ]
+    },
+    "MIXDOG_PROVIDER_WS_PRE_RESPONSE_CREATED_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_WS_PRE_RESPONSE_CREATED_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:136"
+      ]
+    },
+    "MIXDOG_PROVIDER_WS_SEMANTIC_IDLE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_PROVIDER_WS_SEMANTIC_IDLE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/agent_tool/watchdog.rs:148",
+        "native/core/crates/mixdog-ai/src/providers/google/cache/policy.rs:117",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:208"
+      ]
+    },
+    "MIXDOG_PROXY_CONFIG": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-ai/src/netproxy/route.rs:32",
+        "native/core/crates/mixdog-ai/src/transport/ws.rs:76",
+        "native/core/crates/mixdog-services/src/media/adapter_http.rs:416"
+      ]
+    },
+    "MIXDOG_PTY_OK": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/tests/process_manager.rs:606",
+        "native/mixdog-spawn/tests/process_manager.rs:610",
+        "native/mixdog-spawn/tests/process_manager.rs:652"
+      ]
+    },
+    "MIXDOG_PUPPETEER_NO_SANDBOX": {
+      "class": "setting",
+      "to": "COY_PUPPETEER_NO_SANDBOX",
+      "seen": [
+        "src/runtime/shared/browser-launch.mjs:79"
+      ]
+    },
+    "MIXDOG_QPDF_PATH": {
+      "class": "setting",
+      "to": "COY_QPDF_PATH",
+      "seen": [
+        "native/core/crates/mixdog-office-pdf/src/security.rs:38",
+        "native/core/crates/mixdog-office-pdf/src/security.rs:27",
+        "native/core/crates/mixdog-office-pdf/src/security.rs:36"
+      ]
+    },
+    "MIXDOG_QUIET_MCP_LOG": {
+      "class": "setting",
+      "to": "COY_QUIET_MCP_LOG",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/config.rs:152",
+        "native/core/crates/mixdog-mcp/src/config.rs:149",
+        "native/core/crates/mixdog-mcp/src/config.rs:1112"
+      ]
+    },
+    "MIXDOG_QUIET_PROVIDER_LOG": {
+      "class": "setting",
+      "to": "COY_QUIET_PROVIDER_LOG",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/anthropic/threads.rs:462",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:173"
+      ]
+    },
+    "MIXDOG_RECALL_COLD_EMBED_WAIT_MS": {
+      "class": "setting",
+      "to": "COY_RECALL_COLD_EMBED_WAIT_MS",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/recall/readiness.rs:17",
+        "native/core/crates/mixdog-services/src/memory/recall/readiness.rs:15"
+      ]
+    },
+    "MIXDOG_RECALL_LEXSCAN_ROWS": {
+      "class": "setting",
+      "to": "COY_RECALL_LEXSCAN_ROWS",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/recall/hybrid.rs:490",
+        "native/core/crates/mixdog-services/src/memory/recall/hybrid.rs:13",
+        "native/core/crates/mixdog-services/src/memory/recall/hybrid.rs:330"
+      ]
+    },
+    "MIXDOG_RECALL_OUTPUT_MAX_BYTES": {
+      "class": "setting",
+      "to": "COY_RECALL_OUTPUT_MAX_BYTES",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/recall/mod.rs:451"
+      ]
+    },
+    "MIXDOG_RECEIPT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/ci/ci-wiring.slow.test.mjs:308",
+        "scripts/ci/node-runner.mjs:15",
+        "scripts/ci/node-runner.mjs:33"
+      ]
+    },
+    "MIXDOG_RECOVERY_KILL_DIR": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-session/src/session/recovery_kill_tests.rs:29"
+      ]
+    },
+    "MIXDOG_RECOVERY_KILL_POINT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-session/src/session/recovery_kill_tests.rs:30"
+      ]
+    },
+    "MIXDOG_RECOVERY_KILL_STAGE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-session/src/session/recovery_kill_tests.rs:28"
+      ]
+    },
+    "MIXDOG_RECOVERY_KILL_THREAD": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-session/src/session/recovery_kill_tests.rs:31"
+      ]
+    },
+    "MIXDOG_RECOVERY_RETRY_BACKOFF_MS": {
+      "class": "setting",
+      "to": "COY_RECOVERY_RETRY_BACKOFF_MS",
+      "seen": [
+        "native/core/crates/mixdog-core-api/src/domain/retry.rs:425",
+        "native/core/crates/mixdog-core-api/src/domain/retry.rs:421"
+      ]
+    },
+    "MIXDOG_REDUCED_MOTION": {
+      "class": "setting",
+      "to": "COY_REDUCED_MOTION",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/app.rs:316",
+        "src/tui/spinner-meta.mjs:72",
+        "native/core/crates/mixdog-tui-style/src/spinner_meta.rs:236"
+      ]
+    },
+    "MIXDOG_RELAY_URL": {
+      "class": "setting",
+      "to": "COY_RELAY_URL",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_connections.rs:89",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_domains/rows.rs:39",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_flip.rs:2660"
+      ]
+    },
+    "MIXDOG_REL_BAT_TEST": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/tests/process_manager.rs:1305",
+        "native/mixdog-spawn/tests/process_manager.rs:1323"
+      ]
+    },
+    "MIXDOG_REMOTE_BRIDGE": {
+      "class": "setting",
+      "to": "COY_REMOTE_BRIDGE",
+      "seen": [
+        "native/desktop/assets/i18n/locales/de.json:5324",
+        "native/desktop/assets/i18n/locales/de.json:5325",
+        "native/desktop/assets/i18n/locales/es.json:5395"
+      ]
+    },
+    "MIXDOG_REMOTE_CLIENT_GRACE_MS": {
+      "class": "setting",
+      "to": "COY_REMOTE_CLIENT_GRACE_MS",
+      "seen": [
+        "native/core/crates/mixdog-connections/src/link.rs:57",
+        "native/core/crates/mixdog-daemon-lifecycle/src/lifecycle/model.rs:251",
+        "native/core/crates/mixdog-daemon-lifecycle/src/server_ensure/flow.rs:224"
+      ]
+    },
+    "MIXDOG_REMOTE_TOKEN": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-ssh/src/base_tests.rs:322"
+      ]
+    },
+    "MIXDOG_RENDITION_CACHE_MAX_BYTES": {
+      "class": "setting",
+      "to": "COY_RENDITION_CACHE_MAX_BYTES",
+      "seen": [
+        "native/core/crates/mixdog-services/src/media/renditions.rs:673",
+        "native/core/crates/mixdog-services/src/media/renditions.rs:670"
+      ]
+    },
+    "MIXDOG_REPLAY_BYTES": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-ai/src/transport/replay_bytes.rs:19",
+        "native/core/crates/mixdog-ai/src/transport/replay_bytes.rs:2",
+        "native/core/crates/mixdog-ai/Cargo.toml:21"
+      ]
+    },
+    "MIXDOG_REPLAY_SETTLED": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-session/src/session/replay_settled.rs:22",
+        "native/core/crates/mixdog-core-session/src/session/replay_settled.rs:1",
+        "native/core/crates/mixdog-cli/Cargo.toml:40"
+      ]
+    },
+    "MIXDOG_RESOURCE_MAX_QUEUE": {
+      "class": "setting",
+      "to": "COY_RESOURCE_MAX_QUEUE",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/admission.rs:78",
+        "native/core/crates/mixdog-tools/src/exec/admission.rs:128",
+        "native/core/crates/mixdog-core/src/run_host/admission.rs:664"
+      ]
+    },
+    "MIXDOG_RESTART_NOTICE_DATA": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-session/src/session/agent_registry/tests/core_reopen.rs:92"
+      ]
+    },
+    "MIXDOG_RESTORE_DUMP": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-migrate/examples/dump_corpus_messages.rs:63",
+        "native/core/crates/mixdog-migrate/examples/dump_corpus_messages.rs:1"
+      ]
+    },
+    "MIXDOG_RESULT": {
+      "class": "contract",
+      "to": "COY_RESULT",
+      "seen": [
+        "native/core/crates/mixdog-daemon-lifecycle/src/server_ensure/report.rs:97",
+        "native/core/crates/mixdog-ssh/src/bootstrap.rs:225",
+        "native/core/crates/mixdog-ssh/src/bootstrap.rs:335"
+      ]
+    },
+    "MIXDOG_REVIEW_CHANGES_CHILD_DATA": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-review/src/turn_review/store_tests.rs:182"
+      ]
+    },
+    "MIXDOG_REVIEW_CHANGES_CHILD_SESSION": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-review/src/turn_review/store_tests.rs:193",
+        "native/core/crates/mixdog-core-review/src/turn_review/store_tests.rs:209"
+      ]
+    },
+    "MIXDOG_REVIEW_CHANGES_CHILD_TURN": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-review/src/turn_review/store_tests.rs:194",
+        "native/core/crates/mixdog-core-review/src/turn_review/store_tests.rs:210",
+        "native/core/crates/mixdog-core-review/src/turn_review/store_tests.rs:184"
+      ]
+    },
+    "MIXDOG_REVIEW_CHANGES_CHILD_WAIT_MS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-core-review/src/turn_review/store_tests.rs:190",
+        "native/core/crates/mixdog-core-review/src/turn_review/store_tests.rs:215",
+        "native/core/crates/mixdog-core-review/src/turn_review/store_tests.rs:185"
+      ]
+    },
+    "MIXDOG_REVOKE": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_backend/helper.rs:93",
+        "native/mixdog-computer/src/host/authority.rs:11",
+        "native/mixdog-computer/src/host/stdin.rs:126"
+      ]
+    },
+    "MIXDOG_REVOKED": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_backend/helper.rs:94",
+        "native/mixdog-computer/src/host/authority.rs:12",
+        "native/mixdog-computer/src/platform/mod.rs:503"
+      ]
+    },
+    "MIXDOG_ROOT": {
+      "class": "setting",
+      "to": "COY_ROOT",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/js_runtime.rs:230",
+        "native/core/crates/mixdog-core-session/src/session/user_cwd.rs:81",
+        "native/core/crates/mixdog-store/src/paths.rs:68"
+      ]
+    },
+    "MIXDOG_RT_PRIORITY_CHILD": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-rt/src/exec/priority.rs:286"
+      ]
+    },
+    "MIXDOG_RUNTIME_DEPENDENCY_CACHE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/stage-js-bundle.mjs:208"
+      ]
+    },
+    "MIXDOG_RUNTIME_PROVISION": {
+      "class": "setting",
+      "to": "COY_RUNTIME_PROVISION",
+      "seen": [
+        "bin/mixdog-runtime.mjs:135",
+        "scripts/npm-runtime.test.mjs:327"
+      ]
+    },
+    "MIXDOG_RUNTIME_RELEASE_REPOSITORY": {
+      "class": "setting",
+      "to": "COY_RUNTIME_RELEASE_REPOSITORY",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/pg/runtime_install/manifest.rs:137",
+        "native/core/crates/mixdog-services/src/memory/pg/runtime_install/manifest.rs:135",
+        "native/core/crates/mixdog-services/src/memory/pg/runtime_install/mod.rs:59"
+      ]
+    },
+    "MIXDOG_RUNTIME_ROOT": {
+      "class": "setting",
+      "to": "COY_RUNTIME_ROOT",
+      "seen": [
+        "native/core/crates/mixdog-app-server-client/src/discovery.rs:41",
+        "native/core/crates/mixdog-app-server-client/src/discovery.rs:176",
+        "native/core/crates/mixdog-cli/src/exec/boundary.rs:334"
+      ]
+    },
+    "MIXDOG_RUSTC_THREADS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/ci/rustc-threads.rs:21",
+        "scripts/ci/rustc-threads.rs:9",
+        ".github/actions/rustc-threads/action.yml:4"
+      ]
+    },
+    "MIXDOG_SCM_DEBUG_CLOCK": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-scm/src/seam.rs:57",
+        "native/core/crates/mixdog-scm/src/seam.rs:58",
+        "native/core/crates/mixdog-scm/src/seam.rs:4"
+      ]
+    },
+    "MIXDOG_SCM_DEBUG_IDENTITY_ROOT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-scm/src/seam.rs:263",
+        "native/core/crates/mixdog-scm/src/seam.rs:15"
+      ]
+    },
+    "MIXDOG_SCREEN_INPUT_MARKER": {
+      "class": "contract",
+      "to": "COY_SCREEN_INPUT_MARKER",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/desktop/computer_screen_input.rs:556",
+        "native/mixdog-computer/src/platform/windows/screen_input.rs:36",
+        "native/core/crates/mixdog-tools/src/desktop/computer_screen_input.rs:1046"
+      ]
+    },
+    "MIXDOG_SEARCH_AIMD_INCREASE_EVERY": {
+      "class": "setting",
+      "to": "COY_SEARCH_AIMD_INCREASE_EVERY",
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6383",
+        "native/mixdog-graph/src/serve_search/config.rs:75"
+      ]
+    },
+    "MIXDOG_SEARCH_AIMD_TARGET_MS": {
+      "class": "setting",
+      "to": "COY_SEARCH_AIMD_TARGET_MS",
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6382",
+        "native/mixdog-graph/src/serve_search/config.rs:71"
+      ]
+    },
+    "MIXDOG_SEARCH_CACHE_TRACE": {
+      "class": "setting",
+      "to": "COY_SEARCH_CACHE_TRACE",
+      "seen": [
+        "native/mixdog-graph/src/serve_search/store.rs:537",
+        "native/mixdog-graph/src/serve_search/walk.rs:86",
+        "native/mixdog-graph/src/serve_search/walk.rs:269"
+      ]
+    },
+    "MIXDOG_SEARCH_CANCEL_GRACE_MS": {
+      "class": "setting",
+      "to": "COY_SEARCH_CANCEL_GRACE_MS",
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6431",
+        "native/core/crates/mixdog-workspace/src/localfs.rs:1400",
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6428"
+      ]
+    },
+    "MIXDOG_SEARCH_FILELIST_CACHE_BYTES": {
+      "class": "setting",
+      "to": "COY_SEARCH_FILELIST_CACHE_BYTES",
+      "seen": [
+        "native/mixdog-graph/src/serve_search/config.rs:63"
+      ]
+    },
+    "MIXDOG_SEARCH_FILELIST_TTL_MS": {
+      "class": "setting",
+      "to": "COY_SEARCH_FILELIST_TTL_MS",
+      "seen": [
+        "native/mixdog-graph/src/serve_search/config.rs:79"
+      ]
+    },
+    "MIXDOG_SEARCH_FUZZY_CACHE_BYTES": {
+      "class": "setting",
+      "to": "COY_SEARCH_FUZZY_CACHE_BYTES",
+      "seen": [
+        "native/mixdog-graph/src/serve_search/config.rs:67"
+      ]
+    },
+    "MIXDOG_SEARCH_HEAP_BYTES": {
+      "class": "setting",
+      "to": "COY_SEARCH_HEAP_BYTES",
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6324",
+        "native/mixdog-graph/src/serve_search/config.rs:59",
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6320"
+      ]
+    },
+    "MIXDOG_SEARCH_INTERACTIVE_RESERVE": {
+      "class": "setting",
+      "to": "COY_SEARCH_INTERACTIVE_RESERVE",
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6378",
+        "native/mixdog-graph/src/serve_search/config.rs:96",
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6344"
+      ]
+    },
+    "MIXDOG_SEARCH_INVENTORY_INFLIGHT": {
+      "class": "setting",
+      "to": "COY_SEARCH_INVENTORY_INFLIGHT",
+      "seen": [
+        "native/mixdog-graph/src/serve_search/walk.rs:16"
+      ]
+    },
+    "MIXDOG_SEARCH_INVENTORY_PUBLISH_BATCH": {
+      "class": "setting",
+      "to": "COY_SEARCH_INVENTORY_PUBLISH_BATCH",
+      "seen": [
+        "native/mixdog-graph/src/serve_search/walk.rs:20"
+      ]
+    },
+    "MIXDOG_SEARCH_INVENTORY_THREADS": {
+      "class": "setting",
+      "to": "COY_SEARCH_INVENTORY_THREADS",
+      "seen": [
+        "native/mixdog-graph/src/serve_search/walk.rs:38"
+      ]
+    },
+    "MIXDOG_SEARCH_PANIC_PROBE_ID": {
+      "class": "setting",
+      "to": "COY_SEARCH_PANIC_PROBE_ID",
+      "seen": [
+        "native/mixdog-graph/src/serve_search/config.rs:51",
+        "native/mixdog-graph/tests/protocol.rs:406"
+      ]
+    },
+    "MIXDOG_SEARCH_PRIORITY_QUEUE_RESERVE": {
+      "class": "setting",
+      "to": "COY_SEARCH_PRIORITY_QUEUE_RESERVE",
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6374",
+        "native/mixdog-graph/src/serve_search/config.rs:107"
+      ]
+    },
+    "MIXDOG_SEARCH_READER_CHUNK_BYTES": {
+      "class": "setting",
+      "to": "COY_SEARCH_READER_CHUNK_BYTES",
+      "seen": [
+        "native/mixdog-graph/src/serve_search/config.rs:55"
+      ]
+    },
+    "MIXDOG_SEARCH_RESPONSE_QUEUE_CAPACITY": {
+      "class": "setting",
+      "to": "COY_SEARCH_RESPONSE_QUEUE_CAPACITY",
+      "seen": [
+        "native/mixdog-graph/src/serve_search/config.rs:115"
+      ]
+    },
+    "MIXDOG_SEARCH_SERVER_BIN": {
+      "class": "setting",
+      "to": "COY_SEARCH_SERVER_BIN",
+      "seen": [
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:42"
+      ]
+    },
+    "MIXDOG_SEARCH_SERVER_IDLE_MS": {
+      "class": "setting",
+      "to": "COY_SEARCH_SERVER_IDLE_MS",
+      "seen": [
+        "native/mixdog-graph/src/serve_search/server.rs:31",
+        "native/mixdog-graph/src/serve_search/server.rs:5"
+      ]
+    },
+    "MIXDOG_SEARCH_SERVER_MAX_BULK_INFLIGHT": {
+      "class": "setting",
+      "to": "COY_SEARCH_SERVER_MAX_BULK_INFLIGHT",
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6379",
+        "native/mixdog-graph/src/serve_search/config.rs:92",
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6348"
+      ]
+    },
+    "MIXDOG_SEARCH_SERVER_MAX_INFLIGHT": {
+      "class": "setting",
+      "to": "COY_SEARCH_SERVER_MAX_INFLIGHT",
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6372",
+        "native/mixdog-graph/src/serve_search/config.rs:88",
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6334"
+      ]
+    },
+    "MIXDOG_SEARCH_SERVER_QUEUE_CAPACITY": {
+      "class": "setting",
+      "to": "COY_SEARCH_SERVER_QUEUE_CAPACITY",
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6373",
+        "native/mixdog-graph/src/serve_search/config.rs:100",
+        "native/core/crates/mixdog-workspace/src/localfs.rs:6352"
+      ]
+    },
+    "MIXDOG_SECOND": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/tests/terminal.rs:910",
+        "native/mixdog-spawn/tests/terminal.rs:911"
+      ]
+    },
+    "MIXDOG_SECRET": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-cli/src/exec/tests.rs:1248",
+        "native/core/crates/mixdog-cli/src/exec/tests.rs:340"
+      ]
+    },
+    "MIXDOG_SECRET_DIRECTORIES": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/sensitive.rs:67",
+        "native/core/crates/mixdog-workspace/src/sensitive.rs:106"
+      ]
+    },
+    "MIXDOG_SECRET_EXTENSIONS": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/sensitive.rs:68",
+        "native/core/crates/mixdog-workspace/src/sensitive.rs:111"
+      ]
+    },
+    "MIXDOG_SECRET_FILE": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-workspace/src/sensitive.rs:75",
+        "native/core/crates/mixdog-workspace/src/sensitive.rs:111"
+      ]
+    },
+    "MIXDOG_SECURE_DESKTOP_SIGNER_EKU": {
+      "class": "setting",
+      "to": "COY_SECURE_DESKTOP_SIGNER_EKU",
+      "seen": [
+        "native/mixdog-secure-desktop/src/signature.rs:68"
+      ]
+    },
+    "MIXDOG_SECURE_DESKTOP_SIGNER_SUBJECT": {
+      "class": "setting",
+      "to": "COY_SECURE_DESKTOP_SIGNER_SUBJECT",
+      "seen": [
+        "native/mixdog-secure-desktop/src/signature.rs:67",
+        "native/mixdog-secure-desktop/README.md:302"
+      ]
+    },
+    "MIXDOG_SELECTION": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/mixdog-computer/src/platform/linux/x11.rs:52",
+        "native/mixdog-computer/src/platform/linux/x11.rs:458",
+        "native/mixdog-computer/src/platform/linux/x11.rs:469"
+      ]
+    },
+    "MIXDOG_SERVER_CORES_DIR": {
+      "class": "setting",
+      "to": "COY_SERVER_CORES_DIR",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose_connections.rs:87",
+        "native/core/crates/mixdog-ssh/src/context.rs:258",
+        "native/core/crates/mixdog-app-protocol-host/src/v2/connections.rs:1330"
+      ]
+    },
+    "MIXDOG_SERVER_PID": {
+      "class": "contract",
+      "to": "COY_SERVER_PID",
+      "seen": [
+        "src/runtime/agent/orchestrator/tools/env-scrub.mjs:79",
+        "native/core/crates/mixdog-exthost-worker/src/methods/soffice.rs:27",
+        "native/core/crates/mixdog-mcp/src/hook_bus/runners.rs:55"
+      ]
+    },
+    "MIXDOG_SESSION_": {
+      "class": "setting",
+      "to": "COY_SESSION_",
+      "seen": [
+        "native/core/crates/mixdog-app-server/src/lanes.rs:5"
+      ]
+    },
+    "MIXDOG_SESSION_ACTIVE_CALLS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-app-server/src/tests/handshake.rs:39"
+      ]
+    },
+    "MIXDOG_SESSION_CWD": {
+      "class": "setting",
+      "to": "COY_SESSION_CWD",
+      "seen": [
+        "native/core/crates/mixdog-core-session/src/session/user_cwd.rs:50",
+        "native/core/crates/mixdog-core-session/src/session/user_cwd.rs:209",
+        "native/core/crates/mixdog-core-session/src/session/user_cwd.rs:251"
+      ]
+    },
+    "MIXDOG_SESSION_TRANSCRIPT_LOG": {
+      "class": "setting",
+      "to": "COY_SESSION_TRANSCRIPT_LOG",
+      "seen": [
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:41"
+      ]
+    },
+    "MIXDOG_SETUP_OUTPUT_MAX_BYTES": {
+      "class": "setting",
+      "to": "COY_SETUP_OUTPUT_MAX_BYTES",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/offload.rs:408",
+        "native/core/crates/mixdog-agent/src/offload.rs:405"
+      ]
+    },
+    "MIXDOG_SETUP_QUIET": {
+      "class": "setting",
+      "to": "COY_SETUP_QUIET",
+      "seen": [
+        "native/core/crates/mixdog-core-config/src/user_data/mod.rs:229",
+        "src/runtime/shared/user-data-guard.mjs:508",
+        "src/runtime/shared/user-data-guard.mjs:568"
+      ]
+    },
+    "MIXDOG_SHEET": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-office-author/src/pptx_build.rs:1107",
+        "native/core/crates/mixdog-office-author/src/pptx_build.rs:1108"
+      ]
+    },
+    "MIXDOG_SHELL": {
+      "class": "setting",
+      "to": "COY_SHELL",
+      "seen": [
+        "native/core/crates/mixdog-core-config/src/config/settings.rs:601",
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:303",
+        "native/core/crates/mixdog-tools/src/exec/shell.rs:1597"
+      ]
+    },
+    "MIXDOG_SHELL_ADMISSION_WAIT_MS": {
+      "class": "setting",
+      "to": "COY_SHELL_ADMISSION_WAIT_MS",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/exec/shell.rs:1239",
+        "native/core/crates/mixdog-tools/src/exec/tests/admission.rs:28",
+        "native/core/crates/mixdog-tools/src/exec/tests/admission.rs:57"
+      ]
+    },
+    "MIXDOG_SHELL_AUTO_BACKGROUND_MS": {
+      "class": "setting",
+      "to": "COY_SHELL_AUTO_BACKGROUND_MS",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/exec/shell.rs:355"
+      ]
+    },
+    "MIXDOG_SHELL_BACKGROUND_MAX_MS": {
+      "class": "setting",
+      "to": "COY_SHELL_BACKGROUND_MAX_MS",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/exec/shell.rs:410",
+        "native/core/crates/mixdog-tools/src/exec/shell.rs:1126",
+        "native/core/crates/mixdog-tools/src/exec/shell.rs:1122"
+      ]
+    },
+    "MIXDOG_SHELL_DELIVERY_MAX_CHARS": {
+      "class": "setting",
+      "to": "COY_SHELL_DELIVERY_MAX_CHARS",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/exec/delivery.rs:311",
+        "native/core/crates/mixdog-tools/src/exec/delivery.rs:308"
+      ]
+    },
+    "MIXDOG_SHELL_DIRECT_EXE": {
+      "class": "setting",
+      "to": "COY_SHELL_DIRECT_EXE",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/exec/direct.rs:291",
+        "native/core/crates/mixdog-tools/src/exec/direct.rs:289"
+      ]
+    },
+    "MIXDOG_SHELL_DISABLE_BACKGROUND_TASKS": {
+      "class": "setting",
+      "to": "COY_SHELL_DISABLE_BACKGROUND_TASKS",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/exec/shell.rs:319",
+        "native/core/crates/mixdog-tools/src/exec/shell.rs:284",
+        "native/core/crates/mixdog-tools/src/exec/shell.rs:323"
+      ]
+    },
+    "MIXDOG_SHELL_LOSSLESS_COMPACT": {
+      "class": "setting",
+      "to": "COY_SHELL_LOSSLESS_COMPACT",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/exec/compact.rs:364",
+        "native/core/crates/mixdog-tools/src/exec/shell.rs:685"
+      ]
+    },
+    "MIXDOG_SHELL_OUTPUT_SILENCE_WARN_MS": {
+      "class": "setting",
+      "to": "COY_SHELL_OUTPUT_SILENCE_WARN_MS",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/exec/jobs.rs:2649",
+        "native/core/crates/mixdog-tools/src/exec/jobs.rs:2643"
+      ]
+    },
+    "MIXDOG_SHELL_SCRIPT": {
+      "class": "setting",
+      "to": "COY_SHELL_SCRIPT",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/exec/shell.rs:1231",
+        "native/core/crates/mixdog-tools/src/exec/invocation.rs:393",
+        "native/core/crates/mixdog-tools/src/exec/tests/powershell_and_spawn_setup.rs:196"
+      ]
+    },
+    "MIXDOG_SHELL_WARM_STANDBY": {
+      "class": "setting",
+      "to": "COY_SHELL_WARM_STANDBY",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/exec/standby.rs:31"
+      ]
+    },
+    "MIXDOG_SHELL_WARM_STANDBY_IDLE_MS": {
+      "class": "setting",
+      "to": "COY_SHELL_WARM_STANDBY_IDLE_MS",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/exec/standby.rs:38"
+      ]
+    },
+    "MIXDOG_SHIP": {
+      "class": "setting",
+      "to": "COY_SHIP",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/config.rs:57"
+      ]
+    },
+    "MIXDOG_SKILL_ARGV": {
+      "class": "contract",
+      "to": "COY_SKILL_ARGV",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/launcher.rs:19",
+        "native/core/crates/mixdog-skill-scripts/src/argv.rs:14",
+        "native/core/crates/mixdog-tools/src/exec/invocation.rs:80"
+      ]
+    },
+    "MIXDOG_SKILL_CP": {
+      "class": "contract",
+      "to": "COY_SKILL_CP",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/launcher.rs:96",
+        "native/core/crates/mixdog-mcp/src/launcher.rs:105",
+        "native/core/crates/mixdog-tools/src/exec/invocation.rs:146"
+      ]
+    },
+    "MIXDOG_SKILL_DIR": {
+      "class": "contract",
+      "to": "COY_SKILL_DIR",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/skills.rs:716",
+        "native/core/crates/mixdog-tools/src/orch/skill.rs:154",
+        "native/core/crates/mixdog-mcp/src/skills.rs:560"
+      ]
+    },
+    "MIXDOG_SKILL_EXIT": {
+      "class": "contract",
+      "to": "COY_SKILL_EXIT",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/launcher.rs:103",
+        "native/core/crates/mixdog-mcp/src/launcher.rs:107",
+        "native/core/crates/mixdog-mcp/src/launcher.rs:240"
+      ]
+    },
+    "MIXDOG_SKILL_NODE": {
+      "class": "contract",
+      "to": "COY_SKILL_NODE",
+      "seen": [
+        "native/core/crates/mixdog-mcp/src/skills.rs:716",
+        "native/core/crates/mixdog-tools/src/orch/skill.rs:154",
+        "native/core/crates/mixdog-mcp/src/skills.rs:560"
+      ]
+    },
+    "MIXDOG_SKIP_USER_DATA_BACKUP": {
+      "class": "setting",
+      "to": "COY_SKIP_USER_DATA_BACKUP",
+      "seen": [
+        "native/core/crates/mixdog-core-config/src/user_data/mod.rs:225",
+        "native/core/crates/mixdog-core-session/src/session/create_goldens/record.mjs:18",
+        "src/runtime/shared/user-data-guard.mjs:463"
+      ]
+    },
+    "MIXDOG_SLOT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/ci/receipt.mjs:38",
+        "scripts/ci/run-nextest.test.mjs:876",
+        ".github/workflows/ci.yml:433"
+      ]
+    },
+    "MIXDOG_SLOW_TOOL_TRACE_MS": {
+      "class": "setting",
+      "to": "COY_SLOW_TOOL_TRACE_MS",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/tool.rs:636",
+        "native/core/crates/mixdog-trace/src/config.rs:26",
+        "native/core/crates/mixdog-trace/src/tool.rs:626"
+      ]
+    },
+    "MIXDOG_SLOW_TOOL_TRACE_NAMES": {
+      "class": "setting",
+      "to": "COY_SLOW_TOOL_TRACE_NAMES",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/tool.rs:644",
+        "native/core/crates/mixdog-trace/tests/it/tools.rs:11"
+      ]
+    },
+    "MIXDOG_SPAWN_TREE_HELPER": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/tests/protocol.rs:289"
+      ]
+    },
+    "MIXDOG_SSH_REMOTE_CWD": {
+      "class": "contract",
+      "to": "COY_SSH_REMOTE_CWD",
+      "seen": [
+        "native/core/crates/mixdog-connections/src/connect.rs:31",
+        "native/core/crates/mixdog-app-server-daemon/src/compose_connections.rs:247"
+      ]
+    },
+    "MIXDOG_SSH_TARGET": {
+      "class": "setting",
+      "to": "COY_SSH_TARGET",
+      "seen": [
+        "native/core/crates/mixdog-ssh/src/command.rs:65",
+        "native/core/crates/mixdog-ssh/src/command.rs:93",
+        "native/core/crates/mixdog-ssh/src/command.rs:97"
+      ]
+    },
+    "MIXDOG_STALL_FIRST_BYTE_ABORT_S": {
+      "class": "setting",
+      "to": "COY_STALL_FIRST_BYTE_ABORT_S",
+      "seen": [
+        "native/core/crates/mixdog-agent/src/agent_tool/watchdog.rs:131",
+        "native/core/crates/mixdog-agent/src/agent_tool/watchdog.rs:128",
+        "native/core/crates/mixdog-agent/src/agent_tool/watchdog.rs:123"
+      ]
+    },
+    "MIXDOG_STANDALONE": {
+      "class": "setting",
+      "to": "COY_STANDALONE",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/domain_seams/channel_stack.rs:209",
+        "native/core/crates/mixdog-services/src/channels/runtime.rs:518"
+      ]
+    },
+    "MIXDOG_STATUSLINE_USAGE_WARMUP_DELAY_MS": {
+      "class": "setting",
+      "to": "COY_STATUSLINE_USAGE_WARMUP_DELAY_MS",
+      "seen": [
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/statusline_warmup.rs:115",
+        "native/core/crates/mixdog-core-domains/src/domains/ai_admin/statusline_warmup.rs:2",
+        "native/core/crates/mixdog-app-server-daemon/src/warmup_scheduler_tests.rs:370"
+      ]
+    },
+    "MIXDOG_SUPERVISOR_PID": {
+      "class": "contract",
+      "to": "COY_SUPERVISOR_PID",
+      "seen": [
+        "native/core/crates/mixdog-core-session/src/session/user_cwd.rs:112",
+        "src/runtime/agent/orchestrator/tools/env-scrub.mjs:78",
+        "native/core/crates/mixdog-exthost-worker/src/methods/soffice.rs:26"
+      ]
+    },
+    "MIXDOG_SWAP_REEXEC": {
+      "class": "contract",
+      "to": "COY_SWAP_REEXEC",
+      "seen": [
+        "bin/mixdog.mjs:53",
+        "bin/staged-swap.mjs:371",
+        "scripts/npm-launcher.test.mjs:219"
+      ]
+    },
+    "MIXDOG_SWEEP_SERVE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-xlsx-formula/tests/features.rs:1436",
+        "native/core/crates/mixdog-xlsx-formula/tests/features.rs:1429"
+      ]
+    },
+    "MIXDOG_SYNTHETIC_ONLY_0123456789": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-browser-rules/src/redaction.rs:193",
+        "native/core/crates/mixdog-browser-policy/tests/it/redaction.rs:98"
+      ]
+    },
+    "MIXDOG_SYSTEM_PROXY": {
+      "class": "setting",
+      "to": "COY_SYSTEM_PROXY",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/netproxy/system.rs:537",
+        "native/core/crates/mixdog-app-server-daemon/src/system_proxy_claim.rs:9",
+        "native/core/crates/mixdog-ai/src/netproxy/system.rs:527"
+      ]
+    },
+    "MIXDOG_SYSTEM_PROXY_HANDOFF": {
+      "class": "contract",
+      "to": "COY_SYSTEM_PROXY_HANDOFF",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/netproxy/system.rs:46",
+        "native/core/crates/mixdog-daemon-lifecycle/src/server_ensure/flow.rs:190",
+        "native/core/crates/mixdog-exthost/src/process.rs:73"
+      ]
+    },
+    "MIXDOG_TAIL_DIR": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose/unconverted_delete_tests.rs:105",
+        "native/core/crates/mixdog-app-server-daemon/src/compose/unconverted_delete_tests.rs:91",
+        "native/core/crates/mixdog-app-server-daemon/src/compose/unconverted_delete_tests.rs:97"
+      ]
+    },
+    "MIXDOG_TAIL_WORKERS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/compose/unconverted_delete_tests.rs:110",
+        "native/core/crates/mixdog-app-server-daemon/src/compose/unconverted_delete_tests.rs:94"
+      ]
+    },
+    "MIXDOG_TERMINAL_LEASE_CLOCK": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/src/terminal/mod.rs:184",
+        "native/mixdog-spawn/src/terminal/claims.rs:25",
+        "native/mixdog-spawn/src/terminal/mod.rs:165"
+      ]
+    },
+    "MIXDOG_TERMINAL_LEASE_CLOCK_SECRET": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/src/terminal/clock_control.rs:22",
+        "native/mixdog-spawn/src/terminal/mod.rs:165"
+      ]
+    },
+    "MIXDOG_TERMINAL_SCRIPTED_SHELL": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-spawn/src/scripted.rs:50",
+        "native/core/crates/mixdog-cli/Cargo.toml:29",
+        "native/mixdog-spawn/Cargo.toml:44"
+      ]
+    },
+    "MIXDOG_TERM_CONSOLE_CHILD": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-term/tests/console_pty.rs:313"
+      ]
+    },
+    "MIXDOG_TERM_PTY_CHILD": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-term/tests/console_pty.rs:16"
+      ]
+    },
+    "MIXDOG_TESTS_WITHOUT_CORE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/rust-core/core-session.test.mjs:30",
+        "scripts/rust-core/smoke-mixdogd.test.mjs:109",
+        "scripts/rust-core/core-session.test.mjs:28"
+      ]
+    },
+    "MIXDOG_TESTS_WITHOUT_TREE_HELPER": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/rust-core/lib/tree-helper-gate.mjs:9",
+        "scripts/rust-core/lib/tree-helper-gate.mjs:4"
+      ]
+    },
+    "MIXDOG_TEST_BATCH_TIMEOUT_MS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/lib/run-node-tests.mjs:690",
+        "scripts/test-runner-argv.slow.test.mjs:465",
+        "scripts/lib/run-node-tests.mjs:210"
+      ]
+    },
+    "MIXDOG_TEST_BOOT_FAULT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-cli/src/boot_fault.rs:9",
+        "native/core/crates/mixdog-cli/src/boot_fault.rs:1",
+        "native/core/crates/mixdog-cli/tests/crash_record.rs:67"
+      ]
+    },
+    "MIXDOG_TEST_BOOT_FAULT_TEXT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-cli/src/boot_fault.rs:11",
+        "native/core/crates/mixdog-cli/tests/crash_record.rs:68"
+      ]
+    },
+    "MIXDOG_TEST_CONCURRENCY": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/lib/run-node-tests.mjs:146",
+        "scripts/test-runner-argv.slow.test.mjs:499",
+        "scripts/test-runner.slow.test.mjs:53"
+      ]
+    },
+    "MIXDOG_TEST_DATA_DIR_OWNED": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/lib/stale-temp.test.mjs:55",
+        "scripts/test-data-dir.mjs:10",
+        "scripts/test-data-dir.mjs:18"
+      ]
+    },
+    "MIXDOG_TEST_DEFAULT_HEAD_LIMIT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-tools/src/fs/legacy_regression_tests.rs:90"
+      ]
+    },
+    "MIXDOG_TEST_DURATIONS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/lib/test-timing-reporter.mjs:7",
+        "scripts/test-runner.slow.test.mjs:953"
+      ]
+    },
+    "MIXDOG_TEST_ELIDE_SYNCS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-fsio/src/elide.rs:36",
+        "native/core/crates/mixdog-fsio/src/elide.rs:6",
+        "scripts/ci/run-nextest.mjs:779"
+      ]
+    },
+    "MIXDOG_TEST_EMBED_CACHE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/embed/host/tests.rs:63",
+        "native/core/crates/mixdog-services/src/memory/embed/host/tests.rs:32"
+      ]
+    },
+    "MIXDOG_TEST_EMBED_DTYPE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/embed/host/tests.rs:61",
+        "native/core/crates/mixdog-services/src/memory/embed/host/tests.rs:35"
+      ]
+    },
+    "MIXDOG_TEST_EMBED_HOST": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/embed/host/tests.rs:7"
+      ]
+    },
+    "MIXDOG_TEST_EMBED_LIBRARY": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/embed/host/tests.rs:64",
+        "native/core/crates/mixdog-services/src/memory/embed/host/tests.rs:33"
+      ]
+    },
+    "MIXDOG_TEST_EMBED_MODEL": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/embed/host/tests.rs:65",
+        "native/core/crates/mixdog-services/src/memory/embed/host/tests.rs:34"
+      ]
+    },
+    "MIXDOG_TEST_EMBED_REPORT": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/embed/host/tests.rs:8"
+      ]
+    },
+    "MIXDOG_TEST_FAILURE_RECORDS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/lib/run-node-tests.test.mjs:132",
+        "scripts/lib/test-failure-records.mjs:5",
+        "scripts/test-runner-argv.slow.test.mjs:348"
+      ]
+    },
+    "MIXDOG_TEST_FRESH_TMP": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/lib/run-node-tests.mjs:182"
+      ]
+    },
+    "MIXDOG_TEST_INPUT_JOB_ROLE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/mixdog-computer/src/platform/windows/elevated.rs:1357"
+      ]
+    },
+    "MIXDOG_TEST_KILLED_CORE_PROFILE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/tests/boot.rs:101"
+      ]
+    },
+    "MIXDOG_TEST_LIVE_OFFICE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-office-com/tests/actions_live.rs:36",
+        "native/core/crates/mixdog-office-com/tests/containment_live.rs:61",
+        "native/core/crates/mixdog-office-com/tests/dispatch_live.rs:12"
+      ]
+    },
+    "MIXDOG_TEST_LOCK_DIR": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-ssh/src/pins_tests.rs:202",
+        "native/core/crates/mixdog-ssh/src/pins_tests.rs:222"
+      ]
+    },
+    "MIXDOG_TEST_LOCK_PUBLISH": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-ssh/src/pins_tests.rs:204",
+        "native/core/crates/mixdog-ssh/src/pins_tests.rs:224"
+      ]
+    },
+    "MIXDOG_TEST_MCP_REACH": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-testkit/src/mcp_server.rs:18"
+      ]
+    },
+    "MIXDOG_TEST_MCP_SERVER": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-testkit/src/mcp_server.rs:16"
+      ]
+    },
+    "MIXDOG_TEST_MCP_TOOLS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-testkit/src/mcp_server.rs:17"
+      ]
+    },
+    "MIXDOG_TEST_MIXDOGD": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-office-com/tests/support/switch_run.rs:34",
+        "native/core/crates/mixdog-office/tests/live_com/main.rs:435",
+        "native/core/crates/mixdog-office-com/tests/support/switch_run.rs:38"
+      ]
+    },
+    "MIXDOG_TEST_NATIVE_DIR": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/check-npm-packages.slow.test.mjs:33",
+        "scripts/check-npm-packages.slow.test.mjs:112",
+        "scripts/check-npm-packages.slow.test.mjs:30"
+      ]
+    },
+    "MIXDOG_TEST_OOXML_CACHE_DIR": {
+      "class": "setting",
+      "to": "COY_TEST_OOXML_CACHE_DIR",
+      "seen": [
+        "native/core/crates/mixdog-ooxml/src/ooxml_validator.rs:189",
+        "native/core/crates/mixdog-ooxml/src/ooxml_validator.rs:12",
+        "native/core/crates/mixdog-ooxml/src/ooxml_validator.rs:176"
+      ]
+    },
+    "MIXDOG_TEST_OTHER_VOLUME": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        ".github/workflows/ci.yml:1331",
+        ".github/workflows/ci.yml:1481",
+        ".github/workflows/ci.yml:1388"
+      ]
+    },
+    "MIXDOG_TEST_PG_SUPERVISE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/tests/shared_pg.rs:24",
+        "native/core/crates/mixdog-services/src/memory/tests/shared_pg.rs:413"
+      ]
+    },
+    "MIXDOG_TEST_RERUN_FAILED": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/test-runner.slow.test.mjs:55",
+        "scripts/test.mjs:139",
+        "scripts/test-runner-argv.slow.test.mjs:76"
+      ]
+    },
+    "MIXDOG_TEST_SECRET": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "packages/protocol-client/src/launch/crash-capture/index.test.mjs:193",
+        "packages/protocol-client/src/launch/crash-capture/index.test.mjs:229"
+      ]
+    },
+    "MIXDOG_TEST_SIGNALLED_EXEC_DIR": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-cli/src/exec/tests.rs:842"
+      ]
+    },
+    "MIXDOG_TEST_SIGNALLED_EXEC_HOLD": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-cli/src/exec/tests.rs:845"
+      ]
+    },
+    "MIXDOG_TEST_SKILL_ENTRY": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-skill-scripts/src/bin/skill_run_probe.rs:11",
+        "native/core/crates/mixdog-skill-scripts/src/bin/skill_run_probe.rs:3",
+        "native/core/crates/mixdog-skill-scripts/tests/launch.rs:260"
+      ]
+    },
+    "MIXDOG_TEST_SKILL_INTERPRETER": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-skill-scripts/src/bin/skill_run_probe.rs:11",
+        "native/core/crates/mixdog-skill-scripts/src/bin/skill_run_probe.rs:2",
+        "native/core/crates/mixdog-skill-scripts/tests/launch.rs:75"
+      ]
+    },
+    "MIXDOG_TEST_TIMEOUT_MS": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/lib/run-node-tests.mjs:154",
+        "scripts/test-runner-argv.slow.test.mjs:68",
+        "scripts/test-runner-argv.slow.test.mjs:69"
+      ]
+    },
+    "MIXDOG_TEST_TSX_CACHE_DIR": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/test-tsx.mjs:14",
+        "scripts/test-tsx.mjs:15"
+      ]
+    },
+    "MIXDOG_TIDY_DOWNLOADS": {
+      "class": "contract",
+      "to": "COY_TIDY_DOWNLOADS",
+      "seen": [
+        "native/core/crates/mixdog-services/src/tidy/resolve.rs:856",
+        "native/core/crates/mixdog-services/src/tidy/resolve.rs:1095"
+      ]
+    },
+    "MIXDOG_TIDY_PSSA_MODULE": {
+      "class": "contract",
+      "to": "COY_TIDY_PSSA_MODULE",
+      "seen": [
+        "native/core/crates/mixdog-services/src/tidy/runners/psscriptanalyzer.rs:34",
+        "native/core/crates/mixdog-services/src/tidy/runners/psscriptanalyzer.rs:126",
+        "native/core/crates/mixdog-services/src/tidy/runners/psscriptanalyzer.rs:288"
+      ]
+    },
+    "MIXDOG_TIDY_PSSA_WRITE": {
+      "class": "contract",
+      "to": "COY_TIDY_PSSA_WRITE",
+      "seen": [
+        "native/core/crates/mixdog-services/src/tidy/runners/psscriptanalyzer.rs:37",
+        "native/core/crates/mixdog-services/src/tidy/runners/psscriptanalyzer.rs:125"
+      ]
+    },
+    "MIXDOG_TOKEN_CALIBRATION_ANTHROPIC": {
+      "class": "setting",
+      "to": "COY_TOKEN_CALIBRATION_ANTHROPIC",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:401",
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:345",
+        "native/core/crates/mixdog-agent/tests/it/compact_status_rules.rs:752"
+      ]
+    },
+    "MIXDOG_TOKEN_CALIBRATION_DEFAULT": {
+      "class": "setting",
+      "to": "COY_TOKEN_CALIBRATION_DEFAULT",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:405",
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:349",
+        "native/core/crates/mixdog-agent/tests/it/compact_status_rules.rs:764"
+      ]
+    },
+    "MIXDOG_TOKEN_CALIBRATION_GEMINI": {
+      "class": "setting",
+      "to": "COY_TOKEN_CALIBRATION_GEMINI",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/run_seams.rs:403",
+        "native/core/crates/mixdog-agent/src/compact/pressure/status.rs:347",
+        "native/core/crates/mixdog-agent/tests/it/compact_status_rules.rs:760"
+      ]
+    },
+    "MIXDOG_TOOL_APPROVAL_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_TOOL_APPROVAL_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-app-server-daemon/src/held_run_scenes.rs:866",
+        "native/core/crates/mixdog-core-base/src/approvals/mod.rs:572",
+        "native/core/crates/mixdog-core-base/src/approvals/mod.rs:568"
+      ]
+    },
+    "MIXDOG_TOOL_FAILURE_LOG_DISABLE": {
+      "class": "setting",
+      "to": "COY_TOOL_FAILURE_LOG_DISABLE",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/config.rs:76",
+        "native/core/crates/mixdog-trace/src/config.rs:19"
+      ]
+    },
+    "MIXDOG_TOOL_FAILURE_LOG_PATH": {
+      "class": "setting",
+      "to": "COY_TOOL_FAILURE_LOG_PATH",
+      "seen": [
+        "native/core/crates/mixdog-trace/src/config.rs:79",
+        "native/core/crates/mixdog-core-run/src/run_host/failure_log.rs:127",
+        "scripts/session-bench.mjs:39"
+      ]
+    },
+    "MIXDOG_TOOL_OUTPUT_MAX_BYTES": {
+      "class": "setting",
+      "to": "COY_TOOL_OUTPUT_MAX_BYTES",
+      "seen": [
+        "native/core/crates/mixdog-tools/src/fs/common.rs:32",
+        "native/core/crates/mixdog-tools/src/fs/common.rs:29",
+        "native/core/crates/mixdog-tools/src/fs/tests.rs:2722"
+      ]
+    },
+    "MIXDOG_TRACE": {
+      "class": "setting",
+      "to": "COY_TRACE",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/boot.rs:1036",
+        "native/core/crates/mixdog-services/src/memory/trace/store.rs:60"
+      ]
+    },
+    "MIXDOG_TRACE_RETENTION_DAYS": {
+      "class": "setting",
+      "to": "COY_TRACE_RETENTION_DAYS",
+      "seen": [
+        "native/core/crates/mixdog-services/src/memory/boot.rs:1014",
+        "native/core/crates/mixdog-services/src/memory/trace/store.rs:71"
+      ]
+    },
+    "MIXDOG_TREE_HELPER": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "scripts/rust-core/lib/process-tree.mjs:27",
+        "scripts/rust-core/lib/process-tree.mjs:11",
+        "scripts/rust-core/run-linux-tests.sh:21"
+      ]
+    },
+    "MIXDOG_TUI_ALLOW_STDERR": {
+      "class": "setting",
+      "to": "COY_TUI_ALLOW_STDERR",
+      "seen": [
+        "native/core/crates/mixdog-term/src/guard.rs:341",
+        "native/core/crates/mixdog-term/src/guard.rs:325",
+        "native/core/crates/mixdog-term/tests/console_pty.rs:163"
+      ]
+    },
+    "MIXDOG_TUI_AMBIGUOUS_WIDE": {
+      "class": "setting",
+      "to": "COY_TUI_AMBIGUOUS_WIDE",
+      "seen": [
+        "native/core/crates/mixdog-termtext/src/policy.rs:21",
+        "native/core/crates/mixdog-termtext/src/policy.rs:12"
+      ]
+    },
+    "MIXDOG_TUI_EXIT_WAIT_MS": {
+      "class": "setting",
+      "to": "COY_TUI_EXIT_WAIT_MS",
+      "seen": [
+        "native/core/crates/mixdog-term/src/guard.rs:74",
+        "native/core/crates/mixdog-term/src/guard.rs:820",
+        "native/core/crates/mixdog-term/src/guard.rs:30"
+      ]
+    },
+    "MIXDOG_TUI_EXPANDED_MAX_ROWS": {
+      "class": "setting",
+      "to": "COY_TUI_EXPANDED_MAX_ROWS",
+      "seen": [
+        "native/core/crates/mixdog-tui-widgets/src/tool_cards/output_format.rs:76",
+        "native/core/crates/mixdog-tui-widgets/src/tool_cards/output_format.rs:55",
+        "native/core/crates/mixdog-tui-widgets/tests/cases/tool_cards.json:3394"
+      ]
+    },
+    "MIXDOG_TUI_EXTENDED_KEYS": {
+      "class": "setting",
+      "to": "COY_TUI_EXTENDED_KEYS",
+      "seen": [
+        "native/core/crates/mixdog-term/src/input/protocol.rs:23",
+        "native/core/crates/mixdog-term/src/input/protocol.rs:106",
+        "native/core/crates/mixdog-term/src/input/protocol.rs:109"
+      ]
+    },
+    "MIXDOG_TUI_HARD_EXIT": {
+      "class": "setting",
+      "to": "COY_TUI_HARD_EXIT",
+      "seen": [
+        "native/core/crates/mixdog-term/src/guard.rs:72",
+        "native/core/crates/mixdog-term/src/guard.rs:820",
+        "native/core/crates/mixdog-term/src/guard.rs:824"
+      ]
+    },
+    "MIXDOG_TUI_HARD_EXIT_DELAY_MS": {
+      "class": "setting",
+      "to": "COY_TUI_HARD_EXIT_DELAY_MS",
+      "seen": [
+        "native/core/crates/mixdog-term/src/guard.rs:75",
+        "native/core/crates/mixdog-term/src/guard.rs:820",
+        "native/core/crates/mixdog-term/src/guard.rs:32"
+      ]
+    },
+    "MIXDOG_TUI_LOOP_PROBE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-tui/tests/support/node-perf-baseline.json:4"
+      ]
+    },
+    "MIXDOG_TUI_MOUSE": {
+      "class": "setting",
+      "to": "COY_TUI_MOUSE",
+      "seen": [
+        "native/core/crates/mixdog-term/src/modes.rs:248",
+        "native/core/crates/mixdog-term/src/modes.rs:251",
+        "native/core/crates/mixdog-term/src/modes.rs:327"
+      ]
+    },
+    "MIXDOG_TUI_PERF": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-tui/tests/support/node-perf-baseline.json:4"
+      ]
+    },
+    "MIXDOG_TUI_PTY_CHILD": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-tui/tests/support/mod.rs:14"
+      ]
+    },
+    "MIXDOG_TUI_SCROLL_": {
+      "class": "setting",
+      "to": "COY_TUI_SCROLL_",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/transcript/scroll/tuning.rs:1",
+        "native/core/crates/mixdog-tui/tests/transcript_scroll.rs:1"
+      ]
+    },
+    "MIXDOG_TUI_SCROLL_ACCELERATION": {
+      "class": "setting",
+      "to": "COY_TUI_SCROLL_ACCELERATION",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/transcript/scroll/tuning.rs:45",
+        "native/core/crates/mixdog-tui/src/transcript/scroll/tuning.rs:19",
+        "native/core/crates/mixdog-tui/tests/transcript_scroll.rs:258"
+      ]
+    },
+    "MIXDOG_TUI_SCROLL_ACCEL_IDLE_MS": {
+      "class": "setting",
+      "to": "COY_TUI_SCROLL_ACCEL_IDLE_MS",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/transcript/scroll/tuning.rs:47",
+        "native/core/crates/mixdog-tui/src/transcript/scroll/tuning.rs:11",
+        "native/core/crates/mixdog-tui/tests/transcript_scroll.rs:273"
+      ]
+    },
+    "MIXDOG_TUI_SCROLL_COALESCE_MS": {
+      "class": "setting",
+      "to": "COY_TUI_SCROLL_COALESCE_MS",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/transcript/scroll/tuning.rs:43",
+        "native/core/crates/mixdog-tui/src/transcript/scroll/tuning.rs:7"
+      ]
+    },
+    "MIXDOG_TUI_SCROLL_SPEED": {
+      "class": "setting",
+      "to": "COY_TUI_SCROLL_SPEED",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/transcript/scroll/tuning.rs:41",
+        "native/core/crates/mixdog-tui/src/transcript/scroll/tuning.rs:9",
+        "native/core/crates/mixdog-tui/tests/transcript_scroll.rs:251"
+      ]
+    },
+    "MIXDOG_TUI_SCROLL_SPEED_MAX": {
+      "class": "setting",
+      "to": "COY_TUI_SCROLL_SPEED_MAX",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/transcript/scroll/tuning.rs:46",
+        "native/core/crates/mixdog-tui/src/transcript/scroll/tuning.rs:21",
+        "native/core/crates/mixdog-tui/tests/transcript_scroll.rs:271"
+      ]
+    },
+    "MIXDOG_TUI_SELECTION_PAINT_MS": {
+      "class": "setting",
+      "to": "COY_TUI_SELECTION_PAINT_MS",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/mouse/config.rs:33",
+        "native/core/crates/mixdog-tui/src/mouse/config.rs:34",
+        "native/core/crates/mixdog-tui/src/mouse/config.rs:35"
+      ]
+    },
+    "MIXDOG_TUI_STDERR_LOG": {
+      "class": "setting",
+      "to": "COY_TUI_STDERR_LOG",
+      "seen": [
+        "native/core/crates/mixdog-term/src/guard.rs:832",
+        "native/core/crates/mixdog-term/src/guard.rs:834",
+        "native/core/crates/mixdog-term/src/guard.rs:223"
+      ]
+    },
+    "MIXDOG_TUI_TOOL_OUTPUT_MAX_RENDER_LINES": {
+      "class": "setting",
+      "to": "COY_TUI_TOOL_OUTPUT_MAX_RENDER_LINES",
+      "seen": [
+        "native/core/crates/mixdog-tui-widgets/src/tool_cards/output_format.rs:76",
+        "native/core/crates/mixdog-tui-widgets/src/tool_cards.rs:52",
+        "native/core/crates/mixdog-tui-widgets/src/tool_cards/output_format.rs:54"
+      ]
+    },
+    "MIXDOG_TUI_TRANSCRIPT_OVERSCAN_ROWS": {
+      "class": "setting",
+      "to": "COY_TUI_TRANSCRIPT_OVERSCAN_ROWS",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:247",
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:286",
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:4"
+      ]
+    },
+    "MIXDOG_TUI_TRANSCRIPT_TAIL_OVERSCAN_ROWS": {
+      "class": "setting",
+      "to": "COY_TUI_TRANSCRIPT_TAIL_OVERSCAN_ROWS",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:249",
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:288",
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:4"
+      ]
+    },
+    "MIXDOG_TUI_TRANSCRIPT_WINDOW_ITEMS": {
+      "class": "setting",
+      "to": "COY_TUI_TRANSCRIPT_WINDOW_ITEMS",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:248",
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:287",
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:4"
+      ]
+    },
+    "MIXDOG_TUI_TRANSCRIPT_WINDOW_MIN_ITEMS": {
+      "class": "setting",
+      "to": "COY_TUI_TRANSCRIPT_WINDOW_MIN_ITEMS",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:246",
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:285",
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:3"
+      ]
+    },
+    "MIXDOG_TUI_TRANSCRIPT_WINDOW_TAIL_ITEMS": {
+      "class": "setting",
+      "to": "COY_TUI_TRANSCRIPT_WINDOW_TAIL_ITEMS",
+      "seen": [
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:289",
+        "native/core/crates/mixdog-tui/src/transcript/window/render_window.rs:5"
+      ]
+    },
+    "MIXDOG_TURN_SNAPSHOT": {
+      "class": "setting",
+      "to": "COY_TURN_SNAPSHOT",
+      "seen": [
+        "native/core/crates/mixdog-core-review/src/turn_review/service.rs:90",
+        "native/core/crates/mixdog-core-review/src/turn_review/scm_ports.rs:36",
+        "native/core/crates/mixdog-core-review/src/turn_review/service.rs:87"
+      ]
+    },
+    "MIXDOG_UI_LANGUAGE": {
+      "class": "setting",
+      "to": "COY_UI_LANGUAGE",
+      "seen": [
+        "native/desktop/assets/i18n/reference/i18n.ts:78"
+      ]
+    },
+    "MIXDOG_UPDATE_PROTOCOL_GOLDEN": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-app-protocol/tests/it/contract.rs:1159",
+        "scripts/protocol-codegen.mjs:70",
+        "scripts/protocol-codegen.test.mjs:72"
+      ]
+    },
+    "MIXDOG_USAGE_LEDGER_PATH": {
+      "class": "setting",
+      "to": "COY_USAGE_LEDGER_PATH",
+      "seen": [
+        "native/core/crates/mixdog-core/src/run_host/ledger_source.rs:33",
+        "native/core/crates/mixdog-core/src/run_host/quota_history.rs:95",
+        "native/core/crates/mixdog-core/src/run_host/ledger_source.rs:32"
+      ]
+    },
+    "MIXDOG_USAGE_LOG": {
+      "class": "setting",
+      "to": "COY_USAGE_LOG",
+      "seen": [
+        "native/core/crates/mixdog-cli/src/main.rs:277",
+        "native/core/crates/mixdog-cli/src/exec/mod.rs:81",
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:43"
+      ]
+    },
+    "MIXDOG_USER_DATA_BACKUP_ROOT": {
+      "class": "setting",
+      "to": "COY_USER_DATA_BACKUP_ROOT",
+      "seen": [
+        "src/runtime/shared/user-data-guard.mjs:21",
+        "src/runtime/shared/user-data-guard.mjs:182",
+        "native/core/crates/mixdog-core-config/src/user_data/mod.rs:202"
+      ]
+    },
+    "MIXDOG_USER_ZDOTDIR": {
+      "class": "contract",
+      "to": "COY_USER_ZDOTDIR",
+      "seen": [
+        "native/mixdog-spawn/src/terminal/integration.rs:247",
+        "native/mixdog-spawn/src/terminal/integration.rs:90",
+        "native/mixdog-spawn/src/terminal/integration.rs:92"
+      ]
+    },
+    "MIXDOG_VIRTUAL_CLOCK": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-rt/src/virtual_clock.rs:140",
+        "native/core/crates/mixdog-rt/src/virtual_clock.rs:5",
+        "native/core/crates/mixdog-cli/Cargo.toml:34"
+      ]
+    },
+    "MIXDOG_VIRTUAL_CLOCK_TEST_GATES": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-rt/tests/clock_control.rs:34"
+      ]
+    },
+    "MIXDOG_VIRTUAL_CLOCK_TEST_HOLD": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-rt/tests/clock_control.rs:36"
+      ]
+    },
+    "MIXDOG_VIRTUAL_CLOCK_TEST_IO": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-rt/tests/clock_control.rs:32"
+      ]
+    },
+    "MIXDOG_VIRTUAL_CLOCK_TEST_ROLE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-rt/tests/clock_control.rs:30"
+      ]
+    },
+    "MIXDOG_VIRTUAL_CLOCK_TOKEN": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-rt/src/virtual_clock.rs:142",
+        "native/core/crates/mixdog-rt/src/virtual_clock.rs:5"
+      ]
+    },
+    "MIXDOG_WHISPER_IDLE_TIMEOUT_MS": {
+      "class": "setting",
+      "to": "COY_WHISPER_IDLE_TIMEOUT_MS",
+      "seen": [
+        "native/core/crates/mixdog-services/src/voice/whisper_server.rs:1347",
+        "native/core/crates/mixdog-services/src/voice/whisper_server.rs:1343"
+      ]
+    },
+    "MIXDOG_WHISPER_SERVER_PORT": {
+      "class": "setting",
+      "to": "COY_WHISPER_SERVER_PORT",
+      "seen": [
+        "native/core/crates/mixdog-services/src/voice/whisper_server.rs:1346",
+        "native/core/crates/mixdog-services/src/voice/whisper_server.rs:1342"
+      ]
+    },
+    "MIXDOG_WORKER_MODE": {
+      "class": "contract",
+      "to": "COY_WORKER_MODE",
+      "seen": [
+        "src/runtime/agent/orchestrator/tools/env-scrub.mjs:76",
+        "native/core/crates/mixdog-exthost-worker/src/methods/soffice.rs:24",
+        "native/core/crates/mixdog-mcp/src/hook_bus/runners.rs:52"
+      ]
+    },
+    "MIXDOG_X": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-cli/src/exec/tests.rs:1483",
+        "native/core/crates/mixdog-cli/src/exec/tests.rs:1410"
+      ]
+    },
+    "MIXDOG_XAI_API_MODE": {
+      "class": "setting",
+      "to": "COY_XAI_API_MODE",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/registry/builder.rs:1061",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:118"
+      ]
+    },
+    "MIXDOG_XAI_CACHE_LANE_SHARDS": {
+      "class": "setting",
+      "to": "COY_XAI_CACHE_LANE_SHARDS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_cache.rs:36"
+      ]
+    },
+    "MIXDOG_XAI_CACHE_TRACE": {
+      "class": "setting",
+      "to": "COY_XAI_CACHE_TRACE",
+      "seen": [
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:29"
+      ]
+    },
+    "MIXDOG_XAI_RESPONSES": {
+      "class": "setting",
+      "to": "COY_XAI_RESPONSES",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/registry/builder.rs:1062",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:119"
+      ]
+    },
+    "MIXDOG_XAI_RESPONSES_CACHE_": {
+      "class": "setting",
+      "to": "COY_XAI_RESPONSES_CACHE_",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/chat/mod.rs:55"
+      ]
+    },
+    "MIXDOG_XAI_RESPONSES_CACHE_LANE_AUTO": {
+      "class": "setting",
+      "to": "COY_XAI_RESPONSES_CACHE_LANE_AUTO",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_cache.rs:38",
+        "native/core/crates/mixdog-ai/tests/it/compat_responses_rules.rs:475"
+      ]
+    },
+    "MIXDOG_XAI_RESPONSES_CACHE_LANE_SHARDS": {
+      "class": "setting",
+      "to": "COY_XAI_RESPONSES_CACHE_LANE_SHARDS",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_cache.rs:28",
+        "native/core/crates/mixdog-ai/tests/it/compat_responses_rules.rs:464",
+        "native/core/crates/mixdog-ai/tests/it/compat_responses_rules.rs:466"
+      ]
+    },
+    "MIXDOG_XAI_RESPONSES_CACHE_SCOPE": {
+      "class": "setting",
+      "to": "COY_XAI_RESPONSES_CACHE_SCOPE",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_cache.rs:23",
+        "native/core/crates/mixdog-cli/src/exec/pristine-contract.json:30",
+        "native/core/crates/mixdog-ai/tests/it/compat_responses_rules.rs:377"
+      ]
+    },
+    "MIXDOG_XAI_RESPONSES_TRANSPORT": {
+      "class": "setting",
+      "to": "COY_XAI_RESPONSES_TRANSPORT",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_transport.rs:70",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:262"
+      ]
+    },
+    "MIXDOG_XAI_TRANSPORT": {
+      "class": "setting",
+      "to": "COY_XAI_TRANSPORT",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_transport.rs:71",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:263"
+      ]
+    },
+    "MIXDOG_XAI_WS_HTTP_FALLBACK": {
+      "class": "setting",
+      "to": "COY_XAI_WS_HTTP_FALLBACK",
+      "seen": [
+        "native/core/crates/mixdog-ai/src/providers/compat/xai_transport.rs:73",
+        "native/core/crates/mixdog-app-server-daemon/tests/it/credential_source_scan.rs:265"
+      ]
+    },
+    "MIXDOG_ZDOTDIR": {
+      "class": "contract",
+      "to": "COY_ZDOTDIR",
+      "seen": [
+        "native/mixdog-spawn/src/terminal/integration.rs:89",
+        "native/mixdog-spawn/src/terminal/integration.rs:94",
+        "native/mixdog-spawn/src/terminal/integration.rs:103"
+      ]
+    },
+    "MIXDOG_ZDOTDIR_UNSET": {
+      "class": "contract",
+      "to": "COY_ZDOTDIR_UNSET",
+      "seen": [
+        "native/mixdog-spawn/src/terminal/integration.rs:249",
+        "native/mixdog-spawn/src/terminal/integration.rs:92",
+        "native/mixdog-spawn/src/terminal/integration.rs:102"
+      ]
+    },
+    "MIXDOG_resolvePluginData": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "src/runtime/shared/config.mjs:63"
+      ]
+    }
+  },
+  "literals": [
+    {
+      "id": "data-folder",
+      "pattern": "(?<![A-Za-z0-9_])\\.mixdog(?![A-Za-z0-9_]|\\.invalid|-(?:edit|preview|contact|source|html|compare|theme)|\\.json)",
+      "to": ".coy"
+    },
+    {
+      "id": "daemon-program",
+      "pattern": "(?<![A-Za-z0-9_-])mixdogd(?![A-Za-z0-9_-])",
+      "to": "coyd"
+    },
+    {
+      "id": "daemon-override",
+      "pattern": "\\bMIXDOGD_BIN\\b",
+      "to": "COY_DAEMON_BIN"
+    }
+  ]
+}

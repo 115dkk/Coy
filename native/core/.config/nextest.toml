@@ -60,7 +60,7 @@ success-output = "never"
 
 # `--profile pg --run-ignored only -p mixdog-app-server-daemon --features replay-controls,test-hooks`, the one command of the merge check and of CI (`core-pg` runs it from the archive): the #[ignore]d tests that compose
 # the real core and the runner's own cluster proof (`compose_test_support`). They need
-# a Postgres runtime (`MIXDOG_PG_RUNTIME` names an unpacked runtime directory; with it unset or broken the test fails, it does not skip). They are
+# a Postgres runtime (`COY_PG_RUNTIME` names an unpacked runtime directory; with it unset or broken the test fails, it does not skip). They are
 # in the `pg-cluster` group below, so they run one at a time, with the time the composed tests get (below).
 [profile.pg]
 default-filter = '''package(mixdog-app-server-daemon) & (
@@ -77,7 +77,7 @@ default-filter = '''package(mixdog-app-server-daemon) & (
 # tests that are not ignored; only the ignored ones run) and fails when its filter matches nothing. A variable that is unset or wrong fails
 # its tests, it does not skip them. The memory tests of mixdog-services are in the `pg-cluster` group below: one cluster at a time.
 #
-# services-pg: mixdog-services' memory tests that need only a Postgres runtime. MIXDOG_PG_RUNTIME names an unpacked runtime directory
+# services-pg: mixdog-services' memory tests that need only a Postgres runtime. COY_PG_RUNTIME names an unpacked runtime directory
 # (the one `pg` uses). `a_killed_core` is the child process of a test of the profile, not a test of its own.
 [profile.services-pg]
 default-filter = '''package(mixdog-services) & test(/^memory::(tests|pg::cluster::tests|thread_search::tests|embed::host::tests|service::tests|service::maintenance::tests)::/)
@@ -87,7 +87,7 @@ slow-timeout = { period = "120s", terminate-after = 5 }
 
 # services-models: the tests that load a real model. MIXDOG_ORT_LIBRARY names the ONNX Runtime library (the Node product's
 # `onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime.dll`); MIXDOG_MEMORY_MODELS a model cache holding
-# `Xenova/multilingual-e5-small` (the Node product's `<data>/memory-models`); MIXDOG_PG_RUNTIME as above, for the memory tests
+# `Xenova/multilingual-e5-small` (the Node product's `<data>/memory-models`); COY_PG_RUNTIME as above, for the memory tests
 # among them.
 # `the_shipped_model_installs_and_embeds_a_probe_string` also downloads the model from the hub: it needs the network.
 [profile.services-models]
@@ -101,7 +101,7 @@ slow-timeout = { period = "120s", terminate-after = 5 }
 
 # migration-corpus: the release gates over the migration corpus. MIXDOG_MIGRATION_CORPUS names the corpus (`v145/`, `dev146/`, `home/`,
 # `fixture-busy-seed/`, `manifest.json`); MIXDOG_CORPUS_DATA_DIR a directory whose `prompt-attachments/sha256/` holds the blobs the
-# corpus sessions name (`MIXDOG_DATA_DIR` is not used: the build gate points it at an empty directory).
+# corpus sessions name (`COY_DATA_DIR` is not used: the build gate points it at an empty directory).
 [profile.migration-corpus]
 default-filter = '''
     (package(mixdog-agent) & test(/^message_row::tests::/))
@@ -135,7 +135,7 @@ office-engine = { max-threads = 4 }
 # the cluster's log read for the statements it received) stay in this group: one cluster of their own at a time, the load a single
 # one was verified under (the postmasters of a run still in recovery when the tests connect, shutdowns queueing behind the same
 # disk). A test added to those modules shares the cluster unless it names `TestPg::start_own` or a stack; add it here then.
-# The daemon's real-core tests (#[ignore], MIXDOG_PG_RUNTIME) each start a cluster the same way.
+# The daemon's real-core tests (#[ignore], COY_PG_RUNTIME) each start a cluster the same way.
 [[profile.default.overrides]]
 filter = '''(package(mixdog-services) & (
     test(=memory::tests::boot::a_started_stack_serves_the_close_ingest_and_the_turn_search_copy)

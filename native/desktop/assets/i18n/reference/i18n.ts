@@ -75,7 +75,7 @@ export function resolveUiLanguage(preference: UiLanguagePreference = getUiLangua
     globalThis as {
       process?: { env?: Record<string, string | undefined> };
     }
-  ).process?.env?.MIXDOG_UI_LANGUAGE;
+  ).process?.env?.COY_UI_LANGUAGE;
   const forcedLanguage = forced ? uiLanguageForLocale(forced) : null;
   if (forcedLanguage) return forcedLanguage;
   let systemLocales: readonly string[] = ['en'];

@@ -59,7 +59,7 @@ pub struct InstallableModule {
 pub enum LocalGitUnavailableCode {
     /// No `git` executable was found on PATH.
     NotFound,
-    /// `MIXDOG_FEATURE_GIT` disabled the Git feature.
+    /// `COY_FEATURE_GIT` disabled the Git feature.
     EnvDisabled,
 }
 

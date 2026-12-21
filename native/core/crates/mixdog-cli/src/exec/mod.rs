@@ -1,4 +1,4 @@
-//! `mixdogd exec`: the headless one-shot (`src/headless-exec.mjs`, `src/headless-command.mjs`).
+//! `coyd exec`: the headless one-shot (`src/headless-exec.mjs`, `src/headless-command.mjs`).
 //!
 //! Ask once, re-ask with an empty prompt for background completions that already arrived, never
 //! wait for running background work, shut down in order, and leave the answer on stdout, errors on
@@ -70,7 +70,7 @@ pub struct ExecOptions {
     pub tool_mode: ToolMode,
 }
 
-/// `mixdogd exec [options] <message...>`.
+/// `coyd exec [options] <message...>`.
 // clap only collects the words, as the OS gave them (a path need not be Unicode); they are read as Node reads
 // `mixdog exec`'s (`parseTokens` and `classifyCliInvocation`, `headless-command.mjs`), `--help` included.
 #[derive(Args, Debug)]
@@ -78,7 +78,7 @@ pub struct ExecOptions {
 pub struct ExecArgs {
     /// The options and the message, in any order; `--` ends the options. --provider <name>, --model <name>, --effort
     /// <level>, --fast, --web-search (web research stays off unless asked for), --json (the lifecycle events as JSON
-    /// lines), --cwd <dir> (default: the current one), --usage-log <file> (default: $MIXDOG_USAGE_LOG), --tool-mode
+    /// lines), --cwd <dir> (default: the current one), --usage-log <file> (default: $COY_USAGE_LOG), --tool-mode
     /// full|readonly, --provider-config <file-or-json> ({"custom-x": {...}}: the one custom provider the run may use),
     /// --route-profile <file-or-json> ({"routes": {"worker": {...}, ...}, "leadFallback": {...}}: the agent roles' routes
     /// and the Lead's fallback).
@@ -94,7 +94,7 @@ pub struct ExecArgs {
 pub enum Invocation {
     /// `--help` or `-h` anywhere on the line: the usage (`printHelp`).
     Help,
-    /// `--plain` (without help): Node starts its readline REPL, which `mixdogd` does not have.
+    /// `--plain` (without help): Node starts its readline REPL, which `coyd` does not have.
     Plain,
     /// `--react` (without help or plain): Node's removed-flag refusal.
     React,
@@ -290,7 +290,7 @@ pub fn run_command(options: ExecOptions) -> i32 {
     };
     // The host's own data folder (`resolvePluginData()`), where its credentials live; the run never writes to it.
     let Some(host_data_dir) = mixdog_store::paths::Paths::from_process(&js.package_root).map(|paths| paths.data_dir) else {
-        eprintln!("mixdog: no data directory (set MIXDOG_DATA_DIR or HOME)");
+        eprintln!("mixdog: no data directory (set COY_DATA_DIR or HOME)");
         return 1;
     };
     let (executors, tokens) = match mixdog_app_server_daemon::boot_executors() {

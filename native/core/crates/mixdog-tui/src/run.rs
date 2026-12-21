@@ -3,7 +3,7 @@
 //! Boot: refuse without a TTY on stdin (two lines, exit 1); install the stderr guard; enter the alternate screen
 //! and the modes at once; paint the boot splash; connect the session store (ensure the core, start or resume the thread with the
 //! CLI options); apply the theme and write the terminal background before the first frame; touch the project (best effort);
-//! resolve the onboarding verdict; mount; turn mouse tracking on unless `MIXDOG_TUI_MOUSE` says no; run.
+//! resolve the onboarding verdict; mount; turn mouse tracking on unless `COY_TUI_MOUSE` says no; run.
 //!
 //! The terminal's reads are decoded on an input thread, which also runs the decoder's lone-ESC wait. The loop waits on one
 //! channel that carries the decoded input, the resizes and the store's events, and on the next deadline of any timer (the
@@ -11,8 +11,8 @@
 //! [`TUI_FRAME_MS`]; every flushed frame is the render acknowledgement the store's frame-batched publication waits for.
 //!
 //! It ends through the application's exit flow (`/exit`, `/quit`), a signal, a dead stdio or a panic. The normal teardown: the
-//! reader stops, the store is disposed within `MIXDOG_TUI_EXIT_WAIT_MS` (2500 ms by default), the terminal is
-//! restored, the stderr guard is released, and the hard-exit timer is armed. `MIXDOG_BOOT_PROFILE` (1, true, yes or on) writes a
+//! reader stops, the store is disposed within `COY_TUI_EXIT_WAIT_MS` (2500 ms by default), the terminal is
+//! restored, the stderr guard is released, and the hard-exit timer is armed. `COY_BOOT_PROFILE` (1, true, yes or on) writes a
 //! line per boot phase to the stderr log.
 
 use std::io::{IsTerminal, Write, stdin, stdout};
@@ -79,7 +79,7 @@ fn is_on_word(value: &str) -> bool {
     ["1", "true", "yes", "on"].iter().any(|word| value.eq_ignore_ascii_case(word))
 }
 
-/// The boot-phase lines of `MIXDOG_BOOT_PROFILE`: `[mixdog-boot] +<ms>ms tui:<event> key=value ...`.
+/// The boot-phase lines of `COY_BOOT_PROFILE`: `[mixdog-boot] +<ms>ms tui:<event> key=value ...`.
 #[derive(Clone, Copy, Debug)]
 pub struct BootProfile {
     enabled: bool,
@@ -92,7 +92,7 @@ impl BootProfile {
     }
 
     pub fn from_vars(var: impl Fn(&str) -> Option<String>, start: Instant) -> Self {
-        Self::new(var("MIXDOG_BOOT_PROFILE").is_some_and(|value| is_on_word(&value)), start)
+        Self::new(var("COY_BOOT_PROFILE").is_some_and(|value| is_on_word(&value)), start)
     }
 
     /// The line of a phase, `None` when profiling is off; a field with no value is left out and white space in a value is `_`.
@@ -541,7 +541,7 @@ mod tests {
     #[test]
     fn the_boot_profile_names_phases_with_the_node_prefix_and_leaves_empty_fields_out() {
         let start = Instant::now();
-        let profile = BootProfile::from_vars(|name| (name == "MIXDOG_BOOT_PROFILE").then(|| "On".to_owned()), start);
+        let profile = BootProfile::from_vars(|name| (name == "COY_BOOT_PROFILE").then(|| "On".to_owned()), start);
         let line = profile
             .line("run:start", &[("provider", Some("open ai".to_owned())), ("model", None), ("remote", Some(String::new()))], start)
             .expect("profiling is on");

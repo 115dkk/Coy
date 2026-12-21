@@ -3,7 +3,7 @@
 //!
 //! The PowerShell launcher function cannot hand its arguments over on a command line (Windows PowerShell
 //! 5.1 drops empty native arguments and does not escape embedded double quotes), so they travel in
-//! `MIXDOG_SKILL_ARGV`: the tag `mixdog1`, then each argument as `,<UTF-8 base64>`. An empty argument is
+//! `COY_SKILL_ARGV`: the tag `mixdog1`, then each argument as `,<UTF-8 base64>`. An empty argument is
 //! an empty item and is kept.
 
 use base64::Engine;
@@ -11,7 +11,7 @@ use base64::Engine;
 use crate::Outcome;
 
 /// The environment variable that carries a PowerShell caller's arguments to the entry.
-pub const SKILL_ARGV_ENV: &str = "MIXDOG_SKILL_ARGV";
+pub const SKILL_ARGV_ENV: &str = "COY_SKILL_ARGV";
 const TAG: &str = "mixdog1";
 /// What the entry prints when it is given no script.
 pub const USAGE: &str = "Usage: <skill launcher> <script.mjs> [args...]";

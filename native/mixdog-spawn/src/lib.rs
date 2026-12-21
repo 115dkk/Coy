@@ -1,4 +1,4 @@
-//! The core's process service (DS §6), linked as a library by `mixdogd`.
+//! The core's process service (DS §6), linked as a library by `coyd`.
 //!
 //! One [`manager::LocalProcessManager`] starts every child process the core runs for a user-visible
 //! purpose: shell tool, background tasks, terminal tabs, LSP servers, `git`, `gh`. [`terminal`]

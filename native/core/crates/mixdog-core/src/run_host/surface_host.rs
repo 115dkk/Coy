@@ -1932,7 +1932,7 @@ fn apply_change(header: &mut Header, change: HeaderChange) {
 }
 
 fn agent_grace_ms() -> u64 {
-    std::env::var("MIXDOG_MCP_AGENT_GRACE_MS")
+    std::env::var("COY_MCP_AGENT_GRACE_MS")
         .ok()
         .filter(|value| !value.is_empty())
         .and_then(|value| {

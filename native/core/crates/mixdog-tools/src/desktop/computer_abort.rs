@@ -18,7 +18,7 @@ impl RestorePoints {
     }
 }
 
-/// The `MIXDOG_ABORT_*` variables of an `--abort-cleanup` run; none while no restore point is known.
+/// The `COY_ABORT_*` variables of an `--abort-cleanup` run; none while no restore point is known.
 pub(super) fn env(points: &RestorePoints) -> Vec<(String, String)> {
     let Some(point) = &points.latest else { return Vec::new() };
     let text = |key: &str| match point.get(key) {
@@ -27,10 +27,10 @@ pub(super) fn env(points: &RestorePoints) -> Vec<(String, String)> {
         _ => String::new(),
     };
     [
-        ("MIXDOG_ABORT_TARGET", "target_window_id"),
-        ("MIXDOG_ABORT_RESTORE", "restore_window_id"),
-        ("MIXDOG_ABORT_CURSOR_X", "cursor_x"),
-        ("MIXDOG_ABORT_CURSOR_Y", "cursor_y"),
+        ("COY_ABORT_TARGET", "target_window_id"),
+        ("COY_ABORT_RESTORE", "restore_window_id"),
+        ("COY_ABORT_CURSOR_X", "cursor_x"),
+        ("COY_ABORT_CURSOR_Y", "cursor_y"),
     ]
     .into_iter()
     .map(|(name, key)| (name.to_owned(), text(key)))
@@ -55,9 +55,9 @@ mod tests {
         points.observe(&result(json!({ "ok": true })));
         let env = env(&points);
         let get = |name: &str| env.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
-        assert_eq!(get("MIXDOG_ABORT_TARGET"), Some("0x10"));
-        assert_eq!(get("MIXDOG_ABORT_RESTORE"), Some("0x20"));
-        assert_eq!(get("MIXDOG_ABORT_CURSOR_X"), Some("5"));
-        assert_eq!(get("MIXDOG_ABORT_CURSOR_Y"), Some("-7"));
+        assert_eq!(get("COY_ABORT_TARGET"), Some("0x10"));
+        assert_eq!(get("COY_ABORT_RESTORE"), Some("0x20"));
+        assert_eq!(get("COY_ABORT_CURSOR_X"), Some("5"));
+        assert_eq!(get("COY_ABORT_CURSOR_Y"), Some("-7"));
     }
 }

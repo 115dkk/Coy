@@ -103,9 +103,9 @@ pub(super) fn read_object(file: &Path) -> Option<Map<String, Value>> {
     parse(file).or_else(|| parse(Path::new(&backup)))
 }
 
-/// `MIXDOG_ANTHROPIC_MAX_OUTPUT_TOKENS` when it is a positive number (invalid reads as unset).
+/// `COY_ANTHROPIC_MAX_OUTPUT_TOKENS` when it is a positive number (invalid reads as unset).
 fn env_override() -> bool {
-    std::env::var("MIXDOG_ANTHROPIC_MAX_OUTPUT_TOKENS").ok().filter(|raw| !mixdog_js::js_trim(raw).is_empty()).is_some_and(|raw| {
+    std::env::var("COY_ANTHROPIC_MAX_OUTPUT_TOKENS").ok().filter(|raw| !mixdog_js::js_trim(raw).is_empty()).is_some_and(|raw| {
         let n = mixdog_js::string_to_number(&raw);
         n.is_finite() && n > 0.0
     })

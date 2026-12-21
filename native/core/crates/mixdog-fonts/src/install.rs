@@ -125,12 +125,12 @@ impl OfficeFonts {
         let cwd = self.dirs.user.clone();
         if cfg!(windows) {
             let mut env = self.env.clone();
-            env.insert("MIXDOG_FONT_NAME".to_owned(), def.registry_name.to_owned());
-            env.insert("MIXDOG_FONT_PATH".to_owned(), target.to_string_lossy().into_owned());
+            env.insert("COY_FONT_NAME".to_owned(), def.registry_name.to_owned());
+            env.insert("COY_FONT_PATH".to_owned(), target.to_string_lossy().into_owned());
             let args = vec![
                 "-NoProfile".to_owned(),
                 "-Command".to_owned(),
-                "New-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts' -Name $env:MIXDOG_FONT_NAME -Value $env:MIXDOG_FONT_PATH -PropertyType String -Force".to_owned(),
+                "New-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts' -Name $env:COY_FONT_NAME -Value $env:COY_FONT_PATH -PropertyType String -Force".to_owned(),
             ];
             self.host.run(RegisterCommand { program: "powershell.exe".to_owned(), args, env: Some(env), cwd, timeout: REGISTER_TIMEOUT }).await;
         } else if cfg!(target_os = "linux") {

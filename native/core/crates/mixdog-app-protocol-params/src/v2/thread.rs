@@ -126,10 +126,10 @@ pub struct ThreadSessionOptions {
     /// Node default `true`: finished background work wakes the session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_wake_completions: Option<bool>,
-    /// The web-search feature switch for this session (`MIXDOG_FEATURE_WEB_SEARCH`).
+    /// The web-search feature switch for this session (`COY_FEATURE_WEB_SEARCH`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web_search: Option<bool>,
-    /// The memory feature switch for this session (`MIXDOG_FEATURE_MEMORY`).
+    /// The memory feature switch for this session (`COY_FEATURE_MEMORY`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<bool>,
 }

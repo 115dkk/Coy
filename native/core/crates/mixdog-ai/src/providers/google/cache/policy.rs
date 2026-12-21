@@ -20,7 +20,7 @@ pub struct Tuning {
     /// The prefix is rebuilt every N iterations so recent turns enter it.
     pub refresh_every_n: f64,
     pub ttl_seconds: f64,
-    /// Explicit `cachedContents` is opt-in: disabled unless `MIXDOG_GEMINI_EXPLICIT_CACHE` is `1`/`true`/`on`/`yes`.
+    /// Explicit `cachedContents` is opt-in: disabled unless `COY_GEMINI_EXPLICIT_CACHE` is `1`/`true`/`on`/`yes`.
     pub disabled: bool,
     /// `PROVIDER_CACHE_CREATE_TOTAL_TIMEOUT_MS` (`stall-policy.mjs`): the
     /// whole `cachedContents.create`, in ms.
@@ -76,11 +76,11 @@ pub(crate) fn stall_windows_ms(get: &impl Fn(&str) -> Option<String>) -> (f64, f
     (warn_s * 1000.0, (warn_s * 1000.0 - 15_000.0).max(1000.0))
 }
 
-/// `PROVIDER_SSE_IDLE_WATCHDOG_ENABLED` (`stall-policy.mjs:115`), the one reader of `MIXDOG_ENABLE_STREAM_WATCHDOG` for every
+/// `PROVIDER_SSE_IDLE_WATCHDOG_ENABLED` (`stall-policy.mjs:115`), the one reader of `COY_ENABLE_STREAM_WATCHDOG` for every
 /// stream family (Anthropic SSE, the OpenAI HTTP and WebSocket streams, the OpenAI-compatible streams, Gemini): on when unset
 /// or empty, else only for `1`, `true` or `yes`.
 pub fn stream_watchdog_enabled(get: &impl Fn(&str) -> Option<String>) -> bool {
-    get("MIXDOG_ENABLE_STREAM_WATCHDOG").filter(|raw| !raw.is_empty()).is_none_or(|raw| matches!(raw.as_str(), "1" | "true" | "yes"))
+    get("COY_ENABLE_STREAM_WATCHDOG").filter(|raw| !raw.is_empty()).is_none_or(|raw| matches!(raw.as_str(), "1" | "true" | "yes"))
 }
 
 /// `PROVIDER_SEMANTIC_IDLE_TIMEOUT_MS` (stall-policy.mjs:151): the idle window of a stream that produced a payload, in ms;
@@ -89,7 +89,7 @@ pub fn semantic_idle_ms(get: impl Fn(&str) -> Option<String>) -> Option<f64> {
     stream_watchdog_enabled(&get).then(|| {
         resolve_timeout_ms(
             &get,
-            &["MIXDOG_PROVIDER_SEMANTIC_IDLE_TIMEOUT_MS", "MIXDOG_PROVIDER_SSE_IDLE_TIMEOUT_MS"],
+            &["COY_PROVIDER_SEMANTIC_IDLE_TIMEOUT_MS", "COY_PROVIDER_SSE_IDLE_TIMEOUT_MS"],
             300_000.0,
             10_000.0,
             idle_ceiling_ms(&get),
@@ -114,7 +114,7 @@ pub fn ws_semantic_idle_ms(get: impl Fn(&str) -> Option<String>) -> Option<f64> 
     stream_watchdog_enabled(&get).then(|| {
         resolve_timeout_ms(
             &get,
-            &["MIXDOG_PROVIDER_WS_SEMANTIC_IDLE_TIMEOUT_MS", "MIXDOG_PROVIDER_WS_OUTPUT_IDLE_TIMEOUT_MS"],
+            &["COY_PROVIDER_WS_SEMANTIC_IDLE_TIMEOUT_MS", "COY_PROVIDER_WS_OUTPUT_IDLE_TIMEOUT_MS"],
             300_000.0,
             10_000.0,
             idle_ceiling_ms(&get),
@@ -133,7 +133,7 @@ pub fn first_output_ms(get: impl Fn(&str) -> Option<String>, idle: Option<f64>) 
 pub fn ws_pre_stream_ms(get: impl Fn(&str) -> Option<String>) -> Option<f64> {
     stream_watchdog_enabled(&get).then(|| {
         let (first_byte, _) = stall_deadlines_ms(&get);
-        match get("MIXDOG_PROVIDER_WS_PRE_RESPONSE_CREATED_TIMEOUT_MS").map(|raw| string_to_number(&raw)) {
+        match get("COY_PROVIDER_WS_PRE_RESPONSE_CREATED_TIMEOUT_MS").map(|raw| string_to_number(&raw)) {
             Some(n) if n.is_finite() && n > 0.0 => n.max(1_000.0).min(first_byte),
             _ => first_byte,
         }
@@ -145,8 +145,8 @@ pub fn ws_pre_stream_ms(get: impl Fn(&str) -> Option<String>) -> Option<f64> {
 pub fn ws_ping(get: impl Fn(&str) -> Option<String>, base: PingKeepalive) -> PingKeepalive {
     let (_, max_before_warn) = stall_windows_ms(&get);
     let ms = |d: Duration| d.as_millis() as f64;
-    let interval = resolve_timeout_ms(&get, &["MIXDOG_PROVIDER_WS_PING_INTERVAL_MS"], ms(base.interval), 5_000.0, max_before_warn);
-    let timeout = resolve_timeout_ms(&get, &["MIXDOG_PROVIDER_WS_PONG_TIMEOUT_MS"], ms(base.timeout), 1_000.0, 60_000.0);
+    let interval = resolve_timeout_ms(&get, &["COY_PROVIDER_WS_PING_INTERVAL_MS"], ms(base.interval), 5_000.0, max_before_warn);
+    let timeout = resolve_timeout_ms(&get, &["COY_PROVIDER_WS_PONG_TIMEOUT_MS"], ms(base.timeout), 1_000.0, 60_000.0);
     PingKeepalive { interval: Duration::from_millis(interval as u64), timeout: Duration::from_millis(timeout as u64), ..base }
 }
 
@@ -154,8 +154,8 @@ pub fn ws_ping(get: impl Fn(&str) -> Option<String>, base: PingKeepalive) -> Pin
 /// provider ceiling) in ms.
 pub fn ws_connect_ms(get: impl Fn(&str) -> Option<String>) -> (f64, f64) {
     let (_, max_before_warn) = stall_windows_ms(&get);
-    let hedge = resolve_timeout_ms(&get, &["MIXDOG_PROVIDER_WS_HEDGE_MS"], 3_000.0, 500.0, 60_000.0);
-    let acquire = resolve_timeout_ms(&get, &["MIXDOG_PROVIDER_WS_ACQUIRE_TIMEOUT_MS"], 15_000.0, 5_000.0, max_before_warn);
+    let hedge = resolve_timeout_ms(&get, &["COY_PROVIDER_WS_HEDGE_MS"], 3_000.0, 500.0, 60_000.0);
+    let acquire = resolve_timeout_ms(&get, &["COY_PROVIDER_WS_ACQUIRE_TIMEOUT_MS"], 15_000.0, 5_000.0, max_before_warn);
     (hedge, acquire)
 }
 
@@ -163,14 +163,14 @@ pub fn ws_connect_ms(get: impl Fn(&str) -> Option<String>) -> (f64, f64) {
 /// window of the OpenAI HTTP/SSE request.
 pub fn http_response_ms(get: impl Fn(&str) -> Option<String>) -> f64 {
     let (_, max_before_warn) = stall_windows_ms(&get);
-    resolve_timeout_ms(&get, &["MIXDOG_PROVIDER_HTTP_RESPONSE_TIMEOUT_MS"], 60_000.0, 10_000.0, max_before_warn)
+    resolve_timeout_ms(&get, &["COY_PROVIDER_HTTP_RESPONSE_TIMEOUT_MS"], 60_000.0, 10_000.0, max_before_warn)
 }
 
 /// `PROVIDER_FIRST_BYTE_TIMEOUT_MS` and `PROVIDER_SSE_IDLE_TIMEOUT_MS` in ms.
 pub fn stall_deadlines_ms(get: impl Fn(&str) -> Option<String>) -> (f64, f64) {
     let (warn_ms, max_before_warn) = stall_windows_ms(&get);
-    let first_byte = resolve_timeout_ms(&get, &["MIXDOG_PROVIDER_FIRST_BYTE_TIMEOUT_MS"], 60_000.0, 30_000.0, max_before_warn);
-    let sse_idle = resolve_timeout_ms(&get, &["MIXDOG_PROVIDER_SSE_IDLE_TIMEOUT_MS"], 120_000.0, 10_000.0, warn_ms);
+    let first_byte = resolve_timeout_ms(&get, &["COY_PROVIDER_FIRST_BYTE_TIMEOUT_MS"], 60_000.0, 30_000.0, max_before_warn);
+    let sse_idle = resolve_timeout_ms(&get, &["COY_PROVIDER_SSE_IDLE_TIMEOUT_MS"], 120_000.0, 10_000.0, warn_ms);
     (first_byte, sse_idle)
 }
 
@@ -178,20 +178,20 @@ pub fn stall_deadlines_ms(get: impl Fn(&str) -> Option<String>) -> (f64, f64) {
 /// slow to answer is given the long wait instead): 300 s held to the ceiling, 285 s at the defaults, `Antigravity` Pro's.
 pub fn gemini_first_byte_ms(get: impl Fn(&str) -> Option<String>) -> f64 {
     let (_, max_before_warn) = stall_windows_ms(&get);
-    resolve_timeout_ms(&get, &["MIXDOG_GEMINI_FIRST_BYTE_TIMEOUT_MS"], 300_000.0, 30_000.0, max_before_warn)
+    resolve_timeout_ms(&get, &["COY_GEMINI_FIRST_BYTE_TIMEOUT_MS"], 300_000.0, 30_000.0, max_before_warn)
 }
 
 /// `ANTIGRAVITY_FIRST_BYTE_TIMEOUT_MS` (`antigravity-retry-policy.mjs:96`): the `gemini-pro` family's first window.
 pub fn antigravity_first_byte_ms(get: impl Fn(&str) -> Option<String>) -> f64 {
     let (_, max_before_warn) = stall_windows_ms(&get);
-    resolve_timeout_ms(&get, &["MIXDOG_ANTIGRAVITY_FIRST_BYTE_TIMEOUT_MS"], 300_000.0, 30_000.0, max_before_warn)
+    resolve_timeout_ms(&get, &["COY_ANTIGRAVITY_FIRST_BYTE_TIMEOUT_MS"], 300_000.0, 30_000.0, max_before_warn)
 }
 
 /// `PROVIDER_RETRY_JITTER_RATIO` (`stall-policy.mjs`): the backoff jitter of every retry schedule that names no ratio of its
-/// own. `MIXDOG_PROVIDER_RETRY_JITTER_RATIO` is `Number(raw)`: unset is NaN (the 0.2 default), an empty string is 0; a
+/// own. `COY_PROVIDER_RETRY_JITTER_RATIO` is `Number(raw)`: unset is NaN (the 0.2 default), an empty string is 0; a
 /// finite non-negative number is capped at 1.
 pub fn retry_jitter_ratio(get: &impl Fn(&str) -> Option<String>) -> f64 {
-    let jitter = get("MIXDOG_PROVIDER_RETRY_JITTER_RATIO").map_or(f64::NAN, |v| string_to_number(&v));
+    let jitter = get("COY_PROVIDER_RETRY_JITTER_RATIO").map_or(f64::NAN, |v| string_to_number(&v));
     if jitter.is_finite() && jitter >= 0.0 { jitter.min(1.0) } else { 0.2 }
 }
 
@@ -199,22 +199,22 @@ impl Tuning {
     /// From the process environment, read once by the caller.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Self {
         let (_, max_before_warn) = stall_windows_ms(&get);
-        let first_byte = resolve_timeout_ms(&get, &["MIXDOG_PROVIDER_FIRST_BYTE_TIMEOUT_MS"], 60_000.0, 30_000.0, max_before_warn);
-        let generate_total = resolve_timeout_ms(&get, &["MIXDOG_PROVIDER_GENERATE_TOTAL_TIMEOUT_MS"], max_before_warn, first_byte, max_before_warn);
+        let first_byte = resolve_timeout_ms(&get, &["COY_PROVIDER_FIRST_BYTE_TIMEOUT_MS"], 60_000.0, 30_000.0, max_before_warn);
+        let generate_total = resolve_timeout_ms(&get, &["COY_PROVIDER_GENERATE_TOTAL_TIMEOUT_MS"], max_before_warn, first_byte, max_before_warn);
         let create_attempt_ms =
-            resolve_timeout_ms(&get, &["MIXDOG_PROVIDER_CACHE_CREATE_TIMEOUT_MS"], generate_total.min(120_000.0), 30_000.0, max_before_warn);
+            resolve_timeout_ms(&get, &["COY_PROVIDER_CACHE_CREATE_TIMEOUT_MS"], generate_total.min(120_000.0), 30_000.0, max_before_warn);
         let retry_jitter_ratio = retry_jitter_ratio(&get);
         let create_total_ms =
-            resolve_timeout_ms(&get, &["MIXDOG_PROVIDER_CACHE_CREATE_TOTAL_TIMEOUT_MS"], generate_total.min(180_000.0), 30_000.0, max_before_warn);
+            resolve_timeout_ms(&get, &["COY_PROVIDER_CACHE_CREATE_TOTAL_TIMEOUT_MS"], generate_total.min(180_000.0), 30_000.0, max_before_warn);
         let positive = |name: &str, default: f64| {
             let n = get(name).map_or(f64::NAN, |v| string_to_number(&v));
             if n > 0.0 { n } else { default }
         };
-        let mode = get("MIXDOG_GEMINI_EXPLICIT_CACHE").unwrap_or_default();
+        let mode = get("COY_GEMINI_EXPLICIT_CACHE").unwrap_or_default();
         let mode = js_trim(&mode).to_lowercase();
         Self {
-            refresh_every_n: positive("MIXDOG_GEMINI_CACHE_REFRESH_EVERY", 4.0),
-            ttl_seconds: positive("MIXDOG_GEMINI_CACHE_TTL_SECONDS", 300.0),
+            refresh_every_n: positive("COY_GEMINI_CACHE_REFRESH_EVERY", 4.0),
+            ttl_seconds: positive("COY_GEMINI_CACHE_TTL_SECONDS", 300.0),
             disabled: !matches!(mode.as_str(), "1" | "true" | "on" | "yes"),
             create_total_ms,
             create_attempt_ms,

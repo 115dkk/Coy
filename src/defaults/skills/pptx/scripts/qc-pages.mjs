@@ -10,10 +10,10 @@ export const QC_MAX_PAGES = 20;
 const QC_MAX_ROUNDS = 2;
 
 const CHILD_FEATURES = {
-  MIXDOG_FEATURE_OFFICE: '1',
-  MIXDOG_FEATURE_GIT: '0',
-  MIXDOG_FEATURE_BROWSER: '0',
-  MIXDOG_FEATURE_COMPUTER: '0',
+  COY_FEATURE_OFFICE: '1',
+  COY_FEATURE_GIT: '0',
+  COY_FEATURE_BROWSER: '0',
+  COY_FEATURE_COMPUTER: '0',
 };
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
 const number = (value) => (Number.isFinite(value) ? Number(value.toFixed(2)) : null);
@@ -290,7 +290,7 @@ async function renderPageImage({ callOffice, deck }, page, entry) {
   }
 }
 
-// One `mixdogd exec` turn against the page's working copy; the reply text
+// One `coyd exec` turn against the page's working copy; the reply text
 // and stderr lines are captured for the report entry.
 async function runPageFix(ctx, { copy, page, start, defects, imagePath }) {
   const { run, deck, total, provider, model, effort, target } = ctx;

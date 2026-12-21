@@ -1,6 +1,6 @@
 //! Publishing the grid selection rect to the renderer (`use-selection-paint.mjs`, `use-selection-paint/paint-queue.mjs`,
 //! `use-selection-paint/selection-clip.mjs`): the region clip with the theme colour, the direct paint, and the motion-paint
-//! throttle (`MIXDOG_TUI_SELECTION_PAINT_MS`) with its cancel and flush guards. The state machine itself is
+//! throttle (`COY_TUI_SELECTION_PAINT_MS`) with its cancel and flush guards. The state machine itself is
 //! `mixdog_term::selection::PaintQueue`. The text of a selection is not read back from the renderer: it is read from the
 //! content when the selection is made ([`super::follow`]).
 

@@ -701,7 +701,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+    #[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
     async fn prune_and_purge_need_their_phrase_and_purge_keeps_the_curated_core() {
         let (_pg, db) = store().await;
         let day = 86_400_000_i64;
@@ -724,7 +724,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+    #[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
     async fn the_session_dump_lists_roots_with_their_members_and_the_raw_leaves() {
         let (_pg, db) = store().await;
         db.execute(
@@ -795,7 +795,7 @@ mod tests {
         )
     }
     #[tokio::test]
-    #[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+    #[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
     async fn manage_adds_edits_and_deletes_a_root_and_the_chunk_it_owns() {
         let (_pg, db) = store().await;
         let m = maintenance(&db);
@@ -821,7 +821,7 @@ mod tests {
         );
     }
     #[tokio::test]
-    #[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+    #[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
     async fn a_cancelled_caller_ends_a_backfill_at_its_first_step_and_frees_the_mutex() {
         let (_pg, db) = store().await;
         let m = maintenance(&db);
@@ -836,7 +836,7 @@ mod tests {
         assert_eq!(waiting.unwrap_err().message(), "aborted");
     }
     #[tokio::test]
-    #[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+    #[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
     async fn the_rebuild_reset_clears_every_classification_and_demotes_the_roots() {
         let (_pg, db) = store().await;
         db.execute("INSERT INTO entries(ts, role, content, source_ref) VALUES (1, 'user', 'a', 'a'), (2, 'user', 'b', 'b')", &[]).await.unwrap();

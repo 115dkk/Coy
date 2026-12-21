@@ -1,6 +1,6 @@
-//! What `mixdog` hands to the `mixdogd` installed beside it (`exec` and the helper subcommands): only that one runs, whatever this
+//! What `mixdog` hands to the `coyd` installed beside it (`exec` and the helper subcommands): only that one runs, whatever this
 //! program's own file name, and a missing one or one of another build is refused with exit 1. The scenario that needs a built
-//! `mixdogd` (`MIXDOGD_BIN`, or the one beside the test's `mixdog`) runs with `-- --ignored`.
+//! `coyd` (`COY_DAEMON_BIN`, or the one beside the test's `mixdog`) runs with `-- --ignored`.
 #![allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "the test lays out an install, runs its programs and is a listener")]
 
 #[path = "support/sandbox.rs"]
@@ -41,9 +41,9 @@ fn terminal() -> PathBuf {
     PathBuf::from(mixdog_testkit::bin_exe!("mixdog"))
 }
 
-/// The `mixdogd` built beside the test's `mixdog`, or the one `MIXDOGD_BIN` names.
+/// The `coyd` built beside the test's `mixdog`, or the one `COY_DAEMON_BIN` names.
 fn built_mixdogd() -> PathBuf {
-    std::env::var_os("MIXDOGD_BIN").filter(|bin| !bin.is_empty()).map_or_else(|| terminal().with_file_name(exe("mixdogd")), PathBuf::from)
+    std::env::var_os("COY_DAEMON_BIN").filter(|bin| !bin.is_empty()).map_or_else(|| terminal().with_file_name(exe("coyd")), PathBuf::from)
 }
 
 /// Runs `program args` in the sandbox, with `env` over its environment, to its end.
@@ -79,58 +79,58 @@ fn ready_worker(program: &Path) -> (std::process::Child, mpsc::Receiver<std::io:
     (worker, read)
 }
 
-/// A `mixdogd` elsewhere (on the search path, or the one `MIXDOGD_BIN` names) never stands in for the missing one beside the
+/// A `coyd` elsewhere (on the search path, or the one `COY_DAEMON_BIN` names) never stands in for the missing one beside the
 /// program, and the program's file name decides nothing: laid out under the desktop's `Mixdog` name it still answers `--help`.
 #[test]
 fn without_a_mixdogd_beside_it_an_exec_or_a_helper_is_refused_and_none_elsewhere_runs() {
     let sandbox = Sandbox::new();
     let install = scratch("handoff-install-");
     let program = place(&terminal(), install.path(), &exe("Mixdog"));
-    // Were it run, this `mixdogd` would answer its version with nothing, a refusal other than the one asserted.
+    // Were it run, this `coyd` would answer its version with nothing, a refusal other than the one asserted.
     let elsewhere = scratch("handoff-elsewhere-");
-    let other = place(&terminal(), elsewhere.path(), &exe("mixdogd"));
+    let other = place(&terminal(), elsewhere.path(), &exe("coyd"));
     let path = std::env::join_paths(std::iter::once(elsewhere.path().to_path_buf()).chain(std::env::split_paths(&sandbox::path_without_node()))).unwrap();
-    let env = [("PATH", path), ("MIXDOGD_BIN", other.into_os_string())];
+    let env = [("PATH", path), ("COY_DAEMON_BIN", other.into_os_string())];
     for args in [&["exec", "hi"][..], &["ext-worker"], &["--provider", "p", "Exec", "say", "hi"]] {
         let output = run(&program, args, &sandbox, &env);
         let (out, err) = (text(&output.stdout), text(&output.stderr));
         assert_eq!((output.status.code(), out.as_str()), (Some(1), ""), "{args:?}: {err}");
         let named = err
             .strip_prefix("mixdog: ")
-            .and_then(|rest| rest.strip_suffix(" is missing: this program runs `exec` and the core's helpers on the mixdogd installed beside it\n"))
+            .and_then(|rest| rest.strip_suffix(" is missing: this program runs `exec` and the core's helpers on the coyd installed beside it\n"))
             .unwrap_or_else(|| panic!("{args:?}: {err}"));
         let named = Path::new(named);
-        assert_eq!(named.file_name(), Some(exe("mixdogd").as_ref()), "{err}");
+        assert_eq!(named.file_name(), Some(exe("coyd").as_ref()), "{err}");
         assert_eq!(named.parent().unwrap().canonicalize().unwrap(), install.path().canonicalize().unwrap(), "{err}");
     }
     let help = run(&program, &["--help"], &sandbox, &env);
     assert_eq!((help.status.code(), text(&help.stdout), text(&help.stderr)), (Some(0), mixdog_launch::command::HELP_TEXT.to_owned(), String::new()));
 }
 
-/// A `mixdogd` beside the program that does not report this build's version is refused before it is handed the line: here the
-/// terminal program itself, laid out as the `mixdogd`, which has no `--version`.
+/// A `coyd` beside the program that does not report this build's version is refused before it is handed the line: here the
+/// terminal program itself, laid out as the `coyd`, which has no `--version`.
 #[test]
 fn a_mixdogd_of_another_build_beside_it_is_refused() {
     let sandbox = Sandbox::new();
     let install = scratch("handoff-install-");
     let program = place(&terminal(), install.path(), &exe("mixdog"));
-    place(&terminal(), install.path(), &exe("mixdogd"));
+    place(&terminal(), install.path(), &exe("coyd"));
     let output = run(&program, &["exec", "hi"], &sandbox, &[]);
     let (out, err) = (text(&output.stdout), text(&output.stderr));
     assert_eq!((output.status.code(), out.as_str()), (Some(1), ""), "{err}");
-    let own = format!(" reports \"\", not mixdogd {}: it is not the mixdogd of this program's version\n", env!("CARGO_PKG_VERSION"));
+    let own = format!(" reports \"\", not coyd {}: it is not the coyd of this program's version\n", env!("CARGO_PKG_VERSION"));
     assert!(err.starts_with("mixdog: ") && err.ends_with(&own), "{err}");
 }
 
-/// A helper line runs on the `mixdogd` beside the program with this process's streams, environment and exit status: the extension
+/// A helper line runs on the `coyd` beside the program with this process's streams, environment and exit status: the extension
 /// worker's READY frame arrives on this program's stdout and it ends with success when its stdin closes; the embedding host's refusal
 /// of a missing option is its stderr and exit 2; the bridge reaches the listener its environment names, with its token.
 #[test]
-#[ignore = "needs a built mixdogd (MIXDOGD_BIN, or the one beside the test's mixdog)"]
+#[ignore = "needs a built coyd (COY_DAEMON_BIN, or the one beside the test's mixdog)"]
 fn a_helper_runs_on_the_mixdogd_beside_it_with_this_programs_streams_environment_and_exit_status() {
     let install = scratch("handoff-install-");
     let program = place(&terminal(), install.path(), &exe("mixdog"));
-    place(&built_mixdogd(), install.path(), &exe("mixdogd"));
+    place(&built_mixdogd(), install.path(), &exe("coyd"));
 
     let (mut worker, output) = ready_worker(&program);
     drop(worker.stdin.take());
@@ -189,19 +189,19 @@ fn a_helper_runs_on_the_mixdogd_beside_it_with_this_programs_streams_environment
     assert!(bridge.wait().expect("the bridge's exit").success());
 }
 
-/// Ending the program ends the `mixdogd` it handed its run to, as it ended the run the program once made in its own process: the
+/// Ending the program ends the `coyd` it handed its run to, as it ended the run the program once made in its own process: the
 /// worker's stdout closes once the program is killed, though the stdin the worker waits on stays open.
 #[test]
-#[ignore = "needs a built mixdogd (MIXDOGD_BIN, or the one beside the test's mixdog)"]
+#[ignore = "needs a built coyd (COY_DAEMON_BIN, or the one beside the test's mixdog)"]
 fn killing_the_program_ends_the_mixdogd_it_handed_its_run_to() {
     let install = scratch("handoff-install-");
     let program = place(&terminal(), install.path(), &exe("mixdog"));
-    place(&built_mixdogd(), install.path(), &exe("mixdogd"));
+    place(&built_mixdogd(), install.path(), &exe("coyd"));
     let (mut worker, output) = ready_worker(&program);
     let stdin = worker.stdin.take();
     worker.kill().expect("the program is killed");
     worker.wait().expect("the program's end");
     let ended = output.recv_timeout(Duration::from_secs(60));
     drop(stdin);
-    ended.expect("the mixdogd outlived the program that handed it the run").expect("the rest is read");
+    ended.expect("the coyd outlived the program that handed it the run").expect("the rest is read");
 }

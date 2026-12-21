@@ -3,7 +3,7 @@
 //!
 //! One scope everywhere: the whole repository checkout (a project in a subfolder included).
 //! Detection, snapshot, apply and clear all cover every tracked and untracked path; only an
-//! untracked session identity file (`<project>/.mixdog/project.id`) is left out. Ignored files
+//! untracked session identity file (`<project>/.coy/project.id`) is left out. Ignored files
 //! (dependencies, build output, env files) are never carried: they stay in the project folder.
 //!
 //! A snapshot is two trees taken through a temporary copy of the index, so the checkout is
@@ -44,7 +44,7 @@ use crate::repo::operation_verb;
 use crate::worktree::errors::DirtyDetail;
 use crate::worktree::manager::Worktrees;
 
-const IDENTITY_PATH: &str = ".mixdog/project.id";
+const IDENTITY_PATH: &str = ".coy/project.id";
 const RECOVERY_REF_PREFIX: &str = "refs/mixdog/carry/";
 /// Untracked files beyond these limits are refused rather than snapshotted.
 pub(crate) const UNTRACKED_MAX_BYTES: u64 = 256 * 1024 * 1024;

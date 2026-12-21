@@ -223,7 +223,7 @@ fn the_clipboard_image_of_windows_is_saved_by_powershell_and_the_file_is_removed
         let path = command
             .env
             .iter()
-            .find(|(name, _)| name == "MIXDOG_CLIPBOARD_IMAGE_PATH")
+            .find(|(name, _)| name == "COY_CLIPBOARD_IMAGE_PATH")
             .map(|(_, value)| PathBuf::from(value))
             .expect("the path is handed over in the environment");
         mixdog_fsio::write(&Unlaned, &path, b"PNGBYTES").unwrap();
@@ -238,7 +238,7 @@ fn the_clipboard_image_of_windows_is_saved_by_powershell_and_the_file_is_removed
     assert!(name.starts_with("mixdog-clipboard-") && name.ends_with(".png"), "{name}");
     let command = runner.commands().remove(0);
     assert_eq!(command.program, "powershell.exe");
-    assert!(command.args[4].starts_with("$p=$env:MIXDOG_CLIPBOARD_IMAGE_PATH;"));
+    assert!(command.args[4].starts_with("$p=$env:COY_CLIPBOARD_IMAGE_PATH;"));
     assert_eq!(command.timeout, Some(Duration::from_secs(5)));
 
     // No image on the clipboard: PowerShell exits 2 and writes nothing.

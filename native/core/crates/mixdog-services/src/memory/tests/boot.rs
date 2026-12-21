@@ -914,9 +914,9 @@ async fn a_stop_ends_the_opening_that_waits_for_an_alive_postmaster() {
     assert!(pgdata.join("postmaster.pid").exists(), "a postmaster that is not ours is left alone");
 }
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn a_started_stack_serves_the_close_ingest_and_the_turn_search_copy() {
-    let runtime = PathBuf::from(std::env::var_os("MIXDOG_PG_RUNTIME").expect("MIXDOG_PG_RUNTIME names a bundled postgres runtime dir"));
+    let runtime = PathBuf::from(std::env::var_os("COY_PG_RUNTIME").expect("COY_PG_RUNTIME names a bundled postgres runtime dir"));
     let dir = tempfile::tempdir().expect("temp dir");
     let stack = MemoryStack::start(MemoryBoot {
         data_dir: dir.path().to_owned(),
@@ -949,10 +949,10 @@ async fn a_started_stack_serves_the_close_ingest_and_the_turn_search_copy() {
     stack.stop().await.expect("stops");
 }
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn memory_and_search_reopen_together_after_the_postmaster_exits() {
     let pg = super::support::TestPg::start_own().await;
-    let runtime = PathBuf::from(std::env::var_os("MIXDOG_PG_RUNTIME").expect("MIXDOG_PG_RUNTIME"));
+    let runtime = PathBuf::from(std::env::var_os("COY_PG_RUNTIME").expect("COY_PG_RUNTIME"));
     let stack = stack_over(pg.dir.path(), PgRuntimeSource::Dir(runtime)).await;
     let db = stack.db();
     let search = stack.search();
@@ -977,11 +977,11 @@ async fn memory_and_search_reopen_together_after_the_postmaster_exits() {
 /// The first core is a child process (this test binary running [`a_killed_core`]) that opens the stack and is then killed, so whatever its death takes
 /// with it (the jobs of its process manager) goes as it would with a killed core.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 #[allow(clippy::disallowed_methods, reason = "test setup: the killed core is a child process")]
 async fn a_core_after_a_killed_one_attaches_to_its_postmaster_and_stops_it() {
     use std::io::BufRead as _;
-    let runtime = PathBuf::from(std::env::var_os("MIXDOG_PG_RUNTIME").expect("MIXDOG_PG_RUNTIME names a bundled postgres runtime dir"));
+    let runtime = PathBuf::from(std::env::var_os("COY_PG_RUNTIME").expect("COY_PG_RUNTIME names a bundled postgres runtime dir"));
     let dir = tempfile::tempdir().expect("temp dir");
     let mut killed = std::process::Command::new(std::env::current_exe().expect("this test binary"))
         .args(["--exact", "memory::tests::boot::a_killed_core", "--ignored", "--nocapture"])
@@ -1019,7 +1019,7 @@ async fn a_core_after_a_killed_one_attaches_to_its_postmaster_and_stops_it() {
 #[allow(clippy::disallowed_methods, reason = "test setup: reads the parent's environment and waits on its stdin")]
 async fn a_killed_core() {
     let Some(profile) = std::env::var_os(KILLED_CORE_PROFILE) else { return };
-    let runtime = PathBuf::from(std::env::var_os("MIXDOG_PG_RUNTIME").expect("MIXDOG_PG_RUNTIME names a bundled postgres runtime dir"));
+    let runtime = PathBuf::from(std::env::var_os("COY_PG_RUNTIME").expect("COY_PG_RUNTIME names a bundled postgres runtime dir"));
     let stack = stack_over(std::path::Path::new(&profile), PgRuntimeSource::Dir(runtime)).await;
     drop(stack.db().client().await.expect("the first core opens"));
     println!("{OPENED}");
@@ -1028,9 +1028,9 @@ async fn a_killed_core() {
 }
 /// A use after the stop of a stack that is open is refused with Node's text (`ensurePgInstance` refuses before its fast path, `supervisor.mjs:647-650`).
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn a_use_after_the_stop_of_an_open_stack_is_refused() {
-    let runtime = PathBuf::from(std::env::var_os("MIXDOG_PG_RUNTIME").expect("MIXDOG_PG_RUNTIME names a bundled postgres runtime dir"));
+    let runtime = PathBuf::from(std::env::var_os("COY_PG_RUNTIME").expect("COY_PG_RUNTIME names a bundled postgres runtime dir"));
     let dir = tempfile::tempdir().expect("temp dir");
     let stack = stack_over(dir.path(), PgRuntimeSource::Dir(runtime)).await;
     drop(awaiting("the first use", stack.db().client()).await.expect("opens"));
@@ -1041,10 +1041,10 @@ async fn a_use_after_the_stop_of_an_open_stack_is_refused() {
 /// machine: `at_quit_the_last_client_leaves…` failed on it) moves the start to the next port instead of failing it. The port is taken in
 /// the gap the start leaves between its choice and the spawn.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn a_port_taken_between_the_choice_and_the_bind_moves_the_start_to_the_next_port() {
     use crate::memory::pg::cluster::{PgCluster, PgRuntime, Start};
-    let runtime = PathBuf::from(std::env::var_os("MIXDOG_PG_RUNTIME").expect("MIXDOG_PG_RUNTIME names a bundled postgres runtime dir"));
+    let runtime = PathBuf::from(std::env::var_os("COY_PG_RUNTIME").expect("COY_PG_RUNTIME names a bundled postgres runtime dir"));
     let dir = tempfile::tempdir().expect("dir");
     let preferred = super::support::preferred_port();
     // The port the start chose first (whichever it was: another process may hold `preferred` already), taken before its postmaster binds.
@@ -1078,10 +1078,10 @@ async fn a_port_taken_between_the_choice_and_the_bind_moves_the_start_to_the_nex
 /// the next start makes the cluster instead of starting a half-made one, which has no `postgres` database and never answers. In Node the `initdb`
 /// outlived its daemon and finished the cluster.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn a_start_ended_during_initdb_leaves_no_cluster_and_the_next_start_makes_one() {
     use crate::memory::pg::cluster::{PgCluster, PgRuntime, Start};
-    let runtime = PathBuf::from(std::env::var_os("MIXDOG_PG_RUNTIME").expect("MIXDOG_PG_RUNTIME names a bundled postgres runtime dir"));
+    let runtime = PathBuf::from(std::env::var_os("COY_PG_RUNTIME").expect("COY_PG_RUNTIME names a bundled postgres runtime dir"));
     let dir = tempfile::tempdir().expect("dir");
     let ensure = |cancel: tokio_util::sync::CancellationToken| {
         let (runtime, profile) = (PgRuntime::new(&runtime), dir.path().to_owned());
@@ -1136,10 +1136,10 @@ async fn the_end_of_an_opening_is_told_once_it_fails_too() {
 /// The saved embedding dimension needs no database, so it is read while the memory database opens: an open held at its start (a bootstrap
 /// waiting on the server) does not hold it.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn the_saved_dimension_is_read_while_the_memory_database_opens() {
     use crate::memory::lifecycle::fences;
-    let runtime = PathBuf::from(std::env::var_os("MIXDOG_PG_RUNTIME").expect("MIXDOG_PG_RUNTIME names a bundled postgres runtime dir"));
+    let runtime = PathBuf::from(std::env::var_os("COY_PG_RUNTIME").expect("COY_PG_RUNTIME names a bundled postgres runtime dir"));
     let dir = tempfile::tempdir().expect("dir");
     let (mut opening, release_open) = fences::arm("memory-db-open");
     let (mut resolved, release_dims) = fences::arm("dims-resolved");

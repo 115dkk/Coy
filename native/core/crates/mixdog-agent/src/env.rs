@@ -1822,7 +1822,7 @@ pub trait ToolFailureLog: Send + Sync {
     /// has the fields of `record`); the `cache_break` row joins the trace and its line goes to stderr.
     fn cache_break(&self, _record: serde_json::Map<String, serde_json::Value>) {}
     /// `traceProviderSend(...)`: a completed send's `loop` row (`traceAgentLoop`), which the host writes only under
-    /// `MIXDOG_AGENT_TRACE_VERBOSE` / `_TIMING`. A host without the trace writes nothing.
+    /// `COY_AGENT_TRACE_VERBOSE` / `_TIMING`. A host without the trace writes nothing.
     fn provider_send(&self, _send: ProviderSend) {}
     /// `traceAgentUsage(...)`: a completed request's `usage_raw` row. A host without the trace writes nothing.
     fn request_usage(&self, _usage: RequestUsage) {}

@@ -19,7 +19,7 @@ function runChild(body, env) {
   );
 }
 
-test('a MIXDOG_DATA_DIR that no creator registered is never removed, inside or outside the temp root', (t) => {
+test('a COY_DATA_DIR that no creator registered is never removed, inside or outside the temp root', (t) => {
   const outer = mkdtempSync(join(tmpdir(), 'mixdog-scoped-guard-'));
   t.after(() => rmSync(outer, { recursive: true, force: true }));
   const unregistered = join(outer, 'data');
@@ -27,7 +27,7 @@ test('a MIXDOG_DATA_DIR that no creator registered is never removed, inside or o
   for (const target of [unregistered, outer, outside]) {
     mkdirSync(target, { recursive: true });
     writeFileSync(join(target, 'keep'), 'x');
-    const result = runChild('m.makeTempDirSync("guard");', { MIXDOG_DATA_DIR: target });
+    const result = runChild('m.makeTempDirSync("guard");', { COY_DATA_DIR: target });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(existsSync(join(target, 'keep')), true, target);
   }

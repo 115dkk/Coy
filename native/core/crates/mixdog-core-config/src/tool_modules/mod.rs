@@ -130,7 +130,7 @@ impl From<ConfigError> for ToolModulesError {
     }
 }
 
-/// `MIXDOG_FEATURE_*` lookups.
+/// `COY_FEATURE_*` lookups.
 pub type FeatureEnv = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 pub struct ToolModules {
@@ -214,7 +214,7 @@ impl ToolModules {
         settings
     }
 
-    /// Returns `(env_var_name, effective_bool)` when a `MIXDOG_FEATURE_*` environment variable overrides `name`.
+    /// Returns `(env_var_name, effective_bool)` when a `COY_FEATURE_*` environment variable overrides `name`.
     pub fn feature_env_override(&self, name: &str) -> Option<(&'static str, bool)> {
         let var = value::feature_env_var(name)?;
         value::feature_env_override(&*self.env, var).map(|value| (var, value))

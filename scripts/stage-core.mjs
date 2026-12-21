@@ -34,10 +34,10 @@ const coreRoot = resolve(rootDir, 'native/core');
 export const HOST_TARGETS = CORE_PLATFORM_TARGETS;
 
 const exeName = (name, platform) => (platform === 'win32' ? `${name}.exe` : name);
-const binaryName = (platform) => exeName('mixdogd', platform);
+const binaryName = (platform) => exeName('coyd', platform);
 const askpassName = (platform) => exeName('mixdog-askpass', platform);
 
-/** `js-runtime.json`, read by `mixdogd` (mixdog-app-server-daemon `js_runtime`) beside the binary. The layout it
+/** `js-runtime.json`, read by `coyd` (mixdog-app-server-daemon `js_runtime`) beside the binary. The layout it
  *  names (the app in node mode as interpreter, the real-file package root in `runtime.asar.unpacked`, the ONNX
  *  Runtime library) is defined in core-layout.mjs. */
 export { JS_RUNTIME_MANIFEST };
@@ -65,11 +65,11 @@ async function sha256Of(file) {
 export { workspaceVersion };
 
 /**
- * Stages the core this app starts: `.runtime/core/mixdogd[.exe]`, the `mixdog-askpass[.exe]` beside it and its
+ * Stages the core this app starts: `.runtime/core/coyd[.exe]`, the `mixdog-askpass[.exe]` beside it and its
  * `js-runtime.json`. A local deploy
  * stages only this (`--binary`, or `--host-only` over a triple build); the server set needs the other platforms' builds.
  * @param {object} options
- * @param {string} options.binary      the built `mixdogd` of the host platform
+ * @param {string} options.binary      the built `coyd` of the host platform
  * @param {string} [options.askpass]   the built `mixdog-askpass` (default: the one beside `binary`, where one cargo build puts both)
  */
 export async function stageHostCore({
@@ -84,7 +84,7 @@ export async function stageHostCore({
   if (hostRunnable) {
     const reported = reportedVersion(binary);
     if (reported !== version) {
-      throw new Error(`mixdogd reports version ${reported}, but the release is ${version}`);
+      throw new Error(`coyd reports version ${reported}, but the release is ${version}`);
     }
   }
   try {
@@ -106,12 +106,12 @@ export async function stageHostCore({
 
 /**
  * @param {object} options
- * @param {string} options.targetDir   cargo target directory holding `<triple>/release/mixdogd`
+ * @param {string} options.targetDir   cargo target directory holding `<triple>/release/coyd`
  * @param {string} options.runtimeDir  staging directory
  * @param {string} options.version     the version every binary reports
  * @param {{platform: string, arch: string}} options.host  the app's own platform
  * @param {boolean} [options.hostRunnable]  this machine can run the host binary (default: it is this machine's platform)
- * @param {(file: string) => string} [options.reportedVersion]  `mixdogd --version` of the host binary
+ * @param {(file: string) => string} [options.reportedVersion]  `coyd --version` of the host binary
  * @param {typeof buildJsPayload} [options.buildPayload]  builds one server platform's JS runtime payload
  * @param {typeof verifyRemotePayload} [options.verifyPayload]  integrity check of that payload before it is archived
  * @param {boolean} [options.hostOnly]  stage only this app's own core: no server manifest for the ssh install, so no other
@@ -142,7 +142,7 @@ export async function stageCore({
   if (!serversOnly) {
     const hostKey = `${host.platform}-${host.arch}`;
     const hostTarget = HOST_TARGETS[hostKey];
-    if (!hostTarget) throw new Error(`no mixdogd target for ${hostKey}`);
+    if (!hostTarget) throw new Error(`no coyd target for ${hostKey}`);
     await stageHostCore({
       binary: await builtBinary(targetDir, hostTarget, host.platform),
       askpass: await builtBinary(targetDir, hostTarget, host.platform, askpassName(host.platform)),
@@ -189,7 +189,7 @@ export async function stageCore({
  * Takes the server set another job built (`--servers-only`, its macOS bundles signed by sign-server-cores.mjs) in place
  * of building one: `source` holds `servers.json` and each platform's asset. Fails closed, never rebuilds: the manifest is
  * the one of a release of this version (server-manifest.mjs), every bundle matches its recorded size and sha256, and each
- * recorded mixdogd is the very binary this job holds for that platform, or for macOS that binary with the Developer ID
+ * recorded coyd is the very binary this job holds for that platform, or for macOS that binary with the Developer ID
  * signature added. Only the manifest is staged for the app: the bundles are release assets.
  */
 export async function adoptServerCores({ source, serversDir, targetDir, version }) {
@@ -215,7 +215,7 @@ export async function adoptServerCores({ source, serversDir, targetDir, version 
         const problem =
           platform === 'darwin'
             ? signedCoreProblem({ bundle, entry, built, target })
-            : `the bundled mixdogd is not the mixdogd built for ${target}`;
+            : `the bundled coyd is not the coyd built for ${target}`;
         if (problem) problems.push(`${key}: ${problem}`);
       }
     } catch (error) {
@@ -230,7 +230,7 @@ export async function adoptServerCores({ source, serversDir, targetDir, version 
 
 /**
  * Stages the manifest of a server set whose bundles this job does not hold: `source` holds `servers.json` alone. The job
- * that has the bundles and every platform's mixdogd checked them against it ([`adoptServerCores`]); here the manifest
+ * that has the bundles and every platform's coyd checked them against it ([`adoptServerCores`]); here the manifest
  * is only required to be the one of a release of this version.
  */
 async function takeServerManifest({ source, serversDir, version }) {
@@ -257,13 +257,13 @@ async function prebuiltManifest(source) {
 function signedCoreProblem({ bundle, entry, built, target }) {
   let bundled;
   try {
-    bundled = readTarball(bundle).find((file) => file.path === 'mixdogd')?.data;
+    bundled = readTarball(bundle).find((file) => file.path === 'coyd')?.data;
   } catch (error) {
     return `${bundle} could not be unpacked (${error.message})`;
   }
   if (!bundled || createHash('sha256').update(bundled).digest('hex') !== entry.sha256)
-    return "the bundle's mixdogd does not match the manifest";
-  const notBuilt = `the bundled mixdogd is not the mixdogd built for ${target}`;
+    return "the bundle's coyd does not match the manifest";
+  const notBuilt = `the bundled coyd is not the coyd built for ${target}`;
   try {
     return sameUnsignedCode(bundled, built) ? null : notBuilt;
   } catch (error) {

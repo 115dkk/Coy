@@ -25,7 +25,7 @@ use tokio::sync::oneshot;
 use tokio::sync::watch;
 
 /// The child's environment names its owner's process id here; [`hold_to_parent`] reads it.
-pub const PARENT_ENV: &str = "MIXDOG_OWNED_PARENT";
+pub const PARENT_ENV: &str = "COY_OWNED_PARENT";
 
 /// What to start: a program, its arguments, variables added to this process's environment, and its directory.
 #[derive(Clone, Debug)]

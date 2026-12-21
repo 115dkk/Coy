@@ -36,14 +36,14 @@ Each sheet prints one page wide (a report sheet one page), orientation from its 
 
 ## 3. Design
 
-- **Choose the archetype first** (`references/report-design.md` "Archetypes"), and a concept if one helps (optional; `${MIXDOG_SKILL_DIR}/../pptx/references/concepts.md`); the layout, palette roles (as CSS custom properties: `--paper`, `--ink`, `--muted`, `--line`, `--tint`, `--accent`), and face come from them. The brief may carry `concept:` as free text; nothing requires it.
+- **Choose the archetype first** (`references/report-design.md` "Archetypes"), and a concept if one helps (optional; `${COY_SKILL_DIR}/../pptx/references/concepts.md`); the layout, palette roles (as CSS custom properties: `--paper`, `--ink`, `--muted`, `--line`, `--tint`, `--accent`), and face come from them. The brief may carry `concept:` as free text; nothing requires it.
 - **Report and data apart**: the report sheet is designed, the data sheet is one `data-table` with a frozen header. Each figure on the report is a formula over the table; the table's figures are formulas over the data sheet. `references/report-design.md` owns the sheet roles and the acceptance. Choose a layout skeleton that fits the surface — these are three, not a menu to default to the first of:
   - **KPI strip + table beside chart**: eyebrow, assertion title, a row of two to four figure cards (`display:grid; grid-template-columns: repeat(4, 1fr)`), then a table beside its chart (`grid-template-columns: 380px 1fr`) and a sourced note.
   - **Dashboard grid**: a header strip (period, source), a 12-column grid of modules — big-number cards, two or three small charts on shared scales, a compact table with status cells (`display:grid; grid-template-columns: repeat(12, 1fr)`, modules spanning 3, 4, or 6).
   - **Single-column story**: a headline, then alternating one short insight paragraph and one exhibit (a chart or table) down one column; no card row. Or, for a tracker or form, the table or entry grid fills the section under a one-line title with a legend, no cards at all.
 - **Sizes in px on a fixed width**: the report section has a width (for example `width: 1060px`; 720–1280 px as the skeleton needs) and padding; Excel's grid is cut from it, so a layout left to the window's width lands on the window's. Type 11-14 px for cells, 20-26 px for a title and card figures; one face for Hangul and figures, from your chosen direction (the concept menu in `concepts.md` §5, if you use one) and one that carries Hangul and digits alike.
 - **Ids name the cells**: give every cell a formula or a chart reads an `id` (`m6`, `v6`), the header cells a chart range starts at too (`{mh}:{m9}`), and write formulas and ranges with them — never a guessed `B15`.
-- Avoid the generated look `${MIXDOG_SKILL_DIR}/../pptx/references/html.md` §8 lists (identical shaded boxes everywhere, decorative colour with no job, centred everything).
+- Avoid the generated look `${COY_SKILL_DIR}/../pptx/references/html.md` §8 lists (identical shaded boxes everywhere, decorative colour with no job, centred everything).
 
 ## 4. Review
 

@@ -403,7 +403,7 @@ fn serve_search(root: &std::path::Path, request: serde_json::Value) -> serde_jso
 #[test]
 fn a_panicking_handler_is_isolated_and_the_server_keeps_serving() {
     let root = fixture();
-    let (mut child, mut stdout, mut stdin) = spawn_serve_search(&root, &[("MIXDOG_SEARCH_PANIC_PROBE_ID", "41")]);
+    let (mut child, mut stdout, mut stdin) = spawn_serve_search(&root, &[("COY_SEARCH_PANIC_PROBE_ID", "41")]);
     read_ready(&mut stdout);
 
     let search = |id: u64| {

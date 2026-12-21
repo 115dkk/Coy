@@ -57,7 +57,7 @@ pub struct OsHost {
 }
 
 impl OsHost {
-    /// The server's `$HOME`: the bootstrap shell and `~/.mixdog-remote` use the same one.
+    /// The server's `$HOME`: the bootstrap shell and `~/.coy-remote` use the same one.
     pub fn from_env() -> Result<Self, EnsureError> {
         let home =
             std::env::var_os("HOME").filter(|home| !home.is_empty()).ok_or_else(|| EnsureError::InstallFailed("HOME is not set on the server.".to_owned()))?;
@@ -451,7 +451,7 @@ fn peer_closed(fd: std::os::fd::RawFd) -> bool {
 #[path = "wait_tests.rs"]
 mod wait_tests;
 
-/// `mixdogd server-ensure <argument>`: prints the result lines; the exit status is 0 or 3.
+/// `coyd server-ensure <argument>`: prints the result lines; the exit status is 0 or 3.
 pub fn main(argument: &str) -> i32 {
     let result = (|| {
         let args = ProgramArgs::decode(argument)?;

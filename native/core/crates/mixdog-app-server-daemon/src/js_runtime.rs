@@ -1,4 +1,4 @@
-//! An install describes its JavaScript runtime in `js-runtime.json` beside the `mixdogd` binary it ships with:
+//! An install describes its JavaScript runtime in `js-runtime.json` beside the `coyd` binary it ships with:
 //!
 //! ```json
 //! { "program": "../../Mixdog.exe", "packageRoot": "../runtime.asar/node_modules/mixdog", "electron": true,
@@ -199,7 +199,7 @@ pub(crate) fn fixture(root: &Path) -> JsRuntime {
         copy_dir(&shipped.join(dir), &package.join("src").join(dir));
     }
     std::fs::write(core.join(MANIFEST_FILE), r#"{"program":"./node","packageRoot":"../js"}"#).unwrap();
-    resolve(&core.join("mixdogd"), None).unwrap()
+    resolve(&core.join("coyd"), None).unwrap()
 }
 
 #[cfg(test)]
@@ -211,14 +211,14 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let core = root.path().join("core");
         std::fs::create_dir_all(&core).unwrap();
-        std::fs::write(core.join("mixdogd"), "").unwrap();
+        std::fs::write(core.join("coyd"), "").unwrap();
         std::fs::write(core.join(MANIFEST_FILE), manifest).unwrap();
-        let exe = core.join("mixdogd");
+        let exe = core.join("coyd");
         (root, exe)
     }
 
-    /// A packaged desktop starts `mixdogd` with `MIXDOG_ROOT` at the unpacked tree while `packageRoot` is inside the archive; the
-    /// retirement then reads `<MIXDOG_ROOT>/defaults/shipped-history.json` and never the archive.
+    /// A packaged desktop starts `coyd` with `COY_ROOT` at the unpacked tree while `packageRoot` is inside the archive; the
+    /// retirement then reads `<COY_ROOT>/defaults/shipped-history.json` and never the archive.
     #[test]
     fn the_retirement_reads_the_history_under_mixdog_root_in_a_packaged_install() {
         let root = tempfile::tempdir().unwrap();
@@ -227,14 +227,14 @@ mod tests {
         let archive_package = root.path().join("resources").join("runtime.asar").join("node_modules").join("mixdog");
         let data = root.path().join("data");
         let env_root = unpacked.clone().into_os_string();
-        let paths = crate::compose_flip::retirement_paths(&archive_package, &data, &|name| (name == "MIXDOG_ROOT").then(|| env_root.clone()));
+        let paths = crate::compose_flip::retirement_paths(&archive_package, &data, &|name| (name == "COY_ROOT").then(|| env_root.clone()));
         assert_eq!(paths.root, unpacked);
         assert!(paths.root.join("defaults").join("shipped-history.json").is_file());
         assert_eq!(paths.data, data);
         let unset = crate::compose_flip::retirement_paths(&archive_package, &data, &|_| None);
         assert_eq!(unset.root, archive_package.join("src"));
         let empty = crate::compose_flip::retirement_paths(&archive_package, &data, &|_| Some(std::ffi::OsString::new()));
-        assert_eq!(empty.root, archive_package.join("src"), "an empty MIXDOG_ROOT counts as unset");
+        assert_eq!(empty.root, archive_package.join("src"), "an empty COY_ROOT counts as unset");
     }
 
     #[test]

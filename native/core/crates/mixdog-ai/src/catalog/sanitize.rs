@@ -278,7 +278,7 @@ pub struct Context<'a> {
     pub models_dev: Option<&'a super::Overlay>,
     /// `Date.now()`.
     pub now_ms: i64,
-    /// `MIXDOG_MODEL_STALE_MONTHS`, as [`stale_months`] reads it.
+    /// `COY_MODEL_STALE_MONTHS`, as [`stale_months`] reads it.
     pub stale_months: f64,
 }
 

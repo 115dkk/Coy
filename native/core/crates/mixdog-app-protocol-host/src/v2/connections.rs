@@ -1167,7 +1167,7 @@ pub struct ConnectionEndpoint {
     pub server_instance_id: String,
 }
 
-/// `connections/ssh/openEphemeral`: a dev window for `MIXDOG_SSH_TARGET`, not remembered.
+/// `connections/ssh/openEphemeral`: a dev window for `COY_SSH_TARGET`, not remembered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -1327,7 +1327,7 @@ pub struct WindowFocusValue {
 }
 
 /// Where the desktop keeps what the core launches: `host/claim` `resources`. The core reads them after the environment
-/// variables `MIXDOG_SERVER_CORES_DIR` and `MIXDOG_ASKPASS_HELPER`.
+/// variables `COY_SERVER_CORES_DIR` and `COY_ASKPASS_HELPER`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]

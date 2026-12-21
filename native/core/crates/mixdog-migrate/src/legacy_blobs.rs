@@ -80,8 +80,8 @@ fn import_within(
 }
 
 /// An install's staged link or copy beside its target is `<STAGE_PREFIX><STAGE_RANDOM alphanumerics>`, a name no other
-/// writer of the store mints (theirs are `.mixdog-tmp-…`).
-const STAGE_PREFIX: &str = ".mixdog-legacy-blob-stage-";
+/// writer of the store mints (theirs are `.coy-tmp-…`).
+const STAGE_PREFIX: &str = ".coy-legacy-blob-stage-";
 const STAGE_RANDOM: usize = 12;
 
 fn is_stage(name: &str) -> bool {
@@ -160,7 +160,7 @@ fn digest_at(path: &Path) -> Result<Option<String>> {
     }
 }
 
-const DISPLACED: &str = ".mixdog-migrated";
+const DISPLACED: &str = ".coy-migrated";
 
 fn aside_path(target: &Path, observed: &str) -> PathBuf {
     let mut path = target.as_os_str().to_owned();
@@ -325,7 +325,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let marker = data.path().join(LEGACY_BLOBS_IMPORTED);
         fs::write(&marker, b"").unwrap();
-        let displaced = dir.join(format!("{digest}.mixdog-migrated"));
+        let displaced = dir.join(format!("{digest}.coy-migrated"));
         fs::write(&displaced, b"changed").unwrap();
         let resume = || import_on_with(data.path(), &|_| Ok(()), &|| panic!("already imported"), 1);
         assert!(resume().is_err());

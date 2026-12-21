@@ -193,7 +193,7 @@ impl WindowHost for HostChannelWindows {
 }
 
 /// Puts a server's window forward through the host, and remembers it for the reopening at the next launch (the server named by
-/// `MIXDOG_SSH_TARGET` is never remembered). It is both the connect flow's [`ServerWindows`] and the reopening's [`RestoreWindows`].
+/// `COY_SSH_TARGET` is never remembered). It is both the connect flow's [`ServerWindows`] and the reopening's [`RestoreWindows`].
 pub struct ServerWindowOpener {
     windows: Arc<dyn WindowHost>,
     store: Arc<WindowRestoreStore>,

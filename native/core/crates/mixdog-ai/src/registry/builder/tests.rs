@@ -241,7 +241,7 @@ mod adc {
     }
 }
 
-/// `MIXDOG_OAI_TRANSPORT` reaches the adapter's WebSocket mode as `resolveOpenAiTransportPolicy` resolves it: `ws-full`
+/// `COY_OAI_TRANSPORT` reaches the adapter's WebSocket mode as `resolveOpenAiTransportPolicy` resolves it: `ws-full`
 /// pins full frames (Node's `full_default`), `ws-delta` pins delta frames without the HTTP fallback.
 #[test]
 fn the_transport_setting_selects_the_websocket_mode() {
@@ -635,8 +635,8 @@ async fn public_openai_store_respects_either_opt_out_without_affecting_oauth() {
     impl Environment for StoreEnv {
         fn var(&self, name: &str) -> Option<String> {
             match name {
-                "MIXDOG_OAI_STORE" => self.0.map(str::to_owned),
-                "MIXDOG_OAI_TRANSPORT" => Some("http-sse".into()),
+                "COY_OAI_STORE" => self.0.map(str::to_owned),
+                "COY_OAI_TRANSPORT" => Some("http-sse".into()),
                 _ => None,
             }
         }
@@ -664,7 +664,7 @@ async fn anthropic_max_output_tokens_env_sets_max_tokens_for_api_key_and_oauth_o
     struct MaxEnv(Option<&'static str>);
     impl Environment for MaxEnv {
         fn var(&self, name: &str) -> Option<String> {
-            (name == "MIXDOG_ANTHROPIC_MAX_OUTPUT_TOKENS").then(|| self.0.map(str::to_owned)).flatten()
+            (name == "COY_ANTHROPIC_MAX_OUTPUT_TOKENS").then(|| self.0.map(str::to_owned)).flatten()
         }
     }
 
@@ -697,7 +697,7 @@ async fn anthropic_max_output_tokens_env_sets_max_tokens_for_api_key_and_oauth_o
         }
     }
 
-    // Custom Anthropic endpoints ignore MIXDOG_ANTHROPIC_MAX_OUTPUT_TOKENS, honor model_max_output_tokens
+    // Custom Anthropic endpoints ignore COY_ANTHROPIC_MAX_OUTPUT_TOKENS, honor model_max_output_tokens
     // (capped at the 128000 safety cap), and let recovery override win.
     let b = builder_with(&dir, Arc::new(MaxEnv(Some("12345"))));
     let custom = b.build_custom_parts("custom-anth", &custom_config("anthropic", json!({}))).unwrap().adapter;
@@ -1449,7 +1449,7 @@ mod pinned_credentials {
         bound: bool,
         refuse_at: Option<usize>,
     ) -> (Arc<dyn ProviderAdapter>, AccountStore, Arc<Endpoint>) {
-        let vars = Arc::new(Vars([("MIXDOG_OAI_TRANSPORT".to_owned(), "http-sse".to_owned())].into()));
+        let vars = Arc::new(Vars([("COY_OAI_TRANSPORT".to_owned(), "http-sse".to_owned())].into()));
         let probe = builder_over(dir, vars.clone(), None, Arc::new(SessionContext::new()));
         let store = probe.env.accounts.clone();
         for slot in slots {

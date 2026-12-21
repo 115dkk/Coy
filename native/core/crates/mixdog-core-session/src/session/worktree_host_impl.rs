@@ -65,7 +65,7 @@ pub trait HostRuntime: Send + Sync + 'static {
     async fn stored_consumers(&self) -> Result<Vec<LiveSession>, ScmFailure>;
     async fn running_jobs(&self) -> Vec<JobCwd>;
     async fn shell_job_count(&self, session_ids: &[String]) -> u64;
-    /// `copyProjectIdentity`: writes `<worktree>/.mixdog/project.id` unless it holds data.
+    /// `copyProjectIdentity`: writes `<worktree>/.coy/project.id` unless it holds data.
     async fn copy_project_identity(&self, project_path: &str, worktree_path: &str) -> Result<bool, ScmFailure>;
 }
 

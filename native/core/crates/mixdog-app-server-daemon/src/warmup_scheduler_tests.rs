@@ -367,14 +367,14 @@ fn warmups(spec: Spec) -> Warmups {
     setup.bind(Arc::new(Setup(w.clone(), tokio::sync::watch::channel(0).0))).map_err(drop).unwrap();
     let catalog = CatalogWarmup::new(Arc::new(Port(w.clone())));
     catalog.bind_gates(gates.clone());
-    let statusline = StatuslineWarmup::new(&|name| (name == "MIXDOG_STATUSLINE_USAGE_WARMUP_DELAY_MS").then(|| "0".to_owned()));
+    let statusline = StatuslineWarmup::new(&|name| (name == "COY_STATUSLINE_USAGE_WARMUP_DELAY_MS").then(|| "0".to_owned()));
     let route = {
         let w = w.clone();
         Arc::new(move || w.inner.lock().unwrap().route.clone())
     };
     statusline.bind(route, Arc::new(Port(w.clone())), Arc::new(Port(w.clone())), gates).unwrap();
     let catalog_env =
-        if spec.catalog_enabled { vec![("MIXDOG_MODEL_CATALOG_WARMUP_DELAY_MS", "0")] } else { vec![("MIXDOG_DISABLE_MODEL_CATALOG_WARMUP", "1")] };
+        if spec.catalog_enabled { vec![("COY_MODEL_CATALOG_WARMUP_DELAY_MS", "0")] } else { vec![("COY_DISABLE_MODEL_CATALOG_WARMUP", "1")] };
     let schedulers = WarmupSchedulers { providers, models, setup, catalog, statusline };
     Warmups { world: w, schedulers, catalog_env }
 }

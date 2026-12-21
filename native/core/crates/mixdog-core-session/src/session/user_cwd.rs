@@ -40,14 +40,14 @@ impl UserCwd {
         mixdog_core_base::support::on_lane_wait(self.io, &CancellationToken::new(), job).await
     }
 
-    /// `explicitSessionCwd()`: the scope's cwd, then a live `MIXDOG_SESSION_CWD`, then
+    /// `explicitSessionCwd()`: the scope's cwd, then a live `COY_SESSION_CWD`, then
     /// `<data>/user-cwd.txt`; never the process cwd. `Ok(None)` is Node's `null`.
     pub async fn explicit_cwd(&self, scoped: Option<&str>) -> Result<Option<String>, CoreError> {
         // `runWithCwdOverride` stores `normalized || String(cwd)`.
         if let Some(scoped) = scoped.filter(|cwd| !cwd.is_empty()) {
             return Ok(Some(normalize_platform_cwd(scoped).unwrap_or_else(|| scoped.to_owned())));
         }
-        let env = std::env::var("MIXDOG_SESSION_CWD").ok().filter(|raw| !raw.is_empty());
+        let env = std::env::var("COY_SESSION_CWD").ok().filter(|raw| !raw.is_empty());
         let file = self.data_dir.join("user-cwd.txt");
         self.on_lane(move |lane| {
             if let Some(dir) = env.and_then(|raw| existing_directory(lane, &raw)) {
@@ -67,18 +67,18 @@ impl UserCwd {
         .await
     }
 
-    /// `captureOriginalUserCwd()`: the explicit cwd, then `MIXDOG_PROJECT_DIR` when it names a
+    /// `captureOriginalUserCwd()`: the explicit cwd, then `COY_PROJECT_DIR` when it names a
     /// live directory, then the process cwd (the home directory when that is the install root).
     /// It is for relative-path resolution; project classification uses [`Self::explicit_cwd`].
     pub async fn captured_cwd(&self, scoped: Option<&str>) -> Result<Option<String>, CoreError> {
         if let Some(dir) = self.explicit_cwd(scoped).await? {
             return Ok(Some(dir));
         }
-        let project = std::env::var("MIXDOG_PROJECT_DIR").ok().filter(|raw| !raw.is_empty());
+        let project = std::env::var("COY_PROJECT_DIR").ok().filter(|raw| !raw.is_empty());
         self.on_lane(move |lane| {
             project.and_then(|raw| existing_directory(lane, &raw)).or_else(|| {
                 let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok().filter(|raw| !raw.is_empty());
-                safe_process_cwd(std::env::current_dir().ok()?, std::env::var("MIXDOG_ROOT").ok(), home)
+                safe_process_cwd(std::env::current_dir().ok()?, std::env::var("COY_ROOT").ok(), home)
             })
         })
         .await
@@ -105,11 +105,11 @@ impl UserCwd {
     }
 
     /// `_lastSessionCwdFile(keyPid)`: keyed by the connection's lead pid, else
-    /// `MIXDOG_SUPERVISOR_PID`, else `solo`.
+    /// `COY_SUPERVISOR_PID`, else `solo`.
     fn last_cwd_file(&self, key_pid: Option<&str>) -> PathBuf {
         let raw = match key_pid.filter(|pid| !pid.is_empty()) {
             Some(pid) => Some(pid.to_owned()),
-            None => std::env::var("MIXDOG_SUPERVISOR_PID").ok(),
+            None => std::env::var("COY_SUPERVISOR_PID").ok(),
         };
         let key = raw.filter(|raw| !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit())).unwrap_or_else(|| "solo".into());
         self.data_dir.join(format!("session-cwd-{key}.txt"))
@@ -135,7 +135,7 @@ fn existing_directory(_lane: &InLane<InteractiveIo>, raw: &str) -> Option<String
     meta.is_dir().then_some(normalized)
 }
 
-/// `_safeProcessCwd()`: the process cwd, except that the install root (`MIXDOG_ROOT`) is no
+/// `_safeProcessCwd()`: the process cwd, except that the install root (`COY_ROOT`) is no
 /// session signal and gives the home directory.
 fn safe_process_cwd(cwd: PathBuf, root: Option<String>, home: Option<String>) -> Option<String> {
     let cwd = node_resolve(&cwd.to_string_lossy());
@@ -206,7 +206,7 @@ mod tests {
         let data = tempfile::tempdir().expect("data");
         let cwd = user_cwd(data.path());
         assert_eq!(cwd.explicit_cwd(Some("/scoped")).await.unwrap(), normalize_platform_cwd("/scoped"));
-        if std::env::var("MIXDOG_SESSION_CWD").is_ok() {
+        if std::env::var("COY_SESSION_CWD").is_ok() {
             return;
         }
         assert_eq!(cwd.explicit_cwd(None).await.unwrap(), None);
@@ -248,7 +248,7 @@ mod tests {
         let data = tempfile::tempdir().expect("data");
         let cwd = user_cwd(data.path());
         assert_eq!(cwd.captured_cwd(Some("/scoped")).await.unwrap(), normalize_platform_cwd("/scoped"));
-        if std::env::var("MIXDOG_SESSION_CWD").is_err() {
+        if std::env::var("COY_SESSION_CWD").is_err() {
             assert!(cwd.captured_cwd(None).await.unwrap().is_some(), "the process cwd answers when nothing is explicit");
         }
     }

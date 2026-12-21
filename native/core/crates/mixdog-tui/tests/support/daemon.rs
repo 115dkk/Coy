@@ -51,17 +51,17 @@ fn child_test_name() -> String {
     suite.iter().chain(&["tui_child"]).copied().collect::<Vec<_>>().join("::")
 }
 
-/// The `mixdogd` under test: `MIXDOGD_BIN`, else the one the build left beside the test binaries' `deps` folder.
+/// The `coyd` under test: `COY_DAEMON_BIN`, else the one the build left beside the test binaries' `deps` folder.
 fn built_daemon() -> PathBuf {
-    if let Some(bin) = std::env::var_os("MIXDOGD_BIN").filter(|bin| !bin.is_empty()) {
+    if let Some(bin) = std::env::var_os("COY_DAEMON_BIN").filter(|bin| !bin.is_empty()) {
         return PathBuf::from(bin);
     }
-    let name = if cfg!(windows) { "mixdogd.exe" } else { "mixdogd" };
+    let name = if cfg!(windows) { "coyd.exe" } else { "coyd" };
     let exe = std::env::current_exe().expect("the test binary's path");
     let beside = exe.parent().and_then(Path::parent).map(|dir| dir.join(name));
     match beside {
         Some(path) if path.is_file() => path,
-        other => panic!("mixdogd is not built ({other:?}): run `cargo build --offline -p mixdog-cli --bin mixdogd` first, or name it in MIXDOGD_BIN"),
+        other => panic!("coyd is not built ({other:?}): run `cargo build --offline -p mixdog-cli --bin coyd` first, or name it in COY_DAEMON_BIN"),
     }
 }
 
@@ -79,8 +79,8 @@ fn point_config_at_stand_in(config_path: &Path, provider: &Provider) {
 
 fn lay_out_install(tmp: &Path) -> (tempfile::TempDir, PathBuf) {
     let install = tempfile::Builder::new().prefix("pty-install-").tempdir_in(tmp).expect("the install folder");
-    let exe = install.path().join(if cfg!(windows) { "mixdogd.exe" } else { "mixdogd" });
-    std::fs::hard_link(built_daemon(), &exe).or_else(|_| std::fs::copy(built_daemon(), &exe).map(|_| ())).expect("mixdogd is laid out");
+    let exe = install.path().join(if cfg!(windows) { "coyd.exe" } else { "coyd" });
+    std::fs::hard_link(built_daemon(), &exe).or_else(|_| std::fs::copy(built_daemon(), &exe).map(|_| ())).expect("coyd is laid out");
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..").canonicalize().expect("the package root");
     std::fs::write(install.path().join("js-runtime.json"), json!({ "program": "node", "packageRoot": package }).to_string()).expect("js-runtime.json");
     (install, exe)
@@ -141,11 +141,11 @@ impl Workspace {
         let root = &self.boundary.root_dir;
         command.cwd(&self.cwd);
         command.env("ANTHROPIC_API_KEY", API_KEY);
-        command.env("MIXDOGD_BIN", &self.exe);
-        command.env("MIXDOG_CONFIG_DIR", root.join("config"));
+        command.env("COY_DAEMON_BIN", &self.exe);
+        command.env("COY_CONFIG_DIR", root.join("config"));
         command.env("HOME", root.join("home"));
         command.env("USERPROFILE", root.join("home"));
-        command.env("MIXDOG_DAEMON_READY_TIMEOUT_MS", "60000");
+        command.env("COY_DAEMON_READY_TIMEOUT_MS", "60000");
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
         // The fake helpers keep the real clipboard out of a copy on Unix.

@@ -337,7 +337,7 @@ impl CoreLauncher for FakeLauncher {
 }
 
 fn host_env() -> BTreeMap<String, String> {
-    [("MIXDOG_SECRET", "leak"), ("OPENAI_API_KEY", "sk-host"), ("PATH", "user-path"), ("MIXDOG_AGENT_TRACE_PATH", "/trace.jsonl")]
+    [("MIXDOG_SECRET", "leak"), ("OPENAI_API_KEY", "sk-host"), ("PATH", "user-path"), ("COY_AGENT_TRACE_PATH", "/trace.jsonl")]
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .collect()
@@ -891,7 +891,7 @@ fn signalled_exec_child() {
     let code = runtime.block_on(run_exec(opts, host, signal));
     drop(keep_close_held);
     eprintln!("ORDER:{}", launcher.order.lock().unwrap().join(","));
-    // The process ends with the run's code, as `mixdogd exec` does.
+    // The process ends with the run's code, as `coyd exec` does.
     std::process::exit(code);
 }
 
@@ -1247,10 +1247,10 @@ async fn the_implicit_session_sees_only_the_roots_own_environment() {
     let env = &captured.as_ref().unwrap().env;
     assert_eq!(env["MIXDOG_SECRET"], None);
     assert_eq!(env["OPENAI_API_KEY"], None);
-    assert_eq!(env["MIXDOG_AGENT_TRACE_PATH"].as_deref(), Some("/trace.jsonl"));
-    assert_eq!(env["MIXDOG_FEATURE_MEMORY"].as_deref(), Some("0"));
+    assert_eq!(env["COY_AGENT_TRACE_PATH"].as_deref(), Some("/trace.jsonl"));
+    assert_eq!(env["COY_FEATURE_MEMORY"].as_deref(), Some("0"));
     assert!(!env.contains_key("PATH"));
-    assert_eq!(env["MIXDOG_DATA_DIR"].as_deref(), Some(captured.as_ref().unwrap().root.join("data").to_str().unwrap()));
+    assert_eq!(env["COY_DATA_DIR"].as_deref(), Some(captured.as_ref().unwrap().root.join("data").to_str().unwrap()));
 }
 /// A web search's spend (a usage frame whose session is the run's `:native-web-search:` child) joins the run's totals, and the
 /// model that served the search joins the observed models after the main one.

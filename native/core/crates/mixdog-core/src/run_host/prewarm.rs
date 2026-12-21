@@ -238,9 +238,9 @@ impl PromptFacts {
         Self { plugin_root, data_dir, home_dir: home, path_env: std::env::var("PATH").unwrap_or_default(), stored_instruction_files }
     }
 
-    /// `featureEnvOverride('MIXDOG_BOOT_INSTRUCTION_FILES') === false`.
+    /// `featureEnvOverride('COY_BOOT_INSTRUCTION_FILES') === false`.
     fn forced_off() -> bool {
-        let raw = std::env::var("MIXDOG_BOOT_INSTRUCTION_FILES").unwrap_or_default().trim().to_lowercase();
+        let raw = std::env::var("COY_BOOT_INSTRUCTION_FILES").unwrap_or_default().trim().to_lowercase();
         matches!(raw.as_str(), "0" | "false" | "no" | "off")
     }
 

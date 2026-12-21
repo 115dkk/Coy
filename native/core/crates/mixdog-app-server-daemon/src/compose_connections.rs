@@ -1,4 +1,4 @@
-//! What the connections service is composed from in mixdogd (CORE-WIRE-G9): this PC's ssh environment (the OpenSSH tools, the
+//! What the connections service is composed from in coyd (CORE-WIRE-G9): this PC's ssh environment (the OpenSSH tools, the
 //! files, the diagnostics rings, the askpass helper and the server runtimes the desktop ships), the link pool over it, the adapters
 //! the notifier of a server's sessions shows its toasts through, the window host over the claimed desktop, and every module
 //! `mixdog-connections` serves `connections/*` and `remoteHosts/*` with.
@@ -84,9 +84,9 @@ const SUPPORT_TTL: Duration = Duration::from_secs(30);
 const NOTIFICATION_STATUS: Method = Method("host/notification/status");
 const NOTIFICATION_SHOW: Method = Method("host/notification/show");
 /// The environment variables the desktop (or a developer) names the server runtimes and the askpass helper with.
-const SERVER_CORES_ENV: &str = "MIXDOG_SERVER_CORES_DIR";
-const ASKPASS_ENV: &str = "MIXDOG_ASKPASS_HELPER";
-const RELAY_ENV: &str = "MIXDOG_RELAY_URL";
+const SERVER_CORES_ENV: &str = "COY_SERVER_CORES_DIR";
+const ASKPASS_ENV: &str = "COY_ASKPASS_HELPER";
+const RELAY_ENV: &str = "COY_RELAY_URL";
 
 use mixdog_rt::time::now_ms_u64 as now_ms;
 
@@ -199,14 +199,14 @@ impl ServerPayloads for LocalPayloads {
     }
 }
 
-/// `MIXDOG_ASKPASS_HELPER`, else the `mixdog-askpass` the build puts beside `mixdogd`; `None` where neither is a file.
+/// `COY_ASKPASS_HELPER`, else the `mixdog-askpass` the build puts beside `coyd`; `None` where neither is a file.
 fn askpass_helper(env: &dyn Fn(&str) -> Option<String>, exe_dir: Option<&Path>, files: &dyn ConfigFiles) -> Option<PathBuf> {
     let named = env(ASKPASS_ENV).filter(|value| !value.is_empty()).map(PathBuf::from);
     let beside = exe_dir.map(|dir| dir.join(if cfg!(windows) { "mixdog-askpass.exe" } else { "mixdog-askpass" }));
     named.into_iter().chain(beside).find(|path| files.is_file(path))
 }
 
-/// `MIXDOG_SERVER_CORES_DIR`, else the `server-cores` folder beside the core's own (`resources/server-cores` of the packaged app,
+/// `COY_SERVER_CORES_DIR`, else the `server-cores` folder beside the core's own (`resources/server-cores` of the packaged app,
 /// `.runtime/server-cores` of a source checkout) when it holds the release manifest.
 fn server_cores_dir(env: &dyn Fn(&str) -> Option<String>, exe_dir: Option<&Path>, files: &dyn ConfigFiles) -> Option<PathBuf> {
     if let Some(named) = env(SERVER_CORES_ENV).filter(|value| !value.is_empty()) {
@@ -241,10 +241,10 @@ const READ_NAMES: [&str; 22] = [
     "TEMP",
     "SSH_AUTH_SOCK",
     "DISPLAY",
-    "MIXDOG_HOME",
-    "MIXDOG_DESKTOP_USER_DATA",
-    "MIXDOG_REMOTE_CLIENT_GRACE_MS",
-    "MIXDOG_SSH_REMOTE_CWD",
+    "COY_HOME",
+    "COY_DESKTOP_USER_DATA",
+    "COY_REMOTE_CLIENT_GRACE_MS",
+    "COY_SSH_REMOTE_CWD",
     ASKPASS_ENV,
     SERVER_CORES_ENV,
 ];
@@ -259,7 +259,7 @@ fn ssh_vars(env: &dyn Fn(&str) -> Option<String>, data_dir: &Path) -> BTreeMap<S
             vars.insert(name.to_owned(), value);
         }
     }
-    vars.insert("MIXDOG_DATA_DIR".to_owned(), data_dir.to_string_lossy().into_owned());
+    vars.insert("COY_DATA_DIR".to_owned(), data_dir.to_string_lossy().into_owned());
     vars
 }
 

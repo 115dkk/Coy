@@ -724,7 +724,7 @@ async fn an_api_key_lane_is_signed_in_when_its_key_is_known_and_never_on_a_remot
         assert!(with_keys.probe.authenticated(lane, None).await, "{lane}");
     }
     assert!(!with_keys.probe.authenticated("nano-gpt", None).await && !with_keys.probe.authenticated("nope", None).await);
-    let remote = rig(&[("xai", "k")], &[("MIXDOG_MODEL_PROXY", "client")], json!({}), false, net);
+    let remote = rig(&[("xai", "k")], &[("COY_MODEL_PROXY", "client")], json!({}), false, net);
     assert!(!remote.probe.authenticated("xai", None).await, "a server that proxies models holds none");
 }
 

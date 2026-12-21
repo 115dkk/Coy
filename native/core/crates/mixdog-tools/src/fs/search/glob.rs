@@ -973,7 +973,7 @@ impl GlobTool {
         let limit = match arg_u64(&args, "limit") {
             Some(0) => usize::MAX,
             Some(n) => n as usize,
-            None => env_default_limit("MIXDOG_GLOB_DEFAULT_HEAD_LIMIT", GLOB_DEFAULT_LIMIT),
+            None => env_default_limit("COY_GLOB_DEFAULT_HEAD_LIMIT", GLOB_DEFAULT_LIMIT),
         };
         let offset = arg_u64(&args, "offset").unwrap_or(0) as usize;
         if let Some(text) = glob_unc_refusal(ctx, raw, &patterns) {

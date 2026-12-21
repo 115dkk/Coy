@@ -316,7 +316,7 @@ mod tests {
         assert!(errors.is_empty(), "bundled rules must parse: {errors:?}");
         let files = BUNDLED_RULES.lines().filter(|line| line.starts_with("# file: ")).count();
         // build.rs bundles exactly one marker per source file it concatenated.
-        assert_eq!(files, env!("MIXDOG_OUTLINE_RULE_FILES").parse::<usize>().expect("rule file count"),);
+        assert_eq!(files, env!("COY_OUTLINE_RULE_FILES").parse::<usize>().expect("rule file count"),);
         if !rules.is_empty() {
             assert!(files > 0, "a non-empty bundle must carry file markers");
             // Every authored rule declares its graph kind.

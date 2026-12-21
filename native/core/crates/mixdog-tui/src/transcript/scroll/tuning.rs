@@ -1,14 +1,14 @@
-//! The `MIXDOG_TUI_SCROLL_*` tunables and the wheel acceleration step.
+//! The `COY_TUI_SCROLL_*` tunables and the wheel acceleration step.
 //!
 //! Boolean variables default on: `0`/`false`/`off`/`no` (case-insensitive, trimmed) turn one off, an unrecognised value keeps
 //! the default. Integer variables take the floor of the value read as a JavaScript number and must be at least one, else the
 //! default stands.
 
-/// Milliseconds a flood of wheel or edge-drag deltas coalesces into one scroll (`MIXDOG_TUI_SCROLL_COALESCE_MS`).
+/// Milliseconds a flood of wheel or edge-drag deltas coalesces into one scroll (`COY_TUI_SCROLL_COALESCE_MS`).
 pub const DEFAULT_COALESCE_MS: u64 = 16;
-/// Rows of one wheel notch (`MIXDOG_TUI_SCROLL_SPEED`).
+/// Rows of one wheel notch (`COY_TUI_SCROLL_SPEED`).
 pub const DEFAULT_STEP_ROWS: u64 = 3;
-/// Idle gap after which the acceleration restarts (`MIXDOG_TUI_SCROLL_ACCEL_IDLE_MS`).
+/// Idle gap after which the acceleration restarts (`COY_TUI_SCROLL_ACCEL_IDLE_MS`).
 pub const DEFAULT_ACCEL_IDLE_MS: u64 = 150;
 
 /// The scroll tunables, read once at start.
@@ -16,9 +16,9 @@ pub const DEFAULT_ACCEL_IDLE_MS: u64 = 150;
 pub struct ScrollTuning {
     pub coalesce_ms: u64,
     pub step_rows: u64,
-    /// `MIXDOG_TUI_SCROLL_ACCELERATION`; off gives the fixed-speed mode.
+    /// `COY_TUI_SCROLL_ACCELERATION`; off gives the fixed-speed mode.
     pub accel_enabled: bool,
-    /// `MIXDOG_TUI_SCROLL_SPEED_MAX`, never below the base step; defaults to three notches.
+    /// `COY_TUI_SCROLL_SPEED_MAX`, never below the base step; defaults to three notches.
     pub step_max_rows: u64,
     pub accel_idle_ms: u64,
 }
@@ -38,13 +38,13 @@ impl ScrollTuning {
     /// The tunables `lookup` names (`None` for an unset variable).
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Self {
         let integer = |name: &str, fallback: u64| lookup(name).and_then(|raw| positive_int(&raw)).unwrap_or(fallback);
-        let step_rows = integer("MIXDOG_TUI_SCROLL_SPEED", DEFAULT_STEP_ROWS);
+        let step_rows = integer("COY_TUI_SCROLL_SPEED", DEFAULT_STEP_ROWS);
         Self {
-            coalesce_ms: integer("MIXDOG_TUI_SCROLL_COALESCE_MS", DEFAULT_COALESCE_MS),
+            coalesce_ms: integer("COY_TUI_SCROLL_COALESCE_MS", DEFAULT_COALESCE_MS),
             step_rows,
-            accel_enabled: lookup("MIXDOG_TUI_SCROLL_ACCELERATION").and_then(|raw| flag(&raw)).unwrap_or(true),
-            step_max_rows: step_rows.max(integer("MIXDOG_TUI_SCROLL_SPEED_MAX", step_rows.saturating_mul(3))),
-            accel_idle_ms: integer("MIXDOG_TUI_SCROLL_ACCEL_IDLE_MS", DEFAULT_ACCEL_IDLE_MS),
+            accel_enabled: lookup("COY_TUI_SCROLL_ACCELERATION").and_then(|raw| flag(&raw)).unwrap_or(true),
+            step_max_rows: step_rows.max(integer("COY_TUI_SCROLL_SPEED_MAX", step_rows.saturating_mul(3))),
+            accel_idle_ms: integer("COY_TUI_SCROLL_ACCEL_IDLE_MS", DEFAULT_ACCEL_IDLE_MS),
         }
     }
 }

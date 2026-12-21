@@ -1,5 +1,5 @@
-//! SSH `server-ensure` (LR §8.1): install a monotonic version of `mixdogd` under
-//! `~/.mixdog-remote/versions`, retire an older core through the one wind-down procedure,
+//! SSH `server-ensure` (LR §8.1): install a monotonic version of `coyd` under
+//! `~/.coy-remote/versions`, retire an older core through the one wind-down procedure,
 //! and start the new one. It never downgrades and never kills.
 
 // server-ensure is a one-shot synchronous program run over ssh, with no async runtime: blocking

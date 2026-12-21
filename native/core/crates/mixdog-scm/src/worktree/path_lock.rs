@@ -53,7 +53,7 @@ fn lock_directory() -> PathBuf {
         let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
         local.unwrap_or_else(|| home.join("AppData").join("Local")).join("mixdog").join("locks")
     } else {
-        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".mixdog").join("locks")
+        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".coy").join("locks")
     }
 }
 
@@ -78,7 +78,7 @@ fn lock_file_for(dir: &Path, target: &Path) -> PathBuf {
     let real = canonical_lock_target(target).to_string_lossy().into_owned();
     let key = if cfg!(windows) { real.to_lowercase() } else { real };
     let hash: String = Sha256::digest(key.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-    dir.join(format!("{hash}.mixdog-lock"))
+    dir.join(format!("{hash}.coy-lock"))
 }
 
 /// `parseInt(token, 10)` as a whole number, else 0: the holder's pid leads its token.

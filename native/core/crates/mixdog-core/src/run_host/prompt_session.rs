@@ -962,9 +962,9 @@ mod tests {
         let data = dir.path().join("data");
         let repo = dir.path().join("repo").join("sub");
         std::fs::create_dir_all(data.join("projects")).unwrap();
-        std::fs::create_dir_all(dir.path().join("repo/.mixdog")).unwrap();
+        std::fs::create_dir_all(dir.path().join("repo/.coy")).unwrap();
         std::fs::create_dir_all(&repo).unwrap();
-        std::fs::write(dir.path().join("repo/.mixdog/project.id"), "acme\n").unwrap();
+        std::fs::write(dir.path().join("repo/.coy/project.id"), "acme\n").unwrap();
         std::fs::write(data.join("projects/common.md"), "Common rule.\n").unwrap();
         std::fs::write(data.join("projects/acme.md"), "---\nid: acme\nlabel: Acme\n---\n\nAcme rule.\n").unwrap();
         let config = serde_json::json!({ "instructionFiles": "all" });
@@ -1042,11 +1042,11 @@ mod tests {
         assert!(text.contains("Common rule."), "{text}");
         assert!(!text.contains("Acme rule."), "{text}");
 
-        // An unreadable child `.mixdog/project.id` (e.g. a directory) stops the walk as COMMON
+        // An unreadable child `.coy/project.id` (e.g. a directory) stops the walk as COMMON
         // without inheriting the parent marker or leaving a snapshot gap.
         std::fs::remove_file(data.join("harness.json")).unwrap();
         let nested = repo.join("inner");
-        std::fs::create_dir_all(nested.join(".mixdog/project.id")).unwrap();
+        std::fs::create_dir_all(nested.join(".coy/project.id")).unwrap();
         let nested_cwd = nested.to_string_lossy().into_owned();
         let tokens = mixdog_rt::testing::tokens();
         let nested_prompt = tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {

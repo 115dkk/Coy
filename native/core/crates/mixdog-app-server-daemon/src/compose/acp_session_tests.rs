@@ -376,7 +376,7 @@ fn roster(prompt: &str) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
 fn a_session_on_an_agents_route_is_a_bridge_session_and_its_agent_is_handed_that_sessions_tools_and_prompt() {
     crate::compose_test_support::in_child(
         module_path!(),
@@ -416,7 +416,7 @@ fn a_session_on_an_agents_route_is_a_bridge_session_and_its_agent_is_handed_that
 }
 
 #[test]
-#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
 fn a_handed_call_and_a_call_tool_each_run_once_through_the_sessions_own_gate_and_hooks() {
     crate::compose_test_support::in_child(
         module_path!(),
@@ -455,7 +455,7 @@ fn a_handed_call_and_a_call_tool_each_run_once_through_the_sessions_own_gate_and
 }
 
 #[test]
-#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
 fn a_route_pick_held_for_the_turn_that_leaves_the_agent_runs_the_turn_on_the_route_the_header_then_names() {
     crate::compose_test_support::in_child(
         module_path!(),
@@ -486,7 +486,7 @@ fn a_route_pick_held_for_the_turn_that_leaves_the_agent_runs_the_turn_on_the_rou
 /// An agent's model is saved as a workflow agent's route as a provider's is, and a worker spawned on it runs its turn in the agent, on
 /// that model: the Mixdog provider is sent no turn.
 #[test]
-#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
 fn a_worker_whose_saved_route_is_an_agents_model_runs_its_turn_in_the_agent() {
     crate::compose_test_support::in_child(
         module_path!(),
@@ -521,7 +521,7 @@ fn a_worker_whose_saved_route_is_an_agents_model_runs_its_turn_in_the_agent() {
 /// The title of a session on an agent's route is asked of the Maintainer's route, the Mixdog provider here, which refuses it: the session
 /// keeps the title its first prompt gave it, and the core's log says once that the title failed.
 #[test]
-#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
 fn a_session_on_an_agents_route_is_titled_through_the_maintainers_route() {
     crate::compose_test_support::in_child(
         module_path!(),

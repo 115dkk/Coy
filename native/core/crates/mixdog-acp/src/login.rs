@@ -1078,11 +1078,11 @@ mod tests {
     #[test]
     fn browser_env_parses_through_shlex_for_windows_paths_with_spaces_and_backslashes() {
         for (path, sep) in [
-            (r"C:\Program Files\Mixdog App\resources\mixdogd.exe", ';'),
-            (r"C:\Users\O'Brien\My Apps\mixdogd.exe", ';'),
-            (r"C:\dir with  spaces\a\b\mixdogd.exe", ';'),
-            ("/Applications/Mixdog App.app/Contents/MacOS/mixdogd", ':'),
-            ("/home/o'brien/bin/mixdogd", ':'),
+            (r"C:\Program Files\Mixdog App\resources\coyd.exe", ';'),
+            (r"C:\Users\O'Brien\My Apps\coyd.exe", ';'),
+            (r"C:\dir with  spaces\a\b\coyd.exe", ';'),
+            ("/Applications/Mixdog App.app/Contents/MacOS/coyd", ':'),
+            ("/home/o'brien/bin/coyd", ':'),
         ] {
             let value = browser_env_for(Path::new(path), sep).expect("expressible path");
             let entries: Vec<&str> = value.split(sep).collect();
@@ -1093,9 +1093,9 @@ mod tests {
         }
 
         // Unexpressible paths return Err so the caller logs and falls back to a non-shell no-op BROWSER.
-        assert_eq!(browser_env_for(Path::new(r"C:\bad;path\mixdogd.exe"), ';'), Err(BrowserFallbackReason::PathSeparator));
-        assert_eq!(browser_env_for(Path::new("/tmp/bad:path/mixdogd"), ':'), Err(BrowserFallbackReason::PathSeparator));
-        assert_eq!(browser_env_for(Path::new("C:\\bad\npath\\mixdogd.exe"), ';'), Err(BrowserFallbackReason::ControlChar));
+        assert_eq!(browser_env_for(Path::new(r"C:\bad;path\coyd.exe"), ';'), Err(BrowserFallbackReason::PathSeparator));
+        assert_eq!(browser_env_for(Path::new("/tmp/bad:path/coyd"), ':'), Err(BrowserFallbackReason::PathSeparator));
+        assert_eq!(browser_env_for(Path::new("C:\\bad\npath\\coyd.exe"), ';'), Err(BrowserFallbackReason::ControlChar));
         assert_eq!(browser_env_for(Path::new(""), ';'), Err(BrowserFallbackReason::EmptyPath));
     }
 
@@ -1104,7 +1104,7 @@ mod tests {
         let forbidden_shells = ["cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "sh", "bash"];
 
         // Expressible path uses Mixdog's own helper subcommand.
-        let ok = browser_env_or_fallback(Ok(Path::new(r"C:\Program Files\Mixdog\mixdogd.exe")), ';', true, Some(r"C:\Windows"));
+        let ok = browser_env_or_fallback(Ok(Path::new(r"C:\Program Files\Mixdog\coyd.exe")), ';', true, Some(r"C:\Windows"));
         assert!(ok.uses_helper);
         assert_eq!(ok.fallback_reason, None);
         assert!(uses_browser_helper(&ok.value));
@@ -1112,10 +1112,10 @@ mod tests {
         // Windows unexpressible cases (path separator, current_exe failure, non-UTF-8, control char, empty):
         // BROWSER is still set to a non-shell no-op executable that parses through os.pathsep + shlex.
         for (input, expected_reason) in [
-            (Ok(Path::new(r"C:\bad;dir\mixdogd.exe")), BrowserFallbackReason::PathSeparator),
+            (Ok(Path::new(r"C:\bad;dir\coyd.exe")), BrowserFallbackReason::PathSeparator),
             (Err(BrowserFallbackReason::CurrentExeFailed), BrowserFallbackReason::CurrentExeFailed),
             (Err(BrowserFallbackReason::NonUtf8Path), BrowserFallbackReason::NonUtf8Path),
-            (Ok(Path::new("C:\\bad\npath\\mixdogd.exe")), BrowserFallbackReason::ControlChar),
+            (Ok(Path::new("C:\\bad\npath\\coyd.exe")), BrowserFallbackReason::ControlChar),
             (Ok(Path::new("")), BrowserFallbackReason::EmptyPath),
         ] {
             let env = browser_env_or_fallback(input, ';', true, Some(r"C:\Windows"));
@@ -1138,7 +1138,7 @@ mod tests {
 
         // Unix unexpressible cases (colon in path, non-UTF-8, current_exe failure) prevent console browsers (lynx/w3m).
         for (input, expected_reason) in [
-            (Ok(Path::new("/opt/bad:dir/mixdogd")), BrowserFallbackReason::PathSeparator),
+            (Ok(Path::new("/opt/bad:dir/coyd")), BrowserFallbackReason::PathSeparator),
             (Err(BrowserFallbackReason::CurrentExeFailed), BrowserFallbackReason::CurrentExeFailed),
             (Err(BrowserFallbackReason::NonUtf8Path), BrowserFallbackReason::NonUtf8Path),
         ] {

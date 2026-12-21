@@ -72,10 +72,10 @@ impl Limits {
         let agent_limit = 8.max(2 * parallelism);
         let positive = |name: &str, default: usize| floored(env(name)).filter(|v| *v >= 1).map_or(default, |v| v as usize);
         Self {
-            max_agents: positive("MIXDOG_MAX_CONCURRENT_AGENTS", agent_limit),
-            max_shells: positive("MIXDOG_MAX_CONCURRENT_SHELLS", 64),
-            max_high_load: positive("MIXDOG_MAX_CONCURRENT_HIGH_LOAD", agent_limit),
-            max_queue: floored(env("MIXDOG_RESOURCE_MAX_QUEUE")).filter(|v| *v >= 0).map_or(1024, |v| v as usize),
+            max_agents: positive("COY_MAX_CONCURRENT_AGENTS", agent_limit),
+            max_shells: positive("COY_MAX_CONCURRENT_SHELLS", 64),
+            max_high_load: positive("COY_MAX_CONCURRENT_HIGH_LOAD", agent_limit),
+            max_queue: floored(env("COY_RESOURCE_MAX_QUEUE")).filter(|v| *v >= 0).map_or(1024, |v| v as usize),
         }
     }
 }
@@ -659,10 +659,10 @@ mod tests {
         assert_eq!(Limits::from_env(2, &none), Limits { max_agents: 8, max_shells: 64, max_high_load: 8, max_queue: 1024 });
         assert_eq!(Limits::from_env(20, &none).max_agents, 40);
         let set = |name: &str| match name {
-            "MIXDOG_MAX_CONCURRENT_AGENTS" => Some("3.9".to_owned()),
-            "MIXDOG_MAX_CONCURRENT_SHELLS" => Some("0".to_owned()),
-            "MIXDOG_RESOURCE_MAX_QUEUE" => Some("0".to_owned()),
-            "MIXDOG_MAX_CONCURRENT_HIGH_LOAD" => Some("nope".to_owned()),
+            "COY_MAX_CONCURRENT_AGENTS" => Some("3.9".to_owned()),
+            "COY_MAX_CONCURRENT_SHELLS" => Some("0".to_owned()),
+            "COY_RESOURCE_MAX_QUEUE" => Some("0".to_owned()),
+            "COY_MAX_CONCURRENT_HIGH_LOAD" => Some("nope".to_owned()),
             _ => None,
         };
         // 3.9 floors to 3; 0 is not a positive shell cap; a queue of 0 is allowed; junk keeps the default.
@@ -900,7 +900,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn shell_admission_trait_uses_shell_pool_and_respects_max_shells_env() {
-        let limits = Limits::from_env(2, &|k| (k == "MIXDOG_MAX_CONCURRENT_SHELLS").then(|| "2".to_owned()));
+        let limits = Limits::from_env(2, &|k| (k == "COY_MAX_CONCURRENT_SHELLS").then(|| "2".to_owned()));
         assert_eq!(limits.max_shells, 2);
         let a = Arc::new(ResourceAdmission::new(limits, Arc::new(Fixed(0))));
         let token = CancellationToken::new();

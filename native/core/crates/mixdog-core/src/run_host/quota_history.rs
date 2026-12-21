@@ -92,7 +92,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let blocker = root.path().join("file");
         write_file(&blocker, b"x");
-        let vars = Vars(HashMap::from([("MIXDOG_USAGE_LEDGER_PATH".to_owned(), blocker.join("sub").join("ledger.sqlite").to_string_lossy().into_owned())]));
+        let vars = Vars(HashMap::from([("COY_USAGE_LEDGER_PATH".to_owned(), blocker.join("sub").join("ledger.sqlite").to_string_lossy().into_owned())]));
         let source = LedgerSource::new(
             Arc::new(vars),
             root.path().to_path_buf(),

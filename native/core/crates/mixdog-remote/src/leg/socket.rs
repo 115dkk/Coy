@@ -35,11 +35,11 @@ pub const HOOK_PATH: &str = "/hookleg";
 
 #[derive(Debug, thiserror::Error)]
 pub enum RelayUrlError {
-    #[error("MIXDOG_RELAY_URL is invalid.")]
+    #[error("COY_RELAY_URL is invalid.")]
     Invalid,
-    #[error("MIXDOG_RELAY_URL must use wss://; ws:// is allowed only for loopback development.")]
+    #[error("COY_RELAY_URL must use wss://; ws:// is allowed only for loopback development.")]
     Insecure,
-    #[error("MIXDOG_RELAY_URL must not contain credentials.")]
+    #[error("COY_RELAY_URL must not contain credentials.")]
     Credentials,
 }
 
@@ -48,9 +48,9 @@ impl RelayUrlError {
     /// same sentences without the closing period. `Display` is the desktop leg's text.
     pub fn hook_text(&self) -> &'static str {
         match self {
-            Self::Invalid => "MIXDOG_RELAY_URL is invalid",
-            Self::Insecure => "MIXDOG_RELAY_URL must use wss://; ws:// is allowed only for loopback development",
-            Self::Credentials => "MIXDOG_RELAY_URL must not contain credentials",
+            Self::Invalid => "COY_RELAY_URL is invalid",
+            Self::Insecure => "COY_RELAY_URL must use wss://; ws:// is allowed only for loopback development",
+            Self::Credentials => "COY_RELAY_URL must not contain credentials",
         }
     }
 }

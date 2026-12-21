@@ -52,15 +52,15 @@ pub(in crate::local_provider) async fn extract_archive(
     // The manager starts a child with exactly the environment it is given.
     let mut env: HashMap<String, String> = std::env::vars().collect();
     let (program, args) = if archive.extension().is_some_and(|e| e == "zip") {
-        env.insert("MIXDOG_LOCAL_ARCHIVE".into(), archive.to_string_lossy().into_owned());
-        env.insert("MIXDOG_LOCAL_DESTINATION".into(), destination.to_string_lossy().into_owned());
+        env.insert("COY_LOCAL_ARCHIVE".into(), archive.to_string_lossy().into_owned());
+        env.insert("COY_LOCAL_DESTINATION".into(), destination.to_string_lossy().into_owned());
         (
             "powershell",
             [
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                "$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath $env:MIXDOG_LOCAL_ARCHIVE -DestinationPath $env:MIXDOG_LOCAL_DESTINATION -Force",
+                "$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath $env:COY_LOCAL_ARCHIVE -DestinationPath $env:COY_LOCAL_DESTINATION -Force",
             ]
             .map(str::to_owned)
             .to_vec(),

@@ -68,7 +68,7 @@ fn grown(extra: &[String], files: &[String], own: &Path, home: &Path) -> Vec<Str
 /// The core's data folder: `ssh` under it holds every file of this module.
 pub(crate) fn data_dir(env: &SshEnv) -> PathBuf {
     let set = |name: &str| env.var(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-    set("MIXDOG_DATA_DIR").unwrap_or_else(|| set("MIXDOG_HOME").unwrap_or_else(|| env.home.join(".mixdog")).join("data"))
+    set("COY_DATA_DIR").unwrap_or_else(|| set("COY_HOME").unwrap_or_else(|| env.home.join(".coy")).join("data"))
 }
 
 /// The signed-in account, as the folders of this crate are locked to it.
@@ -160,7 +160,7 @@ pub struct MixdogSshConfig {
 impl MixdogSshConfig {
     /// Prepares the folder (a plain path, this user only; on Windows its owner and access list are checked at every start and `icacls`
     /// runs only for a folder that fails, which is refused when it still fails), Mixdog's known_hosts and the config, merges the desktop's
-    /// old known_hosts in when `MIXDOG_DESKTOP_USER_DATA` names its folder, and makes this the configuration
+    /// old known_hosts in when `COY_DESKTOP_USER_DATA` names its folder, and makes this the configuration
     /// [`current`] returns. `env` is the machine as it is before this config exists (its `config_files` are not asked).
     pub async fn configure(env: &SshEnv) -> io::Result<Arc<Self>> {
         let dir = resolve_plain_dir(env, &data_dir(env), "ssh").await;
@@ -193,7 +193,7 @@ impl MixdogSshConfig {
             crate::resolved_config::purge_unselected_target_configs(&folder)
         })
         .await?;
-        if let Some(legacy) = env.var("MIXDOG_DESKTOP_USER_DATA").filter(|value| !value.is_empty()) {
+        if let Some(legacy) = env.var("COY_DESKTOP_USER_DATA").filter(|value| !value.is_empty()) {
             // A failed merge leaves no marker, so the next start tries again; ssh itself is not held up by it.
             if let Err(error) = config.import_legacy_known_hosts(env, Path::new(legacy)).await {
                 env.diagnostics.record(None, DiagnosticKind::Log, &format!("known_hosts of the desktop could not be merged: {error}"), 0);

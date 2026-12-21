@@ -214,7 +214,7 @@ fn write_override(_lane: &InLane<DurabilityIo>, path: &Path, content: Option<Str
         std::fs::create_dir_all(dir)?;
     }
     let mut temp = path.as_os_str().to_owned();
-    temp.push(format!(".mixdog-tmp-{:08x}", rand::random::<u32>()));
+    temp.push(format!(".coy-tmp-{:08x}", rand::random::<u32>()));
     let temp = PathBuf::from(temp);
     std::fs::write(&temp, content)?;
     std::fs::rename(&temp, path).inspect_err(|_| {

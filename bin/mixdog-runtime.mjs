@@ -132,7 +132,7 @@ async function postinstall({ packageRoot, data, env, platform, arch, stderr, fet
   // A source checkout has no manifest: there is nothing to provision.
   if (!existsSync(join(packageRoot, 'bin', RUNTIME_MANIFEST))) return 0;
   // The core's updater (update_installer.rs) fetches it once npm is done, through GitHub's proxy route; npm's is the registry's.
-  if (env.MIXDOG_RUNTIME_PROVISION === 'updater') return 0;
+  if (env.COY_RUNTIME_PROVISION === 'updater') return 0;
   const staged = isStagedInstall(packageRoot, env);
   const failed = (text) => {
     stderr.write(text);

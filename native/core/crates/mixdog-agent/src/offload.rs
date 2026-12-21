@@ -402,10 +402,10 @@ pub fn threshold(tool: &str) -> usize {
         _ => DEFAULT_THRESHOLD,
     }
 }
-/// `SETUP_OUTPUT_MAX_BYTES` (`MIXDOG_SETUP_OUTPUT_MAX_BYTES`, 20 KiB): the setup result's cap and its inline-offload threshold.
+/// `SETUP_OUTPUT_MAX_BYTES` (`COY_SETUP_OUTPUT_MAX_BYTES`, 20 KiB): the setup result's cap and its inline-offload threshold.
 fn setup_threshold() -> usize {
     static MAX: std::sync::LazyLock<usize> =
-        std::sync::LazyLock::new(|| mixdog_tools::env_int::positive_env_int(std::env::var("MIXDOG_SETUP_OUTPUT_MAX_BYTES").ok().as_deref(), 20 * 1024));
+        std::sync::LazyLock::new(|| mixdog_tools::env_int::positive_env_int(std::env::var("COY_SETUP_OUTPUT_MAX_BYTES").ok().as_deref(), 20 * 1024));
     *MAX
 }
 /// A result's per-tool offload (`force`: whatever its size). Errors stay inline

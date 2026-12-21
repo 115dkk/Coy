@@ -25,10 +25,10 @@ function sandbox(t) {
   const dataDir = join(root, 'data');
   const backupRoot = join(root, 'backups');
   const env = {
-    MIXDOG_DATA_DIR: dataDir,
-    MIXDOG_USER_DATA_BACKUP_ROOT: backupRoot,
-    MIXDOG_SETUP_QUIET: '1',
-    MIXDOG_SKIP_USER_DATA_BACKUP: '0',
+    COY_DATA_DIR: dataDir,
+    COY_USER_DATA_BACKUP_ROOT: backupRoot,
+    COY_SETUP_QUIET: '1',
+    COY_SKIP_USER_DATA_BACKUP: '0',
   };
   const saved = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
   Object.assign(process.env, env);
@@ -44,7 +44,7 @@ function sandbox(t) {
     dataDir,
     backupRoot,
     configPath: join(dataDir, 'mixdog-config.json'),
-    markerPath: join(dataDir, '.mixdog-user-data.json'),
+    markerPath: join(dataDir, '.coy-user-data.json'),
   };
 }
 

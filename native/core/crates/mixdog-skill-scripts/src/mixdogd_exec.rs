@@ -1,5 +1,5 @@
 //! `pptx/scripts/lib/mixdogd-exec.mjs`: the headless one-shot the QC and review scripts run a model turn with,
-//! `mixdogd exec` (native/core/crates/mixdog-cli/src/exec).
+//! `coyd exec` (native/core/crates/mixdog-cli/src/exec).
 //!
 //! The answer is what the child wrote on stdout, its errors what it wrote on stderr, and the exit code is returned;
 //! a child that cannot start is exit code 1 with the reason on stderr. `tool_mode` is the daemon's spelling of the
@@ -8,8 +8,8 @@
 use std::path::PathBuf;
 use std::process::Stdio;
 
-/// The variable that names the `mixdogd` to run instead of the one on the search path.
-pub const BIN_ENV: &str = "MIXDOGD_BIN";
+/// The variable that names the `coyd` to run instead of the one on the search path.
+pub const BIN_ENV: &str = "COY_DAEMON_BIN";
 
 /// `--tool-mode`: the tools the model turn may use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +27,7 @@ impl ToolMode {
     }
 }
 
-/// One `mixdogd exec` run.
+/// One `coyd exec` run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExecOptions {
     pub message: String,
@@ -56,12 +56,12 @@ pub trait ExecRunner {
     fn run(&self, options: &ExecOptions) -> ExecResult;
 }
 
-/// The program to start: `MIXDOGD_BIN` when it is set and not empty, otherwise `mixdogd`.
+/// The program to start: `COY_DAEMON_BIN` when it is set and not empty, otherwise `coyd`.
 pub fn mixdogd_bin(configured: Option<&str>) -> String {
-    configured.filter(|bin| !bin.is_empty()).unwrap_or("mixdogd").to_owned()
+    configured.filter(|bin| !bin.is_empty()).unwrap_or("coyd").to_owned()
 }
 
-/// The `mixdogd exec` arguments for one run.
+/// The `coyd exec` arguments for one run.
 pub fn mixdogd_exec_args(options: &ExecOptions) -> Vec<String> {
     let mut args: Vec<String> = ["exec", "--provider", options.provider.as_str(), "--model", options.model.as_str()].map(str::to_owned).into();
     if let Some(effort) = options.effort.as_deref().filter(|effort| !effort.is_empty()) {
@@ -80,7 +80,7 @@ pub fn mixdogd_exec_args(options: &ExecOptions) -> Vec<String> {
     args
 }
 
-/// The real runner: starts `mixdogd exec` hidden and waits for it.
+/// The real runner: starts `coyd exec` hidden and waits for it.
 #[derive(Clone, Debug, Default)]
 pub struct Mixdogd {
     bin: Option<String>,
@@ -89,7 +89,7 @@ pub struct Mixdogd {
 #[allow(
     clippy::disallowed_methods,
     clippy::disallowed_types,
-    reason = "the office scripts start `mixdogd exec` and wait for its output, as skill-run's interpreter start does; they have no runtime or lane"
+    reason = "the office scripts start `coyd exec` and wait for its output, as skill-run's interpreter start does; they have no runtime or lane"
 )]
 impl ExecRunner for Mixdogd {
     fn run(&self, options: &ExecOptions) -> ExecResult {
@@ -113,7 +113,7 @@ impl ExecRunner for Mixdogd {
                     Some(code) => format!("spawn {bin} {code}"),
                     None => error.to_string(),
                 };
-                ExecResult { code: 1, stdout: String::new(), stderr: format!("mixdogd exec could not start: {reason}\n") }
+                ExecResult { code: 1, stdout: String::new(), stderr: format!("coyd exec could not start: {reason}\n") }
             }
         }
     }
@@ -168,23 +168,23 @@ mod tests {
 
     #[test]
     fn the_program_is_the_configured_one_or_mixdogd() {
-        assert_eq!(mixdogd_bin(Some("/bin/mixdogd")), "/bin/mixdogd");
-        assert_eq!(mixdogd_bin(Some("")), "mixdogd");
-        assert_eq!(mixdogd_bin(None), "mixdogd");
+        assert_eq!(mixdogd_bin(Some("/bin/coyd")), "/bin/coyd");
+        assert_eq!(mixdogd_bin(Some("")), "coyd");
+        assert_eq!(mixdogd_bin(None), "coyd");
     }
 
     #[test]
     fn a_mixdogd_that_cannot_start_is_exit_code_one_with_the_reason_on_stderr() {
-        let missing = std::env::temp_dir().join("mixdog-skill-scripts-no-such-mixdogd").join("mixdogd");
+        let missing = std::env::temp_dir().join("mixdog-skill-scripts-no-such-mixdogd").join("coyd");
         let result = Mixdogd::new(Some(missing.to_string_lossy().into_owned())).run(&ExecOptions { cwd: None, ..options() });
         assert_eq!(result.code, 1);
-        assert!(result.stderr.starts_with("mixdogd exec could not start: "), "{}", result.stderr);
+        assert!(result.stderr.starts_with("coyd exec could not start: "), "{}", result.stderr);
         assert!(result.stderr.ends_with('\n'));
     }
 }
 
 impl Mixdogd {
-    /// The runner that starts `bin` (`MIXDOGD_BIN`'s value) or `mixdogd`.
+    /// The runner that starts `bin` (`COY_DAEMON_BIN`'s value) or `coyd`.
     pub fn new(bin: Option<String>) -> Self {
         Self { bin }
     }

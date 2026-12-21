@@ -11,16 +11,16 @@ import {
 
 function fixture(fn) {
   const root = mkdtempSync(join(tmpdir(), 'mixdog-skill-links-'));
-  const previous = process.env.MIXDOG_DATA_DIR;
-  process.env.MIXDOG_DATA_DIR = join(root, 'data');
+  const previous = process.env.COY_DATA_DIR;
+  process.env.COY_DATA_DIR = join(root, 'data');
   const file = join(root, 'imported', 'SKILL.md');
   mkdirSync(join(root, 'imported', 'agents'), { recursive: true });
   writeFileSync(file, 'An imported document that the link editor must not rewrite.\n');
   try {
     fn({ root, file });
   } finally {
-    if (previous === undefined) delete process.env.MIXDOG_DATA_DIR;
-    else process.env.MIXDOG_DATA_DIR = previous;
+    if (previous === undefined) delete process.env.COY_DATA_DIR;
+    else process.env.COY_DATA_DIR = previous;
     rmSync(root, { recursive: true, force: true });
   }
 }

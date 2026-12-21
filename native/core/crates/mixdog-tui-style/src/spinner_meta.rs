@@ -233,7 +233,7 @@ pub fn build_spinner_meta(input: &SpinnerMetaInput) -> SpinnerMeta {
 
 /// `isReducedMotion(env)`: one switch for the whole process; animation is a nicety, and low-power, SSH or recording
 /// sessions must be able to drop it without losing the timer or the token readout. `value` is
-/// `MIXDOG_REDUCED_MOTION`.
+/// `COY_REDUCED_MOTION`.
 pub fn is_reduced_motion(value: Option<&str>) -> bool {
     let value = js_to_lowercase(js_trim(value.unwrap_or("")));
     matches!(value.as_str(), "1" | "true" | "on" | "yes")

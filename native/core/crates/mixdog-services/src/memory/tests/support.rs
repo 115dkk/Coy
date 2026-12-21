@@ -43,7 +43,7 @@ pub struct TestPg {
 
 impl TestPg {
     fn runtime_dir() -> PathBuf {
-        PathBuf::from(std::env::var_os("MIXDOG_PG_RUNTIME").expect("MIXDOG_PG_RUNTIME names a bundled postgres runtime dir"))
+        PathBuf::from(std::env::var_os("COY_PG_RUNTIME").expect("COY_PG_RUNTIME names a bundled postgres runtime dir"))
     }
 
     /// A database of its own in the shared cluster (made from the template in milliseconds, so tests run in parallel).

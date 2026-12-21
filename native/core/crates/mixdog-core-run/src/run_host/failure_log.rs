@@ -124,7 +124,7 @@ pub struct FailureWriter {
 
 impl FailureWriter {
     /// The writer of `data_dir`'s failures file, made on first use from the process environment (Node resolves
-    /// `MIXDOG_TOOL_FAILURE_LOG_PATH` & co. once, at the first row).
+    /// `COY_TOOL_FAILURE_LOG_PATH` & co. once, at the first row).
     pub fn for_data_dir(data_dir: &Path, io: ToolIo, clock: Arc<dyn Clock>) -> Arc<Self> {
         let writers = WRITERS.get_or_init(Mutex::default);
         let mut writers = writers.lock().unwrap_or_else(PoisonError::into_inner);
@@ -281,7 +281,7 @@ impl FailureWriter {
         self.record_timing_row(mixdog_trace::browser_timing_record, args);
     }
 
-    /// Whether the timing rows (`loop`, `browser_timing`) are written: `MIXDOG_AGENT_TRACE_VERBOSE` / `_TIMING` and a trace
+    /// Whether the timing rows (`loop`, `browser_timing`) are written: `COY_AGENT_TRACE_VERBOSE` / `_TIMING` and a trace
     /// that takes rows (`AgentTrace::timing_rows`). A caller checks it before it times anything or builds the row's arguments.
     pub fn timing_rows(&self) -> bool {
         self.trace.timing_rows()
@@ -589,9 +589,9 @@ impl ToolFailureLog for RunFailureLog {
         }
     }
 
-    /// `traceProviderSend`. Under `MIXDOG_AGENT_TRACE_VERBOSE` Node also sizes the request (`estimateProviderPayloadBytes`
+    /// `traceProviderSend`. Under `COY_AGENT_TRACE_VERBOSE` Node also sizes the request (`estimateProviderPayloadBytes`
     /// over its in-memory message objects), which has no counterpart here: `body_bytes_est` is null, as Node writes it
-    /// under `MIXDOG_AGENT_TRACE_TIMING`. Nothing is built without the timing gate.
+    /// under `COY_AGENT_TRACE_TIMING`. Nothing is built without the timing gate.
     fn provider_send(&self, send: ProviderSend) {
         if !self.writer.timing_rows() {
             return;

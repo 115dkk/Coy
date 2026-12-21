@@ -169,13 +169,13 @@ fn function_declarations_bring_a_tool_config_whose_mode_is_validated_unless_the_
     assert_eq!(request["tools"][0]["functionDeclarations"][0]["name"], "read");
     assert_eq!(request["toolConfig"], json!({"functionCallingConfig": {"mode": "VALIDATED"}}));
 
-    // `MIXDOG_ANTIGRAVITY_FC_MODE`: trimmed, any case, one of AUTO, ANY, VALIDATED; anything else is the default.
+    // `COY_ANTIGRAVITY_FC_MODE`: trimmed, any case, one of AUTO, ANY, VALIDATED; anything else is the default.
     for (raw, mode) in [("AUTO", "AUTO"), (" any ", "ANY"), ("validated", "VALIDATED"), ("NONE", "VALIDATED"), ("", "VALIDATED")] {
-        assert_eq!(antigravity_function_calling_mode(&Vars(vec![("MIXDOG_ANTIGRAVITY_FC_MODE", raw)])), mode, "{raw:?}");
+        assert_eq!(antigravity_function_calling_mode(&Vars(vec![("COY_ANTIGRAVITY_FC_MODE", raw)])), mode, "{raw:?}");
     }
     assert_eq!(antigravity_function_calling_mode(&Vars(Vec::new())), "VALIDATED");
     let from_env = GoogleCodec::antigravity(ANTIGRAVITY_ORIGIN, "proj-1", "1.0.0", Arc::new(CatalogGoogleTraits(Vec::new())))
-        .with_env(Arc::new(Vars(vec![("MIXDOG_ANTIGRAVITY_FC_MODE", "AUTO")])));
+        .with_env(Arc::new(Vars(vec![("COY_ANTIGRAVITY_FC_MODE", "AUTO")])));
     let wire = from_env
         .encode(&ModelRequest {
             model: "gemini-3.6-flash".into(),

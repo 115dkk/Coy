@@ -66,7 +66,7 @@ pub(super) async fn tree_list(ctx: &ToolContext, args: &JsonValue) -> ToolOutcom
     let raw = super::super::common::optional_path_arg(args, "path", |got| format!("Error: list arg \"path\" must be string (got {got})"))?.unwrap_or(".");
     let depth = clamped_depth(args, 3, 6);
     let (hidden, include_noise) = (arg_bool(args, "hidden"), arg_bool(args, "include_noise"));
-    let limit = head_limit(args)?.unwrap_or(env_default_limit("MIXDOG_LIST_DEFAULT_HEAD_LIMIT", 200) as u64);
+    let limit = head_limit(args)?.unwrap_or(env_default_limit("COY_LIST_DEFAULT_HEAD_LIMIT", 200) as u64);
     let offset = page_offset(args)?;
     let abs = match super::super::read::guarded_target(ctx, raw).await? {
         Ok(abs) => abs,

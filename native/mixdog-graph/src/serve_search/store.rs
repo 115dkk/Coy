@@ -534,7 +534,7 @@ impl FileListStore {
         current_generation: u64,
         failures: Arc<Vec<DirectoryFailure>>,
     ) {
-        if std::env::var_os("MIXDOG_SEARCH_CACHE_TRACE").is_some() {
+        if std::env::var_os("COY_SEARCH_CACHE_TRACE").is_some() {
             eprintln!(
                 "inventory-cache root={} saved={} generation={}/{} watch={} errors={} retryable={}",
                 key.operand.display(),

@@ -153,6 +153,6 @@ async fn invalid_input_and_a_switched_off_relay_are_refused_before_any_request()
     let mut bad_reply = input();
     bad_reply["replyTo"] = json!("nobody");
     assert_eq!(message(upload(&off, 42, bad_reply).await.unwrap_err()), "Reply email is invalid.");
-    let wrong = service(dir.path(), Err("MIXDOG_RELAY_URL is invalid.".into())).await;
-    assert_eq!(message(upload(&wrong, 43, input()).await.unwrap_err()), "MIXDOG_RELAY_URL is invalid.");
+    let wrong = service(dir.path(), Err("COY_RELAY_URL is invalid.".into())).await;
+    assert_eq!(message(upload(&wrong, 43, input()).await.unwrap_err()), "COY_RELAY_URL is invalid.");
 }

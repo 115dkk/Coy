@@ -4,7 +4,7 @@
 //! ends the process regardless, so it never hangs on a slow dispose.
 //!
 //! Time is an input: the owner calls [`ExitFlow::step`] with the millisecond and does what it answers, running a timer for
-//! [`ExitFlow::next_wake`]. The dispose wait of the whole run (`MIXDOG_TUI_EXIT_WAIT_MS`, 2500 ms) is the run loop's; the race
+//! [`ExitFlow::next_wake`]. The dispose wait of the whole run (`COY_TUI_EXIT_WAIT_MS`, 2500 ms) is the run loop's; the race
 //! here is the shorter one of the exit flow.
 
 /// The wait before the store is disposed: just past the render throttle window, so the final frame flushes first.

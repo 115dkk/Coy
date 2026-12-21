@@ -160,7 +160,7 @@ fn a_failed_write_reads_as_the_node_error_of_the_same_step() {
     let (got_code, message) = refusal(io_failure("instructions", &failure));
     assert_eq!(got_code.as_deref(), Some(code));
     let shape = regex::Regex::new(&format!(
-        "^{code}: {description}, rename '{}\\.mixdog-tmp-[0-9a-f]{{16}}' -> '{}'$",
+        "^{code}: {description}, rename '{}\\.coy-tmp-[0-9a-f]{{16}}' -> '{}'$",
         regex::escape(&target.display().to_string()),
         regex::escape(&target.display().to_string()),
     ))
@@ -493,8 +493,8 @@ async fn a_project_instruction_for_a_folder_is_saved_under_the_id_its_turns_read
 
     // A folder with an id: the file takes the slug of that id, whatever the caller named it.
     let marked = work.path().join("marked");
-    std::fs::create_dir_all(marked.join(".mixdog")).unwrap();
-    std::fs::write(marked.join(".mixdog/project.id"), "Beta App\n").unwrap();
+    std::fs::create_dir_all(marked.join(".coy")).unwrap();
+    std::fs::write(marked.join(".coy/project.id"), "Beta App\n").unwrap();
     let saved = rig.call("instructions/saveProjectInstruction", save("other", &marked)).await.unwrap();
     assert_eq!(saved["id"], "beta-app");
     assert!(rig.data.path().join("projects/beta-app.md").is_file());
@@ -515,8 +515,8 @@ async fn a_project_instruction_for_a_folder_is_saved_under_the_id_its_turns_read
 
     // A missing folder or a file inside a marked project never borrows that project's id.
     let repo = work.path().join("repo");
-    std::fs::create_dir_all(repo.join(".mixdog")).unwrap();
-    std::fs::write(repo.join(".mixdog/project.id"), "repo\n").unwrap();
+    std::fs::create_dir_all(repo.join(".coy")).unwrap();
+    std::fs::write(repo.join(".coy/project.id"), "repo\n").unwrap();
     std::fs::write(repo.join("notes.txt"), "text").unwrap();
     assert!(rig.call("instructions/saveProjectInstruction", save("delta", &repo.join("missing"))).await.is_err());
     assert!(rig.call("instructions/saveProjectInstruction", save("delta", &repo.join("notes.txt"))).await.is_err());
@@ -527,7 +527,7 @@ async fn a_project_instruction_for_a_folder_is_saved_under_the_id_its_turns_read
     std::fs::create_dir_all(&subapp).unwrap();
     let saved = rig.call("instructions/saveProjectInstruction", save("subapp", &subapp)).await.unwrap();
     assert_eq!(saved["id"], "subapp");
-    assert_eq!(std::fs::read_to_string(subapp.join(".mixdog/project.id")).unwrap(), "subapp\n");
+    assert_eq!(std::fs::read_to_string(subapp.join(".coy/project.id")).unwrap(), "subapp\n");
     assert!(!rig.data.path().join("projects/repo.md").exists());
 
     // The all-projects instruction takes no folder.
@@ -540,7 +540,7 @@ async fn a_project_instruction_for_a_folder_is_saved_under_the_id_its_turns_read
     std::fs::create_dir_all(&refused).unwrap();
     let oversized = json!({ "input": { "id": "refused", "projectPath": refused.to_str().unwrap(), "body": "x".repeat(300_000) } });
     assert!(rig.call("instructions/saveProjectInstruction", oversized).await.is_err());
-    assert!(!refused.join(".mixdog").exists());
+    assert!(!refused.join(".coy").exists());
 }
 
 #[test]

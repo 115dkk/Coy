@@ -54,7 +54,7 @@ mod pool;
 /// How long a server's tunnel may take to accept its first connection.
 pub const TUNNEL_READY_TIMEOUT: Duration = Duration::from_millis(90_000);
 /// The environment variable that sets how long a server keeps an idle daemon for a client that went away.
-const GRACE_ENV: &str = "MIXDOG_REMOTE_CLIENT_GRACE_MS";
+const GRACE_ENV: &str = "COY_REMOTE_CLIENT_GRACE_MS";
 const PORTS_UPDATED: &str = "system/ports/updated";
 const PORTS_SUBSCRIBE: &str = "system/ports/subscribe";
 const PORTS_UNSUBSCRIBE: &str = "system/ports/unsubscribe";

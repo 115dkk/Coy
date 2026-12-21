@@ -50,7 +50,7 @@ export function launchPlan({
 }) {
   if (swapped) {
     // The new package's launcher runs with a clean module cache; the variable stops it from swapping and starting again in its turn.
-    return { program: execPath, args: [join(packageRoot, 'bin', 'mixdog.mjs'), ...argv], env: { ...env, MIXDOG_SWAP_REEXEC: '1' }, windowsHide: true, reexec: true };
+    return { program: execPath, args: [join(packageRoot, 'bin', 'mixdog.mjs'), ...argv], env: { ...env, COY_SWAP_REEXEC: '1' }, windowsHide: true, reexec: true };
   }
   const found = resolveRuntime({ packageRoot, platform, arch, data: dataDir(env) });
   if (found.error) return { error: `mixdog: ${found.error}\n` };

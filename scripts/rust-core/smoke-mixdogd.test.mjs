@@ -106,14 +106,14 @@ test("another set of rows, or another call's row, fails", () => {
 });
 
 test('the scripted turn provokes the failure in the real core', {
-  skip: process.env.MIXDOG_TESTS_WITHOUT_CORE === '1' && 'MIXDOG_TESTS_WITHOUT_CORE=1: no mixdogd built',
+  skip: process.env.MIXDOG_TESTS_WITHOUT_CORE === '1' && 'MIXDOG_TESTS_WITHOUT_CORE=1: no coyd built',
   timeout: 180_000,
 }, async () => {
   assert.ok(
-    process.env.MIXDOGD_BIN,
-    'MIXDOGD_BIN is not set: build mixdogd and set MIXDOGD_BIN before running this suite'
+    process.env.COY_DAEMON_BIN,
+    'COY_DAEMON_BIN is not set: build coyd and set COY_DAEMON_BIN before running this suite'
   );
-  const row = await toolFailureCheck(process.env.MIXDOGD_BIN);
+  const row = await toolFailureCheck(process.env.COY_DAEMON_BIN);
   assert.equal(row.tool_name, 'read');
   assert.equal(row.result_kind, 'error');
 });

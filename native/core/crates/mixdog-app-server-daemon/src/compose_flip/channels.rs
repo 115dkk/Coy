@@ -75,7 +75,7 @@ pub(super) async fn build_channels(b: &Built, inputs: ChannelInputs<'_>) -> Resu
     );
     scheduler.set_prompts_dir(b.data_dir.join("prompts"), b.tokens.durability_io); // schedule.prompt (or `<name>.md` when empty) names a file under <DATA_DIR>/prompts, or an absolute path
     let channel_config = crate::domain_seams::channel_stack::ConfigChannelSettings::new(config.clone());
-    let relay_url_env = (b.env)("MIXDOG_RELAY_URL");
+    let relay_url_env = (b.env)("COY_RELAY_URL");
     let public_base: Arc<dyn mixdog_services::channels::PublicBase> =
         Arc::new(crate::domain_seams::channel_stack::HookIdentityBase::new(b.tokens.durability_io, b.data_dir.clone(), relay_url_env.clone()));
     let channel_agent_runtime: Arc<dyn mixdog_services::channels::AgentRuntime> =
@@ -133,7 +133,7 @@ pub(super) async fn build_channels(b: &Built, inputs: ChannelInputs<'_>) -> Resu
         probe: Arc::new(mixdog_services::channels::ports::ReqwestProbe::new(reqwest::Client::new())),
         clock: channel_clock.clone(),
         local_tz,
-        channel_start_disabled: mixdog_services::memory::cycles::config::env_flag((b.env)("MIXDOG_DISABLE_CHANNEL_START").as_deref(), false),
+        channel_start_disabled: mixdog_services::memory::cycles::config::env_flag((b.env)("COY_DISABLE_CHANNEL_START").as_deref(), false),
         close_requested: close_requested.clone(),
     });
     // The effects' channel cell: the stack exists now (it was the cycle with `definitions`).

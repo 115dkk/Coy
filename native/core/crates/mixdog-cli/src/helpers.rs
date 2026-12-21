@@ -1,7 +1,7 @@
 //! The helper processes a core starts as its own executable run with a subcommand (`current_exe`): the extension-host
 //! worker, the code graph helper, the search helper, the embedding model's host, Office automation, an ACP agent's tool
-//! server and a skill script. Started by a core, never by a user. `mixdogd` serves every one of them; the terminal program hands a
-//! line that names one (`mixdog_launch::command::HELPER_SUBCOMMANDS`) to the `mixdogd` beside it.
+//! server and a skill script. Started by a core, never by a user. `coyd` serves every one of them; the terminal program hands a
+//! line that names one (`mixdog_launch::command::HELPER_SUBCOMMANDS`) to the `coyd` beside it.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -117,7 +117,7 @@ mod tests {
 
     #[test]
     fn the_terminal_program_hands_on_exactly_the_helper_subcommands() {
-        let helpers = <super::Helper as Subcommand>::augment_subcommands(clap::Command::new("mixdogd"));
+        let helpers = <super::Helper as Subcommand>::augment_subcommands(clap::Command::new("coyd"));
         let mut served: Vec<&str> = helpers.get_subcommands().map(clap::Command::get_name).collect();
         let mut handed = mixdog_launch::command::HELPER_SUBCOMMANDS.to_vec();
         served.sort_unstable();
@@ -135,11 +135,11 @@ mod tests {
     fn acp_browser_helper_parses_url_and_hyphenated_args_and_exits_zero() {
         use clap::FromArgMatches;
         for argv in [
-            vec!["mixdogd", "acp-browser", "https://accounts.google.com/o/oauth2/auth?state=1"],
-            vec!["mixdogd", "acp-browser", "--help"],
-            vec!["mixdogd", "acp-browser"],
+            vec!["coyd", "acp-browser", "https://accounts.google.com/o/oauth2/auth?state=1"],
+            vec!["coyd", "acp-browser", "--help"],
+            vec!["coyd", "acp-browser"],
         ] {
-            let cmd = <super::Helper as Subcommand>::augment_subcommands(clap::Command::new("mixdogd"));
+            let cmd = <super::Helper as Subcommand>::augment_subcommands(clap::Command::new("coyd"));
             let matches = cmd.try_get_matches_from(argv).expect("acp-browser parses");
             let helper = <super::Helper as FromArgMatches>::from_arg_matches(&matches).expect("helper variant");
             assert_eq!(super::run(helper), std::process::ExitCode::SUCCESS);

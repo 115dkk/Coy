@@ -180,7 +180,7 @@ async fn anthropic_usage_refresh_uses_the_daemons_claude_client_identity() {
         "url": "https://platform.claude.com/v1/oauth/token",
         "body": {"access_token": "fixture-after-refresh", "expires_in": 3600}
     }]));
-    let env = Vars(HashMap::from([("MIXDOG_CLI_VERSION".to_owned(), "2.9.120".to_owned())]));
+    let env = Vars(HashMap::from([("COY_CLI_VERSION".to_owned(), "2.9.120".to_owned())]));
     let versions = ClientVersions::new(net.clone(), dir.path().to_path_buf(), io, Arc::new(env));
     let source = ProviderUsageSource::new(store, net.clone()).with_versions(versions);
     let refused = source.ensure_auth("anthropic-oauth", "default", None).await.unwrap().unwrap();

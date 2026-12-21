@@ -9,8 +9,8 @@ name: Pre-release
 #   pull request   a change to this workflow or to what it runs rehearses the build and the packing, and publishes nothing.
 #
 # What a pre-release carries for now, one archive per platform with SHA256SUMS:
-#   coy-core     the core's three programs (mixdogd, mixdog, mixdog-askpass) and the Office templates the core reads beside
-#                mixdogd. They keep their upstream names and data folder until the rename (ADR 0007), and they never update
+#   coy-core     the core's three programs (coyd, mixdog, mixdog-askpass) and the Office templates the core reads beside
+#                coyd. They keep their upstream names and data folder until the rename (ADR 0007), and they never update
 #                themselves: the core treats an install outside node_modules as a development install.
 #   coy-spikes   the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames) from native/desktop.
 # The desktop app joins as it exists. Nothing is signed yet.
@@ -173,19 +173,19 @@ jobs:
         working-directory: native/core
         run: >-
           cargo build --locked --release
-          -p mixdog-cli --bin mixdogd
+          -p mixdog-cli --bin coyd
           -p mixdog-entry --bin mixdog
           -p mixdog-askpass --bin mixdog-askpass
-      # mixdogd reports the stamped version; mixdog (the terminal program) has no --version and answers --help itself.
-      - name: Check that the programs start and mixdogd reports the version
+      # coyd reports the stamped version; mixdog (the terminal program) has no --version and answers --help itself.
+      - name: Check that the programs start and coyd reports the version
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           EXE: ${{ matrix.exe }}
         run: |
           set -euo pipefail
-          out=$("native/core/target/release/mixdogd${EXE}" --version)
-          echo "mixdogd: ${out}"
-          [[ "$out" == *"$VERSION"* ]] || { echo "::error::mixdogd --version does not name ${VERSION}"; exit 1; }
+          out=$("native/core/target/release/coyd${EXE}" --version)
+          echo "coyd: ${out}"
+          [[ "$out" == *"$VERSION"* ]] || { echo "::error::coyd --version does not name ${VERSION}"; exit 1; }
           "native/core/target/release/mixdog${EXE}" --help > /dev/null
       - name: Pack the runtime archive
         env:
@@ -370,9 +370,9 @@ jobs:
           {
             echo "Coy ${TAG}: a pre-release built from ${SHA}."
             echo
-            echo '- `coy-core-*` holds the core'"'"'s programs (`mixdogd`, `mixdog`, `mixdog-askpass`) and the Office templates the core reads beside `mixdogd`, one archive per platform. Check each archive against `SHA256SUMS`.'
+            echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `mixdog`, `mixdog-askpass`) and the Office templates the core reads beside `coyd`, one archive per platform. Check each archive against `SHA256SUMS`.'
             echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
-            echo '- The programs still carry their upstream names and data folder until the rename lands (docs/adr/0007). On a machine with Mixdog installed, set `MIXDOG_HOME` to a separate folder before you run them.'
+            echo '- The programs still carry their upstream names and data folder until the rename lands (docs/adr/0007). On a machine with Mixdog installed, set `COY_HOME` to a separate folder before you run them.'
             echo '- They never update themselves, and nothing is signed yet.'
             echo '- Each archive carries `LICENSE` and, under `licenses/`, the notice of every third-party crate linked into its programs.'
           } > ../notes.md

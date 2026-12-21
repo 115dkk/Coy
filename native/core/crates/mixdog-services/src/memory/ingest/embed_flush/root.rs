@@ -77,9 +77,9 @@ fn check(cancel: &CancellationToken) -> Result<(), FlushFailure> {
     if cancel.is_cancelled() { Err(FlushFailure::Cancelled) } else { Ok(()) }
 }
 
-/// `MIXDOG_EMBED_FLUSH_TIMEOUT_MS`: a finite positive number, else 30 s.
+/// `COY_EMBED_FLUSH_TIMEOUT_MS`: a finite positive number, else 30 s.
 fn flush_timeout() -> Duration {
-    std::env::var("MIXDOG_EMBED_FLUSH_TIMEOUT_MS")
+    std::env::var("COY_EMBED_FLUSH_TIMEOUT_MS")
         .ok()
         .map(|raw| mixdog_js::string_to_number(&raw))
         .filter(|ms| ms.is_finite() && *ms > 0.0)

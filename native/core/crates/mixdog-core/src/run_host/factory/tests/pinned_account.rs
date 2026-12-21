@@ -100,7 +100,7 @@ fn signed_in(store: &AccountStore, id: &str, account: &str, tag: &str) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[allow(clippy::disallowed_methods, reason = "the plugin data folder is made directly")]
 async fn a_turns_continuation_stays_with_the_account_whose_credential_sent_it_when_the_roster_moves() {
-    let process = super::super::super::process_tests::world(&[("MIXDOG_OAI_TRANSPORT", "http-sse")], json!({}), Vec::new()).await;
+    let process = super::super::super::process_tests::world(&[("COY_OAI_TRANSPORT", "http-sse")], json!({}), Vec::new()).await;
     std::fs::create_dir_all(&process.services.plugin_data).unwrap();
     let mut env = super::super::super::builder_env::builder_env(&process.services);
     let store = env.accounts.clone();

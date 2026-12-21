@@ -72,7 +72,7 @@ fn rows_wait_for_the_fiftieth_line_or_a_second_and_are_lost_unflushed() {
 #[test]
 fn the_live_file_moves_to_dot_one_only_above_ten_mebibytes() {
     let dir = tempfile::tempdir().unwrap();
-    let trace = trace_in(dir.path(), &[("MIXDOG_AGENT_TRACE_ROTATE_CHECK_MS", "1")]);
+    let trace = trace_in(dir.path(), &[("COY_AGENT_TRACE_ROTATE_CHECK_MS", "1")]);
     let live = file(dir.path());
     fs::create_dir_all(live.parent().unwrap()).unwrap();
     fs::write(&live, vec![b'x'; 10 * 1024 * 1024]).unwrap();
@@ -105,11 +105,11 @@ fn a_failed_write_warns_with_its_key_and_drops_the_chunk() {
     assert_eq!(fs::read_to_string(file(dir.path())).unwrap().lines().count(), 1, "only the later row exists");
 }
 
-/// Node keeps `.1 → .2 → .3` (`MIXDOG_AGENT_TRACE_ROTATE_KEEP` defaults to 3): the fourth rotation overwrites the oldest generation.
+/// Node keeps `.1 → .2 → .3` (`COY_AGENT_TRACE_ROTATE_KEEP` defaults to 3): the fourth rotation overwrites the oldest generation.
 #[test]
 fn successive_rotations_keep_three_generations_and_overwrite_the_oldest() {
     let dir = tempfile::tempdir().unwrap();
-    let trace = trace_in(dir.path(), &[("MIXDOG_AGENT_TRACE_ROTATE_CHECK_MS", "1")]);
+    let trace = trace_in(dir.path(), &[("COY_AGENT_TRACE_ROTATE_CHECK_MS", "1")]);
     let live = file(dir.path());
     fs::create_dir_all(live.parent().unwrap()).unwrap();
     let generation = |n: usize| dir.path().join("history").join(format!("tool-failures.jsonl.{n}"));
@@ -130,7 +130,7 @@ fn successive_rotations_keep_three_generations_and_overwrite_the_oldest() {
 #[test]
 fn a_failed_rotation_warns_under_the_traces_rotate_key() {
     let dir = tempfile::tempdir().unwrap();
-    let trace = trace_in(dir.path(), &[("MIXDOG_AGENT_TRACE_ROTATE_CHECK_MS", "1")]);
+    let trace = trace_in(dir.path(), &[("COY_AGENT_TRACE_ROTATE_CHECK_MS", "1")]);
     let live = file(dir.path());
     fs::create_dir_all(live.parent().unwrap()).unwrap();
     fs::write(&live, vec![b'x'; 10 * 1024 * 1024 + 1]).unwrap();

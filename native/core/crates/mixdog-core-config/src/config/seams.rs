@@ -28,7 +28,7 @@ use crate::tool_modules::builtin_feature_active;
 const LOCAL_PROVIDER_ID: &str = "mixdog-local";
 
 /// Git & GitHub in Extensions: `builtinFeatureActive(withGrandfatheredBuiltins(config), 'git')`.
-/// The environment override (`MIXDOG_FEATURE_GIT`) is read at use time.
+/// The environment override (`COY_FEATURE_GIT`) is read at use time.
 pub struct ConfigFeatureGate {
     config: Config,
     env: crate::tool_modules::FeatureEnv,

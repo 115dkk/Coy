@@ -219,7 +219,7 @@ impl ClientKind {
 }
 
 /// How long the core stays up with no client attached before it signals its own shutdown (`client-grace.mjs`): `clientGraceMs` (10 s,
-/// `session-transport.mjs:29`) after a local client, and for a remote client `MIXDOG_REMOTE_CLIENT_GRACE_MS` (30 minutes by default,
+/// `session-transport.mjs:29`) after a local client, and for a remote client `COY_REMOTE_CLIENT_GRACE_MS` (30 minutes by default,
 /// `client-grace.mjs:14`, `:25-30`), read each time the grace is armed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClientGrace {
@@ -248,7 +248,7 @@ impl ClientGrace {
             return self.local;
         }
         self.remote.unwrap_or_else(|| {
-            std::env::var("MIXDOG_REMOTE_CLIENT_GRACE_MS")
+            std::env::var("COY_REMOTE_CLIENT_GRACE_MS")
                 .ok()
                 .filter(|text| !text.is_empty())
                 .and_then(|text| text.parse::<f64>().ok())

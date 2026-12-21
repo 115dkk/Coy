@@ -4745,7 +4745,7 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local],
     },
-    /// Open a server window for `MIXDOG_SSH_TARGET` that is not remembered; the desktop host's own call. Caller: H.
+    /// Open a server window for `COY_SSH_TARGET` that is not remembered; the desktop host's own call. Caller: H.
     ConnectionsSshOpenEphemeral => "connections/ssh/openEphemeral" {
         params: SshOpenEphemeralParams,
         result: SshConnectResult,

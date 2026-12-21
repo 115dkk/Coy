@@ -172,7 +172,7 @@ test('a package without a runtime manifest (a source checkout) says so and exits
     rmSync(join(dir, 'pkg', 'bin', 'runtime-manifest.json'));
     const run = spawnSync(process.execPath, [join(dir, 'pkg', 'bin', 'mixdog.mjs'), '--help'], {
       encoding: 'utf8',
-      env: { ...process.env, MIXDOG_DATA_DIR: join(dir, 'data') },
+      env: { ...process.env, COY_DATA_DIR: join(dir, 'data') },
     });
     assert.equal(run.status, 1);
     assert.match(run.stderr, /has no bin\/runtime-manifest\.json: it is not a released mixdog package/);
@@ -206,7 +206,7 @@ test('the launcher, and the command an install made by 1.4.5 links to, start the
   const dir = scratch();
   try {
     const { packageRoot, data, folder } = installWithRuntime(dir, candidate);
-    const env = { ...process.env, MIXDOG_DATA_DIR: data };
+    const env = { ...process.env, COY_DATA_DIR: data };
     const run = spawnSync(process.execPath, [join(packageRoot, 'bin', 'mixdog.mjs'), '-p', 'process.exit(7)'], { encoding: 'utf8', env });
     assert.equal(run.status, 7, run.stderr);
     assert.deepEqual(JSON.parse(readFileSync(join(folder, 'js-runtime.json'), 'utf8')), {
@@ -216,7 +216,7 @@ test('the launcher, and the command an install made by 1.4.5 links to, start the
     // 1.4.5's npm linked `mixdog` to src/cli.mjs, and its updater starts that file again after a swap.
     const legacy = spawnSync(process.execPath, [join(packageRoot, LEGACY_ENTRY), '-p', 'process.exit(9)'], {
       encoding: 'utf8',
-      env: { ...env, MIXDOG_SWAP_REEXEC: '1' },
+      env: { ...env, COY_SWAP_REEXEC: '1' },
     });
     assert.equal(legacy.status, 9, legacy.stderr);
   } finally {
@@ -231,11 +231,11 @@ test('at first use the launcher fetches the runtime the install\'s scripts did n
   try {
     const built = join(dir, 'built');
     mkdirSync(built);
-    for (const name of ['mixdog', 'mixdogd', 'mixdog-askpass']) writeFileSync(join(built, programFile(name, candidate.platform)), name);
+    for (const name of ['mixdog', 'coyd', 'mixdog-askpass']) writeFileSync(join(built, programFile(name, candidate.platform)), name);
     const archive = await writeRuntimeArchive({ key: candidate.key, from: [built], out: join(dir, 'assets') });
     const manifest = runtimeManifest({ archives: [archive], version: '1.0.0', buildId: 'b', repository: 'o/r', tag: 'v1.0.0' });
     const packageRoot = writePackage(join(dir, 'node_modules', 'mixdog'), { version: '1.0.0', manifest });
-    const env = { MIXDOG_DATA_DIR: join(dir, 'data') };
+    const env = { COY_DATA_DIR: join(dir, 'data') };
     const replan = () => launchPlan({ packageRoot, swapped: false, argv: ['--plain'], env });
     const plan = replan();
     assert.equal(plan.provision.key, candidate.key);
@@ -271,7 +271,7 @@ test('at first use the launcher fetches the runtime the install\'s scripts did n
       },
     });
     assert.deepEqual(asked, [`https://github.com/o/r/releases/download/v1.0.0/mixdog-runtime-${candidate.key}.tar.gz`]);
-    assert.equal(fetched.program, join(runtimeFolder(runtimeCacheRoot(env.MIXDOG_DATA_DIR), candidate.key, manifest.targets[candidate.key]), programFile('mixdog', candidate.platform)));
+    assert.equal(fetched.program, join(runtimeFolder(runtimeCacheRoot(env.COY_DATA_DIR), candidate.key, manifest.targets[candidate.key]), programFile('mixdog', candidate.platform)));
     assert.deepEqual(fetched.args, ['--plain']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -306,11 +306,11 @@ test('a failed re-run falls back to the program in place, fetching its runtime f
   try {
     const built = join(dir, 'built');
     mkdirSync(built);
-    for (const name of ['mixdog', 'mixdogd', 'mixdog-askpass']) writeFileSync(join(built, programFile(name, candidate.platform)), name);
+    for (const name of ['mixdog', 'coyd', 'mixdog-askpass']) writeFileSync(join(built, programFile(name, candidate.platform)), name);
     const archive = await writeRuntimeArchive({ key: candidate.key, from: [built], out: join(dir, 'assets') });
     const manifest = runtimeManifest({ archives: [archive], version: '1.0.0', buildId: 'b', repository: 'o/r', tag: 'v1.0.0' });
     const packageRoot = writePackage(join(dir, 'node_modules', 'mixdog'), { version: '1.0.0', manifest });
-    const env = { MIXDOG_DATA_DIR: join(dir, 'data') };
+    const env = { COY_DATA_DIR: join(dir, 'data') };
     const replan = () => launchPlan({ packageRoot, swapped: false, argv: ['--plain'], env });
     const said = { text: '', write: (text) => (said.text += text) };
     const options = { packageRoot, env, stderr: said, fetchArchive: async ({ file }) => copyFileSync(archive.file, file) };
@@ -323,7 +323,7 @@ test('a failed re-run falls back to the program in place, fetching its runtime f
     const starting = fresh.next('start');
     fresh.started[0].child.emit('error', new Error('spawn ENOENT'));
     await starting;
-    assert.equal(fresh.started[1].program, join(runtimeFolder(runtimeCacheRoot(env.MIXDOG_DATA_DIR), candidate.key, manifest.targets[candidate.key]), programFile('mixdog', candidate.platform)));
+    assert.equal(fresh.started[1].program, join(runtimeFolder(runtimeCacheRoot(env.COY_DATA_DIR), candidate.key, manifest.targets[candidate.key]), programFile('mixdog', candidate.platform)));
     assert.deepEqual(fresh.started[1].args, ['--plain']);
 
     // A fetch after which the cache still lacks it.

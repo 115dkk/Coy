@@ -305,7 +305,7 @@ pub struct JsRuntime {
 }
 
 /// The extension host of this install: the core executable run as `ext-worker`. The core's, and the migration's office
-/// extractor (`boot`, `mixdogd migrate`) start the same workers.
+/// extractor (`boot`, `coyd migrate`) start the same workers.
 pub fn ext_host_config(js: &JsRuntime, data_dir: &Path, tokens: &LaneTokens) -> ExtHostConfig {
     let (program, args) = (js.core_program.clone(), vec!["ext-worker".into()]);
     #[cfg(test)]
@@ -412,7 +412,7 @@ mod tests {
     /// The release procedure runs the final barriers in registration order, then (after the
     /// extension host has closed) the stop steps; neither runs twice.
     #[test]
-    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
     fn release_runs_the_barriers_then_the_stop_steps_once() {
         crate::compose_test_support::in_child(
             module_path!(),
@@ -446,7 +446,7 @@ mod tests {
     /// Closing is requested when the release begins, before any budgeted step: whether a later step runs over its budget (and so skips
     /// the stop steps, with the late session-directory step) cannot matter to the warm-ups waiting on the close.
     #[test]
-    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
     #[allow(
         clippy::disallowed_methods,
         reason = "Test-only exit recorder waits on a blocking fixture signal while the independent lifecycle release completes"
@@ -549,7 +549,7 @@ mod tests {
     /// A core composed for `mixdog exec` binds its in-process lifecycle before its first request: the request is counted and the daemon log
     /// has no "admitted before the lifecycle was bound" line (Node's exec writes nothing of the kind). Unbound, the line is written.
     #[test]
-    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
     #[allow(clippy::disallowed_methods, reason = "reads the log file the test just had written")]
     fn an_exec_core_counts_its_requests_and_logs_no_unbound_lifecycle() {
         crate::compose_test_support::in_child(
@@ -576,7 +576,7 @@ mod tests {
 
     /// The stop procedure writes the log out before the run token ends: a line a step logs is on disk when it returns.
     #[test]
-    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
     #[allow(clippy::disallowed_methods, reason = "reads the log file the test just had written")]
     fn the_stop_steps_flush_the_daemon_log_and_then_end_the_run_token() {
         crate::compose_test_support::in_child(
@@ -1587,7 +1587,7 @@ impl ComposedCore {
         self.real.restore_remote_intent();
     }
 
-    /// After the stop: closes the core's SQLite files, for a process that removes the data directory and lives on (`mixdogd exec`).
+    /// After the stop: closes the core's SQLite files, for a process that removes the data directory and lives on (`coyd exec`).
     /// The daemon never calls it; its process exit closes them.
     pub fn close_data_files(&self) {
         self.real.close_data_files();

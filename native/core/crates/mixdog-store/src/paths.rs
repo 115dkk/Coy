@@ -28,20 +28,20 @@ mod tests {
         Some(Paths { plugin_root: plugin_root.into(), data_dir: data_dir.into() })
     }
 
-    /// `mixdogRoot()` = `MIXDOG_ROOT || packagedRoot()`; `resolvePluginData()` =
-    /// `MIXDOG_DATA_DIR || join(MIXDOG_HOME || join(homedir(), '.mixdog'), 'data')`.
+    /// `mixdogRoot()` = `COY_ROOT || packagedRoot()`; `resolvePluginData()` =
+    /// `COY_DATA_DIR || join(COY_HOME || join(homedir(), '.coy'), 'data')`.
     #[test]
     fn the_roots_resolve_as_nodes_plugin_paths() {
         let home = Path::new("/home/u");
-        let default_data = home.join(".mixdog").join("data");
+        let default_data = home.join(".coy").join("data");
         assert_eq!(resolve(&[], Some("/home/u")), Some(Paths { plugin_root: Path::new("/pkg").join("src"), data_dir: default_data.clone() }));
-        assert_eq!(resolve(&[("MIXDOG_ROOT", "/r"), ("MIXDOG_DATA_DIR", "/d")], None), paths("/r", "/d"));
+        assert_eq!(resolve(&[("COY_ROOT", "/r"), ("COY_DATA_DIR", "/d")], None), paths("/r", "/d"));
         assert_eq!(
-            resolve(&[("MIXDOG_HOME", "/h")], Some("/home/u")),
+            resolve(&[("COY_HOME", "/h")], Some("/home/u")),
             Some(Paths { plugin_root: Path::new("/pkg").join("src"), data_dir: Path::new("/h").join("data") })
         );
-        assert_eq!(resolve(&[("MIXDOG_DATA_DIR", "/d"), ("MIXDOG_HOME", "/h")], None).unwrap().data_dir, Path::new("/d"));
-        let empty = resolve(&[("MIXDOG_ROOT", ""), ("MIXDOG_DATA_DIR", ""), ("MIXDOG_HOME", "")], Some("/home/u")).unwrap();
+        assert_eq!(resolve(&[("COY_DATA_DIR", "/d"), ("COY_HOME", "/h")], None).unwrap().data_dir, Path::new("/d"));
+        let empty = resolve(&[("COY_ROOT", ""), ("COY_DATA_DIR", ""), ("COY_HOME", "")], Some("/home/u")).unwrap();
         assert_eq!((empty.plugin_root, empty.data_dir), (Path::new("/pkg").join("src"), default_data), "empty counts as unset");
         assert_eq!(resolve(&[], None), None, "no home to fall back to");
     }
@@ -55,17 +55,17 @@ impl Paths {
     pub fn resolve(package_root: &Path, env: &dyn Fn(&str) -> Option<OsString>, home: Option<PathBuf>) -> Option<Paths> {
         let set = |name: &str| env(name).filter(|v| !v.is_empty()).map(PathBuf::from);
         let plugin_root = Self::plugin_root_of(package_root, env);
-        let data_dir = match set("MIXDOG_DATA_DIR") {
+        let data_dir = match set("COY_DATA_DIR") {
             Some(dir) => dir,
-            None => set("MIXDOG_HOME").or_else(|| home.map(|h| h.join(".mixdog")))?.join("data"),
+            None => set("COY_HOME").or_else(|| home.map(|h| h.join(".coy")))?.join("data"),
         };
         Some(Paths { plugin_root, data_dir })
     }
 
-    /// `mixdogRoot()` = `MIXDOG_ROOT || packagedRoot()`: the root of the shipped files, which a packaged desktop points at the
+    /// `mixdogRoot()` = `COY_ROOT || packagedRoot()`: the root of the shipped files, which a packaged desktop points at the
     /// unpacked tree (`resources/runtime.asar.unpacked/node_modules/mixdog/src`).
     pub fn plugin_root_of(package_root: &Path, env: &dyn Fn(&str) -> Option<OsString>) -> PathBuf {
-        env("MIXDOG_ROOT").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| package_root.join("src"))
+        env("COY_ROOT").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| package_root.join("src"))
     }
 
     /// [`Paths::resolve`] over the process environment and `std::env::home_dir`, which reads what

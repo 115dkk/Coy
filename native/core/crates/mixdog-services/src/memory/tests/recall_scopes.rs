@@ -63,7 +63,7 @@ async fn ask(recall: &Recall, args: Value) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn a_root_prints_its_time_element_and_summary_and_a_raw_row_its_role_content_and_state() {
     let pg = TestPg::start().await;
     let (db, recall) = recall_over(&pg).await;
@@ -75,7 +75,7 @@ async fn a_root_prints_its_time_element_and_summary_and_a_raw_row_its_role_conte
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn a_scope_shows_the_common_memory_with_its_own_project_and_all_shows_every_project() {
     let pg = TestPg::start().await;
     let (db, recall) = recall_over(&pg).await;
@@ -90,7 +90,7 @@ async fn a_scope_shows_the_common_memory_with_its_own_project_and_all_shows_ever
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn sorted_by_date_the_newest_comes_first() {
     let pg = TestPg::start().await;
     let (db, recall) = recall_over(&pg).await;
@@ -103,7 +103,7 @@ async fn sorted_by_date_the_newest_comes_first() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn oversize_row_truncates_in_query_and_returns_whole_in_id_lookup() {
     let pg = TestPg::start().await;
     let (db, recall) = recall_over(&pg).await;
@@ -119,7 +119,7 @@ async fn oversize_row_truncates_in_query_and_returns_whole_in_id_lookup() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn period_last_cursor_starts_page_two_at_first_unshown_session_when_budgeted() {
     let pg = TestPg::start().await;
     let (db, recall) = recall_over(&pg).await;
@@ -156,7 +156,7 @@ async fn period_last_cursor_starts_page_two_at_first_unshown_session_when_budget
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn exact_lane_reranks_candidates_without_full_table_scan() {
     let pg = TestPg::start().await;
     let (db, recall) = recall_over(&pg).await;

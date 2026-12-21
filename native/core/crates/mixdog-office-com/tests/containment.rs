@@ -54,7 +54,7 @@ fn forget(data: &Path) {
 fn the_record_of_this_process_is_named_for_its_pid_and_start_time() {
     let platform = FakePlatform::new();
     let pid = std::process::id();
-    platform.add_process(i32::try_from(pid).expect("a pid"), "mixdogd", 1234);
+    platform.add_process(i32::try_from(pid).expect("a pid"), "coyd", 1234);
     let record = Ledger::for_this_process(Path::new("data"), &platform);
     assert_eq!(record.path().file_name().and_then(|name| name.to_str()), Some(ledger::file_name(pid, 1234).as_str()));
 }
@@ -141,7 +141,7 @@ fn the_chart_excel_of_a_dead_presentation_host_is_ended_with_its_application() {
 fn a_live_host_is_never_swept() {
     let data = scratch();
     let platform = FakePlatform::new();
-    platform.add_process(i32::try_from(HOST_PID).expect("pid"), "mixdogd", HOST_TICKS);
+    platform.add_process(i32::try_from(HOST_PID).expect("pid"), "coyd", HOST_TICKS);
     platform.add_process(77, "WINWORD", 500);
     record_of(&data, HOST_PID, HOST_TICKS, &entry("docx", 77, 500));
     let report = sweep(&Unlaned, &platform, &data);
@@ -228,7 +228,7 @@ fn the_ledger_of_a_live_host_is_not_a_target_of_its_own_sweep() {
     let data = scratch();
     let platform = FakePlatform::new();
     let pid = std::process::id();
-    platform.add_process(i32::try_from(pid).expect("pid"), "mixdogd", 42);
+    platform.add_process(i32::try_from(pid).expect("pid"), "coyd", 42);
     platform.add_process(77, "WINWORD", 500);
     Ledger::for_this_process(&data, &platform).record(&Unlaned, &entry("docx", 77, 500)).expect("record");
     assert_eq!(platform.process_start_ticks(i32::try_from(pid).expect("pid")), 42);

@@ -1,7 +1,7 @@
-//! The interactive and the `exec` scenarios need `mixdogd` (`MIXDOGD_BIN`, or the one beside the test's target folder) built with
+//! The interactive and the `exec` scenarios need `coyd` (`COY_DAEMON_BIN`, or the one beside the test's target folder) built with
 //! mixdog-ai's `test-support` feature, so its provider requests reach the stand-in (`REPLAY_PROVIDER_PIN`); they run with
-//! `-- --ignored`. A `mixdogd` without it sends them to the sandbox's proxy fence, which closes them on this machine, and the
-//! scenario fails saying so. An `exec` runs on the `mixdogd` beside the program, so those scenarios lay the program out beside it.
+//! `-- --ignored`. A `coyd` without it sends them to the sandbox's proxy fence, which closes them on this machine, and the
+//! scenario fails saying so. An `exec` runs on the `coyd` beside the program, so those scenarios lay the program out beside it.
 #![allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "the test runs the binary as a process and lays out folders")]
 
 #[path = "support/procs.rs"]
@@ -73,7 +73,7 @@ impl Steps<'_> {
     }
 }
 
-/// The `mixdogd` the interactive scenarios start (`MIXDOGD_BIN`, else the one beside `mixdog`), laid out as an install: a core
+/// The `coyd` the interactive scenarios start (`COY_DAEMON_BIN`, else the one beside `mixdog`), laid out as an install: a core
 /// resolves its JS runtime from the `js-runtime.json` beside its own binary at boot and ends without one (exit code 2, "the install
 /// has no JS runtime manifest"), which the `--plain` screen of the release gate's `core-entry` job showed of the bare binary.
 ///
@@ -89,8 +89,8 @@ const INTERPRETER_RECORD: &str = "interpreter-runs.log";
 
 impl DaemonInstall {
     fn new() -> Self {
-        let name = if cfg!(windows) { "mixdogd.exe" } else { "mixdogd" };
-        let built = std::env::var_os("MIXDOGD_BIN")
+        let name = if cfg!(windows) { "coyd.exe" } else { "coyd" };
+        let built = std::env::var_os("COY_DAEMON_BIN")
             .filter(|bin| !bin.is_empty())
             .map_or_else(|| std::path::PathBuf::from(OsString::from(mixdog_testkit::bin_exe!("mixdog"))).with_file_name(name), std::path::PathBuf::from);
         let dir = mixdog_testkit::target_tmpdir!().join(format!("node-free-daemon-{}", uuid::Uuid::new_v4()));
@@ -117,7 +117,7 @@ impl DaemonInstall {
         std::fs::read_to_string(&self.record).unwrap_or_default()
     }
 
-    /// The terminal program laid out beside this `mixdogd`, as an install has them: its `exec` runs on this one.
+    /// The terminal program laid out beside this `coyd`, as an install has them: its `exec` runs on this one.
     fn terminal(&self) -> std::path::PathBuf {
         let built = mixdog_testkit::bin_exe!("mixdog");
         let exe = self.exe.with_file_name(if cfg!(windows) { "mixdog.exe" } else { "mixdog" });
@@ -129,7 +129,7 @@ impl DaemonInstall {
 /// The connections of the run that went past the stand-in to the sandbox's fence, what they asked for, and what that means.
 fn fenced(sandbox: &Sandbox) -> String {
     format!(
-        "connections fenced: {} {:?} (requests of the run that did not take the stand-in's pin; a mixdogd without mixdog-ai/test-support ignores it)",
+        "connections fenced: {} {:?} (requests of the run that did not take the stand-in's pin; a coyd without mixdog-ai/test-support ignores it)",
         sandbox.fenced(),
         sandbox.fenced_requests()
     )
@@ -162,15 +162,15 @@ fn left_by_the_core(root: &std::path::Path) -> String {
 /// Starts `mixdog args` in a pseudo-terminal, its core the one of `daemon`.
 fn interactive(sandbox: &Sandbox, stand_in: &StandIn, daemon: &DaemonInstall, args: &[&str]) -> pty::Pty {
     let mut env = sandbox.env();
-    env.retain(|(name, _)| name != "MIXDOGD_BIN");
-    env.push(("MIXDOGD_BIN".into(), daemon.exe.clone().into_os_string()));
+    env.retain(|(name, _)| name != "COY_DAEMON_BIN");
+    env.push(("COY_DAEMON_BIN".into(), daemon.exe.clone().into_os_string()));
     env.extend(stand_in.pin().into_iter().map(|(name, value)| (OsString::from(name), OsString::from(value))));
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
     pty::Pty::spawn(&OsString::from(mixdog_testkit::bin_exe!("mixdog")), &args, &sandbox.work(), &env)
 }
 
 #[test]
-#[ignore = "needs mixdogd built with the test-support feature of mixdog-ai (MIXDOGD_BIN)"]
+#[ignore = "needs coyd built with the test-support feature of mixdog-ai (COY_DAEMON_BIN)"]
 fn the_terminal_interface_boots_answers_and_exits_without_node() {
     let sandbox = Sandbox::new();
     let stand_in = StandIn::start(sandbox.root(), &[ANSWER]);
@@ -201,7 +201,7 @@ fn the_terminal_interface_boots_answers_and_exits_without_node() {
 }
 
 #[test]
-#[ignore = "needs mixdogd built with the test-support feature of mixdog-ai (MIXDOGD_BIN)"]
+#[ignore = "needs coyd built with the test-support feature of mixdog-ai (COY_DAEMON_BIN)"]
 fn plain_answers_one_turn_without_node() {
     let sandbox = Sandbox::new();
     let stand_in = StandIn::start(sandbox.root(), &[ANSWER]);
@@ -258,7 +258,7 @@ fn help_succeeds_without_node() {
     assert!(started.is_empty(), "started {started:?}");
 }
 #[test]
-#[ignore = "needs mixdogd built with the test-support feature of mixdog-ai (MIXDOGD_BIN)"]
+#[ignore = "needs coyd built with the test-support feature of mixdog-ai (COY_DAEMON_BIN)"]
 fn exec_succeeds_without_node_and_starts_neither_node_nor_electron() {
     let sandbox = Sandbox::new();
     let stand_in = StandIn::start(sandbox.root(), &[ANSWER]);
@@ -272,7 +272,7 @@ fn exec_succeeds_without_node_and_starts_neither_node_nor_electron() {
 }
 
 #[test]
-#[ignore = "needs mixdogd built with the test-support feature of mixdog-ai (MIXDOGD_BIN)"]
+#[ignore = "needs coyd built with the test-support feature of mixdog-ai (COY_DAEMON_BIN)"]
 fn exec_json_streams_one_json_event_per_line_from_the_thread_start_to_the_successful_result() {
     let sandbox = Sandbox::new();
     let stand_in = StandIn::start(sandbox.root(), &[ANSWER]);
@@ -297,7 +297,7 @@ fn exec_json_streams_one_json_event_per_line_from_the_thread_start_to_the_succes
 }
 
 #[test]
-#[ignore = "needs mixdogd built with the test-support feature of mixdog-ai (MIXDOGD_BIN)"]
+#[ignore = "needs coyd built with the test-support feature of mixdog-ai (COY_DAEMON_BIN)"]
 fn exec_ends_with_the_providers_refusal_on_stderr_and_exit_code_1() {
     let sandbox = Sandbox::new();
     let body = r#"{"type":"error","error":{"type":"invalid_request_error","message":"the request was refused"}}"#;
@@ -310,7 +310,7 @@ fn exec_ends_with_the_providers_refusal_on_stderr_and_exit_code_1() {
 }
 
 #[test]
-#[ignore = "needs mixdogd built with the test-support feature of mixdog-ai (MIXDOGD_BIN)"]
+#[ignore = "needs coyd built with the test-support feature of mixdog-ai (COY_DAEMON_BIN)"]
 fn exec_ends_with_the_streams_error_on_stderr_and_exit_code_1_when_the_turn_breaks_midway() {
     let sandbox = Sandbox::new();
     let stand_in = StandIn::start_with(sandbox.root(), stand_in::Reply::BreakStream("the turn broke".to_owned()));

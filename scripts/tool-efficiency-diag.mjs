@@ -19,7 +19,7 @@ function sinceArg() {
   return Number.isFinite(p) ? p : Date.now() - 86_400_000;
 }
 
-const dataDir = process.env.MIXDOG_DATA_DIR || resolve(homedir(), '.mixdog', 'data');
+const dataDir = process.env.COY_DATA_DIR || resolve(homedir(), '.coy', 'data');
 const files = [resolve(dataDir, 'history', 'agent-trace.jsonl.1'), resolve(dataDir, 'history', 'agent-trace.jsonl')];
 const since = sinceArg();
 const rows = [];

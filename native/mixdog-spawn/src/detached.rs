@@ -3,7 +3,7 @@
 //! (`runtime/shared/open-url.mjs`, `spawn-flags.mjs` `detachedSpawnOpts`). It is not placed in a
 //! job, is not tracked by the manager and is not killed with the core: on Windows it leaves the
 //! job its starter runs in when that job lets it, as the job the `mixdog` program ends the
-//! `mixdogd` it handed its run to with does. Its exit is collected by a thread that does nothing
+//! `coyd` it handed its run to with does. Its exit is collected by a thread that does nothing
 //! else (libuv does the same for Node), so no zombie waits.
 
 use std::process::Command;
@@ -90,8 +90,8 @@ mod tests {
         std::fs::write(file, pid.to_string()).unwrap();
     }
 
-    /// What `mixdogd` starts detached (the browser `cmd start` opens) outlives the `mixdog` that
-    /// handed it its run: the job that ends `mixdogd` with `mixdog` (mixdog-entry `handoff.rs`:
+    /// What `coyd` starts detached (the browser `cmd start` opens) outlives the `mixdog` that
+    /// handed it its run: the job that ends `coyd` with `mixdog` (mixdog-entry `handoff.rs`:
     /// kill on close, breakaway allowed) does not hold it.
     #[cfg(windows)]
     #[test]

@@ -27,7 +27,7 @@ impl UserScriptRuntime {
     }
 
     /// Runs `script` with `args` and returns the exit code. `carried` is whether the arguments came in
-    /// `MIXDOG_SKILL_ARGV`; the entry is then handed them the same way.
+    /// `COY_SKILL_ARGV`; the entry is then handed them the same way.
     pub(crate) fn run(&self, script: &Path, args: &[String], carried: bool) -> i32 {
         match self {
             Self::Unavailable { reason } => {

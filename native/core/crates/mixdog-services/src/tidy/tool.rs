@@ -703,14 +703,14 @@ mod tests {
     /// A project config the tool cannot honour fails the call with the parse error.
     #[tokio::test]
     async fn a_malformed_project_config_fails_the_call() {
-        let Some(cwd) = git_project(&[("a.py", "x = 1\n"), (".mixdog/tidy.json", "{\"engines\":")]) else { return eprintln!("skipped: git is missing") };
+        let Some(cwd) = git_project(&[("a.py", "x = 1\n"), (".coy/tidy.json", "{\"engines\":")]) else { return eprintln!("skipped: git is missing") };
         let data = tempfile::tempdir().unwrap();
         let t = tool(data.path());
         for action in ["scan", "check"] {
             let report = body(&t.execute(&json!({"action": action, "paths": ["a.py"], "structural": false}), cwd.path(), None, None).await);
-            assert!(report["error"].as_str().unwrap_or("").starts_with(".mixdog/tidy.json: not valid JSON"), "{report}");
+            assert!(report["error"].as_str().unwrap_or("").starts_with(".coy/tidy.json: not valid JSON"), "{report}");
         }
-        std::fs::write(cwd.path().join(".mixdog/tidy.json"), r#"{"engines":{"ruff":{"command":""}}}"#).unwrap();
+        std::fs::write(cwd.path().join(".coy/tidy.json"), r#"{"engines":{"ruff":{"command":""}}}"#).unwrap();
         let empty = body(&t.execute(&json!({"action": "check", "paths": ["a.py"], "structural": false}), cwd.path(), None, None).await);
         assert!(empty["error"].as_str().unwrap_or("").contains("engines.ruff.command must be a non-empty string"), "{empty}");
     }
@@ -719,7 +719,7 @@ mod tests {
     #[tokio::test]
     async fn engines_that_would_not_run_are_not_offered_for_download() {
         let prettier = if cfg!(windows) { "node_modules/.bin/prettier.cmd" } else { "node_modules/.bin/prettier" };
-        let files = [("a.sh", "echo a\n"), ("a.ts", "let a = 1;\n"), (prettier, "x"), (".mixdog/tidy.json", r#"{"policy":{"downloads":"ask"}}"#)];
+        let files = [("a.sh", "echo a\n"), ("a.ts", "let a = 1;\n"), (prettier, "x"), (".coy/tidy.json", r#"{"policy":{"downloads":"ask"}}"#)];
         let Some(cwd) = git_project(&files) else { return eprintln!("skipped: git is missing") };
         let data = tempfile::tempdir().unwrap();
         let args = json!({"action": "check", "paths": ["a.sh", "a.ts"], "engines": ["dprint", "stylua", "biome", "prettier"], "structural": false});
@@ -870,9 +870,9 @@ sys.exit(0 if kept else 1)
         }
         std::process::Command::new("git").args(["init", "-q"]).current_dir(cwd.path()).output().unwrap();
         let engine = |name: &str| json!({"command": python.to_string_lossy(), "args": [scripts.path().join(name).to_string_lossy()]});
-        std::fs::create_dir_all(cwd.path().join(".mixdog")).unwrap();
+        std::fs::create_dir_all(cwd.path().join(".coy")).unwrap();
         std::fs::write(
-            cwd.path().join(".mixdog/tidy.json"),
+            cwd.path().join(".coy/tidy.json"),
             json!({"policy": {"downloads": "never"}, "engines": {"shfmt": engine("shfmt.py"), "biome": engine("biome.py")}}).to_string(),
         )
         .unwrap();
@@ -954,9 +954,9 @@ sys.exit(0 if kept else 1)
     async fn engines_after_an_apply_stop_are_reported_not_run() {
         let probe = tool(Path::new("."));
         let Some(f) = fixture(&probe, &[("a.sh", "echo a\n"), ("b.ts", "let b = 1;\n")]).await else { return eprintln!("skipped: python or git is missing") };
-        let mut config: Value = serde_json::from_str(&std::fs::read_to_string(f.cwd.path().join(".mixdog/tidy.json")).unwrap()).unwrap();
+        let mut config: Value = serde_json::from_str(&std::fs::read_to_string(f.cwd.path().join(".coy/tidy.json")).unwrap()).unwrap();
         config["engines"]["shfmt"] = json!({"command": f._scripts.path().join("no-such-shfmt.exe").to_string_lossy()});
-        std::fs::write(f.cwd.path().join(".mixdog/tidy.json"), config.to_string()).unwrap();
+        std::fs::write(f.cwd.path().join(".coy/tidy.json"), config.to_string()).unwrap();
         let report = body(
             &graph_tool(&f)
                 .execute(
@@ -982,9 +982,9 @@ sys.exit(0 if kept else 1)
         };
         let script = format!("{FAKE_SHFMT}\nopen('cwd.log', 'w').write('ran')\n");
         std::fs::write(f._scripts.path().join("shfmt.py"), script).unwrap();
-        let mut config: Value = serde_json::from_str(&std::fs::read_to_string(f.cwd.path().join(".mixdog/tidy.json")).unwrap()).unwrap();
+        let mut config: Value = serde_json::from_str(&std::fs::read_to_string(f.cwd.path().join(".coy/tidy.json")).unwrap()).unwrap();
         config["engines"]["shfmt"]["cwd"] = json!("sub");
-        std::fs::write(f.cwd.path().join(".mixdog/tidy.json"), config.to_string()).unwrap();
+        std::fs::write(f.cwd.path().join(".coy/tidy.json"), config.to_string()).unwrap();
         let report = body(
             &graph_tool(&f).execute(&json!({"action": "check", "structural": false, "paths": ["a.sh"], "engines": ["shfmt"]}), f.cwd.path(), None, None).await,
         );
@@ -1045,9 +1045,9 @@ sys.exit(0 if kept else 1)
     async fn an_engine_that_could_not_run_is_not_in_the_header() {
         let probe = tool(Path::new("."));
         let Some(f) = fixture(&probe, &[("a.sh", "echo a\n")]).await else { return eprintln!("skipped: python or git is missing") };
-        let mut config: Value = serde_json::from_str(&std::fs::read_to_string(f.cwd.path().join(".mixdog/tidy.json")).unwrap()).unwrap();
+        let mut config: Value = serde_json::from_str(&std::fs::read_to_string(f.cwd.path().join(".coy/tidy.json")).unwrap()).unwrap();
         config["engines"]["shfmt"] = json!({"command": f._scripts.path().join("no-such-shfmt.exe").to_string_lossy()});
-        std::fs::write(f.cwd.path().join(".mixdog/tidy.json"), config.to_string()).unwrap();
+        std::fs::write(f.cwd.path().join(".coy/tidy.json"), config.to_string()).unwrap();
         let report = body(
             &graph_tool(&f).execute(&json!({"action": "check", "structural": false, "paths": ["a.sh"], "engines": ["shfmt"]}), f.cwd.path(), None, None).await,
         );
@@ -1123,7 +1123,7 @@ sys.exit(0 if kept else 1)
     /// because its real path leaves the project needs no engine.
     #[tokio::test]
     async fn an_escaping_file_does_not_bring_its_engine_in() {
-        let Some(cwd) = git_project(&[(".mixdog/tidy.json", r#"{"policy":{"downloads":"ask"}}"#)]) else { return eprintln!("skipped: git is missing") };
+        let Some(cwd) = git_project(&[(".coy/tidy.json", r#"{"policy":{"downloads":"ask"}}"#)]) else { return eprintln!("skipped: git is missing") };
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("a.lua"), "x = 1\n").unwrap();
         #[cfg(windows)]
@@ -1182,16 +1182,16 @@ sys.exit(0 if kept else 1)
         assert_eq!(std::fs::read_to_string(f.cwd.path().join("shfmt-checks.log")).unwrap().lines().collect::<Vec<_>>(), ["check"]);
     }
 
-    /// `.mixdog/tidy.json` keeps paths from the structural rules; how many is a count, not a list.
+    /// `.coy/tidy.json` keeps paths from the structural rules; how many is a count, not a list.
     #[tokio::test]
     async fn a_project_config_keeps_paths_from_the_structural_rules() {
         let probe = tool(Path::new("."));
         let Some(f) = fixture(&probe, &[("a.sh", "# gone\n"), ("vendor/b.sh", "# gone\n")]).await else {
             return eprintln!("skipped: python or git is missing");
         };
-        let mut config: Value = serde_json::from_str(&std::fs::read_to_string(f.cwd.path().join(".mixdog/tidy.json")).unwrap()).unwrap();
+        let mut config: Value = serde_json::from_str(&std::fs::read_to_string(f.cwd.path().join(".coy/tidy.json")).unwrap()).unwrap();
         config["structural"] = json!({"exclude": ["vendor"]});
-        std::fs::write(f.cwd.path().join(".mixdog/tidy.json"), config.to_string()).unwrap();
+        std::fs::write(f.cwd.path().join(".coy/tidy.json"), config.to_string()).unwrap();
         let report = body(&graph_tool(&f).execute(&json!({"action": "check", "paths": ["."], "engines": ["shfmt"]}), f.cwd.path(), None, None).await);
         let matches = report["structural"]["matches"].as_array().unwrap();
         assert!(matches.len() == 1 && matches[0]["loc"].as_str().unwrap().starts_with("a.sh"), "{report}");
@@ -1592,7 +1592,7 @@ impl TidyTool {
         let groups = enabled_groups(&packs, disabled);
         if groups.is_empty() {
             let note =
-                if packs.is_empty() { "no structural rule packs are installed" } else { ".mixdog/tidy.json structural.disable turns off every rule pack" };
+                if packs.is_empty() { "no structural rule packs are installed" } else { ".coy/tidy.json structural.disable turns off every rule pack" };
             return Ok(json!({"adapter": "none", "matches": [], "applied": [], "packs": [], "note": note}));
         }
         // No fallback engine: an old or missing mixdog-graph fails the call with the rebuild remedy.
@@ -1765,7 +1765,7 @@ impl TidyTool {
             skipped.push(json!({"reason": "the languages filter leaves them out", "count": d.detected.filtered_out}));
         }
         if structural_enabled && !kept_out.is_empty() {
-            skipped.push(json!({"reason": "structural rules: .mixdog/tidy.json structural.exclude", "count": kept_out.len()}));
+            skipped.push(json!({"reason": "structural rules: .coy/tidy.json structural.exclude", "count": kept_out.len()}));
         }
         let results = suite.results;
         let languages = language_rows(&d.detected);

@@ -124,8 +124,8 @@ impl LocalShellAdmission {
     }
 
     pub fn from_env(env: &dyn Fn(&str) -> Option<String>) -> Self {
-        let max_shells = floored(env("MIXDOG_MAX_CONCURRENT_SHELLS")).filter(|v| *v >= 1).map_or(DEFAULT_MAX_SHELLS, |v| v as usize);
-        let max_queue = floored(env("MIXDOG_RESOURCE_MAX_QUEUE")).filter(|v| *v >= 0).map_or(DEFAULT_MAX_QUEUE, |v| v as usize);
+        let max_shells = floored(env("COY_MAX_CONCURRENT_SHELLS")).filter(|v| *v >= 1).map_or(DEFAULT_MAX_SHELLS, |v| v as usize);
+        let max_queue = floored(env("COY_RESOURCE_MAX_QUEUE")).filter(|v| *v >= 0).map_or(DEFAULT_MAX_QUEUE, |v| v as usize);
         Self::new(max_shells, max_queue)
     }
 

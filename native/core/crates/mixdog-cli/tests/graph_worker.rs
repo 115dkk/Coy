@@ -1,4 +1,4 @@
-//! `mixdogd graph-worker`: the code graph helper a core's `GraphHost` starts as this program.
+//! `coyd graph-worker`: the code graph helper a core's `GraphHost` starts as this program.
 #![allow(clippy::disallowed_methods, reason = "the test writes its project folder with blocking calls on the test thread")]
 
 use std::future::Future;
@@ -30,7 +30,7 @@ async fn the_registered_helper_answers_a_query_and_exits_on_close() {
     std::fs::write(project.join("src/math.mjs"), "export function add(a, b) {\n  return a + b;\n}\n").expect("the source");
     let project = project.canonicalize().expect("the project's path");
     let cache = tmp.path().join("code-graph-cache");
-    let command = OwnedCommand::new(mixdog_testkit::bin_exe!("mixdogd")).arg("graph-worker").arg("--cache-dir").arg(cache.clone());
+    let command = OwnedCommand::new(mixdog_testkit::bin_exe!("coyd")).arg("graph-worker").arg("--cache-dir").arg(cache.clone());
     let (host, driver) = GraphHost::new(HostConfig::new(command, BOUND));
     let driver = tokio::spawn(driver);
 

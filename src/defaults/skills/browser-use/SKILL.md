@@ -232,8 +232,8 @@ Use `wait` with a concrete condition (`text`, `textGone`, `url` substring) or `e
   by a standing or session allowance (unconfirmed receivers ask once and cannot
   be remembered). Schedule and webhook runs skip non-payment cards unless the
   owning bot blocks the action, the owner is unknown, or the action is listed in
-  `MIXDOG_BROWSER_CONFIRM_ACTIONS`. A denial dispatches nothing.
-  `MIXDOG_BROWSER_CONFIRM_ACTIONS` and `MIXDOG_BROWSER_DENY_ACTIONS` optionally
+  `COY_BROWSER_CONFIRM_ACTIONS`. A denial dispatches nothing.
+  `COY_BROWSER_CONFIRM_ACTIONS` and `COY_BROWSER_DENY_ACTIONS` optionally
   name comma-separated public actions (or `*`) the desktop app confirms once or
   refuses; denial takes precedence.
 - **Human-only input** is the only reason for a card: a password that is not

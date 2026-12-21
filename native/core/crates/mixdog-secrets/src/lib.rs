@@ -101,10 +101,10 @@ pub(crate) async fn on_lane<T: Send + 'static>(io: DurabilityIo, work: impl FnOn
     job.await.map_err(|e| SecretError::unrun(format!("{e:?}")))
 }
 
-/// `MIXDOG_KEYCHAIN_TIMEOUT_MS` (default 15 s): the bound on every keychain provider call.
+/// `COY_KEYCHAIN_TIMEOUT_MS` (default 15 s): the bound on every keychain provider call.
 #[allow(dead_code, reason = "used by the Linux and macOS providers")]
 pub(crate) fn keychain_timeout() -> std::time::Duration {
-    let millis = std::env::var("MIXDOG_KEYCHAIN_TIMEOUT_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|m| *m > 0).unwrap_or(15_000);
+    let millis = std::env::var("COY_KEYCHAIN_TIMEOUT_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|m| *m > 0).unwrap_or(15_000);
     std::time::Duration::from_millis(millis)
 }
 

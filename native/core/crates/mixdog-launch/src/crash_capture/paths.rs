@@ -12,7 +12,7 @@ pub fn capture_dir(data_dir: &Path) -> PathBuf {
     data_dir.join(CAPTURE_DIR_NAME)
 }
 
-/// `daemonDataDir(env)`: `MIXDOG_DATA_DIR`, else `<MIXDOG_HOME or home/.mixdog>/data` (an empty variable counts as unset).
+/// `daemonDataDir(env)`: `COY_DATA_DIR`, else `<COY_HOME or home/.coy>/data` (an empty variable counts as unset).
 /// `None` when there is neither a variable nor a home folder, in which case no capture is kept.
 pub fn data_dir_of(env: &dyn Fn(&str) -> Option<OsString>, home: Option<PathBuf>) -> Option<PathBuf> {
     mixdog_store::paths::Paths::resolve(Path::new(""), env, home).map(|paths| paths.data_dir)

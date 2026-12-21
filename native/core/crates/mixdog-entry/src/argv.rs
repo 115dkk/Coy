@@ -61,7 +61,7 @@ pub enum Kind {
     /// `--react`: the removed flag's refusal.
     React,
     /// `exec <message...>`: the headless one-shot, with the words of its message as the line gave them (joined, they are the
-    /// message: `mixdogd exec` joins them).
+    /// message: `coyd exec` joins them).
     Exec { words: Vec<String> },
     /// Everything else: the terminal interface.
     General,

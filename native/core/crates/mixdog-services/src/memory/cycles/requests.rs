@@ -178,15 +178,15 @@ fn resolve_setting(env: EnvLookup<'_>, config: &Value, names: (&str, &str, &str)
 }
 
 pub fn resolve_coalesce_max_drains_in(env: EnvLookup<'_>, config: &Value, fallback: f64) -> f64 {
-    resolve_setting(env, config, ("coalesce_max_drains", "max_drains", "MIXDOG_MEMORY_CYCLE_COALESCE_MAX_DRAINS"), fallback, 0.0, 10.0)
+    resolve_setting(env, config, ("coalesce_max_drains", "max_drains", "COY_MEMORY_CYCLE_COALESCE_MAX_DRAINS"), fallback, 0.0, 10.0)
 }
 
 pub fn resolve_coalesce_retry_delay_ms_in(env: EnvLookup<'_>, config: &Value, fallback: f64) -> f64 {
-    resolve_setting(env, config, ("coalesce_retry_delay_ms", "retry_delay_ms", "MIXDOG_MEMORY_CYCLE_COALESCE_RETRY_MS"), fallback, 50.0, 60_000.0)
+    resolve_setting(env, config, ("coalesce_retry_delay_ms", "retry_delay_ms", "COY_MEMORY_CYCLE_COALESCE_RETRY_MS"), fallback, 50.0, 60_000.0)
 }
 
 pub fn resolve_coalesce_max_retries_in(env: EnvLookup<'_>, config: &Value, fallback: f64) -> f64 {
-    resolve_setting(env, config, ("coalesce_max_retries", "max_retries", "MIXDOG_MEMORY_CYCLE_COALESCE_MAX_RETRIES"), fallback, 0.0, 10.0)
+    resolve_setting(env, config, ("coalesce_max_retries", "max_retries", "COY_MEMORY_CYCLE_COALESCE_MAX_RETRIES"), fallback, 0.0, 10.0)
 }
 
 /// What a retry timer runs once it fires.

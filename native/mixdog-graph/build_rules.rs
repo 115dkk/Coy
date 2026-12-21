@@ -74,6 +74,6 @@ fn bundle_rules(package_dir: &Path, kind: &str, out_file: &str, count_env: &str)
 
 /// Bundles the rules of the package in `package_dir` (the directory of `native/mixdog-graph`).
 pub fn bundle_outline_rules(package_dir: &Path) {
-    bundle_rules(package_dir, "outline", "outline_rules.yml", "MIXDOG_OUTLINE_RULE_FILES");
-    bundle_rules(package_dir, "calls", "call_rules.yml", "MIXDOG_CALL_RULE_FILES");
+    bundle_rules(package_dir, "outline", "outline_rules.yml", "COY_OUTLINE_RULE_FILES");
+    bundle_rules(package_dir, "calls", "call_rules.yml", "COY_CALL_RULE_FILES");
 }

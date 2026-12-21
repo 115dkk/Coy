@@ -158,7 +158,7 @@ fn system_extension_dir() -> PathBuf {
     Path::new(SYSTEM_EXTENSIONS_DIR).join(GNOME_EXTENSION_UUID)
 }
 
-/// Where the extension files of this install are: `MIXDOG_GNOME_EXTENSION_DIR`, a `gnome-extension` folder beside the executable, in
+/// Where the extension files of this install are: `COY_GNOME_EXTENSION_DIR`, a `gnome-extension` folder beside the executable, in
 /// the packaged app's resources (the core sits in `resources/core` and the package packs the extension to `resources/gnome-extension`,
 /// so the folder above the executable is searched too), then the repository's `native/gnome-extension` above the executable (a
 /// development tree).
@@ -169,7 +169,7 @@ pub async fn bundled_dir(io: mixdog_rt::InteractiveIo, env: &Env, exe_dir: &Path
 
 #[allow(clippy::disallowed_methods, reason = "Only called by bundled_dir inside its awaited InteractiveIo job")]
 fn bundled_dir_in_job(env: &Env, exe_dir: &Path) -> Option<PathBuf> {
-    let explicit = var(env, "MIXDOG_GNOME_EXTENSION_DIR");
+    let explicit = var(env, "COY_GNOME_EXTENSION_DIR");
     if !explicit.is_empty() {
         return Some(PathBuf::from(explicit));
     }

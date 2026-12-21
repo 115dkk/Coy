@@ -48,35 +48,35 @@ pub(super) fn positive_env_usize(name: &str) -> Option<usize> {
 
 pub(super) fn panic_probe_id() -> Option<u64> {
     static PROBE: OnceLock<Option<u64>> = OnceLock::new();
-    *PROBE.get_or_init(|| std::env::var("MIXDOG_SEARCH_PANIC_PROBE_ID").ok().and_then(|raw| raw.trim().parse::<u64>().ok()))
+    *PROBE.get_or_init(|| std::env::var("COY_SEARCH_PANIC_PROBE_ID").ok().and_then(|raw| raw.trim().parse::<u64>().ok()))
 }
 
 pub(super) fn search_reader_chunk_bytes() -> usize {
-    bounded_env_usize("MIXDOG_SEARCH_READER_CHUNK_BYTES", DEFAULT_SEARCH_READER_CHUNK_BYTES, 4 * 1_024, 1_024 * 1_024)
+    bounded_env_usize("COY_SEARCH_READER_CHUNK_BYTES", DEFAULT_SEARCH_READER_CHUNK_BYTES, 4 * 1_024, 1_024 * 1_024)
 }
 
 pub(super) fn search_heap_bytes() -> usize {
-    bounded_env_usize("MIXDOG_SEARCH_HEAP_BYTES", DEFAULT_SEARCH_HEAP_BYTES, 1_024 * 1_024, 128 * 1_024 * 1_024)
+    bounded_env_usize("COY_SEARCH_HEAP_BYTES", DEFAULT_SEARCH_HEAP_BYTES, 1_024 * 1_024, 128 * 1_024 * 1_024)
 }
 
 pub(super) fn file_list_cache_bytes() -> usize {
-    bounded_env_usize("MIXDOG_SEARCH_FILELIST_CACHE_BYTES", DEFAULT_FILE_LIST_CACHE_BYTES, 1_024 * 1_024, 512 * 1_024 * 1_024)
+    bounded_env_usize("COY_SEARCH_FILELIST_CACHE_BYTES", DEFAULT_FILE_LIST_CACHE_BYTES, 1_024 * 1_024, 512 * 1_024 * 1_024)
 }
 
 pub(super) fn fuzzy_cache_bytes() -> usize {
-    bounded_env_usize("MIXDOG_SEARCH_FUZZY_CACHE_BYTES", DEFAULT_FUZZY_CACHE_BYTES, 1_024 * 1_024, 512 * 1_024 * 1_024)
+    bounded_env_usize("COY_SEARCH_FUZZY_CACHE_BYTES", DEFAULT_FUZZY_CACHE_BYTES, 1_024 * 1_024, 512 * 1_024 * 1_024)
 }
 
 pub(super) fn aimd_target() -> Duration {
-    Duration::from_millis(bounded_env_usize("MIXDOG_SEARCH_AIMD_TARGET_MS", DEFAULT_AIMD_TARGET_MS, 10, 10_000) as u64)
+    Duration::from_millis(bounded_env_usize("COY_SEARCH_AIMD_TARGET_MS", DEFAULT_AIMD_TARGET_MS, 10, 10_000) as u64)
 }
 
 pub(super) fn aimd_increase_every() -> usize {
-    bounded_env_usize("MIXDOG_SEARCH_AIMD_INCREASE_EVERY", DEFAULT_AIMD_INCREASE_EVERY, 1, 1_024)
+    bounded_env_usize("COY_SEARCH_AIMD_INCREASE_EVERY", DEFAULT_AIMD_INCREASE_EVERY, 1, 1_024)
 }
 
 pub(super) fn file_list_ttl() -> Option<Duration> {
-    match std::env::var("MIXDOG_SEARCH_FILELIST_TTL_MS") {
+    match std::env::var("COY_SEARCH_FILELIST_TTL_MS") {
         Ok(raw) if raw.trim() == "0" => None,
         Ok(raw) => raw.parse::<u64>().ok().filter(|ms| *ms > 0).map(Duration::from_millis),
         Err(_) => Some(Duration::from_millis(30_000)),
@@ -85,26 +85,26 @@ pub(super) fn file_list_ttl() -> Option<Duration> {
 
 pub(super) fn server_parallelism() -> usize {
     let available = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
-    positive_env_usize("MIXDOG_SEARCH_SERVER_MAX_INFLIGHT").unwrap_or_else(|| available.clamp(2, 8)).clamp(1, MAX_SEARCH_THREADS)
+    positive_env_usize("COY_SEARCH_SERVER_MAX_INFLIGHT").unwrap_or_else(|| available.clamp(2, 8)).clamp(1, MAX_SEARCH_THREADS)
 }
 
 pub(super) fn bulk_parallelism() -> usize {
-    positive_env_usize("MIXDOG_SEARCH_SERVER_MAX_BULK_INFLIGHT").unwrap_or(2).min(server_parallelism())
+    positive_env_usize("COY_SEARCH_SERVER_MAX_BULK_INFLIGHT").unwrap_or(2).min(server_parallelism())
 }
 
 pub(super) fn interactive_reserve(total_limit: usize) -> usize {
-    std::env::var("MIXDOG_SEARCH_INTERACTIVE_RESERVE").ok().and_then(|raw| raw.parse::<usize>().ok()).unwrap_or(1).min(total_limit)
+    std::env::var("COY_SEARCH_INTERACTIVE_RESERVE").ok().and_then(|raw| raw.parse::<usize>().ok()).unwrap_or(1).min(total_limit)
 }
 
 pub(super) fn queue_capacity() -> usize {
-    bounded_env_usize("MIXDOG_SEARCH_SERVER_QUEUE_CAPACITY", DEFAULT_SEARCH_QUEUE_CAPACITY, 1, MAX_SEARCH_QUEUE_CAPACITY)
+    bounded_env_usize("COY_SEARCH_SERVER_QUEUE_CAPACITY", DEFAULT_SEARCH_QUEUE_CAPACITY, 1, MAX_SEARCH_QUEUE_CAPACITY)
 }
 
 pub(super) fn priority_queue_reserve(capacity: usize) -> usize {
     if capacity <= 1 {
         return 0;
     }
-    bounded_env_usize("MIXDOG_SEARCH_PRIORITY_QUEUE_RESERVE", capacity.div_ceil(8).clamp(1, 64), 1, capacity - 1)
+    bounded_env_usize("COY_SEARCH_PRIORITY_QUEUE_RESERVE", capacity.div_ceil(8).clamp(1, 64), 1, capacity - 1)
 }
 
 pub(super) fn queue_admission_capacity(class: SearchClass, capacity: usize, priority_reserve: usize) -> usize {
@@ -112,5 +112,5 @@ pub(super) fn queue_admission_capacity(class: SearchClass, capacity: usize, prio
 }
 
 pub(super) fn response_queue_capacity() -> usize {
-    bounded_env_usize("MIXDOG_SEARCH_RESPONSE_QUEUE_CAPACITY", DEFAULT_RESPONSE_QUEUE_CAPACITY, 1, MAX_RESPONSE_QUEUE_CAPACITY)
+    bounded_env_usize("COY_SEARCH_RESPONSE_QUEUE_CAPACITY", DEFAULT_RESPONSE_QUEUE_CAPACITY, 1, MAX_RESPONSE_QUEUE_CAPACITY)
 }

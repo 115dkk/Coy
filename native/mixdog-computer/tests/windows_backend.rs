@@ -195,9 +195,9 @@ struct Host {
 impl Host {
     fn start(marker: i64) -> Host {
         let mut child = Command::new(env!("CARGO_BIN_EXE_mixdog-computer"))
-            .env("MIXDOG_COMPUTER_INPUT_MARKER", marker.to_string())
-            .env("MIXDOG_COMPUTER_READ_ACTIONS", "list_windows,window_snapshot,snapshot,find,window_bounds,window_capture,window_integrity,ocr_status")
-            .env("MIXDOG_COMPUTER_RETAIN_REF_ACTIONS", "snapshot,find,invoke,set_value,type,key,click")
+            .env("COY_COMPUTER_INPUT_MARKER", marker.to_string())
+            .env("COY_COMPUTER_READ_ACTIONS", "list_windows,window_snapshot,snapshot,find,window_bounds,window_capture,window_integrity,ocr_status")
+            .env("COY_COMPUTER_RETAIN_REF_ACTIONS", "snapshot,find,invoke,set_value,type,key,click")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -384,7 +384,7 @@ fn abort_cleanup_and_probe_run_from_a_fresh_process() {
     if !live() {
         return;
     }
-    let status = Command::new(env!("CARGO_BIN_EXE_mixdog-computer")).arg("--abort-cleanup").env("MIXDOG_COMPUTER_INPUT_MARKER", "4343").status().unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_mixdog-computer")).arg("--abort-cleanup").env("COY_COMPUTER_INPUT_MARKER", "4343").status().unwrap();
     assert!(status.success());
     let probe = Command::new(env!("CARGO_BIN_EXE_mixdog-computer")).arg("--probe").output().unwrap();
     let report: Value = serde_json::from_slice(&probe.stdout).unwrap();

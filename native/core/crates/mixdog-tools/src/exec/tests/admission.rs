@@ -25,7 +25,7 @@ async fn shell_waits_for_slot_when_concurrent_limit_is_reached() {
     // A 3rd shell waits for a slot instead of failing with "too many running processes".
     let (s3, c3) = (ShellTool::new(rig.runtime.clone()), ctx(&rig, "fg3"));
     let h3 = tokio::spawn(async move {
-        let env = |k: &str| (k == "MIXDOG_SHELL_ADMISSION_WAIT_MS").then(|| "5000".to_owned());
+        let env = |k: &str| (k == "COY_SHELL_ADMISSION_WAIT_MS").then(|| "5000".to_owned());
         s3.run(&c3, serde_json::json!({"command": "echo waited-ok"}), false, &env).await
     });
     mixdog_rt::time::timeout(std::time::Duration::from_secs(5), pool.wait_counts(2, 1)).await.expect("3rd shell queues");
@@ -54,7 +54,7 @@ async fn saturated_shell_queues_as_background_task_and_runs_when_slot_frees() {
     assert_eq!(pool.active(), 1);
 
     // When admission wait expires, the call queues as a background task instead of failing.
-    let short_wait = |k: &str| (k == "MIXDOG_SHELL_ADMISSION_WAIT_MS").then(|| "20".to_owned());
+    let short_wait = |k: &str| (k == "COY_SHELL_ADMISSION_WAIT_MS").then(|| "20".to_owned());
     let queued_text = body(rig.shell.run(&ctx(&rig, "q1"), serde_json::json!({"command": "echo queued-ok"}), false, &short_wait).await);
     assert!(queued_text.contains("task_id: task-q1"), "{queued_text}");
     assert!(queued_text.contains("queued as background task [task_id: task-q1] that starts when an execution slot frees"), "{queued_text}");
@@ -107,7 +107,7 @@ async fn queued_powershell_stdin_write_failure_reports_input_failure_not_cancell
     rig.processes.spawned.notified().await;
     assert_eq!(pool.active(), 1);
 
-    let short_wait = |k: &str| (k == "MIXDOG_SHELL_ADMISSION_WAIT_MS").then(|| "20".to_owned());
+    let short_wait = |k: &str| (k == "COY_SHELL_ADMISSION_WAIT_MS").then(|| "20".to_owned());
     let queued = body(rig.shell.run(&ctx(&rig, "ps-q1"), serde_json::json!({"command": "echo hi"}), false, &short_wait).await);
     assert!(queued.contains("task_id: task-ps-q1"), "{queued}");
     mixdog_rt::time::timeout(std::time::Duration::from_secs(5), pool.wait_counts(1, 1)).await.expect("queued powershell task waits");
@@ -192,12 +192,12 @@ fn local_shell_admission_reads_max_concurrent_shells_from_env() {
     let default_pool = LocalShellAdmission::from_env(&|_| None);
     assert_eq!(default_pool.max_shells(), 64);
     let custom = LocalShellAdmission::from_env(&|k| match k {
-        "MIXDOG_MAX_CONCURRENT_SHELLS" => Some("3.9".to_owned()),
-        "MIXDOG_RESOURCE_MAX_QUEUE" => Some("0".to_owned()),
+        "COY_MAX_CONCURRENT_SHELLS" => Some("3.9".to_owned()),
+        "COY_RESOURCE_MAX_QUEUE" => Some("0".to_owned()),
         _ => None,
     });
     assert_eq!(custom.max_shells(), 3);
-    let invalid = LocalShellAdmission::from_env(&|k| (k == "MIXDOG_MAX_CONCURRENT_SHELLS").then(|| "0".to_owned()));
+    let invalid = LocalShellAdmission::from_env(&|k| (k == "COY_MAX_CONCURRENT_SHELLS").then(|| "0".to_owned()));
     assert_eq!(invalid.max_shells(), 64);
 }
 
@@ -347,7 +347,7 @@ impl ProcessManager for NormalPriorityProcesses {
 }
 
 /// Promoted background shell jobs run below normal priority (`shell-jobs.mjs:122-128`, `:626`)
-/// via the process manager's owned root, honour `MIXDOG_BG_PRIORITY=0` evaluated live at promotion,
+/// via the process manager's owned root, honour `COY_BG_PRIORITY=0` evaluated live at promotion,
 /// never raise a process already below normal, and ignore exited processes safely. Each expectation
 /// follows the priority the job launched at, which on Unix is at least the runner's nice.
 #[tokio::test]
@@ -401,19 +401,19 @@ async fn promoted_background_shell_runs_below_normal_priority_unless_opted_out()
     job.settled().await;
     assert!(matches!(rig.manager.lower_priority(&job.handle), Err(ProcessError::AlreadyExited | ProcessError::UnknownHandle)));
 
-    // 4. MIXDOG_BG_PRIORITY=0 leaves a job at the priority it launched at.
+    // 4. COY_BG_PRIORITY=0 leaves a job at the priority it launched at.
     let opt_out = |key: &str| (key == priority::BG_PRIORITY_ENV).then(|| "0".to_owned());
     let started =
         body(rig.shell.run(&ctx(&rig, "bg-prio-optout"), serde_json::json!({"command": BG_PRIORITY_SLEEP, "background": true}), false, &opt_out).await);
     assert!(started.starts_with("background task\n"), "{started}");
     let optout_job = rig.runtime.get(&owner, "task-bg-prio-optout").expect("opt-out job exists");
     // What the tool asked for, not the nice the OS reports: a hosted runner has changed a job's nice from outside the test.
-    assert!(!normal_pm.asked_to_demote(&optout_job.handle), "MIXDOG_BG_PRIORITY=0 must leave the promoted job at its launch priority");
+    assert!(!normal_pm.asked_to_demote(&optout_job.handle), "COY_BG_PRIORITY=0 must leave the promoted job at its launch priority");
     rig.task.call(&ctx(&rig, "cancel-bg-prio-optout"), serde_json::json!({"action": "cancel", "task_id": "task-bg-prio-optout"})).await.unwrap();
     optout_job.settled().await;
 
     // 5. Opt-out is read live at promotion (not snapshotted when ShellTool::run begins):
-    // flipping the env to MIXDOG_BG_PRIORITY=0 after spawn but before promotion prevents demotion.
+    // flipping the env to COY_BG_PRIORITY=0 after spawn but before promotion prevents demotion.
     let live_opt_out = Arc::new(AtomicBool::new(false));
     let flip = live_opt_out.clone();
     *normal_pm.on_spawn.lock().unwrap() = Some(Box::new(move |_| {
@@ -425,7 +425,7 @@ async fn promoted_background_shell_runs_below_normal_priority_unless_opted_out()
     *normal_pm.on_spawn.lock().unwrap() = None;
     assert!(started.starts_with("background task\n"), "{started}");
     let live_job = rig.runtime.get(&owner, "task-bg-prio-live-optout").expect("live opt-out job exists");
-    assert!(!normal_pm.asked_to_demote(&live_job.handle), "MIXDOG_BG_PRIORITY=0 set before promotion must take effect live");
+    assert!(!normal_pm.asked_to_demote(&live_job.handle), "COY_BG_PRIORITY=0 set before promotion must take effect live");
     rig.task.call(&ctx(&rig, "cancel-bg-prio-live-optout"), serde_json::json!({"action": "cancel", "task_id": "task-bg-prio-live-optout"})).await.unwrap();
     live_job.settled().await;
 }

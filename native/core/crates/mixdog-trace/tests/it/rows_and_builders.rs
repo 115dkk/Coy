@@ -244,7 +244,7 @@ fn a_cache_chain_is_continuous_only_when_the_sent_response_id_is_the_last_one() 
 #[test]
 fn the_trace_file_moves_aside_once_it_is_over_ten_mebibytes() {
     let dir = tempfile::tempdir().unwrap();
-    let env: BTreeMap<&str, &str> = [("MIXDOG_DIAGNOSTICS", "1"), ("MIXDOG_AGENT_TRACE_ROTATE_CHECK_MS", "1")].into_iter().collect();
+    let env: BTreeMap<&str, &str> = [("COY_DIAGNOSTICS", "1"), ("COY_AGENT_TRACE_ROTATE_CHECK_MS", "1")].into_iter().collect();
     let trace = t::AgentTrace::new(&t::TraceConfig::from_env(dir.path(), &|name| env.get(name).map(|v| (*v).to_owned()), false));
     let live = dir.path().join("history").join("agent-trace.jsonl");
     fs::create_dir_all(live.parent().unwrap()).unwrap();

@@ -48,7 +48,7 @@ const API_PROVIDER_IDS: [&str; 8] = ["openrouter", "openai", "anthropic", "gemin
 const OPENAI_USAGE_SESSION_KEY_ACCOUNT: &str = "agent.openai.usageSessionKey";
 const VERTEX_ADC_MODE: &str = "adc";
 const VERTEX_API_KEY_MODE: &str = "api-key";
-const MODEL_PROXY_ENV: &str = "MIXDOG_MODEL_PROXY";
+const MODEL_PROXY_ENV: &str = "COY_MODEL_PROXY";
 
 pub(crate) fn acct(error: AccountError) -> Failure {
     match error {

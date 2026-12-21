@@ -407,7 +407,7 @@ fn endpoint_message(operation: &str, status: u16, body: &[u8], secrets: &[&str],
     let detail = if summary.is_empty() { String::new() } else { format!(": {summary}") };
     let compatibility = if status == 403 {
         format!(
-            " Anthropic returned HTTP 403 for a request sent as claude-cli/{cli_version}. Possible causes include OAuth client compatibility, account or scope policy, an intercepting proxy/VPN/WAF, or regional endpoint restrictions. Verify the account has Claude Code access and the required scopes; update Mixdog or set MIXDOG_CLI_VERSION to the installed official Claude Code version; then retry sign-in in Providers without an intercepting network layer if applicable."
+            " Anthropic returned HTTP 403 for a request sent as claude-cli/{cli_version}. Possible causes include OAuth client compatibility, account or scope policy, an intercepting proxy/VPN/WAF, or regional endpoint restrictions. Verify the account has Claude Code access and the required scopes; update Mixdog or set COY_CLI_VERSION to the installed official Claude Code version; then retry sign-in in Providers without an intercepting network layer if applicable."
         )
     } else {
         String::new()

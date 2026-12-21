@@ -1,8 +1,8 @@
 //! The render window: which items to mount for the viewport and the scroll limits.
 //!
-//! The span tunables are read from (`MIXDOG_TUI_TRANSCRIPT_WINDOW_MIN_ITEMS`,
-//! `MIXDOG_TUI_TRANSCRIPT_OVERSCAN_ROWS`, `MIXDOG_TUI_TRANSCRIPT_WINDOW_ITEMS`, `MIXDOG_TUI_TRANSCRIPT_TAIL_OVERSCAN_ROWS`,
-//! `MIXDOG_TUI_TRANSCRIPT_WINDOW_TAIL_ITEMS`); a value that is not a positive number keeps the default.
+//! The span tunables are read from (`COY_TUI_TRANSCRIPT_WINDOW_MIN_ITEMS`,
+//! `COY_TUI_TRANSCRIPT_OVERSCAN_ROWS`, `COY_TUI_TRANSCRIPT_WINDOW_ITEMS`, `COY_TUI_TRANSCRIPT_TAIL_OVERSCAN_ROWS`,
+//! `COY_TUI_TRANSCRIPT_WINDOW_TAIL_ITEMS`); a value that is not a positive number keeps the default.
 
 use std::sync::OnceLock;
 
@@ -243,10 +243,10 @@ mod tests {
     #[test]
     fn tuning_reads_positive_numbers_and_ignores_the_rest() {
         let tuned = WindowTuning::from_vars(|name| match name {
-            "MIXDOG_TUI_TRANSCRIPT_WINDOW_MIN_ITEMS" => Some("5".to_owned()),
-            "MIXDOG_TUI_TRANSCRIPT_OVERSCAN_ROWS" => Some("0".to_owned()),
-            "MIXDOG_TUI_TRANSCRIPT_WINDOW_ITEMS" => Some("many".to_owned()),
-            "MIXDOG_TUI_TRANSCRIPT_TAIL_OVERSCAN_ROWS" => Some("9.7".to_owned()),
+            "COY_TUI_TRANSCRIPT_WINDOW_MIN_ITEMS" => Some("5".to_owned()),
+            "COY_TUI_TRANSCRIPT_OVERSCAN_ROWS" => Some("0".to_owned()),
+            "COY_TUI_TRANSCRIPT_WINDOW_ITEMS" => Some("many".to_owned()),
+            "COY_TUI_TRANSCRIPT_TAIL_OVERSCAN_ROWS" => Some("9.7".to_owned()),
             _ => None,
         });
         assert_eq!(tuned, WindowTuning { min_items: 5, tail_overscan_rows: 9, ..WindowTuning::default() });
@@ -282,11 +282,11 @@ impl WindowTuning {
         let default = Self::default();
         let read = |name: &str, fallback: usize| positive_int(var(name), fallback as u64) as usize;
         Self {
-            min_items: read("MIXDOG_TUI_TRANSCRIPT_WINDOW_MIN_ITEMS", default.min_items),
-            overscan_rows: read("MIXDOG_TUI_TRANSCRIPT_OVERSCAN_ROWS", default.overscan_rows),
-            max_items: read("MIXDOG_TUI_TRANSCRIPT_WINDOW_ITEMS", default.max_items),
-            tail_overscan_rows: read("MIXDOG_TUI_TRANSCRIPT_TAIL_OVERSCAN_ROWS", default.tail_overscan_rows),
-            tail_max_items: read("MIXDOG_TUI_TRANSCRIPT_WINDOW_TAIL_ITEMS", default.tail_max_items),
+            min_items: read("COY_TUI_TRANSCRIPT_WINDOW_MIN_ITEMS", default.min_items),
+            overscan_rows: read("COY_TUI_TRANSCRIPT_OVERSCAN_ROWS", default.overscan_rows),
+            max_items: read("COY_TUI_TRANSCRIPT_WINDOW_ITEMS", default.max_items),
+            tail_overscan_rows: read("COY_TUI_TRANSCRIPT_TAIL_OVERSCAN_ROWS", default.tail_overscan_rows),
+            tail_max_items: read("COY_TUI_TRANSCRIPT_WINDOW_TAIL_ITEMS", default.tail_max_items),
         }
     }
 

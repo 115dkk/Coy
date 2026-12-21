@@ -180,17 +180,17 @@ export function testIsolationEnv(scratchDir) {
     TMP: scratchDir,
     TMPDIR: scratchDir,
     MIXDOG_TEST_FRESH_TMP: '1',
-    // A fixture must never write into the signed-in app's data (~/.mixdog):
+    // A fixture must never write into the signed-in app's data (~/.coy):
     // schedule/webhook logs, design-library bindings and the like resolve the
     // default data dir.
-    MIXDOG_DATA_DIR: join(scratchDir, 'data'),
-    // Config writes back the data dir up beside the home (~/.mixdog/backups),
+    COY_DATA_DIR: join(scratchDir, 'data'),
+    // Config writes back the data dir up beside the home (~/.coy/backups),
     // not inside it, so the private data dir alone leaves them in the real one.
-    MIXDOG_USER_DATA_BACKUP_ROOT: join(scratchDir, 'backups'),
+    COY_USER_DATA_BACKUP_ROOT: join(scratchDir, 'backups'),
     // Any session a test composes would otherwise read the real home's
     // AGENTS.md / CLAUDE.md whenever the stored setting is on; tests that
     // exercise the feature clear this and pass their own home.
-    MIXDOG_BOOT_INSTRUCTION_FILES: '0',
+    COY_BOOT_INSTRUCTION_FILES: '0',
   };
 }
 
@@ -677,7 +677,7 @@ function batchSpawnSettings(
   const childEnv = (recordsPath) => ({
     ...process.env,
     ...testIsolationEnv(scratchDir),
-    MIXDOG_TEST_OOXML_CACHE_DIR: process.env.MIXDOG_TEST_OOXML_CACHE_DIR || join(scratchDir, 'ooxml-cache'),
+    COY_TEST_OOXML_CACHE_DIR: process.env.COY_TEST_OOXML_CACHE_DIR || join(scratchDir, 'ooxml-cache'),
     [FAILURE_RECORDS_ENV]: recordsPath,
     ...(recordDurations ? { [DURATIONS_ENV]: durationsPath(recordsPath) } : {}),
     ...(coverageDir ? { NODE_V8_COVERAGE: coverageDir } : {}),

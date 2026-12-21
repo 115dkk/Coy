@@ -8,7 +8,7 @@
 //! The hash is the first 16 hex characters of SHA-256 over the root's key. The key is the
 //! workspace's shared path key (case-insensitive on Windows), the same everywhere. Writes are
 //! debounced (250 ms), atomic for snapshots and checksummed-frame appends for deltas, merged into
-//! the manifest as it stands, pruned to 24 roots and `MIXDOG_CODE_GRAPH_CACHE_MAX_MB` (default 80,
+//! the manifest as it stands, pruned to 24 roots and `COY_CODE_GRAPH_CACHE_MAX_MB` (default 80,
 //! at least 1) oldest first, and followed by a sweep of orphaned payloads and aged temp files.
 //!
 //! Every file operation here runs on a thread of the graph helper (`engine`): its build, maintenance or flush thread.
@@ -40,7 +40,7 @@ const DEFAULT_MAX_MB: f64 = 80.0;
 /// The debounce before a staged graph is written (`_scheduleDiskCodeGraphCacheFlush`).
 pub(super) const FLUSH_DELAY: Duration = Duration::from_millis(250);
 /// Default freshness window during which a warm verified root skips `try_fast_verify` unless a
-/// write notice invalidates it (`MIXDOG_CODE_GRAPH_FRESHNESS_MS`, 0 disables).
+/// write notice invalidates it (`COY_CODE_GRAPH_FRESHNESS_MS`, 0 disables).
 pub(super) const DEFAULT_FRESHNESS_WINDOW: Duration = Duration::from_millis(1_500);
 /// Error string returned when an in-flight graph operation observes cooperative cancellation.
 pub(super) const CANCELLED_ERR: &str = "code_graph: cancelled";
@@ -672,9 +672,9 @@ fn is_cache_hash(value: &str) -> bool {
     (8..=64).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// A temp name of [`write_atomic`]: `<name>.mixdog-tmp-<16 hex>`.
+/// A temp name of [`write_atomic`]: `<name>.coy-tmp-<16 hex>`.
 pub fn is_tmp_name(name: &str) -> bool {
-    name.rsplit_once(".mixdog-tmp-").is_some_and(|(_, hex)| (16..=24).contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+    name.rsplit_once(".coy-tmp-").is_some_and(|(_, hex)| (16..=24).contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// A writer that refuses bytes past `left`, so a payload over its budget is abandoned as it is written, never stored.
@@ -705,7 +705,7 @@ impl<W: io::Write> io::Write for Limited<'_, W> {
 /// when it would pass `limit`.
 fn write_atomic_with(path: &Path, limit: u64, fill: impl FnOnce(&mut dyn io::Write) -> io::Result<()>) -> io::Result<Option<u64>> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = path.with_file_name(format!("{name}.mixdog-tmp-{}", &uuid::Uuid::new_v4().simple().to_string()[..16]));
+    let tmp = path.with_file_name(format!("{name}.coy-tmp-{}", &uuid::Uuid::new_v4().simple().to_string()[..16]));
     let over = std::cell::Cell::new(false);
     let written = (|| {
         let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
@@ -929,10 +929,10 @@ mod tests {
         old.lock().unwrap().queried = true;
     }
 
-    /// `constants.mjs:26`: `MIXDOG_CODE_GRAPH_CACHE_MAX_MB || 80` megabytes of disk cache.
+    /// `constants.mjs:26`: `COY_CODE_GRAPH_CACHE_MAX_MB || 80` megabytes of disk cache.
     #[test]
     fn the_disk_cache_default_is_eighty_megabytes() {
-        if std::env::var_os("MIXDOG_CODE_GRAPH_CACHE_MAX_MB").is_none() {
+        if std::env::var_os("COY_CODE_GRAPH_CACHE_MAX_MB").is_none() {
             assert_eq!(GraphCache::new(PathBuf::from("unused")).max_bytes, 80 * 1024 * 1024);
         }
     }
@@ -1002,7 +1002,7 @@ fn env_count(name: &str, fallback: f64, min: f64) -> f64 {
 }
 
 fn default_freshness_window() -> Duration {
-    match std::env::var("MIXDOG_CODE_GRAPH_FRESHNESS_MS") {
+    match std::env::var("COY_CODE_GRAPH_FRESHNESS_MS") {
         Ok(raw) => match raw.trim().parse::<u64>() {
             Ok(ms) => Duration::from_millis(ms),
             Err(_) => DEFAULT_FRESHNESS_WINDOW,
@@ -1028,7 +1028,7 @@ enum Warm {
 impl GraphCache {
     /// A cache under `dir` (created on the first write).
     pub fn new(dir: PathBuf) -> Self {
-        let mb = std::env::var("MIXDOG_CODE_GRAPH_CACHE_MAX_MB").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(DEFAULT_MAX_MB);
+        let mb = std::env::var("COY_CODE_GRAPH_CACHE_MAX_MB").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(DEFAULT_MAX_MB);
         Self {
             catalog: DiskCatalog::new(dir),
             max_bytes: ((mb * 1024.0 * 1024.0).floor() as u64).max(1024 * 1024),
@@ -1042,7 +1042,7 @@ impl GraphCache {
             tracked: Mutex::default(),
             declined: Mutex::default(),
             heap_notes: Mutex::new(None),
-            graph_heap_max_bytes: (env_count("MIXDOG_CODE_GRAPH_HEAP_MAX_MB", DEFAULT_GRAPH_HEAP_MB, 1.0) * 1024.0 * 1024.0).floor() as u64,
+            graph_heap_max_bytes: (env_count("COY_CODE_GRAPH_HEAP_MAX_MB", DEFAULT_GRAPH_HEAP_MB, 1.0) * 1024.0 * 1024.0).floor() as u64,
             #[cfg(test)]
             builds: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
@@ -1052,8 +1052,8 @@ impl GraphCache {
             commit: Mutex::new(()),
             resident: Mutex::default(),
             // `CODE_GRAPH_MEMORY_MAX_ENTRIES` and `CODE_GRAPH_MEMORY_MAX_BYTES`.
-            resident_max_entries: env_count("MIXDOG_CODE_GRAPH_MEMORY_MAX_ENTRIES", 6.0, 1.0).floor().max(1.0) as usize,
-            resident_max_bytes: (env_count("MIXDOG_CODE_GRAPH_MEMORY_MAX_MB", 48.0, 0.0) * 1024.0 * 1024.0).floor().max(1024.0 * 1024.0) as u64,
+            resident_max_entries: env_count("COY_CODE_GRAPH_MEMORY_MAX_ENTRIES", 6.0, 1.0).floor().max(1.0) as usize,
+            resident_max_bytes: (env_count("COY_CODE_GRAPH_MEMORY_MAX_MB", 48.0, 0.0) * 1024.0 * 1024.0).floor().max(1024.0 * 1024.0) as u64,
         }
     }
 

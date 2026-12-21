@@ -418,11 +418,11 @@ mod recovery_ladder_tests {
     }
 }
 
-/// The recovery ladder: 15, 30 and 60 s, or the steps of `MIXDOG_RECOVERY_RETRY_BACKOFF_MS` (comma-separated
+/// The recovery ladder: 15, 30 and 60 s, or the steps of `COY_RECOVERY_RETRY_BACKOFF_MS` (comma-separated
 /// milliseconds, Node's `retryLadderFromEnv`: a step that is no non-negative number is dropped, and a value with no
 /// step left is ignored). A longer wait is opt-in (B-11).
 fn recovery_steps() -> Vec<Duration> {
-    recovery_steps_from(std::env::var("MIXDOG_RECOVERY_RETRY_BACKOFF_MS").ok().as_deref())
+    recovery_steps_from(std::env::var("COY_RECOVERY_RETRY_BACKOFF_MS").ok().as_deref())
 }
 impl RetryPolicy {
     /// Defaults for a provider without a profile: Codex request/stream rows

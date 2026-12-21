@@ -29,8 +29,8 @@ use mixdog_rt::LaneTokens;
 use super::accounting_scope::LedgerSink;
 use super::usage_stats_feed::{self, UsagePush};
 
-/// `process.env.MIXDOG_USAGE_LEDGER_PATH`.
-pub const LEDGER_PATH_ENV: &str = "MIXDOG_USAGE_LEDGER_PATH";
+/// `process.env.COY_USAGE_LEDGER_PATH`.
+pub const LEDGER_PATH_ENV: &str = "COY_USAGE_LEDGER_PATH";
 
 const IN_MEMORY: &str = ":memory:";
 

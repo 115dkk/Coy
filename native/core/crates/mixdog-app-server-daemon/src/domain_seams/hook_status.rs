@@ -329,7 +329,7 @@ impl HooksStatus for HookStatus {
             Ok(loaded) => loaded,
             Err(error) => {
                 self.observer.emit("hook:error", json!({ "error": error }));
-                let rules_path = rules_path_of(&self.data_dir, std::env::var_os("MIXDOG_HOOKS_FILE").map(PathBuf::from)).display().to_string();
+                let rules_path = rules_path_of(&self.data_dir, std::env::var_os("COY_HOOKS_FILE").map(PathBuf::from)).display().to_string();
                 let error = json!({ "file": rules_path, "effect": "unread", "error": "the hooks configuration was not read" });
                 return failed(rules_path, vec![error]);
             }
@@ -389,7 +389,7 @@ impl HooksStatus for HookStatus {
     }
 }
 
-/// The rules file: `MIXDOG_HOOKS_FILE` when set, else `<data>/hooks.json`, made absolute.
+/// The rules file: `COY_HOOKS_FILE` when set, else `<data>/hooks.json`, made absolute.
 fn rules_path_of(data_dir: &Path, env_file: Option<PathBuf>) -> PathBuf {
     let path = env_file.unwrap_or_else(|| data_dir.join("hooks.json"));
     std::path::absolute(&path).unwrap_or(path)
@@ -413,7 +413,7 @@ impl HookStatus {
     async fn load(&self, cwd: PathBuf) -> Result<Loaded, String> {
         let previous = self.cache.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let data_dir = self.data_dir.clone();
-        let env_file = std::env::var_os("MIXDOG_HOOKS_FILE").map(PathBuf::from);
+        let env_file = std::env::var_os("COY_HOOKS_FILE").map(PathBuf::from);
         let loaded = self
             .maintenance
             .submit(&CancellationToken::new(), move |_lane| {
@@ -488,7 +488,7 @@ mod tests {
         assert_eq!(status["loaded"], false);
         let errors = status["errors"].as_array().expect("the failure is listed");
         assert_eq!(errors.len(), 1, "{status}");
-        let rules_path = rules_path_of(dir.path(), std::env::var_os("MIXDOG_HOOKS_FILE").map(PathBuf::from)).display().to_string();
+        let rules_path = rules_path_of(dir.path(), std::env::var_os("COY_HOOKS_FILE").map(PathBuf::from)).display().to_string();
         assert_eq!(errors[0]["file"], rules_path);
     }
 

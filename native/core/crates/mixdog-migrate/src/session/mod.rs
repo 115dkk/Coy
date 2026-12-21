@@ -105,7 +105,7 @@ fn classify(name: &str) -> Entry {
     if let Some(id) = with_id(name, ARCHIVE_SUFFIX).or_else(|| with_id(name, PENDING_SUFFIX)) {
         return Entry::Sidecar(id.into());
     }
-    // Interrupted writes: a session save (`<id>.json.<12 hex>.tmp`) and a compaction capture of a sidecar (`<sidecar>.mixdog-tmp-<8 hex>`).
+    // Interrupted writes: a session save (`<id>.json.<12 hex>.tmp`) and a compaction capture of a sidecar (`<sidecar>.coy-tmp-<8 hex>`).
     if temp_files::session_save_base(name).is_some_and(|base| with_id(base, JSON_SUFFIX).is_some())
         || temp_files::compaction_publish_base(name).is_some_and(|base| with_id(base, ARCHIVE_SUFFIX).or_else(|| with_id(base, PENDING_SUFFIX)).is_some())
     {

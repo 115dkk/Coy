@@ -36,9 +36,9 @@ pub(crate) fn run_server() -> Result<(), String> {
     Ok(())
 }
 
-/// Exits the process once no request arrives within MIXDOG_PATCH_SERVER_IDLE_MS (default 300000, 0 disables); the JS layer respawns on demand.
+/// Exits the process once no request arrives within COY_PATCH_SERVER_IDLE_MS (default 300000, 0 disables); the JS layer respawns on demand.
 fn spawn_idle_watchdog() -> Arc<AtomicU64> {
-    let idle_ms: u64 = env::var("MIXDOG_PATCH_SERVER_IDLE_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(300_000);
+    let idle_ms: u64 = env::var("COY_PATCH_SERVER_IDLE_MS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(300_000);
     let last_activity = Arc::new(AtomicU64::new(now_ms()));
     if idle_ms > 0 {
         let watch = Arc::clone(&last_activity);

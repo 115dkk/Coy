@@ -62,7 +62,7 @@ fn parse_port(text: &str, raw: &str) -> Result<u16, SshTargetError> {
     let digits = !text.is_empty() && text.len() <= 5 && text.bytes().all(|byte| byte.is_ascii_digit());
     match text.parse::<u32>() {
         Ok(port) if digits && (1..=65535).contains(&port) => Ok(port as u16),
-        _ => Err(SshTargetError(format!("MIXDOG_SSH_TARGET has an invalid port: {}", quoted(raw)))),
+        _ => Err(SshTargetError(format!("COY_SSH_TARGET has an invalid port: {}", quoted(raw)))),
     }
 }
 
@@ -90,23 +90,23 @@ fn bracketed(host_part: &str) -> Option<(&str, Option<&str>)> {
 /// be read as an ssh option.
 pub fn parse_ssh_target(raw: &str) -> Result<SshTarget, SshTargetError> {
     if raw.chars().any(char::is_control) {
-        return Err(SshTargetError("MIXDOG_SSH_TARGET must not contain control characters.".into()));
+        return Err(SshTargetError("COY_SSH_TARGET must not contain control characters.".into()));
     }
     let value = raw.trim();
     if value.is_empty() {
-        return Err(SshTargetError("MIXDOG_SSH_TARGET is empty.".into()));
+        return Err(SshTargetError("COY_SSH_TARGET is empty.".into()));
     }
     if value.starts_with('-') {
-        return Err(SshTargetError(format!("MIXDOG_SSH_TARGET must not start with \"-\": {}", quoted(value))));
+        return Err(SshTargetError(format!("COY_SSH_TARGET must not start with \"-\": {}", quoted(value))));
     }
     if !value.chars().all(target_character) {
-        return Err(SshTargetError(format!("MIXDOG_SSH_TARGET contains unsupported characters: {}", quoted(value))));
+        return Err(SshTargetError(format!("COY_SSH_TARGET contains unsupported characters: {}", quoted(value))));
     }
     let at = value.rfind('@');
     let user = at.map_or("", |index| &value[..index]);
     let host_part = at.map_or(value, |index| &value[index + 1..]);
     if at.is_some() && user.is_empty() {
-        return Err(SshTargetError(format!("MIXDOG_SSH_TARGET has an empty user: {}", quoted(value))));
+        return Err(SshTargetError(format!("COY_SSH_TARGET has an empty user: {}", quoted(value))));
     }
     let mut host = host_part;
     let mut port = None;
@@ -116,7 +116,7 @@ pub fn parse_ssh_target(raw: &str) -> Result<SshTarget, SshTargetError> {
             port = Some(parse_port(text, value)?);
         }
     } else if host_part.contains('[') || host_part.contains(']') {
-        return Err(SshTargetError(format!("MIXDOG_SSH_TARGET has an unbalanced IPv6 literal: {}", quoted(value))));
+        return Err(SshTargetError(format!("COY_SSH_TARGET has an unbalanced IPv6 literal: {}", quoted(value))));
     } else if host_part.split(':').count() == 2 {
         let colon = host_part.find(':').unwrap_or(0);
         host = &host_part[..colon];
@@ -124,10 +124,10 @@ pub fn parse_ssh_target(raw: &str) -> Result<SshTarget, SshTargetError> {
     }
     // More than one colon without brackets is a bare IPv6 literal: no port.
     if host.is_empty() {
-        return Err(SshTargetError(format!("MIXDOG_SSH_TARGET has an empty host: {}", quoted(value))));
+        return Err(SshTargetError(format!("COY_SSH_TARGET has an empty host: {}", quoted(value))));
     }
     if host.starts_with('-') || user.starts_with('-') {
-        return Err(SshTargetError(format!("MIXDOG_SSH_TARGET must not start a user or host with \"-\": {}", quoted(value))));
+        return Err(SshTargetError(format!("COY_SSH_TARGET must not start a user or host with \"-\": {}", quoted(value))));
     }
     let destination = if user.is_empty() { host.to_owned() } else { format!("{user}@{host}") };
     Ok(SshTarget { destination, port, display: value.to_owned() })

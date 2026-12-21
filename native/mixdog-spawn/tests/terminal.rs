@@ -268,8 +268,8 @@ fn shell_startup_files_match_the_node_twin() {
     let want_keys: Vec<&str> = shell["zshEnvKeys"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
     assert_eq!(keys, want_keys);
     let zsh_env: HashMap<&str, &str> = zsh.env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    assert_eq!(zsh_env["MIXDOG_USER_ZDOTDIR"], shell["zshUserZdotdir"].as_str().unwrap());
-    assert_eq!(zsh_env["MIXDOG_ZDOTDIR_UNSET"], shell["zshUnsetFlag"].as_str().unwrap());
+    assert_eq!(zsh_env["COY_USER_ZDOTDIR"], shell["zshUserZdotdir"].as_str().unwrap());
+    assert_eq!(zsh_env["COY_ZDOTDIR_UNSET"], shell["zshUnsetFlag"].as_str().unwrap());
     let login = plan_shell_integration(
         &SpawnProfile { id: None, path: "/bin/bash".into(), args: vec!["--login".into()], env: vec![("PROMPT_COMMAND".into(), "inherited".into())] },
         Some(files_root.as_path()),

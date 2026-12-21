@@ -880,10 +880,10 @@ async fn rotate_log_if_needed(lane: DurabilityIo, log: &Path) {
 }
 
 /// A replay's core (feature `assigned-pg-port`, never in an ordinary build): the port the replay chose outside the scanned range
-/// (`MIXDOG_ASSIGNED_PG_PORT`), so no core beside it, scanning from [`DEFAULT_PORT`], can take it between the probe and the bind.
+/// (`COY_ASSIGNED_PG_PORT`), so no core beside it, scanning from [`DEFAULT_PORT`], can take it between the probe and the bind.
 #[cfg(feature = "assigned-pg-port")]
 fn assigned_port() -> Option<u16> {
-    std::env::var("MIXDOG_ASSIGNED_PG_PORT").ok()?.parse().ok()
+    std::env::var("COY_ASSIGNED_PG_PORT").ok()?.parse().ok()
 }
 
 #[cfg(not(feature = "assigned-pg-port"))]
@@ -1456,7 +1456,7 @@ fn start_failure_detail(said: &str, refused: &str, written: &[u8]) -> String {
 }
 
 /// What follows a path when only the user can change it: the remedies the memory pane names too.
-const MOVE_THE_FOLDER: &str = "Rename the folder, or set MIXDOG_DATA_DIR to a folder elsewhere (Mixdog then starts with empty memory; your memories stay in the old folder), then restart Mixdog.";
+const MOVE_THE_FOLDER: &str = "Rename the folder, or set COY_DATA_DIR to a folder elsewhere (Mixdog then starts with empty memory; your memories stay in the old folder), then restart Mixdog.";
 
 /// The shell PostgreSQL's tools start its server through.
 const SHELL: &str = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };

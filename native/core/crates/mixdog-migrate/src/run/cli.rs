@@ -1,4 +1,4 @@
-//! `mixdogd migrate`: the argument-driven entry. SPEC/LR define the subcommand only as
+//! `coyd migrate`: the argument-driven entry. SPEC/LR define the subcommand only as
 //! "convert a 1.4.5 data directory (one-shot)", resumable by running it again; there is
 //! no status, dry-run or verify mode (the journal and `complete.json` are the status).
 //! Home histories are handed to `serve`, which owns the prerequisite bot classification.
@@ -20,15 +20,15 @@ use crate::framework::MigrationRoots;
 use crate::index::IndexProjector;
 use crate::session::context_blobs::OfficeExtractor;
 
-/// Arguments of `mixdogd migrate`; every `None` falls back to the environment.
+/// Arguments of `coyd migrate`; every `None` falls back to the environment.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MigrateArgs {
-    /// `<D>`: `--data-dir`, else the daemon's data dir ([`Paths`]: `$MIXDOG_DATA_DIR`, else
-    /// `<$MIXDOG_HOME or ~/.mixdog>/data`).
+    /// `<D>`: `--data-dir`, else the daemon's data dir ([`Paths`]: `$COY_DATA_DIR`, else
+    /// `<$COY_HOME or ~/.coy>/data`).
     pub data_dir: Option<PathBuf>,
-    /// `<H>`: `--home`, else `$MIXDOG_HOME`, else `~/.mixdog`.
+    /// `<H>`: `--home`, else `$COY_HOME`, else `~/.coy`.
     pub home: Option<PathBuf>,
-    /// `<P>`: the launcher's `--desktop-profile`, else `$MIXDOG_DESKTOP_USER_DATA`; with neither there is no profile and none is migrated.
+    /// `<P>`: the launcher's `--desktop-profile`, else `$COY_DESKTOP_USER_DATA`; with neither there is no profile and none is migrated.
     pub desktop_profile: Option<PathBuf>,
 }
 
@@ -43,14 +43,14 @@ pub const EXIT_NO_DATA_DIR: u8 = 2;
 /// (`os.homedir()`); `None` when neither the arguments nor the environment give a home.
 pub fn resolve_roots(args: &MigrateArgs, env: &dyn Fn(&str) -> Option<OsString>, user_home: Option<PathBuf>) -> Option<MigrationRoots> {
     let set = |name: &str| env(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let mixdog_home = || user_home.as_ref().map(|h| h.join(".mixdog"));
+    let mixdog_home = || user_home.as_ref().map(|h| h.join(".coy"));
     // The data dir the daemon serves; the migration has no plugin root to resolve, so the
     // package root `Paths` only reads for that is left empty.
     let data = match &args.data_dir {
         Some(dir) => dir.clone(),
         None => Paths::resolve(Path::new(""), env, user_home.clone())?.data_dir,
     };
-    let home = args.home.clone().or_else(|| set("MIXDOG_HOME")).or_else(mixdog_home)?;
+    let home = args.home.clone().or_else(|| set("COY_HOME")).or_else(mixdog_home)?;
     let profile = crate::desktop_profile::desktop_profile_dir_with(args.desktop_profile.as_deref(), env);
     Some(MigrationRoots { data, home, profile })
 }
@@ -78,23 +78,23 @@ pub fn front_with(
     Migrator::new(roots, product_drivers(projector, office), options).front_with(on_converting)
 }
 
-/// The roots of `mixdogd migrate`: `args` over the process environment; when there are none,
+/// The roots of `coyd migrate`: `args` over the process environment; when there are none,
 /// says why on stderr and gives `EXIT_NO_DATA_DIR`.
 pub fn roots(args: &MigrateArgs) -> Result<MigrationRoots, u8> {
     resolve_roots(args, &|name| std::env::var_os(name), std::env::home_dir()).ok_or_else(|| {
-        eprintln!("mixdogd migrate: no data dir (set --data-dir, MIXDOG_DATA_DIR or HOME)");
+        eprintln!("coyd migrate: no data dir (set --data-dir, COY_DATA_DIR or HOME)");
         EXIT_NO_DATA_DIR
     })
 }
 
-/// `mixdogd migrate` over [`roots`]: runs the migration, prints `complete.json` on stdout or the
+/// `coyd migrate` over [`roots`]: runs the migration, prints `complete.json` on stdout or the
 /// blocking error on stderr, and returns the exit status (`EXIT_*`). Call it outside every async
 /// context: `office` is driven with its runtime handle from this thread.
 pub fn main(roots: MigrationRoots, projector: Arc<dyn IndexProjector>, office: OfficeExtractor) -> u8 {
     let outcome = match front(roots, projector, office, MigrateOptions::default()) {
         Ok(Front::Complete(complete)) => Ok(complete),
         Ok(Front::Pending(back)) if back.has_pending_home_history() => {
-            eprintln!("mixdogd migrate: migration_blocked: run mixdogd serve with these roots to classify bots before converting their home histories");
+            eprintln!("coyd migrate: migration_blocked: run coyd serve with these roots to classify bots before converting their home histories");
             return EXIT_BLOCKED;
         }
         Ok(Front::Pending(back)) => back.run(),
@@ -106,7 +106,7 @@ pub fn main(roots: MigrationRoots, projector: Arc<dyn IndexProjector>, office: O
             EXIT_COMPLETE
         }
         Err(blocked) => {
-            eprintln!("mixdogd migrate: migration_blocked: {blocked}");
+            eprintln!("coyd migrate: migration_blocked: {blocked}");
             EXIT_BLOCKED
         }
     }

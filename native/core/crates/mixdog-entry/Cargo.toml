@@ -8,7 +8,7 @@ publish.workspace = true
 workspace = true
 
 # The native `mixdog` command: Node's `src/cli.mjs` and `src/app.mjs` (the argv grammar, the help, the refusals). It holds no core:
-# `exec` and the helper processes a core starts run on the `mixdogd` installed beside it (src/handoff.rs).
+# `exec` and the helper processes a core starts run on the `coyd` installed beside it (src/handoff.rs).
 [[bin]]
 name = "mixdog"
 path = "src/main.rs"
@@ -17,7 +17,7 @@ path = "src/main.rs"
 # `worktree_name_error`, which names what a `--worktree` value may not be.
 mixdog-app-protocol = { workspace = true }
 # The process lifecycle and the live-session mark a start goes through before an interactive run, and the command words this
-# program shares with `mixdogd exec` (`command`).
+# program shares with `coyd exec` (`command`).
 mixdog-launch = { workspace = true }
 mixdog-js = { workspace = true }
 mixdog-rt = { workspace = true }
@@ -29,7 +29,7 @@ serde_json = { workspace = true }
 mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
 
 [target.'cfg(windows)'.dependencies]
-# The hand-off's wait on `mixdogd` in this console: Ctrl+C, Ctrl+Break and an exec's console close left to it (within the close
+# The hand-off's wait on `coyd` in this console: Ctrl+C, Ctrl+Break and an exec's console close left to it (within the close
 # window the system parameters set), no console window of its own without one, and the job that ends it with this process.
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 

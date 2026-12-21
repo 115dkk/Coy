@@ -51,8 +51,8 @@ static GREP_LINE: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"^(\
 /// http(s) URLs not wrapped in quotes, brackets or whitespace (conservative).
 static URL: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r#"https?://[^\s"'<>\x1b\\)\]]+"#, "g"));
 
-/// The cap of physical rows one expanded body mounts, from `MIXDOG_TUI_TOOL_OUTPUT_MAX_RENDER_LINES` (0 disables) and,
-/// when that is unset or blank, `MIXDOG_TUI_EXPANDED_MAX_ROWS`; 600 when neither is a usable number.
+/// The cap of physical rows one expanded body mounts, from `COY_TUI_TOOL_OUTPUT_MAX_RENDER_LINES` (0 disables) and,
+/// when that is unset or blank, `COY_TUI_EXPANDED_MAX_ROWS`; 600 when neither is a usable number.
 pub fn resolve_max_render_lines(primary: Option<&str>, fallback: Option<&str>) -> usize {
     let positive = |raw: &str| {
         let value = string_to_number(raw);
@@ -73,7 +73,7 @@ pub fn resolve_max_render_lines(primary: Option<&str>, fallback: Option<&str>) -
 /// [`resolve_max_render_lines`] of this process's environment.
 pub fn max_render_lines_from_env() -> usize {
     let read = |name: &str| std::env::var(name).ok();
-    resolve_max_render_lines(read("MIXDOG_TUI_TOOL_OUTPUT_MAX_RENDER_LINES").as_deref(), read("MIXDOG_TUI_EXPANDED_MAX_ROWS").as_deref())
+    resolve_max_render_lines(read("COY_TUI_TOOL_OUTPUT_MAX_RENDER_LINES").as_deref(), read("COY_TUI_EXPANDED_MAX_ROWS").as_deref())
 }
 
 fn omitted_physical_rows_marker(omitted: usize, is_shell: bool) -> String {

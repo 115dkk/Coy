@@ -64,8 +64,8 @@ use crate::winutil::{OwnedHandle, wide};
 /// validated identity; the certificate-profile EKU (`1.3.6.1.4.1.311.97.<id>`)
 /// is Microsoft's documented durable identity of every certificate one profile
 /// issues. Both must match.
-const PINNED_SUBJECT: Option<&str> = option_env!("MIXDOG_SECURE_DESKTOP_SIGNER_SUBJECT");
-const PINNED_PROFILE_EKU: Option<&str> = option_env!("MIXDOG_SECURE_DESKTOP_SIGNER_EKU");
+const PINNED_SUBJECT: Option<&str> = option_env!("COY_SECURE_DESKTOP_SIGNER_SUBJECT");
+const PINNED_PROFILE_EKU: Option<&str> = option_env!("COY_SECURE_DESKTOP_SIGNER_EKU");
 /// Artifact Signing's EKU arc, and the generic "public trust" marker every
 /// Artifact Signing certificate carries (not a profile identity).
 const ARTIFACT_SIGNING_EKU_PREFIX: &str = "1.3.6.1.4.1.311.97.";

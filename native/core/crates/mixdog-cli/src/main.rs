@@ -1,4 +1,4 @@
-//! `mixdogd serve | ctl | migrate | server-ensure` (SPEC §3.2). Argument parsing only; every
+//! `coyd serve | ctl | migrate | server-ensure` (SPEC §3.2). Argument parsing only; every
 //! subcommand body lives in the daemon, migrate, client or spawn crate it names.
 
 #[cfg(feature = "crash-gates")]
@@ -35,7 +35,7 @@ use clap::Parser;
 use clap::Subcommand;
 
 #[derive(Parser)]
-#[command(name = "mixdogd", version)]
+#[command(name = "coyd", version)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -75,10 +75,10 @@ enum Command {
 
 #[derive(Args)]
 struct MigrateCliArgs {
-    /// Default: `$MIXDOG_DATA_DIR`, else `<$MIXDOG_HOME or ~/.mixdog>/data`.
+    /// Default: `$COY_DATA_DIR`, else `<$COY_HOME or ~/.coy>/data`.
     #[arg(long)]
     data_dir: Option<PathBuf>,
-    /// Default: `$MIXDOG_HOME`, else `~/.mixdog`.
+    /// Default: `$COY_HOME`, else `~/.coy`.
     #[arg(long)]
     home: Option<PathBuf>,
     /// The desktop profile directory (the launcher's `--desktop-profile`).
@@ -191,7 +191,7 @@ fn tie_children() -> Result<(), ExitCode> {
         use std::io::Write;
         let installed = std::env::current_exe().and_then(|program| mixdog_spawn::warden::install(&program, &["warden"]));
         if let Err(error) = installed {
-            let _ = writeln!(std::io::stderr(), "mixdogd: the warden of this core's children did not start: {error}");
+            let _ = writeln!(std::io::stderr(), "coyd: the warden of this core's children did not start: {error}");
             return Err(ExitCode::FAILURE);
         }
     }
@@ -210,14 +210,14 @@ fn migrate(args: &MigrateArgs) -> ExitCode {
     let ownership = match mixdog_app_server_daemon::ownership::acquire(&roots.data) {
         Ok(ownership) => Arc::new(ownership),
         Err(err) => {
-            eprintln!("mixdogd migrate: {err}");
+            eprintln!("coyd migrate: {err}");
             return ExitCode::FAILURE;
         }
     };
     let (executors, tokens) = match mixdog_app_server_daemon::boot_executors() {
         Ok(booted) => booted,
         Err(err) => {
-            eprintln!("mixdogd migrate: starting the executors: {err}");
+            eprintln!("coyd migrate: starting the executors: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -232,13 +232,13 @@ fn migrate(args: &MigrateArgs) -> ExitCode {
             .map_err(|error| error.to_string())?
     });
     if let Err(error) = cutover {
-        eprintln!("mixdogd migrate: {error}");
+        eprintln!("coyd migrate: {error}");
         return ExitCode::FAILURE;
     }
     let js = match mixdog_app_server_daemon::js_runtime::resolve_current() {
         Ok(js) => js,
         Err(err) => {
-            eprintln!("mixdogd migrate: resolving the JS runtime: {err}");
+            eprintln!("coyd migrate: resolving the JS runtime: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -249,13 +249,13 @@ fn migrate(args: &MigrateArgs) -> ExitCode {
     let pool = match pool {
         Ok(pool) => Arc::new(pool),
         Err(err) => {
-            eprintln!("mixdogd migrate: starting the extension host: {err}");
+            eprintln!("coyd migrate: starting the extension host: {err}");
             return ExitCode::FAILURE;
         }
     };
     // Node's first read of a config that does not parse keeps it aside and restores the newest backup, as the daemon's boot does before its migration.
     if let Err(err) = mixdog_app_server_daemon::boot::recover_malformed_config(&roots.data, &tokens, &runtime) {
-        eprintln!("mixdogd migrate: {err}");
+        eprintln!("coyd migrate: {err}");
         runtime.block_on(pool.close());
         return ExitCode::FAILURE;
     }
@@ -274,14 +274,14 @@ fn exec_help() -> ExitCode {
 
 /// Refuses what Node refuses before anything starts, then runs the exec on its own core (`runHeadlessExec`).
 fn exec_command(args: exec::ExecArgs) -> ExitCode {
-    let refusal = match args.into_invocation(std::env::var("MIXDOG_USAGE_LOG").ok()) {
+    let refusal = match args.into_invocation(std::env::var("COY_USAGE_LOG").ok()) {
         Ok(exec::Invocation::Help) => return exec_help(),
         Ok(exec::Invocation::React) => {
             eprint!("{}", exec::REACT_REMOVED);
             return ExitCode::FAILURE;
         }
         Ok(exec::Invocation::Run(options)) => return ExitCode::from(u8::try_from(exec::run_command(options)).unwrap_or(1)),
-        Ok(exec::Invocation::Plain) => "--plain starts Node's readline REPL, which mixdogd exec does not have".to_owned(),
+        Ok(exec::Invocation::Plain) => "--plain starts Node's readline REPL, which coyd exec does not have".to_owned(),
         Err(refusal) => refusal,
     };
     eprintln!("mixdog: {refusal}");
@@ -293,7 +293,7 @@ fn ctl(args: CtlArgs) -> ExitCode {
         return match mixdog_app_server_daemon::control::wait_exit::wait_exit(pid, start_time) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
-                eprintln!("mixdogd: waiting for process {pid}: {err}");
+                eprintln!("coyd: waiting for process {pid}: {err}");
                 ExitCode::FAILURE
             }
         };
@@ -301,7 +301,7 @@ fn ctl(args: CtlArgs) -> ExitCode {
     let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(err) => {
-            eprintln!("mixdogd: starting the async runtime: {err}");
+            eprintln!("coyd: starting the async runtime: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -438,21 +438,21 @@ mod tests {
 
     #[test]
     fn stop_force_is_a_mode_of_its_own() {
-        assert!(Cli::try_parse_from(["mixdogd", "ctl", "stop", "--force", "--reason", "userStop"]).is_ok());
-        assert!(Cli::try_parse_from(["mixdogd", "ctl", "stop", "--force", "--abort", "--reason", "userStop"]).is_err());
+        assert!(Cli::try_parse_from(["coyd", "ctl", "stop", "--force", "--reason", "userStop"]).is_ok());
+        assert!(Cli::try_parse_from(["coyd", "ctl", "stop", "--force", "--abort", "--reason", "userStop"]).is_err());
     }
 
     #[test]
     fn a_replacement_build_is_named_by_both_revision_and_version() {
-        let stop = ["mixdogd", "ctl", "stop", "--when-idle", "--reason", "update"];
+        let stop = ["coyd", "ctl", "stop", "--when-idle", "--reason", "update"];
         assert!(Cli::try_parse_from(stop.into_iter().chain(["--revision", "abc", "--version", "1.5.1"])).is_ok());
         assert!(Cli::try_parse_from(stop.into_iter().chain(["--revision", "abc"])).is_err());
     }
 
     #[test]
     fn stop_needs_a_mode() {
-        assert!(Cli::try_parse_from(["mixdogd", "ctl", "stop", "--reason", "quit"]).is_err());
-        assert!(Cli::try_parse_from(["mixdogd", "ctl", "stop", "--when-idle", "--reason", "quit"]).is_ok());
-        assert!(Cli::try_parse_from(["mixdogd", "ctl", "stop", "--when-idle", "--abort", "--reason", "quit"]).is_err());
+        assert!(Cli::try_parse_from(["coyd", "ctl", "stop", "--reason", "quit"]).is_err());
+        assert!(Cli::try_parse_from(["coyd", "ctl", "stop", "--when-idle", "--reason", "quit"]).is_ok());
+        assert!(Cli::try_parse_from(["coyd", "ctl", "stop", "--when-idle", "--abort", "--reason", "quit"]).is_err());
     }
 }

@@ -26,7 +26,7 @@ pub struct LiveHostRuntime {
     /// `TurnPath::reuses` (run-host-22) and the observed-file store (`ReadState`, wp-tools-fs-1).
     pub reuses: Arc<mixdog_core::run_host::result_reuse::LiveReuses>,
     pub read_state: Arc<mixdog_tools::fs::read_state::ReadState>,
-    /// `resolve_project_id` and the `.mixdog/project.id` write run on this lane.
+    /// `resolve_project_id` and the `.coy/project.id` write run on this lane.
     pub durability: DurabilityIo,
     /// wp-session-23: `PromptReroot::new(directory.clone(), threads.clone())` with the `SessionThreads` the `SessionWorkspaceHost` is given.
     pub prompt_reroot: mixdog_core_session::session::worktree::PromptReroot,
@@ -36,7 +36,7 @@ pub struct LiveHostRuntime {
     pub board: mixdog_agent::agent_tool::board::JobBoard,
     /// wu-scm-10: the stored sessions that still hold a workspace, over the `StoreThreads` of `SessionDeps.store`.
     pub stored: mixdog_core_session::session::worktree::worktree_consumers::StoredConsumers,
-    /// `CoreMemoryContext::new(durability_io, data_dir, MIXDOG_BOOT_CORE_MEMORY off-switch)`, loaded as `session_core_memory` decides.
+    /// `CoreMemoryContext::new(durability_io, data_dir, COY_BOOT_CORE_MEMORY off-switch)`, loaded as `session_core_memory` decides.
     pub core_memory: mixdog_services::memory::core::context::CoreMemoryContext,
     pub config: mixdog_core_config::config::Config,
     /// The prompt composition of ComposedPrompt (surface_host): the SAME lane tokens, probes, observations and host facts.
@@ -263,7 +263,7 @@ impl HostRuntime for LiveHostRuntime {
     /// `copyProjectIdentity` (`workspace-state.mjs:105`): nothing when the checkout's marker holds
     /// data or the Project has no id; else the id and a newline, written atomically, mode 0644.
     async fn copy_project_identity(&self, project_path: &str, worktree_path: &str) -> Result<bool, ScmFailure> {
-        let target = std::path::Path::new(worktree_path).join(".mixdog").join("project.id");
+        let target = std::path::Path::new(worktree_path).join(".coy").join("project.id");
         let held = target.clone();
         let present = mixdog_core_base::support::on_lane(self.durability, &CancellationToken::new(), move |_| mixdog_statefile::read_content(&held))
             .await

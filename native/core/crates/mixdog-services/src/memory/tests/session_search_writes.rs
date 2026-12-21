@@ -78,7 +78,7 @@ async fn open(pg: &TestPg) -> (SessionSearchDb, Db) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn replacing_a_marked_value_rewrites_only_the_rows_that_hold_it_keeping_ordinal_role_and_time() {
     let pg = TestPg::start().await;
     let (db, raw) = open(&pg).await;
@@ -105,7 +105,7 @@ async fn replacing_a_marked_value_rewrites_only_the_rows_that_hold_it_keeping_or
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn a_replace_that_changes_nothing_deletes_nothing_and_a_second_one_finds_nothing_left() {
     let pg = TestPg::start().await;
     let (db, raw) = open(&pg).await;
@@ -121,7 +121,7 @@ async fn a_replace_that_changes_nothing_deletes_nothing_and_a_second_one_finds_n
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn the_row_of_a_message_the_transcript_dropped_is_rewritten_under_a_fresh_random_identity() {
     let pg = TestPg::start().await;
     let (db, raw) = open(&pg).await;
@@ -140,7 +140,7 @@ async fn the_row_of_a_message_the_transcript_dropped_is_rewritten_under_a_fresh_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn a_turn_writes_the_new_rows_only_and_an_unchanged_transcript_writes_nothing() {
     let pg = TestPg::start().await;
     let (db, raw) = open(&pg).await;
@@ -165,7 +165,7 @@ async fn a_turn_writes_the_new_rows_only_and_an_unchanged_transcript_writes_noth
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn an_earlier_edit_is_indexed_even_if_the_rest_of_the_prefix_did_not_move() {
     let pg = TestPg::start().await;
     let (db, _) = open(&pg).await;
@@ -187,7 +187,7 @@ async fn an_earlier_edit_is_indexed_even_if_the_rest_of_the_prefix_did_not_move(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn an_empty_nameless_or_agent_only_turn_stores_nothing() {
     let pg = TestPg::start().await;
     let (db, raw) = open(&pg).await;
@@ -202,7 +202,7 @@ async fn an_empty_nameless_or_agent_only_turn_stores_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn a_value_marked_after_rows_were_stored_replaces_them_on_the_next_turn_and_new_rows_are_stored_redacted() {
     let pg = TestPg::start().await;
     let (db, raw) = open(&pg).await;
@@ -223,7 +223,7 @@ async fn a_value_marked_after_rows_were_stored_replaces_them_on_the_next_turn_an
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn a_rewound_transcript_adds_its_new_rows_and_keeps_the_stored_ones() {
     let pg = TestPg::start().await;
     let (db, raw) = open(&pg).await;

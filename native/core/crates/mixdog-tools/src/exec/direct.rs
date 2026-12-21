@@ -286,9 +286,9 @@ pub fn direct_exe_tokens(command: &str, windows: bool, powershell: bool, disable
     Some(tokens)
 }
 
-/// `MIXDOG_SHELL_DIRECT_EXE=0|false|no|off` turns direct spawns off.
+/// `COY_SHELL_DIRECT_EXE=0|false|no|off` turns direct spawns off.
 pub fn disabled_by_env() -> bool {
-    std::env::var("MIXDOG_SHELL_DIRECT_EXE").is_ok_and(|raw| lazy_re!(r"^(0|false|no|off)$", "i").is_match(mixdog_js::js_trim(&raw)))
+    std::env::var("COY_SHELL_DIRECT_EXE").is_ok_and(|raw| lazy_re!(r"^(0|false|no|off)$", "i").is_match(mixdog_js::js_trim(&raw)))
 }
 
 /// `planDirectExeSpawn`: resolves the head on a lane job. Not kept between calls: a program

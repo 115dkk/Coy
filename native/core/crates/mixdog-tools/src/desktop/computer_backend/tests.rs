@@ -824,19 +824,19 @@ async fn the_resident_helper_and_its_cleanup_carry_one_input_marker() {
     };
     assert_eq!(spawned.iter().map(args).collect::<Vec<_>>(), [vec![], vec!["--abort-cleanup".to_owned()], vec![]], "resident, cleanup, resident");
     let markers: Vec<Option<String>> =
-        spawned.iter().map(|request| request.env.set.iter().find(|(name, _)| name == "MIXDOG_COMPUTER_INPUT_MARKER").map(|(_, value)| value.clone())).collect();
+        spawned.iter().map(|request| request.env.set.iter().find(|(name, _)| name == "COY_COMPUTER_INPUT_MARKER").map(|(_, value)| value.clone())).collect();
     let marker: i64 = markers[0].as_deref().expect("the resident helper carries the marker").parse().expect("a number");
     assert!((1..=i64::from(i32::MAX)).contains(&marker), "{marker}");
     assert!(markers.iter().all(|each| *each == markers[0]), "{markers:?}");
     // The ledger the resident helper records into is the one the cleanup run replays.
     let ledgers: Vec<Option<String>> = spawned
         .iter()
-        .map(|request| request.env.set.iter().find(|(name, _)| name == "MIXDOG_COMPUTER_INACTIVE_LEDGER").map(|(_, value)| value.clone()))
+        .map(|request| request.env.set.iter().find(|(name, _)| name == "COY_COMPUTER_INACTIVE_LEDGER").map(|(_, value)| value.clone()))
         .collect();
     assert!(ledgers[0].is_some() && ledgers.iter().all(|each| *each == ledgers[0]), "{ledgers:?}");
     assert!(data.path().join("computer").join("ledgers").is_dir());
     // No desktop offers the lock here.
-    assert!(spawned.iter().all(|request| request.env.set.iter().all(|(name, _)| name != "MIXDOG_COMPUTER_HOST_FOREGROUND_LOCK")));
+    assert!(spawned.iter().all(|request| request.env.set.iter().all(|(name, _)| name != "COY_COMPUTER_HOST_FOREGROUND_LOCK")));
     // Every run is the computer helper's (its job lets the cursor watchdog break away); only the cleanup is time-limited.
     assert!(spawned.iter().all(|request| matches!(request.owner, ProcessOwner::ComputerHelper { scope: Some(_) })));
     let limits: Vec<Option<Duration>> = spawned.iter().map(|request| request.time_limit).collect();
@@ -970,9 +970,9 @@ async fn the_ledgers_a_dead_core_left_are_swept_before_the_first_helper() {
     let spawned = locked(&manager.spawned).clone();
     assert_eq!(cleanup_args(&spawned), ["cleanup", "resident"]);
     let env = |name: &str| spawned[0].env.set.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
-    assert_eq!(env("MIXDOG_ABORT_LEDGERS"), Some(folder.join("old-123.ledger").to_string_lossy().into_owned()));
-    assert_eq!(env("MIXDOG_COMPUTER_INPUT_MARKER").as_deref(), Some("123"));
-    assert_eq!(env("MIXDOG_COMPUTER_INACTIVE_LEDGER"), None);
+    assert_eq!(env("COY_ABORT_LEDGERS"), Some(folder.join("old-123.ledger").to_string_lossy().into_owned()));
+    assert_eq!(env("COY_COMPUTER_INPUT_MARKER").as_deref(), Some("123"));
+    assert_eq!(env("COY_COMPUTER_INACTIVE_LEDGER"), None);
     assert!(!folder.join("old-123.ledger").exists() && folder.join("keep.txt").exists());
 
     std::fs::write(folder.join("live-9.ledger"), b"x").unwrap();
@@ -1005,8 +1005,8 @@ async fn the_receipts_a_dead_core_left_are_released_before_the_first_helper() {
     assert_eq!(cleanup_args(&spawned), ["cleanup", "resident"], "only the receipt that held something is run");
     let env = |at: usize, name: &str| spawned[at].env.set.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
     assert_eq!(env(0, RECEIPT_FILE_ENV), Some(folder.join("old-321.receipt").to_string_lossy().into_owned()));
-    assert_eq!(env(0, "MIXDOG_COMPUTER_INPUT_MARKER").as_deref(), Some("321"));
-    assert_eq!(env(0, "MIXDOG_ABORT_LEDGERS"), None);
+    assert_eq!(env(0, "COY_COMPUTER_INPUT_MARKER").as_deref(), Some("321"));
+    assert_eq!(env(0, "COY_ABORT_LEDGERS"), None);
     assert_eq!(env(1, RECEIPT_FILE_ENV), Some(receipt_path(&computer_env::ledger_path(data.path(), "s1", backend.marker)).to_string_lossy().into_owned()));
     assert!(!folder.join("old-321.receipt").exists() && !folder.join("idle-5.receipt").exists() && folder.join("keep.txt").exists());
 }
@@ -1210,7 +1210,7 @@ async fn a_linux_helper_is_started_with_the_span_of_the_displays() {
         .with_desktop(Arc::new(Desktop::new(displays, json!({}))));
     backend.call(input(json!({"action": "clipboard_read"})), &CancellationToken::new()).await.unwrap();
     let spawned = locked(&manager.spawned).clone();
-    let bounds = spawned[0].env.set.iter().find(|(name, _)| name == "MIXDOG_COMPUTER_DESKTOP_BOUNDS").map(|(_, value)| value.clone());
+    let bounds = spawned[0].env.set.iter().find(|(name, _)| name == "COY_COMPUTER_DESKTOP_BOUNDS").map(|(_, value)| value.clone());
     assert_eq!(bounds.as_deref(), Some("-1280,-100,3200,1180"));
 }
 

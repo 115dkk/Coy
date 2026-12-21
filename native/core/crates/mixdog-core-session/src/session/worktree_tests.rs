@@ -602,8 +602,8 @@ async fn only_select_branch_and_a_provisioning_request_create_the_session() {
 async fn uncommitted_changes_must_be_decided_before_a_worktree_is_made() {
     let rig = rig();
     // The untracked identity marker a registered project carries is not a change (counted below).
-    std::fs::create_dir_all(rig.repo.join(".mixdog")).unwrap();
-    std::fs::write(rig.repo.join(".mixdog").join("project.id"), "repo\n").unwrap();
+    std::fs::create_dir_all(rig.repo.join(".coy")).unwrap();
+    std::fs::write(rig.repo.join(".coy").join("project.id"), "repo\n").unwrap();
     std::fs::write(rig.repo.join("f.txt"), "changed\n").unwrap();
     let asked = run(&rig, enter("feat", "c1")).await;
     assert_eq!(code(&asked), Some("WORKTREE_DIRTY_CHOICE"));

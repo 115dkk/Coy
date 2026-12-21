@@ -203,7 +203,7 @@ impl TurnPath {
             &data_dir,
             &tokens,
         )));
-        // A core composed with skills off (`MIXDOG_DISABLE_SKILLS`, the exec boundary's guard) has no `Skill` tool.
+        // A core composed with skills off (`COY_DISABLE_SKILLS`, the exec boundary's guard) has no `Skill` tool.
         let skill_tool = tool_pool.iter().find(|t| t.spec().name == "Skill").cloned();
         let reaction_targets: Arc<ReactionTargets> = Arc::default();
         let turn_settings: Arc<super::turn_settings::LateTurnSettings> = Arc::default();

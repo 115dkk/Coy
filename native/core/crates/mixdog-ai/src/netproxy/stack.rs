@@ -50,7 +50,7 @@ impl NetworkStack {
 
     /// `adoptSystemProxyAsync(process.env)` then the stored `networkProxy` (`config.agent.networkProxy`,
     /// `Null` when absent). The launching process's handoff is the decision when it set one; the
-    /// caller removes `MIXDOG_SYSTEM_PROXY_HANDOFF` from the process environment afterwards, as Node's
+    /// caller removes `COY_SYSTEM_PROXY_HANDOFF` from the process environment afterwards, as Node's
     /// `beginAdoption` does (`system-proxy.mjs:462`), so no child inherits it.
     pub async fn start(&self, stored: &Value) {
         let handoff = ProcessEnv.get(HANDOFF_VAR);

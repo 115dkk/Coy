@@ -3,7 +3,7 @@
 //! through a VT grid. Each test is a session of checkpoints on what the grid shows; every one ends with `/exit` and the
 //! terminal left as a shell expects it (main screen, cursor visible).
 //!
-//! Needs `mixdogd` built (`cargo build --offline -p mixdog-cli --bin mixdogd`, or `MIXDOGD_BIN`) and `node` on `PATH` for
+//! Needs `coyd` built (`cargo build --offline -p mixdog-cli --bin coyd`, or `COY_DAEMON_BIN`) and `node` on `PATH` for
 //! the core's JS runtime; the support folder says how the machine is laid out. One test runs at a time.
 //!
 //! The copy checkpoint (Ctrl+C after a drag selection: the OSC 52 bytes and the clipboard helper's input) runs on Unix, where

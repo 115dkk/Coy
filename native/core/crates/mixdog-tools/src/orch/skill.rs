@@ -53,7 +53,7 @@ impl ArmNotice {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct LoadedSkill {
     pub content: String,
-    /// The skill's directory, for `<base-dir>` and `${MIXDOG_SKILL_DIR}`.
+    /// The skill's directory, for `<base-dir>` and `${COY_SKILL_DIR}`.
     pub dir: Option<String>,
     /// `builtin` loads silently; user and plugin skills surface as a card.
     pub source: String,
@@ -85,11 +85,11 @@ fn escape_xml(value: &str) -> String {
 
 /// The injected message: `<skill>` with name, base dir and the body, variables substituted.
 pub fn result_envelope(name: &str, content: &str, dir: Option<&str>) -> String {
-    let mut body = content.replace("${MIXDOG_SKILL_NODE}", SKILL_LAUNCHER_COMMAND);
+    let mut body = content.replace("${COY_SKILL_NODE}", SKILL_LAUNCHER_COMMAND);
     let mut dir_line = String::new();
     if let Some(dir) = dir.filter(|d| !d.is_empty()) {
         let norm = dir.replace('\\', "/");
-        body = body.replace("${MIXDOG_SKILL_DIR}", &norm);
+        body = body.replace("${COY_SKILL_DIR}", &norm);
         dir_line = format!("<base-dir>{}</base-dir>\n", escape_xml(&norm));
     }
     format!("<skill>\n<name>{}</name>\n{dir_line}{body}\n</skill>", escape_xml(name))
@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn envelope_substitutes_variables_and_escapes_names() {
         assert_eq!(
-            result_envelope("a<b", "run ${MIXDOG_SKILL_NODE} ${MIXDOG_SKILL_DIR}/x.mjs", Some("C:\\s\\k")),
+            result_envelope("a<b", "run ${COY_SKILL_NODE} ${COY_SKILL_DIR}/x.mjs", Some("C:\\s\\k")),
             "<skill>\n<name>a&lt;b</name>\n<base-dir>C:/s/k</base-dir>\nrun mixdog-skill-node C:/s/k/x.mjs\n</skill>"
         );
         assert_eq!(result_envelope("n", "body", None), "<skill>\n<name>n</name>\nbody\n</skill>");

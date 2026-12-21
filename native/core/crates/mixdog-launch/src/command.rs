@@ -1,6 +1,6 @@
-//! What the terminal program's command line and `mixdogd exec`'s share (`headless-command.mjs`, `app.mjs`): the exec verb, how a
+//! What the terminal program's command line and `coyd exec`'s share (`headless-command.mjs`, `app.mjs`): the exec verb, how a
 //! refusal quotes a word, the tool modes, the usage and the removed flag's line; the words an exec the terminal program read is
-//! handed to `mixdogd exec` with; and the helper subcommands a core starts its own program with.
+//! handed to `coyd exec` with; and the helper subcommands a core starts its own program with.
 
 use mixdog_js::js_to_lowercase;
 use mixdog_js::js_trim;
@@ -54,8 +54,8 @@ pub fn quoted(word: &str) -> String {
 /// An exec the terminal program read and accepted: its message and the options an exec takes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExecLine {
-    /// The words of the message as the line gave them, which `mixdogd exec` joins as this program's reading does. A word that
-    /// reads as a flag only once trimmed (` --help`) stays one `mixdogd` does not take for the flag.
+    /// The words of the message as the line gave them, which `coyd exec` joins as this program's reading does. A word that
+    /// reads as a flag only once trimmed (` --help`) stays one `coyd` does not take for the flag.
     pub message: Vec<String>,
     pub provider: Option<String>,
     pub model: Option<String>,
@@ -66,7 +66,7 @@ pub struct ExecLine {
 }
 
 impl ExecLine {
-    /// The words after `mixdogd` that ask it for this exec: the subcommand, each option given, and the message's words after `--`,
+    /// The words after `coyd` that ask it for this exec: the subcommand, each option given, and the message's words after `--`,
     /// so none of them reads as an option's value.
     pub fn words(&self) -> Vec<String> {
         let mut words = vec!["exec".to_owned()];

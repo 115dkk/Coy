@@ -1,6 +1,6 @@
 //! `preconnect(origin)` (`shared/llm/http-agent.mjs:482-527`): a fire-and-forget `HEAD` to an origin that lands a
 //! connection before a provider's first request, gated per origin by one process-wide map of when each origin was last
-//! warmed (`_preconnectedAt`). The gate is `MIXDOG_LLM_KEEPALIVE_MS` (60 s) less 10 s, at least 5 s. Any failure only
+//! warmed (`_preconnectedAt`). The gate is `COY_LLM_KEEPALIVE_MS` (60 s) less 10 s, at least 5 s. Any failure only
 //! clears the origin's stamp so the next call warms again; nothing is surfaced.
 
 use std::collections::HashMap;
@@ -43,7 +43,7 @@ impl Preconnect {
 
     /// Warms `origin` unless it was warmed within the gate.
     pub fn warm(&self, origin: &str) {
-        preconnect(&self.http, origin, (self.now)(), (self.var)("MIXDOG_LLM_KEEPALIVE_MS"));
+        preconnect(&self.http, origin, (self.now)(), (self.var)("COY_LLM_KEEPALIVE_MS"));
     }
 
     /// Warms the origin of an endpoint's base URL (`preconnect(this.baseURL)`: an `http` or `https` URL only, its origin

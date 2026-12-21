@@ -43,7 +43,7 @@ pub fn recap_enabled(doc: &Doc) -> bool {
 /// `memoryCyclesEnabled()`: not secondary, not switched off by the environment, recap on.
 pub fn cycles_enabled(doc: &Doc, env: &EnvReader) -> bool {
     let flag = |name: &str| env_flag(env(name).as_deref(), false);
-    !flag("MIXDOG_MEMORY_SECONDARY") && !flag("MIXDOG_MEMORY_DISABLE_CYCLES") && recap_enabled(doc)
+    !flag("COY_MEMORY_SECONDARY") && !flag("COY_MEMORY_DISABLE_CYCLES") && recap_enabled(doc)
 }
 
 /// `resolveMaintenancePreset('memory')`: the stored `agent.maintenance.memory` route when it is

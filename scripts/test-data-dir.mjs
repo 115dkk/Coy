@@ -14,7 +14,7 @@ if (!process.env.MIXDOG_TEST_DATA_DIR_OWNED) {
   pruneStaleTempDirs([prefix]);
   const dir = mkdtempSync(join(tmpdir(), prefix));
   registerOwnedTempDir(dir);
-  process.env.MIXDOG_DATA_DIR = dir;
+  process.env.COY_DATA_DIR = dir;
   process.env.MIXDOG_TEST_DATA_DIR_OWNED = '1';
   process.on('exit', () => {
     removeTempDirSync(dir);

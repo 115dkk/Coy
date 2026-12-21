@@ -1,6 +1,6 @@
 //! What the tests that compose the real core share. Composing runs `ensure_runtime` for the bundled PostgreSQL runtime and starts the memory stack on it; with no runtime
 //! installed in the data directory that DOWNLOADS it, so these tests never start from an empty one. They are the integration tests of the memory crate's kind
-//! (`#[ignore]`, `MIXDOG_PG_RUNTIME` names an unpacked runtime directory, as in `mixdog-services`' `memory/tests/boot.rs`): the runtime is copied once into the layout
+//! (`#[ignore]`, `COY_PG_RUNTIME` names an unpacked runtime directory, as in `mixdog-services`' `memory/tests/boot.rs`): the runtime is copied once into the layout
 //! `ensure_runtime` reads as installed (`<data>/runtime/runtime-<key>`, the `.version-sha256` stamp, `active-version`), so no network is touched.
 //!
 //! # The runner ([`in_child`])
@@ -144,9 +144,9 @@ pub(crate) struct Setup {
 }
 
 impl Setup {
-    /// The composed tests': `pg_ctl` of `MIXDOG_PG_RUNTIME`.
+    /// The composed tests': `pg_ctl` of `COY_PG_RUNTIME`.
     fn composed() -> Self {
-        let pg_ctl = std::env::var_os("MIXDOG_PG_RUNTIME")
+        let pg_ctl = std::env::var_os("COY_PG_RUNTIME")
             .map(PathBuf::from)
             .map(|runtime| (runtime.join("bin").join(if cfg!(windows) { "pg_ctl.exe" } else { "pg_ctl" }), runtime.join("lib")));
         Self { budget: BUDGET, pg_ctl, fault: None, lost: Duration::ZERO, stuck_threads: true }
@@ -199,7 +199,7 @@ impl std::fmt::Display for Report {
     }
 }
 
-/// The data directory of a composed test working in `dir` (`<dir>/data`), with the runtime of `MIXDOG_PG_RUNTIME` installed in it.
+/// The data directory of a composed test working in `dir` (`<dir>/data`), with the runtime of `COY_PG_RUNTIME` installed in it.
 pub fn data_in(dir: &Path) -> PathBuf {
     let data = dir.join("data");
     install(&data);
@@ -819,7 +819,7 @@ fn examine_clusters(dir: &Path, setup: &Setup, deadline: Instant, trust_not_runn
     for pgdata in pgdatas {
         let shown = pgdata.display();
         let Some((pg_ctl, _lib)) = &setup.pg_ctl else {
-            report.failures.push(format!("the clusters step: {shown} cannot be examined: no PostgreSQL runtime is known (MIXDOG_PG_RUNTIME)"));
+            report.failures.push(format!("the clusters step: {shown} cannot be examined: no PostgreSQL runtime is known (COY_PG_RUNTIME)"));
             report.left.push(format!("data directory {shown}, not proven stopped"));
             proven = false;
             continue;
@@ -1425,7 +1425,7 @@ fn reap_all() -> Result<(), String> {
 
 #[allow(clippy::disallowed_methods, reason = "test fixture: copies an unpacked runtime into the layout `ensure_runtime` reads")]
 pub fn install(data: &Path) {
-    let source = std::path::PathBuf::from(std::env::var_os("MIXDOG_PG_RUNTIME").expect("MIXDOG_PG_RUNTIME names a bundled postgres runtime dir"));
+    let source = std::path::PathBuf::from(std::env::var_os("COY_PG_RUNTIME").expect("COY_PG_RUNTIME names a bundled postgres runtime dir"));
     let manifest = Manifest::bundled().expect("the bundled manifest");
     let (asset, _) = manifest.select(&Platform::current()).expect("the manifest has a runtime for this platform");
     let key = install_key(&manifest.version(), &asset.sha256);

@@ -28,18 +28,18 @@ const opts = {
 };
 
 function defaultTracePath() {
-  if (process.env.MIXDOG_AGENT_TRACE_PATH) {
-    return resolve(process.env.MIXDOG_AGENT_TRACE_PATH);
+  if (process.env.COY_AGENT_TRACE_PATH) {
+    return resolve(process.env.COY_AGENT_TRACE_PATH);
   }
-  const data = process.env.MIXDOG_DATA_DIR || resolvePluginData() || resolve(homedir(), '.mixdog', 'data');
+  const data = process.env.COY_DATA_DIR || resolvePluginData() || resolve(homedir(), '.coy', 'data');
   return resolve(data, 'history', 'agent-trace.jsonl');
 }
 
 function defaultToolFailurePath(tracePath = null) {
-  if (process.env.MIXDOG_TOOL_FAILURE_LOG_PATH) return process.env.MIXDOG_TOOL_FAILURE_LOG_PATH;
+  if (process.env.COY_TOOL_FAILURE_LOG_PATH) return process.env.COY_TOOL_FAILURE_LOG_PATH;
   const base = tracePath
     ? dirname(resolve(tracePath))
-    : resolve(process.env.MIXDOG_DATA_DIR || resolvePluginData() || resolve(homedir(), '.mixdog', 'data'), 'history');
+    : resolve(process.env.COY_DATA_DIR || resolvePluginData() || resolve(homedir(), '.coy', 'data'), 'history');
   return resolve(base, 'tool-failures.jsonl');
 }
 

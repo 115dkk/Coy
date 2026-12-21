@@ -89,10 +89,10 @@ test('the packed package of a release and its archives are accepted, and npm pac
 test('a package that carries a program, of another version, or beside archives that are not the ones it names, is refused', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mixdog-npm-check-test-'));
   try {
-    const { out, assets } = await release(dir, fakePrograms(dir), { extra: [['bin/mixdogd', 'program']] });
+    const { out, assets } = await release(dir, fakePrograms(dir), { extra: [['bin/coyd', 'program']] });
     writeFileSync(join(assets, 'mixdog-runtime-win32-x64.tar.gz'), 'not the archive');
     const problems = (await checkPackages({ dir: out, runtime: assets, platforms: KEYS, version: VERSION })).join('\n');
-    assert.match(problems, /carries a native program: package\/bin\/mixdogd/);
+    assert.match(problems, /carries a native program: package\/bin\/coyd/);
     assert.match(problems, /win32-x64: .*mixdog-runtime-win32-x64\.tar\.gz is \d+ bytes, not the \d+ bytes of mixdog-runtime-win32-x64\.tar\.gz of mixdog 9\.8\.7/);
     const other = (await checkPackages({ dir: out, runtime: assets, platforms: KEYS, version: '9.8.8' })).join('\n');
     assert.match(other, /the package is version 9\.8\.7, the release is 9\.8\.8/);
@@ -109,7 +109,7 @@ const programs = builtPrograms();
 test('the launcher of the packed package starts every program of this machine\'s archive, imported with its own command', {
   skip: programs
     ? false
-    : 'no built mixdog, mixdogd and mixdog-askpass (set MIXDOG_TEST_NATIVE_DIR to a folder holding them)',
+    : 'no built mixdog, coyd and mixdog-askpass (set MIXDOG_TEST_NATIVE_DIR to a folder holding them)',
   timeout: 600_000,
 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mixdog-npm-check-run-'));

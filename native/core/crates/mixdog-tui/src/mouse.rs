@@ -10,7 +10,7 @@
 //! [`Mouse::tick`].
 //!
 //! * [`state`] - the drag, anchor span, last click and prompt box rect;
-//! * [`config`] - the `MIXDOG_TUI_SELECTION_PAINT_MS` interval and the environment facts the gestures read;
+//! * [`config`] - the `COY_TUI_SELECTION_PAINT_MS` interval and the environment facts the gestures read;
 //! * [`host`] - what the application provides;
 //! * [`geometry`] - region ownership of a cell, drag point snapping, span rects;
 //! * [`gestures`] - press, drag, release, right-click and shift/ctrl extend, multi-click;

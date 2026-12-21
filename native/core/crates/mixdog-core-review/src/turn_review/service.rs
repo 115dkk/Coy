@@ -79,15 +79,15 @@ const MAX_AGENT_REVIEW_BYTES_PER_TURN: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Default)]
 pub struct Config {
-    /// `MIXDOG_TURN_SNAPSHOT=0|false|off`: the whole review is off.
+    /// `COY_TURN_SNAPSHOT=0|false|off`: the whole review is off.
     pub disabled: bool,
 }
 
 impl Config {
-    /// `DISABLED = /^(0|false|off)$/i.test(String(process.env.MIXDOG_TURN_SNAPSHOT || ''))`, with
+    /// `DISABLED = /^(0|false|off)$/i.test(String(process.env.COY_TURN_SNAPSHOT || ''))`, with
     /// `get` reading the process environment.
     pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Self {
-        let raw = get("MIXDOG_TURN_SNAPSHOT").unwrap_or_default();
+        let raw = get("COY_TURN_SNAPSHOT").unwrap_or_default();
         Self { disabled: ["0", "false", "off"].iter().any(|off| raw.eq_ignore_ascii_case(off)) }
     }
 }

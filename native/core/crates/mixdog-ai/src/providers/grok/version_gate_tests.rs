@@ -101,5 +101,5 @@ async fn a_426_stating_a_higher_minimum_is_sent_once_more_at_that_version() {
     assert_eq!(sent_after(&both, &[]).await, ["1.0.70", "1.0.95"]);
     assert_eq!(sent_after(&[(426, "minimum version 1.0.60")], &[]).await, ["1.0.70"]);
     assert_eq!(sent_after(&[(400, "minimum version 1.0.95")], &[]).await, ["1.0.70"]);
-    assert_eq!(sent_after(&[(426, "minimum version 1.0.95")], &[("MIXDOG_GROK_CLIENT_VERSION", "1.0.50")]).await, ["1.0.50"]);
+    assert_eq!(sent_after(&[(426, "minimum version 1.0.95")], &[("COY_GROK_CLIENT_VERSION", "1.0.50")]).await, ["1.0.50"]);
 }

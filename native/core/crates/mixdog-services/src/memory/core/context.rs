@@ -52,7 +52,7 @@ fn without_last_word(head: &str) -> &str {
 }
 
 /// Reads the block for one session. `data_dir` is the directory holding `core-memory.json`
-/// (Node: `MIXDOG_DATA_DIR`, else the plugin data directory, else the standalone one).
+/// (Node: `COY_DATA_DIR`, else the plugin data directory, else the standalone one).
 #[derive(Clone)]
 pub struct CoreMemoryContext {
     lane: DurabilityIo,

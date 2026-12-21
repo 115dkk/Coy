@@ -63,6 +63,6 @@ Delivery names the renderer actually used and which pages were inspected; do not
 - `references/html.md` — before authoring a new document in HTML.
 - `references/native-authoring.md` — before any native operation that writes or formats content: the native route, a template or form fill, or a formatting edit (lists, fonts, tables, page numbers, a TOC) to an existing document. Holds the styles, control map, document anatomy, and the boundaries that break a Word file.
 - `references/redlining.md` — before tracked-change work: making, reading, or resolving a redline, and anchored comments.
-- `${MIXDOG_SKILL_DIR}/../pptx/references/brief-critique.md` — before writing a document to a brief, and before finalizing it.
-- `${MIXDOG_SKILL_DIR}/../pptx/references/writing.md` — before writing the copy: sentence rules, one register, the notation of numbers, dates, money, and units.
-- `${MIXDOG_SKILL_DIR}/../pptx/references/concepts.md` — optional examples, only when they help resolve an open design choice.
+- `${COY_SKILL_DIR}/../pptx/references/brief-critique.md` — before writing a document to a brief, and before finalizing it.
+- `${COY_SKILL_DIR}/../pptx/references/writing.md` — before writing the copy: sentence rules, one register, the notation of numbers, dates, money, and units.
+- `${COY_SKILL_DIR}/../pptx/references/concepts.md` — optional examples, only when they help resolve an open design choice.

@@ -1,5 +1,5 @@
 //! When the live Main route names an OAuth provider, the provider is prepared and the route's usage
-//! reading refreshed: at boot after `MIXDOG_STATUSLINE_USAGE_WARMUP_DELAY_MS` (default 800, 0 to
+//! reading refreshed: at boot after `COY_STATUSLINE_USAGE_WARMUP_DELAY_MS` (default 800, 0 to
 //! 60 000), on a wake, and at once when a turn settles.
 
 use std::sync::Arc;
@@ -112,7 +112,7 @@ pub struct StatuslineWarmup {
 
 impl StatuslineWarmup {
     pub fn new(env: &dyn Fn(&str) -> Option<String>) -> Arc<Self> {
-        let delay = env_delay(env("MIXDOG_STATUSLINE_USAGE_WARMUP_DELAY_MS"), 800, 60_000.0);
+        let delay = env_delay(env("COY_STATUSLINE_USAGE_WARMUP_DELAY_MS"), 800, 60_000.0);
         Arc::new(Self {
             #[cfg(test)]
             armed: tokio::sync::Semaphore::new(0),

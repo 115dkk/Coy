@@ -154,7 +154,7 @@ test('routes ALL_TARGETS to clippy-driver on every target and LIB_TARGETS on lib
   const cases = [
     // pkg-daemon (ALL_TARGETS): every target goes to clippy-driver
     ['daemon lib', 'pkg-daemon', ['--crate-name', 'pkg_daemon', '--crate-type', 'lib', 'src/lib.rs'], 'clippy'],
-    ['daemon bin', 'pkg-daemon', ['--crate-name', 'mixdogd', '--crate-type', 'bin', 'src/main.rs'], 'clippy'],
+    ['daemon bin', 'pkg-daemon', ['--crate-name', 'coyd', '--crate-type', 'bin', 'src/main.rs'], 'clippy'],
     ['daemon --test', 'pkg-daemon', ['--crate-name', 'daemon_it', '--test', 'tests/it.rs'], 'clippy'],
     [
       'daemon build script',

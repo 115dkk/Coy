@@ -26,9 +26,9 @@ Each entry: file — what it owns. Read: when to read it.
 - `references/html.md` — the HTML route: a report or dashboard sheet designed in HTML/CSS and written as native cells, formulas, merges, tables, and charts. Read: before authoring any new report or dashboard surface, and for a new workbook's designed sheets.
 - `references/editing.md` — reading an existing workbook (legacy `.xls`, paging, conventions, hidden state) and what each batch operation does. Read: before editing an existing workbook (§4), and before inserting, deleting, sorting, sizing, or moving drawings in any workbook.
 - `references/recalculation.md` — what a recalculation result means, functions that survive every engine, every audit code and its fix. Read: when a recalculation is not `success`, before writing a function newer than Excel 2007 or one that spills, and when interpreting `qa` / `issues` findings.
-- `${MIXDOG_SKILL_DIR}/../pptx/references/brief-critique.md` — the brief keys, facts and sources syntax, the scored critique. Read: before writing a workbook to a brief, and before finalizing it.
-- `${MIXDOG_SKILL_DIR}/../pptx/references/writing.md` — the notation of numbers, dates, money, and units shared with the package. Read: before writing titles, headers, and insights.
-- `${MIXDOG_SKILL_DIR}/../pptx/references/concepts.md` — optional examples of palette, type, and table treatments. Read: only when examples help resolve an open design choice.
+- `${COY_SKILL_DIR}/../pptx/references/brief-critique.md` — the brief keys, facts and sources syntax, the scored critique. Read: before writing a workbook to a brief, and before finalizing it.
+- `${COY_SKILL_DIR}/../pptx/references/writing.md` — the notation of numbers, dates, money, and units shared with the package. Read: before writing titles, headers, and insights.
+- `${COY_SKILL_DIR}/../pptx/references/concepts.md` — optional examples of palette, type, and table treatments. Read: only when examples help resolve an open design choice.
 
 ## 2. Requirements for every workbook
 

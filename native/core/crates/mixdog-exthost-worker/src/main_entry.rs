@@ -1,4 +1,4 @@
-//! The entry of a worker process (`mixdogd ext-worker`): READY on the frame pipe, then the calls of the registry this build
+//! The entry of a worker process (`coyd ext-worker`): READY on the frame pipe, then the calls of the registry this build
 //! assembles.
 
 use std::process::ExitCode;

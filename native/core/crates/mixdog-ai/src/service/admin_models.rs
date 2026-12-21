@@ -406,7 +406,7 @@ pub fn provider_rows(rows: &[Value], provider: &str) -> Vec<Value> {
 // provider-availability
 
 /// The environment switch for remote (SSH) mode.
-pub const MODEL_PROXY_ENV: &str = "MIXDOG_MODEL_PROXY";
+pub const MODEL_PROXY_ENV: &str = "COY_MODEL_PROXY";
 
 /// `modelProxyClientMode(env)`: the daemon runs on a server that holds no model credentials.
 pub fn model_proxy_client_mode(var: &dyn Fn(&str) -> Option<String>) -> bool {

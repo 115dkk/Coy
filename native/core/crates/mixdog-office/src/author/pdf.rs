@@ -118,7 +118,7 @@ async fn frame_designed_pages<H: AuthorHost>(
     prior_audit: Option<Value>,
 ) -> Result<Frame, AuthorError> {
     let folder = Path::new(target).parent().filter(|parent| !parent.as_os_str().is_empty()).map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-    let scratch = host.make_directory(&folder, ".mixdog-pdf-frame-").await?;
+    let scratch = host.make_directory(&folder, ".coy-pdf-frame-").await?;
     let deck = scratch.join("frame.pptx");
     let framed = frame_designed_pages_in(host, html, target, pictures, &deck, brief, args, call, prior_audit).await;
     let _ = release_existing_session(host, &deck.to_string_lossy(), None).await;

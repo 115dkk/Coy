@@ -49,7 +49,7 @@ pub struct CardCtx {
 }
 
 impl CardCtx {
-    /// A context whose row cap comes from the environment (`MIXDOG_TUI_TOOL_OUTPUT_MAX_RENDER_LINES`).
+    /// A context whose row cap comes from the environment (`COY_TUI_TOOL_OUTPUT_MAX_RENDER_LINES`).
     pub fn new(columns: usize, now_ms: f64) -> Self {
         Self { columns, now_ms, max_render_lines: output_format::max_render_lines_from_env() }
     }

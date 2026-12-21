@@ -49,7 +49,7 @@ pub fn session_class(session: Option<&Header>, no_file_edits: bool) -> SessionCl
     SessionClass::from_flags(agent_owned, bot_mode, no_file_edits)
 }
 
-/// `MIXDOG_FEATURE_*` lookups; the process environment in production.
+/// `COY_FEATURE_*` lookups; the process environment in production.
 pub type FeatureEnv = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 /// What the surface is built from.

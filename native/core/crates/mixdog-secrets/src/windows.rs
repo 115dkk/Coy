@@ -103,7 +103,7 @@ fn write(dir: &Path, account: &str, value: &str) -> Result<(), SecretError> {
     let encoded = STANDARD.encode(protect(value.as_bytes())?);
     let target = file(dir, account);
     let temporary = dir.join(format!(
-        "{}.mixdog-tmp-{}-{:08x}",
+        "{}.coy-tmp-{}-{:08x}",
         target.file_name().and_then(|n| n.to_str()).unwrap_or("secret"),
         std::process::id(),
         rand::random::<u32>()

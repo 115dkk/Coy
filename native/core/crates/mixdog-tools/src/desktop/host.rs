@@ -83,7 +83,7 @@ pub trait HostCommands: Send + Sync {
 
 /// Where the `browser_timing` row of each `host/browser/command` goes (the run host's agent trace): the arguments of Node's
 /// `browserTimingRow(context, bridgeMs, body, status)`. A sender is given one only while the trace writes these rows
-/// (`MIXDOG_AGENT_TRACE_TIMING` / `_VERBOSE`); without it nothing is timed or built.
+/// (`COY_AGENT_TRACE_TIMING` / `_VERBOSE`); without it nothing is timed or built.
 pub type BrowserTimingLog = Arc<dyn Fn(serde_json::Map<String, Value>) + Send + Sync>;
 
 /// The real [`HostCommands`]: `host/browser/command` and `host/visualize/command` over the

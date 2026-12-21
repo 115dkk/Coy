@@ -20,23 +20,23 @@ let dataBase = null;
 let dataPath = null;
 
 export function mixdogHome() {
-  const configured = process.env.MIXDOG_HOME;
+  const configured = process.env.COY_HOME;
   if (configured) return configured;
   const home = homedir();
   if (home !== homeBase) {
     homeBase = home;
-    homePath = join(home, '.mixdog');
+    homePath = join(home, '.coy');
   }
   return homePath;
 }
 
 export function mixdogRoot() {
-  return process.env.MIXDOG_ROOT || packagedRoot();
+  return process.env.COY_ROOT || packagedRoot();
 }
 
-/** The data dir: MIXDOG_DATA_DIR, else `<MIXDOG_HOME|~/.mixdog>/data`. */
+/** The data dir: COY_DATA_DIR, else `<COY_HOME|~/.coy>/data`. */
 export function resolvePluginData() {
-  const configured = process.env.MIXDOG_DATA_DIR;
+  const configured = process.env.COY_DATA_DIR;
   if (configured) return configured;
   const home = mixdogHome();
   if (home !== dataBase) {

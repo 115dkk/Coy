@@ -52,7 +52,7 @@ pub struct CompatConfig {
     pub extra_headers: Vec<(String, String)>,
     pub models: Arc<ModelTable>,
     /// The process environment the cache-routing knobs
-    /// (`MIXDOG_XAI_RESPONSES_CACHE_*`) are read from; none reads nothing.
+    /// (`COY_XAI_RESPONSES_CACHE_*`) are read from; none reads nothing.
     pub environment: Option<EnvSource>,
     /// A custom provider's per-request replay eligibility (`resolveCustomReasoning(...).replay`): when set it
     /// alone decides whether reasoning is captured and sent back, with tool-call turns padded.

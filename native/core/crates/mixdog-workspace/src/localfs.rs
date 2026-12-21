@@ -496,7 +496,7 @@ fn temp_name(target: &Path) -> PathBuf {
     let id = uuid::Uuid::new_v4().simple().to_string();
     let name = target.file_name().unwrap_or_default().to_string_lossy();
     // No leading dot: sync-drive folders refuse dot-prefixed names (Node).
-    target.with_file_name(format!("{name}.mixdog-tmp-{}", &id[..8]))
+    target.with_file_name(format!("{name}.coy-tmp-{}", &id[..8]))
 }
 
 /// Mode of the temp file: `mode` when given, else the existing target's, else 0o644 (Node). A given mode is the file's
@@ -1397,7 +1397,7 @@ impl<T: Weigh> Weigh for Result<T, FsError> {
 
 /// How long a producer its stream let go of may take to end before it is given up ([`Producers::give_up`]): Node's
 /// `CANCEL_GRACE_MS` (native-search-client.mjs:28), after which its client ends the search server whose search did not
-/// stop (`armNativeCancellationWatchdog`, :501-520); `MIXDOG_SEARCH_CANCEL_GRACE_MS` replaces it as there
+/// stop (`armNativeCancellationWatchdog`, :501-520); `COY_SEARCH_CANCEL_GRACE_MS` replaces it as there
 /// ([`cancel_grace`]).
 const CLOSE_GRACE: Duration = Duration::from_secs(1);
 
@@ -2498,7 +2498,7 @@ mod tests {
     fn tmp_suffix_is_eight_hex(tmp_name: &str, target_name: &str) -> bool {
         tmp_name
             .strip_prefix(target_name)
-            .and_then(|rest| rest.strip_prefix(".mixdog-tmp-"))
+            .and_then(|rest| rest.strip_prefix(".coy-tmp-"))
             .is_some_and(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()))
     }
 
@@ -5598,9 +5598,9 @@ fn read_at(file: &mut File, offset: u64, max_len: Option<u64>, total_len: u64) -
     };
     Ok(FileBytes { offset, bytes, total_len })
 }
-/// Node: `atomicWriteShouldFsync`; `MIXDOG_ATOMIC_FSYNC=0|false|no|off` opts out.
+/// Node: `atomicWriteShouldFsync`; `COY_ATOMIC_FSYNC=0|false|no|off` opts out.
 fn fsync_wanted() -> bool {
-    !matches!(std::env::var("MIXDOG_ATOMIC_FSYNC").map(|v| v.to_lowercase()).as_deref(), Ok("0" | "false" | "no" | "off"))
+    !matches!(std::env::var("COY_ATOMIC_FSYNC").map(|v| v.to_lowercase()).as_deref(), Ok("0" | "false" | "no" | "off"))
 }
 /// One single-file write at its resolved path.
 #[allow(clippy::result_large_err, reason = "preserve the canonical FileService FsError payload and public error contract")]
@@ -6317,11 +6317,11 @@ fn search_with_output(
     let deadline = Deadline { at: request.deadline };
     streamed(producers, Box::new(searching), deadline, origin(), false)
 }
-/// serve_search/config.rs `search_heap_bytes()` (:82-89, `MIXDOG_SEARCH_HEAP_BYTES`, default 32 MiB, within
+/// serve_search/config.rs `search_heap_bytes()` (:82-89, `COY_SEARCH_HEAP_BYTES`, default 32 MiB, within
 /// 1 MiB..=128 MiB): the heap a file's search may take for its line buffer (matching.rs:171). A line the buffer cannot
 /// hold within it fails the file's search, so it also bounds what one line of a search holds in memory.
 fn search_heap_bytes() -> usize {
-    bounded_env("MIXDOG_SEARCH_HEAP_BYTES", 32 << 20, 1 << 20, 128 << 20)
+    bounded_env("COY_SEARCH_HEAP_BYTES", 32 << 20, 1 << 20, 128 << 20)
 }
 /// Node's search server's scheduler (b6f10295a `native/mixdog-graph/src/serve_search/scheduler.rs:197-232`), each limit
 /// read from the environment variable it reads there, with its default and bounds (`config.rs`), and its client's
@@ -6331,7 +6331,7 @@ fn search_heap_bytes() -> usize {
 pub struct SchedulerConfig {
     /// The places of the searches running at once across the three classes and of their reader threads: the cores the
     /// OS reports (at least 2), since each place keeps at most one thread on a core, so more places add no throughput
-    /// and fewer leave cores idle while searches wait; `MIXDOG_SEARCH_SERVER_MAX_INFLIGHT` above 0 replaces it, within
+    /// and fewer leave cores idle while searches wait; `COY_SEARCH_SERVER_MAX_INFLIGHT` above 0 replaces it, within
     /// 1..=16 (`server_parallelism()`, config.rs:139-146, whose default of the available parallelism within 2..=8 held
     /// a many-core machine to 8).
     pub total: usize,
@@ -6341,15 +6341,15 @@ pub struct SchedulerConfig {
     /// spends more on that handover than its readers add; more searches at once each still get their even share of
     /// `total` below it.
     pub per_stream: usize,
-    /// `interactive_reserve(total)` (config.rs:154-160, `MIXDOG_SEARCH_INTERACTIVE_RESERVE`, 1, at most `total`): the
+    /// `interactive_reserve(total)` (config.rs:154-160, `COY_SEARCH_INTERACTIVE_RESERVE`, 1, at most `total`): the
     /// interactive searches that may run past `total` while one waits (scheduler.rs:292-298).
     pub interactive_reserve: usize,
     /// The bulk searches (inventories, fan-out passes) running at once: half of `total` (at least 1), so interactive and
-    /// fuzzy searches always find the other half; `MIXDOG_SEARCH_SERVER_MAX_BULK_INFLIGHT` above 0 replaces it, at most
+    /// fuzzy searches always find the other half; `COY_SEARCH_SERVER_MAX_BULK_INFLIGHT` above 0 replaces it, at most
     /// `total` (`bulk_parallelism()`, config.rs:148-152, whose default of 2 held every session's inventories to two at
     /// once).
     pub bulk: usize,
-    /// `queue_capacity()` (config.rs:162-169, `MIXDOG_SEARCH_SERVER_QUEUE_CAPACITY`, 2,048, within 1..=8,192): the
+    /// `queue_capacity()` (config.rs:162-169, `COY_SEARCH_SERVER_QUEUE_CAPACITY`, 2,048, within 1..=8,192): the
     /// searches that may wait.
     pub queue: usize,
     /// `priority_queue_reserve(queue)` (config.rs:171-181): the waiting places a bulk search may not take.
@@ -6369,18 +6369,18 @@ pub struct SchedulerConfig {
 impl SchedulerConfig {
     fn from_env() -> Self {
         let available = std::thread::available_parallelism().map_or(2, |n| n.get());
-        let total = positive_env("MIXDOG_SEARCH_SERVER_MAX_INFLIGHT").map_or_else(|| available.max(2), |n| n.clamp(1, 16));
-        let queue = bounded_env("MIXDOG_SEARCH_SERVER_QUEUE_CAPACITY", 2_048, 1, 8_192);
-        let priority_reserve = if queue <= 1 { 0 } else { bounded_env("MIXDOG_SEARCH_PRIORITY_QUEUE_RESERVE", queue.div_ceil(8).clamp(1, 64), 1, queue - 1) };
+        let total = positive_env("COY_SEARCH_SERVER_MAX_INFLIGHT").map_or_else(|| available.max(2), |n| n.clamp(1, 16));
+        let queue = bounded_env("COY_SEARCH_SERVER_QUEUE_CAPACITY", 2_048, 1, 8_192);
+        let priority_reserve = if queue <= 1 { 0 } else { bounded_env("COY_SEARCH_PRIORITY_QUEUE_RESERVE", queue.div_ceil(8).clamp(1, 64), 1, queue - 1) };
         Self {
             total,
             per_stream: available.clamp(2, 8).min(total),
-            interactive_reserve: env_usize("MIXDOG_SEARCH_INTERACTIVE_RESERVE").unwrap_or(1).min(total),
-            bulk: positive_env("MIXDOG_SEARCH_SERVER_MAX_BULK_INFLIGHT").unwrap_or((total / 2).max(1)).min(total),
+            interactive_reserve: env_usize("COY_SEARCH_INTERACTIVE_RESERVE").unwrap_or(1).min(total),
+            bulk: positive_env("COY_SEARCH_SERVER_MAX_BULK_INFLIGHT").unwrap_or((total / 2).max(1)).min(total),
             queue,
             priority_reserve,
-            aimd_target: Duration::from_millis(bounded_env("MIXDOG_SEARCH_AIMD_TARGET_MS", 250, 10, 10_000) as u64),
-            aimd_increase_every: bounded_env("MIXDOG_SEARCH_AIMD_INCREASE_EVERY", 8, 1, 1_024),
+            aimd_target: Duration::from_millis(bounded_env("COY_SEARCH_AIMD_TARGET_MS", 250, 10, 10_000) as u64),
+            aimd_increase_every: bounded_env("COY_SEARCH_AIMD_INCREASE_EVERY", 8, 1, 1_024),
             grace: cancel_grace(),
             local: MAX_LOCAL_PRODUCERS,
             stuck_per_volume: MAX_STUCK_PER_VOLUME,
@@ -6425,10 +6425,10 @@ fn bounded_env(name: &str, default: usize, min: usize, max: usize) -> usize {
 fn positive_env(name: &str) -> Option<usize> {
     env_usize(name).filter(|n| *n > 0)
 }
-/// `cancelGraceMs()` (native-search-client.mjs:489-493): `MIXDOG_SEARCH_CANCEL_GRACE_MS` when it is a number above 0
+/// `cancelGraceMs()` (native-search-client.mjs:489-493): `COY_SEARCH_CANCEL_GRACE_MS` when it is a number above 0
 /// (whole milliseconds, at least 1), else [`CLOSE_GRACE`].
 fn cancel_grace() -> Duration {
-    std::env::var("MIXDOG_SEARCH_CANCEL_GRACE_MS")
+    std::env::var("COY_SEARCH_CANCEL_GRACE_MS")
         .ok()
         .and_then(|raw| raw.trim().parse::<f64>().ok())
         .filter(|ms| ms.is_finite() && *ms > 0.0)

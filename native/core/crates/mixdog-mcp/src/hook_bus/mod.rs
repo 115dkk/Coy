@@ -360,7 +360,7 @@ impl HookBus {
     }
 
     async fn load_raw(&self, cwd: &Path) -> Result<SharedLoaded, String> {
-        let key = LoadKey { cwd: cwd.to_path_buf(), env_file: std::env::var_os("MIXDOG_HOOKS_FILE").map(PathBuf::from) };
+        let key = LoadKey { cwd: cwd.to_path_buf(), env_file: std::env::var_os("COY_HOOKS_FILE").map(PathBuf::from) };
         loop {
             let action = {
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1067,10 +1067,10 @@ mod payload_tests {
         // Revoking a trusted project via a same-length config.json rewrite must take effect immediately.
         let proj_a = dir.path().join("proj_a");
         let proj_b = dir.path().join("proj_b");
-        std::fs::create_dir_all(proj_a.join(".mixdog")).unwrap();
+        std::fs::create_dir_all(proj_a.join(".coy")).unwrap();
         std::fs::create_dir_all(&proj_b).unwrap();
         std::fs::write(
-            proj_a.join(".mixdog").join("hooks.json"),
+            proj_a.join(".coy").join("hooks.json"),
             json!({"hooks": {"PreToolUse": [{"matcher": "shell", "hooks": [{"type": "command", "command": "echo ok"}]}]}}).to_string(),
         )
         .unwrap();

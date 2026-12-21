@@ -1,6 +1,6 @@
 //! `pptx/scripts/review-deck.mjs`: a reviewer model's read of presentation artifacts. It copies the packet's source
 //! texts and page images (with the `wx` flag, so nothing is overwritten) into a fresh work folder beside the report,
-//! runs the reviewer through `mixdogd exec` in its read-only tool mode, checks that the answer covers every
+//! runs the reviewer through `coyd exec` in its read-only tool mode, checks that the answer covers every
 //! candidate, page and reader question exactly once, and writes the report (`--output`, which must not exist yet).
 
 use std::hash::BuildHasher;

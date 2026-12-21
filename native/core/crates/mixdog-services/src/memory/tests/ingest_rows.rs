@@ -50,7 +50,7 @@ fn transcript() -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn a_transcript_is_stored_row_by_row_and_a_repeated_message_keeps_its_own_row() {
     let pg = TestPg::start().await;
     let (db, ingest) = open(&pg).await;
@@ -64,7 +64,7 @@ async fn a_transcript_is_stored_row_by_row_and_a_repeated_message_keeps_its_own_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn the_same_messages_again_store_nothing_and_a_longer_transcript_stores_only_what_is_new() {
     let pg = TestPg::start().await;
     let (db, ingest) = open(&pg).await;
@@ -78,7 +78,7 @@ async fn the_same_messages_again_store_nothing_and_a_longer_transcript_stores_on
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn another_session_with_the_same_text_stores_its_own_rows_and_no_messages_store_nothing() {
     let pg = TestPg::start().await;
     let (db, ingest) = open(&pg).await;
@@ -91,7 +91,7 @@ async fn another_session_with_the_same_text_stores_its_own_rows_and_no_messages_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn system_text_tool_results_and_empty_text_are_not_stored() {
     let pg = TestPg::start().await;
     let (db, ingest) = open(&pg).await;
@@ -108,7 +108,7 @@ async fn system_text_tool_results_and_empty_text_are_not_stored() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
 async fn ingest_session_skips_memory_maintenance_sessions_with_zero_inserted() {
     let pg = TestPg::start().await;
     let (db, ingest) = open(&pg).await;

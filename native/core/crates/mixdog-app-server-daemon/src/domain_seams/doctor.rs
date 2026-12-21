@@ -231,7 +231,7 @@ pub struct DoctorInputs {
     /// `desktop.browserControl` and `desktop.computerControl`: whether a bridge is switched on at all.
     pub config: mixdog_core_config::config::Config,
     pub live: Arc<dyn LiveSurface>,
-    /// The memory runtime, `None` in a process that runs none (`MIXDOG_DAEMON_SKIP_MEMORY`).
+    /// The memory runtime, `None` in a process that runs none (`COY_DAEMON_SKIP_MEMORY`).
     pub memory: Option<Arc<mixdog_services::memory::boot::MemoryStack>>,
 }
 

@@ -37,7 +37,7 @@ function programs(dir, platform) {
   const folder = join(dir, `built-${platform}`);
   mkdirSync(folder, { recursive: true });
   const suffix = platform === 'win32' ? '.exe' : '';
-  for (const name of ['mixdog', 'mixdogd', 'mixdog-askpass']) writeFileSync(join(folder, `${name}${suffix}`), `${name} of ${platform}`);
+  for (const name of ['mixdog', 'coyd', 'mixdog-askpass']) writeFileSync(join(folder, `${name}${suffix}`), `${name} of ${platform}`);
   return folder;
 }
 
@@ -74,17 +74,17 @@ test('the archive the release writes holds the programs and the templates, and i
   assert.equal(entry.buildId, 'abc123');
   assert.deepEqual(Object.keys(entry.files), [
     'mixdog',
-    'mixdogd',
+    'coyd',
     'mixdog-askpass',
     ...OFFICE_TEMPLATE_FILES.map((name) => `${OFFICE_TEMPLATES_DIR}/${name}`),
   ]);
-  assert.ok(Object.keys(manifest.targets['win32-x64'].files).includes('mixdogd.exe'));
+  assert.ok(Object.keys(manifest.targets['win32-x64'].files).includes('coyd.exe'));
   assert.equal(assetUrl(manifest, entry), `https://github.com/tribgames/mixdog/releases/download/v${VERSION}/mixdog-runtime-linux-x64.tar.gz`);
   const cacheRoot = runtimeCacheRoot(join(dir, 'data'));
   const folder = await installArchive({ archive: file('linux-x64'), cacheRoot, key: 'linux-x64', entry });
   assert.equal(folder, join(cacheRoot, VERSION, `linux-x64-${entry.sha256}`));
   assert.equal(readyRuntime({ cacheRoot, key: 'linux-x64', entry }), folder);
-  assert.equal(readFileSync(join(folder, 'mixdogd'), 'utf8'), 'mixdogd of linux');
+  assert.equal(readFileSync(join(folder, 'coyd'), 'utf8'), 'coyd of linux');
   for (const name of OFFICE_TEMPLATE_FILES)
     assert.deepEqual(readFileSync(join(folder, OFFICE_TEMPLATES_DIR, name)), readFileSync(join(OFFICE_TEMPLATES_SOURCE, name)));
   if (process.platform !== 'win32') assert.ok(statSync(join(folder, 'mixdog-askpass')).mode & 0o100, 'the programs are executable');
@@ -161,7 +161,7 @@ test('extraction takes exactly the listed regular files, each once at its size, 
   const cases = {
     'an entry the runtime does not list': [[...good, { path: 'extra', data: Buffer.from('x') }], {}, /holds extra, which the runtime does not/],
     'a path out of the folder': [[{ path: '../escape', data: Buffer.from('x') }, ...good], {}, /holds \.\.\/escape, which the runtime does not/],
-    'a symbolic link': [[...good, { path: 'mixdogd', type: 0x32 }], {}, /holds mixdogd, which is not a regular file/],
+    'a symbolic link': [[...good, { path: 'coyd', type: 0x32 }], {}, /holds coyd, which is not a regular file/],
     'a folder entry': [[{ path: 'assets/', type: 0x35 }, ...good], {}, /holds assets\/, which is not a regular file/],
     'a file twice': [[...good, good[0]], {}, /holds mixdog twice/],
     'a file of another size': [[{ path: 'mixdog', data: Buffer.from('hey') }, good[1]], {}, /holds mixdog of 3 bytes, not 2/],
@@ -198,9 +198,9 @@ test('a manifest of another version, without a program or with a path out of its
   const { manifest } = await release(scratch(t));
   assert.match(manifestProblems(manifest, '7.8.10').join('\n'), /the version "7\.8\.9" is not the package's 7\.8\.10/);
   const entry = manifest.targets['linux-x64'];
-  const { mixdogd: _core, ...withoutCore } = entry.files;
+  const { coyd: _core, ...withoutCore } = entry.files;
   const without = { ...manifest, targets: { 'linux-x64': { ...entry, files: withoutCore } } };
-  assert.match(manifestProblems(without, VERSION).join('\n'), /linux-x64: it lists no mixdogd/);
+  assert.match(manifestProblems(without, VERSION).join('\n'), /linux-x64: it lists no coyd/);
   const escaping = { ...manifest, targets: { 'linux-x64': { ...entry, files: { ...entry.files, '../x': 1 } } } };
   assert.match(manifestProblems(escaping, VERSION).join('\n'), /"\.\.\/x" is not a relative path/);
   assert.match(manifestProblems({ ...manifest, targets: { 'linux-x64': { ...entry, sha256: 'xyz' } } }, VERSION).join('\n'), /is not a SHA-256/);
@@ -309,9 +309,9 @@ test('the postinstall of a staged update fails the update when its runtime is no
   const { archives, manifest } = await release(dir);
   const data = join(dir, 'data');
   const packageRoot = writePackage(join(data, 'staging', VERSION, 'install', 'node_modules', 'mixdog'), { version: VERSION, manifest });
-  const env = { MIXDOG_DATA_DIR: data };
+  const env = { COY_DATA_DIR: data };
   assert.equal(isStagedInstall(packageRoot, env), true);
-  assert.equal(isStagedInstall(packageRoot, { MIXDOG_DATA_DIR: join(dir, 'other') }), false);
+  assert.equal(isStagedInstall(packageRoot, { COY_DATA_DIR: join(dir, 'other') }), false);
   const io = streams();
   assert.equal(await runCli(['postinstall'], { packageRoot, env, platform: 'linux', arch: 'x64', fetchArchive: unreachable, ...io }), 1);
   assert.match(io.stderr.text, /this staged update is incomplete; the installed version keeps running/);
@@ -324,7 +324,7 @@ test('the postinstall of the core updater\'s staged install leaves the runtime t
   const { manifest } = await release(dir);
   const data = join(dir, 'data');
   const packageRoot = writePackage(join(data, 'staging', VERSION, 'install', 'node_modules', 'mixdog'), { version: VERSION, manifest });
-  const env = { MIXDOG_DATA_DIR: data, MIXDOG_RUNTIME_PROVISION: 'updater' };
+  const env = { COY_DATA_DIR: data, COY_RUNTIME_PROVISION: 'updater' };
   const io = streams();
   assert.equal(await runCli(['postinstall'], { packageRoot, env, platform: 'linux', arch: 'x64', fetchArchive: unreachable, ...io }), 0);
   assert.equal(io.stderr.text, '');

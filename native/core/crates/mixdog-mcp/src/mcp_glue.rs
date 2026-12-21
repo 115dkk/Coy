@@ -263,9 +263,9 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `envFlag('MIXDOG_DISABLE_MCP')`.
+/// `envFlag('COY_DISABLE_MCP')`.
 fn mcp_disabled() -> bool {
-    let value = std::env::var("MIXDOG_DISABLE_MCP").unwrap_or_default().to_ascii_lowercase();
+    let value = std::env::var("COY_DISABLE_MCP").unwrap_or_default().to_ascii_lowercase();
     matches!(value.as_str(), "1" | "true" | "yes" | "on")
 }
 

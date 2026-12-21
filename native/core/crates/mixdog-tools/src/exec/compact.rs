@@ -361,7 +361,7 @@ mod tests {
 
 /// `evaluateShellCompaction`: `stdout` and `stderr` are the ANSI-stripped streams.
 pub fn plan(command: &str, stdout: &str, stderr: &str, outcome: &Outcome) -> Option<Plan> {
-    if !super::env::env_flag("MIXDOG_SHELL_LOSSLESS_COMPACT", true)
+    if !super::env::env_flag("COY_SHELL_LOSSLESS_COMPACT", true)
         || outcome.timed_out
         || outcome.signal
         || outcome.exit_code != Some(0)

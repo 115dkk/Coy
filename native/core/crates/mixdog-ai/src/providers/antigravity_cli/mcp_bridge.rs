@@ -42,10 +42,10 @@ use crate::providers::compat::schema::Rule;
 use crate::providers::compat::schema::wire_input_schema;
 
 /// Environment variable naming the loopback MCP server TCP port.
-pub const PORT_ENV: &str = "MIXDOG_ACP_MCP_PORT";
+pub const PORT_ENV: &str = "COY_ACP_MCP_PORT";
 
 /// Environment variable carrying the 256-bit Bearer token for the loopback MCP server.
-pub const TOKEN_ENV: &str = "MIXDOG_ACP_MCP_TOKEN";
+pub const TOKEN_ENV: &str = "COY_ACP_MCP_TOKEN";
 
 /// CLI subcommand argument used to invoke this process as the stdio-to-HTTP MCP bridge.
 pub const SUBCOMMAND: &str = "acp-mcp-bridge";

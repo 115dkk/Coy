@@ -72,16 +72,16 @@ struct Entry {
 #[derive(Clone)]
 pub struct CatalogCaps {
     catalog: Arc<CatalogService>,
-    /// `MIXDOG_ANTHROPIC_ALWAYS_ENABLE_EFFORT`.
+    /// `COY_ANTHROPIC_ALWAYS_ENABLE_EFFORT`.
     always_effort: bool,
 }
 
 impl CatalogCaps {
     pub fn new(catalog: Arc<CatalogService>, env: &dyn Environment) -> Self {
-        Self::with_flag(catalog, env.var("MIXDOG_ANTHROPIC_ALWAYS_ENABLE_EFFORT").as_deref())
+        Self::with_flag(catalog, env.var("COY_ANTHROPIC_ALWAYS_ENABLE_EFFORT").as_deref())
     }
 
-    /// Over `MIXDOG_ANTHROPIC_ALWAYS_ENABLE_EFFORT`'s value as the caller read it.
+    /// Over `COY_ANTHROPIC_ALWAYS_ENABLE_EFFORT`'s value as the caller read it.
     pub fn with_flag(catalog: Arc<CatalogService>, always_effort: Option<&str>) -> Self {
         let always = always_effort.map(|v| mixdog_js::js_trim(v).to_lowercase());
         Self { catalog, always_effort: matches!(always.as_deref(), Some("1" | "true" | "yes" | "on")) }

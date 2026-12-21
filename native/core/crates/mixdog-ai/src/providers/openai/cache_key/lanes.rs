@@ -123,7 +123,7 @@ impl LaneConfig {
                 .or_else(|| config(SHARDS[0]))
                 .or_else(|| config(SHARDS[1]))
                 .cloned()
-                .or_else(|| env("MIXDOG_OPENAI_OAUTH_CACHE_LANE_SHARDS", "MIXDOG_OPENAI_CACHE_LANE_SHARDS"));
+                .or_else(|| env("COY_OPENAI_OAUTH_CACHE_LANE_SHARDS", "COY_OPENAI_CACHE_LANE_SHARDS"));
             let raw = shards.or_else(|| {
                 if param(IGNORE_ALIASES).and_then(Value::as_bool) == Some(true) || config(IGNORE_ALIASES).and_then(Value::as_bool) == Some(true) {
                     return None;
@@ -134,7 +134,7 @@ impl LaneConfig {
                     .or_else(|| config(ALIASES[0]))
                     .or_else(|| config(ALIASES[1]))
                     .cloned()
-                    .or_else(|| env("MIXDOG_OPENAI_OAUTH_CACHE_MAX_PARALLEL", "MIXDOG_OPENAI_CACHE_MAX_PARALLEL"))
+                    .or_else(|| env("COY_OPENAI_OAUTH_CACHE_MAX_PARALLEL", "COY_OPENAI_CACHE_MAX_PARALLEL"))
             });
             match raw.as_ref() {
                 None => 1,

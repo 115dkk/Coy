@@ -357,15 +357,15 @@ pub fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
 /// a run left when it ended in between is judged first. The aside name carries the planned digest, so the file judged is
 /// one of a name only this function gives; only a regular file is taken aside or judged, so nothing is read through a link,
 /// and a link at either name stays as it is. Without one, an aside a 1.5.0 run left under the name it gave every file
-/// (`<file>.mixdog-migrated`) is judged as that run would have.
+/// (`<file>.coy-migrated`) is judged as that run would have.
 pub fn remove_if_planned(path: &Path, size: u64, sha256: &str) -> Result<()> {
     let named = |suffix: &str| {
         let mut name = path.as_os_str().to_owned();
         name.push(suffix);
         std::path::PathBuf::from(name)
     };
-    let planned = named(&format!(".mixdog-migrated.{}", sha256.get(..16).unwrap_or(sha256)));
-    let legacy = named(".mixdog-migrated");
+    let planned = named(&format!(".coy-migrated.{}", sha256.get(..16).unwrap_or(sha256)));
+    let legacy = named(".coy-migrated");
     let kind = |path: &Path| match fs::symlink_metadata(path) {
         Ok(meta) => Ok(Some(meta.file_type())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),

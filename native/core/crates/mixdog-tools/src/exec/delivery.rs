@@ -305,10 +305,10 @@ mod tests {
     }
 }
 
-/// `MIXDOG_SHELL_DELIVERY_MAX_CHARS`: the whole-delivery cap (a positive integer, else 6000).
+/// `COY_SHELL_DELIVERY_MAX_CHARS`: the whole-delivery cap (a positive integer, else 6000).
 pub fn delivery_full_chars() -> f64 {
     static FULL: LazyLock<f64> = LazyLock::new(|| {
-        std::env::var("MIXDOG_SHELL_DELIVERY_MAX_CHARS").ok().and_then(|raw| parse_int_prefix(&raw)).filter(|n| *n > 0).map_or(6_000.0, |n| n as f64)
+        std::env::var("COY_SHELL_DELIVERY_MAX_CHARS").ok().and_then(|raw| parse_int_prefix(&raw)).filter(|n| *n > 0).map_or(6_000.0, |n| n as f64)
     });
     *FULL
 }

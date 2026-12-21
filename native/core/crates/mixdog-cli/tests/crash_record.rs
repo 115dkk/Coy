@@ -49,8 +49,8 @@ fn terminate(pid: u32) {
 /// with the guard: a link left behind keeps every later build's old binary on disk.
 fn binary() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::Builder::new().prefix("crash-record-").tempdir_in(mixdog_testkit::target_tmpdir!()).unwrap();
-    let exe = dir.path().join("mixdogd.exe");
-    std::fs::hard_link(mixdog_testkit::bin_exe!("mixdogd"), &exe).unwrap();
+    let exe = dir.path().join("coyd.exe");
+    std::fs::hard_link(mixdog_testkit::bin_exe!("coyd"), &exe).unwrap();
     (dir, exe)
 }
 
@@ -63,7 +63,7 @@ fn command(exe: &Path, data: &Path, scenario: &str, text: &str) -> Command {
         .env("PATH", std::env::var("PATH").unwrap())
         .env("TEMP", data)
         .env("TMP", data)
-        .env("MIXDOG_DATA_DIR", data)
+        .env("COY_DATA_DIR", data)
         .env("MIXDOG_TEST_BOOT_FAULT", scenario)
         .env("MIXDOG_TEST_BOOT_FAULT_TEXT", text)
         .env("RUST_BACKTRACE", "0")
@@ -71,7 +71,7 @@ fn command(exe: &Path, data: &Path, scenario: &str, text: &str) -> Command {
     command
 }
 
-/// A start of `mixdogd serve` with fd 2 in its capture file and the launcher's sidecar naming it: what it says on stdout
+/// A start of `coyd serve` with fd 2 in its capture file and the launcher's sidecar naming it: what it says on stdout
 /// arrives as lines, and its end is an event.
 struct Boot {
     child: Option<std::process::Child>,
@@ -210,7 +210,7 @@ fn a_start_error_leaves_a_fatal_boot_error_record() {
     assert_eq!(code, Some(2));
     assert_eq!(sidecar["exitCode"], 2);
     assert_eq!(sidecar["daemonExit"]["reason"], "shutdown: fatal boot error (exited with code 2)");
-    assert!(captured.contains(&format!("mixdogd: {BOOT_ERROR}")), "{captured}");
+    assert!(captured.contains(&format!("coyd: {BOOT_ERROR}")), "{captured}");
 }
 
 /// The start-up failing on its own, before the JS runtime is resolved: no `js-runtime.json` stands beside the binary, so
@@ -220,7 +220,7 @@ fn a_start_that_fails_before_the_runtime_is_resolved_still_leaves_the_fatal_boot
     let (code, sidecar, captured) = run("real", "", false, false);
     assert_eq!(code, Some(2));
     assert_eq!(sidecar["daemonExit"]["reason"], "shutdown: fatal boot error (exited with code 2)");
-    assert!(captured.contains("mixdogd: resolving the JS runtime"), "{captured}");
+    assert!(captured.contains("coyd: resolving the JS runtime"), "{captured}");
 }
 
 /// An exit with no stated reason records its code alone.

@@ -4,7 +4,7 @@
 // The package is the launcher and its manifest of the runtime archives, which are release assets (scripts/npm-platforms.mjs):
 // both are checked against each other, the archives the way the launcher reads them, and with --run the package is
 // installed, the archive of a platform imported into a scratch data folder and every program started through the launcher, and
-// mixdog hands a helper's line to the mixdogd beside it, which it does only to the mixdogd of its own version.
+// mixdog hands a helper's line to the coyd beside it, which it does only to the coyd of its own version.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -80,7 +80,7 @@ export const LAUNCHER_FILES = Object.freeze([
   'src/skill-script-entry.mjs',
 ]);
 
-const PROGRAM_NAMES = new Set(['mixdog', 'mixdogd', 'mixdog-askpass', 'mixdog.exe', 'mixdogd.exe', 'mixdog-askpass.exe']);
+const PROGRAM_NAMES = new Set(['mixdog', 'coyd', 'mixdog-askpass', 'mixdog.exe', 'coyd.exe', 'mixdog-askpass.exe']);
 
 /**
  * The problems of the tarball of the package: a list of sentences, empty when it is what the release publishes. Its runtime
@@ -182,7 +182,7 @@ export function runInstall({ main, archive, key, version, tmp }) {
   extractTarball(main, packageRoot);
   const data = join(tmp, 'data');
   // A data folder of its own, and no npm settings: this install never reaches the network.
-  const env = Object.fromEntries(Object.entries({ ...process.env, MIXDOG_DATA_DIR: data }).filter(([name]) => !/^npm_config_/i.test(name)));
+  const env = Object.fromEntries(Object.entries({ ...process.env, COY_DATA_DIR: data }).filter(([name]) => !/^npm_config_/i.test(name)));
   const imported = run(process.execPath, [join(packageRoot, 'bin', 'mixdog-runtime.mjs'), 'import', archive], { env });
   if (imported.status !== 0) {
     problems.push(`mixdog-runtime import exited ${imported.status}: ${imported.stderr.trim()}`);
@@ -193,7 +193,7 @@ export function runInstall({ main, archive, key, version, tmp }) {
   for (const [label, entry, extra] of [
     ['the launcher', join(packageRoot, 'bin', 'mixdog.mjs'), {}],
     // 1.4.5 starts its swapped-in package this way.
-    ['the command of an install made by 1.4.5', join(packageRoot, LEGACY_ENTRY), { MIXDOG_SWAP_REEXEC: '1' }],
+    ['the command of an install made by 1.4.5', join(packageRoot, LEGACY_ENTRY), { COY_SWAP_REEXEC: '1' }],
   ]) {
     const help = run(process.execPath, [entry, '--help'], { env: { ...env, ...extra } });
     if (help.status !== 0) problems.push(`${label} exited ${help.status} on --help: ${help.stderr.trim()}`);
@@ -212,16 +212,16 @@ export function runInstall({ main, archive, key, version, tmp }) {
     if (manifest.ortLibrary !== undefined && !existsSync(resolve(folder, manifest.ortLibrary)))
       problems.push(`js-runtime.json ortLibrary ${manifest.ortLibrary} does not exist`);
   }
-  const core = run(join(folder, programFile('mixdogd', platform)), ['--version'], { env });
+  const core = run(join(folder, programFile('coyd', platform)), ['--version'], { env });
   const reported = core.status === 0 ? core.stdout.trim().split(/\s+/).pop() : undefined;
-  if (reported !== version) problems.push(`mixdogd reports ${reported ?? `exit ${core.status}: ${core.stderr.trim()}`}, the release is ${version}`);
-  // mixdog hands a helper's line over only to a mixdogd of its own version (scripts/ci/check-program-pair.mjs).
+  if (reported !== version) problems.push(`coyd reports ${reported ?? `exit ${core.status}: ${core.stderr.trim()}`}, the release is ${version}`);
+  // mixdog hands a helper's line over only to a coyd of its own version (scripts/ci/check-program-pair.mjs).
   const pair = pairProblem({
     mixdog: run(join(folder, programFile('mixdog', platform)), PAIR_CHECK_ARGS, { env, cwd: tmp }),
-    mixdogd: run(join(folder, programFile('mixdogd', platform)), PAIR_CHECK_ARGS, { env, cwd: tmp }),
+    coyd: run(join(folder, programFile('coyd', platform)), PAIR_CHECK_ARGS, { env, cwd: tmp }),
   });
   if (pair) problems.push(pair);
-  const { MIXDOG_ASKPASS_ENDPOINT: _endpoint, MIXDOG_ASKPASS_TOKEN: _token, ...askpassEnv } = env;
+  const { COY_ASKPASS_ENDPOINT: _endpoint, COY_ASKPASS_TOKEN: _token, ...askpassEnv } = env;
   const askpass = run(join(folder, programFile('mixdog-askpass', platform)), ['prompt'], { env: askpassEnv });
   if (askpass.status !== 2) problems.push(`mixdog-askpass exited ${askpass.status} with no endpoint, not 2`);
   return problems;

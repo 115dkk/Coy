@@ -73,7 +73,7 @@ fn a_servers_transport_is_the_one_it_names_or_http_for_a_url_and_stdio_otherwise
 #[test]
 fn plugin_folders_are_filled_into_the_placeholders_of_the_launch_fields_only() {
     let config = object(json!({
-        "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/s.js", "${PLUGIN_DATA}/x", "${UNKNOWN}"], "cwd": "${MIXDOG_PLUGIN_ROOT}",
+        "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/s.js", "${PLUGIN_DATA}/x", "${UNKNOWN}"], "cwd": "${COY_PLUGIN_ROOT}",
         "env": {"HOME_DIR": "${CODEX_PLUGIN_ROOT}"}, "url": "https://x/${PLUGIN_ROOT}", "headers": {"X": "${CLAUDE_PLUGIN_DATA}"}, "name": "${CLAUDE_PLUGIN_ROOT}"
     }));
     let resolved = resolve_plugin_placeholders(&config, "/plugins/alpha", "/data/alpha");
@@ -90,10 +90,10 @@ fn plugin_folders_are_filled_into_the_placeholders_of_the_launch_fields_only() {
 #[test]
 fn a_plugin_server_process_is_told_its_plugin_and_data_folders_in_three_spellings_each() {
     let env = plugin_server_env("/plugins/alpha", "/data/alpha");
-    for name in ["CLAUDE_PLUGIN_ROOT", "MIXDOG_PLUGIN_ROOT", "PLUGIN_ROOT"] {
+    for name in ["CLAUDE_PLUGIN_ROOT", "COY_PLUGIN_ROOT", "PLUGIN_ROOT"] {
         assert_eq!(env[name], "/plugins/alpha", "{name}");
     }
-    for name in ["CLAUDE_PLUGIN_DATA", "MIXDOG_PLUGIN_DATA", "PLUGIN_DATA"] {
+    for name in ["CLAUDE_PLUGIN_DATA", "COY_PLUGIN_DATA", "PLUGIN_DATA"] {
         assert_eq!(env[name], "/data/alpha", "{name}");
     }
     assert_eq!(plugin_server_env("", "").len(), 0);

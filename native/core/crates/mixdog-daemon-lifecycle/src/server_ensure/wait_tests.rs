@@ -219,14 +219,14 @@ fn ensure_confirmed(
 ) -> (Result<super::super::report::Report, EnsureError>, bool) {
     let home = tempfile::tempdir().unwrap();
     let exe = home.path().join("staged");
-    std::fs::write(&exe, b"mixdogd").unwrap();
+    std::fs::write(&exe, b"coyd").unwrap();
     let args = ProgramArgs {
         mode: Mode::Ensure,
         install_id: "1.5.0-b".into(),
         version: "1.5.0".into(),
         build: "b".into(),
         upload: true,
-        sha256: Some(crate::lifecycle::hex(&sha2::Sha256::digest(b"mixdogd"))),
+        sha256: Some(crate::lifecycle::hex(&sha2::Sha256::digest(b"coyd"))),
         confirm_token,
         model_login,
         phase: None,
@@ -254,7 +254,7 @@ fn a_core_stuck_in_migration_ends_in_daemon_timeout_and_frees_the_lock() {
     let error = result.unwrap_err();
     assert_eq!(error.code(), "daemon-timeout");
     let line = result_line(&Err(error));
-    assert!(line.starts_with("MIXDOG_ERROR daemon-timeout "), "{line}");
+    assert!(line.starts_with("COY_ERROR daemon-timeout "), "{line}");
     assert!(line.contains("within 45 s") && line.contains("still migrating") && line.contains("migrating the sessions"), "{line}");
     assert!(free, "the install lock is released");
 }

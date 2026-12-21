@@ -1,7 +1,7 @@
 //! The user-data guard (`runtime/shared/user-data-guard.mjs`): what keeps a user's settings when
 //! `mixdog-config.json` is lost or damaged.
 //!
-//! - The data dir carries an init marker, `.mixdog-user-data.json` (`{ instanceId, dataDir, createdAt }`), created beside
+//! - The data dir carries an init marker, `.coy-user-data.json` (`{ instanceId, dataDir, createdAt }`), created beside
 //!   the first config write; it ties the backups to this incarnation of the dir, so a recreated profile at the same path
 //!   starts fresh.
 //! - Every config write is wrapped in snapshots (`backup_user_data`): the config and `schedules/`, `webhooks/`,
@@ -48,7 +48,7 @@ pub const BOT_SPLIT_BACKUP_DIRS: [&str; 2] = ["agents", "bots"];
 /// Written into every backup; a backup without one (legacy, or interrupted mid-copy) is never restored.
 pub(crate) const BACKUP_MANIFEST: &str = "backup.json";
 /// `USER_DATA_INIT_MARKER`: lives inside the data dir.
-pub const INIT_MARKER: &str = ".mixdog-user-data.json";
+pub const INIT_MARKER: &str = ".coy-user-data.json";
 
 /// Why a guard call failed. A transient failure (anything but an absent or non-JSON file) must never pass for "no
 /// backup": it is thrown, never skipped.
@@ -191,42 +191,42 @@ impl Env {
     }
 
     fn mixdog_home(&self) -> io::Result<PathBuf> {
-        match self.set("MIXDOG_HOME") {
+        match self.set("COY_HOME") {
             Some(home) => Ok(PathBuf::from(home)),
-            None => Ok(self.home.clone().ok_or_else(|| io::Error::other("no home directory"))?.join(".mixdog")),
+            None => Ok(self.home.clone().ok_or_else(|| io::Error::other("no home directory"))?.join(".coy")),
         }
     }
 
     /// `getBackupRoot()`.
     fn backup_root(&self) -> io::Result<PathBuf> {
-        if let Some(root) = self.set("MIXDOG_USER_DATA_BACKUP_ROOT") {
+        if let Some(root) = self.set("COY_USER_DATA_BACKUP_ROOT") {
             return Ok(PathBuf::from(root));
         }
-        let home = match self.set("MIXDOG_HOME").or_else(|| self.set("MIXDOG_CONFIG_DIR")) {
+        let home = match self.set("COY_HOME").or_else(|| self.set("COY_CONFIG_DIR")) {
             Some(home) => PathBuf::from(home),
             None => self.mixdog_home()?,
         };
         Ok(join(&home, &["backups", "user-data"]))
     }
 
-    /// The root older builds kept their one unscoped ring in, ignoring `MIXDOG_HOME`.
+    /// The root older builds kept their one unscoped ring in, ignoring `COY_HOME`.
     fn legacy_root(&self) -> io::Result<PathBuf> {
-        if let Some(root) = self.set("MIXDOG_USER_DATA_BACKUP_ROOT") {
+        if let Some(root) = self.set("COY_USER_DATA_BACKUP_ROOT") {
             return Ok(PathBuf::from(root));
         }
-        let home = match self.set("MIXDOG_CONFIG_DIR") {
+        let home = match self.set("COY_CONFIG_DIR") {
             Some(home) => PathBuf::from(home),
-            None => self.home.clone().ok_or_else(|| io::Error::other("no home directory"))?.join(".mixdog"),
+            None => self.home.clone().ok_or_else(|| io::Error::other("no home directory"))?.join(".coy"),
         };
         Ok(join(&home, &["backups", "user-data"]))
     }
 
     fn skips_backups(&self) -> bool {
-        matches!((self.var)("MIXDOG_SKIP_USER_DATA_BACKUP").as_deref(), Some("1" | "true"))
+        matches!((self.var)("COY_SKIP_USER_DATA_BACKUP").as_deref(), Some("1" | "true"))
     }
 
     fn quiet(&self) -> bool {
-        (self.var)("MIXDOG_SETUP_QUIET").as_deref() == Some("1")
+        (self.var)("COY_SETUP_QUIET").as_deref() == Some("1")
     }
 }
 /// `path.resolve(p)`: absolute against the working directory, folded.

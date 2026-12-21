@@ -1,4 +1,4 @@
-//! `~/.mixdog-remote` (LR §8.1). Data dir and runtime root stay where 1.4.5 put them, so an
+//! `~/.coy-remote` (LR §8.1). Data dir and runtime root stay where 1.4.5 put them, so an
 //! updated server migrates its 1.4.5 data through the normal boot.
 
 use std::path::Path;
@@ -6,9 +6,9 @@ use std::path::PathBuf;
 
 use super::error::EnsureError;
 
-pub const STATE_DIRECTORY: &str = ".mixdog-remote";
+pub const STATE_DIRECTORY: &str = ".coy-remote";
 /// The one self-contained binary in a version directory.
-pub const BINARY_NAME: &str = "mixdogd";
+pub const BINARY_NAME: &str = "coyd";
 pub const COMPLETE_MARKER: &str = ".install-complete";
 
 #[derive(Debug, Clone)]

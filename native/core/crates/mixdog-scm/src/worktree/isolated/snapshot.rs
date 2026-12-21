@@ -1055,7 +1055,7 @@ fn remove_orphan_builds(builds_base: &Path, keep: &HashSet<String>) -> Result<us
 fn setup_env(build_dir: &Path, overrides: Option<&[(String, Option<String>)]>) -> (Vec<(String, String)>, Vec<String>) {
     let mut set: Vec<(String, String)> = vec![
         ("CARGO_TARGET_DIR".into(), path_text(&build_dir.join("cargo-target"))),
-        ("MIXDOG_ISOLATION_BUILD_DIR".into(), path_text(build_dir)),
+        ("COY_ISOLATION_BUILD_DIR".into(), path_text(build_dir)),
         ("GOCACHE".into(), path_text(&build_dir.join("go-cache"))),
         ("PIP_CACHE_DIR".into(), path_text(&build_dir.join("pip-cache"))),
         ("UV_CACHE_DIR".into(), path_text(&build_dir.join("uv-cache"))),

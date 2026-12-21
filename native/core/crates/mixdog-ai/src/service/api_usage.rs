@@ -232,7 +232,7 @@ impl ApiUsageService {
 
     /// The Anthropic Admin keys the environment names, in lookup order.
     fn anthropic_admin_env(&self) -> Vec<Option<String>> {
-        ["ANTHROPIC_ADMIN_API_KEY", "MIXDOG_ANTHROPIC_ADMIN_API_KEY", "ANTHROPIC_ADMIN_KEY"].map(|name| self.env_text(name)).into()
+        ["ANTHROPIC_ADMIN_API_KEY", "COY_ANTHROPIC_ADMIN_API_KEY", "ANTHROPIC_ADMIN_KEY"].map(|name| self.env_text(name)).into()
     }
 
     /// `getAgentApiKey`: the environment key, else the stored one (never in the remote-client mode).
@@ -246,8 +246,8 @@ impl ApiUsageService {
             "OPENAI_USAGE_SESSION_KEY",
             "OPENAI_DASHBOARD_SESSION_KEY",
             "OPENAI_SESSION_KEY",
-            "MIXDOG_OPENAI_USAGE_SESSION_KEY",
-            "MIXDOG_AGENT_OPENAI_USAGESESSIONKEY",
+            "COY_OPENAI_USAGE_SESSION_KEY",
+            "COY_AGENT_OPENAI_USAGESESSIONKEY",
         ] {
             if let Some(value) = self.env_text(name) {
                 return Some(value);

@@ -38,7 +38,7 @@ fn node_tmpdir(var: Var) -> PathBuf {
 }
 
 fn root_from(var: Var) -> PathBuf {
-    if let Some(configured) = var("MIXDOG_RUNTIME_ROOT") {
+    if let Some(configured) = var("COY_RUNTIME_ROOT") {
         let text = configured.to_string_lossy();
         let text = text.trim();
         if !text.is_empty() {
@@ -53,7 +53,7 @@ fn root_from(var: Var) -> PathBuf {
     node_tmpdir(var).join(name)
 }
 
-/// The runtime root 1.4.5 clients resolve (`runtime-root.mjs`): `MIXDOG_RUNTIME_ROOT` (trimmed, made absolute), else
+/// The runtime root 1.4.5 clients resolve (`runtime-root.mjs`): `COY_RUNTIME_ROOT` (trimmed, made absolute), else
 /// `tmpdir()/mixdog` on Windows and `tmpdir()/mixdog-<uid>` elsewhere. The core and every launcher share this one definition.
 pub fn runtime_root() -> PathBuf {
     root_from(&|name| std::env::var_os(name))
@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn a_configured_root_is_trimmed_and_made_absolute() {
-        let root = root_from(&env(&[("MIXDOG_RUNTIME_ROOT", "  rel/dir ")]));
+        let root = root_from(&env(&[("COY_RUNTIME_ROOT", "  rel/dir ")]));
         assert!(root.is_absolute());
         assert!(root.ends_with("rel/dir"));
     }

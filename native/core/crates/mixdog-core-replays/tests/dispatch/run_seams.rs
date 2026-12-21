@@ -99,15 +99,15 @@ async fn an_installed_session_follows_the_empty_compaction_section_of_a_config_w
     let got = seams.synced_compaction(&header, true).expect("the session follows the empty section");
     assert_eq!(got, json!({ "auto": true, "lastStage": "pre_send_check", "onModelChange": true, "summaryMode": "smart" }));
 }
-/// A resumed session previously stamped with `5m` picks up `1h` regardless of `autoClear` (unless `MIXDOG_CACHE_MESSAGES_TTL`
+/// A resumed session previously stamped with `5m` picks up `1h` regardless of `autoClear` (unless `COY_CACHE_MESSAGES_TTL`
 /// overrides it); a session already on that tail or with its own explicit policy is left alone.
 #[tokio::test]
 async fn a_resumed_session_upgrades_a_five_minute_tail_to_one_hour_and_keeps_explicit_overrides() {
     let held = json!({ "cacheStrategy": { "tools": "none", "system": "1h", "tier3": "1h", "messages": "5m" } });
     let lead = header(json!({ "id": "sess_1", "provider": "anthropic-oauth", "providerCacheOpts": held, "providerCacheOptsOverride": false }));
     let messages = |opts: Option<Value>| opts.map(|opts| opts["cacheStrategy"]["messages"].clone());
-    // `MIXDOG_CACHE_MESSAGES_TTL` overrides the default `1h` tail for every non-one-shot session, and a machine may set it.
-    let forced = std::env::var("MIXDOG_CACHE_MESSAGES_TTL").unwrap_or_default();
+    // `COY_CACHE_MESSAGES_TTL` overrides the default `1h` tail for every non-one-shot session, and a machine may set it.
+    let forced = std::env::var("COY_CACHE_MESSAGES_TTL").unwrap_or_default();
     let forced = Some(forced.trim()).filter(|ttl| matches!(*ttl, "1h" | "5m" | "none"));
     let tail = forced.unwrap_or("1h");
     let want = (tail != "5m").then(|| json!(tail));
@@ -154,11 +154,11 @@ async fn a_session_with_a_window_compacts_at_that_window_and_aims_for_fifteen_pe
 async fn the_environment_switch_turns_automatic_compaction_off_and_only_a_known_word_counts() {
     let session = json!({ "provider": "anthropic", "contextWindow": 200_000 });
     for word in ["off", "0", "false", "no", " OFF "] {
-        let settings = compact_of(session.clone(), &[("MIXDOG_AGENT_COMPACT_AUTO", word)]).await;
+        let settings = compact_of(session.clone(), &[("COY_AGENT_COMPACT_AUTO", word)]).await;
         assert!(!settings.auto && CompactPolicy::resolve(&settings).is_none(), "{word:?} turns it off");
     }
     for word in ["on", "1", "maybe", ""] {
-        assert!(compact_of(session.clone(), &[("MIXDOG_AGENT_COMPACT_AUTO", word)]).await.auto, "{word:?} leaves it on");
+        assert!(compact_of(session.clone(), &[("COY_AGENT_COMPACT_AUTO", word)]).await.auto, "{word:?} leaves it on");
     }
 }
 
@@ -204,7 +204,7 @@ async fn a_main_session_reads_its_main_buffer_and_an_agent_owner_reads_its_own()
     let agent = compact_of(json!({ "owner": "agent", "contextWindow": 100_000, "compaction": compaction }), &[]).await;
     assert_eq!((main.buffer_tokens, agent.buffer_tokens), (4_000, 9_000));
     // With nothing configured a main session falls back to the main-buffer environment variable, an agent to its own.
-    let env = [("MIXDOG_MAIN_COMPACT_BUFFER_TOKENS", "3000"), ("MIXDOG_AGENT_COMPACT_BUFFER_TOKENS", "7000")];
+    let env = [("COY_MAIN_COMPACT_BUFFER_TOKENS", "3000"), ("COY_AGENT_COMPACT_BUFFER_TOKENS", "7000")];
     assert_eq!(compact_of(json!({ "owner": "user", "contextWindow": 100_000 }), &env).await.buffer_tokens, 3_000);
     assert_eq!(compact_of(json!({ "owner": "agent", "contextWindow": 100_000 }), &env).await.buffer_tokens, 7_000);
 }
@@ -212,7 +212,7 @@ async fn a_main_session_reads_its_main_buffer_and_an_agent_owner_reads_its_own()
 #[tokio::test]
 async fn the_configured_target_wins_over_the_environment_and_the_environment_over_nothing() {
     let session = |target: Option<u64>| json!({ "contextWindow": 100_000, "compaction": target.map_or(json!({}), |t| json!({ "targetTokens": t })) });
-    let env = [("MIXDOG_AGENT_COMPACT_TARGET_TOKENS", "9000")];
+    let env = [("COY_AGENT_COMPACT_TARGET_TOKENS", "9000")];
     assert_eq!(compact_of(session(Some(8_000)), &env).await.target_tokens, Some(8_000));
     assert_eq!(compact_of(session(None), &env).await.target_tokens, Some(9_000));
     assert_eq!(compact_of(session(None), &[]).await.target_tokens, None);

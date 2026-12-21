@@ -197,7 +197,7 @@ fn intent_rows_cover_only_filesystem_effects_with_their_stage_and_displacement_n
     let create = &rows[0];
     assert_eq!((create.expected_before.as_ref(), create.expected_after.as_ref(), create.reapply_blob.as_ref()), (None, Some(&blob("after-c")), None));
     assert!(create.reapply_absent);
-    assert!(create.stage_name.as_deref().is_some_and(|n| n.starts_with(".mixdog-rec-") && n.ends_with("-newtxt.tmp")), "{create:?}");
+    assert!(create.stage_name.as_deref().is_some_and(|n| n.starts_with(".coy-rec-") && n.ends_with("-newtxt.tmp")), "{create:?}");
     assert_eq!(create.disp_name, None);
 
     let replace = &rows[1];
@@ -207,13 +207,13 @@ fn intent_rows_cover_only_filesystem_effects_with_their_stage_and_displacement_n
     );
     assert!(!replace.reapply_absent);
     assert!(replace.stage_name.as_deref().is_some_and(|n| n.ends_with("-modtxt.tmp")), "{replace:?}");
-    assert!(replace.disp_name.as_deref().is_some_and(|n| n.starts_with(".mixdog-rec-") && n.ends_with("-disp.tmp")), "{replace:?}");
+    assert!(replace.disp_name.as_deref().is_some_and(|n| n.starts_with(".coy-rec-") && n.ends_with("-disp.tmp")), "{replace:?}");
 
     let remove = &rows[2];
     assert_eq!((remove.expected_before.as_ref(), remove.expected_after.as_ref(), remove.reapply_blob.as_ref()), (Some(&blob("before-x")), None, None));
     assert!(!remove.reapply_absent);
     assert_eq!(remove.stage_name, None);
-    assert!(remove.disp_name.as_deref().is_some_and(|n| n.starts_with(".mixdog-rec-") && n.ends_with("-rm.tmp")), "{remove:?}");
+    assert!(remove.disp_name.as_deref().is_some_and(|n| n.starts_with(".coy-rec-") && n.ends_with("-rm.tmp")), "{remove:?}");
 }
 
 // ── What a crash between undo phases leaves on disk ─────────────────────────
@@ -275,7 +275,7 @@ impl SealedTurn {
 }
 
 fn stage_siblings_in(dir: &Path) -> Vec<String> {
-    std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with(".mixdog-rec-")).collect()
+    std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with(".coy-rec-")).collect()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

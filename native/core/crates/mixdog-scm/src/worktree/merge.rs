@@ -235,7 +235,7 @@ impl Scm {
     }
 
     /// The project folder's changes as worktree creation counts them (`Worktrees::uncommitted_changes`): every untracked file but the
-    /// project's own untracked identity marker (`<project>/.mixdog/project.id`), which a registered project always has.
+    /// project's own untracked identity marker (`<project>/.coy/project.id`), which a registered project always has.
     async fn project_changes(&self, cancel: &CancellationToken, cwd: &Path) -> Result<Vec<String>, ScmFailure> {
         let prefix = self.outcome(cancel, cwd, &["rev-parse", "--show-prefix"]).await?;
         let identity = crate::worktree::carry::identity_path(prefix.stdout_text().trim().trim_end_matches('/'));

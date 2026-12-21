@@ -86,13 +86,13 @@ pub struct GoogleCodec {
     function_calling_mode: &'static str,
 }
 
-/// `FUNCTION_CALLING_MODES`: the values `MIXDOG_ANTIGRAVITY_FC_MODE` may override the default with.
+/// `FUNCTION_CALLING_MODES`: the values `COY_ANTIGRAVITY_FC_MODE` may override the default with.
 const FUNCTION_CALLING_MODES: [&str; 3] = ["AUTO", "ANY", "VALIDATED"];
 
 /// `antigravityFunctionCallingMode(env)`: the mode sent when the caller sets no tool choice, `VALIDATED` (what the
-/// Antigravity client sends) unless `MIXDOG_ANTIGRAVITY_FC_MODE` names another of [`FUNCTION_CALLING_MODES`].
+/// Antigravity client sends) unless `COY_ANTIGRAVITY_FC_MODE` names another of [`FUNCTION_CALLING_MODES`].
 pub fn antigravity_function_calling_mode(env: &dyn Environment) -> &'static str {
-    let raw = mixdog_js::js_trim(&env.var("MIXDOG_ANTIGRAVITY_FC_MODE").unwrap_or_default()).to_uppercase();
+    let raw = mixdog_js::js_trim(&env.var("COY_ANTIGRAVITY_FC_MODE").unwrap_or_default()).to_uppercase();
     FUNCTION_CALLING_MODES.iter().find(|mode| **mode == raw).copied().unwrap_or("VALIDATED")
 }
 
@@ -210,7 +210,7 @@ impl GoogleCodec {
         }
     }
 
-    /// `antigravityFunctionCallingMode`: MIXDOG_ANTIGRAVITY_FC_MODE (trimmed, upper-cased) when it names AUTO, ANY or
+    /// `antigravityFunctionCallingMode`: COY_ANTIGRAVITY_FC_MODE (trimmed, upper-cased) when it names AUTO, ANY or
     /// VALIDATED, else VALIDATED.
     pub fn with_function_calling_mode(mut self, raw: Option<&str>) -> Self {
         self.function_calling_mode = match raw.unwrap_or_default().trim().to_uppercase().as_str() {

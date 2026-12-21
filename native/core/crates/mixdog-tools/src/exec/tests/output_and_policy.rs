@@ -56,7 +56,7 @@ async fn the_exec_policy_refuses_before_anything_is_spawned() {
 async fn promotion_arms_the_background_limit_without_setting_a_foreground_deadline() {
     let rig = rig();
     let shell = ShellTool::with_background(rig.runtime.clone(), true);
-    let env = |key: &str| (key == "MIXDOG_SHELL_BACKGROUND_MAX_MS").then(|| "5000".to_owned());
+    let env = |key: &str| (key == "COY_SHELL_BACKGROUND_MAX_MS").then(|| "5000".to_owned());
     let out = shell.run(&ctx(&rig, "promo"), serde_json::json!({"command": "node fixture.js", "background": true}), false, &env).await;
     assert!(body(out).contains("task_id: task-promo"));
     assert_eq!(*rig.processes.spawn_limits.lock().unwrap(), [None]);

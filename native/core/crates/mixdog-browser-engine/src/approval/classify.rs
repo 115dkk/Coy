@@ -68,7 +68,7 @@ const BROWSER_SITE_LIMIT: usize = 180;
 /// (the wording of `action-approval.ts`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApprovalError {
-    /// `MIXDOG_BROWSER_DENY_ACTIONS` names the action (or `*`).
+    /// `COY_BROWSER_DENY_ACTIONS` names the action (or `*`).
     DeniedByPolicy,
     /// A name of an action policy is no Browser Use action.
     InvalidPolicy,
@@ -116,7 +116,7 @@ impl fmt::Display for ApprovalError {
 
 impl std::error::Error for ApprovalError {}
 
-/// The operator's policy (`MIXDOG_BROWSER_CONFIRM_ACTIONS`, `MIXDOG_BROWSER_DENY_ACTIONS`, `MIXDOG_BROWSER_CONFIRM_SUBMIT`).
+/// The operator's policy (`COY_BROWSER_CONFIRM_ACTIONS`, `COY_BROWSER_DENY_ACTIONS`, `COY_BROWSER_CONFIRM_SUBMIT`).
 /// The two action lists are checked when a step is planned, not when the policy is made: a bad name refuses dispatch then.
 #[derive(Debug, Clone)]
 pub struct ActionPolicy {
@@ -144,7 +144,7 @@ impl ActionPolicy {
         self.confirm_submit
     }
 
-    /// Whether `action` is explicitly listed in `MIXDOG_BROWSER_CONFIRM_ACTIONS` (or `*`).
+    /// Whether `action` is explicitly listed in `COY_BROWSER_CONFIRM_ACTIONS` (or `*`).
     pub fn confirms_action(&self, action: &str) -> bool {
         let normalized = normalized_action(action);
         self.names(&self.confirm_actions).is_ok_and(|names| names.iter().any(|name| name == "*" || name == &normalized))

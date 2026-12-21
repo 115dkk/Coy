@@ -6,7 +6,7 @@ below is a format change: it changes the vectors, the generator and this file to
 
 Inputs: `spec-v2/store-migration.md` (SM) §3, §5, §6, §10, §11.5 and `spec-v2/SPEC.md`
 R2, R26–R35, §4.11. Where this file differs from them, §11 lists the decision and why.
-`<D>` = data dir, `<H>` = `~/.mixdog`, `<P>` = Electron profile (SPEC §4.11).
+`<D>` = data dir, `<H>` = `~/.coy`, `<P>` = Electron profile (SPEC §4.11).
 
 ## 1. Layout
 
@@ -1077,9 +1077,9 @@ defaults separation (v1.5.0 boot behaviour, not the migration's); the policy get
 `read_raw_policy` and `read_projects`, which repair a damaged policy through a link (they are
 not on the start path); the legacy-blob, desktop-profile and session walks through links
 (unchanged from v1.5.0, and they do not stop the start); a foreign file named
-`<file>.mixdog-migrated`, judged as v1.5.0 judged that name. Also left as they are:
+`<file>.coy-migrated`, judged as v1.5.0 judged that name. Also left as they are:
 
-- A linked data-dir `hooks.json` selected through `MIXDOG_HOOKS_FILE` is classed as an environment file, so it is neither mapped through the merge record nor held while that record does not read.
+- A linked data-dir `hooks.json` selected through `COY_HOOKS_FILE` is classed as an environment file, so it is neither mapped through the merge record nor held while that record does not read.
 - A merge record that is itself a link to a missing target reads as no record.
 - The hold's exemption for Mixdog's own server goes by the server name parsed from the tool name, not by publisher.
 - A damaged linked rules file whose `.bak` is missing or unreadable at load is cached as such; a later repair of the backup alone is picked up only once the rules file or another hooks file changes.

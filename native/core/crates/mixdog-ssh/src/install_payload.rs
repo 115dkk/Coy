@@ -1,4 +1,4 @@
-//! The server payload: the `mixdogd` binary built for the server's platform with its JS runtime, in one gzip tar that is an
+//! The server payload: the `coyd` binary built for the server's platform with its JS runtime, in one gzip tar that is an
 //! asset of this version's GitHub release. A desktop carries only the manifest (`servers.json`, written by
 //! scripts/stage-core.mjs, in `SshEnv.server_cores_dir`): for each supported `<os>-<arch>` the target, the asset's name, length
 //! and sha256, and the sha256 of the binary inside. The manifest's `build` is one value for the whole release, so the version
@@ -17,12 +17,12 @@ use crate::install_wire::sha256_hex;
 pub struct InstallPayload {
     /// `<os>-<arch>`.
     pub key: String,
-    /// The release asset that is the bundle (the wire form: a gzip tar of `mixdogd` and `payload/`).
+    /// The release asset that is the bundle (the wire form: a gzip tar of `coyd` and `payload/`).
     pub asset: String,
     /// Length and sha256 of the bundle: every copy is held to them, and the server checks the digest again before it unpacks.
     pub size: u64,
     pub bundle_sha256: String,
-    /// sha256 of the `mixdogd` binary inside the bundle; the server checks it again when it installs.
+    /// sha256 of the `coyd` binary inside the bundle; the server checks it again when it installs.
     pub sha256: String,
     pub version: String,
     pub build: String,

@@ -329,9 +329,9 @@ fn scrubbed_env(
             env.insert((*alias).to_owned(), None);
         }
     }
-    env.insert("MIXDOG_HOME".into(), Some(root.to_string_lossy().into_owned()));
-    env.insert("MIXDOG_DATA_DIR".into(), Some(data.to_string_lossy().into_owned()));
-    env.insert("MIXDOG_RUNTIME_ROOT".into(), Some(runtime.to_string_lossy().into_owned()));
+    env.insert("COY_HOME".into(), Some(root.to_string_lossy().into_owned()));
+    env.insert("COY_DATA_DIR".into(), Some(data.to_string_lossy().into_owned()));
+    env.insert("COY_RUNTIME_ROOT".into(), Some(runtime.to_string_lossy().into_owned()));
     for name in strings(&contract["approvedExecutionEnv"]) {
         if let Some(value) = host_env.get(&name) {
             env.insert(name, Some(value.clone()));

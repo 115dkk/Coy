@@ -364,7 +364,7 @@ fn a_spawned_ssh_is_recorded_argv_without_the_long_remote_script_stderr_bootstra
     assert_eq!(texts(&diagnostics, "k", DiagnosticKind::Stderr), ["Warning: Permanently added", "connect to host gate port 22: refused"]);
     assert_eq!(
         texts(&diagnostics, "k", DiagnosticKind::Result),
-        ["MIXDOG_RESULT {\"ok\":true}", "MIXDOG_ERROR partial"],
+        ["COY_RESULT {\"ok\":true}", "COY_ERROR partial"],
         "a result line that was still open at exit is kept"
     );
     assert_eq!(entries.last().map(|entry| entry.text.as_str()), Some("code 255 after 450 ms"));

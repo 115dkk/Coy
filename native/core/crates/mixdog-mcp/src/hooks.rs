@@ -169,7 +169,7 @@ fn clean_hook_id(value: &str) -> String {
     out.trim_matches('-').to_owned()
 }
 
-/// Projects the user approved to run executable handlers from their own `.mixdog/hooks.json`:
+/// Projects the user approved to run executable handlers from their own `.coy/hooks.json`:
 /// `trustedProjects` (or `hooks.trustedProjects`) in `config.json` / `settings.json`. A
 /// malformed file contributes nothing: the project stays untrusted.
 pub fn read_trusted_projects(_lane: &InLane<MaintenanceIo>, data_dir: &Path) -> HashSet<String> {
@@ -199,10 +199,10 @@ pub(crate) fn collect_trusted_projects_bytes(bytes: &[u8], out: &mut HashSet<Str
 
 /// The hooks files a plugin root is loaded from (`hook-bus/config.mjs`), relative to the root; the
 /// plugin status row's `hooks` flag asks for the same files.
-pub const PLUGIN_HOOK_FILES: [&str; 2] = ["hooks/hooks.json", ".mixdog/hooks.json"];
+pub const PLUGIN_HOOK_FILES: [&str; 2] = ["hooks/hooks.json", ".coy/hooks.json"];
 
 pub struct HookSources<'a> {
-    /// `MIXDOG_HOOKS_FILE`: when set it is the only source.
+    /// `COY_HOOKS_FILE`: when set it is the only source.
     pub env_file: Option<&'a Path>,
     pub data_dir: &'a Path,
     pub project_dir: &'a Path,
@@ -218,7 +218,7 @@ pub fn config_entries(sources: &HookSources<'_>) -> Vec<HookConfigEntry> {
     } else {
         let project = std::path::absolute(sources.project_dir).unwrap_or_else(|_| sources.project_dir.to_path_buf());
         let untrusted = !sources.trusted_projects.contains(&path_key(&project));
-        for relative in [".mixdog/hooks.json", ".mixdog/hooks/hooks.json"] {
+        for relative in [".coy/hooks.json", ".coy/hooks/hooks.json"] {
             let mut e = entry(project.join(relative), SourceType::Project);
             e.untrusted = untrusted;
             all.push(e);

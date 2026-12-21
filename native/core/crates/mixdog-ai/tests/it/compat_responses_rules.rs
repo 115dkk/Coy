@@ -374,7 +374,7 @@ fn a_request_without_a_session_or_with_the_scope_off_sends_no_key() {
             None,
             "{scope:?}"
         );
-        assert_eq!(xai_key(&[("MIXDOG_XAI_RESPONSES_CACHE_SCOPE", scope)], base(), session("s1")), None, "{scope:?} from the environment");
+        assert_eq!(xai_key(&[("COY_XAI_RESPONSES_CACHE_SCOPE", scope)], base(), session("s1")), None, "{scope:?} from the environment");
     }
 }
 
@@ -413,7 +413,7 @@ fn the_prefix_scope_keys_the_model_system_text_and_tools_whoever_asks() {
 #[test]
 fn the_scope_comes_from_the_request_then_the_shared_flag_then_the_environment() {
     let base = || request("grok-4", RequestOptions::default());
-    let env = [("MIXDOG_XAI_RESPONSES_CACHE_SCOPE", "prefix")];
+    let env = [("COY_XAI_RESPONSES_CACHE_SCOPE", "prefix")];
     let by_env = xai_key(&env, base(), session("s1")).unwrap();
     assert_eq!(xai_key(&env, base(), session("s2")), Some(by_env.clone()), "the environment's prefix scope ignores the session");
     // The request's own scope outranks the environment.
@@ -433,7 +433,7 @@ fn the_scope_comes_from_the_request_then_the_shared_flag_then_the_environment() 
         Some(by_env)
     );
     // `shared` outranks the environment's session scope.
-    let shared = xai_key(&[("MIXDOG_XAI_RESPONSES_CACHE_SCOPE", "session")], base(), |o| {
+    let shared = xai_key(&[("COY_XAI_RESPONSES_CACHE_SCOPE", "session")], base(), |o| {
         o.session_id = Some("s1".into());
         o.prompt_cache_scope = Some("shared".into());
     });
@@ -461,18 +461,18 @@ fn a_prefix_key_can_be_sharded_into_lanes_by_the_environment_and_the_unbounded_l
     // One shard (the default): every session shares the key.
     let single = prefix(&[], &ids);
     assert!(single.iter().all(|k| *k == single[0]));
-    assert!(prefix(&[("MIXDOG_XAI_RESPONSES_CACHE_LANE_SHARDS", "1")], &ids).iter().all(|k| *k == single[0]), "one shard is the plain prefix key");
+    assert!(prefix(&[("COY_XAI_RESPONSES_CACHE_LANE_SHARDS", "1")], &ids).iter().all(|k| *k == single[0]), "one shard is the plain prefix key");
     // Two shards: a session keeps its lane, and twelve sessions use both.
-    let sharded = prefix(&[("MIXDOG_XAI_RESPONSES_CACHE_LANE_SHARDS", "2")], &ids);
-    let again = prefix(&[("MIXDOG_XAI_RESPONSES_CACHE_LANE_SHARDS", "2")], &ids);
+    let sharded = prefix(&[("COY_XAI_RESPONSES_CACHE_LANE_SHARDS", "2")], &ids);
+    let again = prefix(&[("COY_XAI_RESPONSES_CACHE_LANE_SHARDS", "2")], &ids);
     assert_eq!(sharded, again, "a session's lane is derived from it, so a restart keeps it");
     let distinct: std::collections::BTreeSet<&String> = sharded.iter().collect();
     assert_eq!(distinct.len(), 2, "two shards give two keys: {distinct:?}");
     assert!(!distinct.contains(&single[0]), "a sharded key differs from the unsharded one");
     // The alias names are read too, the first one set winning.
-    assert_eq!(prefix(&[("MIXDOG_GROK_CACHE_LANE_SHARDS", "2")], &ids), sharded);
+    assert_eq!(prefix(&[("COY_GROK_CACHE_LANE_SHARDS", "2")], &ids), sharded);
     // Unbounded: each new session takes the next lane, and the same session keeps its own.
-    let auto = prefix(&[("MIXDOG_XAI_RESPONSES_CACHE_LANE_AUTO", "auto")], &["a", "b", "a", "c"]);
+    let auto = prefix(&[("COY_XAI_RESPONSES_CACHE_LANE_AUTO", "auto")], &["a", "b", "a", "c"]);
     assert_eq!(auto[0], auto[2]);
     let lanes: std::collections::BTreeSet<&String> = auto.iter().collect();
     assert_eq!(lanes.len(), 3, "a, b and c are three lanes: {auto:?}");

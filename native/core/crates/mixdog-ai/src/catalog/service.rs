@@ -432,7 +432,7 @@ impl CatalogService {
 
     /// The Anthropic capability reader over this catalog and the process's effort flag.
     pub fn anthropic_caps(self: &Arc<Self>) -> crate::providers::anthropic::catalog_caps::CatalogCaps {
-        let flag = std::env::var("MIXDOG_ANTHROPIC_ALWAYS_ENABLE_EFFORT").ok();
+        let flag = std::env::var("COY_ANTHROPIC_ALWAYS_ENABLE_EFFORT").ok();
         crate::providers::anthropic::catalog_caps::CatalogCaps::with_flag(self.clone(), flag.as_deref())
     }
 

@@ -159,10 +159,10 @@ pub fn holds_no_data(content: &[u8]) -> bool {
     content.iter().all(|b| matches!(b, 0 | b' ' | b'\t' | b'\n' | b'\r'))
 }
 
-/// `<name>.mixdog-tmp-<16 hex>` beside `path`; no leading dot, which cloud-sync drives refuse.
+/// `<name>.coy-tmp-<16 hex>` beside `path`; no leading dot, which cloud-sync drives refuse.
 fn temp_path(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(format!(".mixdog-tmp-{:016x}", rand::random::<u64>()));
+    name.push(format!(".coy-tmp-{:016x}", rand::random::<u64>()));
     path.with_file_name(name)
 }
 

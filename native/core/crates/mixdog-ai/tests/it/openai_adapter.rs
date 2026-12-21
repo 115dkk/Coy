@@ -594,13 +594,13 @@ async fn a_turn_at_the_default_ttl_warms_again() {
 
 #[tokio::test]
 async fn a_short_keepalive_still_warms_every_five_seconds_at_most() {
-    let short = Some(("MIXDOG_LLM_KEEPALIVE_MS", "1000"));
+    let short = Some(("COY_LLM_KEEPALIVE_MS", "1000"));
     assert_eq!(warmups_after(short, &[4_999], false).await, 0);
 }
 
 #[tokio::test]
 async fn a_short_keepalive_floor_is_reached_at_five_seconds() {
-    let short = Some(("MIXDOG_LLM_KEEPALIVE_MS", "1000"));
+    let short = Some(("COY_LLM_KEEPALIVE_MS", "1000"));
     assert_eq!(warmups_after(short, &[5_000], false).await, 1);
 }
 
@@ -739,13 +739,13 @@ async fn an_oauth_handshake_401_ends_in_the_refresh_failure_when_the_token_endpo
     assert_eq!(form.iter().find(|(k, _)| k == "refresh_token").map(|(_, v)| v.as_str()), Some("fixture-refresh-token"));
 }
 
-/// A request whose head never comes ends at the window its settings give it (60 s unset, `MIXDOG_PROVIDER_HTTP_RESPONSE_TIMEOUT_MS`
+/// A request whose head never comes ends at the window its settings give it (60 s unset, `COY_PROVIDER_HTTP_RESPONSE_TIMEOUT_MS`
 /// otherwise), on both routes, with the initial-response wording.
 #[tokio::test(start_paused = true)]
 async fn the_initial_response_window_follows_the_setting_on_both_routes() {
     for (setting, window_ms) in [(None, 60_000_u64), (Some("30000"), 30_000), (Some("90000"), 90_000)] {
         for oauth in [false, true] {
-            let vars: Vec<(&'static str, String)> = setting.map(|v| ("MIXDOG_PROVIDER_HTTP_RESPONSE_TIMEOUT_MS", v.to_owned())).into_iter().collect();
+            let vars: Vec<(&'static str, String)> = setting.map(|v| ("COY_PROVIDER_HTTP_RESPONSE_TIMEOUT_MS", v.to_owned())).into_iter().collect();
             let context = Arc::new(SessionContext::new().with_var(move |asked| vars.iter().find(|(name, _)| *name == asked).map(|(_, v)| v.clone())));
             let stalling = Arc::new(Stalling);
             let adapter = if oauth {

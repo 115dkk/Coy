@@ -99,10 +99,10 @@ pub(super) struct Local {
     pub service: Arc<LocalProviderService>,
 }
 
-/// `Math.max(1, Number(process.env.MIXDOG_MEDIA_MAX_ACTIVE_JOBS) || 4)` per lane: a start on a lane
+/// `Math.max(1, Number(process.env.COY_MEDIA_MAX_ACTIVE_JOBS) || 4)` per lane: a start on a lane
 /// running `a` jobs waits in line when `a >= limit`, so a fractional limit rounds up. `None` is the default 4.
 fn media_max_active(env: &EnvReader) -> Option<usize> {
-    let number = mixdog_js::string_to_number(&env("MIXDOG_MEDIA_MAX_ACTIVE_JOBS")?);
+    let number = mixdog_js::string_to_number(&env("COY_MEDIA_MAX_ACTIVE_JOBS")?);
     if number.is_nan() || number == 0.0 {
         return None;
     }
@@ -239,10 +239,10 @@ pub(super) async fn build(inputs: &DomainInputs, config: &Config) -> Result<Loca
     transfer_sources.push(Arc::new(MediaAssetSource::new(store.clone())));
 
     let manifest = voice_manifest(inputs)?;
-    // A video's poster is ffmpeg's frame: `MIXDOG_FFMPEG_PATH`, else the ffmpeg of the managed voice runtime.
+    // A video's poster is ffmpeg's frame: `COY_FFMPEG_PATH`, else the ffmpeg of the managed voice runtime.
     let (poster_dir, poster_manifest, poster_env) = (data_dir.to_owned(), manifest.clone(), inputs.env.clone());
     renditions.enable_video_posters(processes.clone(), move || {
-        mixdog_services::media::managed_ffmpeg(poster_env("MIXDOG_FFMPEG_PATH").as_deref(), &poster_dir, &poster_manifest)
+        mixdog_services::media::managed_ffmpeg(poster_env("COY_FFMPEG_PATH").as_deref(), &poster_dir, &poster_manifest)
     });
     let voice_settings = Arc::new(ConfigVoiceSettings::new(config.clone()));
     let pipeline = Arc::new(VoicePipeline::new(

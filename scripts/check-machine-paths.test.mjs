@@ -15,7 +15,7 @@ const samples = [
   `${driveD}\\mixdog-build\\tools\\x.ps1`,
   `${driveD}/mixdog-build/tmp/w1`,
   `${driveD}\\\\Project\\\\app`,
-  `C:\\Users\\${user}\\.mixdog`,
+  `C:\\Users\\${user}\\.coy`,
   `C:/Users/${user}/AppData`,
   `${driveC}\\Project\\mixdog\\src`,
   `${driveC.toLowerCase()}/project/mixdog/`,

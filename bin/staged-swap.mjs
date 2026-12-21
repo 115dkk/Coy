@@ -368,7 +368,7 @@ export function performPendingSwap({
 } = {}) {
   const host = { platform, arch, data };
   try {
-    if (env.MIXDOG_SWAP_REEXEC || env.MIXDOG_DISABLE_STAGED_SWAP || isDevInstall(packageRoot)) return false;
+    if (env.COY_SWAP_REEXEC || env.COY_DISABLE_STAGED_SWAP || isDevInstall(packageRoot)) return false;
     const staging = join(data, 'staging');
     const liveDir = join(data, 'live-sessions');
     const lock = join(staging, '.swap.lock');

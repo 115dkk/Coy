@@ -33,7 +33,7 @@ const COMMAND_MAX_BYTES: u64 = 8 * 1024 * 1024;
 impl TurnReview {
     /// The process's turn review: the lane disk, the process's Git runner `scm`, and the shadow
     /// repositories under `<data>/turn-worktree-snapshots-v1`; `env` reads the process
-    /// environment (`MIXDOG_TURN_SNAPSHOT`).
+    /// environment (`COY_TURN_SNAPSHOT`).
     /// `bases` is the one `CapturedBases` the scm service reads review starts from.
     pub fn over_scm(scm: Arc<Scm>, tokens: LaneTokens, data_dir: &Path, env: impl Fn(&str) -> Option<String>, bases: Arc<CapturedBases>) -> Self {
         let disk: Arc<dyn ReviewDisk> = Arc::new(LaneDisk::new(tokens));

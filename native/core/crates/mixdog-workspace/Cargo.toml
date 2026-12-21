@@ -11,7 +11,7 @@ workspace = true
 kill-points = ["mixdog-rt/test-support"]
 count-jobs = []
 # The clock, hold points and open-file count a replay of the download recording drives a spawned core with (`replay_controls.rs`). Never in an
-# ordinary build: the replay builds `mixdogd` with `--features mixdog-workspace/replay-controls`.
+# ordinary build: the replay builds `coyd` with `--features mixdog-workspace/replay-controls`.
 replay-controls = []
 # `LocalFileService::new`: a test's file service, whose walks and searches run in the test's process. The core's runs them in
 # the search helper (`mixdog-search-host`).

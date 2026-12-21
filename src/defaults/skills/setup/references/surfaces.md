@@ -217,8 +217,8 @@ The setup tool does not mutate:
   the bot profile editor; only the Workflows agent editor has none);
 - approval grants ("항상 허용" is per feature and per bot, never for payment,
   permanent delete, Lead, workflow, Mixy link, group rooms or schedules) and
-  browser action confirmations (`MIXDOG_BROWSER_CONFIRM_ACTIONS`,
-  `MIXDOG_BROWSER_CONFIRM_SUBMIT`; see the browser-use skill);
+  browser action confirmations (`COY_BROWSER_CONFIRM_ACTIONS`,
+  `COY_BROWSER_CONFIRM_SUBMIT`; see the browser-use skill);
 - widening an agent's authority: action permission `allow`, a connector
   switched back on for an agent or Project (setup only narrows them; a
   single connector tool's widening asks the user on an approval card);

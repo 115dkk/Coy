@@ -97,7 +97,7 @@ impl HostPresence for ComputerHostPresence {
 /// What [`compose_computer`] needs of the composition.
 pub struct ComputerInputs<'a> {
     pub env: EnvReader,
-    /// Where the helper binary is found (`MIXDOG_COMPUTER_BIN`, else bundled `native-tools/`, else the local build); the same
+    /// Where the helper binary is found (`COY_COMPUTER_BIN`, else bundled `native-tools/`, else the local build); the same
     /// value the tidy host resolves its native tools with.
     pub paths: Arc<NativeToolPaths>,
     pub manager: Arc<dyn ProcessManager>,

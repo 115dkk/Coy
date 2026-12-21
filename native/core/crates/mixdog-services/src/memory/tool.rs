@@ -186,7 +186,7 @@ async fn wait_for_reply<T>(
     if settlement.is_none_or(DeleteSettlement::interrupt) { Err(error) } else { Ok(work.await) }
 }
 
-/// The proxy's cap on one tool call (`calls.mjs:94`, `MIXDOG_MEMORY_TOOL_TIMEOUT_MS` unset).
+/// The proxy's cap on one tool call (`calls.mjs:94`, `COY_MEMORY_TOOL_TIMEOUT_MS` unset).
 pub(crate) const TOOL_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
 /// The `memory` and `recall` services under their tools (tests call them without a tool context).

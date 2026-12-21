@@ -412,7 +412,7 @@ jobs:
           exit 1
       # Every *.test.mjs under src/ and scripts/ runs here by existing
       # (scripts/test.mjs), except scripts/rust-core (EXCLUDED_PATHS there, in every
-      # lane, the slow one too): those need a built mixdogd, the process-tree helper
+      # lane, the slow one too): those need a built coyd, the process-tree helper
       # or cargo, and run in core-real.
       - name: Run the default test lane (shard ${{ matrix.shard }}/${{ matrix.of }})
         shell: bash
@@ -484,7 +484,7 @@ jobs:
           MIXDOG_RECEIPT: ${{ runner.temp }}/receipts/runtime-slow.json
           MIXDOG_TEST_NATIVE_DIR: ${{ github.workspace }}/native-dev
         run: |
-          chmod +x native-dev/mixdog native-dev/mixdogd native-dev/mixdog-askpass
+          chmod +x native-dev/mixdog native-dev/coyd native-dev/mixdog-askpass
           npm run test:slow
       # A skipped or todo test outside scripts/ci/coverage/exceptions.json fails the job (check-skips.mjs): on a clean checkout a test that
       # skips because its material is absent would otherwise be green and test nothing.
@@ -1106,7 +1106,7 @@ jobs:
             native/core/target
           key: ${{ steps.deps.outputs.cache-primary-key }}
 
-  # The development mixdogd with every replay control (mixdog-cli/dev-controls): the ignored core entry tests (core-entry) and
+  # The development coyd with every replay control (mixdog-cli/dev-controls): the ignored core entry tests (core-entry) and
   # the slow Node lane drive it. The terminal program and the ssh helper are built in the same invocation, with the
   # feature on mixdog-cli only: scripts/check-npm-packages.slow.test.mjs packs the three programs into the npm packages and
   # starts them through the launcher, and skips without them (runtime-slow downloads this artifact). Its own runner, beside
@@ -1124,7 +1124,7 @@ jobs:
   # core-entry and core-real-dev for the Linux one, desktop-computer for the Windows one (run 44959677392: the Linux daemon was
   # ready at 7.5 minutes, and its consumers started at 14.3, when the Windows one was).
   mixdogd-linux:
-    name: mixdogd (${{ matrix.os }})
+    name: coyd (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.mixdogd_linux == 'true'
     timeout-minutes: 60
@@ -1137,7 +1137,7 @@ jobs:
         shell: bash
     steps:
       # The key names the features the build enables: a program built with others is never taken for these (run 46145354382 stored
-      # a mixdogd built with none, whose provider requests went to the real API).
+      # a coyd built with none, whose provider requests went to the real API).
       - name: Take the programs of these inputs from the store
         id: store
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1191,13 +1191,13 @@ jobs:
         if: steps.store.outputs.cache-hit != 'true'
       # `--features dev-controls`, the feature of the selected mixdog-cli. Cargo reads `mixdog-cli/dev-controls` as the feature of a
       # dependency named mixdog-cli, here mixdog-cli's own dev-dependency on itself, which a build of the programs never uses: the
-      # programs got it only while mixdog depended on mixdog-cli, and the mixdogd of run 46145354382 was built without it.
-      - name: Build the dev mixdogd, and the programs the npm package check starts
+      # programs got it only while mixdog depended on mixdog-cli, and the coyd of run 46145354382 was built without it.
+      - name: Build the dev coyd, and the programs the npm package check starts
         if: steps.store.outputs.cache-hit != 'true'
         run: |
-          cd native/core && cargo build --locked --manifest-path Cargo.toml -p mixdog-cli --bin mixdogd -p mixdog-entry --bin mixdog -p mixdog-askpass --bin mixdog-askpass --features dev-controls
+          cd native/core && cargo build --locked --manifest-path Cargo.toml -p mixdog-cli --bin coyd -p mixdog-entry --bin mixdog -p mixdog-askpass --bin mixdog-askpass --features dev-controls
           rm -rf ../../mixdogd-store && mkdir -p ../../mixdogd-store
-          cp target/debug/mixdogd${{ matrix.exe }} target/debug/mixdog${{ matrix.exe }} target/debug/mixdog-askpass${{ matrix.exe }} ../../mixdogd-store/
+          cp target/debug/coyd${{ matrix.exe }} target/debug/mixdog${{ matrix.exe }} target/debug/mixdog-askpass${{ matrix.exe }} ../../mixdogd-store/
       - name: Check the dev programs against the store key
         id: dev-inputs
         if: steps.store.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
@@ -1208,14 +1208,14 @@ jobs:
         with:
           path: mixdogd-store
           key: ${{ steps.store.outputs.cache-primary-key }}
-      - name: Upload mixdogd
+      - name: Upload coyd
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: mixdogd-dev-${{ env.GATE_KEY }}
           overwrite: true
           # One folder of the three programs: runtime-slow points MIXDOG_TEST_NATIVE_DIR at it.
           path: |
-            mixdogd-store/mixdogd${{ matrix.exe }}
+            mixdogd-store/coyd${{ matrix.exe }}
             mixdogd-store/mixdog${{ matrix.exe }}
             mixdogd-store/mixdog-askpass${{ matrix.exe }}
           retention-days: 1
@@ -1256,7 +1256,7 @@ jobs:
       GIT_COMMITTER_NAME: mixdog-test
       GIT_COMMITTER_EMAIL: mixdog-test@example.invalid
       # The tests run against a throwaway data directory; no user backup is taken (what k1-lanes.mjs set for its children).
-      MIXDOG_SKIP_USER_DATA_BACKUP: "1"
+      COY_SKIP_USER_DATA_BACKUP: "1"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -1345,7 +1345,7 @@ jobs:
 
   # The full gate's Windows leg: one job builds the test programs and runs them where the build left them, without packing,
   # uploading, or extracting a test archive. Two proofs come from that one build: the tests of the selection (slot `ci`) and
-  # the hand-off scenarios of mixdog-entry against the mixdogd built beside mixdog (slot `handoff`). A hosted Windows build
+  # the hand-off scenarios of mixdog-entry against the coyd built beside mixdog (slot `handoff`). A hosted Windows build
   # of every crate takes about 47 minutes, which is why pull requests lint Windows (core-lint) instead of testing it.
   core-tests-windows:
     name: core-tests (${{ matrix.os }})
@@ -1368,7 +1368,7 @@ jobs:
       GIT_AUTHOR_EMAIL: mixdog-test@example.invalid
       GIT_COMMITTER_NAME: mixdog-test
       GIT_COMMITTER_EMAIL: mixdog-test@example.invalid
-      MIXDOG_SKIP_USER_DATA_BACKUP: "1"
+      COY_SKIP_USER_DATA_BACKUP: "1"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -1492,10 +1492,10 @@ jobs:
             --binaries-metadata "$target_dir/nextest/binaries-metadata.json" --cargo-metadata "$target_dir/nextest/cargo-metadata.json" \
             --config-file native/core/.config/nextest.toml --profile ci -E "$FILTER" \
             -- --no-tests=fail
-      # The hand-off (the job that ends mixdogd with mixdog among it, and the execs against the stand-in provider) against the
-      # mixdogd of this build, which holds mixdog-cli: the Windows variant's `handoff` profile, after the tests whatever they
+      # The hand-off (the job that ends coyd with mixdog among it, and the execs against the stand-in provider) against the
+      # coyd of this build, which holds mixdog-cli: the Windows variant's `handoff` profile, after the tests whatever they
       # ended, never after a failed build.
-      - name: Run the hand-off scenarios (against the mixdogd of the build)
+      - name: Run the hand-off scenarios (against the coyd of the build)
         id: handoff
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
@@ -1589,11 +1589,11 @@ jobs:
           name: linux-core-doctests-1of1
 
   # The interactive scenarios of mixdog-entry (tests/node_free.rs, the terminal interface and --plain, without Node): ignored in the
-  # partitions because they drive the development mixdogd, so they run here, from the Linux archive against the Linux daemon of
+  # partitions because they drive the development coyd, so they run here, from the Linux archive against the Linux daemon of
   # this run, and the partitions depend on the archives alone. Selected when the archive holds mixdog-entry (core-select.mjs);
   # the reconciliation credits the `entry` profile of the Linux variant to this leg. The hand-off scenarios (tests/handoff.rs and the
   # `exec_` scenarios of tests/node_free.rs) run against the same daemon laid out beside the archive's mixdog, the Linux variant's
-  # `handoff` profile: a pull request's archive may not hold mixdog-cli, whose mixdogd the other systems' full-gate archives have.
+  # `handoff` profile: a pull request's archive may not hold mixdog-cli, whose coyd the other systems' full-gate archives have.
   core-entry:
     needs: [changes, core-build-linux, mixdogd-linux]
     if: needs.changes.outputs.core_entry == 'true'
@@ -1609,7 +1609,7 @@ jobs:
       GIT_AUTHOR_EMAIL: mixdog-test@example.invalid
       GIT_COMMITTER_NAME: mixdog-test
       GIT_COMMITTER_EMAIL: mixdog-test@example.invalid
-      MIXDOG_SKIP_USER_DATA_BACKUP: "1"
+      COY_SKIP_USER_DATA_BACKUP: "1"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -1630,7 +1630,7 @@ jobs:
           skip-decompress: true
           digest-mismatch: error
       - run: mv "core-tests-${GATE_KEY}-linux.tar.zst" core-tests.tar.zst
-      - name: Download the development mixdogd the interactive entry scenarios drive
+      - name: Download the development coyd the interactive entry scenarios drive
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: mixdogd-dev-${{ env.GATE_KEY }}
@@ -1641,21 +1641,21 @@ jobs:
           MIXDOG_SLOT: entry
           MIXDOG_RECEIPT: ${{ runner.temp }}/receipts/entry.json
         run: |
-          chmod +x native-dev/mixdogd
+          chmod +x native-dev/coyd
           mkdir -p core-extract
-          MIXDOGD_BIN="$PWD/native-dev/mixdogd" \
+          COY_DAEMON_BIN="$PWD/native-dev/coyd" \
             node scripts/ci/run-nextest.mjs --junit native/core/target/nextest/ci-ignored/junit.xml -- \
             --archive-file core-tests.tar.zst --extract-to core-extract --workspace-remap native/core --config-file native/core/.config/nextest.toml --profile ci-ignored \
             -E 'package(mixdog-entry) & binary(node_free) & not test(/^exec_/)' -- --run-ignored only --no-tests=fail
       # After the entry scenarios whatever they ended, never after a failed setup.
-      - name: Run the hand-off scenarios (against the development mixdogd)
+      - name: Run the hand-off scenarios (against the development coyd)
         id: handoff
         if: ${{ !cancelled() && (steps.entry.outcome == 'success' || steps.entry.outcome == 'failure') }}
         env:
           MIXDOG_SLOT: handoff
           MIXDOG_RECEIPT: ${{ runner.temp }}/receipts/handoff.json
         run: |
-          MIXDOGD_BIN="$PWD/native-dev/mixdogd" \
+          COY_DAEMON_BIN="$PWD/native-dev/coyd" \
             node scripts/ci/run-nextest.mjs --junit native/core/target/nextest/ci-ignored/junit.xml -- \
             --binaries-metadata core-extract/target/nextest/binaries-metadata.json --cargo-metadata core-extract/target/nextest/cargo-metadata.json \
             --target-dir-remap core-extract/target --workspace-remap native/core --config-file native/core/.config/nextest.toml --profile ci-ignored \
@@ -1671,7 +1671,7 @@ jobs:
   #   pg           the daemon's composed-core tests (compose::tests, session_project_flow_tests, server::tests, ...)
   #                and the runner's own cluster proof, ssh_origin_tests among those the profile's filter selects
   # (the filters and their time budgets are in native/core/.config/nextest.toml). The runtime is the one the shipped manifest
-  # names for the runner, hash-checked (scripts/ci/provision-pg-runtime.mjs), and the tests read it through MIXDOG_PG_RUNTIME.
+  # names for the runner, hash-checked (scripts/ci/provision-pg-runtime.mjs), and the tests read it through COY_PG_RUNTIME.
   # Each profile's tests share the `pg-cluster` group (one cluster of their own at a time), so a leg is serial by design: the
   # Linux legs are per profile instead. A profile runs only when its crate is in the archive (core-select.mjs); the daemon's
   # composed tests take up to 690 s each. Windows has no leg: the postmaster refuses to start under an elevated user, and a
@@ -1695,7 +1695,7 @@ jobs:
       GIT_AUTHOR_EMAIL: mixdog-test@example.invalid
       GIT_COMMITTER_NAME: mixdog-test
       GIT_COMMITTER_EMAIL: mixdog-test@example.invalid
-      MIXDOG_SKIP_USER_DATA_BACKUP: "1"
+      COY_SKIP_USER_DATA_BACKUP: "1"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -1887,14 +1887,14 @@ jobs:
             native/core/target
           key: ${{ steps.deps.outputs.cache-primary-key }}
 
-  # What only a built mixdogd and the process-tree helper can show, from scripts/rust-core: the daemon boots
+  # What only a built coyd and the process-tree helper can show, from scripts/rust-core: the daemon boots
   # in the shipped profile (the build users run; its boot times are printed, not judged) and answers a first call,
   # a stop past its deadline ends the core it started, and the Node client's replays against the real core.
-  # The helper starts every cargo and mixdogd child of these scripts and ends its whole tree, whatever
+  # The helper starts every cargo and coyd child of these scripts and ends its whole tree, whatever
   # exits first; it has a Windows implementation of its own (a job object), tested on Windows.
   # The lanes of k1-lanes.mjs that stood in for Node suites are tests of the core's crates now and run in core-tests.
-  # The shipping (release) mixdogd is built and booted on release/caller runs (`workflow_call`) and explicit `workflow_dispatch`
-  # runs with `full_gate: true`; regular pushes run a fast non-shipping dev `mixdogd` here so Boot + `core-session` stay verified
+  # The shipping (release) coyd is built and booted on release/caller runs (`workflow_call`) and explicit `workflow_dispatch`
+  # runs with `full_gate: true`; regular pushes run a fast non-shipping dev `coyd` here so Boot + `core-session` stay verified
   # without spending 25-37 minutes on LTO release builds. A pull request that changes scripts/rust-core (core_scripts) runs the
   # helper's builds and tests (the pure parts of k1-lanes.mjs are tested here, in the process-tree step; core-tests checks its filters),
   # and one that changes only the core does not run this job at all (mixdogd-build.yml builds the release at a release).

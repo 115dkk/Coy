@@ -335,8 +335,8 @@ test('only the per-account find-generic-password is ever spawned to read, warm a
 
 test('a cached keychain absence still resolves the fallback file credential, as an uncached read does', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-darwin-fallback-'));
-  const savedDataDir = process.env.MIXDOG_DATA_DIR;
-  process.env.MIXDOG_DATA_DIR = dataDir;
+  const savedDataDir = process.env.COY_DATA_DIR;
+  process.env.COY_DATA_DIR = dataDir;
   const { keychain, log, restore } = darwinKeychain(new Map());
   try {
     const dir = path.join(dataDir, 'secrets');
@@ -356,8 +356,8 @@ test('a cached keychain absence still resolves the fallback file credential, as 
     assert.deepEqual(log.async, []);
   } finally {
     restore();
-    if (savedDataDir === undefined) delete process.env.MIXDOG_DATA_DIR;
-    else process.env.MIXDOG_DATA_DIR = savedDataDir;
+    if (savedDataDir === undefined) delete process.env.COY_DATA_DIR;
+    else process.env.COY_DATA_DIR = savedDataDir;
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

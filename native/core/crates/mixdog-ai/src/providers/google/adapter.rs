@@ -1373,7 +1373,7 @@ impl GoogleAdapter {
         }
     }
     /// The model submission of `request`: the windows this route declares for each phase (the common fallback policy fills the
-    /// rest) and how an expiry of each reads. `MIXDOG_ENABLE_STREAM_WATCHDOG=0` drops the provider's idle policy and the fallback
+    /// rest) and how an expiry of each reads. `COY_ENABLE_STREAM_WATCHDOG=0` drops the provider's idle policy and the fallback
     /// takes over: no phase is ever unbounded.
     fn model_call(&self, request: &ModelRequest, recovery: bool) -> ModelCall {
         let gate = self.first_byte_gate(request);

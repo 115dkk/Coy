@@ -1,6 +1,6 @@
 //! The migration state machine (SM §11.5): plan, convert, verify, dispose, complete —
 //! resumed from `manifest.json` + the journal after any crash, deterministic at every
-//! step. `Migrator::run` is the whole of `mixdogd`'s `Migrating` state.
+//! step. `Migrator::run` is the whole of `coyd`'s `Migrating` state.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;

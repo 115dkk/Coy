@@ -18,7 +18,7 @@ pub(super) struct ExtractedFileRecord {
     pub(super) sha256: String,
 }
 
-pub(in crate::local_provider) const RUNTIME_RECEIPT: &str = ".mixdog-runtime-verification.json";
+pub(in crate::local_provider) const RUNTIME_RECEIPT: &str = ".coy-runtime-verification.json";
 
 fn runtime_receipt(entry: &Value, version: &str, digest: &str) -> Value {
     json!({

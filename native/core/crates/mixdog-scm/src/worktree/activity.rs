@@ -648,7 +648,7 @@ fn env_ms(name: &str, fallback: u64) -> Duration {
     Duration::from_millis(value.map_or(fallback, |v| v as u64))
 }
 fn run(mut ledger: Ledger, requests: mpsc::Receiver<Request>) {
-    let heal = env_ms("MIXDOG_ADMISSION_HEAL_MS", 2_000);
+    let heal = env_ms("COY_ADMISSION_HEAL_MS", 2_000);
     loop {
         let request = if ledger.needs_heal() {
             match requests.recv_timeout(heal) {
@@ -699,7 +699,7 @@ impl Activity {
         let Some(claim) = claim else {
             return answer.await.unwrap_or_else(|_| Err(stopped(true)));
         };
-        match mixdog_rt::time::timeout(env_ms("MIXDOG_ADMISSION_SYNC_TIMEOUT_MS", 60_000), &mut answer).await {
+        match mixdog_rt::time::timeout(env_ms("COY_ADMISSION_SYNC_TIMEOUT_MS", 60_000), &mut answer).await {
             Ok(done) => done.unwrap_or_else(|_| Err(stopped(true))),
             // Lost the race when the admission thread already claimed it: its answer is coming.
             Err(_) if claim.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() => Err(admission_unreadable(Some("unknown"), None)),

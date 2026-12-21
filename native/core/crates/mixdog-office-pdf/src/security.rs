@@ -1,5 +1,5 @@
 //! `pdf/pdf-security.mjs`: encrypting a PDF with AES-256 and decrypting one, by qpdf. qpdf stays an external program: on
-//! `PATH`, or where `MIXDOG_QPDF_PATH` points (the Windows installer does not add itself to `PATH`).
+//! `PATH`, or where `COY_QPDF_PATH` points (the Windows installer does not add itself to `PATH`).
 //!
 //! Passwords travel in a response file of mode 0600 beside the output, never on the command line where other processes can
 //! read them; qpdf takes each line of it as one literal argument, so a line break is the one character a password cannot
@@ -24,7 +24,7 @@ const QPDF_PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 const QPDF_RUN_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// What the caller is told when qpdf is not there.
-pub const QPDF_INSTALL_HINT: &str = "PDF encryption/decryption requires qpdf on PATH (or MIXDOG_QPDF_PATH) and it is not installed (Windows: winget install qpdf; macOS: brew install qpdf; Debian/Ubuntu: apt install qpdf); tell the user the file was left as is";
+pub const QPDF_INSTALL_HINT: &str = "PDF encryption/decryption requires qpdf on PATH (or COY_QPDF_PATH) and it is not installed (Windows: winget install qpdf; macOS: brew install qpdf; Debian/Ubuntu: apt install qpdf); tell the user the file was left as is";
 
 /// What the caller is told about a password qpdf's response file cannot carry.
 pub const PASSWORD_LINE_BREAK: &str = "PDF passwords cannot contain line breaks; the file was left as is";
@@ -33,9 +33,9 @@ pub const PASSWORD_LINE_BREAK: &str = "PDF passwords cannot contain line breaks;
 /// user may install qpdf and retry without restarting.
 static QPDF_FOUND: AtomicBool = AtomicBool::new(false);
 
-/// `process.env.MIXDOG_QPDF_PATH || 'qpdf'`.
+/// `process.env.COY_QPDF_PATH || 'qpdf'`.
 fn qpdf_program() -> String {
-    std::env::var("MIXDOG_QPDF_PATH").ok().filter(|path| !path.is_empty()).unwrap_or_else(|| "qpdf".to_owned())
+    std::env::var("COY_QPDF_PATH").ok().filter(|path| !path.is_empty()).unwrap_or_else(|| "qpdf".to_owned())
 }
 
 /// `run(command, args, timeoutMs)`: Ok when the program exits 0, else the text of what went wrong (its stderr, else its
@@ -122,8 +122,8 @@ fn directory_of(path: &str) -> PathBuf {
 /// The arguments, the temporary sibling and the response file of a run; `id` makes their names unique.
 pub fn plan_secure(request: &SecureRequest<'_>, id: &str) -> SecurePlan {
     let same_path = js_to_lowercase(request.input) == js_to_lowercase(request.output);
-    let target = if same_path { directory_of(request.output).join(format!(".mixdog-qpdf-{id}.pdf")) } else { PathBuf::from(request.output) };
-    let response = directory_of(&target.to_string_lossy()).join(format!(".mixdog-qpdf-{id}.args"));
+    let target = if same_path { directory_of(request.output).join(format!(".coy-qpdf-{id}.pdf")) } else { PathBuf::from(request.output) };
+    let response = directory_of(&target.to_string_lossy()).join(format!(".coy-qpdf-{id}.args"));
     let target_text = target.to_string_lossy().into_owned();
     let args = if request.mode == "encrypt" {
         let owner = if request.owner_password.is_empty() { request.password } else { request.owner_password };

@@ -63,7 +63,7 @@ test('publication never creates a dot-prefixed file, sync or async', async (t) =
     await writeFileAtomicAsync(join(dir, 'other.txt'), 'x');
   });
 
-  const shape = /^(?:state\.json|state\.json\.bak|plain\.txt|other\.txt)\.mixdog-tmp-[0-9a-f]{16}$/;
+  const shape = /^(?:state\.json|state\.json\.bak|plain\.txt|other\.txt)\.coy-tmp-[0-9a-f]{16}$/;
   for (const names of [viaSync, viaAsync]) {
     assert.ok(names.length >= 3, `the publications were observed: ${names}`);
     assert.deepEqual(

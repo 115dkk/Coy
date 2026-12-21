@@ -28,9 +28,9 @@ const ACTIONS: &[&str] = &["add_hook_rule", "set_hook_rule_enabled", "delete_hoo
 const RULE_ACTIONS: [&str; 6] = ["allow", "deny", "block", "modify", "rewrite", "ask"];
 const RECOVERY: &str = "The rule is removed from the hook rules file; re-adding it with add_hook_rule restores it.";
 
-/// `hookRulesPath(dataDir)`: `MIXDOG_HOOKS_FILE` resolved, else `<data>/hooks.json`.
+/// `hookRulesPath(dataDir)`: `COY_HOOKS_FILE` resolved, else `<data>/hooks.json`.
 pub fn hook_rules_path(env: &EnvReader, data_dir: &Path) -> PathBuf {
-    match env("MIXDOG_HOOKS_FILE").filter(|file| !file.is_empty()) {
+    match env("COY_HOOKS_FILE").filter(|file| !file.is_empty()) {
         Some(file) => {
             let path = PathBuf::from(file);
             std::path::absolute(&path).unwrap_or(path)
@@ -316,7 +316,7 @@ mod tests {
         assert_eq!(hook_rules_path(&none, Path::new("/d")), Path::new("/d").join("hooks.json"));
         let blank: EnvReader = std::sync::Arc::new(|_| Some(String::new()));
         assert_eq!(hook_rules_path(&blank, Path::new("/d")), Path::new("/d").join("hooks.json"));
-        let set: EnvReader = std::sync::Arc::new(|name| (name == "MIXDOG_HOOKS_FILE").then(|| "rules.json".to_owned()));
+        let set: EnvReader = std::sync::Arc::new(|name| (name == "COY_HOOKS_FILE").then(|| "rules.json".to_owned()));
         assert!(hook_rules_path(&set, Path::new("/d")).is_absolute());
     }
 }

@@ -31,7 +31,7 @@ pub const STABLE_RESET_MS: u64 = 60_000;
 const RESUME_PROBE_ATTEMPTS: usize = 2;
 pub const RECONNECT_BASE_DELAY_MS: u64 = 1_000;
 pub const RECONNECT_MAX_DELAY_MS: u64 = 30_000;
-/// How long the server keeps an idle daemon for a remote client that went away, when `MIXDOG_REMOTE_CLIENT_GRACE_MS` is not set.
+/// How long the server keeps an idle daemon for a remote client that went away, when `COY_REMOTE_CLIENT_GRACE_MS` is not set.
 pub const REMOTE_CLIENT_GRACE_DEFAULT_MS: u64 = 1_800_000;
 /// Attempts that must still fit inside the grace window at the longest delay.
 const ATTEMPTS_INSIDE_GRACE: u64 = 6;

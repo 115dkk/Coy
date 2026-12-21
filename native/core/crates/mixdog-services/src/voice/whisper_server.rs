@@ -1339,12 +1339,12 @@ async fn run_actor(core: Core, usage: Arc<Usage>, weak: mpsc::WeakSender<Command
     teardown(&mut running).await;
 }
 impl WhisperServer {
-    /// The default port and idle release, `MIXDOG_WHISPER_SERVER_PORT` and
-    /// `MIXDOG_WHISPER_IDLE_TIMEOUT_MS` (0 disables the release) overriding them; the child runs
+    /// The default port and idle release, `COY_WHISPER_SERVER_PORT` and
+    /// `COY_WHISPER_IDLE_TIMEOUT_MS` (0 disables the release) overriding them; the child runs
     /// under the shared process manager.
     pub fn with_defaults(processes: &Processes) -> Self {
-        let port = std::env::var("MIXDOG_WHISPER_SERVER_PORT").ok().and_then(|raw| port_from_env(&raw)).unwrap_or(PREFERRED_PORT);
-        let idle = match std::env::var("MIXDOG_WHISPER_IDLE_TIMEOUT_MS").map(|raw| mixdog_js::string_to_number(&raw)) {
+        let port = std::env::var("COY_WHISPER_SERVER_PORT").ok().and_then(|raw| port_from_env(&raw)).unwrap_or(PREFERRED_PORT);
+        let idle = match std::env::var("COY_WHISPER_IDLE_TIMEOUT_MS").map(|raw| mixdog_js::string_to_number(&raw)) {
             Ok(ms) if ms.is_finite() && ms >= 0.0 => Some(Duration::from_millis(ms as u64)).filter(|d| !d.is_zero()),
             _ => Some(IDLE_TIMEOUT),
         };

@@ -14,8 +14,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
 /// The environment variables the bridge reads.
-pub const PORT_ENV: &str = "MIXDOG_ACP_MCP_PORT";
-pub const TOKEN_ENV: &str = "MIXDOG_ACP_MCP_TOKEN";
+pub const PORT_ENV: &str = "COY_ACP_MCP_PORT";
+pub const TOKEN_ENV: &str = "COY_ACP_MCP_TOKEN";
 /// The argument the daemon's program is run with as the bridge.
 pub const SUBCOMMAND: &str = "acp-mcp-bridge";
 

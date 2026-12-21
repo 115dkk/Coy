@@ -44,7 +44,7 @@ impl ProcessManager for Scripted {
     async fn spawn(&self, request: SpawnRequest) -> Result<SpawnedProcess, ProcessError> {
         let CommandSpec::Argv { program, args } = &request.command else { panic!("argv expected") };
         let env = |key: &str| request.env.set.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
-        self.log.lock().unwrap().push((program.clone(), args.clone(), env("MIXDOG_LOCAL_ARCHIVE"), env("MIXDOG_LOCAL_DESTINATION")));
+        self.log.lock().unwrap().push((program.clone(), args.clone(), env("COY_LOCAL_ARCHIVE"), env("COY_LOCAL_DESTINATION")));
         let mut events: VecDeque<ProcessEvent> = self
             .output
             .iter()
@@ -103,7 +103,7 @@ async fn a_zip_is_expanded_by_powershell_from_variables_and_a_tarball_by_tar() {
     let log = manager.log.lock().unwrap();
     let (program, args, archive, destination) = &log[0];
     assert_eq!(program, "powershell");
-    assert!(args.last().unwrap().contains("Expand-Archive -LiteralPath $env:MIXDOG_LOCAL_ARCHIVE -DestinationPath $env:MIXDOG_LOCAL_DESTINATION -Force"));
+    assert!(args.last().unwrap().contains("Expand-Archive -LiteralPath $env:COY_LOCAL_ARCHIVE -DestinationPath $env:COY_LOCAL_DESTINATION -Force"));
     assert_eq!(
         (archive.as_deref(), destination.as_deref()),
         (Some("/pkg/runtime.zip"), Some("/dest")),

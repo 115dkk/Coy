@@ -1,6 +1,6 @@
 //! Embeds Mixdog's Google OAuth "Desktop app" client, as Node does at release packaging
-//! (`scripts/embed-google-oauth-client.mjs`): the values come from MIXDOG_GOOGLE_OAUTH_CLIENT_ID /
-//! MIXDOG_GOOGLE_OAUTH_CLIENT_SECRET (the repository secrets) — both must be set — or, failing
+//! (`scripts/embed-google-oauth-client.mjs`): the values come from COY_GOOGLE_OAUTH_CLIENT_ID /
+//! COY_GOOGLE_OAUTH_CLIENT_SECRET (the repository secrets) — both must be set — or, failing
 //! that, from the gitignored `src/runtime/shared/google-oauth-client.generated.json` that same
 //! script writes. A build with neither has no built-in Google sign-in (the user's own client
 //! still works). The values are never printed.
@@ -12,8 +12,8 @@ use std::path::PathBuf;
 #[path = "../../build-support/dev_only.rs"]
 mod dev_only;
 
-const ID_VAR: &str = "MIXDOG_GOOGLE_OAUTH_CLIENT_ID";
-const SECRET_VAR: &str = "MIXDOG_GOOGLE_OAUTH_CLIENT_SECRET";
+const ID_VAR: &str = "COY_GOOGLE_OAUTH_CLIENT_ID";
+const SECRET_VAR: &str = "COY_GOOGLE_OAUTH_CLIENT_SECRET";
 const GENERATED: &str = "src/runtime/shared/google-oauth-client.generated.json";
 
 fn text(value: Option<String>) -> String {

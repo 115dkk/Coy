@@ -1,4 +1,4 @@
-// The native runtime of the package: the programs (mixdog, mixdogd, mixdog-askpass) and the Office templates beside them,
+// The native runtime of the package: the programs (mixdog, coyd, mixdog-askpass) and the Office templates beside them,
 // which the npm package does not carry (npmjs.org refuses packages of their size). Each platform's runtime is one archive,
 // an asset of the GitHub release of the version. bin/runtime-manifest.json, written by the release from the archives it
 // built (scripts/npm-runtime-assets.mjs), names each: the asset, its length and SHA-256, the version, the build and the
@@ -22,17 +22,17 @@ import { renameWithRetry } from './rename.mjs';
 
 export const RUNTIME_MANIFEST = 'runtime-manifest.json';
 export const READY_FILE = '.ready.json';
-export const PROGRAMS = Object.freeze(['mixdog', 'mixdogd', 'mixdog-askpass']);
+export const PROGRAMS = Object.freeze(['mixdog', 'coyd', 'mixdog-askpass']);
 const STALE_WORK_MS = 60 * 60 * 1000;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const KEY = /^(darwin|linux|win32)-(arm64|x64)$/;
 
 export const programFile = (name, platform) => (platform === 'win32' ? `${name}.exe` : name);
 
-/** `resolvePluginData()`: MIXDOG_DATA_DIR, else `<MIXDOG_HOME or ~/.mixdog>/data`. */
+/** `resolvePluginData()`: COY_DATA_DIR, else `<COY_HOME or ~/.coy>/data`. */
 export function dataDir(env = process.env, home = homedir()) {
-  if (env.MIXDOG_DATA_DIR) return env.MIXDOG_DATA_DIR;
-  return join(env.MIXDOG_HOME || join(home, '.mixdog'), 'data');
+  if (env.COY_DATA_DIR) return env.COY_DATA_DIR;
+  return join(env.COY_HOME || join(home, '.coy'), 'data');
 }
 
 export const runtimeCacheRoot = (data) => join(data, 'runtime');

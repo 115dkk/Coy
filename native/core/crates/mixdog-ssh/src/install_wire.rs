@@ -4,13 +4,13 @@
 //! daemon's `args_parity_tests` fails when the two drift.
 //!
 //! The script is POSIX `sh` only: it probes the platform, unpacks the uploaded bundle
-//! (`mixdogd` and its JS runtime) privately after checking its sha256 and hands everything else
-//! to `mixdogd server-ensure <args>`: the install lock, the version decision, replacing or
+//! (`coyd` and its JS runtime) privately after checking its sha256 and hands everything else
+//! to `coyd server-ensure <args>`: the install lock, the version decision, replacing or
 //! starting the core and the garbage collection live there, in Rust, never in this script.
 //!
-//! Contract with `mixdogd server-ensure`: one argument (the base64 JSON of [`ProgramArgs`]);
-//! stdout `MIXDOG_RESULT <json>` (last such line wins) or `MIXDOG_ERROR <code> <message>`
-//! (preceded by `MIXDOG_DRAIN <json>` while an older core still runs work); exit 0 / 3.
+//! Contract with `coyd server-ensure`: one argument (the base64 JSON of [`ProgramArgs`]);
+//! stdout `COY_RESULT <json>` (last such line wins) or `COY_ERROR <code> <message>`
+//! (preceded by `COY_DRAIN <json>` while an older core still runs work); exit 0 / 3.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -26,7 +26,7 @@ use serde::Serialize;
 mod install_tests;
 
 /// Server-side directory, relative to the remote `$HOME`, holding every desktop-installed artifact.
-pub const REMOTE_STATE_DIRECTORY: &str = ".mixdog-remote";
+pub const REMOTE_STATE_DIRECTORY: &str = ".coy-remote";
 
 /// How long an ensure run waits for another holder of the install lock before `install-locked`,
 /// and when a holder is presumed crashed.
@@ -73,9 +73,9 @@ pub struct ProgramArgs {
     pub install_id: String,
     pub version: String,
     pub build: String,
-    /// The bundle (gzip tar of `mixdogd` and `payload/`, its sha256 `bundle_sha256`) follows on
+    /// The bundle (gzip tar of `coyd` and `payload/`, its sha256 `bundle_sha256`) follows on
     /// stdin; the bootstrap checks and unpacks it and runs `server-ensure` from the unpacked
-    /// `mixdogd`, whose own sha256 is `sha256`.
+    /// `coyd`, whose own sha256 is `sha256`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub upload: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -128,7 +128,7 @@ impl ProgramArgs {
     }
 }
 
-/// The base64 JSON that is the one argument of `mixdogd server-ensure`.
+/// The base64 JSON that is the one argument of `coyd server-ensure`.
 pub fn encode_program_args(args: &ProgramArgs) -> String {
     // A struct of strings, numbers and unit enums always serializes.
     let json = serde_json::to_vec(args).unwrap_or_default();
@@ -139,7 +139,7 @@ pub fn encode_program_args(args: &ProgramArgs) -> String {
 // Errors
 // ---------------------------------------------------------------------------------------------
 
-/// Every `code` a bootstrap or install failure carries: the server program's `MIXDOG_ERROR`
+/// Every `code` a bootstrap or install failure carries: the server program's `COY_ERROR`
 /// codes (`server_ensure::EnsureError::code`) and the desktop-side checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BootstrapCode {
@@ -255,7 +255,7 @@ pub struct RemoteDrain {
 }
 
 /// A bootstrap or install step on the server failed with a contract `code` (the server
-/// program's `MIXDOG_ERROR` code or a desktop-side check). `detail` is the drain of
+/// program's `COY_ERROR` code or a desktop-side check). `detail` is the drain of
 /// `daemon-busy-other-version`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
@@ -263,7 +263,7 @@ pub struct RemoteBootstrapError {
     pub code: String,
     pub message: String,
     pub detail: Option<Box<RemoteDrain>>,
-    /// The message by code (a `MIXDOG_NOTICE` line of the server program, or this desktop's own sentence).
+    /// The message by code (a `COY_NOTICE` line of the server program, or this desktop's own sentence).
     pub notice: Option<Box<mixdog_app_protocol::v2::connections::SshMessage>>,
 }
 
@@ -309,7 +309,7 @@ pub enum ServerArch {
     Arm64,
 }
 
-/// A server the install supports: Linux x64/arm64 on glibc and macOS x64/arm64, the `mixdogd`
+/// A server the install supports: Linux x64/arm64 on glibc and macOS x64/arm64, the `coyd`
 /// binaries the desktop ships. musl and Windows servers stop with `unsupported-platform`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ServerPlatform {
@@ -331,7 +331,7 @@ impl ServerPlatform {
         format!("{os}-{arch}")
     }
 
-    /// The Rust target its `mixdogd` is built for (`SERVER_PLATFORM_TARGETS` of server-manifest.mjs).
+    /// The Rust target its `coyd` is built for (`SERVER_PLATFORM_TARGETS` of server-manifest.mjs).
     pub fn target(self) -> &'static str {
         match (self.os, self.arch) {
             (ServerOs::Linux, ServerArch::X64) => "x86_64-unknown-linux-gnu",
@@ -342,20 +342,20 @@ impl ServerPlatform {
     }
 }
 
-/// Prints `MIXDOG_PLATFORM <uname -s> <uname -m>|<libc>` before node is even looked for, so an
+/// Prints `COY_PLATFORM <uname -s> <uname -m>|<libc>` before node is even looked for, so an
 /// unsupported server is named as such.
 pub const REMOTE_PLATFORM_PROBE_SHELL: &str = r##"
-MIXDOG_LIBC=none
+COY_LIBC=none
 if [ "$(uname -s 2>/dev/null)" = Linux ]; then
   if [ -e /etc/alpine-release ] || ls /lib/ld-musl-* /usr/lib/ld-musl-* >/dev/null 2>&1 || { ldd --version 2>&1 | grep -qi musl; }; then
-    MIXDOG_LIBC=musl
+    COY_LIBC=musl
   elif getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
-    MIXDOG_LIBC=glibc
+    COY_LIBC=glibc
   else
-    MIXDOG_LIBC=unknown
+    COY_LIBC=unknown
   fi
 fi
-printf 'MIXDOG_PLATFORM %s|%s\n' "$(uname -sm 2>/dev/null)" "$MIXDOG_LIBC"
+printf 'COY_PLATFORM %s|%s\n' "$(uname -sm 2>/dev/null)" "$COY_LIBC"
 "##;
 
 /// stderr of a command line a Windows OpenSSH server (cmd.exe/PowerShell) refused.
@@ -373,7 +373,7 @@ pub fn windows_server_error() -> RemoteBootstrapError {
 /// The probe line `(uname, libc)`, or `None` when the output carries none.
 pub fn parse_platform_line(stdout: &str) -> Option<(String, String)> {
     stdout.lines().find_map(|line| {
-        let rest = line.strip_prefix("MIXDOG_PLATFORM ")?.trim_end();
+        let rest = line.strip_prefix("COY_PLATFORM ")?.trim_end();
         let (uname, libc) = rest.rsplit_once('|')?;
         if libc.contains(char::is_whitespace) {
             return None;
@@ -420,18 +420,18 @@ pub fn classify_platform(uname: &str, libc: &str) -> Result<ServerPlatform, Remo
 
 /// `fail <code> <message> <notice-code>`: the notice line names the sentence the interface words in its own language; the message
 /// is its English fallback.
-const FAIL_SHELL: &str = r#"fail() { printf 'MIXDOG_NOTICE {"code":"%s"}\nMIXDOG_ERROR %s %s\n' "$3" "$1" "$2"; exit 3; }"#;
+const FAIL_SHELL: &str = r#"fail() { printf 'COY_NOTICE {"code":"%s"}\nMIXDOG_ERROR %s %s\n' "$3" "$1" "$2"; exit 3; }"#;
 
 /// Not installed: the probe still reports where the server's home is.
 const PROBE_NOT_INSTALLED_SHELL: &str = r##"
 HOME_JSON=$(printf %s "$HOME" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
-printf 'MIXDOG_RESULT {"home":"%s","uid":%s,"installed":false}\n' "$HOME_JSON" "$(id -u)"
+printf 'COY_RESULT {"home":"%s","uid":%s,"installed":false}\n' "$HOME_JSON" "$(id -u)"
 "##;
 
 /// The part of the script that keeps the upload in a private file, checks its digest (the
 /// placeholder `@BUNDLE_SHA256@`, replaced by the quoted digest), unpacks it (still under
 /// `$ROOT`, so the install can move `payload/` by rename) and runs `server-ensure` from the
-/// unpacked `mixdogd`. Both are removed on every exit.
+/// unpacked `coyd`. Both are removed on every exit.
 pub const REMOTE_PROGRAM: &str = r##"
 command -v gzip >/dev/null 2>&1 || fail install-failed "gzip was not found on the server." install-no-gzip
 command -v tar >/dev/null 2>&1 || fail install-failed "tar was not found on the server." install-no-tar
@@ -448,9 +448,9 @@ ACTUAL=$($SHA_TOOL "$BUNDLE" | cut -d' ' -f1)
 [ "$ACTUAL" = @BUNDLE_SHA256@ ] || fail install-failed "The uploaded files do not match their checksum." upload-checksum-mismatch
 mkdir -m 700 "$WORK" || fail install-failed "The upload folder could not be created on the server." upload-folder-failed
 gzip -dc < "$BUNDLE" | tar -xf - -C "$WORK" || fail install-failed "The uploaded files could not be unpacked on the server." upload-not-unpacked
-chmod 700 "$WORK/mixdogd" || fail install-failed "The uploaded files do not contain the server program." upload-no-program
+chmod 700 "$WORK/coyd" || fail install-failed "The uploaded files do not contain the server program." upload-no-program
 chmod 755 "$WORK/payload/js/node" 2>/dev/null
-"$WORK/mixdogd" server-ensure "$ARGS"
+"$WORK/coyd" server-ensure "$ARGS"
 exit $?
 "##;
 
@@ -466,7 +466,7 @@ fn is_sha256_hex(value: Option<&str>) -> bool {
     value.is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
-/// Platform probe, then the run: the installed `mixdogd`, or the uploaded one.
+/// Platform probe, then the run: the installed `coyd`, or the uploaded one.
 pub fn remote_program_script(args: &ProgramArgs) -> Result<String, RemoteBootstrapError> {
     if !is_safe_segment(&args.install_id) {
         return Err(RemoteBootstrapError::said(BootstrapCode::InstallFailed, crate::said::INSTALL_ID_UNSAFE.said([("id", args.install_id.as_str())])));
@@ -478,7 +478,7 @@ pub fn remote_program_script(args: &ProgramArgs) -> Result<String, RemoteBootstr
         FAIL_SHELL.to_owned(),
         REMOTE_PLATFORM_PROBE_SHELL.to_owned(),
         format!(r#"ROOT="$HOME/{REMOTE_STATE_DIRECTORY}""#),
-        format!(r#"INSTALLED="$ROOT/versions/{}/mixdogd""#, args.install_id),
+        format!(r#"INSTALLED="$ROOT/versions/{}/coyd""#, args.install_id),
         format!("ARGS={}", sh_quote(&encode_program_args(args))),
     ];
     if args.upload {
@@ -526,7 +526,7 @@ pub struct ServerBundleEntry {
 pub struct ServerBinaryEntry {
     /// The Rust target the binary is built for.
     pub target: String,
-    /// sha256 and size of the `mixdogd` binary.
+    /// sha256 and size of the `coyd` binary.
     pub sha256: String,
     pub size: u64,
     /// That binary and the JS runtime it runs with, in one gzip tar.

@@ -17,9 +17,9 @@ before its lib test and link it in, two serial compiles of the biggest crates (m
 instead; cargo-gate passes them with `--features` to a test build that selects the crate, `--workspace` gets them from
 the crates above (their dev-dependencies), and the crate's lib.rs refuses a lib test build without them.
 
-The development build of `mixdogd` has that same set: mixdog-cli's feature `dev-controls` (written here) turns on, for
+The development build of `coyd` has that same set: mixdog-cli's feature `dev-controls` (written here) turns on, for
 every library the binary links, the features a test build gives it, and the replay controls (mixdog-cli's other
-features) are test features too. cargo-gate adds `dev-controls` to a pool slot's `mixdogd` build, so a test run and a
+features) are test features too. cargo-gate adds `dev-controls` to a pool slot's `coyd` build, so a test run and a
 replay build compile each library once per edit (2026-11-11: one edit of mixdog-store compiled 66 libraries across a
 build, a test run and a replay build). Every control in it stays off until switched on at run time.
 
@@ -152,7 +152,7 @@ def built_for_tests(name):
     return seen
 
 def umbrella(lines):
-    """Writes mixdog-cli's `dev-controls`: its replay controls, and for every library `mixdogd` links the features a test
+    """Writes mixdog-cli's `dev-controls`: its replay controls, and for every library `coyd` links the features a test
     build gives it. A library the binary reaches only through another crate must be an optional dependency of mixdog-cli."""
     cli = packages[CLI]
     direct = {d['name'] for d in cli['dependencies'] if d['kind'] is None}
@@ -187,7 +187,7 @@ def umbrella(lines):
             if dep not in direct:
                 # Named here (optional, so no product build links anything new) so `dev-controls` can reach it.
                 if dep not in declared:
-                    sys.exit(f'{cli["manifest_path"]}: `mixdogd` links {dep}, which [workspace.dependencies] does not declare; declare it, then rerun')
+                    sys.exit(f'{cli["manifest_path"]}: `coyd` links {dep}, which [workspace.dependencies] does not declare; declare it, then rerun')
                 named.append(f'{dep} = {{ workspace = true, optional = true }}')
                 notes.append(f'  + [dependencies] {named[-1]}')
             items += [f'{dep}/{f}' for f in sorted(shared[dep])]
@@ -208,7 +208,7 @@ def umbrella(lines):
     else:
         while lines[end - 1].strip() == '':
             end -= 1
-        lines[end:end] = ['# Every replay control, and for every library `mixdogd` links the features a test build gives it, so a test run and', '# this build compile each library once (<build-tools>\\unify-test-features.py writes it; cargo-gate adds it).', line]
+        lines[end:end] = ['# Every replay control, and for every library `coyd` links the features a test build gives it, so a test run and', '# this build compile each library once (<build-tools>\\unify-test-features.py writes it; cargo-gate adds it).', line]
     return notes + [f'  = {line}']
 
 ENTRY = re.compile(r'^(?P<name>[A-Za-z0-9_-]+)\s*=\s*\{(?P<body>.*)\}\s*(?P<comment>#.*)?$')

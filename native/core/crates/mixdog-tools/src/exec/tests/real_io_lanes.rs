@@ -102,7 +102,7 @@ async fn a_held_log_writer_keeps_within_its_cap_and_loses_or_reorders_nothing() 
 #[tokio::test]
 async fn a_launcher_changed_on_disk_is_written_again_by_the_next_call() {
     let rig = rig();
-    let rt = SkillRuntime { platform: "linux".into(), interpreter: "/opt/mixdog/mixdogd".into(), entry: "/opt/mixdog/skill.js".into(), electron: false };
+    let rt = SkillRuntime { platform: "linux".into(), interpreter: "/opt/mixdog/coyd".into(), entry: "/opt/mixdog/skill.js".into(), electron: false };
     let mut config = rig.runtime.config.clone_for_test();
     config.skill_runtime = Some(rt.clone());
     let shell = ShellTool::new(ExecRuntime::new(config));
@@ -126,7 +126,7 @@ async fn a_launcher_changed_on_disk_is_written_again_by_the_next_call() {
 #[tokio::test]
 async fn a_launcher_replaced_with_the_same_length_and_time_is_written_again() {
     let rig = rig();
-    let rt = SkillRuntime { platform: "linux".into(), interpreter: "/opt/mixdog/mixdogd".into(), entry: "/opt/mixdog/skill.js".into(), electron: false };
+    let rt = SkillRuntime { platform: "linux".into(), interpreter: "/opt/mixdog/coyd".into(), entry: "/opt/mixdog/skill.js".into(), electron: false };
     let mut config = rig.runtime.config.clone_for_test();
     config.skill_runtime = Some(rt.clone());
     let shell = ShellTool::new(ExecRuntime::new(config));

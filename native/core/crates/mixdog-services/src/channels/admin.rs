@@ -72,7 +72,7 @@ pub struct AdminDeps {
     pub clock: Arc<dyn Clock>,
     /// The zone a schedule without one runs in.
     pub local_tz: Tz,
-    /// `envFlag('MIXDOG_DISABLE_CHANNEL_START')`: the runtime is never started on its own.
+    /// `envFlag('COY_DISABLE_CHANNEL_START')`: the runtime is never started on its own.
     pub channel_start_disabled: bool,
     /// `isCloseRequested()`: cancelled when the app starts closing.
     pub close_requested: CancellationToken,
@@ -445,7 +445,7 @@ impl ChannelAdmin {
     }
 
     /// Returns at once; the start happens afterwards, owned by the runtime. Only enabled
-    /// schedules or webhooks start the runtime, and `MIXDOG_DISABLE_CHANNEL_START` or a close in
+    /// schedules or webhooks start the runtime, and `COY_DISABLE_CHANNEL_START` or a close in
     /// progress starts nothing.
     pub fn schedule_automation_start(&self) {
         self.schedule_start(true);

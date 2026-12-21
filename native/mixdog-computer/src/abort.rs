@@ -31,9 +31,9 @@ pub fn run() -> i32 {
     // Independent of the release and of the target (MixdogAbortCleanup.Run,
     // backend/program.ts:109-115).
     let recovered = platform::recover_inactive_ledger();
-    let target = parse_window_id(&std::env::var("MIXDOG_ABORT_TARGET").unwrap_or_default());
-    let restore = parse_window_id(&std::env::var("MIXDOG_ABORT_RESTORE").unwrap_or_default());
-    let cursor = cursor_point(std::env::var("MIXDOG_ABORT_CURSOR_X").ok().as_deref(), std::env::var("MIXDOG_ABORT_CURSOR_Y").ok().as_deref());
+    let target = parse_window_id(&std::env::var("COY_ABORT_TARGET").unwrap_or_default());
+    let restore = parse_window_id(&std::env::var("COY_ABORT_RESTORE").unwrap_or_default());
+    let cursor = cursor_point(std::env::var("COY_ABORT_CURSOR_X").ok().as_deref(), std::env::var("COY_ABORT_CURSOR_Y").ok().as_deref());
     let mut restored = Ok(());
     if target != 0 && marker.is_ok() {
         let observer = Observer::new();

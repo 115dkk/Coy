@@ -31,15 +31,15 @@ fn any_other_mode_decrypts_with_the_password_in_the_option() {
 fn the_same_file_goes_through_a_temporary_sibling_whatever_the_case() {
     let plan = plan_secure(&request("decrypt", "dir/In.pdf", "dir/in.PDF", "pw", ""), "9");
     assert!(plan.same_path);
-    assert_eq!(plan.target, Path::new("dir").join(".mixdog-qpdf-9.pdf"));
-    assert_eq!(plan.response, Path::new("dir").join(".mixdog-qpdf-9.args"));
+    assert_eq!(plan.target, Path::new("dir").join(".coy-qpdf-9.pdf"));
+    assert_eq!(plan.response, Path::new("dir").join(".coy-qpdf-9.args"));
     assert_eq!(plan.args[3], plan.target.to_string_lossy());
 }
 
 #[test]
 fn the_response_file_sits_beside_the_output_and_holds_one_literal_argument_per_line() {
     let plan = plan_secure(&request("decrypt", "in.pdf", "out/out.pdf", "a b\"c", ""), "1");
-    assert_eq!(plan.response, Path::new("out").join(".mixdog-qpdf-1.args"));
+    assert_eq!(plan.response, Path::new("out").join(".coy-qpdf-1.args"));
     assert_eq!(response_text(&plan.args), "--password=a b\"c\n--decrypt\nin.pdf\nout/out.pdf\n");
 }
 
@@ -52,7 +52,7 @@ fn a_line_break_in_either_password_is_refused_and_other_characters_pass() {
 
 #[test]
 fn the_install_hint_names_the_variable_and_the_three_package_managers() {
-    for word in ["MIXDOG_QPDF_PATH", "winget install qpdf", "brew install qpdf", "apt install qpdf", "left as is"] {
+    for word in ["COY_QPDF_PATH", "winget install qpdf", "brew install qpdf", "apt install qpdf", "left as is"] {
         assert!(QPDF_INSTALL_HINT.contains(word), "{word}");
     }
 }

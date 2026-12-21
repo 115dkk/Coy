@@ -327,7 +327,7 @@ markers are read with `status desktop`.
 - Visualize (on by default) and Media generation are toggle-only through
   `set_builtin_enabled`; `install_builtin` does not accept them.
 - Terminal follows the live Desktop terminal bridge and has no toggle.
-- Environment feature overrides (`MIXDOG_FEATURE_*`) win over these toggles;
+- Environment feature overrides (`COY_FEATURE_*`) win over these toggles;
   they are diagnostics for headless or benchmark environments, not user
   settings.
 - Browser Use and Computer Use installation/toggles use the same
@@ -383,7 +383,7 @@ markers are read with `status desktop`.
   overrides a SKILL.md `disable-model-invocation: true`; `null` follows the
   file. A status row's `userOnly` is the effective value.
 - User skills are machine-global. Enabled plugin skills and built-in skills are
-  also discoverable; project-local `.mixdog/skills` directories are ignored.
+  also discoverable; project-local `.coy/skills` directories are ignored.
 - MCP servers and plugins are machine-global integrations whose visibility may
   be scoped to selected Projects: `set_extension_scope` limits a global item to
   selected Project roots.
