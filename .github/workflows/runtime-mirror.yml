@@ -1,0 +1,67 @@
+name: Runtime mirror
+
+# Publishes a runtime the core downloads as a release of this repository: the memory database
+# (src/runtime/memory/data/runtime-manifest.json) or the voice tools (src/runtime/channels/data/voice-runtime-manifest.json).
+# scripts/runtime-mirror.mjs downloads every asset the manifest names from the release of the same tag in `source`, checks each
+# against the manifest's SHA-256 and size, and for the voice tools adds FFmpeg's signed source; nothing is published unless all
+# of it matches. The release is a pre-release that is never marked latest, and its tag is not a version tag, so the update check
+# and the pre-release workflow pass over it. A release that already exists is never replaced.
+#
+# Run by hand only (the owner's decision to publish). The token that creates the tag starts no other workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runtime:
+        description: "The runtime to publish"
+        required: true
+        type: choice
+        options: [memory, voice]
+      source:
+        description: "The repository whose release of the same tag holds the assets (owner/name)"
+        required: true
+        default: tribgames/mixdog
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-mirror-${{ inputs.runtime }}
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: mirror (${{ inputs.runtime }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - name: Download and check the assets the manifest names
+        env:
+          RUNTIME: ${{ inputs.runtime }}
+          SOURCE: ${{ inputs.source }}
+        run: node scripts/runtime-mirror.mjs --runtime "$RUNTIME" --source "$SOURCE" --out dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(cat dist/tag)
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::the release $tag exists already; it is never replaced"
+            exit 1
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "$(cat dist/title)" --notes-file dist/notes.md dist/assets/*
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
