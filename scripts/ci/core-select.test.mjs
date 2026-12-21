@@ -78,11 +78,7 @@ test("a crate's manifest is not a test-only file: it reaches the crates above", 
 });
 
 test('shared fixtures and product inputs select all even when a literal reader is known', () => {
-  for (const path of [
-    `native/core/${'fixtures'}/delta-set/golden.json`,
-    'benchmarks/token-lang/suite.json',
-    'src/defaults/rules.json',
-  ])
+  for (const path of [`native/core/${'fixtures'}/delta-set/golden.json`, 'src/defaults/rules.json'])
     assert.equal(select([path]).core_scope, 'all');
 });
 
@@ -117,16 +113,17 @@ test("the build's own inputs and the gate itself reach every crate", () => {
   }
 });
 
-test('a Node or benchmark test file outside the crates selects no archive build', () => {
+test('a Node test or benchmark file outside the crates selects no archive build', () => {
   for (const path of [
     'scripts/ci/core-select.test.mjs',
-    'scripts/rust-core/tree-helper.test.mjs',
+    'scripts/rust-core/example.test.mjs',
     'src/runtime/x.test.mjs',
+    'benchmarks/token-lang/suite.json',
+    'benchmarks/terminal-bench-2.1/harness/run.ps1',
     'benchmarks/token-lang/measure-exec.test.mjs',
     'benchmarks/terminal-bench-2.1/harness/tests/test_x.py',
   ])
     assert.equal(select([path]).core_build, false, path);
-  assert.equal(select(['benchmarks/token-lang/fixture.json']).core_scope, 'all');
 });
 
 test('the standalone nextest config does not select workspace builds or tests', () => {
@@ -355,10 +352,7 @@ test('a package-only archive gets the selected crate’s own test features on th
   const result = select(['native/core/crates/delta/tests/it.rs'], { metadata });
   assert.equal(result.core_archive_args, '-p delta');
   assert.equal(result.core_features, 'delta/probe,delta/test-support');
-  assert.equal(
-    select(['native/core/crates/fixture/src/lib.rs'], { metadata }).core_features,
-    'fixture/test-support'
-  );
+  assert.equal(select(['native/core/crates/fixture/src/lib.rs'], { metadata }).core_features, 'fixture/test-support');
 });
 
 const legsOf = (result) =>

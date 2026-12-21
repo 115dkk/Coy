@@ -42,7 +42,7 @@ const WHOLE = [
 const WORKSPACE_INPUTS = /^(native\/core\/(Cargo\.(toml|lock)|\.cargo\/|vendor\/)|rust-toolchain\.toml$)/;
 
 // Node and Python test files, outside the crates, are loaded by no Rust job (a crate's own files are classified by their crate).
-const NODE_TEST = /(?:\.test|-test)\.(?:mjs|ts)$|^benchmarks\/.*(?:\/tests\/|\/test_[^/]*\.py$)/;
+const NODE_TEST = /(?:\.test|-test)\.(?:mjs|ts)$/;
 
 // The libraries of four standalone native tools are built into the core by the crates of the same name (their sources are
 // `path = "../../../mixdog-spawn/src/lib.rs"` and so on); their own tests are not compiled by the core.

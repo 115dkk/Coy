@@ -37,7 +37,7 @@ test('scan reports file and line of each hit and skips allow-listed files', () =
   const files = {
     'docs/a.md': `fine\nsee ${samples[0]}\r\nmore ${samples[5]}`,
     'src/b.mjs': 'const x = 1;',
-    'benchmarks/terminal-bench-2.1/records/run/out.log': samples[0],
+    'native/core/vendor/fancy-regex-differential/corpus/shell.json': samples[0],
   };
   assert.deepEqual(
     scan(Object.keys(files), (file) => files[file]),
@@ -49,7 +49,7 @@ test('scan reports file and line of each hit and skips allow-listed files', () =
 });
 
 test('without an allow-list nothing is exempt', () => {
-  assert.equal(scan(['benchmarks/terminal-bench-2.1/records/run/out.log'], () => samples[0], []).length, 1);
+  assert.equal(scan(['native/core/vendor/fancy-regex-differential/corpus/shell.json'], () => samples[0], []).length, 1);
 });
 
 test('a binary file is scanned as bytes, not skipped', () => {
@@ -104,7 +104,7 @@ test('production files beside allow-listed material are still scanned', () => {
   const beside = [
     'packages/protocol-client/test/live-turn-other.json',
     'native/core/crates/mixdog-entry/src/main.rs',
-    'benchmarks/terminal-bench-2.1/records-extra/a.json',
+    'native/core/vendor/fancy-regex-differential/corpus/other.json',
   ];
   assert.equal(scan(beside, () => samples[5]).length, beside.length);
 });
@@ -112,7 +112,7 @@ test('production files beside allow-listed material are still scanned', () => {
 test('the allow-listed material itself is exempt', () => {
   const exempt = [
     'packages/protocol-client/test/live-turn-items.json',
-    'benchmarks/terminal-bench-2.1/records/run/out.log',
+    'native/core/vendor/fancy-regex-differential/corpus/shell.json',
   ];
   assert.deepEqual(
     scan(exempt, () => samples[5]),

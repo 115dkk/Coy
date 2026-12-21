@@ -32,9 +32,6 @@ export const CORE_INPUTS = [
   // core-lint's notice check (scripts/rust-crates-notice.mjs --check) reads these with the lockfile and the crates.
   /^scripts\/rust-crates-notice\.mjs$/,
   /^LICENSES\/(rust-crates-NOTICE|MIT)\.txt$/,
-  // Benchmark inputs.
-  /^benchmarks\/token-lang\//,
-  /^benchmarks\/terminal-bench-2\.1\/harness\//,
   // The Node runtime and what the core embeds from it (manifests, defaults, rules, skills), and the protocol packages.
   /^src\//,
   /^packages\//,

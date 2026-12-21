@@ -63,19 +63,7 @@ Every run ends with a "[failure-summary]" block, printed after all other
 output, naming each failed and flaky test by file and test name; every line of
 it carries that tag, so it survives line filtering.`;
 
-// Not all of `benchmarks`: its job directories hold thousands of run artifacts
-// (some unreadable), so only the analysis and harness tooling that has tests is searched.
-const ROOTS = [
-  '.',
-  'src',
-  'scripts',
-  'lib',
-  'deploy',
-  'benchmarks/terminal-bench-2.1/analysis',
-  'benchmarks/terminal-bench-2.1/harness',
-  'apps/mixdogd-npm',
-  'packages',
-];
+const ROOTS = ['.', 'src', 'scripts', 'lib', 'deploy', 'apps/mixdogd-npm', 'packages'];
 const PATTERNS = ['**/*.test.mjs', '**/*-test.mjs'];
 // The workspace packages are TypeScript: their tests are `.test.ts` as well
 // (the root loader, tsx, runs them).
@@ -94,11 +82,7 @@ const inExcludedDir = (path) =>
     .split(/[\\/]/)
     .some((segment) => EXCLUDED_DIRS.has(segment));
 // These standalone suites need a built core, a process-tree helper or Cargo.
-const PATHS_NEEDING_BUILT_CORE = [
-  'scripts/rust-core',
-  'benchmarks/terminal-bench-2.1/harness/anthropic_oauth_preflight_rust.test.mjs',
-  'benchmarks/terminal-bench-2.1/harness/prebake-rust.test.mjs',
-];
+const PATHS_NEEDING_BUILT_CORE = ['scripts/rust-core'];
 const matchesPath = (file, paths) => paths.some((path) => file === path || file.startsWith(`${path}/`));
 const underExcludedPath = (file) => matchesPath(file, PATHS_NEEDING_BUILT_CORE);
 const inPackageRoots = (file) =>
