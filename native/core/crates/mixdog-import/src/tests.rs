@@ -688,6 +688,7 @@ fn keychain_receipts_resume_after_publish_without_overwriting_or_disclosing_keys
             let run = || {
                 execute(lane, &r.roots, Some(r.source.clone()), Mode::Import, &mut |_| {}, &mut |account| {
                     assert!(r.roots.data.join(CONFIG).is_file());
+                    assert!(ownership::acquire(&r.roots.data).is_err());
                     assert!(!work.join("done.json").exists());
                     handle.block_on(keys::copy(&pair, account))
                 })
@@ -724,4 +725,77 @@ fn keychain_receipts_resume_after_publish_without_overwriting_or_disclosing_keys
         })
         .unwrap();
     runtime.block_on(job).unwrap();
+}
+
+fn task(lane: &InLane<DurabilityIo>, r: &Fixture, id: &str, cwd: &Path) -> Vec<u8> {
+    let dir = r.data.join("sessions").join(id);
+    let session = json!({"k":"session","v":2,"id":id,"log_id":"0123456789abcdef01234567","header":{"inline":{
+        "title":"original", "cwd":cwd, "desktopSession":{"classification":"task","projectPath":null},
+        "workspace":{"cwd":cwd,"projectPath":cwd,"revision":7}
+    }}});
+    let deps = WriterDeps { io: Arc::new(OsIo), blobs: BlobStore::new(&r.data), ownership: Arc::new(MockOwnership::default()), index: Arc::new(NoIndex) };
+    LogWriter::create(lane, &dir, Encoded::new(serde_json::from_value(session).unwrap(), Vec::new()).unwrap(), deps).unwrap();
+    fs::read(dir.join("log.000000")).unwrap()
+}
+
+fn moved_once(lane: &InLane<DurabilityIo>, data: &Path, id: &str, original: &[u8], target: &Path) {
+    use mixdog_store::{log, schema::record::Record};
+    let dir = data.join("sessions").join(id);
+    let bytes = fs::read(dir.join("log.000000")).unwrap();
+    assert!(bytes.starts_with(original));
+    let opened = log::open_log(lane, &dir, &BlobStore::new(data), &NoIndex).unwrap();
+    assert_eq!(opened.fold.header.get("cwd"), Some(&json!(target)));
+    let workspace = opened.fold.header.get("workspace").unwrap();
+    assert_eq!(workspace["cwd"], json!(target));
+    assert_eq!(workspace["projectPath"], json!(target));
+    assert_eq!(workspace["revision"], 8);
+    let records = log::read_forward(lane, &dir, log::first_frame(lane, &dir).unwrap(), 65536).unwrap();
+    assert_eq!(records.frames.iter().filter(|(rec, _, _)| matches!(rec, Record::Meta(_))).count(), 1);
+}
+
+#[tokio::test]
+async fn only_the_unclassified_workspace_moves_with_one_header_record() {
+    fixture(|lane, r| {
+        let old = r.data.join(plan::WORKSPACE);
+        write(old.join("note"), "content");
+        let original = task(lane, r, "task", &old);
+        let other = task(lane, r, "other", &old.with_file_name("unclassified-other"));
+        r.run(lane, Mode::Import).unwrap();
+        moved_once(lane, &r.roots.data, "task", &original, &r.roots.data.join(plan::WORKSPACE));
+        assert_eq!(fs::read(r.roots.data.join("sessions/other/log.000000")).unwrap(), other);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn resumed_session_move_verifies_the_append_even_after_a_torn_receipt() {
+    fixture(|lane, r| {
+        let old = r.data.join(plan::WORKSPACE).join("sub");
+        write(old.join("note"), "content");
+        let original = task(lane, r, "task", &old);
+        let target = r.roots.data.join(plan::WORKSPACE).join("sub");
+        let work = r.roots.data.join(WORK);
+        let log = work.join("journal.jsonl");
+        for _ in 0..100 {
+            journal::STOP.with(|c| c.set(1));
+            r.refusal(lane, Mode::Import, "interrupted");
+            let text = fs::read_to_string(&log).unwrap();
+            if text.lines().last().unwrap().contains("rehomed") {
+                moved_once(lane, &work.join("stage/data"), "task", &original, &target);
+                write(&log, &text[..text.len() - 3]);
+                journal::STOP.with(|c| c.set(1));
+                r.refusal(lane, Mode::Import, "interrupted");
+                let file = work.join("stage/data/sessions/task/log.000000");
+                let good = fs::read(&file).unwrap();
+                write(&file, &original);
+                assert!(r.run(lane, Mode::Import).unwrap_err().to_string().contains("Staged session changed"));
+                write(&file, good);
+                r.run(lane, Mode::Import).unwrap();
+                moved_once(lane, &r.roots.data, "task", &original, &target);
+                return;
+            }
+        }
+        panic!("no session move");
+    })
+    .await;
 }

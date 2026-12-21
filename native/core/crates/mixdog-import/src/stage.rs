@@ -8,28 +8,10 @@ use anyhow::{Context, Result, ensure};
 use mixdog_ai::registry::keys::{api_key_account, custom_key_account};
 use mixdog_core_config::config;
 use mixdog_rt::{DurabilityIo, InLane};
-use mixdog_store::{
-    blobs::BlobStore,
-    fold::NoIndex,
-    log::{self, ForwardEnd, LogStatus},
-};
+use mixdog_store::blobs::BlobStore;
 use serde_json::{Value, json};
 
 use crate::{CONFIG, Journal, PathRewrite, Plan, Report, Roots, checks, database, journal::write_json, plan::category, read_json};
-
-fn readable(lane: &InLane<DurabilityIo>, dir: &Path, blobs: &BlobStore) -> Result<()> {
-    let opened = log::open_log(lane, dir, blobs, &NoIndex)?;
-    ensure!(opened.status == LogStatus::Clean, "log status: {:?}", opened.status);
-    // open_log can start at the last checkpoint. Also decode the earlier segments.
-    let mut next = log::first_frame(lane, dir)?;
-    loop {
-        match log::read_forward(lane, dir, next, 4 * 1024 * 1024)?.next {
-            ForwardEnd::More(pos) => next = pos,
-            ForwardEnd::Done { torn: false, .. } => return Ok(()),
-            end => anyhow::bail!("unreadable log: {end:?}"),
-        }
-    }
-}
 
 struct Rewriter<'a> {
     source: &'a Path,
@@ -302,9 +284,16 @@ fn known_agent_key(name: &str) -> bool {
     )
 }
 
-pub fn prepare(lane: &InLane<DurabilityIo>, stage: &Path, plan: &Plan, roots: &Roots, journal: &mut Journal) -> Result<Report> {
+pub fn prepare(
+    lane: &InLane<DurabilityIo>,
+    stage: &Path,
+    plan: &Plan,
+    roots: &Roots,
+    journal: &mut Journal,
+    owner: std::sync::Arc<mixdog_daemon_lifecycle::ownership::CoreOwnership>,
+) -> Result<Report> {
     let data = stage.join("data");
-    let blobs = BlobStore::new(&data);
+    let sessions = crate::sessions::Sessions { blobs: BlobStore::new(&data), owner, plan, lane };
     let mut report = Report {
         memory: plan.memory.replace("compatible:", "carried:"),
         excluded: plan.excluded.clone(),
@@ -318,10 +307,8 @@ pub fn prepare(lane: &InLane<DurabilityIo>, stage: &Path, plan: &Plan, roots: &R
         let path = stage.join(&file.path);
         if cat == "sessions" && rel.components().count() == 2 && !file.is_file() {
             let id = rel.file_name().unwrap().to_string_lossy().into_owned();
-            if !journal.omitted.contains_key(&id)
-                && let Err(e) = readable(lane, &path, &blobs)
-            {
-                journal.omit(id.clone(), e.to_string())?;
+            if !journal.omitted.contains_key(&id) {
+                sessions.prepare(&id, &path, journal)?;
             }
             if journal.omitted.contains_key(&id) && path.try_exists()? {
                 fs::remove_dir_all(&path)?;

@@ -10,6 +10,7 @@ mod database;
 mod journal;
 mod keys;
 mod plan;
+mod sessions;
 mod stage;
 #[cfg(test)]
 mod tests;
@@ -145,7 +146,8 @@ fn execute(
     if let Some(path) = from.as_ref().or(default.as_ref()) {
         checks::disjoint(path, roots)?;
     }
-    let _owner = ownership::acquire(&roots.data).map_err(|e| refuse("coy_locked", format!("Quit Coy and check its data folder permissions: {e}")))?;
+    let owner =
+        std::sync::Arc::new(ownership::acquire(&roots.data).map_err(|e| refuse("coy_locked", format!("Quit Coy and check its data folder permissions: {e}")))?);
     for path in [
         roots.data.join("import"),
         work.clone(),
@@ -215,7 +217,7 @@ fn execute(
         plan.copy(&stage, &mut journal)?;
         plan.verify_stage(&stage, &journal)?;
         progress("Reading staged logs and pausing automation");
-        let report = stage::prepare(lane, &stage, &plan, roots, &mut journal)?;
+        let report = stage::prepare(lane, &stage, &plan, roots, &mut journal, owner.clone())?;
         plan.unchanged()?;
         checks::empty(roots)?;
         journal.ready(report, roots)?;

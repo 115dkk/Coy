@@ -1,6 +1,6 @@
 //! A synced intent precedes each rename. If the process dies between rename
 //! and receipt, exactly one of the two names still exists.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
@@ -31,6 +31,7 @@ pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
 #[serde(tag = "state", rename_all = "snake_case")]
 enum Event {
     Copied { path: PathBuf },
+    Rehomed { id: String, segment: u32, sha256: String },
     Omitted { id: String, reason: String },
     Key { account: String, result: KeyResult },
     Prepared { report: Box<Report>, moves: Vec<Move> },
@@ -69,7 +70,8 @@ fn home_staged(roots: &Roots) -> PathBuf {
 pub struct Journal {
     work: PathBuf,
     copied: BTreeSet<PathBuf>,
-    pub omitted: std::collections::BTreeMap<String, String>,
+    pub rehomed: BTreeMap<String, (u32, String)>,
+    pub omitted: BTreeMap<String, String>,
     report: Option<Report>,
     moves: Vec<Move>,
     next: usize,
@@ -100,6 +102,9 @@ impl Journal {
         match event {
             Event::Copied { path } => {
                 self.copied.insert(path);
+            }
+            Event::Rehomed { id, segment, sha256 } => {
+                self.rehomed.insert(id, (segment, sha256));
             }
             Event::Omitted { id, reason } => {
                 self.omitted.insert(id, reason);
@@ -157,6 +162,9 @@ impl Journal {
     }
     pub fn record_copy(&mut self, path: &Path) -> Result<()> {
         self.append(Event::Copied { path: path.to_owned() })
+    }
+    pub fn rehome(&mut self, id: String, segment: u32, sha256: String) -> Result<()> {
+        self.append(Event::Rehomed { id, segment, sha256 })
     }
     pub fn omit(&mut self, id: String, reason: String) -> Result<()> {
         self.append(Event::Omitted { id, reason })

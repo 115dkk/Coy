@@ -50,7 +50,7 @@ const FILES: &[&str] = &[
     "desktop/ssh-hosts.json",
     "desktop/port-forwards.json",
 ];
-const WORKSPACE: &str = "userdata/workspace/unclassified";
+pub const WORKSPACE: &str = "userdata/workspace/unclassified";
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Entry {
@@ -166,7 +166,7 @@ fn classify(path: &Path, memory: bool) -> Result<(), &'static str> {
 pub fn category(path: &Path) -> &str {
     path.iter().next().and_then(|s| s.to_str()).unwrap_or_default()
 }
-fn digest(path: &Path) -> Result<String> {
+pub fn digest(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
     io::copy(&mut File::open(path)?, &mut hash)?;
     Ok(format!("{:x}", hash.finalize()))
@@ -320,7 +320,7 @@ impl Plan {
             }
             let rel = entry.relative();
             let needs_inspection = match category(rel) {
-                CONFIG | ".mcp.json" | "project-connectors.json" | "secrets" | "state" | "usage" => true,
+                "blobs" | CONFIG | ".mcp.json" | "project-connectors.json" | "secrets" | "state" | "usage" => true,
                 "sessions" => rel.components().count() <= 2 || rel.file_name().is_some_and(|s| s.to_string_lossy().starts_with("log.")),
                 "schedules" | "webhooks" => rel.extension().is_none_or(|s| s == "json"),
                 "bots" | "agents" => rel.components().count() <= 2 || rel.ends_with("agent.json"),
