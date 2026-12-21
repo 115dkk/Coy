@@ -10,6 +10,46 @@ use mixdog_exthost::Containment;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio_util::sync::CancellationToken;
 
+const PARENT_ENV: &str = "MIXDOG_MODEL_HOST_PARENT";
+
+/// The host's end of "the host ends when the core ends". Windows and Linux enforce it from the
+/// core's side when the host is started (a kill-on-close job object; the parent-death signal); macOS
+/// has neither, so the host watches its parent on a thread of its own, which does not wait on the
+/// inference thread and ends the process with no unwinding the moment the parent exits.
+pub(crate) fn end_with_parent() {
+    #[cfg(target_os = "macos")]
+    {
+        let Some(parent) = std::env::var(PARENT_ENV).ok().and_then(|pid| pid.parse::<libc::pid_t>().ok()) else { return };
+        drop(std::thread::Builder::new().name("model-host-parent-watch".into()).spawn(move || {
+            // SAFETY: kqueue and kevent on a descriptor and structures owned by this thread; `_exit`
+            // runs no destructor, which a load blocked in the runtime could never finish.
+            unsafe {
+                let queue = libc::kqueue();
+                if queue < 0 {
+                    return;
+                }
+                let watch = libc::kevent {
+                    ident: parent as usize,
+                    filter: libc::EVFILT_PROC,
+                    flags: libc::EV_ADD | libc::EV_ONESHOT,
+                    fflags: libc::NOTE_EXIT,
+                    data: 0,
+                    udata: std::ptr::null_mut(),
+                };
+                let mut seen: libc::kevent = std::mem::zeroed();
+                let count = libc::kevent(queue, &watch, 1, &mut seen, 1, std::ptr::null());
+                // A parent that is already gone answers ESRCH, as an error event or as the call's error.
+                let gone = (count > 0 && (seen.flags & libc::EV_ERROR == 0 || seen.data == libc::ESRCH as isize))
+                    || (count < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH))
+                    || libc::getppid() != parent;
+                if gone {
+                    libc::_exit(1);
+                }
+            }
+        }));
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct HostLaunch {
     pub(crate) program: PathBuf,
@@ -78,29 +118,19 @@ impl Drop for Pipes {
 }
 
 impl Pipes {
-    pub(crate) fn start(launch: &HostLaunch, tag: &'static str, runtime: &tokio::runtime::Handle) -> Result<Self, String> {
-        Self::start_at(launch, tag, runtime, false)
-    }
-
-    /// [`Pipes::start`] for a host that runs below normal priority, as Node's memory process did (`os.setPriority(PRIORITY_BELOW_NORMAL)`): the host
-    /// and every thread and child it makes start at it.
-    pub(crate) fn start_below_normal(launch: &HostLaunch, tag: &'static str, runtime: &tokio::runtime::Handle) -> Result<Self, String> {
-        Self::start_at(launch, tag, runtime, true)
-    }
-
-    fn host_command(launch: &HostLaunch, below_normal: bool) -> tokio::process::Command {
+    fn host_command(launch: &HostLaunch) -> tokio::process::Command {
         let mut command = tokio::process::Command::new(&launch.program);
         command
             .args(&launch.args)
             .envs(launch.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-            .env("MIXDOG_EFFORT_JUDGE_PARENT", std::process::id().to_string())
+            .env(PARENT_ENV, std::process::id().to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true);
         // Containment must be attached before the child executes, including during model loading.
         #[cfg(windows)]
-        command.creation_flags(0x0800_0000 | 0x0000_0004 | if below_normal { 0x0000_4000 } else { 0 });
+        command.creation_flags(0x0800_0000 | 0x0000_0004 | 0x0000_4000);
         // libuv's PRIORITY_BELOW_NORMAL on POSIX.
         #[cfg(unix)]
         {
@@ -109,14 +139,12 @@ impl Pipes {
             unsafe {
                 command.pre_exec(mixdog_spawn::warden::enter_session);
             }
-            if below_normal {
-                // SAFETY: only async-signal-safe operations run between fork and exec.
-                unsafe {
-                    command.pre_exec(|| {
-                        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
-                        Ok(())
-                    });
-                }
+            // SAFETY: only async-signal-safe operations run between fork and exec.
+            unsafe {
+                command.pre_exec(|| {
+                    libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+                    Ok(())
+                });
             }
         }
         #[cfg(target_os = "linux")]
@@ -138,9 +166,10 @@ impl Pipes {
         command
     }
 
-    fn start_at(launch: &HostLaunch, tag: &'static str, runtime: &tokio::runtime::Handle, below_normal: bool) -> Result<Self, String> {
+    /// The embedding host and its children start below normal priority.
+    pub(crate) fn start_below_normal(launch: &HostLaunch, tag: &'static str, runtime: &tokio::runtime::Handle) -> Result<Self, String> {
         let _context = runtime.enter();
-        let mut child = Self::host_command(launch, below_normal).spawn().map_err(|e| e.to_string())?;
+        let mut child = Self::host_command(launch).spawn().map_err(|e| e.to_string())?;
         let contained = match Containment::attach(&child) {
             Ok(contained) => contained,
             Err(error) => {

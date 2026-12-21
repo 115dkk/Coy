@@ -697,7 +697,6 @@ async fn compaction_guard_is_shared_across_native_and_outside_route_handoffs() {
             Arc::new(Fixed),
             Arc::new(SmallAutoWindow { auto_limit: 500, target_tokens: 400 }),
             false,
-            None,
             Some(routed(providers, config)),
         )
         .await;
@@ -791,7 +790,6 @@ async fn compaction_guard_is_shared_across_native_and_outside_route_handoffs() {
             Arc::new(Fixed),
             Arc::new(SmallAutoWindow { auto_limit: 500, target_tokens: 400 }),
             false,
-            None,
             Some(routed(providers, config)),
         )
         .await;
@@ -1015,7 +1013,6 @@ async fn compaction_guard_delivers_model_notice_once_across_native_failed_send_o
             Arc::new(Fixed),
             Arc::new(SmallAutoWindow { auto_limit: 500, target_tokens: 400 }),
             true,
-            None,
             Some(routed(providers, config)),
         )
         .await;
@@ -1150,7 +1147,6 @@ async fn compaction_guard_delivers_model_notice_once_across_native_failed_send_o
             Arc::new(Fixed),
             Arc::new(SmallAutoWindow { auto_limit: 500, target_tokens: 400 }),
             false,
-            None,
             Some(routed(providers, config)),
         )
         .await;
@@ -1258,7 +1254,6 @@ async fn compaction_guard_delivers_model_notice_once_across_native_failed_send_o
             Arc::new(Fixed),
             Arc::new(SmallAutoWindow { auto_limit: 500, target_tokens: 400 }),
             false,
-            None,
             Some(routed(providers, config)),
         )
         .await;

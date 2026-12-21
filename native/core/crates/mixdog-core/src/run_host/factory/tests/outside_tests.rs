@@ -510,7 +510,6 @@ async fn outside_with_fallbacks_over(
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(GatedProviders::new(providers), config)),
     )
     .await;

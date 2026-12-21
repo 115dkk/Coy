@@ -174,7 +174,6 @@ async fn scheduled_pre_switch_pass_respects_acp_failed_room_guard_unlike_manual_
                 read_body_required: false,
                 vision: None,
                 effort: None,
-                step_auto_effort: None,
                 text_only: None,
                 attachments: None,
                 file_text: None,

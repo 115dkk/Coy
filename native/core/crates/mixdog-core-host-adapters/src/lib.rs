@@ -10,7 +10,7 @@ pub mod cycle1_dispatch;
 pub mod hop_bindings;
 pub mod host_info;
 pub mod isolated_processes;
-pub mod ladder_sources;
+mod ladder_sources;
 pub mod live_turn;
 pub mod local_models;
 #[cfg(test)]
@@ -23,7 +23,6 @@ pub mod quota_usage;
 pub mod reactions;
 pub mod session_cache_opts;
 pub mod single_flight;
-pub mod step_judge;
 pub mod thinking_binding;
 pub mod vault;
 

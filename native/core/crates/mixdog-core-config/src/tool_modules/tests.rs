@@ -54,10 +54,6 @@ impl ToolModulesHost for MockHost {
         self.record(json!(["syncRegistry", enabled]));
     }
 
-    async fn shutdown_effort_judge(&self) {
-        // Node's call goes to the real judge client, which the recorder does not observe.
-    }
-
     fn invalidate_context_status_cache(&self) {
         self.record(json!(["invalidateContext"]));
     }
@@ -137,7 +133,6 @@ fn plain_external() -> External {
         git_available: Some(true),
         local_provider: json!({ "runtime": { "installed": true } }),
         installation_command_error: None,
-        effort_judge: EffortJudgeState { available: true, installing: false, ready: false, last_error: json!(""), info: json!({}) },
     }
 }
 

@@ -6,7 +6,6 @@ compile_error!(
 pub mod bots;
 pub mod channels;
 pub mod connectors;
-pub mod effort_judge;
 pub mod import;
 pub(crate) mod lane;
 pub mod local_provider;
@@ -15,6 +14,7 @@ pub mod memory;
 pub(crate) mod model_host;
 pub mod model_install;
 pub mod native_asset;
+pub mod onnx;
 pub(crate) mod params;
 #[cfg(test)]
 pub(crate) mod paused_loopback;

@@ -3,7 +3,7 @@
 //! `session-runtime/boot/apis.mjs`).
 //!
 //! Two change signals feed `changes()`: the local provider's (`LocalProvider::subscribe`) and the
-//! shared [`StateTick`] the embedder and the effort judge bump. A forwarding task merges them
+//! shared [`StateTick`] the embedder bumps. A forwarding task merges them
 //! into one counter. What the services do not own (the office fonts, the provider registry and
 //! the session caches) sits behind [`FeatureEffects`].
 
@@ -15,8 +15,6 @@ use mixdog_rt::CancellationToken;
 use mixdog_rt::InteractiveIo;
 use mixdog_rt::LaneToken;
 use mixdog_rt::TaskClass;
-use mixdog_services::effort_judge::install::Manifest;
-use mixdog_services::effort_judge::judge::EffortJudgeModel;
 use mixdog_services::local_provider::assets::Fetcher;
 use mixdog_services::local_provider::installations::wait;
 use mixdog_services::local_provider::provider::LocalProvider;
@@ -31,7 +29,6 @@ use mixdog_services::tool_state::onnx_runtime_supported;
 use serde_json::Value;
 use tokio::sync::watch;
 
-use super::EffortJudgeState;
 use super::External;
 use super::ToolModulesHost;
 
@@ -64,9 +61,7 @@ pub struct HostParts {
     pub installation_command_error: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     /// `None` where onnxruntime ships no binding (`OrtRuntime::NoBinding`): Node has no embedder there.
     pub embedder: Option<Arc<EmbeddingProvider>>,
-    pub judge: Arc<EffortJudgeModel>,
-    pub judge_manifest: Manifest,
-    /// The tick the embedder and the judge were built with.
+    /// The tick the embedder was built with.
     pub tick: StateTick,
     /// Core Tidy engines install here (`dataDirOf(cfgMod)`).
     pub plugin_data: PathBuf,
@@ -156,7 +151,6 @@ impl ToolModulesHost for ServicesToolModulesHost {
             // A catalog that cannot be read yet reads as nothing; the next tick reads again.
             local_provider: parts.local_provider.status().await.unwrap_or(Value::Null),
             installation_command_error: (parts.installation_command_error)(),
-            effort_judge: EffortJudgeState { available: false, installing: false, ready: false, last_error: Value::String(String::new()), info: Value::Null },
         }
     }
 
@@ -207,10 +201,6 @@ impl ToolModulesHost for ServicesToolModulesHost {
     async fn sync_local_provider_registry(&self, enabled: bool) {
         self.parts.local_provider.set_enabled(enabled);
         self.parts.effects.sync_local_provider_registry(enabled).await;
-    }
-
-    async fn shutdown_effort_judge(&self) {
-        self.parts.judge.shutdown().await;
     }
 
     fn invalidate_context_status_cache(&self) {

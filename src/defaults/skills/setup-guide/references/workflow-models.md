@@ -1,4 +1,4 @@
-# Workflow step: models, delegation and Auto reasoning
+# Workflow step: models and delegation
 
 Read this at the workflow step, before recommending any model or roster.
 
@@ -64,14 +64,3 @@ know, suggest Focused.
    from a different model family at key decision points, not on every task.
 5. Say in one line that more agents can be turned on later on the Workflows
    page.
-
-## Auto reasoning
-
-Right after the models are picked, explain it: Auto adjusts reasoning depth per
-message around a medium baseline, so hard work may come out slightly lower in
-quality but cost is much lower. The Lead runs the main coding work, where
-stability matters most, so also recommend fixing the Lead's effort at High or
-above in the model picker (choosing an effort there turns Auto off for that
-model). Ask whether to turn Auto on (`install_builtin` `autoEffort`). If
-declined, say in one line that it can be turned on later by choosing Auto at the
-top of the model picker's reasoning effort list.

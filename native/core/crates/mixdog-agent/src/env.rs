@@ -1851,7 +1851,6 @@ pub struct RunEnv {
     pub mcp: Option<Arc<dyn McpCatalog>>,
     /// Records the request a logical send is sending (captureSideQuestionRequest).
     pub side: Option<Arc<dyn SendTap>>,
-    pub step_judge: Option<Arc<dyn crate::step_effort::StepEffortJudge>>,
     /// Where oversized tool results are stored (without one they stay inline).
     pub artifacts: Option<Arc<dyn crate::offload::ArtifactStore>>,
     pub images: Option<Arc<dyn crate::offload::ImageCompactor>>,

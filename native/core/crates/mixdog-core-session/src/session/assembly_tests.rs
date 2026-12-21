@@ -1,5 +1,5 @@
 //! The session's assembly constructors over real process services: thread feeds, approval ids,
-//! the search and memory ingests and the Auto effort prewarm gate (the delete purge hooks are
+//! the search and memory ingests (the delete purge hooks are
 //! tested against a recorded Node delete in `mixdog-core`'s `purge_populated_delete`).
 
 use std::collections::HashSet;
@@ -9,7 +9,6 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use mixdog_core_api::ids::ThreadId;
 use mixdog_services::memory::service::MemoryModule;
-use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
@@ -36,16 +35,6 @@ impl MemoryModule for Memory {
     }
     fn take_session_use(&self, thread: &str) -> bool {
         lock(&self.1).remove(thread)
-    }
-}
-
-#[test]
-fn auto_effort_mode_ignores_env_and_config() {
-    let on = json!({ "modules": { "autoEffort": { "enabled": true } } }).as_object().cloned().unwrap();
-    for env in [None, Some(" ON "), Some("observe"), Some("off")] {
-        for config in [&on, &Map::new()] {
-            assert_eq!(super::auto_effort_mode::auto_effort_mode(env, config, &|_| Some("1".into())), "off");
-        }
     }
 }
 

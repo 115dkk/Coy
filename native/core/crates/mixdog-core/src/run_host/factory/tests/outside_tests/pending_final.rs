@@ -305,7 +305,6 @@ async fn outside_turn_failed_compaction_keeps_agent_session_and_suppresses_same_
         Arc::new(Fixed),
         Arc::new(HeaderCompactConfig),
         false,
-        None,
     )
     .await;
     let todos = world.rig.todos.clone();
@@ -411,7 +410,6 @@ async fn outside_turn_cancel_right_after_compaction_commit_leaves_session_unset_
         Arc::new(Fixed),
         Arc::new(HeaderCompactConfig),
         false,
-        None,
     )
     .await;
     let (id, handle) = started_thread(&world, header).await;
@@ -487,7 +485,6 @@ async fn outside_turn_compaction_ok_none_suppresses_same_turn_retries() {
         Arc::new(Fixed),
         Arc::new(HeaderCompactConfig),
         false,
-        None,
     )
     .await;
     let todos = world.rig.todos.clone();
@@ -532,7 +529,6 @@ async fn turn_start_reserves_outside_standby_before_ack_and_releases_on_turn_end
         Arc::new(Fixed),
         Arc::new(HeaderCompactConfig),
         false,
-        None,
     )
     .await;
     let (id, handle) = started_thread(&world, header).await;

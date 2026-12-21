@@ -31,7 +31,7 @@ use mixdog_rt::Backend;
 use mixdog_rt::LaneTokens;
 use mixdog_rt::TaskClass;
 use mixdog_rt::exec::Executors;
-use mixdog_services::effort_judge::model::OrtRuntime;
+use mixdog_services::onnx::OrtRuntime;
 use serde_json::Value;
 
 use super::boundary::Boundary;
@@ -139,12 +139,8 @@ fn apply_env(env: &BTreeMap<String, Option<String>>) {
     }
 }
 
-/// What the run establishes for the core it composes in this process, which a daemon never does: the judge folder of the
-/// run's `MIXDOG_EFFORT_JUDGE_DIR`, and the Lead's delegation when the route profile gives agent roles routes.
+/// Grant the Lead delegation when the run's route profile gives agent roles routes.
 pub(super) fn bind_exec_core(boundary: &Boundary) {
-    if let Some(Some(dir)) = boundary.env.get("MIXDOG_EFFORT_JUDGE_DIR").filter(|dir| dir.as_deref().is_some_and(|dir| !dir.is_empty())) {
-        mixdog_services::effort_judge::model::bind_exec_judge_dir(PathBuf::from(dir));
-    }
     if super::run::delegates(boundary) {
         mixdog_core_session::session::session_options::grant_exec_headless_delegation();
     }

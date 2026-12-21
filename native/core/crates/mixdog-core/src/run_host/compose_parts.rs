@@ -68,7 +68,6 @@ use mixdog_mcp::hook_bus::HookCommon;
 use mixdog_mcp::hook_bus::session::CommonOf;
 use mixdog_rt::DurabilityIo;
 use mixdog_rt::LaneTokens;
-use mixdog_services::effort_judge::judge::EffortJudgeModel;
 use mixdog_store::paths::Paths;
 use mixdog_store::schema::record::Header;
 use mixdog_tools::exec::ExecRuntime;
@@ -91,7 +90,6 @@ use super::mcp_seams::McpAwareResolver;
 use super::next_request_source::NextRequestSource;
 use super::process::ProcessServices;
 use super::process::SessionHeaders;
-use super::run_seams::EnvReader;
 use super::session_tools::SessionMcp;
 use super::settings::SettingsSources;
 use super::side_requests::SideRequests;
@@ -257,8 +255,6 @@ pub fn early_rows(input: EarlyIn) -> EarlyRows {
 /// What the READY rows of `TurnPathParts` are built from, besides the process services.
 pub struct ReadyIn {
     pub data_dir: PathBuf,
-    /// `process.env[name]`, the reader the config seams use.
-    pub env: EnvReader,
     /// The tool pool the session tool set and the policy's resolver both read.
     pub tool_pool: Vec<Arc<dyn Tool>>,
     pub hub: Arc<McpHub>,
@@ -270,9 +266,6 @@ pub struct ReadyIn {
 }
 
 pub struct ReadyRows {
-    pub ladder: Arc<super::ladder_sources::ProcessLadder>,
-    auto_effort: Arc<super::auto_effort::ConfigAutoEffort>,
-    auto_effort_env: EnvReader,
     /// `wiring` and `errors` of the route hop's `HopDeps`; `settings.wiring` is the same `wiring`.
     pub hop: HopBindings,
     pub settings: SettingsSources,
@@ -750,7 +743,6 @@ mod tests {
             process,
             ReadyIn {
                 data_dir: dir.path().to_path_buf(),
-                env: Arc::new(|_| None),
                 tool_pool: Vec::new(),
                 hub,
                 skills,
@@ -811,7 +803,6 @@ pub struct Owed {
     pub tokens: LaneTokens,
     pub clock: Arc<dyn Clock>,
     pub paths: Paths,
-    pub effort_judge: Arc<EffortJudgeModel>,
     pub side: SideRequests,
     pub next: Arc<NextRequestSource>,
     pub files: Arc<dyn FileService>,
@@ -847,31 +838,13 @@ pub struct Owed {
 }
 /// The whole `TurnPathParts`: the flip only adds the calls that produce `process`, `early`,
 /// `ready` and `owed`.
-pub fn turn_path_parts(process: &ProcessServices, facts: Arc<dyn RouteFacts>, early: EarlyRows, mut ready: ReadyRows, owed: Owed) -> TurnPathParts {
+pub fn turn_path_parts(process: &ProcessServices, facts: Arc<dyn RouteFacts>, early: EarlyRows, ready: ReadyRows, owed: Owed) -> TurnPathParts {
     let hops = hops(process, &ready.hop, ready.bots.clone(), owed.hop_sessions);
-    let env = ready.auto_effort_env;
-    let clock = owed.clock.clone();
-    ready.settings.first_auto_effort = Some(Arc::new(super::auto_effort::TurnAutoEffort::new(
-        ready.auto_effort,
-        Arc::new(super::turn_judge::ModelTurnJudge::new(owed.effort_judge.clone(), &env)),
-        ready.ladder.clone(),
-        Arc::new(super::auto_effort::RouteConfiguration::new(
-            facts.clone(),
-            ready.hop.source.clone(),
-            process.unsupported.clone(),
-            ready.hop.codex_declared.clone(),
-        )),
-        Arc::new(super::auto_effort::EffortDecisionLog::new(env, owed.paths.data_dir.clone(), owed.tokens.durability_io, owed.tokens.maintenance_io)),
-        Arc::new(move || {
-            chrono::DateTime::from_timestamp_millis(clock.now_ms()).map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)).unwrap_or_default()
-        }),
-    )));
     TurnPathParts {
         tokens: owed.tokens,
         clock: owed.clock,
         paths: owed.paths,
         facts,
-        effort_judge: owed.effort_judge,
         side: owed.side,
         next: owed.next,
         files: owed.files,
@@ -899,7 +872,6 @@ pub fn turn_path_parts(process: &ProcessServices, facts: Arc<dyn RouteFacts>, ea
         work: early.work,
         config: owed.config,
         settings: ready.settings,
-        ladder: ready.ladder,
         deps: owed.deps,
         compactors: owed.compactors.clone(),
         hops,
@@ -950,7 +922,6 @@ pub struct ModelProxyClient {
 /// Builds every row whose inputs exist. `process` is the one `ProcessServices` of the daemon.
 pub fn ready_rows(process: &ProcessServices, input: ReadyIn) -> ReadyRows {
     let hop = HopBindings::new(process);
-    let auto_effort = Arc::new(super::auto_effort::ConfigAutoEffort::new(process.config.clone(), input.env.clone()));
     let settings = SettingsSources {
         wiring: hop.wiring.clone(),
         attachments: Arc::new(mixdog_core_domains::domains::ai_admin::model_proxy::StoreAttachments {
@@ -963,14 +934,9 @@ pub fn ready_rows(process: &ProcessServices, input: ReadyIn) -> ReadyRows {
         })),
         heartbeats: input.heartbeats,
         ceilings: Arc::new(CatalogCeilings::new(process.catalog.clone())),
-        auto_effort: auto_effort.clone(),
-        first_auto_effort: None,
         vision: Some(Arc::new(CatalogVision::new(process.catalog.clone(), process.config.clone()))),
     };
     ReadyRows {
-        ladder: Arc::new(super::ladder_sources::ProcessLadder::new(process)),
-        auto_effort,
-        auto_effort_env: input.env,
         hop,
         settings,
         bots: Arc::new(BotRouteStore::new(input.data_dir, process.lanes.interactive_io)),

@@ -1,13 +1,11 @@
-//! Shared plumbing for installing local ONNX models (the effort judge and the
-//! embedding models): a streamed, size-checked download with byte progress,
-//! sha256 of installed files on the CPU bulk lane, and atomic stamps. Downloads
+//! Installing local ONNX models: a streamed, size-checked download with byte progress,
+//! and sha256 of installed files on the CPU bulk lane. Downloads
 //! have no wall-clock deadlines: bytes arriving drive the work, and the caller's
 //! cancellation token ends it.
 
 pub mod download;
 pub mod fsio;
 
-use std::path::Path;
 use std::sync::Arc;
 
 use mixdog_rt::{CpuBulk, LaneToken};
@@ -31,16 +29,8 @@ pub type ProgressSink = Arc<dyn Fn(Progress) + Send + Sync>;
 pub enum InstallError {
     #[error("{0}")]
     Download(#[from] DownloadError),
-    #[error("model manifest is invalid: {0}")]
-    Manifest(String),
-    #[error("{label}: sha256 mismatch (expected {expected}, got {actual})")]
-    Hash { label: String, expected: String, actual: String },
     #[error("{0}")]
     Io(String),
-    #[error("the model is not installed (expected in {0})")]
-    NotInstalled(String),
-    #[error("an install is already running")]
-    Busy,
     #[error("cancelled")]
     Cancelled,
     /// A hub answer that was not ok, in the words the caller's Node counterpart uses.
@@ -71,23 +61,6 @@ where
     let _cancel = CancelOnDrop(token.clone());
     let handle = lane.submit(&token, move |_| job()).map_err(|e| e.to_string())?;
     handle.await.map_err(|_| "the lane job ended without an answer".to_owned())
-}
-
-/// Writes `bytes` to `path` through a sibling temp file, flushed to disk before the rename.
-pub async fn write_file_atomic<L: LaneToken>(lane: L, path: &Path, bytes: &[u8]) -> Result<(), InstallError> {
-    let partial = path.with_extension(format!("{}.part", std::process::id()));
-    let result = async {
-        let mut file = fsio::LaneWriter::create(lane, &partial).await?;
-        file.write(bytes).await?;
-        file.finish().await?;
-        fsio::rename(lane, &partial, path).await
-    }
-    .await;
-    if let Err(error) = result {
-        let _ = fsio::remove_file(lane, &partial).await;
-        return Err(InstallError::io(error));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

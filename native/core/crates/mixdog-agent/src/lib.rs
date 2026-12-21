@@ -50,7 +50,6 @@ pub use send::wire_request;
 pub use send::with_tail_reminder;
 pub use send::without_tail_reminder;
 pub mod steer;
-pub mod step_effort;
 pub mod subagent;
 pub mod tail_rules;
 pub mod text;

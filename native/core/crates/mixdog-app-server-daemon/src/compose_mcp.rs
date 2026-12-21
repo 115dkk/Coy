@@ -1016,13 +1016,6 @@ mod tests {
                 git_available: Some(false),
                 local_provider: Value::Null,
                 installation_command_error: None,
-                effort_judge: mixdog_core_config::tool_modules::EffortJudgeState {
-                    available: false,
-                    installing: false,
-                    ready: false,
-                    last_error: Value::Null,
-                    info: Value::Null,
-                },
             }
         }
         fn changes(&self) -> tokio::sync::watch::Receiver<u64> {
@@ -1033,7 +1026,6 @@ mod tests {
         }
         async fn stop_local_provider_server(&self) {}
         async fn sync_local_provider_registry(&self, _: bool) {}
-        async fn shutdown_effort_judge(&self) {}
         fn invalidate_context_status_cache(&self) {}
         fn invalidate_pre_session_tool_surface(&self) {}
     }

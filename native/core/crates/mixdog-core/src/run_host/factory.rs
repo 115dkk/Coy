@@ -226,7 +226,6 @@ pub struct Assembled {
     pub rows: Arc<StoredRows>,
     pub tail: Option<Arc<dyn TailReminder>>,
     pub side: Option<Arc<dyn mixdog_agent::env::SendTap>>,
-    pub step_judge: Option<Arc<dyn mixdog_agent::step_effort::StepEffortJudge>>,
     pub artifacts: Option<Arc<dyn mixdog_agent::offload::ArtifactStore>>,
     pub images: Option<Arc<dyn mixdog_agent::offload::ImageCompactor>>,
     /// Where the turn's failed tool calls are recorded (`history/tool-failures.jsonl`).
@@ -256,8 +255,6 @@ pub struct AssembleInput<'a> {
     pub prior: &'a [Value],
     /// The generation of the history `prior` is, read with it.
     pub generation: u64,
-    /// The turn's prompt text, trimmed.
-    pub request: &'a str,
     /// A runtime-injected turn (a completion notice, queued work), not a user's prompt.
     pub injected: bool,
     pub cancel: &'a tokio_util::sync::CancellationToken,

@@ -10,7 +10,6 @@ use mixdog_agent::env::Clock;
 use mixdog_core_api::domain::fs::FileService;
 use mixdog_core_api::domain::process::ProcessManager;
 use mixdog_core_api::domain::tool::ToolIo;
-use mixdog_services::effort_judge::judge::EffortJudgeModel;
 use mixdog_tools::policy::{ConnectorPermissions, ToolPolicy, ToolResolver};
 
 use super::assemble::{HostRunParts, HostServices};
@@ -43,7 +42,6 @@ pub struct HostParts {
     /// The one table the react tool (`SessionReactions`) records into.
     pub reaction_targets: Arc<ReactionTargets>,
     pub reuses: Arc<super::result_reuse::LiveReuses>,
-    pub effort_judge: Option<Arc<EffortJudgeModel>>,
     pub side: super::side_requests::SideRequests,
     /// The source of a thread's next request, bound to the directory and the assembly here.
     pub next: Arc<super::next_request_source::NextRequestSource>,
@@ -91,7 +89,6 @@ pub fn build_directory(
             blobs,
             reaction_targets,
             reuses,
-            effort_judge,
             side,
             next,
             seams,
@@ -123,7 +120,6 @@ pub fn build_directory(
             reaction_targets,
             reuses,
             directory: directory.clone(),
-            effort_judge,
             side,
             seams: bound.insert(Arc::new(HostSeams::new(seams))).clone(),
             settings,

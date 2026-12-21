@@ -1,5 +1,5 @@
 //! The helper processes a core starts as its own executable run with a subcommand (`current_exe`): the extension-host
-//! worker, the code graph helper, the search helper, the effort judge's and the embedding model's hosts, Office automation, an ACP agent's tool
+//! worker, the code graph helper, the search helper, the embedding model's host, Office automation, an ACP agent's tool
 //! server and a skill script. Started by a core, never by a user. `mixdogd` serves every one of them; the terminal program hands a
 //! line that names one (`mixdog_launch::command::HELPER_SUBCOMMANDS`) to the `mixdogd` beside it.
 
@@ -22,16 +22,6 @@ pub enum Helper {
         ort_library: PathBuf,
         #[arg(long)]
         dtype: Option<String>,
-    },
-    /// The process the effort judge's model runs in.
-    #[command(name = "effort-judge-host", hide = true)]
-    EffortJudgeHost {
-        #[arg(long)]
-        dir: PathBuf,
-        #[arg(long)]
-        ort_library: PathBuf,
-        #[arg(long)]
-        explicit: bool,
     },
     /// The extension-host worker: the process the core's extension host pool starts; it prints READY on its frame pipe and
     /// serves document calls until the pool says bye.
@@ -83,9 +73,6 @@ fn web_methods(registry: &mut mixdog_exthost_worker::Registry) {
 /// Runs `helper` in this process; the process's exit status.
 pub fn run(helper: Helper) -> ExitCode {
     match helper {
-        Helper::EffortJudgeHost { dir, ort_library, explicit } => {
-            ExitCode::from(mixdog_app_server_daemon::effort_judge_host::run(dir, ort_library, explicit) as u8)
-        }
         Helper::EmbeddingHost { cache_dir, model_id, ort_library, dtype } => {
             ExitCode::from(mixdog_app_server_daemon::embedding_host::run(cache_dir, model_id, ort_library, dtype) as u8)
         }

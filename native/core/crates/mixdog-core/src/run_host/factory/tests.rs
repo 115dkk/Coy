@@ -189,12 +189,10 @@ struct Parts {
 }
 
 /// What the host's route wiring puts on a turn whose route takes effort updates (`assemble.rs`): the header's effort
-/// on the requests, the projection inputs, the step's auto-effort anchor and its judge.
+/// on the requests and the projection inputs.
 struct EffortParts {
     effort: Option<String>,
     route: mixdog_agent::effort::EffortRoute,
-    step_auto: Option<mixdog_agent::step_effort::StepAutoEffort>,
-    judge: Option<Arc<dyn mixdog_agent::step_effort::StepEffortJudge>>,
 }
 
 /// The scripted provider as the effort-taking adapter (`attempt_with` is its `attempt`).
@@ -553,24 +551,6 @@ impl mixdog_core_agents::agents::AgentEvidence for NoEvidence {
     }
 }
 
-struct NoLadder;
-
-#[async_trait]
-impl super::super::step_judge::LadderSources for NoLadder {
-    fn cached_row(&self, _: &str, _: &str) -> Option<serde_json::Map<String, Value>> {
-        None
-    }
-    async fn rejected(&self, _: &str, _: &str) -> Option<mixdog_ai::effort::RejectionEntry> {
-        None
-    }
-    fn custom_config(&self, _: &str) -> Option<(mixdog_ai::providers::custom::Protocol, String)> {
-        None
-    }
-    fn anthropic_levels(&self, _: &str) -> Vec<String> {
-        Vec::new()
-    }
-}
-
 struct Pricing;
 
 struct NoSkillNames;
@@ -724,8 +704,6 @@ impl mixdog_ai::transport::http::HttpSend for Offline {
 struct NoMarks;
 
 struct NoCeilings;
-
-struct AutoOff;
 
 struct NoAttachmentText;
 
@@ -1029,18 +1007,6 @@ impl super::super::settings::OutputCeilingSource for NoCeilings {
     }
 }
 
-impl super::super::settings::AutoEffortSource for AutoOff {
-    fn mode_on(&self) -> bool {
-        false
-    }
-    fn base_setting(&self) -> Option<Value> {
-        None
-    }
-    fn steps_enabled(&self) -> bool {
-        true
-    }
-}
-
 #[async_trait]
 impl mixdog_agent::attachments::AttachmentText for NoAttachmentText {
     async fn text_of(&self, _: &mixdog_core_api::domain::provider::ContentPart) -> Result<Option<String>, Box<ProviderError>> {
@@ -1089,7 +1055,6 @@ impl RunParts for Parts {
         if let Some(effort) = &self.effort {
             config.options.effort = effort.effort.clone();
             config.effort = Some(mixdog_agent::effort::EffortWiring { route: effort.route.clone(), adapter: Arc::new(EffortScripted(self.provider.clone())) });
-            config.step_auto_effort = effort.step_auto.clone();
         }
         Ok(Assembled {
             header: input.header.clone(),
@@ -1126,7 +1091,6 @@ impl RunParts for Parts {
             rows: Arc::default(),
             tail: None,
             side: None,
-            step_judge: self.effort.as_ref().and_then(|e| e.judge.clone()),
             artifacts: None,
             images: None,
             failures: None,
@@ -1218,7 +1182,6 @@ impl super::super::host_seams::ConfigSeams for Config {
             read_body_required: false,
             vision: None,
             effort: None,
-            step_auto_effort: None,
             text_only: None,
             attachments: None,
             file_text: None,
@@ -1948,7 +1911,6 @@ async fn tool_wait_turns(wait_ms: i64, opts: CacheTurns) -> (Vec<Value>, Value) 
         clock.clone(),
         Arc::new(CacheConfig { auto: opts.auto, auto_clear: opts.auto_clear, compaction: Mutex::new(json!({})) }),
         true,
-        None,
     )
     .await;
     let (id, handle) = started_thread(&world, cache_thread_header(opts.owner)).await;
@@ -2015,7 +1977,6 @@ async fn first_turn_then_restart(gap_ms: i64, after: AfterRestart, opts: CacheTu
         clock.clone(),
         Arc::new(CacheConfig { auto: opts.auto, auto_clear: opts.auto_clear.clone(), compaction: Mutex::new(json!({})) }),
         true,
-        None,
     )
     .await;
     // The session records its model's window ([`CacheConfig`]'s), as a session created over a listed model does: the manual
@@ -2041,7 +2002,6 @@ async fn first_turn_then_restart(gap_ms: i64, after: AfterRestart, opts: CacheTu
         clock.clone(),
         Arc::new(CacheConfig { auto: opts.auto, auto_clear: opts.auto_clear, compaction: Mutex::new(json!({})) }),
         true,
-        None,
     )
     .await;
     let handle = resumed.directory.open_handle(&id, &CallContext::internal("test")).await.expect("the thread reopens from its files");
@@ -2084,7 +2044,6 @@ async fn idle_lead_turns(idle_ms: i64, base_input_tokens: u64, payload_repeats: 
         clock.clone(),
         Arc::new(CacheConfig { auto: true, auto_clear: Some(auto_clear), compaction: Mutex::new(json!({})) }),
         true,
-        None,
     )
     .await;
     let (id, handle) = started_thread(&world, cache_thread_header(None)).await;
@@ -2113,7 +2072,7 @@ async fn turn_world_full(
     files: Arc<dyn mixdog_core_api::domain::fs::FileService>,
     header_surfaces: bool,
 ) -> World {
-    turn_world_at(provider, mcp, connected, lead, threads, pool, files, header_surfaces, Arc::new(Fixed), Arc::new(Config), false, None).await
+    turn_world_at(provider, mcp, connected, lead, threads, pool, files, header_surfaces, Arc::new(Fixed), Arc::new(Config), false).await
 }
 
 /// [`turn_world_full`] whose services read `clock` and whose run settings are `config`'s; with
@@ -2131,10 +2090,8 @@ async fn turn_world_at(
     clock: Arc<dyn Clock>,
     config: Arc<dyn super::super::host_seams::ConfigSeams>,
     summaries_on_turn_registry: bool,
-    first_auto_effort: Option<Arc<super::super::auto_effort::TurnAutoEffort>>,
 ) -> World {
-    turn_world_routed(provider, mcp, connected, lead, threads, pool, files, header_surfaces, clock, config, summaries_on_turn_registry, first_auto_effort, None)
-        .await
+    turn_world_routed(provider, mcp, connected, lead, threads, pool, files, header_surfaces, clock, config, summaries_on_turn_registry, None).await
 }
 
 /// The providers a [`turn_world_routed`] registry builds and the agent config its route hops read; its hops write the
@@ -2165,7 +2122,6 @@ async fn turn_world_routed(
     clock: Arc<dyn Clock>,
     config: Arc<dyn super::super::host_seams::ConfigSeams>,
     summaries_on_turn_registry: bool,
-    first_auto_effort: Option<Arc<super::super::auto_effort::TurnAutoEffort>>,
     routed: Option<Routed>,
 ) -> World {
     let workspace = tempfile::tempdir().unwrap();
@@ -2186,15 +2142,6 @@ async fn turn_world_routed(
         mixdog_mcp::permissions::PolicyIo { maintenance: tokens.maintenance_io, interactive: tokens.interactive_io, durability: tokens.durability_io },
     );
     let data = workspace.path().join("data");
-    let judge = mixdog_services::effort_judge::judge::EffortJudgeModel::with_options(
-        mixdog_services::effort_judge::model::ModelConfig::in_data_dir(
-            &data,
-            mixdog_services::effort_judge::model::OrtRuntime::Library(workspace.path().join("no-ort.dll")),
-        ),
-        mixdog_services::effort_judge::JudgeLanes::of(&tokens),
-        mixdog_services::effort_judge::judge::JudgeOptions::default(),
-    )
-    .unwrap();
     let store = Arc::new(super::super::side_question_store::SideQuestionStore::new());
     let (builder, hop_config) = match routed {
         Some(Routed { builder, config, facts }) => (builder, Some((config, facts))),
@@ -2278,7 +2225,6 @@ async fn turn_world_routed(
         clock: clock.clone(),
         paths: mixdog_store::paths::Paths { plugin_root: workspace.path().join("plugin"), data_dir: data },
         facts: route_facts,
-        effort_judge: judge,
         side: super::super::side_requests::SideRequests {
             store: kept,
             caching: Arc::new(|_, _| false),
@@ -2330,11 +2276,8 @@ async fn turn_world_routed(
             media: None,
             heartbeats: Arc::new(NoMarks),
             ceilings: Arc::new(NoCeilings),
-            auto_effort: Arc::new(AutoOff),
-            first_auto_effort,
             vision: None,
         },
-        ladder: Arc::new(NoLadder),
         shells: None,
         liveness,
         search_usage: mixdog_tools::web::NativeSearchUsageSinks::new(),

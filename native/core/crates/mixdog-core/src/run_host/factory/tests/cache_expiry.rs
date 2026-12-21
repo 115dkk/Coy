@@ -94,7 +94,6 @@ impl NearTrigger {
             clock,
             config.clone(),
             true,
-            None,
         )
         .await;
         let (id, handle) = started_thread(&world, cache_thread_header(owner)).await;

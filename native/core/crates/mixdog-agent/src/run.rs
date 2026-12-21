@@ -77,8 +77,6 @@ pub struct RunConfig {
     /// Mid-conversation effort: the route's inputs and the adapter that sets
     /// BuildInputs.effort from the projection of each request.
     pub effort: Option<crate::effort::EffortWiring>,
-    /// Auto effort per tool-result step (needs an effort projection and a step judge).
-    pub step_auto_effort: Option<crate::step_effort::StepAutoEffort>,
     /// The route's model takes no media input: each request is degraded and
     /// checked (`input-capabilities.mjs`).
     pub text_only: Option<crate::text_only::TextOnlyInput>,
@@ -136,7 +134,6 @@ impl RunConfig {
             read_body_required: false,
             vision: None,
             effort: None,
-            step_auto_effort: None,
             text_only: None,
             attachments: None,
             file_text: None,
@@ -611,8 +608,6 @@ pub struct Run {
     pub(crate) readmitting: bool,
     pub(crate) replay_repair_used: bool,
     pub(crate) tool_schema_drop_used: bool,
-    pub(crate) step_effort: Option<crate::step_effort::PendingStep>,
-    pub(crate) auto_effort_steps: u32,
     /// A one-shot call: messages go to the wire as given, with no synthetic-row
     /// envelope (a provider-level send, not a loop request).
     pub(crate) unprojected: bool,
@@ -693,12 +688,10 @@ impl Run {
         provider: Arc<dyn ProviderAdapter>,
         tools: ToolSet,
         tool_env: ToolEnv,
-        mut config: RunConfig,
+        config: RunConfig,
         messages: Vec<AgentMessage>,
         carry: RunCarry,
     ) -> Self {
-        // ADR 0012: even a host supplying a step judge cannot override the route effort.
-        config.step_auto_effort = None;
         let model = config.model.clone();
         let retry = RetryStates::new(&model);
         let provider_state = config.options.provider_state.clone();
@@ -790,8 +783,6 @@ impl Run {
             readmitting: false,
             replay_repair_used: false,
             tool_schema_drop_used: false,
-            step_effort: None,
-            auto_effort_steps: 0,
             unprojected: false,
             outside: false,
             answer_by: Default::default(),
@@ -801,11 +792,6 @@ impl Run {
             served_model: None,
             skipped_fallbacks: Vec::new(),
         }
-    }
-
-    /// Sets the effort judge after construction (tests; hosts set RunEnv).
-    pub fn set_step_judge(&mut self, judge: Arc<dyn crate::step_effort::StepEffortJudge>) {
-        self.env.step_judge = Some(judge);
     }
 
     pub fn with_compaction_limit(mut self, limit: u32) -> Self {
@@ -1069,7 +1055,6 @@ impl Run {
         }
         self.reconsider_route().await?;
         self.prepare_request_boundary().await?;
-        self.apply_step_effort().await?;
         self.options_for_next_request();
         self.model_notice_injected_this_iteration |= self.inject_compaction_limit_model_notice().await?;
         Ok(())

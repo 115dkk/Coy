@@ -80,57 +80,7 @@ fn a_fresh_turn_at_saved_effort_supersedes_the_previous_turns_stamp() {
 }
 
 #[tokio::test]
-async fn turn_judge_cannot_override_the_saved_effort_even_with_an_env_override() {
-    use super::super::super::auto_effort::{ConfigAutoEffort, EffortConfiguration, EffortDiagnostics, JudgeAnswer, TurnAutoEffort, TurnJudge, TurnJudgeInput};
-    struct JudgeRoute;
-    #[async_trait]
-    impl EffortConfiguration for JudgeRoute {
-        async fn configured(&self, _: &mixdog_store::schema::record::Header) -> bool {
-            true
-        }
-    }
-    #[async_trait]
-    impl super::super::super::step_judge::LadderSources for JudgeRoute {
-        fn cached_row(&self, _: &str, _: &str) -> Option<serde_json::Map<String, Value>> {
-            json!({"reasoningLevels": ["low", "medium", "high"]}).as_object().cloned()
-        }
-        async fn rejected(&self, _: &str, _: &str) -> Option<mixdog_ai::effort::RejectionEntry> {
-            None
-        }
-        fn custom_config(&self, _: &str) -> Option<(mixdog_ai::providers::custom::Protocol, String)> {
-            None
-        }
-        fn anthropic_levels(&self, _: &str) -> Vec<String> {
-            Vec::new()
-        }
-    }
-    #[async_trait]
-    impl TurnJudge for JudgeRoute {
-        async fn judge(&self, _: TurnJudgeInput) -> JudgeAnswer {
-            panic!("a saved Auto flag must not invoke the judge")
-        }
-    }
-    impl EffortDiagnostics for JudgeRoute {
-        fn record(&self, _: serde_json::Map<String, Value>) {}
-        fn warn(&self, _: &str) {}
-    }
-    let root = tempfile::tempdir().unwrap();
-    let tokens = mixdog_rt::testing::tokens();
-    let (cfg, _) = mixdog_core_config::config::Config::open(
-        root.path().join("config.json"),
-        Arc::new(mixdog_core_api::mock::MockStatePublisher::default()),
-        mixdog_core_config::config::ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io },
-    )
-    .await
-    .unwrap();
-    let auto = Arc::new(TurnAutoEffort::new(
-        Arc::new(ConfigAutoEffort::new(cfg, Arc::new(|name| (name == "MIXDOG_AUTO_EFFORT").then(|| "on".to_owned())))),
-        Arc::new(JudgeRoute),
-        Arc::new(JudgeRoute),
-        Arc::new(JudgeRoute),
-        Arc::new(JudgeRoute),
-        Arc::new(String::new),
-    ));
+async fn a_legacy_auto_flag_preserves_the_saved_route_effort() {
     let provider = Arc::new(Scripted {
         id: ProviderId::from("scripted"),
         policy: RetryPolicy::codex_default(),
@@ -143,21 +93,7 @@ async fn turn_judge_cannot_override_the_saved_effort_even_with_an_env_override()
         requests: Mutex::new(Vec::new()),
         fail_first: std::sync::atomic::AtomicBool::new(false),
     });
-    let World { workspace, directory, ledger, .. } = turn_world_at(
-        provider.clone(),
-        Arc::new(NoMcp),
-        Vec::new(),
-        false,
-        None,
-        None,
-        Arc::new(MockFileService::default()),
-        false,
-        Arc::new(Fixed),
-        Arc::new(Config),
-        false,
-        Some(auto),
-    )
-    .await;
+    let World { workspace, directory, ledger, .. } = turn_world(provider.clone()).await;
     let reply =
         directory.request(request("thread/start", json!({ "opId": "op-start", "kind": "task", "projectPath": workspace.path() }), "op-start")).await.unwrap();
     let Reply::Subscribe(subscribe) = reply else { panic!("thread/start subscribes") };
@@ -179,57 +115,7 @@ async fn turn_judge_cannot_override_the_saved_effort_even_with_an_env_override()
 }
 
 #[tokio::test]
-async fn explicit_auto_effort_false_is_never_changed_by_judge_in_turn_run() {
-    use super::super::super::auto_effort::{ConfigAutoEffort, EffortConfiguration, EffortDiagnostics, JudgeAnswer, TurnAutoEffort, TurnJudge, TurnJudgeInput};
-    struct AlwaysHigh;
-    #[async_trait]
-    impl EffortConfiguration for AlwaysHigh {
-        async fn configured(&self, _: &mixdog_store::schema::record::Header) -> bool {
-            true
-        }
-    }
-    #[async_trait]
-    impl super::super::super::step_judge::LadderSources for AlwaysHigh {
-        fn cached_row(&self, _: &str, _: &str) -> Option<serde_json::Map<String, Value>> {
-            json!({"reasoningLevels": ["low", "medium", "high"]}).as_object().cloned()
-        }
-        async fn rejected(&self, _: &str, _: &str) -> Option<mixdog_ai::effort::RejectionEntry> {
-            None
-        }
-        fn custom_config(&self, _: &str) -> Option<(mixdog_ai::providers::custom::Protocol, String)> {
-            None
-        }
-        fn anthropic_levels(&self, _: &str) -> Vec<String> {
-            Vec::new()
-        }
-    }
-    #[async_trait]
-    impl TurnJudge for AlwaysHigh {
-        async fn judge(&self, _: TurnJudgeInput) -> JudgeAnswer {
-            JudgeAnswer::Probs { probs: vec![0.0, 0.0, 1.0, 0.0], ms: 0 }
-        }
-    }
-    impl EffortDiagnostics for AlwaysHigh {
-        fn record(&self, _: serde_json::Map<String, Value>) {}
-        fn warn(&self, _: &str) {}
-    }
-    let root = tempfile::tempdir().unwrap();
-    let tokens = mixdog_rt::testing::tokens();
-    let (cfg, _) = mixdog_core_config::config::Config::open(
-        root.path().join("config.json"),
-        Arc::new(mixdog_core_api::mock::MockStatePublisher::default()),
-        mixdog_core_config::config::ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io },
-    )
-    .await
-    .unwrap();
-    let auto = Arc::new(TurnAutoEffort::new(
-        Arc::new(ConfigAutoEffort::new(cfg, Arc::new(|name| (name == "MIXDOG_AUTO_EFFORT").then(|| "on".to_owned())))),
-        Arc::new(AlwaysHigh),
-        Arc::new(AlwaysHigh),
-        Arc::new(AlwaysHigh),
-        Arc::new(AlwaysHigh),
-        Arc::new(String::new),
-    ));
+async fn explicit_auto_effort_false_preserves_the_saved_route_effort() {
     let provider = Arc::new(Scripted {
         id: ProviderId::from("scripted"),
         policy: RetryPolicy::codex_default(),
@@ -242,21 +128,7 @@ async fn explicit_auto_effort_false_is_never_changed_by_judge_in_turn_run() {
         requests: Mutex::new(Vec::new()),
         fail_first: std::sync::atomic::AtomicBool::new(false),
     });
-    let World { workspace, directory, ledger, .. } = turn_world_at(
-        provider.clone(),
-        Arc::new(NoMcp),
-        Vec::new(),
-        false,
-        None,
-        None,
-        Arc::new(MockFileService::default()),
-        false,
-        Arc::new(Fixed),
-        Arc::new(Config),
-        false,
-        Some(auto),
-    )
-    .await;
+    let World { workspace, directory, ledger, .. } = turn_world(provider.clone()).await;
     let reply =
         directory.request(request("thread/start", json!({ "opId": "op-start", "kind": "task", "projectPath": workspace.path() }), "op-start")).await.unwrap();
     let Reply::Subscribe(subscribe) = reply else { panic!("thread/start subscribes") };
@@ -334,8 +206,6 @@ async fn carried_input_effort_and_reminders_amend_in_place_without_compacting() 
                 seed: Some(seed.clone()),
                 wire: Arc::new(|effort| Some(effort.to_owned())),
             },
-            step_auto: None,
-            judge: None,
         })),
     };
     deps.runs = Arc::new(RunHostFactory::new(
@@ -476,8 +346,6 @@ async fn failed_turn_with_turn_context_retries_with_typed_prompt_once() {
                     seed: Some(seed),
                     wire: Arc::new(|effort| Some(effort.to_owned())),
                 },
-                step_auto: None,
-                judge: None,
             })),
         }),
     ));
@@ -586,8 +454,6 @@ async fn failed_turn_followed_by_different_prompt_carries_pending_reminders_once
                     seed: Some(seed),
                     wire: Arc::new(|effort| Some(effort.to_owned())),
                 },
-                step_auto: None,
-                judge: None,
             })),
         }),
     ));

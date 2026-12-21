@@ -60,7 +60,6 @@ use mixdog_core_config::config::NoEffects;
 use mixdog_core_config::config::OutputStyles;
 use mixdog_core_config::config::Settings;
 use mixdog_core_config::config::SettingsEnv;
-use mixdog_core_config::tool_modules::EffortJudgeState;
 use mixdog_core_config::tool_modules::External;
 use mixdog_core_config::tool_modules::ToolModules;
 use mixdog_core_config::tool_modules::ToolModulesHost;
@@ -90,7 +89,6 @@ impl ToolModulesHost for NoHost {
             git_available: Some(false),
             local_provider: Value::Null,
             installation_command_error: None,
-            effort_judge: EffortJudgeState { available: false, installing: false, ready: false, last_error: Value::Null, info: Value::Null },
         }
     }
 
@@ -105,8 +103,6 @@ impl ToolModulesHost for NoHost {
     async fn stop_local_provider_server(&self) {}
 
     async fn sync_local_provider_registry(&self, _enabled: bool) {}
-
-    async fn shutdown_effort_judge(&self) {}
 
     fn invalidate_context_status_cache(&self) {}
 

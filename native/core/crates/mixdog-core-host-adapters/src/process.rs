@@ -3,18 +3,14 @@
 //! The composition root builds one [`ProcessServices`] and hands it to each seam's single
 //! constructor: [`builder_env`](super::builder_env::builder_env) (the provider builder's inputs),
 //! [`accounting_deps`](super::accounting_scope::accounting_deps) (the ledger row of every send),
-//! [`ProcessLadder::new`](super::ladder_sources::ProcessLadder::new) (the step judge's ladder) and
 //! [`HopBindings::new`](super::hop_bindings::HopBindings::new) (the hop's wiring and error text).
 //! Nothing here reads the process itself: the services are what the root owns.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use mixdog_agent::text_only::MediaText;
 use mixdog_ai::catalog::{CatalogService, ListingLookup};
-use mixdog_ai::effort::RejectionEntry;
 use mixdog_ai::netproxy::NetworkProxy;
 use mixdog_ai::registry::accounting::UsageSink;
 use mixdog_ai::registry::keys::{Environment, ProcessEnv, SecretVault};
@@ -37,13 +33,6 @@ use mixdog_core_run::run_host::route_wiring::LocalEntry;
 /// The latest header of an open session, by session id (`opts.session`).
 pub trait SessionHeaders: Send + Sync {
     fn header(&self, session_id: &str) -> Option<Arc<Header>>;
-}
-
-/// What an endpoint refused per provider and model (`rejectedEffortLevelsSync`'s store). Each
-/// read checks the store's file, so it is async: the check runs on the io lane.
-#[async_trait]
-pub trait EffortRejections: Send + Sync {
-    async fn entry(&self, provider: &str, model: &str) -> Option<RejectionEntry>;
 }
 
 /// The managed local runtime, as the text-only gate reads it (`localProviderModelEntry`,
@@ -86,7 +75,6 @@ pub struct ProcessServices {
     /// `getUsageLedger()`, read per send.
     pub ledger: Arc<dyn Fn() -> Option<Arc<dyn UsageSink>> + Send + Sync>,
     pub sessions: Arc<dyn SessionHeaders>,
-    pub rejections: Arc<dyn EffortRejections>,
     /// `markEffortConfigurationUnsupported`'s set, one per process.
     pub unsupported: Arc<UnsupportedEfforts>,
     pub local: Arc<dyn LocalModels>,
@@ -130,7 +118,6 @@ impl ProcessServices {
             network: inputs.network,
             vault: Arc::new(KeychainVault::open(inputs.lanes.durability_io, &inputs.plugin_data)),
             env,
-            rejections: FileRejections::new(&inputs.lanes, &inputs.plugin_data),
             lanes: inputs.lanes,
             plugin_data: inputs.plugin_data,
             home_dir: inputs.home_dir,
@@ -211,67 +198,4 @@ pub async fn resolve_installation_id(env: &dyn Environment, lanes: &LaneTokens, 
         }
     }
     generated
-}
-
-/// `effort-rejections.json` (`{version: 1, models: {"provider:model": {rejected, allowed}}}`).
-/// Every read checks the file's signature (mtime and size) on the io lane and reloads the file
-/// when it changed, as Node's `load` does: a rejection another process persisted shows at once.
-pub struct FileRejections {
-    path: PathBuf,
-    lane: mixdog_rt::InteractiveIo,
-    /// What the last load saw; `None` before the first read.
-    cached: std::sync::Mutex<Option<Loaded>>,
-}
-
-/// `signature(file)`: `None` when the file cannot be statted.
-type Signature = Option<(std::time::SystemTime, u64)>;
-
-struct Loaded {
-    sig: Signature,
-    models: HashMap<String, RejectionEntry>,
-}
-
-enum Refresh {
-    Unchanged,
-    Loaded { sig: Signature, bytes: Option<Vec<u8>> },
-}
-
-/// The body of the lane job: stat the file, and read it only when its signature differs from
-/// `known`.
-#[allow(clippy::disallowed_methods, reason = "body of a lane job")]
-fn refresh(path: &Path, known: Option<Signature>) -> Refresh {
-    let sig = std::fs::metadata(path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
-    if known == Some(sig) {
-        return Refresh::Unchanged;
-    }
-    Refresh::Loaded { sig, bytes: std::fs::read(path).ok() }
-}
-
-impl FileRejections {
-    pub fn new(lanes: &LaneTokens, plugin_data: &Path) -> Arc<Self> {
-        Arc::new(Self { path: plugin_data.join("effort-rejections.json"), lane: lanes.interactive_io, cached: std::sync::Mutex::new(None) })
-    }
-
-    /// A missing, unreadable or foreign-version file holds nothing (Node's `load`).
-    fn parse(bytes: Option<Vec<u8>>) -> HashMap<String, RejectionEntry> {
-        mixdog_ai::effort::parse_rejections(bytes.as_deref())
-    }
-}
-
-#[async_trait]
-impl EffortRejections for FileRejections {
-    async fn entry(&self, provider: &str, model: &str) -> Option<RejectionEntry> {
-        let known = self.cached.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|c| c.sig);
-        let path = self.path.clone();
-        let job = self.lane.submit(&CancellationToken::new(), move |_lane| refresh(&path, known));
-        let refreshed = match job {
-            Ok(job) => job.await.ok(),
-            Err(_) => None,
-        };
-        let mut cached = self.cached.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(Refresh::Loaded { sig, bytes }) = refreshed {
-            *cached = Some(Loaded { sig, models: Self::parse(bytes) });
-        }
-        cached.as_ref()?.models.get(&mixdog_ai::effort::rejection_key(provider, model)).cloned()
-    }
 }

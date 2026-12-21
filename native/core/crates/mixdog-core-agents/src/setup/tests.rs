@@ -16,7 +16,6 @@ use tokio::sync::watch;
 use super::*;
 use mixdog_core_config::config::ConfigLanes;
 use mixdog_core_config::config::NoEffects;
-use mixdog_core_config::tool_modules::EffortJudgeState;
 use mixdog_core_config::tool_modules::External;
 use mixdog_core_config::tool_modules::ToolModulesHost;
 
@@ -37,7 +36,6 @@ impl ToolModulesHost for Host {
             git_available: Some(true),
             local_provider: json!({ "runtime": { "installed": true } }),
             installation_command_error: None,
-            effort_judge: EffortJudgeState { available: true, installing: false, ready: false, last_error: json!(""), info: json!({}) },
         }
     }
     fn changes(&self) -> watch::Receiver<u64> {
@@ -48,7 +46,6 @@ impl ToolModulesHost for Host {
     }
     async fn stop_local_provider_server(&self) {}
     async fn sync_local_provider_registry(&self, _: bool) {}
-    async fn shutdown_effort_judge(&self) {}
     fn invalidate_context_status_cache(&self) {}
     fn invalidate_pre_session_tool_surface(&self) {}
 }

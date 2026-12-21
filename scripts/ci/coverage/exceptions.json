@@ -5144,42 +5144,6 @@
         "native/core/crates/mixdog-services/Cargo.toml",
         "lib",
         "mixdog_services",
-        "model_install::trigger_tests::the_first_step_loads_the_real_model_and_shutdown_unloads_it"
-      ],
-      "platform": "linux",
-      "kind": "ignored",
-      "reasonCode": "nextest-ignored",
-      "owner": "release-engineering",
-      "reason": "integration: loads the real judge; needs MIXDOG_EFFORT_JUDGE_DIR and the staged ONNX Runtime (MIXDOG_ORT_LIBRARY)",
-      "replacement": {
-        "kind": "none",
-        "reason": "local: nextest profile services-models (real models, network)"
-      }
-    },
-    {
-      "id": [
-        "rust",
-        "native/core/crates/mixdog-services/Cargo.toml",
-        "lib",
-        "mixdog_services",
-        "model_install::trigger_tests::the_first_step_loads_the_real_model_and_shutdown_unloads_it"
-      ],
-      "platform": "windows",
-      "kind": "ignored",
-      "reasonCode": "nextest-ignored",
-      "owner": "release-engineering",
-      "reason": "integration: loads the real judge; needs MIXDOG_EFFORT_JUDGE_DIR and the staged ONNX Runtime (MIXDOG_ORT_LIBRARY)",
-      "replacement": {
-        "kind": "none",
-        "reason": "local: nextest profile services-models (real models, network)"
-      }
-    },
-    {
-      "id": [
-        "rust",
-        "native/core/crates/mixdog-services/Cargo.toml",
-        "lib",
-        "mixdog_services",
         "memory::pg::cluster::tests::a_pool_reconnect_after_another_profile_takes_the_port_never_reaches_its_database"
       ],
       "platform": "windows",

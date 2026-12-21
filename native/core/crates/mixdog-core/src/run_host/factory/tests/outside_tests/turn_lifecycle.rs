@@ -167,7 +167,6 @@ async fn a_stalled_unattended_turn_on_an_agents_route_is_stopped_by_the_watchdog
         clock,
         Arc::new(Config),
         false,
-        None,
     )
     .await;
     let (id, _handle) = started_thread(&world, json!({ "provider": "outside", "model": "default" })).await;

@@ -10,9 +10,8 @@ name = "features"
 path = "tests/features/main.rs"
 
 [features]
-# Test-only: for other crates' replays, the scheduler's call recorder (`Scheduler::record_calls`) and the effort judge over a
-# recorded step distribution (`effort_judge::judge::StepProbs`). No normal build enables it; a release build with it fails
-# (build.rs).
+# Test-only: the scheduler's call recorder (`Scheduler::record_calls`) for other crates' replays.
+# No normal build enables it; a release build with it fails (build.rs).
 test-support = []
 # A replay's core: the memory store's postmaster on the port the replay assigned (pg/cluster.rs `assigned_port`). Never in an ordinary build.
 assigned-pg-port = []

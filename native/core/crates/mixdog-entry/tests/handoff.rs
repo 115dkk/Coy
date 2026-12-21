@@ -123,7 +123,7 @@ fn a_mixdogd_of_another_build_beside_it_is_refused() {
 }
 
 /// A helper line runs on the `mixdogd` beside the program with this process's streams, environment and exit status: the extension
-/// worker's READY frame arrives on this program's stdout and it ends with success when its stdin closes; the judge host's refusal
+/// worker's READY frame arrives on this program's stdout and it ends with success when its stdin closes; the embedding host's refusal
 /// of a missing option is its stderr and exit 2; the bridge reaches the listener its environment names, with its token.
 #[test]
 #[ignore = "needs a built mixdogd (MIXDOGD_BIN, or the one beside the test's mixdog)"]
@@ -138,9 +138,10 @@ fn a_helper_runs_on_the_mixdogd_beside_it_with_this_programs_streams_environment
     output.recv_timeout(Duration::from_secs(60)).expect("the worker's stdout closes").expect("the rest is read");
 
     let dir = tempfile::tempdir().unwrap();
-    let judge = Command::new(&program).args(["effort-judge-host", "--dir"]).arg(dir.path()).stdin(Stdio::null()).output().expect("the judge host runs");
-    let stderr = text(&judge.stderr);
-    assert_eq!(judge.status.code(), Some(2), "{stderr}");
+    let embedding =
+        Command::new(&program).args(["embedding-host", "--cache-dir"]).arg(dir.path()).stdin(Stdio::null()).output().expect("the embedding host runs");
+    let stderr = text(&embedding.stderr);
+    assert_eq!(embedding.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("--ort-library"), "{stderr}");
 
     let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");

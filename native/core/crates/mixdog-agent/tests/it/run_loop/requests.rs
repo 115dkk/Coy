@@ -18,16 +18,6 @@ impl mixdog_agent::attachments::AttachmentText for Refs {
     }
 }
 
-#[derive(Default)]
-struct CountingJudge(std::sync::atomic::AtomicUsize);
-#[async_trait]
-impl mixdog_agent::step_effort::StepEffortJudge for CountingJudge {
-    async fn judge(&self, _: mixdog_agent::step_effort::StepInput) -> Option<mixdog_agent::step_effort::StepResult> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        Some(mixdog_agent::step_effort::StepResult { level: None, effort: Some("high".into()) })
-    }
-}
-
 struct SideTap(Arc<SideLog>);
 
 impl mixdog_agent::env::SendTap for SideTap {
@@ -506,7 +496,7 @@ async fn an_effort_change_between_two_turns_keeps_every_byte_the_earlier_request
 }
 
 #[tokio::test]
-async fn step_effort_after_a_tool_batch_neither_waits_for_nor_consults_the_judge() {
+async fn a_tool_batch_keeps_the_route_effort_without_waiting() {
     use mixdog_agent::effort::EffortMode;
     use mixdog_agent::effort::EffortRoute;
     use mixdog_agent::effort::EffortSnapshot;
@@ -533,12 +523,8 @@ async fn step_effort_after_a_tool_batch_neither_waits_for_nor_consults_the_judge
         },
         adapter: adapter.clone(),
     });
-    cfg.step_auto_effort = Some(mixdog_agent::step_effort::StepAutoEffort { request: "do it".into(), base: "low".into() });
-    let judge = Arc::new(CountingJudge::default());
-    let mut run = h.run(cfg, vec![Echo::tool()], vec![AgentMessage::user("do it")]);
-    run.set_step_judge(judge.clone());
+    let run = h.run(cfg, vec![Echo::tool()], vec![AgentMessage::user("do it")]);
     let output = run.run().await.expect("run");
-    assert_eq!(judge.0.load(Ordering::SeqCst), 0);
     assert!(h.waiter.0.lock().unwrap().is_empty());
     assert_eq!(h.provider.requests().len(), 2);
     let seen = adapter.seen.lock().unwrap();

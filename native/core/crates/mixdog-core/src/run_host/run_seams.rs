@@ -344,7 +344,6 @@ impl ConfigSeams for ConfigRunSeams {
             read_body_required: matches!(provider, Some("cursor-oauth" | "cursor-api")),
             vision: None,
             effort: None,
-            step_auto_effort: None,
             text_only: None,
             attachments: None,
             file_text: None,

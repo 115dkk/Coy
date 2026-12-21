@@ -87,16 +87,15 @@ slow-timeout = { period = "120s", terminate-after = 5 }
 
 # services-models: the tests that load a real model. MIXDOG_ORT_LIBRARY names the ONNX Runtime library (the Node product's
 # `onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime.dll`); MIXDOG_MEMORY_MODELS a model cache holding
-# `Xenova/multilingual-e5-small` (the Node product's `<data>/memory-models`); MIXDOG_EFFORT_JUDGE_DIR the installed effort judge
-# (`model.onnx`, `tokenizer.json`, `calibration.json`); MIXDOG_PG_RUNTIME as above, for the memory tests among them.
+# `Xenova/multilingual-e5-small` (the Node product's `<data>/memory-models`); MIXDOG_PG_RUNTIME as above, for the memory tests
+# among them.
 # `the_shipped_model_installs_and_embeds_a_probe_string` also downloads the model from the hub: it needs the network.
 [profile.services-models]
 default-filter = '''package(mixdog-services) & (
-    test(/^effort_judge::tests::/)
-  | test(/^model_install::/)
+    test(/^model_install::/)
   | test(/^memory::tests::(embeddings|ingest|recall|reindex)::/)
 )'''
-# One at a time: each loads a 120-150 MB graph, and the effort judge answers `warming` to a call that finds its load unfinished.
+# One at a time: each loads a 120-150 MB graph.
 test-threads = 1
 slow-timeout = { period = "120s", terminate-after = 5 }
 

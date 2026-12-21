@@ -21,13 +21,10 @@ use mixdog_exthost::ExtHostPool;
 use mixdog_exthost::RenderBrowserConfig;
 use mixdog_exthost::worker_count;
 use mixdog_mcp::launcher::SkillRuntime;
-use mixdog_services::effort_judge::JudgeTiming;
-use mixdog_services::effort_judge::judge::EffortJudgeModel;
-use mixdog_services::effort_judge::judge::JudgeOptions;
-use mixdog_services::effort_judge::model::{ModelConfig, OrtRuntime};
 use mixdog_services::memory::embed::config::EmbedEnv;
 use mixdog_services::memory::embed::engine::EmbedConfig;
 use mixdog_services::memory::embed::provider::EmbeddingProvider;
+use mixdog_services::onnx::OrtRuntime;
 use mixdog_services::tidy::process::Processes;
 use mixdog_services::tool_state::StateTick;
 use mixdog_spawn::LocalProcessManager;
@@ -179,13 +176,11 @@ fn node_platform() -> &'static str {
     }
 }
 
-/// The local models whose status the tool-modules section reports. One `StateTick` is shared, so
-/// a change to either bumps the same counter the section publisher watches.
+/// The local model and status tick the tool-modules section watches.
 pub struct Models {
     pub tick: StateTick,
     /// Unbuilt only where onnxruntime ships no binding (`OrtRuntime::NoBinding`), as Node has none there.
     pub embeddings: Option<Arc<EmbeddingProvider>>,
-    pub effort_judge: Arc<EffortJudgeModel>,
 }
 
 /// Graph sessions the embedder keeps: one, as Node's worker ran. Each holds its own copy of the model's weights and
@@ -939,8 +934,6 @@ pub enum ComposeError {
     Launcher(std::io::Error),
     #[error("resolving the default shell: {0}")]
     Shell(std::io::Error),
-    #[error("preparing the effort judge model: {0}")]
-    EffortJudge(mixdog_services::model_install::InstallError),
     #[error("starting the extension host: {0}")]
     ExtHost(ExtHostError),
     /// Table methods no composed service claims: the core serves nothing in their place (no mock stands in for them).
@@ -998,10 +991,10 @@ pub enum ComposeError {
 pub fn verify_bound(cells: &[&dyn mixdog_core::run_host::late::Bound]) -> Result<(), ComposeError> {
     mixdog_core::run_host::late::require(cells).map_err(|unbound| ComposeError::Unbound { cell: unbound.cell })
 }
-pub(crate) fn build_models(tokens: &LaneTokens, data_dir: &Path, ort_library: OrtRuntime, processes: &Processes) -> Result<Models, ComposeError> {
+pub(crate) fn build_models(tokens: &LaneTokens, data_dir: &Path, ort_library: OrtRuntime, processes: &Processes) -> Models {
     let tick = StateTick::default();
     let embed_env = EmbedEnv::from_process();
-    let embeddings = match &ort_library {
+    let embeddings = match ort_library {
         OrtRuntime::Library(library) => Some(Arc::new(
             EmbeddingProvider::with_tick(
                 EmbedConfig {
@@ -1010,7 +1003,7 @@ pub(crate) fn build_models(tokens: &LaneTokens, data_dir: &Path, ort_library: Or
                     // left the installed model. `models` is the effort judge's folder: looked for there, the embedding model read as not
                     // installed and no memory was embedded since the core took over.
                     cache_dir: data_dir.join("memory-models"),
-                    ort_library: library.clone(),
+                    ort_library: library,
                     dtype: embed_env.dtype.clone(),
                     sessions: EMBED_SESSIONS,
                     lane: tokens.cpu_bulk,
@@ -1021,14 +1014,7 @@ pub(crate) fn build_models(tokens: &LaneTokens, data_dir: &Path, ort_library: Or
         )),
         OrtRuntime::NoBinding => None,
     };
-    let effort_judge = EffortJudgeModel::with_options(
-        ModelConfig::for_core(data_dir, ort_library),
-        mixdog_services::effort_judge::JudgeLanes::of(tokens),
-        // A step's judgment waits as a turn's: Node's step path calls `judgeTurn` too.
-        JudgeOptions { tick: tick.clone(), timing: JudgeTiming::from_env(&|name| std::env::var(name).ok()), ..JudgeOptions::default() },
-    )
-    .map_err(ComposeError::EffortJudge)?;
-    Ok(Models { tick, embeddings, effort_judge })
+    Models { tick, embeddings }
 }
 pub async fn compose(tokens: &LaneTokens, config: ComposeConfig) -> Result<ComposedCore, ComposeError> {
     compose_interruptible(tokens, config, tokio_util::sync::CancellationToken::new()).await
@@ -1122,7 +1108,7 @@ async fn compose_inner(
     let search_host = Arc::new(search_host);
     let file_service: Arc<dyn FileService> = Arc::new(LocalFileService::with_searches(search_host.clone()));
     log.boot_mark("ext-host-ready");
-    let models = build_models(tokens, data_dir, ort_library, &tidy_processes)?;
+    let models = build_models(tokens, data_dir, ort_library, &tidy_processes);
     log.boot_mark("models-built");
     // The listing sources are built from the full provider config; the config domain supplies it
     // when it lands, until then only the models.dev metadata is refreshed.

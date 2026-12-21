@@ -6,12 +6,10 @@ connectors. Visualize and Media generation are toggles and are handled in
 
 ## Installing add-ons
 
-Use `install_builtin` with the name for git, memory, autoEffort, computer,
-browser, voice, localProvider and tidy.
+Use `install_builtin` with the name for git, memory, computer, browser, voice,
+localProvider and tidy.
 
 - Git installs system Git through the Desktop when this chat is open there.
-- Auto reasoning can be unsupported on a machine: report that instead of
-  retrying.
 - Computer Use and Browser Use need the Desktop, and the user approves OS
   permission dialogs.
 - Local Provider only prepares the runtime; models belong to `local-provider`.
