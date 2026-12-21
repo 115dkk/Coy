@@ -10,10 +10,16 @@ use crate::ownership::CoreOwnership;
 
 include!(concat!(env!("OUT_DIR"), "/shipped.rs"));
 
+/// Every file is compared with the bytes this build carries (about a megabyte in all), so a tree a crash left with a file of the right size and the
+/// wrong content, or one someone edited, is never taken for this build's.
 fn complete(io: &impl WriteProof, tree: &Path) -> bool {
     fs::symlink_metadata(io, tree).is_ok_and(|m| m.is_dir())
         && fs::read_to_string(io, tree.join("hash")).is_ok_and(|marker| marker == HASH)
-        && FILES.iter().all(|(name, bytes)| fs::symlink_metadata(io, tree.join("src").join(name)).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64))
+        && FILES.iter().all(|(name, bytes)| {
+            let path = tree.join("src").join(name);
+            fs::symlink_metadata(io, &path).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64)
+                && fs::read(io, &path).is_ok_and(|content| content == *bytes)
+        })
 }
 
 fn publish(io: &impl WriteProof, parent: &Path, tree: &Path) -> io::Result<()> {
@@ -28,7 +34,8 @@ fn publish(io: &impl WriteProof, parent: &Path, tree: &Path) -> io::Result<()> {
         }
     }
     fs::write(io, temp.path().join("hash"), HASH)?;
-    fs::rename(io, temp.path(), tree)?;
+    // Retried while Windows still holds a file of the new tree (a scanner, an indexer), as the memory cluster's rename is.
+    mixdog_statefile::rename_with_retry(io, temp.path(), tree)?;
     let _ = temp.keep();
     Ok(())
 }
@@ -189,6 +196,21 @@ mod tests {
         retire(&Unlaned, &owner).unwrap();
         assert!(!old.exists() && !leftover.exists());
         assert!(src.join("defaults/shipped-history.json").is_file());
+    }
+
+    #[test]
+    fn a_file_of_the_right_size_with_other_bytes_is_repaired_only_by_the_owner() {
+        let data = tempfile::tempdir().unwrap();
+        let src = unpack(&Unlaned, data.path(), None).unwrap();
+        let (name, bytes) = FILES.iter().find(|(_, bytes)| !bytes.is_empty()).unwrap();
+        let mut changed = bytes.to_vec();
+        changed[0] ^= 0xff;
+        fs::write(src.join(name), &changed).unwrap();
+        assert!(!complete(&Unlaned, src.parent().unwrap()));
+        assert!(unpack(&Unlaned, data.path(), None).is_err(), "exec never repairs a tree");
+        let owner = crate::ownership::acquire(data.path()).unwrap();
+        assert_eq!(unpack(&Unlaned, data.path(), Some(&owner)).unwrap(), src);
+        assert!(fs::read(src.join(name)).unwrap() == *bytes, "{name}");
     }
 
     #[test]
