@@ -8,6 +8,7 @@
 mod checks;
 mod database;
 mod journal;
+mod keys;
 mod plan;
 mod stage;
 #[cfg(test)]
@@ -27,7 +28,7 @@ use journal::Journal;
 use plan::Plan;
 
 const SOURCE_HOME_FOLDER: &str = ".mixdog"; // brand-keep: Mixdog's home, read only by the import
-const SOURCE_SERVICE: &str = "mixdog"; // Mixdog's keychain service (names only) and discovery directory stem.
+const SOURCE_SERVICE: &str = "mixdog"; // Mixdog's keychain service and discovery directory stem.
 const CONFIG: &str = "mixdog-config.json";
 const WORK: &str = "import/mixdog";
 
@@ -61,6 +62,18 @@ pub struct Report {
     pub memory: String,
     pub account_references: BTreeSet<String>,
     pub keychain_accounts: BTreeSet<String>,
+    #[serde(default)]
+    pub keychain_results: BTreeMap<String, KeyResult>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum KeyResult {
+    Copied,
+    Equal,
+    Conflict,
+    FileCopied,
+    Reenter,
 }
 
 #[derive(Debug, Serialize)]
@@ -103,14 +116,29 @@ impl Roots {
 }
 
 /// The callback receives only progress, never config values or credentials.
-pub fn run(lane: &InLane<DurabilityIo>, from: Option<PathBuf>, mode: Mode, mut progress: impl FnMut(&str)) -> Result<Report, Refusal> {
-    Roots::process().and_then(|roots| execute(lane, &roots, from, mode, &mut progress)).map_err(|error| {
-        let code = error.downcast_ref::<Refusal>().map_or("import_failed", |e| e.code);
-        Refusal { code, message: format!("{error:#}") }
-    })
+pub fn run(
+    lane: &InLane<DurabilityIo>,
+    runtime: &tokio::runtime::Handle,
+    from: Option<PathBuf>,
+    mode: Mode,
+    mut progress: impl FnMut(&str),
+) -> Result<Report, Refusal> {
+    Roots::process()
+        .and_then(|roots| execute(lane, &roots, from, mode, &mut progress, &mut |account| runtime.block_on(keys::copy(&keys::System(lane), account))))
+        .map_err(|error| {
+            let code = error.downcast_ref::<Refusal>().map_or("import_failed", |e| e.code);
+            Refusal { code, message: format!("{error:#}") }
+        })
 }
 
-fn execute(lane: &InLane<DurabilityIo>, roots: &Roots, from: Option<PathBuf>, mode: Mode, progress: &mut dyn FnMut(&str)) -> Result<Report> {
+fn execute(
+    lane: &InLane<DurabilityIo>,
+    roots: &Roots,
+    from: Option<PathBuf>,
+    mode: Mode,
+    progress: &mut dyn FnMut(&str),
+    copy_key: &mut dyn FnMut(&str) -> KeyResult,
+) -> Result<Report> {
     let work = roots.data.join(WORK);
     // Check aliases before even creating Coy's lock. A resume uses the source recorded in its plan.
     let default = std::env::home_dir().map(|h| h.join(SOURCE_HOME_FOLDER));
@@ -193,7 +221,7 @@ fn execute(lane: &InLane<DurabilityIo>, roots: &Roots, from: Option<PathBuf>, mo
         journal.ready(report, roots)?;
     }
     progress("Publishing the staged stores");
-    journal.publish(roots)
+    journal.publish(roots, copy_key)
 }
 
 fn read_json(path: &Path) -> Result<Value> {

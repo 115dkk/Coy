@@ -140,7 +140,7 @@ fn classify(path: &Path, memory: bool) -> Result<(), &'static str> {
     }
     match root {
         "projects" if rel.components().count() == 2 && name.ends_with(".md") => Ok(()),
-        "secrets" if rel.components().count() == 2 && (name.ends_with(".dpapi") || name.ends_with(".secret")) && !name.starts_with("mcp-oauth.") => Ok(()),
+        "secrets" if rel.components().count() == 2 && crate::keys::api_file(name) => Ok(()),
         "pgdata" if memory => Ok(()),
         "pgdata" => Err("memory"),
         "state" | "usage" if name.ends_with("-wal") || name.ends_with("-shm") => Err("sqlite-sidecars"),
@@ -320,7 +320,7 @@ impl Plan {
             }
             let rel = entry.relative();
             let needs_inspection = match category(rel) {
-                CONFIG | ".mcp.json" | "project-connectors.json" | "state" | "usage" => true,
+                CONFIG | ".mcp.json" | "project-connectors.json" | "secrets" | "state" | "usage" => true,
                 "sessions" => rel.components().count() <= 2 || rel.file_name().is_some_and(|s| s.to_string_lossy().starts_with("log.")),
                 "schedules" | "webhooks" => rel.extension().is_none_or(|s| s == "json"),
                 "bots" | "agents" => rel.components().count() <= 2 || rel.ends_with("agent.json"),

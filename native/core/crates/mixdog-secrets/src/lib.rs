@@ -44,6 +44,38 @@ pub use status::TrackedStore;
 /// The keychain service every item is stored under.
 pub const SERVICE: &str = mixdog_brand::KEYCHAIN_SERVICE;
 
+/// Offline import only. Unlike the daemon store these calls neither fall back
+/// to files nor schedule another job on the lane the importer already holds.
+pub async fn read_keychain(_lane: &mixdog_rt::InLane<DurabilityIo>, service: &'static str, account: &str) -> Result<Option<String>, SecretError> {
+    #[cfg(target_os = "linux")]
+    return linux::read_only(service, account).await;
+    #[cfg(target_os = "macos")]
+    return macos::read_only(service, account);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (service, account);
+        Err(SecretError::new("no system keychain"))
+    }
+}
+
+/// Adds to the current service only, without replacing an existing item.
+pub async fn insert_keychain(_lane: &mixdog_rt::InLane<DurabilityIo>, account: &str, value: &str) -> Result<(), SecretError> {
+    #[cfg(target_os = "linux")]
+    return linux::insert(account, value).await;
+    #[cfg(target_os = "macos")]
+    return macos::insert(account, value);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (account, value);
+        Err(SecretError::new("no system keychain"))
+    }
+}
+
+/// Filename used by the private file store on Linux.
+pub fn fallback_filename(account: &str) -> String {
+    format!("{}.secret", fallback::encode_component(account))
+}
+
 /// A secret store failure (a locked or unavailable keychain).
 #[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
 #[error("{message}")]

@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
-use crate::{Report, Roots, checks, refuse};
+use crate::{KeyResult, Report, Roots, checks, keys, refuse};
 
 pub fn sync_dir(dir: &Path) -> Result<()> {
     #[cfg(unix)]
@@ -32,7 +32,8 @@ pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
 enum Event {
     Copied { path: PathBuf },
     Omitted { id: String, reason: String },
-    Prepared { report: Report, moves: Vec<Move> },
+    Key { account: String, result: KeyResult },
+    Prepared { report: Box<Report>, moves: Vec<Move> },
     Moving { index: usize },
     Moved { index: usize },
 }
@@ -104,8 +105,13 @@ impl Journal {
                 self.omitted.insert(id, reason);
             }
             Event::Prepared { report, moves } => {
-                self.report = Some(report);
+                self.report = Some(*report);
                 self.moves = moves;
+            }
+            Event::Key { account, result } => {
+                let report = self.report.as_mut().ok_or_else(|| anyhow::anyhow!("Key receipt before preparation"))?;
+                ensure!(self.next == self.moves.len() && report.keychain_accounts.contains(&account), "Invalid key receipt");
+                report.keychain_results.insert(account, result);
             }
             Event::Moving { index } => {
                 ensure!(index == self.next && index < self.moves.len(), "Invalid move intent");
@@ -197,9 +203,9 @@ impl Journal {
             sync_dir(&roots.home)?;
             moves.push(Move { path: "projects.json".into(), aside: false });
         }
-        self.append(Event::Prepared { report, moves })
+        self.append(Event::Prepared { report: Box::new(report), moves })
     }
-    pub fn publish(&mut self, roots: &Roots) -> Result<Report> {
+    pub fn publish(&mut self, roots: &Roots, copy_key: &mut dyn FnMut(&str) -> KeyResult) -> Result<Report> {
         let previous = self.work.join("previous");
         checks::no_link(&previous)?;
         while self.next < self.moves.len() {
@@ -228,6 +234,18 @@ impl Journal {
             && error.kind() != std::io::ErrorKind::NotFound
         {
             return Err(error.into());
+        }
+        // Prepared is the intent. A stop after insertion but before the receipt
+        // is safe: a retry finds an equal destination and does not write again.
+        let report = self.report.as_ref().unwrap();
+        let pending: Vec<_> = report.keychain_accounts.iter().filter(|a| !report.keychain_results.contains_key(*a)).cloned().collect();
+        for account in pending {
+            ensure!(keys::api_account(&account), "Invalid API key account");
+            let mut result = copy_key(&account);
+            if result == KeyResult::Reenter && keys::has_file(&roots.data, &account) {
+                result = KeyResult::FileCopied;
+            }
+            self.append(Event::Key { account, result })?;
         }
         let report = self.report.take().unwrap();
         write_json(&self.work.join("done.json"), &report)?;

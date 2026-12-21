@@ -352,7 +352,7 @@ pub fn prepare(lane: &InLane<DurabilityIo>, stage: &Path, plan: &Plan, roots: &R
     let marker = plan.source.join("data").join(config::secret_changes::MARKER_FILE);
     if marker.is_file() && !marker.is_symlink() {
         for key in read_json(&marker)?.as_object().into_iter().flat_map(|o| o.keys()) {
-            if key != config::secret_changes::DELETED_KEY && !key.starts_with("mcp-oauth.") {
+            if crate::keys::api_account(key) {
                 report.keychain_accounts.insert(key.clone());
             }
         }
@@ -369,6 +369,7 @@ pub fn prepare(lane: &InLane<DurabilityIo>, stage: &Path, plan: &Plan, roots: &R
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(data.join("secrets"), fs::Permissions::from_mode(0o700))?;
     }
+    report.keychain_accounts.retain(|name| crate::keys::api_account(name));
     routines(&data, &mut report)?;
     Ok(report)
 }

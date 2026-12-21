@@ -229,11 +229,12 @@ fn import_mixdog(from: Option<PathBuf>, check: bool, json: bool, abandon: bool) 
     let failure = |message: String| Refusal { code: "executor", message };
     let run = || {
         let (executors, tokens) = mixdog_app_server_daemon::boot_executors().map_err(|e| failure(e.to_string()))?;
-        executors.handle(TaskClass::Work).block_on(async move {
+        let runtime = executors.handle(TaskClass::Work);
+        runtime.clone().block_on(async move {
             tokens
                 .durability_io
                 .submit(&CancellationToken::new(), move |lane| {
-                    mixdog_import::run(lane, from, mode, |message| {
+                    mixdog_import::run(lane, &runtime, from, mode, |message| {
                         if json { println!("{}", serde_json::json!({"type":"progress","message":message})) } else { println!("{message}") }
                     })
                 })
@@ -281,12 +282,20 @@ fn import_mixdog(from: Option<PathBuf>, check: bool, json: bool, abandon: bool) 
                     for (id, reason) in report.omitted_sessions {
                         println!("Left out session {id}: {reason}");
                     }
-                    for (label, items) in [
-                        ("Paused", report.paused),
-                        ("Unknown config key", report.unknown_config_keys),
-                        ("Sign in again", report.account_references),
-                        ("Keychain account not copied", report.keychain_accounts),
-                    ] {
+                    for (account, result) in report.keychain_results {
+                        use mixdog_import::KeyResult;
+                        let label = match result {
+                            KeyResult::Copied => "API key copied",
+                            KeyResult::Equal => "API key already present",
+                            KeyResult::Conflict => "API key conflict; kept the existing key",
+                            KeyResult::FileCopied => "API key file copied",
+                            KeyResult::Reenter => "API key not copied; enter this key again",
+                        };
+                        println!("{label}: {account}");
+                    }
+                    for (label, items) in
+                        [("Paused", report.paused), ("Unknown config key", report.unknown_config_keys), ("Sign in again", report.account_references)]
+                    {
                         for item in items {
                             println!("{label}: {item}");
                         }

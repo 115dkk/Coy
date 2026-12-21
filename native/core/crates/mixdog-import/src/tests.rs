@@ -113,7 +113,7 @@ impl Fixture {
     }
     fn at(&self, lane: &InLane<DurabilityIo>, mode: Mode, roots: &Roots, from: Option<PathBuf>) -> Result<Report> {
         let before = listing(&self.source);
-        let result = execute(lane, roots, from, mode, &mut |_| {});
+        let result = execute(lane, roots, from, mode, &mut |_| {}, &mut |_| KeyResult::Reenter);
         let after = listing(&self.source);
         if after != before {
             let gone: Vec<&String> = before.iter().filter(|line| !after.contains(line)).collect();
@@ -163,8 +163,8 @@ async fn imports_a_pristine_folder_and_pauses_only_staged_automation() {
             "desktop/port-forwards.json",
             "userdata/workspace/unclassified/file",
             "tool-results/out",
-            "secrets/a.dpapi",
-            "secrets/b.secret",
+            "secrets/agent.a.apiKey.dpapi",
+            "secrets/agent.b.apiKey.secret",
             "pgdata/base/1",
         ];
         let ignored = [
@@ -605,4 +605,123 @@ async fn paths_in_configuration_keys_and_values_but_not_history() {
         }
     })
     .await;
+}
+
+#[tokio::test]
+async fn only_api_key_files_are_carried() {
+    fixture(|lane, r| {
+        let allowed = ["agent.demo.apiKey.dpapi", "agent.demo.apiKey.secret", "agent.custom.apiKey.second%20key.secret", "agent.custom.apiKey.second.dpapi"];
+        let skipped = [
+            "agent.demo.token.dpapi",
+            "agent.example-oauth.apiKey.secret",
+            "mcp-oauth.id.secret",
+            "unknown.secret",
+            "login.dpapi",
+            "agent.demo.apiKeyToo.secret",
+            "other/agent.demo.apiKey.dpapi",
+        ];
+        for name in allowed.iter().chain(&skipped) {
+            write(r.data.join("secrets").join(name), [0, 0xff, 1]);
+        }
+        write(r.data.join("mixdog-secrets-changed.json"), r#"{"agent.demo.apiKey":"stamp","login":"stamp","mcp-oauth.id":"stamp"}"#);
+        let report = r.run(lane, Mode::Import).unwrap();
+        assert_eq!(report.keychain_accounts, BTreeSet::from(["agent.demo.apiKey".into()]));
+        #[cfg(any(windows, target_os = "linux"))]
+        assert_eq!(report.keychain_results["agent.demo.apiKey"], KeyResult::FileCopied);
+        let dest = r.roots.data.join("secrets");
+        for name in allowed {
+            assert_eq!(fs::read(dest.join(name)).unwrap(), [0, 0xff, 1]);
+        }
+        for name in skipped {
+            assert!(!dest.join(name).exists());
+        }
+    })
+    .await;
+}
+
+#[test]
+fn keychain_receipts_resume_after_publish_without_overwriting_or_disclosing_keys() {
+    use mixdog_secrets::{MemoryStore, SecretError, SecretStore};
+    #[derive(Default)]
+    struct Pair {
+        source: MemoryStore,
+        target: MemoryStore,
+        writes: std::cell::Cell<usize>,
+    }
+    impl keys::Keychain for Pair {
+        async fn read(&self, service: &'static str, account: &str) -> Result<Option<String>, SecretError> {
+            match service {
+                SOURCE_SERVICE => self.source.get(account).await,
+                mixdog_secrets::SERVICE if account == "agent.locked.apiKey" => Err(SecretError::new("private failure")),
+                mixdog_secrets::SERVICE => self.target.get(account).await,
+                _ => panic!("unexpected service"),
+            }
+        }
+        async fn insert(&self, account: &str, value: &str) -> Result<(), SecretError> {
+            self.writes.set(self.writes.get() + 1);
+            self.target.set(account, value).await
+        }
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let handle = runtime.handle().clone();
+    let job = tokens()
+        .durability_io
+        .submit(&CancellationToken::new(), move |lane| {
+            let r = Fixture::new(lane);
+            let pair = Pair::default();
+            let copied = "agent.demo.apiKey";
+            let conflict = "agent.demo.apiKey.extra";
+            let equal = "agent.equal.apiKey";
+            let locked = "agent.locked.apiKey";
+            let mut doc = read_json(&r.data.join(CONFIG)).unwrap();
+            doc["agent"]["demo"] = json!({"extraApiKeys":[{"id":"extra"}]});
+            write(r.data.join(CONFIG), doc.to_string());
+            write(r.data.join("mixdog-secrets-changed.json"), json!({(equal):"stamp",(locked):"stamp"}).to_string());
+            for account in [copied, conflict, equal, locked] {
+                handle.block_on(pair.source.set(account, "private source")).unwrap();
+            }
+            handle.block_on(pair.target.set(equal, "private source")).unwrap();
+            handle.block_on(pair.target.set(conflict, "private target")).unwrap();
+            let original = snapshot(&r.source);
+            let work = r.roots.data.join(WORK);
+            let log = work.join("journal.jsonl");
+            let run = || {
+                execute(lane, &r.roots, Some(r.source.clone()), Mode::Import, &mut |_| {}, &mut |account| {
+                    assert!(r.roots.data.join(CONFIG).is_file());
+                    assert!(!work.join("done.json").exists());
+                    handle.block_on(keys::copy(&pair, account))
+                })
+            };
+            for _ in 0..100 {
+                journal::STOP.with(|c| c.set(1));
+                assert_eq!(run().unwrap_err().downcast::<Refusal>().unwrap().code, "interrupted");
+                if pair.writes.get() == 1 {
+                    break;
+                }
+            }
+            assert_eq!(pair.writes.get(), 1);
+            // Lose the receipt for a successful write. The retry must compare, not replace.
+            let text = fs::read_to_string(&log).unwrap();
+            assert!(text.lines().last().unwrap().contains("copied"));
+            write(&log, &text[..text.len() - 3]);
+            let report = run().unwrap();
+            assert_eq!(
+                report.keychain_results,
+                BTreeMap::from([
+                    (copied.into(), KeyResult::Equal),
+                    (conflict.into(), KeyResult::Conflict),
+                    (equal.into(), KeyResult::Equal),
+                    (locked.into(), KeyResult::Reenter)
+                ])
+            );
+            assert_eq!(pair.writes.get(), 1);
+            assert_eq!(handle.block_on(pair.target.get(copied)).unwrap().as_deref(), Some("private source"));
+            assert_eq!(handle.block_on(pair.target.get(conflict)).unwrap().as_deref(), Some("private target"));
+            assert_eq!(snapshot(&r.source), original);
+            for file in [log, work.join("done.json")] {
+                assert!(!fs::read_to_string(file).unwrap().contains("private"));
+            }
+        })
+        .unwrap();
+    runtime.block_on(job).unwrap();
 }
