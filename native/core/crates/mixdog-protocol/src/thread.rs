@@ -224,10 +224,6 @@ pub struct ModelSelection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fast: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auto_effort: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effort_auto: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_parameters: Option<BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_percent: Option<f64>,
@@ -1027,5 +1023,26 @@ mod quota_resume_tests {
         let public = json!({ "state": "waiting", "turnKey": "t", "provider": "p", "model": "m", "resetAt": 1_900_000_000_000.5, "attempts": 0 });
         let value: QuotaResume = serde_json::from_value(public.clone()).unwrap();
         assert_eq!(serde_json::to_value(value).unwrap(), public);
+    }
+}
+
+/// ADR 0012: a selection an older client still sends with the retired Auto reasoning flags reads, and the flags are not kept.
+#[cfg(test)]
+mod retired_auto_effort_tests {
+    use serde_json::json;
+
+    use super::ModelSelection;
+
+    #[test]
+    fn a_selection_with_the_retired_auto_flags_reads_without_them() {
+        let sent = json!({
+            "provider": "p", "model": "m", "effort": "high", "effortAuto": true, "autoEffort": true,
+            "fallbacks": [{ "provider": "q", "model": "n", "effortAuto": false }],
+        });
+        let selection: ModelSelection = serde_json::from_value(sent).unwrap();
+        assert_eq!(
+            serde_json::to_value(selection).unwrap(),
+            json!({ "provider": "p", "model": "m", "effort": "high", "fallbacks": [{ "provider": "q", "model": "n" }] })
+        );
     }
 }

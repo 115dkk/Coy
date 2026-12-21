@@ -8,7 +8,6 @@ use serde_json::json;
 const VALID: &[(&str, &str, &str)] = &[
     ("instructions/setInstructionFiles", "", r#"{"mode":"all"}"#),
     ("config/setHeartbeatInterval", "", r#"{"minutes":30}"#),
-    ("config/setAutoEffortBase", "", r#"{"level":"low"}"#),
     ("config/setBuiltinToolEnabled", "", r#"{"name":"git"}"#),
     ("config/installBuiltinFeature", "", r#"{"name":"git"}"#),
     ("config/setNetworkProxy", "", r#"{"patch":{"mode":"system"}}"#),

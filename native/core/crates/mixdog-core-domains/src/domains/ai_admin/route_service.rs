@@ -5,8 +5,7 @@ use mixdog_ai::effort::normalize_effort_input;
 use mixdog_ai::providers::antigravity_cli;
 use mixdog_ai::service::admin_route::{
     Obj, clean, find_preset, jnum, model_meta_looks_resolved, normalize_workflow_route, persist_adopted_model_settings, persist_lead_route, resolve_route,
-    resolve_route_context_state, save_model_settings, selection_auto_effort_capable, selection_fast_capable, truthy, validate_requested_model_selector,
-    workflow_preset_id,
+    resolve_route_context_state, save_model_settings, selection_fast_capable, truthy, validate_requested_model_selector, workflow_preset_id,
 };
 use mixdog_ai::service::routes::{route_chain, validate_route_chain_providers};
 use mixdog_core_api::ids::ThreadId;
@@ -168,10 +167,6 @@ impl LeadWrite {
     }
 }
 
-pub(super) fn needs_manual_repair(route: &Obj) -> bool {
-    ["effortAuto", "autoEffort"].iter().any(|key| route.get(*key) == Some(&Value::Bool(true)))
-}
-
 fn same_pick(a: &Obj, b: &Obj) -> bool {
     let fast = |route: &Obj| route.get("fast") == Some(&Value::Bool(true));
     same_model(a, b) && fast(a) == fast(b) && facade_effort(a) == facade_effort(b)
@@ -248,15 +243,6 @@ impl RouteService {
     fn complete_request(&self, config: &Obj, live: &Route, next: &Obj) -> Result<Obj, String> {
         let mut requested = next.clone();
         validate_requested_model_selector(config, &requested)?;
-        if mixdog_ai::effort::is_auto_effort(requested.get("effort")) {
-            requested.shift_remove("effort");
-            if same_model(&requested, live)
-                && let Some(level) = live.get("effort")
-            {
-                requested.insert("effort".into(), level.clone());
-            }
-        }
-        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut requested);
         if !requested.contains_key("effort") && !truthy(requested.get("provider")) && !truthy(requested.get("model")) && live.contains_key("effort") {
             requested.insert("effort".into(), live["effort"].clone());
         }
@@ -667,7 +653,7 @@ impl RouteService {
         let pick = self.session.tuning_pick(thread).await?;
         let live = self.writer.route(thread);
         // Preserve stale flags until session-only planning can distinguish a repair from a no-op.
-        Ok(pick.filter(|pick| !same_pick(pick, &live) || needs_manual_repair(pick)).unwrap_or(live))
+        Ok(pick.filter(|pick| !same_pick(pick, &live)).unwrap_or(live))
     }
 
     /// `setFast(value)`: whether Fast is on afterwards.
@@ -713,7 +699,7 @@ impl RouteService {
         self.set_fast(thread, if on { FastValue::Off } else { FastValue::On }).await
     }
 
-    fn grouped_effort_base<'a>(&self, provider: &str, model: &'a str, level: Option<&str>, params: &Value) -> Option<(&'a str, Value)> {
+    fn grouped_effort_base<'a>(&self, provider: &str, model: &'a str, level: Option<&str>) -> Option<(&'a str, Value)> {
         let native = antigravity_cli::PROVIDER_ID;
         if provider != native && provider != "acp-antigravity-cli" {
             return None;
@@ -726,13 +712,10 @@ impl RouteService {
         }
         let row = rows.iter().find(|row| row.id == base && !row.hidden)?;
         let offers = |tier: &str| row.reasoning_efforts.iter().any(|effort| effort == tier);
-        if !offers(tier) || !level.is_none_or(offers) {
+        if !offers(tier) || !level.is_some_and(offers) {
             return None;
         }
         let meta = self.facts.model_meta(native, base);
-        if level.is_none() && !selection_auto_effort_capable(|| self.facts.auto_effort_capable(native, base, &meta, params)) {
-            return None;
-        }
         Some((base, meta))
     }
 
@@ -769,7 +752,6 @@ impl RouteService {
                             } else {
                                 preset.insert("effort".into(), saved["effort"].clone());
                             }
-                            mixdog_ai::effort::EffortAuto::Manual.write_to(preset);
                         }
                     }
                     save_model_settings(agent, &saved, fast_capable);
@@ -788,17 +770,13 @@ impl RouteService {
 
     /// `setEffort(value, { sessionOnly })`: the live route afterwards.
     pub async fn set_effort(&self, thread: &ThreadId, value: &Value, session_only: bool) -> Result<Value, String> {
-        if mixdog_ai::effort::is_auto_effort(Some(value)) {
-            return Ok(Value::Object(self.writer.route(thread)));
-        }
         let normalized = normalize_effort_input(Some(value))?;
         let lease = self.session.open_lease(thread, None);
         let (mut route, compact_before_switch) = self.tuning_route(thread).await?;
         let (provider, model) = (clean(route.get("provider")), clean(route.get("model")));
         let params = route.get("modelParameters").cloned().unwrap_or(Value::Null);
         route.insert("effort".into(), normalized.clone().map_or(Value::Null, Value::from));
-        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut route);
-        if let Some((base, meta)) = self.grouped_effort_base(&provider, &model, normalized.as_deref(), &params) {
+        if let Some((base, meta)) = self.grouped_effort_base(&provider, &model, normalized.as_deref()) {
             route.insert("model".into(), Value::from(base));
             let follow = FollowOptions {
                 apply_to_current_session: true,

@@ -8,7 +8,6 @@ use async_trait::async_trait;
 use mixdog_ai::catalog::{CatalogService, CatalogSnapshot, ModelsDevSource};
 use mixdog_ai::oauth::CredentialIo;
 use mixdog_ai::service::admin_route::{Obj, resolve_route, window_meta_of};
-use mixdog_ai::service::effort_configuration::UnsupportedEfforts;
 use mixdog_ai::transport::{HttpResponse, HttpSend};
 use mixdog_core_api::domain::provider::{DeliveryState, ErrorKind, ProviderError, WireRequest};
 use mixdog_core_api::ids::ThreadId;
@@ -136,13 +135,7 @@ async fn restarted() -> (RouteService, tempfile::TempDir) {
     let catalog = Arc::new(
         CatalogService::cold_start(CatalogSnapshot::default(), Vec::new(), ModelsDevSource::new(Arc::new(Offline), dir.path().to_path_buf(), io)).await,
     );
-    let models = Arc::new(ModelListService {
-        catalog,
-        config: config.clone(),
-        primary_provider: Arc::new(String::new),
-        unsupported: Arc::new(UnsupportedEfforts::default()),
-        host: None,
-    });
+    let models = Arc::new(ModelListService { catalog, config: config.clone(), primary_provider: Arc::new(String::new), host: None });
     let resolving = config.clone();
     let cell = Arc::new(SessionRoutes::new(move |request: &Route| resolve_route(&resolving.agent(), request, &|_, _| true)));
     let facts: Arc<dyn RouteFacts> = Arc::new(Facts);

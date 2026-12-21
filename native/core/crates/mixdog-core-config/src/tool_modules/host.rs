@@ -172,7 +172,6 @@ impl ToolModulesHost for ServicesToolModulesHost {
                 Ok(None)
             }
             "tidy" => self.prepare_tidy(engines).await.map(Some),
-            "autoEffort" => Err(super::AUTO_EFFORT_REMOVED.into()),
             "acpAgents" => {
                 self.parts.effects.verify_acp_agents().await;
                 Ok(None)

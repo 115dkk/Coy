@@ -46,8 +46,8 @@ fn route(flavor: Flavor) -> AnthropicCodec {
     AnthropicCodec::new(flavor, config(OFFICIAL))
 }
 
-/// The conversation as the loop sends it, one request per entry: a first turn at `low`, a second judged `high`, the
-/// step after its tool batch judged `medium`, and a third turn at `medium`. Each request runs at its turn's effort
+/// The conversation as the loop sends it, one request per entry: a first turn at `low`, a second at `high`, the
+/// step after its tool batch at `medium`, and a third turn at `medium`. Each request runs at its turn's effort
 /// and, when `projected`, carries the projection of the rows it holds.
 fn conversation(model: &str, projected: bool) -> Vec<ModelRequest> {
     let mut call = text_message(Role::Assistant, "");

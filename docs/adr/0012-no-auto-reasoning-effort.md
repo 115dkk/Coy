@@ -23,3 +23,13 @@ What clients and the data folder see stays until the Brand step (ADR 0007):
 - the `effortAuto` and `autoEffort` route keys, `autoEffortCapable`, and the `routeAutoEffort` and `routeEffortAuto` flags.
 
 Coy still shares `~/.mixdog` with an installed Mixdog, so converting those keys belongs to the import that copies `~/.mixdog` into `~/.coy`. Until then, a config save in Coy rewrites any stored Auto flag to off (the compatibility from the first change), which also turns Auto off for the installed Mixdog.
+
+## Amended: the rest is deleted (2026-12-21)
+
+Coy has kept its own data folder since ADR 0007's second step, so nothing it writes reaches an installed Mixdog any more, and the surface the previous amendment kept for clients and the data folder is deleted too:
+
+- the `autoEffort` module, `autoEffortBase` and `config/setAutoEffortBase`, with the setup tool's action;
+- the `effortAuto` and `autoEffort` route keys, `autoEffortCapable`, `savedEffortAuto`, the `routeAutoEffort` and `routeEffortAuto` flags, and `EffortJudgeInfo`;
+- the save-time rewrite of a stored Auto flag to off.
+
+Old data is read, not converted. A config's retired keys are dropped when it is read and are gone from the file after its next save; provider parameters are left alone. Session logs are never rewritten, and a header's old flags are ignored when a route is restored. A client that still sends a flag has it ignored, and a call to the removed method fails as an unknown method. A config the Mixdog import (ADR 0016) copies loses them the same way.

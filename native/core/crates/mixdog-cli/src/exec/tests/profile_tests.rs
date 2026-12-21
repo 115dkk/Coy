@@ -354,13 +354,7 @@ async fn the_started_threads_lead_falls_back_to_the_route_profiles_lead_fallback
     let io = mixdog_ai::oauth::CredentialIo { read: tokens.interactive_io, write: tokens.durability_io };
     let source = mixdog_ai::catalog::ModelsDevSource::new(Arc::new(adoption::Offline), dir.path().to_path_buf(), io);
     let catalog = Arc::new(mixdog_ai::catalog::CatalogService::cold_start(mixdog_ai::catalog::CatalogSnapshot::default(), Vec::new(), source).await);
-    let models = Arc::new(ModelListService {
-        catalog,
-        config: config.clone(),
-        primary_provider: Arc::new(String::new),
-        unsupported: Arc::new(mixdog_ai::service::effort_configuration::UnsupportedEfforts::default()),
-        host: None,
-    });
+    let models = Arc::new(ModelListService { catalog, config: config.clone(), primary_provider: Arc::new(String::new), host: None });
     let live = Arc::new(adoption::Live::default());
     let routes = RouteService {
         config: config.clone(),

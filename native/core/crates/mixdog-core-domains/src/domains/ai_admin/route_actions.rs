@@ -98,7 +98,6 @@ fn route_input(source: &Value) -> Obj {
     if let Some(Value::Bool(b)) = source.get("fast") {
         next.insert("fast".into(), json!(b));
     }
-    mixdog_ai::effort::EffortAuto::Manual.write_to(&mut next);
     if has("modelParameters") {
         next.insert("modelParameters".into(), source["modelParameters"].clone());
     }
@@ -127,7 +126,6 @@ fn route_leaf(route: &Value) -> Obj {
             }
         }
     }
-    mixdog_ai::effort::EffortAuto::Manual.write_to(&mut leaf);
     leaf
 }
 

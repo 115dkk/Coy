@@ -8,7 +8,6 @@ use async_trait::async_trait;
 use mixdog_ai::catalog::CatalogService;
 use mixdog_ai::catalog::{CatalogSnapshot, ModelSource, ModelsDevSource};
 use mixdog_ai::oauth::CredentialIo;
-use mixdog_ai::service::effort_configuration::UnsupportedEfforts;
 use mixdog_ai::transport::http::{HttpResponse, HttpSend};
 use mixdog_core_api::domain::provider::{DeliveryState, ErrorKind, ProviderError, WireRequest};
 use mixdog_core_api::mock::MockStatePublisher;
@@ -61,25 +60,15 @@ async fn a_snapshot_the_provider_listing_produced_reaches_the_rows() {
     let path = dir.path().join("mixdog-config.json");
     std::fs::write(&path, serde_json::to_vec(&json!({ "agent": {} })).unwrap()).unwrap();
     let (config, _) = Config::open(path, Arc::new(MockStatePublisher::default()), lanes).await.unwrap();
-    let service = ModelListService {
-        catalog,
-        config,
-        primary_provider: Arc::new(|| "openai-oauth".to_owned()),
-        unsupported: Arc::new(UnsupportedEfforts::default()),
-        host: None,
-    };
+    let service = ModelListService { catalog, config, primary_provider: Arc::new(|| "openai-oauth".to_owned()), host: None };
     let rows = service.rows(false, false).await.unwrap();
     let row = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("{id} in {rows:?}"));
     let (stated, silent) = (row("gpt-5-codex"), row("gpt-6-mini"));
+    assert_eq!(silent["display"], "GPT 5.5");
     assert_eq!(stated["display"], "GPT 5.4");
     assert_eq!(stated["description"], "d54");
     assert_eq!(stated["tier"], "version");
     assert_eq!(stated["defaultServiceTier"], "priority");
-    // The catalog says this model takes no mid-conversation effort update.
-    assert_eq!(stated["autoEffortCapable"], json!(false));
-    // A row that states no effort levels gives the judge no ladder to move along, and the id alone never makes a route
-    // Auto-capable (`hydrate_provider_model_row`).
-    assert_eq!(silent["autoEffortCapable"], json!(false));
 }
 
 struct NeverListed;
@@ -190,13 +179,7 @@ async fn a_cold_placeholder_schedules_the_load_that_replaces_it() {
     catalog.bind_providers(Arc::new(|provider| {
         (provider == "p").then(|| mixdog_ai::catalog::RouteProvider { cached: None, listing: Some(Arc::new(NeverListed)) })
     }));
-    let service = ModelListService {
-        catalog: catalog.clone(),
-        config,
-        primary_provider: Arc::new(|| "p".to_owned()),
-        unsupported: Arc::new(UnsupportedEfforts::default()),
-        host: Some(host),
-    };
+    let service = ModelListService { catalog: catalog.clone(), config, primary_provider: Arc::new(|| "p".to_owned()), host: Some(host) };
     let service = Arc::new(service);
     let warmup =
         super::model_warmup::ModelWarmup::new(super::model_warmup::WarmupConfig { enabled: true, delay: std::time::Duration::ZERO, before_first_turn: false });
@@ -256,13 +239,7 @@ async fn the_quick_picker_offers_a_gemini_rows_declared_ladder_over_its_saved_on
     let path = dir.path().join("mixdog-config.json");
     std::fs::write(&path, serde_json::to_vec(&json!({ "agent": {} })).unwrap()).unwrap();
     let (config, _) = Config::open(path, Arc::new(MockStatePublisher::default()), lanes).await.unwrap();
-    let service = ModelListService {
-        catalog: catalog.clone(),
-        config,
-        primary_provider: Arc::new(|| PROVIDER.to_owned()),
-        unsupported: Arc::new(UnsupportedEfforts::default()),
-        host: None,
-    };
+    let service = ModelListService { catalog: catalog.clone(), config, primary_provider: Arc::new(|| PROVIDER.to_owned()), host: None };
     let mut providers = serde_json::Map::new();
     providers.insert(PROVIDER.into(), json!({ "enabled": true }));
     let quick = service.quick_rows(&catalog.snapshot(), &providers, &Obj::new(), &Obj::new());
@@ -337,13 +314,7 @@ async fn model_list_serves_fresh_disk_catalogs_without_downloading_and_refreshes
         let path = dir.path().join("mixdog-config.json");
         std::fs::write(&path, serde_json::to_vec(&json!({ "agent": {} })).unwrap()).unwrap();
         let (config, _) = Config::open(path, Arc::new(MockStatePublisher::default()), lanes).await.unwrap();
-        let service = ModelListService {
-            catalog: catalog.clone(),
-            config,
-            primary_provider: Arc::new(|| "openai".to_owned()),
-            unsupported: Arc::new(UnsupportedEfforts::default()),
-            host: None,
-        };
+        let service = ModelListService { catalog: catalog.clone(), config, primary_provider: Arc::new(|| "openai".to_owned()), host: None };
         let rows = service.rows(false, false).await.unwrap();
         let mut asked = http.0.lock().unwrap().clone();
         asked.sort();
@@ -410,13 +381,7 @@ async fn the_catalog_state_answers_each_listing_reason_with_the_rows() {
     let path = dir.path().join("mixdog-config.json");
     std::fs::write(&path, serde_json::to_vec(&json!({ "agent": {} })).unwrap()).unwrap();
     let (config, _) = Config::open(path, Arc::new(MockStatePublisher::default()), lanes).await.unwrap();
-    let service = ModelListService {
-        catalog,
-        config,
-        primary_provider: Arc::new(|| "openai-oauth".to_owned()),
-        unsupported: Arc::new(UnsupportedEfforts::default()),
-        host: None,
-    };
+    let service = ModelListService { catalog, config, primary_provider: Arc::new(|| "openai-oauth".to_owned()), host: None };
     let request = CoreRequest {
         method: Method("model/list"),
         params: json!({ "withCatalogState": true }),
@@ -717,13 +682,8 @@ async fn a_picker_reopen_revalidates_codex_against_the_live_version_without_bloc
     let initial = providers_cfg.as_object().cloned().unwrap();
     readiness.set_providers(initial.clone());
     let host = ListHost::new(readiness.clone(), effective, config.clone(), Arc::new(Obj::new), initial);
-    let service = Arc::new(ModelListService {
-        catalog: catalog.clone(),
-        config,
-        primary_provider: Arc::new(|| "openai-oauth".to_owned()),
-        unsupported: Arc::new(UnsupportedEfforts::default()),
-        host: Some(host.clone()),
-    });
+    let service =
+        Arc::new(ModelListService { catalog: catalog.clone(), config, primary_provider: Arc::new(|| "openai-oauth".to_owned()), host: Some(host.clone()) });
 
     let row_ids = |rows: &[Value]| -> Vec<String> {
         let mut ids: Vec<String> = rows.iter().map(|r| r["id"].as_str().unwrap().to_owned()).collect();

@@ -2,7 +2,7 @@
 //! applies the caller-scope rules, runs the action and answers the receipt.
 //!
 //! The settings this crate owns run here: the tool-module toggles and installs, the
-//! instruction-files mode, the auto-effort base, web search, memory, recap and the worktree
+//! instruction-files mode, web search, memory, recap and the worktree
 //! settings. Every other action belongs to the package that owns what it changes (routes,
 //! agents, MCP, plugins, local models, automations, …): the owner registers a
 //! [`SetupActions`] for its action names, and an action nobody registered answers
@@ -80,7 +80,6 @@ use serde_json::Value;
 use mixdog_core_config::config::Config;
 use mixdog_core_config::config::OutputStyles;
 use mixdog_core_config::config::Settings;
-use mixdog_core_config::tool_modules::AUTO_EFFORT_BASES;
 use mixdog_core_config::tool_modules::INSTRUCTION_FILES_MODES;
 use mixdog_core_config::tool_modules::ToolModules;
 use mixdog_core_config::tool_modules::ToolModulesError;
@@ -110,8 +109,8 @@ pub trait SetupVoice: Send + Sync {
 }
 
 /// `SETUP_BUILTIN_TOGGLE_FEATURES` and `SETUP_INSTALLABLE_FEATURES`.
-const TOGGLE_FEATURES: [&str; 10] = ["git", "office", "tidy", "localProvider", "autoEffort", "browser", "computer", "voice", "visualize", "media"];
-const INSTALLABLE_FEATURES: [&str; 9] = ["git", "memory", "office", "tidy", "localProvider", "autoEffort", "browser", "computer", "voice"];
+const TOGGLE_FEATURES: [&str; 9] = ["git", "office", "tidy", "localProvider", "browser", "computer", "voice", "visualize", "media"];
+const INSTALLABLE_FEATURES: [&str; 8] = ["git", "memory", "office", "tidy", "localProvider", "browser", "computer", "voice"];
 const DESKTOP_HOSTED: [&str; 2] = ["browser", "computer"];
 /// A request no window takes keeps the runtime-only install.
 const DESKTOP_PREPARED: [&str; 2] = ["git", "office"];
@@ -178,14 +177,13 @@ const OPEN_TARGETS: [(&str, &str); 21] = [
     ("connection", "Desktop only: Settings → Connection"),
 ];
 
-const NATIVE: [&str; 19] = [
+const NATIVE: [&str; 18] = [
     "open",
     "status",
     "set_memory_enabled",
     "set_recap_enabled",
     "set_web_search_enabled",
     "set_instruction_files",
-    "set_auto_effort_base",
     "set_builtin_enabled",
     "install_builtin",
     "set_worktree_settings",
@@ -248,7 +246,6 @@ fn applies_to(action: &str) -> &'static str {
         | "set_disabled_skills" => NEXT_TURN,
         "set_workflow" => "running conversations from their next turn, and new sessions",
         "set_web_search_route" => "the next web search call; no restart required",
-        "set_auto_effort_base" => "every conversation using Auto effort, from its next turn",
         "set_local_idle_ttl" => "the local provider runtime now; idle models unload after the new TTL",
         "set_local_context" => "the next load of that local model",
         "install_local_model" => "installed local models once the download finishes",
@@ -579,7 +576,6 @@ impl SetupService {
             "set_instruction_files" => {
                 modules.set_instruction_files(require_enum(args, "instructionFiles", &INSTRUCTION_FILES_MODES)?).await.map_err(from_modules)
             }
-            "set_auto_effort_base" => modules.set_auto_effort_base(require_enum(args, "autoEffortBase", &AUTO_EFFORT_BASES)?).await.map_err(from_modules),
             "set_builtin_enabled" => {
                 let name = require_enum(args, "name", &TOGGLE_FEATURES)?;
                 if DESKTOP_HOSTED.contains(&name) {

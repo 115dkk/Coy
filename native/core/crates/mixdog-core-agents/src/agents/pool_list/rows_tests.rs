@@ -210,7 +210,7 @@ async fn a_child_route_is_empty_until_send_and_switches_as_one_tuple_on_fallback
                 "busy".into(),
                 object(json!({
                     "provider": "openai-oauth", "model": "gpt-6.2-sol", "effort": "high",
-                    "fast": true, "effortAuto": true, "modelParameters": { "serviceTier": "ultrafast" },
+                    "fast": true, "modelParameters": { "serviceTier": "ultrafast" },
                 })),
             ),
         ]),
@@ -228,19 +228,19 @@ async fn a_child_route_is_empty_until_send_and_switches_as_one_tuple_on_fallback
         assert_eq!(queued["model"], Value::Null);
         assert_eq!(queued["fast"], Value::Null);
         let busy = rows.iter().find(|row| row["tag"] == "busy").unwrap();
-        json!([busy["provider"], busy["model"], busy["effort"], busy["fast"], busy["modelParameters"], busy["routeObserved"], busy["effortAuto"]])
+        json!([busy["provider"], busy["model"], busy["effort"], busy["fast"], busy["modelParameters"], busy["routeObserved"]])
     };
-    assert_eq!(route_of(pool.list().await.unwrap()), json!([null, null, null, null, null, null, null]));
+    assert_eq!(route_of(pool.list().await.unwrap()), json!([null, null, null, null, null, null]));
     let publish = |route| {
         rig.routes.lock().unwrap().insert("busy".into(), Arc::new(object(route)));
     };
     publish(json!({ "provider": "anthropic-oauth", "model": "claude-sonnet-5-5", "effort": "medium", "fast": false }));
-    assert_eq!(route_of(pool.list().await.unwrap()), json!(["anthropic-oauth", "claude-sonnet-5-5", "medium", false, null, true, null]));
+    assert_eq!(route_of(pool.list().await.unwrap()), json!(["anthropic-oauth", "claude-sonnet-5-5", "medium", false, null, true]));
     publish(json!({
         "provider": "openai-oauth", "model": "gpt-6.2-sol", "effort": "high",
         "fast": true, "modelParameters": { "serviceTier": "ultrafast" },
     }));
-    assert_eq!(route_of(pool.list().await.unwrap()), json!(["openai-oauth", "gpt-6.2-sol", "high", true, { "serviceTier": "ultrafast" }, true, true]),);
+    assert_eq!(route_of(pool.list().await.unwrap()), json!(["openai-oauth", "gpt-6.2-sol", "high", true, { "serviceTier": "ultrafast" }, true]),);
 }
 
 /// A row names its saved route's account pin while it shows that route; a hop to a fallback (which never carries a pin)

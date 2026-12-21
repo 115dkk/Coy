@@ -631,7 +631,6 @@ impl SessionPort for DirectorySessionPort {
             provider: field(&header, "provider"),
             model: field(&header, "model"),
             effort: field(&header, "effort"),
-            auto_effort: false,
             fast: header.get("fast") == Some(&Value::Bool(true)),
         }
     }

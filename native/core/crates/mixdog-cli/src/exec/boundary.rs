@@ -131,15 +131,9 @@ fn minimal_config(
     on_agent: bool,
 ) -> Value {
     let agent_defaults = contract["agentDefaults"].as_object().expect("agentDefaults");
-    // A run that names no effort leaves the choice unsaid: the core's load settles it with the run's own switch.
-    let effort_auto = mixdog_ai::effort::EffortAuto::implied_by_effort(Some(&json!(effort)));
-    let manual = effort_auto == Some(mixdog_ai::effort::EffortAuto::Manual);
     let write_choices = |map: &mut Map<String, Value>| {
-        if manual {
+        if !effort.trim().is_empty() {
             map.insert("effort".into(), json!(effort));
-        }
-        if let Some(mode) = effort_auto {
-            mode.write_to(map);
         }
         if fast {
             map.insert("fast".into(), json!(true));
@@ -557,31 +551,18 @@ impl Boundary {
 }
 
 #[cfg(test)]
-mod auto_effort_tests {
+mod effort_tests {
     use super::*;
 
     #[test]
-    fn minimal_config_explicit_effort_disables_auto_and_auto_enables_it() {
+    fn minimal_config_only_writes_an_explicit_effort() {
         let contract = contract();
         let profile = RouteProfile::default();
 
         let default_on = minimal_config(&contract, "openai", "gpt-5", "", false, None, &profile, false);
         assert!(default_on["agent"]["presets"][0].get("effort").is_none());
-        assert!(default_on["agent"]["presets"][0].get("effortAuto").is_none());
-        assert!(default_on["agent"]["presets"][0].get("autoEffort").is_none());
-
-        let default_fast = minimal_config(&contract, "openai", "gpt-5", "", true, None, &profile, false);
-        assert!(default_fast["agent"]["presets"][0].get("effortAuto").is_none());
-        assert!(default_fast["agent"]["modelSettings"]["openai/gpt-5"].get("effortAuto").is_none());
-
         let explicit = minimal_config(&contract, "openai", "gpt-5", "high", false, None, &profile, false);
         assert_eq!(explicit["agent"]["presets"][0]["effort"], json!("high"));
-        assert_eq!(explicit["agent"]["presets"][0]["effortAuto"], json!(false));
-        assert_eq!(explicit["agent"]["modelSettings"]["openai/gpt-5"]["effortAuto"], json!(false));
-
-        let auto = minimal_config(&contract, "openai", "gpt-5", "auto", false, None, &profile, false);
-        assert!(auto["agent"]["presets"][0].get("effort").is_none());
-        assert_eq!(auto["agent"]["presets"][0]["effortAuto"], json!(true));
-        assert_eq!(auto["agent"]["modelSettings"]["openai/gpt-5"]["effortAuto"], json!(true));
+        assert_eq!(explicit["agent"]["modelSettings"]["openai/gpt-5"]["effort"], json!("high"));
     }
 }

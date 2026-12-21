@@ -371,5 +371,5 @@ export const agentModelParts = (route) => [
 export const routeFromModel = (model, effort = null) => ({
   provider: model.provider,
   model: model.id,
-  ...(effort && effort !== 'auto' ? { effort } : {}),
+  ...(effort ? { effort } : {}),
 });

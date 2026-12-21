@@ -8,7 +8,7 @@ use super::*;
 use crate::config::ConfigLanes;
 
 fn route(model: &str) -> Value {
-    json!({ "provider": "openai", "model": model, "effortAuto": false })
+    json!({ "provider": "openai", "model": model })
 }
 
 fn bot_file(dir: &tempfile::TempDir, bot: &str) -> Value {

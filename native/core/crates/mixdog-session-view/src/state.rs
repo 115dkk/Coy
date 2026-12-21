@@ -39,8 +39,6 @@ pub const PROJECTED_FIELDS: &[&str] = &[
     "sessionModel",
     "fast",
     "fastCapable",
-    "autoEffort",
-    "effortAuto",
     "modelParameters",
     "selectedContextWindow",
     "effort",

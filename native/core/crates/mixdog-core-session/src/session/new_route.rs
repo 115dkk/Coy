@@ -25,9 +25,6 @@ pub fn draft_pick(route: &ModelSelection) -> Map<String, Value> {
     if let Some(fast) = route.fast {
         pick.insert("fast".into(), Value::Bool(fast));
     }
-    if route.effort_auto.is_some() || route.auto_effort.is_some() {
-        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut pick);
-    }
     if let Some(parameters) = &route.model_parameters {
         pick.insert("modelParameters".into(), Value::Object(parameters.iter().map(|(key, value)| (key.clone(), Value::String(value.clone()))).collect()));
     }
@@ -55,7 +52,6 @@ pub(super) fn record_route(header: &Map<String, Value>) -> Option<Map<String, Va
         request.insert("effort".into(), effort.clone());
     }
     request.insert("fast".into(), Value::Bool(header.get("fast") == Some(&Value::Bool(true))));
-    mixdog_ai::effort::EffortAuto::Manual.write_to(&mut request);
     let parameters = header.get("modelParameters").filter(|parameters| truthy(Some(parameters))).cloned();
     request.insert("modelParameters".into(), parameters.unwrap_or_else(|| Value::Object(Map::new())));
     if let Some(account) = header.get("account").filter(|account| truthy(Some(account))) {
@@ -122,14 +118,14 @@ mod tests {
         let bare: ModelSelection = serde_json::from_value(json!({ "provider": "p", "model": "m", "effort": "" })).expect("draft");
         assert_eq!(Value::Object(draft_pick(&bare)), json!({ "provider": "p", "model": "m" }));
         let full: ModelSelection = serde_json::from_value(json!({
-            "provider": "p", "model": "m", "effort": "high", "fast": true, "effortAuto": false,
+            "provider": "p", "model": "m", "effort": "high", "fast": true,
             "modelParameters": { "context": "1m" }, "contextPercent": 30.0, "contextTokens": 200000,
         }))
         .expect("draft");
         assert_eq!(
             Value::Object(draft_pick(&full)),
             json!({
-                "provider": "p", "model": "m", "effort": "high", "fast": true, "effortAuto": false,
+                "provider": "p", "model": "m", "effort": "high", "fast": true,
                 "modelParameters": { "context": "1m" }, "contextPercent": 30, "contextTokens": 200000,
             })
         );
@@ -140,25 +136,22 @@ mod tests {
     fn a_records_route_asks_for_what_the_record_holds() {
         let header = |value: Value| value.as_object().cloned().expect("header");
         let bare = record_route(&header(json!({ "provider": "p", "model": "m", "effort": null }))).expect("a route");
-        assert_eq!(
-            Value::Object(bare),
-            json!({ "provider": "p", "model": "m", "fast": false, "effortAuto": false, "modelParameters": {}, "contextTokens": null })
-        );
+        assert_eq!(Value::Object(bare), json!({ "provider": "p", "model": "m", "fast": false, "modelParameters": {}, "contextTokens": null }));
         for flags in [json!({}), json!({"autoEffort": true}), json!({"effortAuto": true})] {
             let mut saved = header(json!({ "provider": "p", "model": "m", "effort": "high" }));
             saved.extend(header(flags));
             let resumed = record_route(&saved).expect("a route");
             assert_eq!(resumed["effort"], "high");
-            assert_eq!(resumed["effortAuto"], false);
+            assert!(!resumed.contains_key("effortAuto"));
             assert!(!resumed.contains_key("autoEffort"));
         }
         let held = header(json!({
-            "provider": "p", "model": "m", "effort": "high", "fast": true, "effortAuto": false,
+            "provider": "p", "model": "m", "effort": "high", "fast": true,
             "modelParameters": { "context": "1m" }, "contextPercent": 30, "preset": "full",
         }));
         assert_eq!(
             Value::Object(record_route(&held).expect("a route")),
-            json!({ "provider": "p", "model": "m", "effort": "high", "fast": true, "effortAuto": false, "modelParameters": { "context": "1m" }, "contextPercent": 30 })
+            json!({ "provider": "p", "model": "m", "effort": "high", "fast": true, "modelParameters": { "context": "1m" }, "contextPercent": 30 })
         );
         assert_eq!(record_route(&header(json!({ "provider": "p", "model": "" }))), None);
     }
@@ -197,21 +190,6 @@ mod tests {
         header["contextPercent"] = json!(50);
         header["contextTokens"] = json!(524_288);
         assert_eq!(reopen(&header)["contextTokens"], json!(524_288));
-    }
-
-    #[test]
-    fn explicit_effort_auto_and_legacy_flag_are_off_in_draft_pick() {
-        for (label, state) in [("auto", true), ("manual", false)] {
-            let input = json!({ "provider": "p", "model": "m", "effort": "high", "effortAuto": state });
-            let selection: ModelSelection = serde_json::from_value(input).expect("selection");
-            let pick = draft_pick(&selection);
-            assert_eq!(pick.get("effortAuto").and_then(Value::as_bool), Some(false), "draft_pick disables {label}");
-            assert!(pick.get("autoEffort").is_none());
-        }
-        let legacy: ModelSelection = serde_json::from_value(json!({ "provider": "p", "model": "m", "effort": "high", "autoEffort": true })).expect("legacy");
-        let pick = draft_pick(&legacy);
-        assert_eq!(pick["effortAuto"], false);
-        assert!(pick.get("autoEffort").is_none());
     }
 }
 

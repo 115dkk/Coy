@@ -69,7 +69,6 @@ fn a_request_naming_nothing_follows_the_default_preset_with_its_values() {
     // The user's saved choices for the model come before the preset's own values.
     assert_eq!((route["effort"].clone(), route["fast"].clone()), (json!("low"), json!(false)));
     assert_eq!((route["modelParameters"].clone(), route["contextPercent"].clone()), (json!({"context": "1m"}), json!(60)));
-    assert_eq!(route["effortAuto"], json!(false), "a config that never turned Auto on resolves an unflagged route to a manual level");
 }
 
 #[test]
@@ -109,10 +108,9 @@ fn what_the_request_states_overrides_what_is_saved() {
         request.extend(obj(extra));
         resolve_route(&config, &request, &known(&[])).unwrap()
     };
-    let route = ask(json!({"effort": "HIGH", "fast": true, "effortAuto": false, "modelParameters": {" k ": " v ", "empty": " "}}));
-    assert_eq!((route["effort"].clone(), route["fast"].clone(), route["effortAuto"].clone()), (json!("high"), json!(true), json!(false)));
+    let route = ask(json!({"effort": "HIGH", "fast": true, "modelParameters": {" k ": " v ", "empty": " "}}));
+    assert_eq!((route["effort"].clone(), route["fast"].clone()), (json!("high"), json!(true)));
     assert_eq!(route["modelParameters"], json!({"k": "v"}), "keys and values are trimmed and an empty one is dropped");
-    assert_eq!(ask(json!({"effort": "auto"}))["effort"], json!("low"), "auto keeps the saved effort");
     assert_eq!(ask(json!({"effort": ""}))["effort"], Value::Null);
 }
 
@@ -152,61 +150,20 @@ fn route_of(value: Value) -> Obj {
 #[test]
 fn saving_a_route_keeps_its_choices_under_provider_slash_model() {
     let mut config = Obj::new();
-    let route = route_of(
-        json!({"provider": "openai-oauth", "model": "gpt-5", "effort": "high", "fast": true, "effortAuto": false, "modelParameters": {"context": "1m", " ": "x"}}),
-    );
+    let route = route_of(json!({"provider": "openai-oauth", "model": "gpt-5", "effort": "high", "fast": true, "modelParameters": {"context": "1m", " ": "x"}}));
     save_model_settings(&mut config, &route, true);
-    assert_eq!(
-        config["modelSettings"]["openai-oauth/gpt-5"],
-        json!({"effort": "high", "fast": true, "effortAuto": false, "modelParameters": {"context": "1m"}})
-    );
+    assert_eq!(config["modelSettings"]["openai-oauth/gpt-5"], json!({"effort": "high", "fast": true, "modelParameters": {"context": "1m"}}));
 }
 
 #[test]
 fn fast_is_saved_only_for_a_model_that_can_run_it_and_default_choices_are_not_saved() {
-    let mut config =
-        obj(json!({"modelSettings": {"p/m": {"effort": "low", "effortAuto": false, "modelParameters": {"a": "b"}, "contextPercent": 40, "contextTokens": 9}}}));
-    let route = route_of(json!({"provider": "p", "model": "m", "fast": true, "effortAuto": true, "contextPercent": 50, "contextDefaultPercent": 50}));
+    let mut config = obj(json!({"modelSettings": {"p/m": {"effort": "low", "modelParameters": {"a": "b"}, "contextPercent": 40, "contextTokens": 9}}}));
+    let route = route_of(json!({"provider": "p", "model": "m", "fast": true, "contextPercent": 50, "contextDefaultPercent": 50}));
     save_model_settings(&mut config, &route, false);
     let saved = &config["modelSettings"]["p/m"];
     assert_eq!(saved["fast"], false, "a model without Fast saves it off");
-    assert_eq!(saved["effortAuto"], false, "saved settings always report Manual");
     for gone in ["effort", "modelParameters", "contextPercent", "contextTokens"] {
         assert!(saved.get(gone).is_none(), "{gone}");
-    }
-}
-
-#[test]
-fn route_and_workflow_resolution_ignore_old_flags_switches_and_overrides() {
-    let known = |_: &str, _: &Obj| true;
-    let saved = obj(json!({
-        "modules": { "autoEffort": { "enabled": true } },
-        "modelSettings": { "openai/gpt-5": { "effort": "high" } }
-    }));
-    let route = resolve_route(&saved, &obj(json!({ "provider": "openai", "model": "gpt-5" })), &known).unwrap();
-    assert_eq!((&route["effort"], &route["effortAuto"]), (&json!("high"), &json!(false)));
-    for enabled in [true, false] {
-        let config = obj(json!({ "modules": { "autoEffort": { "enabled": enabled } } }));
-        for env in [None, Some("1"), Some("off")] {
-            assert!(!mixdog_ai::service::admin_route::config_default_auto_effort_with(&config, env, true));
-        }
-        for flags in [json!({}), json!({"autoEffort": true}), json!({"effortAuto": true}), json!({"effortAuto": false})] {
-            let mut stored = obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "high" }));
-            stored.extend(obj(flags));
-            let route = resolve_route(&config, &stored, &known).unwrap();
-            assert_eq!((&route["effort"], &route["effortAuto"]), (&json!("high"), &json!(false)));
-            let request = obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "auto" }));
-            let chain = start_chain_entry(&config, &request, &stored, &known).unwrap();
-            assert_eq!((&chain["effort"], &chain["effortAuto"]), (&json!("high"), &json!(false)));
-            let presets = upsert_workflow_preset(&json!([]), "lead", &Value::Object(chain)).unwrap();
-            assert_eq!(presets[0]["effortAuto"], false);
-        }
-    }
-    let fallback = json!({ "provider": "openai", "model": "gpt-5", "effort": "medium", "effortAuto": true });
-    for (request, level) in [(json!({}), "medium"), (json!({"effort": "auto"}), "medium"), (json!({"effort": "low"}), "low")] {
-        let route = mixdog_ai::service::admin_route::normalize_requested_workflow_route(&request, &fallback, false).unwrap().unwrap();
-        assert_eq!(route["effort"], level);
-        assert_eq!(route["effortAuto"], false);
     }
 }
 
@@ -310,7 +267,6 @@ fn a_selection_that_is_malformed_is_refused_with_the_field_named() {
     assert_eq!(refuse(json!({"provider": "p"})), "selection.model must be a string.");
     assert_eq!(refuse(json!({"provider": "p", "model": "m".repeat(513)})), "selection.model is invalid.");
     assert_eq!(refuse(json!({"provider": "p", "model": "m", "fast": "yes"})), "selection.fast must be a boolean.");
-    assert_eq!(refuse(json!({"provider": "p", "model": "m", "autoEffort": 1})), "selection.autoEffort must be a boolean.");
     assert_eq!(refuse(json!({"provider": "p", "model": "m", "effort": 3})), "selection.effort must be a string.");
     assert_eq!(refuse(json!({"provider": "p", "model": "m", "onlyIfEmpty": "x"})), "selection.onlyIfEmpty must be a boolean.");
     assert_eq!(refuse(json!({"provider": "p", "model": "m", "modelParameters": {"a": 1}})), "selection.modelParameters must be a string map.");
@@ -365,12 +321,9 @@ fn a_free_form_sentence_is_not_a_model_selector_but_an_id_or_a_preset_is() {
 
 #[test]
 fn a_workflow_route_is_normalized_to_the_choices_it_states() {
-    let route = json!({"provider": "openai-oauth", "model": "gpt-5", "effort": "HIGH", "fast": true, "effortAuto": false, "contextPercent": 55, "modelParameters": {"a": "b"}});
+    let route = json!({"provider": "openai-oauth", "model": "gpt-5", "effort": "HIGH", "fast": true, "contextPercent": 55, "modelParameters": {"a": "b"}});
     let got = normalize_workflow_route(&route, &json!({}), false).unwrap().unwrap();
-    assert_eq!(
-        got,
-        json!({"provider": "openai-oauth", "model": "gpt-5", "effort": "high", "fast": true, "effortAuto": false, "modelParameters": {"a": "b"}, "contextPercent": 60})
-    );
+    assert_eq!(got, json!({"provider": "openai-oauth", "model": "gpt-5", "effort": "high", "fast": true, "modelParameters": {"a": "b"}, "contextPercent": 60}));
 }
 
 #[test]
@@ -456,17 +409,13 @@ fn an_adopted_model_becomes_the_lead_unless_the_selection_keeps_the_main_model()
 #[test]
 fn a_chain_entry_inherits_the_stored_choices_of_the_same_model_only() {
     let is_known = known(&[]);
-    let stored = obj(
-        json!({"provider": "openai-oauth", "model": "gpt-5", "effort": "high", "fast": true, "effortAuto": false, "modelParameters": {"a": "b"}, "contextPercent": 40}),
-    );
+    let stored =
+        obj(json!({"provider": "openai-oauth", "model": "gpt-5", "effort": "high", "fast": true, "modelParameters": {"a": "b"}, "contextPercent": 40}));
     let same = start_chain_entry(&Obj::new(), &obj(json!({"provider": "openai-oauth", "model": "gpt-5"})), &stored, &is_known).unwrap();
-    assert_eq!((same["effort"].clone(), same["fast"].clone(), same["effortAuto"].clone()), (json!("high"), json!(true), json!(false)));
+    assert_eq!((same["effort"].clone(), same["fast"].clone()), (json!("high"), json!(true)));
     assert_eq!((same["modelParameters"].clone(), same["contextPercent"].clone()), (json!({"a": "b"}), json!(40)));
     let other = start_chain_entry(&Obj::new(), &obj(json!({"provider": "openai-oauth", "model": "gpt-4.1"})), &stored, &is_known).unwrap();
-    assert_eq!(
-        (other["effort"].clone(), other["fast"].clone(), other["effortAuto"].clone(), other["modelParameters"].clone()),
-        (Value::Null, json!(false), json!(false), json!({}))
-    );
+    assert_eq!((other["effort"].clone(), other["fast"].clone(), other["modelParameters"].clone()), (Value::Null, json!(false), json!({})));
     assert!(other.get("contextPercent").is_none());
     // A stated choice beats the stored one.
     let stated =
@@ -491,14 +440,11 @@ fn a_chain_entry_may_run_fast_only_where_the_model_row_says_so_and_unknown_rows_
 }
 
 #[test]
-fn every_chain_entry_finishes_manual_even_with_placeholder_metadata() {
+fn a_chain_entry_keeps_explicit_effort_even_with_placeholder_metadata() {
     for meta in [json!({"id": "m", "display": "Model"}), json!({"id": "m"})] {
-        for flag in [true, false] {
-            let selected = obj(json!({"provider": "openai", "model": "m", "effortAuto": flag, "effort": "max"}));
-            let route = finish_chain_entry(selected, Some(&meta), Some(&meta), |_| false);
-            assert_eq!(route["effortAuto"], false);
-            assert_eq!(route["effort"], "max");
-        }
+        let selected = obj(json!({"provider": "openai", "model": "m", "effort": "max"}));
+        let route = finish_chain_entry(selected, Some(&meta), Some(&meta), |_| false);
+        assert_eq!(route["effort"], "max");
     }
 }
 

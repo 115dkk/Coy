@@ -358,14 +358,13 @@ fn maintenance_route(preset: Option<&Value>, agent: &str, config: &Map<String, V
     world.route_candidates(config, role).into_iter().chain(config.get("default").cloned()).find_map(|candidate| normalize_candidate(&candidate))
 }
 
-/// The route's account pin, auto-effort fields, model parameters and context size. The account names an account of the primary
+/// The route's account pin, model parameters and context size. The account names an account of the primary
 /// provider only, and a fallback hop drops it (`apply_fallback_to_preset`).
 fn carry_route_options(route: &Map<String, Value>, out: &mut Map<String, Value>) {
     let account = trimmed(route.get("account"));
     if !account.is_empty() {
         out.insert("account".into(), account.into());
     }
-    mixdog_ai::effort::EffortAuto::carry_field_map(route, out);
     if let Some(parameters) = route.get("modelParameters").filter(|parameters| parameters.is_object()) {
         out.insert("modelParameters".into(), parameters.clone());
     }

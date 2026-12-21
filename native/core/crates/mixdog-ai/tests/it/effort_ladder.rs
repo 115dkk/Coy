@@ -26,13 +26,13 @@ fn refused(levels: &[&str]) -> RejectionEntry {
 }
 
 #[test]
-fn an_effort_input_is_a_known_level_lowercased_or_auto_or_an_error() {
+fn an_effort_input_is_a_known_level_lowercased_or_an_error() {
     for (input, level) in
         [(json!(" High "), Some("high")), (json!("xhigh"), Some("xhigh")), (json!("ULTRA"), Some("ultra")), (json!("Persistent"), Some("persistent"))]
     {
         assert_eq!(normalize_effort_input(Some(&input)), Ok(level.map(str::to_owned)), "{input}");
     }
-    for blank in [json!(""), json!("  "), json!("auto"), json!("AUTO"), Value::Null] {
+    for blank in [json!(""), json!("  "), Value::Null] {
         assert_eq!(normalize_effort_input(Some(&blank)), Ok(None), "{blank}");
     }
     assert_eq!(normalize_effort_input(None), Ok(None));
@@ -405,15 +405,6 @@ fn web_search_model_row_ignores_main_saved_effort_and_matches_search_sender() {
                     .map(|item| json!({ "value": item.value, "label": item.label, "description": item.description }))
                     .collect(),
             )
-        }
-        fn effort_configuration_mode(&self, _: &str, _: &str, _: &Value) -> bool {
-            false
-        }
-        fn custom_auto_effort_capable(&self, _: &str, _: Option<&Value>, _: &Value) -> bool {
-            false
-        }
-        fn provider_config(&self, _: &str) -> serde_json::Map<String, Value> {
-            serde_json::Map::new()
         }
     }
 

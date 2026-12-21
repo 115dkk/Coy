@@ -43,3 +43,7 @@ The first step, the update source and the other upstream sources, is in. What it
   - Fixed ports: the OAuth callbacks (54545, 1455, 51121, 56121, 59653 and 5959) and the channel default (3333). A sign-in in both products at the same moment would contend for a callback port. Postgres (from 55432) and whisper (8771) look further when theirs is taken.
   - Until a later step, Mixdog's name stays in the text people read and in the identifiers other programs receive: the MCP server name, ACP client info, agent and tool prefixes, provider identifiers and user agents.
 - **Checked beside a running Mixdog.** A build from before this step stood in for an installed Mixdog and kept running. Coy's whole process tree ran under `strace` and touched no path in that build's data and discovery folders. It made no connection to its daemon, which was still up afterwards.
+
+## Amended: the import (2026-12-21)
+
+Decision 3 said the import would be a new step of the mixdog-migrate framework. That framework upgrades a folder in place and disposes of its sources, finishes once per folder and has a frozen manifest format, so the import is a step of its own instead: `coyd import-mixdog` copies a quiet Mixdog folder into an empty Coy folder with its own journal (ADR 0016).

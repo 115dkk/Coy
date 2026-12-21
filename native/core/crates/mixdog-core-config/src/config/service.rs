@@ -45,7 +45,6 @@ const METHODS: &[&str] = &[
     "config/batchWrite",
     "config/getToolModuleSettings",
     "config/setWebSearchEnabled",
-    "config/setAutoEffortBase",
     "config/setRecapEnabled",
     "config/setMemoryToolsEnabled",
     "config/setBuiltinToolEnabled",
@@ -151,10 +150,6 @@ impl ConfigService {
             "config/setWebSearchEnabled" => {
                 let enabled = flag(params, "enabled")?;
                 tool(self.tool_modules.set_web_search_enabled(enabled).await)
-            }
-            "config/setAutoEffortBase" => {
-                let level = text(params, "level")?;
-                tool(self.tool_modules.set_auto_effort_base(level).await)
             }
             "config/setRecapEnabled" => {
                 let enabled = flag(params, "enabled")?;

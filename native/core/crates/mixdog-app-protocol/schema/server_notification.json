@@ -3868,7 +3868,7 @@
           "type": "string"
         },
         {
-          "description": "Tool-module settings, the value `getToolModuleSettings` answers today: `instructionFiles`, `autoEffortBase`, `webSearch`, `memory`, `git`, `office`, `tidy`, `visualize`, `media`, `localProvider` (with `installations`) and `autoEffort`. Pushed on change, replacing the desktop's status polls. Value: `ToolModuleSettings`.",
+          "description": "Tool-module settings, the value `getToolModuleSettings` answers today: `instructionFiles`, `webSearch`, `memory`, `git`, `office`, `tidy`, `visualize`, `media`, and `localProvider` (with `installations`). Pushed on change, replacing the desktop's status polls. Value: `ToolModuleSettings`.",
           "enum": [
             "toolModules"
           ],
@@ -5293,12 +5293,6 @@
           ]
         },
         "autoClear": true,
-        "autoEffort": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "cwd": {
           "type": [
             "string",
@@ -5309,12 +5303,6 @@
           "default": null,
           "type": [
             "string",
-            "null"
-          ]
-        },
-        "effortAuto": {
-          "type": [
-            "boolean",
             "null"
           ]
         },

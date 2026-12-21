@@ -8,7 +8,6 @@
     "model": "harness-model",
     "effort": null,
     "fast": false,
-    "autoEffort": true,
     "modelParameters": {},
     "contextPercent": null
   },
@@ -24,7 +23,6 @@
     "codexWireSessionId": null
   },
   "absent": [
-    "autoEffort",
     "contextTokens",
     "routeFallbacks",
     "routeFallbackSource"

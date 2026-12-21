@@ -55,8 +55,8 @@ pub trait WarmStore: Send + Sync {
     async fn last_sent(&self, session_id: &str) -> Result<Option<StoredSend>, String>;
     /// The ledger owner of a loaded session; `None` for one that is not loaded.
     fn owner(&self, session_id: &str) -> Option<Option<String>>;
-    /// The effort a rebuild of a loaded session's next request takes, resolved through the core effort resolver
-    /// (with no per-turn Auto judge); `None` for one that is not loaded.
+    /// The effort a rebuild of a loaded session's next request takes, resolved through the core effort resolver;
+    /// `None` for one that is not loaded.
     fn rebuilt_effort(&self, session_id: &str) -> Option<Option<String>>;
     /// The cache book a rebuild of a session that is not loaded opened is kept, with what the warm taught it, where the
     /// session's next load reads it, and leaves memory.
@@ -172,7 +172,7 @@ impl WarmOf for SessionsWarm {
 }
 
 /// The source of a warm of what the main loop just sent. An effort carried at the body's top level (no effort projection
-/// lowers it into the history) that is not the one a rebuild takes (a step's auto-judged effort) is a value the store keeps
+/// lowers it into the history) that is not the one a rebuild takes is a value the store keeps
 /// nowhere: no rebuild reproduces that request, so its chain cannot outlive the session's memory.
 fn sent_source(store: &dyn WarmStore, session_id: &str, side: &SideMaterial) -> Source {
     let options = &side.request.options;
@@ -861,7 +861,7 @@ mod tests {
     }
 
     #[test]
-    fn default_high_effort_is_reproducible_and_keeps_warm_chain_while_judged_effort_is_not() {
+    fn default_high_effort_is_reproducible_and_keeps_warm_chain_while_a_different_effort_is_not() {
         struct ResolvedEffortStore(Option<String>);
         #[async_trait]
         impl WarmStore for ResolvedEffortStore {
@@ -896,9 +896,9 @@ mod tests {
         let same = sent_source(&store, "s1", &side_with("high"));
         assert!(matches!(same, Source::Sent(_)), "default high effort must be reproducible and keep the warm chain");
 
-        // A per-turn Auto-judged effort ("low") differs from the resolved rebuild effort ("high") and is unreproducible.
-        let judged = sent_source(&store, "s1", &side_with("low"));
-        assert!(matches!(judged, Source::SentOnly(_)), "per-turn judged effort differing from rebuild must stay SentOnly");
+        // A sent effort ("low") differs from the resolved rebuild effort ("high") and is unreproducible.
+        let different = sent_source(&store, "s1", &side_with("low"));
+        assert!(matches!(different, Source::SentOnly(_)), "sent effort differing from rebuild must stay SentOnly");
     }
 }
 
@@ -1253,15 +1253,15 @@ mod send_warmth_tests {
         assert_eq!(r.gaps.open_at("t"), T0);
     }
 
-    /// A send whose top-level effort (no effort projection: a model that takes no effort updates) is a step's auto-judged one,
-    /// not the header's a rebuild takes: the store cannot reproduce it, so its chain and its touch end when the session leaves
+    /// A send whose top-level effort (no effort projection: a model that takes no effort updates) differs from
+    /// the header's effort: the store cannot reproduce it, so its chain and its touch end when the session leaves
     /// memory, by an unload or a detach. The header's own effort is reproduced, and the chain outlives the unload.
     #[tokio::test]
-    async fn an_auto_judged_effort_no_rebuild_reproduces_ends_the_chain_and_its_touch_when_the_session_leaves_memory() {
+    async fn a_sent_effort_no_rebuild_reproduces_ends_the_chain_and_its_touch_when_the_session_leaves_memory() {
         let thread = ThreadId::from("t");
         let r = rig(true).await;
         *lock(&r.disk.header_effort) = Some("high".into());
-        let judged = |effort: &str| {
+        let different = |effort: &str| {
             let mut request = Arc::unwrap_or_clone(sent("hi"));
             request.options.effort = Some(effort.into());
             Arc::new(request)
@@ -1276,14 +1276,14 @@ mod send_warmth_tests {
             r.store.end(&thread, SideEnd::Unload);
         };
 
-        arm(judged("low"));
+        arm(different("low"));
         unload();
         assert!(r.warmer.chain_state("t").is_none() && r.touches.get("t").is_none(), "an unload ends what no rebuild reproduces");
-        arm(judged("low"));
+        arm(different("low"));
         r.store.end(&thread, SideEnd::Detach);
         assert!(r.warmer.chain_state("t").is_none() && r.touches.get("t").is_none(), "a detach leaves no touch for the restart either");
 
-        arm(judged("high"));
+        arm(different("high"));
         unload();
         assert!(r.warmer.chain_state("t").is_some() && r.touches.get("t").is_some(), "the header's effort is what a rebuild sends");
     }
@@ -1559,9 +1559,9 @@ mod send_warmth_tests {
         let thread = ThreadId::from("t");
         let r = rig(true).await;
         *lock(&r.disk.header_effort) = Some("high".into());
-        let mut judged = Arc::unwrap_or_clone(sent("hi"));
-        judged.options.effort = Some("low".into());
-        let request = Arc::new(judged);
+        let mut different = Arc::unwrap_or_clone(sent("hi"));
+        different.options.effort = Some("low".into());
+        let request = Arc::new(different);
         let capture = r.send(request.clone(), false);
         r.settle(&capture, 5000, 5000);
         drop(capture);

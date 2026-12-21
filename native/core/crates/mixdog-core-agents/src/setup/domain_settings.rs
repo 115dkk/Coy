@@ -95,7 +95,6 @@ fn route_input(source: Option<&Value>) -> Result<Value, PortError> {
     if let Some(flag @ Value::Bool(_)) = field("fast") {
         next.insert("fast".into(), flag.clone());
     }
-    mixdog_ai::effort::EffortAuto::carry_field(source, &mut next);
     if let Some(parameters) = field("modelParameters") {
         next.insert("modelParameters".into(), Value::Object(spread(parameters)));
     }

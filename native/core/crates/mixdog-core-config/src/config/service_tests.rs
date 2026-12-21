@@ -10,7 +10,7 @@ use crate::config::SettingsEnv;
 /// an `invalidParams` answer would not carry.
 #[test]
 fn a_setter_error_answers_its_message() {
-    let type_error = "Built-in feature must be git, memory, office, tidy, localProvider, or autoEffort.";
+    let type_error = "Built-in feature must be git, memory, office, tidy, localProvider, or acpAgents.";
     let error = "heartbeat interval must be one of 30, 60, 120, 240 minutes";
     for (thrown, text) in [(ToolModulesError::InvalidArgument(type_error.into()), type_error), (ToolModulesError::Failed(error.into()), error)] {
         match tool(Err(thrown)) {

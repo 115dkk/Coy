@@ -228,13 +228,6 @@ impl RouteFacts for AgentRouteFacts {
         self.agents.preset_of_route(provider).is_none() && self.inner.ultrafast_capable(inner_provider(provider), meta)
     }
 
-    fn auto_effort_capable(&self, provider: &str, model: &str, meta: &Value, params: &Value) -> Option<bool> {
-        if self.agents.preset_of_route(provider).is_some() {
-            return Some(false);
-        }
-        self.inner.auto_effort_capable(inner_provider(provider), model, meta, params)
-    }
-
     fn provider_effort(&self, provider: &str) -> Option<String> {
         self.inner.provider_effort(inner_provider(provider))
     }

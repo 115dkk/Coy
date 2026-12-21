@@ -94,8 +94,8 @@ sections! {
     /// Web-search route (today's `getWebSearchRoute`).
     WebSearch => "webSearch", "webSearch/updated", App, keyed: false;
     /// Tool-module settings, the value `getToolModuleSettings` answers today: `instructionFiles`,
-    /// `autoEffortBase`, `webSearch`, `memory`, `git`, `office`, `tidy`, `visualize`, `media`,
-    /// `localProvider` (with `installations`) and `autoEffort`. Pushed on change, replacing the
+    /// `webSearch`, `memory`, `git`, `office`, `tidy`, `visualize`, `media`,
+    /// and `localProvider` (with `installations`). Pushed on change, replacing the
     /// desktop's status polls. Value: `ToolModuleSettings`.
     ToolModules => "toolModules", "toolModules/updated", App, keyed: false;
     /// Provider setup view (today's `getProviderSetup`, `listProviders`).

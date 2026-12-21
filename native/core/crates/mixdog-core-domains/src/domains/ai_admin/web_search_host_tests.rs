@@ -158,8 +158,7 @@ async fn host(agent: Value, cells: HashMap<ThreadId, Route>) -> (tempfile::TempD
     let catalog = Arc::new(CatalogService::cold_start(CatalogSnapshot::default(), Vec::new(), metadata).await);
     let registry = Arc::new(ProviderRegistry::new(Arc::new(Builds)));
     let readiness = ProviderReadiness::new(registry.clone(), catalog.clone());
-    let facts =
-        Arc::new(AgentFacts(Arc::new(CatalogFacts { catalog: catalog.clone(), readiness, registry, config: config.clone(), unsupported: Arc::default() })));
+    let facts = Arc::new(AgentFacts(Arc::new(CatalogFacts { catalog: catalog.clone(), readiness, registry, config: config.clone() })));
     (dir, Arc::new(RegistrySearchHost { cells: Arc::new(Cells(cells)), config, catalog, facts }))
 }
 
@@ -229,13 +228,7 @@ async fn web_search_models_offers_follows_main_for_capable_antigravity_acp_main_
         (thread_of(2), json!({ "provider": ANTIGRAVITY, "model": "gemini-pro-orchestrator" }).as_object().unwrap().clone()),
     ]);
     let (_dir, host) = host(json!({}), cells).await;
-    let list = Arc::new(ModelListService {
-        catalog: host.catalog.clone(),
-        config: host.config.clone(),
-        primary_provider: Arc::new(String::new),
-        unsupported: Arc::default(),
-        host: None,
-    });
+    let list = Arc::new(ModelListService { catalog: host.catalog.clone(), config: host.config.clone(), primary_provider: Arc::new(String::new), host: None });
     let service = WebSearchModelsService::new(
         host.catalog.clone(),
         host.config.clone(),
@@ -311,13 +304,7 @@ async fn cold_web_search_models_emits_no_bare_acp_row_when_agent_is_unready() {
 
     let cells = HashMap::from([(thread_of(1), json!({ "provider": ANTIGRAVITY, "model": "gemini-3-flash" }).as_object().unwrap().clone())]);
     let (_dir, host) = host(json!({ "webSearchRoute": { "provider": ANTIGRAVITY, "model": "gemini-3-flash" } }), cells).await;
-    let list = Arc::new(ModelListService {
-        catalog: host.catalog.clone(),
-        config: host.config.clone(),
-        primary_provider: Arc::new(String::new),
-        unsupported: Arc::default(),
-        host: None,
-    });
+    let list = Arc::new(ModelListService { catalog: host.catalog.clone(), config: host.config.clone(), primary_provider: Arc::new(String::new), host: None });
     let service = WebSearchModelsService::new(
         host.catalog.clone(),
         host.config.clone(),
@@ -354,8 +341,7 @@ async fn host_with_snapshot(agent: Value, cells: HashMap<ThreadId, Route>, snaps
     let catalog = Arc::new(CatalogService::cold_start(snapshot, Vec::new(), metadata).await);
     let registry = Arc::new(ProviderRegistry::new(Arc::new(Builds)));
     let readiness = ProviderReadiness::new(registry.clone(), catalog.clone());
-    let facts =
-        Arc::new(AgentFacts(Arc::new(CatalogFacts { catalog: catalog.clone(), readiness, registry, config: config.clone(), unsupported: Arc::default() })));
+    let facts = Arc::new(AgentFacts(Arc::new(CatalogFacts { catalog: catalog.clone(), readiness, registry, config: config.clone() })));
     (dir, Arc::new(RegistrySearchHost { cells: Arc::new(Cells(cells)), config, catalog, facts }))
 }
 

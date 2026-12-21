@@ -36,9 +36,8 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `set_recap_enabled` — Background memory cycles
 - `set_web_search_enabled` — Web Search tool exposure
 - `set_instruction_files` — Which external repo/home instruction files (AGENTS.md / CLAUDE.md) load: `all`, `agents`, `claude`, or `off` (Harness configuration → Project workflow; separate from Common/Project instructions and Core Memory)
-- `set_auto_effort_base` — The reasoning effort Auto works around: low, medium, or high (default)
-- `set_builtin_enabled` — Git, Office, Code Tidy, Local Provider, Auto Effort, Browser, Computer, voice, Visualize, or Media generation enabled state
-- `install_builtin` — Git, Memory, Office, Code Tidy, Local Provider, Auto Effort, Browser, Computer, or voice preparation
+- `set_builtin_enabled` — Git, Office, Code Tidy, Local Provider, Browser, Computer, voice, Visualize, or Media generation enabled state
+- `install_builtin` — Git, Memory, Office, Code Tidy, Local Provider, Browser, Computer, or voice preparation
 - `install_local_model` — Managed local model installation
 - `start_local_installation` — Start or resume a background runtime/model download
 - `cancel_local_installation` — Pause a shared local download, retaining partial files
@@ -131,9 +130,7 @@ workflow` before changing the corresponding domain.
 
 - Main and agent routes also accept `modelParameters`, `contextPercent`, and
   `contextTokens` (an exact window in tokens that overrides `contextPercent`);
-  agent routes accept `disabled`. Route `autoEffort` (Main and agent only)
-  turns Auto reasoning on/off for that route; the Auto Effort built-in toggle
-  is the machine-wide switch and must also be on and `ready`.
+  agent routes accept `disabled`.
   Before `set_route`, read `list_models` with `catalog.model` (and `provider`)
   for the model's `effortOptions`, `defaultEffort`, `fastCapable`,
   `serviceTiers`, `modelParameterOptions` and `parameterVariants`; take
@@ -166,7 +163,7 @@ workflow` before changing the corresponding domain.
   A Lead or bot picking a model in its chain tries it first, then the other
   models in configured order. Unlisted picks and pinned workers don't inherit
   Main. Edits apply at the next hop; `[]` stops further hops.
-  `status model` returns `route.autoEffort`, `route.fallbacks`, and the
+  `status model` returns `route.fallbacks` and the
   position of this conversation (`session`) and other Lead conversations
   (`sessions`): `current` vs `primary`, `onPrimary`, `fallbackIndex`, the
   `fallbacks` it follows now, `next` (next untried candidate, not a live
@@ -307,7 +304,7 @@ Supported actions stay limited to `set_profile` (`language`), `set_output_style`
 Read `status features` and distinguish installation, enabled state, and live
 bridge state; for an unavailable built-in, say which applies: not installed,
 installed but disabled, or bridge inactive. `status features` covers Git, Memory, Office, Code Tidy, Local
-Provider, Auto Effort and Web Search plus Browser/Computer/Terminal bridge
+Provider and Web Search plus Browser/Computer/Terminal bridge
 activity and voice state (enabled, runtime installed, missing whisper/model/
 ffmpeg components); the Browser Use / Computer Use installed and enabled
 markers are read with `status desktop`.
@@ -320,10 +317,6 @@ markers are read with `status desktop`.
   (Office fonts only), so system Git and LibreOffice must already be present.
 - Memory installation downloads the embedding model; an offline or failed
   download fails the install.
-- Auto Effort is on by default where supported; it picks each turn's
-  reasoning effort with a local judge model downloaded in the background.
-  Enabling or installing it fails on unsupported machines; `status features`
-  reports `supported`, `installing` (judge download running) and `ready`.
 - Visualize (on by default) and Media generation are toggle-only through
   `set_builtin_enabled`; `install_builtin` does not accept them.
 - Terminal follows the live Desktop terminal bridge and has no toggle.

@@ -24,7 +24,7 @@ use super::workflow_status::WorkflowFacts;
 
 /// The live Lead route as the runtime facade carries it (`rt.provider`, `rt.model`, `rt.effort`,
 /// `rt.fast`, `rt.fastCapable`, `rt.modelParameters`, `rt.contextPercent`, `rt.contextTokens`,
-/// and for the model status `rt.autoEffort`, `rt.effortOptions`): the session's fact.
+/// and for the model status `rt.effortOptions`): the session's fact.
 #[async_trait]
 pub trait LiveRoute: Send + Sync {
     /// An object holding those properties as the conversation `thread` has them (absent when unset).
@@ -69,24 +69,15 @@ impl StatusReader for ModelStatus {
         let live = self.route.route(thread);
         let saved_raw = self.route.saved_route();
         let saved_src = if saved_raw.is_object() { &saved_raw } else { &live };
-        let mut fallbacks = self.route.lead_fallbacks();
-        for entry in fallbacks.as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
-            mixdog_ai::effort::disable_auto_effort(entry);
-        }
+        let fallbacks = self.route.lead_fallbacks();
         let fallbacks_val = if truthy(Some(&fallbacks)) { fallbacks } else { Value::Array(Vec::new()) };
 
-        let mut this_session = main_route(&live);
-        if let Some(source) = live.as_object() {
-            mixdog_ai::effort::project_manual_effort(source, &mut this_session);
-        }
+        let this_session = main_route(&live);
 
         let mut route = this_session.clone();
         route.insert("fallbacks".into(), fallbacks_val.clone());
 
         let mut saved = main_route(saved_src);
-        if let Some(source) = saved_src.as_object() {
-            mixdog_ai::effort::project_manual_effort(source, &mut saved);
-        }
         saved.insert("account".into(), saved_account(self.config.as_ref(), saved_src));
         saved.insert("fallbacks".into(), fallbacks_val);
 

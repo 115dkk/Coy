@@ -1916,10 +1916,6 @@ pub struct ThreadRoute {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fast_capable: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auto_effort: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effort_auto: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_parameters: Option<std::collections::BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "codegen", ts(type = "number"))]
@@ -1935,7 +1931,7 @@ pub struct ThreadRoute {
     // The account the selected route's primary model is pinned to; absent while the route sends through the selected account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_pin: Option<String>,
-    // Node's runtime.turnEffort: the effort the Auto judge resolved for the turn in flight, null when none.
+    // The effort of the turn in flight, null when none.
     #[serde(default)]
     pub turn_effort: Option<String>,
     // Node's runtime.effortOptions (state.route.effortOptions): the efforts the route's model offers, empty while none.

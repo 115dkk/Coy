@@ -224,8 +224,6 @@ pub fn status(session_id: &str, header: &Map<String, Value>, busy: bool, agents_
         "provider": text("provider"),
         "model": text("model"),
         "effort": text("effort"),
-        "effortAuto": false,
-        "autoEffort": false,
         "fast": header.get("fast").cloned().unwrap_or(Value::Null),
         "busy": busy,
         "agentsWorking": agents_working,

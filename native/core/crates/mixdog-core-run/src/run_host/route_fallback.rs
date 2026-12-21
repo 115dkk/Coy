@@ -1688,7 +1688,7 @@ impl RouteHop {
     }
 
     /// The run was assembled on the route the preflight switch ([`Self::unavailable`]) landed on: the switch it seats carries
-    /// what the assembly built there (the request with the first request's judged effort and the cache-tail gate judged from
+    /// what the assembly built there (the request with the first request's effort and the cache-tail gate judged from
     /// the session's sends, the effort wiring over the stored rows, the text-only handling), so seating it leaves them so.
     pub fn assembled(&self, request: RouteSwitchRequest, effort: Option<EffortWiring>, text_only: Option<TextOnlyInput>) {
         if let Some(switch) = locked(&self.pending).as_mut() {
@@ -2214,17 +2214,6 @@ fn route_fields(next: &Value, window: Option<u64>) -> Obj {
     };
     route.insert("effort".into(), truthy_or("effort", Value::Null));
     route.insert("fast".into(), Value::Bool(next.get("fast") == Some(&Value::Bool(true))));
-    if let Some(mode) = mixdog_ai::effort::EffortAuto::read_explicit_value(next) {
-        route.insert(mixdog_ai::effort::EffortAuto::KEY.into(), Value::Bool(mode.as_bool()));
-        route.insert(mixdog_ai::effort::EffortAuto::LEGACY_KEY.into(), Value::Null);
-    } else {
-        route.insert(mixdog_ai::effort::EffortAuto::KEY.into(), Value::Null);
-        if let Some(Value::Bool(legacy)) = next.get(mixdog_ai::effort::EffortAuto::LEGACY_KEY) {
-            route.insert(mixdog_ai::effort::EffortAuto::LEGACY_KEY.into(), Value::Bool(*legacy));
-        } else {
-            route.insert(mixdog_ai::effort::EffortAuto::LEGACY_KEY.into(), Value::Null);
-        }
-    }
     route.insert("modelParameters".into(), truthy_or("modelParameters", json!({})));
     // Present with no value clears the session's own, as Node's `undefined` does. A fallback has no account pin.
     for key in ["contextPercent", "contextTokens", "account"] {
@@ -2518,7 +2507,7 @@ mod reconsider_tests {
     }
 
     /// The run was assembled on the route a preflight switch landed on: seating that switch leaves the request the assembly
-    /// built there (its judged first effort), not one rebuilt from the session.
+    /// built there (its first effort), not one rebuilt from the session.
     #[tokio::test]
     async fn a_preflight_switch_seats_the_request_the_run_was_assembled_with() {
         use mixdog_core_api::domain::provider::RequestOptions;
@@ -2526,9 +2515,9 @@ mod reconsider_tests {
         let (route, _) = hop(fresh(), &[]);
         let route = route.with_request_for_route(move |_| effort("rebuilt"));
         assert!(route.unavailable("Provider \"anthropic-oauth\" not available").await.expect("the hop runs").is_some());
-        route.assembled(effort("judged"), None, None);
+        route.assembled(effort("low"), None, None);
         let switch = route.reconsider(None).await.unwrap().expect("the run seats the written switch");
-        assert_eq!(switch.request.options.effort.as_deref(), Some("judged"));
+        assert_eq!(switch.request.options.effort.as_deref(), Some("low"));
     }
 
     /// No other available route keeps the caller's refusal and writes nothing; a hop that fails after its write is that
@@ -5410,26 +5399,5 @@ mod reconsider_tests {
         let (eligible_route, _) = hop_over(eligible_host);
         assert!(eligible_route.refresh_has_fallbacks().await);
         assert!(eligible_route.has_remaining_fallbacks());
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use mixdog_ai::effort::EffortAuto;
-
-    #[test]
-    fn effort_auto_states_survive_fallback_hop() {
-        for (label, state) in [("auto", EffortAuto::Auto), ("manual", EffortAuto::Manual)] {
-            let mut next = json!({ "provider": "anthropic", "model": "opus", "effort": "high", "fast": false });
-            state.write_to(next.as_object_mut().unwrap());
-
-            let fields = route_fields(&next, None);
-            assert_eq!(EffortAuto::read_explicit(&fields), Some(state), "route_fields preserves {label}");
-            assert_eq!(fields.get("autoEffort"), Some(&Value::Null), "hop clears stale legacy autoEffort");
-
-            let leaf = crate::run_host::route_chain::route_leaf(Some(&next));
-            assert_eq!(EffortAuto::read_explicit(&leaf), Some(state), "route_leaf preserves {label}");
-        }
     }
 }

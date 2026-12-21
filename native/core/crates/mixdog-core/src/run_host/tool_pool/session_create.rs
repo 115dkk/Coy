@@ -164,13 +164,11 @@ fn choices(rows: &[&Value]) -> String {
     if rows.len() > CHOICE_LIMIT { format!("{shown}; … ({} total)", rows.len()) } else { shown }
 }
 
-/// Apply a concrete level; the retired "auto" choice leaves the route effort alone.
 fn with_effort(mut route: Map<String, Value>, value: &Value, rows: &[Value]) -> Result<Map<String, Value>, String> {
     let level = check_effort(value, &clean(route.get("provider")), &clean(route.get("model")), rows)?;
     if let Some(level) = level {
         route.insert("effort".into(), json!(level));
     }
-    mixdog_ai::effort::EffortAuto::Manual.write_to(&mut route);
     Ok(route)
 }
 
@@ -187,7 +185,7 @@ fn route_by_display_name(text: &str, rows: &[Value], explicit_effort: bool, pref
     let wanted = mixdog_js::js_trim(text).to_lowercase();
     let cut = wanted.rfind(' ').filter(|cut| *cut > 0);
     let word = cut.map_or("", |cut| &wanted[cut + 1..]);
-    let is_word = word == "auto" || mixdog_ai::effort::normalize_effort_input(Some(&json!(word))).ok().flatten().is_some();
+    let is_word = mixdog_ai::effort::normalize_effort_input(Some(&json!(word))).ok().flatten().is_some();
     let suffix = is_word.then_some(word);
     let mut hits: Vec<&Value> = rows.iter().filter(|row| lower(row.get("display")) == wanted).collect();
     let mut effort = None;
@@ -255,7 +253,7 @@ fn pick_provider<'a>(distinct: Vec<&'a Value>, preferred_provider: Option<&str>,
     Err(format!("session: model \"{}\" is ambiguous; use provider/model: {}", mixdog_js::js_trim(text), choices(&ordered)))
 }
 
-/// `parseScheduleModelRef(ref)`: a direct route object of a `provider/model[@effort][+fast][+noauto][?k=v]`
+/// `parseScheduleModelRef(ref)`: a direct route object of a `provider/model[@effort][+fast][?k=v]`
 /// ref, else the ref itself (a preset id or name).
 pub fn parse_schedule_model_ref(raw: &str) -> Result<Map<String, Value>, String> {
     let (route_ref, query) = raw.split_once('?').unwrap_or((raw, ""));
@@ -263,13 +261,6 @@ pub fn parse_schedule_model_ref(raw: &str) -> Result<Map<String, Value>, String>
         return Err(raw.to_owned());
     };
     let mut rest = &route_ref[slash + 1..];
-    let no_auto = match rest.strip_suffix("+noauto") {
-        Some(stripped) => {
-            rest = stripped;
-            true
-        }
-        None => false,
-    };
     let fast = match rest.strip_suffix("+fast") {
         Some(stripped) => {
             rest = stripped;
@@ -290,9 +281,6 @@ pub fn parse_schedule_model_ref(raw: &str) -> Result<Map<String, Value>, String>
     }
     if fast {
         route.insert("fast".into(), json!(true));
-    }
-    if no_auto {
-        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut route);
     }
     if !query.is_empty() {
         let mut parameters = Map::new();
@@ -804,11 +792,11 @@ mod tests {
     }
 
     #[test]
-    fn a_model_ref_is_a_provider_and_model_with_optional_effort_fast_noauto_and_query_parameters() {
+    fn a_model_ref_is_a_provider_and_model_with_optional_effort_fast_and_query_parameters() {
         let route = |raw: &str| parse_schedule_model_ref(raw).map(Value::Object);
         assert_eq!(route("openai/gpt-5"), Ok(json!({ "provider": "openai", "model": "gpt-5" })));
         assert_eq!(route("openai/gpt-5@high+fast"), Ok(json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "fast": true })));
-        assert_eq!(route("x/m@low+fast+noauto"), Ok(json!({ "provider": "x", "model": "m", "effort": "low", "fast": true, "effortAuto": false })));
+        assert_eq!(route("x/m@low+fast"), Ok(json!({ "provider": "x", "model": "m", "effort": "low", "fast": true })));
         assert_eq!(route("p/m?a=1&b=x+y%21&flag"), Ok(json!({ "provider": "p", "model": "m", "modelParameters": { "a": "1", "b": "x y!", "flag": "" } })));
         assert_eq!(route("a-preset"), Err("a-preset".to_owned()), "no provider: the text is a preset's id or name");
         assert_eq!(route("/m"), Err("/m".to_owned()), "an empty provider is none");

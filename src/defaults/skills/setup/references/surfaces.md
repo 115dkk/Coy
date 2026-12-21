@@ -52,8 +52,7 @@ An attached Desktop may navigate and return `opened:true`. There is no dedicated
 - Settings → AI behavior (rail section): Context, Work style, and Worktrees;
   Output style and Delegation mode moved to Settings → Harness configuration.
 - Settings → Work style: Web search (Load instruction files moved to
-  Settings → Harness configuration → Project workflow; Auto reasoning base
-  lives in Extensions → Built-in → Auto reasoning).
+  Settings → Harness configuration → Project workflow).
 - Settings → Notifications: per-device scope, what to notify and quiet hours
   of this PC or a paired device (`set_notification_preferences`, read with
   `status notifications`) and the Windows notification volume

@@ -91,7 +91,6 @@ pub struct JobMeta {
     pub reused: bool,
     pub respawned: bool,
     pub resumed: bool,
-    pub effort_auto: Option<mixdog_ai::effort::EffortAuto>,
     /// Prior failed task id that an automatic wake job continues.
     pub continues_task_id: Option<String>,
 }

@@ -194,7 +194,6 @@ fn neon_fallback() -> Value {
         "model": "gemini-4-neon",
         "effort": "xhigh",
         "fast": false,
-        "effortAuto": false,
         "contextPercent": 100,
         "contextTokens": 500000,
     })
@@ -202,7 +201,6 @@ fn neon_fallback() -> Value {
 
 fn fallback_preset_config(fallback: &Value) -> Value {
     json!({
-        "modules": { "autoEffort": { "enabled": false } },
         "presets": [{
             "id": "coding-heavy",
             "name": "CODING HEAVY",
@@ -210,7 +208,6 @@ fn fallback_preset_config(fallback: &Value) -> Value {
             "model": "claude-opus-4-8",
             "effort": "high",
             "fast": false,
-            "effortAuto": false,
             "account": "primary-acct",
             "contextTokens": 200000,
             "fallbacks": [fallback],
@@ -238,7 +235,6 @@ fn active_fallback_header(cwd: &str, fallback: &Value) -> Obj {
         "model": "gemini-4-neon",
         "effort": "xhigh",
         "fast": false,
-        "effortAuto": false,
         "contextPercent": 100,
         "contextTokens": 500000,
         "selectedContextWindow": 500000,
@@ -249,7 +245,6 @@ fn active_fallback_header(cwd: &str, fallback: &Value) -> Obj {
             "model": "claude-opus-4-8",
             "effort": "high",
             "fast": false,
-            "effortAuto": false,
             "account": "primary-acct",
             "contextTokens": 200000,
             "selectedContextWindow": 200000,

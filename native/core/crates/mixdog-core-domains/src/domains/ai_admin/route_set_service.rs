@@ -30,7 +30,7 @@ pub const PRE_SESSION: &str = "";
 const OPTION_KEYS: [&str; 5] = ["applyToCurrentSession", "keepMainModel", "sessionOnly", "onlyIfEmpty", "validateOnly"];
 
 /// The keys a session-only request may carry (`SESSION_ONLY_KEYS`).
-const SESSION_ONLY_KEYS: [&str; 6] = ["provider", "model", "effort", "fast", "autoEffort", "effortAuto"];
+const SESSION_ONLY_KEYS: [&str; 4] = ["provider", "model", "effort", "fast"];
 
 /// [`SessionFollow`] that leaves the [`PRE_SESSION`] cell alone: with no session there is
 /// nothing to follow, tune or switch.
@@ -98,7 +98,6 @@ fn clean(value: Option<&Value>) -> &str {
 fn complete_session_only(request: &Obj, selected: &Obj) -> Option<Obj> {
     let named = truthy_of(request.get("provider")) || truthy_of(request.get("model"));
     let mut target = request.clone();
-    mixdog_ai::effort::EffortAuto::Manual.write_to(&mut target);
     if !named {
         target.insert("provider".into(), selected.get("provider").cloned().unwrap_or(Value::Null));
         target.insert("model".into(), selected.get("model").cloned().unwrap_or(Value::Null));
@@ -110,20 +109,12 @@ fn complete_session_only(request: &Obj, selected: &Obj) -> Option<Obj> {
     let session_on_target = !truthy_of(selected.get("sessionModel"))
         || (selected.get("sessionProvider") == target.get("provider") && selected.get("sessionModel") == target.get("model"));
     let selected_fast = selected.get("fast") == Some(&Value::Bool(true));
-    let repair = request.get("effortAuto") == Some(&Value::Bool(false)) && super::route_service::needs_manual_repair(selected);
     let unchanged = session_on_target
-        && !repair
         && request.keys().all(|key| SESSION_ONLY_KEYS.contains(&key.as_str()))
         && request.get("effort").is_none_or(|e| Some(e) == selected.get("effort"))
         && request.get("fast").is_none_or(|f| f == &Value::Bool(selected_fast));
     if unchanged {
         return None;
-    }
-    // A flag-only repair must not reset session-specific parameters, account or window.
-    if repair && request.len() == 1 {
-        let mut corrected = selected.clone();
-        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut corrected);
-        return Some(corrected);
     }
     let mut completed = Obj::new();
     if truthy_of(selected.get("effort")) {
@@ -153,9 +144,6 @@ pub(super) fn plan(selection: &Obj, selected: &Obj) -> Plan {
         requested.shift_remove(key);
     }
     if session_only {
-        if mixdog_ai::effort::is_auto_effort(requested.get("effort")) {
-            requested.shift_remove("effort");
-        }
         match complete_session_only(&requested, selected) {
             Some(completed) => requested = completed,
             None => return Plan::Unchanged,
@@ -194,11 +182,7 @@ impl RouteSetService {
         let thread = params.thread_id.unwrap_or_else(|| ThreadId::from(PRE_SESSION));
         let selected = self.routes.selected_route(&thread).await.map_err(|e| failed(DOMAIN, super::route_service::port(e)))?;
         match plan(selection, &selected) {
-            Plan::Unchanged => {
-                let mut selected = selected;
-                mixdog_ai::effort::EffortAuto::Manual.write_to(&mut selected);
-                Ok(Value::Object(selected))
-            }
+            Plan::Unchanged => Ok(Value::Object(selected)),
             Plan::Write(requested, options) => self.routes.set_route(&thread, &requested, &options).await.map_err(|m| failed(DOMAIN, m)),
         }
     }

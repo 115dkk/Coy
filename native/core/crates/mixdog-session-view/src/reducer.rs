@@ -77,8 +77,6 @@ const SECTIONS: &[(&str, Section)] = &[
                 "sessionModel",
                 "fast",
                 "fastCapable",
-                "autoEffort",
-                "effortAuto",
                 "modelParameters",
                 "selectedContextWindow",
                 "effort",

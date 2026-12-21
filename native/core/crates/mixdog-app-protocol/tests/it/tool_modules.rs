@@ -2,7 +2,6 @@
 //! field the type lacks, drops or renames fails here, and the distinction between a key written as `null` and a key left out
 //! survives.
 
-use mixdog_protocol::AutoEffortBase;
 use mixdog_protocol::InstructionFilesMode;
 use mixdog_protocol::LocalGitUnavailableCode;
 use mixdog_protocol::LocalInference;
@@ -43,14 +42,12 @@ fn provider(installations: Value, models: Value) -> Value {
 
 fn settings(local_provider: Value) -> Value {
     json!({
-        "instructionFiles": "off", "autoEffortBase": "medium", "webSearch": { "enabled": true },
+        "instructionFiles": "off", "webSearch": { "enabled": true },
         "memory": { "enabled": false, "installed": false, "semanticSearchSupported": true,
             "info": { "model": "e5", "dtype": null, "dimensions": 384, "device": "", "engine": "onnx", "supported": true } },
         "git": { "enabled": true, "installed": false, "localGitAvailable": true }, "office": { "enabled": false, "installed": false },
         "tidy": { "enabled": false, "installed": false }, "visualize": { "enabled": true, "installed": true },
         "media": { "enabled": true, "installed": true }, "localProvider": local_provider,
-        "autoEffort": { "supported": true, "enabled": true, "installed": true, "installing": false, "ready": false, "lastError": "",
-            "info": { "model": "g", "quantization": "4-bit", "engine": "onnx", "device": "CPU", "modelBytes": 153062716u64, "ready": false } }
     })
 }
 
@@ -74,11 +71,9 @@ fn round_trip(value: &Value) -> ToolModuleSettings {
 fn a_settings_value_round_trips_with_its_modules_and_enums() {
     let typed = round_trip(&settings(provider(json!([]), json!([]))));
     assert_eq!(typed.instruction_files, InstructionFilesMode::Off);
-    assert_eq!(typed.auto_effort_base, AutoEffortBase::Medium);
     assert!(typed.git.enabled && !typed.git.installed && typed.git.local_git_available);
     assert_eq!(typed.git.local_git_unavailable_code, None);
     assert_eq!(typed.git.local_git_unavailable_reason, None);
-    assert_eq!(typed.auto_effort.info.model_bytes, 153_062_716);
 }
 
 #[test]

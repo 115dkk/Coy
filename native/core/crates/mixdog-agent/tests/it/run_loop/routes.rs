@@ -578,14 +578,8 @@ async fn a_route_switch_after_a_tool_batch_uses_the_new_routes_effort() {
     let mut h = Harness::new(vec![turn(vec![call("c1", "echo", json!({"i": 1})), done(StopReason::ToolUse)])]);
     h.route = Some(route);
     let adapter = Arc::new(RecordingEffort { provider: h.provider.clone(), seen: Mutex::new(Vec::new()) });
-    let seed = EffortSnapshot {
-        provider: "openai".into(),
-        model: "gpt-6-1".into(),
-        mode: EffortMode::Responses,
-        initial_effort: "low".into(),
-        effort: "low".into(),
-        judged: false,
-    };
+    let seed =
+        EffortSnapshot { provider: "openai".into(), model: "gpt-6-1".into(), mode: EffortMode::Responses, initial_effort: "low".into(), effort: "low".into() };
     let mut cfg = config();
     cfg.effort = Some(EffortWiring {
         route: EffortRoute {

@@ -3,7 +3,7 @@
 
 use mixdog_ai::service::effort_configuration::UnsupportedEfforts;
 use mixdog_ai::service::effort_configuration::UpdateMode;
-use mixdog_ai::service::effort_configuration::custom_auto_effort_capable;
+use mixdog_ai::service::effort_configuration::custom_effort_capable;
 use mixdog_ai::service::effort_configuration::effort_configuration_mode;
 use mixdog_ai::service::effort_configuration::model_key;
 use serde_json::Value;
@@ -137,7 +137,7 @@ fn a_custom_route_on_the_responses_wire_serving_a_sixth_generation_model_takes_t
 #[test]
 fn a_custom_route_takes_a_per_request_effort_when_its_protocol_and_row_say_so() {
     let row = json!({"reasoningLevels": ["low", "high"]});
-    let ask = |provider: &str, protocol: Option<&str>, row: &Value| custom_auto_effort_capable(provider, protocol.map(Value::from).as_ref(), row);
+    let ask = |provider: &str, protocol: Option<&str>, row: &Value| custom_effort_capable(provider, protocol.map(Value::from).as_ref(), row);
     assert!(ask("custom-acme", Some("openai-chat"), &row));
     assert!(ask("custom-acme", Some("openai-responses"), &row));
     assert!(ask("custom-acme", Some("openai-chat"), &json!({"reasoningOptions": [{"type": "effort", "values": ["medium"]}]})));

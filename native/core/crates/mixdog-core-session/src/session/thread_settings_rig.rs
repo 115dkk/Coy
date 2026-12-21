@@ -87,10 +87,10 @@ pub struct Effort(pub Mutex<Vec<(String, String, bool)>>);
 impl EffortTuning for Effort {
     async fn set_effort(&self, thread: &ThreadId, value: &str, session_only: bool) -> Result<Value, String> {
         if value == "huge" {
-            return Err("effort must be one of auto, none, minimal, low, medium, high, xhigh, max, ultra".into());
+            return Err("effort must be one of none, minimal, low, medium, high, xhigh, max, ultra".into());
         }
         lock(&self.0).push((thread.as_str().to_owned(), value.to_owned(), session_only));
-        Ok(json!({ "provider": "anthropic", "model": "opus", "effort": value, "effortAuto": false }))
+        Ok(json!({ "provider": "anthropic", "model": "opus", "effort": value }))
     }
     fn route(&self, _: &ThreadId) -> Value {
         json!({})

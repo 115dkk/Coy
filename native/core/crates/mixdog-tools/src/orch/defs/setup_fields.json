@@ -13,7 +13,6 @@
  "set_recap_enabled": "enabled",
  "set_web_search_enabled": "enabled",
  "set_instruction_files": "instructionFiles",
- "set_auto_effort_base": "autoEffortBase",
  "set_builtin_enabled": "name enabled",
  "install_builtin": "name",
  "install_local_model": "modelId",

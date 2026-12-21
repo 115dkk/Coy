@@ -913,9 +913,6 @@ fn public_meta(meta: &JobMeta, pid: Option<u64>) -> Value {
     if meta.resumed {
         out.insert("resumed".into(), json!(true));
     }
-    if let Some(enabled) = meta.effort_auto {
-        out.insert("effortAuto".into(), json!(enabled.as_bool()));
-    }
     if let Some(pid) = pid {
         out.insert("clientHostPid".into(), json!(pid));
     }
@@ -1362,10 +1359,7 @@ async fn a_spawn_runs_the_worker_on_its_agents_route_and_tells_the_caller_when_i
     let job = rig.spawn.start_deferred_spawn_job(&scenario["args"], "/work", &context, &context, SpawnOptions::default()).await.expect("started");
     let task = rig.shared.board.get(job.task_id(), &Scope::default()).unwrap();
     let meta = public_meta(&task.meta, None);
-    assert_eq!(
-        meta,
-        json!({ "tag": "scout", "agent": "worker", "preset": "agent-worker", "provider": "openai", "model": "gpt-5", "effort": "medium", "effortAuto": false })
-    );
+    assert_eq!(meta, json!({ "tag": "scout", "agent": "worker", "preset": "agent-worker", "provider": "openai", "model": "gpt-5", "effort": "medium" }));
     settle().await;
     settle().await;
     let state = final_state(&rig, job.task_id(), true);

@@ -552,7 +552,6 @@ const SECTIONS: Readonly<Record<string, SectionDef>> = {
       'sessionModel',
       'fast',
       'fastCapable',
-      'effortAuto',
       'modelParameters',
       'selectedContextWindow',
       'effort',

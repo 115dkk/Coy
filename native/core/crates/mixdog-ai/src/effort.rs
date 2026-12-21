@@ -119,204 +119,18 @@ fn label(level: &str) -> Option<&'static str> {
     })
 }
 
-/// The efforts Auto may choose for a model, ascending: `low` up to the tier below the top (`none` and
-/// `minimal` switch thinking off, `max`/`ultra` are reserved for an explicit choice). Empty when the
-/// route's options hold none of them: Auto then has nothing to move along, so it neither judges nor is
-/// offered, and the saved effort is what a request uses. One rule for the judge and for what the UI shows.
-pub fn auto_effort_ladder<S: AsRef<str>>(options: &[S]) -> Vec<&'static str> {
-    let supported: Vec<String> = options.iter().map(|o| mixdog_js::js_trim(o.as_ref()).to_lowercase()).collect();
-    ["low", "medium", "high", "xhigh"].into_iter().filter(|level| supported.iter().any(|s| s == level)).collect()
-}
-
-/// The row a non-Anthropic route's effort ladder is read from (`autoEffortModel`): the provider's stored row of the
-/// model (`getCachedModelInfo`) with its id set to the model, or a bare `{ id }` when the listing kept none. The judge and
-/// the model rows' `autoEffortCapable` / `effortOptions` both read the ladder from this one row.
+/// A model row for resolving effort, using a bare id when the catalog has no row.
 pub fn ladder_row(model: &str, stored: Option<serde_json::Map<String, Value>>) -> Value {
     let mut row = stored.unwrap_or_default();
     row.insert("id".into(), Value::from(model));
     Value::Object(row)
 }
 
-/// An Anthropic route's ladder row (`autoEffortModel`): its id with the levels its wire builder accepts
+/// An Anthropic route's ladder row: its id with the levels its wire builder accepts
 /// (`anthropicEffortLevelsFor`), declared authoritatively: a provider row never replaces them, and an empty list does not fall
 /// back to a family ladder.
 pub fn anthropic_ladder_row(model: &str, levels: Vec<String>) -> Value {
     serde_json::json!({ "id": model, "reasoningLevels": levels, "customReasoning": true })
-}
-
-/// ADR 0012: accept either historical spelling without altering a route's chosen effort.
-/// Unflagged stored routes stay unflagged; resolved routes always report Manual.
-pub fn disable_auto_effort(route: &mut serde_json::Map<String, Value>) {
-    let disable = |map: &mut serde_json::Map<String, Value>| {
-        if map.contains_key(EffortAuto::KEY) || map.contains_key(EffortAuto::LEGACY_KEY) {
-            EffortAuto::Manual.write_to(map);
-        }
-    };
-    disable(route);
-    if let Some(fallbacks) = route.get_mut("fallbacks").and_then(Value::as_array_mut) {
-        for entry in fallbacks.iter_mut().filter_map(Value::as_object_mut) {
-            disable(entry);
-        }
-    }
-}
-
-/// A sparse status or stored route reports Manual when either historical flag was present.
-pub fn project_manual_effort(src: &serde_json::Map<String, Value>, dst: &mut serde_json::Map<String, Value>) {
-    if [EffortAuto::KEY, EffortAuto::LEGACY_KEY].iter().any(|key| src.get(*key).is_some_and(Value::is_boolean)) {
-        EffortAuto::Manual.write_to(dst);
-    }
-}
-
-/// Compatibility representation of the historical choice of reasoning effort:
-/// - `Auto` (`"effortAuto": true`): retired, only read from old data.
-/// - `Manual` (`"effortAuto": false`): the stored/chosen level runs.
-///
-/// Legacy `"autoEffort"` is read ONLY by [`Self::from_legacy`] when `"effortAuto"` is absent
-/// (`legacy_switch_on && old_auto_effort == true`); absent or `false` resolves to `Manual`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EffortAuto {
-    Auto,
-    Manual,
-}
-
-impl EffortAuto {
-    pub const KEY: &'static str = "effortAuto";
-    pub const LEGACY_KEY: &'static str = "autoEffort";
-
-    pub const fn as_bool(self) -> bool {
-        matches!(self, Self::Auto)
-    }
-
-    pub const fn is_auto(self) -> bool {
-        matches!(self, Self::Auto)
-    }
-
-    pub const fn from_bool(auto: bool) -> Self {
-        if auto { Self::Auto } else { Self::Manual }
-    }
-
-    /// Default a newly created route takes when the user states no choice: always Manual.
-    pub const fn default_for_new() -> Self {
-        Self::Manual
-    }
-
-    /// The ONE legacy conversion: when `effortAuto` is absent on pre-update data,
-    /// `(legacy_switch_on && old_auto_effort == true)` yields `Auto`; absent or `false` yields `Manual`.
-    pub fn from_legacy(old_auto_effort: Option<&Value>, legacy_switch_on: bool) -> Self {
-        if legacy_switch_on && old_auto_effort == Some(&Value::Bool(true)) { Self::Auto } else { Self::Manual }
-    }
-
-    /// Read explicit `effortAuto` boolean when present; `None` if absent or non-boolean.
-    pub fn read_explicit(map: &serde_json::Map<String, Value>) -> Option<Self> {
-        map.get(Self::KEY).and_then(Value::as_bool).map(Self::from_bool)
-    }
-
-    /// Read explicit `effortAuto` boolean from a JSON value when present.
-    pub fn read_explicit_value(value: &Value) -> Option<Self> {
-        value.get(Self::KEY).and_then(Value::as_bool).map(Self::from_bool)
-    }
-
-    /// Read `effortAuto` if present, else run the ONE legacy conversion from `autoEffort` + `legacy_switch_on`.
-    pub fn resolve(map: &serde_json::Map<String, Value>, legacy_switch_on: bool) -> Self {
-        Self::read_explicit(map).unwrap_or_else(|| Self::from_legacy(map.get(Self::LEGACY_KEY), legacy_switch_on))
-    }
-
-    /// Same as [`Self::resolve`] on a JSON value.
-    pub fn resolve_value(value: &Value, legacy_switch_on: bool) -> Self {
-        Self::read_explicit_value(value).unwrap_or_else(|| Self::from_legacy(value.get(Self::LEGACY_KEY), legacy_switch_on))
-    }
-
-    /// Convert a stored route map in-place on load: when explicit `"effortAuto"` or legacy
-    /// `"autoEffort"` is present, normalize to `"effortAuto"` and remove `"autoEffort"`.
-    /// When neither flag is present, leave the map unflagged and resolve to `Manual`.
-    pub fn convert_on_load(map: &mut serde_json::Map<String, Value>, legacy_switch_on: bool) -> Self {
-        if let Some(explicit) = Self::read_explicit(map) {
-            map.shift_remove(Self::LEGACY_KEY);
-            return explicit;
-        }
-        if let Some(legacy) = map.get(Self::LEGACY_KEY).cloned() {
-            let mode = Self::from_legacy(Some(&legacy), legacy_switch_on);
-            mode.write_to(map);
-            return mode;
-        }
-        Self::from_legacy(None, legacy_switch_on)
-    }
-
-    /// Write `"effortAuto": true|false` and strip legacy `"autoEffort"`.
-    pub fn write_to(self, map: &mut serde_json::Map<String, Value>) {
-        map.shift_remove(Self::LEGACY_KEY);
-        map.insert(Self::KEY.into(), Value::Bool(self.as_bool()));
-    }
-
-    /// Write `"effortAuto"` into a header patch and unset legacy `"autoEffort"`.
-    pub fn write_to_patch(self, set: &mut serde_json::Map<String, Value>, unset: &mut Vec<String>) {
-        set.insert(Self::KEY.into(), Value::Bool(self.as_bool()));
-        if !unset.iter().any(|k| k == Self::LEGACY_KEY) {
-            unset.push(Self::LEGACY_KEY.to_owned());
-        }
-    }
-
-    /// In config-less projection/normalization helpers: carry explicit `"effortAuto"` (dropping
-    /// legacy `"autoEffort"`), or preserve legacy `"autoEffort"` unchanged until a config-aware
-    /// load boundary converts it.
-    pub fn carry_field(src: &Value, dst: &mut serde_json::Map<String, Value>) {
-        if let Some(explicit) = Self::read_explicit_value(src) {
-            explicit.write_to(dst);
-        } else if let Some(Value::Bool(legacy)) = src.get(Self::LEGACY_KEY) {
-            dst.insert(Self::LEGACY_KEY.into(), Value::Bool(*legacy));
-        }
-    }
-
-    /// Same as [`Self::carry_field`] from a map.
-    pub fn carry_field_map(src: &serde_json::Map<String, Value>, dst: &mut serde_json::Map<String, Value>) {
-        if let Some(explicit) = Self::read_explicit(src) {
-            explicit.write_to(dst);
-        } else if let Some(Value::Bool(legacy)) = src.get(Self::LEGACY_KEY) {
-            dst.insert(Self::LEGACY_KEY.into(), Value::Bool(*legacy));
-        }
-    }
-
-    /// What an explicit `effort` choice implies: `"auto"` => `Some(Auto)`, any other non-empty
-    /// level => `Some(Manual)`, empty/absent => `None`.
-    pub fn implied_by_effort(value: Option<&Value>) -> Option<Self> {
-        let v = clean(value).to_lowercase();
-        if v.is_empty() {
-            None
-        } else if v == "auto" {
-            Some(Self::Auto)
-        } else {
-            Some(Self::Manual)
-        }
-    }
-
-    /// Only `"auto"` in `effort` opts in; concrete levels return `None`.
-    pub fn implied_auto_only(value: Option<&Value>) -> Option<Self> {
-        clean(value).eq_ignore_ascii_case("auto").then_some(Self::Auto)
-    }
-
-    /// Resolve an explicit choice from a user request: explicit `effortAuto` wins, then legacy
-    /// `autoEffort` converted with `legacy_switch_on`, then what `effort` implies (`"auto"` or level).
-    pub fn from_request(map: &serde_json::Map<String, Value>, legacy_switch_on: bool) -> Option<Self> {
-        if let Some(explicit) = Self::read_explicit(map) {
-            return Some(explicit);
-        }
-        if let Some(legacy) = map.get(Self::LEGACY_KEY).filter(|v| v.is_boolean()) {
-            return Some(Self::from_legacy(Some(legacy), legacy_switch_on));
-        }
-        Self::implied_by_effort(map.get("effort"))
-    }
-
-    /// Like [`Self::from_request`], but a concrete `effort` level does not override saved/fallback
-    /// `effortAuto` (only `"auto"` implies `Auto`).
-    pub fn from_request_soft(map: &serde_json::Map<String, Value>, legacy_switch_on: bool) -> Option<Self> {
-        if let Some(explicit) = Self::read_explicit(map) {
-            return Some(explicit);
-        }
-        if let Some(legacy) = map.get(Self::LEGACY_KEY).filter(|v| v.is_boolean()) {
-            return Some(Self::from_legacy(Some(legacy), legacy_switch_on));
-        }
-        Self::implied_auto_only(map.get("effort"))
-    }
 }
 
 /// The store key of a route's rejections (`provider:model`, the model lower-cased).
@@ -339,15 +153,10 @@ pub fn parse_rejections(bytes: Option<&[u8]>) -> std::collections::HashMap<Strin
     models
 }
 
-/// Legacy clients still send `auto`. Treat it as an omitted pick, not an explicit clear.
-pub fn is_auto_effort(value: Option<&Value>) -> bool {
-    value.and_then(Value::as_str).is_some_and(|s| mixdog_js::js_trim(s).eq_ignore_ascii_case("auto"))
-}
-
-/// `normalizeEffortInput`: `None` for empty / `auto`; a level, or the error text.
+/// `normalizeEffortInput`: `None` for empty input; a level, or the error text.
 pub fn normalize_effort_input(value: Option<&Value>) -> Result<Option<String>, String> {
     let v = clean(value).to_lowercase();
-    if v.is_empty() || v == "auto" {
+    if v.is_empty() {
         return Ok(None);
     }
     if !ALL_EFFORT_LEVELS.contains(&v.as_str()) {
@@ -586,7 +395,6 @@ pub fn configured_provider_effort(config: &serde_json::Map<String, Value>, provi
 pub struct EffortResolveInput<'a> {
     pub provider: &'a str,
     pub model: &'a str,
-    pub judged_effort: Option<&'a str>,
     pub route_effort: Option<&'a str>,
     pub provider_effort: Option<&'a str>,
     pub saved_tier: Option<&'a str>,
@@ -697,11 +505,10 @@ fn meta_resolved_for_effort(provider: &str, meta: Option<&Value>) -> bool {
 /// fallback path.
 ///
 /// Precedence:
-/// 1. `judged_effort` (per-turn Auto effort)
-/// 2. `route_effort` (explicit route/header/preset effort)
-/// 3. `saved_tier` (legacy tier embedded in an ACP route model id, or `model_meta["savedTier"]`)
-/// 4. `provider_effort` (`providers.<id>.reasoningEffort`)
-/// 5. Core default (`high`), clamped to the nearest supported level (omitted for Gemini 2.5
+/// 1. `route_effort` (explicit route/header/preset effort)
+/// 2. `saved_tier` (legacy tier embedded in an ACP route model id, or `model_meta["savedTier"]`)
+/// 3. `provider_effort` (`providers.<id>.reasoningEffort`)
+/// 4. Core default (`high`), clamped to the nearest supported level (omitted for Gemini 2.5
 ///    budget-only models so dynamic thinking is not replaced by a fixed maximum budget, and
 ///    clamped to Fast-compatible efforts for Cursor routes with Fast on so the default never
 ///    drops a user's Fast choice).
@@ -726,9 +533,6 @@ pub fn resolve_route_effort(input: &EffortResolveInput<'_>) -> Option<String> {
             Some(level)
         }
     };
-    if let Some(judged) = clean_opt(input.judged_effort) {
-        return Some(judged.to_lowercase());
-    }
     if let Some(route_effort) = clean_opt(input.route_effort) {
         return coerce_or_keep(route_effort);
     }
@@ -879,33 +683,5 @@ mod tests {
         assert_eq!(projection.initial_effort, "low");
         assert_eq!(projection.updates.into_iter().collect::<Vec<_>>(), [(2, "max".to_owned()), (6, "low".to_owned())]);
         assert!(EffortProjection::from_session("low", [(1, "high".to_owned())], &|e| (e != "high").then(|| e.to_owned())).is_none());
-    }
-
-    #[test]
-    fn convert_on_load_leaves_unflagged_routes_manual_and_unflagged() {
-        assert_eq!(EffortAuto::from_legacy(None, true), EffortAuto::Manual);
-        assert_eq!(EffortAuto::from_legacy(None, false), EffortAuto::Manual);
-        assert_eq!(EffortAuto::from_legacy(Some(&Value::Null), true), EffortAuto::Manual);
-        assert_eq!(EffortAuto::from_legacy(Some(&Value::Bool(true)), true), EffortAuto::Auto);
-        assert_eq!(EffortAuto::from_legacy(Some(&Value::Bool(true)), false), EffortAuto::Manual);
-        assert_eq!(EffortAuto::from_legacy(Some(&Value::Bool(false)), true), EffortAuto::Manual);
-        assert_eq!(EffortAuto::from_legacy(Some(&Value::Bool(false)), false), EffortAuto::Manual);
-
-        let mut unflagged = serde_json::json!({ "provider": "openai", "model": "gpt-5" }).as_object().cloned().unwrap();
-        assert_eq!(EffortAuto::convert_on_load(&mut unflagged, false), EffortAuto::Manual);
-        assert!(unflagged.get("effortAuto").is_none(), "unflagged route must not be stamped false");
-        assert_eq!(EffortAuto::convert_on_load(&mut unflagged, true), EffortAuto::Manual);
-        assert!(unflagged.get("effortAuto").is_none(), "unflagged route stays unflagged");
-
-        let mut legacy_on = serde_json::json!({ "provider": "openai", "model": "gpt-5", "autoEffort": true }).as_object().cloned().unwrap();
-        assert_eq!(EffortAuto::convert_on_load(&mut legacy_on, true), EffortAuto::Auto);
-        assert_eq!(legacy_on.get("effortAuto"), Some(&Value::Bool(true)));
-        assert!(legacy_on.get("autoEffort").is_none());
-
-        let mut explicit_off =
-            serde_json::json!({ "provider": "openai", "model": "gpt-5", "effortAuto": false, "autoEffort": true }).as_object().cloned().unwrap();
-        assert_eq!(EffortAuto::convert_on_load(&mut explicit_off, true), EffortAuto::Manual);
-        assert_eq!(explicit_off.get("effortAuto"), Some(&Value::Bool(false)));
-        assert!(explicit_off.get("autoEffort").is_none());
     }
 }

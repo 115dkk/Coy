@@ -356,15 +356,6 @@
           "description": "The update, trash, browser-page release, deduplicated submit, preview and pull-request calls (`remoteParity`).",
           "type": "boolean"
         },
-        "routeAutoEffort": {
-          "description": "`autoEffort` in model selections.",
-          "type": "boolean"
-        },
-        "routeEffortAuto": {
-          "default": false,
-          "description": "`effortAuto` in model selections; a host offering only `routeAutoEffort` rejects that key.",
-          "type": "boolean"
-        },
         "secretInput": {
           "description": "Legacy flag, always false: handoff secrets must be entered on the PC.",
           "type": "boolean"
@@ -393,7 +384,6 @@
         "nativePush",
         "projectRecovery",
         "remoteParity",
-        "routeAutoEffort",
         "secretInput",
         "termSizeOwner",
         "usageRequests",
@@ -433,8 +423,6 @@
             "nativePush": false,
             "projectRecovery": false,
             "remoteParity": false,
-            "routeAutoEffort": false,
-            "routeEffortAuto": false,
             "secretInput": false,
             "termSizeOwner": false,
             "usageRequests": false,

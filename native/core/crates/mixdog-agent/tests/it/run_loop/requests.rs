@@ -329,7 +329,6 @@ async fn each_request_carries_the_effort_projection_of_its_transcript() {
         mode: EffortMode::Responses,
         initial_effort: "low".into(),
         effort: effort.into(),
-        judged: false,
     };
     let mut first = AgentMessage::user("earlier");
     first.effort = Some(snap("low"));
@@ -377,14 +376,13 @@ async fn a_messages_request_carries_its_effort_projection_and_a_responses_one_do
             mode,
             initial_effort: "low".into(),
             effort: effort.into(),
-            judged: false,
         };
         let mut first = AgentMessage::user("earlier");
         first.effort = Some(snap("low"));
         let mut second = AgentMessage::user("go");
         second.effort = Some(snap("high"));
         let mut cfg = config();
-        // The turn runs at the effort judged for it; the conversation began at another.
+        // The turn runs at the chosen effort; the conversation began at another.
         cfg.options.effort = Some("high".into());
         cfg.effort = Some(EffortWiring {
             route: EffortRoute {
@@ -408,7 +406,7 @@ async fn a_messages_request_carries_its_effort_projection_and_a_responses_one_do
     }
 }
 
-/// Two turns of one session on an Anthropic route, the second judged at another effort, each run through the loop and
+/// Two turns of one session on an Anthropic route, the second at another effort, each run through the loop and
 /// its request encoded by the Messages codec: the later body keeps every byte of the earlier one, up to its end, and the
 /// change rides as a control message before the turn's user message.
 #[tokio::test]
@@ -423,14 +421,7 @@ async fn an_effort_change_between_two_turns_keeps_every_byte_the_earlier_request
     use mixdog_ai::providers::anthropic::ModelCaps;
     const MODEL: &str = "claude-opus-5-5";
     fn snap(provider: &str, effort: &str) -> EffortSnapshot {
-        EffortSnapshot {
-            provider: provider.into(),
-            model: MODEL.into(),
-            mode: EffortMode::Anthropic,
-            initial_effort: "low".into(),
-            effort: effort.into(),
-            judged: false,
-        }
+        EffortSnapshot { provider: provider.into(), model: MODEL.into(), mode: EffortMode::Anthropic, initial_effort: "low".into(), effort: effort.into() }
     }
     fn stamped(provider: &str, text: &str, effort: &str) -> AgentMessage {
         let mut message = AgentMessage::user(text);
@@ -503,14 +494,8 @@ async fn a_tool_batch_keeps_the_route_effort_without_waiting() {
     use mixdog_agent::effort::EffortWiring;
     let h = Harness::new(vec![turn(vec![call("c1", "echo", json!({"i": 1})), done(StopReason::ToolUse)]), turn(vec![text("ok"), done(StopReason::EndTurn)])]);
     let adapter = Arc::new(RecordingEffort { provider: h.provider.clone(), seen: Mutex::new(Vec::new()) });
-    let seed = EffortSnapshot {
-        provider: "openai".into(),
-        model: "gpt-6-1".into(),
-        mode: EffortMode::Responses,
-        initial_effort: "low".into(),
-        effort: "low".into(),
-        judged: false,
-    };
+    let seed =
+        EffortSnapshot { provider: "openai".into(), model: "gpt-6-1".into(), mode: EffortMode::Responses, initial_effort: "low".into(), effort: "low".into() };
     let mut cfg = config();
     cfg.effort = Some(EffortWiring {
         route: EffortRoute {

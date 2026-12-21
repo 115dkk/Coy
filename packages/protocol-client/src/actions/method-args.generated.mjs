@@ -95,7 +95,6 @@ export const METHOD_ARGS = Object.freeze({
   'config/saveWorkflowPack': { thread: true, args: ["payload"] },
   'config/setAiSessionTitles': { thread: true, args: ["enabled"] },
   'config/setAutoClear': { thread: true, args: ["input"] },
-  'config/setAutoEffortBase': { thread: true, args: ["level"] },
   'config/setAutoUpdate': { thread: true, args: ["enabled"] },
   'config/setBuiltinToolEnabled': { thread: true, args: ["name","enabled"] },
   'config/setCacheWarmingEnabled': { thread: true, args: ["enabled"] },

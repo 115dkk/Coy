@@ -14,7 +14,7 @@ async fn the_next_provider_request_uses_the_seated_model_effort_and_speed() {
                 .request(CoreRequest {
                     method: Method("thread/header/patch"),
                     params: json!({ "threadId": id, "set": {
-                        "model": "selected", "effort": "high", "effortAuto": false, "fast": true, "modelParameters": { "serviceTier": "ultrafast" }
+                        "model": "selected", "effort": "high", "fast": true, "modelParameters": { "serviceTier": "ultrafast" }
                     }}),
                     op: None,
                     ctx: CallContext::internal("test"),
@@ -45,7 +45,6 @@ fn a_fresh_turn_at_saved_effort_supersedes_the_previous_turns_stamp() {
         mode: EffortMode::Responses,
         initial_effort: "high".into(),
         effort: "medium".into(),
-        judged: false,
     };
     let previous = EffortSnapshot { effort: "high".into(), ..saved.clone() };
     let mut config = RunConfig::new(ThreadId::from("thread"), TurnId::from("turn"), "gpt-6");
@@ -80,7 +79,7 @@ fn a_fresh_turn_at_saved_effort_supersedes_the_previous_turns_stamp() {
 }
 
 #[tokio::test]
-async fn a_legacy_auto_flag_preserves_the_saved_route_effort() {
+async fn a_turn_preserves_the_saved_route_effort() {
     let provider = Arc::new(Scripted {
         id: ProviderId::from("scripted"),
         policy: RetryPolicy::codex_default(),
@@ -102,7 +101,7 @@ async fn a_legacy_auto_flag_preserves_the_saved_route_effort() {
     handle
         .request(CoreRequest {
             method: Method("thread/header/patch"),
-            params: json!({ "threadId": id, "set": { "provider": "scripted", "model": "m", "effort": "low", "effortAuto": true } }),
+            params: json!({ "threadId": id, "set": { "provider": "scripted", "model": "m", "effort": "low" } }),
             op: None,
             ctx: CallContext::internal("test"),
         })
@@ -112,40 +111,6 @@ async fn a_legacy_auto_flag_preserves_the_saved_route_effort() {
     eventually_on_awaiting(|| "the turn's usage record".to_owned(), &[&ledger.1], || (!lock(&ledger.0).is_empty()).then_some(())).await;
     assert_eq!(lock(&provider.requests)[0].options.effort.as_deref(), Some("low"));
     assert_eq!(handle.live_header().header()["effort"], "low");
-}
-
-#[tokio::test]
-async fn explicit_auto_effort_false_preserves_the_saved_route_effort() {
-    let provider = Arc::new(Scripted {
-        id: ProviderId::from("scripted"),
-        policy: RetryPolicy::codex_default(),
-        keepalive: KeepaliveSchedule::SPEC,
-        codec: MockCodec,
-        script: Mutex::new(VecDeque::from([vec![
-            StreamEvent::TextDelta("answer".into()),
-            StreamEvent::Completed { stop: Some(StopReason::EndTurn), pricing_model: None, request_ms: None },
-        ]])),
-        requests: Mutex::new(Vec::new()),
-        fail_first: std::sync::atomic::AtomicBool::new(false),
-    });
-    let World { workspace, directory, ledger, .. } = turn_world(provider.clone()).await;
-    let reply =
-        directory.request(request("thread/start", json!({ "opId": "op-start", "kind": "task", "projectPath": workspace.path() }), "op-start")).await.unwrap();
-    let Reply::Subscribe(subscribe) = reply else { panic!("thread/start subscribes") };
-    let id = ThreadId::from(subscribe.result["thread"]["id"].as_str().unwrap());
-    let handle = directory.handle(&id).unwrap();
-    handle
-        .request(CoreRequest {
-            method: Method("thread/header/patch"),
-            params: json!({ "threadId": id, "set": { "provider": "scripted", "model": "m", "effort": "low", "effortAuto": false } }),
-            op: None,
-            ctx: CallContext::internal("test"),
-        })
-        .await
-        .unwrap();
-    handle.request(request("turn/start", json!({ "threadId": id, "opId": "op-1", "input": { "prompt": "hard problem" } }), "op-1")).await.unwrap();
-    eventually_on_awaiting(|| "the turn's usage record".to_owned(), &[&ledger.1], || (!lock(&ledger.0).is_empty()).then_some(())).await;
-    assert_eq!(lock(&provider.requests)[0].options.effort.as_deref(), Some("low"));
 }
 
 /// Defect caught: `carry_turn` stamping `meta.effortConfiguration` or carrying turn context/reminders
@@ -187,7 +152,6 @@ async fn carried_input_effort_and_reminders_amend_in_place_without_compacting() 
         mode: EffortMode::Anthropic,
         initial_effort: "medium".into(),
         effort: "medium".into(),
-        judged: false,
     };
     let mut deps = rig.deps_parts(rig.store.clone());
     deps.lifecycle = hooks.clone();
@@ -324,7 +288,6 @@ async fn failed_turn_with_turn_context_retries_with_typed_prompt_once() {
         mode: EffortMode::Anthropic,
         initial_effort: "medium".into(),
         effort: "medium".into(),
-        judged: false,
     };
     let mut deps = rig.deps_parts(rig.store.clone());
     deps.lifecycle = hooks.clone();
@@ -433,7 +396,6 @@ async fn failed_turn_followed_by_different_prompt_carries_pending_reminders_once
         mode: EffortMode::Anthropic,
         initial_effort: "medium".into(),
         effort: "medium".into(),
-        judged: false,
     };
     let mut deps = rig.deps_parts(rig.store.clone());
     deps.runs = Arc::new(RunHostFactory::new(

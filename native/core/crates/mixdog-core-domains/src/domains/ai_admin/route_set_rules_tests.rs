@@ -11,7 +11,6 @@ use mixdog_ai::catalog::ModelsDevSource;
 use mixdog_ai::oauth::CredentialIo;
 use mixdog_ai::service::admin_route::Obj;
 use mixdog_ai::service::admin_route::window_meta_of;
-use mixdog_ai::service::effort_configuration::UnsupportedEfforts;
 use mixdog_core_api::domain::provider::DeliveryState;
 use mixdog_core_api::domain::provider::ErrorKind;
 use mixdog_core_api::domain::provider::ProviderError;
@@ -86,48 +85,33 @@ fn only_an_explicit_false_keeps_the_main_model_from_being_kept() {
 }
 
 fn live() -> Value {
-    json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "fast": false, "effortAuto": false })
+    json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "fast": false })
 }
 
 #[test]
 fn a_session_only_request_for_what_the_route_already_is_changes_nothing() {
     for selection in [
         json!({ "sessionOnly": true }),
-        json!({ "sessionOnly": true, "effort": "high", "effortAuto": true }),
-        json!({ "sessionOnly": true, "provider": "openai", "model": "gpt-5", "fast": false, "effortAuto": true }),
+        json!({ "sessionOnly": true, "effort": "high" }),
+        json!({ "sessionOnly": true, "provider": "openai", "model": "gpt-5", "fast": false }),
     ] {
         assert!(matches!(plan(&obj(selection.clone()), &obj(live())), Plan::Unchanged), "{selection}");
     }
-    for effort in ["high", "auto"] {
-        assert!(matches!(plan(&obj(json!({ "sessionOnly": true, "effort": effort })), &obj(live())), Plan::Unchanged));
-    }
-}
-
-#[test]
-fn a_session_only_manual_repair_keeps_the_workers_route() {
-    let mut current = live();
-    current["effortAuto"] = json!(true);
-    current["account"] = json!("pin");
-    current["contextTokens"] = json!(120_000);
-    let (request, _) = written(json!({"sessionOnly": true, "effortAuto": false}), current.clone());
-    current["effortAuto"] = json!(false);
-    assert_eq!(Value::Object(request), current);
 }
 
 #[test]
 fn a_session_only_request_for_the_same_model_is_completed_with_the_routes_other_settings() {
     let (requested, options) = written(json!({ "sessionOnly": true, "effort": "low" }), live());
-    assert_eq!(Value::Object(requested), json!({ "effort": "low", "fast": false, "effortAuto": false, "provider": "openai", "model": "gpt-5" }));
+    assert_eq!(Value::Object(requested), json!({ "effort": "low", "fast": false, "provider": "openai", "model": "gpt-5" }));
     assert!(options.session_only);
     let (requested, _) = written(json!({ "sessionOnly": true, "provider": "anthropic", "model": "claude-x" }), live());
     assert_eq!(
         Value::Object(requested),
-        json!({ "provider": "anthropic", "model": "claude-x", "effortAuto": false }),
+        json!({ "provider": "anthropic", "model": "claude-x" }),
         "another model is selected as named: it takes its own saved settings, not the ones the live model had"
     );
     let (requested, _) = written(json!({ "sessionOnly": true, "fast": true }), live());
     assert_eq!(requested["fast"], true);
-    assert_eq!(requested["effortAuto"], false, "changing fast keeps the live route Manual");
 }
 
 #[test]
@@ -137,7 +121,7 @@ fn a_session_only_request_for_a_session_that_runs_another_model_is_a_write_even_
 }
 
 #[test]
-fn a_session_only_request_with_a_key_beyond_its_five_is_a_write() {
+fn a_session_only_request_with_a_key_beyond_its_four_is_a_write() {
     assert!(matches!(plan(&obj(json!({ "sessionOnly": true, "contextPercent": 50 })), &obj(live())), Plan::Write(..)));
 }
 
@@ -145,7 +129,6 @@ fn a_session_only_request_with_a_key_beyond_its_five_is_a_write() {
 struct Facts {
     meta: Value,
     fast: bool,
-    auto: bool,
 }
 
 #[async_trait]
@@ -170,9 +153,6 @@ impl RouteFacts for Facts {
     }
     fn ultrafast_capable(&self, _: &str, _: &Value) -> bool {
         false
-    }
-    fn auto_effort_capable(&self, _: &str, _: &str, _: &Value, _: &Value) -> Option<bool> {
-        Some(self.auto)
     }
 }
 
@@ -254,7 +234,7 @@ impl RouteContext for Agents {
         Ok(obj(json!({ "provider": "anthropic", "model": "claude-x" })))
     }
     async fn resolve_chain_entry(&self, entry: &Obj, _: &Obj) -> Result<Obj, String> {
-        Ok(super::agent_route_feature_tests::resolved_entry(entry))
+        Ok(entry.clone())
     }
     async fn ensure_ready(&self, _: &str) -> Result<(), String> {
         Ok(())
@@ -305,17 +285,11 @@ async fn build(meta: Value, fast: bool) -> Rig {
     let catalog = Arc::new(
         CatalogService::cold_start(CatalogSnapshot::default(), Vec::new(), ModelsDevSource::new(Arc::new(Offline), dir.path().to_path_buf(), io)).await,
     );
-    let models = Arc::new(ModelListService {
-        catalog,
-        config: config.clone(),
-        primary_provider: Arc::new(String::new),
-        unsupported: Arc::new(UnsupportedEfforts::default()),
-        host: None,
-    });
+    let models = Arc::new(ModelListService { catalog, config: config.clone(), primary_provider: Arc::new(String::new), host: None });
     let session = Arc::new(Session::default());
     let routes = RouteService {
         config: config.clone(),
-        facts: Arc::new(Facts { meta, fast, auto: true }),
+        facts: Arc::new(Facts { meta, fast }),
         writer: Arc::new(Writer { route: Mutex::new(obj(live())) }),
         session: session.clone(),
         models,
@@ -348,7 +322,7 @@ fn text(error: CoreError) -> String {
 #[tokio::test]
 async fn a_session_only_request_for_what_the_route_already_is_answers_the_live_route_and_follows_nothing() {
     let rig = build(Value::Null, false).await;
-    let params = with_op(json!({ "threadId": "t", "route": { "sessionOnly": true, "effort": "high", "effortAuto": true } }), 1);
+    let params = with_op(json!({ "threadId": "t", "route": { "sessionOnly": true, "effort": "high" } }), 1);
     let answer = value(&rig.service, request(ROUTE_SET, params, Some(1))).await.expect("an answer");
     assert_eq!(answer, live());
     assert!(rig.session.follows.lock().unwrap().is_empty(), "nothing was written, so no session followed");
@@ -396,8 +370,7 @@ fn gpt_5_row() -> Value {
 async fn a_chat_pick_of_the_live_model_moves_a_session_that_runs_another() {
     let rig = build(gpt_5_row(), false).await;
     let thread = ThreadId::from("t");
-    *rig.session.selected.lock().unwrap() =
-        Some(obj(json!({ "provider": "openai", "model": "exhausted", "effort": "high", "fast": false, "effortAuto": true })));
+    *rig.session.selected.lock().unwrap() = Some(obj(json!({ "provider": "openai", "model": "exhausted", "effort": "high", "fast": false })));
     let chats = super::chat_routes::ChatRoutes::new(rig.service.routes.clone());
     let pick = obj(json!({ "provider": "openai", "model": "gpt-5", "sessionOnly": true }));
     chats.set_route(&thread, pick, FollowOptions::default()).await.unwrap();
@@ -410,7 +383,7 @@ async fn a_chat_pick_of_the_live_model_moves_a_session_that_runs_another() {
 async fn a_chat_pick_turning_fast_off_reaches_a_session_on_the_live_model_with_fast_on() {
     let rig = build(gpt_5_row(), true).await;
     let thread = ThreadId::from("t");
-    *rig.session.selected.lock().unwrap() = Some(obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "fast": true, "effortAuto": true })));
+    *rig.session.selected.lock().unwrap() = Some(obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "fast": true })));
     let chats = super::chat_routes::ChatRoutes::new(rig.service.routes.clone());
     let pick = obj(json!({ "provider": "openai", "model": "gpt-5", "fast": false, "sessionOnly": true }));
     chats.set_route(&thread, pick, FollowOptions::default()).await.unwrap();
@@ -422,8 +395,7 @@ async fn a_chat_pick_turning_fast_off_reaches_a_session_on_the_live_model_with_f
 #[tokio::test]
 async fn a_route_set_of_the_live_model_moves_a_session_on_another() {
     let rig = build(gpt_5_row(), false).await;
-    *rig.session.selected.lock().unwrap() =
-        Some(obj(json!({ "provider": "openai", "model": "fallback", "effort": "high", "fast": false, "effortAuto": true })));
+    *rig.session.selected.lock().unwrap() = Some(obj(json!({ "provider": "openai", "model": "fallback", "effort": "high", "fast": false })));
     let params = with_op(json!({ "threadId": "t", "route": { "provider": "openai", "model": "gpt-5", "sessionOnly": true } }), 3);
     value(&rig.service, request(ROUTE_SET, params, Some(3))).await.expect("an answer");
     assert_eq!(rig.session.follows.lock().unwrap().len(), 1, "the session leaves its fallback");
@@ -434,13 +406,11 @@ async fn a_route_set_of_the_live_model_moves_a_session_on_another() {
 #[tokio::test]
 async fn a_route_set_of_the_model_the_session_runs_answers_the_sessions_route() {
     let rig = build(gpt_5_row(), false).await;
-    let running = json!({ "provider": "openai", "model": "gpt-b", "effort": "high", "fast": false, "effortAuto": true });
+    let running = json!({ "provider": "openai", "model": "gpt-b", "effort": "high", "fast": false });
     *rig.session.selected.lock().unwrap() = Some(obj(running.clone()));
-    let params =
-        with_op(json!({ "threadId": "t", "route": { "provider": "openai", "model": "gpt-b", "fast": false, "effortAuto": true, "sessionOnly": true } }), 4);
+    let params = with_op(json!({ "threadId": "t", "route": { "provider": "openai", "model": "gpt-b", "fast": false, "sessionOnly": true } }), 4);
     let answer = value(&rig.service, request(ROUTE_SET, params, Some(4))).await.expect("an answer");
     assert_eq!((answer["provider"].clone(), answer["model"].clone()), (json!("openai"), json!("gpt-b")));
-    assert_eq!(answer["effortAuto"], false);
     assert!(rig.session.follows.lock().unwrap().is_empty(), "nothing was written");
 }
 
@@ -448,12 +418,12 @@ async fn a_route_set_of_the_model_the_session_runs_answers_the_sessions_route() 
 async fn an_explicit_tune_after_a_hop_saves_the_fallback_not_the_previous_cell_model() {
     let rig = build(gpt_5_row(), true).await;
     let thread = ThreadId::from("t");
-    *rig.session.selected.lock().unwrap() = Some(obj(json!({ "provider": "openai", "model": "fallback", "effort": "high", "effortAuto": false })));
+    *rig.session.selected.lock().unwrap() = Some(obj(json!({ "provider": "openai", "model": "fallback", "effort": "high" })));
     rig.service.routes.set_effort(&thread, &json!("low"), false).await.unwrap();
     assert!(rig.service.routes.set_fast(&thread, super::route_service::FastValue::On).await.unwrap());
     let saved = rig.saved_agent();
     let settings = &saved["modelSettings"]["openai/fallback"];
-    assert_eq!((&settings["effort"], &settings["fast"], &settings["effortAuto"]), (&json!("low"), &json!(true), &json!(false)));
+    assert_eq!((&settings["effort"], &settings["fast"]), (&json!("low"), &json!(true)));
     assert!(saved["modelSettings"].get("openai/gpt-5").is_none());
 }
 
@@ -470,8 +440,8 @@ async fn a_selection_saves_the_models_own_settings_and_the_session_follows_it_wi
     let saved = rig.saved_agent();
     assert_eq!(
         saved["modelSettings"],
-        json!({ "openai/gpt-5": { "effort": "low", "fast": false, "effortAuto": false, "modelParameters": {} } }),
-        "the model's settings are saved under provider/model with explicit effortAuto"
+        json!({ "openai/gpt-5": { "effort": "low", "fast": false, "modelParameters": {} } }),
+        "the model's settings are saved under provider/model"
     );
     assert!(saved.get("presets").is_none() && saved.get("default").is_none(), "a selection keeps the Main model unless it says otherwise: {saved}");
     assert_eq!(rig.session.follows.lock().unwrap().len(), 1, "the addressed session follows the saved route once");
@@ -487,50 +457,23 @@ async fn a_selection_that_does_not_keep_the_main_model_makes_it_the_lead_preset_
     assert_eq!(saved["default"], "workflow-lead");
     assert_eq!(
         saved["presets"],
-        json!([{ "id": "workflow-lead", "name": "WORKFLOW LEAD", "type": "agent", "provider": "openai", "model": "gpt-5", "effort": "low", "fast": false, "effortAuto": false, "tools": "full" }])
+        json!([{ "id": "workflow-lead", "name": "WORKFLOW LEAD", "type": "agent", "provider": "openai", "model": "gpt-5", "effort": "low", "fast": false, "tools": "full" }])
     );
     assert_eq!(saved["modelSettings"]["openai/gpt-5"]["effort"], "low");
-    assert_eq!(saved["modelSettings"]["openai/gpt-5"]["effortAuto"], false);
 }
 
 #[tokio::test]
-async fn tuning_changes_keep_a_route_manual() {
-    for (label, initial) in [("auto", true), ("manual", false)] {
-        let rig = build(gpt_5_row(), true).await;
-        let thread = ThreadId::from("t");
-        let live_route = obj(json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "fast": false, "effortAuto": initial }));
-        rig.service.routes.writer.set_route_state(&thread, live_route);
-
-        rig.service.routes.set_fast(&thread, super::route_service::FastValue::On).await.expect("set_fast");
-        let after_fast = rig.service.routes.writer.route(&thread);
-        assert_eq!(after_fast["effortAuto"], false, "set_fast live route from {label}");
-        assert_eq!(rig.saved_agent()["modelSettings"]["openai/gpt-5"]["effortAuto"], false, "set_fast modelSettings from {label}");
-
-        let params = with_op(json!({ "threadId": "t", "route": { "fast": false } }), 2);
-        let answer = value(&rig.service, request(ROUTE_SET, params, Some(2))).await.expect("route/set fast");
-        assert_eq!(answer["effortAuto"], false, "ROUTE_SET fast toggle from {label}");
-        assert_eq!(rig.saved_agent()["modelSettings"]["openai/gpt-5"]["effortAuto"], false, "ROUTE_SET modelSettings from {label}");
-    }
-}
-
-#[tokio::test]
-async fn set_effort_auto_changes_nothing() {
+async fn explicit_effort_is_saved_and_fast_can_be_toggled() {
     let rig = build(gpt_5_row(), false).await;
     let thread = ThreadId::from("t");
     let explicit = rig.service.routes.set_effort(&thread, &json!("low"), false).await.unwrap();
-    assert_eq!((&explicit["effort"], &explicit["effortAuto"]), (&json!("low"), &json!(false)), "the live route afterwards");
+    assert_eq!(explicit["effort"], "low");
     let saved_explicit = rig.saved_agent();
     assert_eq!(saved_explicit["modelSettings"]["openai/gpt-5"]["effort"], "low");
-    assert_eq!(saved_explicit["modelSettings"]["openai/gpt-5"]["effortAuto"], false);
-
-    let auto = rig.service.routes.set_effort(&thread, &json!("auto"), false).await.unwrap();
-    assert_eq!(auto, explicit);
-    assert_eq!(rig.saved_agent(), saved_explicit);
-
     let fast_rig = build(gpt_5_row(), true).await;
     let params = with_op(json!({ "threadId": "t", "route": { "fast": true } }), 2);
     let answer = value(&fast_rig.service, request(ROUTE_SET, params, Some(2))).await.expect("fast toggle");
-    assert_eq!((&answer["fast"], &answer["effortAuto"]), (&json!(true), &json!(false)));
+    assert_eq!(answer["fast"], true);
 }
 
 #[tokio::test]
@@ -590,191 +533,4 @@ async fn an_internal_agent_and_a_nameless_one_have_no_route_to_set() {
         assert!(text(error).contains(wanted), "{agent:?}");
     }
     assert!(rig.published.0.lock().unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn every_primary_and_fallback_route_is_saved_manual() {
-    use std::collections::HashMap;
-
-    use mixdog_ai::service::admin_models::{CatalogRowFacts, auto_effort_capable, hydrate_provider_model_row};
-
-    use super::chain::CatalogRouteContext;
-    use super::route_service::SetRouteOptions;
-
-    struct RowBackedFacts {
-        rows: HashMap<(String, String), Value>,
-        catalog: Arc<CatalogService>,
-        config: Config,
-        unsupported: Arc<UnsupportedEfforts>,
-    }
-
-    #[async_trait]
-    impl RouteFacts for RowBackedFacts {
-        fn is_known(&self, _: &str, _: &Obj) -> bool {
-            true
-        }
-        async fn ensure_ready(&self, _: &Obj, _: &str) -> Result<(), String> {
-            Ok(())
-        }
-        fn model_meta(&self, provider: &str, model: &str) -> Value {
-            self.rows.get(&(provider.to_owned(), model.to_owned())).cloned().unwrap_or_else(|| json!({ "id": model, "provider": provider }))
-        }
-        fn window_meta(&self, _: &str, _: &str, meta: &Value) -> Option<Value> {
-            window_meta_of(Some(meta), None).cloned()
-        }
-        fn catalog_knows(&self, _: &str, _: &str) -> bool {
-            true
-        }
-        fn fast_capable(&self, _: &str, _: &Value, _: Option<&str>, _: &Value) -> bool {
-            false
-        }
-        fn ultrafast_capable(&self, _: &str, _: &Value) -> bool {
-            false
-        }
-        fn auto_effort_capable(&self, provider: &str, model: &str, meta: &Value, params: &Value) -> Option<bool> {
-            let config = self.config.agent();
-            let snapshot = self.catalog.snapshot();
-            let facts = CatalogRowFacts::new(&self.catalog, &snapshot, &self.unsupported, &config);
-            if auto_effort_capable(&config, provider, model, meta, Some(params), None, &facts) {
-                return Some(true);
-            }
-            mixdog_ai::service::admin_route::model_meta_looks_resolved(Some(meta)).then_some(false)
-        }
-    }
-
-    let grok_row = json!({ "id": "grok-4.7", "provider": "grok-oauth", "display": "Grok 4.7", "contextWindow": 256_000 });
-    let acp_row = json!({ "id": "gemini-4-carbon", "provider": "acp-antigravity", "display": "Gemini 4 Carbon", "runner": "acp" });
-    let gpt6_row = json!({ "id": "gpt-6", "provider": "openai", "display": "GPT-6", "contextWindow": 400_000 });
-    let placeholder_row = json!({ "id": "grok-4.7-placeholder", "provider": "grok-oauth" });
-
-    let dir = tempfile::tempdir().unwrap();
-    let tokens = mixdog_rt::testing::tokens();
-    let lanes = ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
-    let path = dir.path().join("mixdog-config.json");
-    // Pre-seed a saved effortAuto: true on an Auto-incapable model to verify saved routes are clamped too.
-    let initial = json!({
-        "agent": {
-            "modelSettings": {
-                "grok-oauth/grok-4.7": { "effortAuto": true }
-            }
-        }
-    });
-    std::fs::write(&path, serde_json::to_vec(&initial).unwrap()).unwrap();
-    let (config, _) = Config::open(&path, Arc::new(MockStatePublisher::default()), lanes).await.unwrap();
-    let io = CredentialIo { read: tokens.interactive_io, write: tokens.durability_io };
-    let catalog = Arc::new(
-        CatalogService::cold_start(CatalogSnapshot::default(), Vec::new(), ModelsDevSource::new(Arc::new(Offline), dir.path().to_path_buf(), io)).await,
-    );
-    let unsupported = Arc::new(UnsupportedEfforts::default());
-
-    // Confirm the hydrated model rows publish the exact same autoEffortCapable facts.
-    {
-        let agent = config.agent();
-        let snapshot = catalog.snapshot();
-        let row_facts = CatalogRowFacts::new(&catalog, &snapshot, &unsupported, &agent);
-        assert_eq!(hydrate_provider_model_row(&agent, &grok_row, &row_facts)["autoEffortCapable"], json!(false));
-        assert_eq!(hydrate_provider_model_row(&agent, &acp_row, &row_facts)["autoEffortCapable"], json!(false));
-        assert_eq!(hydrate_provider_model_row(&agent, &gpt6_row, &row_facts)["autoEffortCapable"], json!(true));
-    }
-
-    let rows = HashMap::from([
-        (("grok-oauth".to_owned(), "grok-4.7".to_owned()), grok_row),
-        (("acp-antigravity".to_owned(), "gemini-4-carbon".to_owned()), acp_row),
-        (("openai".to_owned(), "gpt-6".to_owned()), gpt6_row),
-        (("grok-oauth".to_owned(), "grok-4.7-placeholder".to_owned()), placeholder_row),
-    ]);
-    let facts: Arc<dyn RouteFacts> = Arc::new(RowBackedFacts { rows, catalog: catalog.clone(), config: config.clone(), unsupported: unsupported.clone() });
-    let models = Arc::new(ModelListService { catalog, config: config.clone(), primary_provider: Arc::new(String::new), unsupported, host: None });
-    let routes = RouteService {
-        config: config.clone(),
-        facts: facts.clone(),
-        writer: Arc::new(Writer { route: Mutex::new(obj(live())) }),
-        session: Arc::new(Session::default()),
-        models,
-        controls: Arc::new(NoControls),
-    };
-    let agents = AgentRouteSetter {
-        routes: AgentRoutes::new(config.clone(), dir.path()),
-        config: config.clone(),
-        context: Arc::new(CatalogRouteContext { config: config.clone(), facts }),
-        publisher: Arc::new(Published::default()),
-        hidden: hidden_agents(),
-    };
-    let thread = ThreadId::from("t");
-    let main_opts = SetRouteOptions { keep_main_model: Some(false), ..Default::default() };
-
-    // 1. Primary route (saved effortAuto: true, not requested) + fallbacks (incapable, capable, placeholder).
-    let saved_clamped = routes
-        .set_route(
-            &thread,
-            &obj(json!({
-                "provider": "grok-oauth",
-                "model": "grok-4.7",
-                "fallbacks": [
-                    { "provider": "acp-antigravity", "model": "gemini-4-carbon", "effortAuto": true },
-                    { "provider": "openai", "model": "gpt-6", "effortAuto": true },
-                    { "provider": "grok-oauth", "model": "grok-4.7-placeholder", "effortAuto": true }
-                ]
-            })),
-            &main_opts,
-        )
-        .await
-        .expect("set_route on incapable primary");
-    assert_eq!(saved_clamped["effortAuto"], json!(false), "saved effortAuto: true on incapable model must clamp to false");
-    let saved_agent: Value = serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap()["agent"].clone();
-    assert_eq!(saved_agent["modelSettings"]["grok-oauth/grok-4.7"]["effortAuto"], json!(false));
-    let lead = saved_agent["presets"].as_array().unwrap().iter().find(|p| p["id"] == "workflow-lead").unwrap();
-    assert_eq!(lead["effortAuto"], json!(false));
-    let lead_fallbacks = lead["fallbacks"].as_array().unwrap();
-    assert_eq!(lead_fallbacks[0]["effortAuto"], json!(false), "incapable fallback clamps to false");
-    assert_eq!(lead_fallbacks[1]["effortAuto"], json!(false), "capable fallback is Manual");
-    assert_eq!(lead_fallbacks[2]["effortAuto"], json!(false), "placeholder fallback is Manual");
-
-    // 2. Explicit effortAuto: true on incapable primary vs capable primary vs placeholder primary.
-    let explicit_incapable =
-        routes.set_route(&thread, &obj(json!({ "provider": "grok-oauth", "model": "grok-4.7", "effortAuto": true })), &main_opts).await.unwrap();
-    assert_eq!(explicit_incapable["effortAuto"], json!(false));
-
-    let capable_primary = routes.set_route(&thread, &obj(json!({ "provider": "openai", "model": "gpt-6", "effortAuto": true })), &main_opts).await.unwrap();
-    assert_eq!(capable_primary["effortAuto"], json!(false));
-
-    let placeholder_on =
-        routes.set_route(&thread, &obj(json!({ "provider": "grok-oauth", "model": "grok-4.7-placeholder", "effortAuto": true })), &main_opts).await.unwrap();
-    assert_eq!(placeholder_on["effortAuto"], json!(false));
-    let placeholder_off =
-        routes.set_route(&thread, &obj(json!({ "provider": "grok-oauth", "model": "grok-4.7-placeholder", "effortAuto": false })), &main_opts).await.unwrap();
-    assert_eq!(placeholder_off["effortAuto"], json!(false));
-
-    // 3. Agent route (`set_agent_route` via CatalogRouteContext -> resolve_chain_entry -> finish_chain_entry).
-    let agent_saved = agents
-        .set_agent_route(
-            "reviewer",
-            &obj(json!({
-                "provider": "grok-oauth",
-                "model": "grok-4.7",
-                "effortAuto": true,
-                "fallbacks": [
-                    { "provider": "acp-antigravity", "model": "gemini-4-carbon", "effortAuto": true },
-                    { "provider": "openai", "model": "gpt-6", "effortAuto": true },
-                    { "provider": "grok-oauth", "model": "grok-4.7-placeholder", "effortAuto": true }
-                ]
-            })),
-        )
-        .await
-        .expect("set_agent_route");
-    assert_eq!(agent_saved["effortAuto"], json!(false), "incapable agent primary clamps to false");
-    let agent_fallbacks = agent_saved["fallbacks"].as_array().unwrap();
-    assert_eq!(agent_fallbacks[0]["effortAuto"], json!(false), "incapable agent fallback clamps to false");
-    assert_eq!(agent_fallbacks[1]["effortAuto"], json!(false), "capable agent fallback is Manual");
-    assert_eq!(agent_fallbacks[2]["effortAuto"], json!(false), "placeholder agent fallback is Manual");
-
-    let agent_capable = agents.set_agent_route("reviewer", &obj(json!({ "provider": "openai", "model": "gpt-6", "effortAuto": true }))).await.unwrap();
-    assert_eq!(agent_capable["effortAuto"], json!(false));
-
-    let agent_placeholder_on =
-        agents.set_agent_route("reviewer", &obj(json!({ "provider": "grok-oauth", "model": "grok-4.7-placeholder", "effortAuto": true }))).await.unwrap();
-    assert_eq!(agent_placeholder_on["effortAuto"], json!(false));
-    let agent_placeholder_off =
-        agents.set_agent_route("reviewer", &obj(json!({ "provider": "grok-oauth", "model": "grok-4.7-placeholder", "effortAuto": false }))).await.unwrap();
-    assert_eq!(agent_placeholder_off["effortAuto"], json!(false));
 }

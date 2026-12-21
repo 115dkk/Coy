@@ -1286,52 +1286,6 @@
       ],
       "type": "object"
     },
-    "AutoEffortBase": {
-      "enum": [
-        "low",
-        "medium",
-        "high"
-      ],
-      "type": "string"
-    },
-    "AutoEffortModule": {
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "info": {
-          "$ref": "#/definitions/EffortJudgeInfo"
-        },
-        "installed": {
-          "description": "The judge model is on disk.",
-          "type": "boolean"
-        },
-        "installing": {
-          "description": "A download is in flight, including the boot download the settings did not start.",
-          "type": "boolean"
-        },
-        "lastError": {
-          "description": "Why the judge last failed to load; empty when it loaded or never failed.",
-          "type": "string"
-        },
-        "ready": {
-          "type": "boolean"
-        },
-        "supported": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "enabled",
-        "info",
-        "installed",
-        "installing",
-        "lastError",
-        "ready",
-        "supported"
-      ],
-      "type": "object"
-    },
     "BlobDescriptor": {
       "additionalProperties": false,
       "description": "Server-produced and embedded in store records, which parse it strictly.",
@@ -2907,29 +2861,6 @@
         }
       },
       "required": [
-        "opId"
-      ],
-      "type": "object"
-    },
-    "ConfigSetAutoEffortBaseParams": {
-      "additionalProperties": false,
-      "description": "Params of `config/setAutoEffortBase`.",
-      "properties": {
-        "level": {
-          "type": "string"
-        },
-        "opId": {
-          "type": "string"
-        },
-        "threadId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "level",
         "opId"
       ],
       "type": "object"
@@ -4816,40 +4747,6 @@
         "noClients"
       ],
       "type": "string"
-    },
-    "EffortJudgeInfo": {
-      "description": "The auto-effort judge model card (`effortJudgeInfo`).",
-      "properties": {
-        "device": {
-          "type": "string"
-        },
-        "engine": {
-          "type": "string"
-        },
-        "model": {
-          "type": "string"
-        },
-        "modelBytes": {
-          "format": "uint64",
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "quantization": {
-          "type": "string"
-        },
-        "ready": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "device",
-        "engine",
-        "model",
-        "modelBytes",
-        "quantization",
-        "ready"
-      ],
-      "type": "object"
     },
     "EmbeddingInfo": {
       "description": "The embedding model behind the memory module (`getEmbeddingInfo`).",
@@ -10755,12 +10652,6 @@
             "null"
           ]
         },
-        "autoEffort": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "contextPercent": {
           "format": "double",
           "type": [
@@ -10778,12 +10669,6 @@
         "effort": {
           "type": [
             "string",
-            "null"
-          ]
-        },
-        "effortAuto": {
-          "type": [
-            "boolean",
             "null"
           ]
         },
@@ -16096,15 +15981,6 @@
           "description": "The update, trash, browser-page release, deduplicated submit, preview and pull-request calls (`remoteParity`).",
           "type": "boolean"
         },
-        "routeAutoEffort": {
-          "description": "`autoEffort` in model selections.",
-          "type": "boolean"
-        },
-        "routeEffortAuto": {
-          "default": false,
-          "description": "`effortAuto` in model selections; a host offering only `routeAutoEffort` rejects that key.",
-          "type": "boolean"
-        },
         "secretInput": {
           "description": "Legacy flag, always false: handoff secrets must be entered on the PC.",
           "type": "boolean"
@@ -16133,7 +16009,6 @@
         "nativePush",
         "projectRecovery",
         "remoteParity",
-        "routeAutoEffort",
         "secretInput",
         "termSizeOwner",
         "usageRequests",
@@ -16970,8 +16845,6 @@
             "nativePush": false,
             "projectRecovery": false,
             "remoteParity": false,
-            "routeAutoEffort": false,
-            "routeEffortAuto": false,
             "secretInput": false,
             "termSizeOwner": false,
             "usageRequests": false,
@@ -21690,12 +21563,6 @@
           ]
         },
         "autoClear": true,
-        "autoEffort": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "cwd": {
           "type": [
             "string",
@@ -21706,12 +21573,6 @@
           "default": null,
           "type": [
             "string",
-            "null"
-          ]
-        },
-        "effortAuto": {
-          "type": [
-            "boolean",
             "null"
           ]
         },
@@ -23309,12 +23170,6 @@
     "ToolModuleSettings": {
       "description": "Value of the `toolModules` section.",
       "properties": {
-        "autoEffort": {
-          "$ref": "#/definitions/AutoEffortModule"
-        },
-        "autoEffortBase": {
-          "$ref": "#/definitions/AutoEffortBase"
-        },
         "git": {
           "$ref": "#/definitions/GitModule"
         },
@@ -23344,8 +23199,6 @@
         }
       },
       "required": [
-        "autoEffort",
-        "autoEffortBase",
         "git",
         "instructionFiles",
         "localProvider",
@@ -27336,12 +27189,6 @@
     "config/setAutoClear": {
       "params": {
         "$ref": "#/definitions/ConfigSetAutoClearParams"
-      },
-      "result": true
-    },
-    "config/setAutoEffortBase": {
-      "params": {
-        "$ref": "#/definitions/ConfigSetAutoEffortBaseParams"
       },
       "result": true
     },

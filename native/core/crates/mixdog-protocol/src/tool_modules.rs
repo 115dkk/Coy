@@ -29,15 +29,6 @@ pub enum InstructionFilesMode {
     Off,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub enum AutoEffortBase {
-    Low,
-    Medium,
-    High,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 pub struct EnabledModule {
@@ -104,36 +95,6 @@ pub struct MemoryModule {
     pub installed: bool,
     pub info: EmbeddingInfo,
     pub semantic_search_supported: bool,
-}
-
-/// The auto-effort judge model card (`effortJudgeInfo`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub struct EffortJudgeInfo {
-    pub model: String,
-    pub quantization: String,
-    pub engine: String,
-    pub device: String,
-    #[cfg_attr(feature = "codegen", ts(type = "number"))]
-    pub model_bytes: u64,
-    pub ready: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub struct AutoEffortModule {
-    pub supported: bool,
-    pub enabled: bool,
-    /// The judge model is on disk.
-    pub installed: bool,
-    /// A download is in flight, including the boot download the settings did not start.
-    pub installing: bool,
-    pub ready: bool,
-    /// Why the judge last failed to load; empty when it loaded or never failed.
-    pub last_error: String,
-    pub info: EffortJudgeInfo,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -545,7 +506,6 @@ pub struct LocalProviderModule {
 #[serde(rename_all = "camelCase")]
 pub struct ToolModuleSettings {
     pub instruction_files: InstructionFilesMode,
-    pub auto_effort_base: AutoEffortBase,
     pub web_search: EnabledModule,
     pub memory: MemoryModule,
     pub git: GitModule,
@@ -554,7 +514,6 @@ pub struct ToolModuleSettings {
     pub visualize: InstallableModule,
     pub media: InstallableModule,
     pub local_provider: LocalProviderModule,
-    pub auto_effort: AutoEffortModule,
 }
 
 impl Section for ToolModuleSettings {
