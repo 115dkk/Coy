@@ -52,6 +52,12 @@ const FILES: &[&str] = &[
 ];
 pub const WORKSPACE: &str = "userdata/workspace/unclassified";
 
+/// The unclassified workspace under a data folder, joined part by part so that on Windows it has the platform's separators:
+/// it becomes the folder of the sessions the import moves, in their headers.
+pub fn unclassified(data: &Path) -> PathBuf {
+    WORKSPACE.split('/').fold(data.to_path_buf(), |path, part| path.join(part))
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Entry {
     pub path: PathBuf,

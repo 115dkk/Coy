@@ -24,7 +24,7 @@ use serde_json::Value;
 use crate::{
     Journal, Plan, checks,
     journal::sync_dir,
-    plan::{WORKSPACE, digest},
+    plan::{digest, unclassified},
 };
 
 fn readable(lane: &InLane<DurabilityIo>, dir: &Path, blobs: &BlobStore) -> Result<log::OpenedLog> {
@@ -71,8 +71,8 @@ impl Sessions<'_> {
         if read_session_workspace(workspace).is_some_and(|w| w.is_bound()) {
             return Ok(());
         }
-        let source = self.plan.source.join("data").join(WORKSPACE);
-        let target = self.plan.data.join(WORKSPACE);
+        let source = unclassified(&self.plan.source.join("data"));
+        let target = unclassified(&self.plan.data);
         // A stop between rename and receipt leaves a clean, already moved fold.
         if cwd.starts_with(&target) {
             let segment = opened.newest_file_no;

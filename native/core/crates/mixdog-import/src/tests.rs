@@ -606,7 +606,7 @@ async fn amended_stores_and_unlisted_top_level_entries() {
 #[tokio::test]
 async fn paths_in_configuration_keys_and_values_but_not_history() {
     fixture(|lane, r| {
-        let old = r.data.join("tools/server");
+        let old = r.data.join("tools").join("server");
         let home = r.source.join("bin");
         let outside = r.source.with_file_name("source-extra");
         let doc = json!({"servers":[{"args":[old, home, outside, "relative", r.data.join("../..")]}]});
@@ -624,13 +624,16 @@ async fn paths_in_configuration_keys_and_values_but_not_history() {
             assert!(report.path_rewrites.contains(&PathRewrite {
                 file: file.into(),
                 old_path: old.display().to_string(),
-                new_path: r.roots.data.join("tools/server").display().to_string()
+                new_path: r.roots.data.join("tools").join("server").display().to_string()
             }));
         }
         let args = read_json(&r.roots.data.join(".mcp.json")).unwrap();
-        assert_eq!(args["servers"][0]["args"], json!([r.roots.data.join("tools/server"), r.roots.home.join("bin"), outside, "relative", r.data.join("../..")]));
+        assert_eq!(
+            args["servers"][0]["args"],
+            json!([r.roots.data.join("tools").join("server"), r.roots.home.join("bin"), outside, "relative", r.data.join("../..")])
+        );
         let projects = read_json(&r.roots.data.join("project-connectors.json")).unwrap();
-        assert_eq!(projects["projects"][r.roots.data.join("tools/server").display().to_string()]["off"], json!(["x"]));
+        assert_eq!(projects["projects"][r.roots.data.join("tools").join("server").display().to_string()]["off"], json!(["x"]));
         for file in history {
             assert_eq!(fs::read_to_string(r.roots.data.join(file)).unwrap(), doc.to_string());
         }
@@ -787,12 +790,12 @@ fn moved_once(lane: &InLane<DurabilityIo>, data: &Path, id: &str, original: &[u8
 #[tokio::test]
 async fn only_the_unclassified_workspace_moves_with_one_header_record() {
     fixture(|lane, r| {
-        let old = r.data.join(plan::WORKSPACE);
+        let old = plan::unclassified(&r.data);
         write(old.join("note"), "content");
         let original = task(lane, r, "task", &old);
         let other = task(lane, r, "other", &old.with_file_name("unclassified-other"));
         r.run(lane, Mode::Import).unwrap();
-        moved_once(lane, &r.roots.data, "task", &original, &r.roots.data.join(plan::WORKSPACE));
+        moved_once(lane, &r.roots.data, "task", &original, &plan::unclassified(&r.roots.data));
         assert_eq!(fs::read(r.roots.data.join("sessions/other/log.000000")).unwrap(), other);
     })
     .await;
@@ -801,10 +804,10 @@ async fn only_the_unclassified_workspace_moves_with_one_header_record() {
 #[tokio::test]
 async fn resumed_session_move_verifies_the_append_even_after_a_torn_receipt() {
     fixture(|lane, r| {
-        let old = r.data.join(plan::WORKSPACE).join("sub");
+        let old = plan::unclassified(&r.data).join("sub");
         write(old.join("note"), "content");
         let original = task(lane, r, "task", &old);
-        let target = r.roots.data.join(plan::WORKSPACE).join("sub");
+        let target = plan::unclassified(&r.roots.data).join("sub");
         let work = r.roots.data.join(WORK);
         let log = work.join("journal.jsonl");
         for _ in 0..100 {
