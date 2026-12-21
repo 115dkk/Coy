@@ -81,6 +81,10 @@ pub(crate) const XINPUT_ALL_DEVICE_GROUPS: xinput::DeviceId = 1;
 
 const GPUI_X11_SCALE_FACTOR_ENV: &str = "GPUI_X11_SCALE_FACTOR";
 
+/// Coy: how long after a click committed the marked text a commit of the same text, with no key pressed in between, is
+/// taken for the input method committing it again (ibus-hangul commits its preedit on reset) and dropped.
+const IME_REPEAT_COMMIT_WINDOW: Duration = Duration::from_millis(500);
+
 pub(crate) struct WindowRef {
     window: X11WindowStatePtr,
     refresh_state: Option<RefreshState>,
@@ -226,6 +230,9 @@ pub struct X11ClientState {
     pub(crate) compose_state: Option<xkbc::compose::State>,
     pub(crate) pre_edit_text: Option<String>,
     pub(crate) composing: bool,
+    // Coy: the preedit the input method last drew, and the marked text a click committed while it may come again.
+    pub(crate) ime_preedit: String,
+    pub(crate) ime_click_committed: Option<(String, Instant)>,
     pub(crate) pre_key_char_down: Option<Keystroke>,
     pub(crate) cursor_handle: cursor::Handle,
     pub(crate) cursor_styles: FxHashMap<xproto::Window, CursorStyle>,
@@ -549,6 +556,8 @@ impl X11Connection {
                 pre_edit_text: None,
                 pre_key_char_down: None,
                 composing: false,
+                ime_preedit: String::new(),
+                ime_click_committed: None,
 
                 cursor_handle,
                 cursor_styles: FxHashMap::default(),
@@ -880,9 +889,12 @@ impl X11Client {
     pub fn reset_ime(&self) {
         let mut state = self.0.borrow_mut();
         state.composing = false;
+        state.ime_preedit.clear();
         if let Some(mut ximc) = state.ximc.take() {
             if let Some(xim_handler) = state.xim_handler.as_ref() {
                 ximc.reset_ic(xim_handler.im_id, xim_handler.ic_id).ok();
+                // Coy: send it now. Left in the buffer, it went out with whatever request came next (0.7 s later in issue #7).
+                state.xcb_connection.flush().log_err();
             } else {
                 log::error!("bug: xim handler not set in reset_ime");
             }
@@ -1262,6 +1274,10 @@ impl X11Client {
                 );
 
                 if state.composing && state.ximc.is_some() {
+                    // Coy: the click commits the marked text here; an input method that also commits it on the reset
+                    // (ibus-hangul does) sends it again, and `xim_handle_commit` drops that copy.
+                    let committed = std::mem::take(&mut state.ime_preedit);
+                    state.ime_click_committed = Some((committed, Instant::now() + IME_REPEAT_COMMIT_WINDOW));
                     drop(state);
                     self.reset_ime();
                     window.handle_ime_unmark();
@@ -1548,6 +1564,10 @@ impl X11Client {
         match event {
             Event::KeyPress(event) | Event::KeyRelease(event) => {
                 let mut state = self.0.borrow_mut();
+                if event.response_type & 0x7f == xproto::KEY_PRESS_EVENT {
+                    // Coy: a commit after a key press is that key's, never a repeat of what a click committed.
+                    state.ime_click_committed = None;
+                }
                 state.pre_key_char_down = Some(keystroke_from_xkb(
                     &state.xkb,
                     state.modifiers,
@@ -1582,7 +1602,12 @@ impl X11Client {
         };
         let mut state = self.0.borrow_mut();
         state.composing = false;
+        state.ime_preedit.clear();
+        let repeat = state.ime_click_committed.take().is_some_and(|(committed, until)| committed == text && Instant::now() < until);
         drop(state);
+        if repeat {
+            return Some(());
+        }
         window.handle_ime_commit(text);
         Some(())
     }
@@ -1596,6 +1621,7 @@ impl X11Client {
         let mut state = self.0.borrow_mut();
         let (mut ximc, xim_handler) = state.take_xim()?;
         state.composing = !text.is_empty();
+        state.ime_preedit.clone_from(&text);
         drop(state);
         window.handle_ime_preedit(text);
 
