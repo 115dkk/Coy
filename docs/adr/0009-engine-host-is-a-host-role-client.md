@@ -22,4 +22,5 @@ status: accepted (2026-12-20)
 ## Consequences
 
 - The engine runs only on the PC that runs the local core and the desktop. SSH server cores have no engine: web_fetch rendering and office layout answer "unsupported" there.
+- Pointer and scroll coordinates on the Frame channel are logical pixels from the view's top-left corner, whatever the frame's device scale; the engine multiplies them by the scale `Resize` gave it. Spike S2 first sent frame pixels, and at 2x the producer drew the pointer at twice its offset (issue #7).
 - The first slice opens tabs with the existing `browser/command` `tabOpen` action. Lane requests from the brain that the slice does not implement answer "not supported yet".

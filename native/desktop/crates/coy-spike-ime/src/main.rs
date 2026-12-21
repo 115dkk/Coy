@@ -2,7 +2,7 @@
 //!
 //! Three fields side by side: the GPUI Kit textarea the composer will use, a Kit single-line input, and a plain field on
 //! GPUI's own input handler. Every input method call and every keystroke goes to one log. The person types the listed words,
-//! ticks what looked right and saves a report (also copied to the clipboard) to send back. The report names the fields by
+//! ticks what looked right and saves a report (also copied to the clipboard, without the platform log) to send back. The report names the fields by
 //! their implementation (kit-textarea, kit-input, raw-field); the screen does not.
 
 mod event_log;
@@ -38,6 +38,9 @@ struct Spike {
     note: Entity<InputState>,
     checks: [bool; 6],
     status: SharedString,
+    /// The marked range each Kit field last showed (textarea, input). The Kit emits no `InputEvent` for marked text, so
+    /// the spike watches the fields and logs a `preedit` line whenever the range changes (issue #7).
+    kit_marked: [Option<std::ops::Range<usize>>; 2],
 }
 
 impl Spike {
@@ -64,6 +67,19 @@ impl Spike {
         })
         .detach();
 
+        cx.observe_in(&textarea, window, |this, state, window, cx| {
+            let marked = state.update(cx, |state, cx| state.marked_text_range(window, cx));
+            let value = state.read(cx).value().to_string();
+            this.record_kit_preedit(0, Source::KitTextarea, &value, marked, cx);
+        })
+        .detach();
+        cx.observe_in(&input, window, |this, state, window, cx| {
+            let marked = state.update(cx, |state, cx| state.marked_text_range(window, cx));
+            let value = state.read(cx).value().to_string();
+            this.record_kit_preedit(1, Source::KitInput, &value, marked, cx);
+        })
+        .detach();
+
         let keys_log = log.clone();
         cx.observe_keystrokes(move |_, event, _, cx| {
             let detail = keystroke_line(&event.keystroke);
@@ -78,7 +94,7 @@ impl Spike {
         log.update(cx, |log, _| log.push(Source::App, "start", format!("keyboard layout {layout}")));
         textarea.update(cx, |state, cx| state.focus(window, cx));
 
-        Self { log, textarea, input, raw, note, checks: [false; 6], status: "".into() }
+        Self { log, textarea, input, raw, note, checks: [false; 6], status: "".into(), kit_marked: [None, None] }
     }
 
     fn record_kit(&mut self, source: Source, event: &InputEvent, value: &str, marked: Option<std::ops::Range<usize>>, cx: &mut Context<Self>) {
@@ -94,7 +110,18 @@ impl Spike {
         });
     }
 
-    fn report_text(&self, cx: &App) -> String {
+    fn record_kit_preedit(&mut self, slot: usize, source: Source, value: &str, marked: Option<std::ops::Range<usize>>, cx: &mut Context<Self>) {
+        if self.kit_marked[slot] == marked {
+            return;
+        }
+        self.kit_marked[slot] = marked.clone();
+        self.log.update(cx, |log, cx| {
+            log.push(source, "preedit", format!("text={} marked={marked:?}", quoted_with_code_points(value)));
+            cx.notify();
+        });
+    }
+
+    fn report_text(&self, platform_log: bool, cx: &App) -> String {
         let textarea = self.textarea.read(cx).value().to_string();
         let input = self.input.read(cx).value().to_string();
         let note = self.note.read(cx).value().to_string();
@@ -105,16 +132,17 @@ impl Spike {
             report::Field { name: "kit-input", text: &input },
             report::Field { name: "raw-field", text: &raw },
         ];
-        report::render(cx.keyboard_layout().name(), &checks, &note, &fields, self.log.read(cx).entries())
+        report::render(cx.keyboard_layout().name(), &checks, &note, &fields, self.log.read(cx).entries(), platform_log)
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
-        let text = self.report_text(cx);
-        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        let text = self.report_text(true, cx);
+        cx.write_to_clipboard(ClipboardItem::new_string(self.report_text(false, cx)));
         let (status, detail) = match report::save(&text) {
-            Ok(path) => (format!("보고서 저장됨: {} (클립보드에도 복사됨)", path.display()), format!("saved {}", path.display())),
+            Ok(path) => (format!("보고서 저장됨: {} (플랫폼 기록을 뺀 내용은 클립보드에도 복사됨)", path.display()), format!("saved {}", path.display())),
             Err(error) => (
-                "보고서를 파일로 저장하지 못했습니다. 저장 위치의 쓰기 권한을 확인한 뒤 다시 저장하십시오. 보고서는 클립보드에 복사됨.".to_owned(),
+                "보고서를 파일로 저장하지 못했습니다. 저장 위치의 쓰기 권한을 확인한 뒤 다시 저장하십시오. 플랫폼 기록을 뺀 보고서는 클립보드에 복사됨."
+                    .to_owned(),
                 format!("save failed: {error}"),
             ),
         };
@@ -311,7 +339,8 @@ fn keystroke_line(keystroke: &Keystroke) -> String {
 fn main() {
     platform_log::install();
     smoke::start("coy-spike-ime", std::time::Duration::from_secs(120));
-    gpui_kit::application().run(|cx: &mut App| {
+    // The icons the Kit components draw (the checkbox tick among them) come from `Assets`; without it they render blank.
+    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(|cx: &mut App| {
         gpui_kit::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
         raw_input::bind_keys(cx);

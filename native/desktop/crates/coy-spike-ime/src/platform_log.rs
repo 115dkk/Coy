@@ -41,6 +41,13 @@ pub fn install() {
     }
 }
 
+#[cfg(test)]
+pub fn push(line: &str) {
+    if let Ok(mut lines) = LINES.lock() {
+        lines.push(line.to_owned());
+    }
+}
+
 pub fn lines() -> Vec<String> {
     LINES.lock().map(|lines| lines.clone()).unwrap_or_default()
 }
