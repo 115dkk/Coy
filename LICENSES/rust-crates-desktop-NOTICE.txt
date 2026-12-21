@@ -197,6 +197,9 @@ cfg_aliases 0.2.2 [MIT]
 chrono 0.4.46 [MIT OR Apache-2.0]
     Copyright (c) 2014, Kang Seonghoon.
     Copyright 2012-2014 The Rust Project Developers. See the COPYRIGHT
+chrono-tz 0.10.4 [MIT OR Apache-2.0]
+    Copyright (c) 2016-2024 Benjamin Sago & the chronotope maintainers
+    Copyright 2016 Djzin
 cipher 0.4.4 [MIT OR Apache-2.0]
     Copyright (c) 2016-2020 RustCrypto Developers
 cipher 0.5.2 [MIT OR Apache-2.0]
@@ -343,6 +346,10 @@ event-listener-strategy 0.5.4 [Apache-2.0 OR MIT]
 exr 1.74.3 [BSD-3-Clause]
     Copyright (c) Contributors to the OpenEXR Project. All rights reserved.
     Copyright (c) Contributors to the exrs Project. All rights reserved.
+fallible-iterator 0.3.0 [MIT/Apache-2.0]
+    Copyright (c) 2015 The rust-openssl-verify Developers
+fallible-streaming-iterator 0.1.9 [MIT/Apache-2.0]
+    Copyright (c) 2016 The fallible-streaming-iterator Developers
 fastrand 2.5.0 [Apache-2.0 OR MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Stjepan Glavina <stjepang@gmail.com>
 fax 0.2.7 [MIT]
@@ -582,6 +589,8 @@ hashbrown 0.16.1 [MIT OR Apache-2.0]
     Copyright (c) 2016 Amanieu d'Antras
 hashbrown 0.17.2 [MIT OR Apache-2.0]
     Copyright (c) 2016 Amanieu d'Antras
+hashlink 0.12.3 [MIT OR Apache-2.0]
+    (no copyright line in its licence or attribution files or in the comments of its source files; no authors listed)
 heapless 0.9.4 [MIT OR Apache-2.0]
     Copyright (c) 2017 Jorge Aparicio
 heck 0.5.0 [MIT OR Apache-2.0]
@@ -622,6 +631,9 @@ hyper-util 0.1.22 [MIT]
 iana-time-zone 0.1.65 [MIT OR Apache-2.0]
     Copyright 2020 Andrew Straw
     Copyright (c) 2020 Andrew D. Straw
+icu_collator_data 2.4.0 [Unicode-3.0]
+    COPYRIGHT AND PERMISSION NOTICE
+    Copyright © 2020-2024 Unicode, Inc.
 icu_collections 2.4.0 [Unicode-3.0]
     COPYRIGHT AND PERMISSION NOTICE
     Copyright © 2020-2024 Unicode, Inc.
@@ -751,6 +763,8 @@ libm 0.2.16 [MIT]
     Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
     Copyright (c) 2005 David Schultz <das@FreeBSD.ORG>
     Copyright 2004 Sun Microsystems, Inc.  All Rights Reserved.
+libsqlite3-sys 0.39.1 [MIT]
+    Copyright (c) 2014 The rusqlite developers
 linebender_resource_handle 0.1.1 [Apache-2.0 OR MIT]
     Copyright 2022 the Raw Resource Handle Authors
     Copyright 2024 the Raw Resource Handle Authors
@@ -945,6 +959,8 @@ percent-encoding 2.3.2 [MIT OR Apache-2.0]
     Copyright 2013-2016 The rust-url developers.
 phf 0.11.3 [MIT]
     Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
+phf 0.12.1 [MIT]
+    Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 phf 0.13.1 [MIT]
     Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 phf_codegen 0.11.3 [MIT]
@@ -956,6 +972,8 @@ phf_generator 0.13.1 [MIT]
 phf_macros 0.13.1 [MIT]
     Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 phf_shared 0.11.3 [MIT]
+    Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
+phf_shared 0.12.1 [MIT]
     Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 phf_shared 0.13.1 [MIT]
     Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
@@ -1192,6 +1210,8 @@ ropey 2.0.0-beta.1 [MIT OR Apache-2.0]
     Copyright (c) 2023 Nathan Vegdahl
 roxmltree 0.21.3 [MIT OR Apache-2.0]
     Copyright (c) 2018 Yevhenii Reizner
+rusqlite 0.41.1 [MIT]
+    Copyright (c) 2014 The rusqlite developers
 rust-embed 8.14.0 [MIT]
     Copyright (c) 2018 pyros2097
 rust-embed-impl 8.14.0 [MIT]
@@ -1285,6 +1305,10 @@ sha1_smol 1.0.1 [BSD-3-Clause]
     Copyright (c) 2018, the respective contributors, as shown by the AUTHORS file.
     Copyright (c) 2006-2009 Graydon Hoare
     Copyright (c) 2009-2013 Mozilla Foundation
+sha2 0.10.9 [MIT OR Apache-2.0]
+    Copyright (c) 2006-2009 Graydon Hoare
+    Copyright (c) 2009-2013 Mozilla Foundation
+    Copyright (c) 2016 Artyom Pavlov
 sha2 0.11.3 [MIT OR Apache-2.0]
     Copyright (c) 2016-2026 The RustCrypto Project Developers
     Copyright (c) 2016 Artyom Pavlov
@@ -1512,6 +1536,13 @@ unicode-ident 1.0.27 [(MIT OR Apache-2.0) AND Unicode-3.0]
     Copyright © 1991-2023 Unicode, Inc.
 unicode-linebreak 0.1.5 [Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Axel Forsman <axelsfor@gmail.com>
+unicode-normalization 0.1.26 [(MIT OR Apache-2.0) AND Unicode-3.0]
+    Copyright (c) 2015 The Rust Project Developers
+    COPYRIGHT AND PERMISSION NOTICE
+    Copyright © 1991-2023 Unicode, Inc.
+    Copyright 2012-2015 The Rust Project Developers. See the COPYRIGHT
+    Copyright 2019 The Rust Project Developers. See the COPYRIGHT
+    Copyright 2012-2018 The Rust Project Developers. See the COPYRIGHT
 unicode-properties 0.1.3 [MIT/Apache-2.0]
     Copyright (c) 2015 The Rust Project Developers
     Copyright 2012-2015 The Rust Project Developers. See the COPYRIGHT
@@ -1561,6 +1592,8 @@ uuid 1.29.3 [Apache-2.0 OR MIT]
     Copyright 2013-2014 The Rust Project Developers.
     Copyright 2018 The Uuid Project Developers.
     Copyright (c) 2018-2024 The rust-random Project Developers
+vcpkg 0.2.15 [MIT/Apache-2.0]
+    Copyright (c) 2017 Jim McGrath
 version_check 0.9.5 [MIT/Apache-2.0]
     Copyright (c) 2017-2018 Sergio Benitez
 vswhom 0.1.0 [MIT]
@@ -1807,6 +1840,27 @@ zocket 0.2.1 [MIT]
 zruntime 0.2.5 [MIT]
     Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
     Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
+zstd 0.13.6 [BSD-3-Clause]
+    Copyright (c) 2026, Alexandre Bury
+zstd-safe 7.4.2 [BSD-3-Clause]
+    Copyright (c) 2026, Alexandre Bury
+zstd-sys 2.2.0+zstd.1.6.0 [BSD-3-Clause AND BSD-2-Clause]
+    Copyright (c) 2026, Alexandre Bury
+    Copyright (C) 2013-2016, Yann Collet.
+    Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+    Copyright (c) Meta Platforms, Inc. and affiliates.
+    Copyright (c) 2016 Tino Reichardt
+    Copyright (c) Yann Collet - Meta Platforms, Inc
+    Copyright (c) 2003-2008 Yuta Mori All Rights Reserved.
+    Copyright (c) Yann Collet, Meta Platforms, Inc. and affiliates.
+    Copyright (C) 2014-2015, Yann Collet.
+    Copyright (C) 2013-2015, Yann Collet.
+    Copyright (C) 2013-2015, Yann Collet
+    Copyright (C) 2015-2016, Yann Collet.
+    Copyright (C) 2015, Yann Collet.
+    Copyright (C) 2014-2016, Yann Collet.
+    Copyright (C) 2013-2016, Yann Collet
+    Copyright (C) 2016, Yann Collet.
 zune-core 0.5.5 [MIT OR Apache-2.0 OR Zlib]
     Copyright (c) zune-image developers
     Copyright (c) 2023.
@@ -2221,7 +2275,252 @@ limitations under the License.
 ~~~~
 
 ====================================================================================================
-Text 7: LICENSE-WHATWG of encoding_rs 0.8.44
+Text 7: LICENSE of chrono-tz 0.10.4
+Shared (apart from copyright lines) by: chrono-tz 0.10.4
+====================================================================================================
+
+Chrono-TZ is dual-licensed under the MIT License and Apache 2.0 Licence.
+The licenses do not apply to files in the tzdb folder which are in the
+public domain. parse-zoneinfo was forked from zoneinfo-parse, which
+was originally created by Benjamin Sago under the MIT license.
+
+Copyright (c) 2016-2024 Benjamin Sago & the chronotope maintainers
+
+The MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Apache License
+                        Version 2.0, January 2004
+                     http://www.apache.org/licenses/
+
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+1. Definitions.
+
+   "License" shall mean the terms and conditions for use, reproduction,
+   and distribution as defined by Sections 1 through 9 of this document.
+
+   "Licensor" shall mean the copyright owner or entity authorized by
+   the copyright owner that is granting the License.
+
+   "Legal Entity" shall mean the union of the acting entity and all
+   other entities that control, are controlled by, or are under common
+   control with that entity. For the purposes of this definition,
+   "control" means (i) the power, direct or indirect, to cause the
+   direction or management of such entity, whether by contract or
+   otherwise, or (ii) ownership of fifty percent (50%) or more of the
+   outstanding shares, or (iii) beneficial ownership of such entity.
+
+   "You" (or "Your") shall mean an individual or Legal Entity
+   exercising permissions granted by this License.
+
+   "Source" form shall mean the preferred form for making modifications,
+   including but not limited to software source code, documentation
+   source, and configuration files.
+
+   "Object" form shall mean any form resulting from mechanical
+   transformation or translation of a Source form, including but
+   not limited to compiled object code, generated documentation,
+   and conversions to other media types.
+
+   "Work" shall mean the work of authorship, whether in Source or
+   Object form, made available under the License, as indicated by a
+   copyright notice that is included in or attached to the work
+   (an example is provided in the Appendix below).
+
+   "Derivative Works" shall mean any work, whether in Source or Object
+   form, that is based on (or derived from) the Work and for which the
+   editorial revisions, annotations, elaborations, or other modifications
+   represent, as a whole, an original work of authorship. For the purposes
+   of this License, Derivative Works shall not include works that remain
+   separable from, or merely link (or bind by name) to the interfaces of,
+   the Work and Derivative Works thereof.
+
+   "Contribution" shall mean any work of authorship, including
+   the original version of the Work and any modifications or additions
+   to that Work or Derivative Works thereof, that is intentionally
+   submitted to Licensor for inclusion in the Work by the copyright owner
+   or by an individual or Legal Entity authorized to submit on behalf of
+   the copyright owner. For the purposes of this definition, "submitted"
+   means any form of electronic, verbal, or written communication sent
+   to the Licensor or its representatives, including but not limited to
+   communication on electronic mailing lists, source code control systems,
+   and issue tracking systems that are managed by, or on behalf of, the
+   Licensor for the purpose of discussing and improving the Work, but
+   excluding communication that is conspicuously marked or otherwise
+   designated in writing by the copyright owner as "Not a Contribution."
+
+   "Contributor" shall mean Licensor and any individual or Legal Entity
+   on behalf of whom a Contribution has been received by Licensor and
+   subsequently incorporated within the Work.
+
+2. Grant of Copyright License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   copyright license to reproduce, prepare Derivative Works of,
+   publicly display, publicly perform, sublicense, and distribute the
+   Work and such Derivative Works in Source or Object form.
+
+3. Grant of Patent License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   (except as stated in this section) patent license to make, have made,
+   use, offer to sell, sell, import, and otherwise transfer the Work,
+   where such license applies only to those patent claims licensable
+   by such Contributor that are necessarily infringed by their
+   Contribution(s) alone or by combination of their Contribution(s)
+   with the Work to which such Contribution(s) was submitted. If You
+   institute patent litigation against any entity (including a
+   cross-claim or counterclaim in a lawsuit) alleging that the Work
+   or a Contribution incorporated within the Work constitutes direct
+   or contributory patent infringement, then any patent licenses
+   granted to You under this License for that Work shall terminate
+   as of the date such litigation is filed.
+
+4. Redistribution. You may reproduce and distribute copies of the
+   Work or Derivative Works thereof in any medium, with or without
+   modifications, and in Source or Object form, provided that You
+   meet the following conditions:
+
+   (a) You must give any other recipients of the Work or
+       Derivative Works a copy of this License; and
+
+   (b) You must cause any modified files to carry prominent notices
+       stating that You changed the files; and
+
+   (c) You must retain, in the Source form of any Derivative Works
+       that You distribute, all copyright, patent, trademark, and
+       attribution notices from the Source form of the Work,
+       excluding those notices that do not pertain to any part of
+       the Derivative Works; and
+
+   (d) If the Work includes a "NOTICE" text file as part of its
+       distribution, then any Derivative Works that You distribute must
+       include a readable copy of the attribution notices contained
+       within such NOTICE file, excluding those notices that do not
+       pertain to any part of the Derivative Works, in at least one
+       of the following places: within a NOTICE text file distributed
+       as part of the Derivative Works; within the Source form or
+       documentation, if provided along with the Derivative Works; or,
+       within a display generated by the Derivative Works, if and
+       wherever such third-party notices normally appear. The contents
+       of the NOTICE file are for informational purposes only and
+       do not modify the License. You may add Your own attribution
+       notices within Derivative Works that You distribute, alongside
+       or as an addendum to the NOTICE text from the Work, provided
+       that such additional attribution notices cannot be construed
+       as modifying the License.
+
+   You may add Your own copyright statement to Your modifications and
+   may provide additional or different license terms and conditions
+   for use, reproduction, or distribution of Your modifications, or
+   for any such Derivative Works as a whole, provided Your use,
+   reproduction, and distribution of the Work otherwise complies with
+   the conditions stated in this License.
+
+5. Submission of Contributions. Unless You explicitly state otherwise,
+   any Contribution intentionally submitted for inclusion in the Work
+   by You to the Licensor shall be under the terms and conditions of
+   this License, without any additional terms or conditions.
+   Notwithstanding the above, nothing herein shall supersede or modify
+   the terms of any separate license agreement you may have executed
+   with Licensor regarding such Contributions.
+
+6. Trademarks. This License does not grant permission to use the trade
+   names, trademarks, service marks, or product names of the Licensor,
+   except as required for reasonable and customary use in describing the
+   origin of the Work and reproducing the content of the NOTICE file.
+
+7. Disclaimer of Warranty. Unless required by applicable law or
+   agreed to in writing, Licensor provides the Work (and each
+   Contributor provides its Contributions) on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+   implied, including, without limitation, any warranties or conditions
+   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+   PARTICULAR PURPOSE. You are solely responsible for determining the
+   appropriateness of using or redistributing the Work and assume any
+   risks associated with Your exercise of permissions under this License.
+
+8. Limitation of Liability. In no event and under no legal theory,
+   whether in tort (including negligence), contract, or otherwise,
+   unless required by applicable law (such as deliberate and grossly
+   negligent acts) or agreed to in writing, shall any Contributor be
+   liable to You for damages, including any direct, indirect, special,
+   incidental, or consequential damages of any character arising as a
+   result of this License or out of the use or inability to use the
+   Work (including but not limited to damages for loss of goodwill,
+   work stoppage, computer failure or malfunction, or any and all
+   other commercial damages or losses), even if such Contributor
+   has been advised of the possibility of such damages.
+
+9. Accepting Warranty or Additional Liability. While redistributing
+   the Work or Derivative Works thereof, You may choose to offer,
+   and charge a fee for, acceptance of support, warranty, indemnity,
+   or other liability obligations and/or rights consistent with this
+   License. However, in accepting such obligations, You may act only
+   on Your own behalf and on Your sole responsibility, not on behalf
+   of any other Contributor, and only if You agree to indemnify,
+   defend, and hold each Contributor harmless for any liability
+   incurred by, or claims asserted against, such Contributor by reason
+   of your accepting any such warranty or additional liability.
+
+END OF TERMS AND CONDITIONS
+
+APPENDIX: How to apply the Apache License to your work.
+
+   To apply the Apache License to your work, attach the following
+   boilerplate notice, with the fields enclosed by brackets "[]"
+   replaced with your own identifying information. (Don't include
+   the brackets!)  The text should be enclosed in the appropriate
+   comment syntax for the file format. We also recommend that a
+   file or class name and description of purpose be included on the
+   same "printed page" as the copyright notice for easier
+   identification within third-party archives.
+
+Copyright 2016 Djzin
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+====================================================================================================
+Text 8: tz/LICENSE of chrono-tz 0.10.4
+Shared (apart from copyright lines) by: chrono-tz 0.10.4
+====================================================================================================
+
+Unless specified below, all files in the tz code and data (including
+this LICENSE file) are in the public domain.
+
+If the files date.c, newstrftime.3, and strftime.c are present, they
+contain material derived from BSD and use the BSD 3-clause license.
+
+====================================================================================================
+Text 9: LICENSE-WHATWG of encoding_rs 0.8.44
 Shared (apart from copyright lines) by: encoding_rs 0.8.44, lebe 0.5.3, subtle 2.6.1
 ====================================================================================================
 
@@ -2253,7 +2552,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 8: LICENSE of enum-iterator 2.3.0
+Text 10: LICENSE of enum-iterator 2.3.0
 Shared (apart from copyright lines) by: enum-iterator 2.3.0, enum-iterator-derive 1.5.0
 ====================================================================================================
 
@@ -2273,7 +2572,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 
 ====================================================================================================
-Text 9: LICENSE.md of exr 1.74.3
+Text 11: LICENSE.md of exr 1.74.3
 Shared (apart from copyright lines) by: exr 1.74.3
 ====================================================================================================
 
@@ -2312,7 +2611,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 10: LICENSE of fax 0.2.7
+Text 12: LICENSE of fax 0.2.7
 Shared (apart from copyright lines) by: fax 0.2.7
 ====================================================================================================
 
@@ -2325,7 +2624,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 11: LICENSE of foldhash 0.2.0
+Text 13: LICENSE of foldhash 0.2.0
 Shared (apart from copyright lines) by: foldhash 0.2.0, freetype-sys 0.20.1, slotmap 1.1.1, zlib-rs 0.6.10
 ====================================================================================================
 
@@ -2350,7 +2649,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 
 ====================================================================================================
-Text 12: freetype2/LICENSE.TXT of freetype-sys 0.20.1
+Text 14: freetype2/LICENSE.TXT of freetype-sys 0.20.1
 Shared (apart from copyright lines) by: freetype-sys 0.20.1
 ====================================================================================================
 
@@ -2402,7 +2701,7 @@ builds) is in the public domain.
 --- end of LICENSE.TXT ---
 
 ====================================================================================================
-Text 13: freetype2/include/dlg/dlg.h:1 of freetype-sys 0.20.1
+Text 15: freetype2/include/dlg/dlg.h:1 of freetype-sys 0.20.1
 Shared (apart from copyright lines) by: freetype-sys 0.20.1
 ====================================================================================================
 
@@ -2411,7 +2710,7 @@ Distributed under the Boost Software License, Version 1.0.
 See accompanying file LICENSE or copy at http://www.boost.org/LICENSE_1_0.txt
 
 ====================================================================================================
-Text 14: freetype2/include/freetype/internal/fthash.h:9 of freetype-sys 0.20.1
+Text 16: freetype2/include/freetype/internal/fthash.h:9 of freetype-sys 0.20.1
 Shared (apart from copyright lines) by: freetype-sys 0.20.1
 ====================================================================================================
 
@@ -2438,7 +2737,7 @@ OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
 THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 15: freetype2/src/base/md5.c:1 of freetype-sys 0.20.1
+Text 17: freetype2/src/base/md5.c:1 of freetype-sys 0.20.1
 Shared (apart from copyright lines) by: freetype-sys 0.20.1
 ====================================================================================================
 
@@ -2478,7 +2777,7 @@ optimizations are not included to reduce source code size and avoid
 compile-time configuration.
 
 ====================================================================================================
-Text 16: freetype2/src/base/md5.h:1 of freetype-sys 0.20.1
+Text 18: freetype2/src/base/md5.h:1 of freetype-sys 0.20.1
 Shared (apart from copyright lines) by: freetype-sys 0.20.1
 ====================================================================================================
 
@@ -2506,7 +2805,7 @@ There's ABSOLUTELY NO WARRANTY, express or implied.
 See md5.c for more information.
 
 ====================================================================================================
-Text 17: src/mpsc/queue.rs:1 of futures-channel 0.3.34
+Text 19: src/mpsc/queue.rs:1 of futures-channel 0.3.34
 Shared (apart from copyright lines) by: futures-channel 0.3.34
 ====================================================================================================
 
@@ -2537,7 +2836,7 @@ those of the authors and should not be interpreted as representing official
 policies, either expressed or implied, of Dmitry Vyukov.
 
 ====================================================================================================
-Text 18: LICENSE-LUCIDE of gpui-kit-assets 1.0.0
+Text 20: LICENSE-LUCIDE of gpui-kit-assets 1.0.0
 Shared (apart from copyright lines) by: gpui-kit-assets 1.0.0
 ====================================================================================================
 
@@ -2586,7 +2885,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Text 19: assets/icons/copyright.svg of gpui-kit-assets 1.0.0
+Text 21: assets/icons/copyright.svg of gpui-kit-assets 1.0.0
 Shared (apart from copyright lines) by: gpui-kit-assets 1.0.0
 ====================================================================================================
 
@@ -2606,7 +2905,7 @@ Shared (apart from copyright lines) by: gpui-kit-assets 1.0.0
 </svg>
 
 ====================================================================================================
-Text 20: LICENSE of granit-parser 1.3.0
+Text 22: LICENSE of granit-parser 1.3.0
 Shared (apart from copyright lines) by: granit-parser 1.3.0
 ====================================================================================================
 
@@ -2627,8 +2926,40 @@ Modifications after commit `825edf857426d034954523fed19599635cbb5043` are Copyri
 Redistributions of this Work must include all inherited and new license notices, including the notices for Chen Yuheng, Ethiraric, and Bourumir Wyngs.
 
 ====================================================================================================
-Text 21: LICENSE of icu_collections 2.4.0
-Shared (apart from copyright lines) by: icu_collections 2.4.0, icu_locale_core 2.4.0, icu_locale_fallback 2.4.0, icu_locale_fallback_data 2.4.0, icu_normalizer 2.4.0, icu_normalizer_data 2.4.0, icu_properties 2.4.0, icu_properties_data 2.4.0, icu_provider 2.4.0, icu_segmenter 2.4.0, icu_segmenter_data 2.4.0, litemap 0.8.3, potential_utf 0.1.6, tinystr 0.8.5, writeable 0.6.4, yoke 0.8.4, yoke-derive 0.8.4, zerofrom 0.1.8, zerofrom-derive 0.1.8, zerotrie 0.2.5, zerovec 0.11.9, zerovec-derive 0.11.7
+Text 23: LICENSE-MIT of hashlink 0.12.3
+Shared (apart from copyright lines) by: hashlink 0.12.3
+====================================================================================================
+
+This work is derived in part from the `linked-hash-map` crate, Copyright (c)
+2015 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+====================================================================================================
+Text 24: LICENSE of icu_collator_data 2.4.0
+Shared (apart from copyright lines) by: icu_collator_data 2.4.0, icu_collections 2.4.0, icu_locale_core 2.4.0, icu_locale_fallback 2.4.0, icu_locale_fallback_data 2.4.0, icu_normalizer 2.4.0, icu_normalizer_data 2.4.0, icu_properties 2.4.0, icu_properties_data 2.4.0, icu_provider 2.4.0, icu_segmenter 2.4.0, icu_segmenter_data 2.4.0, litemap 0.8.3, potential_utf 0.1.6, tinystr 0.8.5, writeable 0.6.4, yoke 0.8.4, yoke-derive 0.8.4, zerofrom 0.1.8, zerofrom-derive 0.1.8, zerotrie 0.2.5, zerovec 0.11.9, zerovec-derive 0.11.7
 ====================================================================================================
 
 UNICODE LICENSE V3
@@ -2679,7 +3010,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 ====================================================================================================
-Text 22: LICENSE of inotify 0.11.5
+Text 25: LICENSE of inotify 0.11.5
 Shared (apart from copyright lines) by: inotify 0.11.5, inotify-sys 0.1.8, libloading 0.8.9, ring 0.17.14
 ====================================================================================================
 
@@ -2698,7 +3029,7 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 
 ====================================================================================================
-Text 23: LICENSE.txt of libm 0.2.16
+Text 26: LICENSE.txt of libm 0.2.16
 Shared (apart from copyright lines) by: libm 0.2.16
 ====================================================================================================
 
@@ -2962,7 +3293,7 @@ have been licensed under extremely permissive terms.
 Copyright notices are retained in src/* files where relevant.
 
 ====================================================================================================
-Text 24: src/math/acos.rs:2 of libm 0.2.16
+Text 27: src/math/acos.rs:2 of libm 0.2.16
 Shared (apart from copyright lines) by: libm 0.2.16, minimal-lexical 0.2.1
 ====================================================================================================
 
@@ -2976,7 +3307,7 @@ is preserved.
 ====================================================
 
 ====================================================================================================
-Text 25: src/math/exp2.rs:1 of libm 0.2.16
+Text 28: src/math/exp2.rs:1 of libm 0.2.16
 Shared (apart from copyright lines) by: libm 0.2.16
 ====================================================================================================
 
@@ -3007,7 +3338,7 @@ Shared (apart from copyright lines) by: libm 0.2.16
  SUCH DAMAGE.
 
 ====================================================================================================
-Text 26: LICENSE-Apache-2.0_WITH_LLVM-exception of linux-raw-sys 0.12.1
+Text 29: LICENSE-Apache-2.0_WITH_LLVM-exception of linux-raw-sys 0.12.1
 Shared (apart from copyright lines) by: linux-raw-sys 0.12.1, rustix 1.1.6
 ====================================================================================================
 
@@ -3231,7 +3562,7 @@ the License, but only in their entirety and only with respect to the Combined
 Software.
 
 ====================================================================================================
-Text 27: license of markdown 1.0.0
+Text 30: license of markdown 1.0.0
 Shared (apart from copyright lines) by: markdown 1.0.0
 ====================================================================================================
 
@@ -3259,7 +3590,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 28: html5lib-tests/LICENSE of markup5ever_rcdom 0.3.0
+Text 31: html5lib-tests/LICENSE of markup5ever_rcdom 0.3.0
 Shared (apart from copyright lines) by: markup5ever_rcdom 0.3.0
 ====================================================================================================
 
@@ -3286,7 +3617,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 29: html5lib-tests/lint_lib/_vendor/funcparserlib/LICENSE of markup5ever_rcdom 0.3.0
+Text 32: html5lib-tests/lint_lib/_vendor/funcparserlib/LICENSE of markup5ever_rcdom 0.3.0
 Shared (apart from copyright lines) by: markup5ever_rcdom 0.3.0
 ====================================================================================================
 
@@ -3310,7 +3641,7 @@ OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
 OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 30: LICENSE.md of minimal-lexical 0.2.1
+Text 33: LICENSE.md of minimal-lexical 0.2.1
 Shared (apart from copyright lines) by: minimal-lexical 0.2.1
 ====================================================================================================
 
@@ -3353,7 +3684,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 31: src/chad.rs:1 of moxcms 0.8.2
+Text 34: src/chad.rs:1 of moxcms 0.8.2
 Shared (apart from copyright lines) by: moxcms 0.8.2, pxfm 0.2.2
 ====================================================================================================
 
@@ -3385,7 +3716,7 @@ Shared (apart from copyright lines) by: moxcms 0.8.2, pxfm 0.2.2
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 32: LICENSE-THIRD-PARTY of normpath 1.5.2
+Text 35: LICENSE-THIRD-PARTY of normpath 1.5.2
 Shared (apart from copyright lines) by: normpath 1.5.2
 ====================================================================================================
 
@@ -3835,7 +4166,7 @@ https://github.com/nvzqz/fruity/blob/320efcf715c2c5fbd2f3084f671f2be2e03a6f2b/LI
    limitations under the License.
 
 ====================================================================================================
-Text 33: LICENSE-CC0 of notify 9.0.1
+Text 36: LICENSE-CC0 of notify 9.0.1
 Shared (apart from copyright lines) by: notify 9.0.1
 ====================================================================================================
 
@@ -3882,7 +4213,7 @@ For these and/or other purposes and motivations, and without any expectation of 
      d. Affirmer understands and acknowledges that Creative Commons is not a party to this document and has no duty or obligation with respect to this CC0 or use of the Work.
 
 ====================================================================================================
-Text 34: LICENSE.md of open 5.4.5
+Text 37: LICENSE.md of open 5.4.5
 Shared (apart from copyright lines) by: open 5.4.5
 ====================================================================================================
 
@@ -3913,7 +4244,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 35: LICENSE.txt of option-ext 0.2.0
+Text 38: LICENSE.txt of option-ext 0.2.0
 Shared (apart from copyright lines) by: option-ext 0.2.0
 ====================================================================================================
 
@@ -4292,7 +4623,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 
 ====================================================================================================
-Text 36: ext/qoi/qoi.h:1 of qoi 0.4.1
+Text 39: ext/qoi/qoi.h:1 of qoi 0.4.1
 Shared (apart from copyright lines) by: qoi 0.4.1
 ====================================================================================================
 
@@ -4522,7 +4853,7 @@ The alpha value remains unchanged from the previous pixel.
 8-bit alpha channel value
 
 ====================================================================================================
-Text 37: LICENSE of rcgen 0.14.12
+Text 40: LICENSE of rcgen 0.14.12
 Shared (apart from copyright lines) by: rcgen 0.14.12
 ====================================================================================================
 
@@ -4742,7 +5073,7 @@ Apache License, version 2.0
    END OF TERMS AND CONDITIONS
 
 ====================================================================================================
-Text 38: src/unicode_tables/LICENSE-UNICODE of regex-syntax 0.8.12
+Text 41: src/unicode_tables/LICENSE-UNICODE of regex-syntax 0.8.12
 Shared (apart from copyright lines) by: regex-syntax 0.8.12
 ====================================================================================================
 
@@ -4805,7 +5136,7 @@ use or other dealings in these Data Files or Software without prior
 written authorization of the copyright holder.
 
 ====================================================================================================
-Text 39: LICENSE of ring 0.17.14
+Text 42: LICENSE of ring 0.17.14
 Shared (apart from copyright lines) by: ring 0.17.14
 ====================================================================================================
 
@@ -4820,7 +5151,7 @@ See src/polyfill/once_cell/LICENSE-APACHE and src/polyfill/once_cell/LICENSE-MIT
 for the license to code that was sourced from the once_cell project.
 
 ====================================================================================================
-Text 40: LICENSE-BoringSSL of ring 0.17.14
+Text 43: LICENSE-BoringSSL of ring 0.17.14
 Shared (apart from copyright lines) by: ring 0.17.14
 ====================================================================================================
 
@@ -5097,7 +5428,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 41: src/polyfill/once_cell/LICENSE-MIT of ring 0.17.14
+Text 44: src/polyfill/once_cell/LICENSE-MIT of ring 0.17.14
 Shared (apart from copyright lines) by: ring 0.17.14
 ====================================================================================================
 
@@ -5126,7 +5457,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 42: third_party/fiat/LICENSE of ring 0.17.14
+Text 45: third_party/fiat/LICENSE of ring 0.17.14
 Shared (apart from copyright lines) by: ring 0.17.14
 ====================================================================================================
 
@@ -5147,7 +5478,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ====================================================================================================
-Text 43: LICENSE of rustls-webpki 0.103.17
+Text 46: LICENSE of rustls-webpki 0.103.17
 Shared (apart from copyright lines) by: rustls-webpki 0.103.17
 ====================================================================================================
 
@@ -5172,7 +5503,7 @@ The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 
 ====================================================================================================
-Text 44: src/alg_tests.rs:1 of rustls-webpki 0.103.17
+Text 47: src/alg_tests.rs:1 of rustls-webpki 0.103.17
 Shared (apart from copyright lines) by: rustls-webpki 0.103.17, untrusted 0.9.0
 ====================================================================================================
 
@@ -5191,7 +5522,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ====================================================================================================
-Text 45: src/common.rs:1 of ryu 1.0.23
+Text 48: src/common.rs:1 of ryu 1.0.23
 Shared (apart from copyright lines) by: ryu 1.0.23
 ====================================================================================================
 
@@ -5216,7 +5547,7 @@ is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
 KIND, either express or implied.
 
 ====================================================================================================
-Text 46: LICENSE.md of schannel 0.1.31
+Text 49: LICENSE.md of schannel 0.1.31
 Shared (apart from copyright lines) by: schannel 0.1.31
 ====================================================================================================
 
@@ -5230,7 +5561,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 47: LICENSE of sha1_smol 1.0.1
+Text 50: LICENSE of sha1_smol 1.0.1
 Shared (apart from copyright lines) by: sha1_smol 1.0.1
 ====================================================================================================
 
@@ -5296,7 +5627,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 48: LICENSE of tiny-keccak 2.0.2
+Text 51: LICENSE of tiny-keccak 2.0.2
 Shared (apart from copyright lines) by: tiny-keccak 2.0.2
 ====================================================================================================
 
@@ -5423,7 +5754,7 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 
 ====================================================================================================
-Text 49: LICENSE of tiny-skia 0.12.0
+Text 52: LICENSE of tiny-skia 0.12.0
 Shared (apart from copyright lines) by: tiny-skia 0.12.0, tiny-skia-path 0.12.0
 ====================================================================================================
 
@@ -5459,15 +5790,15 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 50: LICENSE of typenum 1.20.1
+Text 53: LICENSE of typenum 1.20.1
 Shared (apart from copyright lines) by: typenum 1.20.1
 ====================================================================================================
 
 MIT OR Apache-2.0
 
 ====================================================================================================
-Text 51: LICENSE-UNICODE of unicode-ident 1.0.27
-Shared (apart from copyright lines) by: unicode-ident 1.0.27
+Text 54: LICENSE-UNICODE of unicode-ident 1.0.27
+Shared (apart from copyright lines) by: unicode-ident 1.0.27, unicode-normalization 0.1.26
 ====================================================================================================
 
 UNICODE LICENSE V3
@@ -5511,7 +5842,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 ====================================================================================================
-Text 52: LICENSE.txt of untrusted 0.9.0
+Text 55: LICENSE.txt of untrusted 0.9.0
 Shared (apart from copyright lines) by: untrusted 0.9.0
 ====================================================================================================
 
@@ -5530,7 +5861,7 @@ Shared (apart from copyright lines) by: untrusted 0.9.0
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ====================================================================================================
-Text 53: protocols/COPYING of wayland-protocols 0.32.13
+Text 56: protocols/COPYING of wayland-protocols 0.32.13
 Shared (apart from copyright lines) by: wayland-protocols 0.32.13
 ====================================================================================================
 
@@ -5569,7 +5900,7 @@ The above is the version of the MIT "Expat" License used by X.org:
     http://cgit.freedesktop.org/xorg/xserver/tree/COPYING
 
 ====================================================================================================
-Text 54: plasma-wayland-protocols/COPYING.LIB of wayland-protocols-plasma 0.3.12
+Text 57: plasma-wayland-protocols/COPYING.LIB of wayland-protocols-plasma 0.3.12
 Shared (apart from copyright lines) by: wayland-protocols-plasma 0.3.12
 ====================================================================================================
 
@@ -6082,7 +6413,7 @@ if necessary.  Here is a sample; alter the names:
 That's all there is to it!
 
 ====================================================================================================
-Text 55: LICENSE of webpki-roots 1.0.12
+Text 58: LICENSE of webpki-roots 1.0.12
 Shared (apart from copyright lines) by: webpki-roots 1.0.12
 ====================================================================================================
 
@@ -6149,7 +6480,7 @@ of Data, including for example machine learning models and models'
 insights.
 
 ====================================================================================================
-Text 56: license-mit of windows 0.62.2
+Text 59: license-mit of windows 0.62.2
 Shared (apart from copyright lines) by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.101.0, windows-registry 0.6.1, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.60.2, windows-sys 0.61.2, windows-targets 0.53.5, windows-threading 0.2.1, windows_x86_64_msvc 0.53.1
 ====================================================================================================
 
@@ -6176,7 +6507,7 @@ Shared (apart from copyright lines) by: windows 0.62.2, windows-collections 0.3.
     SOFTWARE
 
 ====================================================================================================
-Text 57: LICENSE of xxhash-rust 0.8.21
+Text 60: LICENSE of xxhash-rust 0.8.21
 Shared (apart from copyright lines) by: xxhash-rust 0.8.21
 ====================================================================================================
 
@@ -6205,7 +6536,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 58: LICENSE of zruntime 0.2.5
+Text 61: LICENSE of zruntime 0.2.5
 Shared (apart from copyright lines) by: zruntime 0.2.5
 ====================================================================================================
 
@@ -6240,3 +6571,220 @@ benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
 (https://github.com/smol-rs/async-broadcast), under the license above and this notice:
 
 Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
+
+====================================================================================================
+Text 62: LICENSE of zstd 0.13.6
+Shared (apart from copyright lines) by: zstd 0.13.6, zstd-safe 7.4.2, zstd-sys 2.2.0+zstd.1.6.0
+====================================================================================================
+
+BSD 3-Clause License
+
+Copyright (c) 2026, Alexandre Bury
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+====================================================================================================
+Text 63: LICENSE.BSD-2-Clause of zstd-sys 2.2.0+zstd.1.6.0
+Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
+====================================================================================================
+
+The decoders for legacy formats, in zstd/lib/legacy/, include code under the
+2-clause BSD license:
+
+BSD 2-Clause License
+
+Copyright (C) 2013-2016, Yann Collet.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+====================================================================================================
+Text 64: LICENSE.BSD-3-Clause of zstd-sys 2.2.0+zstd.1.6.0
+Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
+====================================================================================================
+
+The auto-generated bindings are under the 3-clause BSD license:
+
+BSD License
+
+For Zstandard software
+
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+====================================================================================================
+Text 65: zstd/LICENSE of zstd-sys 2.2.0+zstd.1.6.0
+Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
+====================================================================================================
+
+BSD License
+
+For Zstandard software
+
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+====================================================================================================
+Text 66: src/bindings_zdict.rs:1 of zstd-sys 2.2.0+zstd.1.6.0
+Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
+====================================================================================================
+
+This file is auto-generated from the public API of the zstd library.
+It is released under the same BSD license.
+
+BSD License
+
+For Zstandard software
+
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+====================================================================================================
+Text 67: zstd/lib/legacy/zstd_v01.c:1151 of zstd-sys 2.2.0+zstd.1.6.0
+Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
+====================================================================================================
+
+zstd - standard compression library
+Copyright (C) 2014-2015, Yann Collet.
+
+BSD 2-Clause License (https://opensource.org/licenses/bsd-license.php)
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+* Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+You can contact the author at :
+- zstd source repository : https://github.com/Cyan4973/zstd
+- ztsd public forum : https://groups.google.com/forum/#!forum/lz4c

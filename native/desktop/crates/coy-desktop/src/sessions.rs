@@ -1,0 +1,154 @@
+//! The Sessions panel's list, without a window: every session `thread/list` names, kept current from the app feed's
+//! thread events, newest first, with the waiting marks its summary, its open lane and the pending approvals give it.
+
+use coy_presentation::{Approval, ApprovalKind, Lane};
+use indexmap::IndexMap;
+use mixdog_app_server_client::RpcNotification;
+use mixdog_protocol::{ThreadActiveFlag, ThreadStatus, ThreadSummary};
+use serde::Deserialize;
+
+#[derive(Default)]
+pub struct SessionIndex {
+    threads: IndexMap<String, ThreadSummary>,
+}
+
+impl SessionIndex {
+    /// The list as `thread/list` answered it.
+    pub fn replace(&mut self, threads: Vec<ThreadSummary>) {
+        self.threads = threads.into_iter().map(|thread| (thread.id.0.clone(), thread)).collect();
+    }
+
+    pub fn upsert(&mut self, summary: ThreadSummary) {
+        self.threads.insert(summary.id.0.clone(), summary);
+    }
+
+    pub fn get(&self, id: &str) -> Option<&ThreadSummary> {
+        self.threads.get(id)
+    }
+
+    /// Follows one app-feed notification; true when the list changed.
+    pub fn apply(&mut self, notification: &RpcNotification) -> bool {
+        let Some(params) = &notification.params else { return false };
+        match notification.method.as_str() {
+            "thread/started" | "thread/summary/updated" => match ThreadSummary::deserialize(&params["thread"]) {
+                Ok(summary) => {
+                    let changed = self.threads.get(summary.id.as_str()) != Some(&summary);
+                    self.upsert(summary);
+                    changed
+                }
+                Err(_) => false,
+            },
+            "thread/deleted" | "thread/archived" | "thread/unlisted" => params["threadId"].as_str().is_some_and(|id| self.threads.shift_remove(id).is_some()),
+            _ => false,
+        }
+    }
+
+    /// What the panel lists: top-level sessions that are not archived, the most recent activity first.
+    pub fn listed(&self) -> Vec<&ThreadSummary> {
+        let mut listed: Vec<&ThreadSummary> = self
+            .threads
+            .values()
+            .filter(|thread| thread.archived != Some(true) && thread.agent_session != Some(true) && thread.parent_thread_id.is_none())
+            .collect();
+        listed.sort_by_key(|thread| std::cmp::Reverse(thread.activity_at.unwrap_or(thread.updated_at).max(thread.updated_at)));
+        listed
+    }
+}
+
+/// A session's status marks (session-status.css): needs you outranks running.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Marks {
+    pub approval: bool,
+    pub question: bool,
+    pub working: bool,
+}
+
+impl Marks {
+    pub fn waiting(&self) -> bool {
+        self.approval || self.question
+    }
+}
+
+/// The marks of `summary`, from its own fields, its open lane (fresher while open) and the pending requests that
+/// surface on it.
+pub fn marks(summary: &ThreadSummary, lane: Option<&Lane>, approvals: &[Approval]) -> Marks {
+    let mut marks = Marks {
+        approval: summary.awaiting_approval == Some(true),
+        question: summary.awaiting_question == Some(true),
+        working: summary.working == Some(true) || summary.lead_working == Some(true),
+    };
+    if let Some(ThreadStatus::Active { active_flags }) = &summary.status {
+        marks.working = true;
+        marks.approval |= active_flags.contains(&ThreadActiveFlag::WaitingOnApproval);
+        marks.question |= active_flags.contains(&ThreadActiveFlag::WaitingOnUserInput);
+    }
+    if let Some(lane) = lane {
+        marks = Marks { approval: lane.awaiting_approval, question: lane.awaiting_question, working: lane.working };
+    }
+    for approval in approvals.iter().filter(|approval| approval.thread_id() == summary.id.as_str()) {
+        if matches!(approval.kind, ApprovalKind::Question(_)) {
+            marks.question = true;
+        } else {
+            marks.approval = true;
+        }
+    }
+    marks
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn summary(id: &str, updated: i64, extra: serde_json::Value) -> ThreadSummary {
+        let mut value = json!({"id":id,"title":id,"preview":"","updatedAt":updated,"messageCount":0,"cwd":"/w","classification":{},"projectPath":null});
+        for (key, field) in extra.as_object().unwrap() {
+            value[key] = field.clone();
+        }
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn notification(method: &str, params: serde_json::Value) -> RpcNotification {
+        serde_json::from_value(json!({"method":method,"params":params})).unwrap()
+    }
+
+    #[test]
+    fn newest_first_without_archived_or_child_sessions() {
+        let mut index = SessionIndex::default();
+        index.replace(vec![
+            summary("old", 1, json!({})),
+            summary("new", 5, json!({})),
+            summary("touched", 2, json!({"activityAt": 9})),
+            summary("archived", 7, json!({"archived": true})),
+            summary("agent", 8, json!({"agentSession": true})),
+            summary("child", 8, json!({"parentThreadId": "new"})),
+        ]);
+        let ids: Vec<&str> = index.listed().iter().map(|thread| thread.id.as_str()).collect();
+        assert_eq!(ids, ["touched", "new", "old"]);
+    }
+
+    #[test]
+    fn app_events_keep_the_list_current() {
+        let mut index = SessionIndex::default();
+        index.replace(vec![summary("a", 1, json!({}))]);
+        assert!(index.apply(&notification("thread/started", json!({"thread": summary("b", 3, json!({}))}))));
+        assert!(index.apply(&notification("thread/summary/updated", json!({"thread": summary("a", 4, json!({"title":"Renamed"}))}))));
+        assert!(!index.apply(&notification("thread/summary/updated", json!({"thread": summary("a", 4, json!({"title":"Renamed"}))}))));
+        assert_eq!(index.listed()[0].title, "Renamed");
+        assert!(index.apply(&notification("thread/archived", json!({"threadId":"b"}))));
+        assert!(!index.apply(&notification("thread/deleted", json!({"threadId":"missing"}))));
+        assert_eq!(index.listed().len(), 1);
+    }
+
+    #[test]
+    fn marks_come_from_the_summary_the_lane_and_the_requests() {
+        let waiting = summary("t", 1, json!({"status": {"type":"active","activeFlags":["waitingOnApproval"]}}));
+        assert_eq!(marks(&waiting, None, &[]), Marks { approval: true, question: false, working: true });
+        let idle = summary("t", 1, json!({}));
+        assert_eq!(marks(&idle, None, &[]), Marks::default());
+        let lane = Lane { thread_id: "t".into(), title: "t".into(), status: None, working: false, awaiting_approval: false, awaiting_question: true };
+        assert_eq!(marks(&waiting, Some(&lane), &[]), Marks { approval: false, question: true, working: false });
+        assert!(marks(&idle, Some(&lane), &[]).waiting());
+    }
+}
