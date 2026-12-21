@@ -224,9 +224,11 @@ jobs:
           tar -rf "dist/mixdog-runtime-${KEY}.tar" -C notices LICENSE NOTICE.md licenses
           gzip -9 "dist/mixdog-runtime-${KEY}.tar"
           mv "dist/mixdog-runtime-${KEY}.tar.gz" "dist/coy-core-${VERSION}-${KEY}.tar.gz"
+          # One listing, searched per entry: `grep -q` on a pipe would end tar early with SIGPIPE, which pipefail reports.
+          tar -tzf "dist/coy-core-${VERSION}-${KEY}.tar.gz" > archive-listing.txt
           for entry in licenses/rust-crates-NOTICE.txt licenses/rust-crates-graph-NOTICE.txt licenses/rust-crates-computer-NOTICE.txt \
             "native-tools/mixdog-graph${EXE}" "native-tools/mixdog-computer${EXE}"; do
-            tar -tzf "dist/coy-core-${VERSION}-${KEY}.tar.gz" | grep -qxF "$entry" || { echo "::error::the archive lacks $entry"; exit 1; }
+            grep -qxF "$entry" archive-listing.txt || { echo "::error::the archive lacks $entry"; exit 1; }
           done
           ls -l dist
       # ADR 0018: the programs of the archive, unpacked outside the checkout, serve on their own: coyd unpacks the shipped
