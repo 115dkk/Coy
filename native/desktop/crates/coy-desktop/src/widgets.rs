@@ -1,0 +1,177 @@
+//! The small pieces the Settings page, the first-run wizard and the import screen share (17-settings.css,
+//! 21-onboarding.css): action buttons, status pills, setting groups and rows, text fields and notices.
+
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use crate::provider_model::{Notice, Status, Tone};
+use crate::strings::{I18n, t};
+use crate::theme::AppTheme;
+
+/// How an action button reads (`.settings-action`, `.primary`, `.danger`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// The quiet plate (`--mx-action-bg`).
+    Plain,
+    /// The accent fill: the one action a screen leads with.
+    Primary,
+    /// Rests neutral and turns red on intent; the confirmation states the danger.
+    Danger,
+}
+
+/// A settings action button: 28px tall, 11px inset, the medium radius. Disabled buttons fade and take no clicks.
+pub fn action(id: impl Into<ElementId>, label: impl Into<SharedString>, look: Look, enabled: bool, app: &AppTheme) -> Stateful<Div> {
+    let label = label.into();
+    div()
+        .id(id)
+        .h(px(28.))
+        .flex_none()
+        .px(px(11.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(app.radius_md)
+        .text_size(app.font_ui)
+        .whitespace_nowrap()
+        .map(|button| match look {
+            Look::Primary => button.bg(app.accent_bg).text_color(app.accent_fg).when(enabled, |b| b.hover(|style| style.bg(app.accent_bg_hover))),
+            Look::Plain => button.bg(app.hover).text_color(app.text).when(enabled, |b| b.hover(|style| style.bg(app.pressed))),
+            Look::Danger => button.bg(app.hover).text_color(app.text).when(enabled, |b| b.hover(|style| style.bg(app.pressed).text_color(app.danger))),
+        })
+        .map(|button| if enabled { button.cursor_pointer() } else { button.opacity(0.6) })
+        .child(label)
+}
+
+/// A status pill (`.settings-status`): a neutral plate whose dot alone is green when healthy; warning and danger
+/// keep their tint because they ask for action.
+pub fn pill(label: impl Into<SharedString>, tone: Tone, app: &AppTheme) -> Div {
+    let (ink, wash, dot) = match tone {
+        Tone::Positive => (app.text_muted, app.hover, app.success),
+        Tone::Warning => (app.warning, app.warning_wash, app.warning),
+        Tone::Danger => (app.danger, app.danger_wash, app.danger),
+        Tone::Neutral => (app.text_muted, app.hover, app.text_muted),
+    };
+    h_flex()
+        .h(px(18.))
+        .flex_none()
+        .gap(px(5.))
+        .px(px(6.))
+        .rounded_full()
+        .bg(wash)
+        .text_color(ink)
+        .text_size(app.font_meta)
+        .whitespace_nowrap()
+        .child(div().size(px(5.)).rounded_full().bg(dot))
+        .child(label.into())
+}
+
+/// A status pill for a [`Status`], its label translated.
+pub fn status_pill(status: &Status, app: &AppTheme, cx: &App) -> Div {
+    pill(t(cx, &status.label), status.tone, app)
+}
+
+/// A settings group (`.settings-group`): its heading and the card its rows sit on.
+pub fn group(title: impl Into<SharedString>, header_action: Option<AnyElement>, rows: Vec<AnyElement>, app: &AppTheme) -> Div {
+    v_flex()
+        .w_full()
+        .gap(px(16.))
+        .child(
+            h_flex()
+                .w_full()
+                .justify_between()
+                .child(div().text_size(app.font_body).line_height(app.line_ui).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(title.into()))
+                .children(header_action),
+        )
+        .child(card(rows, app))
+}
+
+/// The plate rows sit on (`.settings-group-body`).
+pub fn card(rows: Vec<AnyElement>, app: &AppTheme) -> Div {
+    v_flex().w_full().px(px(20.)).rounded(app.radius_lg).bg(app.bg_layer_1).border_1().border_color(app.border_muted).children(rows)
+}
+
+/// A row (`.settings-resource`): the title with its pills and meta line on the left, the actions on the right; a
+/// hairline under every row but the last.
+pub fn row(title: impl Into<SharedString>, pills: Vec<AnyElement>, meta: Option<SharedString>, actions: Vec<AnyElement>, last: bool, app: &AppTheme) -> Div {
+    h_flex()
+        .w_full()
+        .min_h(px(56.))
+        .py(px(12.))
+        .gap(px(16.))
+        .when(!last, |row| row.border_b_1().border_color(app.border_muted))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    h_flex()
+                        .gap(px(8.))
+                        .min_w_0()
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(app.font_ui)
+                                .line_height(app.line_ui)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(app.text)
+                                .child(title.into()),
+                        )
+                        .children(pills),
+                )
+                .when_some(meta, |copy, meta| {
+                    copy.child(div().mt(px(6.)).min_w_0().truncate().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(meta))
+                }),
+        )
+        .child(h_flex().flex_none().gap(px(8.)).justify_end().children(actions))
+}
+
+/// A text field on the page's plate (`.settings-form-controls input`).
+pub fn field(state: &Entity<InputState>, app: &AppTheme) -> Div {
+    div()
+        .w_full()
+        .h(px(32.))
+        .rounded(app.radius_md)
+        .bg(app.bg_base)
+        .border_1()
+        .border_color(app.border)
+        .child(Input::new(state).appearance(false).bordered(false).h(px(30.)).text_size(app.font_ui))
+}
+
+/// A muted line of help or a placeholder for an empty list (`ListEmpty`).
+pub fn muted(text: impl Into<SharedString>, app: &AppTheme) -> Div {
+    div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(text.into())
+}
+
+/// An error line (`.settings-error`, `ErrorNotice`): the summary, then the raw detail in muted type.
+pub fn error_notice(summary: impl Into<SharedString>, detail: Option<SharedString>, app: &AppTheme) -> Div {
+    v_flex()
+        .w_full()
+        .gap(px(2.))
+        .px(px(10.))
+        .py(px(8.))
+        .rounded(app.radius_md)
+        .bg(app.danger_wash)
+        .text_size(app.font_meta)
+        .line_height(app.line_meta)
+        .child(div().text_color(app.danger).child(summary.into()))
+        .when_some(detail, |notice, detail| notice.child(div().text_color(app.text_muted).child(detail)))
+}
+
+/// A success line (`.settings-success`).
+pub fn success_notice(text: impl Into<SharedString>, app: &AppTheme) -> Div {
+    div().w_full().px(px(10.)).py(px(8.)).rounded(app.radius_md).bg(app.success_bg).text_size(app.font_meta).text_color(app.success).child(text.into())
+}
+
+/// A [`Notice`] in the interface language: its summary and, apart, the raw text behind it.
+pub fn notice_text(notice: &Notice, cx: &App) -> (SharedString, Option<SharedString>) {
+    match notice {
+        Notice::Worded { key, args, detail } => {
+            let strings = cx.global::<I18n>().0;
+            let args: Vec<(&str, coy_i18n::Arg<'_>)> = args.iter().map(|(name, value)| (*name, coy_i18n::Arg::Str(value.as_str()))).collect();
+            (SharedString::from(strings.t_with(key, &args)), detail.clone().map(SharedString::from))
+        }
+        Notice::Raw(text) => (SharedString::from(text.clone()), None),
+    }
+}

@@ -12,6 +12,9 @@ use crate::provider_model::{Flow, FlowState};
 /// How often a pending sign-in's status is read (Mixdog's recovery read: every 500 ms).
 pub const STATUS_POLL_MS: u64 = 500;
 
+/// A sign-in the core did not start: its catalog key, which the dialog looks up when it shows it.
+pub const NOT_STARTED: &str = "The sign-in did not start.";
+
 type Answer = Result<Value, ClientError>;
 
 async fn call(client: &Client, method: &str, params: Value) -> Answer {
@@ -198,7 +201,7 @@ impl SignIn {
         }
         self.phase = match answer.as_ref().map(Flow::from_status) {
             Ok(Some(flow)) => SignInPhase::Flow(flow),
-            Ok(None) => SignInPhase::Failed("The sign-in did not start.".to_owned()),
+            Ok(None) => SignInPhase::Failed(NOT_STARTED.to_owned()),
             Err(message) => SignInPhase::Failed(message.clone()),
         };
     }

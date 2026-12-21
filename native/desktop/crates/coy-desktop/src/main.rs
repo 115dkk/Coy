@@ -45,6 +45,7 @@ fn main() {
     gpui_kit::application().with_assets(CoyAssets).run(move |cx: &mut App| {
         gpui_kit::init(cx);
         strings::install(locale, cx);
+        cx.set_global(coy_desktop::prefs::Prefs::load());
         theme::apply(coy_theme::Mode::Dark, cx);
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         let base = TitleBar::window_options();

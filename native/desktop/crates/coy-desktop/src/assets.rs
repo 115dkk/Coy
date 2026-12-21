@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use gpui_kit::{AssetSource, Result, SharedString};
 
-gpui_kit::assets::icon_assets!(pub ExtraIcons, [MessageSquare, MessageCircleQuestionMark, FoldVertical, Plug]);
+gpui_kit::assets::icon_assets!(pub ExtraIcons, [MessageSquare, MessageCircleQuestionMark, FoldVertical, Plug, Cable, Palette, Heart, UserRound]);
 
 /// The Kit's assets with [`ExtraIcons`] in front.
 pub struct CoyAssets;
@@ -35,9 +35,18 @@ mod tests {
 
     #[test]
     fn the_extra_icons_load_and_the_kit_ones_still_do() {
-        for icon in
-            [IconName::MessageSquare, IconName::MessageCircleQuestionMark, IconName::FoldVertical, IconName::Plug, IconName::Settings, IconName::ArrowUp]
-        {
+        for icon in [
+            IconName::MessageSquare,
+            IconName::MessageCircleQuestionMark,
+            IconName::FoldVertical,
+            IconName::Plug,
+            IconName::Cable,
+            IconName::Palette,
+            IconName::Heart,
+            IconName::UserRound,
+            IconName::Settings,
+            IconName::ArrowUp,
+        ] {
             let path = icon.path();
             assert!(CoyAssets.load(&path).unwrap().is_some_and(|bytes| !bytes.is_empty()), "{path}");
         }

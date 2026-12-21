@@ -16,11 +16,18 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::approval::{self, PlateIcon};
 use crate::bridge;
 use crate::composer::{Composer, ComposerEvent, RouteLabel};
-use crate::connection::{Attachment, Core, Link, LinkEvent, LinkStatus};
+use crate::connection::{Attachment, Core, Link, LinkEvent, LinkState, LinkStatus};
+use crate::import_gate::{self, Gate};
+use crate::import_view::{ImportEvent, ImportView};
+use crate::prefs::Prefs;
 use crate::sessions::{self, SessionIndex};
+use crate::settings::SettingsView;
 use crate::strings::{I18n, t, t_with};
 use crate::theme::{self, AppTheme};
 use crate::transcript::{COLUMN, TranscriptView};
+use crate::wizard::{WizardEvent, WizardView};
+use mixdog_app_server_client::{ProtocolClient, StoreChange};
+use mixdog_protocol::SectionName;
 
 /// The side panel's width (`DESKTOP_SIDEBAR_DEFAULT_WIDTH`).
 const SIDE_PANEL_WIDTH: f32 = 280.0;
@@ -38,10 +45,27 @@ struct Tab {
     opened: bool,
 }
 
+/// What the main area shows: the sessions with their tabs, or Settings.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Sessions,
+    Settings,
+}
+
 pub struct Shell {
-    _link: Option<Link>,
+    /// The runtime of the current link; Retry drops it with its tasks and starts another.
+    link: Option<Link>,
+    /// The tasks that follow the current link: its events, the model's change sets, the section store.
+    link_tasks: Vec<Task<()>>,
     core: Option<Core>,
-    status: LinkStatus,
+    state: LinkState,
+    /// The import offer, shown before any core starts (ADR 0016); `None` once it is answered or not needed.
+    gate: Option<Entity<ImportView>>,
+    page: Page,
+    settings: Option<Entity<SettingsView>>,
+    wizard: Option<Entity<WizardView>>,
+    /// The wizard finished or was skipped in this run: a section read before the core's push does not reopen it.
+    wizard_done: bool,
     sessions: SessionIndex,
     tabs: Vec<Tab>,
     active: usize,
@@ -60,10 +84,10 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mode = theme::mode_for(window.appearance());
+        let mode = theme::mode_for(crate::prefs::Prefs::get(cx).appearance, window.appearance());
         theme::apply(mode, cx);
         let appearance = cx.observe_window_appearance(window, |this, window, cx| {
-            let mode = theme::mode_for(window.appearance());
+            let mode = theme::mode_for(crate::prefs::Prefs::get(cx).appearance, window.appearance());
             if mode != this.mode {
                 this.mode = mode;
                 theme::apply(mode, cx);
@@ -71,9 +95,15 @@ impl Shell {
         });
         let project = std::env::current_dir().ok().map(|dir| dir.display().to_string());
         let mut shell = Shell {
-            _link: None,
+            link: None,
+            link_tasks: Vec::new(),
             core: None,
-            status: LinkStatus::Connecting,
+            state: LinkState::default(),
+            gate: None,
+            page: Page::Sessions,
+            settings: None,
+            wizard: None,
+            wizard_done: false,
             sessions: SessionIndex::default(),
             tabs: Vec::new(),
             active: 0,
@@ -86,36 +116,172 @@ impl Shell {
             _subscriptions: vec![appearance],
         };
         shell.new_task(window, cx);
-        match Link::start() {
-            Ok((link, events)) => {
-                shell._link = Some(link);
-                shell._tasks.push(Self::follow_link(events, window, cx));
+        match import_gate_of(cx) {
+            Gate::Start => shell.start_link(window, cx),
+            gate => {
+                let view = cx.new(|_| ImportView::new(gate));
+                let answered = cx.subscribe_in(&view, window, |this, _, event: &ImportEvent, window, cx| match event {
+                    ImportEvent::Start => {
+                        this.gate = None;
+                        this.start_link(window, cx);
+                        cx.notify();
+                    }
+                });
+                shell._subscriptions.push(answered);
+                shell.gate = Some(view);
             }
-            Err(error) => shell.status = LinkStatus::Closed { reason: error.to_string() },
         }
         shell.sync_composers(cx);
         shell
     }
 
-    fn follow_link(mut events: UnboundedReceiver<LinkEvent>, window: &Window, cx: &mut Context<Self>) -> Task<()> {
+    /// The batch 1 start path: find or start the core, connect, attach the model. Retry runs it again.
+    fn start_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match Link::start() {
+            Ok((link, events)) => {
+                self.link = Some(link);
+                self.link_tasks.push(Self::follow_link(events, self.state.generation(), window, cx));
+            }
+            Err(error) => {
+                self.state.on_status(self.state.generation(), LinkStatus::Closed { reason: error.to_string() });
+            }
+        }
+        self.sync_composers(cx);
+    }
+
+    /// Connection lost's Retry: the old link, its client, model and tasks go; the tabs keep their sessions and open
+    /// them again once the new link attaches.
+    fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.retry().is_none() {
+            return;
+        }
+        self.link_tasks.clear();
+        self.link = None;
+        self.core = None;
+        for tab in &mut self.tabs {
+            tab.transcript = None;
+            tab.opened = false;
+            tab.starting = false;
+        }
+        self.answering.clear();
+        self.notice = None;
+        self.wizard = None;
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.set_core(None, cx));
+        }
+        self.start_link(window, cx);
+        cx.notify();
+    }
+
+    fn follow_link(mut events: UnboundedReceiver<LinkEvent>, generation: u64, window: &Window, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn_in(window, async move |this, cx| {
             while let Some(event) = events.recv().await {
-                if this.update_in(cx, |shell, window, cx| shell.on_link(event, window, cx)).is_err() {
+                if this.update_in(cx, |shell, window, cx| shell.on_link(generation, event, window, cx)).is_err() {
                     break;
                 }
             }
         })
     }
 
-    fn on_link(&mut self, event: LinkEvent, window: &mut Window, cx: &mut Context<Self>) {
+    /// `account/updated` and the onboarding status reach the client's section store, not its notifications: the
+    /// Settings page and the wizard follow the store.
+    fn follow_sections(core: &Core, window: &Window, cx: &mut Context<Self>) -> Task<()> {
+        let mut changes = core.client.store().subscribe();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let change = match changes.recv().await {
+                    Ok(change) => Some(change),
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                };
+                let accounts = match &change {
+                    Some(StoreChange::Section { section, .. }) => matches!(section, SectionName::ProviderSetup | SectionName::ProviderAccounts),
+                    Some(StoreChange::Thread { .. }) => false,
+                    None => true,
+                };
+                let onboarding = match &change {
+                    Some(StoreChange::Section { section: SectionName::Config, key }) => key.as_deref() == Some("onboarding"),
+                    Some(_) => false,
+                    None => true,
+                };
+                if !accounts && !onboarding {
+                    continue;
+                }
+                let updated = this.update_in(cx, |shell, window, cx| {
+                    if accounts {
+                        shell.sections_changed(cx);
+                    }
+                    if onboarding {
+                        shell.check_onboarding(window, cx);
+                    }
+                });
+                if updated.is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    fn sections_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.sections_changed(cx));
+        }
+        if let Some(wizard) = &self.wizard {
+            wizard.update(cx, |wizard, cx| wizard.sections_changed(cx));
+        }
+    }
+
+    /// The first-run wizard opens when the core says onboarding is not complete (`config` section, key `onboarding`).
+    fn check_onboarding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        if self.wizard.is_some() || self.wizard_done {
+            return;
+        }
+        let incomplete =
+            core.section(SectionName::Config, Some("onboarding")).is_some_and(|status| status.get("completed") == Some(&serde_json::Value::Bool(false)));
+        if !incomplete {
+            return;
+        }
+        let wizard = cx.new(|cx| WizardView::new(core, window, cx));
+        let done = cx.subscribe_in(&wizard, window, |this, _, event: &WizardEvent, _, cx| match event {
+            WizardEvent::Done => {
+                this.wizard = None;
+                this.wizard_done = true;
+                cx.notify();
+            }
+        });
+        self._subscriptions.push(done);
+        self.wizard = Some(wizard);
+        cx.notify();
+    }
+
+    fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if page == Page::Settings && self.settings.is_none() {
+            let core = self.core.clone();
+            self.settings = Some(cx.new(|cx| SettingsView::new(core, cx)));
+        }
+        self.page = page;
+        cx.notify();
+    }
+
+    fn on_link(&mut self, generation: u64, event: LinkEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if generation != self.state.generation() {
+            return;
+        }
         match event {
             LinkEvent::Status(status) => {
-                self.status = status;
+                self.state.on_status(generation, status);
                 self.sync_composers(cx);
             }
             LinkEvent::Attached(Attachment { core, changes }) => {
                 self.core = Some(core.clone());
-                self._tasks.push(Self::follow_changes(changes, window, cx));
+                self.link_tasks.push(Self::follow_changes(changes, window, cx));
+                self.link_tasks.push(Self::follow_sections(&core, window, cx));
+                if let Some(settings) = &self.settings {
+                    let core = core.clone();
+                    settings.update(cx, |settings, cx| settings.set_core(Some(core), cx));
+                }
+                self.check_onboarding(window, cx);
                 self.relist(cx);
                 let route = core.spawn(Core::default_route_value(core.client.clone()));
                 cx.spawn(async move |this, cx| {
@@ -127,7 +293,12 @@ impl Shell {
                     }
                 })
                 .detach();
-                // Tabs opened before the connection (none today) open their threads now.
+                // Tabs that kept a session across Retry get their transcript back and open their threads again.
+                for tab in &mut self.tabs {
+                    if let Some(thread) = tab.thread_id.clone().filter(|_| tab.transcript.is_none()) {
+                        tab.transcript = Some(cx.new(|cx| TranscriptView::new(thread, &core.model, cx)));
+                    }
+                }
                 for thread in self.tabs.iter().filter_map(|tab| tab.thread_id.clone()).collect::<Vec<_>>() {
                     self.open_thread(thread, cx);
                 }
@@ -203,11 +374,11 @@ impl Shell {
     }
 
     fn blocked_reason(&self, cx: &App) -> Option<SharedString> {
-        match &self.status {
+        match &self.state.status {
             LinkStatus::Ready => None,
             LinkStatus::Connecting => Some(t(cx, "Connecting…")),
             LinkStatus::Reconnecting { .. } => Some(t(cx, "Reconnecting…")),
-            LinkStatus::Closed { .. } => Some(t(cx, "Not connected")),
+            LinkStatus::Closed { .. } | LinkStatus::Exited { .. } => Some(t(cx, "Not connected")),
         }
     }
 
@@ -460,7 +631,23 @@ impl Shell {
     }
 
     fn rail(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
-        let cell = |id: &'static str| div().id(id).relative().w(px(47.)).h(px(44.)).flex().items_center().justify_center().flex_none();
+        let cell = |id: &'static str, active: bool| {
+            div()
+                .id(id)
+                .relative()
+                .w(px(47.))
+                .h(px(44.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_none()
+                .cursor_pointer()
+                .when(active, |cell| {
+                    cell.text_color(app.text)
+                        .child(div().absolute().top(px(4.)).bottom(px(4.)).left(px(6.)).right(px(6.)).rounded(app.radius_md).bg(app.rail_tile_active))
+                })
+                .when(!active, |cell| cell.hover(|style| style.text_color(app.text)))
+        };
         let sessions_label = t(cx, "Sessions");
         let settings_label = t(cx, "Settings");
         v_flex()
@@ -472,19 +659,17 @@ impl Shell {
             .bg(app.window_band)
             .text_color(app.rail_ink)
             .child(
-                cell("rail-sessions")
-                    .text_color(app.text)
-                    .child(div().absolute().top(px(4.)).bottom(px(4.)).left(px(6.)).right(px(6.)).rounded(app.radius_md).bg(app.rail_tile_active))
+                cell("rail-sessions", self.page == Page::Sessions)
                     .child(Icon::new(gpui_kit::assets::IconName::MessageSquare).size(px(20.)))
-                    .tooltip(move |window, cx| Tooltip::new(sessions_label.clone()).build(window, cx)),
+                    .tooltip(move |window, cx| Tooltip::new(sessions_label.clone()).build(window, cx))
+                    .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Sessions, cx))),
             )
             .child(div().flex_1())
             .child(
-                cell("rail-settings")
-                    .cursor_pointer()
-                    .hover(|style| style.text_color(app.text))
+                cell("rail-settings", self.page == Page::Settings)
                     .child(Icon::new(IconName::Settings).size(px(22.)))
-                    .tooltip(move |window, cx| Tooltip::new(settings_label.clone()).build(window, cx)),
+                    .tooltip(move |window, cx| Tooltip::new(settings_label.clone()).build(window, cx))
+                    .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Settings, cx))),
             )
     }
 
@@ -663,24 +848,46 @@ impl Shell {
         )
     }
 
-    /// The core link's state (ConnectionStatusBanner.tsx): hidden while ready.
-    fn banner(&self, app: &AppTheme, cx: &App) -> Option<impl IntoElement> {
-        let (spinning, title, detail) = match &self.status {
-            LinkStatus::Ready => return self.notice.clone().map(|notice| (false, notice, None)).map(|(s, t, d)| banner_pill(app, s, t, d)),
+    /// The core link's state (ConnectionStatusBanner.tsx `CoreLinkStatus`): hidden while ready; Connection lost says
+    /// why and offers Reconnect, which runs the start path again.
+    fn banner(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let (spinning, title, detail) = match &self.state.status {
+            LinkStatus::Ready => return self.notice.clone().map(|notice| banner_pill(app, false, notice, None, None)),
             LinkStatus::Connecting => (true, t(cx, "Connecting…"), None),
             LinkStatus::Reconnecting { attempt } => {
                 let attempt = (*attempt as i64).max(1);
                 (true, t_with(cx, "Reconnecting (attempt {{attempt}})", &[("attempt", coy_i18n::Arg::Int(attempt))]), Some(t(cx, "Trying now…")))
             }
             LinkStatus::Closed { reason } => (false, t(cx, "Connection lost"), Some(SharedString::from(reason.clone()))),
+            LinkStatus::Exited { exit } => {
+                (false, t(cx, "Connection lost"), Some(t_with(cx, "The core stopped: {{reason}}", &[("reason", coy_i18n::Arg::Str(exit))])))
+            }
         };
-        Some(banner_pill(app, spinning, title, detail))
+        let retry = self.state.can_retry().then(|| {
+            div()
+                .id("banner-retry")
+                .h(px(28.))
+                .flex_none()
+                .px(px(11.))
+                .flex()
+                .items_center()
+                .rounded(app.radius_md)
+                .bg(app.accent_bg)
+                .text_color(app.accent_fg)
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .hover(|style| style.bg(app.accent_bg_hover))
+                .child(t(cx, "Reconnect"))
+                .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx)))
+                .into_any_element()
+        });
+        Some(banner_pill(app, spinning, title, detail, retry))
     }
 
     fn approval_card(&self, approval: &Approval, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
         let strings = cx.global::<I18n>().0;
         let answering = self.answering.contains(&request_key(approval));
-        let can_answer = approval.can_answer && !answering && self.status == LinkStatus::Ready;
+        let can_answer = approval.can_answer && !answering && self.state.status == LinkStatus::Ready;
         let plate = approval::plate(&strings, approval);
         let verdict = self.verdict_of(approval);
         let buttons = approval::choices(&strings, approval).into_iter().enumerate().map(|(index, choice)| {
@@ -837,9 +1044,9 @@ fn request_key(approval: &Approval) -> String {
     serde_json::to_string(&approval.id).unwrap_or_default()
 }
 
-fn banner_pill(app: &AppTheme, spinning: bool, title: SharedString, detail: Option<SharedString>) -> Div {
+fn banner_pill(app: &AppTheme, spinning: bool, title: SharedString, detail: Option<SharedString>, action: Option<AnyElement>) -> Div {
     h_flex()
-        .max_w(px(560.))
+        .max_w(px(640.))
         .gap(px(10.))
         .px(px(14.))
         .py(px(8.))
@@ -857,23 +1064,52 @@ fn banner_pill(app: &AppTheme, spinning: bool, title: SharedString, detail: Opti
         .child(
             v_flex()
                 .min_w_0()
+                .flex_1()
                 .child(div().font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(title))
                 .when_some(detail, |copy, detail| copy.child(div().text_color(app.text_muted).child(detail))),
         )
+        .children(action)
+}
+
+/// What the desktop does before it starts or finds a core: Coy's and Mixdog's folders as the core finds them, and the
+/// person's earlier Not now (`desktop.json` in Coy's home).
+fn import_gate_of(cx: &App) -> Gate {
+    let Some(folders) = import_gate::Folders::from_process() else { return Gate::Start };
+    let data = match import_gate::coy_data_state(&folders) {
+        Ok(data) => data,
+        Err(error) => {
+            log::warn!("import: reading {} failed: {error}", folders.coy_data.display());
+            return Gate::Start;
+        }
+    };
+    let mixdog = folders.mixdog_home.as_deref().is_some_and(import_gate::mixdog_present);
+    let gate = import_gate::gate(&data, mixdog, Prefs::get(cx).mixdog_import_declined);
+    log::info!("import: coy data {data:?}, mixdog {mixdog}, gate {gate:?}");
+    gate
 }
 
 impl Render for Shell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
-        v_flex().size_full().bg(app.window_band).text_color(app.text).text_size(app.font_ui).child(self.title_bar(&app)).child(
-            h_flex()
+        let root = v_flex().relative().size_full().bg(app.window_band).text_color(app.text).text_size(app.font_ui).child(self.title_bar(&app));
+        if let Some(gate) = &self.gate {
+            return root.child(div().flex_1().min_h_0().w_full().child(gate.clone()));
+        }
+        let main = match (self.page, self.settings.clone()) {
+            (Page::Settings, Some(settings)) => div().flex_1().min_w_0().h_full().child(settings).into_any_element(),
+            _ => h_flex()
                 .flex_1()
-                .min_h_0()
-                .w_full()
+                .min_w_0()
+                .h_full()
                 .items_start()
-                .child(self.rail(&app, cx))
                 .child(self.side_panel(&app, cx))
-                .child(v_flex().flex_1().min_w_0().h_full().bg(app.sheet).child(self.tab_strip(&app, cx)).child(self.conversation(&app, cx))),
-        )
+                .child(v_flex().flex_1().min_w_0().h_full().bg(app.sheet).child(self.tab_strip(&app, cx)).child(self.conversation(&app, cx)))
+                .into_any_element(),
+        };
+        let banner = if self.page == Page::Settings { self.banner(&app, cx).map(IntoElement::into_any_element) } else { None };
+        let rail = self.rail(&app, cx);
+        root.child(h_flex().flex_1().min_h_0().w_full().items_start().child(rail).child(main))
+            .children(banner.map(|banner| div().absolute().top(px(56.)).left_0().right_0().flex().justify_center().child(banner)))
+            .children(self.wizard.clone().map(|wizard| div().absolute().inset_0().child(wizard)))
     }
 }

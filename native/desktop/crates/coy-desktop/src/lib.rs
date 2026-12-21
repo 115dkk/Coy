@@ -1,6 +1,7 @@
-//! Coy's desktop (ADR 0001, ADR 0015, ADR 0017): the shell, the Sessions panel, the transcript, the composer and the
-//! approval card on GPUI Kit, over the presentation model (`coy-presentation`), the theme builder (`coy-theme`) and
-//! the interface catalogs (`coy-i18n`).
+//! Coy's desktop (ADR 0001, ADR 0015, ADR 0016, ADR 0017): the shell, the Sessions panel, the transcript, the composer
+//! and the approval card, Settings (providers, appearance, about), the first-run wizard and the Mixdog import offer on
+//! GPUI Kit, over the presentation model (`coy-presentation`), the theme builder (`coy-theme`) and the interface
+//! catalogs (`coy-i18n`).
 
 pub mod account;
 pub mod approval;
@@ -9,11 +10,17 @@ pub mod bridge;
 pub mod composer;
 pub mod connection;
 pub mod import_gate;
+pub mod import_view;
 pub mod onboarding;
+pub mod prefs;
 pub mod provider_model;
+pub mod providers;
 pub mod rows;
 pub mod sessions;
+pub mod settings;
 pub mod shell;
 pub mod strings;
 pub mod theme;
 pub mod transcript;
+pub mod widgets;
+pub mod wizard;

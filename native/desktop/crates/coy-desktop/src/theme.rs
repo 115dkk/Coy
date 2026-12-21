@@ -9,6 +9,8 @@
 //! Scale 1 and a 1px hairline throughout; the system UI and monospace fonts until the desktop embeds Mixdog's two.
 
 use coy_theme::{Mode, TokenSet, Value};
+
+use crate::import_gate::Appearance;
 use gpui_kit::component::{Theme, ThemeColor, ThemeMode};
 use gpui_kit::{App, Global, Hsla, Pixels, Rgba, WindowAppearance, px};
 
@@ -230,17 +232,16 @@ pub fn kit_mode(mode: Mode) -> ThemeMode {
     }
 }
 
-/// Dark or light from the window's appearance, unless `COY_DESKTOP_APPEARANCE` (`dark` or `light`) overrides it for a
-/// display that reports none (a virtual one).
-pub fn mode_for(appearance: WindowAppearance) -> Mode {
-    match std::env::var("COY_DESKTOP_APPEARANCE").as_deref() {
-        Ok("light") => return Mode::Light,
-        Ok("dark") => return Mode::Dark,
-        _ => {}
-    }
-    match appearance {
-        WindowAppearance::Dark | WindowAppearance::VibrantDark => Mode::Dark,
-        WindowAppearance::Light | WindowAppearance::VibrantLight => Mode::Light,
+/// Dark or light from the Appearance setting (Settings → Appearance): System follows the window's appearance, Dark and
+/// Light hold whatever the system says (Mixdog's `resolveThemePreference`).
+pub fn mode_for(setting: Appearance, window: WindowAppearance) -> Mode {
+    match setting {
+        Appearance::Dark => Mode::Dark,
+        Appearance::Light => Mode::Light,
+        Appearance::System => match window {
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => Mode::Dark,
+            WindowAppearance::Light | WindowAppearance::VibrantLight => Mode::Light,
+        },
     }
 }
 
@@ -303,6 +304,15 @@ pub struct AppTheme {
     pub approval_button: Hsla,
     pub approval_button_hover: Hsla,
     pub chip_bg: Hsla,
+    /// The settings page's plates (17-settings.css): the panel on `bg-base`, group cards on `bg-layer-1`.
+    pub bg_base: Hsla,
+    pub bg_layer_1: Hsla,
+    /// The modal scrim behind the wizard and the settings dialogs.
+    pub scrim: Hsla,
+    /// The status pills' washes (`settings-status--warning`, `--danger`: 10% of the ink).
+    pub warning_wash: Hsla,
+    pub danger_wash: Hsla,
+    pub success_bg: Hsla,
     pub titlebar_height: Pixels,
     pub radius_sm: Pixels,
     pub radius_md: Pixels,
@@ -316,6 +326,9 @@ pub struct AppTheme {
     pub font_reply: Pixels,
     pub font_code: Pixels,
     pub font_panel_title: Pixels,
+    /// Page titles (Settings, the wizard's step titles sit above them at 29px).
+    pub font_page_title: Pixels,
+    pub line_page_title: Pixels,
     pub line_meta: Pixels,
     pub line_ui: Pixels,
     pub line_body: Pixels,
@@ -379,6 +392,12 @@ impl AppTheme {
             approval_button: c("color-mix(in srgb, var(--mx-text) 8%, transparent)"),
             approval_button_hover: c("color-mix(in srgb, var(--mx-text) 13%, transparent)"),
             chip_bg: c("var(--mx-chip-bg)"),
+            bg_base: c("var(--mx-bg-base)"),
+            bg_layer_1: c("var(--mx-bg-layer-1)"),
+            scrim: c("var(--mx-scrim)"),
+            warning_wash: c("color-mix(in srgb, var(--mx-warning) 10%, transparent)"),
+            danger_wash: c("color-mix(in srgb, var(--mx-danger) 10%, transparent)"),
+            success_bg: c("var(--mx-success-bg)"),
             titlebar_height: l("var(--titlebar-height)", 35.0),
             radius_sm: l("var(--mx-radius-sm)", 3.0),
             radius_md: l("var(--mx-radius-md)", 6.0),
@@ -392,6 +411,8 @@ impl AppTheme {
             font_reply: l("var(--mx-font-reply)", 15.0),
             font_code: l("var(--mx-font-code)", 13.0),
             font_panel_title: l("var(--mx-rail-panel-title)", 16.0),
+            font_page_title: l("var(--mx-font-page-title)", 20.0),
+            line_page_title: l("var(--mx-line-page-title)", 28.0),
             line_meta: l("var(--mx-line-meta)", 16.0),
             line_ui: l("var(--mx-line-ui)", 20.0),
             line_body: l("var(--mx-line-body)", 24.0),
