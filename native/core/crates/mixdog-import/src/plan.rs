@@ -31,9 +31,25 @@ const TREES: &[&str] = &[
     "plugins",
     "skills",
     "tool-results",
+    "heartbeat",
+    "tui-prompt-history",
 ];
-const FILES: &[&str] =
-    &[CONFIG, "harness.json", "hooks.json", "userdata/ssh-hosts.json", "userdata/port-forwards.json", "desktop/ssh-hosts.json", "desktop/port-forwards.json"];
+const FILES: &[&str] = &[
+    CONFIG,
+    ".mcp.json",
+    "project-connectors.json",
+    "session-hidden.json",
+    "core-memory.json",
+    "routine-results.json",
+    "work-provenance.json",
+    "heartbeat.json",
+    "harness.json",
+    "hooks.json",
+    "userdata/ssh-hosts.json",
+    "userdata/port-forwards.json",
+    "desktop/ssh-hosts.json",
+    "desktop/port-forwards.json",
+];
 const WORKSPACE: &str = "userdata/workspace/unclassified";
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -57,9 +73,37 @@ pub struct Plan {
     pub excluded: BTreeMap<String, usize>,
 }
 
+fn desktop_state(name: &str) -> bool {
+    matches!(name, "server-windows.json" | "window-state.json" | "pane-layout.json" | "desktop-pet.json")
+        || ["window-state-ssh-", "pane-layout-ssh-"].iter().any(|prefix| {
+            name.strip_prefix(prefix).and_then(|s| s.strip_suffix(".json")).is_some_and(|id| id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+        })
+}
+
+// Keep the check shallow: neither a walk through history nor a hash of the
+// stores is needed to identify a new store. Names are relative to the home.
+pub fn unlisted(source: &Path) -> Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
+    for dir in ["", "data"] {
+        for entry in fs::read_dir(source.join(dir))? {
+            let path = Path::new(dir).join(entry?.file_name());
+            if path == Path::new("data") {
+                continue;
+            }
+            if matches!(classify(&path, true), Err("home" | "other")) {
+                names.insert(path.to_string_lossy().into_owned());
+            }
+        }
+    }
+    Ok(names)
+}
+
 fn classify(path: &Path, memory: bool) -> Result<(), &'static str> {
     if path == Path::new("projects.json") {
         return Ok(());
+    }
+    if path.components().count() == 1 && desktop_state(category(path)) {
+        return Err("desktop-state");
     }
     let Ok(rel) = path.strip_prefix("data") else {
         return Err(if path.starts_with("projects") { "transcripts" } else { "home" });
@@ -79,6 +123,9 @@ fn classify(path: &Path, memory: bool) -> Result<(), &'static str> {
     }) {
         return Err("temporary");
     }
+    if desktop_state(name) && (rel.components().count() == 1 || (rel.components().count() == 2 && matches!(root, "desktop" | "userdata"))) {
+        return Err("desktop-state");
+    }
     if rel == Path::new("userdata/remote-hosts.json") || rel == Path::new("desktop/remote-hosts.json") {
         return Err("identity");
     }
@@ -97,6 +144,11 @@ fn classify(path: &Path, memory: bool) -> Result<(), &'static str> {
         "pgdata" if memory => Ok(()),
         "pgdata" => Err("memory"),
         "state" | "usage" if name.ends_with("-wal") || name.ends_with("-shm") => Err("sqlite-sidecars"),
+        "connector-accounts-by-conversation.json" | "connector-accounts-in-use.json" => Err("sign-ins"),
+        "quota-resume.json" | "gateway-session-routes.json" => Err("in-flight"),
+        "projects" | "state" | "usage" | "desktop" | "userdata" if rel.components().count() == 1 => Err("container"),
+        "sessions-rewrite" | ".mixdog-user-data.json" | mixdog_core_config::config::secret_changes::MARKER_FILE => Err("bookkeeping"),
+        "last-exit.json" | "watchdog-exit.json" => Err("lifecycle"),
         "index" | "cache" | "runtime" | "runtimes" | "helpers" | "update-check-cache.json" | "channels" => Err("derived"),
         "remote" | "remote-hosts.json" | "installation-id" | "installation_id" => Err("identity"),
         "migration" | "quarantine" | "user-data-backups" | "backups" => Err("bookkeeping"),

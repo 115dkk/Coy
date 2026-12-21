@@ -237,7 +237,12 @@ fn known_agent_key(name: &str) -> bool {
 pub fn prepare(lane: &InLane<DurabilityIo>, stage: &Path, plan: &Plan, journal: &mut Journal) -> Result<Report> {
     let data = stage.join("data");
     let blobs = BlobStore::new(&data);
-    let mut report = Report { memory: plan.memory.replace("compatible:", "carried:"), excluded: plan.excluded.clone(), ..Report::default() };
+    let mut report = Report {
+        memory: plan.memory.replace("compatible:", "carried:"),
+        excluded: plan.excluded.clone(),
+        unlisted_entries: crate::plan::unlisted(&plan.source)?,
+        ..Report::default()
+    };
     let mut bots = BTreeSet::new();
     for file in &plan.files {
         let rel = file.relative();

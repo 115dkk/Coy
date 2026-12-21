@@ -265,6 +265,9 @@ fn import_mixdog(from: Option<PathBuf>, check: bool, json: bool, abandon: bool) 
                 println!("{status}");
                 if !abandon {
                     println!("Memory: {}", report.memory);
+                    for name in report.unlisted_entries {
+                        println!("Unlisted, not copied: {name}");
+                    }
                 }
                 if mode == Mode::Import {
                     for (label, counts) in [("Copied", report.copied), ("Left out", report.excluded)] {

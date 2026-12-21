@@ -45,6 +45,8 @@ pub struct Report {
     pub excluded: BTreeMap<String, usize>,
     pub omitted_sessions: BTreeMap<String, String>,
     pub paused: BTreeSet<String>,
+    #[serde(default)]
+    pub unlisted_entries: BTreeSet<String>,
     pub unknown_config_keys: BTreeSet<String>,
     pub memory: String,
     pub account_references: BTreeSet<String>,
@@ -144,7 +146,7 @@ fn execute(lane: &InLane<DurabilityIo>, roots: &Roots, from: Option<PathBuf>, mo
         }
     }
     if mode == Mode::Check {
-        return Ok(Report { memory, ..Report::default() });
+        return Ok(Report { memory, unlisted_entries: plan::unlisted(&source)?, ..Report::default() });
     }
     let plan = match existing {
         Some(plan) => plan,

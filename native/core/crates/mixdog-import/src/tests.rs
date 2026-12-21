@@ -518,3 +518,56 @@ async fn a_torn_receipt_after_rename_can_only_resume() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn amended_stores_and_unlisted_top_level_entries() {
+    fixture(|lane, r| {
+        let copied = [
+            ".mcp.json",
+            "project-connectors.json",
+            "session-hidden.json",
+            "tui-prompt-history/history.json",
+            "core-memory.json",
+            "routine-results.json",
+            "work-provenance.json",
+            "heartbeat.json",
+            "heartbeat/scout",
+        ];
+        let excluded = [
+            "connector-accounts-by-conversation.json",
+            "connector-accounts-in-use.json",
+            "quota-resume.json",
+            "gateway-session-routes.json",
+            "desktop/server-windows.json",
+            "server-windows.json",
+            "window-state.json",
+            "userdata/pane-layout.json",
+            "desktop/desktop-pet.json",
+            "window-state-ssh-0123456789abcdef.json",
+            "pane-layout-ssh-abcdef0123456789.json",
+        ];
+        write(r.data.join("pgdata/PG_VERSION"), "99");
+        for name in copied.iter().chain(&excluded) {
+            write(r.data.join(name), "{}");
+        }
+        write(r.source.join("future"), "");
+        write(r.data.join("unknown/nested"), "");
+        fs::create_dir(r.data.join("empty")).unwrap();
+        let expected =
+            BTreeSet::from(["future".into(), Path::new("data").join("unknown").display().to_string(), Path::new("data").join("empty").display().to_string()]);
+        assert_eq!(r.run(lane, Mode::Check).unwrap().unlisted_entries, expected);
+        let report = r.run(lane, Mode::Import).unwrap();
+        assert_eq!(report.unlisted_entries, expected);
+        assert_eq!(report.excluded["desktop-state"], 7);
+        assert_eq!(report.excluded["in-flight"], 2);
+        assert_eq!(report.excluded["sign-ins"], 2);
+        for name in copied {
+            assert_eq!(fs::read(r.roots.data.join(name)).unwrap(), b"{}");
+        }
+        for name in excluded.iter().chain(["unknown", "empty"].iter()) {
+            assert!(!r.roots.data.join(name).exists());
+        }
+        assert!(!r.roots.home.join("future").exists());
+    })
+    .await;
+}
