@@ -2,8 +2,10 @@
 //! approval card on GPUI Kit, over the presentation model (`coy-presentation`), the theme builder (`coy-theme`) and
 //! the interface catalogs (`coy-i18n`).
 
+pub mod approval;
 pub mod assets;
 pub mod bridge;
+pub mod composer;
 pub mod connection;
 pub mod rows;
 pub mod sessions;

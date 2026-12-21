@@ -1,12 +1,12 @@
 use std::{sync::Arc, time::Duration};
 
-use coy_presentation::{ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, NullReducer, PresentationModel, Row};
+use coy_presentation::{ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, NullReducer, PresentationModel, Route, Row};
 use mixdog_app_server_client::{
     ClientError, ConnectOptions, Json, ProtocolClient, Target, connect,
     engine::Client,
     mock::{MockConn, MockNetwork},
 };
-use mixdog_protocol::TurnEndChangeState;
+use mixdog_protocol::{ApprovalRemember, TurnEndChangeState};
 use serde_json::json;
 use tokio::time::timeout;
 
@@ -287,4 +287,34 @@ async fn a_slow_list_does_not_delay_requests_or_overwrite_a_newer_app_event() {
     assert_eq!(reply(&conn, "thread/list", json!({"data":[]})).await["cursor"], "page-2");
     assert_eq!(model.lanes()[0].title, "Latest");
     assert!(model.lanes()[0].awaiting_approval);
+}
+
+#[tokio::test]
+async fn an_approval_lists_the_remember_scopes_it_offers_and_its_folder() {
+    let mut peer = Peer::open().await;
+    let mut request = approval();
+    request["params"]["request"] = json!({"reason":"check","remember":["once","session","always","later"],"args":{"command":"ls","cwd":"/w"}});
+    peer.conn.server_send(&request);
+    assert!(peer.change().await.approvals_changed);
+    let approval = &peer.model.approvals()[0];
+    assert_eq!(approval.remember, [ApprovalRemember::Session, ApprovalRemember::Always]);
+    assert_eq!(approval.folder.as_deref(), Some("/w"));
+    assert_eq!(approval.target.as_deref(), Some("ls"));
+}
+
+#[tokio::test]
+async fn the_route_follows_the_snapshot_and_its_updates() {
+    let mut peer = Peer::open().await;
+    assert_eq!(peer.model.route("t"), None);
+    let route = json!({"sessionProvider":"p","sessionModel":"m","provider":"p","model":"m","effort":"high","turnEffort":null});
+    peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":{"route":route},"items":[]}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.route("t"), Some(Route { provider: Some("p".into()), model: Some("m".into()), effort: Some("high".into()) }));
+    peer.send("t", 2, "thread/route/updated", json!({"threadId":"t","value":{"sessionProvider":"p","sessionModel":"m2","model":"m2","effort":null}}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.route("t"), Some(Route { provider: Some("p".into()), model: Some("m2".into()), effort: None }));
+    let (closed, _) = tokio::join!(peer.model.close("t"), reply(&peer.conn, "thread/unsubscribe", json!({})));
+    closed.unwrap();
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.route("t"), None);
 }

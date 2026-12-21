@@ -1,8 +1,9 @@
 //! The window (App.tsx, ActivityRail.tsx and the shell's CSS layers): the title bar, the 48px activity rail, the
-//! Sessions panel, and the main panel with its tab strip, the connection banner and the transcript.
+//! Sessions panel, and the main panel with its tab strip, the connection banner, the transcript and the composer dock.
 
 use std::collections::HashSet;
 
+use coy_presentation::Approval;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, h_flex, v_flex};
@@ -12,12 +13,14 @@ use mixdog_app_server_client::ClientError;
 use mixdog_protocol::ThreadSummary;
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use crate::approval::{self, PlateIcon};
 use crate::bridge;
+use crate::composer::{Composer, ComposerEvent, RouteLabel};
 use crate::connection::{Attachment, Core, Link, LinkEvent, LinkStatus};
 use crate::sessions::{self, SessionIndex};
-use crate::strings::{t, t_with};
+use crate::strings::{I18n, t, t_with};
 use crate::theme::{self, AppTheme};
-use crate::transcript::TranscriptView;
+use crate::transcript::{COLUMN, TranscriptView};
 
 /// The side panel's width (`DESKTOP_SIDEBAR_DEFAULT_WIDTH`).
 const SIDE_PANEL_WIDTH: f32 = 280.0;
@@ -28,6 +31,9 @@ struct Tab {
     /// The session, once the tab has one; a new task's tab has none until its first prompt starts it.
     thread_id: Option<String>,
     transcript: Option<Entity<TranscriptView>>,
+    composer: Entity<Composer>,
+    /// A first prompt on its way: the thread is being started.
+    starting: bool,
     /// The model has had this tab's thread as a lane: a lane that goes later (archived, deleted, lost) takes the tab.
     opened: bool,
 }
@@ -39,6 +45,12 @@ pub struct Shell {
     sessions: SessionIndex,
     tabs: Vec<Tab>,
     active: usize,
+    /// The folder a new task starts in (the project chip).
+    project: Option<String>,
+    /// The route a new task starts on (the Lead's home route).
+    default_route: Option<RouteLabel>,
+    /// Approvals answered here and not yet resolved by the core.
+    answering: HashSet<String>,
     /// The last failure of a request this window made, shown under the banner until the next one succeeds.
     notice: Option<SharedString>,
     mode: coy_theme::Mode,
@@ -57,6 +69,7 @@ impl Shell {
                 theme::apply(mode, cx);
             }
         });
+        let project = std::env::current_dir().ok().map(|dir| dir.display().to_string());
         let mut shell = Shell {
             _link: None,
             core: None,
@@ -64,6 +77,9 @@ impl Shell {
             sessions: SessionIndex::default(),
             tabs: Vec::new(),
             active: 0,
+            project,
+            default_route: None,
+            answering: HashSet::new(),
             notice: None,
             mode,
             _tasks: Vec::new(),
@@ -77,6 +93,7 @@ impl Shell {
             }
             Err(error) => shell.status = LinkStatus::Closed { reason: error.to_string() },
         }
+        shell.sync_composers(cx);
         shell
     }
 
@@ -92,11 +109,24 @@ impl Shell {
 
     fn on_link(&mut self, event: LinkEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
-            LinkEvent::Status(status) => self.status = status,
+            LinkEvent::Status(status) => {
+                self.status = status;
+                self.sync_composers(cx);
+            }
             LinkEvent::Attached(Attachment { core, changes }) => {
                 self.core = Some(core.clone());
                 self._tasks.push(Self::follow_changes(changes, window, cx));
                 self.relist(cx);
+                let route = core.spawn(Core::default_route_value(core.client.clone()));
+                cx.spawn(async move |this, cx| {
+                    if let Some(Some(route)) = route.await {
+                        let _ = this.update(cx, |shell, cx| {
+                            shell.default_route = RouteLabel::from_value(&route);
+                            shell.sync_composers(cx);
+                        });
+                    }
+                })
+                .detach();
                 // Tabs opened before the connection (none today) open their threads now.
                 for thread in self.tabs.iter().filter_map(|tab| tab.thread_id.clone()).collect::<Vec<_>>() {
                     self.open_thread(thread, cx);
@@ -148,7 +178,12 @@ impl Shell {
                 self.remove_tab(index, false, window, cx);
             }
         }
+        if batch.approvals {
+            let pending: HashSet<String> = core.model.approvals().iter().map(request_key).collect();
+            self.answering.retain(|id| pending.contains(id));
+        }
         if batch.lanes || batch.approvals {
+            self.sync_composers(cx);
             cx.notify();
         }
     }
@@ -167,30 +202,81 @@ impl Shell {
         .detach();
     }
 
-    fn make_tab(&mut self, thread_id: Option<String>, cx: &mut Context<Self>) -> Tab {
+    fn blocked_reason(&self, cx: &App) -> Option<SharedString> {
+        match &self.status {
+            LinkStatus::Ready => None,
+            LinkStatus::Connecting => Some(t(cx, "Connecting…")),
+            LinkStatus::Reconnecting { .. } => Some(t(cx, "Reconnecting…")),
+            LinkStatus::Closed { .. } => Some(t(cx, "Not connected")),
+        }
+    }
+
+    /// Hands every composer what it shows: whether it may send, its folder and its route.
+    fn sync_composers(&mut self, cx: &mut Context<Self>) {
+        let blocked = self.blocked_reason(cx);
+        let model = self.core.as_ref().map(|core| core.model.clone());
+        for tab in &self.tabs {
+            let (folder, route) = match &tab.thread_id {
+                Some(thread) => {
+                    let route = model.as_ref().and_then(|model| model.route(thread)).map(|route| RouteLabel {
+                        provider: route.provider,
+                        model: route.model.unwrap_or_default(),
+                        effort: route.effort,
+                    });
+                    (
+                        self.sessions.get(thread).and_then(|summary| summary.project_path.clone().or_else(|| Some(summary.cwd.clone()))),
+                        route.filter(|r| !r.model.is_empty()),
+                    )
+                }
+                None => (self.project.clone(), self.default_route.clone()),
+            };
+            let draft = tab.thread_id.is_none();
+            let blocked = blocked.clone();
+            tab.composer.update(cx, |composer, cx| {
+                composer.set_blocked(blocked, cx);
+                composer.set_draft(draft, cx);
+                composer.set_folder(folder, cx);
+                composer.set_route(route, cx);
+            });
+        }
+    }
+
+    fn make_tab(&mut self, thread_id: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Tab {
+        let composer = cx.new(|cx| Composer::new(thread_id.is_none(), window, cx));
+        let subscription = cx.subscribe_in(&composer, window, |this, composer, event: &ComposerEvent, window, cx| match event {
+            ComposerEvent::Send(prompt) => {
+                if let Some(index) = this.tabs.iter().position(|tab| &tab.composer == composer) {
+                    this.send(index, prompt.clone(), window, cx);
+                }
+            }
+            ComposerEvent::PickFolder => this.pick_folder(cx),
+        });
+        self._subscriptions.push(subscription);
         let transcript = match (&thread_id, &self.core) {
             (Some(thread), Some(core)) => Some(cx.new(|cx| TranscriptView::new(thread.clone(), &core.model, cx))),
             _ => None,
         };
-        Tab { thread_id, transcript, opened: false }
+        Tab { thread_id, transcript, composer, starting: false, opened: false }
     }
 
     /// Opens a new task tab (the tab strip's `+` and the panel's New task).
-    pub fn new_task(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let tab = self.make_tab(None, cx);
+    pub fn new_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = self.make_tab(None, window, cx);
+        tab.composer.update(cx, |composer, cx| composer.focus(window, cx));
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
+        self.sync_composers(cx);
         cx.notify();
     }
 
     /// Shows a session: its tab when one is open, else a new tab subscribed to it.
-    fn show_session(&mut self, thread: String, cx: &mut Context<Self>) {
+    fn show_session(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(index) = self.tabs.iter().position(|tab| tab.thread_id.as_deref() == Some(thread.as_str())) {
             self.active = index;
         } else {
-            // A new task's tab gives its place to the session.
-            let reuse = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none());
-            let tab = self.make_tab(Some(thread.clone()), cx);
+            // An untouched new task's tab gives its place to the session.
+            let reuse = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none() && !tab.starting && tab.composer.read(cx).is_empty(cx));
+            let tab = self.make_tab(Some(thread.clone()), window, cx);
             if reuse {
                 self.tabs[self.active] = tab;
             } else {
@@ -199,6 +285,7 @@ impl Shell {
             }
             self.open_thread(thread, cx);
         }
+        self.sync_composers(cx);
         cx.notify();
     }
 
@@ -257,6 +344,100 @@ impl Shell {
             }
             _ => self.notice = None,
         }
+        cx.notify();
+    }
+
+    /// The composer's prompt: a turn in an open session, or a new thread in the project folder and then its turn.
+    fn send(&mut self, index: usize, prompt: String, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        let Some(tab) = self.tabs.get_mut(index) else { return };
+        if let Some(thread) = tab.thread_id.clone() {
+            let turn = core.spawn(Core::start_turn(core.client.clone(), thread, prompt));
+            cx.spawn(async move |this, cx| {
+                let result = turn.await;
+                let _ = this.update(cx, |shell, cx| shell.report(result, cx));
+            })
+            .detach();
+            return;
+        }
+        if tab.starting {
+            return;
+        }
+        tab.starting = true;
+        let composer = tab.composer.clone();
+        let folder = self.project.clone();
+        let starting = core.spawn(Core::start_thread(core.client.clone(), folder));
+        cx.spawn(async move |this, cx| {
+            let started = starting.await;
+            let _ = this.update(cx, |shell, cx| shell.thread_started(composer, started, prompt, cx));
+        })
+        .detach();
+    }
+
+    fn thread_started(&mut self, composer: Entity<Composer>, started: Option<Result<ThreadSummary, ClientError>>, prompt: String, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        let Some(index) = self.tabs.iter().position(|tab| tab.composer == composer) else { return };
+        self.tabs[index].starting = false;
+        let summary = match started {
+            Some(Ok(summary)) => summary,
+            other => {
+                self.report(other.map(|result| result.map(|_| ())), cx);
+                return;
+            }
+        };
+        let thread = summary.id.0.clone();
+        self.sessions.upsert(summary);
+        let transcript = cx.new(|cx| TranscriptView::new(thread.clone(), &core.model, cx));
+        let tab = &mut self.tabs[index];
+        tab.thread_id = Some(thread.clone());
+        tab.transcript = Some(transcript);
+        let model = core.model.clone();
+        let client = core.client.clone();
+        let opening = core.spawn(async move {
+            model.open(&thread).await?;
+            Core::start_turn(client, thread, prompt).await
+        });
+        cx.spawn(async move |this, cx| {
+            let result = opening.await;
+            let _ = this.update(cx, |shell, cx| shell.report(result, cx));
+        })
+        .detach();
+        self.sync_composers(cx);
+        cx.notify();
+    }
+
+    fn pick_folder(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = paths.await
+                && let Some(folder) = paths.into_iter().next()
+            {
+                let _ = this.update(cx, |shell, cx| {
+                    shell.project = Some(folder.display().to_string());
+                    shell.sync_composers(cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn answer(&mut self, approval: &Approval, decision: mixdog_protocol::ToolApprovalDecision, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        self.answering.insert(request_key(approval));
+        let model = core.model.clone();
+        let id = approval.id.clone();
+        let answering = core.spawn(async move { model.answer(&id, decision).await });
+        let key = request_key(approval);
+        cx.spawn(async move |this, cx| {
+            let result = answering.await;
+            let _ = this.update(cx, |shell, cx| {
+                if matches!(result, Some(Err(_))) {
+                    shell.answering.remove(&key);
+                }
+                shell.report(result, cx);
+            });
+        })
+        .detach();
         cx.notify();
     }
 
@@ -345,7 +526,7 @@ impl Shell {
                 .when(!selected, |row| row.hover(|style| style.bg(app.row_hover).text_color(app.row_title_active)))
                 .child(div().min_w_0().flex_1().truncate().child(title))
                 .children(status)
-                .on_click(cx.listener(move |this, _, _, cx| this.show_session(id.clone(), cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.show_session(id.clone(), window, cx)))
         });
         v_flex()
             .w(px(SIDE_PANEL_WIDTH))
@@ -449,8 +630,9 @@ impl Shell {
                             this.close_tab(index, window, cx);
                         })),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     this.active = index;
+                    this.tabs[index].composer.update(cx, |composer, cx| composer.focus(window, cx));
                     cx.notify();
                 }))
         });
@@ -495,8 +677,127 @@ impl Shell {
         Some(banner_pill(app, spinning, title, detail))
     }
 
+    fn approval_card(&self, approval: &Approval, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
+        let strings = cx.global::<I18n>().0;
+        let answering = self.answering.contains(&request_key(approval));
+        let can_answer = approval.can_answer && !answering && self.status == LinkStatus::Ready;
+        let plate = approval::plate(&strings, approval);
+        let verdict = self.verdict_of(approval);
+        let buttons = approval::choices(&strings, approval).into_iter().enumerate().map(|(index, choice)| {
+            let approval = approval.clone();
+            let decision = choice.decision.clone();
+            div()
+                .id(("approval-choice", index))
+                .h(px(30.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .rounded(px(8.))
+                .text_size(app.font_meta)
+                .font_weight(FontWeight::MEDIUM)
+                .map(|button| {
+                    if choice.primary {
+                        button.bg(app.accent_bg).text_color(app.accent_fg).hover(|style| style.bg(app.accent_bg_hover))
+                    } else {
+                        button.bg(app.approval_button).text_color(app.text).hover(|style| style.bg(app.approval_button_hover))
+                    }
+                })
+                .map(|button| {
+                    if can_answer {
+                        button.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.answer(&approval, decision.clone(), cx)))
+                    } else {
+                        button.opacity(0.6)
+                    }
+                })
+                .child(choice.label)
+        });
+        let preview = approval.target.clone();
+        v_flex()
+            .w_full()
+            .p(px(16.))
+            .gap(px(12.))
+            .rounded(app.radius_xl)
+            .border_1()
+            .border_color(app.border_muted)
+            .bg(app.popup_bg)
+            .shadow(vec![
+                BoxShadow { color: hsla(0., 0., 0., 0.28), offset: point(px(0.), px(12.)), blur_radius: px(28.), spread_radius: px(0.), inset: false },
+                BoxShadow { color: hsla(0., 0., 0., 0.16), offset: point(px(0.), px(2.)), blur_radius: px(6.), spread_radius: px(0.), inset: false },
+            ])
+            .text_size(app.font_ui)
+            .line_height(app.line_ui)
+            .text_color(app.text)
+            .child(div().text_size(app.font_body).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).child(approval::title(&strings, approval)))
+            .child(div().text_color(app.text_muted).child(approval::text(&strings, approval)))
+            // The auto-mode verdict's place: its rule and reason, once the core sends one (ADR 0017, decision 6).
+            .when_some(verdict, |card, verdict| {
+                card.child(
+                    div().text_size(app.font_meta).text_color(app.text_muted).child(format!("{} · {} · {}", verdict.rule, verdict.decision, verdict.reason)),
+                )
+            })
+            .when(plate.is_some() || preview.is_some(), |card| {
+                card.child(
+                    v_flex()
+                        .w_full()
+                        .overflow_hidden()
+                        .rounded(app.radius_lg)
+                        .bg(app.surface_plate)
+                        .border_1()
+                        .border_color(app.border_muted)
+                        .when_some(plate, |frame, plate| {
+                            let icon = match plate.icon {
+                                PlateIcon::Terminal => Icon::new(IconName::SquareTerminal),
+                                PlateIcon::File => Icon::new(IconName::FileText),
+                                PlateIcon::Plug => Icon::new(gpui_kit::assets::IconName::Plug),
+                            };
+                            frame.child(
+                                h_flex()
+                                    .h(px(28.))
+                                    .gap(px(8.))
+                                    .px(px(10.))
+                                    .text_size(app.font_meta)
+                                    .child(icon.size(px(14.)).text_color(app.icon_muted).flex_none())
+                                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(plate.title))
+                                    .when_some(plate.address, |head, address| head.child(div().min_w_0().truncate().text_color(app.text_muted).child(address))),
+                            )
+                        })
+                        .when_some(preview, |frame, preview| {
+                            frame.child(
+                                div()
+                                    .w_full()
+                                    .px(px(10.))
+                                    .py(px(6.))
+                                    .border_t_1()
+                                    .border_color(app.border_muted)
+                                    .font_family(gpui_kit::component::ActiveTheme::theme(&**cx).mono_font_family.clone())
+                                    .text_size(app.font_code)
+                                    .child(preview),
+                            )
+                        }),
+                )
+            })
+            .child(h_flex().w_full().justify_end().gap(px(8.)).children(buttons))
+    }
+
+    /// The auto-mode verdict on the tool call an approval asks about: the presentation model's tool row carries it (always
+    /// `None` until the core sends one).
+    fn verdict_of(&self, approval: &Approval) -> Option<coy_presentation::AutoVerdict> {
+        let model = &self.core.as_ref()?.model;
+        let item = approval.envelope.item_id.as_ref()?.to_string();
+        let thread = approval.envelope.thread_id.as_str();
+        let row = model.row(thread, &format!("call:{item}")).or_else(|| model.row(thread, &item))?;
+        match row.as_ref() {
+            coy_presentation::Row::ToolCall { verdict, .. } => verdict.clone(),
+            _ => None,
+        }
+    }
+
     fn conversation(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = &self.tabs[self.active];
+        let approval = tab.thread_id.as_deref().and_then(|thread| {
+            let approvals = self.core.as_ref()?.model.approvals();
+            approvals.into_iter().find(|approval| approval.thread_id() == thread)
+        });
         let transcript = tab.transcript.clone().filter(|view| !view.read(cx).is_empty());
         let empty_line = t(cx, "Start a fresh chat");
         v_flex()
@@ -517,8 +818,23 @@ impl Shell {
                     .child(empty_line)
                     .into_any_element(),
             })
+            .child(
+                h_flex().w_full().flex_none().justify_center().child(
+                    v_flex()
+                        .w_full()
+                        .max_w(px(COLUMN))
+                        .px(px(24.))
+                        .when_some(approval, |dock, approval| dock.child(div().pt(px(8.)).child(self.approval_card(&approval, app, cx))))
+                        .child(tab.composer.clone()),
+                ),
+            )
             .children(self.banner(app, cx).map(|banner| div().absolute().top(px(12.)).left_0().right_0().flex().justify_center().child(banner)))
     }
+}
+
+/// An approval's key while it is answered (the request id as text).
+fn request_key(approval: &Approval) -> String {
+    serde_json::to_string(&approval.id).unwrap_or_default()
 }
 
 fn banner_pill(app: &AppTheme, spinning: bool, title: SharedString, detail: Option<SharedString>) -> Div {

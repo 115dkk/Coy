@@ -1,7 +1,8 @@
 use indexmap::IndexMap;
 use mixdog_app_protocol::v2::approval::{ApprovalEnvelope, ToolApprovalKind};
+use mixdog_app_protocol::v2::thread::ThreadRoute;
 use mixdog_app_server_client::{Json, ReplyAddress, RequestId, ServerRequest};
-use mixdog_protocol::{ThreadActiveFlag, ThreadStatus, ThreadSummary};
+use mixdog_protocol::{ApprovalRemember, ThreadActiveFlag, ThreadStatus, ThreadSummary};
 use serde::Deserialize;
 
 use crate::ChangeSet;
@@ -42,6 +43,27 @@ impl Lane {
     }
 }
 
+/// The route an open thread runs on (its snapshot's `state.route`, then `thread/route/updated`): the selected provider
+/// and model, and the effort the route has, if any.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Route {
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+impl Route {
+    pub(crate) fn read(value: &Json) -> Option<Self> {
+        let route = ThreadRoute::deserialize(value).ok()?;
+        let route = Self {
+            provider: route.provider.or(route.session_provider).filter(|s| !s.is_empty()),
+            model: route.model.or(route.session_model).filter(|s| !s.is_empty()),
+            effort: route.effort.filter(|s| !s.is_empty()),
+        };
+        (route != Self::default()).then_some(route)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Question {
@@ -75,12 +97,21 @@ pub struct Approval {
     pub kind: ApprovalKind,
     pub reason: Option<String>,
     pub target: Option<String>,
+    /// The folder a call runs in, when the request names one.
+    pub folder: Option<String>,
+    /// The remember scopes the request offers beyond answering once.
+    pub remember: Vec<ApprovalRemember>,
     pub can_answer: bool,
 }
 
 impl Approval {
     pub fn thread_id(&self) -> &str {
         self.envelope.surface_thread_id.as_ref().unwrap_or(&self.envelope.thread_id).as_str()
+    }
+
+    /// The card a server request shows, outside the model (a preview, a test): it has no reply address to answer to.
+    pub fn from_request(request: &ServerRequest) -> Option<Self> {
+        Self::parse(request, false)
     }
 
     fn parse(request: &ServerRequest, can_answer: bool) -> Option<Self> {
@@ -114,12 +145,22 @@ impl Approval {
             _ => return None,
         };
         let text = |key: &str| body[key].as_str().map(str::to_owned);
+        let arg = |key: &str| body["args"][key].as_str().map(str::to_owned);
+        let remember = body["remember"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|scope| ApprovalRemember::deserialize(scope).ok())
+            .filter(|scope| *scope != ApprovalRemember::Once)
+            .collect();
         Some(Self {
             id: request.id().clone(),
             envelope: envelope.clone(),
             kind,
             reason: text("reason"),
-            target: text("target").or_else(|| body["args"]["command"].as_str().map(str::to_owned)),
+            target: text("target").or_else(|| arg("command")),
+            folder: text("cwd").or_else(|| arg("cwd")).or_else(|| arg("workdir")).filter(|folder| !folder.is_empty()),
+            remember,
             can_answer,
         })
     }
