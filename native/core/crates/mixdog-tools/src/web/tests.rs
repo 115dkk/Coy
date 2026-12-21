@@ -462,19 +462,16 @@ mod tools {
         assert!(missing.is_err(), "a 404 is not rendered");
     }
     #[tokio::test]
-    async fn web_fetch_needs_an_engine_only_when_http_cannot_read_the_page() {
+    async fn web_fetch_without_an_engine_answers_with_the_http_failure() {
         let server = MockServer::start().await;
         Mock::given(path("/wall")).respond_with(ResponseTemplate::new(403)).mount(&server).await;
         page(&server, "/article", "<main>Readable without rendering.</main>").await;
         let web = service(|c| c.renderer = Some(Arc::new(NoBrowserEngine)));
         let wall = format!("{}/wall", server.uri());
         let blocked = call(&web, "web_fetch", json!({"url": wall})).await.unwrap_err();
-        assert!(matches!(blocked.code, ToolErrorCode::Unavailable { capability, .. } if capability == "web_fetch"));
+        assert!(matches!(blocked.code, ToolErrorCode::Failed { .. }), "{:?}", blocked.code);
         let reason = mixdog_core_api::domain::ext::BROWSER_ENGINE_UNAVAILABLE;
-        assert_eq!(
-            blocked.message_for_model,
-            format!("[{wall}] BROWSER_ENGINE_UNAVAILABLE: This page could not be read without rendering it in a browser: {reason}.")
-        );
+        assert_eq!(blocked.message_for_model, format!("[{wall}] HTTP_BLOCKED: HTTP 403 (no browser rendering was tried: {reason})"));
         let article = call(&web, "web_fetch", json!({"url": format!("{}/article", server.uri())})).await;
         assert!(article.is_ok() && text(&article).ends_with("Readable without rendering."));
     }

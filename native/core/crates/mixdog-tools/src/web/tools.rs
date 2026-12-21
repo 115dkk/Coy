@@ -35,7 +35,6 @@ use super::args::search_args;
 use super::cache::CacheFile;
 use super::cache::NodeCache;
 use super::cache::node_cache_key;
-use super::error::ENGINE_UNAVAILABLE_CODE;
 use super::error::FetchError;
 use super::error::FetchKind;
 use super::extract_host::PageExtractor;
@@ -536,9 +535,6 @@ impl WebService {
         let failures = items.iter().filter(|item| matches!(item, FetchItem::Error { .. })).count();
         match failures {
             0 => Ok(text_output(text)),
-            _ if items.iter().all(|item| matches!(item, FetchItem::Error { error_code, .. } if error_code == ENGINE_UNAVAILABLE_CODE)) => {
-                Err(unavailable("web_fetch", text))
-            }
             n if n == items.len() => Err(failed(text)),
             n => Ok(text_output(format!("[web_fetch] {n}/{} failed\n\n{text}", items.len()))),
         }
