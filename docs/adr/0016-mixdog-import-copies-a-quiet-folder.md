@@ -85,3 +85,26 @@ ADR 0007 gives Coy its own data folder and promises a first-run import that copi
 - Imported schedules, webhooks, bots and channels wait paused until the person turns them on in Coy (and off in Mixdog).
 - Transcripts that memory has not yet taken in are not carried (`<home>/projects/*.jsonl`); what memory already holds is.
 - ADR 0007 decision 3 is amended: the import is this step, not a framework step.
+
+## Amended: what else a Mixdog folder holds (2026-12-21)
+
+Building the import (part 1) found stores in a Mixdog folder that decision 5 names in neither list. Each is decided here, so the allowlist stays a list of names and nothing is copied by default.
+
+**Copied as well:**
+
+- `.mcp.json`, the MCP servers the person configured, and `project-connectors.json`, which connectors each project uses. They are configuration, like the config. The MCP sign-ins they lead to stay behind as decision 7 says, so a server that needs one asks again.
+- `session-hidden.json`, which sessions the person hid. Sessions are copied, and their visibility belongs to them.
+- `tui-prompt-history/`, the terminal program's prompt history, so the up arrow still finds what the person typed.
+- `core-memory.json`, the memory state kept beside the cluster. It is copied whether or not the cluster is (decision 4); without the cluster, memory starts from what this file holds.
+- `routine-results.json` and `work-provenance.json`, the record of what automation ran and where work came from. Like session logs they are history: copied unchanged, with any path into the Mixdog folder left as written.
+- `heartbeat.json` and `heartbeat/`, the bots' heartbeat state. Bots are imported paused (decision 5), so the state waits with them and nothing beats twice.
+
+The rewrite of decision 6 applies to the configuration among these (`.mcp.json`, `project-connectors.json`): an absolute path into the Mixdog folder becomes the same path in Coy's, and the report names each one.
+
+**Left behind as well:**
+
+- `connector-accounts-by-conversation.json` and `connector-accounts-in-use.json`, which bind conversations to connector accounts. Those accounts are sign-ins, which stay behind (decision 7); the bindings would name accounts Coy does not have.
+- `quota-resume.json` and `gateway-session-routes.json`, the state of work Mixdog has in flight. A quiet Mixdog (decision 3) has none worth carrying, and Coy builds its own as it works.
+- `server-windows.json` and the other window and restore state of Mixdog's Electron desktop. Coy's desktop is a different program with its own state.
+
+A store a later Mixdog adds is in neither list, so it is not copied. `--check` names every top-level entry of the Mixdog folder that is in neither list, so the next amendment starts from a report instead of a survey.
