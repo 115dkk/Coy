@@ -33,6 +33,14 @@ Download the archive for your system from the [Releases page](https://github.com
 - Linux needs libxkbcommon, libxkbcommon-x11, libxcb, FreeType and a Vulkan driver.
 - `coy-core-<version>-<platform>` holds the core and the terminal program without the desktop app.
 
+## Network use
+
+Coy contacts a model provider only when you use that provider. On its own it contacts these hosts:
+
+- **models.dev and LiteLLM's price table** (`raw.githubusercontent.com`), for model names, context windows and prices, at start and from time to time.
+- **Coy's releases on GitHub** (`api.github.com`), to check for a newer pre-release. Setting `"agent": {"update": {"auto": false}}` in `~/.coy/data/mixdog-config.json` turns the check off.
+- **The memory runtime**, a PostgreSQL build with pgvector (about 23 MB), downloaded once from Mixdog's releases on GitHub the first time the core starts, and checked against its SHA-256.
+
 ## Documentation
 
 - [docs/adr/](docs/adr/): one file per decision.

@@ -33,6 +33,14 @@ Coy는 프리릴리스만 배포합니다. 서명하지 않은 프로그램이�
 - 리눅스에서는 libxkbcommon, libxkbcommon-x11, libxcb, FreeType과 Vulkan 드라이버가 필요합니다.
 - `coy-core-<버전>-<플랫폼>`에는 데스크톱 앱 없이 코어와 터미널 프로그램만 들어 있습니다.
 
+## 네트워크 사용
+
+Coy는 모델 제공자를 쓸 때만 그 제공자에 접속합니다. 그 밖에 스스로 접속하는 곳은 다음과 같습니다.
+
+- **models.dev와 LiteLLM의 가격표**(`raw.githubusercontent.com`): 모델 이름, 문맥 크기, 가격을 시작할 때와 그 뒤로 가끔 받아 옵니다.
+- **GitHub의 Coy 릴리스**(`api.github.com`): 새 프리릴리스가 있는지 확인합니다. `~/.coy/data/mixdog-config.json`에 `"agent": {"update": {"auto": false}}`를 넣으면 확인하지 않습니다.
+- **메모리 런타임**: pgvector를 넣은 PostgreSQL 빌드(약 23 MB)를 코어를 처음 시작할 때 GitHub의 Mixdog 릴리스에서 한 번 내려받고, SHA-256으로 확인합니다.
+
 ## 문서
 
 - [docs/adr/](docs/adr/): 결정마다 파일 하나로 정리했습니다.
