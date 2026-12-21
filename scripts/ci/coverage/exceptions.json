@@ -89,23 +89,6 @@
     {
       "id": [
         "node",
-        "src/runtime/shared/directory-watch.test.mjs",
-        "a watched directory deleted under its watch ends it at once instead of reporting itself without pause"
-      ],
-      "platform": "linux",
-      "kind": "skip",
-      "reasonCode": "uncoded",
-      "reasonText": "only Windows reports the watched directory itself",
-      "owner": "release-engineering",
-      "reason": "Windows-only behaviour (skips on Linux)",
-      "replacement": {
-        "kind": "none",
-        "reason": "local Windows run (no gate lane runs this file on Windows)"
-      }
-    },
-    {
-      "id": [
-        "node",
         "src/runtime/shared/file-permissions.test.mjs",
         "a helper crashing mid-request falls back to a one-shot update, and a later read restarts it"
       ],

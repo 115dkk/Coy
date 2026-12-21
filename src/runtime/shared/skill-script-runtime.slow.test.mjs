@@ -18,7 +18,6 @@ import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { POWERSHELL_UTF8_PREFIX } from './shell-display.mjs';
 import {
   archiveRootOf,
   canonicalSkillScriptPath,
@@ -35,6 +34,11 @@ import {
 const ENTRY = fileURLToPath(new URL('../../skill-script-entry.mjs', import.meta.url));
 const identity = (value) => value;
 const SCRIPT = 'src/defaults/skills/pptx/scripts/qc-pages.mjs';
+
+// $OutputEncoding feeds native-program stdin: BOM-less, since Windows PowerShell
+// 5.1 prepends a U+FEFF preamble for [Text.Encoding]::UTF8 (breaks `python -`).
+const POWERSHELL_UTF8_PREFIX =
+  '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=New-Object System.Text.UTF8Encoding $false;';
 
 test('a built-in script under the sidecar maps back into the archive that holds the package (Windows)', () => {
   const packageRoot = 'C:\\Program Files\\Mixdog\\resources\\runtime.asar\\node_modules\\mixdog';
