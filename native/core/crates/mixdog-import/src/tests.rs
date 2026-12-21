@@ -355,6 +355,53 @@ async fn resume_each_synced_record_and_refuse_abandon_after_the_first_move() {
     .await;
 }
 
+/// Coy's home and data folder can be on different volumes (`COY_HOME`, `COY_DATA_DIR`), and a rename cannot cross volumes: the
+/// publish renames a copy of `projects.json` made in the home, never the staged file under the data folder. Where Linux has
+/// `/dev/shm`, it is a volume of its own, which puts the home on another device than the temporary data folder.
+#[tokio::test]
+async fn projects_json_reaches_a_home_on_another_volume() {
+    fixture(|lane, r| {
+        write(r.source.join("projects.json"), b"[]");
+        let shm = Path::new("/dev/shm");
+        let elsewhere = if shm.is_dir() { tempfile::tempdir_in(shm).unwrap() } else { tempfile::tempdir().unwrap() };
+        let roots = Roots { home: elsewhere.path().join("home"), data: r.roots.data.clone(), discovery: r.roots.discovery.clone() };
+        r.at(lane, Mode::Import, &roots, Some(r.source.clone())).unwrap();
+        assert_eq!(fs::read(roots.home.join("projects.json")).unwrap(), b"[]");
+        assert!(!roots.home.join(".projects.json.importing").exists());
+        assert!(!roots.data.join(WORK).join("stage/projects.json").exists());
+        startup::require_finished_import(&roots.data).unwrap();
+    })
+    .await;
+}
+
+/// An import stopped after it journaled its moves and before the first one can still be abandoned, and abandoning removes the
+/// copy of `projects.json` it made in Coy's home.
+#[tokio::test]
+async fn abandon_after_the_moves_are_prepared_removes_the_home_copy() {
+    fixture(|lane, r| {
+        write(r.source.join("projects.json"), b"[]");
+        let work = r.roots.data.join(WORK);
+        let staged = r.roots.home.join(".projects.json.importing");
+        for _ in 0..120 {
+            journal::STOP.with(|c| c.set(1));
+            let result = if work.join("plan.json").exists() { r.at(lane, Mode::Import, &r.roots, None) } else { r.run(lane, Mode::Import) };
+            let err = result.expect_err("every attempt stops at its first record");
+            assert_eq!(err.downcast_ref::<Refusal>().map(|e| e.code), Some("interrupted"), "{err:#}");
+            let journal = fs::read_to_string(work.join("journal.jsonl")).unwrap();
+            if journal.contains("\"prepared\"") {
+                assert!(!journal.contains("\"moving\""));
+                assert_eq!(fs::read(&staged).unwrap(), b"[]");
+                r.run(lane, Mode::Abandon).unwrap();
+                assert!(!staged.exists() && !work.exists());
+                startup::require_finished_import(&r.roots.data).unwrap();
+                return;
+            }
+        }
+        panic!("the import never journaled its moves");
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn abandon_before_publish_and_detect_a_changed_source() {
     fixture(|lane, r| {

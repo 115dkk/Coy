@@ -45,15 +45,23 @@ impl Move {
     fn paths(&self, work: &Path, roots: &Roots) -> Result<(PathBuf, PathBuf)> {
         let path = &self.path;
         ensure!(path.components().all(|c| matches!(c, Component::Normal(_))), "Invalid move");
-        let destination = if path == Path::new("projects.json") {
-            roots.home.join(path)
-        } else {
-            let name = path.strip_prefix("data")?;
-            ensure!(name.components().count() == 1 && name != Path::new("import"), "Invalid publish path");
-            roots.data.join(name)
-        };
+        if path == Path::new("projects.json") {
+            ensure!(!self.aside, "Invalid move");
+            return Ok((home_staged(roots), roots.home.join(path)));
+        }
+        let name = path.strip_prefix("data")?;
+        ensure!(name.components().count() == 1 && name != Path::new("import"), "Invalid publish path");
+        let destination = roots.data.join(name);
         Ok(if self.aside { (destination, work.join("previous").join(path)) } else { (work.join("stage").join(path), destination) })
     }
+}
+
+/// Where the publish takes `projects.json` from: a copy beside its destination in Coy's home, made and synced before the moves
+/// are journaled. The home and the data folder can be on different volumes (`COY_HOME`, `COY_DATA_DIR`), and a rename cannot
+/// cross volumes, so the staged file under the data folder is never the one renamed into the home: that last move would fail
+/// after the data folder's moves, on every resume, with abandoning already refused.
+fn home_staged(roots: &Roots) -> PathBuf {
+    roots.home.join(".projects.json.importing")
 }
 
 #[derive(Default)]
@@ -175,6 +183,13 @@ impl Journal {
             moves.push(Move { path, aside: false });
         }
         if stage.join("projects.json").try_exists()? {
+            // Copied again when an interrupted import prepares again: nothing has moved before `Prepared` is journaled.
+            let staged = home_staged(roots);
+            fs::create_dir_all(&roots.home)?;
+            checks::no_link(&staged)?;
+            fs::copy(stage.join("projects.json"), &staged)?;
+            OpenOptions::new().write(true).open(&staged)?.sync_all()?;
+            sync_dir(&roots.home)?;
             moves.push(Move { path: "projects.json".into(), aside: false });
         }
         self.append(Event::Prepared { report, moves })
@@ -203,6 +218,12 @@ impl Journal {
         if previous.try_exists()? {
             fs::remove_dir_all(previous)?;
         }
+        // The home received its own copy (`home_staged`); the staged original under the data folder is left over.
+        if let Err(error) = fs::remove_file(self.work.join("stage").join("projects.json"))
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(error.into());
+        }
         let report = self.report.take().unwrap();
         write_json(&self.work.join("done.json"), &report)?;
         Ok(report)
@@ -216,6 +237,12 @@ pub fn abandon(work: &Path, roots: &Roots) -> Result<Report> {
     }
     if !work.join("plan.json").try_exists()? {
         return Err(refuse("no_import", "No unfinished import to abandon."));
+    }
+    let staged = home_staged(roots);
+    checks::no_link(&staged)?;
+    if staged.try_exists()? {
+        fs::remove_file(&staged)?;
+        sync_dir(&roots.home)?;
     }
     fs::remove_dir_all(work)?;
     sync_dir(work.parent().unwrap())?;
