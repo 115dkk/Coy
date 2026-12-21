@@ -23,20 +23,23 @@ fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) {
     fs::write(path, bytes).unwrap();
 }
 
-fn snapshot(root: &Path) -> Vec<u8> {
-    let mut hash = Sha256::new();
+/// Every entry of `root` with its modification time, type, length and content hash, one line each, so a failing comparison
+/// names the entries that changed.
+fn listing(root: &Path) -> Vec<String> {
+    let mut lines = Vec::new();
     for item in WalkDir::new(root).sort_by_file_name() {
         let entry = item.unwrap();
         let meta = entry.metadata().unwrap();
-        hash.update(format!("{:?} {:?} {:?} {}", entry.path(), meta.modified().unwrap(), meta.file_type(), meta.len()));
+        let mut line = format!("{:?} {:?} {:?} {}", entry.path(), meta.modified().unwrap(), meta.file_type(), meta.len());
         if meta.is_file() {
-            hash.update(fs::read(entry.path()).unwrap());
+            line.push_str(&format!(" sha256:{:x}", Sha256::digest(fs::read(entry.path()).unwrap())));
         }
         if meta.is_symlink() {
-            hash.update(format!("{:?}", fs::read_link(entry.path()).unwrap()));
+            line.push_str(&format!(" -> {:?}", fs::read_link(entry.path()).unwrap()));
         }
+        lines.push(line);
     }
-    hash.finalize().to_vec()
+    lines
 }
 
 fn databases(data: &Path) {
@@ -106,9 +109,14 @@ impl Fixture {
         self.at(lane, mode, &self.roots, Some(self.source.clone()))
     }
     fn at(&self, lane: &InLane<DurabilityIo>, mode: Mode, roots: &Roots, from: Option<PathBuf>) -> Result<Report> {
-        let before = snapshot(&self.source);
+        let before = listing(&self.source);
         let result = execute(lane, roots, from, mode, &mut |_| {});
-        assert_eq!(snapshot(&self.source), before, "source bytes or modification times changed");
+        let after = listing(&self.source);
+        if after != before {
+            let gone: Vec<&String> = before.iter().filter(|line| !after.contains(line)).collect();
+            let came: Vec<&String> = after.iter().filter(|line| !before.contains(line)).collect();
+            panic!("source bytes or modification times changed (result: {result:?})\nonly before: {gone:#?}\nonly after: {came:#?}");
+        }
         result
     }
     fn refusal(&self, lane: &InLane<DurabilityIo>, mode: Mode, code: &str) {
