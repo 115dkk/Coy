@@ -682,7 +682,7 @@ fn keychain_receipts_resume_after_publish_without_overwriting_or_disclosing_keys
             }
             handle.block_on(pair.target.set(equal, "private source")).unwrap();
             handle.block_on(pair.target.set(conflict, "private target")).unwrap();
-            let original = snapshot(&r.source);
+            let original = listing(&r.source);
             let work = r.roots.data.join(WORK);
             let log = work.join("journal.jsonl");
             let run = || {
@@ -718,7 +718,7 @@ fn keychain_receipts_resume_after_publish_without_overwriting_or_disclosing_keys
             assert_eq!(pair.writes.get(), 1);
             assert_eq!(handle.block_on(pair.target.get(copied)).unwrap().as_deref(), Some("private source"));
             assert_eq!(handle.block_on(pair.target.get(conflict)).unwrap().as_deref(), Some("private target"));
-            assert_eq!(snapshot(&r.source), original);
+            assert_eq!(listing(&r.source), original);
             for file in [log, work.join("done.json")] {
                 assert!(!fs::read_to_string(file).unwrap().contains("private"));
             }
