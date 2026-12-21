@@ -43,7 +43,10 @@ async function exchange(doc, dataDir, signal) {
     const builtins = skills.filter((row) => row.owner?.kind === 'builtin');
     const skill = builtins.find((row) => row.name === 'skill-creator');
     assert(skill, 'missing built-in skill-creator');
-    assert(rules.some((row) => row.id === '05-tool-calls' && row.defaultBody), 'missing shipped shared rule');
+    assert(
+      rules.some((row) => row.id === '05-tool-calls' && row.defaultBody),
+      'missing shipped shared rule'
+    );
     const shipped = join(dataDir, 'shipped');
     const [hash, ...extra] = readdirSync(shipped);
     assert.match(hash, /^[a-f0-9]{64}$/);
@@ -59,13 +62,19 @@ async function exchange(doc, dataDir, signal) {
 }
 
 async function check(paths) {
-  for (const dir of [paths.runtimeRoot, paths.home, paths.appData, paths.localAppData, paths.tmp]) mkdirSync(dir, { recursive: true });
+  for (const dir of [paths.runtimeRoot, paths.home, paths.appData, paths.localAppData, paths.tmp])
+    mkdirSync(dir, { recursive: true });
   const env = isolatedEnv(paths, { COY_DAEMON_SKIP_MEMORY: '1' });
   const child = spawn(binary('coyd'), ['serve'], {
-    env, cwd: paths.root, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
+    env,
+    cwd: paths.root,
+    windowsHide: true,
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
   let diagnostics = '';
-  child.stderr.setEncoding('utf8').on('data', (chunk) => { diagnostics = (diagnostics + chunk).slice(-4096); });
+  child.stderr.setEncoding('utf8').on('data', (chunk) => {
+    diagnostics = (diagnostics + chunk).slice(-4096);
+  });
   const exited = once(child, 'close');
   const signal = AbortSignal.timeout(90_000);
   try {
