@@ -26,3 +26,7 @@ Upstream runs two Chromiums: Electron's own (browser pane, Browser Use, sign-in 
 No downloads; cookies are written only on a clean shutdown; Cloudflare challenges, YouTube (no MSE) and Google Docs fail or need experimental features; Google may block sign-in in embedded or automated browsers. WPT pass rate rose from 36.0% (2025-01) to 67.7% (2026-12-19), so the share handed to the fallback should shrink.
 
 Research: [docs/research/2026-12-20-browser-engines.md](../research/2026-12-20-browser-engines.md).
+
+## Amended: until `coy-engine` lands (2026-12-21)
+
+The system Chrome/Edge fallback is gone from the core (#20): it no longer searches for Chrome, Chromium or Edge or reads `PUPPETEER_EXECUTABLE_PATH`, and with no engine configured the render browser refuses every request at once with "Coy's browser engine is not available in this build yet" (`BROWSER_ENGINE_UNAVAILABLE` in `mixdog-core-api`). `web_fetch` answers a page its HTTP stage could not read with that stage's own error and code, noting that no browser rendering was tried. Office authoring from HTML (pptx, docx, xlsx and PDF printing) fails with a message saying the other Office actions still work. The render browser keeps its configured-command seam, which the tests drive with a fake DevTools browser; the `coy-engine` adapter replaces it, together with the CDP that leaks through the seam.
