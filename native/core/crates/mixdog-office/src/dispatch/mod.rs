@@ -41,6 +41,9 @@ pub(crate) fn failure(message: String, signal: Option<&CancellationToken>, on_ca
         on_cancel();
         return tool_result(&json!({ "ok": false, "code": "cancelled", "message": CANCELLED, "detail": message }), true, &[]);
     }
+    if message == crate::author::script_runtime::NO_RUNTIME {
+        return tool_result(&json!({ "ok": false, "code": "js_runtime_required", "message": message }), true, &[]);
+    }
     tool_result(&Value::String(format!("Error: {message}")), true, &[])
 }
 

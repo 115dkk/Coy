@@ -21,22 +21,10 @@ fn drop_retired_route_keys(route: &mut Doc) {
     }
 }
 
-/// The document a read or a save settles on.
-pub(super) fn canonicalize(mut next: Doc) -> Doc {
-    super::desktop_separation::preserve_retention(&mut next);
-    let had_agent = next.get("agent").is_some_and(Value::is_object);
-    let mut agent = next.get("agent").and_then(Value::as_object).cloned().unwrap_or_default();
-
-    agent.shift_remove("outputStyle");
-    for key in ["autoClear", "compaction", "shell", "mcpServers"] {
-        next.shift_remove(key);
-    }
-    agent.shift_remove("search");
-    agent.shift_remove("capabilities");
-
+/// Apply only ADR 0012's deletions, without normalizing any other imported settings.
+pub fn remove_auto_effort(agent: &mut Doc) {
     agent.shift_remove("autoEffortBase");
     if let Some(modules) = agent.get_mut("modules").and_then(Value::as_object_mut) {
-        modules.shift_remove("memory");
         modules.shift_remove("autoEffort");
     }
     for key in ["modelSettings", "agents", "workflowRoutes", "maintenance"] {
@@ -53,6 +41,25 @@ pub(super) fn canonicalize(mut next: Doc) -> Doc {
     }
     if let Some(route) = agent.get_mut("webSearchRoute").and_then(Value::as_object_mut) {
         drop_retired_route_keys(route);
+    }
+}
+
+/// The document a read or a save settles on.
+pub(super) fn canonicalize(mut next: Doc) -> Doc {
+    super::desktop_separation::preserve_retention(&mut next);
+    let had_agent = next.get("agent").is_some_and(Value::is_object);
+    let mut agent = next.get("agent").and_then(Value::as_object).cloned().unwrap_or_default();
+
+    agent.shift_remove("outputStyle");
+    for key in ["autoClear", "compaction", "shell", "mcpServers"] {
+        next.shift_remove(key);
+    }
+    agent.shift_remove("search");
+    agent.shift_remove("capabilities");
+
+    remove_auto_effort(&mut agent);
+    if let Some(modules) = agent.get_mut("modules").and_then(Value::as_object_mut) {
+        modules.shift_remove("memory");
     }
 
     if let Some(memory) = next.get("memory").and_then(Value::as_object) {

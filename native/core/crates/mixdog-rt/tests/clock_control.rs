@@ -641,7 +641,17 @@ fn the_reviewers_interleaving() {
     gates.hold(&core, "lane-start");
     control.send("advance 100");
     core.until_line("pause held lane-start");
-    core.settle_waits();
+    // RT-W submitted the job and goes on to park. It must have parked before the job is let go: a worker still awake takes
+    // the job's waiter without passing its unpark hook. Its park hook clears its busy flag, so settle's report is asked again
+    // (a reached point lets settle report once more) until only the job keeps the core from its settle point.
+    let parked_by = std::time::Instant::now() + DEADLINE;
+    while core.settle_waits() != "1 lane job(s) are queued or running" {
+        assert!(std::time::Instant::now() < parked_by, "the runtimes did not park within {DEADLINE:?} of the job's start");
+        std::thread::sleep(Duration::from_millis(5));
+        gates.hold(&core, "settle-read-queues");
+        core.until_line("pause held settle-read-queues");
+        gates.release("settle-read-queues");
+    }
     gates.hold(&core, "settle-read-queues");
     core.until_line("pause held settle-read-queues");
     gates.hold(&core, "unparking RT-W");

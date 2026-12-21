@@ -100,6 +100,9 @@ pub fn run(helper: Helper) -> ExitCode {
                     program: js.program,
                     electron: js.electron,
                 },
+                Err(mixdog_app_server_daemon::js_runtime::JsRuntimeError::NotInstalled { .. }) => mixdog_skill_scripts::UserScriptRuntime::Unavailable {
+                    reason: "js_runtime_required: user skill scripts need the JavaScript runtime".into(),
+                },
                 Err(error) => mixdog_skill_scripts::UserScriptRuntime::Unavailable { reason: error.to_string() },
             };
             // The shipped office scripts (source-extract, qc-pages) read Office files through this process's engine.

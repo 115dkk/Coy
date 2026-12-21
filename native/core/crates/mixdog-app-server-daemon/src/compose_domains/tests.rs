@@ -547,7 +547,7 @@ fn every_method_of_the_domains_built_here_has_a_real_service() {
                 package_version: super::package_version(&js.package_root, tokens.interactive_io).await,
                 tokens,
                 voice_manifest: serde_json::from_str(include_str!("../../../../../../src/runtime/channels/data/voice-runtime-manifest.json")).unwrap(),
-                paths: DomainPaths { data_dir: dir.clone(), user_data_dir: dir.join("userdata"), package_root: js.package_root.clone() },
+                paths: DomainPaths { data_dir: dir.clone(), user_data_dir: dir.join("userdata"), shipped_root: js.shipped_root.clone() },
                 env: Arc::new(|_| None),
                 app_feed,
                 state,

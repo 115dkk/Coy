@@ -1,0 +1,61 @@
+[package]
+name = "mixdog-import"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+mixdog-ai.workspace = true
+mixdog-brand.workspace = true
+mixdog-core-config.workspace = true
+mixdog-daemon-lifecycle.workspace = true
+mixdog-ledger.workspace = true
+mixdog-rt.workspace = true
+mixdog-services.workspace = true
+mixdog-store.workspace = true
+mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
+rusqlite = { workspace = true, features = ["backup"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+url.workspace = true
+walkdir.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+mixdog-core-api = { workspace = true, features = ["mock"] }
+mixdog-rt = { workspace = true, features = ["test-support", "virtual-clock"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
+# Every workspace crate this crate's tests build, with its test-only features, so a test build has one feature set
+# whatever packages are selected (<build-tools>\unify-test-features.py).
+fancy-regex = { workspace = true, features = ["probe"] }
+mixdog-agent = { workspace = true, features = ["test-support"] }
+mixdog-ai = { workspace = true, features = ["count-work", "replay-bytes", "test-support", "virtual-clock"] }
+mixdog-app-server-client = { workspace = true, features = ["test-support"] }
+mixdog-browser-engine = { workspace = true, features = ["test-support"] }
+mixdog-core-base = { workspace = true, features = ["test-support"] }
+mixdog-core-config = { workspace = true, features = ["count-work"] }
+mixdog-daemon-lifecycle = { workspace = true, features = ["test-support"] }
+mixdog-exthost = { workspace = true, features = ["test-support"] }
+mixdog-fsio = { workspace = true, features = ["elide-syncs"] }
+mixdog-graph-host = { workspace = true, features = ["test-support"] }
+mixdog-image-egress = { workspace = true, features = ["test-support"] }
+mixdog-imaging = { workspace = true, features = ["test-support"] }
+mixdog-js = { workspace = true, features = ["prefilter-probe"] }
+mixdog-launch = { workspace = true, features = ["fake-core"] }
+mixdog-mcp = { workspace = true, features = ["test-support"] }
+mixdog-scm = { workspace = true, features = ["write-queue-hook"] }
+mixdog-secrets = { workspace = true, features = ["count-work", "test-support"] }
+mixdog-services = { workspace = true, features = ["assigned-pg-port", "test-support"] }
+mixdog-spawn = { workspace = true, features = ["core", "core-test", "lease-clock", "scripted-shell"] }
+mixdog-store = { workspace = true, features = ["crash-hook", "test-support"] }
+mixdog-tools = { workspace = true, features = ["policy-observer", "test-support"] }
+mixdog-trace = { workspace = true, features = ["flush-probe"] }
+mixdog-workspace = { workspace = true, features = ["count-jobs", "kill-points", "replay-controls", "test-support"] }

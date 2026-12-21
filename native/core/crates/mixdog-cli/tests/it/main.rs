@@ -10,5 +10,6 @@ mod crash_record;
 mod graph_worker;
 #[path = "../helpers.rs"]
 mod helpers;
+mod packed;
 #[path = "../search_worker.rs"]
 mod search_worker;

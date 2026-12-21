@@ -304,12 +304,41 @@ pub struct JsRuntime {
     pub ext_worker: Option<(PathBuf, Vec<std::ffi::OsString>)>,
 }
 
+/// The native program and its shipped tree exist independently of the optional interpreter.
+pub struct Install {
+    pub core_program: PathBuf,
+    pub shipped_root: PathBuf,
+    pub js: Option<JsRuntime>,
+}
+
+impl From<JsRuntime> for Install {
+    fn from(js: JsRuntime) -> Self {
+        let shipped_root = mixdog_store::paths::Paths::plugin_root_of(&js.package_root, &|name| std::env::var_os(name));
+        Self { core_program: js.core_program.clone(), shipped_root, js: Some(js) }
+    }
+}
+
+// Test fixtures always install an interpreter. Tests can override its program before composition.
+#[cfg(test)]
+impl std::ops::Deref for Install {
+    type Target = JsRuntime;
+    fn deref(&self) -> &Self::Target {
+        self.js.as_ref().expect("fixture interpreter")
+    }
+}
+#[cfg(test)]
+impl std::ops::DerefMut for Install {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.js.as_mut().expect("fixture interpreter")
+    }
+}
+
 /// The extension host of this install: the core executable run as `ext-worker`. The core's, and the migration's office
 /// extractor (`boot`, `coyd migrate`) start the same workers.
-pub fn ext_host_config(js: &JsRuntime, data_dir: &Path, tokens: &LaneTokens) -> ExtHostConfig {
-    let (program, args) = (js.core_program.clone(), vec!["ext-worker".into()]);
+pub fn ext_host_config(install: &Install, data_dir: &Path, tokens: &LaneTokens) -> ExtHostConfig {
+    let (program, args) = (install.core_program.clone(), vec!["ext-worker".into()]);
     #[cfg(test)]
-    let (program, args) = js.ext_worker.clone().unwrap_or((program, args));
+    let (program, args) = install.js.as_ref().and_then(|runtime| runtime.ext_worker.clone()).unwrap_or((program, args));
     ExtHostConfig {
         program,
         args,
@@ -776,7 +805,7 @@ pub struct ComposeConfig {
     pub user_data_dir: PathBuf,
     /// The runtime root (`discovery::runtime_root`): the channel remote intent lives there, as in Node.
     pub runtime_root: PathBuf,
-    pub js_runtime: JsRuntime,
+    pub js_runtime: Install,
     /// The ONNX Runtime shared library (install layout), or that the platform has no binding.
     pub ort_library: OrtRuntime,
     /// The server's connection table (`Outgoing`), built before the core. It is the host channel the browser, visualize and model-proxy services forward through, the
@@ -1085,22 +1114,22 @@ async fn compose_inner(
     let (state, set_aside) = open_core_state(tokens, data_dir, &log).await?;
     let feed_index = Arc::new(CoreScopedFeeds::new(FEED_LIMITS, tokens.cpu_interactive));
     let scoped_feeds: Arc<dyn ScopedFeeds> = feed_index.clone();
-    let js = &js_runtime;
+    let install = &js_runtime;
     // The `mixdog-skill-node` launchers start the core executable as `skill-run`: it runs a shipped script itself and hands any
     // other script to the install's script interpreter.
-    let core_program = js.core_program.to_string_lossy().into_owned();
+    let core_program = install.core_program.to_string_lossy().into_owned();
     let skill_runtime =
         ExecSkillRuntime { platform: node_platform().to_owned(), interpreter: core_program.clone(), entry: "skill-run".to_owned(), electron: false };
     let skills = SkillRuntime::new(core_program, "skill-run", false);
     let skill_launcher_dir = skills.ensure_dir(tokens.durability_io, data_dir).await.map_err(ComposeError::Launcher)?;
-    let ext_host = Arc::new(ExtHostPool::new(ext_host_config(js, data_dir, tokens)).map_err(ComposeError::ExtHost)?);
+    let ext_host = Arc::new(ExtHostPool::new(ext_host_config(install, data_dir, tokens)).map_err(ComposeError::ExtHost)?);
     let local_processes = LocalProcessManager::new(tokens.spawn_io, ProcessConfig::default());
     let process_manager: Arc<dyn ProcessManager> = Arc::new(local_processes.clone());
     let tidy_processes = Processes::new(process_manager.clone(), tokens.durability_io);
     // The search helper (this executable run as `search-worker`) runs every walk and text search of the file service, so what a broad
     // search holds is never the core's. Nothing but a search starts it; the last stop step closes it.
     let (search_host, search_driver) = mixdog_search_host::SearchHost::new(mixdog_search_host::HostConfig::new(
-        mixdog_search_host::OwnedCommand::new(js.core_program.clone()).arg("search-worker"),
+        mixdog_search_host::OwnedCommand::new(install.core_program.clone()).arg("search-worker"),
         search_exit_limit(),
     ));
     drop(mixdog_rt::spawn("search-host", mixdog_rt::TaskClass::Work, search_driver));
@@ -1153,8 +1182,14 @@ async fn compose_inner(
         data_dir: data_dir.to_path_buf(),
         user_data_dir,
         runtime_root,
-        package_root: js_runtime.package_root.clone(),
-        js_runtime,
+        package_root: js_runtime
+            .js
+            .as_ref()
+            .map(|js| js.package_root.clone())
+            .unwrap_or_else(|| js_runtime.core_program.parent().unwrap_or(Path::new("")).to_owned()),
+        shipped_root: js_runtime.shipped_root,
+        core_program: js_runtime.core_program,
+        js_runtime: js_runtime.js,
         agent_presets,
         acp_data_dir,
         #[cfg(test)]

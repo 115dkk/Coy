@@ -38,7 +38,7 @@ use sys_windows as sys;
 
 use crate::barrier::CLAIM_LOCK_FILE;
 
-/// The OS lock file (LR §2.1). Never disposed.
+/// The OS lock file (LR §2.1), also Mixdog’s lock name. Never disposed.
 pub const LOCK_FILE: &str = "daemon-owner.lock";
 
 #[derive(Debug)]
@@ -76,8 +76,20 @@ pub struct CoreOwnership {
 pub fn acquire(data_dir: &Path) -> Result<CoreOwnership, AcquireError> {
     std::fs::create_dir_all(data_dir).map_err(AcquireError::Unavailable)?;
     let dir = DataDir::open(data_dir).map_err(AcquireError::Unavailable)?;
-    let lock = sys::lock(&dir)?;
+    let lock = sys::lock(&dir, false)?;
     Ok(CoreOwnership { instance_id: format!("{:032x}", rand::random::<u128>()), dir, lock, barrier: OnceLock::new(), fenced: OnceLock::new() })
+}
+
+pub struct ReadOnlyLock {
+    _dir: DataDir,
+    _lock: sys::LockFile,
+}
+
+/// Hold the existing Mixdog lock without creating or writing either the directory or its lock file.
+pub fn lock_existing_read_only(data_dir: &Path) -> Result<ReadOnlyLock, AcquireError> {
+    let dir = DataDir::open(data_dir).map_err(AcquireError::Unavailable)?;
+    let lock = sys::lock(&dir, true)?;
+    Ok(ReadOnlyLock { _dir: dir, _lock: lock })
 }
 
 impl CoreOwnership {

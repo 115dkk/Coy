@@ -166,6 +166,51 @@ fn every_data_directory_is_examined_and_an_undecided_one_is_kept() {
     assert!(kept && !report.removed, "{shown}");
 }
 
+/// What an init the child's stop ended leaves in its staging directory (`pgdata.init`) is not a cluster: a `postmaster.pid` its bootstrap backend
+/// created and never filled, which `pg_ctl status` cannot decide (exit 1, "the PID file is empty"), is not asked about, and the directory is removed.
+#[test]
+#[cfg(any(target_os = "linux", windows))]
+fn the_staging_directory_of_an_ended_init_is_not_examined() {
+    const NAME: &str = "the_staging_directory_of_an_ended_init_is_not_examined";
+    if child_side(current_thread(), |dir| async move {
+        let staging = pgdata_at(&dir, &["data", "pgdata.init"]);
+        std::fs::write(staging.join("postmaster.pid"), "").unwrap();
+    }) {
+        return;
+    }
+    let fake = tempfile::tempdir().unwrap();
+    let report = run(&this(NAME), &setup(AMPLE, fake_pg_ctl(fake.path(), Status::Exit(1)), None));
+    let shown = report.to_string();
+    clean(&report);
+    assert!(report.failures.is_empty() && report.removed, "{shown}");
+}
+
+/// The published data directory beside a staging one is still examined: the same undecided status fails it and keeps the test's directory, and
+/// the staging directory is named nowhere.
+#[test]
+#[cfg(any(target_os = "linux", windows))]
+fn the_data_directory_beside_a_staging_one_is_still_examined() {
+    const NAME: &str = "the_data_directory_beside_a_staging_one_is_still_examined";
+    if child_side(current_thread(), |dir| async move {
+        pgdata_at(&dir, &["data", "pgdata.init"]);
+        pgdata_at(&dir, &["data", "pgdata"]);
+    }) {
+        return;
+    }
+    let fake = tempfile::tempdir().unwrap();
+    let report = run(&this(NAME), &setup(AMPLE, fake_pg_ctl(fake.path(), Status::Exit(1)), None));
+    let shown = report.to_string();
+    let pgdata = report.dir.join("data").join("pgdata");
+    let kept = report.dir.exists();
+    clean(&report);
+    assert!(
+        report.failures.iter().any(|failure| failure.contains(&format!("{} is not proven stopped: its state cannot be decided", pgdata.display()))),
+        "{shown}"
+    );
+    assert!(!shown.contains("pgdata.init"), "{shown}");
+    assert!(kept && !report.removed, "{shown}");
+}
+
 /// A link (a junction on Windows) is listed as unexamined, never followed, and the walk goes on: the data directory beside it is still examined.
 #[test]
 #[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "test: makes a link in the child's directory")]

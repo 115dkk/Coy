@@ -281,18 +281,22 @@ pub fn run_command(options: ExecOptions) -> i32 {
         eprintln!("coy: {refusal}");
         return 1;
     }
-    let js = match mixdog_app_server_daemon::js_runtime::resolve_current() {
+    let (mut js, ort_library) = match mixdog_app_server_daemon::js_runtime::current_install() {
         Ok(js) => js,
         Err(err) => {
             eprintln!("coy: resolving the JS runtime: {err}");
             return 1;
         }
     };
-    // The host's own data folder (`resolvePluginData()`), where its credentials live; the run never writes to it.
-    let Some(host_data_dir) = mixdog_store::paths::Paths::from_process(&js.package_root).map(|paths| paths.data_dir) else {
+    // The host's own data folder (`resolvePluginData()`), where its credentials and shared read-only shipped tree live.
+    let Some(host_data_dir) = mixdog_store::paths::Paths::from_process(std::path::Path::new("")).map(|paths| paths.data_dir) else {
         eprintln!("coy: no data directory (set COY_DATA_DIR or HOME)");
         return 1;
     };
+    if let Err(error) = js.prepare(&host_data_dir, None) {
+        eprintln!("coy: {error}");
+        return 1;
+    }
     let (executors, tokens) = match mixdog_app_server_daemon::boot_executors() {
         Ok(booted) => booted,
         Err(err) => {
@@ -303,7 +307,7 @@ pub fn run_command(options: ExecOptions) -> i32 {
     let agent_presets = mixdog_app_server_daemon::acp_tools::builtin_presets();
     let providers = credential_providers(&options, &agent_presets);
     let credentials = executors.handle(TaskClass::Work).block_on(launcher::ResolvedCredentials::read(&tokens, &providers, &host_data_dir));
-    let agents_dir = js.package_root.join("src").join("agents");
+    let agents_dir = js.shipped_root.join("agents");
     // The exec's own thread: one, so the boundary's environment is applied while no other thread reads it.
     let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(runtime) => runtime,
@@ -312,14 +316,7 @@ pub fn run_command(options: ExecOptions) -> i32 {
             return 1;
         }
     };
-    let ort_library = match mixdog_app_server_daemon::js_runtime::resolve_ort_library_current() {
-        Ok(Some(library)) => mixdog_services::onnx::OrtRuntime::Library(library),
-        Ok(None) => mixdog_services::onnx::OrtRuntime::NoBinding,
-        Err(err) => {
-            eprintln!("coy: resolving the ONNX Runtime: {err}");
-            return 1;
-        }
-    };
+    let ort_library = ort_library.map_or(mixdog_services::onnx::OrtRuntime::NoBinding, mixdog_services::onnx::OrtRuntime::Library);
     let launcher = launcher::InProcessLauncher::new(executors, tokens, js, ort_library, agent_presets, &host_data_dir);
     let host = run::Host {
         launcher: &launcher,

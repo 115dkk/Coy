@@ -1,4 +1,4 @@
-//! An install describes its JavaScript runtime in `js-runtime.json` beside the `coyd` binary it ships with:
+//! An install with a JavaScript runtime describes it in `js-runtime.json` beside the `coyd` binary it ships with:
 //!
 //! ```json
 //! { "program": "../../Mixdog.exe", "packageRoot": "../runtime.asar/node_modules/mixdog", "electron": true,
@@ -6,7 +6,7 @@
 //! ```
 //!
 //! Relative paths are taken from the manifest's directory; a `program` without a path separator is searched on `PATH`.
-//! A manifest without `ortLibrary` describes an install with no ONNX Runtime (macOS x64).
+//! A manifest without `ortLibrary` describes an install with no ONNX Runtime. Without a manifest neither runtime is present.
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -16,13 +16,15 @@ use mixdog_rt::LaneToken;
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
-use crate::compose::JsRuntime;
+use crate::compose::{Install, JsRuntime};
 
 pub const MANIFEST_FILE: &str = "js-runtime.json";
 const SKILL_ENTRY: &str = "src/skill-script-entry.mjs";
 
 #[derive(Debug, thiserror::Error)]
 pub enum JsRuntimeError {
+    #[error("preparing the shipped tree: {0}")]
+    Shipped(#[from] std::io::Error),
     #[error("the install has no JS runtime manifest {}", .manifest.display())]
     NotInstalled { manifest: PathBuf },
     #[error("reading {}: {source}", .path.display())]
@@ -143,8 +145,50 @@ fn resolve_install(exe: &Path, path: Option<&OsStr>) -> Result<(JsRuntime, Optio
     Ok((js, ort_from_manifest(&dir, manifest_path, library)?))
 }
 
-pub(crate) async fn resolve_install_on(lane: impl LaneToken) -> Result<(JsRuntime, Option<PathBuf>), JsRuntimeError> {
-    on_lane(lane, || resolve_install(&current_exe()?, std::env::var_os("PATH").as_deref())).await
+/// Only absence is optional. Never hide an invalid manifest behind the embedded tree.
+pub fn current_install() -> Result<(Install, Option<PathBuf>), JsRuntimeError> {
+    let exe = current_exe()?;
+    match resolve_install(&exe, std::env::var_os("PATH").as_deref()) {
+        Ok((js, ort)) => Ok((js.into(), ort)),
+        Err(JsRuntimeError::NotInstalled { .. }) => {
+            let shipped_root = std::env::var_os("COY_ROOT").map(PathBuf::from).unwrap_or_default();
+            Ok((Install { core_program: exe, js: None, shipped_root }, None))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) async fn resolve_install_on(lane: impl LaneToken) -> Result<(Install, Option<PathBuf>), JsRuntimeError> {
+    on_lane(lane, current_install).await
+}
+
+impl Install {
+    /// Called after the data lock and migration barrier for migrate/serve. Exec has no owner and cannot repair or retire.
+    pub fn prepare(&mut self, data: &Path, owner: Option<&crate::ownership::CoreOwnership>) -> Result<(), JsRuntimeError> {
+        self.prepare_on(&mixdog_fsio::Unlaned, data, owner)
+    }
+
+    fn prepare_on(&mut self, io: &impl mixdog_fsio::WriteProof, data: &Path, owner: Option<&crate::ownership::CoreOwnership>) -> Result<(), JsRuntimeError> {
+        if self.shipped_root.as_os_str().is_empty() {
+            self.shipped_root = crate::shipped::unpack(io, data, owner)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn prepare_serve(
+        mut self,
+        lane: mixdog_rt::MaintenanceIo,
+        owner: std::sync::Arc<crate::ownership::CoreOwnership>,
+    ) -> Result<Self, JsRuntimeError> {
+        let job = lane
+            .submit(&CancellationToken::new(), move |io| {
+                self.prepare_on(io, owner.data_dir().path(), Some(&owner))?;
+                crate::shipped::retire(io, &owner)?;
+                Ok(self)
+            })
+            .map_err(|_| std::io::Error::other("the maintenance lane is full"))?;
+        job.await.map_err(std::io::Error::other)?
+    }
 }
 
 fn current_exe() -> Result<PathBuf, JsRuntimeError> {
@@ -184,7 +228,7 @@ fn which(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
 /// skill entry and `package.json`, resolved through [`resolve`] as a product install is.
 #[cfg(test)]
 #[allow(clippy::disallowed_methods, reason = "test setup writes the install on the test thread")]
-pub(crate) fn fixture(root: &Path) -> JsRuntime {
+pub(crate) fn fixture(root: &Path) -> Install {
     let core = root.join("core");
     let package = root.join("js");
     std::fs::create_dir_all(&core).unwrap();
@@ -199,7 +243,7 @@ pub(crate) fn fixture(root: &Path) -> JsRuntime {
         copy_dir(&shipped.join(dir), &package.join("src").join(dir));
     }
     std::fs::write(core.join(MANIFEST_FILE), r#"{"program":"./node","packageRoot":"../js"}"#).unwrap();
-    resolve(&core.join("coyd"), None).unwrap()
+    resolve(&core.join("coyd"), None).unwrap().into()
 }
 
 #[cfg(test)]

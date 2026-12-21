@@ -12,6 +12,8 @@ name: Pre-release
 #   coy-core     the core's three programs (coyd, coy, coy-askpass) and the Office templates the core reads beside
 #                coyd. They have their own names and data folder (ADR 0007), and they never update
 #                themselves: the core treats an install outside node_modules as a development install.
+#                coyd carries the files the core reads and serves with no JavaScript runtime (ADR 0018); each
+#                build proves it on its unpacked archive.
 #   coy-spikes   the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames) from native/desktop.
 # The desktop app joins as it exists. Nothing is signed yet.
 
@@ -33,6 +35,8 @@ on:
       - scripts/set-core-version.mjs
       - scripts/check-release-version.mjs
       - scripts/core-layout.mjs
+      - scripts/check-archive-serve.mjs
+      - scripts/rust-core/lib/core-session.mjs
       - native/desktop/**
 
 permissions:
@@ -203,6 +207,18 @@ jobs:
           mv "dist/mixdog-runtime-${KEY}.tar.gz" "dist/coy-core-${VERSION}-${KEY}.tar.gz"
           tar -tzf "dist/coy-core-${VERSION}-${KEY}.tar.gz" | grep -x 'licenses/rust-crates-NOTICE.txt'
           ls -l dist
+      # ADR 0018: the programs of the archive, unpacked outside the checkout, serve on their own: coyd unpacks the shipped
+      # tree it carries into a fresh data folder and answers a client's initialize, skills and rules from it. A relative
+      # folder, because Git Bash's tar takes a drive letter for a remote host.
+      - name: Serve from the unpacked archive
+        env:
+          KEY: ${{ matrix.key }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir unpacked
+          tar -xzf "dist/coy-core-${VERSION}-${KEY}.tar.gz" -C unpacked
+          node scripts/check-archive-serve.mjs --programs unpacked
       - name: Upload the archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

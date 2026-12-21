@@ -173,7 +173,12 @@ fn next_boot(exe: &Path, data: &Path) {
 /// One end: a start ends as `scenario` (killed from outside for `killed`), the next core starts when `settled_by_next` says a
 /// later boot must settle it, and the sidecar is read at the end. Answers the exit code, the sidecar and the fd 2 text.
 fn run(scenario: &str, text: &str, settled_by_next: bool, dead_pipe: bool) -> (Option<i32>, Value, String) {
-    let (_folder, exe) = binary();
+    let (folder, exe) = binary();
+    if scenario == "real" {
+        // ADR 0018: without a manifest coyd serves on its own, so the real start-up fails first on one that is written but
+        // broken, which is still an error.
+        std::fs::write(folder.path().join("js-runtime.json"), "{").unwrap();
+    }
     let data = tempfile::tempdir().unwrap();
     let boot = Boot::start(&exe, data.path(), STEM, scenario, text, dead_pipe);
     if scenario == "killed" {
@@ -213,14 +218,14 @@ fn a_start_error_leaves_a_fatal_boot_error_record() {
     assert!(captured.contains(&format!("coyd: {BOOT_ERROR}")), "{captured}");
 }
 
-/// The start-up failing on its own, before the JS runtime is resolved: no `js-runtime.json` stands beside the binary, so
-/// resolving it is the first thing that fails; the recorder is installed before that step.
+/// The start-up failing on its own, before the install is resolved: the `js-runtime.json` beside the binary does not parse, so
+/// resolving the install is the first thing that fails; the recorder is installed before that step.
 #[test]
 fn a_start_that_fails_before_the_runtime_is_resolved_still_leaves_the_fatal_boot_error_record() {
     let (code, sidecar, captured) = run("real", "", false, false);
     assert_eq!(code, Some(2));
     assert_eq!(sidecar["daemonExit"]["reason"], "shutdown: fatal boot error (exited with code 2)");
-    assert!(captured.contains("coyd: resolving the JS runtime"), "{captured}");
+    assert!(captured.contains("coyd: resolving the install") && captured.contains("is not a JS runtime manifest"), "{captured}");
 }
 
 /// An exit with no stated reason records its code alone.

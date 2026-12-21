@@ -30,8 +30,9 @@ fn flock_nb(fd: &OwnedFd) -> io::Result<()> {
     cvt(unsafe { libc::flock(fd.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }).map(|_| ())
 }
 
-pub(super) fn lock(dir: &DataDir) -> Result<LockFile, AcquireError> {
-    let fd = dir.openat(LOCK_FILE, libc::O_RDWR | libc::O_CREAT | libc::O_NOFOLLOW, 0o600).map_err(AcquireError::Unavailable)?;
+pub(super) fn lock(dir: &DataDir, read_only: bool) -> Result<LockFile, AcquireError> {
+    let flags = if read_only { libc::O_RDONLY } else { libc::O_RDWR | libc::O_CREAT };
+    let fd = dir.openat(LOCK_FILE, flags | libc::O_NOFOLLOW, 0o600).map_err(AcquireError::Unavailable)?;
     match flock_nb(&fd) {
         Ok(()) => Ok(LockFile { fd }),
         Err(error) if error.raw_os_error() == Some(libc::EWOULDBLOCK) => Err(AcquireError::AlreadyOwned),

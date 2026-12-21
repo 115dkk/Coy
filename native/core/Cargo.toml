@@ -33,6 +33,7 @@ members = [
     "crates/mixdog-statefile",
     "crates/mixdog-store",
     "crates/mixdog-ledger",
+    "crates/mixdog-import",
     "crates/mixdog-migrate",
     "crates/mixdog-ai",
     "crates/mixdog-sandboxing",
@@ -260,6 +261,7 @@ mixdog-graph = { path = "crates/mixdog-graph" }
 mixdog-secure-desktop = { path = "crates/mixdog-secure-desktop" }
 mixdog-statefile = { path = "crates/mixdog-statefile" }
 mixdog-store = { path = "crates/mixdog-store" }
+mixdog-import = { path = "crates/mixdog-import" }
 mixdog-ledger = { path = "crates/mixdog-ledger" }
 mixdog-migrate = { path = "crates/mixdog-migrate" }
 mixdog-ai = { path = "crates/mixdog-ai" }

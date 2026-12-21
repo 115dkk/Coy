@@ -39,7 +39,11 @@
 //!    `pg_ctl status`, by that directory; a running one is stopped (`pg_ctl stop -m fast`), and is a failure unless its `postmaster.pid` said it was
 //!    already in its shutdown (`stopping`) before the status, so the stop only waits for its end; one whose state cannot be decided, whose
 //!    stop failed or that the step's time left unexamined is "not proven stopped". An entry the walk cannot read and a link or junction (never followed)
-//!    are each listed as unexamined, which keeps the directory, and the walk goes on with their siblings.
+//!    are each listed as unexamined, which keeps the directory, and the walk goes on with their siblings. The staging directory of a cluster's init
+//!    (`<data directory>.init`, which `PgCluster::init` renames into place once whole) is not a cluster and is not examined on Linux and Windows
+//!    (`init_staging`): no postmaster is ever started on it, and an init the child's stop ended can leave in it a `postmaster.pid` its bootstrap
+//!    backend created and never filled, which `pg_ctl status` cannot decide (exit 1, "the PID file is empty"). What writes it (`initdb` and its
+//!    bootstrap backend) descends from the child: step 5 proves it ended on Linux, and the child's job at step 3 on Windows.
 //! 5. descendants (Linux), only when the tree was proven ended: every process descended from the test has ended (see below).
 //! 6. removal, only when every earlier step proved its part.
 //!
@@ -900,12 +904,15 @@ fn shutting_down(pgdata: &Path) -> bool {
     std::fs::read_to_string(pgdata.join("postmaster.pid")).is_ok_and(|pid_file| pid_file.lines().nth(7).is_some_and(|status| status.trim() == "stopping"))
 }
 
-/// The data directories under `dir`: every directory holding `PG_VERSION`, at any depth, not descending into one it found. An entry that cannot be
-/// read and a link or junction (never followed) go to `unexamined`, and the walk goes on with their siblings.
+/// The data directories under `dir`: every directory holding `PG_VERSION`, at any depth, not descending into one it found. The staging directory
+/// of an init ([`init_staging`]) is neither listed nor descended into. An entry that cannot be read and a link or junction (never followed) go to
+/// `unexamined`, and the walk goes on with their siblings.
 #[allow(clippy::disallowed_methods, reason = "test harness: searches the test's own directory")]
 fn find_pgdata(dir: &Path, found: &mut Vec<PathBuf>, unexamined: &mut Vec<String>) {
     if dir.join("PG_VERSION").is_file() {
-        found.push(dir.to_owned());
+        if !init_staging(dir) {
+            found.push(dir.to_owned());
+        }
         return;
     }
     let entries = match std::fs::read_dir(dir) {
@@ -931,6 +938,13 @@ fn find_pgdata(dir: &Path, found: &mut Vec<PathBuf>, unexamined: &mut Vec<String
             Ok(_) => {}
         }
     }
+}
+
+/// Whether `dir`, which holds `PG_VERSION`, is the staging directory of a cluster's init: `PgCluster::init` makes the cluster in
+/// `data_dir.with_extension("init")` and renames it to the data directory once whole, and a start removes what an ended init left there without
+/// asking its pid file anything. Only where a later proof covers its writers (module doc, step 4): on macOS nothing does, so there it is examined.
+fn init_staging(dir: &Path) -> bool {
+    cfg!(any(target_os = "linux", windows)) && dir.extension().is_some_and(|extension| extension == "init")
 }
 
 /// The files under `dir` that cannot be removed now (a process still holds them). Links are removed, never followed.
