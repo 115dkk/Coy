@@ -243,7 +243,7 @@ async fn imports_a_pristine_folder_and_pauses_only_staged_automation() {
             assert_eq!(doc.pointer(path), Some(&Value::Bool(false)));
         }
         let registry = read_json(&out.join("plugins/registry.json")).unwrap();
-        assert_eq!(registry["plugins"][0]["root"], json!(out.join("plugins/demo")));
+        assert_eq!(Path::new(registry["plugins"][0]["root"].as_str().unwrap()), out.join("plugins/demo"));
         assert_eq!(registry["plugins"][1]["root"], "outside");
         for name in ["schedules/job.json", "webhooks/job.json"] {
             assert_eq!(read_json(&out.join(name)).unwrap()["enabled"], false);
