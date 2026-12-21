@@ -504,7 +504,11 @@ test('CI path filters select consumers of shared inputs and both sides of a rena
   assert.deepEqual(selected(['scripts/computer-backend-smoke.mjs']), ['computer', 'runtime']);
   assert.deepEqual(selected(['src/runtime/computer-bridge/actions.mjs']), ['computer', 'runtime']);
   assert.deepEqual(selected(['packages/protocol-client/src/index.ts']), ['packages', 'runtime']);
-  assert.deepEqual(selected(['native/core/Cargo.toml']), ['runtime', 'rustfmt', 'spawn']);
+  // The core crates the desktop builds by path inherit from the core manifest, so it selects the desktop too.
+  assert.deepEqual(selected(['native/core/Cargo.toml']), ['desktop', 'runtime', 'rustfmt', 'spawn']);
+  // A core crate the desktop builds selects its lane; one it does not build leaves the lane alone.
+  assert.ok(selected(['native/core/crates/mixdog-app-server-client/src/engine.rs']).includes('desktop'));
+  assert.ok(!selected(['native/core/crates/mixdog-core/src/lib.rs']).includes('desktop'));
   const changedOut = [];
   const move = ['native/mixdog-graph/src/lib.rs', 'native/mixdog-patch/src/lib.rs'];
   assert.deepEqual(selected([], { renames: [move], changedOut }), ['graph', 'patch', 'runtime', 'rustfmt']);
