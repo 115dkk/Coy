@@ -213,7 +213,6 @@ export const BACKEND_PROCESS_ENTRIES = [
 ];
 
 export const BACKEND_INSTALLERS = [
-  'native/core/crates/mixdog-app-server-daemon/src/effort_judge_host.rs',
   'native/core/crates/mixdog-app-server-daemon/src/embedding_host.rs',
   'native/core/crates/mixdog-app-server-daemon/tests/it/real_executors.rs',
   'native/core/crates/mixdog-core-config/tests/config_lanes.rs',
@@ -228,7 +227,6 @@ export const BACKEND_INSTALLERS = [
   'native/core/crates/mixdog-rt/tests/lane_wedged.rs',
   'native/core/crates/mixdog-rt/tests/submit_wait.rs',
   'native/core/crates/mixdog-rt/tests/ticker.rs',
-  'native/core/crates/mixdog-services/src/effort_judge/worker_tests.rs',
   'native/core/crates/mixdog-services/src/tidy/process.rs',
   'native/core/crates/mixdog-store/src/store_tests.rs',
   'native/core/crates/mixdog-tools/src/exec/shell_choice.rs',

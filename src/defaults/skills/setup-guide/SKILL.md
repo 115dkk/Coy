@@ -73,8 +73,8 @@ done. Take the first open step, explain it in a sentence or two, ask, then act.
    workflow sets how work gets done and agents are helpers behind a task, then
    `open workflow` so the user can turn agents on and pick models
    (`set_agent_route` once they name a model). Read
-   `references/workflow-models.md` before recommending any model, mode, roster
-   or Auto reasoning.
+   `references/workflow-models.md` before recommending any model, mode or
+   roster.
 4. remote: done when a device is paired (`status connection`) or `remote` is
    visited. Pairing is user-operated: `open connection`.
 5. extensions: done when `extensions` is visited. Explain that plugins add
@@ -100,4 +100,4 @@ step; do not insist.
 - `references/features.md` — read before offering add-ons or explaining,
   recommending, or connecting connectors.
 - `references/workflow-models.md` — read at the workflow step before
-  recommending models, roster or Auto reasoning.
+  recommending models or roster.

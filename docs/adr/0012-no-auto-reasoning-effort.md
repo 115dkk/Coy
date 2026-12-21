@@ -11,3 +11,15 @@ The owner asked (2026-12-20) to delete the part of the harness that suppresses t
 - **Deleted:** the effort judge (`mixdog-services/src/effort_judge`, the about 150 MB model download), the step judgments (`mixdog-agent/src/step_effort.rs`), the `autoEffort` module switch with the route fields that carry it, and `docs/auto-reasoning-effort.md`. Mid-conversation effort changes that the user makes keep using `EffortProjection`.
 - ONNX Runtime stays, because memory embeddings use it.
 - Cost goes up where Auto saved it (35% on the 2026-10-15 run, at a one-task score difference). That is the owner's trade.
+
+## Amended: the deletion in two steps (2026-12-21)
+
+The first change (`19430917`) made Auto reasoning effort inert. The second deletes the judge and its wiring: the `effort_judge` module and its process host, the step judge, the turn judge with `run_host/auto_effort.rs`, the judge's thread kind, and the judge's install and download. `OrtRuntime` moved to `mixdog-services/src/onnx.rs`, because memory embeddings use it.
+
+What clients and the data folder see stays until the Brand step (ADR 0007):
+
+- the `autoEffort` module in the tool-module settings, now a constant that reads unsupported and not installed, with `info: null` as before (an upstream mismatch with the typed `EffortJudgeInfo`);
+- `autoEffortBase` and `config/setAutoEffortBase`;
+- the `effortAuto` and `autoEffort` route keys, `autoEffortCapable`, and the `routeAutoEffort` and `routeEffortAuto` flags.
+
+Coy still shares `~/.mixdog` with an installed Mixdog, so converting those keys belongs to the import that copies `~/.mixdog` into `~/.coy`. Until then, a config save in Coy rewrites any stored Auto flag to off (the compatibility from the first change), which also turns Auto off for the installed Mixdog.
