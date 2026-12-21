@@ -729,15 +729,10 @@ async fn a_roster_fetched_under_a_fallback_is_never_fresh_and_next_listing_fetch
     assert!(matches!(cache.read_for(&fallback_id).await, Cached::OlderClient(_)));
 }
 
-/// End-to-end Codex listing through `VersionedAdapter` + `ModelSource` + `OauthModelCache` + `OpenAiModels` + `ClientVersions`:
-/// - a new install with a failing npm lookup fails visibly without ever sending the compiled floor, and asks npm once;
-/// - the very next listing (within 10 min) asks npm again and learns the live version;
-/// - when a newer `@openai/codex` version appears within the 24 h TTL, the next listing learns it before reading the cache
-///   and immediately unlocks the new models;
-/// - when a later npm lookup fails on a machine with a remembered version, it still lists with that remembered version,
-///   does not mark the roster fresh, and asks npm again on the next listing.
+/// An actual listing checks the live version, even inside the send TTL. Reading a fresh roster
+/// does not. Offline, only a remembered web version may be sent and is never stored as confirmed.
 #[tokio::test]
-async fn a_codex_listing_learns_the_live_version_before_deciding_freshness_and_fails_visibly_without_one() {
+async fn a_listing_checks_the_live_version_on_fetch_but_not_on_a_fresh_cache_hit() {
     use bytes::Bytes;
     use mixdog_ai::catalog::ListingLookup;
     use mixdog_ai::client_versions::{ClientVersions, Dialect};
@@ -862,7 +857,6 @@ async fn a_codex_listing_learns_the_live_version_before_deciding_freshness_and_f
             None,                   // 1) new install offline
             Some("0.171.0".into()), // 2) next listing within 10 min learns 0.171.0
             Some("0.172.0".into()), // 3) 1 h later (within 24 h TTL) learns 0.172.0
-            Some("0.172.0".into()), // 4) same live version -> cache hit
             None,                   // 5) lookup fails with remembered 0.172.0 -> fallback fetch, not fresh
             Some("0.172.0".into()), // 6) next listing asks again and refetches to restore confirmed clientVersion
         ])),
@@ -898,29 +892,29 @@ async fn a_codex_listing_learns_the_live_version_before_deciding_freshness_and_f
     assert_eq!(npm.calls.load(Ordering::SeqCst), 2);
     assert_eq!(backend.urls.lock().unwrap().as_slice(), ["https://chatgpt.com/backend-api/codex/models?client_version=0.171.0"]);
 
-    // 3) 1 h later (within 24 h TTL): learns 0.172.0 before checking cache -> unlocks gpt-6.2-astra immediately.
+    // 3) A forced fetch checks the version even inside the send TTL.
     clock.fetch_add(HOUR as u64, Ordering::SeqCst);
-    let third = source.listing().await.unwrap();
+    let third = source.clone().bypassing_cache().listing().await.unwrap();
     assert_eq!(ids(&third.rows), ["gpt-5.5", "gpt-6.2-astra"]);
     assert!(!third.saved && third.complete);
     assert_eq!(npm.calls.load(Ordering::SeqCst), 3);
     assert_eq!(backend.urls.lock().unwrap().len(), 2);
     assert_eq!(backend.urls.lock().unwrap()[1], "https://chatgpt.com/backend-api/codex/models?client_version=0.172.0");
 
-    // 4) Next listing at same live 0.172.0: served fresh from disk without another backend call.
+    // 4) The current version matches: neither server is contacted.
     clock.fetch_add(HOUR as u64, Ordering::SeqCst);
     let fourth = source.listing().await.unwrap();
     assert_eq!(ids(&fourth.rows), ["gpt-5.5", "gpt-6.2-astra"]);
     assert!(fourth.saved);
-    assert_eq!(npm.calls.load(Ordering::SeqCst), 4);
+    assert_eq!(npm.calls.load(Ordering::SeqCst), 3);
     assert_eq!(backend.urls.lock().unwrap().len(), 2, "fresh roster does not re-fetch backend");
 
     // 5) Lookup fails when 0.172.0 is remembered: asks npm once, lists with remembered 0.172.0, writes without clientVersion.
     clock.fetch_add(60 * 1000, Ordering::SeqCst);
-    let fifth = source.listing().await.unwrap();
+    let fifth = source.clone().bypassing_cache().listing().await.unwrap();
     assert_eq!(ids(&fifth.rows), ["gpt-5.5", "gpt-6.2-astra"]);
     assert!(!fifth.saved);
-    assert_eq!(npm.calls.load(Ordering::SeqCst), 5);
+    assert_eq!(npm.calls.load(Ordering::SeqCst), 4);
     assert_eq!(backend.urls.lock().unwrap().len(), 3);
     let file: Value = serde_json::from_slice(&std::fs::read(file_of(dir.path(), &who("acct-a", "0.172.0"))).unwrap()).unwrap();
     assert!(file.get("clientVersion").is_none(), "fallback listing leaves clientVersion absent so it is never fresh");
@@ -929,7 +923,7 @@ async fn a_codex_listing_learns_the_live_version_before_deciding_freshness_and_f
     clock.fetch_add(30 * 1000, Ordering::SeqCst);
     let sixth = source.listing().await.unwrap();
     assert!(!sixth.saved && sixth.complete);
-    assert_eq!(npm.calls.load(Ordering::SeqCst), 6);
+    assert_eq!(npm.calls.load(Ordering::SeqCst), 5);
     assert_eq!(backend.urls.lock().unwrap().len(), 4);
     let file: Value = serde_json::from_slice(&std::fs::read(file_of(dir.path(), &who("acct-a", "0.172.0"))).unwrap()).unwrap();
     assert_eq!(file["clientVersion"], json!("0.172.0"));

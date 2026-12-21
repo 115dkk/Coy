@@ -986,7 +986,11 @@ impl DefaultProviderBuilder {
                     .is_some_and(|raw| matches!(mixdog_js::js_trim(&raw).to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no"));
             (OpenAiConfig::api_key(store, facts, context), Arc::new(OpenAiKey(self.key_source(name, cfg))))
         } else {
-            (OpenAiConfig::codex(false, self.env.codex_identity.clone(), facts, context), Arc::new(OpenAiOAuth::new(self.file(name)?, self.env.http.clone())))
+            let mut identity = self.env.codex_identity.clone();
+            if let Some(versions) = &self.env.client_versions {
+                identity.version = identity.version.with_source(versions, Dialect::Codex);
+            }
+            (OpenAiConfig::codex(false, identity, facts, context), Arc::new(OpenAiOAuth::new(self.file(name)?, self.env.http.clone())))
         };
         Ok(adapter(
             OpenAiAdapter::new(
@@ -1597,13 +1601,10 @@ impl DefaultProviderBuilder {
             return Ok(CustomParts { adapter: engines.remove(0).1, listing });
         }
         let mut adapter = MultiWireAdapter::new(ProviderId::from(name), engines, protocol_wire, model_wires);
-        // The provider's constructor warms the endpoint's socket, and every send re-warms it (openai-compat.mjs:100,
-        // :207), unless the config turns `preconnect` off.
+        // Warm the endpoint only on a send, unless the config turns `preconnect` off.
         if cfg.get("preconnect").and_then(Value::as_bool) != Some(false) {
             let preconnect = self.preconnect();
-            let warm: Arc<dyn Fn() + Send + Sync> = Arc::new(move || preconnect.warm_base(&base_url));
-            warm();
-            adapter = adapter.with_warm(warm);
+            adapter = adapter.with_warm(Arc::new(move || preconnect.warm_base(&base_url)));
         }
         Ok(CustomParts { adapter: Arc::new(adapter), listing })
     }

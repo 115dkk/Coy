@@ -1,73 +1,25 @@
-//! The client-version duties of the dialects that gate on one (`warmCodexClientVersion`,
-//! `warmGrokCliVersion`, `warmCursorClientVersion`, `ensureAntigravityVersion`), kept at the
-//! provider boundary like the accounting: the version is warmed before the dialect's first
-//! request (cheap after it: a day's cache, ten minutes after a failure), for a listing as for a
-//! send, and what an attempt puts on the wire is read at encode time. (Grok's version gate, a 426
-//! that teaches a minimum and is sent again at once, is the Grok adapter's own: `grok::adapter`.)
+//! Warm the dialect for a model send. Listings resolve their own version only
+//! after they have a credential and have decided to make a request.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use mixdog_core_api::domain::keepalive::KeepaliveSchedule;
-use mixdog_core_api::domain::provider::{
-    ModelListing, ModelRecord, ModelRequest, ModelStream, ProviderAdapter, ProviderError, SendEnd, WireCodec, WireRouting,
-};
+use mixdog_core_api::domain::provider::{ModelListing, ModelRequest, ModelStream, ProviderAdapter, ProviderError, SendEnd, WireCodec, WireRouting};
 use mixdog_core_api::domain::retry::RetryPolicy;
 use mixdog_protocol::ProviderId;
 
 use crate::client_versions::{ClientVersions, Dialect};
 
-struct WarmedListing {
-    inner: Arc<dyn ProviderAdapter>,
-    dialect: Dialect,
-    versions: Arc<ClientVersions>,
-}
-
-#[async_trait]
-impl ModelListing for WarmedListing {
-    async fn list_models(&self) -> Result<Vec<ModelRecord>, ProviderError> {
-        self.versions.warm(self.dialect).await;
-        match self.inner.models() {
-            Some(listing) => listing.list_models().await,
-            None => Ok(Vec::new()),
-        }
-    }
-
-    /// The inner listing's identity, read once the version it names is warm.
-    async fn roster_identity(&self) -> mixdog_core_api::domain::provider::RosterIdentity {
-        self.versions.warm(self.dialect).await;
-        match self.inner.models() {
-            Some(listing) => listing.roster_identity().await,
-            None => Default::default(),
-        }
-    }
-
-    async fn list_roster(&self) -> Result<mixdog_core_api::domain::provider::ListedRoster, ProviderError> {
-        self.versions.warm(self.dialect).await;
-        match self.inner.models() {
-            Some(listing) => listing.list_roster().await,
-            None => Ok(mixdog_core_api::domain::provider::ListedRoster::fetched(Vec::new(), Default::default())),
-        }
-    }
-
-    fn show_roster(&self, rows: &[ModelRecord]) {
-        if let Some(listing) = self.inner.models() {
-            listing.show_roster(rows);
-        }
-    }
-}
-
 pub struct VersionedAdapter {
     inner: Arc<dyn ProviderAdapter>,
     dialect: Dialect,
     versions: Arc<ClientVersions>,
-    listing: Option<WarmedListing>,
 }
 
 impl VersionedAdapter {
     pub fn wrap(inner: Arc<dyn ProviderAdapter>, dialect: Dialect, versions: Arc<ClientVersions>) -> Arc<dyn ProviderAdapter> {
-        let listing = inner.models().map(|_| WarmedListing { inner: Arc::clone(&inner), dialect, versions: Arc::clone(&versions) });
-        Arc::new(Self { inner, dialect, versions, listing })
+        Arc::new(Self { inner, dialect, versions })
     }
 }
 
@@ -104,7 +56,7 @@ impl ProviderAdapter for VersionedAdapter {
         self.inner.keepalive()
     }
     fn models(&self) -> Option<&dyn ModelListing> {
-        self.listing.as_ref().map(|l| l as &dyn ModelListing)
+        self.inner.models()
     }
     fn wire_routing(&self) -> Option<&dyn WireRouting> {
         self.inner.wire_routing()

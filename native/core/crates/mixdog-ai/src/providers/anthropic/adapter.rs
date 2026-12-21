@@ -1358,10 +1358,9 @@ fn scrub_refusal(mut refusal: ErrorResponse, secret: &Secret) -> ErrorResponse {
     refusal
 }
 impl AnthropicAdapter {
-    /// Warms the messages API now, as the subscription provider's constructor does (`anthropic-oauth.mjs:352`), and
-    /// again before each send (`_sendOnce`, `anthropic-oauth.mjs:535`).
+    /// Warm before each send, not at construction as in `anthropic-oauth.mjs:352`:
+    /// building the adapter must not connect before the person uses the provider.
     pub fn with_preconnect(mut self, preconnect: Preconnect) -> Self {
-        preconnect.warm(ANTHROPIC_ORIGIN);
         self.preconnect = Some(preconnect);
         self
     }

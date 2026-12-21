@@ -474,7 +474,7 @@ impl OpenAiAdapter {
         let http_first_output_ms = crate::providers::google::cache::policy::first_output_ms(|name| links.context.var(name), http_idle_ms);
         let ws_timers = WsTimers::read(&|name| links.context.var(name));
         let ws_ping = crate::providers::google::cache::policy::ws_ping(|name| links.context.var(name), KeepaliveSchedule::SPEC.ws);
-        let adapter = Self {
+        Self {
             id,
             codec,
             policy: super::policy::retry_policy(),
@@ -492,10 +492,7 @@ impl OpenAiAdapter {
             http_idle_ms,
             http_first_output_ms,
             ws_timers,
-        };
-        // The provider's constructor warms the socket (`openai-oauth.mjs:106`).
-        adapter.preconnect();
-        adapter
+        }
     }
 
     /// The transport policy of a WebSocket codec (default `auto`).

@@ -1,4 +1,6 @@
 //! `coy-desktop`: one window titled "Coy" over the local core, which it finds or starts.
+// A release build on Windows is a window program: started from Explorer it opens no console window beside the app.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use coy_desktop::assets::CoyAssets;
 use coy_desktop::shell::Shell;
@@ -40,6 +42,10 @@ fn install_log() {
 
 fn main() {
     install_log();
+    // `--smoke`: the release job's check of a packed desktop (smoke.rs).
+    if std::env::args_os().skip(1).any(|arg| arg == "--smoke") {
+        coy_desktop::smoke::start();
+    }
     mixdog_rt::set_app_version(release_version());
     let locale = strings::system_locale();
     gpui_kit::application().with_assets(CoyAssets).run(move |cx: &mut App| {

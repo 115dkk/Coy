@@ -34,7 +34,6 @@ use super::usage_muse_code;
 use super::usage_opencode_go;
 use crate::accounts::AccountStore;
 use crate::client_versions::ClientVersions;
-use crate::client_versions::Dialect;
 use crate::oauth::CredentialFile;
 use crate::oauth::Pace;
 use crate::oauth::Probe;
@@ -133,12 +132,7 @@ impl GrokVersionHeaders {
     }
 }
 
-#[async_trait]
 impl GrokClient for GrokVersionHeaders {
-    async fn warm(&self) {
-        self.versions.warm(Dialect::Grok).await;
-    }
-
     /// `grokClientVersionHeaders()`.
     fn headers(&self) -> Vec<(String, String)> {
         let version = self.versions.grok();
@@ -211,10 +205,7 @@ async fn read_cursor(
     sent: &mut Option<Access>,
 ) -> Result<Value, UsageError> {
     let version = match versions {
-        Some(versions) => {
-            versions.warm(Dialect::Cursor).await;
-            versions.cursor_live()
-        }
+        Some(versions) => versions.cursor_live(),
         None => crate::providers::cursor::CLIENT_VERSION_FLOOR.into(),
     };
     usage_cursor::CursorUsage::new(provider, http, None, version, access).read(sent).await
@@ -350,10 +341,7 @@ impl ProviderUsageSource {
     /// token (refreshed when it is about to expire), as the hub client.
     async fn antigravity_snapshot(&self, account_id: &str, sent: &mut Option<UsageAuth>) -> Result<Option<Value>, UsageError> {
         let version = match &self.versions {
-            Some(versions) => {
-                versions.warm(Dialect::Antigravity).await;
-                versions.antigravity()
-            }
+            Some(versions) => versions.antigravity(),
             None => ANTIGRAVITY_VERSION_FALLBACK.to_owned(),
         };
         let Some(Held::Antigravity(auth)) = self.held(usage_antigravity::PROVIDER_ID, account_id)? else { unreachable!("the provider is held") };

@@ -7,7 +7,7 @@
 //!   in flight at ⌈W/2⌉ and answers `Overloaded` beyond a global pending cap.
 //! - A worker that holds state for a thread (office sessions live in the worker's memory) pins
 //!   the thread to itself until it exits.
-//! - HTML layout shares one headless browser owned by the core ([`RenderBrowserConfig`]).
+//! - HTML layout needs an explicitly configured render engine; without one, requests are refused ([`RenderBrowserConfig`]).
 //! - A cancelled call leaves its worker's slot occupied until the worker answers or exits; an
 //!   operator ends a stuck worker with `stop_worker`. Process exit is the only crash signal.
 

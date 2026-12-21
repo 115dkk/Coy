@@ -125,9 +125,7 @@ async fn cursor_plan_cache_and_inflight_are_scoped_to_the_resolved_key() {
     assert!(service.read_cached(&route, true).await.is_none());
 }
 
-#[async_trait]
 impl GrokClient for NoGrok {
-    async fn warm(&self) {}
     fn headers(&self) -> Vec<(String, String)> {
         Vec::new()
     }

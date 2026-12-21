@@ -16,8 +16,11 @@ article. No hosted reader, proxy subscription or Python service is required.
    total deadline. Serialize document attempts for the same hostname, leaving
    unrelated sites independent.
 4. Escalate empty documents, explicit challenge responses and HTTP 403 to the
-   existing isolated Chromium pool. Do not escalate security failures, HTTP
-   401, 404, rate limits or ordinary upstream server failures.
+   render stage. Do not escalate security failures, HTTP 401, 404, rate limits
+   or ordinary upstream server failures. Coy has no browser engine yet
+   ([ADR 0002](adr/0002-browser-engine-in-a-daemon-owned-process.md)): the
+   render stage answers at once, and the fetch fails with the HTTP stage's
+   error and code, noting that no browser rendering was tried.
 5. Both HTTP and browser paths recognize the documented `cf-mitigated:
    challenge` response header, even with HTTP 200. Page titles, prose and text
    length are not used to guess authentication or challenge status.
@@ -31,13 +34,16 @@ and whitespace-only slices.
 
 ## Browser and privacy
 
-Chromium reuses a process but gets an isolated context per document. The HTTP
+This section describes the render stage over a browser that speaks the DevTools
+protocol, which the core no longer searches for or starts; it applies again
+once a browser engine is configured. The browser reuses a process but gets an
+isolated context per document. The HTTP
 path uses an ephemeral, domain-scoped cookie jar for redirects and meta refresh.
 Neither path imports the user's signed-in profile or shares cookies between
-calls. Paused browser requests receive a single pinned response; Chromium owns
+calls. Paused browser requests receive a single pinned response; the browser owns
 redirect URLs, method changes and cookie updates, with every next hop gated.
 
-The public-IP transport remains the core's own HTTP client even for Chromium. This retains
+The public-IP transport remains the core's own HTTP client even for the browser. This retains
 DNS-rebinding protection, but does **not** reproduce native browser TLS
 fingerprints. CAPTCHA, authenticated content and IP blocks are not guaranteed
 to work. A nonempty HTTP 200 page without explicit challenge headers may still
@@ -56,5 +62,6 @@ these modules.
 cargo test --manifest-path native/core/Cargo.toml -p mixdog-tools --features policy-observer,test-support web
 ```
 
-The browser check uses an installed Chrome/Edge and deterministic HTTP fixtures
-while exercising real JavaScript, redirects, cookies and request interception.
+The render stage's checks drive a scripted DevTools server and deterministic HTTP
+fixtures (redirects, cookies and request interception); no browser is installed
+or started.

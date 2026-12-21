@@ -206,10 +206,8 @@ impl GoogleAdapter {
         self
     }
 
-    /// Warms the Gemini API now, as `GeminiProvider`'s constructor does (`gemini.mjs:291`), and again before each send
-    /// (`send`, `gemini.mjs:651`).
+    /// Keep the warm-up for sends; building the adapter must not open a connection.
     pub fn with_preconnect(mut self, preconnect: Preconnect) -> Self {
-        preconnect.warm(super::codec::GEMINI_ORIGIN);
         self.preconnect = Some(preconnect);
         self
     }
@@ -457,7 +455,11 @@ impl GoogleAdapter {
     #[allow(clippy::result_large_err, reason = "Keep the canonical structured failure by value and preserve this contract without an extra boxing allocation")]
     async fn fetch_listing(&self, wire: &WireRequest) -> Result<Vec<u8>, ProviderError> {
         let authorization = self.admitted(self.auth.authorize().await?)?;
-        let response = self.driver.aux().send(Self::authorized(wire, &authorization), GEMINI_MODELS).await?;
+        self.fetch_authorized_listing(wire, &authorization).await
+    }
+
+    async fn fetch_authorized_listing(&self, wire: &WireRequest, authorization: &Authorization) -> Result<Vec<u8>, ProviderError> {
+        let response = self.driver.aux().send(Self::authorized(wire, authorization), GEMINI_MODELS).await?;
         let succeeded = response.is_success();
         let read = response.read_all().await?;
         if !succeeded {
@@ -649,7 +651,10 @@ impl ModelListing for GoogleAdapter {
                     self.set_roster(&records);
                     return Ok(records);
                 }
-                let body = self.fetch_listing(&models::antigravity_request(origin, project, &client_version.get())).await?;
+                let authorization = self.admitted(self.auth.authorize().await?)?;
+                client_version.warm_for_listing().await;
+                let wire = models::antigravity_request(origin, project, &client_version.get());
+                let body = self.fetch_authorized_listing(&wire, &authorization).await?;
                 let records = models::antigravity_records(&body, self.codec.traits())?;
                 self.set_roster(&records);
                 if let Some(cache) = &self.roster_cache {

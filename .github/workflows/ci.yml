@@ -157,7 +157,7 @@ jobs:
           flag() {
             if grep -Eq "$2" /tmp/changed; then echo "$1=true" >> "$GITHUB_OUTPUT"; else echo "$1=false" >> "$GITHUB_OUTPUT"; fi
           }
-          flag computer "^(native/mixdog-computer/|scripts/computer-backend-smoke\.mjs$|src/runtime/computer-bridge/actions\.mjs$|${STANDALONE_NEXTEST_INPUTS})"
+          flag computer "^(native/mixdog-computer/|scripts/computer-backend-smoke\.mjs$|src/runtime/computer-bridge/actions\.mjs$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-computer-NOTICE\.txt$|${STANDALONE_NEXTEST_INPUTS})"
           # The desktop workspace has its own toolchain pin and lockfile, but it builds the core's client library, the launcher
           # and the crates under them by path (coy-presentation, ADR 0017; coy-desktop starts the core through mixdog-launch,
           # ADR 0015), and its `cargo fmt --all` checks them: those crates, the core
@@ -166,7 +166,7 @@ jobs:
           # that notice select it too.
           DESKTOP_CORE_CRATES='mixdog-(app-protocol|app-protocol-host|app-protocol-params|app-server-client|app-wire|brand|core-api|fsio|image-egress|js|launch|protocol|rt|statefile|store|termtext|tui-style|view-model|workspace-hack)'
           flag desktop "^(native/desktop/|native/core/crates/${DESKTOP_CORE_CRATES}/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-desktop-NOTICE\.txt$|${WORKFLOW})"
-          flag graph "^(native/mixdog-graph/|${ICON}|${STANDALONE_NEXTEST_INPUTS})"
+          flag graph "^(native/mixdog-graph/|${ICON}|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-graph-NOTICE\.txt$|${STANDALONE_NEXTEST_INPUTS})"
           flag packages "$PACKAGES_RE"
           flag patch "$PATCH_RE"
           flag runtime "$RUNTIME_RE"
@@ -535,6 +535,14 @@ jobs:
         env:
           MIXDOG_RECEIPT: ${{ runner.temp }}/receipts/computer.json
         run: node scripts/ci/check-skips.mjs receipts "$MIXDOG_RECEIPT"
+      # LICENSES/rust-crates-computer-NOTICE.txt lists every third-party crate the pre-release's mixdog-computer links, on
+      # Windows and Linux; `--check` writes nothing and fails when it differs from what the generator would write. The
+      # generator's cargo calls are offline, so every locked crate is fetched first, the Windows-only ones included.
+      - name: Check the Computer Use backend crates notice against the lockfile
+        if: runner.os == 'Linux'
+        run: |
+          cargo fetch --locked --manifest-path native/mixdog-computer/Cargo.toml
+          node scripts/rust-crates-notice.mjs --set computer --check
       - name: Install an X11 session with accessibility
         if: runner.os == 'Linux'
         run: |
@@ -823,6 +831,17 @@ jobs:
         env:
           MIXDOG_RECEIPT: ${{ runner.temp }}/receipts/graph.json
         run: node scripts/ci/check-skips.mjs receipts "$MIXDOG_RECEIPT"
+      # LICENSES/rust-crates-graph-NOTICE.txt lists every third-party crate the pre-release's mixdog-graph links, on Windows
+      # and Linux; `--check` writes nothing and fails when it differs from what the generator would write. The generator's
+      # cargo calls are offline, so every locked crate is fetched first, the Windows-only ones included. Map.groupBy needs
+      # Node 21 or later; the image's own node is older.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - name: Check the graph crates notice against the lockfile
+        run: |
+          cargo fetch --locked --manifest-path native/mixdog-graph/Cargo.toml
+          node scripts/rust-crates-notice.mjs --set graph --check
       - name: Save the graph test build
         if: github.event_name != 'pull_request' && inputs.gate != 'release' && steps.graph-cargo.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -555,8 +555,7 @@ async fn the_warm_up_is_one_fire_and_forget_head_to_the_codex_origin_under_the_t
     let http = ScriptedHttp::with(vec![(200, vec![], sse("text"))]);
     let now = Arc::new(std::sync::atomic::AtomicU64::new(1_000));
     let adapter = adapter_in(clocked(&now, None), TransportKind::Http1, http.clone(), ScriptedDial::with(vec![]), Credentials::new("t", None));
-    // Constructing the provider warms (`openai-oauth.mjs:106`); the request before any turn adds none inside the TTL.
-    assert_eq!(http.warmups.lock().unwrap().len(), 1);
+    assert!(http.warmups.lock().unwrap().is_empty());
     collect(&adapter, request(None)).await.unwrap();
     let warmups = http.warmups.lock().unwrap();
     assert_eq!(warmups.len(), 1, "one warm-up per origin per TTL");
@@ -567,13 +566,14 @@ async fn the_warm_up_is_one_fire_and_forget_head_to_the_codex_origin_under_the_t
     assert_eq!(http.seen.lock().unwrap().len(), 1, "the warm-up is not a turn");
 }
 
-/// Warm-ups after the constructor's, when the clock moves `after` ms past it and one turn runs there. The warm-up
+/// Warm-ups after the first turn, when the clock moves `after` ms past it and one turn runs there. The warm-up
 /// stamp is per process (`_preconnectedAt`, a module Map), so each of these runs alone in its process under nextest.
 async fn warmups_after(var: Option<(&'static str, &'static str)>, steps: &[u64], fail: bool) -> usize {
-    let http = ScriptedHttp::with(steps.iter().map(|_| (200, vec![], sse("text"))).collect());
+    let http = ScriptedHttp::with((0..=steps.len()).map(|_| (200, vec![], sse("text"))).collect());
     http.warmup_fails.store(fail, std::sync::atomic::Ordering::SeqCst);
     let now = Arc::new(std::sync::atomic::AtomicU64::new(1_000));
     let adapter = adapter_in(clocked(&now, var), TransportKind::Http1, http.clone(), ScriptedDial::with(vec![]), Credentials::new("t", None));
+    collect(&adapter, request(None)).await.unwrap();
     for after in steps {
         now.store(1_000 + after, std::sync::atomic::Ordering::SeqCst);
         collect(&adapter, request(None)).await.unwrap();
@@ -606,7 +606,7 @@ async fn a_short_keepalive_floor_is_reached_at_five_seconds() {
 
 #[tokio::test]
 async fn a_failed_warm_up_clears_the_stamp_so_the_next_turn_warms_again() {
-    // Every warm-up fails: the constructor's, and then one before each of two turns 1 ms apart, well inside the TTL
+    // Every warm-up fails: the first turn’s, and then one before each of two turns 1 ms apart, well inside the TTL
     // (`http-agent.mjs:520-526` deletes the stamp on failure). Nothing reaches the caller: both turns succeed.
     assert_eq!(warmups_after(None, &[1, 2], true).await, 2);
 }
@@ -638,7 +638,9 @@ async fn the_warm_up_goes_through_the_proxy_the_network_setting_names() {
     policy.adopt(&serde_json::json!({ "mode": "manual", "url": format!("http://{addr}") }));
     let link = Arc::new(mixdog_ai::transport::ReqwestLink::routed(&KeepaliveSchedule::SPEC, false, policy));
     let now = Arc::new(std::sync::atomic::AtomicU64::new(1_000));
-    let _adapter = adapter_in(clocked(&now, None), TransportKind::Http1, link, ScriptedDial::with(vec![]), Credentials::new("t", None));
+    let dial = ScriptedDial::with(vec![Dialed::Socket(vec![frame(r#"{"type":"response.completed","response":{"id":"r","status":"completed","output":[]}}"#)])]);
+    let adapter = adapter_in(clocked(&now, None), TransportKind::WebSocket, link, dial, Credentials::new("t", None));
+    collect(&adapter, request(None)).await.unwrap();
     let line = mixdog_rt::time::timeout(std::time::Duration::from_secs(20), line).await.expect("the warm-up reached the proxy").unwrap();
     assert_eq!(line, "CONNECT chatgpt.com:443 HTTP/1.1");
 }

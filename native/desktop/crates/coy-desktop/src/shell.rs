@@ -144,6 +144,7 @@ impl Shell {
             }
             Err(error) => {
                 self.state.on_status(self.state.generation(), LinkStatus::Closed { reason: error.to_string() });
+                crate::smoke::observe(&self.state.status);
             }
         }
         self.sync_composers(cx);
@@ -271,6 +272,7 @@ impl Shell {
         match event {
             LinkEvent::Status(status) => {
                 self.state.on_status(generation, status);
+                crate::smoke::observe(&self.state.status);
                 self.sync_composers(cx);
             }
             LinkEvent::Attached(Attachment { core, changes }) => {

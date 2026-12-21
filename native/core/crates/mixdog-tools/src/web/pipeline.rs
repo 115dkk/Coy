@@ -9,6 +9,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use async_trait::async_trait;
+use mixdog_core_api::domain::ext::BROWSER_ENGINE_UNAVAILABLE;
 use mixdog_rt::CancelView;
 use url::Url;
 
@@ -366,7 +367,15 @@ impl Pipeline {
         if self.renderer.is_none() {
             return Err(last);
         }
-        self.attempt(RENDER_STAGE, url, cut, trace, hops, None).await
+        match self.attempt(RENDER_STAGE, url, cut, trace, hops, None).await {
+            // This build has no browser engine (ADR 0002): the HTTP stage's failure is the answer, with its own code, and it
+            // says that no rendering was tried. A network error or a timeout is not a page that needs a browser, so the
+            // render stage's own words would mislead; they stay in the trace.
+            Err(render) if render.kind == FetchKind::EngineUnavailable => {
+                Err(FetchError { message: format!("{} (no browser rendering was tried: {BROWSER_ENGINE_UNAVAILABLE})", last.message), ..last })
+            }
+            outcome => outcome,
+        }
     }
 
     async fn attempt(
@@ -551,4 +560,53 @@ async fn resolve_hop(
     }
     resolved.redirects = Some(chain);
     Ok(Some(resolved))
+}
+
+#[cfg(test)]
+mod tests {
+    use wiremock::Mock;
+    use wiremock::MockServer;
+    use wiremock::ResponseTemplate;
+    use wiremock::matchers::path;
+
+    use super::*;
+    use crate::web::NoBrowserEngine;
+    use crate::web::WebLanes;
+    use crate::web::ssrf::AddressPolicy;
+
+    /// Without a browser engine the fetch answers with the HTTP stage's failure and its code, noting that no rendering was
+    /// tried, whatever the failure was: a blocked page, one with no readable text, or a connection that was refused. The
+    /// render stage's refusal follows the HTTP failures in the trace.
+    #[tokio::test]
+    async fn without_an_engine_the_http_failure_is_the_answer() {
+        let server = MockServer::start().await;
+        Mock::given(path("/wall")).respond_with(ResponseTemplate::new(403)).mount(&server).await;
+        Mock::given(path("/empty")).respond_with(ResponseTemplate::new(200).set_body_raw("<html><body></body></html>", "text/html")).mount(&server).await;
+        // A port nothing listens on: the connection is refused, which is not a page that needs a browser.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let tokens = mixdog_rt::testing::tokens();
+        let lanes = WebLanes { extract: tokens.cpu_interactive, dns: tokens.interactive_io };
+        let fetcher = Fetcher::new(AddressPolicy::AnyForTest, "test", lanes).unwrap();
+        let pipeline = Pipeline::new(Arc::new(fetcher), Some(Arc::new(NoBrowserEngine)));
+        let cancel = mixdog_rt::CancellationToken::new().into();
+        let budget = Duration::from_secs(10);
+        let note = format!("(no browser rendering was tried: {BROWSER_ENGINE_UNAVAILABLE})");
+        let cases = [
+            (format!("{}/wall", server.uri()), "HTTP_BLOCKED"),
+            (format!("{}/empty", server.uri()), "EMPTY_CONTENT"),
+            (format!("http://127.0.0.1:{closed}/"), "NETWORK_ERROR"),
+        ];
+        for (address, http_code) in cases {
+            let url = Url::parse(&address).unwrap();
+            let cut = Cut { deadline: Instant::now() + budget, budget, cancel: &cancel };
+            let mut trace = Trace::default();
+            let error = pipeline.run_stages(&url, &cut, &mut trace, 0, None).await.unwrap_err();
+            assert_eq!(error.code(), http_code, "{address}: {error}");
+            let (render, http) = trace.failures.split_last().expect("the trace holds the failures");
+            assert!(http.iter().all(|failure| failure.extractor == HTTP_STAGE), "{address}: {http:?}");
+            assert_eq!((render.extractor.as_str(), render.code.as_str()), (RENDER_STAGE, "BROWSER_ENGINE_UNAVAILABLE"), "{address}");
+            let last_http = http.last().expect("an HTTP failure comes first");
+            assert_eq!(error.message, format!("{} {note}", last_http.error), "{address}");
+        }
+    }
 }

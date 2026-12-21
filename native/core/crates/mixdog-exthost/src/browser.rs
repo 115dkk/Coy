@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use mixdog_core_api::domain::ext::BROWSER_ENGINE_UNAVAILABLE;
 use mixdog_rt::LaneToken;
 use mixdog_rt::SpawnIo;
 use mixdog_rt::TaskClass;
@@ -29,11 +30,12 @@ const ENDPOINT_PREFIX: &str = "DevTools listening on ";
 /// How long a launched browser has to publish its endpoint (puppeteer's default `timeout`).
 const LAUNCH_TIMEOUT: Duration = Duration::from_millis(30_000);
 
-/// How the render browser is found and kept.
+/// How the render browser is configured and kept.
 #[derive(Clone, Debug)]
 pub struct RenderBrowserConfig {
-    /// Program and leading arguments of the browser. `None` looks for Chrome, Chromium or Edge in
-    /// their usual install locations (`PUPPETEER_EXECUTABLE_PATH` first).
+    /// `None` means this build has no browser engine: every request is refused with
+    /// [`BROWSER_ENGINE_UNAVAILABLE`]. `Some` supplies a program speaking the DevTools protocol
+    /// and its leading arguments (the tests' fake browser, to be replaced by an engine adapter).
     pub command: Option<(PathBuf, Vec<OsString>)>,
     /// Parent of the browser's throwaway profile directories.
     pub profile_root: PathBuf,
@@ -136,32 +138,6 @@ fn browser_args(profile: &std::path::Path, no_sandbox: bool) -> Vec<OsString> {
         args.push("--no-sandbox".into());
     }
     args
-}
-
-#[cfg(target_os = "macos")]
-fn install_locations() -> Vec<PathBuf> {
-    [
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
-        "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-    ]
-    .map(PathBuf::from)
-    .to_vec()
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn install_locations() -> Vec<PathBuf> {
-    [
-        "/usr/bin/google-chrome",
-        "/usr/bin/google-chrome-stable",
-        "/usr/bin/chromium",
-        "/usr/bin/chromium-browser",
-        "/snap/bin/chromium",
-        "/usr/bin/microsoft-edge",
-    ]
-    .map(PathBuf::from)
-    .to_vec()
 }
 
 #[cfg(test)]
@@ -393,7 +369,7 @@ impl RenderBrowser {
     /// a release does.
     ///
     /// # Errors
-    /// The launch failed or the host is closing; the text is the one the workers' callers see.
+    /// There is no engine, the launch failed or the host is closing; the text is the one the workers' callers see.
     pub async fn endpoint(&self) -> Result<String, String> {
         self.0.endpoint().await.map_err(|error| error.to_string())
     }
@@ -460,6 +436,8 @@ pub(crate) fn start_with_idle(
 pub(crate) enum BrowserError {
     /// The service was shut down (or is gone) before a browser could answer.
     Stopped,
+    /// This build has no browser engine.
+    Unavailable,
     /// The browser could not be started or exited before it published its endpoint.
     Launch(String),
 }
@@ -467,6 +445,7 @@ impl std::fmt::Display for BrowserError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Stopped => f.write_str("render browser service stopped"),
+            Self::Unavailable => f.write_str(BROWSER_ENGINE_UNAVAILABLE),
             Self::Launch(why) => f.write_str(why),
         }
     }
@@ -548,6 +527,10 @@ async fn serve(launcher: Launcher, mut inbox: mpsc::UnboundedReceiver<Request>, 
                 Some(Request::Endpoint(waiter)) => {
                     if closed {
                         waiter.answer(Err(BrowserError::Stopped), &mut leases);
+                        continue;
+                    }
+                    if launcher.config.command.is_none() {
+                        waiter.answer(Err(BrowserError::Unavailable), &mut leases);
                         continue;
                     }
                     if let Some(browser) = &running
@@ -699,10 +682,7 @@ impl Launcher {
 }
 #[allow(clippy::disallowed_methods, reason = "called only from a spawn-io lane job")]
 fn spawn_browser(config: &RenderBrowserConfig, launch: u64, rt: &Handle) -> Result<Spawned, String> {
-    let (program, mut args) = match &config.command {
-        Some((program, leading)) => (program.clone(), leading.clone()),
-        None => (find_browser().ok_or("no Chrome, Chromium or Edge found")?, Vec::new()),
-    };
+    let (program, mut args) = config.command.clone().ok_or(BROWSER_ENGINE_UNAVAILABLE)?;
     let profile = config.profile_root.join(format!("render-browser-{}-{launch}", std::process::id()));
     std::fs::create_dir_all(&profile).map_err(|e| format!("render browser profile: {e}"))?;
     args.extend(browser_args(&profile, config.no_sandbox));
@@ -711,27 +691,4 @@ fn spawn_browser(config: &RenderBrowserConfig, launch: u64, rt: &Handle) -> Resu
         format!("render browser launch failed: {e}")
     })?;
     Ok((proc, profile))
-}
-#[allow(clippy::disallowed_methods, reason = "called only from a spawn-io lane job")]
-fn find_browser() -> Option<PathBuf> {
-    if let Some(explicit) = std::env::var_os("PUPPETEER_EXECUTABLE_PATH") {
-        let explicit = PathBuf::from(explicit);
-        if explicit.exists() {
-            return Some(explicit);
-        }
-    }
-    install_locations().into_iter().find(|path| path.exists())
-}
-#[cfg(windows)]
-fn install_locations() -> Vec<PathBuf> {
-    let env = |name: &str, default: &str| PathBuf::from(std::env::var_os(name).unwrap_or_else(|| default.into()));
-    let program_files = env("PROGRAMFILES", "C:/Program Files");
-    let program_files_x86 = env("PROGRAMFILES(X86)", "C:/Program Files (x86)");
-    let mut found = vec![program_files.join("Google/Chrome/Application/chrome.exe"), program_files_x86.join("Google/Chrome/Application/chrome.exe")];
-    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    found.extend(local.iter().map(|d| d.join("Google/Chrome/Application/chrome.exe")));
-    found.push(program_files.join("Microsoft/Edge/Application/msedge.exe"));
-    found.push(program_files_x86.join("Microsoft/Edge/Application/msedge.exe"));
-    found.extend(local.iter().map(|d| d.join("Microsoft/Edge/Application/msedge.exe")));
-    found
 }

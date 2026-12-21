@@ -280,6 +280,7 @@ async fn the_watcher_ingests_appended_transcripts_and_stops() {
     let timer = Arc::new(ManualTimer::default());
     let watcher = start_transcript_watcher(root.clone(), Arc::clone(&ingest), Arc::clone(&folders), &sink, timer.clone()).await;
     assert_eq!(stored_rows(&db).await.len(), 1, "the first sweep ingests what is already there, not a sub-agent's file");
+    let started = watcher.ingests_started();
 
     let mut text = std::fs::read_to_string(&file).unwrap();
     text.push_str(&format!("{}\n", user("while the watcher runs")));
@@ -287,7 +288,9 @@ async fn the_watcher_ingests_appended_transcripts_and_stops() {
     let debounce = Duration::from_millis(500);
     timer.armed_at(debounce).await;
     timer.fire(debounce);
-    while watcher.timers_waiting() > 0 {
+    // A fired debounce still waiting for its ingest slot is queued work that `stop` cancels; it is in flight once it holds
+    // the slot, and `stop` then joins it (as `shutdown_joins_the_ingestion_a_fired_timer_started` waits).
+    while watcher.ingests_started() == started {
         tokio::task::yield_now().await;
     }
     watcher.stop();

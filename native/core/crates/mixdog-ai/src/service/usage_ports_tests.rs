@@ -337,7 +337,8 @@ async fn a_grok_usage_reading_the_proxy_refuses_is_retried_on_the_refreshed_sign
         { "url": BILLING, "body": {
             "currentPeriod": { "type": "USAGE_PERIOD_TYPE_WEEKLY", "end": 1_900_000_000 }, "weeklyLimit": { "val": 200 }, "used": { "val": 50 } } }
     ]));
-    let versions = ClientVersions::new(net.clone(), dir.path().to_path_buf(), io(), Arc::new(Vars(HashMap::new())));
+    let lookups = Arc::new(crate::client_versions::Net::default());
+    let versions = ClientVersions::new(lookups.clone(), dir.path().to_path_buf(), io(), Arc::new(Vars(HashMap::new())));
     let usage = OAuthUsage::new(UsageDeps {
         http: Arc::new(RoutedUsageHttp::new(net.clone())),
         source: Arc::new(ProviderUsageSource::new(store.clone(), net.clone())),
@@ -352,7 +353,7 @@ async fn a_grok_usage_reading_the_proxy_refuses_is_retried_on_the_refreshed_sign
     let reading = usage.fetch_snapshot(&route, true).await.expect("the reading taken on the refreshed sign-in");
     assert_eq!(reading["quotaWindows"][0]["usedPct"].as_f64(), Some(25.0));
 
-    // Only the usage and token requests: the proxy warm-up and the probes of other hosts are not counted.
+    assert!(lookups.log.lock().unwrap().is_empty(), "a usage read does not look up a client version");
     let seen = net.seen.lock().unwrap();
     let bearers: Vec<&str> = seen
         .iter()

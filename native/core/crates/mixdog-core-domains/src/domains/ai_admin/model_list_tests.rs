@@ -396,14 +396,10 @@ async fn the_catalog_state_answers_each_listing_reason_with_the_rows() {
     assert!(!failed.contains_key("openai-oauth"));
 }
 
-/// Regression: opening the picker on an already-loaded catalog revalidates Codex against the live `@openai/codex`
-/// version so a model unlocked by a newer version appears on that reopen, while:
-/// - `quick: true` shows the loaded rows at once without waiting on npm (and omits `catalogComplete` so callers follow up);
-/// - concurrent `quick: false` reopens coalesce into one npm lookup;
-/// - an unchanged live version hits the confirmed disk roster with zero Codex backend fetches;
-/// - other `Ok` providers are not asked again, and overdue failed providers still refresh in the background without blocking.
+/// Reopening a fresh roster does no version lookup. Once the file expires, concurrent full
+/// reads share the lookup while quick reads return immediately and other providers keep their backoff.
 #[tokio::test]
-async fn a_picker_reopen_revalidates_codex_against_the_live_version_without_blocking_quick_or_reasking_other_ok_providers() {
+async fn a_picker_reopen_only_checks_the_live_version_for_a_due_listing_without_blocking_quick_reads() {
     use bytes::Bytes;
     use mixdog_ai::catalog::{ListingLookup, ProviderStatus, RETRY_AFTER_MS};
     use mixdog_ai::client_versions::{ClientVersions, Dialect};
@@ -721,7 +717,19 @@ async fn a_picker_reopen_revalidates_codex_against_the_live_version_without_bloc
     assert_eq!(row_ids(&quick), ["gpt-5.5", "other-1"]);
     assert_eq!(npm.calls.load(Ordering::SeqCst), npm_after_first, "quick read starts no lookup");
 
-    // Two concurrent full reopens coalesce into one npm lookup while another quick read still returns at once.
+    let fresh = tokio::time::timeout(Duration::from_secs(2), service.rows(false, false)).await.unwrap().unwrap();
+    assert_eq!(row_ids(&fresh), row_ids(&quick));
+    assert_eq!(npm.calls.load(Ordering::SeqCst), npm_after_first);
+    assert_eq!(backend.urls.lock().unwrap().len(), backend_after_first);
+
+    // Expire just this roster, leaving the other provider inside its retry backoff.
+    let key = mixdog_ai::catalog::account_fingerprint(&["acct-a"]);
+    let roster = dir.path().join(mixdog_ai::catalog::Roster::Codex.keyed_file(&key));
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&roster).unwrap()).unwrap();
+    saved["fetchedAt"] = json!(now_epoch - 2 * 86_400_000);
+    std::fs::write(roster, saved.to_string()).unwrap();
+
+    // Two concurrent full reopens coalesce into one lookup while another quick read still returns at once.
     let s1 = service.clone();
     let s2 = service.clone();
     let full1 = tokio::spawn(async move { s1.rows(false, false).await });
@@ -746,12 +754,12 @@ async fn a_picker_reopen_revalidates_codex_against_the_live_version_without_bloc
     assert_eq!(other_calls.load(Ordering::SeqCst), other_after_first, "other Ok provider is not asked again");
     assert_eq!(failing_calls.load(Ordering::SeqCst), failing_after_first, "failing provider inside backoff is not asked again");
 
-    // 3) Reopen when npm still reports 0.172.0: one npm lookup, zero Codex backend fetches (served fresh from disk).
+    // 3) Reopen after the refresh: both the version and the roster are still current.
     let quick_same = service.rows(false, true).await.unwrap();
     assert_eq!(row_ids(&quick_same), ["gpt-5.5", "gpt-6.2-astra", "other-1"]);
     let same = service.rows(false, false).await.unwrap();
     assert_eq!(row_ids(&same), ["gpt-5.5", "gpt-6.2-astra", "other-1"]);
-    assert_eq!(npm.calls.load(Ordering::SeqCst), npm_after_first + 2);
+    assert_eq!(npm.calls.load(Ordering::SeqCst), npm_after_first + 1);
     assert_eq!(backend.urls.lock().unwrap().len(), backend_after_first + 1, "unchanged live version uses fresh disk roster");
     assert_eq!(other_calls.load(Ordering::SeqCst), other_after_first);
 

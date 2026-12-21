@@ -19,6 +19,7 @@ pub mod rows;
 pub mod sessions;
 pub mod settings;
 pub mod shell;
+pub mod smoke;
 pub mod strings;
 pub mod theme;
 pub mod transcript;

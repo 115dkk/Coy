@@ -59,9 +59,7 @@ impl UsageSource for Offline {
     }
 }
 
-#[async_trait]
 impl GrokClient for Offline {
-    async fn warm(&self) {}
     fn headers(&self) -> Vec<(String, String)> {
         Vec::new()
     }

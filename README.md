@@ -2,31 +2,44 @@
 
 **English** | [한국어](README.ko.md)
 
-Coy is a fork of [Mixdog 1.5.7](https://github.com/tribgames/mixdog), an open-source coding agent, that is being rebuilt to go its own way: a native desktop app for Windows and Linux, remote control from an Android phone without any developer-run server, and a harness chosen per model.
-
-Nothing has been rebuilt yet. The code in this repository is still Mixdog 1.5.7 under Mixdog's names, and it still checks Mixdog's update channels, so do not install or build it expecting Coy.
+Coy is a coding agent forked from [Mixdog 1.5.7](https://github.com/tribgames/mixdog) and rebuilt to go its own way: a native desktop app for Windows and Linux, its own names and data folder so it runs beside Mixdog, and prompts and a harness chosen per model. Remote control from an Android phone without a developer-run server is planned.
 
 The decisions behind the rebuild are in [docs/adr/](docs/adr/), and the words the project uses are defined in [CONTEXT.md](CONTEXT.md).
 
 ## Project Status
 
-Coy forked from Mixdog on 2026-12-20. So far only the design exists: the stack was chosen and recorded in [#1](https://github.com/115dkk/Coy/pull/1).
+Coy publishes pre-releases only. They are unsigned, they never update themselves, and any pre-release can change what the one before it did.
 
-Planned work areas:
+What a pre-release holds:
 
-1. Native GUI ([ADR 0001](docs/adr/0001-desktop-on-gpui-phone-on-compose.md)). The Electron desktop app is replaced with a Rust app on GPUI and GPUI Kit. Two experiments come first: whether Korean (Hangul) input composes correctly on Windows and Linux, and whether pages rendered by the browser engine can be shown at 30 frames per second. If either fails, the fallback is Qt 6 QML.
-2. Browser engine ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). No WebKit or Blink. The browser pane, Browser Use and web page rendering move to Servo in a separate process. Sites Servo cannot handle yet go to the user's own Firefox, driven over WebDriver BiDi.
-3. Remote control ([ADR 0003](docs/adr/0003-direct-remote-connections-without-a-developer-relay.md)). The phone connects to the PC directly: on the same network, through a router port the app opens or the user forwards, or through a fixed address. Mixdog's relay server goes away, and so does support for iOS and macOS.
-4. Harness profiles ([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)). Each model gets its own prompt, tool set, timeouts and context handling, chosen by measuring on Terminal-Bench.
-5. A separate identity ([ADR 0007](docs/adr/0007-coy-coexists-with-mixdog.md)). Coy gets its own names, data folder and update source, so it installs beside Mixdog without touching it.
+- **A native desktop app** on GPUI and GPUI Kit ([ADR 0001](docs/adr/0001-desktop-on-gpui-phone-on-compose.md), [ADR 0015](docs/adr/0015-desktop-keeps-mixdog-screens-on-gpui-kit.md)): the session list, the transcript, the composer, approval cards, settings for providers and appearance, and a first-run setup. It replaces Mixdog's Electron app.
+- **The core and the terminal program**: `coyd`, the core the desktop and the terminal both connect to, and `coy`, the terminal program. `coyd` carries the files it reads and needs no JavaScript runtime ([ADR 0018](docs/adr/0018-coyd-carries-the-files-it-reads.md)).
+- **Its own identity** ([ADR 0007](docs/adr/0007-coy-coexists-with-mixdog.md)): Coy keeps its data in `~/.coy` and never reads or changes an installed Mixdog's data. When Coy first starts and finds a Mixdog folder, it offers to copy that folder's settings, sessions and keys into its own ([ADR 0016](docs/adr/0016-mixdog-import-copies-a-quiet-folder.md)).
+- **Prompt layers** per model family and per model ([ADR 0011](docs/adr/0011-user-prompt-layers-per-family-and-model.md), [docs/prompt-layers.md](docs/prompt-layers.md)).
+- **Auto mode with rules you write** ([ADR 0013](docs/adr/0013-auto-mode-with-user-written-rules.md), [docs/auto-mode.md](docs/auto-mode.md)). Reasoning effort is always the one you chose; there is no automatic effort ([ADR 0012](docs/adr/0012-no-auto-reasoning-effort.md)).
 
-## Features
+What is not there yet:
 
-None yet. Coy's own features start with the work areas above.
+- **A browser engine** ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). Coy uses no WebKit or Blink: Servo in a separate process is coming, with the user's own Firefox for the sites Servo cannot handle yet. Until then `web_fetch` cannot read pages that only a browser can render, Office documents cannot be authored from HTML, and there is no browser pane.
+- **Remote control from a phone** ([ADR 0003](docs/adr/0003-direct-remote-connections-without-a-developer-relay.md)). Mixdog's relay server is gone, and the direct connection that replaces it is still to be built.
+- **Harness profiles per model** ([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)), chosen by measuring on Terminal-Bench.
+- macOS and iOS are not planned.
 
 ## Installation
 
-There is nothing to install yet. Releases will appear on the [Releases page](https://github.com/115dkk/Coy/releases) once the rebuild produces something usable. Until then, if you want a working coding agent, use [Mixdog](https://github.com/tribgames/mixdog) itself.
+Download the archive for your system from the [Releases page](https://github.com/115dkk/Coy/releases): `coy-<version>-win32-x64.zip` for Windows or `coy-<version>-linux-x64.tar.gz` for Linux. Check it against `SHA256SUMS`, unpack it, and run `coy-desktop` (`coy-desktop.exe` on Windows). The app starts the core from the `core` folder beside it, so keep the two together. For the terminal, run `core/coy`.
+
+- Windows shows a SmartScreen warning because the programs are not signed: choose **More info**, then **Run anyway**.
+- Linux needs libxkbcommon, libxkbcommon-x11, libxcb, FreeType and a Vulkan driver.
+- `coy-core-<version>-<platform>` holds the core and the terminal program without the desktop app.
+
+## Network use
+
+Coy contacts a model provider only when you use that provider. On its own it contacts these hosts:
+
+- **models.dev and LiteLLM's price table** (`raw.githubusercontent.com`), for model names, context windows and prices, at start and from time to time.
+- **Coy's releases on GitHub** (`api.github.com`), to check for a newer pre-release. Setting `"agent": {"update": {"auto": false}}` in `~/.coy/data/mixdog-config.json` turns the check off.
+- **The memory runtime**, a PostgreSQL build with pgvector (about 23 MB), downloaded once from Mixdog's releases on GitHub the first time the core starts, and checked against its SHA-256.
 
 ## Documentation
 
@@ -34,15 +47,29 @@ There is nothing to install yet. Releases will appear on the [Releases page](htt
 - [CONTEXT.md](CONTEXT.md): the words the design and the code use.
 - [docs/research/](docs/research/): the research the decisions rest on, with sources.
 
-The rest of [docs/](docs/) is Mixdog's documentation of the code as it is today.
+Much of the rest of [docs/](docs/) is Mixdog's documentation of the code and is being rewritten as Coy changes it.
 
 ## Building
 
-For now the tree builds the way Mixdog does, with Node.js 22.19 or newer (or 24) and Rust 1.99.1, which `rust-toolchain.toml` pins. See [docs/development.md](docs/development.md). This changes as the rebuild lands.
+The core is a Rust workspace in `native/core`, built with Rust 1.99.1 (`rust-toolchain.toml`):
+
+```sh
+cd native/core
+cargo build -p mixdog-cli --bin coyd -p mixdog-entry --bin coy
+```
+
+The desktop is a separate workspace in `native/desktop` with its own pin, Rust 1.100.1; run cargo from that folder so rustup finds it. On Linux it needs the development packages of the libraries above.
+
+```sh
+cd native/desktop
+cargo run -p coy-desktop
+```
+
+The scripts and the Node tests need Node.js 22.19 or newer, or 24. [docs/development.md](docs/development.md) has more, written for Mixdog.
 
 ## Tests
 
-Mixdog's test suites still apply: `npm test` and the Rust tests of the workspace under `native/core`. See [docs/testing.md](docs/testing.md).
+`npm test` runs the Node tests; `cargo test` (or `cargo nextest run`) runs the Rust tests in `native/core` and in `native/desktop`. CI runs them on Linux and Windows ([ADR 0014](docs/adr/0014-ci-and-pre-releases.md)); see [docs/testing.md](docs/testing.md) for the core's suites.
 
 ## Contributing
 

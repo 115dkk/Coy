@@ -119,16 +119,23 @@ for (const [label, workflow] of Object.entries({ 'ci.yml': gate, 'release.yml': 
   });
 }
 
-test('the release gates the exact build commit and only publishes after both jobs pass', () => {
-  const { gate: call, build, desktop, publish } = release.jobs;
+test('the release gates the exact build commit and only publishes after the build, desktop and bundle jobs pass', () => {
+  const { gate: call, build, desktop, bundle, publish } = release.jobs;
   assert.equal(call.uses, './.github/workflows/ci.yml');
   assert.equal(call.with.ref, '${{ needs.plan.outputs.sha }}');
-  for (const job of [build, desktop]) {
+  for (const job of [build, desktop, bundle]) {
     assert.equal(stepsOf(job).find((step) => step.uses?.startsWith('actions/checkout@')).with.ref, call.with.ref);
   }
   assert.equal(call.if, "needs.plan.outputs.publish == 'true'");
   assert.equal(publish.if, call.if);
-  assert.deepEqual(needsOf(publish).sort(), ['build', 'desktop', 'gate', 'plan']);
+  assert.deepEqual(needsOf(publish).sort(), ['build', 'bundle', 'desktop', 'gate', 'plan']);
+  // The bundle packs what the two build jobs made, from checkouts stamped with one version.
+  assert.deepEqual(needsOf(bundle).sort(), ['build', 'desktop', 'plan']);
+  for (const job of [build, desktop]) {
+    const stamp = stepsOf(job).find((step) => step.name === 'Stamp the version');
+    assert.equal(stamp?.run, 'node scripts/set-core-version.mjs "$VERSION"');
+    assert.equal(stamp.env.VERSION, '${{ needs.plan.outputs.version }}');
+  }
 });
 
 test('cache pruning recognizes the cache writers in CI, release, and dependency audit', () => {

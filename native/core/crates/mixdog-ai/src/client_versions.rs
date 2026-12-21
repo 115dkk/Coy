@@ -1,8 +1,9 @@
 //! Live client versions, as Node discovers them.
 //!
-//! Four dialects gate on the version of the client that talks to them. Node learns it from the
+//! Five dialects gate on the version of the client that talks to them. Node learns it from the
 //! network, keeps the last answer on disk and never goes below its pinned floor:
 //!
+//! - The subscription identity combines its package version with a learned minimum.
 //! - Codex (`codex-client-meta.mjs`) and Grok (`grok-client-version.mjs`): the npm registry's
 //!   `latest` of `@openai/codex` / `@xai-official/grok`, 24 h while it answers and 10 min after a
 //!   failure, one request in flight, 4 s; Grok also learns a minimum a 426 body states.
@@ -116,36 +117,38 @@ impl Drop for SourceProbe {
     }
 }
 
-tokio::task_local! {
-    static LISTING_LOOKUP: bool;
-}
-
-/// Runs a listing lookup so [`ClientVersions::warm`] queries the live Codex version instead of reusing its TTL cache.
-pub(crate) async fn for_listing<F: std::future::Future>(future: F) -> F::Output {
-    LISTING_LOOKUP.scope(true, future).await
-}
-
-fn in_listing_lookup() -> bool {
-    LISTING_LOOKUP.try_with(|active| *active).unwrap_or(false)
-}
-
 /// A version read when a request is built, not when its adapter was.
 #[derive(Clone)]
-pub struct Live(Arc<dyn Fn() -> String + Send + Sync>);
+pub struct Live {
+    read: Arc<dyn Fn() -> String + Send + Sync>,
+    source: Option<(Arc<ClientVersions>, Dialect)>,
+}
 
 impl Live {
     pub fn new(read: impl Fn() -> String + Send + Sync + 'static) -> Self {
-        Self(Arc::new(read))
+        Self { read: Arc::new(read), source: None }
+    }
+
+    pub(crate) fn with_source(mut self, versions: &Arc<ClientVersions>, dialect: Dialect) -> Self {
+        self.source = Some((versions.clone(), dialect));
+        self
+    }
+
+    /// Only for a listing that will go on the wire, never an identity or cache read.
+    pub(crate) async fn warm_for_listing(&self) {
+        if let Some((versions, dialect)) = &self.source {
+            versions.warm_for_listing(*dialect).await;
+        }
     }
 
     pub fn get(&self) -> String {
-        (self.0)()
+        (self.read)()
     }
 
     /// Resolves the version without any compiled floor, distinguishing live, remembered, and absent web versions.
     pub fn resolve_web(&self) -> ResolvedVersion {
         let probe = SourceProbe::enter();
-        let value = (self.0)();
+        let value = (self.read)();
         match probe.finish() {
             Some((web, source)) => ResolvedVersion { value: web.filter(|v| !v.is_empty()), source },
             None => {
@@ -542,7 +545,7 @@ impl AntigravityVersion {
     /// Resolves the version. A failed lookup keeps the pinned fallback and is not retried for a
     /// while, so an unreachable manifest host never delays every request.
     pub async fn ensure(self: &Arc<Self>) -> String {
-        if !self.override_in().is_empty() {
+        if live_lookup_disabled(self.env.as_ref()) || !self.override_in().is_empty() {
             return self.current();
         }
         self.load_last_known().await;
@@ -713,17 +716,20 @@ impl ClientVersions {
         self.antigravity.current()
     }
 
-    /// Awaited before a dialect's first request (and cheap after it): `warmCodexClientVersion`,
-    /// `warmGrokCliVersion`, `warmCursorClientVersion`, `ensureAntigravityVersion`. Inside
-    /// [`for_listing`], only Codex queries the live version unconditionally.
+    /// A version-dependent listing needs a fresh answer even within the send TTL.
+    async fn warm_for_listing(self: &Arc<Self>, dialect: Dialect) {
+        if dialect == Dialect::Codex {
+            self.codex.refresh_for_listing().await;
+        } else {
+            self.warm(dialect).await;
+        }
+    }
+
+    /// Awaited before a dialect's first send and cheap after it.
     pub async fn warm(self: &Arc<Self>, dialect: Dialect) {
         match dialect {
             Dialect::Codex => {
-                if in_listing_lookup() {
-                    self.codex.refresh_for_listing().await;
-                } else {
-                    self.codex.warm().await;
-                }
+                self.codex.warm().await;
             }
             Dialect::Grok if self.grok_env.is_empty() => {
                 self.grok.warm().await;
@@ -761,22 +767,22 @@ impl ClientVersions {
 
     pub fn codex_live(self: &Arc<Self>) -> Live {
         let this = Arc::clone(self);
-        Live::new(move || this.codex())
+        Live::new(move || this.codex()).with_source(self, Dialect::Codex)
     }
 
     pub fn grok_live(self: &Arc<Self>) -> Live {
         let this = Arc::clone(self);
-        Live::new(move || this.grok())
+        Live::new(move || this.grok()).with_source(self, Dialect::Grok)
     }
 
     pub fn cursor_live(self: &Arc<Self>) -> Live {
         let this = Arc::clone(self);
-        Live::new(move || this.cursor())
+        Live::new(move || this.cursor()).with_source(self, Dialect::Cursor)
     }
 
     pub fn antigravity_live(self: &Arc<Self>) -> Live {
         let this = Arc::clone(self);
-        Live::new(move || this.antigravity())
+        Live::new(move || this.antigravity()).with_source(self, Dialect::Antigravity)
     }
 }
 

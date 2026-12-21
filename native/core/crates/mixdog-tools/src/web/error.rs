@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+pub(super) const ENGINE_UNAVAILABLE_CODE: &str = "BROWSER_ENGINE_UNAVAILABLE";
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FetchKind {
     /// Address, scheme, userinfo, size, content-type or redirect-count policy.
@@ -22,6 +24,8 @@ pub enum FetchKind {
     StageTimeout,
     Cancelled,
     EmptyContent,
+    /// The render stage has no browser engine in this build.
+    EngineUnavailable,
 }
 
 /// A name lookup that failed for a reason other than "no addresses": the resolver's code
@@ -79,6 +83,7 @@ impl FetchError {
             FetchKind::Policy => "POLICY_BLOCKED",
             FetchKind::Challenge => "BLOCKED_CONTENT",
             FetchKind::EmptyContent => "EMPTY_CONTENT",
+            FetchKind::EngineUnavailable => ENGINE_UNAVAILABLE_CODE,
             FetchKind::Timeout => "FETCH_TIMEOUT",
             FetchKind::StageTimeout => "STAGE_TIMEOUT",
             FetchKind::Cancelled => "FETCH_CANCELLED",

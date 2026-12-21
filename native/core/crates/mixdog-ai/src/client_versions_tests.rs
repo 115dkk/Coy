@@ -165,13 +165,13 @@ async fn a_listing_lookup_asks_again_within_the_day_ttl_and_immediately_after_a_
     assert_eq!(net.log.lock().unwrap().len(), 1, "a send reuses the 24 h version cache");
 
     // A listing within the 24 h window queries npm and learns 0.172.0 immediately.
-    for_listing(versions.warm(Dialect::Codex)).await;
+    versions.warm_for_listing(Dialect::Codex).await;
     assert_eq!(net.log.lock().unwrap().len(), 2);
     assert_eq!(versions.codex_live().resolve_web(), ResolvedVersion { value: Some("0.172.0".into()), source: VersionSource::Live });
 
     // A failed listing lookup keeps the remembered web version as unconfirmed, does not shorten the 24 h window
     // established by the earlier success (so sends past 10 min still do not re-query), and lets the next listing ask again.
-    for_listing(versions.warm(Dialect::Codex)).await;
+    versions.warm_for_listing(Dialect::Codex).await;
     assert_eq!(net.log.lock().unwrap().len(), 3);
     assert_eq!(versions.codex_live().resolve_web(), ResolvedVersion { value: Some("0.172.0".into()), source: VersionSource::Remembered });
     assert_eq!(versions.codex_live().resolve_web().confirmed(), None);
@@ -180,7 +180,7 @@ async fn a_listing_lookup_asks_again_within_the_day_ttl_and_immediately_after_a_
     versions.warm(Dialect::Codex).await;
     assert_eq!(net.log.lock().unwrap().len(), 3, "a failed listing lookup must not shorten the 24 h TTL for sends");
 
-    for_listing(versions.warm(Dialect::Codex)).await;
+    versions.warm_for_listing(Dialect::Codex).await;
     assert_eq!(net.log.lock().unwrap().len(), 4, "the next listing asks again immediately after a failure");
     assert_eq!(versions.codex_live().resolve_web(), ResolvedVersion { value: Some("0.173.0".into()), source: VersionSource::Live });
 
@@ -188,14 +188,14 @@ async fn a_listing_lookup_asks_again_within_the_day_ttl_and_immediately_after_a_
     versions.warm(Dialect::Grok).await;
     assert_eq!(versions.grok(), "1.0.80");
     assert_eq!(net.log.lock().unwrap().len(), 5);
-    for_listing(versions.warm(Dialect::Grok)).await;
+    versions.warm_for_listing(Dialect::Grok).await;
     assert_eq!(versions.grok(), "1.0.80");
     assert_eq!(net.log.lock().unwrap().len(), 5, "Grok listings reuse the warm TTL");
 
     versions.warm(Dialect::Cursor).await;
     assert_eq!(versions.cursor(), "cli-2026.11.01-aaaaaa");
     assert_eq!(net.log.lock().unwrap().len(), 6);
-    for_listing(versions.warm(Dialect::Cursor)).await;
+    versions.warm_for_listing(Dialect::Cursor).await;
     assert_eq!(versions.cursor(), "cli-2026.11.01-aaaaaa");
     assert_eq!(net.log.lock().unwrap().len(), 6, "Cursor listings reuse the warm TTL");
 }
@@ -217,7 +217,7 @@ async fn codex_web_resolution_distinguishes_live_remembered_floor_and_explicit_o
 
     // A live lookup below the compiled floor is still reported verbatim to the listing (never clamped to the floor).
     net.queue.lock().unwrap().push_back(npm_ok("0.165.0"));
-    for_listing(versions.warm(Dialect::Codex)).await;
+    versions.warm_for_listing(Dialect::Codex).await;
     assert_eq!(live.resolve_web(), ResolvedVersion { value: Some("0.165.0".into()), source: VersionSource::Live });
     assert_eq!(live.resolve_web().confirmed().as_deref(), Some("0.165.0"));
 
@@ -225,7 +225,7 @@ async fn codex_web_resolution_distinguishes_live_remembered_floor_and_explicit_o
     let failing = Arc::new(Net::default());
     failing.queue.lock().unwrap().push_back(net_fail());
     let restarted = versions_in(dir.path(), &failing, HashMap::new(), &clock);
-    for_listing(restarted.warm(Dialect::Codex)).await;
+    restarted.warm_for_listing(Dialect::Codex).await;
     assert_eq!(restarted.codex_live().resolve_web(), ResolvedVersion { value: Some("0.165.0".into()), source: VersionSource::Remembered });
     assert_eq!(restarted.codex_live().resolve_web().confirmed(), None);
 
@@ -239,4 +239,18 @@ async fn codex_web_resolution_distinguishes_live_remembered_floor_and_explicit_o
     assert_eq!(explicit.resolve_web(), ResolvedVersion { value: Some("0.172.0".into()), source: VersionSource::Live });
     let empty: Live = "".into();
     assert_eq!(empty.resolve_web(), ResolvedVersion { value: None, source: VersionSource::Floor });
+}
+
+#[tokio::test]
+async fn disabled_lookups_cover_every_dialect_including_the_manifest() {
+    let dir = tempfile::tempdir().unwrap();
+    let net = Arc::new(Net::default());
+    let clock = Arc::new(AtomicU64::new(1_800_000_000_000));
+    let versions = versions_in(dir.path(), &net, HashMap::from([("COY_DISABLE_LIVE_CLI_VERSIONS".to_owned(), "1".to_owned())]), &clock);
+    for dialect in [Dialect::Claude, Dialect::Codex, Dialect::Grok, Dialect::Cursor, Dialect::Antigravity] {
+        versions.warm(dialect).await;
+        versions.warm_for_listing(dialect).await;
+    }
+    assert!(net.log.lock().unwrap().is_empty());
+    assert!(!dir.path().join(LAST_KNOWN_FILE).exists());
 }

@@ -86,14 +86,18 @@ pub(super) fn push_builtin_tools(
     tool_pool.push(Arc::new(mixdog_tools::fs::FindTool::new()));
     tool_pool.push(Arc::new(mixdog_tools::fs::ListTool::new()));
     tool_pool.push(Arc::new(mixdog_tools::fs::ApplyPatchTool::new().with_state(read_state.clone())));
-    // The web tools over one `WebService`: pages render in the shared render browser, and the page and search caches persist in `cache.local.json` of the data directory (`web-search/lib/config.mjs`).
+    // The web tools over one `WebService`: the page and search caches persist in `cache.local.json` of the data directory (`web-search/lib/config.mjs`).
+    // HTTP runs first; while the build has no browser engine (ADR 0002), a page the HTTP stage cannot read answers with that failure and says no rendering was tried.
     // `search` stays unset: the hosted search needs a `SearchHost` (the live Main route and the asking session), which has no implementation in the tree yet, so `web_search` answers Node's
     // "web search provider unavailable" (`web/search.rs`); `web_fetch`, `local_fetch` and `image_fetch` do not depend on it.
     let web_lanes = mixdog_tools::web::WebLanes { extract: b.tokens.cpu_interactive, dns: b.tokens.interactive_io };
     let page_extractor: Arc<dyn mixdog_tools::web::PageExtractor> = Arc::new(mixdog_tools::web::HostExtractor::new(b.ext_host.clone()));
-    let page_renderer: Arc<dyn mixdog_tools::web::PageRenderer> =
+    let page_renderer: Arc<dyn mixdog_tools::web::PageRenderer> = if b.ext_host.has_render_engine() {
         mixdog_tools::web::BrowserRenderer::extracting_with(Arc::new(b.ext_host.render_browser()), build_version, web_lanes, page_extractor.clone())
-            .map_err(|e| ComposeError::Config(format!("the web page renderer could not be built: {e}")))?;
+            .map_err(|e| ComposeError::Config(format!("the web page renderer could not be built: {e}")))?
+    } else {
+        Arc::new(mixdog_tools::web::NoBrowserEngine)
+    };
     let mut web_config = mixdog_tools::web::WebConfig::new(build_version.clone(), web_lanes);
     web_config.renderer = Some(page_renderer);
     web_config.extractor = Some(page_extractor);

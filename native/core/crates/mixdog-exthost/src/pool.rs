@@ -106,6 +106,7 @@ pub struct ExtHostPool {
     pending: Arc<AtomicUsize>,
     pending_cap: usize,
     next_call: AtomicU32,
+    has_render_engine: bool,
     browser_launches: Arc<AtomicU64>,
     browser: BrowserHandle,
     /// Every accepted call's window counter, to observe the core reader's side of the windows.
@@ -136,6 +137,7 @@ impl ExtHostPool {
         let dispatcher_events = events.clone();
         let dispatcher_status = status.clone();
         let rt = Handle::current();
+        let has_render_engine = config.render_browser.command.is_some();
         let browser_launches = Arc::new(AtomicU64::new(0));
         let browser = browser::start(config.render_browser.clone(), config.spawn_io, rt.clone(), browser_launches.clone(), exits.clone());
         let dispatcher_browser = browser.clone();
@@ -149,6 +151,7 @@ impl ExtHostPool {
             pending: Arc::new(AtomicUsize::new(0)),
             pending_cap,
             next_call: AtomicU32::new(1),
+            has_render_engine,
             browser_launches,
             browser,
             #[cfg(feature = "test-support")]
@@ -163,6 +166,11 @@ impl ExtHostPool {
         let mut windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
         windows.retain(|w| w.strong_count() > 0);
         windows.iter().filter_map(std::sync::Weak::upgrade).map(|w| w.load(Ordering::Acquire)).collect()
+    }
+
+    /// Whether an engine command is configured, independent of whether a browser is running.
+    pub fn has_render_engine(&self) -> bool {
+        self.has_render_engine
     }
 
     /// The shared render browser, for in-process users (the web renderer): the same browser the

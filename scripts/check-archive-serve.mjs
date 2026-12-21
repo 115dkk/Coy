@@ -15,6 +15,11 @@ assert(values.programs, 'usage: node scripts/check-archive-serve.mjs --programs 
 const programs = resolve(values.programs);
 const binary = (name) => join(programs, process.platform === 'win32' ? `${name}.exe` : name);
 for (const name of ['coyd', 'coy', 'coy-askpass']) assert(statSync(binary(name)).isFile(), `missing ${name}`);
+// The helpers the core runs from native-tools/ beside coyd (its package root when no JavaScript runtime is supplied).
+for (const name of ['mixdog-graph', 'mixdog-computer']) {
+  const tool = join(programs, 'native-tools', process.platform === 'win32' ? `${name}.exe` : name);
+  assert(statSync(tool).isFile(), `missing native-tools/${name}`);
+}
 assert(!existsSync(join(programs, 'js-runtime.json')), 'the archive must not supply a JavaScript runtime manifest');
 
 async function exchange(doc, dataDir, signal) {

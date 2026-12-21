@@ -28,7 +28,7 @@ pub(crate) fn reset() {
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 pub type Setting = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
-/// The warm-up a provider runs at construction and before its sends, over the provider's own transport.
+/// The warm-up a provider runs before its sends, over the provider's own transport.
 #[derive(Clone)]
 pub struct Preconnect {
     http: Arc<dyn HttpSend>,

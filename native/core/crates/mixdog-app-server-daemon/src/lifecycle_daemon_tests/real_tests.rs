@@ -206,11 +206,13 @@ fn the_release_steps_reach_what_the_composition_supplied() {
 #[test]
 fn close_ext_host_closes_the_fixture_pool_and_returns() {
     let f = fixture();
+    let browser = f.ext_host.render_browser();
+    if !f.ext_host.has_render_engine() {
+        assert_eq!(f.runtime.block_on(browser.endpoint()).unwrap_err(), mixdog_core_api::domain::ext::BROWSER_ENGINE_UNAVAILABLE);
+    }
     // Release steps run off the runtime; the test thread stands in for the release thread.
     f.core.close_ext_host();
-    // A closed host refuses later work: the shared render browser stops answering.
-    let endpoint = f.runtime.block_on(f.ext_host.render_browser().endpoint());
-    assert!(endpoint.is_err(), "the pool was closed: {endpoint:?}");
+    assert_eq!(f.runtime.block_on(browser.endpoint()).unwrap_err(), "render browser service stopped");
 }
 #[test]
 fn work_that_registers_after_an_abort_began_is_cancelled_at_once() {

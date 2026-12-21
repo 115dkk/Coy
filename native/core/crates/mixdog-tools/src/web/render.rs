@@ -44,7 +44,21 @@ const HAS_TEXT: &str =
     r#"(() => { const text = (document.querySelector('main,[role="main"],article') || document.body)?.innerText?.trim() || ''; return Boolean(text); })()"#;
 const PAGE_CONTENT: &str = "(() => { let content = ''; if (document.doctype) { content = new XMLSerializer().serializeToString(document.doctype); } if (document.documentElement) { content += document.documentElement.outerHTML; } return content; })()";
 
+use mixdog_core_api::domain::ext::BROWSER_ENGINE_UNAVAILABLE;
 pub use mixdog_core_api::domain::ext::BrowserEndpoint;
+
+/// Explains why a page that failed the HTTP stage cannot be rendered in this build.
+pub struct NoBrowserEngine;
+
+#[async_trait]
+impl PageRenderer for NoBrowserEngine {
+    async fn render(&self, _url: &Url, _budget: Duration) -> Result<StagePage, FetchError> {
+        Err(FetchError::new(
+            FetchKind::EngineUnavailable,
+            format!("This page could not be read without rendering it in a browser: {BROWSER_ENGINE_UNAVAILABLE}."),
+        ))
+    }
+}
 
 pub struct BrowserRenderer {
     endpoint: Arc<dyn BrowserEndpoint>,

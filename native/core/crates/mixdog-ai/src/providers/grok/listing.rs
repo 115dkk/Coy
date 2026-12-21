@@ -301,6 +301,7 @@ impl GrokListing {
 
     #[allow(clippy::result_large_err, reason = "Keep the canonical structured failure by value and preserve this contract without an extra boxing allocation")]
     async fn list_with(&self, header: (String, String)) -> Result<Vec<ModelRecord>, ProviderError> {
+        self.client_version.warm_for_listing().await;
         let bearer = vec![header];
         let mut proxy_headers = bearer.clone();
         proxy_headers.extend(identity_headers(&self.client_version.get()));
