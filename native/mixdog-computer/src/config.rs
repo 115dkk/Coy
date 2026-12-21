@@ -24,10 +24,7 @@ fn number(name: &str, fallback: u64) -> u64 {
 
 /// The marker the desktop host named, if it named a usable one.
 pub fn host_input_marker() -> Option<i64> {
-    std::env::var("COY_COMPUTER_INPUT_MARKER")
-        .ok()
-        .and_then(|value| value.trim().parse::<i64>().ok())
-        .filter(|value| *value > 0 && *value <= i32::MAX as i64)
+    std::env::var("COY_COMPUTER_INPUT_MARKER").ok().and_then(|value| value.trim().parse::<i64>().ok()).filter(|value| *value > 0 && *value <= i32::MAX as i64)
 }
 
 pub fn input_marker() -> i64 {
