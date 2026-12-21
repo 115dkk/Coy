@@ -75,6 +75,7 @@ pub use public_get::PublicGet;
 pub use public_get::PublicReply;
 pub use render::BrowserEndpoint;
 pub use render::BrowserRenderer;
+pub use render::NoBrowserEngine;
 pub use search::NativeSearchError;
 pub use search::NativeSearchRequest;
 pub use search::NativeSearchResult;

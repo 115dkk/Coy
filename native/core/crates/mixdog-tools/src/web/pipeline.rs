@@ -552,3 +552,41 @@ async fn resolve_hop(
     resolved.redirects = Some(chain);
     Ok(Some(resolved))
 }
+
+#[cfg(test)]
+mod tests {
+    use wiremock::Mock;
+    use wiremock::MockServer;
+    use wiremock::ResponseTemplate;
+    use wiremock::matchers::path;
+
+    use super::*;
+    use crate::web::NoBrowserEngine;
+    use crate::web::WebLanes;
+    use crate::web::ssrf::AddressPolicy;
+
+    #[tokio::test]
+    async fn missing_engine_follows_the_http_failure_in_the_trace() {
+        let server = MockServer::start().await;
+        Mock::given(path("/wall")).respond_with(ResponseTemplate::new(403)).mount(&server).await;
+        Mock::given(path("/empty")).respond_with(ResponseTemplate::new(200).set_body_raw("<html><body></body></html>", "text/html")).mount(&server).await;
+        let tokens = mixdog_rt::testing::tokens();
+        let lanes = WebLanes { extract: tokens.cpu_interactive, dns: tokens.interactive_io };
+        let fetcher = Fetcher::new(AddressPolicy::AnyForTest, "test", lanes).unwrap();
+        let pipeline = Pipeline::new(Arc::new(fetcher), Some(Arc::new(NoBrowserEngine)));
+        let cancel = mixdog_rt::CancellationToken::new().into();
+        let budget = Duration::from_secs(10);
+        for (route, http_code) in [("wall", "HTTP_BLOCKED"), ("empty", "EMPTY_CONTENT")] {
+            let url = Url::parse(&format!("{}/{route}", server.uri())).unwrap();
+            let cut = Cut { deadline: Instant::now() + budget, budget, cancel: &cancel };
+            let mut trace = Trace::default();
+            let error = pipeline.run_stages(&url, &cut, &mut trace, 0, None).await.unwrap_err();
+            assert_eq!(error.kind, FetchKind::EngineUnavailable);
+            assert_eq!(error.code(), "BROWSER_ENGINE_UNAVAILABLE");
+            let reason = mixdog_core_api::domain::ext::BROWSER_ENGINE_UNAVAILABLE;
+            assert_eq!(error.message, format!("This page could not be read without rendering it in a browser: {reason}."));
+            let failures: Vec<_> = trace.failures.iter().map(|f| (f.extractor.as_str(), f.code.as_str())).collect();
+            assert_eq!(failures, [(HTTP_STAGE, http_code), (RENDER_STAGE, error.code())]);
+        }
+    }
+}

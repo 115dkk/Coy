@@ -17,6 +17,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
+use mixdog_core_api::domain::ext::BROWSER_ENGINE_UNAVAILABLE;
 use mixdog_core_api::domain::ext::BrowserEndpoint;
 use mixdog_core_api::domain::ext::BrowserHold;
 use mixdog_office_base::write_note::WriteNote;
@@ -29,6 +30,10 @@ use serde_json::json;
 
 use crate::cdp::Cdp;
 use crate::page::Page;
+
+/// What HTML authoring reports when this build has no browser engine.
+pub const HTML_AUTHORING_UNAVAILABLE: &str =
+    "Authoring from HTML needs Coy's browser engine, which is not available in this build yet. Office actions that do not render HTML still work.";
 
 /// The deadline of a route's layout work.
 pub const LAYOUT_TIMEOUT: Duration = Duration::from_secs(90);
@@ -211,7 +216,8 @@ impl HtmlBrowser {
     /// glyph advances not snapped to hinted widths (`--font-render-hinting=none`, so a line breaks where the Word and
     /// PowerPoint render breaks it): the shared render browser is started with that flag (mixdog-exthost `browser.rs`).
     pub async fn launch(endpoint: &dyn BrowserEndpoint) -> Result<Arc<Self>, String> {
-        let (url, hold) = endpoint.lease().await?;
+        let (url, hold) =
+            endpoint.lease().await.map_err(|reason| if reason == BROWSER_ENGINE_UNAVAILABLE { HTML_AUTHORING_UNAVAILABLE.to_owned() } else { reason })?;
         let cdp = Arc::new(Cdp::connect(&url).await?);
         let context = cdp.send("Target.createBrowserContext", json!({ "disposeOnDetach": true }), None).await?;
         let context_id = context.get("browserContextId").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -254,6 +260,24 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct RefusingEndpoint(&'static str);
+
+    #[async_trait::async_trait]
+    impl BrowserEndpoint for RefusingEndpoint {
+        async fn lease(&self) -> Result<(String, BrowserHold), String> {
+            Err(self.0.to_owned())
+        }
+    }
+
+    #[tokio::test]
+    async fn launch_explains_only_the_missing_engine_refusal() {
+        let other = "render browser service stopped";
+        for (reason, expected) in [(BROWSER_ENGINE_UNAVAILABLE, HTML_AUTHORING_UNAVAILABLE), (other, other)] {
+            let result = HtmlBrowser::launch(&RefusingEndpoint(reason)).await;
+            assert_eq!(result.err().as_deref(), Some(expected));
+        }
+    }
 
     #[test]
     fn a_failure_result_has_the_shape_the_routes_report() {

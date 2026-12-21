@@ -11,6 +11,7 @@ use std::time::Duration;
 use mixdog_core_api::domain::common::AbsPath;
 use mixdog_core_api::domain::common::EventSource;
 use mixdog_core_api::domain::conformance::check_ext_pool;
+use mixdog_core_api::domain::ext::BROWSER_ENGINE_UNAVAILABLE;
 use mixdog_core_api::domain::ext::BrowserEndpoint;
 use mixdog_core_api::domain::ext::ExtCall;
 use mixdog_core_api::domain::ext::ExtError;
@@ -343,9 +344,39 @@ async fn a_thread_that_reports_state_stays_on_its_worker() {
     assert_eq!(run(&pool, call("t", "whoami", json!({"pin": false}))).await, pid);
     assert_ne!(run(&pool, call("t", "whoami", json!({"pin": false}))).await, pid, "released: back to the lowest idle worker");
 }
+#[tokio::test]
+async fn without_an_engine_requests_are_refused_without_a_launch_until_close() {
+    let profiles = tempfile::tempdir().unwrap();
+    let mut config = config(1, &[]);
+    config.render_browser.command = None;
+    config.render_browser.profile_root = profiles.path().to_owned();
+    let pool = ExtHostPool::new(config).unwrap();
+    assert!(!pool.has_render_engine());
+    let browser = pool.render_browser();
+    assert_eq!(browser.endpoint().await.unwrap_err(), BROWSER_ENGINE_UNAVAILABLE);
+    assert_eq!(browser.lease().await.unwrap_err(), BROWSER_ENGINE_UNAVAILABLE);
+    assert_eq!(pool.browser_launches(), 0);
+    assert!(profiles.path().read_dir().unwrap().next().is_none());
+
+    pool.close().await;
+    assert_eq!(browser.endpoint().await.unwrap_err(), "render browser service stopped");
+    assert_eq!(browser.lease().await.unwrap_err(), "render browser service stopped");
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_worker_receives_the_pools_missing_engine_reason() {
+    let mut config = config(1, &[]);
+    config.render_browser.command = None;
+    let pool = ExtHostPool::new(config).unwrap();
+    let mut stream = pool.call(call("a", "browser", json!(null))).unwrap();
+    let error = finish(&mut stream).await.1.unwrap_err();
+    assert!(matches!(error, ExtError::Failed { code, message } if code == "browser_unavailable" && message == BROWSER_ENGINE_UNAVAILABLE));
+    assert_eq!(pool.browser_launches(), 0);
+    pool.close().await;
+}
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn workers_share_one_render_browser() {
     let pool = ExtHostPool::new(config(2, &[])).unwrap();
+    assert!(pool.has_render_engine());
     let mut a = pool.call(call("a", "browser", json!(null))).unwrap();
     let mut b = pool.call(call("b", "browser", json!(null))).unwrap();
     let a = finish(&mut a).await.1.unwrap();

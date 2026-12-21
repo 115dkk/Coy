@@ -115,6 +115,9 @@ pub struct ExtWorkerStatus {
 /// What keeps the shared render browser open: dropping it ends the use (Node's pool slot).
 pub type BrowserHold = Box<dyn std::any::Any + Send>;
 
+/// Refusal reason for every render browser request while this build has no browser engine (ADR 0002).
+pub const BROWSER_ENGINE_UNAVAILABLE: &str = "Coy's browser engine is not available in this build yet";
+
 /// The shared render browser: the DevTools WebSocket URL of a running browser,
 /// launching it when none is, together with the hold that keeps it from closing
 /// for idleness until the caller is done. Implemented by the extension host, which
