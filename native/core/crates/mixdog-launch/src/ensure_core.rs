@@ -241,14 +241,14 @@ fn not_ready(last: Option<&CoreView>) -> EnsureError {
     EnsureError::NotReady { state: last.map(|view| view.discovery.core.state.clone()), blocked: last.and_then(|view| view.blocked.clone()) }
 }
 
-/// The line a launcher prints when its connection to the core fails: `mixdog: <the protocol's message>`. A version refusal
+/// The line a launcher prints when its connection to the core fails: `coy: <the protocol's message>`. A version refusal
 /// from `initialize` names who is outdated and both versions.
 pub fn client_error_line(error: &ClientError) -> String {
     match error {
         ClientError::VersionRefused { reason, server_version, client_version } => {
-            format!("mixdog: version refused: {reason} (core {server_version}, this program {client_version})")
+            format!("coy: version refused: {reason} (core {server_version}, this program {client_version})")
         }
-        other => format!("mixdog: {other}"),
+        other => format!("coy: {other}"),
     }
 }
 
@@ -295,9 +295,9 @@ pub fn core_binary() -> PathBuf {
     if let Some(bin) = std::env::var_os("COY_DAEMON_BIN").filter(|bin| !bin.is_empty()) {
         return PathBuf::from(bin);
     }
-    let name = if cfg!(windows) { "coyd.exe" } else { "coyd" };
+    let name = format!("{}{}", mixdog_rt::brand::DAEMON_BINARY, std::env::consts::EXE_SUFFIX);
     if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf)) {
-        for candidate in [dir.join(name), dir.join("core").join(name)] {
+        for candidate in [dir.join(&name), dir.join("core").join(&name)] {
             if candidate.is_file() {
                 return candidate;
             }
@@ -444,8 +444,8 @@ mod tests {
     fn a_version_refusal_is_one_mixdog_line() {
         let refused =
             ClientError::VersionRefused { reason: "clientOutdated".to_owned(), server_version: "1.6.0".to_owned(), client_version: "1.5.0".to_owned() };
-        assert_eq!(client_error_line(&refused), "mixdog: version refused: clientOutdated (core 1.6.0, this program 1.5.0)");
-        assert_eq!(client_error_line(&ClientError::ConnectionLost), "mixdog: connection lost");
+        assert_eq!(client_error_line(&refused), "coy: version refused: clientOutdated (core 1.6.0, this program 1.5.0)");
+        assert_eq!(client_error_line(&ClientError::ConnectionLost), "coy: connection lost");
     }
 
     #[tokio::test]

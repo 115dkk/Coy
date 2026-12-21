@@ -1,3 +1,4 @@
+import { ENV_PREFIX } from '../../lib/brand.mjs';
 import { createRequire } from 'node:module';
 import { modelProxyClientMode } from './model-proxy-mode.mjs';
 
@@ -29,7 +30,7 @@ export function setBeforeStoredKeyRead(hook) {
 }
 
 function providerSecretEnv(provider) {
-  return `COY_AGENT_${String(provider || '')
+  return `${ENV_PREFIX}AGENT_${String(provider || '')
     .replace(/[.\s]+/g, '_')
     .toUpperCase()}_APIKEY`;
 }

@@ -263,12 +263,14 @@ impl HostRuntime for LiveHostRuntime {
     /// `copyProjectIdentity` (`workspace-state.mjs:105`): nothing when the checkout's marker holds
     /// data or the Project has no id; else the id and a newline, written atomically, mode 0644.
     async fn copy_project_identity(&self, project_path: &str, worktree_path: &str) -> Result<bool, ScmFailure> {
-        let target = std::path::Path::new(worktree_path).join(".coy").join("project.id");
-        let held = target.clone();
-        let present = mixdog_core_base::support::on_lane(self.durability, &CancellationToken::new(), move |_| mixdog_statefile::read_content(&held))
-            .await
-            .map_err(port)?
-            .map_err(port)?;
+        let root = std::path::PathBuf::from(worktree_path);
+        let target = mixdog_brand::project::entry_to_write(&root, "project.id");
+        let present = mixdog_core_base::support::on_lane(self.durability, &CancellationToken::new(), move |_| {
+            mixdog_statefile::read_content(&mixdog_brand::project::entry_to_read(&root, "project.id"))
+        })
+        .await
+        .map_err(port)?
+        .map_err(port)?;
         if present.is_some_and(|bytes| !mixdog_statefile::holds_no_data(&bytes)) {
             return Ok(false);
         }

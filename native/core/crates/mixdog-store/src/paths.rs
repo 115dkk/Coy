@@ -33,7 +33,7 @@ mod tests {
     #[test]
     fn the_roots_resolve_as_nodes_plugin_paths() {
         let home = Path::new("/home/u");
-        let default_data = home.join(".coy").join("data");
+        let default_data = home.join(mixdog_rt::brand::DATA_FOLDER).join("data");
         assert_eq!(resolve(&[], Some("/home/u")), Some(Paths { plugin_root: Path::new("/pkg").join("src"), data_dir: default_data.clone() }));
         assert_eq!(resolve(&[("COY_ROOT", "/r"), ("COY_DATA_DIR", "/d")], None), paths("/r", "/d"));
         assert_eq!(
@@ -57,7 +57,7 @@ impl Paths {
         let plugin_root = Self::plugin_root_of(package_root, env);
         let data_dir = match set("COY_DATA_DIR") {
             Some(dir) => dir,
-            None => set("COY_HOME").or_else(|| home.map(|h| h.join(".coy")))?.join("data"),
+            None => set("COY_HOME").or_else(|| home.map(|h| h.join(mixdog_rt::brand::DATA_FOLDER)))?.join("data"),
         };
         Some(Paths { plugin_root, data_dir })
     }

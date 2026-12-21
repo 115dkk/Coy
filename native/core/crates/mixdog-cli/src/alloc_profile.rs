@@ -767,7 +767,9 @@ mod tests {
 /// `COY_ALLOC_PROFILE` when set; otherwise a core the desktop app starts (which inherits no such variable) reports to
 /// `<USERPROFILE>/.coy/data/alloc-profile.txt`.
 fn report_path(configured: Option<std::ffi::OsString>, home: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
-    configured.map(std::path::PathBuf::from).or_else(|| home.map(|home| std::path::PathBuf::from(home).join(".coy").join("data").join("alloc-profile.txt")))
+    configured
+        .map(std::path::PathBuf::from)
+        .or_else(|| home.map(|home| std::path::PathBuf::from(home).join(mixdog_rt::brand::DATA_FOLDER).join("data").join("alloc-profile.txt")))
 }
 
 /// `<report file><suffix>`: `.now` is the marker that asks for a report, `.made` carries the same rows for the bytes each stack

@@ -829,10 +829,8 @@ async fn the_resident_helper_and_its_cleanup_carry_one_input_marker() {
     assert!((1..=i64::from(i32::MAX)).contains(&marker), "{marker}");
     assert!(markers.iter().all(|each| *each == markers[0]), "{markers:?}");
     // The ledger the resident helper records into is the one the cleanup run replays.
-    let ledgers: Vec<Option<String>> = spawned
-        .iter()
-        .map(|request| request.env.set.iter().find(|(name, _)| name == "COY_COMPUTER_INACTIVE_LEDGER").map(|(_, value)| value.clone()))
-        .collect();
+    let ledgers: Vec<Option<String>> =
+        spawned.iter().map(|request| request.env.set.iter().find(|(name, _)| name == "COY_COMPUTER_INACTIVE_LEDGER").map(|(_, value)| value.clone())).collect();
     assert!(ledgers[0].is_some() && ledgers.iter().all(|each| *each == ledgers[0]), "{ledgers:?}");
     assert!(data.path().join("computer").join("ledgers").is_dir());
     // No desktop offers the lock here.

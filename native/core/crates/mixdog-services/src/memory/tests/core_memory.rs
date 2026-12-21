@@ -10,7 +10,7 @@ use crate::memory::schema::ensure_memory_schema;
 use crate::memory::tests::support::TestPg;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn edit_and_delete_follow_the_listed_revision() {
     let pg = TestPg::start().await;
     let db = pg.db(Schema::Memory).await;
@@ -43,7 +43,7 @@ async fn edit_and_delete_follow_the_listed_revision() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_cancelled_delete_waiting_on_a_row_lock_does_not_commit() {
     use crate::memory::core::access::MemoryCaller;
     use crate::memory::core::store::{DeleteSettlement, delete_cancellable};
@@ -98,7 +98,7 @@ async fn a_cancelled_delete_waiting_on_a_row_lock_does_not_commit() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_folder_scope_change_rejects_add_and_move_without_touching_other_instructions() {
     async fn entries(ctx: &CoreContext<'_>) -> Value {
         let reply = run(ctx, &json!({ "op": "list", "project_id": "*", "format": "json" })).await;
@@ -179,7 +179,7 @@ async fn core_context_over<'a>(db: &'a crate::memory::pg::db::Db, data_dir: &'a 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_category_only_edit_keeps_the_text_and_an_unchanged_edit_is_refused() {
     use crate::memory::core::access::MemoryCaller;
     use crate::memory::core::store::{self, Edit};
@@ -200,7 +200,7 @@ async fn a_category_only_edit_keeps_the_text_and_an_unchanged_edit_is_refused() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn the_all_projects_scope_is_refused_for_add_and_delete_but_not_list() {
     let pg = TestPg::start().await;
     let db = pg.db(Schema::Memory).await;
@@ -217,7 +217,7 @@ async fn the_all_projects_scope_is_refused_for_add_and_delete_but_not_list() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn agent_memory_tool_refuses_purge_and_maintenance_actions_leaving_entries_intact() {
     use std::sync::Arc;
 
@@ -303,7 +303,7 @@ async fn agent_memory_tool_refuses_purge_and_maintenance_actions_leaving_entries
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_second_delete_succeeds_using_the_revision_from_the_first_delete_reply() {
     let pg = TestPg::start().await;
     let db = pg.db(Schema::Memory).await;
@@ -332,7 +332,7 @@ async fn a_second_delete_succeeds_using_the_revision_from_the_first_delete_reply
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn summaries_sharing_a_40_char_prefix_are_both_stored_and_archived_text_is_never_overwritten() {
     let pg = TestPg::start().await;
     let db = pg.db(Schema::Memory).await;

@@ -69,7 +69,7 @@ async fn read_tidy_config(lane: DurabilityIo, cwd: &Path) -> TidyConfig {
 
 #[allow(clippy::disallowed_methods, reason = "runs as a durability-lane job")]
 fn read_tidy_config_blocking(cwd: &Path) -> TidyConfig {
-    let path = cwd.join(".coy").join("tidy.json");
+    let path = mixdog_rt::brand::project::entry_to_read(cwd, "tidy.json");
     // Absent means no entry at that path; a link to nothing is an entry that cannot be read.
     match std::fs::symlink_metadata(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return TidyConfig::default(),

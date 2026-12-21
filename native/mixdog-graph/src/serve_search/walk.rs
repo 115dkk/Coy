@@ -35,9 +35,7 @@ pub(super) fn inventory_walk_threads(operand: &Path) -> usize {
     // Drive walks have enough independent directories to benefit from more
     // I/O workers. Keep ordinary project walks small and both paths bounded.
     let maximum = if is_filesystem_root(operand) { 12 } else { 4 };
-    positive_env_usize("COY_SEARCH_INVENTORY_THREADS")
-        .unwrap_or_else(|| std::thread::available_parallelism().map(usize::from).unwrap_or(2))
-        .clamp(2, maximum)
+    positive_env_usize("COY_SEARCH_INVENTORY_THREADS").unwrap_or_else(|| std::thread::available_parallelism().map(usize::from).unwrap_or(2)).clamp(2, maximum)
 }
 
 pub(super) struct WorkerWalkBatch<'a> {

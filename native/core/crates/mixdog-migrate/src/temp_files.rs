@@ -1,7 +1,7 @@
 //! The temp files a 1.4.5 writer leaves behind when the process dies between creating its temp file and publishing it
 //! (SM §11.2). Each format below is tied to the one writer in the v1.4.5 source that mints it, and is recognized exactly:
 //! the marker, the exact number of lowercase hex digits (or the digits-only run) that writer generates, nothing longer or
-//! shorter. A file that merely contains a marker (`guide.mixdog-tmp-not-a-temp.md`) is a user's file.
+//! shorter. A file that merely contains a marker (`guide.coy-tmp-not-a-temp.md`) is a user's file.
 //!
 //! | format | writer (v1.4.5) |
 //! |---|---|

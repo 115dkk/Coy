@@ -147,7 +147,7 @@ async fn insert_root(db: &crate::memory::pg::db::Db, n: i64, element: &str, summ
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs Postgres (COY_PG_RUNTIME), the staged ONNX Runtime (MIXDOG_ORT_LIBRARY) and the e5 files (MIXDOG_MEMORY_MODELS)"]
+#[ignore = "integration: needs Postgres (MIXDOG_PG_RUNTIME), the staged ONNX Runtime (MIXDOG_ORT_LIBRARY) and the e5 files (MIXDOG_MEMORY_MODELS)"]
 async fn roots_get_vectors_and_the_sweep_replaces_old_ones_then_finishes() {
     let pg = TestPg::start().await;
     let db = pg.db(Schema::Memory).await;

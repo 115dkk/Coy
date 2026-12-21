@@ -218,8 +218,8 @@ fn recovery_restores_with_a_flush_whatever_the_callers_fsync_choice() {
     });
     assert_eq!(restored, Some(json!({ "a": 1 })));
     let trace = crate::trace::take();
-    let create = trace.iter().position(|e| e.starts_with("create f.json.mixdog-tmp-")).expect("restore wrote a temp");
-    assert!(trace[create + 1].starts_with("fsync f.json.mixdog-tmp-"), "{trace:?}");
+    let create = trace.iter().position(|e| e.starts_with("create f.json.coy-tmp-")).expect("restore wrote a temp");
+    assert!(trace[create + 1].starts_with("fsync f.json.coy-tmp-"), "{trace:?}");
     assert_eq!(mixdog_testkit::read_string(&file), "{\"a\":1}\n");
 }
 #[test]

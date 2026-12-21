@@ -58,7 +58,7 @@ pub trait ExecRunner {
 
 /// The program to start: `COY_DAEMON_BIN` when it is set and not empty, otherwise `coyd`.
 pub fn mixdogd_bin(configured: Option<&str>) -> String {
-    configured.filter(|bin| !bin.is_empty()).unwrap_or("coyd").to_owned()
+    configured.filter(|bin| !bin.is_empty()).unwrap_or(mixdog_mcp::brand::DAEMON_BINARY).to_owned()
 }
 
 /// The `coyd exec` arguments for one run.

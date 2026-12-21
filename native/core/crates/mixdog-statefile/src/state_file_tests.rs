@@ -348,9 +348,9 @@ fn streaming_write_publishes_multi_chunk_payload_with_backup_lock_and_create_onl
     });
     assert_eq!(replaced, Published::Written);
     let trace = crate::trace::take();
-    let create = trace.iter().position(|entry| entry.starts_with("create f.json.mixdog-tmp-")).expect("streaming write creates a temp file");
-    assert!(trace[create + 1].starts_with("fsync f.json.mixdog-tmp-"), "{trace:?}");
-    assert!(trace.iter().any(|entry| entry.starts_with("rename f.json.mixdog-tmp-") && entry.ends_with(" f.json")), "{trace:?}");
+    let create = trace.iter().position(|entry| entry.starts_with("create f.json.coy-tmp-")).expect("streaming write creates a temp file");
+    assert!(trace[create + 1].starts_with("fsync f.json.coy-tmp-"), "{trace:?}");
+    assert!(trace.iter().any(|entry| entry.starts_with("rename f.json.coy-tmp-") && entry.ends_with(" f.json")), "{trace:?}");
     let files = listing(dir.path());
     assert_eq!(files["f.json"], second);
     assert_eq!(files["f.json.bak"], first);

@@ -4,20 +4,20 @@
 use std::path::PathBuf;
 
 /// The Windows service name registered with the SCM.
-pub const SERVICE_NAME: &str = "MixdogSecureDesktop";
+pub const SERVICE_NAME: &str = "CoySecureDesktop";
 
 /// The service display name shown in services.msc.
 pub const SERVICE_DISPLAY_NAME: &str = "Mixdog Secure Desktop Bridge";
 
 /// Fixed app-facing pipe name.
-pub const PIPE_NAME: &str = r"\\.\pipe\mixdog-secure-desktop";
+pub const PIPE_NAME: &str = r"\\.\pipe\coy-secure-desktop";
 
 /// Kernel-object names of one helper's shutdown channel, from its per-launch
 /// token: `(stop, ack)`. The service signals `stop`; the helper signals `ack`
 /// after it has released all held input, just before it exits. `Global\` so the
 /// session-0 service and the console-session helper name the same objects.
 pub fn shutdown_event_names(token: &str) -> (String, String) {
-    (format!(r"Global\MixdogSecureDesktop-stop-{token}"), format!(r"Global\MixdogSecureDesktop-ack-{token}"))
+    (format!(r"Global\CoySecureDesktop-stop-{token}"), format!(r"Global\CoySecureDesktop-ack-{token}"))
 }
 
 /// Schema version of the on-disk install state. Independent of the wire
@@ -33,7 +33,7 @@ pub fn program_data_root() -> PathBuf {
 /// `%ProgramData%\Mixdog\SecureDesktop`; the installer creates the whole chain
 /// below `%ProgramData%` top-down with a protected DACL.
 pub fn state_dir() -> PathBuf {
-    program_data_root().join("Mixdog").join("SecureDesktop")
+    program_data_root().join("Coy").join("SecureDesktop")
 }
 
 /// The ACL-protected install state (secret, installing user SID, versions).

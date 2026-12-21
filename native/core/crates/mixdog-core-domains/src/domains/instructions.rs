@@ -743,7 +743,7 @@ fn project_folder(project_path: &str) -> Result<(PathBuf, Option<String>), CoreE
     if too_broad(&folder, home.as_deref()) {
         return Err(bad_argument(format!("\"{}\" is a drive root or the home folder, not a project", folder.display())));
     }
-    let own = folder.join(".coy").join("project.id");
+    let own = mixdog_brand::project::entry_to_read(&folder, "project.id");
     let bytes = match std::fs::read(&own) {
         Ok(bytes) if !holds_no_data(&bytes) => bytes,
         Ok(_) => return Ok((folder, None)),

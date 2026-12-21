@@ -25,8 +25,8 @@ export const platformOf = (key) => {
   return found;
 };
 
-/** The programs of a runtime, beside each other (the core looks for mixdog-askpass and the templates beside coyd). */
-export const NATIVE_PROGRAMS = Object.freeze(['mixdog', 'coyd', 'mixdog-askpass']);
+/** The programs of a runtime, beside each other (the core looks for coy-askpass and the templates beside coyd). */
+export const NATIVE_PROGRAMS = Object.freeze(['coy', 'coyd', 'coy-askpass']);
 
 export const programFile = (name, platform) => (platform === 'win32' ? `${name}.exe` : name);
 

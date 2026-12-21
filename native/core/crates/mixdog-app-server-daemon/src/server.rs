@@ -326,7 +326,7 @@ mod tests {
         (Arc::new(core), outgoing)
     }
     #[test]
-    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
+    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
     fn a_client_initializes_and_starts_a_thread_over_the_pair() {
         crate::compose_test_support::in_child(
             module_path!(),
@@ -360,7 +360,7 @@ mod tests {
     /// table reaches one of those handlers. Each row is sent over the wire to a loaded thread; a row no handler takes comes back as
     /// `methodNotFound`, as `capabilityUnavailable` "unclaimed", or as the session layer's `invalidParams` on `method` (its fallthrough arms).
     #[test]
-    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
+    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
     fn every_thread_and_turn_method_of_the_table_reaches_a_handler() {
         crate::compose_test_support::in_child(
             module_path!(),
@@ -489,7 +489,7 @@ mod tests {
     /// The wedged stop step blocks on a future nobody resolves and its budget is zero, so it is over
     /// budget the moment it starts; `run_with` still returns.
     #[test]
-    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
+    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
     fn a_wedged_stop_step_does_not_hold_the_headless_shutdown() {
         crate::compose_test_support::in_child(
             module_path!(),
@@ -505,7 +505,7 @@ mod tests {
         );
     }
     #[test]
-    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
+    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
     fn shutdown_stops_the_core_in_registration_order_and_refuses_new_clients() {
         crate::compose_test_support::in_child(
             module_path!(),
@@ -583,7 +583,7 @@ pub(crate) fn server_config(limits: Limits, defaults_separation: mixdog_app_prot
     let version = mixdog_rt::app_version();
     let server = compat::parse(version).expect("the workspace version is semver");
     ServerConfig {
-        user_agent: format!("coyd/{version}"),
+        user_agent: format!("mixdogd/{version}"), // brand-keep: external User-Agent
         platform_family: std::env::consts::FAMILY.to_owned(),
         platform_os: std::env::consts::OS.to_owned(),
         server_version: version.to_owned(),

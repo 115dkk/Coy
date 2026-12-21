@@ -24,7 +24,7 @@ use serde_json::json;
 
 use crate::declaration_cache::DeclarationCache;
 use crate::extension_service::field;
-use crate::hooks::PLUGIN_HOOK_FILES;
+use crate::hooks::plugin_hook_files;
 use crate::plugin_admin::clean;
 use crate::plugin_admin::plugin_metadata;
 use crate::plugin_admin::truthy;
@@ -183,7 +183,7 @@ fn registered_plugin(lane: &InLane<MaintenanceIo>, declarations: &DeclarationCac
     let declared = declarations.load(lane, root_path);
     let (mcp_script, mcp_inline) = discover_plugin_mcp(lane, root_path, &declared);
     let skill_count = count_skill_files(lane, root_path);
-    let hooks = PLUGIN_HOOK_FILES.iter().any(|relative| present(lane, &in_root(root_path, relative)));
+    let hooks = plugin_hook_files(root_path).iter().any(|path| present(lane, path));
     let enabled = field(entry, "enabled") != &Value::Bool(false);
     let or_null = |key: &str| {
         let value = field(entry, key);

@@ -1,9 +1,7 @@
 //! Where a native helper binary is: the one resolver for `mixdog-graph` and `mixdog-computer`.
 //!
 //! Node resolves each as follows, and so does this:
-//! - graph (`code-graph/graph-binary.mjs` `_graphBinaryPath`): `COY_GRAPH_BIN` when it names an
-//!   existing file, then a local cargo build (`native/mixdog-graph/target/release/`), then the
-//!   package's `native-tools/`, then a binary a verified download cached (`findCachedGraphBinary`).
+//! - graph: an existing `COY_GRAPH_BIN`, else the package's `native-tools/` only.
 //! - computer (`main/index.ts:356`, where the desktop's main process picks its
 //!   helper): `COY_COMPUTER_BIN` as given (even a name that is no file: the spawn fails on it), else the bundled `native-tools/mixdog-computer`
 //!   of the package root, else the one beside the packaged core (`<core dir>/../native-tools`, where the desktop installs it, for a core
@@ -102,7 +100,6 @@ enum Step {
     Package,
     /// The packaged desktop's layout, found from the core executable: `resources/core/<core>` and `resources/native-tools/<tool>`.
     BesideCore,
-    Cached,
 }
 
 impl NativeTool {
@@ -123,7 +120,7 @@ impl NativeTool {
     /// The order Node tries the places in.
     fn steps(self) -> &'static [Step] {
         match self {
-            Self::Graph => &[Step::Env, Step::LocalBuild, Step::Package, Step::Cached],
+            Self::Graph => &[Step::Env, Step::Package],
             Self::Computer => &[Step::Env, Step::Package, Step::BesideCore, Step::LocalBuild],
         }
     }
@@ -155,18 +152,10 @@ impl PathExists for FileServiceExists {
     }
 }
 
-/// A binary an earlier verified download left in the data directory (`findCachedGraphBinary`).
-#[async_trait]
-pub trait CachedNativeTool: Send + Sync {
-    async fn find(&self, tool: NativeTool) -> Option<PathBuf>;
-}
-
 pub struct NativeToolPaths {
     env: EnvReader,
     root: PathBuf,
     exists: Arc<dyn PathExists>,
-    /// `None` where nothing downloads native tools.
-    cached: Option<Arc<dyn CachedNativeTool>>,
     /// The directory of the running core executable; the packaged desktop keeps its helpers in `../native-tools` of it, which the
     /// package root of a core that did not start from that package does not reach.
     exe_dir: Option<PathBuf>,
@@ -383,9 +372,9 @@ impl ComputerBackend for Refusing {
 }
 
 impl NativeToolPaths {
-    pub fn new(env: EnvReader, root: PathBuf, exists: Arc<dyn PathExists>, cached: Option<Arc<dyn CachedNativeTool>>) -> Self {
+    pub fn new(env: EnvReader, root: PathBuf, exists: Arc<dyn PathExists>) -> Self {
         let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
-        Self { env, root, exists, cached, exe_dir }
+        Self { env, root, exists, exe_dir }
     }
 
     /// The core executable's directory, where it is not the running process's own.
@@ -409,10 +398,6 @@ impl NativeToolPaths {
                 Step::Package => self.present(self.root.join("native-tools").join(tool.file_name())).await,
                 Step::BesideCore => match self.exe_dir.as_deref().and_then(Path::parent) {
                     Some(resources) => self.present(resources.join("native-tools").join(tool.file_name())).await,
-                    None => None,
-                },
-                Step::Cached => match &self.cached {
-                    Some(cache) => cache.find(tool).await,
                     None => None,
                 },
             };
@@ -1653,28 +1638,14 @@ mod tests {
         }
     }
 
-    struct Cache(Option<PathBuf>);
-
-    #[async_trait]
-    impl CachedNativeTool for Cache {
-        async fn find(&self, _: NativeTool) -> Option<PathBuf> {
-            self.0.clone()
-        }
+    fn paths(env: &[(&str, &str)], present: &[PathBuf]) -> Arc<NativeToolPaths> {
+        Arc::new(raw_paths(env, present))
     }
 
-    fn paths(env: &[(&str, &str)], present: &[PathBuf], cached: Option<PathBuf>) -> Arc<NativeToolPaths> {
-        Arc::new(raw_paths(env, present, cached))
-    }
-
-    fn raw_paths(env: &[(&str, &str)], present: &[PathBuf], cached: Option<PathBuf>) -> NativeToolPaths {
+    fn raw_paths(env: &[(&str, &str)], present: &[PathBuf]) -> NativeToolPaths {
         let vars: HashMap<String, String> = env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
-        NativeToolPaths::new(
-            Arc::new(move |name| vars.get(name).cloned()),
-            PathBuf::from("/pkg"),
-            Arc::new(Present(present.iter().cloned().collect())),
-            Some(Arc::new(Cache(cached))),
-        )
-        .with_exe_dir(None)
+        NativeToolPaths::new(Arc::new(move |name| vars.get(name).cloned()), PathBuf::from("/pkg"), Arc::new(Present(present.iter().cloned().collect())))
+            .with_exe_dir(None)
     }
 
     fn built(tool: NativeTool) -> PathBuf {
@@ -1686,27 +1657,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_graph_binary_is_looked_for_in_nodes_order() {
+    async fn graph_uses_only_an_override_or_the_bundled_binary() {
         let tool = NativeTool::Graph;
-        let cached = Some(PathBuf::from("/data/graph-bin/mixdog-graph-1"));
         let everything = [PathBuf::from("/x/graph"), built(tool), bundled(tool)];
-        assert_eq!(paths(&[("COY_GRAPH_BIN", "/x/graph")], &everything, cached.clone()).resolve(tool).await, Some(PathBuf::from("/x/graph")));
+        assert_eq!(paths(&[("COY_GRAPH_BIN", "/x/graph")], &everything).resolve(tool).await, Some(PathBuf::from("/x/graph")));
         // An override that names nothing is skipped, not an error.
-        assert_eq!(paths(&[("COY_GRAPH_BIN", "/x/gone")], &everything, cached.clone()).resolve(tool).await, Some(built(tool)));
-        assert_eq!(paths(&[], &everything[2..], cached.clone()).resolve(tool).await, Some(bundled(tool)));
-        assert_eq!(paths(&[], &[], cached.clone()).resolve(tool).await, cached);
-        assert_eq!(paths(&[], &[], None).resolve(tool).await, None);
+        assert_eq!(paths(&[("COY_GRAPH_BIN", "/x/gone")], &everything).resolve(tool).await, Some(bundled(tool)));
+        assert_eq!(paths(&[], &everything[2..]).resolve(tool).await, Some(bundled(tool)));
+        assert_eq!(paths(&[], &everything[1..2]).resolve(tool).await, None);
+        assert_eq!(paths(&[], &[]).resolve(tool).await, None);
     }
 
     #[tokio::test]
     async fn the_computer_helper_has_no_download() {
         let tool = NativeTool::Computer;
-        let cached = Some(PathBuf::from("/data/never"));
         let all = [PathBuf::from("/x/c"), bundled(tool), built(tool)];
-        assert_eq!(paths(&[("COY_COMPUTER_BIN", "/x/c")], &all, cached.clone()).resolve(tool).await, Some(PathBuf::from("/x/c")));
-        assert_eq!(paths(&[], &all[1..], cached.clone()).resolve(tool).await, Some(bundled(tool)));
-        assert_eq!(paths(&[], &all[2..], cached.clone()).resolve(tool).await, Some(built(tool)));
-        assert_eq!(paths(&[], &[], cached).resolve(tool).await, None, "the computer helper is never taken from the graph cache");
+        assert_eq!(paths(&[("COY_COMPUTER_BIN", "/x/c")], &all).resolve(tool).await, Some(PathBuf::from("/x/c")));
+        assert_eq!(paths(&[], &all[1..]).resolve(tool).await, Some(bundled(tool)));
+        assert_eq!(paths(&[], &all[2..]).resolve(tool).await, Some(built(tool)));
+        assert_eq!(paths(&[], &[]).resolve(tool).await, None, "the computer helper is never taken from the graph cache");
     }
 
     /// Node uses `COY_COMPUTER_BIN` as given: one that names no file is the answer, and the
@@ -1715,8 +1684,8 @@ mod tests {
     async fn a_computer_override_naming_no_file_is_used_as_given() {
         let tool = NativeTool::Computer;
         let all = [bundled(tool), built(tool)];
-        assert_eq!(paths(&[("COY_COMPUTER_BIN", "/x/gone")], &all, None).resolve(tool).await, Some(PathBuf::from("/x/gone")));
-        assert_eq!(paths(&[("COY_COMPUTER_BIN", "")], &all, None).resolve(tool).await, Some(bundled(tool)), "an empty value is unset");
+        assert_eq!(paths(&[("COY_COMPUTER_BIN", "/x/gone")], &all).resolve(tool).await, Some(PathBuf::from("/x/gone")));
+        assert_eq!(paths(&[("COY_COMPUTER_BIN", "")], &all).resolve(tool).await, Some(bundled(tool)), "an empty value is unset");
     }
 
     #[tokio::test]
@@ -1724,9 +1693,9 @@ mod tests {
         let tool = NativeTool::Computer;
         let (name, other) = if cfg!(windows) { ("mixdog-computer.exe", "mixdog-computer") } else { ("mixdog-computer", "mixdog-computer.exe") };
         let (package, build) = (PathBuf::from("/pkg/native-tools"), PathBuf::from("/pkg/native/mixdog-computer/target/release"));
-        assert_eq!(paths(&[], &[package.join(name), build.join(name)], None).resolve(tool).await, Some(package.join(name)));
-        assert_eq!(paths(&[], &[build.join(name)], None).resolve(tool).await, Some(build.join(name)));
-        assert_eq!(paths(&[], &[package.join(other), build.join(other)], None).resolve(tool).await, None, "the other platform's file name is not the helper");
+        assert_eq!(paths(&[], &[package.join(name), build.join(name)]).resolve(tool).await, Some(package.join(name)));
+        assert_eq!(paths(&[], &[build.join(name)]).resolve(tool).await, Some(build.join(name)));
+        assert_eq!(paths(&[], &[package.join(other), build.join(other)]).resolve(tool).await, None, "the other platform's file name is not the helper");
     }
 
     fn plain() -> WrapBackend {
@@ -1789,7 +1758,7 @@ mod tests {
     async fn a_core_with_no_variable_finds_the_helper_beside_the_packaged_core() {
         let tool = NativeTool::Computer;
         let beside = PathBuf::from("/app/resources/native-tools").join(tool.file_name());
-        let with = |env: &[(&str, &str)], present: &[PathBuf]| raw_paths(env, present, None).with_exe_dir(Some(PathBuf::from("/app/resources/core")));
+        let with = |env: &[(&str, &str)], present: &[PathBuf]| raw_paths(env, present).with_exe_dir(Some(PathBuf::from("/app/resources/core")));
         assert_eq!(with(&[], &[beside.clone()]).resolve(tool).await, Some(beside.clone()));
         assert_eq!(with(&[], &[beside.clone(), bundled(tool)]).resolve(tool).await, Some(bundled(tool)), "the package root comes first");
         assert_eq!(
@@ -1800,7 +1769,7 @@ mod tests {
         assert_eq!(with(&[], &[beside.clone(), built(tool)]).resolve(tool).await, Some(beside), "beside the core comes before a local build");
         assert_eq!(with(&[], &[]).resolve(tool).await, None);
         assert_eq!(
-            raw_paths(&[], &[PathBuf::from("/app/resources/native-tools").join(tool.file_name())], None).resolve(tool).await,
+            raw_paths(&[], &[PathBuf::from("/app/resources/native-tools").join(tool.file_name())]).resolve(tool).await,
             None,
             "no executable directory, no such place"
         );
@@ -1929,8 +1898,7 @@ mod tests {
     #[tokio::test]
     async fn the_computer_section_follows_the_open_executions() {
         let published = Arc::new(Published::default());
-        let pool =
-            paths(&[("COY_COMPUTER_BIN", "/x/c")], &[], None).computer_sessions(manager(), plain(), published.clone(), on_linux_desktop(settings())).await;
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(manager(), plain(), published.clone(), on_linux_desktop(settings())).await;
 
         assert!(pool.backend("a").run(clipboard_read(), CancellationToken::new()).await.is_err());
         assert!(pool.backend("b").run(clipboard_read(), CancellationToken::new()).await.is_err());
@@ -1981,7 +1949,7 @@ mod tests {
     /// The fake helper path never starts a process, so the live ones are held by the test.
     #[tokio::test]
     async fn the_ninth_session_is_refused_until_an_idle_one_is_reclaimed() {
-        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[], None).computer_sessions(manager(), plain(), quiet(), on_linux_desktop(settings())).await;
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(manager(), plain(), quiet(), on_linux_desktop(settings())).await;
         for n in 0..MAX_RESIDENT_HELPERS {
             let _ = pool.backend(&format!("s{n}")).run(clipboard_read(), CancellationToken::new()).await;
         }
@@ -2011,7 +1979,7 @@ mod tests {
     /// one with a pending command is not.
     #[tokio::test]
     async fn an_idle_session_is_reclaimed_after_five_minutes() {
-        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[], None).computer_sessions(manager(), plain(), quiet(), on_linux_desktop(settings())).await;
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(manager(), plain(), quiet(), on_linux_desktop(settings())).await;
         let _live = pool.shared.live.hold();
         for id in ["old", "busy", "fresh"] {
             let _ = pool.backend(id).run(clipboard_read(), CancellationToken::new()).await;
@@ -2033,7 +2001,7 @@ mod tests {
     /// A helper's entry in the presence table leaves with its backend, not at the next lookup.
     #[tokio::test]
     async fn a_released_sessions_helper_leaves_the_presence_table() {
-        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[], None).computer_sessions(manager(), plain(), quiet(), on_linux_desktop(settings())).await;
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(manager(), plain(), quiet(), on_linux_desktop(settings())).await;
         let _ = pool.backend("a").run(clipboard_read(), CancellationToken::new()).await;
         assert_eq!(pool.presence.helpers.lock().unwrap().len(), 1);
         pool.release("a").await;
@@ -2052,7 +2020,7 @@ mod tests {
         let setting = on.clone();
         let settings =
             on_linux_desktop(ComputerSettings::new(data_dir(), Arc::new(move || setting.load(Ordering::SeqCst)), mixdog_rt::testing::tokens().interactive_io));
-        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[], None).computer_sessions(manager(), plain(), published.clone(), settings).await;
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(manager(), plain(), published.clone(), settings).await;
 
         assert!(pool.backend("a").run(clipboard_read(), CancellationToken::new()).await.is_err());
         assert!(!pool.backend("a").status().observe_only);
@@ -2074,7 +2042,7 @@ mod tests {
     #[tokio::test]
     async fn the_sessions_refuse_input_while_observation_only_is_on() {
         let settings = on_linux_desktop(ComputerSettings::new(data_dir(), Arc::new(|| true), mixdog_rt::testing::tokens().interactive_io));
-        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[], None).computer_sessions(manager(), plain(), quiet(), settings).await;
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(manager(), plain(), quiet(), settings).await;
         let write = ComputerRequest { action: ComputerAction::Clipboard, input: json!({"operation":"write","text":"x"}) };
         let refused = pool.backend("a").run(write, CancellationToken::new()).await;
         assert!(matches!(refused, Err(ComputerError::Failed { ref code, .. }) if code == "observation_only"), "{refused:?}");
@@ -2087,11 +2055,11 @@ mod tests {
     #[tokio::test]
     async fn the_pool_can_serve_when_the_helper_is_found_now_and_not_only_at_start() {
         let tool = NativeTool::Computer;
-        let found = paths(&[], &[bundled(tool)], None).computer_sessions(manager(), plain(), quiet(), settings()).await;
+        let found = paths(&[], &[bundled(tool)]).computer_sessions(manager(), plain(), quiet(), settings()).await;
         assert!(found.can_serve() && found.helper_resolvable() && found.is_available());
-        let given = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[PathBuf::from("/x/c")], None).computer_sessions(manager(), plain(), quiet(), settings()).await;
+        let given = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[PathBuf::from("/x/c")]).computer_sessions(manager(), plain(), quiet(), settings()).await;
         assert!(given.can_serve());
-        let none = paths(&[], &[], None).computer_sessions(manager(), plain(), quiet(), settings()).await;
+        let none = paths(&[], &[]).computer_sessions(manager(), plain(), quiet(), settings()).await;
         assert!(!none.can_serve() && !none.is_available() && !ComputerSessions::available(&*none));
     }
 
@@ -2104,7 +2072,7 @@ mod tests {
 
         let there = Arc::new(AtomicBool::new(false));
         let resolver =
-            Arc::new(NativeToolPaths::new(Arc::new(|_: &str| None::<String>), PathBuf::from("/pkg"), Arc::new(Flag(there.clone())), None).with_exe_dir(None));
+            Arc::new(NativeToolPaths::new(Arc::new(|_: &str| None::<String>), PathBuf::from("/pkg"), Arc::new(Flag(there.clone()))).with_exe_dir(None));
         let pool = resolver.computer_sessions(manager(), plain(), quiet(), settings()).await;
         assert!(!pool.can_serve() && !ComputerSessions::available(&*pool));
         there.store(true, Ordering::SeqCst);
@@ -2134,7 +2102,7 @@ mod tests {
         let mut settings = settings();
         let flag = on.clone();
         settings.enabled = Arc::new(move || flag.load(Ordering::SeqCst));
-        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[], None).computer_sessions(manager(), plain(), quiet(), settings).await;
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(manager(), plain(), quiet(), settings).await;
         let words = "Error: computer use is unavailable; open the Mixdog desktop app and enable Computer Use in settings";
 
         let held = pool.backend("a");
@@ -2275,7 +2243,7 @@ mod tests {
         let mut settings = desktop_host_settings();
         let flag = on.clone();
         settings.enabled = Arc::new(move || flag.load(Ordering::SeqCst));
-        let pool = paths(&[], &[], None).computer_sessions(manager(), plain(), quiet(), settings).await;
+        let pool = paths(&[], &[]).computer_sessions(manager(), plain(), quiet(), settings).await;
         assert!(pool.can_serve() && !pool.helper_resolvable(), "the desktop host chosen serves with no helper");
         let desk = Arc::new(Desk::default());
         pool.attach_desktop(desk.clone());
@@ -2334,7 +2302,7 @@ mod tests {
 
     async fn off_answered_by(answer: fn(&[u64]) -> Value) -> (OffReport, Option<ComputerCleanupState>) {
         let published = Arc::new(Published::default());
-        let pool = paths(&[], &[], None).computer_sessions(manager(), plain(), published.clone(), desktop_host_settings()).await;
+        let pool = paths(&[], &[]).computer_sessions(manager(), plain(), published.clone(), desktop_host_settings()).await;
         pool.attach_desktop(Arc::new(RevokeAnswer(answer)));
         let _ = pool.backend("a").run(clipboard_read(), CancellationToken::new()).await;
         let report = pool.stop_all().await;
@@ -2449,7 +2417,7 @@ mod tests {
     /// map), Off: B does not report S, and even a report of S from B could not count. Scope T, served only by B, settles complete.
     #[tokio::test]
     async fn a_scope_served_by_a_claim_that_ended_is_unconfirmed_and_one_served_by_the_new_claim_settles() {
-        let pool = paths(&[], &[], None).computer_sessions(manager(), plain(), Arc::new(Published::default()), desktop_host_settings()).await;
+        let pool = paths(&[], &[]).computer_sessions(manager(), plain(), Arc::new(Published::default()), desktop_host_settings()).await;
         let desk = Arc::new(Reconnecting::default());
         desk.generation.store(1, Ordering::SeqCst);
         pool.attach_desktop(desk.clone());
@@ -2495,7 +2463,7 @@ mod tests {
     /// teardown stops both under one gate; another session keeps its state.
     #[tokio::test]
     async fn closing_a_session_releases_its_computer_state_with_its_shells() {
-        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[], None).computer_sessions(manager(), plain(), quiet(), settings()).await;
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(manager(), plain(), quiet(), settings()).await;
         let _ = (pool.backend("closing"), pool.backend("other"));
         let shells = Arc::new(Shells(Mutex::default()));
         let reaping = ReapingShells::new(shells.clone(), pool.clone());
@@ -2510,7 +2478,7 @@ mod tests {
     /// session that never did owns nothing there.
     #[tokio::test]
     async fn a_settled_turn_arms_the_idle_release_of_a_session_that_reached_the_helper() {
-        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[], None).computer_sessions(manager(), plain(), quiet(), on_linux_desktop(settings())).await;
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(manager(), plain(), quiet(), on_linux_desktop(settings())).await;
         let backend = pool.backend("used");
         // The helper cannot start, but the action reached it: the session is bound.
         assert!(backend.run(clipboard_read(), CancellationToken::new()).await.is_err());
@@ -2529,7 +2497,7 @@ mod tests {
     /// a released session starts over with fresh state.
     #[tokio::test]
     async fn two_threads_get_separate_helper_state() {
-        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[], None).computer_sessions(manager(), plain(), quiet(), settings()).await;
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(manager(), plain(), quiet(), settings()).await;
         let (a, b) = (pool.backend("thread-a"), pool.backend("thread-b"));
         assert!(!Arc::ptr_eq(&a, &b), "separate threads, separate state");
         assert!(Arc::ptr_eq(&a, &pool.backend("thread-a")), "a thread keeps its state");
@@ -2562,7 +2530,7 @@ mod tests {
         let flag = on.clone();
         settings.enabled = Arc::new(move || flag.load(Ordering::SeqCst));
         let starting = Arc::new(Starting::default());
-        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[], None).computer_sessions(starting.clone(), plain(), quiet(), settings).await;
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(starting.clone(), plain(), quiet(), settings).await;
         let find = serde_json::from_value::<Map<String, Value>>(json!({"action":"find","window_id":"w1"})).unwrap();
 
         // The first command is starting the helper (and holds the helper's turn); a command and a fill of the same session queue behind it.
@@ -2598,7 +2566,7 @@ mod tests {
         use mixdog_core_session::session::testing::awaiting;
 
         let queued = Arc::new(Queued::default());
-        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[], None).computer_sessions(queued.clone(), plain(), quiet(), on_linux_desktop(settings())).await;
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(queued.clone(), plain(), quiet(), on_linux_desktop(settings())).await;
         let backend = pool.backend("a");
         let command = tokio::spawn(async move { backend.run(clipboard_read(), CancellationToken::new()).await });
         awaiting(|| "the helper launch to be queued".to_owned(), queued.queued.notified()).await;
@@ -2658,7 +2626,7 @@ mod tests {
         }
 
         let published = Arc::new(Published::default());
-        let pool = paths(&[], &[], None).computer_sessions(manager(), plain(), published.clone(), desktop_host_settings()).await;
+        let pool = paths(&[], &[]).computer_sessions(manager(), plain(), published.clone(), desktop_host_settings()).await;
         let desk = Arc::new(OldDesk::default());
         pool.attach_desktop(desk.clone());
         let _ = pool.backend("a").run(clipboard_read(), CancellationToken::new()).await;
@@ -2717,7 +2685,7 @@ mod tests {
     /// A desktop-host session switched off against a desktop that confirms the closure but reports its cleanup pending.
     async fn pending_off() -> (Arc<ComputerSessionPool>, Arc<Published>, u64, Arc<PendingDesk>) {
         let published = Arc::new(Published::default());
-        let pool = paths(&[], &[], None).computer_sessions(manager(), plain(), published.clone(), desktop_host_settings()).await;
+        let pool = paths(&[], &[]).computer_sessions(manager(), plain(), published.clone(), desktop_host_settings()).await;
         let desk = Arc::new(PendingDesk::default());
         pool.attach_desktop(desk.clone());
         let _ = pool.backend("a").run(clipboard_read(), CancellationToken::new()).await;
@@ -2784,7 +2752,7 @@ mod tests {
 
         let _held = HeldClock::hold();
         let stuck = Arc::new(Starting::default());
-        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[], None).computer_sessions(stuck.clone(), plain(), quiet(), on_linux_desktop(settings())).await;
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(stuck.clone(), plain(), quiet(), on_linux_desktop(settings())).await;
         let backend = pool.backend("stuck");
         let mut call = tokio::spawn(async move { backend.run(clipboard_read(), CancellationToken::new()).await });
         // The call's spawn is the helper that never answers; a call that ends without spawning it is the failure.

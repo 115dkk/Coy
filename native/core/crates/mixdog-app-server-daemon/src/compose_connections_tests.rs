@@ -126,7 +126,7 @@ async fn nothing_staged_is_a_local_payload_failure_and_an_identity_that_matches_
 #[test]
 fn the_askpass_helper_is_the_named_file_else_the_one_beside_the_core() {
     let dir = PathBuf::from("/app/core");
-    let beside = dir.join(if cfg!(windows) { "mixdog-askpass.exe" } else { "mixdog-askpass" });
+    let beside = dir.join(if cfg!(windows) { "coy-askpass.exe" } else { "coy-askpass" });
     let named = PathBuf::from("/elsewhere/askpass");
     let env = |name: &str| (name == ASKPASS_ENV).then(|| named.to_string_lossy().into_owned());
     assert_eq!(askpass_helper(&env, Some(dir.as_path()), &Files(vec![named.clone(), beside.clone()])), Some(named.clone()));

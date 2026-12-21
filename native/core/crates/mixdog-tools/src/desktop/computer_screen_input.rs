@@ -779,12 +779,8 @@ impl Inner {
     /// `mixdog-computer --abort-cleanup` under this input marker: lifts the keys and buttons a process that ended without
     /// releasing left down (the ownership receipt outlives it). Bounded; never fails.
     async fn abort_cleanup(&self) {
-        let request = self.request(
-            vec!["--abort-cleanup".to_owned()],
-            false,
-            ("COY_COMPUTER_INPUT_MARKER", self.config.marker.to_string()),
-            Some(ABORT_CLEANUP_TIMEOUT),
-        );
+        let request =
+            self.request(vec!["--abort-cleanup".to_owned()], false, ("COY_COMPUTER_INPUT_MARKER", self.config.marker.to_string()), Some(ABORT_CLEANUP_TIMEOUT));
         let handle = request.handle.clone();
         let run = async {
             let Ok((_, mut events)) = self.manager.spawn_subscribed(request).await else { return };

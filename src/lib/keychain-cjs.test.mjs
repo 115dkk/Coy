@@ -222,7 +222,7 @@ function fakeGdbus(behavior, args) {
   const items =
     p.items ||
     [
-      ...String(behavior(['search', '--all', 'service', 'mixdog'])?.stderr || '').matchAll(
+      ...String(behavior(['search', '--all', 'service', 'coy'])?.stderr || '').matchAll(
         /attribute\.account = (.+)/g
       ),
     ].map((m) => ({ account: m[1], locked: !!p.locked }));
@@ -247,7 +247,7 @@ function fakeGdbus(behavior, args) {
         return fail(
           `Error: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Object does not exist at path “${objectPath}”`
         );
-      probe.stdout.end(`(<{'account': '${item.account}', 'service': 'mixdog'}>,)\n`);
+      probe.stdout.end(`(<{'account': '${item.account}', 'service': 'coy'}>,)\n`);
     }
     probe.stderr.end();
     setImmediate(() => probe.emit('close', 0));
@@ -335,7 +335,7 @@ test('linux: prewarm snapshot serves sync reads; absent accounts read as null; a
   // Real GNOME split: header/label/secret/... on stdout, attribute.* on stderr.
   const stdout =
     '[/org/x/1]\nlabel = mixdog acct\nsecret = s3cret\ncreated = 2024\nschema = org.freedesktop.Secret.Generic\n';
-  const stderr = 'attribute.service = mixdog\nattribute.account = acct\n';
+  const stderr = 'attribute.service = coy\nattribute.account = acct\n';
   await withLinuxKeychain(
     (args) =>
       args[0] === 'search'

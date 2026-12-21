@@ -72,7 +72,7 @@ pub struct ExecOptions {
 
 /// `coyd exec [options] <message...>`.
 // clap only collects the words, as the OS gave them (a path need not be Unicode); they are read as Node reads
-// `mixdog exec`'s (`parseTokens` and `classifyCliInvocation`, `headless-command.mjs`), `--help` included.
+// `coy exec`'s (`parseTokens` and `classifyCliInvocation`, `headless-command.mjs`), `--help` included.
 #[derive(Args, Debug)]
 #[command(disable_help_flag = true)]
 pub struct ExecArgs {
@@ -109,7 +109,7 @@ const FLAG_OPTIONS: [&str; 12] =
 /// The interactive CLI's flags an exec refuses, in Node's order (`EXEC_UNSUPPORTED_FLAGS`).
 const UNSUPPORTED_FLAGS: [&str; 5] = ["--readonly", "--remote", "--onboarding", "--memory", "--no-worktree"];
 const WORKTREE_OPTION: &str = "--worktree";
-const WORKFLOW_REFUSAL: &str = "option --workflow is not supported for mixdog exec";
+const WORKFLOW_REFUSAL: &str = "option --workflow is not supported for coy exec";
 
 /// An exec's words as `parseTokens` reads them: the message words, the first value of each value option (the index of
 /// its word), the tool mode and whether `--worktree` was given.
@@ -200,7 +200,7 @@ impl Sink for StdSink {
 
 impl ExecArgs {
     /// What the command line asks for (`classifyCliInvocation`, `execFromPositional`), else the refusal (printed as
-    /// `mixdog: <text>`).
+    /// `coy: <text>`).
     pub fn into_invocation(self, usage_log_env: Option<String>) -> Result<Invocation, String> {
         let mut words = self.argv;
         if !self.escaped.is_empty() {
@@ -228,14 +228,14 @@ impl ExecArgs {
         }
         let message = js_trim(&tokens.positional.join(" ")).to_owned();
         if message.is_empty() {
-            return Err("usage: mixdog exec [options] <message...>".into());
+            return Err("usage: coy exec [options] <message...>".into());
         }
         if tokens.values.contains_key("--workflow") {
             return Err(WORKFLOW_REFUSAL.into());
         }
         let unsupported = UNSUPPORTED_FLAGS.into_iter().find(|&flag| given(flag)).or(tokens.worktree.then_some(WORKTREE_OPTION));
         if let Some(flag) = unsupported {
-            return Err(format!("option {flag} is not supported for mixdog exec"));
+            return Err(format!("option {flag} is not supported for coy exec"));
         }
         let value = |option: &str| tokens.values.get(option).map(|&index| argv[index].clone());
         let path = |option: &str| tokens.values.get(option).map(|&index| PathBuf::from(&words[index]));
@@ -275,28 +275,28 @@ fn credential_providers(options: &ExecOptions, agent_presets: &[AgentPreset]) ->
 }
 
 /// Refuses an unusable explicit route as Node does before anything starts (`validateExplicitPristineRoute`, printed as
-/// `mixdog: <text>`, exit 1), then runs the exec on its own core on this thread (`runHeadlessExec`) and returns its exit code.
+/// `coy: <text>`, exit 1), then runs the exec on its own core on this thread (`runHeadlessExec`) and returns its exit code.
 pub fn run_command(options: ExecOptions) -> i32 {
     if let Err(refusal) = route::validate_explicit_route(options.provider.as_deref(), options.model.as_deref(), options.effort.as_deref()) {
-        eprintln!("mixdog: {refusal}");
+        eprintln!("coy: {refusal}");
         return 1;
     }
     let js = match mixdog_app_server_daemon::js_runtime::resolve_current() {
         Ok(js) => js,
         Err(err) => {
-            eprintln!("mixdog: resolving the JS runtime: {err}");
+            eprintln!("coy: resolving the JS runtime: {err}");
             return 1;
         }
     };
     // The host's own data folder (`resolvePluginData()`), where its credentials live; the run never writes to it.
     let Some(host_data_dir) = mixdog_store::paths::Paths::from_process(&js.package_root).map(|paths| paths.data_dir) else {
-        eprintln!("mixdog: no data directory (set COY_DATA_DIR or HOME)");
+        eprintln!("coy: no data directory (set COY_DATA_DIR or HOME)");
         return 1;
     };
     let (executors, tokens) = match mixdog_app_server_daemon::boot_executors() {
         Ok(booted) => booted,
         Err(err) => {
-            eprintln!("mixdog: starting the executors: {err}");
+            eprintln!("coy: starting the executors: {err}");
             return 1;
         }
     };
@@ -308,7 +308,7 @@ pub fn run_command(options: ExecOptions) -> i32 {
     let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(err) => {
-            eprintln!("mixdog: starting the async runtime: {err}");
+            eprintln!("coy: starting the async runtime: {err}");
             return 1;
         }
     };
@@ -316,7 +316,7 @@ pub fn run_command(options: ExecOptions) -> i32 {
         Ok(Some(library)) => mixdog_services::onnx::OrtRuntime::Library(library),
         Ok(None) => mixdog_services::onnx::OrtRuntime::NoBinding,
         Err(err) => {
-            eprintln!("mixdog: resolving the ONNX Runtime: {err}");
+            eprintln!("coy: resolving the ONNX Runtime: {err}");
             return 1;
         }
     };

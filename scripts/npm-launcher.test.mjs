@@ -193,7 +193,7 @@ function hostKey() {
 /** An installed package of 1.0.0 whose runtime for this host is in the cache of `data`, its `mixdog` a copy of node. */
 function installWithRuntime(dir, candidate) {
   // `mixdog -p <script>` runs the script.
-  const contents = { ...programContents(candidate.platform), [programFile('mixdog', candidate.platform)]: readFileSync(process.execPath) };
+  const contents = { ...programContents(candidate.platform), [programFile('coy', candidate.platform)]: readFileSync(process.execPath) };
   const entry = runtimeEntry({ key: candidate.key, version: '1.0.0', contents });
   const packageRoot = writePackage(join(dir, 'node_modules', 'mixdog'), { version: '1.0.0', targets: { [candidate.key]: entry } });
   const data = join(dir, 'data');
@@ -231,7 +231,7 @@ test('at first use the launcher fetches the runtime the install\'s scripts did n
   try {
     const built = join(dir, 'built');
     mkdirSync(built);
-    for (const name of ['mixdog', 'coyd', 'mixdog-askpass']) writeFileSync(join(built, programFile(name, candidate.platform)), name);
+    for (const name of ['coy', 'coyd', 'coy-askpass']) writeFileSync(join(built, programFile(name, candidate.platform)), name);
     const archive = await writeRuntimeArchive({ key: candidate.key, from: [built], out: join(dir, 'assets') });
     const manifest = runtimeManifest({ archives: [archive], version: '1.0.0', buildId: 'b', repository: 'o/r', tag: 'v1.0.0' });
     const packageRoot = writePackage(join(dir, 'node_modules', 'mixdog'), { version: '1.0.0', manifest });
@@ -271,7 +271,7 @@ test('at first use the launcher fetches the runtime the install\'s scripts did n
       },
     });
     assert.deepEqual(asked, [`https://github.com/o/r/releases/download/v1.0.0/mixdog-runtime-${candidate.key}.tar.gz`]);
-    assert.equal(fetched.program, join(runtimeFolder(runtimeCacheRoot(env.COY_DATA_DIR), candidate.key, manifest.targets[candidate.key]), programFile('mixdog', candidate.platform)));
+    assert.equal(fetched.program, join(runtimeFolder(runtimeCacheRoot(env.COY_DATA_DIR), candidate.key, manifest.targets[candidate.key]), programFile('coy', candidate.platform)));
     assert.deepEqual(fetched.args, ['--plain']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -306,7 +306,7 @@ test('a failed re-run falls back to the program in place, fetching its runtime f
   try {
     const built = join(dir, 'built');
     mkdirSync(built);
-    for (const name of ['mixdog', 'coyd', 'mixdog-askpass']) writeFileSync(join(built, programFile(name, candidate.platform)), name);
+    for (const name of ['coy', 'coyd', 'coy-askpass']) writeFileSync(join(built, programFile(name, candidate.platform)), name);
     const archive = await writeRuntimeArchive({ key: candidate.key, from: [built], out: join(dir, 'assets') });
     const manifest = runtimeManifest({ archives: [archive], version: '1.0.0', buildId: 'b', repository: 'o/r', tag: 'v1.0.0' });
     const packageRoot = writePackage(join(dir, 'node_modules', 'mixdog'), { version: '1.0.0', manifest });
@@ -323,7 +323,7 @@ test('a failed re-run falls back to the program in place, fetching its runtime f
     const starting = fresh.next('start');
     fresh.started[0].child.emit('error', new Error('spawn ENOENT'));
     await starting;
-    assert.equal(fresh.started[1].program, join(runtimeFolder(runtimeCacheRoot(env.COY_DATA_DIR), candidate.key, manifest.targets[candidate.key]), programFile('mixdog', candidate.platform)));
+    assert.equal(fresh.started[1].program, join(runtimeFolder(runtimeCacheRoot(env.COY_DATA_DIR), candidate.key, manifest.targets[candidate.key]), programFile('coy', candidate.platform)));
     assert.deepEqual(fresh.started[1].args, ['--plain']);
 
     // A fetch after which the cache still lacks it.

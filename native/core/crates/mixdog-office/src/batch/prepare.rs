@@ -714,7 +714,7 @@ async fn with_document_charts<P: WriteProof, H, B: BatchHost>(
     if format != "docx" || !operations.iter().any(|operation| op_of(operation) == "add_chart") {
         return Ok(operations);
     }
-    let directory = std::env::temp_dir().join(format!("mixdog-docx-chart-{}", &crate::transactions::unique_token()[..6]));
+    let directory = std::env::temp_dir().join(format!("coy-docx-chart-{}", &crate::transactions::unique_token()[..6]));
     mixdog_fsio::create_dir_all(cx.lane(), &directory).map_err(|error| error.to_string())?;
     scratch.push(directory.clone());
     let mut out = Vec::with_capacity(operations.len());

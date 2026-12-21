@@ -49,8 +49,7 @@ pub const QC_MAX_PAGES: usize = 20;
 const QC_MAX_ROUNDS: usize = 2;
 
 /// The features the model turn's child process runs with: the office tool alone.
-const CHILD_FEATURES: [(&str, &str); 4] =
-    [("COY_FEATURE_OFFICE", "1"), ("COY_FEATURE_GIT", "0"), ("COY_FEATURE_BROWSER", "0"), ("COY_FEATURE_COMPUTER", "0")];
+const CHILD_FEATURES: [(&str, &str); 4] = [("COY_FEATURE_OFFICE", "1"), ("COY_FEATURE_GIT", "0"), ("COY_FEATURE_BROWSER", "0"), ("COY_FEATURE_COMPUTER", "0")];
 
 const USAGE: &str = "Usage: qc-pages.mjs deck.pptx --provider <provider> --model <model> --output qc-report.json [--pages 1-12] [--no-vision]";
 

@@ -132,11 +132,11 @@ fn a_route_profile_the_exec_cannot_apply_is_refused_by_name() {
         error
     };
     let planner = refused(&|p| p["routes"]["planner"] = json!({ "provider": "openai-oauth", "model": "m" }));
-    assert_eq!(planner, "--route-profile role \"planner\" is not an agent mixdog exec can run");
+    assert_eq!(planner, "--route-profile role \"planner\" is not an agent coy exec can run");
     let field = refused(&|p| p["routes"]["worker"]["contextTokens"] = json!(1000));
-    assert_eq!(field, "--route-profile route \"worker\" field \"contextTokens\" cannot be applied by mixdog exec");
+    assert_eq!(field, "--route-profile route \"worker\" field \"contextTokens\" cannot be applied by coy exec");
     let top = refused(&|p| p["notes"] = json!("x"));
-    assert_eq!(top, "--route-profile field \"notes\" cannot be applied by mixdog exec");
+    assert_eq!(top, "--route-profile field \"notes\" cannot be applied by coy exec");
     let lead = refused(&|p| p["routes"]["lead"]["model"] = json!("claude-opus-5"));
     assert!(lead.contains("route \"lead\""), "{lead}");
     let effort = refused(&|p| p["leadFallback"]["effort"] = json!("ultra"));
@@ -148,21 +148,21 @@ fn a_route_profile_the_exec_cannot_apply_is_refused_by_name() {
     let outside = shipped_agents(elsewhere.path(), &["worker"]).join("worker");
     for role in ["../agents/worker", "./worker", "worker/", "Worker", outside.to_str().unwrap()] {
         let error = refused(&|p| p["routes"][role] = json!({ "provider": "openai-oauth", "model": "m" }));
-        assert_eq!(error, format!("--route-profile role \"{role}\" is not an agent mixdog exec can run"));
+        assert_eq!(error, format!("--route-profile role \"{role}\" is not an agent coy exec can run"));
     }
     // A route on a provider the core's config load drops (the retired local ones) is refused, by its name.
     for local in ["ollama", "lmstudio"] {
         let role = refused(&|p| p["routes"]["worker"]["provider"] = json!(local));
-        assert_eq!(role, format!("--route-profile route \"worker\" provider \"{local}\" is not one mixdog exec can run"));
+        assert_eq!(role, format!("--route-profile route \"worker\" provider \"{local}\" is not one coy exec can run"));
         let fallback = refused(&|p| p["leadFallback"]["provider"] = json!(local));
-        assert_eq!(fallback, format!("--route-profile route \"leadFallback\" provider \"{local}\" is not one mixdog exec can run"));
+        assert_eq!(fallback, format!("--route-profile route \"leadFallback\" provider \"{local}\" is not one coy exec can run"));
     }
     // A provider behind a Developer option is unavailable on the run's config, which switches none on.
     for gated in ["cursor-oauth", "mimo-oauth", "antigravity-oauth"] {
         let role = refused(&|p| p["routes"]["reviewer"]["provider"] = json!(gated));
-        assert_eq!(role, format!("--route-profile route \"reviewer\" provider \"{gated}\" is not one mixdog exec can run"));
+        assert_eq!(role, format!("--route-profile route \"reviewer\" provider \"{gated}\" is not one coy exec can run"));
         let fallback = refused(&|p| p["leadFallback"]["provider"] = json!(gated));
-        assert_eq!(fallback, format!("--route-profile route \"leadFallback\" provider \"{gated}\" is not one mixdog exec can run"));
+        assert_eq!(fallback, format!("--route-profile route \"leadFallback\" provider \"{gated}\" is not one coy exec can run"));
     }
     profile["routes"]["worker"]["provider"] = json!("xai");
     let dir = tempfile::tempdir().unwrap();
@@ -197,7 +197,7 @@ fn a_lead_on_a_provider_the_core_drops_or_gates_is_refused() {
             })
             .err()
             .expect("refused");
-            assert_eq!(error, format!("route \"lead\" provider \"{provider}\" is not one mixdog exec can run"), "{route_profile:?}");
+            assert_eq!(error, format!("route \"lead\" provider \"{provider}\" is not one coy exec can run"), "{route_profile:?}");
             assert!(std::fs::read_dir(dir.path()).unwrap().flatten().all(|entry| entry.file_name() == "agents"), "no root is left");
         }
     }

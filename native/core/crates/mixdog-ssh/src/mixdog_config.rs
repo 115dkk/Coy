@@ -68,7 +68,7 @@ fn grown(extra: &[String], files: &[String], own: &Path, home: &Path) -> Vec<Str
 /// The core's data folder: `ssh` under it holds every file of this module.
 pub(crate) fn data_dir(env: &SshEnv) -> PathBuf {
     let set = |name: &str| env.var(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-    set("COY_DATA_DIR").unwrap_or_else(|| set("COY_HOME").unwrap_or_else(|| env.home.join(".coy")).join("data"))
+    set("COY_DATA_DIR").unwrap_or_else(|| set("COY_HOME").unwrap_or_else(|| env.home.join(mixdog_brand::DATA_FOLDER)).join("data"))
 }
 
 /// The signed-in account, as the folders of this crate are locked to it.

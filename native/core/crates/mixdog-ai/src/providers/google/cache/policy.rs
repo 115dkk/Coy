@@ -87,13 +87,7 @@ pub fn stream_watchdog_enabled(get: &impl Fn(&str) -> Option<String>) -> bool {
 /// `None` when [`stream_watchdog_enabled`] is off.
 pub fn semantic_idle_ms(get: impl Fn(&str) -> Option<String>) -> Option<f64> {
     stream_watchdog_enabled(&get).then(|| {
-        resolve_timeout_ms(
-            &get,
-            &["COY_PROVIDER_SEMANTIC_IDLE_TIMEOUT_MS", "COY_PROVIDER_SSE_IDLE_TIMEOUT_MS"],
-            300_000.0,
-            10_000.0,
-            idle_ceiling_ms(&get),
-        )
+        resolve_timeout_ms(&get, &["COY_PROVIDER_SEMANTIC_IDLE_TIMEOUT_MS", "COY_PROVIDER_SSE_IDLE_TIMEOUT_MS"], 300_000.0, 10_000.0, idle_ceiling_ms(&get))
     })
 }
 
@@ -201,8 +195,7 @@ impl Tuning {
         let (_, max_before_warn) = stall_windows_ms(&get);
         let first_byte = resolve_timeout_ms(&get, &["COY_PROVIDER_FIRST_BYTE_TIMEOUT_MS"], 60_000.0, 30_000.0, max_before_warn);
         let generate_total = resolve_timeout_ms(&get, &["COY_PROVIDER_GENERATE_TOTAL_TIMEOUT_MS"], max_before_warn, first_byte, max_before_warn);
-        let create_attempt_ms =
-            resolve_timeout_ms(&get, &["COY_PROVIDER_CACHE_CREATE_TIMEOUT_MS"], generate_total.min(120_000.0), 30_000.0, max_before_warn);
+        let create_attempt_ms = resolve_timeout_ms(&get, &["COY_PROVIDER_CACHE_CREATE_TIMEOUT_MS"], generate_total.min(120_000.0), 30_000.0, max_before_warn);
         let retry_jitter_ratio = retry_jitter_ratio(&get);
         let create_total_ms =
             resolve_timeout_ms(&get, &["COY_PROVIDER_CACHE_CREATE_TOTAL_TIMEOUT_MS"], generate_total.min(180_000.0), 30_000.0, max_before_warn);

@@ -445,7 +445,7 @@ impl Soffice {
     /// started for that home shares and no other user's does (a temporary folder is neither: a shell may be given one of its
     /// own, and `/tmp` is every user's); then the temporary folder, for a process with no home or one it cannot write to.
     fn machine_turn_files(&self) -> Vec<PathBuf> {
-        let home = Some(&self.host.home).filter(|home| !home.as_os_str().is_empty()).map(|home| home.join(".coy").join(MACHINE_TURN));
+        let home = Some(&self.host.home).filter(|home| !home.as_os_str().is_empty()).map(|home| home.join(mixdog_rt::brand::DATA_FOLDER).join(MACHINE_TURN));
         home.into_iter().chain([self.host.temp_dir.join(MACHINE_TURN)]).collect()
     }
 
@@ -510,8 +510,7 @@ impl Soffice {
         source: &[u8],
         cancel: Option<&AtomicBool>,
     ) -> Result<Result<Vec<u8>, String>, String> {
-        let root =
-            make_temp_dir(proof, &self.host.temp_dir, "mixdog-office-recalculate-").map_err(|error| os_message(&error, "mkdtemp", &self.host.temp_dir))?;
+        let root = make_temp_dir(proof, &self.host.temp_dir, "coy-office-recalculate-").map_err(|error| os_message(&error, "mkdtemp", &self.host.temp_dir))?;
         let outcome = self.convert_workbook_in(proof, program, path, source, cancel, &root);
         remove_quietly(proof, &root);
         outcome
@@ -635,7 +634,7 @@ impl Soffice {
             }
         };
         let output_dir =
-            make_temp_dir(proof, &self.host.temp_dir, "mixdog-office-libreoffice-").map_err(|error| os_message(&error, "mkdtemp", &self.host.temp_dir))?;
+            make_temp_dir(proof, &self.host.temp_dir, "coy-office-libreoffice-").map_err(|error| os_message(&error, "mkdtemp", &self.host.temp_dir))?;
         let outcome = (|| {
             let job = Conversion {
                 to: "pdf",
@@ -681,7 +680,7 @@ impl Soffice {
             }
         };
         let extension = output.extension().map(|extension| extension.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let output_dir = make_temp_dir(proof, &self.host.temp_dir, "mixdog-office-legacy-")
+        let output_dir = make_temp_dir(proof, &self.host.temp_dir, "coy-office-legacy-")
             .map_err(|error| ConvertError::Failed(os_message(&error, "mkdtemp", &self.host.temp_dir)))?;
         let outcome = self.convert_legacy_in(proof, &program, path, output, &extension, cancel, &output_dir);
         remove_scratch_with(proof, &output_dir, hooks);

@@ -6537,7 +6537,7 @@
       "description": "Where the desktop keeps what the core launches: `host/claim` `resources`. The core reads them after the environment variables `COY_SERVER_CORES_DIR` and `COY_ASKPASS_HELPER`.",
       "properties": {
         "askpassHelper": {
-          "description": "The `mixdog-askpass` binary ssh runs as `SSH_ASKPASS`.",
+          "description": "The `coy-askpass` binary ssh runs as `SSH_ASKPASS`.",
           "type": [
             "string",
             "null"

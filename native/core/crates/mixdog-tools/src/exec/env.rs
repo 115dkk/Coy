@@ -54,16 +54,8 @@ const SECRET_EXACT: [&str; 17] = [
 ];
 
 /// Host-runtime variables a model shell must not inherit (`scrubRuntimeRootVars`).
-const RUNTIME_VARS: [&str; 8] = [
-    "COY_ROOT",
-    "NODE_ENV",
-    "COY_DAEMON_HOST",
-    "COY_WORKER_MODE",
-    "COY_DAEMON_SPAWNED_FOR",
-    "COY_SUPERVISOR_PID",
-    "COY_SERVER_PID",
-    "ELECTRON_RUN_AS_NODE",
-];
+const RUNTIME_VARS: [&str; 8] =
+    ["COY_ROOT", "NODE_ENV", "COY_DAEMON_HOST", "COY_WORKER_MODE", "COY_DAEMON_SPAWNED_FOR", "COY_SUPERVISOR_PID", "COY_SERVER_PID", "ELECTRON_RUN_AS_NODE"];
 
 static SECRET_SUFFIX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(_SECRET_ACCESS_KEY|_ACCESS_KEY|_SESSION_TOKEN|_AUTH_TOKEN|_API_KEY|_TOKEN|_SECRET|_PASSWORD|_CREDENTIALS|_PRIVATE_KEY|_PAT)$")

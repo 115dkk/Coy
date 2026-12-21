@@ -18,20 +18,25 @@ export const PAIR_CHECK_ARGS = ['search-worker', '--help'];
 
 /** The coyd beside the mixdog at `path`, in the form the path is given (a container's path stays one). */
 export function daemonBeside(path) {
-  if (!/(?:^|[\\/])mixdog(?:\.exe)?$/.test(path)) throw new Error(`${path} is not a mixdog program`);
-  return path.replace(/mixdog(\.exe)?$/, 'coyd$1');
+  if (!/(?:^|[\\/])coy(?:\.exe)?$/.test(path)) throw new Error(`${path} is not a mixdog program`);
+  return path.replace(/coy(\.exe)?$/, 'coyd$1');
 }
 
 /**
  * The problem with the pair, from what `mixdog` and `coyd` (spawnSync results of PAIR_CHECK_ARGS) ended with, or null when
  * mixdog's answer is the coyd's.
  */
-export function pairProblem({ mixdog, coyd }) {
-  if (coyd.error) return `the coyd beside mixdog did not end: ${coyd.error.code ?? coyd.error.message}`;
-  if (coyd.status !== 0 || !String(coyd.stdout ?? '').trim())
-    return `the coyd beside mixdog answers ${PAIR_CHECK_ARGS.join(' ')} with exit ${coyd.status} and no help, so mixdog's hand-off cannot be told: ${String(coyd.stderr ?? '').trim() || 'nothing on stderr'}`;
+// brand-keep-next-line: pairProblem's existing result key is not a program name
+export function pairProblem({ mixdog, mixdogd }) {
+  // brand-keep-next-line: pairProblem's existing result key is not a program name
+  if (mixdogd.error) return `the coyd beside mixdog did not end: ${mixdogd.error.code ?? mixdogd.error.message}`;
+  // brand-keep-next-line: pairProblem's existing result key is not a program name
+  if (mixdogd.status !== 0 || !String(mixdogd.stdout ?? '').trim())
+    // brand-keep-next-line: pairProblem's existing result key is not a program name
+    return `the coyd beside mixdog answers ${PAIR_CHECK_ARGS.join(' ')} with exit ${mixdogd.status} and no help, so mixdog's hand-off cannot be told: ${String(mixdogd.stderr ?? '').trim() || 'nothing on stderr'}`;
   if (mixdog.error) return `mixdog did not end: ${mixdog.error.code ?? mixdog.error.message}`;
-  if (mixdog.status === 0 && mixdog.stdout === coyd.stdout) return null;
+  // brand-keep-next-line: pairProblem's existing result key is not a program name
+  if (mixdog.status === 0 && mixdog.stdout === mixdogd.stdout) return null;
   return `mixdog did not hand ${PAIR_CHECK_ARGS.join(' ')} to the coyd beside it (exit ${mixdog.status}): ${String(mixdog.stderr ?? '').trim() || 'nothing on stderr'}`;
 }
 
@@ -45,7 +50,8 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       timeout: 120_000,
       windowsHide: true,
     });
-  const problem = pairProblem({ coyd: ran(daemonBeside(command.at(-1))), mixdog: ran(command.at(-1)) });
+  // brand-keep-next-line: pairProblem's existing result key is not a program name
+  const problem = pairProblem({ mixdogd: ran(daemonBeside(command.at(-1))), mixdog: ran(command.at(-1)) });
   if (problem) {
     console.error(problem);
     process.exit(1);

@@ -65,7 +65,6 @@ pub mod directory_sessions;
 pub mod explorer_env;
 pub mod explorer_host;
 pub mod goal_reminder_compactor;
-pub mod graph_cache;
 #[cfg(test)]
 mod grep_args;
 pub mod group_usage_tokens;

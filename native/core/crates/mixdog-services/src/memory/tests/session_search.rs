@@ -91,7 +91,7 @@ struct Stored {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn backfill_indexes_changed_sessions_once_and_drops_vanished_ones() {
     let pg = TestPg::start().await;
     let db = SessionSearchDb::open(pg.db(Schema::SessionSearch).await).await.expect("open");
@@ -136,7 +136,7 @@ struct Unlistable;
 /// A failed listing must not read as "no sessions stored": the cleanup that drops the rows of
 /// vanished sessions would otherwise drop every session's rows.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_failed_session_listing_fails_the_backfill_and_removes_no_rows() {
     let pg = TestPg::start().await;
     let db = SessionSearchDb::open(pg.db(Schema::SessionSearch).await).await.expect("open");
@@ -152,7 +152,7 @@ async fn a_failed_session_listing_fails_the_backfill_and_removes_no_rows() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_change_during_an_earlier_read_is_not_hidden_by_the_old_stamp() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -187,7 +187,7 @@ async fn a_change_during_an_earlier_read_is_not_hidden_by_the_old_stamp() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_rewrite_at_the_same_cursor_retries_the_read_instead_of_storing_the_old_transcript() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -230,7 +230,7 @@ async fn a_rewrite_at_the_same_cursor_retries_the_read_instead_of_storing_the_ol
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn ingest_search_redact_and_delete() {
     let pg = TestPg::start().await;
     let db = SessionSearchDb::open(pg.db(Schema::SessionSearch).await).await.expect("open");
@@ -266,7 +266,7 @@ async fn ingest_search_redact_and_delete() {
 /// cluster's 5 s `lock_timeout` and then succeed, as Node's session search (no lock timeout) waits. The lock is held
 /// here by an explicit `LOCK TABLE`, released only after a bound longer than that timeout.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_search_and_an_append_wait_out_the_scrubs_exclusive_lock() {
     let pg = TestPg::start().await;
     let db = SessionSearchDb::open(pg.db(Schema::SessionSearch).await).await.expect("open");
@@ -316,7 +316,7 @@ fn holders(root: &std::path::Path, value: &str) -> Vec<String> {
 /// file of the cluster holds it (table, TOAST, indexes, WAL), whichever step a kill ends the
 /// scrub before; the next open finishes it (log_rewrite.rs, M1-M4).
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_replaced_sensitive_row_leaves_no_file_of_the_cluster_whatever_step_a_kill_stops() {
     let secret = vec![json!({ "role": "user", "content": "Finish the sign-up." }), json!({ "role": "assistant", "content": "The code is 682419." })];
     let redacted = Mask.redact_messages("masked", &secret);
@@ -339,7 +339,7 @@ async fn a_replaced_sensitive_row_leaves_no_file_of_the_cluster_whatever_step_a_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn closing_a_session_cancels_running_and_queued_writes() {
     let pg = TestPg::start().await;
     let db = SessionSearchDb::open(pg.db(Schema::SessionSearch).await).await.expect("open");

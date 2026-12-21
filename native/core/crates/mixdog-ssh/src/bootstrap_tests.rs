@@ -378,7 +378,7 @@ fn parse_result_and_error() {
     assert!(outdated.is_terminal());
     let drain = json!({ "drainId": "d1", "confirmToken": "tok",
         "running": [{ "kind": "turn", "threadId": "t1", "turnId": null, "title": "fix the build" }] });
-    let busy = parse_remote_report(&format!("COY_DRAIN {drain}\nMIXDOG_ERROR daemon-busy-other-version The older core is running 1 turn.\n")).unwrap_err();
+    let busy = parse_remote_report(&format!("COY_DRAIN {drain}\nCOY_ERROR daemon-busy-other-version The older core is running 1 turn.\n")).unwrap_err();
     let listing = busy.detail.unwrap();
     assert_eq!((busy.code.as_str(), listing.confirm_token.as_str()), ("daemon-busy-other-version", "tok"));
     assert_eq!((listing.running[0].title.as_str(), listing.running[0].turn_id.clone()), ("fix the build", None));
@@ -389,7 +389,7 @@ fn parse_result_and_error() {
 
 #[test]
 fn an_unsupported_platform_outranks_whatever_failed_after_the_probe() {
-    let error = parse_remote_report("COY_PLATFORM Linux x86_64|musl\nMIXDOG_ERROR install-failed gzip missing\n").unwrap_err();
+    let error = parse_remote_report("COY_PLATFORM Linux x86_64|musl\nCOY_ERROR install-failed gzip missing\n").unwrap_err();
     assert!(error.code == "unsupported-platform" && error.message.contains("musl") && error.is_terminal());
 }
 
@@ -570,11 +570,8 @@ async fn a_windows_server_is_an_unsupported_platform() {
 
 #[tokio::test]
 async fn a_server_platform_with_no_shipped_runtime_is_refused_before_anything_is_sent() {
-    let reply = Reply {
-        stdout: "COY_PLATFORM Linux aarch64|glibc\nMIXDOG_RESULT {\"home\":\"/h\",\"installed\":false}\n".to_owned(),
-        stderr: String::new(),
-        code: 0,
-    };
+    let reply =
+        Reply { stdout: "COY_PLATFORM Linux aarch64|glibc\nCOY_RESULT {\"home\":\"/h\",\"installed\":false}\n".to_owned(), stderr: String::new(), code: 0 };
     let (env, ssh) = world(vec![reply]);
     let lonely = payloads(&["linux-x64"]);
     let error = bootstrap_error(run_bootstrap(&env, &AttemptContext::default(), "lonely", None, &lonely, &Phases::default()).await);

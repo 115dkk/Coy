@@ -20,7 +20,7 @@ const FLAG_OPTIONS: [&str; 12] =
     [NO_WORKTREE_OPTION, "--readonly", "--help", "-h", "--plain", "--react", "--remote", "--onboarding", "--fast", "--web-search", "--memory", "--json"];
 /// The interactive CLI's flags an exec refuses, in Node's order (`EXEC_UNSUPPORTED_FLAGS`).
 const EXEC_UNSUPPORTED_FLAGS: [&str; 5] = ["--readonly", "--remote", "--onboarding", "--memory", NO_WORKTREE_OPTION];
-const HEADLESS_WORKFLOW_ERROR: &str = "option --workflow is not supported for mixdog exec";
+const HEADLESS_WORKFLOW_ERROR: &str = "option --workflow is not supported for coy exec";
 
 /// What a session is created in (`worktree` of the options): a new worktree, optionally named, or the checked-out branch.
 #[allow(dead_code, reason = "the interactive runs the switch task adds read these options; until then only the tests do")]
@@ -52,7 +52,7 @@ pub struct Options {
 /// What the line asks for (`kind`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
-    /// The refusal, printed as `mixdog: <text>` with exit 1.
+    /// The refusal, printed as `coy: <text>` with exit 1.
     Error(String),
     /// `--help` or `-h` anywhere on the line.
     Help,
@@ -233,19 +233,19 @@ pub fn classify(argv: &[String]) -> Invocation {
     if parsed.positional.first().is_some_and(|word| is_exec(word)) {
         let words = &parsed.positional[1..];
         if js_trim(&words.join(" ")).is_empty() {
-            return refusal("usage: mixdog exec [options] <message...>", true);
+            return refusal("usage: coy exec [options] <message...>", true);
         }
         if parsed.values.contains_key("--workflow") {
             return refusal(HEADLESS_WORKFLOW_ERROR, true);
         }
         let unsupported = EXEC_UNSUPPORTED_FLAGS.into_iter().find(|&flag| given(flag)).or(parsed.worktree.is_some().then_some(WORKTREE_OPTION));
         if let Some(flag) = unsupported {
-            return refusal(format!("option {flag} is not supported for mixdog exec"), true);
+            return refusal(format!("option {flag} is not supported for coy exec"), true);
         }
         return with(Kind::Exec { words: words.iter().map(|word| (*word).to_owned()).collect() }, true, options);
     }
     if given("--json") {
-        return refusal("option --json is only supported for mixdog exec", true);
+        return refusal("option --json is only supported for coy exec", true);
     }
     with(Kind::General, false, options)
 }
@@ -292,13 +292,13 @@ mod tests {
 
     #[test]
     fn an_exec_without_a_message_or_with_an_option_it_does_not_have_is_refused_before_the_host() {
-        assert_eq!(error(&["exec"]), ("usage: mixdog exec [options] <message...>".to_owned(), true));
+        assert_eq!(error(&["exec"]), ("usage: coy exec [options] <message...>".to_owned(), true));
         assert_eq!(error(&["exec", "--workflow", "w", "hi"]), (HEADLESS_WORKFLOW_ERROR.to_owned(), true));
         for flag in ["--readonly", "--remote", "--onboarding", "--memory", "--no-worktree"] {
-            assert_eq!(error(&["exec", flag, "hi"]), (format!("option {flag} is not supported for mixdog exec"), true));
+            assert_eq!(error(&["exec", flag, "hi"]), (format!("option {flag} is not supported for coy exec"), true));
         }
-        assert_eq!(error(&["exec", "--worktree=x", "hi"]).0, "option --worktree is not supported for mixdog exec");
-        assert_eq!(error(&["--json"]), ("option --json is only supported for mixdog exec".to_owned(), true));
+        assert_eq!(error(&["exec", "--worktree=x", "hi"]).0, "option --worktree is not supported for coy exec");
+        assert_eq!(error(&["--json"]), ("option --json is only supported for coy exec".to_owned(), true));
     }
 
     #[test]
@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(name(&["--worktree=feature"]), Some(Worktree::New(Some("feature".to_owned()))));
         assert_eq!(name(&["--worktree", "--fast"]), Some(Worktree::New(None)));
         // The exec verb is not taken as the name: the line is an exec with a worktree, which an exec refuses.
-        assert_eq!(error(&["--worktree", "exec", "hi"]).0, "option --worktree is not supported for mixdog exec");
+        assert_eq!(error(&["--worktree", "exec", "hi"]).0, "option --worktree is not supported for coy exec");
         assert_eq!(name(&["--no-worktree"]), Some(Worktree::Branch));
         let (text, skip) = error(&["--worktree=a b"]);
         assert!(text.starts_with("option --worktree name \"a b\" is invalid: "), "{text}");
@@ -392,7 +392,7 @@ mod tests {
     fn an_exec_message_is_the_words_after_the_verb_as_given_whatever_they_hold() {
         assert_eq!(line(&["exec", "안녕", "  세계 ", "😀"]).kind, exec(&["안녕", "  세계 ", "😀"]));
         assert_eq!(line(&["exec", "--", "--json", "-x"]).kind, exec(&["--json", "-x"]), "after `--` every word is text");
-        assert_eq!(error(&["exec", "  ", ""]), ("usage: mixdog exec [options] <message...>".to_owned(), true), "words that join to blank are no message");
+        assert_eq!(error(&["exec", "  ", ""]), ("usage: coy exec [options] <message...>".to_owned(), true), "words that join to blank are no message");
         assert_eq!(line(&["--", "-x"]).kind, Kind::General, "a word after `--` that looks like an option is text, not an unknown option");
     }
 

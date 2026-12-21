@@ -560,8 +560,8 @@
       ]
     },
     "MIXDOG_ASSIGNED_PG_PORT": {
-      "class": "setting",
-      "to": "COY_ASSIGNED_PG_PORT",
+      "class": "test",
+      "to": null,
       "seen": [
         "native/core/crates/mixdog-services/src/memory/pg/cluster.rs:886",
         "native/core/crates/mixdog-services/src/memory/pg/cluster.rs:883"
@@ -710,8 +710,8 @@
       ]
     },
     "MIXDOG_CALL_RULE_FILES": {
-      "class": "setting",
-      "to": "COY_CALL_RULE_FILES",
+      "class": "test",
+      "to": null,
       "seen": [
         "native/mixdog-graph/build_rules.rs:78"
       ]
@@ -2817,8 +2817,8 @@
       ]
     },
     "MIXDOG_OUTLINE_RULE_FILES": {
-      "class": "setting",
-      "to": "COY_OUTLINE_RULE_FILES",
+      "class": "test",
+      "to": null,
       "seen": [
         "native/mixdog-graph/src/outline/rules.rs:319",
         "native/mixdog-graph/build_rules.rs:77"
@@ -2873,8 +2873,8 @@
       ]
     },
     "MIXDOG_PG_RUNTIME": {
-      "class": "setting",
-      "to": "COY_PG_RUNTIME",
+      "class": "test",
+      "to": null,
       "seen": [
         "native/core/crates/mixdog-app-server-daemon/src/compose.rs:415",
         "native/core/crates/mixdog-app-server-daemon/src/compose.rs:449",
@@ -2940,6 +2940,13 @@
         "native/core/crates/mixdog-core-session/src/session/user_cwd.rs:77",
         "native/core/crates/mixdog-mcp/src/hook_bus/runners.rs:62",
         "native/core/crates/mixdog-mcp/src/hook_bus/runners.rs:455"
+      ]
+    },
+    "MIXDOG_PROJECT_FOLDER": {
+      "class": "other",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-brand/src/lib.rs:19"
       ]
     },
     "MIXDOG_PROMPT_HISTORY_CACHE_LIMIT": {

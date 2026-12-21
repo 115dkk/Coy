@@ -35,7 +35,7 @@ use clap::Parser;
 use clap::Subcommand;
 
 #[derive(Parser)]
-#[command(name = "coyd", version)]
+#[command(name = mixdog_rt::brand::DAEMON_BINARY, version)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -284,7 +284,7 @@ fn exec_command(args: exec::ExecArgs) -> ExitCode {
         Ok(exec::Invocation::Plain) => "--plain starts Node's readline REPL, which coyd exec does not have".to_owned(),
         Err(refusal) => refusal,
     };
-    eprintln!("mixdog: {refusal}");
+    eprintln!("coy: {refusal}");
     ExitCode::FAILURE
 }
 
@@ -378,7 +378,7 @@ async fn ctl_request(action: CtlAction) -> Result<mixdog_app_server_client::ctl:
 /// leaves the core listed on its own.
 #[cfg(windows)]
 fn adopt_desktop_app_identity() {
-    let app_id: Vec<u16> = "io.mixdog.desktop\0".encode_utf16().collect();
+    let app_id: Vec<u16> = mixdog_rt::brand::APP_USER_MODEL_ID.encode_utf16().chain([0]).collect();
     // SAFETY: `app_id` is a NUL-terminated UTF-16 string that outlives the call; the call only records it for this process.
     #[allow(unsafe_code, reason = "one Win32 call that records this process's AppUserModelID")]
     let _ = unsafe { windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(app_id.as_ptr()) };

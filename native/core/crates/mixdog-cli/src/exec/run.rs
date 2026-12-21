@@ -358,7 +358,7 @@ async fn execute(
                 reason = session.lost() => return Err(reason),
                 () = mixdog_rt::time::sleep_until(ceiling) => {
                     host.sink.err(&format!(
-                        "mixdog: {} still running after {} minutes; cancelling it and exiting\n",
+                        "coy: {} still running after {} minutes; cancelling it and exiting\n",
                         still_running(open),
                         BACKGROUND_CEILING.as_secs() / 60
                     ));
@@ -395,7 +395,7 @@ async fn shutdown(handles: &Handles, sink: &dyn Sink, preserve: bool) -> Result<
         let how = if services_failed || preserve { Cleanup::PRESERVE } else { Cleanup::AFTER_ANSWER };
         match boundary.cleanup(how).await {
             Ok(None) => {}
-            Ok(Some(error)) => sink.err(&format!("mixdog: shutdown cleanup failed (result unaffected): {error}\n")),
+            Ok(Some(error)) => sink.err(&format!("coy: shutdown cleanup failed (result unaffected): {error}\n")),
             Err(error) => errors.push(error.to_string()),
         }
     }
@@ -455,11 +455,11 @@ pub async fn run_exec(opts: ExecOptions, host: Host<'_>, mut signal: Signal) -> 
     let sink = host.sink.clone();
     let prompt = clean(Some(&opts.message)).to_owned();
     if prompt.is_empty() {
-        sink.err("mixdog: message is required\n");
+        sink.err("coy: message is required\n");
         return 1;
     }
     if let Err(error) = validate_explicit_route(opts.provider.as_deref(), opts.model.as_deref(), opts.effort.as_deref()) {
-        sink.err(&format!("mixdog: {error}\n"));
+        sink.err(&format!("coy: {error}\n"));
         return 1;
     }
     let route = Route {
@@ -505,12 +505,12 @@ pub async fn run_exec(opts: ExecOptions, host: Host<'_>, mut signal: Signal) -> 
             (code, text, result) = (0, answer, info);
         }
         Err(message) => {
-            sink.err(&format!("mixdog: {message}\n"));
+            sink.err(&format!("coy: {message}\n"));
             error = Some(message);
         }
     }
     if let Err(failure) = state.write_usage() {
-        sink.err(&format!("mixdog: usage log write failed: {failure}\n"));
+        sink.err(&format!("coy: usage log write failed: {failure}\n"));
     }
     // A signal during the shutdown gives it the signal's deadline and ends the run with the signal's code once it is over, as
     // Node's signal path does with the cleanup the exit path already began; the exit path records its outcome first.
@@ -531,7 +531,7 @@ pub async fn run_exec(opts: ExecOptions, host: Host<'_>, mut signal: Signal) -> 
             }
         }
         Ok(Err(failure)) => {
-            sink.err(&format!("mixdog: shutdown failed: {failure}\n"));
+            sink.err(&format!("coy: shutdown failed: {failure}\n"));
             if interrupt.is_some() {
                 sink.err(&format!("[mixdog-exec] cleanup failed: {failure}\n"));
             }

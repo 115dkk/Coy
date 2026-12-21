@@ -17,17 +17,19 @@ use std::process::Command;
 use std::process::Stdio;
 
 /// The file name of `coyd`.
-const DAEMON: &str = if cfg!(windows) { "coyd.exe" } else { "coyd" };
+fn daemon_name() -> String {
+    format!("{}{}", mixdog_rt::brand::DAEMON_BINARY, std::env::consts::EXE_SUFFIX)
+}
 
 /// What `coyd --version` prints for the build this program is of.
 fn own_version() -> String {
-    format!("coyd {}", env!("CARGO_PKG_VERSION"))
+    format!("{} {}", mixdog_rt::brand::DAEMON_BINARY, env!("CARGO_PKG_VERSION"))
 }
 
 /// The `coyd` beside `program`, refused (the line that says why) when there is none or it reports another version than this
 /// program's; `version` runs it with `--version`.
 pub fn daemon_beside(program: &Path, version: &dyn Fn(&Path) -> std::io::Result<String>) -> Result<PathBuf, String> {
-    let daemon = program.with_file_name(DAEMON);
+    let daemon = program.with_file_name(daemon_name());
     if !daemon.is_file() {
         return Err(format!("{} is missing: this program runs `exec` and the core's helpers on the coyd installed beside it", daemon.display()));
     }
@@ -55,7 +57,7 @@ pub fn hand_off(words: &[OsString], exec: bool) -> i32 {
         .and_then(|program| daemon_beside(&program, &reported_version))
         .and_then(|daemon| run(&daemon, words, exec));
     started.unwrap_or_else(|line| {
-        eprintln!("mixdog: {line}");
+        eprintln!("coy: {line}");
         1
     })
 }
@@ -231,8 +233,8 @@ mod tests {
     #[test]
     fn the_daemon_is_the_mixdogd_beside_the_program_and_of_its_version() {
         let dir = tempfile::tempdir().unwrap();
-        let program = dir.path().join(if cfg!(windows) { "mixdog.exe" } else { "mixdog" });
-        let daemon = dir.path().join(DAEMON);
+        let program = dir.path().join(if cfg!(windows) { "coy.exe" } else { "coy" });
+        let daemon = dir.path().join(daemon_name());
         let missing = daemon_beside(&program, &|_| panic!("a missing coyd is not run")).unwrap_err();
         assert!(missing.starts_with(&format!("{} is missing", daemon.display())), "{missing}");
 

@@ -41,7 +41,7 @@ pub fn office_data_dir_from(env: &dyn Fn(&str) -> Option<String>, home: &dyn Fn(
         None => {
             let mixdog_home = match set("COY_HOME") {
                 Some(dir) => PathBuf::from(dir),
-                None => home().ok_or_else(|| io::Error::other("no home directory"))?.join(".coy"),
+                None => home().ok_or_else(|| io::Error::other("no home directory"))?.join(mixdog_rt::brand::DATA_FOLDER),
             };
             mixdog_home.join("data")
         }

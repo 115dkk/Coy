@@ -499,7 +499,7 @@ impl Checkpoint {
         params.request.options.session_id.as_deref().filter(|id| !id.trim().is_empty())?;
         let scope = AgyHostPool::explicit_scope(&params.request)?;
         let key = sha256_hex(format!("{scope}\0{}", cwd.to_str()?).as_bytes());
-        Some(Self { io: params.io?, path: params.gemini_dir.join("mixdog-sessions").join(format!("{key}.json")) })
+        Some(Self { io: params.io?, path: params.gemini_dir.join(format!("{}-sessions", mixdog_brand::RUNTIME_FOLDER)).join(format!("{key}.json")) })
     }
 
     // A native session may advance even if its next prompt never returns. Claim its checkpoint before submitting.

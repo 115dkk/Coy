@@ -5302,7 +5302,7 @@
       "description": "Where the desktop keeps what the core launches: `host/claim` `resources`. The core reads them after the environment variables `COY_SERVER_CORES_DIR` and `COY_ASKPASS_HELPER`.",
       "properties": {
         "askpassHelper": {
-          "description": "The `mixdog-askpass` binary ssh runs as `SSH_ASKPASS`.",
+          "description": "The `coy-askpass` binary ssh runs as `SSH_ASKPASS`.",
           "type": [
             "string",
             "null"
@@ -28874,7 +28874,7 @@
       "type": "object"
     },
     {
-      "description": "The same check, then the bytes written to `<temp>/mixdog-attachments/<id16>-<name>` on the PC; answers the path.",
+      "description": "The same check, then the bytes written to `<temp>/coy-attachments/<id16>-<name>` on the PC; answers the path.",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"
@@ -28966,7 +28966,7 @@
       "type": "object"
     },
     {
-      "description": "A `data:` attachment written under `<temp>/mixdog-attachments/<stem>-<digest16>.<ext>` on the PC (owner-only), only for an inert type; answers `{path}`.",
+      "description": "A `data:` attachment written under `<temp>/coy-attachments/<stem>-<digest16>.<ext>` on the PC (owner-only), only for an inert type; answers `{path}`.",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"

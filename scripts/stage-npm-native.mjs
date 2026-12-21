@@ -2,12 +2,12 @@
 // Lays out the npm packages that carry the native programs of mixdog (scripts/npm-platforms.mjs says which and why):
 //   node scripts/stage-npm-native.mjs --from <folder with built programs> [--from <another>] --platform <p> --arch <a> --out <folder>
 //     writes <out>/mixdog-<platform>-<arch>/ : package.json (name, the release version, os, cpu), and in bin/ the programs
-//     mixdog, coyd and mixdog-askpass (each found in one of the --from folders) and assets/templates/ with the Office
+//     coy, coyd and coy-askpass (each found in one of the --from folders) and assets/templates/ with the Office
 //     templates the core reads beside coyd. `js-runtime.json` is not staged: it names the package root and the ONNX
 //     Runtime library of the install, which only the install knows (bin/native-layout.mjs writes it).
 //   node scripts/stage-npm-native.mjs --artifacts <folder> --out <folder>
 //     the same for every platform, from per-target build artifacts downloaded side by side:
-//     <folder>/mixdogd-<target>/{coyd,mixdog-askpass} and <folder>/mixdog-entry-<target>/mixdog for each target.
+//     <folder>/mixdogd-<target>/{coyd,coy-askpass} and <folder>/mixdog-entry-<target>/mixdog for each target.
 //   node scripts/stage-npm-native.mjs --lock-optional-dependencies
 //     rewrites optionalDependencies of the root package.json to every platform package at its own version. The committed
 //     package.json carries none: `npm ci` would look for packages that do not exist until the release publishes them. The

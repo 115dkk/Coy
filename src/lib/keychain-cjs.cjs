@@ -6,7 +6,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { resolvePluginData } = require('./plugin-paths.cjs');
 
-const SERVICE = 'mixdog';
+const { KEYCHAIN_SERVICE: SERVICE } = require('./brand.mjs');
 // Shared bound for every synchronous keychain provider (DPAPI/PowerShell on
 // Windows, security(1) on macOS, secret-tool on Linux). A single env override
 // keeps them consistent.
@@ -361,7 +361,7 @@ function darwinDelete(account) {
 function secretToolHint() {
   return (
     'install libsecret-tools (it provides secret-tool) and run a Secret Service provider such as ' +
-    'gnome-keyring or KeePassXC, or set the relevant MIXDOG_*/PROVIDER_API_KEY environment variable instead' +
+    'gnome-keyring or KeePassXC, or set the relevant COY_*/PROVIDER_API_KEY environment variable instead' +
     (isWSL() ? ' (WSL usually has no Secret Service; the environment variable is the reliable route)' : '')
   );
 }
@@ -428,7 +428,7 @@ const NO_PROVIDER_STDERR = new RegExp(
 
 const SECRET_TOOL_MISSING_MESSAGE =
   '[keychain] secret-tool is not installed — install libsecret-tools (sudo apt install libsecret-tools), ' +
-  'or set the relevant MIXDOG_*/PROVIDER_API_KEY environment variable instead';
+  'or set the relevant COY_*/PROVIDER_API_KEY environment variable instead';
 
 // Bounded, non-prompting availability probe: `secret-tool --version` never
 // touches the keyring. Resolves true only when the spawn itself reports ENOENT;

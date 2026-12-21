@@ -17,7 +17,22 @@ use crate::glob::ignore_rules;
 use crate::glob::ignored_path;
 use crate::pathguard::canonical;
 
-const TEXT_SKIPPED: &[&str] = &[".git", ".hg", ".svn", ".coy", "node_modules", ".venv", "venv", "dist", "build", "out", "coverage", "target", "__pycache__"];
+const TEXT_SKIPPED: &[&str] = &[
+    ".git",
+    ".hg",
+    ".svn",
+    mixdog_rt::brand::PROJECT_FOLDER,
+    mixdog_rt::brand::MIXDOG_PROJECT_FOLDER,
+    "node_modules",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    "out",
+    "coverage",
+    "target",
+    "__pycache__",
+];
 pub const TEXT_MAX_FILES: usize = 20_000;
 const TEXT_MAX_DEPTH: usize = 24;
 pub const INDEX_MAX_ENTRIES: usize = 100_000;

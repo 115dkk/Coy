@@ -21,7 +21,7 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 /// The host method of the visualize pane commands; an `export` carrying `forDevice` is
-/// `exportForDevice`: it draws into a fresh `mixdog-visualize-export-*` temp folder without the
+/// `exportForDevice`: it draws into a fresh `coy-visualize-export-*` temp folder without the
 /// save dialog and answers `{path, pages?}`.
 const HOST_VISUALIZE_COMMAND: &str = "host/visualize/command";
 
@@ -121,9 +121,9 @@ mod tests {
     async fn the_host_renders_the_command_and_its_path_is_the_export() {
         let host = Arc::new(MockHostChannel::default());
         host.claim(HostCapability::Visualize);
-        host.reply(Method(HOST_VISUALIZE_COMMAND), json!({ "path": "/tmp/mixdog-visualize-export-a/x.png" }));
+        host.reply(Method(HOST_VISUALIZE_COMMAND), json!({ "path": "/tmp/coy-visualize-export-a/x.png" }));
         let rendered = renderer(host.clone()).render(&command(), &CancellationToken::new()).await.unwrap();
-        assert_eq!(rendered.path, PathBuf::from("/tmp/mixdog-visualize-export-a/x.png"));
+        assert_eq!(rendered.path, PathBuf::from("/tmp/coy-visualize-export-a/x.png"));
         let sent = host.sent();
         assert_eq!((sent[0].0, sent[0].1.as_str()), (HostCapability::Visualize, HOST_VISUALIZE_COMMAND));
         assert_eq!(

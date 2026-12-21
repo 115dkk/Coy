@@ -138,7 +138,7 @@ fn runner(db: &Db, replies: &[&str], gate: Option<Arc<tokio::sync::Notify>>, emb
 const THREE_HOURS: i64 = 3 * 60 * 60 * 1000;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs Postgres (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs Postgres (MIXDOG_PG_RUNTIME)"]
 async fn cycle1_commits_a_chunk_and_coalesces_a_concurrent_request() {
     mixdog_rt::testing::tokens();
     let pg = TestPg::start().await;
@@ -181,7 +181,7 @@ async fn cycle1_commits_a_chunk_and_coalesces_a_concurrent_request() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs Postgres (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs Postgres (MIXDOG_PG_RUNTIME)"]
 async fn a_scheduled_slot_is_claimed_once_and_counted_as_a_request() {
     mixdog_rt::testing::tokens();
     let pg = TestPg::start().await;
@@ -200,7 +200,7 @@ async fn a_scheduled_slot_is_claimed_once_and_counted_as_a_request() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs Postgres (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs Postgres (MIXDOG_PG_RUNTIME)"]
 async fn the_tick_runs_the_scheduled_cycle_and_shutdown_stops_it() {
     mixdog_rt::testing::tokens();
     let pg = TestPg::start().await;
@@ -260,7 +260,7 @@ async fn the_tick_runs_the_scheduled_cycle_and_shutdown_stops_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs Postgres (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs Postgres (MIXDOG_PG_RUNTIME)"]
 async fn the_watcher_ingests_appended_transcripts_and_stops() {
     mixdog_rt::testing::tokens();
     let pg = TestPg::start().await;
@@ -308,7 +308,7 @@ async fn the_watcher_ingests_appended_transcripts_and_stops() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs Postgres (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs Postgres (MIXDOG_PG_RUNTIME)"]
 async fn the_watcher_first_sweep_ingests_a_backlog_wider_than_sweep_concurrency() {
     use crate::memory::transcript::tail::TAIL_CHUNK_BYTES;
 
@@ -392,7 +392,7 @@ impl ManualTimer {
 /// Shutdown waits for the ingestion a fired debounce timer started, and arms nothing afterwards:
 /// the caller may persist offsets and close the store as soon as `finished` returns.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs Postgres (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs Postgres (MIXDOG_PG_RUNTIME)"]
 async fn shutdown_joins_the_ingestion_a_fired_timer_started() {
     mixdog_rt::testing::tokens();
     let pg = TestPg::start().await;
@@ -441,7 +441,7 @@ async fn shutdown_joins_the_ingestion_a_fired_timer_started() {
 /// Many debounces complete while the watcher lives: each one's bookkeeping is its slot in the owner's registry and retires with it, so only the event
 /// and sweep tasks stay outstanding (no list of finished waiters grows with the watcher's life).
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn completed_debounces_retire_their_bookkeeping_while_the_watcher_lives() {
     mixdog_rt::testing::tokens();
     let pg = TestPg::start().await;
@@ -484,7 +484,7 @@ async fn completed_debounces_retire_their_bookkeeping_while_the_watcher_lives() 
 /// A session whose own ingest (a close or a recall) and whose transcript both reach memory is stored once, in either order:
 /// the transcript line takes over the row the session's ingest stored, and the session's ingest skips what the transcript holds.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs Postgres (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs Postgres (MIXDOG_PG_RUNTIME)"]
 async fn a_session_in_both_the_session_ingest_and_the_transcript_is_stored_once() {
     let pg = TestPg::start().await;
     let db = memory_db(&pg).await;
@@ -516,7 +516,7 @@ async fn a_session_in_both_the_session_ingest_and_the_transcript_is_stored_once(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs Postgres (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs Postgres (MIXDOG_PG_RUNTIME)"]
 async fn a_window_below_the_minimum_leaves_the_backlog_without_a_model_call() {
     use crate::memory::cycles::quality::Row;
     use crate::memory::cycles::rows::{PlanOptions, cycle1_unchunked_sql, resolve_cycle1_plan};
@@ -608,7 +608,7 @@ async fn rows_over_the_source_budget_are_generated_in_packets_and_every_row_is_a
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs Postgres (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs Postgres (MIXDOG_PG_RUNTIME)"]
 async fn a_run_that_finds_the_advisory_lock_held_records_one_request_and_calls_no_model() {
     mixdog_rt::testing::tokens();
     let pg = TestPg::start().await;
@@ -630,7 +630,7 @@ async fn a_run_that_finds_the_advisory_lock_held_records_one_request_and_calls_n
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs Postgres (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs Postgres (MIXDOG_PG_RUNTIME)"]
 async fn a_window_of_only_empty_rows_is_marked_terminal_without_a_model_call() {
     use crate::memory::cycles::quality::Row;
     use crate::memory::cycles::rows::{PlanOptions, resolve_cycle1_plan};

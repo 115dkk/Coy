@@ -158,7 +158,7 @@ fn batch<P: WriteProof>(actions: &Actions<'_, P>, held: &mut Held, document: &Ob
     let mode = if live { "live" } else { "background" };
     let mut excel_checkpoint = String::new();
     if live && format == "xlsx" {
-        excel_checkpoint = actions.temporary_name("mixdog-excel-batch", path_extension(path));
+        excel_checkpoint = actions.temporary_name("coy-excel-batch", path_extension(path));
         save_document_copy(document, &format, &excel_checkpoint).map_err(text)?;
     }
     let operations = payload::property(request, "operations");

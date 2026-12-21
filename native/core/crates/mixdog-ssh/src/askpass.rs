@@ -1,5 +1,5 @@
 //! Interactive login for ssh children that BatchMode cannot serve: a passphrase for a protected key, a password or a
-//! keyboard-interactive code (the server half of the desktop's `ssh-auth.ts`; the client half is the `mixdog-askpass`
+//! keyboard-interactive code (the server half of the desktop's `ssh-auth.ts`; the client half is the `coy-askpass`
 //! helper). The first try of every connection stays BatchMode; only a refused login is retried with `SSH_ASKPASS` set to
 //! the helper. The helper dials back into this process over a private endpoint (a named pipe on Windows, a unix socket in
 //! a 0700 folder elsewhere) and presents the attempt's random token; the prompter asks the user and the answer goes back
@@ -156,7 +156,7 @@ impl AskpassServer {
             if !is_plain_path(&base) {
                 return Err(io::Error::new(io::ErrorKind::InvalidInput, "the folder for the askpass helper copy is not a plain ASCII path"));
             }
-            let dir = new_private_dir(self.io, base, "mxa-").await?;
+            let dir = new_private_dir(self.io, base, "cya-").await?;
             folders.push(dir.clone());
             let target = dir.join(match helper.extension().and_then(|e| e.to_str()) {
                 Some(ext) if ext.bytes().all(|b| b.is_ascii_alphanumeric()) => format!("askpass.{ext}"),
@@ -174,9 +174,9 @@ impl AskpassServer {
         let script = self.stage_helper(helper, folders).await?;
         let token = random_hex(24);
         let (endpoint, control_dir) = if cfg!(windows) {
-            (format!(r"\\.\pipe\mixdog-askpass-{}", random_hex(12)), None)
+            (format!(r"\\.\pipe\{}-{}", mixdog_brand::ASKPASS_BINARY, random_hex(12)), None)
         } else {
-            let dir = new_private_dir(self.io, std::env::temp_dir(), "mxa-").await?;
+            let dir = new_private_dir(self.io, std::env::temp_dir(), "cya-").await?;
             folders.push(dir.clone());
             (dir.join("s").to_string_lossy().into_owned(), Some(dir))
         };

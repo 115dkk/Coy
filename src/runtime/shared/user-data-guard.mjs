@@ -1,3 +1,4 @@
+import { DATA_FOLDER } from '../../lib/brand.mjs';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import {
   mkdir as mkdirP,
@@ -180,7 +181,7 @@ export function hasUserDataInitMarker(dataDir) {
 function legacyBackupRoots() {
   const legacy =
     process.env.COY_USER_DATA_BACKUP_ROOT ||
-    join(process.env.COY_CONFIG_DIR || join(homedir(), '.coy'), 'backups', 'user-data');
+    join(process.env.COY_CONFIG_DIR || join(homedir(), DATA_FOLDER), 'backups', 'user-data');
   const current = getBackupRoot();
   return normalizeDataDir(legacy) === normalizeDataDir(current) ? [current] : [current, legacy];
 }

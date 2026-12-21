@@ -888,7 +888,7 @@ async fn the_jump_host_key_scan_runs_from_a_folder_without_spaces_a_windows_temp
     let vars = [("ProgramData", program_data.as_str()), ("TMP", "C:\\Users\\John Doe\\AppData\\Local\\Temp"), ("USERNAME", "John Doe")];
     let env = env_with(Platform::Windows, &vars, MemFiles::with(&[]), tools.clone());
     let dir = private_scan_dir(&env).await.expect("a folder");
-    assert!(dir.starts_with(Path::new(&program_data).join("mixdog-ssh-scan-John_Doe")));
+    assert!(dir.starts_with(Path::new(&program_data).join("coy-ssh-scan-John_Doe")));
     assert!(!dir.to_string_lossy()[program_data.len()..].contains(char::is_whitespace));
     // Only the shared parent is proven and locked: the random folder inside it inherits its access list.
     let lock = |path: &Path| {
@@ -899,11 +899,11 @@ async fn the_jump_host_key_scan_runs_from_a_folder_without_spaces_a_windows_temp
     let refused = env_with(Platform::Windows, &vars, MemFiles::with(&[]), denied);
     // The refusal names the folder and the cause: here the check itself was refused.
     let message = private_scan_dir(&refused).await.expect_err("locked out").to_string();
-    assert!(message.contains("mixdog-ssh-scan-John_Doe") && message.contains("could not be read") && message.contains("Access is denied"), "{message}");
+    assert!(message.contains("coy-ssh-scan-John_Doe") && message.contains("could not be read") && message.contains("Access is denied"), "{message}");
     // A too broad folder whose tightening is refused names the folder and the cause as well.
     let message =
         private_scan_dir(&env_with(Platform::Windows, &vars, MemFiles::with(&[]), untightenable_tools())).await.expect_err("not tightened").to_string();
-    assert!(message.contains("mixdog-ssh-scan-John_Doe") && message.contains("could not be restricted") && message.contains("Access is denied"), "{message}");
+    assert!(message.contains("coy-ssh-scan-John_Doe") && message.contains("could not be restricted") && message.contains("Access is denied"), "{message}");
 }
 
 #[tokio::test]

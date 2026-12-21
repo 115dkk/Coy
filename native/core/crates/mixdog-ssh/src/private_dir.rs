@@ -221,7 +221,7 @@ pub(crate) async fn resolve_plain_dir_with(env: &SshEnv, base: &Path, name: &str
     let roots = [env.var("ProgramData").map(str::to_owned), env.var("PUBLIC").map(str::to_owned), drive];
     for root in roots.into_iter().flatten() {
         if is_plain_path(&root) {
-            return PathBuf::from(join_name(platform, &root, &format!("mixdog-{name}-{account}")));
+            return PathBuf::from(join_name(platform, &root, &format!("{}-{name}-{account}", mixdog_brand::RUNTIME_FOLDER)));
         }
     }
     PathBuf::from(preferred)

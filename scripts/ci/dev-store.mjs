@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 
 import { devTestSource } from './core-select.mjs';
 
-const programs = { coyd: 'mixdog-cli', mixdog: 'mixdog-entry', 'mixdog-askpass': 'mixdog-askpass' };
+const programs = { coyd: 'mixdog-cli', coy: 'mixdog-entry', 'coy-askpass': 'mixdog-askpass' };
 
 /** The files a cargo dep-info names (the first rule; `\ ` is a space inside a path). */
 function parseDepInfo(text) {

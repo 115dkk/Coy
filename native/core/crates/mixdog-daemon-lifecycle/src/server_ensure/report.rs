@@ -107,7 +107,7 @@ pub fn result_line(result: &Result<Report, EnsureError>) -> String {
             // The sentence by code, with its parameters, for the desktop to word in the user's language; the error line keeps the
             // English for older desktops and logs.
             let notice = serde_json::to_string(&error.said().message).expect("messages serialize");
-            format!("{drain}COY_ERROR {} {message}\nMIXDOG_NOTICE {notice}\n", error.code())
+            format!("{drain}COY_ERROR {} {message}\nCOY_NOTICE {notice}\n", error.code())
         }
     }
 }

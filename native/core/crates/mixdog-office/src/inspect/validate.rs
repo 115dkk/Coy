@@ -93,7 +93,7 @@ fn schema_validation<P: WriteProof, H>(cx: &InspectContext<'_, P, H>, facts: &Fa
         let mut path = PathBuf::from(&facts.target);
         if facts.is_microsoft_office() {
             let extension = Path::new(&facts.target).extension().map_or_else(String::new, |extension| format!(".{}", extension.to_string_lossy()));
-            let made = std::env::temp_dir().join(format!("mixdog-schema-{}{extension}", office_session_id()));
+            let made = std::env::temp_dir().join(format!("coy-schema-{}{extension}", office_session_id()));
             copy = Some(made.clone());
             mixdog_fsio::copy(cx.lane(), &facts.target, &made).map_err(|error| error.to_string())?;
             path = made;

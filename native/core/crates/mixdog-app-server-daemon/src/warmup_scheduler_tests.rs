@@ -373,8 +373,7 @@ fn warmups(spec: Spec) -> Warmups {
         Arc::new(move || w.inner.lock().unwrap().route.clone())
     };
     statusline.bind(route, Arc::new(Port(w.clone())), Arc::new(Port(w.clone())), gates).unwrap();
-    let catalog_env =
-        if spec.catalog_enabled { vec![("COY_MODEL_CATALOG_WARMUP_DELAY_MS", "0")] } else { vec![("COY_DISABLE_MODEL_CATALOG_WARMUP", "1")] };
+    let catalog_env = if spec.catalog_enabled { vec![("COY_MODEL_CATALOG_WARMUP_DELAY_MS", "0")] } else { vec![("COY_DISABLE_MODEL_CATALOG_WARMUP", "1")] };
     let schedulers = WarmupSchedulers { providers, models, setup, catalog, statusline };
     Warmups { world: w, schedulers, catalog_env }
 }

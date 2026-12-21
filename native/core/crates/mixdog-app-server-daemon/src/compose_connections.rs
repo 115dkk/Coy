@@ -199,10 +199,10 @@ impl ServerPayloads for LocalPayloads {
     }
 }
 
-/// `COY_ASKPASS_HELPER`, else the `mixdog-askpass` the build puts beside `coyd`; `None` where neither is a file.
+/// `COY_ASKPASS_HELPER`, else the `coy-askpass` the build puts beside `coyd`; `None` where neither is a file.
 fn askpass_helper(env: &dyn Fn(&str) -> Option<String>, exe_dir: Option<&Path>, files: &dyn ConfigFiles) -> Option<PathBuf> {
     let named = env(ASKPASS_ENV).filter(|value| !value.is_empty()).map(PathBuf::from);
-    let beside = exe_dir.map(|dir| dir.join(if cfg!(windows) { "mixdog-askpass.exe" } else { "mixdog-askpass" }));
+    let beside = exe_dir.map(|dir| dir.join(format!("{}{}", mixdog_brand::ASKPASS_BINARY, std::env::consts::EXE_SUFFIX)));
     named.into_iter().chain(beside).find(|path| files.is_file(path))
 }
 

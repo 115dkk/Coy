@@ -16,3 +16,7 @@ pub mod selection;
 pub mod testing;
 
 pub use input::{Decoder, InputEvent, KeyEventType, KeyFlags, MouseKind, MouseReport, supports_extended_keys};
+
+#[allow(dead_code)]
+#[path = "../../mixdog-brand/src/lib.rs"]
+mod brand;

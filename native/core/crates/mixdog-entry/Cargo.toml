@@ -10,7 +10,7 @@ workspace = true
 # The native `mixdog` command: Node's `src/cli.mjs` and `src/app.mjs` (the argv grammar, the help, the refusals). It holds no core:
 # `exec` and the helper processes a core starts run on the `coyd` installed beside it (src/handoff.rs).
 [[bin]]
-name = "mixdog"
+name = "coy"
 path = "src/main.rs"
 
 [dependencies]

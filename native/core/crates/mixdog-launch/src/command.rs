@@ -35,7 +35,7 @@ impl ToolMode {
 pub const HELP_TEXT: &str = include_str!("help.txt");
 
 /// What `--react` prints to stderr, with exit 1 (`run`, `app.mjs`).
-pub const REACT_REMOVED: &str = "mixdog: --react was removed; run `mixdog` for the canonical TUI.\n";
+pub const REACT_REMOVED: &str = "coy: --react was removed; run `coy` for the canonical TUI.\n";
 
 /// The subcommands of the helper processes a core starts as its own program (`mixdog_cli::helpers::Helper`).
 pub const HELPER_SUBCOMMANDS: [&str; 8] =

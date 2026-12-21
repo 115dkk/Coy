@@ -77,10 +77,11 @@ export const LAUNCHER_FILES = Object.freeze([
   'bin/runtime.mjs',
   'bin/staged-swap.mjs',
   LEGACY_ENTRY,
+  'src/lib/brand.mjs',
   'src/skill-script-entry.mjs',
 ]);
 
-const PROGRAM_NAMES = new Set(['mixdog', 'coyd', 'mixdog-askpass', 'mixdog.exe', 'coyd.exe', 'mixdog-askpass.exe']);
+const PROGRAM_NAMES = new Set(['coy', 'coyd', 'coy-askpass', 'coy.exe', 'coyd.exe', 'coy-askpass.exe']);
 
 /**
  * The problems of the tarball of the package: a list of sentences, empty when it is what the release publishes. Its runtime
@@ -197,7 +198,7 @@ export function runInstall({ main, archive, key, version, tmp }) {
   ]) {
     const help = run(process.execPath, [entry, '--help'], { env: { ...env, ...extra } });
     if (help.status !== 0) problems.push(`${label} exited ${help.status} on --help: ${help.stderr.trim()}`);
-    else if (!help.stdout.startsWith('mixdog')) problems.push(`the --help of ${label} does not begin with "mixdog": ${help.stdout.slice(0, 80)}`);
+    else if (!help.stdout.startsWith('coy')) problems.push(`the --help of ${label} does not begin with "coy": ${help.stdout.slice(0, 80)}`);
   }
   const runtime = JSON.parse(readFileSync(join(packageRoot, 'bin', RUNTIME_MANIFEST), 'utf8'));
   const folder = runtimeFolder(runtimeCacheRoot(data), key, runtime.targets[key]);
@@ -217,13 +218,14 @@ export function runInstall({ main, archive, key, version, tmp }) {
   if (reported !== version) problems.push(`coyd reports ${reported ?? `exit ${core.status}: ${core.stderr.trim()}`}, the release is ${version}`);
   // mixdog hands a helper's line over only to a coyd of its own version (scripts/ci/check-program-pair.mjs).
   const pair = pairProblem({
-    mixdog: run(join(folder, programFile('mixdog', platform)), PAIR_CHECK_ARGS, { env, cwd: tmp }),
-    coyd: run(join(folder, programFile('coyd', platform)), PAIR_CHECK_ARGS, { env, cwd: tmp }),
+    mixdog: run(join(folder, programFile('coy', platform)), PAIR_CHECK_ARGS, { env, cwd: tmp }),
+    // brand-keep-next-line: pairProblem's existing result key is not a program name
+    mixdogd: run(join(folder, programFile('coyd', platform)), PAIR_CHECK_ARGS, { env, cwd: tmp }),
   });
   if (pair) problems.push(pair);
   const { COY_ASKPASS_ENDPOINT: _endpoint, COY_ASKPASS_TOKEN: _token, ...askpassEnv } = env;
-  const askpass = run(join(folder, programFile('mixdog-askpass', platform)), ['prompt'], { env: askpassEnv });
-  if (askpass.status !== 2) problems.push(`mixdog-askpass exited ${askpass.status} with no endpoint, not 2`);
+  const askpass = run(join(folder, programFile('coy-askpass', platform)), ['prompt'], { env: askpassEnv });
+  if (askpass.status !== 2) problems.push(`coy-askpass exited ${askpass.status} with no endpoint, not 2`);
   return problems;
 }
 

@@ -880,10 +880,10 @@ async fn rotate_log_if_needed(lane: DurabilityIo, log: &Path) {
 }
 
 /// A replay's core (feature `assigned-pg-port`, never in an ordinary build): the port the replay chose outside the scanned range
-/// (`COY_ASSIGNED_PG_PORT`), so no core beside it, scanning from [`DEFAULT_PORT`], can take it between the probe and the bind.
+/// (`MIXDOG_ASSIGNED_PG_PORT`), so no core beside it, scanning from [`DEFAULT_PORT`], can take it between the probe and the bind.
 #[cfg(feature = "assigned-pg-port")]
 fn assigned_port() -> Option<u16> {
-    std::env::var("COY_ASSIGNED_PG_PORT").ok()?.parse().ok()
+    std::env::var("MIXDOG_ASSIGNED_PG_PORT").ok()?.parse().ok()
 }
 
 #[cfg(not(feature = "assigned-pg-port"))]
@@ -961,7 +961,7 @@ impl ShareDir {
         if !cfg!(windows) || share.to_string_lossy().is_ascii() {
             return Ok(Self { link: None });
         }
-        let root = PathBuf::from(std::env::var_os("ProgramData").unwrap_or_default()).join(format!("mixdog-initdb-{}", uuid::Uuid::new_v4().simple()));
+        let root = PathBuf::from(std::env::var_os("ProgramData").unwrap_or_default()).join(format!("coy-initdb-{}", uuid::Uuid::new_v4().simple()));
         fsio::create_dir_all(lane, &root).await?;
         let link = root.join("share");
         // Node makes the junction synchronously (`symlinkSync`); a child here gets `status`'s

@@ -1336,7 +1336,7 @@ pub struct HostClaimResources {
     /// The server cores a connection installs on a server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_cores_dir: Option<String>,
-    /// The `mixdog-askpass` binary ssh runs as `SSH_ASKPASS`.
+    /// The `coy-askpass` binary ssh runs as `SSH_ASKPASS`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub askpass_helper: Option<String>,
 }

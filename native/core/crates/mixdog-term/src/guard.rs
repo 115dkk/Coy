@@ -2,7 +2,7 @@
 //!
 //! * [`TerminalGuard`] / [`TerminalRestorer`]: the terminal restore (drain the queued input, write
 //!   [`crate::modes::restore_sequence`], put the console's own modes back) that happens once, whoever asks first.
-//! * [`StderrGuard`]: stderr goes to `mixdog-tui.stderr.log` while the full-screen UI owns the terminal.
+//! * [`StderrGuard`]: stderr goes to `coy-tui.stderr.log` while the full-screen UI owns the terminal.
 //! * [`SignalCleanup`]: SIGINT, SIGTERM and SIGHUP (Windows: Ctrl+C, Ctrl+Break and the console close event) run the
 //!   terminal restore, the cleanup with a deadline and the exit with code 128+n; a dead stdio does the same with code 1
 //!   (`stdio-dead`); a second request while the cleanup runs forces the exit.
@@ -36,7 +36,7 @@ pub const PLUGIN_LOG_MAX_BYTES: u64 = 10 * 1024 * 1024;
 /// The tail kept when a log is cut (`PLUGIN_LOG_KEEP_BYTES`).
 pub const PLUGIN_LOG_KEEP_BYTES: u64 = 2 * 1024 * 1024;
 /// The file name of the TUI's stderr log.
-pub const STDERR_LOG_NAME: &str = "mixdog-tui.stderr.log";
+pub const STDERR_LOG_NAME: &str = "coy-tui.stderr.log";
 
 /// The exit codes of `signalExitCode`: 128 plus the signal number.
 pub fn signal_exit_code(signal: &str) -> i32 {
@@ -216,14 +216,14 @@ pub fn schedule_hard_exit(settings: &ExitSettings, code: i32) {
     drop(spawned);
 }
 
-/// The log `installTuiStderrGuard` writes: `COY_TUI_STDERR_LOG`, else `mixdog-tui.stderr.log` in
-/// `COY_RUNTIME_ROOT`, else in `<temp>/mixdog` (an empty variable counts as unset).
+/// The log `installTuiStderrGuard` writes: `COY_TUI_STDERR_LOG`, else `coy-tui.stderr.log` in
+/// `COY_RUNTIME_ROOT`, else in `<temp>/coy` (an empty variable counts as unset).
 pub fn stderr_log_path(var: &impl Fn(&str) -> Option<String>, temp_dir: &Path) -> PathBuf {
     let non_empty = |name: &str| var(name).filter(|value| !value.is_empty());
     if let Some(path) = non_empty("COY_TUI_STDERR_LOG") {
         return PathBuf::from(path);
     }
-    let root = non_empty("COY_RUNTIME_ROOT").map_or_else(|| temp_dir.join("mixdog"), PathBuf::from);
+    let root = non_empty("COY_RUNTIME_ROOT").map_or_else(|| temp_dir.join(crate::brand::RUNTIME_FOLDER), PathBuf::from);
     root.join(STDERR_LOG_NAME)
 }
 
@@ -816,8 +816,7 @@ mod tests {
         assert_eq!(defaults.hard_exit_delay, Duration::from_millis(500));
         assert!(defaults.hard_exit_enabled);
         assert_eq!(defaults.cleanup_timeout(), Duration::from_millis(3500));
-        let set =
-            ExitSettings::from_vars(vars(&[("COY_TUI_EXIT_WAIT_MS", "100"), ("COY_TUI_HARD_EXIT_DELAY_MS", "20"), ("COY_TUI_HARD_EXIT", "Off")]));
+        let set = ExitSettings::from_vars(vars(&[("COY_TUI_EXIT_WAIT_MS", "100"), ("COY_TUI_HARD_EXIT_DELAY_MS", "20"), ("COY_TUI_HARD_EXIT", "Off")]));
         assert_eq!(set.wait_timeout, Duration::from_millis(100));
         assert_eq!(set.hard_exit_delay, Duration::from_millis(20));
         assert!(!set.hard_exit_enabled);
@@ -827,12 +826,12 @@ mod tests {
     #[test]
     fn the_stderr_log_path() {
         let temp = Path::new("/tmp");
-        assert_eq!(stderr_log_path(&vars(&[]), temp), Path::new("/tmp").join("mixdog").join(STDERR_LOG_NAME));
+        assert_eq!(stderr_log_path(&vars(&[]), temp), Path::new("/tmp").join(crate::brand::RUNTIME_FOLDER).join(STDERR_LOG_NAME));
         assert_eq!(stderr_log_path(&vars(&[("COY_RUNTIME_ROOT", "/run/mx")]), temp), Path::new("/run/mx").join(STDERR_LOG_NAME));
         assert_eq!(stderr_log_path(&vars(&[("COY_RUNTIME_ROOT", "/run/mx"), ("COY_TUI_STDERR_LOG", "/x/e.log")]), temp), Path::new("/x/e.log"));
         assert_eq!(
             stderr_log_path(&vars(&[("COY_TUI_STDERR_LOG", ""), ("COY_RUNTIME_ROOT", "")]), temp),
-            Path::new("/tmp").join("mixdog").join(STDERR_LOG_NAME)
+            Path::new("/tmp").join(crate::brand::RUNTIME_FOLDER).join(STDERR_LOG_NAME)
         );
     }
 

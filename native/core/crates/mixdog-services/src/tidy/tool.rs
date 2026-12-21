@@ -1591,8 +1591,7 @@ impl TidyTool {
         let (packs, _) = load_rule_packs();
         let groups = enabled_groups(&packs, disabled);
         if groups.is_empty() {
-            let note =
-                if packs.is_empty() { "no structural rule packs are installed" } else { ".coy/tidy.json structural.disable turns off every rule pack" };
+            let note = if packs.is_empty() { "no structural rule packs are installed" } else { ".coy/tidy.json structural.disable turns off every rule pack" };
             return Ok(json!({"adapter": "none", "matches": [], "applied": [], "packs": [], "note": note}));
         }
         // No fallback engine: an old or missing mixdog-graph fails the call with the rebuild remedy.

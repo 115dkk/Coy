@@ -61,7 +61,7 @@ fn fake_preset() -> AgentPreset {
 /// The fake agent's model the run's Lead names: the CLI's preset offers no default model.
 const FAKE_MODEL: &str = "m1";
 
-/// The child's run: `mixdog exec --json --provider <the agent's> --model m1 tools`, its stdout kept in `exec.jsonl`.
+/// The child's run: `coy exec --json --provider <the agent's> --model m1 tools`, its stdout kept in `exec.jsonl`.
 fn exec_in(dir: &Path) {
     // An install as `coyd exec` resolves its own: the manifest beside the core, an interpreter file, this tree's package.
     let core = dir.join("core");
@@ -112,7 +112,7 @@ fn exec_in(dir: &Path) {
     assert_eq!(code, 0, "{:?}", sink.stderr());
 }
 
-/// `mixdog exec --json` on an ACP agent's route: the agent is started for the run's session, is handed the session's tools
+/// `coy exec --json` on an ACP agent's route: the agent is started for the run's session, is handed the session's tools
 /// over its MCP server, and what it answers is the run's result. The one-shot run leaves the agent's CLI as it found it.
 #[test]
 fn a_lead_route_on_an_acp_agent_runs_in_the_agent_and_its_answer_is_the_execs_result() {
@@ -226,7 +226,7 @@ fn daemon_first_start(host: &Path) {
     });
 }
 
-/// `mixdog exec --provider acp-antigravity-cli` of a profile from when the agents ran unless switched off (#419): the run
+/// `coy exec --provider acp-antigravity-cli` of a profile from when the agents ran unless switched off (#419): the run
 /// that names the agent runs it whether the daemon has started once since the upgrade or not, and leaves the host's
 /// saved switch as it found it.
 #[test]
@@ -276,7 +276,7 @@ fn a_route_profiles_role_on_an_acp_agent_is_refused_by_name() {
     let refused = boundary_on(dir.path(), "openai", &host, &BTreeMap::new(), Some(profile)).err().expect("refused");
     assert_eq!(
         refused,
-        "--route-profile route \"worker\" provider \"acp-antigravity\" is the ACP agent Antigravity; mixdog exec runs an ACP agent only on the Lead's route"
+        "--route-profile route \"worker\" provider \"acp-antigravity\" is the ACP agent Antigravity; coy exec runs an ACP agent only on the Lead's route"
     );
     assert_eq!(std::fs::read_dir(dir.path().join("tmp")).unwrap().count(), 0);
 }

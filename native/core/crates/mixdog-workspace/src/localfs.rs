@@ -2898,7 +2898,7 @@ mod tests {
         assert_eq!(err.kind, FsErrorKind::IsADirectory);
         assert_eq!(std::fs::read(a.as_path()).unwrap(), b"old");
         let names: Vec<_> = std::fs::read_dir(root.as_path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-        assert!(names.iter().all(|n| !n.contains("mixdog-tmp")), "{names:?}");
+        assert!(names.iter().all(|n| !n.contains("coy-tmp")), "{names:?}");
     }
     #[tokio::test]
     async fn stat_reports_nodes_ctime_inode_and_device() {

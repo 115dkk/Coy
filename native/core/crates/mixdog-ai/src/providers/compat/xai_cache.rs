@@ -7,7 +7,7 @@
 //! The scope picks what the key identifies: the `session` (default), the
 //! request `prefix` (one-shot roles share it), or nothing (`none`, `off`,
 //! `omit`, or no session id: the field is not sent). A prefix key can be
-//! sharded into lanes by the `MIXDOG_*_CACHE_LANE_*` environment.
+//! sharded into lanes by the `COY_*_CACHE_LANE_*` environment.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;

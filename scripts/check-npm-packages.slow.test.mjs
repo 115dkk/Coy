@@ -109,7 +109,7 @@ const programs = builtPrograms();
 test('the launcher of the packed package starts every program of this machine\'s archive, imported with its own command', {
   skip: programs
     ? false
-    : 'no built mixdog, coyd and mixdog-askpass (set MIXDOG_TEST_NATIVE_DIR to a folder holding them)',
+    : 'no built mixdog, coyd and coy-askpass (set MIXDOG_TEST_NATIVE_DIR to a folder holding them)',
   timeout: 600_000,
 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mixdog-npm-check-run-'));

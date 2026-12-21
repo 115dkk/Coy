@@ -20,7 +20,7 @@ fn digits(text: &str, len: Option<usize>) -> bool {
     !text.is_empty() && len.is_none_or(|len| text.len() == len) && text.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// `CAPTURE_TEMP_RE`: `[.]daemon-<yyyymmdd>-<hhmmss>-<launcher pid>-<4 hex>.json.<hex>.tmp` or `….json.mixdog-tmp-<hex>`; the pid of its writer.
+/// `CAPTURE_TEMP_RE`: `[.]daemon-<yyyymmdd>-<hhmmss>-<launcher pid>-<4 hex>.json.<hex>.tmp` or `….json.coy-tmp-<hex>`; the pid of its writer.
 fn capture_temp_writer(name: &str) -> Option<u64> {
     let rest = name.strip_prefix('.').unwrap_or(name).strip_prefix("daemon-")?;
     let (day, rest) = rest.split_once('-')?;
@@ -28,7 +28,7 @@ fn capture_temp_writer(name: &str) -> Option<u64> {
     let (pid, rest) = rest.split_once('-')?;
     let (nonce, temp) = rest.split_once(".json.")?;
     let temp_ok = temp.strip_suffix(".tmp").is_some_and(|hex| lower_hex(hex, 1..=usize::MAX))
-        || temp.strip_prefix("mixdog-tmp-").is_some_and(|hex| lower_hex(hex, 1..=usize::MAX));
+        || temp.strip_prefix("coy-tmp-").is_some_and(|hex| lower_hex(hex, 1..=usize::MAX));
     (digits(day, Some(8)) && digits(time, Some(6)) && digits(pid, None) && lower_hex(nonce, 4..=4) && temp_ok).then(|| pid.parse().unwrap_or(0))
 }
 

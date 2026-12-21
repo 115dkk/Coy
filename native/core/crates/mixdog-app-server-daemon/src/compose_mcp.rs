@@ -151,7 +151,7 @@ impl BridgeFeatures for ComputerGatedBridges {
 /// A bridge-gated feature (`browser`, `computer`, `terminal`, `visualize`) as the skill gate and the setup status both decide it:
 /// off when this core did not register its tool, else the `COY_FEATURE_*` override, else `bridge_up` (the bridge fact).
 fn bridge_feature_on(env: &dyn Fn(&str) -> Option<String>, bridges: &dyn BridgeFeatures, id: &str, bridge_up: impl FnOnce() -> bool) -> bool {
-    bridges.registered(id) && feature_env_override(env, &format!("COY_FEATURE_{}", id.to_uppercase())).unwrap_or_else(bridge_up)
+    bridges.registered(id) && feature_env_override(env, &format!("{}FEATURE_{}", mixdog_brand::ENV_PREFIX, id.to_uppercase())).unwrap_or_else(bridge_up)
 }
 
 /// An [`ExtensionHost`] bound after the services that hold it are built: `compose_domains`

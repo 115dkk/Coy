@@ -472,7 +472,7 @@ pub struct SourceFile {
     pub mime_type: String,
     /// Removed when the transfer ends: a staged temp file, or the folder the source owns, which
     /// goes whole with everything in it (Node's `dropExport` removes the export's
-    /// `mixdog-visualize-export-*` folder). A source that names a folder owns all of it.
+    /// `coy-visualize-export-*` folder). A source that names a folder owns all of it.
     pub cleanup: Option<PathBuf>,
 }
 
@@ -1200,7 +1200,7 @@ impl Transfers {
         })
         .await?;
         let scan = crate::zip::scan_folder(git, lanes, cancel, &folder, ZIP_MAX_BYTES, ZIP_MAX_FILES, None).await?;
-        let temp = std::env::temp_dir().join(format!("mixdog-zip-{}.zip", new_id()));
+        let temp = std::env::temp_dir().join(format!("coy-zip-{}.zip", new_id()));
         let (out_path, files) = (temp.clone(), scan.files);
         let file = crate::lanes::run_fallible(lanes.cpu_bulk, cancel, move || {
             let build = (|| -> WsResult<File> {
@@ -1941,7 +1941,7 @@ fn grouped(n: u64) -> String {
 /// The file a staged download's bytes are written to, inside its own folder.
 pub const STAGED_PAYLOAD: &str = "payload";
 
-/// A private folder for one staged download, as Node's `stageTemporaryDownload` makes it (`mkdtemp(join(tmpdir(), 'mixdog-download-'))`,
+/// A private folder for one staged download, as Node's `stageTemporaryDownload` makes it (`mkdtemp(join(tmpdir(), 'coy-download-'))`,
 /// mode 0700 on Unix), and its payload file created new for writing with mode 0600 (`writeFile(path, bytes, { mode: 0o600 })`). On
 /// Windows both inherit the ACL of the user's temp folder, as Node's do (its modes do not apply there). The folder is the cleanup: it
 /// goes whole. A failure removes what was made.
@@ -1956,10 +1956,10 @@ pub fn staged_payload() -> std::io::Result<(PathBuf, File)> {
     }
 }
 
-/// An opened attachment as `stageSessionAttachment` (session-attachments.ts) writes it: `<temp>/mixdog-attachments/<first 16 of the
+/// An opened attachment as `stageSessionAttachment` (session-attachments.ts) writes it: `<temp>/coy-attachments/<first 16 of the
 /// id>-<view name>`, written over (0600 on Unix), so it previews through the ordinary file calls.
 pub fn stage_attachment(id: &str, name: &str, bytes: &[u8]) -> WsResult<PathBuf> {
-    let directory = std::env::temp_dir().join("mixdog-attachments");
+    let directory = std::env::temp_dir().join("coy-attachments");
     std::fs::create_dir_all(&directory)?;
     let file = directory.join(format!("{}-{name}", id.get(..16).unwrap_or(id)));
     let mut options = File::options();
@@ -1972,7 +1972,7 @@ pub fn stage_attachment(id: &str, name: &str, bytes: &[u8]) -> WsResult<PathBuf>
 
 /// The private folder of one staged download (`mkdtemp`, 0700 on Unix).
 fn staged_folder() -> std::io::Result<PathBuf> {
-    let folder = std::env::temp_dir().join(format!("mixdog-download-{}", new_id().replace('-', "")));
+    let folder = std::env::temp_dir().join(format!("coy-download-{}", new_id().replace('-', "")));
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut dir = std::fs::DirBuilder::new();
     #[cfg(unix)]
@@ -2132,7 +2132,7 @@ mod tests {
     fn a_source_owned_folder_is_removed_whole_when_the_transfer_ends_and_a_staged_file_alone() {
         let base = tempfile::tempdir().unwrap();
         let t = Transfers::default();
-        let folder = base.path().join("mixdog-visualize-export-abc");
+        let folder = base.path().join("coy-visualize-export-abc");
         std::fs::create_dir_all(folder.join("nested")).unwrap();
         std::fs::write(folder.join("chart.png"), b"png").unwrap();
         std::fs::write(folder.join("nested").join("sidecar"), b"x").unwrap();
@@ -2372,7 +2372,7 @@ mod tests {
     #[test]
     fn rendered_export_stream_ends_with_its_conversation_and_releases_the_render() {
         let dir = tempfile::tempdir().unwrap();
-        let folder = canonical(dir.path()).unwrap().join("mixdog-visualize-export-fixture");
+        let folder = canonical(dir.path()).unwrap().join("coy-visualize-export-fixture");
         std::fs::create_dir(&folder).unwrap();
         let path = folder.join("chart.pdf");
         std::fs::write(&path, b"exported chart").unwrap();

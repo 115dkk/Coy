@@ -122,7 +122,7 @@ fn provider_secret_env(provider: &str) -> String {
             in_run = false;
         }
     }
-    format!("COY_AGENT_{id}_APIKEY")
+    format!("{}AGENT_{id}_APIKEY", mixdog_brand::ENV_PREFIX)
 }
 
 /// The source of a value read out of the keychain `account` of the vault named `store` ([`SecretVault::identity`]), for

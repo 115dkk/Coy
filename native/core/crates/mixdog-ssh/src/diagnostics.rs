@@ -285,7 +285,7 @@ impl SpawnTrace {
         self.diagnostics.record(self.key.as_deref(), kind, text, at);
     }
 
-    /// Output on stdout: lines that start with `MIXDOG_` are the bootstrap results.
+    /// Output on stdout: lines that start with `COY_` are the bootstrap results.
     pub fn stdout(&mut self, chunk: &[u8], now: u64) {
         if self.results.len() > MAX_RESULT_BUFFER {
             return;
@@ -295,7 +295,7 @@ impl SpawnTrace {
         let mut lines: Vec<&str> = buffered.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line)).collect();
         let rest = lines.pop().unwrap_or("");
         for line in lines {
-            if line.starts_with("MIXDOG_") {
+            if line.starts_with(mixdog_brand::ENV_PREFIX) {
                 self.record(DiagnosticKind::Result, line, now);
             }
         }
@@ -313,7 +313,7 @@ impl SpawnTrace {
 
     /// The tool ended; a result line still open is kept.
     pub fn closed(&mut self, code: Option<i32>, signal: Option<&str>, now: u64) {
-        if self.results.starts_with("MIXDOG_") {
+        if self.results.starts_with(mixdog_brand::ENV_PREFIX) {
             let open = std::mem::take(&mut self.results);
             self.record(DiagnosticKind::Result, &open, now);
         }

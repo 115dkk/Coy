@@ -73,7 +73,7 @@ impl Steps<'_> {
     }
 }
 
-/// The `coyd` the interactive scenarios start (`COY_DAEMON_BIN`, else the one beside `mixdog`), laid out as an install: a core
+/// The `coyd` the interactive scenarios start (`COY_DAEMON_BIN`, else the one beside `coy`), laid out as an install: a core
 /// resolves its JS runtime from the `js-runtime.json` beside its own binary at boot and ends without one (exit code 2, "the install
 /// has no JS runtime manifest"), which the `--plain` screen of the release gate's `core-entry` job showed of the bare binary.
 ///
@@ -92,7 +92,7 @@ impl DaemonInstall {
         let name = if cfg!(windows) { "coyd.exe" } else { "coyd" };
         let built = std::env::var_os("COY_DAEMON_BIN")
             .filter(|bin| !bin.is_empty())
-            .map_or_else(|| std::path::PathBuf::from(OsString::from(mixdog_testkit::bin_exe!("mixdog"))).with_file_name(name), std::path::PathBuf::from);
+            .map_or_else(|| std::path::PathBuf::from(OsString::from(mixdog_testkit::bin_exe!("coy"))).with_file_name(name), std::path::PathBuf::from);
         let dir = mixdog_testkit::target_tmpdir!().join(format!("node-free-daemon-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join(name);
@@ -119,8 +119,8 @@ impl DaemonInstall {
 
     /// The terminal program laid out beside this `coyd`, as an install has them: its `exec` runs on this one.
     fn terminal(&self) -> std::path::PathBuf {
-        let built = mixdog_testkit::bin_exe!("mixdog");
-        let exe = self.exe.with_file_name(if cfg!(windows) { "mixdog.exe" } else { "mixdog" });
+        let built = mixdog_testkit::bin_exe!("coy");
+        let exe = self.exe.with_file_name(if cfg!(windows) { "coy.exe" } else { "coy" });
         std::fs::hard_link(&built, &exe).or_else(|_| std::fs::copy(&built, &exe).map(drop)).unwrap_or_else(|error| panic!("laying out {built}: {error}"));
         exe
     }
@@ -166,7 +166,7 @@ fn interactive(sandbox: &Sandbox, stand_in: &StandIn, daemon: &DaemonInstall, ar
     env.push(("COY_DAEMON_BIN".into(), daemon.exe.clone().into_os_string()));
     env.extend(stand_in.pin().into_iter().map(|(name, value)| (OsString::from(name), OsString::from(value))));
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-    pty::Pty::spawn(&OsString::from(mixdog_testkit::bin_exe!("mixdog")), &args, &sandbox.work(), &env)
+    pty::Pty::spawn(&OsString::from(mixdog_testkit::bin_exe!("coy")), &args, &sandbox.work(), &env)
 }
 
 #[test]
@@ -252,9 +252,9 @@ fn the_search_path_of_these_runs_names_neither_node_nor_electron() {
 fn help_succeeds_without_node() {
     let sandbox = Sandbox::new();
     let stand_in = StandIn::start(sandbox.root(), &[ANSWER]);
-    let (code, out, err, started) = run(std::path::Path::new(&mixdog_testkit::bin_exe!("mixdog")), &sandbox, &stand_in, &["--help"]);
+    let (code, out, err, started) = run(std::path::Path::new(&mixdog_testkit::bin_exe!("coy")), &sandbox, &stand_in, &["--help"]);
     assert_eq!((code, err.as_str()), (Some(0), ""), "{out}");
-    assert!(out.starts_with("mixdog"), "{out}");
+    assert!(out.starts_with("coy"), "{out}");
     assert!(started.is_empty(), "started {started:?}");
 }
 #[test]
@@ -306,7 +306,7 @@ fn exec_ends_with_the_providers_refusal_on_stderr_and_exit_code_1() {
         run(&DaemonInstall::new().terminal(), &sandbox, &stand_in, &["exec", "--provider", "anthropic", "--model", "claude-sonnet-4-6", "go"]);
     assert_eq!(code, Some(1), "stdout: {out}\nstderr: {err}");
     assert_eq!(out, "", "an answer that never came prints nothing on stdout");
-    assert!(err.lines().any(|line| line == format!("mixdog: 400 {body}")), "stderr: {err}");
+    assert!(err.lines().any(|line| line == format!("coy: 400 {body}")), "stderr: {err}");
 }
 
 #[test]
@@ -317,5 +317,5 @@ fn exec_ends_with_the_streams_error_on_stderr_and_exit_code_1_when_the_turn_brea
     let (code, out, err, _) =
         run(&DaemonInstall::new().terminal(), &sandbox, &stand_in, &["exec", "--provider", "anthropic", "--model", "claude-sonnet-4-6", "go"]);
     assert_eq!(code, Some(1), "stdout: {out}\nstderr: {err}");
-    assert!(err.lines().any(|line| line == "mixdog: Anthropic SSE error invalid_request_error: the turn broke"), "stderr: {err}");
+    assert!(err.lines().any(|line| line == "coy: Anthropic SSE error invalid_request_error: the turn broke"), "stderr: {err}");
 }

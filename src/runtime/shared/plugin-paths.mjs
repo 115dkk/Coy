@@ -1,3 +1,4 @@
+import { DATA_FOLDER } from '../../lib/brand.mjs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +26,7 @@ export function mixdogHome() {
   const home = homedir();
   if (home !== homeBase) {
     homeBase = home;
-    homePath = join(home, '.coy');
+    homePath = join(home, DATA_FOLDER);
   }
   return homePath;
 }

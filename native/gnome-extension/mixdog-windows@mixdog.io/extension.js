@@ -1,5 +1,5 @@
 // Mixdog Windows: window list and window control for Mixdog Computer Use.
-// Exports io.mixdog.Windows at /io/mixdog/Windows on the shell's own session
+// Exports io.coy.Windows at /io/coy/Windows on the shell's own session
 // bus connection (so it is reachable as org.gnome.Shell). Original work.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -11,7 +11,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Indicator} from './indicator.js';
 import {writeScreenshot} from './screenshot.js';
 
-const OBJECT_PATH = '/io/mixdog/Windows';
+const OBJECT_PATH = '/io/coy/Windows';
 const VERSION = 3;
 // The emergency stop chord: Electron cannot register global shortcuts on Wayland.
 const STOP_ACCELERATOR = '<Control><Alt>Escape';
@@ -19,7 +19,7 @@ const CYCLE_PANELS = 'cycle-panels';
 
 const INTERFACE_XML = `
 <node>
-  <interface name="io.mixdog.Windows">
+  <interface name="io.coy.Windows">
     <property name="Version" type="u" access="read"/>
     <method name="List"><arg type="s" direction="out" name="windows"/></method>
     <method name="Activate"><arg type="t" direction="in" name="id"/></method>
@@ -156,7 +156,7 @@ class Windows {
             await writeScreenshot({kind, x, y, width, height, window}, path);
             invocation.return_value(new GLib.Variant('(s)', [path]));
         } catch (error) {
-            invocation.return_dbus_error('io.mixdog.Windows.Error', String(error?.message ?? error));
+            invocation.return_dbus_error('io.coy.Windows.Error', String(error?.message ?? error));
         }
     }
 }

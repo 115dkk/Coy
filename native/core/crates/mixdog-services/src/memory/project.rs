@@ -66,7 +66,7 @@ pub fn resolve_project_id_with(cwd: &Path, read: impl Fn(&Path) -> MarkerRead) -
     let absolute = if cwd.is_absolute() { cwd.to_path_buf() } else { std::env::current_dir().ok()?.join(cwd) };
     let mut dir = lexically_normalized(&absolute);
     loop {
-        match read(&dir.join(".coy").join("project.id")) {
+        match read(&mixdog_rt::brand::project::entry_to_read(&dir, "project.id")) {
             MarkerRead::Present(bytes) => return std::str::from_utf8(&bytes).ok().and_then(parse_project_id),
             MarkerRead::Unreadable => return None,
             MarkerRead::Missing => {}

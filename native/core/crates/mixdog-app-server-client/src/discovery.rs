@@ -46,15 +46,15 @@ fn root_from(var: Var) -> PathBuf {
         }
     }
     #[cfg(windows)]
-    let name = String::from("mixdog");
+    let name = String::from(mixdog_rt::brand::RUNTIME_FOLDER);
     #[cfg(unix)]
     // SAFETY: `getuid` has no preconditions and cannot fail.
-    let name = format!("mixdog-{}", unsafe { libc::getuid() });
+    let name = mixdog_rt::brand::discovery_folder_name(unsafe { libc::getuid() });
     node_tmpdir(var).join(name)
 }
 
 /// The runtime root 1.4.5 clients resolve (`runtime-root.mjs`): `COY_RUNTIME_ROOT` (trimmed, made absolute), else
-/// `tmpdir()/mixdog` on Windows and `tmpdir()/mixdog-<uid>` elsewhere. The core and every launcher share this one definition.
+/// `tmpdir()/coy` on Windows and `tmpdir()/coy-<uid>` elsewhere. The core and every launcher share this one definition.
 pub fn runtime_root() -> PathBuf {
     root_from(&|name| std::env::var_os(name))
 }
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn windows_roots_in_temp_before_tmp_as_node_does() {
         let root = root_from(&env(&[("TEMP", "C:\\a"), ("TMP", "C:\\b")]));
-        assert_eq!(root, PathBuf::from("C:\\a\\mixdog"));
+        assert_eq!(root, PathBuf::from("C:\\a\\coy"));
     }
 
     #[cfg(unix)]

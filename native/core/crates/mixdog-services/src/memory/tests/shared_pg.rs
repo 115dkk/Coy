@@ -339,7 +339,7 @@ fn spawn_supervisor(runtime: &Path, base: &Path) -> std::process::Child {
     command
         .args(["--exact", "memory::tests::shared_pg::supervisor_entry", "--include-ignored", "--nocapture", "--test-threads=1"])
         .env(SUPERVISE_ENV, base)
-        .env("COY_PG_RUNTIME", runtime)
+        .env("MIXDOG_PG_RUNTIME", runtime)
         .stdin(Stdio::null())
         .stdout(log.try_clone().expect("the log"))
         .stderr(log);
@@ -417,7 +417,7 @@ fn supervisor_entry() {
     let Some(base) = std::env::var_os(SUPERVISE_ENV).map(PathBuf::from) else {
         return;
     };
-    let runtime = PathBuf::from(std::env::var_os("COY_PG_RUNTIME").expect("COY_PG_RUNTIME"));
+    let runtime = PathBuf::from(std::env::var_os("MIXDOG_PG_RUNTIME").expect("MIXDOG_PG_RUNTIME"));
     let tokio = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a runtime");
     tokio.block_on(supervise(&base, &runtime));
 }

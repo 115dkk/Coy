@@ -838,9 +838,9 @@ async fn started_postmaster_waited_for_past_the_deadline(write: fn(&Path, u32, u
     assert_eq!(cluster.port(), chosen.load(Ordering::SeqCst));
     assert_eq!(read_postmaster_pid(lane, &data).await, Some(pid), "the postmaster it waited for is the one it got");
 }
-/// The bundled runtime a test of a real cluster runs (`COY_PG_RUNTIME`).
+/// The bundled runtime a test of a real cluster runs (`MIXDOG_PG_RUNTIME`).
 fn pg_runtime() -> PgRuntime {
-    PgRuntime::new(std::env::var_os("COY_PG_RUNTIME").expect("COY_PG_RUNTIME names a bundled postgres runtime dir"))
+    PgRuntime::new(std::env::var_os("MIXDOG_PG_RUNTIME").expect("MIXDOG_PG_RUNTIME names a bundled postgres runtime dir"))
 }
 
 /// A real cluster of `profile`, started or attached to as the memory stack does it.
@@ -858,7 +858,7 @@ async fn marked(db: &db::Db, owner: &str) {
 /// Two profiles' real clusters, one after the other on one port: once the first's postmaster has stopped and the second's holds its port, with the
 /// same database and the same table, a use of the first's pool opens a new connection there and is refused before it reads the second's rows.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_pool_reconnect_after_another_profile_takes_the_port_never_reaches_its_database() {
     let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let first = real_cluster(a.path(), 56_100).await.expect("the first profile's cluster");
@@ -883,7 +883,7 @@ async fn a_pool_reconnect_after_another_profile_takes_the_port_never_reaches_its
 /// 949), with the real bundled server: the cluster is made and started there, answers a query, is attached to while it runs, stops, and is
 /// started again over the same data. A system whose code page lacks those letters refuses that folder once, with what to do.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn the_reporters_korean_profile_starts_answers_stops_and_starts_again_with_the_bundled_server() {
     let dir = tempfile::tempdir().unwrap();
     let profile = dir.path().join("김현철").join(".coy");

@@ -484,7 +484,7 @@ jobs:
           MIXDOG_RECEIPT: ${{ runner.temp }}/receipts/runtime-slow.json
           MIXDOG_TEST_NATIVE_DIR: ${{ github.workspace }}/native-dev
         run: |
-          chmod +x native-dev/mixdog native-dev/coyd native-dev/mixdog-askpass
+          chmod +x native-dev/coy native-dev/coyd native-dev/coy-askpass
           npm run test:slow
       # A skipped or todo test outside scripts/ci/coverage/exceptions.json fails the job (check-skips.mjs): on a clean checkout a test that
       # skips because its material is absent would otherwise be green and test nothing.
@@ -1195,9 +1195,9 @@ jobs:
       - name: Build the dev coyd, and the programs the npm package check starts
         if: steps.store.outputs.cache-hit != 'true'
         run: |
-          cd native/core && cargo build --locked --manifest-path Cargo.toml -p mixdog-cli --bin coyd -p mixdog-entry --bin mixdog -p mixdog-askpass --bin mixdog-askpass --features dev-controls
+          cd native/core && cargo build --locked --manifest-path Cargo.toml -p mixdog-cli --bin coyd -p mixdog-entry --bin coy -p mixdog-askpass --bin coy-askpass --features dev-controls
           rm -rf ../../mixdogd-store && mkdir -p ../../mixdogd-store
-          cp target/debug/coyd${{ matrix.exe }} target/debug/mixdog${{ matrix.exe }} target/debug/mixdog-askpass${{ matrix.exe }} ../../mixdogd-store/
+          cp target/debug/coyd${{ matrix.exe }} target/debug/coy${{ matrix.exe }} target/debug/coy-askpass${{ matrix.exe }} ../../mixdogd-store/
       - name: Check the dev programs against the store key
         id: dev-inputs
         if: steps.store.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
@@ -1216,8 +1216,8 @@ jobs:
           # One folder of the three programs: runtime-slow points MIXDOG_TEST_NATIVE_DIR at it.
           path: |
             mixdogd-store/coyd${{ matrix.exe }}
-            mixdogd-store/mixdog${{ matrix.exe }}
-            mixdogd-store/mixdog-askpass${{ matrix.exe }}
+            mixdogd-store/coy${{ matrix.exe }}
+            mixdogd-store/coy-askpass${{ matrix.exe }}
           retention-days: 1
           if-no-files-found: error
       # Saving the pruned third-party dependencies here under its own `mixdogd-deps-linux-*` key keeps a usable Linux cache
@@ -1671,7 +1671,7 @@ jobs:
   #   pg           the daemon's composed-core tests (compose::tests, session_project_flow_tests, server::tests, ...)
   #                and the runner's own cluster proof, ssh_origin_tests among those the profile's filter selects
   # (the filters and their time budgets are in native/core/.config/nextest.toml). The runtime is the one the shipped manifest
-  # names for the runner, hash-checked (scripts/ci/provision-pg-runtime.mjs), and the tests read it through COY_PG_RUNTIME.
+  # names for the runner, hash-checked (scripts/ci/provision-pg-runtime.mjs), and the tests read it through MIXDOG_PG_RUNTIME.
   # Each profile's tests share the `pg-cluster` group (one cluster of their own at a time), so a leg is serial by design: the
   # Linux legs are per profile instead. A profile runs only when its crate is in the archive (core-select.mjs); the daemon's
   # composed tests take up to 690 s each. Windows has no leg: the postmaster refuses to start under an elevated user, and a

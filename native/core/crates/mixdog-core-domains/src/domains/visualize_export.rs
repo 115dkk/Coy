@@ -4,7 +4,7 @@
 //! Node: `visualizeExport` (`main/remote-visualize.ts:315-338`) validates the
 //! tab command (`requiredVisualizeTabCommand`, format `png`/`pdf` only), asks the host to render
 //! it (`hostRequest('visualizeExport')`, main's `exportForDevice`), then `registerExport`
-//! (`file-downloads.ts:913-931`) accepts only a file inside a `mixdog-visualize-export-*` folder,
+//! (`file-downloads.ts:913-931`) accepts only a file inside a `coy-visualize-export-*` folder,
 //! names it `sanitizedFileName(basename)` and types it by the format. The download grant owns
 //! the rendered file until redemption, then the device's scoped transfer owns it.
 
@@ -38,7 +38,7 @@ pub struct RenderedExport {
 }
 
 /// The desktop host's render of a validated export command (main's `exportForDevice`): drawn
-/// into a fresh `mixdog-visualize-export-*` temp folder without the save dialog.
+/// into a fresh `coy-visualize-export-*` temp folder without the save dialog.
 #[async_trait]
 pub trait ExportRenderer: Send + Sync {
     async fn render(&self, command: &Map<String, Value>, cancel: &CancellationToken) -> WsResult<RenderedExport>;
@@ -55,9 +55,9 @@ impl ExportSource {
     }
 }
 
-/// `EXPORT_FOLDER`: `/^mixdog-visualize-export-[A-Za-z0-9]+$/`.
+/// `EXPORT_FOLDER`: `/^coy-visualize-export-[A-Za-z0-9]+$/`.
 fn export_folder(name: &str) -> bool {
-    name.strip_prefix("mixdog-visualize-export-").is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric()))
+    name.strip_prefix("coy-visualize-export-").is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
 /// `missing`: an absent file reads as gone; anything else stays the I/O error it was.
@@ -146,13 +146,13 @@ mod tests {
     #[tokio::test]
     async fn a_rendered_export_is_offered_named_and_typed_by_its_format() {
         let tmp = tempfile::tempdir().unwrap();
-        let renderer = Arc::new(Renderer { folder: tmp.path().join("mixdog-visualize-export-a1B2"), name: "-.chart v2.png", seen: Mutex::default() });
+        let renderer = Arc::new(Renderer { folder: tmp.path().join("coy-visualize-export-a1B2"), name: "-.chart v2.png", seen: Mutex::default() });
         let export = ExportSource::new(renderer.clone(), &mixdog_rt::testing::tokens());
         let cancel = CancellationToken::new();
         let opened = export.open(&source(json!({ "sessionId": "sess_1", "tabId": "t1", "format": "png", "pane": 1, "extra": true })), &cancel).await.unwrap();
         assert_eq!((opened.name.as_str(), opened.mime_type.as_str()), ("chart v2.png", "image/png"));
         let staged = opened.cleanup.clone().expect("the export folder is removed when the transfer ends");
-        assert_eq!(staged, std::fs::canonicalize(tmp.path().join("mixdog-visualize-export-a1B2")).unwrap());
+        assert_eq!(staged, std::fs::canonicalize(tmp.path().join("coy-visualize-export-a1B2")).unwrap());
         let mut bytes = Vec::new();
         let mut file = opened.file;
         file.read_to_end(&mut bytes).unwrap();

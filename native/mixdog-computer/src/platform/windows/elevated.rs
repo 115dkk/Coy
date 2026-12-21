@@ -354,7 +354,7 @@ fn missing_response(exit_code: u32) -> String {
 fn launch(scope: &crate::port::Scope, req: &Req) -> Result<Obj, String> {
     let id = req.int("id").unwrap_or(0);
     let token = new_token()?;
-    let dir = std::env::temp_dir().join(format!("mixdog-elevated-{token}"));
+    let dir = std::env::temp_dir().join(format!("coy-elevated-{token}"));
     let fence = Arc::new(WorkerFence::new(dir.clone(), token.clone())?);
     // Fenced before anything is staged: a closed scope starts no worker. The fence stays registered for good, so a later
     // revocation reads the worker again.
@@ -514,7 +514,7 @@ pub fn launch_pipe(message: Value, cancelled: Arc<Cancellation>) -> i32 {
     let outcome = (|| -> Result<Value, String> {
         let (request, id, marker, ledger) = pipe_message(&message)?;
         let token = new_token()?;
-        let dir = std::env::temp_dir().join(format!("mixdog-elevated-{token}"));
+        let dir = std::env::temp_dir().join(format!("coy-elevated-{token}"));
         let bytes = format!("{request}\n").into_bytes();
         let launch = Launch {
             dir: dir.clone(),
@@ -1022,7 +1022,7 @@ mod tests {
 
     fn sample_launch() -> Launch {
         Launch {
-            dir: PathBuf::from(r"C:\Temp\mixdog-elevated-x"),
+            dir: PathBuf::from(r"C:\Temp\coy-elevated-x"),
             token: TOKEN.into(),
             request_sha256: "00ff".repeat(16),
             marker: Some(77),

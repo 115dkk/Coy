@@ -89,12 +89,10 @@ fn a_permission_error_is_never_a_navigation_miss() {
 fn the_trace_and_failure_files_never_hold_a_credential() {
     let dir = tempfile::tempdir().unwrap();
     let (trace_path, failures_path) = (dir.path().join("trace.jsonl"), dir.path().join("failures.jsonl"));
-    let env: BTreeMap<&str, String> = [
-        ("COY_AGENT_TRACE_PATH", trace_path.to_string_lossy().into_owned()),
-        ("COY_TOOL_FAILURE_LOG_PATH", failures_path.to_string_lossy().into_owned()),
-    ]
-    .into_iter()
-    .collect();
+    let env: BTreeMap<&str, String> =
+        [("COY_AGENT_TRACE_PATH", trace_path.to_string_lossy().into_owned()), ("COY_TOOL_FAILURE_LOG_PATH", failures_path.to_string_lossy().into_owned())]
+            .into_iter()
+            .collect();
     let trace = AgentTrace::new(&TraceConfig::from_env(dir.path(), &|name| env.get(name).cloned(), false));
     let command = "curl -H 'Authorization: Bearer tok-abc' --password hunter2 -p sekret https://user:pw-xyz@host/x?token=qq9";
     let failing = object(json!({

@@ -111,7 +111,7 @@ impl Scm {
         &self.scratch_dir
     }
 
-    /// The folder the per-commit scratch directories (`mixdog-commit-<pid>-<random>`) live in:
+    /// The folder the per-commit scratch directories (`coy-commit-<pid>-<random>`) live in:
     /// the OS temp folder, shared with other processes (and other Mixdog cores), so only
     /// [`Self::sweep_commit_scratch`] may remove anything in it.
     pub fn commit_scratch_root(&self) -> &Path {
@@ -174,7 +174,7 @@ impl Scm {
 
 /// `SCRATCH_PREFIX` (`git-commit-transaction.ts`): a commit scratch directory is named for the
 /// process that owns it from the moment it exists.
-pub(crate) const COMMIT_SCRATCH_PREFIX: &str = "mixdog-commit-";
+pub(crate) const COMMIT_SCRATCH_PREFIX: &str = "coy-commit-";
 /// `SCRATCH_GRACE_MS`: how old an entry with no owner in its name must be to be removed.
 const COMMIT_SCRATCH_GRACE: Duration = Duration::from_secs(60 * 60);
 
@@ -198,7 +198,7 @@ fn scratch_owner_alive(owner: u64) -> bool {
     u32::try_from(owner).is_ok_and(|pid| crate::worktree::ownership::pid_alive_or_unknown(Some(pid)))
 }
 
-/// Removes, among `root`'s entries, the `mixdog-commit-*` ones whose owner is gone. A name with
+/// Removes, among `root`'s entries, the `coy-commit-*` ones whose owner is gone. A name with
 /// a pid decides by liveness alone (no age override: a commit parked in a slow hook for a day
 /// still owns its index); a name without one (an older build, a foreign copy) only ages out
 /// after an hour. Every other entry is left alone.

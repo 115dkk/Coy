@@ -22,7 +22,6 @@ mod memory_cycle_rules;
 mod memory_cycles;
 mod memory_ingest_shape;
 mod memory_session_search;
-mod native_asset;
 mod scheduler;
 mod tidy;
 mod voice;

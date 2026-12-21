@@ -420,7 +420,7 @@ pub fn classify_platform(uname: &str, libc: &str) -> Result<ServerPlatform, Remo
 
 /// `fail <code> <message> <notice-code>`: the notice line names the sentence the interface words in its own language; the message
 /// is its English fallback.
-const FAIL_SHELL: &str = r#"fail() { printf 'COY_NOTICE {"code":"%s"}\nMIXDOG_ERROR %s %s\n' "$3" "$1" "$2"; exit 3; }"#;
+const FAIL_SHELL: &str = r#"fail() { printf 'COY_NOTICE {"code":"%s"}\nCOY_ERROR %s %s\n' "$3" "$1" "$2"; exit 3; }"#;
 
 /// Not installed: the probe still reports where the server's home is.
 const PROBE_NOT_INSTALLED_SHELL: &str = r##"
@@ -448,9 +448,9 @@ ACTUAL=$($SHA_TOOL "$BUNDLE" | cut -d' ' -f1)
 [ "$ACTUAL" = @BUNDLE_SHA256@ ] || fail install-failed "The uploaded files do not match their checksum." upload-checksum-mismatch
 mkdir -m 700 "$WORK" || fail install-failed "The upload folder could not be created on the server." upload-folder-failed
 gzip -dc < "$BUNDLE" | tar -xf - -C "$WORK" || fail install-failed "The uploaded files could not be unpacked on the server." upload-not-unpacked
-chmod 700 "$WORK/coyd" || fail install-failed "The uploaded files do not contain the server program." upload-no-program
+chmod 700 "$WORK/@DAEMON@" || fail install-failed "The uploaded files do not contain the server program." upload-no-program
 chmod 755 "$WORK/payload/js/node" 2>/dev/null
-"$WORK/coyd" server-ensure "$ARGS"
+"$WORK/@DAEMON@" server-ensure "$ARGS"
 exit $?
 "##;
 
@@ -478,12 +478,12 @@ pub fn remote_program_script(args: &ProgramArgs) -> Result<String, RemoteBootstr
         FAIL_SHELL.to_owned(),
         REMOTE_PLATFORM_PROBE_SHELL.to_owned(),
         format!(r#"ROOT="$HOME/{REMOTE_STATE_DIRECTORY}""#),
-        format!(r#"INSTALLED="$ROOT/versions/{}/coyd""#, args.install_id),
+        format!(r#"INSTALLED="$ROOT/versions/{}/{}""#, args.install_id, mixdog_brand::DAEMON_BINARY),
         format!("ARGS={}", sh_quote(&encode_program_args(args))),
     ];
     if args.upload {
         let digest = sh_quote(args.bundle_sha256.as_deref().unwrap_or_default());
-        let upload = REMOTE_PROGRAM.replace("@BUNDLE_SHA256@", &digest);
+        let upload = REMOTE_PROGRAM.replace("@BUNDLE_SHA256@", &digest).replace("@DAEMON@", mixdog_brand::DAEMON_BINARY);
         return Ok([head.join("\n"), upload].join("\n"));
     }
     let installed = r#"exec "$INSTALLED" server-ensure "$ARGS""#;

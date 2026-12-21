@@ -242,7 +242,7 @@ pub(crate) fn well_known_sid(kind: WELL_KNOWN_SID_TYPE) -> Result<[u8; SECURITY_
 }
 
 /// The install lock's name (boundary and namespace alias).
-const INSTALL_LOCK_NAME: &str = "MixdogSecureDesktopInstall";
+const INSTALL_LOCK_NAME: &str = "CoySecureDesktopInstall";
 /// Only SYSTEM and Administrators may open the namespace.
 const INSTALL_LOCK_SDDL: &str = "D:P(A;;GA;;;SY)(A;;GA;;;BA)";
 
@@ -1067,7 +1067,7 @@ fn set_failure_actions(service: &ScHandle) -> Result<(), String> {
         .map_err(|error| format!("set the service failure-actions flag: {error}"))
 }
 
-const APPS_ENTRY_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MixdogSecureDesktop";
+const APPS_ENTRY_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\CoySecureDesktop";
 const APPS_ENTRY_DISPLAY_NAME: &str = "Mixdog 원격 접근";
 const FROM_APPS_ARG: &str = "--from-apps";
 
@@ -2013,14 +2013,14 @@ mod tests {
     #[test]
     fn dir_chain_walks_every_missing_level_below_the_base() {
         let base = Path::new(r"C:\ProgramData");
-        let leaf = Path::new(r"C:\ProgramData\Mixdog\SecureDesktop\bin");
+        let leaf = Path::new(r"C:\ProgramData\Coy\SecureDesktop\bin");
         let chain = protected_dir_chain(base, leaf).unwrap();
         assert_eq!(
             chain,
             vec![
-                PathBuf::from(r"C:\ProgramData\Mixdog"),
-                PathBuf::from(r"C:\ProgramData\Mixdog\SecureDesktop"),
-                PathBuf::from(r"C:\ProgramData\Mixdog\SecureDesktop\bin"),
+                PathBuf::from(r"C:\ProgramData\Coy"),
+                PathBuf::from(r"C:\ProgramData\Coy\SecureDesktop"),
+                PathBuf::from(r"C:\ProgramData\Coy\SecureDesktop\bin"),
             ]
         );
     }
@@ -2032,8 +2032,8 @@ mod tests {
         // (re-)permissioning.
         assert!(protected_dir_chain(base, base).unwrap().is_empty());
         // The real install target's first created level is %ProgramData%\Mixdog.
-        let chain = protected_dir_chain(base, Path::new(r"C:\ProgramData\Mixdog")).unwrap();
-        assert_eq!(chain, vec![PathBuf::from(r"C:\ProgramData\Mixdog")]);
+        let chain = protected_dir_chain(base, Path::new(r"C:\ProgramData\Coy")).unwrap();
+        assert_eq!(chain, vec![PathBuf::from(r"C:\ProgramData\Coy")]);
     }
 
     #[test]
@@ -2391,7 +2391,7 @@ mod tests {
 
     #[test]
     fn the_apps_entry_uninstalls_through_the_protected_copy() {
-        let exe = r"C:\ProgramData\Mixdog\SecureDesktop\bin\mixdog-secure-desktop.exe";
+        let exe = r"C:\ProgramData\Coy\SecureDesktop\bin\mixdog-secure-desktop.exe";
         let values = apps_entry_values(exe, "1.2.3");
         let value = |name: &str| values.iter().find(|(key, _)| *key == name).map(|(_, value)| value.clone());
         // Quoted, so a space in the path cannot split it; the only verb that
@@ -2403,7 +2403,7 @@ mod tests {
         assert_eq!(value("DisplayName"), Some(EntryValue::Text("Mixdog 원격 접근".into())));
         // The key an earlier install wrote (under the old display name) is the
         // same key, so an update rewrites it and uninstall still finds it.
-        assert_eq!(APPS_ENTRY_KEY, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MixdogSecureDesktop");
+        assert_eq!(APPS_ENTRY_KEY, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\CoySecureDesktop");
     }
 
     /// A fake filesystem: a set of existing paths on volumes named by their
@@ -2483,9 +2483,9 @@ mod tests {
 
     #[test]
     fn the_parking_directory_is_a_unique_sibling_of_the_state_directory() {
-        let state = Path::new(r"C:\ProgramData\Mixdog\SecureDesktop");
+        let state = Path::new(r"C:\ProgramData\Coy\SecureDesktop");
         let parking = parking_dir_for(state, "42-7").unwrap();
-        assert_eq!(parking, Path::new(r"C:\ProgramData\Mixdog\SecureDesktop.uninstalled-42-7"));
+        assert_eq!(parking, Path::new(r"C:\ProgramData\Coy\SecureDesktop.uninstalled-42-7"));
         // Same parent directory as the image's tree, so the same volume, and
         // not inside the tree that is about to be removed.
         assert_eq!(parking.parent(), state.parent());
@@ -2599,7 +2599,7 @@ mod tests {
 
     #[test]
     fn containment_is_case_insensitive_on_component_boundaries_only() {
-        assert!(is_within(Path::new(r"C:\ProgramData\Mixdog\SecureDesktop"), Path::new(r"c:\PROGRAMDATA\mixdog\securedesktop\bin\x.exe")));
+        assert!(is_within(Path::new(r"C:\ProgramData\Coy\SecureDesktop"), Path::new(r"c:\PROGRAMDATA\coy\securedesktop\bin\x.exe")));
         assert!(is_within(Path::new(r"C:\State"), Path::new(r"c:\state")));
         // A sibling sharing a name prefix is not inside.
         assert!(!is_within(Path::new(r"C:\state"), Path::new(r"C:\state.uninstalled-1\x.exe")));

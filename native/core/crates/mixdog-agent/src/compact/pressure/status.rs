@@ -75,7 +75,7 @@ pub struct StatusInput<'a> {
     pub agent_mode: bool,
     pub meter: &'a MessageMeter<'a>,
     pub signer: &'a TranscriptSigner<'a>,
-    /// The environment the compaction policy reads its `MIXDOG_*` tuning variables from (the header is read first).
+    /// The environment the compaction policy reads its `COY_*` tuning variables from (the header is read first).
     pub env: &'a dyn Vars,
 }
 

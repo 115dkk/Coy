@@ -17,16 +17,8 @@ const INSTALL_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// What `scrubRuntimeRootVars` removes from a child's environment.
-const SCRUBBED_VARS: [&str; 8] = [
-    "COY_ROOT",
-    "NODE_ENV",
-    "COY_DAEMON_HOST",
-    "COY_WORKER_MODE",
-    "COY_DAEMON_SPAWNED_FOR",
-    "COY_SUPERVISOR_PID",
-    "COY_SERVER_PID",
-    "ELECTRON_RUN_AS_NODE",
-];
+const SCRUBBED_VARS: [&str; 8] =
+    ["COY_ROOT", "NODE_ENV", "COY_DAEMON_HOST", "COY_WORKER_MODE", "COY_DAEMON_SPAWNED_FOR", "COY_SUPERVISOR_PID", "COY_SERVER_PID", "ELECTRON_RUN_AS_NODE"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Platform {

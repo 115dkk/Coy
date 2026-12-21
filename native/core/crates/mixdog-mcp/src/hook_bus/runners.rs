@@ -45,16 +45,8 @@ use crate::hooks::HookHandler;
 
 /// Variables a user command must not inherit from the host (runtime root, daemon identity,
 /// Electron node mode).
-const SCRUBBED_ENV: [&str; 8] = [
-    "COY_ROOT",
-    "NODE_ENV",
-    "COY_DAEMON_HOST",
-    "COY_WORKER_MODE",
-    "COY_DAEMON_SPAWNED_FOR",
-    "COY_SUPERVISOR_PID",
-    "COY_SERVER_PID",
-    "ELECTRON_RUN_AS_NODE",
-];
+const SCRUBBED_ENV: [&str; 8] =
+    ["COY_ROOT", "NODE_ENV", "COY_DAEMON_HOST", "COY_WORKER_MODE", "COY_DAEMON_SPAWNED_FOR", "COY_SUPERVISOR_PID", "COY_SERVER_PID", "ELECTRON_RUN_AS_NODE"];
 
 fn resolve_placeholders(text: &str, project: &str, plugin_data: &str, plugin_root: &str) -> String {
     let mut out = text.to_owned();

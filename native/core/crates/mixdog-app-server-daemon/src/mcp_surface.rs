@@ -53,7 +53,7 @@ pub fn discovery_dir(env: &EnvReader, home: &Path) -> PathBuf {
     if let Some(dir) = set("COY_BRIDGE_DISCOVERY_DIR").or_else(|| set("COY_DATA_DIR")) {
         return PathBuf::from(dir);
     }
-    set("COY_HOME").map_or_else(|| home.join(".coy"), PathBuf::from).join("data")
+    set("COY_HOME").map_or_else(|| home.join(mixdog_brand::DATA_FOLDER), PathBuf::from).join("data")
 }
 
 /// An advertisement as read: the file's mtime (`stat.mtimeMs`) and its JSON.

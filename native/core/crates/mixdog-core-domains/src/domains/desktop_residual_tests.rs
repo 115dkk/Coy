@@ -242,7 +242,7 @@ fn an_attachment_stages_under_the_temp_directory_with_a_previewable_name() {
     assert_eq!(attachment_view_name(&meta("  ..name. ", "image/gif")), "name.gif");
     let temp = tempfile::tempdir().unwrap();
     let path = stage_session_attachment(temp.path(), &meta("spec.pdf", "application/pdf"), b"bytes").unwrap();
-    assert_eq!(path, temp.path().join("mixdog-attachments").join("0123456789abcdef-spec.pdf"));
+    assert_eq!(path, temp.path().join("coy-attachments").join("0123456789abcdef-spec.pdf"));
     assert_eq!(std::fs::read(&path).unwrap(), b"bytes");
     // Staged twice, the file is replaced.
     stage_session_attachment(temp.path(), &meta("spec.pdf", "application/pdf"), b"again").unwrap();

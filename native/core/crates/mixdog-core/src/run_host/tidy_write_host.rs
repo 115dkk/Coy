@@ -118,7 +118,7 @@ impl WriteHost for ReviewedWriteHost {
 pub struct ProcessTidyHost {
     pub plugin_data: PathBuf,
     /// The one resolver of the process (`graphBinaryPath()` is asked at each tidy call, so a
-    /// binary the code-graph tool downloaded later is found without a restart).
+    /// binary installed later is found without a restart).
     pub native: Arc<NativeToolPaths>,
     pub write_host: Arc<dyn WriteHost>,
     pub outline_source: Arc<dyn OutlineSource>,
@@ -191,7 +191,7 @@ mod tests {
         let present = Arc::new(AtomicBool::new(false));
         let host = ProcessTidyHost {
             plugin_data: PathBuf::new(),
-            native: Arc::new(NativeToolPaths::new(Arc::new(|_| None), PathBuf::from("/pkg"), Arc::new(Appears(present.clone())), None)),
+            native: Arc::new(NativeToolPaths::new(Arc::new(|_| None), PathBuf::from("/pkg"), Arc::new(Appears(present.clone())))),
             write_host: Arc::new(NoWrite),
             outline_source: Arc::new(GraphOutlineSource::new(mixdog_rt::testing::tokens().cpu_bulk)),
             fetcher: Arc::new(ReqwestFetcher::default()),

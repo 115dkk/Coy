@@ -361,41 +361,15 @@ fn runtime_root(env: &Env) -> std::path::PathBuf {
 
 #[cfg(windows)]
 fn default_runtime_root(tmp: &std::path::Path) -> std::path::PathBuf {
-    tmp.join("mixdog")
+    tmp.join(mixdog_rt::brand::RUNTIME_FOLDER)
 }
 
-/// The per-user `mixdog-<uid>`, unless the legacy shared `mixdog` is this user's private root with a live daemon in it.
+/// Always use the per-user discovery root.
 #[cfg(unix)]
 fn default_runtime_root(tmp: &std::path::Path) -> std::path::PathBuf {
     // SAFETY: `getuid` has no preconditions and cannot fail.
     let uid = unsafe { libc::getuid() };
-    let legacy = tmp.join("mixdog");
-    if live_legacy_root(&legacy, uid) { legacy } else { tmp.join(format!("mixdog-{uid}")) }
-}
-
-/// `lstatSync(path)`: the entry itself, a link not followed.
-#[cfg(unix)]
-fn lstat(path: &std::path::Path) -> Option<libc::stat> {
-    use std::os::unix::ffi::OsStrExt;
-    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-    // SAFETY: an all-zero `stat` is a valid value of the plain C struct.
-    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
-    // SAFETY: `stat` is a valid out-parameter and `path` a NUL-terminated string that outlives the call.
-    (unsafe { libc::lstat(path.as_ptr(), &mut stat) } == 0).then_some(stat)
-}
-
-/// `safeLiveLegacyRoot`: a real directory owned by `uid` and writable by no one else, whose `daemon.json` is a real file
-/// owned by `uid`, private to it, naming a live pid.
-#[cfg(unix)]
-fn live_legacy_root(root: &std::path::Path, uid: u32) -> bool {
-    let owned =
-        |stat: &libc::stat, kind: libc::mode_t, open: libc::mode_t| (stat.st_mode & libc::S_IFMT) == kind && stat.st_uid == uid && (stat.st_mode & open) == 0;
-    let discovery = root.join("daemon.json");
-    if !lstat(root).is_some_and(|dir| owned(&dir, libc::S_IFDIR, 0o022)) || !lstat(&discovery).is_some_and(|file| owned(&file, libc::S_IFREG, 0o077)) {
-        return false;
-    }
-    let Some(bytes) = mixdog_statefile::read_content(&discovery).ok().flatten() else { return false };
-    serde_json::from_slice::<Value>(&bytes).ok().and_then(|daemon| daemon.get("pid").cloned()).is_some_and(|pid| live_pid(&pid))
+    tmp.join(mixdog_rt::brand::discovery_folder_name(uid))
 }
 
 /// The `autoDetect` target an entry names, as any message or status shows it: credential shapes typed there are scrubbed.
@@ -1229,14 +1203,14 @@ mod tests {
         assert_eq!(target.resolve("memory").unwrap().0.as_str(), "http://127.0.0.1:4322/mcp");
     }
 
-    /// `resolveRuntimeRoot`: the legacy shared root is used only while it is this user's private root with a live daemon.
+    /// `resolveRuntimeRoot`: even a private, live Mixdog root is not ours.
     #[cfg(unix)]
     #[test]
-    fn the_legacy_runtime_root_is_used_while_it_is_private_and_live() {
+    fn the_legacy_runtime_root_is_never_used() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         // SAFETY: `getuid` has no preconditions and cannot fail.
-        let isolated = tmp.path().join(format!("mixdog-{}", unsafe { libc::getuid() }));
+        let isolated = tmp.path().join(format!("coy-{}", unsafe { libc::getuid() }));
         let legacy = tmp.path().join("mixdog");
         assert_eq!(default_runtime_root(tmp.path()), isolated, "no legacy root");
         std::fs::create_dir(&legacy).unwrap();
@@ -1244,7 +1218,7 @@ mod tests {
         let daemon = legacy.join("daemon.json");
         std::fs::write(&daemon, format!(r#"{{"pid": {}}}"#, std::process::id())).unwrap();
         std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o600)).unwrap();
-        assert_eq!(default_runtime_root(tmp.path()), legacy, "a private root with a live daemon");
+        assert_eq!(default_runtime_root(tmp.path()), isolated, "a private root with a live daemon");
         std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o644)).unwrap();
         assert_eq!(default_runtime_root(tmp.path()), isolated, "a discovery file others can read");
         std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o600)).unwrap();

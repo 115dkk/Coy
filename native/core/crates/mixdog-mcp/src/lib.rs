@@ -4,6 +4,7 @@
 //! `unsupported` error and no capability is advertised (D-ELICIT: later). Every server
 //! connection is independent of every other.
 
+pub use mixdog_rt::brand;
 pub mod admission;
 mod ajv_formats;
 mod ajv_stack;

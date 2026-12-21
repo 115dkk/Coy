@@ -207,7 +207,7 @@ fn listed(paths: &[String]) -> String {
 struct Scratch(PathBuf);
 
 impl Scratch {
-    /// `mkdtemp(<root>/mixdog-commit-<pid>-XXXXXX)`: named for its owner from the moment it
+    /// `mkdtemp(<root>/coy-commit-<pid>-XXXXXX)`: named for its owner from the moment it
     /// exists, so a later commit's sweep can tell when the owner is gone.
     fn create(root: &Path) -> Result<Self, ScmFailure> {
         const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -319,7 +319,7 @@ mod tests {
         assert!(assert_commit_path("src/ok.rs").is_ok());
     }
 
-    /// `mkdtemp(<root>/mixdog-commit-<pid>-XXXXXX)`: the owner's pid, then six alphanumerics;
+    /// `mkdtemp(<root>/coy-commit-<pid>-XXXXXX)`: the owner's pid, then six alphanumerics;
     /// two scratch directories never share a name, and one is removed when its transaction ends.
     #[test]
     fn a_scratch_directory_is_named_for_its_owner_and_removed_with_it() {
@@ -327,7 +327,7 @@ mod tests {
         let (first, second) = (Scratch::create(root.path()).unwrap(), Scratch::create(root.path()).unwrap());
         assert_ne!(first.0, second.0);
         let name = first.0.file_name().unwrap().to_str().unwrap().to_owned();
-        let suffix = name.strip_prefix(&format!("mixdog-commit-{}-", std::process::id())).expect("owner pid in the name");
+        let suffix = name.strip_prefix(&format!("coy-commit-{}-", std::process::id())).expect("owner pid in the name");
         assert!(suffix.len() == 6 && suffix.chars().all(|c| c.is_ascii_alphanumeric()), "{name}");
         assert!(first.0.is_dir());
         let path = first.0.clone();

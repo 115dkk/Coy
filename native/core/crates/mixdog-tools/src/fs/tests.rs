@@ -1771,7 +1771,7 @@ async fn an_edit_create_under_a_file_parent_names_the_failed_open() {
     let args = serde_json::json!({ "file_path": "e/child.txt", "old_string": "", "new_string": "x\n" });
     let (is_error, text) = text_of(EditTool::new().call(&ctx, args).await);
     let open = "Error: edit failed (ENOENT: no such file or directory, open '";
-    assert!(is_error && text.starts_with(open) && text.contains("\\e\\child.txt.mixdog-tmp-") && text.ends_with("')"), "{text}");
+    assert!(is_error && text.starts_with(open) && text.contains("\\e\\child.txt.coy-tmp-") && text.ends_with("')"), "{text}");
     assert_eq!(std::fs::read_to_string(root.as_path().join("e")).unwrap(), "a file\n");
 }
 /// An ordered rename whose source cannot be moved leaves both paths as they were and fails as its own
@@ -2715,7 +2715,7 @@ b/zz.rs"
     let (_, best_late) = text_of(FindTool::new().call(&ctx, serde_json::json!({ "query": "needle", "limit": 1 })).await);
     assert_eq!(best_late, "late/needle\n[top 1 of 2 matches; narrow query or raise limit]");
 }
-/// `tool-output-limit.mjs`: each cap is its default unless its `MIXDOG_*_OUTPUT_MAX_BYTES` names a positive integer.
+/// `tool-output-limit.mjs`: each cap is its default unless its `COY_*_OUTPUT_MAX_BYTES` names a positive integer.
 #[test]
 fn the_output_caps_default_to_the_documented_sizes() {
     for (name, got, default) in [

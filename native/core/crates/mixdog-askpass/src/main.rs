@@ -2,7 +2,7 @@
 //! and exits 0, and exits 1 when the user cancelled, the endpoint is gone or the reply is not an accepted one.
 //!
 //! Wire (the one `ssh-auth.ts` serves): `argv[1..]` joined with spaces is the prompt; `COY_ASKPASS_ENDPOINT` is a
-//! named pipe (`\\.\pipe\mixdog-askpass-<24 hex>`) on Windows and a unix socket path elsewhere, `COY_ASKPASS_TOKEN`
+//! named pipe (`\\.\pipe\coy-askpass-<24 hex>`) on Windows and a unix socket path elsewhere, `COY_ASKPASS_TOKEN`
 //! the token. One line `{"token":..,"prompt":..}` goes out, one line `{"ok":bool,"secret":string}` comes back. The
 //! secret is only ever written to stdout; nothing is logged. Exit 2 when either variable is missing. The request is
 //! capped at 64 KiB (the prompt is cut at a character boundary to fit). The console subsystem is kept on purpose: ssh

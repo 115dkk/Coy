@@ -13,7 +13,7 @@ pub fn clean(value: Option<&str>) -> &str {
 /// The refusal text of a route that does not name provider and model, or names an unknown effort.
 pub fn validate_explicit_route(provider: Option<&str>, model: Option<&str>, effort: Option<&str>) -> Result<(), String> {
     if clean(provider).is_empty() || clean(model).is_empty() {
-        return Err("mixdog exec requires both --provider <name> and --model <name>; host route fallback is disabled".into());
+        return Err("coy exec requires both --provider <name> and --model <name>; host route fallback is disabled".into());
     }
     let selected = clean(effort).to_lowercase();
     if !selected.is_empty() && !EFFORTS.contains(&selected.as_str()) {
@@ -29,7 +29,7 @@ mod tests {
 
     #[test]
     fn a_route_names_provider_and_model() {
-        let missing = "mixdog exec requires both --provider <name> and --model <name>; host route fallback is disabled";
+        let missing = "coy exec requires both --provider <name> and --model <name>; host route fallback is disabled";
         assert_eq!(validate_explicit_route(None, Some("m"), None).unwrap_err(), missing);
         assert_eq!(validate_explicit_route(Some("p"), Some("\u{feff} "), None).unwrap_err(), missing);
         assert!(validate_explicit_route(Some("p"), Some("m"), Some(" HIGH ")).is_ok());

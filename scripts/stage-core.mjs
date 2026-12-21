@@ -35,7 +35,7 @@ export const HOST_TARGETS = CORE_PLATFORM_TARGETS;
 
 const exeName = (name, platform) => (platform === 'win32' ? `${name}.exe` : name);
 const binaryName = (platform) => exeName('coyd', platform);
-const askpassName = (platform) => exeName('mixdog-askpass', platform);
+const askpassName = (platform) => exeName('coy-askpass', platform);
 
 /** `js-runtime.json`, read by `coyd` (mixdog-app-server-daemon `js_runtime`) beside the binary. The layout it
  *  names (the app in node mode as interpreter, the real-file package root in `runtime.asar.unpacked`, the ONNX
@@ -65,12 +65,12 @@ async function sha256Of(file) {
 export { workspaceVersion };
 
 /**
- * Stages the core this app starts: `.runtime/core/coyd[.exe]`, the `mixdog-askpass[.exe]` beside it and its
+ * Stages the core this app starts: `.runtime/core/coyd[.exe]`, the `coy-askpass[.exe]` beside it and its
  * `js-runtime.json`. A local deploy
  * stages only this (`--binary`, or `--host-only` over a triple build); the server set needs the other platforms' builds.
  * @param {object} options
  * @param {string} options.binary      the built `coyd` of the host platform
- * @param {string} [options.askpass]   the built `mixdog-askpass` (default: the one beside `binary`, where one cargo build puts both)
+ * @param {string} [options.askpass]   the built `coy-askpass` (default: the one beside `binary`, where one cargo build puts both)
  */
 export async function stageHostCore({
   binary,
@@ -90,7 +90,7 @@ export async function stageHostCore({
   try {
     await access(askpass);
   } catch (error) {
-    throw new Error(`mixdog-askpass is not built: ${askpass} (${error.code ?? error.message})`);
+    throw new Error(`coy-askpass is not built: ${askpass} (${error.code ?? error.message})`);
   }
   const coreDir = join(runtimeDir, 'core');
   await rm(coreDir, { recursive: true, force: true });

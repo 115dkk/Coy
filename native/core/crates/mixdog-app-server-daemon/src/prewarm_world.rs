@@ -92,10 +92,8 @@ impl PrewarmWorld for DaemonPrewarmWorld {
 
     /// `envDelayMs('COY_CODE_GRAPH_PREWARM_DELAY_MS', 250, { min: 0, max: 60_000 })`.
     fn delay(&self) -> Duration {
-        let parsed = (self.env)("COY_CODE_GRAPH_PREWARM_DELAY_MS")
-            .filter(|raw| !raw.is_empty())
-            .map(|raw| mixdog_js::string_to_number(&raw))
-            .filter(|n| n.is_finite());
+        let parsed =
+            (self.env)("COY_CODE_GRAPH_PREWARM_DELAY_MS").filter(|raw| !raw.is_empty()).map(|raw| mixdog_js::string_to_number(&raw)).filter(|n| n.is_finite());
         Duration::from_millis(parsed.map_or(250.0, |n| n.floor().clamp(0.0, 60_000.0)) as u64)
     }
 

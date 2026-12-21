@@ -1,4 +1,4 @@
-//! `mixdog`: the command (`src/cli.mjs`, `src/app.mjs`). It reads the command line as Node's CLI did (`argv`), answers `--help` and
+//! `coy`: the command (`src/cli.mjs`, `src/app.mjs`). It reads the command line as Node's CLI did (`argv`), answers `--help` and
 //! the refusals itself and starts the interactive runs (`dispatch`, `interactive`); `exec` and the helper processes a core starts
 //! as its own program run on the `coyd` beside it (`handoff`), as this program holds no core.
 

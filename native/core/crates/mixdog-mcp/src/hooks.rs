@@ -197,9 +197,10 @@ pub(crate) fn collect_trusted_projects_bytes(bytes: &[u8], out: &mut HashSet<Str
     }
 }
 
-/// The hooks files a plugin root is loaded from (`hook-bus/config.mjs`), relative to the root; the
-/// plugin status row's `hooks` flag asks for the same files.
-pub const PLUGIN_HOOK_FILES: [&str; 2] = ["hooks/hooks.json", ".coy/hooks.json"];
+/// The plugin status row and the bus must agree on the same two files.
+pub(crate) fn plugin_hook_files(root: &Path) -> [PathBuf; 2] {
+    [root.join("hooks/hooks.json"), mixdog_rt::brand::project::entry_to_read(root, "hooks.json")]
+}
 
 pub struct HookSources<'a> {
     /// `COY_HOOKS_FILE`: when set it is the only source.
@@ -218,8 +219,8 @@ pub fn config_entries(sources: &HookSources<'_>) -> Vec<HookConfigEntry> {
     } else {
         let project = std::path::absolute(sources.project_dir).unwrap_or_else(|_| sources.project_dir.to_path_buf());
         let untrusted = !sources.trusted_projects.contains(&path_key(&project));
-        for relative in [".coy/hooks.json", ".coy/hooks/hooks.json"] {
-            let mut e = entry(project.join(relative), SourceType::Project);
+        for relative in ["hooks.json", "hooks/hooks.json"] {
+            let mut e = entry(mixdog_rt::brand::project::entry_to_read(&project, relative), SourceType::Project);
             e.untrusted = untrusted;
             all.push(e);
         }
@@ -228,8 +229,8 @@ pub fn config_entries(sources: &HookSources<'_>) -> Vec<HookConfigEntry> {
         for plugin in sources.plugins.iter().filter(|p| p.enabled) {
             let id = clean_hook_id(&plugin.id);
             let data = sources.data_dir.join("plugins").join("data").join(if id.is_empty() { "plugin" } else { &id });
-            for relative in PLUGIN_HOOK_FILES {
-                let mut e = entry(plugin.root.join(relative), SourceType::Plugin);
+            for path in plugin_hook_files(&plugin.root) {
+                let mut e = entry(path, SourceType::Plugin);
                 e.plugin_root = Some(plugin.root.clone());
                 e.plugin_data = Some(data.clone());
                 all.push(e);

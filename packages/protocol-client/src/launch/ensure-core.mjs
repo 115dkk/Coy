@@ -1,3 +1,4 @@
+import { DAEMON_BINARY } from '../brand.mjs';
 // Launcher side of "attach or start": reads discovery, starts a core when none runs, and waits until discovery
 // says `serving` (lifecycle spec §5.4: "launcher start = spawn detached → discovery serving").
 import { spawn } from 'node:child_process';
@@ -21,7 +22,7 @@ const SELF_ENDING_STATES = new Set(['booting', 'migrating', 'draining']);
  * capture.
  */
 export function launchCore({
-  bin = process.env.COY_DAEMON_BIN || 'coyd',
+  bin = process.env.COY_DAEMON_BIN || DAEMON_BINARY,
   env = process.env,
   spawnImpl = spawn,
   log = () => {},

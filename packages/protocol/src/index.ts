@@ -2698,7 +2698,7 @@ export type HostClaimResources = {
  */
 serverCoresDir?: string,
 /**
- * The `mixdog-askpass` binary ssh runs as `SSH_ASKPASS`.
+ * The `coy-askpass` binary ssh runs as `SSH_ASKPASS`.
  */
 askpassHelper?: string, };
 

@@ -3,7 +3,7 @@
 //!   resolved against the project, checked twice against the project boundary (lexically and through the real paths, so a
 //!   junction or symlink cannot escape) and answered as `{result: "editor"}`, `{result: "file" | "folder", path}` (the caller
 //!   hands `path` to the OS) or `{confirmationPath}` (an executable target; asking again with `confirmedPath` equal to it proceeds).
-//! - `desktop/attachment/write`: a `data:` attachment written under `<temp>/mixdog-attachments` with a stem and an extension
+//! - `desktop/attachment/write`: a `data:` attachment written under `<temp>/coy-attachments` with a stem and an extension
 //!   that cannot launch code; answers its path.
 //! - `desktop/attachment/thumbnail`: the thumbnail data URL of a stored attachment image.
 //! - `desktop/launchVersion/record` and `desktop/launchVersion/acknowledge`: the launch/update record of the profile.
@@ -447,7 +447,7 @@ fn hex16(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// `writeAttachmentFile`: `<temp>/mixdog-attachments/<stem>-<digest16>.<extension>`, owner-only. Nothing touches the disk before the type
+/// `writeAttachmentFile`: `<temp>/coy-attachments/<stem>-<digest16>.<extension>`, owner-only. Nothing touches the disk before the type
 /// is accepted.
 #[allow(clippy::disallowed_types, reason = "attachment writer is invoked by DesktopResidualB::on_lane before publication")]
 pub fn write_attachment_file(temp: &Path, data_url: &Value, name: &Value) -> Result<PathBuf, CoreError> {
@@ -455,7 +455,7 @@ pub fn write_attachment_file(temp: &Path, data_url: &Value, name: &Value) -> Res
     if temp.as_os_str().is_empty() {
         return Err(type_error("Unable to open file: no temporary directory."));
     }
-    let directory = temp.join("mixdog-attachments");
+    let directory = temp.join("coy-attachments");
     std::fs::create_dir_all(&directory).map_err(|error| io_error(&directory, &error))?;
     let file = directory.join(format!("{base}-{}.{extension}", hex16(&bytes)));
     let mut options = std::fs::OpenOptions::new();
@@ -708,7 +708,7 @@ pub fn write_user_file(lane: &InLane<DurabilityIo>, path: &Path, data: &[u8]) ->
 // Linux input access (linux-input-access.ts)
 
 const UINPUT_DEVICE: &str = "/dev/uinput";
-const RULE_FILE: &str = "70-mixdog-uinput.rules";
+const RULE_FILE: &str = "70-coy-uinput.rules";
 // Linux uinput device rules and module loading configuration.
 const RULE_LINES: [&str; 3] = [
     "# Mixdog Computer Use: grant the active local seat user access to /dev/uinput",
@@ -729,7 +729,7 @@ pub fn install_script() -> String {
     [
         "set -e".to_owned(),
         format!("printf '%s\\n' {} > /etc/udev/rules.d/{RULE_FILE}", shell_lines(&RULE_LINES)),
-        format!("printf '%s\\n' {} > /etc/modules-load.d/mixdog-uinput.conf", shell_lines(&MODULES_LINES)),
+        format!("printf '%s\\n' {} > /etc/modules-load.d/coy-uinput.conf", shell_lines(&MODULES_LINES)),
         "modprobe uinput".to_owned(),
         "udevadm control --reload".to_owned(),
         "udevadm trigger --action=add --subsystem-match=misc --sysname-match=uinput".to_owned(),
@@ -1334,12 +1334,12 @@ pub fn extract_login_shell_environment(output: &str) -> Option<BTreeMap<String, 
 }
 
 /// The shell values this process should adopt. The shell wins, except for the probe's own process variables, Electron's runtime switches,
-/// and `MIXDOG_*` values the launcher already set (the desktop resolves those, bundled tool paths and isolated profiles, before the read).
+/// and `COY_*` values the launcher already set (the desktop resolves those, bundled tool paths and isolated profiles, before the read).
 pub fn login_shell_overrides(inherited: &BTreeMap<String, String>, shell: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let probe_key = |key: &str| matches!(key, "PWD" | "OLDPWD" | "SHLVL" | "_") || PROBE_ENV.iter().any(|(name, _)| *name == key);
     shell
         .iter()
-        .filter(|(key, _)| !probe_key(key) && !key.starts_with("ELECTRON_") && !(key.starts_with("MIXDOG_") && inherited.contains_key(*key)))
+        .filter(|(key, _)| !probe_key(key) && !key.starts_with("ELECTRON_") && !(key.starts_with(mixdog_brand::ENV_PREFIX) && inherited.contains_key(*key)))
         .filter(|(key, value)| inherited.get(*key) != Some(*value))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect()

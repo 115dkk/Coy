@@ -372,7 +372,7 @@ fn pid_alive_or_unknown(pid: u32) -> bool {
     }
 }
 
-/// Removes leftover `mixdog-author-pictures-<pid>-*` folders in `parent` whose owning process has
+/// Removes leftover `coy-author-pictures-<pid>-*` folders in `parent` whose owning process has
 /// exited (crash recovery), while leaving folders owned by live processes untouched.
 pub fn sweep_stale_picture_dirs_in(parent: &Path) {
     let Ok(entries) = mixdog_fsio::read_dir(&mixdog_fsio::Unlaned, parent) else { return };
@@ -446,7 +446,7 @@ pub async fn author<H: AuthorHost>(host: &H, args: &Value, call: &AuthorCall<'_>
 }
 
 /// The prefix of the temporary folder an `author` call keeps its page pictures in.
-const CALL_PICTURES_PREFIX: &str = "mixdog-author-pictures-";
+const CALL_PICTURES_PREFIX: &str = "coy-author-pictures-";
 
 #[cfg(test)]
 mod tests {

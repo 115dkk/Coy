@@ -1,12 +1,12 @@
 //! The one secret store of the core, byte-compatible with Node's `lib/keychain-cjs.cjs` so keys and
 //! sign-ins saved before the upgrade are found after it. An account is a plain string
-//! (`agent.<providerId>.apiKey`, `mcp-oauth.<sha256>`, …) under the service name `mixdog`.
+//! (`agent.<providerId>.apiKey`, `mcp-oauth.<sha256>`, …) under the service name `coy`.
 //!
 //! - Windows: a DPAPI file `<plugin data>/secrets/<account>.dpapi` holding the base64 of
 //!   `CryptProtectData(utf8 value, no entropy, current user)`.
 //! - macOS: a generic-password item `-a <account> -s mixdog`.
-//! - Linux: a Secret Service item with attributes `service=mixdog`, `account=<account>`, label
-//!   `mixdog <account>`. On a host that positively has no provider (no bus, no service) a private
+//! - Linux: a Secret Service item with attributes `service=coy`, `account=<account>`, label
+//!   `coy <account>`. On a host that positively has no provider (no bus, no service) a private
 //!   file `<plugin data>/secrets/<encodeURIComponent(account)>.secret` serves instead.
 //!
 //! Values are never chunked: a value over a platform's limit fails as it does in Node. Blocking
@@ -42,7 +42,7 @@ pub use status::StatusTracker;
 pub use status::TrackedStore;
 
 /// The keychain service every item is stored under.
-pub const SERVICE: &str = "mixdog";
+pub const SERVICE: &str = mixdog_rt::brand::KEYCHAIN_SERVICE;
 
 /// A secret store failure (a locked or unavailable keychain).
 #[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]

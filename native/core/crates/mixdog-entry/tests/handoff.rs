@@ -1,6 +1,6 @@
-//! What `mixdog` hands to the `coyd` installed beside it (`exec` and the helper subcommands): only that one runs, whatever this
+//! What `coy` hands to the `coyd` installed beside it (`exec` and the helper subcommands): only that one runs, whatever this
 //! program's own file name, and a missing one or one of another build is refused with exit 1. The scenario that needs a built
-//! `coyd` (`COY_DAEMON_BIN`, or the one beside the test's `mixdog`) runs with `-- --ignored`.
+//! `coyd` (`COY_DAEMON_BIN`, or the one beside the test's `coy`) runs with `-- --ignored`.
 #![allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "the test lays out an install, runs its programs and is a listener")]
 
 #[path = "support/sandbox.rs"]
@@ -38,10 +38,10 @@ fn scratch(prefix: &str) -> tempfile::TempDir {
 }
 
 fn terminal() -> PathBuf {
-    PathBuf::from(mixdog_testkit::bin_exe!("mixdog"))
+    PathBuf::from(mixdog_testkit::bin_exe!("coy"))
 }
 
-/// The `coyd` built beside the test's `mixdog`, or the one `COY_DAEMON_BIN` names.
+/// The `coyd` built beside the test's `coy`, or the one `COY_DAEMON_BIN` names.
 fn built_mixdogd() -> PathBuf {
     std::env::var_os("COY_DAEMON_BIN").filter(|bin| !bin.is_empty()).map_or_else(|| terminal().with_file_name(exe("coyd")), PathBuf::from)
 }
@@ -96,7 +96,7 @@ fn without_a_mixdogd_beside_it_an_exec_or_a_helper_is_refused_and_none_elsewhere
         let (out, err) = (text(&output.stdout), text(&output.stderr));
         assert_eq!((output.status.code(), out.as_str()), (Some(1), ""), "{args:?}: {err}");
         let named = err
-            .strip_prefix("mixdog: ")
+            .strip_prefix("coy: ")
             .and_then(|rest| rest.strip_suffix(" is missing: this program runs `exec` and the core's helpers on the coyd installed beside it\n"))
             .unwrap_or_else(|| panic!("{args:?}: {err}"));
         let named = Path::new(named);
@@ -113,13 +113,13 @@ fn without_a_mixdogd_beside_it_an_exec_or_a_helper_is_refused_and_none_elsewhere
 fn a_mixdogd_of_another_build_beside_it_is_refused() {
     let sandbox = Sandbox::new();
     let install = scratch("handoff-install-");
-    let program = place(&terminal(), install.path(), &exe("mixdog"));
+    let program = place(&terminal(), install.path(), &exe("coy"));
     place(&terminal(), install.path(), &exe("coyd"));
     let output = run(&program, &["exec", "hi"], &sandbox, &[]);
     let (out, err) = (text(&output.stdout), text(&output.stderr));
     assert_eq!((output.status.code(), out.as_str()), (Some(1), ""), "{err}");
     let own = format!(" reports \"\", not coyd {}: it is not the coyd of this program's version\n", env!("CARGO_PKG_VERSION"));
-    assert!(err.starts_with("mixdog: ") && err.ends_with(&own), "{err}");
+    assert!(err.starts_with("coy: ") && err.ends_with(&own), "{err}");
 }
 
 /// A helper line runs on the `coyd` beside the program with this process's streams, environment and exit status: the extension
@@ -129,7 +129,7 @@ fn a_mixdogd_of_another_build_beside_it_is_refused() {
 #[ignore = "needs a built coyd (COY_DAEMON_BIN, or the one beside the test's mixdog)"]
 fn a_helper_runs_on_the_mixdogd_beside_it_with_this_programs_streams_environment_and_exit_status() {
     let install = scratch("handoff-install-");
-    let program = place(&terminal(), install.path(), &exe("mixdog"));
+    let program = place(&terminal(), install.path(), &exe("coy"));
     place(&built_mixdogd(), install.path(), &exe("coyd"));
 
     let (mut worker, output) = ready_worker(&program);
@@ -195,7 +195,7 @@ fn a_helper_runs_on_the_mixdogd_beside_it_with_this_programs_streams_environment
 #[ignore = "needs a built coyd (COY_DAEMON_BIN, or the one beside the test's mixdog)"]
 fn killing_the_program_ends_the_mixdogd_it_handed_its_run_to() {
     let install = scratch("handoff-install-");
-    let program = place(&terminal(), install.path(), &exe("mixdog"));
+    let program = place(&terminal(), install.path(), &exe("coy"));
     place(&built_mixdogd(), install.path(), &exe("coyd"));
     let (mut worker, output) = ready_worker(&program);
     let stdin = worker.stdin.take();

@@ -99,7 +99,7 @@ fn refuses_the_unsupported_ones_by_name() {
 
 #[test]
 fn reads_the_probe_line_and_the_windows_shell_failure() {
-    let out = "noise\r\nMIXDOG_PLATFORM Linux x86_64|glibc\r\nMIXDOG_RESULT {}\n";
+    let out = "noise\r\nCOY_PLATFORM Linux x86_64|glibc\r\nCOY_RESULT {}\n";
     assert_eq!(parse_platform_line(out), Some(("Linux x86_64".to_owned(), "glibc".to_owned())));
     assert_eq!(parse_platform_line("nothing"), None);
     assert!(is_windows_shell_failure("'sh' is not recognized as an internal or external command"));

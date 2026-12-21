@@ -47,6 +47,9 @@ use std::task::Poll;
 use std::time::Duration;
 use std::time::Instant;
 
+// Runtime consumers share Brand's dependency-free definitions without a second set of values.
+#[path = "../../mixdog-brand/src/lib.rs"]
+pub mod brand;
 pub mod cancel;
 pub mod exec;
 pub mod gate;

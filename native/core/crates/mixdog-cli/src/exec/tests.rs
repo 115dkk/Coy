@@ -337,7 +337,7 @@ impl CoreLauncher for FakeLauncher {
 }
 
 fn host_env() -> BTreeMap<String, String> {
-    [("MIXDOG_SECRET", "leak"), ("OPENAI_API_KEY", "sk-host"), ("PATH", "user-path"), ("COY_AGENT_TRACE_PATH", "/trace.jsonl")]
+    [("COY_SECRET", "leak"), ("OPENAI_API_KEY", "sk-host"), ("PATH", "user-path"), ("COY_AGENT_TRACE_PATH", "/trace.jsonl")]
         .into_iter()
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .collect()
@@ -513,7 +513,7 @@ async fn background_work_past_the_ceiling_is_named_and_cancelled_with_the_sessio
 
     assert_eq!(code, 0);
     assert!(started.elapsed() >= super::run::BACKGROUND_CEILING, "the run waited for the ceiling");
-    assert_eq!(sink.stderr(), ["mixdog: 1 agent(s) at work, 2 shell job(s) still running after 60 minutes; cancelling it and exiting\n"]);
+    assert_eq!(sink.stderr(), ["coy: 1 agent(s) at work, 2 shell job(s) still running after 60 minutes; cancelling it and exiting\n"]);
     assert_eq!(sink.stdout(), ["started\n"]);
     assert_eq!(launcher.prompts(), ["fix it"]);
     assert!(launcher.order.lock().unwrap().contains(&"close"), "the shutdown closed the session");
@@ -553,7 +553,7 @@ async fn a_failed_turn_is_a_structured_failure_and_exit_1() {
     opts.json = true;
     let (code, sink) = run_with(opts, &launcher, dir.path(), never()).await;
 
-    assert_eq!((code, sink.stderr()), (1, vec!["mixdog: boom\n".to_owned()]));
+    assert_eq!((code, sink.stderr()), (1, vec!["coy: boom\n".to_owned()]));
     let events = json_lines(&sink);
     let kinds: Vec<&str> = events.iter().map(|event| event["type"].as_str().unwrap()).collect();
     assert_eq!(kinds, ["thread.started", "turn.started", "turn.failed", "result"]);
@@ -587,7 +587,7 @@ async fn a_failed_turn_without_json_prints_only_its_reason_on_stderr() {
     let dir = tempfile::tempdir().unwrap();
     let launcher = FakeLauncher::new("sess_text_failure", vec![Turn::Events(vec![assistant("partial"), turn_done("failed", Some("boom"), None, None)])]);
     let (code, sink) = run_with(options(dir.path()), &launcher, dir.path(), never()).await;
-    assert_eq!((code, sink.stdout(), sink.stderr()), (1, Vec::<String>::new(), vec!["mixdog: boom\n".to_owned()]));
+    assert_eq!((code, sink.stdout(), sink.stderr()), (1, Vec::<String>::new(), vec!["coy: boom\n".to_owned()]));
     assert_eq!(*launcher.order.lock().unwrap(), ["close", "services"]);
     assert_eq!(leftover_roots(dir.path()), 0);
 }
@@ -624,7 +624,7 @@ async fn a_core_that_cannot_start_fails_the_run_and_leaves_no_root() {
         opts.json = json;
         let code = run_exec(opts, host, never()).await;
         assert_eq!(code, 1, "json={json}");
-        assert_eq!(sink.stderr(), ["mixdog: the core binary is missing\n"], "json={json}");
+        assert_eq!(sink.stderr(), ["coy: the core binary is missing\n"], "json={json}");
         assert_eq!(leftover_roots(dir.path()), 0, "json={json}");
         if !json {
             assert!(sink.stdout().is_empty());
@@ -636,10 +636,10 @@ async fn a_core_that_cannot_start_fails_the_run_and_leaves_no_root() {
 async fn a_missing_message_or_route_stops_before_anything_starts() {
     let dir = tempfile::tempdir().unwrap();
     let cases: [(fn(&mut ExecOptions), &str); 4] = [
-        (|opts| opts.message = " \u{feff}\n".into(), "mixdog: message is required\n"),
-        (|opts| opts.provider = None, "mixdog: mixdog exec requires both --provider <name> and --model <name>; host route fallback is disabled\n"),
-        (|opts| opts.model = Some(" ".into()), "mixdog: mixdog exec requires both --provider <name> and --model <name>; host route fallback is disabled\n"),
-        (|opts| opts.effort = Some("turbo".into()), "mixdog: invalid --effort \"turbo\"; expected low, medium, high, xhigh, or max\n"),
+        (|opts| opts.message = " \u{feff}\n".into(), "coy: message is required\n"),
+        (|opts| opts.provider = None, "coy: coy exec requires both --provider <name> and --model <name>; host route fallback is disabled\n"),
+        (|opts| opts.model = Some(" ".into()), "coy: coy exec requires both --provider <name> and --model <name>; host route fallback is disabled\n"),
+        (|opts| opts.effort = Some("turbo".into()), "coy: invalid --effort \"turbo\"; expected low, medium, high, xhigh, or max\n"),
     ];
     for (mutate, expected) in cases {
         let launcher = FakeLauncher::new("never", vec![]);
@@ -661,7 +661,7 @@ async fn missing_credentials_fail_closed_and_leave_no_root() {
     let (code, sink) = run_with(opts, &launcher, dir.path(), never()).await;
 
     assert_eq!(code, 1);
-    assert_eq!(sink.stderr(), ["mixdog: required openai-oauth credentials are unavailable; sign in before using mixdog exec\n"]);
+    assert_eq!(sink.stderr(), ["coy: required openai-oauth credentials are unavailable; sign in before using coy exec\n"]);
     assert!(!launcher.launched());
     assert_eq!(leftover_roots(dir.path()), 0);
 }
@@ -680,7 +680,7 @@ async fn a_termination_signal_runs_the_shutdown_once_and_returns_its_code() {
 
     assert_eq!(code, 130);
     // The turn the shutdown aborted fails with Node's session-closed text (`teardown.mjs`), as `exec-cli/ctrl-c` records.
-    assert_eq!(sink.stderr(), ["mixdog: Session \"sess_signal\" closed: runtime close (reason=SIGINT)\n"]);
+    assert_eq!(sink.stderr(), ["coy: Session \"sess_signal\" closed: runtime close (reason=SIGINT)\n"]);
     assert_eq!(*launcher.order.lock().unwrap(), ["close", "services"]);
     assert!(!launcher.root().exists());
 }
@@ -705,7 +705,7 @@ async fn a_signal_during_startup_interrupts_the_core_and_removes_the_root_once_i
         let order: &[&str] = if composes { &["interrupted on its root", "close", "services"] } else { &["interrupted on its root"] };
         assert_eq!(*launcher.order.lock().unwrap(), order, "composes={composes}");
         assert_eq!(leftover_roots(dir.path()), 0, "composes={composes}");
-        assert_eq!(sink.stderr(), ["mixdog: Session \"pending\" closed: runtime close (reason=SIGTERM)\n"], "composes={composes}");
+        assert_eq!(sink.stderr(), ["coy: Session \"pending\" closed: runtime close (reason=SIGTERM)\n"], "composes={composes}");
     }
 }
 
@@ -759,20 +759,20 @@ async fn a_signal_ends_the_run_with_its_code_and_the_records_nodes_exit_path_rea
     }
     // A JSON run's session is named by the id its stream reserved.
     const CLOSED: &str = "Session \"{thread}\" closed: runtime close (reason=SIGTERM)";
-    const CLOSED_LINE: &str = "mixdog: Session \"{thread}\" closed: runtime close (reason=SIGTERM)";
+    const CLOSED_LINE: &str = "coy: Session \"{thread}\" closed: runtime close (reason=SIGTERM)";
     let cases: [(When, Option<&str>, &[&str], &[&str], Option<&str>); 5] = [
         (When::Turn, None, &[CLOSED_LINE], &[], None),
         (
             When::Turn,
             Some("store stuck"),
-            &[CLOSED_LINE, "mixdog: shutdown failed: store stuck", "[mixdog-exec] cleanup failed: store stuck"],
+            &[CLOSED_LINE, "coy: shutdown failed: store stuck", "[mixdog-exec] cleanup failed: store stuck"],
             &["turn.failed", "result"],
             Some(CLOSED),
         ),
         (
             When::Close,
             Some("store stuck"),
-            &["mixdog: shutdown failed: store stuck", "[mixdog-exec] cleanup failed: store stuck"],
+            &["coy: shutdown failed: store stuck", "[mixdog-exec] cleanup failed: store stuck"],
             &["turn.failed", "result"],
             Some("store stuck"),
         ),
@@ -780,7 +780,7 @@ async fn a_signal_ends_the_run_with_its_code_and_the_records_nodes_exit_path_rea
         (
             When::TakenBeforeRetire,
             Some("store stuck"),
-            &["mixdog: shutdown failed: store stuck", "[mixdog-exec] cleanup failed: store stuck"],
+            &["coy: shutdown failed: store stuck", "[mixdog-exec] cleanup failed: store stuck"],
             &["turn.failed", "result"],
             Some("store stuck"),
         ),
@@ -1078,10 +1078,10 @@ fn parse(argv: &[&str]) -> Result<ExecOptions, String> {
 fn the_command_line_is_the_nodes() {
     let opts = parse(&["--provider", "openai-oauth", "--model", "gpt-test", "--json", "fix", "it  "]).unwrap();
     assert_eq!((opts.message.as_str(), opts.json, opts.fast, opts.web_search), ("fix it", true, false, false));
-    assert_eq!(parse(&["--provider", "p", "   "]).unwrap_err(), "usage: mixdog exec [options] <message...>");
-    assert_eq!(parse(&["--workflow", "solo", "fix it"]).unwrap_err(), "option --workflow is not supported for mixdog exec");
-    assert_eq!(parse(&["--memory", "fix it"]).unwrap_err(), "option --memory is not supported for mixdog exec");
-    assert_eq!(parse(&["--readonly", "fix it"]).unwrap_err(), "option --readonly is not supported for mixdog exec");
+    assert_eq!(parse(&["--provider", "p", "   "]).unwrap_err(), "usage: coy exec [options] <message...>");
+    assert_eq!(parse(&["--workflow", "solo", "fix it"]).unwrap_err(), "option --workflow is not supported for coy exec");
+    assert_eq!(parse(&["--memory", "fix it"]).unwrap_err(), "option --memory is not supported for coy exec");
+    assert_eq!(parse(&["--readonly", "fix it"]).unwrap_err(), "option --readonly is not supported for coy exec");
 }
 
 /// Node's `classifyCliInvocation` on `["exec", ...argv]` (`headless-command.mjs` `parseTokens`): an option counts wherever it
@@ -1106,7 +1106,7 @@ fn options_stand_anywhere_until_the_escape() {
 #[test]
 fn a_malformed_line_is_refused_in_nodes_words() {
     let refusals: [(&[&str], &str); 17] = [
-        (&["--provider", "p", "--model", "m", "hi", "--readonly"], "option --readonly is not supported for mixdog exec"),
+        (&["--provider", "p", "--model", "m", "hi", "--readonly"], "option --readonly is not supported for coy exec"),
         (&["hi", "--bogus"], "unknown option --bogus"),
         (&["-x", "hi"], "unknown option -x"),
         (&["--provider=anthropic", "--model=m", "hi"], "unknown option --provider=anthropic"),
@@ -1116,13 +1116,13 @@ fn a_malformed_line_is_refused_in_nodes_words() {
         (&["--provider", "", "--model", "m", "hi"], "option --provider requires a non-option value"),
         (&["--provider", "exec", "--model", "m", "hi"], "option --provider requires a route value before \"exec\""),
         (&["--effort", " Exec ", "hi"], "option --effort requires a route value before \" Exec \""),
-        (&["--workflow", "exec", "hi"], "option --workflow is not supported for mixdog exec"),
+        (&["--workflow", "exec", "hi"], "option --workflow is not supported for coy exec"),
         (&["--worktree", "--no-worktree", "hi"], "options --worktree and --no-worktree are mutually exclusive"),
         (&["--worktree=a b", "hi"], "option --worktree name \"a b\" is invalid: use letters, digits, \".\", \"_\" or \"-\", starting with a letter or digit"),
-        (&["--worktree", "task", "hi"], "option --worktree is not supported for mixdog exec"),
-        (&["--worktree", "exec", "hi"], "option --worktree is not supported for mixdog exec"),
+        (&["--worktree", "task", "hi"], "option --worktree is not supported for coy exec"),
+        (&["--worktree", "exec", "hi"], "option --worktree is not supported for coy exec"),
         (&["hi", "--tool-mode"], "unknown option --tool-mode"),
-        (&["--"], "usage: mixdog exec [options] <message...>"),
+        (&["--"], "usage: coy exec [options] <message...>"),
     ];
     for (argv, refusal) in refusals {
         assert_eq!(parse(argv).unwrap_err(), refusal, "{argv:?}");
@@ -1144,7 +1144,7 @@ fn plain_and_react_are_classified_before_the_run() {
 
 #[test]
 fn help_anywhere_asks_for_the_usage() {
-    assert!(super::HELP_TEXT.starts_with("mixdog ") && super::HELP_TEXT.ends_with("recall previous inputs.\n"));
+    assert!(super::HELP_TEXT.starts_with("coy ") && super::HELP_TEXT.ends_with("recall previous inputs.\n"));
 
     // `--help` or `-h` anywhere asks for the usage, a missing value beside it included; an unknown option is still refused.
     for argv in [&["--help"][..], &["say", "hi", "-h"], &["--provider", "--help"], &["--", "--help"]] {
@@ -1245,7 +1245,7 @@ async fn the_implicit_session_sees_only_the_roots_own_environment() {
     // The run sees none of the host's Mixdog state or credentials, only the root's own paths.
     let captured = launcher.captured.lock().unwrap();
     let env = &captured.as_ref().unwrap().env;
-    assert_eq!(env["MIXDOG_SECRET"], None);
+    assert_eq!(env["COY_SECRET"], None);
     assert_eq!(env["OPENAI_API_KEY"], None);
     assert_eq!(env["COY_AGENT_TRACE_PATH"].as_deref(), Some("/trace.jsonl"));
     assert_eq!(env["COY_FEATURE_MEMORY"].as_deref(), Some("0"));
@@ -1407,7 +1407,7 @@ async fn the_host_credential_file_is_bound_in_process_without_a_copy() {
 /// with the host's key bound in memory and an audit that counts nothing of the host's state copied.
 fn pristine_boundary(dir: &Path) -> Boundary {
     let host_env: BTreeMap<String, String> =
-        [("MIXDOG_X", "1"), ("OPENAI_API_KEY", "sk-host"), ("PATH", "p")].into_iter().map(|(name, value)| (name.to_owned(), value.to_owned())).collect();
+        [("COY_X", "1"), ("OPENAI_API_KEY", "sk-host"), ("PATH", "p")].into_iter().map(|(name, value)| (name.to_owned(), value.to_owned())).collect();
     struct Key;
     impl HostCredentials for Key {
         fn api_key(&self, _provider: &str) -> Option<String> {
@@ -1480,7 +1480,7 @@ fn the_pristine_audit_counts_nothing_of_the_hosts_state_copied() {
 fn the_pristine_environment_drops_the_hosts_variables_and_credentials() {
     let dir = tempfile::tempdir().unwrap();
     let boundary = pristine_boundary(dir.path());
-    assert_eq!(boundary.env["MIXDOG_X"], None);
+    assert_eq!(boundary.env["COY_X"], None);
     assert_eq!(boundary.env["OPENAI_API_KEY"], None);
     assert!(boundary.credential.is_none());
     std::fs::remove_dir_all(&boundary.root_dir).unwrap();
@@ -1524,5 +1524,5 @@ fn the_tool_mode_defaults_to_full_and_an_unknown_mode_is_refused() {
     assert_eq!(parse(&["--tool-mode", "full", "go"]).unwrap().tool_mode, ToolMode::Full);
     assert_eq!(parse(&["--tool-mode", "readonly", "go"]).unwrap().tool_mode, ToolMode::Readonly);
     assert_eq!(parse(&["--tool-mode", "bogus", "go"]).unwrap_err(), "unknown option --tool-mode");
-    assert_eq!(parse(&["--readonly", "go"]).unwrap_err(), "option --readonly is not supported for mixdog exec");
+    assert_eq!(parse(&["--readonly", "go"]).unwrap_err(), "option --readonly is not supported for coy exec");
 }

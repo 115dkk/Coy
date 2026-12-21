@@ -60,7 +60,7 @@ async fn read(ingest: &TranscriptIngest, file: &Path, cwd: &Path) -> usize {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn conversation_lines_become_rows_and_blank_broken_and_summary_lines_are_skipped() {
     let pg = TestPg::start().await;
     let db = open(&pg).await;
@@ -90,7 +90,7 @@ async fn conversation_lines_become_rows_and_blank_broken_and_summary_lines_are_s
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_half_written_last_line_waits_for_its_end_and_nothing_new_stores_nothing() {
     let pg = TestPg::start().await;
     let db = open(&pg).await;
@@ -110,7 +110,7 @@ async fn a_half_written_last_line_waits_for_its_end_and_nothing_new_stores_nothi
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_run_of_nul_bytes_before_a_line_and_a_crlf_line_end_do_not_hide_the_line() {
     let pg = TestPg::start().await;
     let db = open(&pg).await;
@@ -122,7 +122,7 @@ async fn a_run_of_nul_bytes_before_a_line_and_a_crlf_line_end_do_not_hide_the_li
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn the_position_survives_a_restart_and_a_restart_that_lost_it_stores_every_line_once() {
     let pg = TestPg::start().await;
     let db = open(&pg).await;
@@ -146,7 +146,7 @@ async fn the_position_survives_a_restart_and_a_restart_that_lost_it_stores_every
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_file_rewritten_shorter_is_read_again_from_its_start_and_a_forgotten_file_loses_its_position() {
     let pg = TestPg::start().await;
     let db = open(&pg).await;
@@ -163,7 +163,7 @@ async fn a_file_rewritten_shorter_is_read_again_from_its_start_and_a_forgotten_f
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_large_unicode_backlog_streams_across_chunks_with_exact_offsets_and_partial_line_resume() {
     use crate::memory::transcript::tail::TAIL_CHUNK_BYTES;
 
@@ -221,7 +221,7 @@ async fn a_large_unicode_backlog_streams_across_chunks_with_exact_offsets_and_pa
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn a_transient_insert_error_mid_backlog_stops_before_the_failing_line_and_retries_after_fix() {
     use crate::memory::transcript::tail::TAIL_CHUNK_BYTES;
 

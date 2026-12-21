@@ -235,7 +235,7 @@ fn the_clipboard_image_of_windows_is_saved_by_powershell_and_the_file_is_removed
     let path = saved.lock().unwrap().clone().unwrap();
     assert!(!mixdog_fsio::exists(&Unlaned, &path).unwrap(), "the temporary file is removed");
     let name = path.file_name().unwrap().to_string_lossy().into_owned();
-    assert!(name.starts_with("mixdog-clipboard-") && name.ends_with(".png"), "{name}");
+    assert!(name.starts_with("coy-clipboard-") && name.ends_with(".png"), "{name}");
     let command = runner.commands().remove(0);
     assert_eq!(command.program, "powershell.exe");
     assert!(command.args[4].starts_with("$p=$env:COY_CLIPBOARD_IMAGE_PATH;"));

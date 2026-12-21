@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn a_write_failure_names_the_step_that_failed() {
         let target = abs("d/a.txt");
-        let tmp = abs("d/a.txt.mixdog-tmp-0123abcd");
+        let tmp = abs("d/a.txt.coy-tmp-0123abcd");
         let enoent = "ENOENT: no such file or directory";
         let open = failing(Some(FsStep::Open { path: tmp.clone() }));
         assert_eq!(write_message(&open, target.as_path()), format!("{enoent}, open '{}'", tmp.as_path().display()));
@@ -183,7 +183,7 @@ mod tests {
     fn a_failure_without_a_step_reads_as_the_rename_of_a_mixdog_temp_file() {
         let target = abs("w/dir/a.txt");
         let text = write_message(&failing(None), target.as_path());
-        let prefix = format!("ENOENT: no such file or directory, rename '{}", target.as_path().with_file_name("a.txt.mixdog-tmp-").display());
+        let prefix = format!("ENOENT: no such file or directory, rename '{}", target.as_path().with_file_name("a.txt.coy-tmp-").display());
         assert!(text.starts_with(&prefix), "{text}");
         let rest = &text[prefix.len()..];
         let tail = format!("' -> '{}'", target.as_path().display());

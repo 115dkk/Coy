@@ -354,8 +354,8 @@ fn a_spawned_ssh_is_recorded_argv_without_the_long_remote_script_stderr_bootstra
     let args: Vec<String> = ["-T", "--", "ops@gate", script.as_str()].iter().map(|arg| (*arg).to_owned()).collect();
     let mut trace = diagnostics.trace_spawn(r"C:\Windows\System32\OpenSSH\ssh.exe", &args, Some("k"), 1_000);
     trace.stderr(b"Warning: Permanently added\nconnect to host gate port 22: refused\n", 1_100);
-    trace.stdout(b"noise\nMIXDOG_RESULT {\"ok\":true}\nMIXDO", 1_200);
-    trace.stdout(b"G_ERROR partial", 1_300);
+    trace.stdout(b"noise\nCOY_RESULT {\"ok\":true}\nCO", 1_200);
+    trace.stdout(b"Y_ERROR partial", 1_300);
     trace.closed(Some(255), None, 1_450);
     let entries = diagnostics.entries("k");
     assert_eq!(entries[0].kind, DiagnosticKind::Ssh);

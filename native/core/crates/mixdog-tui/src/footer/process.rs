@@ -23,7 +23,7 @@ use super::StatuslineRenderer;
 pub fn config_dir_of(env: &dyn Fn(&str) -> Option<OsString>, home: Option<PathBuf>) -> PathBuf {
     match env("COY_CONFIG_DIR").filter(|value| !value.is_empty()) {
         Some(dir) => PathBuf::from(dir),
-        None => home.unwrap_or_default().join(".coy"),
+        None => home.unwrap_or_default().join(mixdog_rt::brand::DATA_FOLDER),
     }
 }
 
@@ -71,7 +71,8 @@ use mixdog_rt::time::now_ms_f64 as now_ms;
 /// The one statusline renderer of the process (`renderStatusline` and its caches).
 pub fn process_renderer() -> StatuslineRenderer {
     let home = std::env::home_dir();
-    let data_dir = mixdog_launch::crash_capture::data_dir().unwrap_or_else(|| home.clone().unwrap_or_default().join(".coy").join("data"));
+    let data_dir =
+        mixdog_launch::crash_capture::data_dir().unwrap_or_else(|| home.clone().unwrap_or_default().join(mixdog_rt::brand::DATA_FOLDER).join("data"));
     let config_dir = config_dir_of(&|name| std::env::var_os(name), home);
     StatuslineRenderer::new(RendererDeps {
         host: Arc::new(ProcessHost),

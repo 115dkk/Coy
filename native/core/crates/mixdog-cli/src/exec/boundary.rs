@@ -301,7 +301,7 @@ fn create_private_dir(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The environment the run sees: every `MIXDOG_*` and credential variable of the host removed, the
+/// The environment the run sees: every `COY_*` and credential variable of the host removed, the
 /// root's own paths, the contract's operational controls inherited, the guard variables forced.
 fn scrubbed_env(
     contract: &Value,
@@ -312,7 +312,7 @@ fn scrubbed_env(
     key_env: Option<&str>,
 ) -> BTreeMap<String, Option<String>> {
     let mut env: BTreeMap<String, Option<String>> = BTreeMap::new();
-    for name in host_env.keys().filter(|name| name.starts_with("MIXDOG_")) {
+    for name in host_env.keys().filter(|name| name.starts_with(mixdog_rt::brand::ENV_PREFIX)) {
         env.insert(name.clone(), None);
     }
     for entry in contract["oauthProviders"].as_object().expect("oauthProviders").values() {
@@ -368,7 +368,7 @@ fn bind_oauth(request: &BoundaryRequest<'_>, oauth: &Value, provider: &str, data
         request.credentials.pool_credential(provider, request.host_data_dir).into_iter().chain([legacy.clone()]).find(|path| path.exists()).unwrap_or(legacy)
     });
     if !source.exists() {
-        return Err(format!("required {provider} credentials are unavailable; sign in before using mixdog exec"));
+        return Err(format!("required {provider} credentials are unavailable; sign in before using coy exec"));
     }
     let catalog = oauth["modelCatalogFile"].as_str().expect("modelCatalogFile");
     let source_catalog = request.host_data_dir.join(catalog);
@@ -388,7 +388,7 @@ impl Boundary {
         let provider = canonical_provider(clean(Some(request.provider)), request.agent_presets).to_owned();
         let model = clean(Some(request.model)).to_owned();
         let effort = clean(request.effort).to_lowercase();
-        let root_dir = tempfile::Builder::new().prefix("mixdog-headless-pristine-").tempdir_in(request.temp_dir).map_err(|err| err.to_string())?.keep();
+        let root_dir = tempfile::Builder::new().prefix("coy-headless-pristine-").tempdir_in(request.temp_dir).map_err(|err| err.to_string())?.keep();
         let built = Self::populate(request, &contract, &provider, &model, &effort, &root_dir);
         if built.is_err() {
             // The root holds nothing but what this call wrote.
@@ -452,23 +452,23 @@ impl Boundary {
             (on == provider && custom.is_some()) || is_known_provider(on, &config["agent"], &|name| provider_available(name, client_mode, &developer))
         };
         if agent.is_none() && !known(provider) {
-            return Err(format!("route \"lead\" provider \"{provider}\" is not one mixdog exec can run"));
+            return Err(format!("route \"lead\" provider \"{provider}\" is not one coy exec can run"));
         }
         for (name, route) in profile.routes() {
             let on = clean(route["provider"].as_str());
             if let Some(other) = agent_of(on) {
                 return Err(format!(
-                    "--route-profile route \"{name}\" provider \"{on}\" is the ACP agent {}; mixdog exec runs an ACP agent only on the Lead's route",
+                    "--route-profile route \"{name}\" provider \"{on}\" is the ACP agent {}; coy exec runs an ACP agent only on the Lead's route",
                     other.label
                 ));
             }
             if on.starts_with("custom-") && on != provider {
-                return Err(format!("--route-profile provider \"{on}\" is a custom provider; mixdog exec defines only the --provider one"));
+                return Err(format!("--route-profile provider \"{on}\" is a custom provider; coy exec defines only the --provider one"));
             }
             let authenticated =
                 contract["oauthProviders"].get(on).is_some() || contract["apiKeyProviders"].get(on).is_some() || (on == provider && custom.is_some());
             if !authenticated || !known(on) {
-                return Err(format!("--route-profile route \"{name}\" provider \"{on}\" is not one mixdog exec can run"));
+                return Err(format!("--route-profile route \"{name}\" provider \"{on}\" is not one coy exec can run"));
             }
         }
 

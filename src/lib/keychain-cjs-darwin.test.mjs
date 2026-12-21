@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 const modulePath = require.resolve('./keychain-cjs.cjs');
 const KEY = 'agent.openai.apiKey';
 const OTHER = 'agent.xai.apiKey';
-const findArgs = (account) => ['find-generic-password', '-a', account, '-s', 'mixdog', '-w'];
+const findArgs = (account) => ['find-generic-password', '-a', account, '-s', 'coy', '-w'];
 
 /** A darwin keychain module over a fake `security`: stored = account -> value.
  *  `locked` makes every find fail with something other than "not found". */
@@ -325,7 +325,7 @@ test('only the per-account find-generic-password is ever spawned to read, warm a
     for (const args of [...log.sync, ...log.async]) {
       assert.equal(args.length, 6);
       assert.deepEqual(args.slice(0, 1), ['find-generic-password']);
-      assert.deepEqual(args.slice(1, 2).concat(args.slice(3)), ['-a', '-s', 'mixdog', '-w']);
+      assert.deepEqual(args.slice(1, 2).concat(args.slice(3)), ['-a', '-s', 'coy', '-w']);
     }
     assert.equal(log.sync.length, 1, 'only the never-read account was read synchronously');
   } finally {

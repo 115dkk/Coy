@@ -44,7 +44,7 @@ INSERT INTO meta (key, value) VALUES ('state.cycle_last_run', '{\"cycle1\": 1748
 const LAST_RUN: i64 = 1_748_735_680_000;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn the_status_counts_roots_raw_rows_categories_core_memory_and_the_age_of_the_last_cycle() {
     let pg = TestPg::start().await;
     let db = pg.db(Schema::Memory).await;

@@ -17,7 +17,7 @@ use crate::argv::Worktree;
 /// Which interactive run the line asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
-    /// The terminal interface (`mixdog`).
+    /// The terminal interface (`coy`).
     Tui,
     /// The line-based REPL (`mixdog --plain`).
     Plain,

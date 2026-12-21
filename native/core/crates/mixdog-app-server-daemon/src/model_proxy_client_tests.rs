@@ -345,7 +345,7 @@ fn seed(data: &std::path::Path) {
 }
 
 #[test]
-#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
+#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
 fn a_client_mode_server_runs_its_turns_on_the_pc_and_fails_them_without_one() {
     // SAFETY: each composed test runs in its own process (nextest); this is set before the child, which inherits it, starts.
     unsafe { std::env::set_var("COY_MODEL_PROXY", "client") };

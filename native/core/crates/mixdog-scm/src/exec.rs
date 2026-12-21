@@ -45,18 +45,9 @@ pub struct ExecSpec {
 
 /// Node's `childEnvironment` (env-scrub.mjs `scrubRuntimeRootVars`): the host's own identity never reaches a child.
 pub fn child_env_removed() -> Vec<String> {
-    [
-        "COY_ROOT",
-        "NODE_ENV",
-        "COY_DAEMON_HOST",
-        "COY_WORKER_MODE",
-        "COY_DAEMON_SPAWNED_FOR",
-        "COY_SUPERVISOR_PID",
-        "COY_SERVER_PID",
-        "ELECTRON_RUN_AS_NODE",
-    ]
-    .map(String::from)
-    .to_vec()
+    ["COY_ROOT", "NODE_ENV", "COY_DAEMON_HOST", "COY_WORKER_MODE", "COY_DAEMON_SPAWNED_FOR", "COY_SUPERVISOR_PID", "COY_SERVER_PID", "ELECTRON_RUN_AS_NODE"]
+        .map(String::from)
+        .to_vec()
 }
 
 impl ExecSpec {

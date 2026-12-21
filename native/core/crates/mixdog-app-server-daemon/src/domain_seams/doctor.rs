@@ -388,7 +388,7 @@ fn probe_version(runtime: &ScriptRuntime, cancel: &CancellationToken) -> Option<
     if cancel.is_cancelled() {
         return None;
     }
-    let output = std::env::temp_dir().join(format!("mixdog-doctor-node-{}.out", uuid::Uuid::now_v7()));
+    let output = std::env::temp_dir().join(format!("coy-doctor-node-{}.out", uuid::Uuid::now_v7()));
     let version = run_probe(runtime, cancel, &output);
     let _ = std::fs::remove_file(&output);
     version

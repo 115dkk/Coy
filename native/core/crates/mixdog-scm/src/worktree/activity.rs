@@ -5,7 +5,7 @@
 //! two updates of the ledger overlap inside the process.
 //!
 //! The ledger is kept in two copies of the same content in the Git common directory
-//! (`mixdog-workspace-admission.json` and its `.management` mirror). A grant is answered only
+//! (`coy-workspace-admission.json` and its `.management` mirror). A grant is answered only
 //! once both copies hold it; a release is forgotten only once both dropped it. `recoveredAt`
 //! marks a ledger that may be missing leases because no complete copy survived: readers still
 //! run, management refuses. A `bounded` request still unanswered after the bound reports an
@@ -45,7 +45,7 @@ use crate::worktree::now_ms;
 use crate::worktree::ownership::pid_alive_or_unknown;
 use crate::worktree::registry::Registry;
 
-const FILE: &str = "mixdog-workspace-admission.json";
+const FILE: &str = "coy-workspace-admission.json";
 const VERSION: i64 = 2;
 const LOCK_TIMEOUT: Duration = Duration::from_secs(30);
 

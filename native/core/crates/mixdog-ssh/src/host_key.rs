@@ -342,7 +342,11 @@ async fn private_scan_dir(env: &SshEnv) -> std::io::Result<PathBuf> {
         return make_temp_dir(&tmp, "mxk-");
     }
     let user: String = account(env).chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
-    let root = PathBuf::from(join_name(env.platform, env.var("ProgramData").unwrap_or(r"C:\ProgramData"), &format!("mixdog-ssh-scan-{user}")));
+    let root = PathBuf::from(join_name(
+        env.platform,
+        env.var("ProgramData").unwrap_or(r"C:\ProgramData"),
+        &format!("{}-ssh-scan-{user}", mixdog_brand::RUNTIME_FOLDER),
+    ));
     create_private_dir(env, &root, "mxk-").await
 }
 

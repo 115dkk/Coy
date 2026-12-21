@@ -1,6 +1,6 @@
 //! The runner's own proofs: each drives `run` (or `run_bounded`) against a child of this test binary (the test itself, in its child role) with the
 //! fault or the shares the case needs, and reads the report. None needs PostgreSQL except the cluster left running by a killed child (`#[ignore]`,
-//! `COY_PG_RUNTIME`). They run under nextest only (the runner refuses otherwise: module doc).
+//! `MIXDOG_PG_RUNTIME`). They run under nextest only (the runner refuses otherwise: module doc).
 #![allow(
     clippy::disallowed_methods,
     clippy::disallowed_types,
@@ -639,13 +639,13 @@ fn a_tree_not_proven_ended_is_not_examined_and_its_directory_is_kept() {
 /// Windows the postmaster is in the child's job and dies with it, so the cluster is found stopped; on Unix it left the group and still runs, so the
 /// cluster step finds it running and stops it by its data directory. Either way it is ended before the directory is removed.
 #[test]
-#[ignore = "integration: starts a real PostgreSQL cluster from the bundled runtime (COY_PG_RUNTIME); no network"]
+#[ignore = "integration: starts a real PostgreSQL cluster from the bundled runtime (MIXDOG_PG_RUNTIME); no network"]
 #[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "test: runs the runtime's initdb and pg_ctl in the child")]
 fn a_cluster_left_running_by_a_killed_child_is_ended_before_its_directory_is_removed() {
     const NAME: &str = "a_cluster_left_running_by_a_killed_child_is_ended_before_its_directory_is_removed";
     const KILL: &str = "the cluster runs";
     if child_side(current_thread(), |dir| async move {
-        let runtime = PathBuf::from(std::env::var_os("COY_PG_RUNTIME").expect("COY_PG_RUNTIME"));
+        let runtime = PathBuf::from(std::env::var_os("MIXDOG_PG_RUNTIME").expect("MIXDOG_PG_RUNTIME"));
         let bin = |name: &str| runtime.join("bin").join(if cfg!(windows) { format!("{name}.exe") } else { name.to_owned() });
         let lib = runtime.join("lib");
         let pgdata = dir.join("deep").join("data").join("pgdata");

@@ -151,12 +151,12 @@ fn batch<P: WriteProof>(
     let format = state.format.clone();
     let mut excel_checkpoint = String::new();
     if format == "xlsx" {
-        excel_checkpoint = actions.temporary_name("mixdog-excel-batch", path_extension(&state.path));
+        excel_checkpoint = actions.temporary_name("coy-excel-batch", path_extension(&state.path));
         save_document_copy(&document, &format, &excel_checkpoint).map_err(text)?;
     }
     let mut deck_checkpoint = String::new();
     if format == "pptx" && owned_background(state) {
-        deck_checkpoint = actions.temporary_name("mixdog-pptx-batch", path_extension(&state.path));
+        deck_checkpoint = actions.temporary_name("coy-pptx-batch", path_extension(&state.path));
         save_document_copy(&document, &format, &deck_checkpoint).map_err(text)?;
     }
     let outcome = run_batch(actions, state, &document, &format, request);

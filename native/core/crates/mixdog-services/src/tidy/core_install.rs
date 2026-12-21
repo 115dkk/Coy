@@ -305,7 +305,7 @@ impl SystemEngineResolver {
     /// Status/install resolution is project-free: the managed tools dir holds no config,
     /// node_modules or virtualenv, so resolution sees exactly manifest, PATH and managed installs.
     fn scope(&self) -> PathBuf {
-        if self.plugin_data.as_os_str().is_empty() { std::env::temp_dir().join("mixdog-tidy-status") } else { managed_tools_dir(&self.plugin_data) }
+        if self.plugin_data.as_os_str().is_empty() { std::env::temp_dir().join("coy-tidy-status") } else { managed_tools_dir(&self.plugin_data) }
     }
 
     fn cached_probe(&self) -> HostModuleProbe {

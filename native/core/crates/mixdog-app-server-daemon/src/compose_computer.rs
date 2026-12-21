@@ -361,9 +361,8 @@ mod tests {
     ) -> (Arc<ComputerSessionPool>, Arc<ComputerHostPresence>, crate::mcp_surface::ToolBridges) {
         let tokens = mixdog_rt::testing::tokens();
         let manager: Arc<dyn ProcessManager> = Arc::new(mixdog_spawn::LocalProcessManager::new(tokens.spawn_io, mixdog_spawn::ProcessConfig::default()));
-        let paths = Arc::new(
-            NativeToolPaths::new(Arc::new(|_: &str| None::<String>), PathBuf::from("/pkg"), Arc::new(Files(helper_file.clone())), None).with_exe_dir(None),
-        );
+        let paths =
+            Arc::new(NativeToolPaths::new(Arc::new(|_: &str| None::<String>), PathBuf::from("/pkg"), Arc::new(Files(helper_file.clone()))).with_exe_dir(None));
         let mut settings = ComputerSettings::new(std::env::temp_dir().join("mixdog-compose-computer-test"), Arc::new(|| false), tokens.interactive_io);
         if host_backend {
             settings.backend = Arc::new(|| mixdog_core_config::config::ComputerBackendChoice::DesktopHost);

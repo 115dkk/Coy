@@ -80,7 +80,7 @@ pub fn providers_named(raw: &str) -> Vec<String> {
 fn route(name: &str, value: &Value) -> Result<Value, String> {
     let Some(fields) = value.as_object() else { return Err(format!("--route-profile route \"{name}\" must be an object")) };
     if let Some(field) = fields.keys().find(|key| !ROUTE_FIELDS.contains(&key.as_str())) {
-        return Err(format!("--route-profile route \"{name}\" field \"{field}\" cannot be applied by mixdog exec"));
+        return Err(format!("--route-profile route \"{name}\" field \"{field}\" cannot be applied by coy exec"));
     }
     let text = |key: &str| clean(fields.get(key).and_then(Value::as_str)).to_owned();
     let (provider, model) = (text("provider"), text("model"));
@@ -115,7 +115,7 @@ pub fn parse(raw: &str, lead: &LeadRoute<'_>, agents_dir: &Path) -> Result<Route
     let document = read_document(raw)?;
     let Some(fields) = document.as_object() else { return Err("--route-profile must be a JSON object".into()) };
     if let Some(field) = fields.keys().find(|key| !matches!(key.as_str(), "routes" | FALLBACK)) {
-        return Err(format!("--route-profile field \"{field}\" cannot be applied by mixdog exec"));
+        return Err(format!("--route-profile field \"{field}\" cannot be applied by coy exec"));
     }
     let Some(routes) = fields.get("routes").and_then(Value::as_object) else { return Err("--route-profile needs a routes object".into()) };
     let shipped = shipped_agents(agents_dir);
@@ -134,7 +134,7 @@ pub fn parse(raw: &str, lead: &LeadRoute<'_>, agents_dir: &Path) -> Result<Route
             continue;
         }
         if !shipped.iter().any(|name| name == role) {
-            return Err(format!("--route-profile role \"{role}\" is not an agent mixdog exec can run"));
+            return Err(format!("--route-profile role \"{role}\" is not an agent coy exec can run"));
         }
         profile.agents.insert(role.clone(), resolved);
     }

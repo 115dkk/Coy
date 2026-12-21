@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 
 fn helper_bin() -> String {
-    std::env::var("CARGO_BIN_EXE_mixdog-askpass").unwrap_or_else(|_| env!("CARGO_BIN_EXE_mixdog-askpass").to_owned())
+    std::env::var("CARGO_BIN_EXE_coy-askpass").unwrap_or_else(|_| env!("CARGO_BIN_EXE_coy-askpass").to_owned())
 }
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -40,7 +40,7 @@ mod endpoint {
     pub struct Listener(File);
 
     pub fn bind(unique: &str) -> (String, Listener) {
-        let name = format!(r"\\.\pipe\mixdog-askpass-{unique}");
+        let name = format!(r"\\.\pipe\coy-askpass-{unique}");
         let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
         // PIPE_ACCESS_DUPLEX, byte mode, one instance.
         // SAFETY: `wide` is a NUL-terminated name that outlives the call; the handle is owned by the File built from it.

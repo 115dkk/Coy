@@ -17,13 +17,13 @@
 //! The same channel carries three more signals:
 //!
 //! - **Session lock state** (service → helper): a SYSTEM-only, auto-reset
-//!   event, `Global\MixdogSecureDesktop-session-<token>`, which the service
+//!   event, `Global\CoySecureDesktop-session-<token>`, which the service
 //!   sets when the SCM delivers `WTS_SESSION_LOCK` / `WTS_SESSION_UNLOCK` for
 //!   the helper's session (`SERVICE_CONTROL_SESSIONCHANGE`,
 //!   https://learn.microsoft.com/windows/win32/api/winsvc/nc-winsvc-lphandler_function_ex).
 //!   The helper re-reads the lock flag from WTS only then, instead of polling.
 //! - **SAS request** (helper → service): a third SYSTEM-only, auto-reset event,
-//!   `Global\MixdogSecureDesktop-sas-<token>`, which the helper sets when an
+//!   `Global\CoySecureDesktop-sas-<token>`, which the helper sets when an
 //!   authorized client asks for Ctrl+Alt+Del. `SendSAS` must run in a service
 //!   (or a signed uiAccess app), so the helper cannot press it itself
 //!   (https://learn.microsoft.com/windows/win32/api/sas/nf-sas-sendsas).
@@ -76,9 +76,9 @@
 //!   dies while the helper is still suspended — before the parent watch
 //!   exists — takes the helper with it. Two more SYSTEM-only, manual-reset
 //!   events end that phase: the helper sets
-//!   `Global\MixdogSecureDesktop-armed-<token>` once it holds the verified
+//!   `Global\CoySecureDesktop-armed-<token>` once it holds the verified
 //!   parent handle, and waits — on that, stop, and the parent watch — for
-//!   `Global\MixdogSecureDesktop-released-<token>` before it creates its pipe.
+//!   `Global\CoySecureDesktop-released-<token>` before it creates its pipe.
 //!   The service disarms the job only after `armed`, and sets `released` only
 //!   after the disarm ([`release_after_confirmation`]). So the helper serves
 //!   nothing — no pipe, no client, no input — while a job kill could still
@@ -106,30 +106,30 @@ fn millis(duration: Duration) -> u32 {
 
 /// Kernel-object name of one helper's SAS-request event, from its launch token.
 pub fn sas_event_name(token: &str) -> String {
-    format!(r"Global\MixdogSecureDesktop-sas-{token}")
+    format!(r"Global\CoySecureDesktop-sas-{token}")
 }
 
 /// Kernel-object name of one helper's session-lock-change event.
 pub fn session_event_name(token: &str) -> String {
-    format!(r"Global\MixdogSecureDesktop-session-{token}")
+    format!(r"Global\CoySecureDesktop-session-{token}")
 }
 
 /// Kernel-object name of one helper's parent section, which carries the
 /// value of the launching service's process handle in the helper.
 pub fn parent_section_name(token: &str) -> String {
-    format!(r"Global\MixdogSecureDesktop-parent-{token}")
+    format!(r"Global\CoySecureDesktop-parent-{token}")
 }
 
 /// Kernel-object name of the event a helper sets once its parent watch is
 /// armed.
 pub fn armed_event_name(token: &str) -> String {
-    format!(r"Global\MixdogSecureDesktop-armed-{token}")
+    format!(r"Global\CoySecureDesktop-armed-{token}")
 }
 
 /// Kernel-object name of the event the service sets once it has disarmed the
 /// helper's bootstrap job.
 pub fn released_event_name(token: &str) -> String {
-    format!(r"Global\MixdogSecureDesktop-released-{token}")
+    format!(r"Global\CoySecureDesktop-released-{token}")
 }
 
 /// Disarm `job` and set `released` — but only once the helper has confirmed

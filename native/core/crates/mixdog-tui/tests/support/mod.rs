@@ -103,7 +103,7 @@ pub fn run_child() {
         // The terminal UI writes its failure to the stderr log of the private runtime root while it owns the terminal; the
         // parent only sees the screen, so the log goes there.
         let root = std::env::var("COY_RUNTIME_ROOT").unwrap_or_default();
-        let log = std::fs::read_to_string(std::path::Path::new(&root).join("mixdog-tui.stderr.log"))
+        let log = std::fs::read_to_string(std::path::Path::new(&root).join("coy-tui.stderr.log"))
             .unwrap_or_else(|error| format!("(no stderr log in {root:?}: {error})"));
         println!("--- the terminal UI's stderr log ---\n{log}");
     }

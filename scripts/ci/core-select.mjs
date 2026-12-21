@@ -98,7 +98,8 @@ export function readWorkspace({ root, metadata }) {
       ),
     ],
     requiredFeatures: [...new Set((pkg.targets ?? []).flatMap((target) => target['required-features'] ?? []))],
-    testFeatures: pkg.metadata?.coy?.['test-features'] ?? [],
+    // brand-keep-next-line: Cargo metadata is an internal identifier
+    testFeatures: pkg.metadata?.mixdog?.['test-features'] ?? [],
   }));
 }
 

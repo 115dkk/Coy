@@ -209,7 +209,7 @@ pub async fn run_xlsx_html_authoring(
     let lanes = AuthorLanes::new(tokens);
     lanes.clear_output(output).await?;
     lanes.write_file(&artifacts.source(), html.as_bytes().to_vec()).await?;
-    let scratch = lanes.make_scratch_dir("mixdog-xlsx-captures-").await?;
+    let scratch = lanes.make_scratch_dir("coy-xlsx-captures-").await?;
     let outcome = run(endpoint, tokens, &lanes, registry, &*note, output, &artifacts, &scratch, pictures, timeout, &cancel).await;
     lanes.remove_dir_all(&scratch).await;
     match outcome {

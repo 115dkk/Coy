@@ -122,7 +122,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+    #[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
     async fn a_query_answers_each_session_once_with_its_best_snippet_and_a_rank() {
         let pg = TestPg::start().await;
         let service = service_over(
@@ -143,7 +143,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+    #[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
     async fn the_strongest_session_comes_first_and_no_more_than_fifty_are_answered() {
         let pg = TestPg::start().await;
         let mut sessions: Vec<(String, Vec<Value>)> = (0..55).map(|n| (format!("many-{n:02}"), vec![say("user", "rollout rollout checklist")])).collect();
@@ -158,7 +158,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+    #[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
     async fn a_blank_or_over_long_query_is_refused_and_the_route_answers_the_same_as_run() {
         let pg = TestPg::start().await;
         let service = service_over(&pg, &[("s1", vec![say("user", "Deploy the staging cluster")])]).await;

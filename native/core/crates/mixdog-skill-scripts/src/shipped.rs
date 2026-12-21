@@ -54,13 +54,13 @@ pub const SHIPPED: &[Shipped] = &[
     },
     Shipped {
         path: "pptx/scripts/source-extract.mjs",
-        sha256: "bf5469676e88730562bee6630a1c618bd0aecd5564218faf693318fe8994c24e",
+        sha256: "3b40f1a0d874d891a7952793692b3a6ca1a8d5834d4ce5cd5511412f94769056",
         native: Some(Native::SourceExtract),
     },
-    Shipped { path: "pptx/scripts/qc-pages.mjs", sha256: "6c0277e4505cfffc4139430bd5a369f377fe682949517eb08cacca95403a8007", native: Some(Native::QcPages) },
+    Shipped { path: "pptx/scripts/qc-pages.mjs", sha256: "581fdbd88e9127e0ae575f1419bc04f565a72835b69524a00fbe047901f772e7", native: Some(Native::QcPages) },
     Shipped {
         path: "pptx/scripts/review-deck.mjs",
-        sha256: "2d492cd6dd09593c40c732cf2a37725e668465a0d0be81278280c2fbb259bf11",
+        sha256: "f2190cce11e833959d0a77c56a6cb7cbc5d180d681b267d18e905ed9f8f8548a",
         native: Some(Native::ReviewDeck),
     },
 ];

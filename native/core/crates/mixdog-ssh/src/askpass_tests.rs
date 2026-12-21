@@ -1,5 +1,5 @@
 //! Tests of the askpass server (cases of the desktop's `ssh-auth.test.mjs`). The client side is a test client that
-//! speaks the helper's wire (the `mixdog-askpass` binary is not started from a test).
+//! speaks the helper's wire (the `coy-askpass` binary is not started from a test).
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -199,7 +199,7 @@ async fn helper_roundtrip_presents_the_token_and_gets_the_answer() {
     assert!(!session.cancelled());
     let endpoint = env_value(&session, "COY_ASKPASS_ENDPOINT");
     if cfg!(windows) {
-        assert!(endpoint.starts_with(r"\\.\pipe\mixdog-askpass-") && endpoint.len() == r"\\.\pipe\mixdog-askpass-".len() + 24);
+        assert!(endpoint.starts_with(r"\\.\pipe\coy-askpass-") && endpoint.len() == r"\\.\pipe\coy-askpass-".len() + 24);
         assert!(session.control_dir().is_none());
     } else {
         assert!(session.control_dir().is_some_and(|dir| endpoint.starts_with(dir.to_str().unwrap())));
@@ -299,7 +299,7 @@ async fn close_removes_the_session_folders_and_is_idempotent() {
     let session = server(Scripted::new(|_| None)).start(Path::new("h")).await.unwrap();
     if let Some(dir) = session.control_dir() {
         assert!(is_dir(&dir).await);
-        assert!(dir.file_name().unwrap().to_str().unwrap().starts_with("mxa-"));
+        assert!(dir.file_name().unwrap().to_str().unwrap().starts_with("cya-"));
         session.close().await;
         assert!(!exists(&dir).await);
     } else {

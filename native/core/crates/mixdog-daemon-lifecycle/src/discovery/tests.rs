@@ -240,13 +240,13 @@ fn an_error_that_cannot_clear_is_not_retried() {
     assert_eq!(script.attempts.get(), 1);
 }
 #[test]
-fn runtime_root_is_named_as_1_4_5_names_it() {
+fn runtime_root_has_the_platform_specific_coy_name() {
     let root = runtime_root();
     if std::env::var_os("COY_RUNTIME_ROOT").is_none() {
         #[cfg(windows)]
-        assert_eq!(root.file_name().unwrap(), "mixdog");
+        assert_eq!(root.file_name().unwrap(), "coy");
         #[cfg(unix)]
-        assert!(root.file_name().unwrap().to_string_lossy().starts_with("mixdog-"));
+        assert!(root.file_name().unwrap().to_string_lossy().starts_with("coy-"));
     }
 }
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {

@@ -189,7 +189,7 @@ pub trait LoginHelpers: Send + Sync {
     async fn agent_status(&self) -> SshAgentStatus;
 }
 
-/// The helpers of this PC: the `mixdog-askpass` helper executable of the ssh environment and the ssh-agent.
+/// The helpers of this PC: the `coy-askpass` helper executable of the ssh environment and the ssh-agent.
 pub struct EnvLoginHelpers {
     env: Arc<SshEnv>,
     io: DurabilityIo,

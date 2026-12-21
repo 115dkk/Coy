@@ -51,9 +51,9 @@ fn lock_directory() -> PathBuf {
     if cfg!(windows) {
         let local = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from);
         let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
-        local.unwrap_or_else(|| home.join("AppData").join("Local")).join("mixdog").join("locks")
+        local.unwrap_or_else(|| home.join("AppData").join("Local")).join(mixdog_rt::brand::RUNTIME_FOLDER).join("locks")
     } else {
-        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".coy").join("locks")
+        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(mixdog_brand::DATA_FOLDER).join("locks")
     }
 }
 

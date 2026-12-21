@@ -1,4 +1,5 @@
-// The native runtime of the package: the programs (mixdog, coyd, mixdog-askpass) and the Office templates beside them,
+import { ASKPASS_BINARY, CLI_BINARY, DAEMON_BINARY, DATA_FOLDER } from '../src/lib/brand.mjs';
+// The native runtime of the package: the programs (coy, coyd, coy-askpass) and the Office templates beside them,
 // which the npm package does not carry (npmjs.org refuses packages of their size). Each platform's runtime is one archive,
 // an asset of the GitHub release of the version. bin/runtime-manifest.json, written by the release from the archives it
 // built (scripts/npm-runtime-assets.mjs), names each: the asset, its length and SHA-256, the version, the build and the
@@ -22,7 +23,7 @@ import { renameWithRetry } from './rename.mjs';
 
 export const RUNTIME_MANIFEST = 'runtime-manifest.json';
 export const READY_FILE = '.ready.json';
-export const PROGRAMS = Object.freeze(['mixdog', 'coyd', 'mixdog-askpass']);
+export const PROGRAMS = Object.freeze([CLI_BINARY, DAEMON_BINARY, ASKPASS_BINARY]);
 const STALE_WORK_MS = 60 * 60 * 1000;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const KEY = /^(darwin|linux|win32)-(arm64|x64)$/;
@@ -32,7 +33,7 @@ export const programFile = (name, platform) => (platform === 'win32' ? `${name}.
 /** `resolvePluginData()`: COY_DATA_DIR, else `<COY_HOME or ~/.coy>/data`. */
 export function dataDir(env = process.env, home = homedir()) {
   if (env.COY_DATA_DIR) return env.COY_DATA_DIR;
-  return join(env.COY_HOME || join(home, '.coy'), 'data');
+  return join(env.COY_HOME || join(home, DATA_FOLDER), 'data');
 }
 
 export const runtimeCacheRoot = (data) => join(data, 'runtime');
@@ -135,7 +136,7 @@ export function resolveRuntime({ packageRoot, platform = process.platform, arch 
   const folder = readyRuntime({ cacheRoot, ...target });
   if (!folder) return { missing: true, manifest, cacheRoot, ...target };
   const [platformOfKey, archOfKey] = target.key.split('-');
-  return { ready: true, manifest, cacheRoot, ...target, folder, platform: platformOfKey, arch: archOfKey, program: join(folder, programFile('mixdog', platformOfKey)) };
+  return { ready: true, manifest, cacheRoot, ...target, folder, platform: platformOfKey, arch: archOfKey, program: join(folder, programFile(CLI_BINARY, platformOfKey)) };
 }
 
 /** The public URL of the release asset `entry` names. */

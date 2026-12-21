@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Unpacks the bundled PostgreSQL runtime for this machine into a folder and prints the variable the #[ignore]d memory and
-// composed-core tests read (`COY_PG_RUNTIME=<folder>`, nextest profiles `services-pg` and `pg`; native/core/.config/nextest.toml).
+// composed-core tests read (`MIXDOG_PG_RUNTIME=<folder>`, nextest profiles `services-pg` and `pg`; native/core/.config/nextest.toml).
 //
 // The asset is the one the repository's own manifest names for this platform (src/runtime/memory/data/runtime-manifest.json, the
 // file `ensure_runtime` of mixdog-services reads and the runtime release publishes), checked against the manifest's sha256 before
@@ -65,5 +65,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // The tests start `<runtime>/bin/initdb` and `pg_ctl`; an archive that nests its tree one folder down is not this layout.
   const initdb = join(destination, 'bin', process.platform === 'win32' ? 'initdb.exe' : 'initdb');
   if (!existsSync(initdb)) throw new Error(`${initdb} is missing after unpacking ${asset.url}`);
-  console.log(`COY_PG_RUNTIME=${destination}`);
+  console.log(`MIXDOG_PG_RUNTIME=${destination}`);
 }

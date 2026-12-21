@@ -78,7 +78,7 @@ test('the runtime folder holds exactly the archives the manifest names, each of 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const built = join(dir, 'built');
   mkdirSync(built);
-  for (const name of ['mixdog', 'coyd', 'mixdog-askpass']) writeFileSync(join(built, name), name);
+  for (const name of ['coy', 'coyd', 'coy-askpass']) writeFileSync(join(built, name), name);
   const assets = join(dir, 'assets');
   const archive = await writeRuntimeArchive({ key: 'linux-x64', from: [built], out: assets });
   const manifest = runtimeManifest({ archives: [archive], version: VERSION, buildId: BUILD, repository: 'o/r', tag: `v${VERSION}` });

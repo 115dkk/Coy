@@ -9,10 +9,11 @@
  */
 
 const path = require('node:path');
+const { DATA_FOLDER } = require('./brand.mjs');
 const os = require('node:os');
 
 function mixdogHome() {
-  return process.env.COY_HOME || path.join(os.homedir(), '.coy');
+  return process.env.COY_HOME || path.join(os.homedir(), DATA_FOLDER);
 }
 
 function resolvePluginData() {

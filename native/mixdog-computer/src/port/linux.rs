@@ -427,7 +427,7 @@ where
 {
     let bus = zbus::blocking::Connection::session().map_err(e)?;
     let _admitted = port()?.admit(Boundary::HandOver)?;
-    bus.call_method(Some("org.gnome.Shell"), "/io/mixdog/Windows", Some("io.mixdog.Windows"), method, body).map(|_| ()).map_err(e)
+    bus.call_method(Some("org.gnome.Shell"), "/io/coy/Windows", Some("io.coy.Windows"), method, body).map(|_| ()).map_err(e)
 }
 
 /// Starts `program` detached from this host's session, handed over; its pid.

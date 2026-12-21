@@ -226,7 +226,7 @@ fn assert_no_clients_end(last: &serde_json::Value) {
 }
 
 #[test]
-#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network; about 45 s of real time"]
+#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network; about 45 s of real time"]
 #[allow(clippy::disallowed_methods, reason = "test: the grace is the core's launch setting, which the host passes through the environment")]
 fn an_ssh_attached_session_survives_the_disconnect_and_the_core_ends_itself_only_after_the_remote_grace() {
     // SAFETY: each composed test runs in its own process (nextest); this is set before the child, which inherits it, starts.
@@ -282,7 +282,7 @@ fn an_ssh_attached_session_survives_the_disconnect_and_the_core_ends_itself_only
     );
 }
 #[test]
-#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network; about 12 s of real time"]
+#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network; about 12 s of real time"]
 fn an_ordinary_loopback_desktop_leaving_ends_the_core_on_the_local_grace() {
     crate::compose_test_support::in_child(
         module_path!(),

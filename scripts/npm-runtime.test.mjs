@@ -37,7 +37,7 @@ function programs(dir, platform) {
   const folder = join(dir, `built-${platform}`);
   mkdirSync(folder, { recursive: true });
   const suffix = platform === 'win32' ? '.exe' : '';
-  for (const name of ['mixdog', 'coyd', 'mixdog-askpass']) writeFileSync(join(folder, `${name}${suffix}`), `${name} of ${platform}`);
+  for (const name of ['coy', 'coyd', 'coy-askpass']) writeFileSync(join(folder, `${name}${suffix}`), `${name} of ${platform}`);
   return folder;
 }
 
@@ -73,9 +73,9 @@ test('the archive the release writes holds the programs and the templates, and i
   assert.equal(entry.version, VERSION);
   assert.equal(entry.buildId, 'abc123');
   assert.deepEqual(Object.keys(entry.files), [
-    'mixdog',
+    'coy',
     'coyd',
-    'mixdog-askpass',
+    'coy-askpass',
     ...OFFICE_TEMPLATE_FILES.map((name) => `${OFFICE_TEMPLATES_DIR}/${name}`),
   ]);
   assert.ok(Object.keys(manifest.targets['win32-x64'].files).includes('coyd.exe'));
@@ -87,7 +87,7 @@ test('the archive the release writes holds the programs and the templates, and i
   assert.equal(readFileSync(join(folder, 'coyd'), 'utf8'), 'coyd of linux');
   for (const name of OFFICE_TEMPLATE_FILES)
     assert.deepEqual(readFileSync(join(folder, OFFICE_TEMPLATES_DIR, name)), readFileSync(join(OFFICE_TEMPLATES_SOURCE, name)));
-  if (process.platform !== 'win32') assert.ok(statSync(join(folder, 'mixdog-askpass')).mode & 0o100, 'the programs are executable');
+  if (process.platform !== 'win32') assert.ok(statSync(join(folder, 'coy-askpass')).mode & 0o100, 'the programs are executable');
   // Only the runtime folder is left in the cache: no download or extraction beside it.
   assert.deepEqual(readdirSync(join(cacheRoot, VERSION)), [`linux-x64-${entry.sha256}`]);
   // Installing again keeps the runtime that is there.
@@ -111,7 +111,7 @@ test('an incomplete runtime a running mixdog holds is left whole and named; once
   const entry = manifest.targets['linux-x64'];
   const cacheRoot = runtimeCacheRoot(join(dir, 'data'));
   const folder = await installArchive({ archive: file('linux-x64'), cacheRoot, key: 'linux-x64', entry });
-  writeFileSync(join(folder, 'mixdog-askpass'), 'damaged');
+  writeFileSync(join(folder, 'coy-askpass'), 'damaged');
   const before = readdirSync(folder).sort();
   // Windows refuses to move a folder that a running program was started from.
   const held = (from, to) => {
@@ -121,10 +121,10 @@ test('an incomplete runtime a running mixdog holds is left whole and named; once
   const install = (rename) => installArchive({ archive: file('linux-x64'), cacheRoot, key: 'linux-x64', entry, rename });
   await assert.rejects(install(held), /cannot replace the incomplete runtime at .+, which a running mixdog may hold: EBUSY/);
   assert.deepEqual(readdirSync(folder).sort(), before);
-  assert.equal(readFileSync(join(folder, 'mixdog-askpass'), 'utf8'), 'damaged');
+  assert.equal(readFileSync(join(folder, 'coy-askpass'), 'utf8'), 'damaged');
   assert.deepEqual(readdirSync(join(cacheRoot, VERSION)), [basename(folder)]);
   assert.equal(await install(renameSync), folder);
-  assert.equal(readFileSync(join(folder, 'mixdog-askpass'), 'utf8'), 'mixdog-askpass of linux');
+  assert.equal(readFileSync(join(folder, 'coy-askpass'), 'utf8'), 'coy-askpass of linux');
   assert.equal(readyRuntime({ cacheRoot, key: 'linux-x64', entry }), folder);
   assert.deepEqual(readdirSync(join(cacheRoot, VERSION)), [basename(folder)]);
 });

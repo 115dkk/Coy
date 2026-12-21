@@ -1,3 +1,4 @@
+import { ENV_PREFIX } from '../../lib/brand.mjs';
 import { readFileSync, readdirSync, statSync, mkdirSync, existsSync } from 'node:fs';
 import { basename, join, dirname } from 'node:path';
 import { createRequire } from 'node:module';
@@ -986,12 +987,12 @@ export const SECRET_ACCOUNTS = Object.freeze({
 });
 
 // ── Secret-aware getters ─────────────────────────────────────────────────────
-// Read order: ENV MIXDOG_<UPPER_SNAKE> → OS keychain → Linux fallback secrets
+// Read order: ENV COY_<UPPER_SNAKE> → OS keychain → Linux fallback secrets
 // file (read by _getSecret when the keychain has nothing) → null.
 
 function _envKey(account) {
   // 'agent.openai.apiKey' → 'COY_AGENT_OPENAI_APIKEY'
-  return `MIXDOG_${account.replace(/[.\s]+/g, '_').toUpperCase()}`;
+  return `${ENV_PREFIX}${account.replace(/[.\s]+/g, '_').toUpperCase()}`;
 }
 
 function _readSecret(account) {

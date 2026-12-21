@@ -2,7 +2,7 @@
 //! (`core/office-transactions.mjs`).
 //!
 //! A transaction is a checkpoint of the document taken before any edit (a copy in the temporary folder named
-//! `mixdog-office-transaction-<session>-<uuid>.<ext>`), the document read as the model sees it, its fingerprint and a journal
+//! `coy-office-transaction-<session>-<uuid>.<ext>`), the document read as the model sees it, its fingerprint and a journal
 //! record at `<data dir>/office-transactions/<id>.json`. Every batch moves the expected fingerprint on; a commit or a
 //! rollback that finds the document at another fingerprint refuses (`transaction_conflict`, with the diff of what changed
 //! outside) rather than overwrite what a person did meanwhile. The order of the journal is the contract: the record is
@@ -411,9 +411,9 @@ mod tests {
 }
 
 impl std::error::Error for TransactionError {}
-/// `transactionCheckpointPath(session)`: `<tmp>/mixdog-office-transaction-<session>-<uuid><ext>`.
+/// `transactionCheckpointPath(session)`: `<tmp>/coy-office-transaction-<session>-<uuid><ext>`.
 fn transaction_checkpoint_path(facts: &Facts) -> PathBuf {
-    std::env::temp_dir().join(format!("mixdog-office-transaction-{}-{}{}", facts.id, unique_token(), extname(&facts.target)))
+    std::env::temp_dir().join(format!("coy-office-transaction-{}-{}{}", facts.id, unique_token(), extname(&facts.target)))
 }
 /// `captureSessionState(session, checkpoint)`: the document read and fingerprinted. With a `checkpoint` path the document is also
 /// copied (a portable one) or saved (an Office workbook or deck) there first, so the fingerprint is the checkpoint's.
@@ -490,7 +490,7 @@ pub async fn begin_transaction<P: WriteProof, H: ComHost>(cx: &TransactionContex
     let state = capture_session_state(cx, handle, &checkpoint).await?;
     let mut baseline_pdf = String::new();
     if facts.microsoft_office && facts.interactive && facts.format == "docx" {
-        let path = std::env::temp_dir().join(format!("mixdog-office-transaction-{}-{}-before.pdf", facts.id, unique_token())).to_string_lossy().into_owned();
+        let path = std::env::temp_dir().join(format!("coy-office-transaction-{}-{}-before.pdf", facts.id, unique_token())).to_string_lossy().into_owned();
         let rendered = cx.snapshot.com.call(&facts.request("render", &[("output", json!(path))]), facts.signal.as_ref(), None).await;
         if rendered.get("ok").is_some_and(truthy) {
             baseline_pdf = path;

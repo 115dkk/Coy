@@ -2124,7 +2124,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let documents = Arc::new(mixdog_exthost::ExtDocumentText::new(b.ext_host.clone()));
     let home = std::env::home_dir().ok_or(ComposeError::NoHome)?;
     // `mixdogHome()`: `COY_HOME`, else `~/.coy` (the layout `server_ensure` hands the daemon); the conversation transcripts live under its `projects`.
-    let mixdog_home = (b.env)("COY_HOME").filter(|v| !v.is_empty()).map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".coy"));
+    let mixdog_home = (b.env)("COY_HOME").filter(|v| !v.is_empty()).map(std::path::PathBuf::from).unwrap_or_else(|| home.join(mixdog_brand::DATA_FOLDER));
     // A profile migrated from Node keeps the folder its tasks already ran in (the migration records it as
     // `desktop.unclassifiedWorkspaceRoot`); without it a new install starts in `<userData>/workspace/unclassified`.
     let task_workspace = recorded_task_workspace(config.get(mixdog_protocol::config::keys::DESKTOP_UNCLASSIFIED_WORKSPACE_ROOT))
@@ -3216,7 +3216,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // Inputs the pool and the later stages both hold (moved up from where they were first needed): the one SCM engine, the turn review, the config document.
     // The ONE SCM engine (git and `gh` through the process manager): the turn review's git runner, `Worktrees` (and so the worktree maintenance, the workspace
     // sessions, the project service, the setup and the worktree tool) and the scm domain service take the same `Arc`. `<data>/scm-scratch` is review scratch only
-    // (flip-worktree-2): commit scratch is `<os tmp>/mixdog-commit-<pid>-*`, swept per commit by dead pid, so there is no boot sweep (`boot_sweep` is removed).
+    // (flip-worktree-2): commit scratch is `<os tmp>/coy-commit-<pid>-*`, swept per commit by dead pid, so there is no boot sweep (`boot_sweep` is removed).
     let scm = mixdog_scm::engine::Scm::new(b.process_manager.clone(), b.tokens.maintenance_io, b.data_dir.join("scm-scratch"));
     // The pane's and menus' git requests are waited for: they do not queue behind the turn reviews on the maintenance lane.
     scm.serve_requests_on(b.tokens.interactive_io);
@@ -3278,12 +3278,11 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         Arc::new(crate::compose_computer_bridge::BridgeFillTurns { fills: bridge_fill_turns.clone(), clock: saved_login_turns.clone() });
     let redactor: Arc<dyn mixdog_core_session::session::secret_input::Redact> =
         Arc::new(mixdog_core_session::session::secret_input::FullRedactor { saved: saved_logins.clone(), sessions: fill.clone() });
-    // The helper binary (`COY_COMPUTER_BIN`, else bundled `native-tools/`, else the local build); `cached` is `None`: nothing in this core downloads a native tool (the Computer places do not include the download).
+    // The helper binary (`COY_COMPUTER_BIN`, else bundled `native-tools/`, else the local build).
     let native_paths = Arc::new(mixdog_core::run_host::native_tools::NativeToolPaths::new(
         b.env.clone(),
         b.package_root.clone(),
         Arc::new(mixdog_core::run_host::native_tools::FileServiceExists { files: b.files.clone(), lane: b.tokens.interactive_io }),
-        None,
     ));
     // s3-19: the pool, the desktop channel binding and the GNOME extension follower in one call; `computer.register` (below) serves
     // `computer/userControl`, `computer/pointerReleased` and, in a test-hooks build, `dev/computer/run`.

@@ -102,12 +102,8 @@ fn write(dir: &Path, account: &str, value: &str) -> Result<(), SecretError> {
     std::fs::create_dir_all(dir).map_err(io)?;
     let encoded = STANDARD.encode(protect(value.as_bytes())?);
     let target = file(dir, account);
-    let temporary = dir.join(format!(
-        "{}.coy-tmp-{}-{:08x}",
-        target.file_name().and_then(|n| n.to_str()).unwrap_or("secret"),
-        std::process::id(),
-        rand::random::<u32>()
-    ));
+    let temporary =
+        dir.join(format!("{}.coy-tmp-{}-{:08x}", target.file_name().and_then(|n| n.to_str()).unwrap_or("secret"), std::process::id(), rand::random::<u32>()));
     let written = (|| {
         use std::io::Write;
         let mut handle = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;

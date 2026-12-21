@@ -460,7 +460,7 @@ mod tests {
     /// control and RPC listeners answer (and refuse a wrong token), and a stop takes the lifecycle
     /// through the release procedure: barriers once, `last-exit.json`, discovery withdrawn, `Stopped`.
     #[test]
-    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (COY_PG_RUNTIME); no network"]
+    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
     fn start_serves_both_listeners_and_a_stop_releases_once() {
         crate::compose_test_support::in_child(
             module_path!(),

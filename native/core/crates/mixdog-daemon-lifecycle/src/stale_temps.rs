@@ -31,9 +31,9 @@ pub use mixdog_launch::crash_capture::retention::Pruned;
 pub use mixdog_launch::crash_capture::retention::prune_boots as prune_crash_captures;
 pub use mixdog_launch::crash_capture::retention::reclaim_dead_capture_temps;
 
-/// `SUMMARY_TMP_PATTERN`: `session-summaries.json.mixdog-tmp-<16..24 hex>`, or the cloud-sync-era `.session-summaries.json.<24 hex>.tmp`.
+/// `SUMMARY_TMP_PATTERN`: `session-summaries.json.coy-tmp-<16..24 hex>`, or the cloud-sync-era `.session-summaries.json.<24 hex>.tmp`.
 pub fn is_summary_index_temp(name: &str) -> bool {
-    if let Some(hex) = name.strip_prefix("session-summaries.json.mixdog-tmp-") {
+    if let Some(hex) = name.strip_prefix("session-summaries.json.coy-tmp-") {
         return lower_hex(hex, 16..=24);
     }
     name.strip_prefix(".session-summaries.json.").and_then(|rest| rest.strip_suffix(".tmp")).is_some_and(|hex| lower_hex(hex, 24..=24))

@@ -63,10 +63,9 @@ export const LANES = {
   'native-assets': {
     replaces:
       'scripts/prepare-native-assets.mjs, scripts/prepare-native-assets-test.mjs (fetch + verify of the native tool binaries)',
-    pkg: 'mixdog-services',
-    filters: ['native_asset::tests'],
-    unproven:
-      "the npm postinstall's all-or-nothing staging of graph, patch, spawn and supervisor into the package's tools directory: the Rust product has no such step (the desktop stages coyd; the graph binary is fetched on first use, and a failed fetch leaves no file: download-fails, bad-checksum)",
+    pkg: 'mixdog-core',
+    filters: ['native_tools::tests::graph_uses_only_an_override_or_the_bundled_binary'],
+    unproven: 'Coy does not download native helpers.',
   },
   compact: {
     replaces:

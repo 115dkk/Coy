@@ -82,7 +82,7 @@ impl StatuslineService {
 
     /// The directory of the status files (`claudeConfigDir` of the statusline's `claude-current`): `COY_CONFIG_DIR`, else `.coy` of the home directory.
     pub fn claude_config_dir(env: &dyn Fn(&str) -> Option<std::ffi::OsString>, home: Option<PathBuf>) -> PathBuf {
-        env("COY_CONFIG_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.unwrap_or_default().join(".coy"))
+        env("COY_CONFIG_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.unwrap_or_default().join(mixdog_brand::DATA_FOLDER))
     }
 }
 

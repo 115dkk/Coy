@@ -1,10 +1,11 @@
+import { DAEMON_BINARY } from '../../../../../lib/brand.mjs';
 // Headless one-shot for the QC and review scripts: `coyd exec` (native/core/crates/mixdog-cli/src/exec).
 // The answer goes to `write`, errors to `writeErr`, and the exit code is returned.
 // `toolMode` maps to `--tool-mode readonly|full`.
 import { spawn } from 'node:child_process';
 
 export function mixdogdBin(env = process.env) {
-  return env.COY_DAEMON_BIN || 'coyd';
+  return env.COY_DAEMON_BIN || DAEMON_BINARY;
 }
 
 /** The `coyd exec` arguments for one run. */

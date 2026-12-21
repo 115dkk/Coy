@@ -43,7 +43,7 @@ use crate::worktree::registry::WorktreeRecord;
 /// How long the cleanup's last dirty check under the folder hold may take.
 pub const FINAL_DIRTY_CHECK_TIMEOUT: Duration = Duration::from_millis(1_500);
 const CACHEDIR_SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55";
-const MIXDOG_LOCK_PREFIX: &str = "mixdog session=";
+const MIXDOG_LOCK_PREFIX: &str = "coy session=";
 
 /// A host cleanup tied to a folder going away (live terminal handles, caches keyed by it). A
 /// failure is reported and retried with the deletion; it never keeps the checkout.

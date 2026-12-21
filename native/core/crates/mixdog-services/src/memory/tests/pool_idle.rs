@@ -6,7 +6,7 @@ use crate::memory::pg::db::Schema;
 use crate::memory::tests::support::TestPg;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "integration: needs a bundled Postgres runtime (COY_PG_RUNTIME)"]
+#[ignore = "integration: needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME)"]
 async fn connections_nobody_used_are_closed_with_their_backends_and_the_next_query_opens_one() {
     let pg = TestPg::start().await;
     let db = pg.db(Schema::Memory).await;

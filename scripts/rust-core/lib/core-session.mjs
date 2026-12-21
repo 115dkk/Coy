@@ -1,6 +1,7 @@
+import { ENV_PREFIX } from '../../../src/lib/brand.mjs';
 // A `coyd serve` on an isolated profile and a protocol-2 connection to it, for the scripts that replace the
 // Node-core CI, release and benchmark steps (K1). Nothing here reaches the user's profile, daemon or credentials:
-// every profile variable points under `root`, the parent's proxy/provider/MIXDOG_* variables are dropped, and the
+// every profile variable points under `root`, the parent's proxy/provider/COY_* variables are dropped, and the
 // only process ever stopped is the one this module started.
 
 import { execFile } from 'node:child_process';
@@ -12,7 +13,7 @@ import { promisify } from 'node:util';
 import { endTree, runTree, spawnTree } from './process-tree.mjs';
 
 export const REPO_ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..', '..', '..');
-const DROP = /^(MIXDOG_|HTTPS?_PROXY$|ALL_PROXY$|NO_PROXY$|OPENAI_|ANTHROPIC_|GOOGLE_|GEMINI_|AZURE_|XDG_|ELECTRON_)/i;
+const DROP = /^(HTTPS?_PROXY$|ALL_PROXY$|NO_PROXY$|OPENAI_|ANTHROPIC_|GOOGLE_|GEMINI_|AZURE_|XDG_|ELECTRON_)/i;
 
 /** Every profile path of an isolated core, under `root`. */
 export function isolatedPaths(root) {
@@ -34,7 +35,7 @@ export function isolatedPaths(root) {
 /** The core's environment: the parent's, minus what could leave the box, plus the nine isolation variables. */
 export function isolatedEnv(paths, extra = {}, parent = process.env) {
   const env = {};
-  for (const [name, value] of Object.entries(parent)) if (!DROP.test(name)) env[name] = value;
+  for (const [name, value] of Object.entries(parent)) if (!name.toUpperCase().startsWith(ENV_PREFIX) && !DROP.test(name)) env[name] = value;
   return {
     ...env,
     COY_DATA_DIR: paths.dataDir,

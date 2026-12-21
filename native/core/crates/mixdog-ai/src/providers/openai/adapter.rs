@@ -506,10 +506,7 @@ impl OpenAiAdapter {
 
     fn http_fallback_enabled(&self) -> bool {
         self.mode.http_fallback()
-            && !self
-                .context
-                .var("COY_OPENAI_HTTP_FALLBACK")
-                .is_some_and(|raw| matches!(raw.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off"))
+            && !self.context.var("COY_OPENAI_HTTP_FALLBACK").is_some_and(|raw| matches!(raw.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off"))
     }
 
     fn starts_on_http(&self, request: &ModelRequest) -> bool {
