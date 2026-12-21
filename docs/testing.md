@@ -5,16 +5,15 @@ test lives in the built-in `test-suite` skill, not here.
 
 ## Discovery and lanes
 
-`npm test` runs `scripts/test.mjs`, which globs every `*.test.mjs` and
-`*-test.mjs` under `src/` and `scripts/`. A file joins the suite by existing;
-`package.json` lists no test paths. It also discovers `packages/**` (the
-workspace packages, `*.test.ts` included, run through tsx) and
-`apps/mixdogd-npm`, so those tests run in the fast and slow lanes. The lane
-comes from the file name:
+`npm test` runs `scripts/test.mjs`. It finds `*.test.mjs` and `*-test.mjs` at the repository root (shallow) and
+under `src/`, `scripts/` and `packages/` (recursive). Under `packages/` it also finds `*.test.ts` and loads them with tsx.
+It skips `scripts/rust-core/` and leaves `packages/protocol-client/test/` to an explicit
+`npm test -- packages/protocol-client/test/` in the `packages` job. Benchmark tools run separately, outside the gate.
+The lane comes from the file name:
 
 | Name              | Lane | Runs                                                                                         |
 | ----------------- | ---- | -------------------------------------------------------------------------------------------- |
-| `*.test.mjs`      | fast | `npm test`; every pull request and push in `ci.yml` (job `runtime`)                          |
+| `*.test.mjs`      | fast | `npm test`; the `runtime` job when selected                                                  |
 | `*.slow.test.mjs` | slow | `npm run test:slow`; its own gate job beside the fast one                                    |
 | `*.live.test.mjs` | live | `node scripts/test.mjs --lane live`; needs a built artifact or a live system (no file today) |
 
@@ -167,18 +166,23 @@ pull request may skip a job its change did not select and must pass every job it
 - **Rust core.** `core-build-linux` compiles the selection's tests once (`cargo nextest archive`, the workspace crates through
   the parallel front end of `scripts/ci/rustc-threads.rs`) and `core-tests-linux` runs the archive in legs
   (`--partition slice:k/N`, one leg per 3,000 tests, at most six). `core-pg` runs the Postgres profiles from the same
-  archive, `core-doctests` the rustdoc examples, and `core-entry` the entry scenarios against the development `mixdogd`
-  that `mixdogd-linux` builds. `core-lint` compiles the same selection on plain stable with clippy, on Linux and Windows.
+  archive, `core-doctests` the rustdoc examples, and `core-entry` the entry scenarios against the development `coyd`
+  that `mixdogd-linux` builds only for a selection containing `mixdog-entry`. `core-lint` compiles the same selection on plain stable with clippy, on Linux and Windows.
   `core-tests-windows` builds and tests the same selection on Windows in one job; the hand-off scenarios run there only for a
   build of every crate, and `core-entry` runs them on Linux for a pull request.
-- **Node.** `runtime` (the root default lane, sharded by `scripts/ci/node-shards.mjs`), `runtime-slow` and `packages`.
+- **Node.** `runtime` and `runtime-slow` run independently of the development daemon. On pull requests they follow
+  `src/`, `scripts/`, `packages/`, `.github/`, the root npm manifests and the native files their tests read. These include
+  the Rust sources scanned by the CI wiring tests, Cargo manifests and locks, nextest settings, the parity sample and
+  Office page scripts. `runtime` runs the page tests explicitly on its first shard. `packages` type-checks both packages
+  and runs the client suite only for changes under `packages/`, to `scripts/test-tsx.mjs` or to the root npm manifests.
+  The full gate runs all three jobs.
 - **Native tools.** `spawn`, `patch`, `graph`, `secure-desktop` and `computer-backend`, each when its files change.
 - **Desktop.** `desktop` checks `native/desktop` (the GPUI workspace, ADR 0015) on Linux and Windows: format, clippy with
   warnings denied, and the tests, with the workspace's own toolchain pin (GPUI needs Rust 1.100 or later). The Linux leg also
   checks `LICENSES/rust-crates-desktop-NOTICE.txt` against the lockfile (`scripts/rust-crates-notice.mjs --set desktop
   --check`).
 - **Caches.** Only a full build on main writes the compiled-dependency caches (`core-deps-*`, `mixdogd-deps-*`); pull requests
-  read them. The development `mixdogd` is kept in a store keyed by its inputs (`core-select.mjs` `store_key_mixdogd_dev`).
+  read them. The development `coyd` is kept in a store keyed by its inputs (`core-select.mjs` `store_key_mixdogd_dev`).
   `cache-prune.yml` deletes superseded entries on main.
 
 ### Pre-releases, `release.yml`
@@ -208,14 +212,14 @@ third only points.
      message) and the runner closes it with the totals and the exit status. The check fails a receipt that is missing,
      unreadable, incomplete, from a run that failed, with **zero tests**, from another system, or whose id another receipt
      carries. Several commands in one step (the Windows Computer Use suites) have one receipt each.
-   - Node lanes: `scripts/test.mjs` (`npm test`, `test:slow`) and the direct runs through `scripts/ci/node-runner.mjs`
-     (`packages/protocol-client`), selected by `MIXDOG_RECEIPT=<file>`.
+   - Node lanes: `scripts/test.mjs` (`npm test`, `test:slow`, client suite) and the direct runs through `scripts/ci/node-runner.mjs`
+     (Office page scripts), selected by `MIXDOG_RECEIPT=<file>`.
    - A runner a test starts for a suite whose result counts finds `MIXDOG_CHILD_RECEIPTS` and leaves a receipt in
      `<receipt>.children/`, which the check reads with its parent (no suite does so today). Runners that tests start over
      throw-away fixtures (`scripts/test-runner*.slow.test.mjs`, `node-runner.test.mjs`, `check-skips.test.mjs`) are
      deliberately synthetic: `scripts/test.mjs` drops the receipt variable from the tests' environment and only
      `node-runner.mjs` looks for the children folder, so a fixture's skips never reach a lane.
-   - Standalone Rust (`native/mixdog-{computer,spawn,patch,graph,secure-desktop}`, the process-tree helper) runs through
+   - Standalone Rust (`native/mixdog-{computer,spawn,patch,graph,secure-desktop}`) runs through
      `scripts/ci/run-nextest.mjs`, whose receipt records nextest's own JUnit testcases and listing; the workspace partitions and
      profile legs do the same, and `run-doctest.mjs` records the doctests. `check-skips.mjs --strict` accepts no skip at
      all.
@@ -252,8 +256,3 @@ reason below, or a different test.
 
 **GitHub workflow YAML** (runs only on GitHub runners):
 `scripts/ci/ci-wiring.slow.test.mjs`.
-
-## Published packages carry no tests
-
-`package.json` `files` excludes `src/**/*.test.mjs`, `src/**/*.test.jsx` and
-`scripts/*.test.mjs`.

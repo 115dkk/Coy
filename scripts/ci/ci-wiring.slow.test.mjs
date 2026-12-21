@@ -6,7 +6,7 @@ import test from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 import { parse } from 'yaml'; // throws on duplicate mapping keys
-import { PROTOCOL_CLIENT_TEST_PATH } from './node-shards.mjs';
+import { PROTOCOL_CLIENT_TEST_PATH, discoverTestFiles, parseArgs, selectTestFiles } from '../test.mjs';
 import { fileURLToPath } from 'node:url';
 import { buildScriptReads, inputProblems, isCoreInput, outsideReads } from './core-inputs.mjs';
 import { readWorkspace, selectCore, DEV_PACKAGES, storeInputs } from './core-select.mjs';
@@ -209,16 +209,7 @@ test('ci.yml: every output a job reads from `changes` is declared, and written b
       args: (dir) => {
         writeFileSync(join(dir, 'members.json'), '{"packages":[]}');
         writeFileSync(join(dir, 'changed'), '');
-        return [
-          '--metadata',
-          join(dir, 'members.json'),
-          '--changed',
-          join(dir, 'changed'),
-          '--mixdogd-dev',
-          'true',
-          '--mixdogd-windows',
-          'false',
-        ];
+        return ['--metadata', join(dir, 'members.json'), '--changed', join(dir, 'changed')];
       },
     }),
     align: scriptOutputs('scripts/ci/core-align.mjs', {
@@ -263,7 +254,7 @@ test('CI uses the full gate on main, explicit full runs and release calls', () =
   );
   const core = steps.find((step) => step.id === 'core');
   assert.equal(core.env.FULL, '${{ steps.paths.outputs.full }}');
-  assert.equal(core.env.MIXDOGD_DEV, "${{ steps.paths.outputs.runtime == 'true' }}");
+  assert.doesNotMatch(core.run, /--mixdogd-/);
   assert.match(core.run, /if \[\[ "\$FULL" == true \]\]; then args\+=\(--all\); fi/);
   assert.equal(
     gate.jobs['core-tests-windows'].if,
@@ -286,7 +277,12 @@ test('Linux test legs reuse one archive; Windows tests use their in-place build'
     assert.match(runOf(job), /--archive-file core-tests\.tar\.zst/);
     assert.doesNotMatch(runOf(job), /cargo (build|test|nextest archive)/);
   }
-  for (const name of ['runtime-slow', 'core-entry']) assert.ok(needsOf(gate.jobs[name]).includes('mixdogd-linux'));
+  assert.ok(needsOf(gate.jobs['core-entry']).includes('mixdogd-linux'));
+  assert.deepEqual(needsOf(gate.jobs['runtime-slow']), ['changes']);
+  assert.equal(
+    stepsOf(gate.jobs.runtime).find((step) => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'],
+    undefined
+  );
   const win = gate.jobs['core-tests-windows'];
   assert.equal(win['runs-on'], 'windows-2022');
   // a pull request's selection may not hold mixdog-cli, whose coyd the Windows hand-off runs against
@@ -490,19 +486,22 @@ test('CI path filters select consumers of shared inputs and both sides of a rena
   const lanes = ['computer', 'desktop', 'graph', 'packages', 'patch', 'runtime', 'rustfmt', 'secure_desktop', 'spawn'];
   assert.deepEqual(selected(['docs/note.md'], { full: true }), ['full', ...lanes].sort());
   assert.deepEqual(selected(['docs/note.md']), []);
-  assert.deepEqual(selected(['.github/workflows/ci.yml']), lanes);
+  assert.deepEqual(
+    selected(['.github/workflows/ci.yml']),
+    lanes.filter((name) => name !== 'packages')
+  );
   assert.deepEqual(
     selected(['rust-toolchain.toml']),
     lanes.filter((name) => !['desktop', 'packages', 'runtime'].includes(name))
   );
   // The desktop workspace pins its own toolchain; its sources select its lane and nothing of the core's.
-  assert.deepEqual(selected(['native/desktop/crates/coy-spike-ime/src/main.rs']), ['desktop', 'runtime', 'rustfmt']);
+  assert.deepEqual(selected(['native/desktop/crates/coy-spike-ime/src/main.rs']), ['desktop', 'rustfmt']);
   // The desktop job checks the desktop crates notice, so the notice and its generator select it.
   assert.ok(selected(['LICENSES/rust-crates-desktop-NOTICE.txt']).includes('desktop'));
   assert.ok(selected(['scripts/rust-crates-notice.mjs']).includes('desktop'));
   const standalone = ['computer', 'graph', 'patch', 'secure_desktop', 'spawn'];
-  assert.deepEqual(selected(['.github/actions/install-nextest/action.yml']), standalone);
-  assert.deepEqual(selected(['native/.config/nextest-standalone.toml']), [...standalone, 'runtime'].sort());
+  assert.deepEqual(selected(['.github/actions/install-nextest/action.yml']), [...standalone, 'runtime'].sort());
+  assert.deepEqual(selected(['native/.config/nextest-standalone.toml']), standalone);
   assert.deepEqual(selected(['scripts/computer-backend-smoke.mjs']), ['computer', 'runtime']);
   assert.deepEqual(selected(['src/runtime/computer-bridge/actions.mjs']), ['computer', 'runtime']);
   assert.deepEqual(selected(['packages/protocol-client/src/index.ts']), ['packages', 'runtime']);
@@ -517,18 +516,49 @@ test('CI path filters select consumers of shared inputs and both sides of a rena
   assert.deepEqual(changedOut.sort(), move);
 });
 
-test('Linux root delegates protocol-client fast tests only when the packages job is required', () => {
-  const planner = stepsOf(gate.jobs.changes).find((step) => step.id === 'shards');
-  const selection = planner.env.PROTOCOL_IN_PACKAGES.slice(4, -3).replaceAll(
-    'steps.paths.outputs.',
-    'needs.changes.outputs.'
+test('only the client, its loader and the root manifests select packages on a pull request', () => {
+  for (const path of ['scripts/test-tsx.mjs', 'package.json', 'package-lock.json', 'packages/protocol/src/index.ts'])
+    assert.ok(selected([path]).includes('packages'), path);
+  assert.deepEqual(selected(['.github/dependabot.yml']), ['runtime']);
+});
+
+test('Node follows native inputs, not unrelated Rust, benchmark or retired product files', () => {
+  for (const path of [
+    'native/core/.config/nextest.toml',
+    'native/core/.cargo/config.toml',
+    'native/core/crates/example/Cargo.toml',
+    'native/core/crates/example/src/lib.rs',
+    'native/core/build-support/dev_only.rs',
+    'native/core/crates/mixdog-testkit/parity/sample.json',
+    'native/core/crates/mixdog-office-author/assets/page/pptx-html-measure.js',
+    'native/core/crates/mixdog-office-author/assets/page/pptx-cell-runs.test.mjs',
+    'native/core/vendor/fancy-regex-differential/Cargo.lock',
+    'native/desktop/Cargo.lock',
+    'native/desktop/rust-toolchain.toml',
+    'native/mixdog-computer/Cargo.toml',
+  ])
+    assert.ok(selected([path]).includes('runtime'), path);
+  assert.ok(
+    !selected([
+      'native/core/vendor/regress/src/lib.rs',
+      'native/core/crates/example/tests/sample.json',
+      'native/core/crates/mixdog-office-author/assets/page/pdf-html-charts.js',
+      'native/desktop/Cargo.toml',
+      'native/rustfmt.toml',
+      'benchmarks/terminal-bench-2.1/analysis/run-report.mjs',
+      'bin/launcher.mjs',
+    ]).includes('runtime')
   );
-  assert.equal(selection, gate.jobs.packages.if);
-  const root = stepsOf(gate.jobs.runtime).find((step) => step.env?.EXCLUDED_PATH);
+});
+
+test('only the packages job selects the protocol-client suite', async () => {
   const client = stepsOf(gate.jobs.packages).find((step) => step.name === "Run the client's suite");
-  assert.equal(root.env.EXCLUDED_PATH, '${{ needs.changes.outputs.runtime_excluded_path }}');
-  assert.match(root.run, /--exclude-path "\$EXCLUDED_PATH"/);
   assert.equal(client.run, `npm test -- ${PROTOCOL_CLIENT_TEST_PATH}/`);
+  const options = parseArgs([`${PROTOCOL_CLIENT_TEST_PATH}/`]);
+  const root = fileURLToPath(ROOT);
+  const files = selectTestFiles(await discoverTestFiles(root, options.filters), options);
+  assert.ok(files.length > 0);
+  assert.ok(!(await discoverTestFiles(root)).some((file) => file.startsWith(`${PROTOCOL_CLIENT_TEST_PATH}/`)));
 });
 
 // A local move can still be unstaged. Scan the same sources Cargo reads, including the new side of the move.
@@ -717,11 +747,7 @@ if [ "$FAIL_CARGO" = 1 ]; then exit 1; fi
 `,
       { mode: 0o755 }
     );
-    writeFileSync(
-      join(bin, 'rustfmt'),
-      `#!/bin/sh\necho "rustfmt $*" >> "${slash(callsLog)}"\n`,
-      { mode: 0o755 }
-    );
+    writeFileSync(join(bin, 'rustfmt'), `#!/bin/sh\necho "rustfmt $*" >> "${slash(callsLog)}"\n`, { mode: 0o755 });
     const scriptPath = join(dir, 'fmt.sh');
     writeFileSync(scriptPath, fmtStep.run);
     const runFmt = (extraEnv = {}) => {

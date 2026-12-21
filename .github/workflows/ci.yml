@@ -3,7 +3,7 @@ name: CI
 # Coy's gate (docs/adr/0014-ci-and-pre-releases.md). GitHub-hosted runners only, Linux and Windows only.
 #
 #   pull request   the lanes its change can affect; the Rust core on the crates it touches and their dependents
-#                  (scripts/ci/core-select.mjs), tested on Linux and linted on Linux and Windows.
+#                  (scripts/ci/core-select.mjs), tested and linted on Linux and Windows.
 #   push to main   the full gate: every lane, every crate, the core tested on Linux and Windows. It also refreshes the
 #                  dependency caches that pull requests restore.
 #   manual         a pull request's selection, or the full gate with `full`.
@@ -13,9 +13,9 @@ name: CI
 #
 #   changes (rustfmt inside) --> core-build-linux --> core-tests-linux (legs), core-pg (a leg per profile)
 #      +-----------------------> core-lint (linux, windows)     core-doctests
-#      +-----------------------> core-tests-windows (full gate: build and test in one job)
-#      +-----------------------> mixdogd-linux --> core-entry, runtime-slow
-#      +--> runtime (Node sidecar, sharded), packages, spawn, patch, graph, secure-desktop, computer-backend
+#      +-----------------------> core-tests-windows (build and test in one job)
+#      +-----------------------> mixdogd-linux --> core-entry
+#      +--> runtime (sharded), runtime-slow, packages, spawn, patch, graph, secure-desktop, computer-backend
 #      +--> desktop (native/desktop: the GPUI workspace on its own toolchain, Linux and Windows)
 #   complete: the one check a merge needs.
 
@@ -88,7 +88,6 @@ jobs:
       core_entry: ${{ steps.core.outputs.core_entry || 'false' }}
       core_pg_matrix: ${{ steps.core.outputs.core_pg_matrix || '{"include":[]}' }}
       runtime_matrix: ${{ steps.shards.outputs.runtime_matrix || '{"include":[]}' }}
-      runtime_excluded_path: ${{ steps.shards.outputs.runtime_excluded_path }}
       mixdogd_linux: ${{ steps.core.outputs.mixdogd_linux || 'false' }}
       mixdogd_matrix_linux: ${{ steps.core.outputs.mixdogd_matrix_linux || '{"include":[]}' }}
       test_matrix_linux: ${{ steps.core.outputs.test_matrix_linux || '{"include":[]}' }}
@@ -140,12 +139,17 @@ jobs:
           TOOLCHAIN='rust-toolchain\.toml$'
           CORE_WORKSPACE='native/core/Cargo\.(toml|lock)$'
           STANDALONE_NEXTEST_INPUTS="${TOOLCHAIN}|${WORKFLOW}|\.github/actions/install-nextest/action\.yml$|native/\.config/nextest-standalone\.toml$"
-          # The Node sidecar: the plugin root, the launcher, the scripts and the tests the root default lane runs.
-          RUNTIME_RE="^(\.github/workflows/|native/|scripts/|src/|packages/|apps/mixdogd-npm/|bin/|benchmarks/terminal-bench-2\.1/analysis/|benchmarks/terminal-bench-2\.1/harness/score-grep-terminal\.|${MANIFESTS})"
+          # The version tests read every Cargo.lock. CI wiring scans the core and the five native tools for
+          # source and manifest dependencies. Keep the nextest, parity and Office page inputs explicit.
+          NODE_CORE='core/(Cargo\.toml|\.cargo/config\.toml|\.config/nextest\.toml|(crates|build-support)/.*\.rs|crates/.*/Cargo\.toml|crates/mixdog-testkit/parity/sample\.json)'
+          NODE_TOOLS='mixdog-(computer|graph|patch|secure-desktop|spawn)/(Cargo\.toml|.*\.rs)'
+          NODE_PAGE='core/crates/mixdog-office-author/assets/page/([^/]+\.test\.mjs|pptx-html-measure\.js)'
+          NODE_NATIVE="native/(${NODE_CORE}|${NODE_TOOLS}|${NODE_PAGE}|.*/Cargo\.lock|desktop/rust-toolchain\.toml)$"
+          RUNTIME_RE="^(\.github/|scripts/|src/|packages/|${MANIFESTS}|${NODE_NATIVE})"
           # The patch, graph and spawn programs embed the CLI's icon on Windows (their build.rs).
           ICON="native/core/crates/mixdog-cli/assets/mixdog\.ico$"
           PATCH_RE="^(native/mixdog-patch/|${ICON}|${STANDALONE_NEXTEST_INPUTS}|${MANIFESTS})"
-          PACKAGES_RE="^(packages/|apps/mixdogd-npm/|scripts/test-tsx\.mjs$|package(-lock)?\.json$|${WORKFLOW})"
+          PACKAGES_RE="^(packages/|scripts/test-tsx\.mjs$|${MANIFESTS})"
           # The core's process manager is the library of native/mixdog-spawn built through crates/mixdog-spawn; its
           # integration tests are in no other job. The core crates it compiles are its path dependencies and theirs.
           SPAWN_CORE_CRATES='mixdog-(app-protocol|app-protocol-host|app-protocol-params|app-wire|core-api|image-egress|js|protocol|rt|workspace-hack)'
@@ -275,14 +279,12 @@ jobs:
         id: core
         env:
           FULL: ${{ steps.paths.outputs.full }}
-          # The runtime slow lane needs the dev programs; core-select adds them on its own for the entry tests.
-          MIXDOGD_DEV: ${{ steps.paths.outputs.runtime == 'true' }}
           RUSTUP_TOOLCHAIN: ${{ steps.rust-pin.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          args=(--changed /tmp/changed --mixdogd-dev "$MIXDOGD_DEV" --mixdogd-windows false)
+          args=(--changed /tmp/changed)
           if [[ "$FULL" == true ]]; then args+=(--all); fi
           node scripts/ci/core-select.mjs "${args[@]}" | tee -a "$GITHUB_OUTPUT"
       # A partial selection is resolved here, once, against the whole build: each round of scripts/ci/core-align.mjs selects
@@ -338,8 +340,6 @@ jobs:
           node-version: "22"
       - name: Size the runtime lane's shards
         id: shards
-        env:
-          PROTOCOL_IN_PACKAGES: ${{ steps.paths.outputs.packages == 'true' }}
         # An explicit bash runs with pipefail: a discovery that dies must not be hidden by the tee.
         shell: bash
         run: node scripts/ci/node-shards.mjs | tee -a "$GITHUB_OUTPUT"
@@ -372,14 +372,9 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.runtime_matrix) }}
     steps:
-      # Full history: the usage ledger's compatibility tests load older
-      # builds' sources from pinned commits with `git show`. blob:none keeps
-      # the download to commits and trees; `git show` fetches the few blobs.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ inputs.ref || github.sha }}
-          fetch-depth: 0
-          filter: blob:none
       - uses: ./.github/actions/setup-node-ci
         with:
           cache-dependency-path: package-lock.json
@@ -419,22 +414,11 @@ jobs:
             sleep $((attempt * 10))
           done
           exit 1
-      # Every *.test.mjs under src/ and scripts/ runs here by existing
-      # (scripts/test.mjs), except scripts/rust-core (EXCLUDED_PATHS there, in every
-      # lane, the slow one too): those need a built coyd, the process-tree helper
-      # or cargo, and run in core-real.
       - name: Run the default test lane (shard ${{ matrix.shard }}/${{ matrix.of }})
         shell: bash
         env:
           MIXDOG_RECEIPT: ${{ runner.temp }}/receipts/runtime.json
-          # When packages is skipped on a PR, this lane still owns these tests.
-          EXCLUDED_PATH: ${{ needs.changes.outputs.runtime_excluded_path }}
-        run: |
-          args=(--test-shard=${{ matrix.shard }}/${{ matrix.of }})
-          if [[ -n "$EXCLUDED_PATH" ]]; then
-            args+=(--exclude-path "$EXCLUDED_PATH")
-          fi
-          npm test -- "${args[@]}"
+        run: npm test -- --test-shard=${{ matrix.shard }}/${{ matrix.of }}
       # The page script tests of the Office author crate sit outside every discovery root of scripts/test.mjs, so they are named.
       - name: Run the Office page script tests
         if: matrix.shard == 1
@@ -460,8 +444,7 @@ jobs:
   # Files over ~10s (*.slow.test.mjs) run beside the default lane, not inside
   # it, so the gate finishes at the longer of the two instead of their sum.
   runtime-slow:
-    # The mixdogd-linux job leaves the three programs scripts/check-npm-packages.slow.test.mjs starts.
-    needs: [changes, mixdogd-linux]
+    needs: changes
     if: needs.changes.outputs.runtime == 'true'
     timeout-minutes: 20
     runs-on: ubuntu-22.04
@@ -484,17 +467,10 @@ jobs:
             sleep $((attempt * 10))
           done
           exit 1
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: mixdogd-dev-${{ env.GATE_KEY }}
-          path: native-dev
       - name: Run the slow test lane
         env:
           MIXDOG_RECEIPT: ${{ runner.temp }}/receipts/runtime-slow.json
-          MIXDOG_TEST_NATIVE_DIR: ${{ github.workspace }}/native-dev
-        run: |
-          chmod +x native-dev/coy native-dev/coyd native-dev/coy-askpass
-          npm run test:slow
+        run: npm run test:slow
       # A skipped or todo test outside scripts/ci/coverage/exceptions.json fails the job (check-skips.mjs): on a clean checkout a test that
       # skips because its material is absent would otherwise be green and test nothing.
       - name: Check that no test of the root slow lane skipped outside the reviewed list
@@ -506,9 +482,6 @@ jobs:
         with:
           name: linux-root-slow-1of1
 
-  # The same default lane on macOS, where the CLI and desktop runtime ship as
-  # well: platform branches (paths, shells, keychain, native assets) are only
-  # exercised on the system they were written for.
   computer-backend:
     needs: changes
     if: needs.changes.outputs.computer == 'true'
@@ -628,7 +601,6 @@ jobs:
         with:
           name: ${{ format('{0}-computer-1of1', startsWith(matrix.runner, 'ubuntu') && 'linux' || 'windows') }}
 
-  # Also built for a helper-only change: the Windows boot test in desktop-computer runs the bundle this job leaves.
   spawn:
     needs: changes
     if: needs.changes.outputs.spawn == 'true'
@@ -653,7 +625,7 @@ jobs:
         with:
           toolchain: ${{ steps.rust-pin.outputs.version }}
       # Only Windows caches compiled third-party dependencies (pruned of workspace crates and test binaries before save):
-      # its cold MSVC compile is ~3.5 minutes, while Linux and macOS finish quickly without spending cache quota.
+      # its cold MSVC compile is ~3.5 minutes, while Linux finishes quickly without spending cache quota.
       - name: Resolve the version-neutral spawn Cargo key
         id: spawn-cargo-key
         if: matrix.runner == 'windows-2022'
@@ -702,8 +674,7 @@ jobs:
         with:
           name: ${{ format('{0}-spawn-1of1', startsWith(matrix.runner, 'ubuntu') && 'linux' || 'windows') }}
 
-  # The protocol packages: the Node TUI tooling and the protocol tests import them. packages/protocol has no dependencies of its own; its
-  # typecheck uses the compiler of the client package that imports it.
+  # The protocol types use the compiler of the client package that imports them.
   packages:
     needs: changes
     if: needs.changes.outputs.packages == 'true'
@@ -744,8 +715,6 @@ jobs:
       - name: Typecheck the client and the protocol types
         run: npm run typecheck:packages
       - name: Run the client's suite
-        # Same discovery and lane as the Linux root fallback, so delegating
-        # the subtree cannot drop a test file the root would have run.
         env:
           MIXDOG_RECEIPT: ${{ runner.temp }}/receipts/packages.json
         run: npm test -- packages/protocol-client/test/
@@ -788,9 +757,6 @@ jobs:
             native/mixdog-patch/target
           key: patch-test-cargo-${{ steps.rust-pin.outputs.version }}-${{ hashFiles('native/mixdog-patch/Cargo.lock') }}-${{ hashFiles('native/mixdog-patch/src/**') }}
           restore-keys: patch-test-cargo-${{ steps.rust-pin.outputs.version }}-${{ hashFiles('native/mixdog-patch/Cargo.lock') }}-
-      # The Node protocol and edit suites of this gate are gone with the Node
-      # patch tool; the Rust core's patch and edit bytes are the rust-core job's
-      # `patch-bytes` lane.
       - uses: ./.github/actions/install-nextest
       - name: Test the checked-out patch engine
         env:
@@ -875,7 +841,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.secure_desktop == 'true'
     timeout-minutes: 20
-    runs-on: windows-latest
+    runs-on: windows-2022
     env:
       MIXDOG_LEG: windows/secure-desktop/1of1
       MIXDOG_LEG_OS: windows
@@ -1115,23 +1081,13 @@ jobs:
             native/core/target
           key: ${{ steps.deps.outputs.cache-primary-key }}
 
-  # The development coyd with every replay control (mixdog-cli/dev-controls): the ignored core entry tests (core-entry) and
-  # the slow Node lane drive it. The terminal program and the ssh helper are built in the same invocation, with the
-  # feature on mixdog-cli only: scripts/check-npm-packages.slow.test.mjs packs the three programs into the npm packages and
-  # starts them through the launcher, and skips without them (runtime-slow downloads this artifact). Its own runner, beside
-  # core-build rather than after the archive in the same job: that order held every consumer of the archive and of the daemon
-  # behind both builds (run 44930949033: 7.8 min Linux, 12.3 min Windows after the archive).
-  #
+  # Build the development coyd for core-entry alongside the Linux test archive.
   # It restores its own `mixdogd-deps-linux-*` cache first (falling back to `core-deps-linux-*`) and saves pruned third-party
   # dependencies on `main` under `mixdogd-deps-linux-*`, so no `core-build` or `core-doctests` job can take a partial entry as a hit.
   #
   # The three programs of one set of inputs are the same programs: they are kept in a store keyed by those inputs
   # (core-select.mjs store_key_mixdogd_dev: every tracked core input but the crates this build does not compile) and built only
   # when the store has no entry for the key. A pull request reads the entries main writes and writes none.
-  #
-  # A job per system, so that a consumer waits for the daemon it runs and not for the other system's build: runtime-slow,
-  # core-entry and core-real-dev for the Linux one, desktop-computer for the Windows one (run 44959677392: the Linux daemon was
-  # ready at 7.5 minutes, and its consumers started at 14.3, when the Windows one was).
   mixdogd-linux:
     name: coyd (${{ matrix.os }})
     needs: changes
@@ -1201,7 +1157,7 @@ jobs:
       # `--features dev-controls`, the feature of the selected mixdog-cli. Cargo reads `mixdog-cli/dev-controls` as the feature of a
       # dependency named mixdog-cli, here mixdog-cli's own dev-dependency on itself, which a build of the programs never uses: the
       # programs got it only while mixdog depended on mixdog-cli, and the coyd of run 46145354382 was built without it.
-      - name: Build the dev coyd, and the programs the npm package check starts
+      - name: Build the development programs for core-entry
         if: steps.store.outputs.cache-hit != 'true'
         run: |
           cd native/core && cargo build --locked --manifest-path Cargo.toml -p mixdog-cli --bin coyd -p mixdog-entry --bin coy -p mixdog-askpass --bin coy-askpass --features dev-controls
@@ -1222,7 +1178,6 @@ jobs:
         with:
           name: mixdogd-dev-${{ env.GATE_KEY }}
           overwrite: true
-          # One folder of the three programs: runtime-slow points MIXDOG_TEST_NATIVE_DIR at it.
           path: |
             mixdogd-store/coyd${{ matrix.exe }}
             mixdogd-store/coy${{ matrix.exe }}
@@ -1309,10 +1264,7 @@ jobs:
           skip-decompress: true
           digest-mismatch: error
       - run: mv "core-tests-${GATE_KEY}-linux.tar.zst" core-tests.tar.zst
-      # Without the install scripts, as the full install was: the tests read no postinstall output (prune-embedding-runtime,
-      # native-layout's js-runtime.json) and no addon build (sharp, onnxruntime-node, esbuild, fsevents, protobufjs); every
-      # test that needs a js-runtime.json writes its own beside the binary it starts. The folder is inside the
-      # workspace so the copy needs no path conversion on Windows.
+      # Tests supply their own js-runtime.json and need no addon build.
       #
       # The check after the install is not a formality: pptx_script.rs returns early, as a pass, when node_modules/pptxgenjs
       # is missing, so a leg without the package would be green and test nothing.
@@ -1428,8 +1380,6 @@ jobs:
             D:/.cargo/git
             native/core/target
           key: core-deps-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-${{ steps.cargo-key.outputs.key }}
-          # Last, the dev daemon's dependencies (mixdogd-windows): nearly all of this build's third-party packages. By prefix
-          # only, never an exact hit, so this build still writes its own entry where it may.
           restore-keys: |
             core-deps-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-
             mixdogd-deps-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-
@@ -1598,12 +1548,8 @@ jobs:
         with:
           name: linux-core-doctests-1of1
 
-  # The interactive scenarios of mixdog-entry (tests/node_free.rs, the terminal interface and --plain, without Node): ignored in the
-  # partitions because they drive the development coyd, so they run here, from the Linux archive against the Linux daemon of
-  # this run, and the partitions depend on the archives alone. Selected when the archive holds mixdog-entry (core-select.mjs);
-  # the reconciliation credits the `entry` profile of the Linux variant to this leg. The hand-off scenarios (tests/handoff.rs and the
-  # `exec_` scenarios of tests/node_free.rs) run against the same daemon laid out beside the archive's mixdog, the Linux variant's
-  # `handoff` profile: a pull request's archive may not hold mixdog-cli, whose coyd the other systems' full-gate archives have.
+  # Run the interactive and hand-off scenarios when the archive holds mixdog-entry. They use the development
+  # coyd because the pull request's archive may not hold mixdog-cli. Other partitions need only the archive.
   core-entry:
     needs: [changes, core-build-linux, mixdogd-linux]
     if: needs.changes.outputs.core_entry == 'true'
@@ -1710,8 +1656,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ inputs.ref || github.sha }}
-      # The composed core starts `node` for the JS runtime when a test reaches it; no package is read (rust-core-unix.yml ran
-      # this profile with the binary only).
+      # Some tests start Node but need no installed packages.
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
@@ -1896,18 +1841,6 @@ jobs:
             ${{ runner.os == 'Windows' && 'D:/.cargo' || '~/.cargo' }}/git
             native/core/target
           key: ${{ steps.deps.outputs.cache-primary-key }}
-
-  # What only a built coyd and the process-tree helper can show, from scripts/rust-core: the daemon boots
-  # in the shipped profile (the build users run; its boot times are printed, not judged) and answers a first call,
-  # a stop past its deadline ends the core it started, and the Node client's replays against the real core.
-  # The helper starts every cargo and coyd child of these scripts and ends its whole tree, whatever
-  # exits first; it has a Windows implementation of its own (a job object), tested on Windows.
-  # The lanes of k1-lanes.mjs that stood in for Node suites are tests of the core's crates now and run in core-tests.
-  # The shipping (release) coyd is built and booted on release/caller runs (`workflow_call`) and explicit `workflow_dispatch`
-  # runs with `full_gate: true`; regular pushes run a fast non-shipping dev `coyd` here so Boot + `core-session` stay verified
-  # without spending 25-37 minutes on LTO release builds. A pull request that changes scripts/rust-core (core_scripts) runs the
-  # helper's builds and tests (the pure parts of k1-lanes.mjs are tested here, in the process-tree step; core-tests checks its filters),
-  # and one that changes only the core does not run this job at all (mixdogd-build.yml builds the release at a release).
 
   # The one check a merge needs. A full run requires every job to have succeeded (a skipped job is a missing leg); a pull
   # request may skip a job its change did not select, and must pass every job it did.

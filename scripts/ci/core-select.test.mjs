@@ -378,24 +378,26 @@ test('Linux gets a test matrix with as many legs as the tests need', () => {
   rmSync(join(root, 'native/core/crates/delta/src/more.rs'));
 });
 
-test('an empty diff still builds the Linux daemon needed by runtime-slow, and no archive', () => {
-  assert.deepEqual(JSON.parse(select([]).mixdogd_matrix_linux).include, []);
-  const result = select([], { mixdogdDev: true });
-  assert.equal(result.core, false);
-  assert.equal(result.core_build, false);
-  assert.equal(result.mixdogd_linux, true);
-  assert.deepEqual(JSON.parse(result.mixdogd_matrix_linux).include, [{ os: 'linux', runner: 'ubuntu-22.04', exe: '' }]);
-  assert.deepEqual(legsOf(result), []);
-  assert.equal(select([]).mixdogd_linux, false);
+test('an empty diff or a Node-only change builds neither the dev daemon nor the archive', () => {
+  for (const paths of [[], ['scripts/test.mjs'], ['src/runtime/office/example.test.mjs']]) {
+    const result = select(paths);
+    assert.equal(result.core_build, false);
+    assert.equal(result.mixdogd_linux, false);
+    assert.deepEqual(JSON.parse(result.mixdogd_matrix_linux).include, []);
+    assert.deepEqual(legsOf(result), []);
+  }
 });
 
-test('an archive with the entry tests selects core-entry and the Linux dev daemon without runtime-slow', () => {
+test('an archive with the entry tests selects core-entry and the Linux dev daemon', () => {
   file('native/core/crates/mixdog-entry/tests/node_free.rs', '#[test]\n#[ignore]\nfn entry() {}\n');
   const withEntry = { packages: [...metadata.packages, crate('mixdog-entry')] };
   const nextest = select(['.github/actions/install-nextest/action.yml', 'native/.config/nextest-standalone.toml'], {
     metadata: withEntry,
   });
   assert.deepEqual([nextest.core_entry, nextest.mixdogd_linux], [true, true]);
+  assert.deepEqual(JSON.parse(nextest.mixdogd_matrix_linux).include, [
+    { os: 'linux', runner: 'ubuntu-22.04', exe: '' },
+  ]);
   // test legs alone need no daemon: the partitions depend on the archives only
   const other = select(['native/core/crates/delta/src/lib.rs'], { metadata: withEntry });
   assert.deepEqual([other.core, other.core_entry, other.mixdogd_linux], [true, false, false]);

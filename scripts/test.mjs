@@ -63,7 +63,7 @@ Every run ends with a "[failure-summary]" block, printed after all other
 output, naming each failed and flaky test by file and test name; every line of
 it carries that tag, so it survives line filtering.`;
 
-const ROOTS = ['.', 'src', 'scripts', 'lib', 'deploy', 'apps/mixdogd-npm', 'packages'];
+const ROOTS = ['.', 'src', 'scripts', 'packages'];
 const PATTERNS = ['**/*.test.mjs', '**/*-test.mjs'];
 // The workspace packages are TypeScript: their tests are `.test.ts` as well
 // (the root loader, tsx, runs them).
@@ -81,10 +81,10 @@ const inExcludedDir = (path) =>
   String(path)
     .split(/[\\/]/)
     .some((segment) => EXCLUDED_DIRS.has(segment));
-// These standalone suites need a built core, a process-tree helper or Cargo.
-const PATHS_NEEDING_BUILT_CORE = ['scripts/rust-core'];
+// The packages job explicitly requests this suite. It is not part of root discovery or shard sizing.
+export const PROTOCOL_CLIENT_TEST_PATH = 'packages/protocol-client/test';
 const matchesPath = (file, paths) => paths.some((path) => file === path || file.startsWith(`${path}/`));
-const underExcludedPath = (file) => matchesPath(file, PATHS_NEEDING_BUILT_CORE);
+const underExcludedPath = (file) => matchesPath(file, ['scripts/rust-core']);
 const inPackageRoots = (file) =>
   ROOTS.some((root) => (root === '.' ? !file.includes('/') : file.startsWith(`${root}/`)));
 const TEST_FILE_SUFFIX = /(\.test|-test)\.mjs$/;
@@ -224,10 +224,12 @@ export function parseArgs(argv) {
   return options;
 }
 
-export async function discoverTestFiles(cwd = process.cwd()) {
+export async function discoverTestFiles(cwd = process.cwd(), filters = []) {
+  const includeClient = filters.some((filter) => matchesPath(filter, [PROTOCOL_CLIENT_TEST_PATH]));
   const files = new Set();
   for await (const entry of glob(DISCOVERY_PATTERNS, { cwd, exclude: inExcludedDir })) {
     const file = entry.replaceAll('\\', '/');
+    if (!includeClient && matchesPath(file, [PROTOCOL_CLIENT_TEST_PATH])) continue;
     if (!underExcludedPath(file)) files.add(file);
   }
   return [...files].sort();
@@ -413,7 +415,11 @@ async function run(options) {
   const changed = changes ? resolveChangedFiles(changes, options) : null;
   // No tests or unreached paths can be reported when there are no changes.
   const literalFiles = changes ? null : await resolveLiteralTestFiles(options);
-  const discovered = literalFiles ? null : changed?.length === 0 ? [] : await discoverTestFiles();
+  const discovered = literalFiles
+    ? null
+    : changed?.length === 0
+      ? []
+      : await discoverTestFiles(process.cwd(), options.filters);
   let files = literalFiles ?? selectTestFiles(discovered, options);
   if (changes) {
     const preloads = changes.extractImportPreloads([...rootLoader, ...options.nodeArgs]);

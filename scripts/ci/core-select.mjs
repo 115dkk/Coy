@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Print name=value lines for ci.yml. A partial gate tests affected crates on Linux; --all tests
-// the workspace on Linux and Windows. Both lint on both systems whenever any crate is selected.
-// Usage: node scripts/ci/core-select.mjs --changed <paths> [--all] [--mixdogd-dev true|false]
+// Print name=value lines for ci.yml. Test and lint the selected crates on Linux and Windows.
+// Usage: node scripts/ci/core-select.mjs --changed <paths> [--all]
 //          [--metadata <cargo metadata json>] [--root <repository root>]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -264,7 +263,7 @@ const ownerOf = (crates) => (path) =>
     .filter((crate) => path === crate.dir || path.startsWith(`${crate.dir}/`))
     .sort((a, b) => b.dir.length - a.dir.length)[0];
 
-// The three programs built together by mixdogd-linux for runtime-slow and core-entry.
+// The three programs built together by mixdogd-linux for core-entry.
 export const DEV_PACKAGES = ['mixdog-cli', 'mixdog-entry', 'mixdog-askpass'];
 
 /**
@@ -406,7 +405,7 @@ function devStoreKey({ root, crates, stage }) {
   return hash.digest('hex').slice(0, 40);
 }
 
-export function selectCore({ root, changed, all = false, mixdogdDev = false, metadata, stage }) {
+export function selectCore({ root, changed, all = false, metadata, stage }) {
   const crates = readWorkspace({ root, metadata });
   const byName = new Map(crates.map((crate) => [crate.name, crate]));
   const owner = ownerOf(crates);
@@ -440,7 +439,6 @@ export function selectCore({ root, changed, all = false, mixdogdDev = false, met
     .join(',');
   const pgMatrix = pgProfilesOf(selected).map((profile) => ({ ...LINUX, profile }));
   const entry = selected.some((crate) => crate.name === 'mixdog-entry');
-  const daemon = mixdogdDev || entry;
   const core = scope !== 'none';
   // Windows tests the same selection as Linux, on a pull request too (the owner, 2026-12-21).
   const systems = core ? SYSTEMS : [];
@@ -467,8 +465,8 @@ export function selectCore({ root, changed, all = false, mixdogdDev = false, met
     core_entry: entry,
     core_tests: tests,
     core_build: core,
-    mixdogd_linux: daemon,
-    mixdogd_matrix_linux: JSON.stringify({ include: daemon ? [{ ...LINUX, exe: '' }] : [] }),
+    mixdogd_linux: entry,
+    mixdogd_matrix_linux: JSON.stringify({ include: entry ? [{ ...LINUX, exe: '' }] : [] }),
     test_matrix_linux: JSON.stringify({ include: partitions }),
     ...(stage ? { store_key_mixdogd_dev: devStoreKey({ root, crates, stage }) } : {}),
     reasons,
@@ -476,14 +474,11 @@ export function selectCore({ root, changed, all = false, mixdogdDev = false, met
 }
 
 function parseArgs(argv) {
-  const out = { all: false, mixdogdDev: false };
+  const out = { all: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--all') out.all = true;
     else if (arg === '--changed') out.changed = argv[++i];
-    else if (arg === '--mixdogd-dev') out.mixdogdDev = argv[++i] === 'true';
-    else if (arg === '--mixdogd-windows' && argv[i + 1] === 'false')
-      i += 1; // ci.yml passes this explicitly.
     else if (arg === '--metadata') out.metadata = argv[++i];
     else if (arg === '--root') out.root = argv[++i];
     else throw new Error(`unknown argument ${arg}`);
@@ -499,7 +494,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     root,
     changed,
     all: args.all,
-    mixdogdDev: args.mixdogdDev,
     metadata: args.metadata ? JSON.parse(readFileSync(args.metadata, 'utf8')) : undefined,
     stage: execFileSync('git', ['ls-files', '-s', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 })
       .split('\0')
