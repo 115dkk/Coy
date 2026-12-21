@@ -11,27 +11,27 @@
   },
   "assets": {
     "linux-x64": {
-      "url": "https://github.com/tribgames/mixdog/releases/download/runtime-v0.4.2/mixdog-runtime-linux-x64-pg16.4-pgvector0.8.2.tar.gz",
+      "url": "https://github.com/115dkk/Coy/releases/download/runtime-v0.4.2/mixdog-runtime-linux-x64-pg16.4-pgvector0.8.2.tar.gz",
       "sha256": "ac8c34ef839e34a7b03bc5826c302d8c35c992b72e4b35b29d79351bb1c0275e",
       "size": 23320657
     },
     "linux-arm64": {
-      "url": "https://github.com/tribgames/mixdog/releases/download/runtime-v0.4.2/mixdog-runtime-linux-arm64-pg16.4-pgvector0.8.2.tar.gz",
+      "url": "https://github.com/115dkk/Coy/releases/download/runtime-v0.4.2/mixdog-runtime-linux-arm64-pg16.4-pgvector0.8.2.tar.gz",
       "sha256": "73eab4b2b16cabbd76d60668f8bb254d579fc96bff319b4e29e8c6c5403e5aee",
       "size": 22905020
     },
     "darwin-x64": {
-      "url": "https://github.com/tribgames/mixdog/releases/download/runtime-v0.4.2/mixdog-runtime-darwin-x64-pg16.4-pgvector0.8.2.tar.gz",
+      "url": "https://github.com/115dkk/Coy/releases/download/runtime-v0.4.2/mixdog-runtime-darwin-x64-pg16.4-pgvector0.8.2.tar.gz",
       "sha256": "217e27eae6925da1df8804ac58d4e6ef7a9c8abd43e3605cbf01845316fbbaf1",
       "size": 23760930
     },
     "darwin-arm64": {
-      "url": "https://github.com/tribgames/mixdog/releases/download/runtime-v0.4.2/mixdog-runtime-darwin-arm64-pg16.4-pgvector0.8.2.tar.gz",
+      "url": "https://github.com/115dkk/Coy/releases/download/runtime-v0.4.2/mixdog-runtime-darwin-arm64-pg16.4-pgvector0.8.2.tar.gz",
       "sha256": "9347467bd44b78515bce8685503a61e480f304cc40f0b09e64dd707569511abc",
       "size": 23439681
     },
     "win32-x64": {
-      "url": "https://github.com/tribgames/mixdog/releases/download/runtime-v0.4.2/mixdog-runtime-win32-x64-pg16.4-pgvector0.8.2.tar.gz",
+      "url": "https://github.com/115dkk/Coy/releases/download/runtime-v0.4.2/mixdog-runtime-win32-x64-pg16.4-pgvector0.8.2.tar.gz",
       "sha256": "0bcdebfcce23b8076040ec05aebf27a99eda00d4558885753630d1c0a47db60d",
       "size": 22893659
     }
