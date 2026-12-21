@@ -133,7 +133,7 @@ _Avoid_: push service (there is no push server)
 The one module that holds every user-visible name: product name, binary names, data folder, environment prefix, keychain service, URL schemes and update source. It is the crate `mixdog-brand` until the scripted rename (ADR 0007). The names in the code stay literal: the **brand mapping table** (`scripts/brand/identities.json`, applied by `scripts/brand/apply.mjs`) changes Mixdog's names to Coy's, and CI checks that none came back.
 
 **Mixdog import**:
-The first-run copy of a Mixdog data folder into Coy's; it never moves or modifies Mixdog's files.
+The first-run copy of a Mixdog data folder into Coy's; it never moves or modifies Mixdog's files. It copies only from a quiet Mixdog into an empty Coy folder, carries API keys but not sign-ins, and is the command `coyd import-mixdog` (ADR 0016).
 _Avoid_: migration (that word means the core's on-disk format upgrades)
 
 **Upstream**:
