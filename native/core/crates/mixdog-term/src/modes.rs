@@ -54,7 +54,7 @@ pub struct ModeEnv {
     pub extended_keys: bool,
     /// `WT_SESSION` is set: Windows Terminal keeps shift native, so XTSHIFTESCAPE is not requested.
     pub windows_terminal: bool,
-    /// Mouse tracking is on unless `MIXDOG_TUI_MOUSE` says `0`, `false`, `no` or `off`.
+    /// Mouse tracking is on unless `COY_TUI_MOUSE` says `0`, `false`, `no` or `off`.
     pub mouse: bool,
 }
 
@@ -245,10 +245,10 @@ mod tests {
         assert_eq!(env(&[]).mouse_on(), "\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?1007l\x1b[>1s");
         assert_eq!(env(&[("WT_SESSION", "x")]).mouse_on(), "\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?1007l");
         for off in ["0", "false", "No", "OFF"] {
-            assert_eq!(env(&[("MIXDOG_TUI_MOUSE", off)]).mouse_on(), "", "{off}");
+            assert_eq!(env(&[("COY_TUI_MOUSE", off)]).mouse_on(), "", "{off}");
         }
         for on in ["", "1", "on", " 0", "off "] {
-            assert!(env(&[("MIXDOG_TUI_MOUSE", on)]).mouse, "{on:?}");
+            assert!(env(&[("COY_TUI_MOUSE", on)]).mouse, "{on:?}");
         }
     }
 
@@ -324,7 +324,7 @@ mod tests {
 impl ModeEnv {
     /// The decisions of the environment `var` reads (`None` when a variable is not set).
     pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> ModeEnv {
-        let mouse_raw = var("MIXDOG_TUI_MOUSE").filter(|value| !value.is_empty()).unwrap_or_else(|| "1".to_string());
+        let mouse_raw = var("COY_TUI_MOUSE").filter(|value| !value.is_empty()).unwrap_or_else(|| "1".to_string());
         ModeEnv {
             extended_keys: supports_extended_keys_with(&var),
             windows_terminal: var("WT_SESSION").is_some_and(|value| !value.is_empty()),
@@ -338,7 +338,7 @@ impl ModeEnv {
     }
 
     /// Mouse tracking, the alternate scroll off and, outside Windows Terminal, XTSHIFTESCAPE on; empty when
-    /// `MIXDOG_TUI_MOUSE` turned mouse capture off. Written once the session is ready.
+    /// `COY_TUI_MOUSE` turned mouse capture off. Written once the session is ready.
     pub fn mouse_on(&self) -> String {
         if !self.mouse {
             return String::new();

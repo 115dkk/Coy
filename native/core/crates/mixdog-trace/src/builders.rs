@@ -363,7 +363,7 @@ pub fn grok_cache_chain_fields(provider_state: Option<&Value>, request_prev_resp
 // agent-trace-format.mjs
 // ---------------------------------------------------------------------------
 
-/// `traceAgentLoop`; the caller applies the `MIXDOG_AGENT_TRACE_VERBOSE` / `_TIMING` gate
+/// `traceAgentLoop`; the caller applies the `COY_AGENT_TRACE_VERBOSE` / `_TIMING` gate
 /// (`TraceConfig::loop_rows`).
 pub fn loop_record(a: &Args) -> Args {
     Row::new()
@@ -851,7 +851,7 @@ fn browser_timing_phases(timing: Option<&Value>) -> Map<String, Value> {
 }
 
 /// `browserTimingRow` (`browser-bridge/timing.mjs`); the caller applies the
-/// `MIXDOG_AGENT_TRACE_TIMING` / `_VERBOSE` gate (`TraceConfig::loop_rows`). Arguments:
+/// `COY_AGENT_TRACE_TIMING` / `_VERBOSE` gate (`TraceConfig::loop_rows`). Arguments:
 /// `context {sessionId, turnId, action}`, `bridgeMs`, `body`, `status`.
 pub fn browser_timing_record(a: &Args) -> Args {
     let body = a.get("body");

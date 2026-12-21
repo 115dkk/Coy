@@ -58,7 +58,7 @@ async fn has_credential_reads_the_slots_file() {
     assert!(s.has_credential(PROVIDER, ID_A).await.unwrap(), "unreadable is never a logout");
 }
 /// `anthropic-oauth-credentials.mjs` `loadCredentials()` returns null before reading the file when
-/// `MIXDOG_MODEL_PROXY=client`; `refreshOAuthCredentials` throws instead of writing.
+/// `COY_MODEL_PROXY=client`; `refreshOAuthCredentials` throws instead of writing.
 #[tokio::test]
 async fn a_remote_client_store_holds_no_oauth_credentials() {
     use crate::oauth::Probe;

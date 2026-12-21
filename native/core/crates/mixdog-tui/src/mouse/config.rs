@@ -1,4 +1,4 @@
-//! The environment facts the mouse code reads once at start: `MIXDOG_TUI_SELECTION_PAINT_MS`, the wheel tunables and whether
+//! The environment facts the mouse code reads once at start: `COY_TUI_SELECTION_PAINT_MS`, the wheel tunables and whether
 //! the terminal is Windows Terminal.
 
 use mixdog_term::modes::ModeEnv;
@@ -9,7 +9,7 @@ use crate::transcript::scroll::tuning::ScrollTuning;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MouseConfig {
     pub tuning: ScrollTuning,
-    /// How often a moving selection repaints (`MIXDOG_TUI_SELECTION_PAINT_MS`, default 24).
+    /// How often a moving selection repaints (`COY_TUI_SELECTION_PAINT_MS`, default 24).
     pub paint_interval_ms: u64,
     /// Windows Terminal (`WT_SESSION` set) forwards shift-modified buttons while painting its own native selection: every
     /// shift-modified button event is dropped so shift stays native, and an app-owned gesture ends with a full repaint that
@@ -30,11 +30,11 @@ mod tests {
     #[test]
     fn the_paint_interval_is_a_positive_integer_or_the_default() {
         assert_eq!(config(&[]).paint_interval_ms, 24);
-        assert_eq!(config(&[("MIXDOG_TUI_SELECTION_PAINT_MS", "40")]).paint_interval_ms, 40);
-        assert_eq!(config(&[("MIXDOG_TUI_SELECTION_PAINT_MS", " 7.9 ")]).paint_interval_ms, 7);
-        assert_eq!(config(&[("MIXDOG_TUI_SELECTION_PAINT_MS", "0")]).paint_interval_ms, 24);
-        assert_eq!(config(&[("MIXDOG_TUI_SELECTION_PAINT_MS", "-5")]).paint_interval_ms, 24);
-        assert_eq!(config(&[("MIXDOG_TUI_SELECTION_PAINT_MS", "fast")]).paint_interval_ms, 24);
+        assert_eq!(config(&[("COY_TUI_SELECTION_PAINT_MS", "40")]).paint_interval_ms, 40);
+        assert_eq!(config(&[("COY_TUI_SELECTION_PAINT_MS", " 7.9 ")]).paint_interval_ms, 7);
+        assert_eq!(config(&[("COY_TUI_SELECTION_PAINT_MS", "0")]).paint_interval_ms, 24);
+        assert_eq!(config(&[("COY_TUI_SELECTION_PAINT_MS", "-5")]).paint_interval_ms, 24);
+        assert_eq!(config(&[("COY_TUI_SELECTION_PAINT_MS", "fast")]).paint_interval_ms, 24);
     }
 
     #[test]
@@ -48,7 +48,7 @@ mod tests {
 impl MouseConfig {
     /// The configuration `lookup` names (`None` for an unset variable).
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>, statusline_band_rows: usize) -> Self {
-        let paint_interval_ms = lookup("MIXDOG_TUI_SELECTION_PAINT_MS")
+        let paint_interval_ms = lookup("COY_TUI_SELECTION_PAINT_MS")
             .map(|raw| mixdog_js::string_to_number(&raw).floor())
             .filter(|parsed| parsed.is_finite() && *parsed >= 1.0)
             .map_or(SELECTION_PAINT_INTERVAL_MS, |parsed| if parsed >= u64::MAX as f64 { u64::MAX } else { parsed as u64 });

@@ -1,4 +1,4 @@
-//! The server's stand-in for a PC provider in the model-proxy client mode (`MIXDOG_MODEL_PROXY=client`).
+//! The server's stand-in for a PC provider in the model-proxy client mode (`COY_MODEL_PROXY=client`).
 //! It holds no credentials and opens no model connection: every attempt is one call of the PC's provider
 //! of the same name ([`remote_send`]), whose events stream back as this attempt's.
 //!

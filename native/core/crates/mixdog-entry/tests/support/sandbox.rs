@@ -139,7 +139,7 @@ impl Sandbox {
     /// The ACP agents are off: a daemon checks the CLI of each built-in agent it finds, on `PATH` or where its installer puts it, by
     /// running it (`--version`, the quota report), and a host's `agy` answers that by calling Google's servers. The daemon has no
     /// memory runtime: its search copy of a turn opens the memory database, which on a fresh data folder first downloads the
-    /// PostgreSQL runtime from the GitHub release (`MIXDOG_FEATURE_MEMORY=0` does not stop that).
+    /// PostgreSQL runtime from the GitHub release (`COY_FEATURE_MEMORY=0` does not stop that).
     pub fn env(&self) -> Vec<(OsString, OsString)> {
         let root = self.dir.path();
         let at = |sub: &str| root.join(sub).into_os_string();
@@ -150,7 +150,7 @@ impl Sandbox {
             ("USERPROFILE".into(), at("home")),
             ("APPDATA".into(), at("home/AppData/Roaming")),
             ("LOCALAPPDATA".into(), at("home/AppData/Local")),
-            ("MIXDOG_DATA_DIR".into(), at("host-data")),
+            ("COY_DATA_DIR".into(), at("host-data")),
             ("TEMP".into(), at("tmp")),
             ("TMP".into(), at("tmp")),
             ("TMPDIR".into(), at("tmp")),
@@ -160,12 +160,12 @@ impl Sandbox {
             ("HTTP_PROXY".into(), fence.clone()),
             ("ALL_PROXY".into(), fence),
             ("NO_PROXY".into(), "127.0.0.1,localhost".into()),
-            ("MIXDOG_SKIP_USER_DATA_BACKUP".into(), "1".into()),
+            ("COY_SKIP_USER_DATA_BACKUP".into(), "1".into()),
             ("MIXDOG_DISABLE_TOOL_PREWARM".into(), "1".into()),
-            ("MIXDOG_FEATURE_ACP_AGENTS".into(), "0".into()),
-            ("MIXDOG_DAEMON_SKIP_MEMORY".into(), "1".into()),
+            ("COY_FEATURE_ACP_AGENTS".into(), "0".into()),
+            ("COY_DAEMON_SKIP_MEMORY".into(), "1".into()),
         ];
-        for name in ["SystemRoot", "MIXDOGD_BIN"] {
+        for name in ["SystemRoot", "COY_DAEMON_BIN"] {
             if let Some(value) = std::env::var_os(name) {
                 env.push((name.into(), value));
             }

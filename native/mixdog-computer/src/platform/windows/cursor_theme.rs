@@ -71,7 +71,7 @@ fn launch() -> Result<ChildWire, String> {
     let mut child = Command::new(program)
         .arg("--cursor-watchdog")
         .arg(std::process::id().to_string())
-        .env("MIXDOG_COMPUTER_INPUT_MARKER", crate::config::input_marker().to_string())
+        .env("COY_COMPUTER_INPUT_MARKER", crate::config::input_marker().to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

@@ -82,7 +82,7 @@ export const REVIEWED = {
   },
   'native/core/crates/mixdog-cli/src/exec/tests/acp_tests.rs': {
     reads: ['src/', 'package.json'],
-    why: 'the package root its mixdogd exec install names: the composition reads the shipped prompt files and the version',
+    why: 'the package root its coyd exec install names: the composition reads the shipped prompt files and the version',
   },
   'native/core/crates/mixdog-tools/src/code_graph/tests.rs': {
     reads: [],

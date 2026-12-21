@@ -11,8 +11,8 @@ const PREFIX = 'mixdog-test-profile-';
 pruneStaleTempDirs([PREFIX]);
 const root = mkdtempSync(join(tmpdir(), PREFIX));
 registerOwnedTempDir(root);
-process.env.MIXDOG_DATA_DIR = join(root, 'data');
-process.env.MIXDOG_HOME = join(root, 'home');
+process.env.COY_DATA_DIR = join(root, 'data');
+process.env.COY_HOME = join(root, 'home');
 process.on('exit', () => {
   removeTempDirSync(root);
 });

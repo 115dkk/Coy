@@ -62,9 +62,9 @@ fn openai_prefix_keys_match_across_transports_and_use_configured_lanes_only() {
     });
     let public = |vars| OpenAiConfig::api_key(false, Arc::new(NoFacts), Arc::new(Environment(vars)));
     let unsharded = openai_key(public(&[]), TransportKind::Http1, &req);
-    assert_eq!(unsharded, openai_key(public(&[("MIXDOG_OPENAI_CACHE_LANE_SHARDS", "1")]), TransportKind::Http1, &req));
+    assert_eq!(unsharded, openai_key(public(&[("COY_OPENAI_CACHE_LANE_SHARDS", "1")]), TransportKind::Http1, &req));
 
-    let config = public(&[("MIXDOG_OPENAI_CACHE_MAX_PARALLEL", "2")]).with_prompt_cache_lanes(&json!({ "promptCacheLaneShards": 4 }));
+    let config = public(&[("COY_OPENAI_CACHE_MAX_PARALLEL", "2")]).with_prompt_cache_lanes(&json!({ "promptCacheLaneShards": 4 }));
     let sharded = openai_key(config.clone(), TransportKind::Http1, &req);
     assert!(sharded.ends_with("-s03"), "slot 39 wraps in four configured lanes: {sharded}");
     assert_ne!(sharded.strip_suffix("-s03"), Some(unsharded.as_str()), "the lane also participates in the hash");
@@ -79,7 +79,7 @@ fn codex_keeps_thread_keys_but_uses_its_lanes_for_shared_prefix_keys() {
         false,
         CodexIdentity { installation_id: "install".into(), user_agent: "codex/1".into(), version: "1".into(), beta_features: "none".into() },
         Arc::new(NoFacts),
-        Arc::new(Environment(&[("MIXDOG_OPENAI_OAUTH_CACHE_MAX_PARALLEL", "3"), ("MIXDOG_OPENAI_CACHE_MAX_PARALLEL", "2")])),
+        Arc::new(Environment(&[("COY_OPENAI_OAUTH_CACHE_MAX_PARALLEL", "3"), ("COY_OPENAI_CACHE_MAX_PARALLEL", "2")])),
     );
     let mut req =
         request(RequestOptions { session_id: Some("thread-key".into()), model_parameters: Some(json!({ "cacheLaneSlot": 2 })), ..Default::default() });
@@ -94,7 +94,7 @@ fn a_configured_codex_prefix_lane_hashes_the_session_not_the_thread_id() {
         false,
         CodexIdentity { installation_id: "install".into(), user_agent: "codex/1".into(), version: "1".into(), beta_features: "none".into() },
         Arc::new(NoFacts),
-        Arc::new(Environment(&[("MIXDOG_OAI_CODEX_THREAD_CACHE_KEY", "0")])),
+        Arc::new(Environment(&[("COY_OAI_CODEX_THREAD_CACHE_KEY", "0")])),
     )
     .with_prompt_cache_lanes(&json!({ "promptCacheLaneShards": 3 }));
     let mut req =

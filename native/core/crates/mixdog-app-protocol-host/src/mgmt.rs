@@ -1,4 +1,4 @@
-//! The management path of the core (LR §6–§7): `/mgmt/*` on the control listener. `mixdogd
+//! The management path of the core (LR §6–§7): `/mgmt/*` on the control listener. `coyd
 //! ctl`, the desktop's SSH client and the core build and parse these same types. This is not
 //! the RPC wire: it is served by the control thread, which answers while the async runtime is
 //! stalled.

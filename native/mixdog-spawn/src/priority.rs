@@ -6,12 +6,12 @@
 //!   handle only (never a bare PID).
 //! - Unix (Linux, macOS, other Unix): `setpriority(PRIO_PROCESS, pid, 10)` while the manager's
 //!   lifecycle lock pins the unreaped root PID.
-//! - Opt-out: `MIXDOG_BG_PRIORITY=0`.
+//! - Opt-out: `COY_BG_PRIORITY=0`.
 //! - Best-effort: never raises a process that already runs at or below below-normal priority, and
 //!   never fails the job when the process has exited or refuses the change.
 
 /// Environment variable that disables below-normal demotion when set to `"0"`.
-pub const BG_PRIORITY_ENV: &str = "MIXDOG_BG_PRIORITY";
+pub const BG_PRIORITY_ENV: &str = "COY_BG_PRIORITY";
 
 #[cfg(windows)]
 pub(crate) fn demote_windows_handle(handle: std::os::windows::io::RawHandle) {

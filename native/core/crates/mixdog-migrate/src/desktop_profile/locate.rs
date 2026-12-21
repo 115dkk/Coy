@@ -5,7 +5,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 /// Set by the desktop launcher to the profile it names for the core it starts.
-pub const USER_DATA_ENV: &str = "MIXDOG_DESKTOP_USER_DATA";
+pub const USER_DATA_ENV: &str = "COY_DESKTOP_USER_DATA";
 
 /// `desktop_profile_dir` over an explicit environment.
 pub fn desktop_profile_dir_with(launcher_arg: Option<&Path>, env: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
@@ -26,7 +26,7 @@ fn absolute(path: &Path) -> Option<PathBuf> {
     std::path::absolute(path).ok()
 }
 
-/// `<P>`: the launcher's `--desktop-profile` when given, else `MIXDOG_DESKTOP_USER_DATA` when set.
+/// `<P>`: the launcher's `--desktop-profile` when given, else `COY_DESKTOP_USER_DATA` when set.
 /// `None` when the launcher names none: the core never guesses a profile (D-profile-1).
 pub fn desktop_profile_dir(launcher_arg: Option<&Path>) -> Option<PathBuf> {
     desktop_profile_dir_with(launcher_arg, &|name| std::env::var_os(name))

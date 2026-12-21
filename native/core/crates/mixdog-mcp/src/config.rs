@@ -146,10 +146,10 @@ fn quiet(value: Option<&std::ffi::OsStr>) -> bool {
     value.is_some_and(|v| !v.is_empty())
 }
 
-/// `mcpLog` (mcp/client.mjs:147): the client's own log lines are dropped while `MIXDOG_QUIET_MCP_LOG` is set to
+/// `mcpLog` (mcp/client.mjs:147): the client's own log lines are dropped while `COY_QUIET_MCP_LOG` is set to
 /// anything but the empty string.
 pub fn log_quiet() -> bool {
-    quiet(std::env::var_os("MIXDOG_QUIET_MCP_LOG").as_deref())
+    quiet(std::env::var_os("COY_QUIET_MCP_LOG").as_deref())
 }
 
 /// One line of the MCP client's log (`mcpLog`), unless it is quiet.
@@ -349,11 +349,11 @@ fn live_pid(pid: &Value) -> bool {
     pid.fract() == 0.0 && pid > 0.0 && pid <= f64::from(i32::MAX) && mixdog_statefile::process_exists(pid as u32)
 }
 
-/// `resolveRuntimeRoot`: `MIXDOG_RUNTIME_ROOT`, else the default root under the temporary folder, chosen once for the
+/// `resolveRuntimeRoot`: `COY_RUNTIME_ROOT`, else the default root under the temporary folder, chosen once for the
 /// process (`cachedDefaultRoot`).
 fn runtime_root(env: &Env) -> std::path::PathBuf {
     static DEFAULT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-    match env.get("MIXDOG_RUNTIME_ROOT").map(|root| root.trim()).filter(|root| !root.is_empty()) {
+    match env.get("COY_RUNTIME_ROOT").map(|root| root.trim()).filter(|root| !root.is_empty()) {
         Some(root) => std::path::PathBuf::from(root),
         None => DEFAULT.get_or_init(|| default_runtime_root(&std::env::temp_dir())).clone(),
     }
@@ -361,41 +361,15 @@ fn runtime_root(env: &Env) -> std::path::PathBuf {
 
 #[cfg(windows)]
 fn default_runtime_root(tmp: &std::path::Path) -> std::path::PathBuf {
-    tmp.join("mixdog")
+    tmp.join(mixdog_brand::RUNTIME_FOLDER)
 }
 
-/// The per-user `mixdog-<uid>`, unless the legacy shared `mixdog` is this user's private root with a live daemon in it.
+/// Always use the per-user discovery root.
 #[cfg(unix)]
 fn default_runtime_root(tmp: &std::path::Path) -> std::path::PathBuf {
     // SAFETY: `getuid` has no preconditions and cannot fail.
     let uid = unsafe { libc::getuid() };
-    let legacy = tmp.join("mixdog");
-    if live_legacy_root(&legacy, uid) { legacy } else { tmp.join(format!("mixdog-{uid}")) }
-}
-
-/// `lstatSync(path)`: the entry itself, a link not followed.
-#[cfg(unix)]
-fn lstat(path: &std::path::Path) -> Option<libc::stat> {
-    use std::os::unix::ffi::OsStrExt;
-    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-    // SAFETY: an all-zero `stat` is a valid value of the plain C struct.
-    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
-    // SAFETY: `stat` is a valid out-parameter and `path` a NUL-terminated string that outlives the call.
-    (unsafe { libc::lstat(path.as_ptr(), &mut stat) } == 0).then_some(stat)
-}
-
-/// `safeLiveLegacyRoot`: a real directory owned by `uid` and writable by no one else, whose `daemon.json` is a real file
-/// owned by `uid`, private to it, naming a live pid.
-#[cfg(unix)]
-fn live_legacy_root(root: &std::path::Path, uid: u32) -> bool {
-    let owned =
-        |stat: &libc::stat, kind: libc::mode_t, open: libc::mode_t| (stat.st_mode & libc::S_IFMT) == kind && stat.st_uid == uid && (stat.st_mode & open) == 0;
-    let discovery = root.join("daemon.json");
-    if !lstat(root).is_some_and(|dir| owned(&dir, libc::S_IFDIR, 0o022)) || !lstat(&discovery).is_some_and(|file| owned(&file, libc::S_IFREG, 0o077)) {
-        return false;
-    }
-    let Some(bytes) = mixdog_statefile::read_content(&discovery).ok().flatten() else { return false };
-    serde_json::from_slice::<Value>(&bytes).ok().and_then(|daemon| daemon.get("pid").cloned()).is_some_and(|pid| live_pid(&pid))
+    tmp.join(mixdog_brand::discovery_folder_name(uid))
 }
 
 /// The `autoDetect` target an entry names, as any message or status shows it: credential shapes typed there are scrubbed.
@@ -639,7 +613,7 @@ fn duration_ms(entry: &Value, keys: &[&str], seconds_keys: &[&str]) -> Option<Op
 const MAX_TIMER_MS: f64 = 2_147_483_647.0;
 
 /// `resolveMcpStartupTimeoutMs`: the entry's milliseconds, else its seconds, else the environment's
-/// `MIXDOG_MCP_STARTUP_TIMEOUT_MS`, else the default. The first of them that is set decides alone: `0`, `off`,
+/// `COY_MCP_STARTUP_TIMEOUT_MS`, else the default. The first of them that is set decides alone: `0`, `off`,
 /// `none` or `false` in it disables the budget (`None`), and anything unusable in it is the default.
 fn startup_timeout(entry: &Value, env: &Env) -> Option<Duration> {
     // `a ?? b`, then `!= null && !== ''`.
@@ -648,7 +622,7 @@ fn startup_timeout(entry: &Value, env: &Env) -> Option<Duration> {
         (ms, 1.0)
     } else if let Some(seconds) = set("startupTimeoutSec", "startup_timeout_sec") {
         (seconds, 1000.0)
-    } else if let Some(text) = env.get("MIXDOG_MCP_STARTUP_TIMEOUT_MS").filter(|text| !text.is_empty()) {
+    } else if let Some(text) = env.get("COY_MCP_STARTUP_TIMEOUT_MS").filter(|text| !text.is_empty()) {
         (Value::String(text.clone()), 1.0)
     } else {
         return Some(DEFAULT_STARTUP_TIMEOUT);
@@ -723,10 +697,10 @@ fn positive_int(value: &Value) -> Option<u64> {
 }
 
 /// `resolveMcpMaxTotalTimeoutMs` (client-config.mjs:347): the entry's `maxTotalTimeoutMs` / `max_total_timeout_ms`, else
-/// the environment's `MIXDOG_MCP_MAX_TOTAL_TIMEOUT_MS`, else the default. `0`, `off`, `none` or `false` (as text) in
+/// the environment's `COY_MCP_MAX_TOTAL_TIMEOUT_MS`, else the default. `0`, `off`, `none` or `false` (as text) in
 /// the one that is set removes the cap (`None`); the empty string, `false` and anything unusable are the default.
 fn max_total_cap(entry: &Value, env: &Env) -> Option<Duration> {
-    let Some(raw) = first_set(entry, &["maxTotalTimeoutMs", "max_total_timeout_ms"], env, "MIXDOG_MCP_MAX_TOTAL_TIMEOUT_MS") else {
+    let Some(raw) = first_set(entry, &["maxTotalTimeoutMs", "max_total_timeout_ms"], env, "COY_MCP_MAX_TOTAL_TIMEOUT_MS") else {
         return Some(DEFAULT_MAX_TOTAL_TIMEOUT);
     };
     match &raw {
@@ -800,7 +774,7 @@ fn missing_env_warnings(entry: &Value, missing: Vec<String>) -> Result<Vec<Strin
 
 impl McpServerConfig {
     /// Builds a config from a JSON entry. `env` is the process environment (plus
-    /// `MIXDOG_MCP_*` overrides, read from it like any other variable).
+    /// `COY_MCP_*` overrides, read from it like any other variable).
     pub fn from_entry(name: &str, entry: &Value, env: &Env) -> Result<Self, ConfigError> {
         if !entry.is_object() {
             return Err(ConfigError::NotAnObject);
@@ -836,21 +810,21 @@ impl McpServerConfig {
         };
         let warnings = missing_env_warnings(entry, missing)?;
         let call_timeout = duration_ms(entry, &["timeoutMs", "timeout_ms", "callTimeoutMs", "call_timeout_ms"], &[])
-            .or_else(|| env.get("MIXDOG_MCP_CALL_TIMEOUT_MS").and_then(|v| number_or_off(&Value::String(v.clone()))).map(|p| p.map(Duration::from_millis)))
+            .or_else(|| env.get("COY_MCP_CALL_TIMEOUT_MS").and_then(|v| number_or_off(&Value::String(v.clone()))).map(|p| p.map(Duration::from_millis)))
             .unwrap_or(Some(DEFAULT_CALL_TIMEOUT));
         let startup_timeout = startup_timeout(entry, env);
         let max_concurrency = positive(entry.get("maxConcurrency").or_else(|| entry.get("max_concurrency")))
-            .or_else(|| env.get("MIXDOG_MCP_MAX_INFLIGHT").and_then(|v| positive(Some(&Value::String(v.clone())))));
+            .or_else(|| env.get("COY_MCP_MAX_INFLIGHT").and_then(|v| positive(Some(&Value::String(v.clone())))));
         // `resolveMcpRequestTimeouts` (client-config.mjs:362): a call without a timeout has no ceiling either, and the
         // ceiling is never below the call timeout.
         let max_total_timeout = call_timeout.and_then(|call| max_total_cap(entry, env).map(|cap| cap.max(call)));
-        // `callAdmissionFor` (mcp/client.mjs:340): `positiveInt(cfg.maxQueue ?? cfg.max_queue ?? MIXDOG_MCP_MAX_QUEUE, 256)`
-        // and `positiveInt(cfg.waitTimeoutMs ?? cfg.wait_timeout_ms ?? MIXDOG_MCP_WAIT_TIMEOUT_MS, 30_000)`.
-        let max_queue = first_set(entry, &["maxQueue", "max_queue"], env, "MIXDOG_MCP_MAX_QUEUE")
+        // `callAdmissionFor` (mcp/client.mjs:340): `positiveInt(cfg.maxQueue ?? cfg.max_queue ?? COY_MCP_MAX_QUEUE, 256)`
+        // and `positiveInt(cfg.waitTimeoutMs ?? cfg.wait_timeout_ms ?? COY_MCP_WAIT_TIMEOUT_MS, 30_000)`.
+        let max_queue = first_set(entry, &["maxQueue", "max_queue"], env, "COY_MCP_MAX_QUEUE")
             .and_then(|v| positive_int(&v))
             .and_then(|n| usize::try_from(n).ok())
             .unwrap_or(DEFAULT_MAX_QUEUE);
-        let wait_timeout = first_set(entry, &["waitTimeoutMs", "wait_timeout_ms"], env, "MIXDOG_MCP_WAIT_TIMEOUT_MS")
+        let wait_timeout = first_set(entry, &["waitTimeoutMs", "wait_timeout_ms"], env, "COY_MCP_WAIT_TIMEOUT_MS")
             .and_then(|v| positive_int(&v))
             .map_or(DEFAULT_WAIT_TIMEOUT, Duration::from_millis);
         // `createMcpClient`'s fixed root: `String(cfg._mixdogProjectRoot || cfg.cwd || '').trim()`.
@@ -1066,36 +1040,36 @@ mod tests {
             entry.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
             entry
         };
-        // MIXDOG_MCP_MAX_QUEUE
+        // COY_MCP_MAX_QUEUE
         assert_eq!(of(base(), &[]).max_queue, 256);
-        assert_eq!(of(base(), &[("MIXDOG_MCP_MAX_QUEUE", "12")]).max_queue, 12);
-        assert_eq!(of(with(json!({"maxQueue": 4})), &[("MIXDOG_MCP_MAX_QUEUE", "12")]).max_queue, 4);
-        assert_eq!(of(with(json!({"max_queue": "x"})), &[("MIXDOG_MCP_MAX_QUEUE", "12")]).max_queue, 256, "`??` keeps the entry's unusable value");
-        assert_eq!(of(base(), &[("MIXDOG_MCP_MAX_QUEUE", "0")]).max_queue, 256);
-        assert_eq!(of(base(), &[("MIXDOG_MCP_MAX_QUEUE", "7.9")]).max_queue, 7, "floored");
-        // MIXDOG_MCP_WAIT_TIMEOUT_MS
+        assert_eq!(of(base(), &[("COY_MCP_MAX_QUEUE", "12")]).max_queue, 12);
+        assert_eq!(of(with(json!({"maxQueue": 4})), &[("COY_MCP_MAX_QUEUE", "12")]).max_queue, 4);
+        assert_eq!(of(with(json!({"max_queue": "x"})), &[("COY_MCP_MAX_QUEUE", "12")]).max_queue, 256, "`??` keeps the entry's unusable value");
+        assert_eq!(of(base(), &[("COY_MCP_MAX_QUEUE", "0")]).max_queue, 256);
+        assert_eq!(of(base(), &[("COY_MCP_MAX_QUEUE", "7.9")]).max_queue, 7, "floored");
+        // COY_MCP_WAIT_TIMEOUT_MS
         assert_eq!(of(base(), &[]).wait_timeout, Duration::from_secs(30));
-        assert_eq!(of(base(), &[("MIXDOG_MCP_WAIT_TIMEOUT_MS", "1500")]).wait_timeout, Duration::from_millis(1500));
-        assert_eq!(of(with(json!({"wait_timeout_ms": 250})), &[("MIXDOG_MCP_WAIT_TIMEOUT_MS", "1500")]).wait_timeout, Duration::from_millis(250));
-        assert_eq!(of(base(), &[("MIXDOG_MCP_WAIT_TIMEOUT_MS", "off")]).wait_timeout, Duration::from_secs(30));
-        // MIXDOG_MCP_MAX_TOTAL_TIMEOUT_MS
+        assert_eq!(of(base(), &[("COY_MCP_WAIT_TIMEOUT_MS", "1500")]).wait_timeout, Duration::from_millis(1500));
+        assert_eq!(of(with(json!({"wait_timeout_ms": 250})), &[("COY_MCP_WAIT_TIMEOUT_MS", "1500")]).wait_timeout, Duration::from_millis(250));
+        assert_eq!(of(base(), &[("COY_MCP_WAIT_TIMEOUT_MS", "off")]).wait_timeout, Duration::from_secs(30));
+        // COY_MCP_MAX_TOTAL_TIMEOUT_MS
         let half_hour = Some(Duration::from_secs(30 * 60));
         assert_eq!(of(base(), &[]).max_total_timeout, half_hour);
-        assert_eq!(of(base(), &[("MIXDOG_MCP_MAX_TOTAL_TIMEOUT_MS", "600000")]).max_total_timeout, Some(Duration::from_secs(600)));
+        assert_eq!(of(base(), &[("COY_MCP_MAX_TOTAL_TIMEOUT_MS", "600000")]).max_total_timeout, Some(Duration::from_secs(600)));
         assert_eq!(
-            of(with(json!({"maxTotalTimeoutMs": 900000})), &[("MIXDOG_MCP_MAX_TOTAL_TIMEOUT_MS", "600000")]).max_total_timeout,
+            of(with(json!({"maxTotalTimeoutMs": 900000})), &[("COY_MCP_MAX_TOTAL_TIMEOUT_MS", "600000")]).max_total_timeout,
             Some(Duration::from_secs(900))
         );
         for off in ["0", "off", "NONE", "false"] {
-            assert_eq!(of(base(), &[("MIXDOG_MCP_MAX_TOTAL_TIMEOUT_MS", off)]).max_total_timeout, None, "{off}");
+            assert_eq!(of(base(), &[("COY_MCP_MAX_TOTAL_TIMEOUT_MS", off)]).max_total_timeout, None, "{off}");
         }
         assert_eq!(of(with(json!({"maxTotalTimeoutMs": 0})), &[]).max_total_timeout, None);
-        assert_eq!(of(base(), &[("MIXDOG_MCP_MAX_TOTAL_TIMEOUT_MS", "")]).max_total_timeout, half_hour);
+        assert_eq!(of(base(), &[("COY_MCP_MAX_TOTAL_TIMEOUT_MS", "")]).max_total_timeout, half_hour);
         assert_eq!(of(with(json!({"maxTotalTimeoutMs": false})), &[]).max_total_timeout, half_hour, "`false` is the default, not off");
-        assert_eq!(of(base(), &[("MIXDOG_MCP_MAX_TOTAL_TIMEOUT_MS", "junk")]).max_total_timeout, half_hour);
+        assert_eq!(of(base(), &[("COY_MCP_MAX_TOTAL_TIMEOUT_MS", "junk")]).max_total_timeout, half_hour);
         // The ceiling is never below the call timeout, and a call without a timeout has none.
         assert_eq!(of(with(json!({"timeoutMs": 5000, "maxTotalTimeoutMs": 1000})), &[]).max_total_timeout, Some(Duration::from_secs(5)));
-        assert_eq!(of(with(json!({"timeoutMs": 0})), &[("MIXDOG_MCP_MAX_TOTAL_TIMEOUT_MS", "600000")]).max_total_timeout, None);
+        assert_eq!(of(with(json!({"timeoutMs": 0})), &[("COY_MCP_MAX_TOTAL_TIMEOUT_MS", "600000")]).max_total_timeout, None);
     }
 
     /// `createMcpClient` (mcp/client.mjs:1570-1571): the root a server's client advertises.
@@ -1109,7 +1083,7 @@ mod tests {
         assert!(of(json!({"command": "c", "_mixdogRootsFollowScope": true})).roots_follow_scope);
     }
 
-    /// `mcpLog`: quiet for any non-empty `MIXDOG_QUIET_MCP_LOG`.
+    /// `mcpLog`: quiet for any non-empty `COY_QUIET_MCP_LOG`.
     #[test]
     fn the_client_log_is_quiet_while_the_variable_is_set() {
         use std::ffi::OsStr;
@@ -1138,10 +1112,10 @@ mod tests {
             entry["command"] = json!("c");
             McpServerConfig::from_entry("s", &entry, &env).unwrap().startup_timeout
         };
-        let global = [("MIXDOG_MCP_STARTUP_TIMEOUT_MS", "1500")];
+        let global = [("COY_MCP_STARTUP_TIMEOUT_MS", "1500")];
         assert_eq!(of(json!({}), &[]), Some(DEFAULT_STARTUP_TIMEOUT));
         assert_eq!(of(json!({}), &global), Some(Duration::from_millis(1500)));
-        assert_eq!(of(json!({}), &[("MIXDOG_MCP_STARTUP_TIMEOUT_MS", "off")]), None);
+        assert_eq!(of(json!({}), &[("COY_MCP_STARTUP_TIMEOUT_MS", "off")]), None);
         assert_eq!(of(json!({"startupTimeoutMs": 0}), &global), None);
         assert_eq!(of(json!({"startup_timeout_sec": "off"}), &global), None);
         assert_eq!(of(json!({"startupTimeoutSec": 0.5}), &global), Some(Duration::from_millis(500)));
@@ -1187,7 +1161,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("discovery");
         std::fs::create_dir_all(&dir).unwrap();
-        let e = env(&[("MIXDOG_RUNTIME_ROOT", root.path().to_str().unwrap())]);
+        let e = env(&[("COY_RUNTIME_ROOT", root.path().to_str().unwrap())]);
         let cfg = McpServerConfig::from_entry("memory", &json!({"autoDetect": "mixdog-memory"}), &e).unwrap();
         assert!(cfg.oauth.is_none());
         let TransportConfig::AutoDetect(target) = &cfg.transport else { panic!() };
@@ -1216,7 +1190,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let advert = |updated: u64| std::fs::write(dir.join("memory.json"), format!(r#"{{"port": 4322, "updatedAt": {updated}}}"#)).unwrap();
         advert(1);
-        let e = env(&[("MIXDOG_RUNTIME_ROOT", root.path().to_str().unwrap())]);
+        let e = env(&[("COY_RUNTIME_ROOT", root.path().to_str().unwrap())]);
         let entry = json!({"autoDetect": "mixdog-memory"});
         let cfg = McpServerConfig::from_entry("memory", &entry, &e).unwrap();
         let TransportConfig::AutoDetect(target) = &cfg.transport else { panic!() };
@@ -1229,14 +1203,14 @@ mod tests {
         assert_eq!(target.resolve("memory").unwrap().0.as_str(), "http://127.0.0.1:4322/mcp");
     }
 
-    /// `resolveRuntimeRoot`: the legacy shared root is used only while it is this user's private root with a live daemon.
+    /// `resolveRuntimeRoot`: even a private, live Mixdog root is not ours.
     #[cfg(unix)]
     #[test]
-    fn the_legacy_runtime_root_is_used_while_it_is_private_and_live() {
+    fn the_legacy_runtime_root_is_never_used() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         // SAFETY: `getuid` has no preconditions and cannot fail.
-        let isolated = tmp.path().join(format!("mixdog-{}", unsafe { libc::getuid() }));
+        let isolated = tmp.path().join(format!("coy-{}", unsafe { libc::getuid() }));
         let legacy = tmp.path().join("mixdog");
         assert_eq!(default_runtime_root(tmp.path()), isolated, "no legacy root");
         std::fs::create_dir(&legacy).unwrap();
@@ -1244,7 +1218,7 @@ mod tests {
         let daemon = legacy.join("daemon.json");
         std::fs::write(&daemon, format!(r#"{{"pid": {}}}"#, std::process::id())).unwrap();
         std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o600)).unwrap();
-        assert_eq!(default_runtime_root(tmp.path()), legacy, "a private root with a live daemon");
+        assert_eq!(default_runtime_root(tmp.path()), isolated, "a private root with a live daemon");
         std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o644)).unwrap();
         assert_eq!(default_runtime_root(tmp.path()), isolated, "a discovery file others can read");
         std::fs::set_permissions(&daemon, std::fs::Permissions::from_mode(0o600)).unwrap();

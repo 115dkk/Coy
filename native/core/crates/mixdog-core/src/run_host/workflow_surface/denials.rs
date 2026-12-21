@@ -82,12 +82,12 @@ fn explore_route_configured(config: &Map<String, Value>) -> bool {
 pub fn feature_disallowed_tools(config: &Map<String, Value>, facts: &FeatureFacts, env: Env<'_>) -> Vec<String> {
     let var = |name: &str| feature_env_override(env, name);
     let active = |id: &str| builtin_feature_active(config, id, env, false);
-    let browser = var("MIXDOG_FEATURE_BROWSER").unwrap_or(facts.browser);
-    let computer = var("MIXDOG_FEATURE_COMPUTER").unwrap_or(facts.computer);
-    let terminal = var("MIXDOG_FEATURE_TERMINAL").unwrap_or(facts.terminal);
+    let browser = var("COY_FEATURE_BROWSER").unwrap_or(facts.browser);
+    let computer = var("COY_FEATURE_COMPUTER").unwrap_or(facts.computer);
+    let terminal = var("COY_FEATURE_TERMINAL").unwrap_or(facts.terminal);
     // Local Git needs no install, only an executable (`localGitToolsActive`); it gates the managed-worktree tool.
-    let local_git = var("MIXDOG_FEATURE_GIT").unwrap_or_else(|| module_enabled(config, "git") && facts.git);
-    let visualize = var("MIXDOG_FEATURE_VISUALIZE").unwrap_or_else(|| module_enabled(config, "visualize") && facts.visualize);
+    let local_git = var("COY_FEATURE_GIT").unwrap_or_else(|| module_enabled(config, "git") && facts.git);
+    let visualize = var("COY_FEATURE_VISUALIZE").unwrap_or_else(|| module_enabled(config, "visualize") && facts.visualize);
     let gates: [(bool, &[&str]); 11] = [
         (active("webSearch"), &["web_search", "web_fetch"]),
         (active("memory"), &["memory", "recall"]),
@@ -102,7 +102,7 @@ pub fn feature_disallowed_tools(config: &Map<String, Value>, facts: &FeatureFact
         (explore_route_configured(config), &["explore"]),
     ];
     let mut denied: Vec<String> = gates.iter().filter(|(on, _)| !on).flat_map(|(_, names)| names.iter().map(|name| (*name).to_owned())).collect();
-    if env("MIXDOG_DISABLE_SKILLS").as_deref().is_some_and(mixdog_mcp::skill_catalog::skills_disabled) {
+    if env("COY_DISABLE_SKILLS").as_deref().is_some_and(mixdog_mcp::skill_catalog::skills_disabled) {
         denied.push("Skill".to_owned());
     }
     // Bots' emoji reactions: on unless turned off.
@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn global_skills_off_withholds_the_loader_from_an_agent() {
         let pool: Vec<Arc<dyn mixdog_core_api::domain::tool::Tool>> = vec![Arc::new(SkillTool::new(Arc::new(NoSkills)))];
-        let env = |var: &str| (var == "MIXDOG_DISABLE_SKILLS").then(|| "yes".to_owned());
+        let env = |var: &str| (var == "COY_DISABLE_SKILLS").then(|| "yes".to_owned());
         let disallowed = feature_disallowed_tools(&Map::new(), &FeatureFacts::default(), &env);
         let request = Resolve { tool_spec: None, model: "", skills_listed: false, agent_owned: true, schema_allowed: None, disallowed: &disallowed };
         assert!(resolve(&pool, Vec::new(), &request).is_empty());

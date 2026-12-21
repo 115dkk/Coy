@@ -69,7 +69,7 @@ export function buildSpinnerMeta({
  */
 export function isReducedMotion(env) {
   const source = env || (typeof process !== 'undefined' && process?.env) || {};
-  const value = String(source.MIXDOG_REDUCED_MOTION ?? '')
+  const value = String(source.COY_REDUCED_MOTION ?? '')
     .trim()
     .toLowerCase();
   return value === '1' || value === 'true' || value === 'on' || value === 'yes';

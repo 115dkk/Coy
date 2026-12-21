@@ -394,7 +394,7 @@ mod binary_store {
             Some(data_dir) => crate::exec::session_scratch_dir(data_dir, thread_id.as_str())
                 .unwrap_or_else(|| data_dir.join("scratch").join(safe_segment(thread_id.as_str())))
                 .join("web-fetch"),
-            None => std::env::temp_dir().join("mixdog-web-fetch").join(safe_segment(thread_id.as_str())),
+            None => std::env::temp_dir().join("coy-web-fetch").join(safe_segment(thread_id.as_str())),
         };
         let digest = Sha256::digest(&bytes);
         let hex: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();

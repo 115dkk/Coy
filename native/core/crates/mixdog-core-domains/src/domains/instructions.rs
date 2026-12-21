@@ -730,7 +730,7 @@ fn validate_project_slug(raw: &str) -> Result<String, CoreError> {
 }
 
 /// A project folder as `Catalog::add` takes it (an existing directory, canonical), never a drive root or the home
-/// folder, whose markers every folder below would inherit; with the id its own `.mixdog/project.id` holds, `None`
+/// folder, whose markers every folder below would inherit; with the id its own `.coy/project.id` holds, `None`
 /// when it has none yet. An ancestor's marker is never taken.
 #[allow(clippy::disallowed_methods, reason = "body of a lane job")]
 fn project_folder(project_path: &str) -> Result<(PathBuf, Option<String>), CoreError> {
@@ -743,7 +743,7 @@ fn project_folder(project_path: &str) -> Result<(PathBuf, Option<String>), CoreE
     if too_broad(&folder, home.as_deref()) {
         return Err(bad_argument(format!("\"{}\" is a drive root or the home folder, not a project", folder.display())));
     }
-    let own = folder.join(".mixdog").join("project.id");
+    let own = mixdog_brand::project::entry_to_read(&folder, "project.id");
     let bytes = match std::fs::read(&own) {
         Ok(bytes) if !holds_no_data(&bytes) => bytes,
         Ok(_) => return Ok((folder, None)),
@@ -1422,7 +1422,7 @@ impl InstructionsService {
         self.write_then_state(req, item, move |lane| Self::write_project_instruction(&target, &spec, expected.as_ref(), new_marker.as_deref(), lane)).await
     }
 
-    /// `new_marker`: the project folder that gets `item.id` as its `.mixdog/project.id`, once the save is accepted.
+    /// `new_marker`: the project folder that gets `item.id` as its `.coy/project.id`, once the save is accepted.
     fn write_project_instruction(
         item: &Item,
         spec: &ProjectInstructionSpec,

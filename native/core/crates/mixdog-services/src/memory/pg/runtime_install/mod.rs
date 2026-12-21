@@ -56,7 +56,7 @@ pub struct InstallOptions {
     pub manifest: Manifest,
     /// [`Platform::current`] in the product.
     pub platform: Platform,
-    /// `MIXDOG_RUNTIME_RELEASE_REPOSITORY || RUNTIME_RELEASE_REPOSITORY || ''`, see
+    /// `COY_RUNTIME_RELEASE_REPOSITORY || RUNTIME_RELEASE_REPOSITORY || ''`, see
     /// [`repositories_env`]: repositories tried after the manifest's own, in order.
     pub release_repositories: String,
     /// The lane the runtime directory's files are read and written on.

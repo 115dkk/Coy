@@ -190,13 +190,13 @@ fn an_attachment_is_written_under_the_temp_folder_by_its_digest() {
     let dir = tempfile::tempdir().unwrap();
     let data = json!("data:application/pdf;base64,aGVsbG8=");
     let path = write_attachment_file(dir.path(), &data, &json!("spec.pdf")).unwrap();
-    assert_eq!(path.parent().unwrap(), dir.path().join("mixdog-attachments"));
+    assert_eq!(path.parent().unwrap(), dir.path().join("coy-attachments"));
     assert_eq!(path.file_name().unwrap().to_string_lossy(), format!("spec-{}.pdf", &hex16(b"hello")));
     assert_eq!(std::fs::read(&path).unwrap(), b"hello");
     // A refused type touches nothing.
     let other = tempfile::tempdir().unwrap();
     assert!(write_attachment_file(other.path(), &json!("data:application/x-msdownload;base64,aGVsbG8="), &json!("a.exe")).is_err());
-    assert!(!other.path().join("mixdog-attachments").exists());
+    assert!(!other.path().join("coy-attachments").exists());
 }
 
 /// A PNG of `width` x `height` gray-ramp RGB pixels.
@@ -650,8 +650,8 @@ impl InputAccessProbe for FakeMachine {
 fn the_privileged_script_holds_constants_only() {
     let script = install_script();
     assert!(script.starts_with("set -e\nprintf '%s\\n' '# Mixdog Computer Use: grant"));
-    assert!(script.contains("> /etc/udev/rules.d/70-mixdog-uinput.rules\n"));
-    assert!(script.contains("'uinput' > /etc/modules-load.d/mixdog-uinput.conf\n"));
+    assert!(script.contains("> /etc/udev/rules.d/70-coy-uinput.rules\n"));
+    assert!(script.contains("'uinput' > /etc/modules-load.d/coy-uinput.conf\n"));
     assert!(script.ends_with("udevadm settle --timeout=5"));
 }
 
@@ -723,12 +723,12 @@ fn the_dump_between_the_marks_is_the_environment() {
 
 #[test]
 fn the_shell_wins_except_for_the_probe_electron_and_launcher_values() {
-    let inherited = map(&[("PATH", "/usr/bin"), ("HOME", "/home/u"), ("MIXDOG_PROFILE", "/isolated"), ("SAME", "1")]);
+    let inherited = map(&[("PATH", "/usr/bin"), ("HOME", "/home/u"), ("COY_PROFILE", "/isolated"), ("SAME", "1")]);
     let shell = map(&[
         ("PATH", "/opt/bin:/usr/bin"),
         ("HOME", "/home/u"),
-        ("MIXDOG_PROFILE", "/shell"),
-        ("MIXDOG_NEW", "x"),
+        ("COY_PROFILE", "/shell"),
+        ("COY_NEW", "x"),
         ("ELECTRON_RUN_AS_NODE", "1"),
         ("PWD", "/tmp"),
         ("OLDPWD", "/"),
@@ -738,7 +738,7 @@ fn the_shell_wins_except_for_the_probe_electron_and_launcher_values() {
         ("SAME", "1"),
         ("OPENAI_API_KEY", "k"),
     ]);
-    assert_eq!(login_shell_overrides(&inherited, &shell), map(&[("PATH", "/opt/bin:/usr/bin"), ("MIXDOG_NEW", "x"), ("OPENAI_API_KEY", "k")]));
+    assert_eq!(login_shell_overrides(&inherited, &shell), map(&[("PATH", "/opt/bin:/usr/bin"), ("COY_NEW", "x"), ("OPENAI_API_KEY", "k")]));
 }
 
 #[test]

@@ -129,8 +129,8 @@ fn report(ssh_port: u16) -> RemoteReport {
     RemoteReport {
         home: "/home/me".to_owned(),
         uid: 1000,
-        runtime_root: "/home/me/.mixdog".to_owned(),
-        version_dir: "/home/me/.mixdog/v".to_owned(),
+        runtime_root: "/home/me/.coy".to_owned(),
+        version_dir: "/home/me/.coy/v".to_owned(),
         installed: true,
         discovery: Some(RemoteDiscovery {
             rpc_port: Some(ssh_port + 5_000),

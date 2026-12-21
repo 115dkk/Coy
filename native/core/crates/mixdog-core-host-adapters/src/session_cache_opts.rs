@@ -155,7 +155,7 @@ fn opts_in_env(route: &CacheRoute<'_>, agent: Option<&str>, header_schema_allowe
 }
 
 fn env_messages_ttl() -> String {
-    std::env::var("MIXDOG_CACHE_MESSAGES_TTL").unwrap_or_default()
+    std::env::var("COY_CACHE_MESSAGES_TTL").unwrap_or_default()
 }
 
 /// The policy the header's own route, agent and tool allowlist state.
@@ -169,7 +169,7 @@ pub fn stamp_cache_opts(header: &mut Header) {
     stamp_cache_opts_with_env(header, env_messages_ttl().trim());
 }
 
-/// [`stamp_cache_opts`] with `MIXDOG_CACHE_MESSAGES_TTL` stated (it overrides every non-one-shot tail).
+/// [`stamp_cache_opts`] with `COY_CACHE_MESSAGES_TTL` stated (it overrides every non-one-shot tail).
 pub fn stamp_cache_opts_with_env(header: &mut Header, env_ttl: &str) {
     let opts = header_opts(header, env_ttl);
     header.insert("providerCacheOpts".into(), opts.unwrap_or(Value::Null));
@@ -183,7 +183,7 @@ pub fn refreshed_cache_opts(header: &Header, warmed_at: Option<u64>) -> Option<V
     refreshed_at(header, env_messages_ttl().trim(), now_ms, warmed_at)
 }
 
-/// [`refreshed_cache_opts`] with `MIXDOG_CACHE_MESSAGES_TTL` stated (it overrides every non-one-shot tail) and no live cache.
+/// [`refreshed_cache_opts`] with `COY_CACHE_MESSAGES_TTL` stated (it overrides every non-one-shot tail) and no live cache.
 /// A policy the route no longer takes (a wire that moved off Messages) is cleared to `null`, as a header stamped on such a
 /// route holds.
 #[cfg(test)]
@@ -244,7 +244,7 @@ mod tests {
     }
 
     /// The lifetimes are latched while the cache the last request wrote is readable: neither the `5m` → `1h` move nor a
-    /// changed `MIXDOG_CACHE_MESSAGES_TTL` rewrites a live prefix; once it has lapsed the refresh applies, and a route
+    /// changed `COY_CACHE_MESSAGES_TTL` rewrites a live prefix; once it has lapsed the refresh applies, and a route
     /// that no longer writes breakpoints still clears them.
     #[test]
     fn the_lifetimes_are_latched_while_the_written_cache_is_readable() {

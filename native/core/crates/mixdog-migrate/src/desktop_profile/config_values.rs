@@ -205,7 +205,7 @@ fn read_config(data: &Path) -> Result<(Value, Option<String>), ApplyError> {
         Err(error) => return Err(ApplyError::io("read", &path, error)),
     };
     let hash = durable::sha256_hex(&bytes);
-    // A config that does not parse is never quarantined here: the run stops (SM §11.5). The daemon's boot and `mixdogd migrate` keep a file
+    // A config that does not parse is never quarantined here: the run stops (SM §11.5). The daemon's boot and `coyd migrate` keep a file
     // `JSON.parse` refuses aside and restore its newest backup before the migration starts (`recover_malformed_config`), so this stops only
     // on a config that is not an object (`null` included). The read is Node's: invalid UTF-8, deep nesting and huge numbers parse.
     let schema = |detail: String| ApplyError::Blocked(Blocked::StoreSchema { key: CONFIG_FILE.to_owned(), detail });

@@ -1,5 +1,5 @@
 //! Mirrors `providers/admission-scheduler.mjs`: no concurrency limit, a queue bound from
-//! `MIXDOG_PROVIDER_ADMISSION_MAX_QUEUE` (default 1024), rate-limit cooldown only on Anthropic's lanes.
+//! `COY_PROVIDER_ADMISSION_MAX_QUEUE` (default 1024), rate-limit cooldown only on Anthropic's lanes.
 
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ pub fn adaptive_lane(key: &LaneKey) -> bool {
     matches!(key.provider.as_str().to_lowercase().as_str(), "anthropic" | "anthropic-oauth")
 }
 
-/// The settings of the lane `key`. `max_queue` is `MIXDOG_PROVIDER_ADMISSION_MAX_QUEUE`, read once.
+/// The settings of the lane `key`. `max_queue` is `COY_PROVIDER_ADMISSION_MAX_QUEUE`, read once.
 pub fn provider_lane_settings(max_queue: Option<&str>) -> Arc<dyn Fn(&LaneKey) -> LaneSettings + Send + Sync> {
     let max_queue = queue_bound(max_queue);
     Arc::new(move |key| LaneSettings { concurrency: None, max_queue, adaptive: adaptive_lane(key), unattended_lease: None })
@@ -36,7 +36,7 @@ static SETTINGS: std::sync::Mutex<Option<Rule>> = std::sync::Mutex::new(None);
 /// open the same lane the same way.
 pub fn process_lane_settings() -> Rule {
     let mut settings = SETTINGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    settings.get_or_insert_with(|| provider_lane_settings(std::env::var("MIXDOG_PROVIDER_ADMISSION_MAX_QUEUE").ok().as_deref())).clone()
+    settings.get_or_insert_with(|| provider_lane_settings(std::env::var("COY_PROVIDER_ADMISSION_MAX_QUEUE").ok().as_deref())).clone()
 }
 
 /// The environment is read again by the next [`process_lane_settings`], as a new process reads it.

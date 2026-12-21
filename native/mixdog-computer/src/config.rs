@@ -24,10 +24,7 @@ fn number(name: &str, fallback: u64) -> u64 {
 
 /// The marker the desktop host named, if it named a usable one.
 pub fn host_input_marker() -> Option<i64> {
-    std::env::var("MIXDOG_COMPUTER_INPUT_MARKER")
-        .ok()
-        .and_then(|value| value.trim().parse::<i64>().ok())
-        .filter(|value| *value > 0 && *value <= i32::MAX as i64)
+    std::env::var("COY_COMPUTER_INPUT_MARKER").ok().and_then(|value| value.trim().parse::<i64>().ok()).filter(|value| *value > 0 && *value <= i32::MAX as i64)
 }
 
 pub fn input_marker() -> i64 {
@@ -41,7 +38,7 @@ pub fn input_marker() -> i64 {
 /// (MixForegroundLockHost.FromEnvironment, MixForegroundLock.cs:349-353).
 #[cfg_attr(not(windows), allow(dead_code, reason = "only Windows leases the foreground lock"))]
 pub fn host_foreground_lock() -> bool {
-    std::env::var("MIXDOG_COMPUTER_HOST_FOREGROUND_LOCK").is_ok_and(|value| value == "1")
+    std::env::var("COY_COMPUTER_HOST_FOREGROUND_LOCK").is_ok_and(|value| value == "1")
 }
 
 /// The file every no-activate hold is recorded in before its style is
@@ -49,16 +46,16 @@ pub fn host_foreground_lock() -> bool {
 /// (MixWin32InactiveLedger.cs); None when the desktop gave none.
 #[cfg_attr(not(windows), allow(dead_code, reason = "only Windows holds windows inactive"))]
 pub fn inactive_ledger() -> Option<PathBuf> {
-    std::env::var_os("MIXDOG_COMPUTER_INACTIVE_LEDGER").filter(|path| !path.is_empty()).map(PathBuf::from)
+    std::env::var_os("COY_COMPUTER_INACTIVE_LEDGER").filter(|path| !path.is_empty()).map(PathBuf::from)
 }
 
 impl Config {
     pub fn from_env() -> Config {
         Config {
-            read_actions: list("MIXDOG_COMPUTER_READ_ACTIONS"),
-            retain_ref_actions: list("MIXDOG_COMPUTER_RETAIN_REF_ACTIONS"),
-            sequence_settle_ms: number("MIXDOG_COMPUTER_SEQUENCE_SETTLE_MS", 350),
-            max_foreground_text: number("MIXDOG_COMPUTER_MAX_FOREGROUND_TEXT", 4000) as usize,
+            read_actions: list("COY_COMPUTER_READ_ACTIONS"),
+            retain_ref_actions: list("COY_COMPUTER_RETAIN_REF_ACTIONS"),
+            sequence_settle_ms: number("COY_COMPUTER_SEQUENCE_SETTLE_MS", 350),
+            max_foreground_text: number("COY_COMPUTER_MAX_FOREGROUND_TEXT", 4000) as usize,
             input_marker: input_marker(),
         }
     }

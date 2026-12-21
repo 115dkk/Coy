@@ -527,7 +527,7 @@ export type BrowserEngineCapability = { version: number, features: Array<string>
 export type BrowserEngineEvent = { sessionId?: string, method: string, params: JsonValue, t: number, };
 
 /**
- * `test/browserEngine/run`: one tool call run through the engine. Registered only when mixdogd starts with MIXDOGD_TEST_HOOKS=1.
+ * `test/browserEngine/run`: one tool call run through the engine. Registered only when coyd starts with MIXDOGD_TEST_HOOKS=1.
  */
 export type BrowserEngineTestRunParams = { threadId: ThreadId, tool: BrowserTestTool, args: JsonValue, };
 
@@ -2690,7 +2690,7 @@ serves?: Array<string>, };
 
 /**
  * Where the desktop keeps what the core launches: `host/claim` `resources`. The core reads them after the environment
- * variables `MIXDOG_SERVER_CORES_DIR` and `MIXDOG_ASKPASS_HELPER`.
+ * variables `COY_SERVER_CORES_DIR` and `COY_ASKPASS_HELPER`.
  */
 export type HostClaimResources = {
 /**
@@ -2698,7 +2698,7 @@ export type HostClaimResources = {
  */
 serverCoresDir?: string,
 /**
- * The `mixdog-askpass` binary ssh runs as `SSH_ASKPASS`.
+ * The `coy-askpass` binary ssh runs as `SSH_ASKPASS`.
  */
 askpassHelper?: string, };
 
@@ -6576,7 +6576,7 @@ export type SshModelLogin = "pc" | "server";
 export type SshNodeProblem = "missing" | "too-old";
 
 /**
- * `connections/ssh/openEphemeral`: a dev window for `MIXDOG_SSH_TARGET`, not remembered.
+ * `connections/ssh/openEphemeral`: a dev window for `COY_SSH_TARGET`, not remembered.
  */
 export type SshOpenEphemeralParams = { target: string, name: string, };
 
@@ -7362,11 +7362,11 @@ disallowDelegation?: boolean,
  */
 autoWakeCompletions?: boolean,
 /**
- * The web-search feature switch for this session (`MIXDOG_FEATURE_WEB_SEARCH`).
+ * The web-search feature switch for this session (`COY_FEATURE_WEB_SEARCH`).
  */
 webSearch?: boolean,
 /**
- * The memory feature switch for this session (`MIXDOG_FEATURE_MEMORY`).
+ * The memory feature switch for this session (`COY_FEATURE_MEMORY`).
  */
 memory?: boolean, };
 

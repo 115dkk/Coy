@@ -43,7 +43,7 @@ use crate::worktree::registry::WorktreeRecord;
 /// How long the cleanup's last dirty check under the folder hold may take.
 pub const FINAL_DIRTY_CHECK_TIMEOUT: Duration = Duration::from_millis(1_500);
 const CACHEDIR_SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55";
-const MIXDOG_LOCK_PREFIX: &str = "mixdog session=";
+const MIXDOG_LOCK_PREFIX: &str = "coy session=";
 
 /// A host cleanup tied to a folder going away (live terminal handles, caches keyed by it). A
 /// failure is reported and retried with the deletion; it never keeps the checkout.
@@ -579,11 +579,11 @@ impl Worktrees {
         Ok(ok && !first_line(&stdout).is_empty())
     }
 
-    /// Keeps `commit` reachable at `refs/mixdog/recovered/<id>/<commit>`, created only where
+    /// Keeps `commit` reachable at `refs/coy/recovered/<id>/<commit>`, created only where
     /// none is, so nothing is ever overwritten.
     async fn keep_commit(&self, record: &WorktreeRecord, commit: &str, cancel: &CancellationToken) -> Result<String, ScmFailure> {
         let cwd = repo_cwd(record);
-        let reference = format!("refs/mixdog/recovered/{}/{commit}", record.id);
+        let reference = format!("refs/coy/recovered/{}/{commit}", record.id);
         let message = format!("mixdog: removed worktree {}", record.id);
         let (made, _, stderr) = self.git_try(cancel, &cwd, &["update-ref", "-m", &message, &reference, commit, ""]).await?;
         if !made {

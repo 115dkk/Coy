@@ -138,7 +138,7 @@ pub fn private_copy(root: &Path, rel: &str) -> WsResult<PrivateCopy> {
         return Err(WsError::plain("This file is too large to preview remotely."));
     }
     let name = absolute.file_name().map(|name| name.to_string_lossy().into_owned()).ok_or_else(|| WsError::plain(NOT_IN_TAB))?;
-    let base = COPIES_ROOT.get_or_init(|| std::env::temp_dir().join(format!("mixdog-authorized-copies-{}", uuid::Uuid::new_v4()))).clone();
+    let base = COPIES_ROOT.get_or_init(|| std::env::temp_dir().join(format!("coy-authorized-copies-{}", uuid::Uuid::new_v4()))).clone();
     std::fs::create_dir_all(&base).at("mkdir", &base)?;
     let staging = base.join(format!("{}.part", uuid::Uuid::new_v4()));
     let mut hash = stream_to_staging(&mut opened.file, &absolute, &staging, &meta)?;

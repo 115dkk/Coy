@@ -1,4 +1,4 @@
-//! Environment: `MIXDOG_RUNTIME_ROOT` is where discovery and the claim live; `FAKE_CORE_MODE` is `serve` (the default; runs until
+//! Environment: `COY_RUNTIME_ROOT` is where discovery and the claim live; `FAKE_CORE_MODE` is `serve` (the default; runs until
 //! `fake-core.stop` appears beside discovery), `crash-before-serving` (publishes `booting`, then panics) or `crash-after-serving`
 //! (serves until `fake-core.stop` appears, then exits with status 7); `FAKE_CORE_BOOT_MS` is how long it stays `booting` (default 150).
 #![allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "a test core with no lane: it writes a few files and sleeps")]
@@ -13,7 +13,7 @@ use serde_json::json;
 const LIFETIME: Duration = Duration::from_secs(60);
 
 fn runtime_root() -> PathBuf {
-    PathBuf::from(std::env::var_os("MIXDOG_RUNTIME_ROOT").expect("MIXDOG_RUNTIME_ROOT"))
+    PathBuf::from(std::env::var_os("COY_RUNTIME_ROOT").expect("COY_RUNTIME_ROOT"))
 }
 
 fn publish(root: &Path, state: &str) {

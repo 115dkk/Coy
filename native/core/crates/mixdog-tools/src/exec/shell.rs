@@ -281,7 +281,7 @@ pub struct ShellTool {
 }
 
 /// The definitions Node sends (`buildShellDescription` / `buildShellCommandDescription`, written for
-/// the shell kind) with background tasks on, and with `MIXDOG_SHELL_DISABLE_BACKGROUND_TASKS`
+/// the shell kind) with background tasks on, and with `COY_SHELL_DISABLE_BACKGROUND_TASKS`
 /// (foreground only, the hold text gone).
 const POSIX: &str = include_str!("specs/shell.posix.json");
 const POWERSHELL: &str = include_str!("specs/shell.powershell.json");
@@ -316,11 +316,11 @@ pub(crate) fn shell_spec(kind: ShellKind, background: bool) -> ToolSpec {
 impl ShellTool {
     /// The text is written for the platform's shell kind and fixed when the tool is built.
     pub fn new(runtime: Arc<ExecRuntime>) -> Self {
-        Self::with_background(runtime, !env_flag("MIXDOG_SHELL_DISABLE_BACKGROUND_TASKS", false))
+        Self::with_background(runtime, !env_flag("COY_SHELL_DISABLE_BACKGROUND_TASKS", false))
     }
 
     /// The tool with its text written for background tasks `enabled` or not (`new` reads
-    /// `MIXDOG_SHELL_DISABLE_BACKGROUND_TASKS`).
+    /// `COY_SHELL_DISABLE_BACKGROUND_TASKS`).
     pub fn with_background(runtime: Arc<ExecRuntime>, enabled: bool) -> Self {
         Self { spec: shell_spec(ShellKind::of(runtime.config.windows), enabled), runtime, background_enabled: enabled }
     }
@@ -352,7 +352,7 @@ fn hold_ms(args: &Args, timeout_ms: u64, background_enabled: bool, env: &dyn Fn(
     } else if let Some(wait) = args.wait_ms.filter(|w| *w > 0) {
         wait.clamp(SHELL_HOLD_MIN_MS, SHELL_HOLD_MAX_MS)
     } else {
-        env("MIXDOG_SHELL_AUTO_BACKGROUND_MS")
+        env("COY_SHELL_AUTO_BACKGROUND_MS")
             .filter(|raw| !mixdog_js::js_trim(raw).is_empty())
             .map(|raw| mixdog_js::string_to_number(&raw))
             .filter(|n| n.is_finite() && *n >= 0.0)
@@ -407,7 +407,7 @@ fn run_limits_ms(args: &Args, hard_cap: u64, env: &dyn Fn(&str) -> Option<String
     if hard > 0 {
         return (hard, 0);
     }
-    let background = env("MIXDOG_SHELL_BACKGROUND_MAX_MS")
+    let background = env("COY_SHELL_BACKGROUND_MAX_MS")
         .map(|raw| mixdog_js::string_to_number(&raw))
         .filter(|n| n.is_finite() && *n > 0.0)
         .map_or(0, |n| (n.floor() as u64).min(TIMER_MAX_MS));
@@ -682,7 +682,7 @@ async fn try_compaction(runtime: &ExecRuntime, ctx: &ToolContext, job: &Job, com
 }
 
 async fn compaction_input(runtime: &ExecRuntime, ctx: &ToolContext, job: &Job) -> Option<([String; 2], bool)> {
-    if job.captured_bytes() > crate::fs::common::output_max_bytes() || runtime.config.data_dir.is_none() || !env_flag("MIXDOG_SHELL_LOSSLESS_COMPACT", true) {
+    if job.captured_bytes() > crate::fs::common::output_max_bytes() || runtime.config.data_dir.is_none() || !env_flag("COY_SHELL_LOSSLESS_COMPACT", true) {
         return None;
     }
     // A configured cap above the memory limit can admit a spilled capture. Only its logs
@@ -1119,11 +1119,11 @@ mod tests {
         assert!(guard_shell_args(serde_json::json!({"command": "x", "wait_ms": 1500.5})).is_err());
     }
 
-    /// `planShellDeadlines` (`deadline-plan.mjs`): `MIXDOG_SHELL_BACKGROUND_MAX_MS` is the planned background deadline of a call with no
+    /// `planShellDeadlines` (`deadline-plan.mjs`): `COY_SHELL_BACKGROUND_MAX_MS` is the planned background deadline of a call with no
     /// `timeout_ms`, and `wait_ms` below the minimum is refused by the guard (`arg-guard.mjs:811`) as it is in Node.
     #[test]
     fn the_background_max_is_planned_without_a_timeout_and_a_short_wait_is_refused() {
-        let env = |name: &str| (name == "MIXDOG_SHELL_BACKGROUND_MAX_MS").then(|| "5000".to_owned());
+        let env = |name: &str| (name == "COY_SHELL_BACKGROUND_MAX_MS").then(|| "5000".to_owned());
         let plain: Args = serde_json::from_value(serde_json::json!({"command": "x", "wait_ms": 10_000})).unwrap();
         let (hard, background) = run_limits_ms(&plain, 0, &env);
         assert_eq!((hard, background), (0, 5000));
@@ -1206,7 +1206,7 @@ async fn shell_command_spec(
         // The command travels in the environment, not argv, behind a snapshot of the user's shell state when one can
         // be made.
         let mut wrapped = command.to_owned();
-        if std::env::var("MIXDOG_BASH_SNAPSHOT").as_deref() != Ok("off")
+        if std::env::var("COY_BASH_SNAPSHOT").as_deref() != Ok("off")
             && let (Some(data), Some(dir)) = (runtime.config.data_dir.as_deref(), launcher_dir)
         {
             // Runs before the call's spawn limit; bounded by `SNAPSHOT_TIMEOUT` (10 s) and `cancel`.
@@ -1228,7 +1228,7 @@ async fn shell_command_spec(
                 wrapped = wrap_with_snapshot(&snapshot.to_string_lossy(), command);
             }
         }
-        env.set.push(("MIXDOG_SHELL_SCRIPT".to_owned(), wrapped));
+        env.set.push(("COY_SHELL_SCRIPT".to_owned(), wrapped));
         (CommandSpec::Shell { script: EVAL_SCRIPT.to_owned(), shell: Some(shell_program) }, None, None)
     } else {
         (CommandSpec::Shell { script: command.to_owned(), shell: None }, None, None)
@@ -1236,7 +1236,7 @@ async fn shell_command_spec(
 }
 
 fn admission_wait_ms(env: &dyn Fn(&str) -> Option<String>) -> u64 {
-    env("MIXDOG_SHELL_ADMISSION_WAIT_MS")
+    env("COY_SHELL_ADMISSION_WAIT_MS")
         .filter(|raw| !mixdog_js::js_trim(raw).is_empty())
         .map(|raw| mixdog_js::string_to_number(&raw))
         .filter(|n| n.is_finite() && *n >= 0.0)
@@ -1594,7 +1594,7 @@ impl ShellTool {
         let default_shell = default_program(&runtime.config.shell, runtime.config.lanes.spawn, &ctx.cancel, &configured)
             .await
             .map_err(|reason| failed(ToolErrorCode::Unavailable { capability: "shell".into(), reason: reason.clone() }, tool_failure(&reason)))?;
-        let shell_program = chosen_shell(runtime.config.windows, &configured, std::env::var("MIXDOG_SHELL").ok().as_deref(), &default_shell);
+        let shell_program = chosen_shell(runtime.config.windows, &configured, std::env::var("COY_SHELL").ok().as_deref(), &default_shell);
         let (mut rewrite_notes, mut hard_cap) = (Vec::<String>::new(), 0u64);
         if runtime.config.powershell {
             match rewrite_wmic_process(&command) {

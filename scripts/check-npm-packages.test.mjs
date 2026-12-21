@@ -50,7 +50,7 @@ test('the package holds the launcher, the 1.4.5 command and a manifest of exactl
   assert.match(problemsOf({ manifest: { optionalDependencies: { 'mixdog-linux-x64': VERSION } } }), /lists optional dependencies/);
   assert.match(problemsOf({ manifest: { bin: { mixdog: 'bin/mixdog.mjs' } } }), /the package's bin is/);
   assert.match(problemsOf({ manifest: { version: '1.0.0' } }), /the package is version 1\.0\.0, the release is 4\.5\.6/);
-  assert.match(problemsOf({ extra: ['package/vendor/mixdogd.exe'] }), /carries a native program: package\/vendor\/mixdogd\.exe/);
+  assert.match(problemsOf({ extra: ['package/vendor/coyd.exe'] }), /carries a native program: package\/vendor\/coyd\.exe/);
   assert.match(problemsOf({ drop: [`package/${LEGACY_ENTRY}`] }), /lacks package\/src\/cli\.mjs/);
   assert.match(problemsOf({ drop: ['package/bin/download.mjs'] }), /lacks package\/bin\/download\.mjs/);
   assert.match(problemsOf({ drop: ['package/bin/runtime-manifest.json'] }), /lacks package\/bin\/runtime-manifest\.json/);
@@ -78,7 +78,7 @@ test('the runtime folder holds exactly the archives the manifest names, each of 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const built = join(dir, 'built');
   mkdirSync(built);
-  for (const name of ['mixdog', 'mixdogd', 'mixdog-askpass']) writeFileSync(join(built, name), name);
+  for (const name of ['coy', 'coyd', 'coy-askpass']) writeFileSync(join(built, name), name);
   const assets = join(dir, 'assets');
   const archive = await writeRuntimeArchive({ key: 'linux-x64', from: [built], out: assets });
   const manifest = runtimeManifest({ archives: [archive], version: VERSION, buildId: BUILD, repository: 'o/r', tag: `v${VERSION}` });

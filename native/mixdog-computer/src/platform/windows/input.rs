@@ -133,7 +133,7 @@ impl Drop for NamedMutex {
     }
 }
 
-/// The file `MIXDOG_COMPUTER_RECEIPT_FILE` names, opened for the section to map; None when the desktop named none
+/// The file `COY_COMPUTER_RECEIPT_FILE` names, opened for the section to map; None when the desktop named none
 /// (or, without `create`, when it holds none).
 fn backing_file(create: bool) -> Option<std::fs::File> {
     let path = std::env::var_os(receipt::FILE_ENV).filter(|path| !path.is_empty())?;
@@ -161,7 +161,7 @@ unsafe impl Sync for Section {}
 
 impl Section {
     fn name(marker: i64) -> String {
-        format!("Local\\MixdogInputOwnership-{marker}")
+        format!("Local\\CoyInputOwnership-{marker}")
     }
 
     /// Creates the section, or opens it when another process already has it.
@@ -467,7 +467,7 @@ mod tests {
     use std::sync::mpsc;
 
     fn test_name(tag: &str) -> String {
-        format!("Local\\MixdogInputOwnershipTest-{}-{tag}", std::process::id())
+        format!("Local\\CoyInputOwnershipTest-{}-{tag}", std::process::id())
     }
 
     #[test]

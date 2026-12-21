@@ -239,9 +239,9 @@ fn the_carrier_is_read_when_it_has_the_tag_and_no_argument_was_given() {
     let skill = write_skill(root.path(), "carried");
     let carried = mixdog_skill_scripts::argv::encode_skill_argv(&[validate_script().display().to_string(), skill.display().to_string()]);
     for shell in shells().into_iter().filter(|shell| *shell == Shell::Sh || *shell == Shell::Cmd) {
-        let run = run_launcher(shell, &[], &[("MIXDOG_SKILL_ARGV", carried.clone())]);
+        let run = run_launcher(shell, &[], &[("COY_SKILL_ARGV", carried.clone())]);
         same_output(shell, &run, &run_validate_skill(&Unlaned, &[skill.display().to_string()]));
-        let given = run_launcher(shell, &strings(&[]), &[("MIXDOG_SKILL_ARGV", "other".to_owned())]);
+        let given = run_launcher(shell, &strings(&[]), &[("COY_SKILL_ARGV", "other".to_owned())]);
         assert_eq!(given.code, 2, "{shell:?}: a value without the tag is ignored");
     }
 }

@@ -107,7 +107,7 @@ pub(super) const AGENT_PROVIDER_ENV: [(&str, &str); 7] = [
 /// `AGENT_PROVIDER_ENV_ALIASES`.
 const AGENT_PROVIDER_ENV_ALIASES: [(&str, &[&str]); 1] = [("xai", &["GROK_API_KEY"])];
 
-/// `MIXDOG_AGENT_<ID>_APIKEY` with runs of dots and whitespace as `_`.
+/// `COY_AGENT_<ID>_APIKEY` with runs of dots and whitespace as `_`.
 fn provider_secret_env(provider: &str) -> String {
     let mut id = String::new();
     let mut in_run = false;
@@ -122,7 +122,7 @@ fn provider_secret_env(provider: &str) -> String {
             in_run = false;
         }
     }
-    format!("MIXDOG_AGENT_{id}_APIKEY")
+    format!("{}AGENT_{id}_APIKEY", mixdog_brand::ENV_PREFIX)
 }
 
 /// The source of a value read out of the keychain `account` of the vault named `store` ([`SecretVault::identity`]), for
@@ -178,7 +178,7 @@ impl ApiKeyStore {
     }
 
     /// The environment variable `get` would return for `provider`, in the
-    /// resolver's precedence (standard name, `MIXDOG_AGENT_<ID>_APIKEY`, then
+    /// resolver's precedence (standard name, `COY_AGENT_<ID>_APIKEY`, then
     /// aliases).
     fn environment_key_name(&self, provider: &str) -> Option<String> {
         let standard = AGENT_PROVIDER_ENV.iter().find(|(id, _)| *id == provider).map(|(_, n)| *n);
@@ -471,12 +471,12 @@ mod tests {
 
     #[test]
     fn mixdog_env_name_collapses_dots_and_blanks() {
-        assert_eq!(provider_secret_env("custom-a.b  c"), "MIXDOG_AGENT_CUSTOM-A_B_C_APIKEY");
+        assert_eq!(provider_secret_env("custom-a.b  c"), "COY_AGENT_CUSTOM-A_B_C_APIKEY");
     }
 
     #[tokio::test]
     async fn environment_beats_the_keychain_in_node_order() {
-        let (s, vault) = store(&[("XAI_API_KEY", "std"), ("GROK_API_KEY", "alias"), ("MIXDOG_AGENT_XAI_APIKEY", "own")], false);
+        let (s, vault) = store(&[("XAI_API_KEY", "std"), ("GROK_API_KEY", "alias"), ("COY_AGENT_XAI_APIKEY", "own")], false);
         vault.set("agent.xai.apiKey", "stored").await.unwrap();
         assert_eq!(s.get("xai").await.unwrap().as_deref(), Some("std"));
         assert_eq!(s.env_name("xai").as_deref(), Some("XAI_API_KEY"));

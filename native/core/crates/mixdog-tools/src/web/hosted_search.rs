@@ -26,7 +26,7 @@ use super::search::NativeSource;
 use super::search::NativeWebSearch;
 use super::search::SearchCall;
 
-const TOOL_TYPE_ENV: &str = "MIXDOG_NATIVE_WEB_SEARCH_TOOL_TYPE";
+const TOOL_TYPE_ENV: &str = "COY_NATIVE_WEB_SEARCH_TOOL_TYPE";
 
 /// The provider's hosted web-search family (Node `webSearchProviderFamily`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

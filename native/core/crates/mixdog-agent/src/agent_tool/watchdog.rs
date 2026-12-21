@@ -24,7 +24,7 @@ const DEFAULT_STALL_ABORT_S: i64 = 600;
 const DEFAULT_STALL_WARN_S: i64 = 300;
 const DEFAULT_FIRST_RESPONSE_MS: i64 = 120_000;
 const DEFAULT_FIRST_VISIBLE_MS: i64 = 600_000;
-/// `DEFAULT_STALE_TIMEOUT_MS`: 30 minutes, `MIXDOG_AGENT_STALE_TIMEOUT_MS`.
+/// `DEFAULT_STALE_TIMEOUT_MS`: 30 minutes, `COY_AGENT_STALE_TIMEOUT_MS`.
 pub const DEFAULT_STALE_MS: i64 = 30 * 60_000;
 
 /// Reads one environment variable.
@@ -120,15 +120,15 @@ pub fn stall_warn_ms(agent: AgentKind<'_>, env: Env<'_>) -> i64 {
 }
 
 /// `DEFAULT_STALL_FIRST_BYTE_ABORT_S`: the first-byte abort of a socket that sits at `requesting` with no stream event, and
-/// the bounds `MIXDOG_STALL_FIRST_BYTE_ABORT_S` is held to.
+/// the bounds `COY_STALL_FIRST_BYTE_ABORT_S` is held to.
 const DEFAULT_STALL_FIRST_BYTE_ABORT_S: i64 = 300;
 const MIN_STALL_FIRST_BYTE_ABORT_S: i64 = 5;
 const MAX_STALL_FIRST_BYTE_ABORT_S: i64 = 600;
 
-/// `resolveAgentStallThresholds(agent, env).firstByteAbort`, in seconds: `MIXDOG_STALL_FIRST_BYTE_ABORT_S` when it is a positive
+/// `resolveAgentStallThresholds(agent, env).firstByteAbort`, in seconds: `COY_STALL_FIRST_BYTE_ABORT_S` when it is a positive
 /// integer (held to 5..=600), else 300; never longer than the agent's own abort deadline.
 pub fn stall_first_byte_abort_s(agent: AgentKind<'_>, env: Env<'_>) -> i64 {
-    let window = present(env, "MIXDOG_STALL_FIRST_BYTE_ABORT_S")
+    let window = present(env, "COY_STALL_FIRST_BYTE_ABORT_S")
         .and_then(|raw| parse_int(&raw))
         .filter(|n| *n > 0)
         .map_or(DEFAULT_STALL_FIRST_BYTE_ABORT_S, |n| n.clamp(MIN_STALL_FIRST_BYTE_ABORT_S, MAX_STALL_FIRST_BYTE_ABORT_S));
@@ -141,20 +141,20 @@ pub fn resolve_policy(agent: AgentKind<'_>, overrides: Overrides, env: Env<'_>) 
     let base_abort_s = threshold_seconds(env).unwrap_or(DEFAULT_STALL_ABORT_S);
     let warn_s = if base_abort_s > DEFAULT_STALL_WARN_S { DEFAULT_STALL_WARN_S } else { base_abort_s / 2 };
     let max_before_warn = (warn_s * 1000 - STALL_TICK_MS).max(1000);
-    let provider_first_byte = timeout_ms(env, &["MIXDOG_PROVIDER_FIRST_BYTE_TIMEOUT_MS"], 60_000, 30_000, max_before_warn);
+    let provider_first_byte = timeout_ms(env, &["COY_PROVIDER_FIRST_BYTE_TIMEOUT_MS"], 60_000, 30_000, max_before_warn);
     let semantic_max = (base_abort_s * 1000 - STALL_TICK_MS).max(10_000);
-    let semantic_idle = timeout_ms(env, &["MIXDOG_PROVIDER_SEMANTIC_IDLE_TIMEOUT_MS", "MIXDOG_PROVIDER_SSE_IDLE_TIMEOUT_MS"], 300_000, 10_000, semantic_max);
+    let semantic_idle = timeout_ms(env, &["COY_PROVIDER_SEMANTIC_IDLE_TIMEOUT_MS", "COY_PROVIDER_SSE_IDLE_TIMEOUT_MS"], 300_000, 10_000, semantic_max);
     let ws_semantic_idle =
-        timeout_ms(env, &["MIXDOG_PROVIDER_WS_SEMANTIC_IDLE_TIMEOUT_MS", "MIXDOG_PROVIDER_WS_OUTPUT_IDLE_TIMEOUT_MS"], 300_000, 10_000, semantic_max);
+        timeout_ms(env, &["COY_PROVIDER_WS_SEMANTIC_IDLE_TIMEOUT_MS", "COY_PROVIDER_WS_OUTPUT_IDLE_TIMEOUT_MS"], 300_000, 10_000, semantic_max);
     // The provider's recovery window must always fire before the watchdog's terminal abort.
     let recovery_floor = semantic_idle.max(ws_semantic_idle) + STALL_TICK_MS;
 
     let first_transport = above_provider_budget(
-        explicit(overrides.first_transport_timeout_ms, env_timeout_ms(env, "MIXDOG_AGENT_FIRST_RESPONSE_TIMEOUT_MS", DEFAULT_FIRST_RESPONSE_MS)),
+        explicit(overrides.first_transport_timeout_ms, env_timeout_ms(env, "COY_AGENT_FIRST_RESPONSE_TIMEOUT_MS", DEFAULT_FIRST_RESPONSE_MS)),
         explicit(overrides.provider_first_byte_timeout_ms, provider_first_byte),
     );
     let first_semantic = above_provider_budget(
-        explicit(overrides.first_semantic_timeout_ms, env_timeout_ms(env, "MIXDOG_AGENT_FIRST_VISIBLE_TIMEOUT_MS", DEFAULT_FIRST_VISIBLE_MS)),
+        explicit(overrides.first_semantic_timeout_ms, env_timeout_ms(env, "COY_AGENT_FIRST_VISIBLE_TIMEOUT_MS", DEFAULT_FIRST_VISIBLE_MS)),
         explicit(overrides.provider_first_output_timeout_ms, 0),
     );
 
@@ -169,7 +169,7 @@ pub fn resolve_policy(agent: AgentKind<'_>, overrides: Overrides, env: Env<'_>) 
             (abort_s * 1000).max(recovery_floor)
         } else {
             // A backstop only: it may not exceed the stall abort, with 30 minutes as the ceiling.
-            let stale = env_timeout_ms(env, "MIXDOG_AGENT_STALE_TIMEOUT_MS", DEFAULT_STALE_MS);
+            let stale = env_timeout_ms(env, "COY_AGENT_STALE_TIMEOUT_MS", DEFAULT_STALE_MS);
             let backstop = (abort_s * 1000).max(0);
             let idle = if backstop > 0 { stale.min(backstop) } else { stale };
             idle.max(recovery_floor)

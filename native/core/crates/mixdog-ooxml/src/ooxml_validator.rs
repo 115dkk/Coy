@@ -8,8 +8,8 @@
 //! of output kept, 120 seconds) and returns its issues in the shape Node returned: the errors Office is known to open anyway
 //! are moved to `compatibilityWarnings`.
 //!
-//! `MIXDOG_OOXML_VALIDATOR_CLI` names a validator binary to use as it is; `MIXDOG_OOXML_VALIDATOR_DISABLED=1` turns
-//! validation off; `MIXDOG_TEST_OOXML_CACHE_DIR` moves the cache to a directory test runs share (and then installs under a
+//! `COY_OOXML_VALIDATOR_CLI` names a validator binary to use as it is; `COY_OOXML_VALIDATOR_DISABLED=1` turns
+//! validation off; `COY_TEST_OOXML_CACHE_DIR` moves the cache to a directory test runs share (and then installs under a
 //! lock, so parallel runs download once). Every function blocks: call it from a lane job (it takes the lane's proof) or a
 //! thread of its own, never from an executor thread. An abort is an [`AtomicBool`] the caller sets.
 
@@ -169,11 +169,11 @@ pub fn node_platform() -> String {
 /// known for it. [`Environment::from_process`] is the real one; a test builds its own.
 #[derive(Debug, Clone)]
 pub struct Environment {
-    /// `MIXDOG_OOXML_VALIDATOR_CLI`, trimmed; `None` when empty.
+    /// `COY_OOXML_VALIDATOR_CLI`, trimmed; `None` when empty.
     pub cli_override: Option<PathBuf>,
-    /// `MIXDOG_OOXML_VALIDATOR_DISABLED === '1'`.
+    /// `COY_OOXML_VALIDATOR_DISABLED === '1'`.
     pub disabled: bool,
-    /// `MIXDOG_TEST_OOXML_CACHE_DIR`: where test runners share the immutable tool (and install it under a lock).
+    /// `COY_TEST_OOXML_CACHE_DIR`: where test runners share the immutable tool (and install it under a lock).
     pub shared_cache: Option<PathBuf>,
     pub platform: String,
     pub registry: String,
@@ -184,9 +184,9 @@ impl Environment {
     pub fn from_process() -> Self {
         let variable = |name: &str| std::env::var(name).ok();
         Environment {
-            cli_override: variable("MIXDOG_OOXML_VALIDATOR_CLI").map(|text| js_trim(&text).to_owned()).filter(|text| !text.is_empty()).map(PathBuf::from),
-            disabled: variable("MIXDOG_OOXML_VALIDATOR_DISABLED").as_deref() == Some("1"),
-            shared_cache: variable("MIXDOG_TEST_OOXML_CACHE_DIR").filter(|text| !text.is_empty()).map(PathBuf::from),
+            cli_override: variable("COY_OOXML_VALIDATOR_CLI").map(|text| js_trim(&text).to_owned()).filter(|text| !text.is_empty()).map(PathBuf::from),
+            disabled: variable("COY_OOXML_VALIDATOR_DISABLED").as_deref() == Some("1"),
+            shared_cache: variable("COY_TEST_OOXML_CACHE_DIR").filter(|text| !text.is_empty()).map(PathBuf::from),
             platform: node_platform(),
             registry: DEFAULT_REGISTRY.to_owned(),
             packages: pinned_packages(),
@@ -588,7 +588,7 @@ fn io_error(error: io::Error) -> ValidatorError {
 
 fn install_validator<P: WriteProof>(lane: &P, root: &Path, entry: &PlatformPackage, registry: &str, cancel: Option<&AtomicBool>) -> Result<ValidatorRuntime> {
     let binary_path = root.join(&entry.binary);
-    let temporary = root.join(format!("{}.mixdog-tmp-{}", entry.binary, unique_suffix()));
+    let temporary = root.join(format!("{}.coy-tmp-{}", entry.binary, unique_suffix()));
     let outcome = (|| -> Result<ValidatorRuntime> {
         let url = package_url(registry, &entry.name);
         let archive = on_runtime(fetch_archive(&url, cancel))??;

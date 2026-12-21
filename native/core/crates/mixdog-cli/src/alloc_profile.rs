@@ -1,17 +1,17 @@
 //! Live heap bytes by allocation site, for a core running without a debugger (feature `alloc-profile`).
 //!
-//! Build: `cargo build --release -p mixdog-cli --bin mixdogd --features mixdog-cli/alloc-profile`. Check that the
-//! feature took: the binary then contains the text `MIXDOG_ALLOC_PROFILE` (`findstr /m MIXDOG_ALLOC_PROFILE mixdogd.exe`);
+//! Build: `cargo build --release -p mixdog-cli --bin coyd --features mixdog-cli/alloc-profile`. Check that the
+//! feature took: the binary then contains the text `COY_ALLOC_PROFILE` (`findstr /m COY_ALLOC_PROFILE coyd.exe`);
 //! a build without it uses the system heap and has none of this, so no report is ever written and `.now` is never consumed.
-//! With the feature, build.rs passes `/MAP` and rust-lld writes `<target>/release/deps/mixdogd.map` beside
-//! `deps/mixdogd.exe` (cargo copies only the exe up to `release/`). For a map at a chosen path, link once more with
-//! `cargo rustc --release -p mixdog-cli --bin mixdogd --features mixdog-cli/alloc-profile -- -C link-arg=/MAP:<path>`.
+//! With the feature, build.rs passes `/MAP` and rust-lld writes `<target>/release/deps/coyd.map` beside
+//! `deps/coyd.exe` (cargo copies only the exe up to `release/`). For a map at a chosen path, link once more with
+//! `cargo rustc --release -p mixdog-cli --bin coyd --features mixdog-cli/alloc-profile -- -C link-arg=/MAP:<path>`.
 //!
 //! The feature installs [`ProfilingAllocator`] as the global allocator and counts live bytes and blocks from process start.
-//! `serve` enables stack sampling and reports to `MIXDOG_ALLOC_PROFILE=<report file>`, or, when the variable is unset
-//! (a core the desktop app starts), to `<USERPROFILE>/.mixdog/data/alloc-profile.txt`. A sample of allocations
+//! `serve` enables stack sampling and reports to `COY_ALLOC_PROFILE=<report file>`, or, when the variable is unset
+//! (a core the desktop app starts), to `<USERPROFILE>/.coy/data/alloc-profile.txt`. A sample of allocations
 //! (every allocation of 64 KiB or more, and size / 64 KiB probability for smaller ones) is recorded with the call stack
-//! that made it and forgotten when it is freed. A report is appended to the file every `MIXDOG_ALLOC_PROFILE_SECS`
+//! that made it and forgotten when it is freed. A report is appended to the file every `COY_ALLOC_PROFILE_SECS`
 //! seconds (default 60) and whenever `<report file>.now` appears (the marker is deleted).
 //! A report ranks sampled live stacks and puts them beside the process's private bytes, so
 //! changes in Rust live data can be distinguished from changes outside it. Private minus live is NOT proof of allocator
@@ -739,7 +739,7 @@ mod tests {
         let named = report_path(Some("D:/x/report.txt".into()), Some("C:/Users/a".into()));
         assert_eq!(named, Some(std::path::PathBuf::from("D:/x/report.txt")));
         let home = report_path(None, Some("C:/Users/a".into()));
-        assert_eq!(home, Some(std::path::PathBuf::from("C:/Users/a").join(".mixdog").join("data").join("alloc-profile.txt")));
+        assert_eq!(home, Some(std::path::PathBuf::from("C:/Users/a").join(".coy").join("data").join("alloc-profile.txt")));
         assert_eq!(report_path(None, None), None);
     }
 
@@ -764,10 +764,12 @@ mod tests {
     }
 }
 
-/// `MIXDOG_ALLOC_PROFILE` when set; otherwise a core the desktop app starts (which inherits no such variable) reports to
-/// `<USERPROFILE>/.mixdog/data/alloc-profile.txt`.
+/// `COY_ALLOC_PROFILE` when set; otherwise a core the desktop app starts (which inherits no such variable) reports to
+/// `<USERPROFILE>/.coy/data/alloc-profile.txt`.
 fn report_path(configured: Option<std::ffi::OsString>, home: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
-    configured.map(std::path::PathBuf::from).or_else(|| home.map(|home| std::path::PathBuf::from(home).join(".mixdog").join("data").join("alloc-profile.txt")))
+    configured
+        .map(std::path::PathBuf::from)
+        .or_else(|| home.map(|home| std::path::PathBuf::from(home).join(mixdog_brand::DATA_FOLDER).join("data").join("alloc-profile.txt")))
 }
 
 /// `<report file><suffix>`: `.now` is the marker that asks for a report, `.made` carries the same rows for the bytes each stack
@@ -822,10 +824,10 @@ fn trim_heaps(elapsed_secs: u64) -> String {
 
 /// Starts sampling and the report thread (`serve` only).
 pub fn enable_from_env() {
-    let Some(path) = report_path(std::env::var_os("MIXDOG_ALLOC_PROFILE"), std::env::var_os("USERPROFILE")) else {
+    let Some(path) = report_path(std::env::var_os("COY_ALLOC_PROFILE"), std::env::var_os("USERPROFILE")) else {
         return;
     };
-    let every = std::env::var("MIXDOG_ALLOC_PROFILE_SECS").ok().and_then(|secs| secs.parse().ok()).unwrap_or(60u64).max(1);
+    let every = std::env::var("COY_ALLOC_PROFILE_SECS").ok().and_then(|secs| secs.parse().ok()).unwrap_or(60u64).max(1);
     ON.store(true, Ordering::Relaxed);
     let started = std::time::Instant::now();
     let spawned = std::thread::Builder::new().name("alloc-profile".to_owned()).spawn(move || {
@@ -870,7 +872,7 @@ pub fn enable_from_env() {
                 match append_reports(&path, &text, &made_path, &made_text) {
                     Err(error) if !failing => {
                         failing = true;
-                        eprintln!("mixdogd: allocation profile report {}: {error}", path.display());
+                        eprintln!("coyd: allocation profile report {}: {error}", path.display());
                     }
                     Err(_) => {}
                     Ok(()) => failing = false,
@@ -879,6 +881,6 @@ pub fn enable_from_env() {
         }
     });
     if let Err(error) = spawned {
-        eprintln!("mixdogd: allocation profile report thread: {error}");
+        eprintln!("coyd: allocation profile report thread: {error}");
     }
 }

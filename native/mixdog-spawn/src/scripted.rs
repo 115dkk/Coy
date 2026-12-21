@@ -42,7 +42,7 @@ pub fn profile() -> SpawnProfile {
     }
 }
 
-/// Set (non-empty) in the environment of a `mixdogd` built with `scripted-shell`: every terminal tab runs [`framed_profile`] over pipes in
+/// Set (non-empty) in the environment of a `coyd` built with `scripted-shell`: every terminal tab runs [`framed_profile`] over pipes in
 /// place of the shell it planned, its output read one scripted chunk at a time ([`Frames`]). The tab layer (shell plan, marker scanner,
 /// replay buffer, exit line, relay framing) runs unchanged on what the scripted shell writes; Node's recording runs the same program in
 /// place of node-pty and hands its terminal manager one data event per chunk (benchmarks/rust-core/recorders/lib/scripted-pty.mjs).

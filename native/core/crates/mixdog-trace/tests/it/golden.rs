@@ -27,7 +27,7 @@ fn object(value: &Value) -> &Map<String, Value> {
 #[test]
 fn ship_mode_writes_no_local_trace_but_keeps_failures() {
     let dir = tempfile::tempdir().unwrap();
-    let trace = AgentTrace::new(&config(dir.path(), &[("MIXDOG_MODE", "ship")]));
+    let trace = AgentTrace::new(&config(dir.path(), &[("COY_MODE", "ship")]));
     let record = json!({"kind": "loop"});
     assert!(!trace.append(object(&record), 1));
     trace.append_tool_failure(&json!({"tool": "edit"}), 1);
@@ -42,11 +42,11 @@ fn explicit_path_and_disable_switches() {
     let dir = tempfile::tempdir().unwrap();
     let explicit = dir.path().join("sub").join("t.jsonl");
     let path = explicit.to_string_lossy().into_owned();
-    let trace = AgentTrace::new(&config(dir.path(), &[("MIXDOG_MODE", "ship"), ("MIXDOG_AGENT_TRACE_PATH", path.as_str())]));
+    let trace = AgentTrace::new(&config(dir.path(), &[("COY_MODE", "ship"), ("COY_AGENT_TRACE_PATH", path.as_str())]));
     trace.append(object(&json!({"kind": "a", "ts": 1})), 1);
     trace.flush(1);
     assert_eq!(fs::read_to_string(&explicit).unwrap(), "{\"kind\":\"a\",\"ts\":1,\"session_id\":\"no-session\",\"payload\":{}}\n");
-    let off = AgentTrace::new(&config(dir.path(), &[("MIXDOG_AGENT_TRACE_PATH", path.as_str()), ("MIXDOG_AGENT_TRACE_DISABLE", "1")]));
+    let off = AgentTrace::new(&config(dir.path(), &[("COY_AGENT_TRACE_PATH", path.as_str()), ("COY_AGENT_TRACE_DISABLE", "1")]));
     assert!(!off.append(object(&json!({"kind": "b"})), 1));
     off.flush(1);
     assert_eq!(fs::read_to_string(&explicit).unwrap().lines().count(), 1);
@@ -57,7 +57,7 @@ fn due_after_one_second_or_hundred_lines_and_failed_write_warns() {
     let dir = tempfile::tempdir().unwrap();
     // A file where the history directory should be: the flush must warn and drop the chunk.
     fs::write(dir.path().join("history"), "x").unwrap();
-    let trace = AgentTrace::new(&config(dir.path(), &[("MIXDOG_DIAGNOSTICS", "1")]));
+    let trace = AgentTrace::new(&config(dir.path(), &[("COY_DIAGNOSTICS", "1")]));
     assert!(!trace.append(object(&json!({"kind": "a"})), 1000));
     assert!(!trace.due(1999));
     assert!(trace.due(2000));
@@ -81,7 +81,7 @@ fn row_sink_gets_every_row_even_when_no_file_is_written() {
     }
     let dir = tempfile::tempdir().unwrap();
     let sink = Arc::new(Collect(Mutex::new(Vec::new())));
-    let trace = AgentTrace::with_sink(&config(dir.path(), &[("MIXDOG_MODE", "ship")]), Some(sink.clone()));
+    let trace = AgentTrace::with_sink(&config(dir.path(), &[("COY_MODE", "ship")]), Some(sink.clone()));
     assert!(!trace.append(object(&json!({"kind": "a", "sessionId": "s", "ts": 5})), 1));
     assert_eq!(*sink.0.lock().unwrap(), ["{\"kind\":\"a\",\"ts\":5,\"session_id\":\"s\",\"payload\":{}}"]);
     assert!(!dir.path().join("history").join("agent-trace.jsonl").exists());
@@ -100,7 +100,7 @@ fn a_writer_without_a_sink_of_its_own_feeds_the_process_sink() {
         }
     }
     let dir = tempfile::tempdir().unwrap();
-    let trace = AgentTrace::new(&config(dir.path(), &[("MIXDOG_MODE", "ship")]));
+    let trace = AgentTrace::new(&config(dir.path(), &[("COY_MODE", "ship")]));
     let record = json!({"kind": "process_sink_probe", "sessionId": "s", "ts": 5});
     trace.append(object(&record), 1);
     let sink = Arc::new(Collect(Mutex::new(Vec::new())));

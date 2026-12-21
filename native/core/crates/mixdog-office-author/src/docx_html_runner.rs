@@ -166,7 +166,7 @@ pub async fn run_docx_html_authoring(
     let lanes = AuthorLanes::new(tokens);
     lanes.clear_output(output).await?;
     let (source, print) = (artifacts.source(), artifacts.print());
-    let scratch = lanes.make_scratch_dir("mixdog-docx-captures-").await?;
+    let scratch = lanes.make_scratch_dir("coy-docx-captures-").await?;
     let measuring = DocxMeasureOptions { source_path: &source, print_path: &print, scratch: &scratch, timeout, cancel };
     let laid = measure_docx_html(endpoint, &lanes, &*note, html, measuring).await;
     let outcome = match laid {

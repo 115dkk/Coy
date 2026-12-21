@@ -1,4 +1,4 @@
-//! `mixdogd ctl wait-exit --pid <pid> --start-time <t>`: returns when that process exits.
+//! `coyd ctl wait-exit --pid <pid> --start-time <t>`: returns when that process exits.
 //!
 //! The updater and fast deploy wait for the old core with this instead of polling
 //! `kill(pid, 0)`: the OS reports the exit through a process handle opened on the identity

@@ -128,7 +128,7 @@ const fakeSpawnSync = (outcome) => () =>
 // read then reaches the fallback file); 'missing' = no secret-tool at all.
 async function withStore(outcome, fn) {
   const dataDir = fs.mkdtempSync(path.join(ROOT, 'data-'));
-  const env = { MIXDOG_DATA_DIR: dataDir, MIXDOG_KEYCHAIN_CACHE_TTL_MS: '0' };
+  const env = { COY_DATA_DIR: dataDir, COY_KEYCHAIN_CACHE_TTL_MS: '0' };
   const saved = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
   const realSpawn = childProcess.spawn;
   const realSpawnSync = childProcess.spawnSync;

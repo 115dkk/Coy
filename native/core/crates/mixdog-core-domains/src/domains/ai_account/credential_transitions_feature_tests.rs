@@ -90,7 +90,7 @@ async fn serve(mut socket: TcpStream, refusing: Arc<Vec<String>>, message: Strin
 async fn account(addr: std::net::SocketAddr) -> (super::custom_admin_tests::World, Value) {
     mixdog_ai::oauth::carried::reset_registry();
     // The warm-up gate does not lapse inside a test.
-    let w = world(HashMap::from([("MIXDOG_LLM_KEEPALIVE_MS".to_owned(), "3600000".to_owned())])).await;
+    let w = world(HashMap::from([("COY_LLM_KEEPALIVE_MS".to_owned(), "3600000".to_owned())])).await;
     let base = format!("http://{addr}/v1");
     let saved = w.admin.save(json!({ "name": "account a", "protocol": "openai-chat", "baseURL": base, "apiKeyEnv": "KEY" }), 0).await.unwrap();
     let settings = json!({ "schemaVersion": 2, "protocol": "openai-chat", "baseURL": base, "id": saved["id"], "name": "account a", "apiKeyEnv": "KEY" });

@@ -145,7 +145,7 @@ pub struct CredentialFile {
     /// provider resolves to at that moment (`boundProviderAuthPath`, which Node's loaders ask on every load).
     current: Option<CurrentPath>,
     pub(super) io: CredentialIo,
-    /// `MIXDOG_MODEL_PROXY=client`: the server holds no model credentials, so the file reads as
+    /// `COY_MODEL_PROXY=client`: the server holds no model credentials, so the file reads as
     /// absent and refuses every write (`modelProxyClientMode()` at each Node credential loader).
     remote_client: bool,
 }
@@ -316,7 +316,7 @@ impl CredentialFile {
         if self.remote_client {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "model credentials are not available on this server: MIXDOG_MODEL_PROXY=client runs every model call on the client PC.",
+                "model credentials are not available on this server: COY_MODEL_PROXY=client runs every model call on the client PC.",
             ));
         }
         Ok(self.path_now().await)

@@ -5,7 +5,7 @@ use super::stall_warn_ms;
 #[test]
 fn the_first_byte_abort_variable_moves_the_window_within_its_bounds() {
     let lead = AgentKind { name: Some("lead"), ..AgentKind::default() };
-    let with = |raw: &'static str| move |name: &str| (name == "MIXDOG_STALL_FIRST_BYTE_ABORT_S").then(|| raw.to_owned());
+    let with = |raw: &'static str| move |name: &str| (name == "COY_STALL_FIRST_BYTE_ABORT_S").then(|| raw.to_owned());
     assert_eq!(stall_first_byte_abort_s(lead, &with("120")), 120);
     // Held to 5..=600 s; a value that is not a positive integer is the 300 s default.
     assert_eq!(stall_first_byte_abort_s(lead, &with("1")), 5);

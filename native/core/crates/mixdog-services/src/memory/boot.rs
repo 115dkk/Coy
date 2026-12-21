@@ -565,7 +565,7 @@ impl MemoryStack {
             let memory = Arc::new(LocalMemory::new(memory_db.clone(), data_dir.clone(), recall, ingest, lane));
             let transcripts = TranscriptIngest::new(memory_db.clone(), TranscriptIo { maintenance, durability: lane }, system_now());
             // The 60 s cycle tick starts unless this is a secondary process or the host left the
-            // cycles out (`MIXDOG_MEMORY_DISABLE_CYCLES`); the tick itself re-reads `cycles_enabled`
+            // cycles out (`COY_MEMORY_DISABLE_CYCLES`); the tick itself re-reads `cycles_enabled`
             // (the recap switch), so recap can be turned on later.
             let cycle_config = cycles.as_ref().map(|cycles| cycles.config.clone());
             let projects_root = watch.as_ref().map(|watch| watch.projects_root.clone());
@@ -1011,7 +1011,7 @@ impl MemoryStack {
     async fn start_trace(&self) {
         let Some(opened) = self.opened.get() else { return };
         let enabled = self.trace_enabled().await;
-        let days = crate::memory::trace::retention_days(std::env::var("MIXDOG_TRACE_RETENTION_DAYS").ok().as_deref());
+        let days = crate::memory::trace::retention_days(std::env::var("COY_TRACE_RETENTION_DAYS").ok().as_deref());
         match crate::memory::trace::TraceStore::open(Arc::new(opened.memory_db.clone()), enabled, days, chrono::Utc::now().timestamp_millis()).await {
             Ok(Some(store)) => {
                 let unused = match self.trace.get() {
@@ -1033,7 +1033,7 @@ impl MemoryStack {
 
     async fn trace_enabled(&self) -> bool {
         let marker = matches!(fsio::exists(self.lane, &crate::memory::trace::trace_marker_path(&self.data_dir)).await, Ok(true));
-        crate::memory::trace::trace_enabled(std::env::var("MIXDOG_TRACE").ok().as_deref(), marker)
+        crate::memory::trace::trace_enabled(std::env::var("COY_TRACE").ok().as_deref(), marker)
     }
 
     /// After the daemon is ready (`startPostgresInBackground`, `daemon.mjs:881`): a data directory that already holds a

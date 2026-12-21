@@ -711,7 +711,7 @@ mod tests {
     #[test]
     fn a_portable_batch_keeps_a_backup_beside_the_target_and_office_keeps_none() {
         let portable = batch_safety_plan(&facts(Backend::MixdogOoxml, "docx", Mode::Portable, false, 0), "C:/w/a.docx", &[json!({ "op": "append_text" })]);
-        assert!(portable.backup.starts_with("C:/w/a.docx.mixdog-backup-"));
+        assert!(portable.backup.starts_with("C:/w/a.docx.coy-backup-"));
         assert!(!portable.empty_deck_replacement && !portable.needs_com_checkpoint && portable.replacement_source.is_empty());
         let office =
             batch_safety_plan(&facts(Backend::MicrosoftOfficeCom, "docx", Mode::Background, false, 0), "C:/w/a.docx", &[json!({ "op": "append_text" })]);
@@ -723,7 +723,7 @@ mod tests {
         let plan = batch_safety_plan(&facts(Backend::MicrosoftOfficeCom, "pptx", Mode::Background, true, 0), "C:/w/d.pptx", &imports);
         assert!(plan.needs_com_checkpoint && plan.empty_deck_replacement);
         assert!(!plan.backup.is_empty());
-        assert!(plan.replacement_source.ends_with(".pptx") && plan.replacement_source.contains("mixdog-pptx-selection-"));
+        assert!(plan.replacement_source.ends_with(".pptx") && plan.replacement_source.contains("coy-pptx-selection-"));
         let later = batch_safety_plan(&facts(Backend::MicrosoftOfficeCom, "pptx", Mode::Background, true, 1), "C:/w/d.pptx", &imports);
         assert!(later.needs_com_checkpoint && !later.empty_deck_replacement && later.replacement_source.is_empty());
         let other_kind = [json!({ "op": "import_slides", "path": "C:/t/t.potx", "after": 0 })];
@@ -761,9 +761,9 @@ fn batch_safety_plan(facts: &Facts, target: &str, operations: &[Value]) -> Safet
         _ => String::new(),
     };
     let needs_com_checkpoint = facts.microsoft_office() && facts.mode == Mode::Background && imports.is_some();
-    let backup = if !facts.microsoft_office() || needs_com_checkpoint { format!("{target}.mixdog-backup-{}", unique_dashed()) } else { String::new() };
+    let backup = if !facts.microsoft_office() || needs_com_checkpoint { format!("{target}.coy-backup-{}", unique_dashed()) } else { String::new() };
     let replacement_source = if empty_deck_replacement && first.get("slides").is_some_and(Value::is_array) {
-        std::env::temp_dir().join(format!("mixdog-pptx-selection-{}.pptx", unique_dashed())).to_string_lossy().into_owned()
+        std::env::temp_dir().join(format!("coy-pptx-selection-{}.pptx", unique_dashed())).to_string_lossy().into_owned()
     } else {
         String::new()
     };

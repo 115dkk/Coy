@@ -286,8 +286,8 @@ fn the_private_file_store_is_an_issue_only_when_its_files_are_ignored_and_names_
         ),
     ] {
         assert_eq!(
-            keychain_issue_of(status_of("ok", true, Some((kind, "/home/u/.mixdog/secrets")))),
-            Some(json!({ "state": "unsafe-store", "kind": kind, "message": message, "path": "/home/u/.mixdog/secrets" })),
+            keychain_issue_of(status_of("ok", true, Some((kind, "/home/u/.coy/secrets")))),
+            Some(json!({ "state": "unsafe-store", "kind": kind, "message": message, "path": "/home/u/.coy/secrets" })),
             "{kind}"
         );
     }

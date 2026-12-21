@@ -24,11 +24,11 @@ const host = spawn(binary, [], {
   stdio: ['pipe', 'pipe', 'inherit'],
   env: {
     ...process.env,
-    MIXDOG_COMPUTER_READ_ACTIONS: computerActionsWith('nativeRead').join(','),
-    MIXDOG_COMPUTER_RETAIN_REF_ACTIONS: computerActionsWith('retainNativeRefs').join(','),
-    MIXDOG_COMPUTER_SEQUENCE_SETTLE_MS: '150',
-    MIXDOG_COMPUTER_MAX_FOREGROUND_TEXT: '4000',
-    MIXDOG_COMPUTER_INPUT_MARKER: '4242',
+    COY_COMPUTER_READ_ACTIONS: computerActionsWith('nativeRead').join(','),
+    COY_COMPUTER_RETAIN_REF_ACTIONS: computerActionsWith('retainNativeRefs').join(','),
+    COY_COMPUTER_SEQUENCE_SETTLE_MS: '150',
+    COY_COMPUTER_MAX_FOREGROUND_TEXT: '4000',
+    COY_COMPUTER_INPUT_MARKER: '4242',
   },
 });
 const pending = new Map();

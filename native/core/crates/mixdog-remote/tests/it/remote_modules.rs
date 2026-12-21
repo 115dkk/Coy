@@ -38,9 +38,9 @@ fn leg_configs_keep_the_desktop_behavior_and_give_the_hook_leg_its_own() {
     assert_eq!(auth_a, auth_b);
     // Desktop texts keep their periods; the hook texts have none.
     let cases = [
-        ("nonsense", "MIXDOG_RELAY_URL is invalid."),
-        ("ws://example.com", "MIXDOG_RELAY_URL must use wss://; ws:// is allowed only for loopback development."),
-        ("wss://u:p@example.com", "MIXDOG_RELAY_URL must not contain credentials."),
+        ("nonsense", "COY_RELAY_URL is invalid."),
+        ("ws://example.com", "COY_RELAY_URL must use wss://; ws:// is allowed only for loopback development."),
+        ("wss://u:p@example.com", "COY_RELAY_URL must not contain credentials."),
     ];
     for (raw, text) in cases {
         let error: RelayUrlError = validated_relay_url(raw).unwrap_err();

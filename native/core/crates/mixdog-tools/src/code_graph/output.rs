@@ -158,7 +158,7 @@ fn caller_chunk(row: &str, offset: usize, cap: usize) -> (String, bool) {
 
 /// `CODE_GRAPH_OUTPUT_MAX_BYTES`'s default.
 const DEFAULT_MAX_BYTES: usize = 30 * 1024;
-const MAX_BYTES_ENV: &str = "MIXDOG_CODE_GRAPH_OUTPUT_MAX_BYTES";
+const MAX_BYTES_ENV: &str = "COY_CODE_GRAPH_OUTPUT_MAX_BYTES";
 
 /// `positiveEnvInt`: `parseInt` of the variable when that is a positive number, else the default.
 pub(super) fn max_bytes() -> usize {

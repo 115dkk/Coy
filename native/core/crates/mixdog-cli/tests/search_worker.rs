@@ -1,4 +1,4 @@
-//! `mixdogd search-worker`: the search helper a core's `SearchHost` starts as this program.
+//! `coyd search-worker`: the search helper a core's `SearchHost` starts as this program.
 #![allow(
     clippy::disallowed_methods,
     clippy::disallowed_types,
@@ -48,7 +48,7 @@ fn tree() -> (tempfile::TempDir, AbsPath) {
 }
 
 fn config() -> HostConfig {
-    HostConfig::new(OwnedCommand::new(mixdog_testkit::bin_exe!("mixdogd")).arg("search-worker"), BOUND)
+    HostConfig::new(OwnedCommand::new(mixdog_testkit::bin_exe!("coyd")).arg("search-worker"), BOUND)
 }
 
 fn host() -> (SearchHost, tokio::task::JoinHandle<()>) {

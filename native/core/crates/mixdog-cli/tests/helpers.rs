@@ -1,4 +1,4 @@
-//! The helper processes a core starts as its own program (`current_exe`): `mixdogd` serves them (`mixdog_cli::helpers`), each with
+//! The helper processes a core starts as its own program (`current_exe`): `coyd` serves them (`mixdog_cli::helpers`), each with
 //! its own grammar.
 #![allow(clippy::disallowed_methods, reason = "the test runs the binary and reads its pipes")]
 
@@ -12,7 +12,7 @@ use std::time::Duration;
 /// takes the embedding host's own options, so a line missing one is refused by that grammar (exit 2, naming the option).
 #[test]
 fn mixdogd_serves_the_helpers_its_core_starts() {
-    let mut worker = Command::new(mixdog_testkit::bin_exe!("mixdogd"))
+    let mut worker = Command::new(mixdog_testkit::bin_exe!("coyd"))
         .arg("ext-worker")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -33,7 +33,7 @@ fn mixdogd_serves_the_helpers_its_core_starts() {
     assert!(worker.wait().expect("the worker's exit").success(), "the worker ends when its pipe closes");
 
     let dir = tempfile::tempdir().unwrap();
-    let embedding = Command::new(mixdog_testkit::bin_exe!("mixdogd"))
+    let embedding = Command::new(mixdog_testkit::bin_exe!("coyd"))
         .args(["embedding-host", "--cache-dir"])
         .arg(dir.path())
         .stdin(Stdio::null())

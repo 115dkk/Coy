@@ -251,7 +251,7 @@ impl Launch {
 /// The launching process's OS-proxy decision (`HANDOFF_VAR` of `system-proxy.mjs`). Node consumes
 /// and deletes it (`beginAdoption`) so no descendant sees a decision that was meant for this
 /// process alone; a child that is meant to get one is given it in `set`.
-const SYSTEM_PROXY_HANDOFF: &str = "MIXDOG_SYSTEM_PROXY_HANDOFF";
+const SYSTEM_PROXY_HANDOFF: &str = "COY_SYSTEM_PROXY_HANDOFF";
 
 /// The child's environment: the core's own when `inherit` (without the system-proxy handoff),
 /// minus `remove`, plus `set`.

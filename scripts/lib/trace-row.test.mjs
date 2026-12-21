@@ -14,7 +14,7 @@ test('defaultTraceFiles: an explicit path wins, a data dir yields its rotated pa
 test('defaultTraceFiles without arguments covers the project and user data dirs, deduplicated', () => {
   const files = defaultTraceFiles();
   assert.equal(files.length, new Set(files).size);
-  assert.ok(files.includes(resolve(process.cwd(), '.mixdog', 'data', 'history', 'agent-trace.jsonl')));
+  assert.ok(files.includes(resolve(process.cwd(), '.coy', 'data', 'history', 'agent-trace.jsonl')));
 });
 
 test('payload is the row payload object, else an empty object', () => {

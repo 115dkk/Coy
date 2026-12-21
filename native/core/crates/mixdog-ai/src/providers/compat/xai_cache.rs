@@ -7,7 +7,7 @@
 //! The scope picks what the key identifies: the `session` (default), the
 //! request `prefix` (one-shot roles share it), or nothing (`none`, `off`,
 //! `omit`, or no session id: the field is not sent). A prefix key can be
-//! sharded into lanes by the `MIXDOG_*_CACHE_LANE_*` environment.
+//! sharded into lanes by the `COY_*_CACHE_LANE_*` environment.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -20,26 +20,26 @@ use crate::providers::google::cache::hash::{stable_stringify, trace_hash};
 use crate::registry::keys::Environment;
 
 const DEFAULT_NAMESPACE: &str = "mixdog-xai";
-const SCOPE_ENV: &str = "MIXDOG_XAI_RESPONSES_CACHE_SCOPE";
+const SCOPE_ENV: &str = "COY_XAI_RESPONSES_CACHE_SCOPE";
 const MAX_ASSIGNMENTS: usize = 4096;
 
 /// Lane shard count, first set wins (a set-but-empty value counts as set).
 const SHARD_ENV: &[&str] = &[
-    "MIXDOG_XAI_RESPONSES_CACHE_LANE_SHARDS",
-    "MIXDOG_GROK_CACHE_LANE_SHARDS",
-    "MIXDOG_GROK_RESPONSES_CACHE_LANE_SHARDS",
-    "MIXDOG_GROK_OAUTH_CACHE_LANE_SHARDS",
-    "MIXDOG_GROK_OAUTH_RESPONSES_CACHE_LANE_SHARDS",
+    "COY_XAI_RESPONSES_CACHE_LANE_SHARDS",
+    "COY_GROK_CACHE_LANE_SHARDS",
+    "COY_GROK_RESPONSES_CACHE_LANE_SHARDS",
+    "COY_GROK_OAUTH_CACHE_LANE_SHARDS",
+    "COY_GROK_OAUTH_RESPONSES_CACHE_LANE_SHARDS",
 ];
 /// Read only when none of [`SHARD_ENV`] is set. The `*_CACHE_MAX_PARALLEL`
 /// aliases are deliberately not read on this route.
-const SHARD_FALLBACK_ENV: &[&str] = &["MIXDOG_XAI_CACHE_LANE_SHARDS", "MIXDOG_OPENAI_CACHE_LANE_SHARDS"];
+const SHARD_FALLBACK_ENV: &[&str] = &["COY_XAI_CACHE_LANE_SHARDS", "COY_OPENAI_CACHE_LANE_SHARDS"];
 const AUTO_ENV: &[&str] = &[
-    "MIXDOG_XAI_RESPONSES_CACHE_LANE_AUTO",
-    "MIXDOG_GROK_CACHE_LANE_AUTO",
-    "MIXDOG_GROK_RESPONSES_CACHE_LANE_AUTO",
-    "MIXDOG_GROK_OAUTH_CACHE_LANE_AUTO",
-    "MIXDOG_GROK_OAUTH_RESPONSES_CACHE_LANE_AUTO",
+    "COY_XAI_RESPONSES_CACHE_LANE_AUTO",
+    "COY_GROK_CACHE_LANE_AUTO",
+    "COY_GROK_RESPONSES_CACHE_LANE_AUTO",
+    "COY_GROK_OAUTH_CACHE_LANE_AUTO",
+    "COY_GROK_OAUTH_RESPONSES_CACHE_LANE_AUTO",
 ];
 
 /// The slot an unbounded ("auto") lane gave each seed, in this process: the

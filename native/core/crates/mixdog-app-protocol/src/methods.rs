@@ -4745,7 +4745,7 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local],
     },
-    /// Open a server window for `MIXDOG_SSH_TARGET` that is not remembered; the desktop host's own call. Caller: H.
+    /// Open a server window for `COY_SSH_TARGET` that is not remembered; the desktop host's own call. Caller: H.
     ConnectionsSshOpenEphemeral => "connections/ssh/openEphemeral" {
         params: SshOpenEphemeralParams,
         result: SshConnectResult,
@@ -5123,7 +5123,7 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local, Ssh, Relay],
     },
-    /// The same check, then the bytes written to `<temp>/mixdog-attachments/<id16>-<name>` on the PC; answers the path.
+    /// The same check, then the bytes written to `<temp>/coy-attachments/<id16>-<name>` on the PC; answers the path.
     DesktopAttachmentStage => "desktop/attachment/stage" {
         params: DesktopAttachmentParams,
         result: JsonValue,
@@ -5159,7 +5159,7 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local],
     },
-    /// A `data:` attachment written under `<temp>/mixdog-attachments/<stem>-<digest16>.<ext>` on the PC (owner-only), only for an inert type; answers `{path}`.
+    /// A `data:` attachment written under `<temp>/coy-attachments/<stem>-<digest16>.<ext>` on the PC (owner-only), only for an inert type; answers `{path}`.
     DesktopAttachmentWrite => "desktop/attachment/write" {
         params: v2::desktop_residual_b::DesktopAttachmentWriteParams,
         result: JsonValue,

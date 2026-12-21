@@ -10,7 +10,7 @@ use crate::memory::recall::ranking::{Ranked, collapse_history_duplicates, lane_r
 use crate::memory::recall::row::{P, Row};
 use crate::memory::recall::store::{read_query, read_query_pg};
 
-/// `envNonNegativeInt('MIXDOG_RECALL_LEXSCAN_ROWS', 200_000)`: the floored number the text reads as, unless it is not a number or is negative; 0 means no bound.
+/// `envNonNegativeInt('COY_RECALL_LEXSCAN_ROWS', 200_000)`: the floored number the text reads as, unless it is not a number or is negative; 0 means no bound.
 fn lex_scan_rows(env: Option<&str>) -> i64 {
     match env.map(mixdog_js::string_to_number).map(f64::floor) {
         Some(rows) if rows.is_finite() && rows >= 0.0 => rows as i64,
@@ -327,7 +327,7 @@ async fn attach_members(db: &Db, page: &mut [Row], matched: &HashMap<i64, HashSe
 mod lex_scan_tests {
     use super::*;
 
-    /// `MIXDOG_RECALL_LEXSCAN_ROWS` as Node's `envNonNegativeInt` reads it: unset, junk and negative values keep 200 000, a number is floored, 0 is no bound.
+    /// `COY_RECALL_LEXSCAN_ROWS` as Node's `envNonNegativeInt` reads it: unset, junk and negative values keep 200 000, a number is floored, 0 is no bound.
     #[test]
     fn the_scan_bound_follows_the_environment_as_node_reads_it() {
         for (env, rows) in
@@ -487,7 +487,7 @@ fn resolve_to_roots(
 }
 
 /// The entries scanned by the substring and exact lanes: the newest N by id (`RECALL_LEXSCAN_ROWS`, read once as Node reads it at load).
-static LEX_SCAN_ROWS: std::sync::LazyLock<i64> = std::sync::LazyLock::new(|| lex_scan_rows(std::env::var("MIXDOG_RECALL_LEXSCAN_ROWS").ok().as_deref()));
+static LEX_SCAN_ROWS: std::sync::LazyLock<i64> = std::sync::LazyLock::new(|| lex_scan_rows(std::env::var("COY_RECALL_LEXSCAN_ROWS").ok().as_deref()));
 fn lex_scan_bound(alias: &str) -> String {
     lex_scan_bound_over(*LEX_SCAN_ROWS, alias)
 }

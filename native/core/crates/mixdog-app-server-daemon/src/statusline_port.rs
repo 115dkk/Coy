@@ -80,9 +80,9 @@ impl StatuslineService {
         Self { inner: Arc::new(Inner { data_dir, claude_dir: claude_config_dir, catalog, usage, started_ms, events: Mutex::new(UsageView::default()) }), io }
     }
 
-    /// The directory of the status files (`claudeConfigDir` of the statusline's `claude-current`): `MIXDOG_CONFIG_DIR`, else `.mixdog` of the home directory.
+    /// The directory of the status files (`claudeConfigDir` of the statusline's `claude-current`): `COY_CONFIG_DIR`, else `.coy` of the home directory.
     pub fn claude_config_dir(env: &dyn Fn(&str) -> Option<std::ffi::OsString>, home: Option<PathBuf>) -> PathBuf {
-        env("MIXDOG_CONFIG_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.unwrap_or_default().join(".mixdog"))
+        env("COY_CONFIG_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.unwrap_or_default().join(mixdog_brand::DATA_FOLDER))
     }
 }
 
@@ -314,9 +314,9 @@ mod tests {
 
     #[test]
     fn status_files_dir_is_the_mixdog_variable_else_the_dot_mixdog_of_the_home() {
-        let var = |value: Option<&'static str>| move |name: &str| if name == "MIXDOG_CONFIG_DIR" { value.map(std::ffi::OsString::from) } else { None };
+        let var = |value: Option<&'static str>| move |name: &str| if name == "COY_CONFIG_DIR" { value.map(std::ffi::OsString::from) } else { None };
         assert_eq!(StatuslineService::claude_config_dir(&var(Some("D:/cc")), Some("C:/home".into())), PathBuf::from("D:/cc"));
-        assert_eq!(StatuslineService::claude_config_dir(&var(Some("")), Some("C:/home".into())), PathBuf::from("C:/home").join(".mixdog"));
-        assert_eq!(StatuslineService::claude_config_dir(&var(None), Some("C:/home".into())), PathBuf::from("C:/home").join(".mixdog"));
+        assert_eq!(StatuslineService::claude_config_dir(&var(Some("")), Some("C:/home".into())), PathBuf::from("C:/home").join(".coy"));
+        assert_eq!(StatuslineService::claude_config_dir(&var(None), Some("C:/home".into())), PathBuf::from("C:/home").join(".coy"));
     }
 }

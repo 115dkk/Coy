@@ -87,8 +87,7 @@ fn means_no_provider(error: &secret_service::Error) -> bool {
 }
 
 const LOCKED: &str = "the keyring is locked or the unlock prompt was declined. Unlock your keyring and retry.";
-const HINT: &str =
-    "run a Secret Service provider such as gnome-keyring or KeePassXC, or set the relevant MIXDOG_*/PROVIDER_API_KEY environment variable instead";
+const HINT: &str = "run a Secret Service provider such as gnome-keyring or KeePassXC, or set the relevant COY_*/PROVIDER_API_KEY environment variable instead";
 
 fn failure(action: &str, error: &secret_service::Error) -> SecretError {
     let no_provider = means_no_provider(error);

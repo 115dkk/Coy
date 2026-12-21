@@ -762,7 +762,7 @@ async fn a_bridge_call_runs_once_per_op_and_a_reused_op_with_another_payload_con
 
 /// Node's boot check (`scheduleAutomationAutostart`, `channel-start.test.mjs` / `prewarm.channels.test.mjs`):
 /// enabled automation starts the runtime on its own, nothing enabled starts nothing, and
-/// `MIXDOG_DISABLE_CHANNEL_START` or a close in progress starts nothing either.
+/// `COY_DISABLE_CHANNEL_START` or a close in progress starts nothing either.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_boot_check_starts_the_runtime_for_enabled_automation_without_an_admin_call() {
     let e = env().await;
@@ -801,7 +801,7 @@ async fn the_boot_check_starts_the_runtime_for_enabled_automation_without_an_adm
     disabled.schedules.upsert(&sched("on")).await.unwrap();
     disabled.admin.schedule_automation_start();
     disabled.runtime.scheduled_start_settled().await;
-    assert!(!disabled.runtime.automation_running(), "MIXDOG_DISABLE_CHANNEL_START");
+    assert!(!disabled.runtime.automation_running(), "COY_DISABLE_CHANNEL_START");
     disabled.admin.save_schedule(&recurring("saved")).await.unwrap();
     disabled.runtime.scheduled_start_settled().await;
     assert!(!disabled.runtime.automation_running(), "a save does not start it either");

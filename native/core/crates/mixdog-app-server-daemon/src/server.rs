@@ -1,5 +1,5 @@
 //! The one server builder of the composed core, behind two transports: the daemon's real
-//! listeners and the in-process pair of headless `mixdogd exec`. Both build [`Running`] through
+//! listeners and the in-process pair of headless `coyd exec`. Both build [`Running`] through
 //! [`Running::build`] and drive every accepted connection through [`drive`]; the only thing a
 //! transport adds is where its connections come from.
 
@@ -583,7 +583,7 @@ pub(crate) fn server_config(limits: Limits, defaults_separation: mixdog_app_prot
     let version = mixdog_rt::app_version();
     let server = compat::parse(version).expect("the workspace version is semver");
     ServerConfig {
-        user_agent: format!("mixdogd/{version}"),
+        user_agent: format!("mixdogd/{version}"), // brand-keep: external User-Agent
         platform_family: std::env::consts::FAMILY.to_owned(),
         platform_os: std::env::consts::OS.to_owned(),
         server_version: version.to_owned(),

@@ -36,9 +36,9 @@ const MESSAGE_MAX_CHARS: usize = 512;
 /// Bytes of fd 2 a failure summary scans (the newest ones when larger).
 const SUMMARY_SCAN_MAX_BYTES: u64 = 256 * 1024;
 /// Node's uncaught-error report (`TypeError: ...`, `Error [ERR_...]: ...`), V8's fatal abort and the daemon's own `fatal boot
-/// error` log line, and for the Rust core its panic report (`thread 'main' panicked at ...`) and the line `mixdogd serve`
-/// prints for an error it returns (`mixdogd: ...`).
-const STDERR_ERROR_LINE: &str = r"\b[A-Z][A-Za-z]*Error\b(?: \[[A-Z0-9_]+\])?:|^Error\b|FATAL ERROR|(?<!non-)\bfatal\b|\bpanicked\b|^mixdogd:";
+/// error` log line, and for the Rust core its panic report (`thread 'main' panicked at ...`) and the line `coyd serve`
+/// prints for an error it returns (`coyd: ...`).
+const STDERR_ERROR_LINE: &str = r"\b[A-Z][A-Za-z]*Error\b(?: \[[A-Z0-9_]+\])?:|^Error\b|FATAL ERROR|(?<!non-)\bfatal\b|\bpanicked\b|^coyd:";
 
 /// The launcher's log sink: one line per call.
 pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
@@ -195,14 +195,14 @@ pub struct SpawnCapture {
 }
 
 /// An atomic write of the sidecar: a pruner reading it concurrently never sees a half-written document and concludes the boot
-/// is dead. The temp is named as `writeJsonAtomicSync` names it (`<file>.mixdog-tmp-<hex>`), which retention reclaims when its
+/// is dead. The temp is named as `writeJsonAtomicSync` names it (`<file>.coy-tmp-<hex>`), which retention reclaims when its
 /// writer is gone.
 fn write_json_atomic(file: &Path, record: &CaptureRecord) -> std::io::Result<()> {
     use std::io::Write;
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let tag = format!("{}{:04x}", random_nonce(), COUNTER.fetch_add(1, Ordering::Relaxed) & 0xffff);
     let mut staged = file.as_os_str().to_owned();
-    staged.push(format!(".mixdog-tmp-{tag}"));
+    staged.push(format!(".coy-tmp-{tag}"));
     let staged = PathBuf::from(staged);
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);

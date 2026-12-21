@@ -2,7 +2,7 @@
 // request lines into scheduled searches, and the two transports.
 use super::*;
 
-// Tunable via MIXDOG_SEARCH_SERVER_IDLE_MS (default 300000ms); 0 disables it.
+// Tunable via COY_SEARCH_SERVER_IDLE_MS (default 300000ms); 0 disables it.
 // Standalone exits on idle because Windows reaps nothing on parent exit and a
 // force-killed owner's pipe can stay open elsewhere, so EOF never arrives.
 pub(super) const DEFAULT_SERVE_SEARCH_IDLE_MS: u64 = 300_000;
@@ -28,7 +28,7 @@ pub(super) fn note_serve_search_activity() {
 }
 
 pub(super) fn start_serve_search_idle_watchdog(file_lists: Arc<FileListStore>, policy: IdlePolicy, alive: Arc<AtomicBool>) {
-    let idle_ms = std::env::var("MIXDOG_SEARCH_SERVER_IDLE_MS").ok().and_then(|value| value.trim().parse::<u64>().ok()).unwrap_or(DEFAULT_SERVE_SEARCH_IDLE_MS);
+    let idle_ms = std::env::var("COY_SEARCH_SERVER_IDLE_MS").ok().and_then(|value| value.trim().parse::<u64>().ok()).unwrap_or(DEFAULT_SERVE_SEARCH_IDLE_MS);
     if idle_ms == 0 {
         return;
     }

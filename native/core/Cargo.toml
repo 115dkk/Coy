@@ -1,5 +1,5 @@
 # Mixdog Rust core workspace. Owner: WP-INTEGRATE (WORK-PACKAGES §1 rule 3).
-# Crate list and layering: SPEC §3.2. Edition 2024, one [[bin]] `mixdogd` in `mixdog-cli`.
+# Crate list and layering: SPEC §3.2. Edition 2024, one [[bin]] `coyd` in `mixdog-cli`.
 #
 # The existing native tools (native/mixdog-spawn, -patch, -graph, -computer,
 # -secure-desktop) are NOT members: each is a standalone edition-2021 package with its
@@ -160,14 +160,14 @@ dbg_macro = "deny"
 debug = false
 incremental = false
 
-# The programs release.yml ships (mixdogd, mixdog, mixdog-askpass) are release
-# builds with the symbol tables stripped. They are not LTO linked: a thin-LTO link of mixdogd took about 30 minutes of a four-core runner, twice a
+# The programs release.yml ships (coyd, mixdog, mixdog-askpass) are release
+# builds with the symbol tables stripped. They are not LTO linked: a thin-LTO link of coyd took about 30 minutes of a four-core runner, twice a
 # target (mixdog links the same core), and the Windows binary it made was 382 MB against 386 MB without it (measured
 # 2026-11-27). codegen-units stays at cargo's release default (16): one unit would cost a multiple of the wall time of a
 # cold build for a few percent of size. Nothing reads a symbol table of these binaries (the build id kept by the Linux
 # link argument is a note, not a symbol).
 #
-# A panic aborts the process: the unwind paths (landing pads, unwind tables, .pdata) were 158 MiB of the Windows mixdogd,
+# A panic aborts the process: the unwind paths (landing pads, unwind tables, .pdata) were 158 MiB of the Windows coyd,
 # 404.5 MB unwinding against 238.8 MB aborting (release-local, 2026-11-28). The panic hook still runs first, so the crash
 # record names the panic (mixdog-app-server-daemon crash_record.rs), and a development build ends the same way
 # (`mixdog_rt::abort_on_panic`). The test profile unwinds whatever this says, as the test harness needs.

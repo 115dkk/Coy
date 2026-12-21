@@ -268,7 +268,7 @@ mod watch {
         match ended {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(error) => {
-                let _ = writeln!(std::io::stderr(), "mixdogd warden: {error}");
+                let _ = writeln!(std::io::stderr(), "coyd warden: {error}");
                 std::process::ExitCode::FAILURE
             }
         }

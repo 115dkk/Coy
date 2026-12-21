@@ -5,7 +5,7 @@
 //! two updates of the ledger overlap inside the process.
 //!
 //! The ledger is kept in two copies of the same content in the Git common directory
-//! (`mixdog-workspace-admission.json` and its `.management` mirror). A grant is answered only
+//! (`coy-workspace-admission.json` and its `.management` mirror). A grant is answered only
 //! once both copies hold it; a release is forgotten only once both dropped it. `recoveredAt`
 //! marks a ledger that may be missing leases because no complete copy survived: readers still
 //! run, management refuses. A `bounded` request still unanswered after the bound reports an
@@ -45,7 +45,7 @@ use crate::worktree::now_ms;
 use crate::worktree::ownership::pid_alive_or_unknown;
 use crate::worktree::registry::Registry;
 
-const FILE: &str = "mixdog-workspace-admission.json";
+const FILE: &str = "coy-workspace-admission.json";
 const VERSION: i64 = 2;
 const LOCK_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -648,7 +648,7 @@ fn env_ms(name: &str, fallback: u64) -> Duration {
     Duration::from_millis(value.map_or(fallback, |v| v as u64))
 }
 fn run(mut ledger: Ledger, requests: mpsc::Receiver<Request>) {
-    let heal = env_ms("MIXDOG_ADMISSION_HEAL_MS", 2_000);
+    let heal = env_ms("COY_ADMISSION_HEAL_MS", 2_000);
     loop {
         let request = if ledger.needs_heal() {
             match requests.recv_timeout(heal) {
@@ -699,7 +699,7 @@ impl Activity {
         let Some(claim) = claim else {
             return answer.await.unwrap_or_else(|_| Err(stopped(true)));
         };
-        match mixdog_rt::time::timeout(env_ms("MIXDOG_ADMISSION_SYNC_TIMEOUT_MS", 60_000), &mut answer).await {
+        match mixdog_rt::time::timeout(env_ms("COY_ADMISSION_SYNC_TIMEOUT_MS", 60_000), &mut answer).await {
             Ok(done) => done.unwrap_or_else(|_| Err(stopped(true))),
             // Lost the race when the admission thread already claimed it: its answer is coming.
             Err(_) if claim.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() => Err(admission_unreadable(Some("unknown"), None)),

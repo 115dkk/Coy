@@ -10,7 +10,7 @@ export const AUTH_ARTIFACT_BY_PROVIDER = {
 };
 
 export function defaultUserDataDir() {
-  return process.env.MIXDOG_DATA_DIR || join(process.env.MIXDOG_HOME || join(homedir(), '.mixdog'), 'data');
+  return process.env.COY_DATA_DIR || join(process.env.COY_HOME || join(homedir(), '.coy'), 'data');
 }
 
 export function readUnifiedConfig(dataDir) {

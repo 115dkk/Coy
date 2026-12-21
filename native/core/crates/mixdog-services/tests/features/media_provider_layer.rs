@@ -115,7 +115,7 @@ fn the_codex_originator_is_the_environment_override_else_codex_cli_rs_read_at_ea
     let env = Arc::new(Mutex::new(None::<String>));
     let read = env.clone();
     let originator = CodexProviderSession::originator_of(Arc::new(move |name| {
-        assert_eq!(name, "MIXDOG_CODEX_ORIGINATOR");
+        assert_eq!(name, "COY_CODEX_ORIGINATOR");
         read.lock().unwrap().clone()
     }));
     assert_eq!(originator.get(), "codex_cli_rs");

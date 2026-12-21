@@ -95,7 +95,7 @@ async fn a_changed_system_shell_setting_reaches_the_next_spawn() {
     config.powershell = true;
     config.shell = setting.clone();
     let shell = ShellTool::new(ExecRuntime::new(config));
-    // `MIXDOG_SHELL` only matters while the setting is empty, which no step here is.
+    // `COY_SHELL` only matters while the setting is empty, which no step here is.
     for (n, (value, expected)) in [
         ("pwsh", "pwsh"),
         ("D:\\Tools\\PowerShell\\pwsh.exe", "D:\\Tools\\PowerShell\\pwsh.exe"),
@@ -192,6 +192,6 @@ async fn a_bash_command_is_delivered_through_the_environment() {
     let (spec, env) = rig.processes.seen.lock().unwrap()[0].clone();
     let CommandSpec::Shell { script, shell: Some(path) } = spec else { panic!("{spec:?}") };
     assert_eq!(path, "/bin/bash");
-    assert_eq!(script, "eval \"${MIXDOG_SHELL_SCRIPT?mixdog: shell script was not delivered to the child}\"");
-    assert!(env.set.contains(&("MIXDOG_SHELL_SCRIPT".to_owned(), "echo hi".to_owned())));
+    assert_eq!(script, "eval \"${COY_SHELL_SCRIPT?mixdog: shell script was not delivered to the child}\"");
+    assert!(env.set.contains(&("COY_SHELL_SCRIPT".to_owned(), "echo hi".to_owned())));
 }

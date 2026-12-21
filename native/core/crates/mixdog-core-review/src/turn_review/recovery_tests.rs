@@ -1395,12 +1395,12 @@ async fn acceptance_5_crash_at_each_publication_boundary_and_second_undo_idempot
         let after_restart = rig.changes("s1", &cp).await;
         let rev_after = after_restart["revision"].as_f64().unwrap();
 
-        // Zero leftover `.mixdog-rec-*.tmp` stage/displacement files in user's folder after reconcile!
+        // Zero leftover `.coy-rec-*.tmp` stage/displacement files in user's folder after reconcile!
         let leftover_temps: Vec<String> = std::fs::read_dir(&rig.ws)
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.starts_with(".mixdog-rec-"))
+            .filter(|n| n.starts_with(".coy-rec-"))
             .collect();
         assert!(leftover_temps.is_empty(), "{point:?}: leftover temp files after reconciliation: {leftover_temps:?}");
 
@@ -1570,7 +1570,7 @@ async fn regression_crash_write_during_restart_never_credits_recreated_or_clobbe
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.starts_with(".mixdog-rec-"))
+            .filter(|n| n.starts_with(".coy-rec-"))
             .collect();
         assert!(temps.is_empty(), "verified temp siblings must be cleaned after restart: {temps:?}");
     }

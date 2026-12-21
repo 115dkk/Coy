@@ -54,15 +54,15 @@ fn set(env: &dyn Environment, name: &str) -> Option<String> {
 pub fn client_identity(env: &Arc<dyn Environment>, host: &HostInfo, installation_id: &str, versions: &Arc<ClientVersions>) -> ClientIdentity {
     let (agent_env, agent_host, agent_versions) = (Arc::clone(env), host.clone(), Arc::clone(versions));
     let user_agent = Live::new(move || {
-        set(&*agent_env, "MIXDOG_CODEX_USER_AGENT").unwrap_or_else(|| {
-            let originator = set(&*agent_env, "MIXDOG_CODEX_ORIGINATOR").unwrap_or_else(|| CODEX_ORIGINATOR.to_owned());
+        set(&*agent_env, "COY_CODEX_USER_AGENT").unwrap_or_else(|| {
+            let originator = set(&*agent_env, "COY_CODEX_ORIGINATOR").unwrap_or_else(|| CODEX_ORIGINATOR.to_owned());
             let terminal = set(&*agent_env, "TERM_PROGRAM").unwrap_or_else(|| "unknown".to_owned());
             format!("{originator}/{} ({} {}; {}) {terminal}", agent_versions.codex(), agent_host.os_type, agent_host.os_release, agent_host.arch)
         })
     });
     let (version_env, version_versions) = (Arc::clone(env), Arc::clone(versions));
-    let version = Live::new(move || set(&*version_env, "MIXDOG_CODEX_VERSION").unwrap_or_else(|| version_versions.codex()));
-    let beta_features = env.var("MIXDOG_CODEX_BETA_FEATURES").filter(|v| !v.is_empty()).unwrap_or_else(|| CODEX_BETA_FEATURES.to_owned());
+    let version = Live::new(move || set(&*version_env, "COY_CODEX_VERSION").unwrap_or_else(|| version_versions.codex()));
+    let beta_features = env.var("COY_CODEX_BETA_FEATURES").filter(|v| !v.is_empty()).unwrap_or_else(|| CODEX_BETA_FEATURES.to_owned());
     ClientIdentity {
         codex: CodexIdentity { installation_id: installation_id.to_owned(), user_agent, version, beta_features },
         grok: versions.grok_live(),

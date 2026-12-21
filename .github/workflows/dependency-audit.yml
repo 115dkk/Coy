@@ -7,7 +7,7 @@ name: dependency-audit
 # reads package-lock.json, so no install is needed. The
 # Rust job audits every Cargo.lock in the tree against the RustSec database:
 # cargo audit fails on any vulnerability (unmaintained and yanked notices are
-# warnings), which is the stricter gate for the code that ships as mixdogd. A
+# warnings), which is the stricter gate for the code that ships as coyd. A
 # copy of a registry crate in the tree (those in native/core/vendor, patched in
 # by the core and by the standalone workspaces, and those in
 # native/desktop/vendor, patched in by the desktop workspace) has no registry

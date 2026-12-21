@@ -8,7 +8,7 @@ mod dev_only;
 fn main() {
     dev_only::refuse_in_release(&["crash-gates", "dev-controls", "replay-bytes", "replay-controls", "replay-settled", "terminal-lease-clock", "virtual-clock"]);
     if cfg!(windows) && std::env::var_os("CARGO_FEATURE_ALLOC_PROFILE").is_some() {
-        println!("cargo:rustc-link-arg-bin=mixdogd=/MAP");
+        println!("cargo:rustc-link-arg-bin=coyd=/MAP");
     }
     segment_heap();
     stamp_identity();
@@ -20,7 +20,7 @@ fn segment_heap() {
         return;
     }
     let out = std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR for a build script");
-    let path = std::path::Path::new(&out).join("mixdogd.manifest");
+    let path = std::path::Path::new(&out).join("coyd.manifest");
     let manifest = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <application xmlns="urn:schemas-microsoft-com:asm.v3">
@@ -31,11 +31,11 @@ fn segment_heap() {
 </assembly>
 "#;
     std::fs::write(&path, manifest).unwrap_or_else(|error| panic!("writing the heap manifest {}: {error}", path.display()));
-    println!("cargo:rustc-link-arg-bin=mixdogd=/MANIFEST:EMBED");
-    println!("cargo:rustc-link-arg-bin=mixdogd=/MANIFESTINPUT:{}", path.display());
+    println!("cargo:rustc-link-arg-bin=coyd=/MANIFEST:EMBED");
+    println!("cargo:rustc-link-arg-bin=coyd=/MANIFESTINPUT:{}", path.display());
     // The linker would add its default execution-level fragment to an embedded manifest; a binary without a
     // manifest had none, and the heap is the only thing this one changes.
-    println!("cargo:rustc-link-arg-bin=mixdogd=/MANIFESTUAC:NO");
+    println!("cargo:rustc-link-arg-bin=coyd=/MANIFESTUAC:NO");
 }
 
 #[cfg(windows)]
@@ -46,11 +46,11 @@ fn stamp_identity() {
         .set("ProductName", "Mixdog")
         .set("CompanyName", "Mixdog")
         .set("FileDescription", "Mixdog")
-        .set("OriginalFilename", "mixdogd.exe")
+        .set("OriginalFilename", "coyd.exe")
         .set("LegalCopyright", "Copyright (C) Mixdog")
         .set_icon("assets/mixdog.ico");
     if let Err(error) = resource.compile() {
-        println!("cargo:warning=mixdogd version resource skipped: {error}");
+        println!("cargo:warning=coyd version resource skipped: {error}");
     }
 }
 

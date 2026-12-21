@@ -1,10 +1,10 @@
 //! The immutable install (LR §8.1):
 //!
 //! ```text
-//! ~/.mixdog-remote/versions/<version>-<build>/mixdogd     the core binary
+//! ~/.coy-remote/versions/<version>-<build>/coyd     the core binary
 //!                                            /js-runtime.json, js/node, js/pkg/   its JS runtime
 //!                                            /.install-complete   written last
-//! ~/.mixdog-remote/state.json                               {current, previous}
+//! ~/.coy-remote/state.json                               {current, previous}
 //! ```
 //!
 //! An upload lands in a staging directory, is verified against its checksum there, and one
@@ -162,7 +162,7 @@ fn stage_and_publish(
     receive_binary(&staging.join(BINARY_NAME), sha256, upload)?;
     // The JS runtime travels in the same bundle: `js-runtime.json`, the bundled node and the package
     // root move beside the binary (the bootstrap extracts both under one filesystem), so one rename
-    // publishes them together and `js_runtime::resolve` finds them next to `mixdogd`.
+    // publishes them together and `js_runtime::resolve` finds them next to `coyd`.
     if let Some(payload) = payload {
         for entry in fs::read_dir(payload).map_err(|e| io_failed("Cannot read the uploaded runtime payload", &e))? {
             let entry = entry.map_err(|e| io_failed("Cannot read the uploaded runtime payload", &e))?;
@@ -234,7 +234,7 @@ pub fn collect(paths: &RemotePaths, keep: &HashSet<String>, images: Option<&[Pro
             }
         }
     }
-    // The pre-versioned layout of the first desktop installs: `~/.mixdog-remote/<x.y.z>`.
+    // The pre-versioned layout of the first desktop installs: `~/.coy-remote/<x.y.z>`.
     if let Ok(entries) = fs::read_dir(&paths.root) {
         for entry in entries.filter_map(Result::ok) {
             let Ok(name) = entry.file_name().into_string() else { continue };
@@ -317,7 +317,7 @@ mod tests {
         let spec = InstallSpec { install_id: "1.5.0-0123456789abcdef", version: "1.5.0", build: "0123456789abcdef", sha256: Some(&sha) };
         let installed = ensure_installed(&paths, &spec, 7, Some(&source(&home, &body))).unwrap();
         assert_eq!(installed_build(&installed.exe).as_deref(), Some("0123456789abcdef"));
-        assert_eq!(installed_build(&home.path().join("mixdogd")), None, "a binary beside no marker is not an install");
+        assert_eq!(installed_build(&home.path().join("coyd")), None, "a binary beside no marker is not an install");
     }
 
     #[test]

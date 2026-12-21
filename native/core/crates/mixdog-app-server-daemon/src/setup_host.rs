@@ -3,7 +3,7 @@
 //!
 //! Node: `scheduleProviderSetupWarmup(delayMs = providerSetupWarmupDelayMs)` arms one timer (`createWarmupTimers.arm`,
 //! `session-runtime/warmup/timer-arm.mjs`: nothing when it is already pending or the runtime is closing) that runs `cachedProviderSetup()` when it
-//! fires (`warmup/provider-warmups.mjs:64-70`). The delay is `envDelayMs('MIXDOG_PROVIDER_SETUP_WARMUP_DELAY_MS', 300, { min: 0, max: 60_000 })`
+//! fires (`warmup/provider-warmups.mjs:64-70`). The delay is `envDelayMs('COY_PROVIDER_SETUP_WARMUP_DELAY_MS', 300, { min: 0, max: 60_000 })`
 //! (`runtime-tunables.mjs:14`), read once. The cache itself asks for `scheduleProviderSetupWarmup(0)`; the boot asks for the default delay.
 //!
 //! The warm-up runs the setup it warms, and that setup holds the host: a true cycle, so the setup is bound once, after it is built
@@ -26,8 +26,8 @@ use mixdog_core_domains::domains::ai_account::setup_cache::SetupHost;
 use mixdog_core_domains::domains::ai_admin::model_warmup::ModelWarmup;
 use mixdog_core_domains::domains::ai_admin::model_warmup::WarmupMarks;
 use mixdog_rt::TaskClass;
-/// `MIXDOG_PROVIDER_SETUP_WARMUP_DELAY_MS` and its default (`runtime-tunables.mjs:14`).
-pub const WARMUP_DELAY_ENV: &str = "MIXDOG_PROVIDER_SETUP_WARMUP_DELAY_MS";
+/// `COY_PROVIDER_SETUP_WARMUP_DELAY_MS` and its default (`runtime-tunables.mjs:14`).
+pub const WARMUP_DELAY_ENV: &str = "COY_PROVIDER_SETUP_WARMUP_DELAY_MS";
 const WARMUP_DELAY_DEFAULT_MS: u64 = 300;
 const WARMUP_DELAY_MAX_MS: u64 = 60_000;
 

@@ -28,7 +28,7 @@ use crate::login::{LoginHelpers, with_login_retry};
 
 /// The id of the window `connections/ssh/openEphemeral` opens: a development window that is never saved.
 pub const EPHEMERAL_ID: &str = "ssh-env-target";
-const REMOTE_CWD_VAR: &str = "MIXDOG_SSH_REMOTE_CWD";
+const REMOTE_CWD_VAR: &str = "COY_SSH_REMOTE_CWD";
 
 /// What the connect flow reaches the machine through.
 #[async_trait]
@@ -530,7 +530,7 @@ impl Connect {
         saved
     }
 
-    /// The window of the target named by `MIXDOG_SSH_TARGET` (development and tests): connected like a saved server, never saved.
+    /// The window of the target named by `COY_SSH_TARGET` (development and tests): connected like a saved server, never saved.
     pub async fn open_ephemeral(&self, raw_target: &str, name: &str) -> Result<SshConnectResult, AttemptError> {
         let target = parse_target(raw_target)?;
         let remote_cwd = self.machine.var(REMOTE_CWD_VAR).map(|value| value.trim().to_owned()).filter(|value| !value.is_empty());

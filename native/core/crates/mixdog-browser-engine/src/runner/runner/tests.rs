@@ -1484,7 +1484,7 @@ async fn a_step_that_neither_submits_posts_nor_uploads_goes_on_with_no_question_
     const WENT_ON: &str = "ref p1-s1-e1 is not from the latest snapshot; take a fresh snapshot first";
     let file = std::env::temp_dir().join("mixdog-live-upload").join("live-upload.txt").to_string_lossy().into_owned();
     let default = || ActionPolicy::from_env(None, None, None, is_action);
-    // `MIXDOG_BROWSER_CONFIRM_SUBMIT=0`: the operator turned the default asks off.
+    // `COY_BROWSER_CONFIRM_SUBMIT=0`: the operator turned the default asks off.
     let opted_out = || ActionPolicy::from_env(None, None, Some("0"), is_action);
     let steps: [(&str, Value, ActionPolicy, Option<Value>); 5] = [
         // Typing with no submit, a positively non-submit/non-button link click, or a hover does not ask.

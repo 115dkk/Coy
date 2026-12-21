@@ -1,8 +1,8 @@
-//! What this program hands to the `mixdogd` installed beside it, which holds the core this one does not: `exec`, and the helper
-//! subcommands a core starts its own program with. The run is `mixdogd`'s with this process's standard streams, console, working
-//! folder and environment, and its exit status is this program's: on Unix this process becomes `mixdogd`; on Windows it waits for
+//! What this program hands to the `coyd` installed beside it, which holds the core this one does not: `exec`, and the helper
+//! subcommands a core starts its own program with. The run is `coyd`'s with this process's standard streams, console, working
+//! folder and environment, and its exit status is this program's: on Unix this process becomes `coyd`; on Windows it waits for
 //! it, leaves Ctrl+C and Ctrl+Break to it (an exec's, the console's close too), as it shares this console, and ends it when this
-//! process is ended. No other `mixdogd` stands in for the one beside this program: a missing one, or one of another version, is
+//! process is ended. No other `coyd` stands in for the one beside this program: a missing one, or one of another version, is
 //! refused.
 #![allow(
     clippy::disallowed_methods,
@@ -16,25 +16,27 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::process::Stdio;
 
-/// The file name of `mixdogd`.
-const DAEMON: &str = if cfg!(windows) { "mixdogd.exe" } else { "mixdogd" };
-
-/// What `mixdogd --version` prints for the build this program is of.
-fn own_version() -> String {
-    format!("mixdogd {}", env!("CARGO_PKG_VERSION"))
+/// The file name of `coyd`.
+fn daemon_name() -> String {
+    format!("{}{}", mixdog_brand::DAEMON_BINARY, std::env::consts::EXE_SUFFIX)
 }
 
-/// The `mixdogd` beside `program`, refused (the line that says why) when there is none or it reports another version than this
+/// What `coyd --version` prints for the build this program is of.
+fn own_version() -> String {
+    format!("{} {}", mixdog_brand::DAEMON_BINARY, env!("CARGO_PKG_VERSION"))
+}
+
+/// The `coyd` beside `program`, refused (the line that says why) when there is none or it reports another version than this
 /// program's; `version` runs it with `--version`.
 pub fn daemon_beside(program: &Path, version: &dyn Fn(&Path) -> std::io::Result<String>) -> Result<PathBuf, String> {
-    let daemon = program.with_file_name(DAEMON);
+    let daemon = program.with_file_name(daemon_name());
     if !daemon.is_file() {
-        return Err(format!("{} is missing: this program runs `exec` and the core's helpers on the mixdogd installed beside it", daemon.display()));
+        return Err(format!("{} is missing: this program runs `exec` and the core's helpers on the coyd installed beside it", daemon.display()));
     }
     let reported = version(&daemon).map_err(|error| format!("cannot run {}: {error}", daemon.display()))?;
     let (reported, own) = (reported.trim(), own_version());
     if reported != own {
-        return Err(format!("{} reports {reported:?}, not {own}: it is not the mixdogd of this program's version", daemon.display()));
+        return Err(format!("{} reports {reported:?}, not {own}: it is not the coyd of this program's version", daemon.display()));
     }
     Ok(daemon)
 }
@@ -47,15 +49,15 @@ fn reported_version(daemon: &Path) -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&command.output()?.stdout).into_owned())
 }
 
-/// Runs `mixdogd words` in place of this program and answers its exit status; what keeps it from running is one `mixdog:` line on
-/// stderr and status 1. `exec`: the line is an exec's, whose shutdown on the console's close is `mixdogd`'s own (Windows).
+/// Runs `coyd words` in place of this program and answers its exit status; what keeps it from running is one `mixdog:` line on
+/// stderr and status 1. `exec`: the line is an exec's, whose shutdown on the console's close is `coyd`'s own (Windows).
 pub fn hand_off(words: &[OsString], exec: bool) -> i32 {
     let started = std::env::current_exe()
         .map_err(|error| format!("cannot locate this program: {error}"))
         .and_then(|program| daemon_beside(&program, &reported_version))
         .and_then(|daemon| run(&daemon, words, exec));
     started.unwrap_or_else(|line| {
-        eprintln!("mixdog: {line}");
+        eprintln!("coy: {line}");
         1
     })
 }
@@ -81,8 +83,8 @@ fn run(daemon: &Path, words: &[OsString], exec: bool) -> Result<i32, String> {
     Ok(status.code().unwrap_or(1))
 }
 
-/// Ending this process ends the `mixdogd` it handed its run to, as it ended the run this program once made in its own process;
-/// on an exec's console close, what the run left ends with `mixdogd` instead.
+/// Ending this process ends the `coyd` it handed its run to, as it ended the run this program once made in its own process;
+/// on an exec's console close, what the run left ends with `coyd` instead.
 #[cfg(windows)]
 mod job {
     use std::ffi::c_void;
@@ -108,13 +110,13 @@ mod job {
         fn NtResumeProcess(process: HANDLE) -> i32;
     }
 
-    /// The job [`start_bound`] put `mixdogd` in, and this process's own handle of `mixdogd`, both open for the life of this
+    /// The job [`start_bound`] put `coyd` in, and this process's own handle of `coyd`, both open for the life of this
     /// process, for [`hold_in_daemon`].
     static JOB: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
     static DAEMON: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
     /// Puts `child`, created suspended, in a job whose one handle is this process's, so the system ends what the job holds when
-    /// this process ends however it ends, and lets it run. A process `mixdogd` starts with `CREATE_BREAKAWAY_FROM_JOB` (the Office
+    /// this process ends however it ends, and lets it run. A process `coyd` starts with `CREATE_BREAKAWAY_FROM_JOB` (the Office
     /// hosts, and what it starts detached: the browser it opens) still leaves the job. A child the system does not let join a job
     /// runs outside one.
     pub(super) fn start_bound(child: &mut std::process::Child) -> Result<(), String> {
@@ -144,29 +146,29 @@ mod job {
         Ok(())
     }
 
-    /// The console's close: `mixdogd` holds the job too, so the system's end of this process does not end it before its own
+    /// The console's close: `coyd` holds the job too, so the system's end of this process does not end it before its own
     /// close window does, and the job, which ends what it holds once its last handle closes, ends what the run left the moment
-    /// `mixdogd` has ended.
+    /// `coyd` has ended.
     pub(super) fn hold_in_daemon() {
         let (job, daemon) = (JOB.load(Ordering::SeqCst), DAEMON.load(Ordering::SeqCst));
         if job.is_null() || daemon.is_null() {
             return;
         }
         let mut held: HANDLE = std::ptr::null_mut();
-        // SAFETY: copies this process's open job handle into `mixdogd` (its handle stays open here), not inheritable, so that
-        // `mixdogd` alone holds it and the system closes it when `mixdogd` ends.
+        // SAFETY: copies this process's open job handle into `coyd` (its handle stays open here), not inheritable, so that
+        // `coyd` alone holds it and the system closes it when `coyd` ends.
         unsafe { DuplicateHandle(GetCurrentProcess(), job, daemon, &mut held, 0, 0, DUPLICATE_SAME_ACCESS) };
     }
 }
 
-/// Ctrl+C and Ctrl+Break reach every process of the console: `mixdogd` answers them (an exec ends with 130 after its shutdown) and
-/// this process waits for that end. A registered routine is not inherited, so `mixdogd` keeps its own handling.
+/// Ctrl+C and Ctrl+Break reach every process of the console: `coyd` answers them (an exec ends with 130 after its shutdown) and
+/// this process waits for that end. A registered routine is not inherited, so `coyd` keeps its own handling.
 ///
 /// The console's close, for an exec: the system notifies the console's processes one after another, newest first (conhost's
-/// order: `mixdogd` before this process), and ends each one a close window after its notification ([`close_window`]) unless it
-/// ended first; nothing extends that window. A notification that reaches this process while `mixdogd` still runs makes `mixdogd`
-/// hold the job too ([`job::hold_in_daemon`]): the end of this process cuts no window of `mixdogd`'s short, and nothing in the
-/// job outlives `mixdogd`. This process waits for it until its own window ends: a `mixdogd` that ends in time ends this one with
+/// order: `coyd` before this process), and ends each one a close window after its notification ([`close_window`]) unless it
+/// ended first; nothing extends that window. A notification that reaches this process while `coyd` still runs makes `coyd`
+/// hold the job too ([`job::hold_in_daemon`]): the end of this process cuts no window of `coyd`'s short, and nothing in the
+/// job outlives `coyd`. This process waits for it until its own window ends: a `coyd` that ends in time ends this one with
 /// its status (the wait in `run`); past it the routine returns and the system ends this process with `STATUS_CONTROL_C_EXIT`,
 /// as it ended 1.4.5's Node process whose `SIGHUP` cleanup outlasted the window.
 #[cfg(windows)]
@@ -209,7 +211,7 @@ fn close_window() -> std::time::Duration {
     std::time::Duration::from_millis(u64::from(ms))
 }
 
-/// A console program started from a process without a console opens a console window of its own: `mixdogd` is started without one
+/// A console program started from a process without a console opens a console window of its own: `coyd` is started without one
 /// then (`CREATE_NO_WINDOW`), and otherwise shares this process's console.
 #[cfg(windows)]
 fn console_flags() -> u32 {
@@ -231,16 +233,16 @@ mod tests {
     #[test]
     fn the_daemon_is_the_mixdogd_beside_the_program_and_of_its_version() {
         let dir = tempfile::tempdir().unwrap();
-        let program = dir.path().join(if cfg!(windows) { "mixdog.exe" } else { "mixdog" });
-        let daemon = dir.path().join(DAEMON);
-        let missing = daemon_beside(&program, &|_| panic!("a missing mixdogd is not run")).unwrap_err();
+        let program = dir.path().join(if cfg!(windows) { "coy.exe" } else { "coy" });
+        let daemon = dir.path().join(daemon_name());
+        let missing = daemon_beside(&program, &|_| panic!("a missing coyd is not run")).unwrap_err();
         assert!(missing.starts_with(&format!("{} is missing", daemon.display())), "{missing}");
 
         std::fs::write(&daemon, b"").unwrap();
-        let own = format!("mixdogd {}\n", env!("CARGO_PKG_VERSION"));
+        let own = format!("coyd {}\n", env!("CARGO_PKG_VERSION"));
         assert_eq!(daemon_beside(&program, &reporting(&own)), Ok(daemon.clone()));
-        let other = daemon_beside(&program, &reporting("mixdogd 0.0.1\n")).unwrap_err();
-        assert!(other.contains("reports \"mixdogd 0.0.1\", not mixdogd "), "{other}");
+        let other = daemon_beside(&program, &reporting("coyd 0.0.1\n")).unwrap_err();
+        assert!(other.contains("reports \"coyd 0.0.1\", not coyd "), "{other}");
         let silent = daemon_beside(&program, &reporting("")).unwrap_err();
         assert!(silent.contains("reports \"\""), "{silent}");
         let broken = daemon_beside(&program, &|_| Err(std::io::Error::other("not a program"))).unwrap_err();

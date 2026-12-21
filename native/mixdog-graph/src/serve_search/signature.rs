@@ -90,9 +90,9 @@ pub(super) fn raw_content_signature_cache() -> &'static [Mutex<HashMap<PathBuf, 
 }
 
 pub(super) fn content_signature_snapshot_path() -> Option<PathBuf> {
-    let data_dir = std::env::var_os("MIXDOG_DATA_DIR").map(PathBuf::from).or_else(|| {
-        let home = std::env::var_os("MIXDOG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))?;
-        Some(home.join(if std::env::var_os("MIXDOG_HOME").is_some() { "data" } else { ".mixdog/data" }))
+    let data_dir = std::env::var_os("COY_DATA_DIR").map(PathBuf::from).or_else(|| {
+        let home = std::env::var_os("COY_HOME").map(PathBuf::from).or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))?;
+        Some(home.join(if std::env::var_os("COY_HOME").is_some() { "data" } else { ".coy/data" }))
     })?;
     Some(data_dir.join("search-index/content-signatures-v2.bin"))
 }

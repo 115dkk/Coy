@@ -16,7 +16,7 @@ path = "tests/it/main.rs"
 # Replay-only: the service answering `replay/storesSettled` (replay_stores_settled.rs) over the session directory's
 # `durability_settled`. For development builds only (build.rs fails a release-profile build with it).
 replay-controls = ["mixdog-app-server/replay-controls", "mixdog-core-session/test-support"]
-# Test hooks: `dev/computer/run` (dev_computer.rs) and, with s4, `test/browserEngine/run`. Registered only when mixdogd starts with MIXDOGD_TEST_HOOKS=1; build.rs fails a release-profile build with it.
+# Test hooks: `dev/computer/run` (dev_computer.rs) and, with s4, `test/browserEngine/run`. Registered only when coyd starts with MIXDOGD_TEST_HOOKS=1; build.rs fails a release-profile build with it.
 test-hooks = ["mixdog-browser-engine/test-support"]
 
 [dependencies]

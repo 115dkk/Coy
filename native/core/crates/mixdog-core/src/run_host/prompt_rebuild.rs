@@ -451,8 +451,8 @@ pub(crate) mod tests {
 
     #[allow(clippy::disallowed_methods, reason = "the test writes its marker on the test thread")]
     fn mark_project(dir: &Path, id: &str) {
-        std::fs::create_dir_all(dir.join(".mixdog")).unwrap();
-        std::fs::write(dir.join(".mixdog").join("project.id"), id).unwrap();
+        std::fs::create_dir_all(dir.join(".coy")).unwrap();
+        std::fs::write(dir.join(".coy").join("project.id"), id).unwrap();
     }
 
     /// A prompt composed for a named project carries that project's Core Memory with its instructions, whatever the

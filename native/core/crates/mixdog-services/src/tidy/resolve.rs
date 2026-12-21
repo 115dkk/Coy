@@ -1,5 +1,5 @@
 //! Engine resolution. Fixed order, first hit wins:
-//!   1. project config  `.mixdog/tidy.json` `{engines:{<id>:{command,args,cwd?}}}`
+//!   1. project config  `.coy/tidy.json` `{engines:{<id>:{command,args,cwd?}}}`
 //!   2. project-local   `node_modules/.bin`, `.venv/{bin,Scripts}`, `venv/{bin,Scripts}`
 //!   3. PATH
 //!   4. managed         `<data>/tools/<id>/<version>/<binPath>`
@@ -24,10 +24,10 @@ use super::process::{PathIndex, Processes, RunOptions, map_limit, which};
 
 pub const DEFAULT_DOWNLOAD_POLICY: &str = "auto";
 const DOWNLOAD_POLICIES: [&str; 3] = ["ask", "auto", "never"];
-const TIDY_CONFIG_RELATIVE_PATH: &str = ".mixdog/tidy.json";
+const TIDY_CONFIG_RELATIVE_PATH: &str = ".coy/tidy.json";
 const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// One `engines.<id>` entry of `.mixdog/tidy.json`, as the engine will be run.
+/// One `engines.<id>` entry of `.coy/tidy.json`, as the engine will be run.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ConfiguredEngine {
     /// A relative command with a directory part is resolved against the project root. `None`:
@@ -38,7 +38,7 @@ pub struct ConfiguredEngine {
     pub cwd: Option<PathBuf>,
 }
 
-/// `structural` of `.mixdog/tidy.json`: rules the project turns off and paths it keeps from the
+/// `structural` of `.coy/tidy.json`: rules the project turns off and paths it keeps from the
 /// structural pass.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StructuralConfig {
@@ -59,7 +59,7 @@ pub struct TidyConfig {
     pub error: String,
 }
 
-/// Reads `.mixdog/tidy.json` on the lane; a file that cannot be honoured comes back with `error`.
+/// Reads `.coy/tidy.json` on the lane; a file that cannot be honoured comes back with `error`.
 async fn read_tidy_config(lane: DurabilityIo, cwd: &Path) -> TidyConfig {
     let owned = cwd.to_owned();
     on_lane(lane, move || read_tidy_config_blocking(&owned))
@@ -69,7 +69,7 @@ async fn read_tidy_config(lane: DurabilityIo, cwd: &Path) -> TidyConfig {
 
 #[allow(clippy::disallowed_methods, reason = "runs as a durability-lane job")]
 fn read_tidy_config_blocking(cwd: &Path) -> TidyConfig {
-    let path = cwd.join(".mixdog").join("tidy.json");
+    let path = mixdog_brand::project::entry_to_read(cwd, "tidy.json");
     // Absent means no entry at that path; a link to nothing is an entry that cannot be read.
     match std::fs::symlink_metadata(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return TidyConfig::default(),
@@ -753,9 +753,9 @@ mod tests {
             None,
             "an entry may leave the binary to resolution"
         );
-        write(root, ".mixdog/tidy.json", "{oops");
+        write(root, ".coy/tidy.json", "{oops");
         let read = read_tidy_config_blocking(root);
-        assert!(read.present && read.error.starts_with(".mixdog/tidy.json: not valid JSON"), "{}", read.error);
+        assert!(read.present && read.error.starts_with(".coy/tidy.json: not valid JSON"), "{}", read.error);
     }
 
     /// A rule is disabled by its id or its pack id, and a name or path that matches nothing the
@@ -791,7 +791,7 @@ mod tests {
         write(project.path(), "fake.py", script);
         write(project.path(), "toolchain-marker", "");
         let config = json!({"engines": {"ruff": {"command": python, "args": [project.path().join("fake.py").to_string_lossy()]}}});
-        write(project.path(), ".mixdog/tidy.json", &config.to_string());
+        write(project.path(), ".coy/tidy.json", &config.to_string());
         let probe = |dir: &Path| {
             let dir = dir.to_owned();
             async move {
@@ -816,7 +816,7 @@ mod tests {
         write(path_dir.path(), &bin("shfmt"), "x");
         write(path_dir.path(), &bin("ruff"), "x");
         write(project.path(), &format!("node_modules/.bin/{}", bin("prettier")), "x");
-        write(project.path(), ".mixdog/tidy.json", r#"{"engines":{"ruff":{"command":"/custom/ruff","args":["--x"]}}}"#);
+        write(project.path(), ".coy/tidy.json", r#"{"engines":{"ruff":{"command":"/custom/ruff","args":["--x"]}}}"#);
         let r =
             resolve_engines(&Processes::for_tests(), project.path(), opts(&["ruff", "prettier", "shfmt", "stylua", "eslint", "nope"], path_dir.path())).await;
         let by = |id: &str| r.engines.iter().find(|e| e.id == id).unwrap();
@@ -853,7 +853,7 @@ mod tests {
     fn with_downloadable_dprint(path: &Path, downloads: &str) -> ResolveOptions {
         let mut options = opts(&["dprint", "taplo"], path);
         options.manifest = Some(json!({"engines": {"dprint": {"version": "1", "assets": {"any": {"url": "https://example.invalid/dprint.zip"}}}}}));
-        options.env.as_mut().unwrap().insert("MIXDOG_TIDY_DOWNLOADS".to_owned(), downloads.to_owned());
+        options.env.as_mut().unwrap().insert("COY_TIDY_DOWNLOADS".to_owned(), downloads.to_owned());
         options
     }
 
@@ -916,7 +916,7 @@ mod tests {
         write(path_dir.path(), &bin("dprint"), "x");
         write(path_dir.path(), &bin("taplo"), "x");
         let nested = tempfile::tempdir().unwrap();
-        write(nested.path(), ".mixdog/tidy.json", r#"{"engines":{"dprint":{"cwd":"packages/web/src"}}}"#);
+        write(nested.path(), ".coy/tidy.json", r#"{"engines":{"dprint":{"cwd":"packages/web/src"}}}"#);
         write(nested.path(), "packages/web/dprint.json", r#"{"plugins":["https://plugins.dprint.dev/toml-0.6.2.wasm"]}"#);
         write(nested.path(), "packages/web/src/a.ts", "");
         let in_web = resolve_engines(&Processes::for_tests(), nested.path(), opts(&["dprint", "taplo"], path_dir.path())).await;
@@ -981,7 +981,7 @@ mod tests {
         write(path_dir.path(), &bin("dotnet"), "x");
         write(path_dir.path(), &bin("shfmt"), "x");
         std::fs::create_dir_all(project.path().join("web")).unwrap();
-        write(project.path(), ".mixdog/tidy.json", r#"{"engines":{"dotnet-format":{"args":["--verbosity","q"],"cwd":"web"},"shfmt":{"args":["-i","2"]}}}"#);
+        write(project.path(), ".coy/tidy.json", r#"{"engines":{"dotnet-format":{"args":["--verbosity","q"],"cwd":"web"},"shfmt":{"args":["-i","2"]}}}"#);
         let r = resolve_engines(&Processes::for_tests(), project.path(), opts(&["dotnet-format", "shfmt"], path_dir.path())).await;
         assert!(r.config.error.is_empty(), "{}", r.config.error);
         let (dotnet, shfmt) = (&r.engines[0], &r.engines[1]);
@@ -1020,23 +1020,23 @@ mod tests {
     fn a_config_link_to_nothing_is_an_error_not_an_absent_config() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
-        std::fs::create_dir_all(root.join(".mixdog")).unwrap();
+        std::fs::create_dir_all(root.join(".coy")).unwrap();
         assert!(read_tidy_config_blocking(root).error.is_empty() && !read_tidy_config_blocking(root).present);
         let gone = root.join("gone");
         #[cfg(windows)]
         let linked = std::process::Command::new("cmd")
             .args(["/c", "mklink", "/J"])
-            .arg(root.join(".mixdog/tidy.json"))
+            .arg(root.join(".coy/tidy.json"))
             .arg(&gone)
             .output()
             .is_ok_and(|o| o.status.success());
         #[cfg(unix)]
-        let linked = std::os::unix::fs::symlink(&gone, root.join(".mixdog/tidy.json")).is_ok();
+        let linked = std::os::unix::fs::symlink(&gone, root.join(".coy/tidy.json")).is_ok();
         if !linked {
             return eprintln!("skipped: cannot create a link here");
         }
         let read = read_tidy_config_blocking(root);
-        assert!(read.present && read.error.starts_with("cannot read .mixdog/tidy.json"), "{read:?}");
+        assert!(read.present && read.error.starts_with("cannot read .coy/tidy.json"), "{read:?}");
     }
     #[tokio::test]
     async fn no_scope_resolves_nothing_and_subcommand_engines_carry_their_prefix() {
@@ -1092,7 +1092,7 @@ async fn probe_version(processes: &Processes, engine: &Resolved, cwd: &Path, can
 /// language must not probe the whole catalog.
 pub async fn resolve_engines(processes: &Processes, cwd: &Path, options: ResolveOptions) -> Resolution {
     let config = read_tidy_config(processes.durability(), cwd).await;
-    let env_downloads = options.env.as_ref().and_then(|e| e.get("MIXDOG_TIDY_DOWNLOADS").cloned()).or_else(|| std::env::var("MIXDOG_TIDY_DOWNLOADS").ok());
+    let env_downloads = options.env.as_ref().and_then(|e| e.get("COY_TIDY_DOWNLOADS").cloned()).or_else(|| std::env::var("COY_TIDY_DOWNLOADS").ok());
     let policy = resolve_download_policy(&config, env_downloads.as_deref());
     let manifest = options.manifest.clone().unwrap_or_else(read_engines_manifest);
     let requested: Vec<&'static EngineEntry> = if !options.engine_ids.is_empty() {

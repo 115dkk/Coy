@@ -28,7 +28,7 @@ pub enum CleanupProgress {
 }
 
 pub struct CleanupOptions<'a> {
-    /// Also delete `~/.mixdog-remote/user-data` (pairing, settings).
+    /// Also delete `~/.coy-remote/user-data` (pairing, settings).
     pub remove_user_data: bool,
     /// Where the runtime to upload comes from, when the server holds none of this build.
     pub payloads: &'a dyn ServerPayloads,
@@ -42,7 +42,7 @@ pub struct StoppedCore {
     pub reason: Option<String>,
 }
 
-/// What a cleanup did: the core it stopped and the entries of `~/.mixdog-remote` it removed and kept.
+/// What a cleanup did: the core it stopped and the entries of `~/.coy-remote` it removed and kept.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CleanupReport {
     pub stopped: Option<StoppedCore>,

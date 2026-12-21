@@ -103,7 +103,7 @@ pub trait BridgeFeatures: Send + Sync {
         self.present(feature)
     }
     /// Whether this core registered the tool the bridge drives (Node registers every one). The skill gate and the setup status
-    /// (`bridge_feature_on`) report a feature whose tool is missing as off whatever its bridge or its `MIXDOG_FEATURE_*`
+    /// (`bridge_feature_on`) report a feature whose tool is missing as off whatever its bridge or its `COY_FEATURE_*`
     /// override says, and the feature probes report its bridge as down. The tool-deny gate (`feature_disallowed_tools`) still
     /// lets the override outrank that probe fact, which allows nothing: the tool does not exist.
     fn registered(&self, _feature: &str) -> bool {
@@ -149,9 +149,9 @@ impl BridgeFeatures for ComputerGatedBridges {
 }
 
 /// A bridge-gated feature (`browser`, `computer`, `terminal`, `visualize`) as the skill gate and the setup status both decide it:
-/// off when this core did not register its tool, else the `MIXDOG_FEATURE_*` override, else `bridge_up` (the bridge fact).
+/// off when this core did not register its tool, else the `COY_FEATURE_*` override, else `bridge_up` (the bridge fact).
 fn bridge_feature_on(env: &dyn Fn(&str) -> Option<String>, bridges: &dyn BridgeFeatures, id: &str, bridge_up: impl FnOnce() -> bool) -> bool {
-    bridges.registered(id) && feature_env_override(env, &format!("MIXDOG_FEATURE_{}", id.to_uppercase())).unwrap_or_else(bridge_up)
+    bridges.registered(id) && feature_env_override(env, &format!("{}FEATURE_{}", mixdog_brand::ENV_PREFIX, id.to_uppercase())).unwrap_or_else(bridge_up)
 }
 
 /// An [`ExtensionHost`] bound after the services that hold it are built: `compose_domains`
@@ -786,7 +786,7 @@ mod tests {
     fn bridge_features_follow_the_bridge_unless_the_environment_decides() {
         let on = settings(serde_json::json!({}), &[], &["browser"]);
         assert!(on.gate.active_features.contains("browser") && !on.gate.active_features.contains("terminal"));
-        let forced = settings(serde_json::json!({}), &[("MIXDOG_FEATURE_TERMINAL", "1"), ("MIXDOG_FEATURE_BROWSER", "off")], &["browser"]);
+        let forced = settings(serde_json::json!({}), &[("COY_FEATURE_TERMINAL", "1"), ("COY_FEATURE_BROWSER", "off")], &["browser"]);
         assert!(forced.gate.active_features.contains("terminal") && !forced.gate.active_features.contains("browser"));
     }
 
@@ -804,7 +804,7 @@ mod tests {
                 feature != "computer"
             }
         }
-        let env: EnvReader = Arc::new(|name: &str| (name == "MIXDOG_FEATURE_COMPUTER").then(|| "1".to_owned()));
+        let env: EnvReader = Arc::new(|name: &str| (name == "COY_FEATURE_COMPUTER").then(|| "1".to_owned()));
         let gate = ConfigSkillSettings::new(Arc::new(Doc(Map::new())), env.clone(), Arc::new(NoComputerTool)).current().gate;
         assert!(gate.active_features.contains("browser") && !gate.active_features.contains("computer"));
         let activity = BridgeActivity::new(env, Arc::new(NoComputerTool));

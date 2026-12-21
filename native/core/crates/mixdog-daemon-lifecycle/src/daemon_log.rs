@@ -380,7 +380,7 @@ impl DaemonLog {
     }
 
     /// The destination of Node stderr lines while the daemon's own stderr is not redirected (before ready, and for good under
-    /// `MIXDOG_DAEMON_ALLOW_STDERR=1`): the memory worker's stderr is a pipe the spawner mirrors into its proxy log whatever the daemon's
+    /// `COY_DAEMON_ALLOW_STDERR=1`): the memory worker's stderr is a pipe the spawner mirrors into its proxy log whatever the daemon's
     /// readiness (`daemon-spawn.mjs:108-116`), and every daemon line is written bare to the descriptor.
     pub fn memory_sink(&self) -> mixdog_rt::node_log::Sink {
         use mixdog_rt::node_log::Origin;

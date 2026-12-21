@@ -82,7 +82,7 @@ function posixQuote(value) {
 }
 
 /**
- * The command `${MIXDOG_SKILL_NODE}` renders to. It is the same word in every
+ * The command `${COY_SKILL_NODE}` renders to. It is the same word in every
  * shell: model shells find it on PATH (withSkillLauncherPath), as the
  * extensionless sh launcher (bash, sh, zsh, Git Bash) or as the .cmd beside
  * it (cmd through PATHEXT on Windows). PowerShell model commands define a
@@ -115,18 +115,18 @@ export function renderWindowsSkillLauncher({ interpreter, entry, electron }) {
     'rem Mixdog skill-script launcher, generated for one installation. Do not edit.',
     'setlocal EnableExtensions DisableDelayedExpansion',
     ...(unicode
-      ? ['for /f "tokens=2 delims=:." %%C in (\'chcp\') do set "MIXDOG_SKILL_CP=%%C"', 'chcp 65001 >nul']
+      ? ['for /f "tokens=2 delims=:." %%C in (\'chcp\') do set "COY_SKILL_CP=%%C"', 'chcp 65001 >nul']
       : []),
     ...(electron ? ['set "ELECTRON_RUN_AS_NODE=1"'] : []),
     `${batchQuote(interpreter)} ${batchQuote(entry)} %*`,
-    'set "MIXDOG_SKILL_EXIT=%ERRORLEVEL%"',
-    ...(unicode ? ['if defined MIXDOG_SKILL_CP chcp %MIXDOG_SKILL_CP% >nul'] : []),
-    'exit /b %MIXDOG_SKILL_EXIT%',
+    'set "COY_SKILL_EXIT=%ERRORLEVEL%"',
+    ...(unicode ? ['if defined COY_SKILL_CP chcp %COY_SKILL_CP% >nul'] : []),
+    'exit /b %COY_SKILL_EXIT%',
   ].join('\r\n')}\r\n`;
 }
 
 /** Environment variable carrying a PowerShell caller's arguments to the entry. */
-export const SKILL_ARGV_ENV = 'MIXDOG_SKILL_ARGV';
+export const SKILL_ARGV_ENV = 'COY_SKILL_ARGV';
 const SKILL_ARGV_TAG = 'mixdog1';
 
 function psQuote(value) {

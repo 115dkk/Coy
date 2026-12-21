@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** The version of the Rust workspace every `mixdogd` is built from. */
+/** The version of the Rust workspace every `coyd` is built from. */
 export async function workspaceVersion(manifestPath = join(repoRoot, 'native/core/Cargo.toml')) {
   const text = await readFile(manifestPath, 'utf8');
   const section = /\[workspace\.package\]([\s\S]*?)(?:\n\[|$)/.exec(text)?.[1] ?? '';

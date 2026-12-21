@@ -31,11 +31,11 @@ use mixdog_fsio::WriteProof;
 use crate::access::Access;
 use crate::publish::rename_retryable;
 
-/// `DEFAULT_LOCK_TIMEOUT_MS`, or `MIXDOG_LOCK_TIMEOUT_MS` when that is a number of at least 0.
+/// `DEFAULT_LOCK_TIMEOUT_MS`, or `COY_LOCK_TIMEOUT_MS` when that is a number of at least 0.
 pub fn default_timeout() -> Duration {
     static TIMEOUT: OnceLock<Duration> = OnceLock::new();
     *TIMEOUT.get_or_init(|| {
-        let configured = std::env::var("MIXDOG_LOCK_TIMEOUT_MS")
+        let configured = std::env::var("COY_LOCK_TIMEOUT_MS")
             .ok()
             .and_then(|text| mixdog_js::string_to_number(&text).into())
             .filter(|ms: &f64| ms.is_finite() && *ms >= 0.0);

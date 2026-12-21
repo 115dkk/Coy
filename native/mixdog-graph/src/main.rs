@@ -52,7 +52,7 @@ use mixdog_graph::MAX_FILE_BYTES;
 #[cfg(windows)]
 fn adopt_desktop_app_identity() {
     use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
-    let app_id: Vec<u16> = "io.mixdog.desktop\0".encode_utf16().collect();
+    let app_id: Vec<u16> = "io.github._115dkk.coy.desktop\0".encode_utf16().collect();
     let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(app_id.as_ptr()) };
 }
 

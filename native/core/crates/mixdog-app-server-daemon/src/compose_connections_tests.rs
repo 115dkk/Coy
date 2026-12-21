@@ -126,7 +126,7 @@ async fn nothing_staged_is_a_local_payload_failure_and_an_identity_that_matches_
 #[test]
 fn the_askpass_helper_is_the_named_file_else_the_one_beside_the_core() {
     let dir = PathBuf::from("/app/core");
-    let beside = dir.join(if cfg!(windows) { "mixdog-askpass.exe" } else { "mixdog-askpass" });
+    let beside = dir.join(if cfg!(windows) { "coy-askpass.exe" } else { "coy-askpass" });
     let named = PathBuf::from("/elsewhere/askpass");
     let env = |name: &str| (name == ASKPASS_ENV).then(|| named.to_string_lossy().into_owned());
     assert_eq!(askpass_helper(&env, Some(dir.as_path()), &Files(vec![named.clone(), beside.clone()])), Some(named.clone()));
@@ -278,22 +278,22 @@ fn a_toast_that_asked_for_no_sound_carries_none() {
 fn the_ssh_environment_takes_the_names_ssh_reads_from_the_composed_reader() {
     let injected = |name: &str| match name {
         "PATH" => Some("/injected/bin".to_owned()),
-        "MIXDOG_DESKTOP_USER_DATA" => Some("/injected/profile".to_owned()),
+        "COY_DESKTOP_USER_DATA" => Some("/injected/profile".to_owned()),
         _ => None,
     };
     let vars = ssh_vars(&injected, Path::new("/data"));
     assert_eq!(vars["PATH"], "/injected/bin");
-    assert_eq!(vars["MIXDOG_DESKTOP_USER_DATA"], "/injected/profile");
+    assert_eq!(vars["COY_DESKTOP_USER_DATA"], "/injected/profile");
     // Mixdog's ssh files follow the core's data folder, whatever the reader says.
-    assert_eq!(vars["MIXDOG_DATA_DIR"], Path::new("/data").to_string_lossy());
-    let hidden = ssh_vars(&|name: &str| (name == "MIXDOG_DATA_DIR").then(|| "/elsewhere".to_owned()), Path::new("/data"));
-    assert_eq!(hidden["MIXDOG_DATA_DIR"], Path::new("/data").to_string_lossy());
+    assert_eq!(vars["COY_DATA_DIR"], Path::new("/data").to_string_lossy());
+    let hidden = ssh_vars(&|name: &str| (name == "COY_DATA_DIR").then(|| "/elsewhere".to_owned()), Path::new("/data"));
+    assert_eq!(hidden["COY_DATA_DIR"], Path::new("/data").to_string_lossy());
 }
 
 fn data_env(spawner: Arc<dyn SshSpawner>, data_dir: &Path) -> SshEnv {
     let mut env = test_env(spawner, None);
     env.files = Arc::new(LaneFiles(&mixdog_fsio::Unlaned));
-    env.env.insert("MIXDOG_DATA_DIR".to_owned(), data_dir.to_string_lossy().into_owned());
+    env.env.insert("COY_DATA_DIR".to_owned(), data_dir.to_string_lossy().into_owned());
     env
 }
 

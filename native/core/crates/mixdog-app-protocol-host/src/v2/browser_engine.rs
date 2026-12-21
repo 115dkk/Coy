@@ -1965,7 +1965,7 @@ pub enum BrowserTestTool {
     BrowserDevtools,
 }
 
-/// `test/browserEngine/run`: one tool call run through the engine. Registered only when mixdogd starts with MIXDOGD_TEST_HOOKS=1.
+/// `test/browserEngine/run`: one tool call run through the engine. Registered only when coyd starts with MIXDOGD_TEST_HOOKS=1.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]

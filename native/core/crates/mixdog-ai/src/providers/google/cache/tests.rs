@@ -108,11 +108,11 @@ async fn explicit_cache_is_disabled_by_default_and_enabled_only_on_opt_in() {
 
     assert!(Tuning::default().disabled);
     for off in [None, Some(""), Some("0"), Some("false"), Some("off"), Some("no"), Some("auto")] {
-        let tuning = Tuning::from_env(|name| (name == "MIXDOG_GEMINI_EXPLICIT_CACHE").then_some(off).flatten().map(str::to_owned));
+        let tuning = Tuning::from_env(|name| (name == "COY_GEMINI_EXPLICIT_CACHE").then_some(off).flatten().map(str::to_owned));
         assert!(tuning.disabled, "expected disabled for {off:?}");
     }
     for on in ["1", "true", "TRUE", " on ", "yes"] {
-        let tuning = Tuning::from_env(|name| (name == "MIXDOG_GEMINI_EXPLICIT_CACHE").then(|| on.to_owned()));
+        let tuning = Tuning::from_env(|name| (name == "COY_GEMINI_EXPLICIT_CACHE").then(|| on.to_owned()));
         assert!(!tuning.disabled, "expected enabled for {on:?}");
     }
 

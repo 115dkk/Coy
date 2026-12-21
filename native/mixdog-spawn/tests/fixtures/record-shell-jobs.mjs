@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dataDir = mkdtempSync(join(tmpdir(), 'mixdog-shell-jobs-'));
-process.env.MIXDOG_DATA_DIR = dataDir;
+process.env.COY_DATA_DIR = dataDir;
 const jobsDir = join(dataDir, 'shell-jobs');
 mkdirSync(jobsDir);
 

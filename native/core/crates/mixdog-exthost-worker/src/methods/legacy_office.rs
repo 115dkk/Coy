@@ -83,7 +83,7 @@ fn convert(
 ) -> Result<Vec<u8>, Ended> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
-    let dir = std::env::temp_dir().join(format!("mixdog-attachment-{}-{nanos}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
+    let dir = std::env::temp_dir().join(format!("coy-attachment-{}-{nanos}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
     let outcome = (|| -> Result<Vec<u8>, Ended> {
         let failed = |message: String| Ended::Failed(redact_directories(&message, &[dir.as_path()]));
         mixdog_fsio::create_dir_all(lane, &dir).map_err(|error| failed(error.to_string()))?;

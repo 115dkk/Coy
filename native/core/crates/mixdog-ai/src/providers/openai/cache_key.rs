@@ -114,8 +114,8 @@ fn summarize_tools(tools: &[Value]) -> Vec<Value> {
 }
 
 /// The request's `prompt_cache_key`: the thread identity, else the key the options name, else the provider's namespace;
-/// `MIXDOG_OAI_CACHE_KEY_SHARED=1` keys on the named key alone. A `shared` `promptCacheScope`, or
-/// `MIXDOG_OAI_CODEX_THREAD_CACHE_KEY` of `0`/`false`, keys on the namespace and a hash of the prefix.
+/// `COY_OAI_CACHE_KEY_SHARED=1` keys on the named key alone. A `shared` `promptCacheScope`, or
+/// `COY_OAI_CODEX_THREAD_CACHE_KEY` of `0`/`false`, keys on the namespace and a hash of the prefix.
 pub fn codex_prompt_cache_key(options: &RequestOptions, var: &dyn Fn(&str) -> Option<String>, prefix: &Prefix<'_>) -> String {
     codex_key(options, var, prefix, &LaneConfig::default())
 }
@@ -125,8 +125,8 @@ pub(super) fn codex_key(options: &RequestOptions, var: &dyn Fn(&str) -> Option<S
     let named = named_keys(options).next();
     let namespace = normalize(named.unwrap_or(NAMESPACE));
     let shared_scope = options.prompt_cache_scope.as_deref() == Some("shared");
-    let shared_key = var("MIXDOG_OAI_CACHE_KEY_SHARED").as_deref() == Some("1");
-    let gate = var("MIXDOG_OAI_CODEX_THREAD_CACHE_KEY").unwrap_or_default().to_lowercase();
+    let shared_key = var("COY_OAI_CACHE_KEY_SHARED").as_deref() == Some("1");
+    let gate = var("COY_OAI_CODEX_THREAD_CACHE_KEY").unwrap_or_default().to_lowercase();
     let lane = config.resolve("openai-oauth", &namespace, options, var);
     if !shared_scope && gate != "0" && gate != "false" {
         if shared_key {
@@ -183,7 +183,7 @@ fn prefix_key(provider: &str, namespace: &str, options: &RequestOptions, prefix:
 
 /// The public API's `prompt_cache_key` (`buildStableProviderPromptCacheKey('openai', opts, prefix)`): the named key (else
 /// `mixdog-openai`) as the namespace, and a hash of the prefix and the session (none under the shared scope or
-/// `MIXDOG_OAI_CACHE_KEY_SHARED=1`).
+/// `COY_OAI_CACHE_KEY_SHARED=1`).
 pub fn public_prompt_cache_key(options: &RequestOptions, var: &dyn Fn(&str) -> Option<String>, prefix: &Prefix<'_>) -> String {
     public_key(options, var, prefix, &LaneConfig::default())
 }
@@ -191,7 +191,7 @@ pub fn public_prompt_cache_key(options: &RequestOptions, var: &dyn Fn(&str) -> O
 pub(super) fn public_key(options: &RequestOptions, var: &dyn Fn(&str) -> Option<String>, prefix: &Prefix<'_>, config: &LaneConfig) -> String {
     let named = named_keys(options).next();
     let namespace = normalize(named.unwrap_or("mixdog-openai"));
-    let shared = options.prompt_cache_scope.as_deref() == Some("shared") || var("MIXDOG_OAI_CACHE_KEY_SHARED").as_deref() == Some("1");
+    let shared = options.prompt_cache_scope.as_deref() == Some("shared") || var("COY_OAI_CACHE_KEY_SHARED").as_deref() == Some("1");
     let session = clean(options.session_id.as_deref());
     let lane = config.resolve("openai", &namespace, options, var);
     prefix_key("openai", &namespace, options, prefix, if shared { "" } else { session }, lane)
@@ -267,7 +267,7 @@ mod tests {
 
         let shared_scope = RequestOptions { prompt_cache_scope: Some("shared".into()), ..options("sess_w1", Some("sess_lead:worker")) };
         assert_eq!(key(&shared_scope), key(&RequestOptions { prompt_cache_scope: Some("shared".into()), ..options("sess_w1", None) }));
-        let shared_name = |name: &str| (name == "MIXDOG_OAI_CACHE_KEY_SHARED").then(|| "1".to_owned());
+        let shared_name = |name: &str| (name == "COY_OAI_CACHE_KEY_SHARED").then(|| "1".to_owned());
         assert_eq!(codex_prompt_cache_key(&options("sess_w1", Some("sess_lead:worker")), &shared_name, &prefix), NAMESPACE);
     }
 
@@ -317,7 +317,7 @@ mod tests {
         })];
         let efforts = [None, Some("low"), Some("high"), Some("xhigh")];
         let empty_env = |_: &str| None;
-        let thread_gate_off = |name: &str| (name == "MIXDOG_OAI_CODEX_THREAD_CACHE_KEY").then(|| "0".to_owned());
+        let thread_gate_off = |name: &str| (name == "COY_OAI_CODEX_THREAD_CACHE_KEY").then(|| "0".to_owned());
 
         let public_session_base = public_prompt_cache_key(&make_options(None, None), &empty_env, &make_prefix(&tools, None));
         let public_shared_base = public_prompt_cache_key(&make_options(Some("shared"), None), &empty_env, &make_prefix(&tools, None));

@@ -59,7 +59,7 @@ impl SettingsEffects for NoEffects {
     async fn sync_developer_option(&self, _id: &str) {}
 }
 
-/// `process.env` as the settings read it (`MIXDOG_SHELL`).
+/// `process.env` as the settings read it (`COY_SHELL`).
 pub type SettingsEnv = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 #[derive(Clone)]
@@ -598,7 +598,7 @@ fn normalize_bot_order(value: Option<&Value>) -> Option<Vec<String>> {
 
 /// `normalizeSystemShellConfig`, over the command in use.
 fn shell_config(command: String, env: &(dyn Fn(&str) -> Option<String> + Send + Sync)) -> Value {
-    let env_command = env("MIXDOG_SHELL").map(|v| mixdog_js::js_trim(&v).to_owned()).unwrap_or_default();
+    let env_command = env("COY_SHELL").map(|v| mixdog_js::js_trim(&v).to_owned()).unwrap_or_default();
     let source = if !command.is_empty() {
         "config"
     } else if !env_command.is_empty() {

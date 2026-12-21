@@ -1,4 +1,4 @@
-//! What the browser engine is composed from in mixdogd (CORE-WIRE-G7): the ports `BrowserEngine` runs over (the one blob store,
+//! What the browser engine is composed from in coyd (CORE-WIRE-G7): the ports `BrowserEngine` runs over (the one blob store,
 //! the frame files beside the run, the one secret fill, the card holds and the one approval path), the claim the engine's host
 //! lane is served by, and the operator's settings it reads. The engine runs a Browser Use action only when the connected desktop
 //! serves `browserEngine` (`EngineHostCommands`); any other desktop is sent `host/browser/command` exactly as before.
@@ -80,10 +80,10 @@ pub fn frame_dir(data_dir: &Path) -> PathBuf {
 }
 
 /// `browserUrlPolicyFromEnvironment` for a session that works on this PC (`remote: false`): private networks are the person's
-/// own, and `MIXDOG_BROWSER_ALLOWED_DOMAINS` narrows the domains.
+/// own, and `COY_BROWSER_ALLOWED_DOMAINS` narrows the domains.
 pub fn url_policy(env: &dyn Fn(&str) -> Option<String>) -> UrlPolicy {
     let allowed_domains =
-        env("MIXDOG_BROWSER_ALLOWED_DOMAINS").unwrap_or_default().split(',').map(str::trim).filter(|domain| !domain.is_empty()).map(str::to_owned).collect();
+        env("COY_BROWSER_ALLOWED_DOMAINS").unwrap_or_default().split(',').map(str::trim).filter(|domain| !domain.is_empty()).map(str::to_owned).collect();
     UrlPolicy { allow_private_network: true, allowed_domains }
 }
 
@@ -492,9 +492,9 @@ impl mixdog_tools::desktop::browser_engine::BrowserSwitch for ConfigBrowserSwitc
 /// variables of its own environment, which the core inherits).
 pub fn action_policy(env: &dyn Fn(&str) -> Option<String>) -> ActionPolicy {
     ActionPolicy::from_env(
-        env("MIXDOG_BROWSER_CONFIRM_ACTIONS").as_deref(),
-        env("MIXDOG_BROWSER_DENY_ACTIONS").as_deref(),
-        env("MIXDOG_BROWSER_CONFIRM_SUBMIT").as_deref(),
+        env("COY_BROWSER_CONFIRM_ACTIONS").as_deref(),
+        env("COY_BROWSER_DENY_ACTIONS").as_deref(),
+        env("COY_BROWSER_CONFIRM_SUBMIT").as_deref(),
         mixdog_browser_engine::actions::registry::is_action,
     )
 }

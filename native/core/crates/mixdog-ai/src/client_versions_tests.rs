@@ -230,11 +230,11 @@ async fn codex_web_resolution_distinguishes_live_remembered_floor_and_explicit_o
     assert_eq!(restarted.codex_live().resolve_web().confirmed(), None);
 
     // Disabled live lookups report VersionSource::Disabled when no web version is held.
-    let disabled = versions_in(dir.path(), &failing, HashMap::from([("MIXDOG_DISABLE_LIVE_CLI_VERSIONS".to_owned(), "1".to_owned())]), &clock);
+    let disabled = versions_in(dir.path(), &failing, HashMap::from([("COY_DISABLE_LIVE_CLI_VERSIONS".to_owned(), "1".to_owned())]), &clock);
     assert_eq!(disabled.codex_live().resolve_web(), ResolvedVersion { value: None, source: VersionSource::Disabled });
     assert_eq!(disabled.codex_live().resolve_web().confirmed(), None);
 
-    // Explicit override (like MIXDOG_CODEX_VERSION in builder_env) and literal Live values are treated as confirmed.
+    // Explicit override (like COY_CODEX_VERSION in builder_env) and literal Live values are treated as confirmed.
     let explicit: Live = "0.172.0".into();
     assert_eq!(explicit.resolve_web(), ResolvedVersion { value: Some("0.172.0".into()), source: VersionSource::Live });
     let empty: Live = "".into();

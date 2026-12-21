@@ -2105,9 +2105,9 @@ pub(crate) mod tests {
     fn write_project(command: &str) -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let root = crate::pathguard::canonical(dir.path()).unwrap();
-        std::fs::create_dir_all(root.join(".mixdog")).unwrap();
+        std::fs::create_dir_all(root.join(".coy")).unwrap();
         let cfg = json!({ "servers": { "scripted": { "command": command, "languages": ["scriptlang"], "name": "Scripted" } } });
-        std::fs::write(root.join(".mixdog").join("lsp.json"), cfg.to_string()).unwrap();
+        std::fs::write(root.join(".coy").join("lsp.json"), cfg.to_string()).unwrap();
         (dir, root)
     }
 
@@ -2845,14 +2845,14 @@ pub(crate) mod tests {
         std::fs::write(&program, b"").unwrap();
         let dir = tempfile::tempdir().unwrap();
         let root = crate::pathguard::canonical(dir.path()).unwrap();
-        std::fs::create_dir_all(root.join(".mixdog")).unwrap();
+        std::fs::create_dir_all(root.join(".coy")).unwrap();
         let cfg = json!({
             "servers": {
                 "scripted": { "command": program.to_string_lossy(), "languages": ["scriptlang"], "name": "Scripted" },
                 "keeper": { "command": program.to_string_lossy(), "languages": ["keeplang"], "name": "Keeper" },
             }
         });
-        std::fs::write(root.join(".mixdog").join("lsp.json"), cfg.to_string()).unwrap();
+        std::fs::write(root.join(".coy").join("lsp.json"), cfg.to_string()).unwrap();
         let project = root.to_string_lossy().into_owned();
 
         let open_doc = |lang: &str, rel: &str| DocumentInput {
@@ -3088,14 +3088,14 @@ pub(crate) mod tests {
         std::fs::write(&program, b"").unwrap();
         let dir = tempfile::tempdir().unwrap();
         let root = crate::pathguard::canonical(dir.path()).unwrap();
-        std::fs::create_dir_all(root.join(".mixdog")).unwrap();
+        std::fs::create_dir_all(root.join(".coy")).unwrap();
         let cfg = json!({
             "servers": {
                 "first": { "command": program.to_string_lossy(), "languages": ["langone"], "name": "First" },
                 "second": { "command": program.to_string_lossy(), "languages": ["langtwo"], "name": "Second" },
             }
         });
-        std::fs::write(root.join(".mixdog").join("lsp.json"), cfg.to_string()).unwrap();
+        std::fs::write(root.join(".coy").join("lsp.json"), cfg.to_string()).unwrap();
         let project = root.to_string_lossy().into_owned();
 
         let open_doc = |lang: &str, rel: &str| DocumentInput {
@@ -3581,14 +3581,14 @@ pub(crate) mod tests {
         std::fs::write(&program, b"").unwrap();
         let dir = tempfile::tempdir().unwrap();
         let root = crate::pathguard::canonical(dir.path()).unwrap();
-        std::fs::create_dir_all(root.join(".mixdog")).unwrap();
+        std::fs::create_dir_all(root.join(".coy")).unwrap();
         let cfg = json!({
             "servers": {
                 "server-a": { "command": program.to_string_lossy(), "languages": ["langa"], "name": "ServerA" },
                 "server-b": { "command": program.to_string_lossy(), "languages": ["langb"], "name": "ServerB" }
             }
         });
-        std::fs::write(root.join(".mixdog").join("lsp.json"), cfg.to_string()).unwrap();
+        std::fs::write(root.join(".coy").join("lsp.json"), cfg.to_string()).unwrap();
         let project = root.to_string_lossy().into_owned();
 
         let open_a = |rel: &str| DocumentInput {
@@ -3752,7 +3752,7 @@ pub(crate) mod tests {
         std::fs::write(&program, b"").unwrap();
         let (_dir, root) = write_project(&program.to_string_lossy());
         let project = root.to_string_lossy().into_owned();
-        let cfg_path = root.join(".mixdog").join("lsp.json");
+        let cfg_path = root.join(".coy").join("lsp.json");
         let valid_cfg = std::fs::read_to_string(&cfg_path).unwrap();
 
         let att = Some("att-solo".to_owned());
@@ -4173,11 +4173,11 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = crate::pathguard::canonical(dir.path()).unwrap();
         let nested_root = root.join("nested");
-        std::fs::create_dir_all(root.join(".mixdog")).unwrap();
-        std::fs::create_dir_all(nested_root.join(".mixdog")).unwrap();
+        std::fs::create_dir_all(root.join(".coy")).unwrap();
+        std::fs::create_dir_all(nested_root.join(".coy")).unwrap();
 
-        let cfg_path = root.join(".mixdog").join("lsp.json");
-        let nested_cfg_path = nested_root.join(".mixdog").join("lsp.json");
+        let cfg_path = root.join(".coy").join("lsp.json");
+        let nested_cfg_path = nested_root.join(".coy").join("lsp.json");
         let write_servers = |path: &Path, rows: &[(&str, &str, &[&str])]| {
             let servers: Vec<Value> = rows.iter().map(|(id, name, langs)| json!({ "id": id, "command": command, "languages": langs, "name": name })).collect();
             std::fs::write(path, json!({ "servers": servers }).to_string()).unwrap();

@@ -90,7 +90,7 @@ async fn deleted_unconverted() {
 /// A measurement, not a check: the time the composed core's delete takes for the sessions a migration removed
 /// unconverted. `MIXDOG_TAIL_DIR` names a folder the caller prepared: `data` (what a delete acts on of the earlier
 /// version's data dir: read snapshots, scratch folders, the gateway routes, `tool-events.log`), `home` (the
-/// `MIXDOG_HOME` of this process, with the `projects` the transcripts lie under) and `expired.jsonl` (each session with
+/// `COY_HOME` of this process, with the `projects` the transcripts lie under) and `expired.jsonl` (each session with
 /// the header it was judged by, as `migration_steps` lists them). The deletes run on `MIXDOG_TAIL_WORKERS` threads that
 /// block on the runtime, as the migration's disposal runs them (`boot.rs` `ProductRetention::purge`).
 #[test]
@@ -104,8 +104,8 @@ fn the_time_the_deletes_of_the_sessions_removed_unconverted_take() {
 async fn timed_deletes() {
     let dir = PathBuf::from(std::env::var_os("MIXDOG_TAIL_DIR").expect("MIXDOG_TAIL_DIR names the prepared folder"));
     let data = dir.join("data");
-    // The transcripts are removed under this process's `MIXDOG_HOME`: never a person's own.
-    assert_eq!(std::env::var_os("MIXDOG_HOME").map(PathBuf::from), Some(dir.join("home")), "MIXDOG_HOME is the prepared folder's home");
+    // The transcripts are removed under this process's `COY_HOME`: never a person's own.
+    assert_eq!(std::env::var_os("COY_HOME").map(PathBuf::from), Some(dir.join("home")), "COY_HOME is the prepared folder's home");
     assert!(!data.join("secrets").exists() && !data.join("mixdog-config.json").exists(), "the prepared data dir is not a person's profile");
     let workers: usize = std::env::var("MIXDOG_TAIL_WORKERS").ok().map_or(4, |workers| workers.parse().expect("a worker count"));
     let sessions: Vec<(String, mixdog_store::schema::record::Header)> = std::fs::read_to_string(dir.join("expired.jsonl"))

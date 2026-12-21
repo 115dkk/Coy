@@ -1,8 +1,8 @@
 //! The helper ssh runs as `SSH_ASKPASS`: it asks the desktop (token + prompt over a local endpoint), prints the answer
 //! and exits 0, and exits 1 when the user cancelled, the endpoint is gone or the reply is not an accepted one.
 //!
-//! Wire (the one `ssh-auth.ts` serves): `argv[1..]` joined with spaces is the prompt; `MIXDOG_ASKPASS_ENDPOINT` is a
-//! named pipe (`\\.\pipe\mixdog-askpass-<24 hex>`) on Windows and a unix socket path elsewhere, `MIXDOG_ASKPASS_TOKEN`
+//! Wire (the one `ssh-auth.ts` serves): `argv[1..]` joined with spaces is the prompt; `COY_ASKPASS_ENDPOINT` is a
+//! named pipe (`\\.\pipe\coy-askpass-<24 hex>`) on Windows and a unix socket path elsewhere, `COY_ASKPASS_TOKEN`
 //! the token. One line `{"token":..,"prompt":..}` goes out, one line `{"ok":bool,"secret":string}` comes back. The
 //! secret is only ever written to stdout; nothing is logged. Exit 2 when either variable is missing. The request is
 //! capped at 64 KiB (the prompt is cut at a character boundary to fit). The console subsystem is kept on purpose: ssh
@@ -43,8 +43,8 @@ fn connect(endpoint: &str) -> std::io::Result<Stream> {
 }
 
 fn main() -> ExitCode {
-    let endpoint = std::env::var("MIXDOG_ASKPASS_ENDPOINT").unwrap_or_default();
-    let token = std::env::var("MIXDOG_ASKPASS_TOKEN").unwrap_or_default();
+    let endpoint = std::env::var("COY_ASKPASS_ENDPOINT").unwrap_or_default();
+    let token = std::env::var("COY_ASKPASS_TOKEN").unwrap_or_default();
     if endpoint.is_empty() || token.is_empty() {
         return ExitCode::from(2);
     }
@@ -60,7 +60,7 @@ fn main() -> ExitCode {
 /// (the ssh that asks: a jump host's ssh is another process of the same invocation); sent so a question is told from the
 /// same question of another authentication. `None` without the number.
 fn identity() -> Option<(u64, u64)> {
-    let child = std::env::var("MIXDOG_ASKPASS_CHILD").ok()?.parse().ok()?;
+    let child = std::env::var("COY_ASKPASS_CHILD").ok()?.parse().ok()?;
     Some((child, u64::from(parent_process())))
 }
 

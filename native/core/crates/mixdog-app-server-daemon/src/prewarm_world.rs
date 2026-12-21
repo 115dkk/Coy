@@ -79,23 +79,21 @@ impl DaemonPrewarmWorld {
 
     /// `codeGraphPrewarmLazy` (`runtime-tunables.mjs`): `codeGraphPrewarmEnabled && !codeGraphPrewarmEager`. A cwd applied before the first turn does not warm.
     pub fn lazy(&self) -> bool {
-        self.enabled() && !self.flag("MIXDOG_CODE_GRAPH_PREWARM_EAGER")
+        self.enabled() && !self.flag("COY_CODE_GRAPH_PREWARM_EAGER")
     }
 }
 
 #[async_trait]
 impl PrewarmWorld for DaemonPrewarmWorld {
-    /// `!envFlag('MIXDOG_DISABLE_CODE_GRAPH_PREWARM') && (envFlag('MIXDOG_ENABLE_CODE_GRAPH_PREWARM') || envFlag('MIXDOG_CODE_GRAPH_PREWARM_EAGER'))`.
+    /// `!envFlag('COY_DISABLE_CODE_GRAPH_PREWARM') && (envFlag('COY_ENABLE_CODE_GRAPH_PREWARM') || envFlag('COY_CODE_GRAPH_PREWARM_EAGER'))`.
     fn enabled(&self) -> bool {
-        !self.flag("MIXDOG_DISABLE_CODE_GRAPH_PREWARM") && (self.flag("MIXDOG_ENABLE_CODE_GRAPH_PREWARM") || self.flag("MIXDOG_CODE_GRAPH_PREWARM_EAGER"))
+        !self.flag("COY_DISABLE_CODE_GRAPH_PREWARM") && (self.flag("COY_ENABLE_CODE_GRAPH_PREWARM") || self.flag("COY_CODE_GRAPH_PREWARM_EAGER"))
     }
 
-    /// `envDelayMs('MIXDOG_CODE_GRAPH_PREWARM_DELAY_MS', 250, { min: 0, max: 60_000 })`.
+    /// `envDelayMs('COY_CODE_GRAPH_PREWARM_DELAY_MS', 250, { min: 0, max: 60_000 })`.
     fn delay(&self) -> Duration {
-        let parsed = (self.env)("MIXDOG_CODE_GRAPH_PREWARM_DELAY_MS")
-            .filter(|raw| !raw.is_empty())
-            .map(|raw| mixdog_js::string_to_number(&raw))
-            .filter(|n| n.is_finite());
+        let parsed =
+            (self.env)("COY_CODE_GRAPH_PREWARM_DELAY_MS").filter(|raw| !raw.is_empty()).map(|raw| mixdog_js::string_to_number(&raw)).filter(|n| n.is_finite());
         Duration::from_millis(parsed.map_or(250.0, |n| n.floor().clamp(0.0, 60_000.0)) as u64)
     }
 

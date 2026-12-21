@@ -86,21 +86,21 @@ fi
 fn zsh_forward(file: &str) -> String {
     format!(
         r##"# Mixdog terminal integration (zsh)
-MIXDOG_ZDOTDIR=$ZDOTDIR
-ZDOTDIR=${{MIXDOG_USER_ZDOTDIR:-$HOME}}
+COY_ZDOTDIR=$ZDOTDIR
+ZDOTDIR=${{COY_USER_ZDOTDIR:-$HOME}}
 [[ -r $ZDOTDIR/{file} ]] && source $ZDOTDIR/{file}
-if [[ $ZDOTDIR != ${{MIXDOG_USER_ZDOTDIR:-$HOME}} ]]; then unset MIXDOG_ZDOTDIR_UNSET; fi
-MIXDOG_USER_ZDOTDIR=$ZDOTDIR
-ZDOTDIR=$MIXDOG_ZDOTDIR
+if [[ $ZDOTDIR != ${{COY_USER_ZDOTDIR:-$HOME}} ]]; then unset COY_ZDOTDIR_UNSET; fi
+COY_USER_ZDOTDIR=$ZDOTDIR
+ZDOTDIR=$COY_ZDOTDIR
 "##
     )
 }
 
 const ZSH_RC: &str = r##"# Mixdog terminal integration (zsh)
-ZDOTDIR=${MIXDOG_USER_ZDOTDIR:-$HOME}
+ZDOTDIR=${COY_USER_ZDOTDIR:-$HOME}
 [[ -r $ZDOTDIR/.zshrc ]] && source $ZDOTDIR/.zshrc
-if [[ -n $MIXDOG_ZDOTDIR_UNSET && $ZDOTDIR == ${MIXDOG_USER_ZDOTDIR:-$HOME} ]]; then unset ZDOTDIR; fi
-unset MIXDOG_ZDOTDIR MIXDOG_USER_ZDOTDIR MIXDOG_ZDOTDIR_UNSET
+if [[ -n $COY_ZDOTDIR_UNSET && $ZDOTDIR == ${COY_USER_ZDOTDIR:-$HOME} ]]; then unset ZDOTDIR; fi
+unset COY_ZDOTDIR COY_USER_ZDOTDIR COY_ZDOTDIR_UNSET
 __mixdog_precmd() {
   local code=$?
   print -rn -- $'\e]697;D;'"$code"$'\a\e]697;P\a'
@@ -244,9 +244,9 @@ fn plan_zsh(spawn: &SpawnProfile, root: &Path, base_env: &dyn Fn(&str) -> Option
     let user_dir = env_value(spawn, base_env, "ZDOTDIR").unwrap_or_default();
     let user = if user_dir.is_empty() { base_env("HOME").unwrap_or_default() } else { user_dir.clone() };
     let mut env = with_env(spawn.env.clone(), "ZDOTDIR", dir.join("zsh").to_string_lossy().into_owned());
-    env = with_env(env, "MIXDOG_USER_ZDOTDIR", user);
+    env = with_env(env, "COY_USER_ZDOTDIR", user);
     if user_dir.is_empty() {
-        env = with_env(env, "MIXDOG_ZDOTDIR_UNSET", "1".to_owned());
+        env = with_env(env, "COY_ZDOTDIR_UNSET", "1".to_owned());
     }
     SpawnPlan { path: spawn.path.clone(), args: spawn.args.clone(), env, integration: Some(Integration::Zsh) }
 }

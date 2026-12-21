@@ -311,7 +311,7 @@ fn copy_plan(
     }
     let dir = files_dir.join(key_ref);
     let name = if filename.is_empty() {
-        let existing = mixdog_statefile::list_dir(lane, &dir).ok().and_then(|names| names.into_iter().find(|n| !n.contains(".mixdog-tmp-")));
+        let existing = mixdog_statefile::list_dir(lane, &dir).ok().and_then(|names| names.into_iter().find(|n| !n.contains(".coy-tmp-")));
         existing.unwrap_or_else(|| attachment_file_name("", mime_type, if mime_type.starts_with("image/") { "image" } else { "attachment" }))
     } else {
         attachment_file_name(filename, type_for_name, "attachment")

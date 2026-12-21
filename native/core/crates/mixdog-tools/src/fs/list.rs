@@ -557,7 +557,7 @@ impl ListTool {
         let kind = TypeFilter::of(&args);
         let sort = SortMode::of(&args, SortMode::Name);
         let offset = page_offset(&args)?;
-        let page = env_default_limit("MIXDOG_LIST_DEFAULT_HEAD_LIMIT", DEFAULT_PAGE as usize);
+        let page = env_default_limit("COY_LIST_DEFAULT_HEAD_LIMIT", DEFAULT_PAGE as usize);
         let limit = match head_limit(&args)? {
             Some(0) => 0,
             Some(n) => (n as usize).min(page),

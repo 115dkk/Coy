@@ -75,7 +75,7 @@ pub struct HostFacts<'a> {
     pub path_env: &'a str,
     /// `Intl.DateTimeFormat().resolvedOptions().locale`.
     pub locale: &'a str,
-    /// `featureEnvOverride('MIXDOG_BOOT_INSTRUCTION_FILES') === false`.
+    /// `featureEnvOverride('COY_BOOT_INSTRUCTION_FILES') === false`.
     pub instruction_files_forced_off: bool,
     /// `readSection('agent').instructionFiles`, the stored setting.
     pub stored_instruction_files: Option<&'a Value>,

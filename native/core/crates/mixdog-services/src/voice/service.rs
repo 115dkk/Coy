@@ -1060,7 +1060,7 @@ impl VoiceService {
         }
         let mime = input.get("mimeType").and_then(Value::as_str).unwrap_or("audio/webm");
         let bytes = node_base64(data);
-        let path = std::env::temp_dir().join(format!("mixdog-dictation-{}-{}.{}", std::process::id(), uuid::Uuid::new_v4().simple(), audio_extension(mime)));
+        let path = std::env::temp_dir().join(format!("coy-dictation-{}-{}.{}", std::process::id(), uuid::Uuid::new_v4().simple(), audio_extension(mime)));
         let lane = self.pipeline.lane();
         let (cancel, _active) = self.take_cancel(caller, input, parent_cancel);
 

@@ -1,4 +1,4 @@
-//! A skill-run process (`mixdogd skill-run`) has no extension-host call to ask a browser of, so a call that needs one answers what
+//! A skill-run process (`coyd skill-run`) has no extension-host call to ask a browser of, so a call that needs one answers what
 //! the engine answers without one.
 
 use std::path::Path;

@@ -440,7 +440,7 @@ async fn builtin_toggle_reports_git_missing_note_and_errors_on_overridden_toggle
         Arc::new(MissingGitHost(watch::channel(0).0)),
         publisher.clone(),
         cancel.clone(),
-        Arc::new(|name| (name == "MIXDOG_FEATURE_OFFICE").then(|| "0".to_owned())),
+        Arc::new(|name| (name == "COY_FEATURE_OFFICE").then(|| "0".to_owned())),
     );
     let service = SetupService::new(config.clone(), modules, Arc::new(Callers(world.clone())), Arc::new(Desktop), Arc::new(Voice(world)));
 
@@ -465,7 +465,7 @@ async fn builtin_toggle_reports_git_missing_note_and_errors_on_overridden_toggle
     assert_eq!(config.agent()["modules"]["office"]["enabled"], true);
     let office_note = office_receipt["note"].as_str().expect("receipt must explain the env override");
     assert!(office_note.contains("saved") || office_note.contains("Saved"), "expected saved wording, got: {office_note}");
-    assert!(office_note.contains("MIXDOG_FEATURE_OFFICE") && office_note.contains("office"), "expected env override wording, got: {office_note}");
+    assert!(office_note.contains("COY_FEATURE_OFFICE") && office_note.contains("office"), "expected env override wording, got: {office_note}");
     cancel.cancel();
 }
 

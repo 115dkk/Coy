@@ -54,16 +54,8 @@ const SECRET_EXACT: [&str; 17] = [
 ];
 
 /// Host-runtime variables a model shell must not inherit (`scrubRuntimeRootVars`).
-const RUNTIME_VARS: [&str; 8] = [
-    "MIXDOG_ROOT",
-    "NODE_ENV",
-    "MIXDOG_DAEMON_HOST",
-    "MIXDOG_WORKER_MODE",
-    "MIXDOG_DAEMON_SPAWNED_FOR",
-    "MIXDOG_SUPERVISOR_PID",
-    "MIXDOG_SERVER_PID",
-    "ELECTRON_RUN_AS_NODE",
-];
+const RUNTIME_VARS: [&str; 8] =
+    ["COY_ROOT", "NODE_ENV", "COY_DAEMON_HOST", "COY_WORKER_MODE", "COY_DAEMON_SPAWNED_FOR", "COY_SUPERVISOR_PID", "COY_SERVER_PID", "ELECTRON_RUN_AS_NODE"];
 
 static SECRET_SUFFIX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(_SECRET_ACCESS_KEY|_ACCESS_KEY|_SESSION_TOKEN|_AUTH_TOKEN|_API_KEY|_TOKEN|_SECRET|_PASSWORD|_CREDENTIALS|_PRIVATE_KEY|_PAT)$")
@@ -149,7 +141,7 @@ fn git_config_env(vars: &[(String, String)], windows: bool) -> Vec<(String, Stri
 pub fn shell_env(vars: &[(String, String)], shell: &ShellEnv<'_>) -> EnvSpec {
     let has = |name: &str| vars.iter().any(|(k, _)| k == name);
     let mut set =
-        vec![("LANG".to_owned(), "C.UTF-8".to_owned()), ("LC_ALL".to_owned(), "C.UTF-8".to_owned()), ("MIXDOG_SESSION_CWD".to_owned(), shell.cwd.to_owned())];
+        vec![("LANG".to_owned(), "C.UTF-8".to_owned()), ("LC_ALL".to_owned(), "C.UTF-8".to_owned()), ("COY_SESSION_CWD".to_owned(), shell.cwd.to_owned())];
     set.extend(NON_INTERACTIVE_GIT.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())));
     set.extend(git_config_env(vars, shell.windows));
     if shell.windows {
@@ -203,10 +195,10 @@ mod tests {
             "AWS_SESSION_TOKEN",
             "GH_TOKEN",
             "X_PRIVATE_KEY",
-            "MIXDOG_ROOT",
+            "COY_ROOT",
             "NODE_ENV",
             "ELECTRON_RUN_AS_NODE",
-            "MIXDOG_SERVER_PID",
+            "COY_SERVER_PID",
             "npm_config__auth",
             "SERVICE_CREDENTIALS",
         ] {
@@ -243,7 +235,7 @@ mod tests {
         assert_eq!(env.remove, vec!["OPENAI_API_KEY".to_owned()]);
         let get = |name: &str| env.set.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
         assert_eq!(get("LANG"), Some("C.UTF-8"));
-        assert_eq!(get("MIXDOG_SESSION_CWD"), Some("C:\\w"));
+        assert_eq!(get("COY_SESSION_CWD"), Some("C:\\w"));
         assert_eq!(get("PYTHONUTF8"), Some("1"));
         assert_eq!(get("Path"), Some("C:\\launch;C:\\a;C:\\b"));
         assert_eq!(get("TMPDIR"), Some("C:\\s"));

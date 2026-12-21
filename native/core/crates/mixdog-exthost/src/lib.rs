@@ -1,4 +1,4 @@
-//! The extension host (RL §11; D5, D-L2): a pool of Rust worker processes (`mixdogd ext-worker`) for the office tool,
+//! The extension host (RL §11; D5, D-L2): a pool of Rust worker processes (`coyd ext-worker`) for the office tool,
 //! pdf and image methods, behind the [`ExtPool`](mixdog_core_api::domain::ext::ExtPool) contract.
 //!
 //! - Each worker serves one call at a time over a framed stdio pipe ([`frame`]); a worker's

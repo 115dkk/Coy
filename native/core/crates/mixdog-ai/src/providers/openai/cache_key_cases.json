@@ -90,7 +90,7 @@
  {
   "name": "shared-key-env-with-session",
   "env": {
-   "MIXDOG_OAI_CACHE_KEY_SHARED": "1"
+   "COY_OAI_CACHE_KEY_SHARED": "1"
   },
   "options": {
    "sessionId": "sess_a",
@@ -101,7 +101,7 @@
  {
   "name": "shared-key-env-without-named-key",
   "env": {
-   "MIXDOG_OAI_CACHE_KEY_SHARED": "1"
+   "COY_OAI_CACHE_KEY_SHARED": "1"
   },
   "options": {
    "sessionId": "sess_a"
@@ -111,7 +111,7 @@
  {
   "name": "shared-key-env-other-value",
   "env": {
-   "MIXDOG_OAI_CACHE_KEY_SHARED": "true"
+   "COY_OAI_CACHE_KEY_SHARED": "true"
   },
   "options": {
    "sessionId": "sess_a"
@@ -121,7 +121,7 @@
  {
   "name": "shared-key-env-named-key-over-limit",
   "env": {
-   "MIXDOG_OAI_CACHE_KEY_SHARED": "1"
+   "COY_OAI_CACHE_KEY_SHARED": "1"
   },
   "options": {
    "promptCacheKey": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
@@ -276,7 +276,7 @@
  {
   "name": "thread-gate-off-0",
   "env": {
-   "MIXDOG_OAI_CODEX_THREAD_CACHE_KEY": "0"
+   "COY_OAI_CODEX_THREAD_CACHE_KEY": "0"
   },
   "options": {
    "sessionId": "sess_a"
@@ -291,7 +291,7 @@
  {
   "name": "thread-gate-off-false",
   "env": {
-   "MIXDOG_OAI_CODEX_THREAD_CACHE_KEY": "FALSE"
+   "COY_OAI_CODEX_THREAD_CACHE_KEY": "FALSE"
   },
   "options": {
    "sessionId": "sess_a"
@@ -306,7 +306,7 @@
  {
   "name": "thread-gate-on-1",
   "env": {
-   "MIXDOG_OAI_CODEX_THREAD_CACHE_KEY": "1"
+   "COY_OAI_CODEX_THREAD_CACHE_KEY": "1"
   },
   "options": {
    "sessionId": "sess_a"
@@ -319,8 +319,8 @@
  {
   "name": "thread-gate-off-and-shared-key",
   "env": {
-   "MIXDOG_OAI_CODEX_THREAD_CACHE_KEY": "0",
-   "MIXDOG_OAI_CACHE_KEY_SHARED": "1"
+   "COY_OAI_CODEX_THREAD_CACHE_KEY": "0",
+   "COY_OAI_CACHE_KEY_SHARED": "1"
   },
   "options": {
    "sessionId": "sess_a",
@@ -335,7 +335,7 @@
  {
   "name": "shared-scope-and-shared-key",
   "env": {
-   "MIXDOG_OAI_CACHE_KEY_SHARED": "1"
+   "COY_OAI_CACHE_KEY_SHARED": "1"
   },
   "options": {
    "sessionId": "sess_a",

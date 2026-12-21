@@ -176,7 +176,7 @@ impl ChannelSettings for ConfigChannelSettings {
 pub struct HookIdentityBase {
     lane: DurabilityIo,
     data_dir: PathBuf,
-    /// `MIXDOG_RELAY_URL`, read by the composition root (the tunnel starter's own value).
+    /// `COY_RELAY_URL`, read by the composition root (the tunnel starter's own value).
     relay_url_env: Option<String>,
 }
 
@@ -206,7 +206,7 @@ impl PublicBase for HookIdentityBase {
 
 /// The channel runtime's view of the agent runtime: the start registers the providers of the loaded
 /// config (`ensure_providers_ready(None)`). `reload_config` leaves them alone, as the worker's
-/// `MIXDOG_STANDALONE=1` does (`tool-dispatch.mjs:66`).
+/// `COY_STANDALONE=1` does (`tool-dispatch.mjs:66`).
 pub struct RegistryAgentRuntime {
     readiness: Arc<ProviderReadiness>,
 }

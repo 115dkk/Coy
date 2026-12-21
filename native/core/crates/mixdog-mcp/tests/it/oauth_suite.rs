@@ -980,7 +980,7 @@ async fn work_signed_in(runtime: &Runtime, servers: fn(u16) -> Value) -> Arc<Mcp
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sign_in_beside_a_ready_account_waits_for_its_servers_refusal_with_no_startup_budget() {
     let _seams = crate::oauth_seams().await;
-    let no_budget = [("MIXDOG_MCP_STARTUP_TIMEOUT_MS".to_owned(), "0".to_owned())].into_iter().collect();
+    let no_budget = [("COY_MCP_STARTUP_TIMEOUT_MS".to_owned(), "0".to_owned())].into_iter().collect();
     let runtime = Runtime::with_env(two_accounts, no_budget).await;
     let linear = work_signed_in(&runtime, two_accounts).await;
     assert_eq!(linear.account_server("home").unwrap().config().startup_timeout, None);

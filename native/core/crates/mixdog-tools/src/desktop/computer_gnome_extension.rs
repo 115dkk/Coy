@@ -1,4 +1,4 @@
-//! Keeps Mixdog's own GNOME Shell extension (`mixdog-windows@mixdog.io`) in place while Computer Use is on: it is what lets the
+//! Keeps Mixdog's own GNOME Shell extension (`coy-windows@115dkk.github.io`) in place while Computer Use is on: it is what lets the
 //! native backend list and control windows on GNOME Wayland (port of `host/gnome-extension.ts`). The .deb ships it system-wide;
 //! every other install gets the bundled copy under `~/.local/share/gnome-shell/extensions`. Turning Computer Use off disables it
 //! again and leaves the files. Only this uuid is ever touched, nothing prompts, and every step is idempotent.
@@ -158,7 +158,7 @@ fn system_extension_dir() -> PathBuf {
     Path::new(SYSTEM_EXTENSIONS_DIR).join(GNOME_EXTENSION_UUID)
 }
 
-/// Where the extension files of this install are: `MIXDOG_GNOME_EXTENSION_DIR`, a `gnome-extension` folder beside the executable, in
+/// Where the extension files of this install are: `COY_GNOME_EXTENSION_DIR`, a `gnome-extension` folder beside the executable, in
 /// the packaged app's resources (the core sits in `resources/core` and the package packs the extension to `resources/gnome-extension`,
 /// so the folder above the executable is searched too), then the repository's `native/gnome-extension` above the executable (a
 /// development tree).
@@ -169,14 +169,20 @@ pub async fn bundled_dir(io: mixdog_rt::InteractiveIo, env: &Env, exe_dir: &Path
 
 #[allow(clippy::disallowed_methods, reason = "Only called by bundled_dir inside its awaited InteractiveIo job")]
 fn bundled_dir_in_job(env: &Env, exe_dir: &Path) -> Option<PathBuf> {
-    let explicit = var(env, "MIXDOG_GNOME_EXTENSION_DIR");
+    let explicit = var(env, "COY_GNOME_EXTENSION_DIR");
     if !explicit.is_empty() {
         return Some(PathBuf::from(explicit));
     }
     let mut candidates = vec![exe_dir.join("gnome-extension"), exe_dir.join("resources").join("gnome-extension")];
     candidates.extend(exe_dir.parent().map(|dir| dir.join("gnome-extension")));
     candidates.extend(exe_dir.ancestors().map(|dir| dir.join("native").join("gnome-extension")));
-    candidates.into_iter().map(|dir| dir.join(GNOME_EXTENSION_UUID)).find(|dir| dir.join("metadata.json").exists())
+    // The source directory retains its upstream name; only install a bundle declaring Coy’s UUID.
+    candidates.into_iter().flat_map(|dir| [dir.join(GNOME_EXTENSION_UUID), dir.join("coy-windows@115dkk.github.io")]).find(|dir| {
+        std::fs::read(dir.join("metadata.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .is_some_and(|doc| doc["uuid"] == GNOME_EXTENSION_UUID)
+    })
 }
 
 /// Puts the bundled copy in the user's extensions dir unless one is already installed system-wide.
@@ -234,10 +240,10 @@ async fn shell_answers(host: &dyn Host) -> bool {
             "--dest",
             "org.gnome.Shell",
             "--object-path",
-            "/io/mixdog/Windows",
+            mixdog_brand::GNOME_PATH,
             "--method",
             "org.freedesktop.DBus.Properties.Get",
-            "io.mixdog.Windows",
+            mixdog_brand::GNOME_INTERFACE,
             "Version",
         ],
     )
@@ -306,9 +312,9 @@ mod tests {
 
     use super::*;
 
-    const BUNDLED: &str = "/app/resources/gnome-extension/mixdog-windows@mixdog.io";
-    const USER_DIR: &str = "/home/u/.local/share/gnome-shell/extensions/mixdog-windows@mixdog.io";
-    const SYSTEM_DIR: &str = "/usr/share/gnome-shell/extensions/mixdog-windows@mixdog.io";
+    const BUNDLED: &str = "/app/resources/gnome-extension/coy-windows@115dkk.github.io";
+    const USER_DIR: &str = "/home/u/.local/share/gnome-shell/extensions/coy-windows@115dkk.github.io";
+    const SYSTEM_DIR: &str = "/usr/share/gnome-shell/extensions/coy-windows@115dkk.github.io";
 
     struct Fake {
         files: Mutex<HashMap<String, String>>,

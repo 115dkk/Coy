@@ -114,7 +114,7 @@ async fn a_folder_scope_change_rejects_add_and_move_without_touching_other_instr
     let ctx = CoreContext { db: &db, data_dir: &data_dir, session_cwd: None, snapshot_revision: &revision, lane: mixdog_rt::testing::tokens().durability_io };
     let folder = tempfile::tempdir().expect("destination folder");
     let cwd = folder.path().to_str().expect("destination path");
-    let marker_dir = folder.path().join(".mixdog");
+    let marker_dir = folder.path().join(".coy");
     std::fs::create_dir(&marker_dir).expect("marker directory");
     let marker = marker_dir.join("project.id");
     std::fs::write(&marker, "displayed-project\n").expect("original marker");

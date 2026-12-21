@@ -1,7 +1,7 @@
 //! The prompt history (`src/tui/prompt-history-store.mjs`, `app/use-prompt-queue-history/prompt-history.mjs`).
 //!
 //! The per-cwd store (the file `<data>/tui-prompt-history/<sha256(cwd key)[..32]>.json`, `{"version": 1, "entries": [..]}`,
-//! the append rule, the write-behind backoff, the `MIXDOG_PROMPT_HISTORY_CACHE_LIMIT` bound of 128 cwds held in memory) is the
+//! the append rule, the write-behind backoff, the `COY_PROMPT_HISTORY_CACHE_LIMIT` bound of 128 cwds held in memory) is the
 //! one the session service writes: it lives in `mixdog_core_files::prompt_history` and is re-exported here, so this crate has
 //! one implementation of the format; the merge of the session's prompts with the persisted ones is the service's. The terminal UI reads the merged list the service publishes (`promptHistoryList`) and only walks it; the one piece
 //! of the Node file that belongs to the surface is the local scan used when no list was published.

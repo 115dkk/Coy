@@ -112,7 +112,7 @@ impl ConfigRunSeams {
     pub(crate) fn compact_settings_with(&self, header: &Header, agent_mode: bool, cfg: Doc) -> CompactSettings {
         let agent_owner = super::compaction_world::is_agent_owner(header);
         let flag_off = cfg.get("auto") == Some(&Value::Bool(false));
-        let auto = (!flag_off || agent_mode) && self.env_flag("MIXDOG_AGENT_COMPACT_AUTO", true);
+        let auto = (!flag_off || agent_mode) && self.env_flag("COY_AGENT_COMPACT_AUTO", true);
         let mut settings = CompactSettings {
             auto,
             agent_owner,
@@ -130,9 +130,9 @@ impl ConfigRunSeams {
             .and_then(|v| positive_int(Some(v)))
             .filter(|_| header.get("lastContextTokensStaleAfterCompact") != Some(&Value::Bool(true)));
         settings.configured_reserve_tokens =
-            positive_int(cfg.get("reservedTokens")).or_else(|| self.env_positive("MIXDOG_AGENT_COMPACT_RESERVED_TOKENS")).unwrap_or(0);
+            positive_int(cfg.get("reservedTokens")).or_else(|| self.env_positive("COY_AGENT_COMPACT_RESERVED_TOKENS")).unwrap_or(0);
         // `handoffTimeoutMs` of the worker policy.
-        settings.handoff_timeout_ms = positive_int(cfg.get("timeoutMs")).or_else(|| self.env_positive("MIXDOG_AGENT_COMPACT_TIMEOUT_MS"));
+        settings.handoff_timeout_ms = positive_int(cfg.get("timeoutMs")).or_else(|| self.env_positive("COY_AGENT_COMPACT_TIMEOUT_MS"));
         let boundary = match (settings.explicit_boundary, settings.context_window) {
             (Some(explicit), Some(window)) => Some(explicit.min(window)),
             (explicit, window) => explicit.or(window).or(settings.auto_limit),
@@ -156,11 +156,11 @@ impl ConfigRunSeams {
             }
         }
         let tokens = positive_int(first_stated(&[effective.get("bufferTokens"), effective.get("buffer")]))
-            .or_else(|| self.env_positive("MIXDOG_AGENT_COMPACT_BUFFER_TOKENS"))
+            .or_else(|| self.env_positive("COY_AGENT_COMPACT_BUFFER_TOKENS"))
             .unwrap_or(0);
         let ratio = buffer_ratio_candidate(
-            &[effective.get("bufferPercent").cloned(), effective.get("bufferPct").cloned(), self.env_value("MIXDOG_AGENT_COMPACT_BUFFER_PERCENT")],
-            &[effective.get("bufferRatio").cloned(), effective.get("bufferFraction").cloned(), self.env_value("MIXDOG_AGENT_COMPACT_BUFFER_RATIO")],
+            &[effective.get("bufferPercent").cloned(), effective.get("bufferPct").cloned(), self.env_value("COY_AGENT_COMPACT_BUFFER_PERCENT")],
+            &[effective.get("bufferRatio").cloned(), effective.get("bufferFraction").cloned(), self.env_value("COY_AGENT_COMPACT_BUFFER_RATIO")],
         );
         (tokens, ratio.unwrap_or(0.0))
     }
@@ -175,31 +175,31 @@ impl ConfigRunSeams {
         if let Some(ratio) = buffer_ratio_candidate(&[c("mainBufferPercent"), c("mainBufferPct")], &[c("mainBufferRatio"), c("mainBufferFraction")]) {
             return (0, ratio);
         }
-        if let Some(tokens) = first_positive(&[self.env_value("MIXDOG_MAIN_COMPACT_BUFFER_TOKENS")]) {
+        if let Some(tokens) = first_positive(&[self.env_value("COY_MAIN_COMPACT_BUFFER_TOKENS")]) {
             return (tokens, 0.0);
         }
-        let ratio = buffer_ratio_candidate(&[self.env_value("MIXDOG_MAIN_COMPACT_BUFFER_PERCENT")], &[self.env_value("MIXDOG_MAIN_COMPACT_BUFFER_RATIO")]);
+        let ratio = buffer_ratio_candidate(&[self.env_value("COY_MAIN_COMPACT_BUFFER_PERCENT")], &[self.env_value("COY_MAIN_COMPACT_BUFFER_RATIO")]);
         (0, ratio.unwrap_or(0.0))
     }
 
     /// `resolveCompactTargetTokens`' inputs: the explicit tokens, the floor and the share.
     fn target(&self, cfg: &Doc, settings: &mut CompactSettings) {
         settings.target_tokens = positive_int(first_stated(&[cfg.get("targetTokens"), cfg.get("target")]))
-            .or_else(|| self.env_positive("MIXDOG_AGENT_COMPACT_TARGET_TOKENS"))
-            .or_else(|| self.env_positive("MIXDOG_COMPACT_TARGET_TOKENS"));
+            .or_else(|| self.env_positive("COY_AGENT_COMPACT_TARGET_TOKENS"))
+            .or_else(|| self.env_positive("COY_COMPACT_TARGET_TOKENS"));
         settings.target_min_tokens = positive_int(first_stated(&[cfg.get("targetMinTokens"), cfg.get("minTargetTokens")]))
-            .or_else(|| self.env_positive("MIXDOG_AGENT_COMPACT_TARGET_MIN_TOKENS"))
-            .or_else(|| self.env_positive("MIXDOG_COMPACT_TARGET_MIN_TOKENS"));
-        let env_percent = self.env_value("MIXDOG_AGENT_COMPACT_TARGET_PERCENT").or_else(|| self.env_value("MIXDOG_COMPACT_TARGET_PERCENT"));
+            .or_else(|| self.env_positive("COY_AGENT_COMPACT_TARGET_MIN_TOKENS"))
+            .or_else(|| self.env_positive("COY_COMPACT_TARGET_MIN_TOKENS"));
+        let env_percent = self.env_value("COY_AGENT_COMPACT_TARGET_PERCENT").or_else(|| self.env_value("COY_COMPACT_TARGET_PERCENT"));
         let raw = first_stated(&[cfg.get("targetPercent"), cfg.get("targetPct"), cfg.get("targetRatio"), cfg.get("targetFraction"), env_percent.as_ref()]);
         settings.target_ratio = raw.map(to_number).filter(|n| n.is_finite() && *n > 0.0);
     }
 
     fn baseline(&self, cfg: &Doc, boundary: u64) -> bool {
-        if (self.env_positive("MIXDOG_AGENT_COMPACT_BUFFER_TOKENS")).is_some() {
+        if (self.env_positive("COY_AGENT_COMPACT_BUFFER_TOKENS")).is_some() {
             return false;
         }
-        for name in ["MIXDOG_AGENT_COMPACT_BUFFER_PERCENT", "MIXDOG_AGENT_COMPACT_BUFFER_RATIO"] {
+        for name in ["COY_AGENT_COMPACT_BUFFER_PERCENT", "COY_AGENT_COMPACT_BUFFER_RATIO"] {
             let n = to_number_of(self.env_value(name).as_ref());
             if n.is_finite() && n > 0.0 {
                 return false;
@@ -298,9 +298,9 @@ impl ConfigSeams for ConfigRunSeams {
         let route_provider = provider.clone();
         let route_model = model;
         let provider = provider.as_deref();
-        // `normalizeSystemShellConfig(config.shell)`: the configured command, else `MIXDOG_SHELL`, else the platform's own.
+        // `normalizeSystemShellConfig(config.shell)`: the configured command, else `COY_SHELL`, else the platform's own.
         let command = self.config.get("shell.command").and_then(|command| command.as_str().map(|c| mixdog_js::js_trim(c).to_owned())).unwrap_or_default();
-        let env_command = (self.env)("MIXDOG_SHELL").map(|c| mixdog_js::js_trim(&c).to_owned()).unwrap_or_default();
+        let env_command = (self.env)("COY_SHELL").map(|c| mixdog_js::js_trim(&c).to_owned()).unwrap_or_default();
         let source = if !command.is_empty() {
             "config"
         } else if !env_command.is_empty() {
@@ -398,10 +398,10 @@ pub(crate) fn token_calibration(provider: Option<&Value>, env: &dyn Fn(&str) -> 
     let from_env =
         |name: &str, default: f64| env(name).map(|raw| string_to_number(&raw)).filter(|n| n.is_finite() && *n > 0.0).map_or(default, |n| n.clamp(0.25, 3.0));
     if provider.starts_with("anthropic") {
-        from_env("MIXDOG_TOKEN_CALIBRATION_ANTHROPIC", 1.4)
+        from_env("COY_TOKEN_CALIBRATION_ANTHROPIC", 1.4)
     } else if provider.starts_with("gemini") || provider.starts_with("google") {
-        from_env("MIXDOG_TOKEN_CALIBRATION_GEMINI", 1.15)
+        from_env("COY_TOKEN_CALIBRATION_GEMINI", 1.15)
     } else {
-        from_env("MIXDOG_TOKEN_CALIBRATION_DEFAULT", 1.0)
+        from_env("COY_TOKEN_CALIBRATION_DEFAULT", 1.0)
     }
 }

@@ -196,7 +196,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::
 }
 
 /// `writeFileAtomicSync` / `updateJsonAtomicSync`'s publication: a sibling temp file
-/// `<name>.mixdog-tmp-<16 hex>`, synced, then renamed over the file (the replaced copy kept as
+/// `<name>.coy-tmp-<16 hex>`, synced, then renamed over the file (the replaced copy kept as
 /// `<file>.bak` when asked). A failure names the call that failed, as Node's error text does; the
 /// temp file of a failed publication is removed.
 pub(crate) fn write_atomic_stepped(path: &Path, bytes: &[u8], backup: bool) -> Result<(), FsFailure> {
@@ -215,7 +215,7 @@ fn publish(path: &Path, backup: bool, write: impl FnOnce(&mut fs::File) -> std::
         fs::create_dir_all(parent).map_err(|error| FsFailure { error, step: FsStep::Mkdir(parent.to_owned()) })?;
     }
     let mut name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
-    name.push(format!(".mixdog-tmp-{:016x}", uuid::Uuid::new_v4().as_u64_pair().0));
+    name.push(format!(".coy-tmp-{:016x}", uuid::Uuid::new_v4().as_u64_pair().0));
     let tmp = path.with_file_name(name);
     let written = (|| {
         let mut file = fs::File::create(&tmp).map_err(|error| FsFailure { error, step: FsStep::Open(tmp.clone()) })?;
@@ -287,7 +287,7 @@ fn read_state_or_damaged(path: &Path, valid: impl Fn(&Value) -> bool, now: i64, 
 }
 
 /// `withFileLockSync(`${file}.lock`)` of `updateJsonAtomicSync`, in Node's protocol and with its
-/// wait (`MIXDOG_LOCK_TIMEOUT_MS`, else 2 s, one deadline over the line and the file), held until
+/// wait (`COY_LOCK_TIMEOUT_MS`, else 2 s, one deadline over the line and the file), held until
 /// the returned value is dropped. Callers run on the durability lane (`MediaStore::run`), never on
 /// an async worker.
 fn file_lock(file: &Path) -> Result<mixdog_statefile::LockHold, MediaError> {
@@ -1260,12 +1260,12 @@ mod tests {
         println!("save-result {outcome}");
     }
 
-    /// One save in another process over `dir` (with `MIXDOG_LOCK_TIMEOUT_MS` when given): its
+    /// One save in another process over `dir` (with `COY_LOCK_TIMEOUT_MS` when given): its
     /// `save-result`.
     fn save_in_another_process(dir: &Path, lock_timeout_ms: Option<&str>) -> Value {
         let mut env: Vec<(&str, &std::ffi::OsStr)> = vec![("MIXDOG_MEDIA_SAVE_DIR", dir.as_os_str())];
         if let Some(ms) = lock_timeout_ms {
-            env.push(("MIXDOG_LOCK_TIMEOUT_MS", std::ffi::OsStr::new(ms)));
+            env.push(("COY_LOCK_TIMEOUT_MS", std::ffi::OsStr::new(ms)));
         }
         let output = child("media::store::tests::save_child", &env);
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -1300,7 +1300,7 @@ mod tests {
     }
 
     /// A save in another process while this one holds `index.json.lock` between its read of the
-    /// catalog and its write: told to try the lock once (`MIXDOG_LOCK_TIMEOUT_MS=0`), it is
+    /// catalog and its write: told to try the lock once (`COY_LOCK_TIMEOUT_MS=0`), it is
     /// refused, so it never writes a catalog this one then overwrites (a save answered done and
     /// lost). With the lock free, the same save waits its turn, and all three are in the catalog.
     #[test]

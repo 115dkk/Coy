@@ -91,7 +91,7 @@ impl OfficeComConfig {
             data_dir,
             tokens,
             drain_grace: DRAIN_GRACE,
-            rust_host_program: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("mixdogd")),
+            rust_host_program: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("coyd")),
             #[cfg(any(test, feature = "test-support"))]
             host_command: None,
         }

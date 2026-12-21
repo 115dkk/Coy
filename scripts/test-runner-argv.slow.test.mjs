@@ -184,7 +184,7 @@ test('separate test batches share tools but retain their own session data', asyn
     import test from 'node:test';
     test('private fixture', () => {
       const data = mkdtempSync(join(tmpdir(), 'session-'));
-      const cache = process.env.MIXDOG_TEST_OOXML_CACHE_DIR;
+      const cache = process.env.COY_TEST_OOXML_CACHE_DIR;
       assert.ok(cache);
       appendFileSync('paths.jsonl', JSON.stringify({ data, cache }) + '\\n');
     });
@@ -214,7 +214,7 @@ test('explicit runs keep exact paths/globs, slow/live files, heap flags and prel
       // The cap that applies, not the flag text: Node 24 rebuilds a test
       // process's execArgv and drops V8 flags, and the runner forwards them.
       assert.ok(v8.getHeapStatistics().heap_size_limit < 512 * 1024 * 1024);
-      assert.ok(process.env.MIXDOG_TEST_OOXML_CACHE_DIR);
+      assert.ok(process.env.COY_TEST_OOXML_CACHE_DIR);
       appendFileSync('selected.jsonl', JSON.stringify(import.meta.url) + '\\n');
     });
     test('filtered case', () => assert.fail('name filter must be preserved'));
@@ -278,7 +278,7 @@ test('a process a test leaves running is killed, while one that only names the s
       import test from 'node:test';
       import { waitForFile } from ${JSON.stringify(waitForFileUrl)};
       test('starts a server and forgets it', async () => {
-        const data = process.env.MIXDOG_DATA_DIR;
+        const data = process.env.COY_DATA_DIR;
         const nested = join(data, 'a', 'b', 'c');
         mkdirSync(nested, { recursive: true });
         const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', data], {
@@ -488,7 +488,7 @@ for (const explicit of [false, true]) {
       test('exclusive fixture', async () => {
         const fd = openSync('active.lock', 'wx');
         try {
-          assert.ok(process.env.MIXDOG_TEST_OOXML_CACHE_DIR);
+          assert.ok(process.env.COY_TEST_OOXML_CACHE_DIR);
           await setTimeout(100);
         } finally { closeSync(fd); unlinkSync('active.lock'); }
       });

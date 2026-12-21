@@ -1,7 +1,7 @@
 //! `design/library/design-library-core.mjs`: the schema and limits of the design library, the folder layout under the
 //! data directory, the reading of its configuration (a config file, an override object and the five environment
-//! variables `MIXDOG_OFFICE_DESIGN_LIBRARY_CONFIG`, `MIXDOG_OFFICE_DESIGN_PACK_URL`, `MIXDOG_OFFICE_DESIGN_PACK_KEY_ID`,
-//! `MIXDOG_OFFICE_DESIGN_PACK_PUBLIC_KEY`, `MIXDOG_OFFICE_TEMPLATE_DIRS`), semantic-version order and the atomic JSON
+//! variables `COY_OFFICE_DESIGN_LIBRARY_CONFIG`, `COY_OFFICE_DESIGN_PACK_URL`, `COY_OFFICE_DESIGN_PACK_KEY_ID`,
+//! `COY_OFFICE_DESIGN_PACK_PUBLIC_KEY`, `COY_OFFICE_TEMPLATE_DIRS`), semantic-version order and the atomic JSON
 //! write every library file goes through.
 //!
 //! Every failure is the message Node's error carried, as a `String`; values are `serde_json` values built in the order
@@ -334,7 +334,7 @@ fn template_settings(env: &Environment, source: &Value, base: &Path, library_tem
 }
 
 /// `loadConfig(dataDir, override)`: the override object when it is one, else the config file (the variable
-/// `MIXDOG_OFFICE_DESIGN_LIBRARY_CONFIG`, else `<library>/config.json`; a relative path is taken against the working
+/// `COY_OFFICE_DESIGN_LIBRARY_CONFIG`, else `<library>/config.json`; a relative path is taken against the working
 /// directory), with the environment variables applied.
 pub fn load_config<P: ReadProof>(proof: &P, env: &Environment, data_dir: &Path, override_source: Option<&Value>) -> Result<LibraryConfig, String> {
     let paths = library_paths(env, data_dir);
@@ -414,11 +414,11 @@ impl Environment {
     pub fn process() -> Self {
         let bundled = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)).unwrap_or_default().join("assets").join("templates");
         Self {
-            library_config: env_text(&["MIXDOG_OFFICE_DESIGN_LIBRARY_CONFIG"]),
-            pack_url: env_text(&["MIXDOG_OFFICE_DESIGN_PACK_URL"]),
-            pack_key_id: env_text(&["MIXDOG_OFFICE_DESIGN_PACK_KEY_ID"]),
-            pack_public_key: env_text(&["MIXDOG_OFFICE_DESIGN_PACK_PUBLIC_KEY"]),
-            template_dirs: env_text(&["MIXDOG_OFFICE_TEMPLATE_DIRS"]),
+            library_config: env_text(&["COY_OFFICE_DESIGN_LIBRARY_CONFIG"]),
+            pack_url: env_text(&["COY_OFFICE_DESIGN_PACK_URL"]),
+            pack_key_id: env_text(&["COY_OFFICE_DESIGN_PACK_KEY_ID"]),
+            pack_public_key: env_text(&["COY_OFFICE_DESIGN_PACK_PUBLIC_KEY"]),
+            template_dirs: env_text(&["COY_OFFICE_TEMPLATE_DIRS"]),
             windows: cfg!(windows),
             program_files: env_text(&["ProgramFiles", "PROGRAMFILES"]),
             program_files_x86: env_text(&["ProgramFiles(x86)", "PROGRAMFILES_X86"]),

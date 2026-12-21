@@ -25,7 +25,7 @@ struct Devices {
 }
 
 fn master_name(pid: u32) -> String {
-    format!("mixdog-{pid}")
+    format!("coy-{pid}")
 }
 
 fn e<T: std::fmt::Display>(error: T) -> String {
@@ -71,7 +71,7 @@ pub fn remove_stale(conn: &impl Connection) {
             continue;
         }
         let name = String::from_utf8_lossy(&info.name).into_owned();
-        let pid = name.strip_prefix("mixdog-").and_then(|rest| rest.strip_suffix(" pointer")).and_then(|pid| pid.parse::<i32>().ok());
+        let pid = name.strip_prefix("coy-").and_then(|rest| rest.strip_suffix(" pointer")).and_then(|pid| pid.parse::<i32>().ok());
         if let Some(pid) = pid {
             if !alive(pid) {
                 remove_master(conn, info.deviceid);

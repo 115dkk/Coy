@@ -690,7 +690,7 @@ async fn two_cancelled_starts_behind_mutation_lock_keep_both_close_markers_and_s
     assert_eq!(agents[0]["sessionId"], "worker-parked");
 }
 
-/// When `MIXDOG_TURN_SNAPSHOT=off` disables reviews, `begin_turn` + `close_turn` never retains
+/// When `COY_TURN_SNAPSHOT=off` disables reviews, `begin_turn` + `close_turn` never retains
 /// stale entries in `closed_before_open`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn disabled_review_close_turn_leaves_closed_before_open_empty() {
@@ -703,7 +703,7 @@ async fn disabled_review_close_turn_leaves_closed_before_open_empty() {
     let processes = std::sync::Arc::new(mixdog_spawn::LocalProcessManager::new(tokens.spawn_io, mixdog_spawn::ProcessConfig::default()));
     let scm = mixdog_scm::engine::Scm::new(processes, tokens.maintenance_io, data.join("scm-scratch"));
     let bases = std::sync::Arc::new(mixdog_scm::worktree::review_bases::CapturedBases::new());
-    let review = TurnReview::over_scm(scm, tokens, &data, |key| (key == "MIXDOG_TURN_SNAPSHOT").then(|| "off".to_owned()), bases);
+    let review = TurnReview::over_scm(scm, tokens, &data, |key| (key == "COY_TURN_SNAPSHOT").then(|| "off".to_owned()), bases);
 
     assert!(review.begin_turn(&plain(&ws), "s1", TurnOpen { checkpoint_id: "cp1".into() }).await.is_none());
     review.close_turn("s1", "cp1");

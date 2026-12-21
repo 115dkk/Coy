@@ -793,7 +793,7 @@ impl Worktrees {
         cancel: &CancellationToken,
     ) -> Result<(), ScmFailure> {
         let target = path_text(path);
-        let reason = format!("mixdog session={}", request.session_id);
+        let reason = format!("coy session={}", request.session_id);
         self.set_resource(record, "worktree", "created", cancel).await?;
         self.set_resource(record, "lock", "pending", cancel).await?;
         self.scm.git.run(cancel, &facts.project_path, &["worktree", "lock", "--reason", &reason, &target]).await?;
@@ -822,7 +822,7 @@ impl Worktrees {
     }
 
     /// [`Self::snapshot`] for a holder with its own runtime (`createSnapshotWorktree`,
-    /// `manager.mjs:1846-1940`): the checkout is locked with `mixdog snapshot session=<holder>` and
+    /// `manager.mjs:1846-1940`): the checkout is locked with `coy snapshot session=<holder>` and
     /// the holder's owner lease is written, the record carrying the resources ledger a rollback
     /// reads (`worktree`, `lock`, `owner`: `pending` before each is made, `created` after).
     pub async fn snapshot_held(
@@ -877,7 +877,7 @@ impl Worktrees {
         self.scm.git.run(cancel, &facts.top_level, &["worktree", "add", "--detach", &target, commit]).await?;
         self.set_resource(record, "worktree", "created", cancel).await?;
         self.set_resource(record, "lock", "pending", cancel).await?;
-        let reason = format!("mixdog snapshot session={}", holder.session_id);
+        let reason = format!("coy snapshot session={}", holder.session_id);
         self.scm.git.run(cancel, &facts.project_path, &["worktree", "lock", "--reason", &reason, &target]).await?;
         self.set_resource(record, "lock", "created", cancel).await?;
         self.set_resource(record, "owner", "pending", cancel).await?;

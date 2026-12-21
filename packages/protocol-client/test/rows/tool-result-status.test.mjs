@@ -251,7 +251,7 @@ test('provider envelope error without an exit header is a call failure', () => {
 });
 
 test('read-only navigation misses stay neutral even with an error envelope', () => {
-  const rawText = 'Error: no such path C:\\Users\\missing\\.mixdog\\.';
+  const rawText = 'Error: no such path C:\\Users\\missing\\.coy\\.';
   assert.deepEqual(toolCallOutcome({ isError: true, toolName: 'find' }, rawText), {
     isCallError: false,
     isExitError: false,

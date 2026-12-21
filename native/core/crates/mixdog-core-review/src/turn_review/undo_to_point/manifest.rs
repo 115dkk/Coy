@@ -212,19 +212,19 @@ pub fn blob_path(op_dir: &Path, blob_name: &str) -> PathBuf {
 }
 
 pub fn install_stage_name(op_tag: &str, slot_id: &str) -> String {
-    format!(".mixdog-undo-stage-{op_tag}-{slot_id}")
+    format!(".coy-undo-stage-{op_tag}-{slot_id}")
 }
 
 pub fn install_disp_name(op_tag: &str, slot_id: &str) -> String {
-    format!(".mixdog-undo-disp-{op_tag}-{slot_id}")
+    format!(".coy-undo-disp-{op_tag}-{slot_id}")
 }
 
 pub fn rollback_stage_name(op_tag: &str, slot_id: &str) -> String {
-    format!(".mixdog-undo-rbstage-{op_tag}-{slot_id}")
+    format!(".coy-undo-rbstage-{op_tag}-{slot_id}")
 }
 
 pub fn rollback_disp_name(op_tag: &str, slot_id: &str) -> String {
-    format!(".mixdog-undo-rbdisp-{op_tag}-{slot_id}")
+    format!(".coy-undo-rbdisp-{op_tag}-{slot_id}")
 }
 
 pub fn encode_manifest(manifest: &UndoManifest) -> Result<(Vec<u8>, String), UndoToPointError> {

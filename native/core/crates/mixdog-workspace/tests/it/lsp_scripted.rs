@@ -185,9 +185,9 @@ fn manager(pm: &Arc<Scripted>, sink: &Arc<Sink>) -> Arc<LspManager> {
 fn project(command: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = mixdog_workspace::pathguard::canonical(dir.path()).unwrap();
-    std::fs::create_dir_all(root.join(".mixdog")).unwrap();
+    std::fs::create_dir_all(root.join(".coy")).unwrap();
     let config = json!({ "servers": { "scripted": { "command": command, "languages": ["scriptlang"], "name": "Scripted" } } });
-    std::fs::write(root.join(".mixdog").join("lsp.json"), config.to_string()).unwrap();
+    std::fs::write(root.join(".coy").join("lsp.json"), config.to_string()).unwrap();
     (dir, root)
 }
 

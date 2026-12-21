@@ -35,7 +35,7 @@ impl ProcessImage {
 }
 
 pub trait EnsureHost {
-    /// `$HOME` of the user running the program: `~/.mixdog-remote` lives there.
+    /// `$HOME` of the user running the program: `~/.coy-remote` lives there.
     fn home(&self) -> PathBuf;
     fn uid(&self) -> u32;
     fn hostname(&self) -> String;
@@ -97,7 +97,7 @@ pub struct Launch {
     /// a core of the user's own install.
     pub env: Vec<(String, String)>,
     /// Variables the core must not inherit from the launching session (Node deletes
-    /// `MIXDOG_MODEL_PROXY` for the server's own logins, `remote-install-daemon.ts:220`).
+    /// `COY_MODEL_PROXY` for the server's own logins, `remote-install-daemon.ts:220`).
     pub env_remove: Vec<String>,
     pub log: PathBuf,
 }

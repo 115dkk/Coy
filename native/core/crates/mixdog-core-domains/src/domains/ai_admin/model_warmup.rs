@@ -7,8 +7,8 @@
 //! A scheduled run does nothing when the cache is loaded or a load is in flight, parks while the runtime is busy or a
 //! catalog refresh is running, and otherwise starts the load the readers share (`ModelListService::warm_cache`).
 //!
-//! Switches: `MIXDOG_DISABLE_PROVIDER_WARMUP` and `MIXDOG_DISABLE_MODEL_PREFETCH` (either on turns the scheduled
-//! warm off), `MIXDOG_PROVIDER_MODEL_WARMUP_DELAY_MS` (default 0; 0 to 120 000).
+//! Switches: `COY_DISABLE_PROVIDER_WARMUP` and `COY_DISABLE_MODEL_PREFETCH` (either on turns the scheduled
+//! warm off), `COY_PROVIDER_MODEL_WARMUP_DELAY_MS` (default 0; 0 to 120 000).
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -95,16 +95,16 @@ pub struct WarmupConfig {
     pub enabled: bool,
     /// `providerModelWarmupDelayMs`.
     pub delay: Duration,
-    /// `envFlag('MIXDOG_PROVIDER_WARMUP_BEFORE_FIRST_TURN')`: a warm before the first turn is not a deferred one.
+    /// `envFlag('COY_PROVIDER_WARMUP_BEFORE_FIRST_TURN')`: a warm before the first turn is not a deferred one.
     pub before_first_turn: bool,
 }
 
 impl WarmupConfig {
     pub fn from_env(env: &dyn Fn(&str) -> Option<String>) -> Self {
         Self {
-            enabled: !env_flag(env("MIXDOG_DISABLE_PROVIDER_WARMUP"), false) && !env_flag(env("MIXDOG_DISABLE_MODEL_PREFETCH"), false),
-            delay: env_delay(env("MIXDOG_PROVIDER_MODEL_WARMUP_DELAY_MS"), 0, 120_000.0),
-            before_first_turn: env_flag(env("MIXDOG_PROVIDER_WARMUP_BEFORE_FIRST_TURN"), false),
+            enabled: !env_flag(env("COY_DISABLE_PROVIDER_WARMUP"), false) && !env_flag(env("COY_DISABLE_MODEL_PREFETCH"), false),
+            delay: env_delay(env("COY_PROVIDER_MODEL_WARMUP_DELAY_MS"), 0, 120_000.0),
+            before_first_turn: env_flag(env("COY_PROVIDER_WARMUP_BEFORE_FIRST_TURN"), false),
         }
     }
 }

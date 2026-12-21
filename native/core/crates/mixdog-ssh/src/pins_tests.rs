@@ -135,7 +135,7 @@ impl ToolRunner for NoSsh {
 fn env_in(folder: &Path) -> SshEnv {
     SshEnv {
         platform: Platform::Linux,
-        env: BTreeMap::from([("MIXDOG_DATA_DIR".to_owned(), folder.to_string_lossy().into_owned())]),
+        env: BTreeMap::from([("COY_DATA_DIR".to_owned(), folder.to_string_lossy().into_owned())]),
         // No readable home: the import must not need the user's ~/.ssh.
         home: folder.join("no-such-home"),
         askpass_helper: None,

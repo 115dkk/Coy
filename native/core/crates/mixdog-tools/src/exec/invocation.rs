@@ -77,7 +77,7 @@ pub fn frame_powershell_with_setup(setup: &str, script: &str) -> String {
 }
 
 pub const SKILL_LAUNCHER_COMMAND: &str = "mixdog-skill-node";
-const SKILL_ARGV_ENV: &str = "MIXDOG_SKILL_ARGV";
+const SKILL_ARGV_ENV: &str = "COY_SKILL_ARGV";
 const SKILL_ARGV_TAG: &str = "mixdog1";
 
 /// The runtime a skill script is handed to: this daemon's executable on the skill entry.
@@ -143,18 +143,18 @@ pub fn render_windows_skill_launcher(rt: &SkillRuntime) -> String {
         "setlocal EnableExtensions DisableDelayedExpansion".to_owned(),
     ];
     if unicode {
-        lines.push("for /f \"tokens=2 delims=:.\" %%C in ('chcp') do set \"MIXDOG_SKILL_CP=%%C\"".to_owned());
+        lines.push("for /f \"tokens=2 delims=:.\" %%C in ('chcp') do set \"COY_SKILL_CP=%%C\"".to_owned());
         lines.push("chcp 65001 >nul".to_owned());
     }
     if rt.electron {
         lines.push("set \"ELECTRON_RUN_AS_NODE=1\"".to_owned());
     }
     lines.push(format!("{} {} %*", batch_quote(&rt.interpreter), batch_quote(&rt.entry)));
-    lines.push("set \"MIXDOG_SKILL_EXIT=%ERRORLEVEL%\"".to_owned());
+    lines.push("set \"COY_SKILL_EXIT=%ERRORLEVEL%\"".to_owned());
     if unicode {
-        lines.push("if defined MIXDOG_SKILL_CP chcp %MIXDOG_SKILL_CP% >nul".to_owned());
+        lines.push("if defined COY_SKILL_CP chcp %COY_SKILL_CP% >nul".to_owned());
     }
-    lines.push("exit /b %MIXDOG_SKILL_EXIT%".to_owned());
+    lines.push("exit /b %COY_SKILL_EXIT%".to_owned());
     format!("{}\r\n", lines.join("\r\n"))
 }
 
@@ -390,7 +390,7 @@ pub fn wrap_with_snapshot(snapshot: &str, command: &str) -> String {
 
 /// The script the shell runs: the command is delivered through the environment, not argv, so a
 /// `-f` process matcher built from the command text cannot match the wrapper running it.
-pub const EVAL_SCRIPT: &str = "eval \"${MIXDOG_SHELL_SCRIPT?mixdog: shell script was not delivered to the child}\"";
+pub const EVAL_SCRIPT: &str = "eval \"${COY_SHELL_SCRIPT?mixdog: shell script was not delivered to the child}\"";
 
 #[cfg(test)]
 mod tests {
@@ -435,11 +435,11 @@ mod tests {
         );
         assert_eq!(
             render_windows_skill_launcher(&rt),
-            "@echo off\r\nrem Mixdog skill-script launcher, generated for one installation. Do not edit.\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\nset \"ELECTRON_RUN_AS_NODE=1\"\r\n\"/Applications/M.app/Contents/MacOS/M\" \"/a b/entry.mjs\" %*\r\nset \"MIXDOG_SKILL_EXIT=%ERRORLEVEL%\"\r\nexit /b %MIXDOG_SKILL_EXIT%\r\n"
+            "@echo off\r\nrem Mixdog skill-script launcher, generated for one installation. Do not edit.\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\nset \"ELECTRON_RUN_AS_NODE=1\"\r\n\"/Applications/M.app/Contents/MacOS/M\" \"/a b/entry.mjs\" %*\r\nset \"COY_SKILL_EXIT=%ERRORLEVEL%\"\r\nexit /b %COY_SKILL_EXIT%\r\n"
         );
         assert_eq!(
             render_powershell_skill_function(&rt),
-            "function mixdog-skill-node { $__mxa = 'mixdog1'; foreach ($__mxv in $args) { foreach ($__mxe in @($__mxv)) { if ($null -ne $__mxe) { $__mxa += ',' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$__mxe)) } } }; $__mxo0 = $env:MIXDOG_SKILL_ARGV; $__mxo1 = $env:ELECTRON_RUN_AS_NODE; try { $env:MIXDOG_SKILL_ARGV = $__mxa; $env:ELECTRON_RUN_AS_NODE = '1'; & '/Applications/M.app/Contents/MacOS/M' '/a b/entry.mjs' } finally { $env:MIXDOG_SKILL_ARGV = $__mxo0; $env:ELECTRON_RUN_AS_NODE = $__mxo1 }; if ($LASTEXITCODE) { exit $LASTEXITCODE } }"
+            "function mixdog-skill-node { $__mxa = 'mixdog1'; foreach ($__mxv in $args) { foreach ($__mxe in @($__mxv)) { if ($null -ne $__mxe) { $__mxa += ',' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$__mxe)) } } }; $__mxo0 = $env:COY_SKILL_ARGV; $__mxo1 = $env:ELECTRON_RUN_AS_NODE; try { $env:COY_SKILL_ARGV = $__mxa; $env:ELECTRON_RUN_AS_NODE = '1'; & '/Applications/M.app/Contents/MacOS/M' '/a b/entry.mjs' } finally { $env:COY_SKILL_ARGV = $__mxo0; $env:ELECTRON_RUN_AS_NODE = $__mxo1 }; if ($LASTEXITCODE) { exit $LASTEXITCODE } }"
         );
         assert_eq!(skill_launcher_dir(&rt, "/data"), "/data/skill-launchers/a6d478befa15a891");
     }

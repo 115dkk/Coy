@@ -518,7 +518,7 @@ impl VoicePipeline {
 
     fn language(&self, settings: &VoiceSettings) -> String {
         let env = |key: &str| std::env::var(key).ok();
-        let configured = settings.language.clone().filter(|language| !language.trim().is_empty()).or_else(|| env("MIXDOG_CHANNELS_WHISPER_LANGUAGE"));
+        let configured = settings.language.clone().filter(|language| !language.trim().is_empty()).or_else(|| env("COY_CHANNELS_WHISPER_LANGUAGE"));
         resolve_whisper_language(configured.as_deref(), self.settings.profile_language().as_deref(), || {
             self.device_language
                 .get_or_init(|| {

@@ -761,14 +761,14 @@ pub(crate) mod write_gate {
 
 static HOIST_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// A unique file name `mixdog-inline-<pid>-<uuid-shaped hex><extension>` in the temp directory.
+/// A unique file name `coy-inline-<pid>-<uuid-shaped hex><extension>` in the temp directory.
 fn hoist_file_name(extension: &str) -> String {
     use sha2::Digest;
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let n = HOIST_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let digest = sha2::Sha256::digest(format!("{}:{nanos}:{n}", std::process::id()));
     let hex: String = digest.iter().take(16).map(|b| format!("{b:02x}")).collect();
-    format!("mixdog-inline-{}-{}-{}-{}-{}-{}{extension}", std::process::id(), &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
+    format!("coy-inline-{}-{}-{}-{}-{}-{}{extension}", std::process::id(), &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
 }
 
 /// Eight hex characters, unique per call (`randomUUID().slice(0, 8)`).

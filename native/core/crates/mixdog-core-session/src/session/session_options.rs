@@ -77,7 +77,7 @@ pub const LEAD_DISALLOWED_TOOLS: [&str; 4] = ["get_goal", "create_goal", "set_go
 
 /// The header key of `autoWakeCompletions: false` (Node's `onCompletionQueued: null`).
 pub const AUTO_WAKE_COMPLETIONS: &str = "autoWakeCompletions";
-/// The header key of the session's memory switch (`MIXDOG_FEATURE_MEMORY`).
+/// The header key of the session's memory switch (`COY_FEATURE_MEMORY`).
 pub const MEMORY: &str = "memory";
 
 fn names(list: &[&str]) -> Value {
@@ -230,7 +230,7 @@ pub fn approval_implicit(header: &Header) -> bool {
     header.get("approvalMode").and_then(Value::as_str) == Some("implicit")
 }
 
-/// Whether the session's memory is switched off (`MIXDOG_FEATURE_MEMORY=0`): its memory
+/// Whether the session's memory is switched off (`COY_FEATURE_MEMORY=0`): its memory
 /// module never starts, so nothing is ingested when it closes.
 pub fn memory_off(header: &Header) -> bool {
     header.get(MEMORY) == Some(&Value::Bool(false))

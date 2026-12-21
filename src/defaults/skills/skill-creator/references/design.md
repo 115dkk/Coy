@@ -90,7 +90,7 @@ length.
   Validate inputs before side effects, use explicit paths, bound time, output
   and retries, fail with an actionable message and a non-zero status, and do
   no hidden network, installs, deletion or credential access. Give it a
-  behavioural test, and call it through `${MIXDOG_SKILL_DIR}`.
+  behavioural test, and call it through `${COY_SKILL_DIR}`.
 - `assets/` — templates and static material the output uses; guidance stays
   in Markdown.
 

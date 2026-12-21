@@ -9,6 +9,7 @@ workspace = true
 
 [dependencies]
 mixdog-app-protocol = { workspace = true }
+mixdog-brand = { workspace = true }
 mixdog-protocol = { workspace = true }
 # Its timers (mixdog_rt::time), which a replay's clock orders and fires.
 mixdog-rt = { workspace = true }

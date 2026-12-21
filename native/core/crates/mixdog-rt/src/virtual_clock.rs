@@ -639,7 +639,7 @@ fn handshake() -> (TcpStream, BufReader<TcpStream>, u64, Duration) {
     let token = std::env::var(TOKEN_ENV)
         .unwrap_or_else(|_| fail(format!("{ENV} is set without {TOKEN_ENV}: only the process that started this core may drive its clock")));
     // SAFETY: the executors start once, at boot, on the thread that boots the process, before mixdog-rt starts any thread; the
-    // binaries with this feature (mixdogd and its tests) read no environment on another thread meanwhile. Removed so a process this
+    // binaries with this feature (coyd and its tests) read no environment on another thread meanwhile. Removed so a process this
     // core starts never inherits the replay's address or token.
     unsafe {
         std::env::remove_var(ENV);

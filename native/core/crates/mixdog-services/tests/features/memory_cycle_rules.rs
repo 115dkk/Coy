@@ -32,7 +32,7 @@ fn a_coalescing_limit_comes_from_the_key_then_the_nested_key_then_the_environmen
     assert_eq!(resolve_coalesce_max_drains_in(&no_env, &json!({}), 1.0), 1.0);
     assert_eq!(resolve_coalesce_max_drains_in(&no_env, &json!({ "coalesce_max_drains": 3 }), 1.0), 3.0);
     assert_eq!(resolve_coalesce_max_drains_in(&no_env, &json!({ "coalesce": { "max_drains": 5 } }), 1.0), 5.0);
-    let env = |name: &str| (name == "MIXDOG_MEMORY_CYCLE_COALESCE_MAX_DRAINS").then(|| "7".to_owned());
+    let env = |name: &str| (name == "COY_MEMORY_CYCLE_COALESCE_MAX_DRAINS").then(|| "7".to_owned());
     assert_eq!(resolve_coalesce_max_drains_in(&env, &json!({}), 1.0), 7.0);
     assert_eq!(resolve_coalesce_max_drains_in(&env, &json!({ "coalesce": { "max_drains": 5 } }), 1.0), 5.0, "the file outranks the environment");
     assert_eq!(resolve_coalesce_max_drains_in(&env, &json!({ "coalesce_max_drains": 2, "coalesce": { "max_drains": 5 } }), 1.0), 2.0);

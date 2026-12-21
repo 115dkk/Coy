@@ -156,7 +156,7 @@ async fn registry_skills_roots_and_hook_catalog_load_from_disk() {
     );
     write(&plug.join("hooks").join("hooks.json"), &json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x"}]}]}}).to_string());
     write(
-        &project.join(".mixdog").join("hooks.json"),
+        &project.join(".coy").join("hooks.json"),
         &json!({"hooks": {"PreToolUse": [{"matcher": "shell", "hooks": [{"type": "command", "command": "y"}]}]}}).to_string(),
     );
     write(&data.join("settings.json"), &json!({"trustedProjects": []}).to_string());

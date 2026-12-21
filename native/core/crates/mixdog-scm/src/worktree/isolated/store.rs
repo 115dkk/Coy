@@ -138,7 +138,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), IsolationErr
     let parent = path.parent().ok_or_else(|| IsolationError::new(IsolationReason::Internal, "missing parent directory"))?;
     std::fs::create_dir_all(parent).map_err(|e| IsolationError::new(IsolationReason::Internal, format!("mkdir {}: {e}", parent.display())))?;
     let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = parent.join(format!(".mixdog-tmp-{}-{seq}", std::process::id()));
+    let tmp = parent.join(format!(".coy-tmp-{}-{seq}", std::process::id()));
     {
         let mut file = std::fs::File::create(&tmp).map_err(|e| IsolationError::new(IsolationReason::Internal, format!("create {}: {e}", tmp.display())))?;
         file.write_all(bytes).map_err(|e| IsolationError::new(IsolationReason::Internal, format!("write {}: {e}", tmp.display())))?;

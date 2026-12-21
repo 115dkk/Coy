@@ -209,7 +209,7 @@ impl AskpassEnv for Live {
 }
 
 fn live(control_dir: Option<&str>, closed: bool) -> AttemptContext {
-    let vars = vec![("SSH_ASKPASS".to_owned(), "H:askpass.sh".to_owned()), ("MIXDOG_ASKPASS_TOKEN".to_owned(), "t".to_owned())];
+    let vars = vec![("SSH_ASKPASS".to_owned(), "H:askpass.sh".to_owned()), ("COY_ASKPASS_TOKEN".to_owned(), "t".to_owned())];
     AttemptContext { askpass: Some(Arc::new(Live { vars, control_dir: control_dir.map(PathBuf::from), closed })), ..Default::default() }
 }
 
@@ -295,19 +295,19 @@ fn prepare_during_the_interactive_retry_ssh_gets_the_helper_batch_mode_off_and_a
 
 #[test]
 fn prepare_macos_and_linux_share_one_login_across_the_short_commands_and_the_tunnel_only_joins_it() {
-    let session = live(Some("/tmp/mxa-abc"), false);
+    let session = live(Some("/tmp/cya-abc"), false);
     let linux = plain_env(Platform::Linux, &[], None);
     let exec = prepare_spawn(&linux, "ssh", &strings(&EXEC), Some(&session));
     assert!(exec.args.contains(&"ControlMaster=auto".to_owned()));
-    assert!(exec.args.contains(&"ControlPath=/tmp/mxa-abc/%C".to_owned()));
+    assert!(exec.args.contains(&"ControlPath=/tmp/cya-abc/%C".to_owned()));
     assert!(exec.args.contains(&"ControlPersist=30".to_owned()));
     let mac = plain_env(Platform::MacOs, &[], None);
     let tunnel = prepare_spawn(&mac, "ssh", &strings(&TUNNEL), Some(&session));
     assert!(tunnel.args.contains(&"ControlMaster=no".to_owned()), "a -N tunnel never becomes a background master");
-    assert!(tunnel.args.contains(&"ControlPath=/tmp/mxa-abc/%C".to_owned()));
+    assert!(tunnel.args.contains(&"ControlPath=/tmp/cya-abc/%C".to_owned()));
     assert!(!tunnel.args.iter().any(|arg| arg.starts_with("ControlPersist")));
     let windows = plain_env(Platform::Windows, &[], None);
-    let on_windows = prepare_spawn(&windows, "ssh", &strings(&EXEC), Some(&live(Some("/tmp/mxa-abc"), false)));
+    let on_windows = prepare_spawn(&windows, "ssh", &strings(&EXEC), Some(&live(Some("/tmp/cya-abc"), false)));
     assert!(!on_windows.args.iter().any(|arg| arg.starts_with("ControlPersist") || arg == "ControlMaster=auto"));
 }
 
@@ -442,15 +442,15 @@ async fn private_dir_plain_path_rules() {
     assert_eq!(created.lock().unwrap().as_slice(), [korean.to_owned()], "the folder exists before its short name is asked");
     // No 8.3 names on the volume: a folder of its own under ProgramData, then Public.
     let no_short = windows_env(&[shared[0], shared[1], ("USERNAME", "Kim Cheol")], none());
-    assert_eq!(resolve_plain_dir_with(&no_short, korean, "askpass", |_| {}).await, PathBuf::from("C:\\ProgramData\\mixdog-askpass-Kim_Cheol"));
+    assert_eq!(resolve_plain_dir_with(&no_short, korean, "askpass", |_| {}).await, PathBuf::from("C:\\ProgramData\\coy-askpass-Kim_Cheol"));
     let public_only = windows_env(&[shared[1], ("USERNAME", "k")], none());
-    assert_eq!(resolve_plain_dir_with(&public_only, korean, "askpass", |_| {}).await, PathBuf::from("C:\\Users\\Public\\mixdog-askpass-k"));
+    assert_eq!(resolve_plain_dir_with(&public_only, korean, "askpass", |_| {}).await, PathBuf::from("C:\\Users\\Public\\coy-askpass-k"));
     // The system drive is the last root.
     let drive_only = windows_env(&[("SystemDrive", "C:"), ("USERNAME", "k")], none());
-    assert_eq!(resolve_plain_dir_with(&drive_only, korean, "askpass", |_| {}).await, PathBuf::from("C:\\mixdog-askpass-k"));
+    assert_eq!(resolve_plain_dir_with(&drive_only, korean, "askpass", |_| {}).await, PathBuf::from("C:\\coy-askpass-k"));
     // A failing PowerShell is no short name.
     let broken = windows_env(&[shared[0], ("USERNAME", "k")], Tools(Box::new(|_, _| Err(io::Error::other("no powershell")))));
-    assert_eq!(resolve_plain_dir_with(&broken, korean, "askpass", |_| {}).await, PathBuf::from("C:\\ProgramData\\mixdog-askpass-k"));
+    assert_eq!(resolve_plain_dir_with(&broken, korean, "askpass", |_| {}).await, PathBuf::from("C:\\ProgramData\\coy-askpass-k"));
     // Other platforms use the path as it is.
     let linux = plain_env(Platform::Linux, &[], None);
     assert_eq!(

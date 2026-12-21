@@ -65,8 +65,8 @@ async fn conversation_lines_become_rows_and_blank_broken_and_summary_lines_are_s
     let pg = TestPg::start().await;
     let db = open(&pg).await;
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".mixdog")).unwrap();
-    std::fs::write(dir.path().join(".mixdog").join("project.id"), "proj-a").unwrap();
+    std::fs::create_dir_all(dir.path().join(".coy")).unwrap();
+    std::fs::write(dir.path().join(".coy").join("project.id"), "proj-a").unwrap();
     let file = dir.path().join("sess-1.jsonl");
     let lines = [
         json!({ "type": "user", "message": { "content": "first question" }, "timestamp": "2026-01-02T03:04:05.000Z" }).to_string(),

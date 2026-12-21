@@ -231,7 +231,7 @@ pub struct DoctorInputs {
     /// `desktop.browserControl` and `desktop.computerControl`: whether a bridge is switched on at all.
     pub config: mixdog_core_config::config::Config,
     pub live: Arc<dyn LiveSurface>,
-    /// The memory runtime, `None` in a process that runs none (`MIXDOG_DAEMON_SKIP_MEMORY`).
+    /// The memory runtime, `None` in a process that runs none (`COY_DAEMON_SKIP_MEMORY`).
     pub memory: Option<Arc<mixdog_services::memory::boot::MemoryStack>>,
 }
 
@@ -388,7 +388,7 @@ fn probe_version(runtime: &ScriptRuntime, cancel: &CancellationToken) -> Option<
     if cancel.is_cancelled() {
         return None;
     }
-    let output = std::env::temp_dir().join(format!("mixdog-doctor-node-{}.out", uuid::Uuid::now_v7()));
+    let output = std::env::temp_dir().join(format!("coy-doctor-node-{}.out", uuid::Uuid::now_v7()));
     let version = run_probe(runtime, cancel, &output);
     let _ = std::fs::remove_file(&output);
     version

@@ -228,7 +228,7 @@ pub struct ProcessComputerBackend {
     bound: AtomicBool,
     observer: Option<Arc<dyn ExecutionObserver>>,
     /// Tags the input this backend's helpers inject, so their observer tells it from the person's: one value for the resident
-    /// helper, each respawn of it and its `--abort-cleanup` run (`MIXDOG_COMPUTER_INPUT_MARKER`).
+    /// helper, each respawn of it and its `--abort-cleanup` run (`COY_COMPUTER_INPUT_MARKER`).
     marker: u32,
     /// What the sessions share (the lane, the pause, the budget, the observation lists, the pointer holds, the blob store).
     pub(super) shared: ComputerShared,

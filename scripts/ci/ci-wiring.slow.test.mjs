@@ -567,7 +567,7 @@ test('the store keys hold every path outside the crates that a compiled source, 
   // the four tools the core builds from outside its workspace (crates/mixdog-<tool>, `cargo metadata` does not list them)
   for (const tool of ['spawn', 'patch', 'graph', 'secure-desktop'])
     for (const path of paths.filter((file) => file.startsWith(`native/mixdog-${tool}/`)))
-      assert.ok(keyed.has(path), `${store}: ${path} is linked into mixdogd and missing from its key`);
+      assert.ok(keyed.has(path), `${store}: ${path} is linked into coyd and missing from its key`);
   assert.ok(
     ['native/core/Cargo.lock', 'rust-toolchain.toml'].every((path) => keyed.has(path)),
     store

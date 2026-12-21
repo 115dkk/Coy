@@ -132,7 +132,7 @@ impl ProcessServices {
     }
 }
 
-/// `MIXDOG_MODEL_PROXY=client`: this daemon serves a server that holds no model credentials.
+/// `COY_MODEL_PROXY=client`: this daemon serves a server that holds no model credentials.
 pub fn remote_client(env: &dyn Environment) -> bool {
     mixdog_ai::service::admin_models::model_proxy_client_mode(&|name| env.var(name))
 }
@@ -161,12 +161,12 @@ fn publish_id(lane: &mixdog_rt::InLane<mixdog_rt::DurabilityIo>, path: &Path, id
     })
 }
 
-/// `_codexInstallationId`: `MIXDOG_CODEX_INSTALLATION_ID` when it is a uuid, else the uuid in
+/// `_codexInstallationId`: `COY_CODEX_INSTALLATION_ID` when it is a uuid, else the uuid in
 /// `<plugin data>/installation_id`, else a new one created there without replacing a concurrent
 /// winner; a file that holds no uuid (damaged) is replaced whole. A file that cannot be written
 /// leaves the generated id for this process.
 pub async fn resolve_installation_id(env: &dyn Environment, lanes: &LaneTokens, plugin_data: &Path) -> String {
-    let explicit = env.var("MIXDOG_CODEX_INSTALLATION_ID").map(|v| mixdog_js::js_trim(&v).to_lowercase()).unwrap_or_default();
+    let explicit = env.var("COY_CODEX_INSTALLATION_ID").map(|v| mixdog_js::js_trim(&v).to_lowercase()).unwrap_or_default();
     if is_uuid(&explicit) {
         return explicit;
     }

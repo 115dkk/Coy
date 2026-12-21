@@ -570,7 +570,7 @@ impl Window {
             Some(0) => (usize::MAX, None),
             Some(n) if with_context && (n as usize) > GREP_CONTEXT_LIMIT_MAX => (GREP_CONTEXT_LIMIT_MAX, Some(n as usize)),
             Some(n) => (n as usize, None),
-            None => (env_default_limit("MIXDOG_GREP_DEFAULT_HEAD_LIMIT", GREP_DEFAULT_LIMIT), None),
+            None => (env_default_limit("COY_GREP_DEFAULT_HEAD_LIMIT", GREP_DEFAULT_LIMIT), None),
         };
         Self { limit, offset, context, case_insensitive: args.get("-i") == Some(&JsonValue::Bool(true)), clamped_from }
     }

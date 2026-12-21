@@ -59,7 +59,7 @@ async fn reads_run_on_the_interactive_lane_and_writes_on_the_durability_lane() {
     let path = dir.path().join("mixdog-config.json");
 
     // The guard's jobs are part of what is counted, so its environment is this test's own: backups on, under a home
-    // of its own (`MIXDOG_SKIP_USER_DATA_BACKUP` in the process environment would remove the guard's jobs).
+    // of its own (`COY_SKIP_USER_DATA_BACKUP` in the process environment would remove the guard's jobs).
     let home = dir.path().join("home");
     let user_data = Arc::new(UserData::new(Env::new(|_| None, Some(home)), || 0, || "instance".to_owned(), |_| {}));
     let (config, _) = Config::open_guarded(&path, Arc::new(MockStatePublisher::default()), lanes, user_data).await.unwrap();

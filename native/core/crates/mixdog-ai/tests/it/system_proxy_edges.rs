@@ -212,9 +212,9 @@ async fn a_user_proxy_variable_or_the_opt_out_leaves_the_system_proxy_unused_and
         assert_eq!(system.route("https://api.example").await.proxy, None, "{name}: the resolver is not consulted");
     }
     let system = SystemProxy::new(Arc::new(|_: &str| {}));
-    assert!(!system.adopt(&Env(HashMap::from([("MIXDOG_SYSTEM_PROXY", "0")])), Some(HANDOFF), true, &Registry(None)).await);
+    assert!(!system.adopt(&Env(HashMap::from([("COY_SYSTEM_PROXY", "0")])), Some(HANDOFF), true, &Registry(None)).await);
     // Only the exact value 0 opts out.
-    assert!(system.adopt(&Env(HashMap::from([("MIXDOG_SYSTEM_PROXY", "1")])), Some(HANDOFF), true, &Registry(None)).await);
+    assert!(system.adopt(&Env(HashMap::from([("COY_SYSTEM_PROXY", "1")])), Some(HANDOFF), true, &Registry(None)).await);
 }
 
 #[tokio::test]
@@ -364,7 +364,7 @@ async fn env_precedence_handoff_and_non_windows_bypass_windows_registry_reader()
     assert_eq!(system.route("https://api.example").await.proxy, None);
 
     let system = SystemProxy::new(Arc::new(|_: &str| {}));
-    assert!(!system.adopt(&Env(HashMap::from([("MIXDOG_SYSTEM_PROXY", "0")])), None, true, &counting).await);
+    assert!(!system.adopt(&Env(HashMap::from([("COY_SYSTEM_PROXY", "0")])), None, true, &counting).await);
     assert_eq!(system.route("https://api.example").await.proxy, None);
 
     let system = SystemProxy::new(Arc::new(|_: &str| {}));

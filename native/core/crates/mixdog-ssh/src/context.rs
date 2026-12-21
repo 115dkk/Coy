@@ -81,7 +81,7 @@ pub struct HostSettings {
 
 /// The environment variables an askpass session adds to the ssh it serves, and what the spawn needs to know of it.
 pub trait AskpassEnv: Send + Sync {
-    /// `SSH_ASKPASS`, `MIXDOG_ASKPASS_ENDPOINT`, `MIXDOG_ASKPASS_TOKEN` and the like.
+    /// `SSH_ASKPASS`, `COY_ASKPASS_ENDPOINT`, `COY_ASKPASS_TOKEN` and the like.
     fn env(&self) -> Vec<(String, String)>;
     /// The session ended: spawns no longer use it.
     fn closed(&self) -> bool;
@@ -255,8 +255,8 @@ impl SshEnv {
 }
 
 /// The environment variable that names the server cores folder, and the one that names the askpass helper.
-pub const SERVER_CORES_ENV: &str = "MIXDOG_SERVER_CORES_DIR";
-pub const ASKPASS_HELPER_ENV: &str = "MIXDOG_ASKPASS_HELPER";
+pub const SERVER_CORES_ENV: &str = "COY_SERVER_CORES_DIR";
+pub const ASKPASS_HELPER_ENV: &str = "COY_ASKPASS_HELPER";
 
 /// What the desktop that claimed the host role says it keeps (`host/claim` `resources`): where the server cores and the askpass
 /// helper are. The claim arrives after the machine is composed, so the ssh code reads this where it needs the folders and not

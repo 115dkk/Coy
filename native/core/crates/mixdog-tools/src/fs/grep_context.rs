@@ -31,11 +31,11 @@ const COMPACT_ANCHOR_CONTENT_MAX: usize = 400;
 /// `Number.MAX_SAFE_INTEGER`: the priority of an anchor no ranked branch matched.
 const NO_PRIORITY: u64 = 9_007_199_254_740_991;
 
-/// Model-facing cap of grep in context mode: `MIXDOG_GREP_CONTEXT_OUTPUT_MAX_BYTES`, else grep's own.
+/// Model-facing cap of grep in context mode: `COY_GREP_CONTEXT_OUTPUT_MAX_BYTES`, else grep's own.
 pub(super) fn context_max_bytes() -> usize {
     static MAX: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| {
         let own = super::common::grep_max_bytes();
-        crate::env_int::positive_env_int(std::env::var("MIXDOG_GREP_CONTEXT_OUTPUT_MAX_BYTES").ok().as_deref(), own)
+        crate::env_int::positive_env_int(std::env::var("COY_GREP_CONTEXT_OUTPUT_MAX_BYTES").ok().as_deref(), own)
     });
     *MAX
 }

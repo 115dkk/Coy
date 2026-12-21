@@ -961,7 +961,7 @@ impl ShareDir {
         if !cfg!(windows) || share.to_string_lossy().is_ascii() {
             return Ok(Self { link: None });
         }
-        let root = PathBuf::from(std::env::var_os("ProgramData").unwrap_or_default()).join(format!("mixdog-initdb-{}", uuid::Uuid::new_v4().simple()));
+        let root = PathBuf::from(std::env::var_os("ProgramData").unwrap_or_default()).join(format!("coy-initdb-{}", uuid::Uuid::new_v4().simple()));
         fsio::create_dir_all(lane, &root).await?;
         let link = root.join("share");
         // Node makes the junction synchronously (`symlinkSync`); a child here gets `status`'s
@@ -1456,7 +1456,7 @@ fn start_failure_detail(said: &str, refused: &str, written: &[u8]) -> String {
 }
 
 /// What follows a path when only the user can change it: the remedies the memory pane names too.
-const MOVE_THE_FOLDER: &str = "Rename the folder, or set MIXDOG_DATA_DIR to a folder elsewhere (Mixdog then starts with empty memory; your memories stay in the old folder), then restart Mixdog.";
+const MOVE_THE_FOLDER: &str = "Rename the folder, or set COY_DATA_DIR to a folder elsewhere (Mixdog then starts with empty memory; your memories stay in the old folder), then restart Mixdog.";
 
 /// The shell PostgreSQL's tools start its server through.
 const SHELL: &str = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };

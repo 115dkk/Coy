@@ -2,7 +2,7 @@
 //! creates before the launch, so the parent's revocation closes the worker's admission itself (one atomic `fetch_or`), with no
 //! supervisor, file or poll in between. Layout and operations: `crate::port::word`, `grant_word`, `close_word`.
 //!
-//! The section is named `Local\mixdog-admission-<token>` with the launch's secret token (authenticated by the existing launch
+//! The section is named `Local\coy-admission-<token>` with the launch's secret token (authenticated by the existing launch
 //! handshake), created only fresh (an existing object of that name is rejected), with an explicit DACL: full access for the
 //! parent's user and for Administrators (an elevation to another administrator), nothing for anyone else, at medium integrity
 //! (no Low writer). A child that cannot open it never gets a word, so it is never granted.
@@ -54,7 +54,7 @@ fn wide(text: &str) -> Vec<u16> {
 
 /// The section's name for a launch token.
 pub(crate) fn name(token: &str) -> String {
-    format!("Local\\mixdog-admission-{token}")
+    format!("Local\\coy-admission-{token}")
 }
 
 /// This process's user SID as text.

@@ -327,7 +327,7 @@ markers are read with `status desktop`.
 - Visualize (on by default) and Media generation are toggle-only through
   `set_builtin_enabled`; `install_builtin` does not accept them.
 - Terminal follows the live Desktop terminal bridge and has no toggle.
-- Environment feature overrides (`MIXDOG_FEATURE_*`) win over these toggles;
+- Environment feature overrides (`COY_FEATURE_*`) win over these toggles;
   they are diagnostics for headless or benchmark environments, not user
   settings.
 - Browser Use and Computer Use installation/toggles use the same
@@ -383,7 +383,7 @@ markers are read with `status desktop`.
   overrides a SKILL.md `disable-model-invocation: true`; `null` follows the
   file. A status row's `userOnly` is the effective value.
 - User skills are machine-global. Enabled plugin skills and built-in skills are
-  also discoverable; project-local `.mixdog/skills` directories are ignored.
+  also discoverable; project-local `.coy/skills` directories are ignored.
 - MCP servers and plugins are machine-global integrations whose visibility may
   be scoped to selected Projects: `set_extension_scope` limits a global item to
   selected Project roots.
@@ -543,9 +543,8 @@ markers are read with `status desktop`.
   stays): confirm with the user first. Even then only a branch Mixdog created
   goes, once git considers it merged (into the merge target or the branch's
   upstream); its commits stay reachable, and any other branch stays.
-  Commits a removal would drop are kept under `refs/mixdog/recovered/`
-  (earlier builds used `refs/mixdog/removed/`; neither is cleaned up): list
-  them with `git for-each-ref refs/mixdog/recovered/ refs/mixdog/removed/`. The
+  Commits a removal would drop are kept under `refs/coy/recovered/`, which
+  is never cleaned up: list them with `git for-each-ref refs/coy/recovered/`. The
   size warning is bytes in the tool (the page shows GB); `0` never asks.
 - `set_cache_warming_enabled` covers Anthropic models only (their cache
   expires): it warms a conversation's cache only once its own return times show

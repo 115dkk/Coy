@@ -211,7 +211,7 @@ pub(super) enum FileAnchor {
 mod federation_cap_tests {
     use super::federation_cap_of;
 
-    /// `parseInt(process.env.MIXDOG_CODE_GRAPH_FEDERATION_CAP ?? '', 10)`: its leading digits when positive, else 8.
+    /// `parseInt(process.env.COY_CODE_GRAPH_FEDERATION_CAP ?? '', 10)`: its leading digits when positive, else 8.
     #[test]
     fn the_federation_cap_reads_the_leading_integer_of_the_variable() {
         let cap = |raw: &str| federation_cap_of(Some(raw));
@@ -222,10 +222,10 @@ mod federation_cap_tests {
 }
 
 /// `CODE_GRAPH_DISCOVERED_FEDERATION_CAP` (`aggregate-roots.mjs`): the discovered child projects a sentinel-free parent fans out
-/// over, 8 unless `MIXDOG_CODE_GRAPH_FEDERATION_CAP` names a positive integer (`parseInt`: its leading digits), read once.
+/// over, 8 unless `COY_CODE_GRAPH_FEDERATION_CAP` names a positive integer (`parseInt`: its leading digits), read once.
 pub(super) fn federation_cap() -> usize {
     static CAP: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *CAP.get_or_init(|| federation_cap_of(std::env::var("MIXDOG_CODE_GRAPH_FEDERATION_CAP").ok().as_deref()))
+    *CAP.get_or_init(|| federation_cap_of(std::env::var("COY_CODE_GRAPH_FEDERATION_CAP").ok().as_deref()))
 }
 pub(super) fn identity_key(path: &Path) -> Result<String, String> {
     let mut at = if path.is_absolute() {

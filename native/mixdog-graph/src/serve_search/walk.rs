@@ -13,11 +13,11 @@ pub(super) fn publish_live_files(live: &LiveWalk, files: &[PathBuf]) {
 
 pub(super) fn inventory_parallelism() -> usize {
     let available = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
-    positive_env_usize("MIXDOG_SEARCH_INVENTORY_INFLIGHT").unwrap_or_else(|| available.clamp(1, 2)).clamp(1, 8)
+    positive_env_usize("COY_SEARCH_INVENTORY_INFLIGHT").unwrap_or_else(|| available.clamp(1, 2)).clamp(1, 8)
 }
 
 pub(super) fn inventory_publish_batch() -> usize {
-    positive_env_usize("MIXDOG_SEARCH_INVENTORY_PUBLISH_BATCH").unwrap_or(256).clamp(128, 512)
+    positive_env_usize("COY_SEARCH_INVENTORY_PUBLISH_BATCH").unwrap_or(256).clamp(128, 512)
 }
 
 pub(super) fn inventory_pool() -> &'static ThreadPool {
@@ -35,9 +35,7 @@ pub(super) fn inventory_walk_threads(operand: &Path) -> usize {
     // Drive walks have enough independent directories to benefit from more
     // I/O workers. Keep ordinary project walks small and both paths bounded.
     let maximum = if is_filesystem_root(operand) { 12 } else { 4 };
-    positive_env_usize("MIXDOG_SEARCH_INVENTORY_THREADS")
-        .unwrap_or_else(|| std::thread::available_parallelism().map(usize::from).unwrap_or(2))
-        .clamp(2, maximum)
+    positive_env_usize("COY_SEARCH_INVENTORY_THREADS").unwrap_or_else(|| std::thread::available_parallelism().map(usize::from).unwrap_or(2)).clamp(2, maximum)
 }
 
 pub(super) struct WorkerWalkBatch<'a> {
@@ -83,7 +81,7 @@ pub(super) fn record_directory_error(live: &LiveWalk, error: &ignore::Error) {
         if failures.len() < 1024 {
             failures.push(failure);
         }
-    } else if std::env::var_os("MIXDOG_SEARCH_CACHE_TRACE").is_some() {
+    } else if std::env::var_os("COY_SEARCH_CACHE_TRACE").is_some() {
         eprintln!("inventory-untracked-error {error:?}");
     }
 }
@@ -266,7 +264,7 @@ pub(super) fn reuse_failed_inventory(store: &FileListStore, key: &WalkKey, live:
             return None;
         }
         if !failure.unchanged() {
-            if std::env::var_os("MIXDOG_SEARCH_CACHE_TRACE").is_some() {
+            if std::env::var_os("COY_SEARCH_CACHE_TRACE").is_some() {
                 eprintln!("inventory-recheck-changed {}", failure.path.display());
             }
             let mut ready = lock_recover(&store.ready);

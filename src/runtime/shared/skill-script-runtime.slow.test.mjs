@@ -143,16 +143,16 @@ test('the Windows launcher sets node mode for its own child and forwards every a
   assert.ok(lines.includes('setlocal EnableExtensions DisableDelayedExpansion'));
   assert.ok(lines.includes('set "ELECTRON_RUN_AS_NODE=1"'));
   assert.ok(lines.includes(`"C:\\A&B 100%%!\\Mixdog.exe" "C:\\it's\\entry.mjs" %*`));
-  assert.ok(lines.includes('exit /b %MIXDOG_SKILL_EXIT%'));
+  assert.ok(lines.includes('exit /b %COY_SKILL_EXIT%'));
   assert.doesNotMatch(text, /chcp/);
-  assert.doesNotMatch(text, /TOKEN|SECRET|MIXDOG_HOME|MIXDOG_DATA_DIR/);
+  assert.doesNotMatch(text, /TOKEN|SECRET|COY_HOME|COY_DATA_DIR/);
   const unicode = renderWindowsSkillLauncher({
     interpreter: 'C:\\사용자\\node.exe',
     entry: 'C:\\e.mjs',
     electron: false,
   });
   assert.match(unicode, /chcp 65001 >nul/);
-  assert.match(unicode, /if defined MIXDOG_SKILL_CP chcp %MIXDOG_SKILL_CP% >nul/);
+  assert.match(unicode, /if defined COY_SKILL_CP chcp %COY_SKILL_CP% >nul/);
   assert.doesNotMatch(unicode, /ELECTRON_RUN_AS_NODE/);
 });
 
@@ -261,7 +261,7 @@ const PROBE = [
   '  args: process.argv.slice(2),',
   '  main: import.meta.url === pathToFileURL(resolve(process.argv[1])).href,',
   "  electronMode: 'ELECTRON_RUN_AS_NODE' in process.env,",
-  "  argvEnv: 'MIXDOG_SKILL_ARGV' in process.env,",
+  "  argvEnv: 'COY_SKILL_ARGV' in process.env,",
   '}));',
   'process.exitCode = 7;',
 ].join('\n');
@@ -405,7 +405,7 @@ for (const shell of powerShells()) {
       const fn = renderPowerShellSkillFunction({ interpreter: process.execPath, entry: ENTRY, electron: true });
       const prefix = process.platform === 'win32' ? `${POWERSHELL_UTF8_PREFIX}\n` : '';
       const flags = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command'];
-      const state = '"state:$($null -eq $env:MIXDOG_SKILL_ARGV):$($null -eq $env:ELECTRON_RUN_AS_NODE):$LASTEXITCODE"';
+      const state = '"state:$($null -eq $env:COY_SKILL_ARGV):$($null -eq $env:ELECTRON_RUN_AS_NODE):$LASTEXITCODE"';
       // Both variables are removed after the call, or get their old value back.
       const command = [
         `${prefix}${fn}`,
@@ -465,12 +465,12 @@ test('the bootstrap rewrites argv, removes node mode, and preserves exit codes',
     // argv in the environment (the PowerShell function) only counts when the
     // command line carries none, and never reaches the script.
     const handed = `mixdog1,${Buffer.from('probe.mjs').toString('base64')},${Buffer.from('a&b').toString('base64')},`;
-    const viaEnv = await run(process.execPath, [ENTRY], { cwd: root, env: { ...env, MIXDOG_SKILL_ARGV: handed } });
+    const viaEnv = await run(process.execPath, [ENTRY], { cwd: root, env: { ...env, COY_SKILL_ARGV: handed } });
     assert.equal(viaEnv.code, 7, viaEnv.stderr);
     assert.deepEqual(JSON.parse(viaEnv.stdout), { args: ['a&b', ''], main: true, electronMode: false, argvEnv: false });
     const both = await run(process.execPath, [ENTRY, 'probe.mjs', 'cli'], {
       cwd: root,
-      env: { ...env, MIXDOG_SKILL_ARGV: handed },
+      env: { ...env, COY_SKILL_ARGV: handed },
     });
     assert.deepEqual(JSON.parse(both.stdout).args, ['cli']);
 

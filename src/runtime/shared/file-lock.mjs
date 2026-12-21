@@ -21,7 +21,7 @@ const LOCK_WAIT_CODES = new Set(['EEXIST', 'EPERM', 'EACCES', 'EBUSY']);
 // schedule totals ~4.2 s for rename retries against Windows AV/indexer file holds.
 const RETRY_MAX_MS = 200;
 export const DEFAULT_BACKOFFS_MS = Object.freeze([25, 50, 100, ...Array(20).fill(RETRY_MAX_MS)]);
-const configuredLockTimeoutMs = Number(process.env.MIXDOG_LOCK_TIMEOUT_MS);
+const configuredLockTimeoutMs = Number(process.env.COY_LOCK_TIMEOUT_MS);
 const DEFAULT_LOCK_TIMEOUT_MS =
   Number.isFinite(configuredLockTimeoutMs) && configuredLockTimeoutMs >= 0 ? configuredLockTimeoutMs : 2000;
 const OWNER_TOKEN = randomBytes(12).toString('hex');

@@ -1,5 +1,5 @@
 //! Lays the recorded session of `fixtures/session-host-transcript-page-cases` (`record-session-host-transcript-page-cases.mjs`) into a data
-//! directory a `mixdogd serve` then runs over: 300 assistant rows `c0`..`c299`, each `row <id> ` fifty times, and the rows named after the
+//! directory a `coyd serve` then runs over: 300 assistant rows `c0`..`c299`, each `row <id> ` fifty times, and the rows named after the
 //! directory (`n0`, `n1` for the changed session), stored the way the core stores rows of no turn (`thread/inheritedRows/append`, the
 //! session store's own writer). A connection cannot store rows, so `benchmarks/rust-core/recorders/replay-session-host-transcript-page.mjs`
 //! has its data directory made here:

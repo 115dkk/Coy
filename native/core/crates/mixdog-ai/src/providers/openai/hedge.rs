@@ -28,7 +28,7 @@ pub struct Window {
 }
 
 impl Window {
-    /// From the process settings (`MIXDOG_PROVIDER_WS_HEDGE_MS`, `MIXDOG_PROVIDER_WS_ACQUIRE_TIMEOUT_MS`).
+    /// From the process settings (`COY_PROVIDER_WS_HEDGE_MS`, `COY_PROVIDER_WS_ACQUIRE_TIMEOUT_MS`).
     pub fn from_settings(get: impl Fn(&str) -> Option<String>) -> Self {
         let (hedge, deadline) = ws_connect_ms(get);
         Self { hedge: Duration::from_millis(hedge as u64), deadline: Duration::from_millis(deadline as u64) }

@@ -1,6 +1,6 @@
 //! Observation-only mode (`host/observation-policy.ts`): the live `desktop.computerObserveOnly` setting, checked when a call is
 //! admitted and on every request the helper is sent. Also the execution policy (`host/execution-policy.ts`): the launch policy the
-//! host names in `MIXDOG_COMPUTER_POLICY_FILE` (`computer_launch_policy`), which with no file refuses nothing and leaves every
+//! host names in `COY_COMPUTER_POLICY_FILE` (`computer_launch_policy`), which with no file refuses nothing and leaves every
 //! request as it was.
 
 use mixdog_core_api::domain::computer::ComputerError;

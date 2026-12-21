@@ -224,7 +224,7 @@ impl CoreLauncher for InProcessLauncher {
 }
 
 /// A refused request as the exec reports it: a domain error is the Node error the runtime threw, so its own message is the
-/// line (`mixdog: ${error.message}` in `executeHeadlessPrompt`), e.g. `[provider] Failed to init "x": unknown enabled
+/// line (`coy: ${error.message}` in `executeHeadlessPrompt`), e.g. `[provider] Failed to init "x": unknown enabled
 /// provider: x` for a provider the pristine config cannot build; anything else keeps the protocol's rendering.
 fn rendered(error: &ClientError) -> String {
     match error.error_data() {

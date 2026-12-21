@@ -136,9 +136,9 @@ impl FileAccountProbe {
         (self.parts.env)(name)
     }
 
-    /// `MIXDOG_MODEL_PROXY=client`: this server holds no model credentials.
+    /// `COY_MODEL_PROXY=client`: this server holds no model credentials.
     fn remote_client(&self) -> bool {
-        self.env("MIXDOG_MODEL_PROXY").as_deref() == Some("client")
+        self.env("COY_MODEL_PROXY").as_deref() == Some("client")
     }
 
     /// `hasAgentApiKey`.

@@ -1771,7 +1771,7 @@ async fn an_edit_create_under_a_file_parent_names_the_failed_open() {
     let args = serde_json::json!({ "file_path": "e/child.txt", "old_string": "", "new_string": "x\n" });
     let (is_error, text) = text_of(EditTool::new().call(&ctx, args).await);
     let open = "Error: edit failed (ENOENT: no such file or directory, open '";
-    assert!(is_error && text.starts_with(open) && text.contains("\\e\\child.txt.mixdog-tmp-") && text.ends_with("')"), "{text}");
+    assert!(is_error && text.starts_with(open) && text.contains("\\e\\child.txt.coy-tmp-") && text.ends_with("')"), "{text}");
     assert_eq!(std::fs::read_to_string(root.as_path().join("e")).unwrap(), "a file\n");
 }
 /// An ordered rename whose source cannot be moved leaves both paths as they were and fails as its own
@@ -2269,7 +2269,7 @@ async fn a_patch_cancelled_between_two_quarantined_deletes_puts_both_back() {
     let cancel = CancellationToken::new();
     let token = cancel.clone();
     let after_rename: PathHook = Box::new(move |to: &Path| {
-        if to.file_name().is_some_and(|name| name.to_string_lossy().contains(".mixdog-delete-")) {
+        if to.file_name().is_some_and(|name| name.to_string_lossy().contains(".coy-delete-")) {
             token.cancel();
         }
     });
@@ -2715,13 +2715,13 @@ b/zz.rs"
     let (_, best_late) = text_of(FindTool::new().call(&ctx, serde_json::json!({ "query": "needle", "limit": 1 })).await);
     assert_eq!(best_late, "late/needle\n[top 1 of 2 matches; narrow query or raise limit]");
 }
-/// `tool-output-limit.mjs`: each cap is its default unless its `MIXDOG_*_OUTPUT_MAX_BYTES` names a positive integer.
+/// `tool-output-limit.mjs`: each cap is its default unless its `COY_*_OUTPUT_MAX_BYTES` names a positive integer.
 #[test]
 fn the_output_caps_default_to_the_documented_sizes() {
     for (name, got, default) in [
-        ("MIXDOG_TOOL_OUTPUT_MAX_BYTES", super::common::output_max_bytes(), 50 * 1024),
-        ("MIXDOG_LOCATOR_OUTPUT_MAX_BYTES", super::common::locator_max_bytes(), 20 * 1024),
-        ("MIXDOG_GREP_OUTPUT_MAX_BYTES", super::common::grep_max_bytes(), 48 * 1024),
+        ("COY_TOOL_OUTPUT_MAX_BYTES", super::common::output_max_bytes(), 50 * 1024),
+        ("COY_LOCATOR_OUTPUT_MAX_BYTES", super::common::locator_max_bytes(), 20 * 1024),
+        ("COY_GREP_OUTPUT_MAX_BYTES", super::common::grep_max_bytes(), 48 * 1024),
     ] {
         if std::env::var(name).is_err() {
             assert_eq!(got, default, "{name}");

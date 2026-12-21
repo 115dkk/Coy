@@ -12,9 +12,9 @@ use tokio_util::sync::CancellationToken;
 use crate::memory::embed::provider::EmbeddingProvider;
 use crate::memory::recall::QueryEmbedder;
 
-/// `RECALL_COLD_EMBED_WAIT_MS`: `envNonNegativeInt('MIXDOG_RECALL_COLD_EMBED_WAIT_MS', 3_000)` (`shared/env.mjs:26`).
+/// `RECALL_COLD_EMBED_WAIT_MS`: `envNonNegativeInt('COY_RECALL_COLD_EMBED_WAIT_MS', 3_000)` (`shared/env.mjs:26`).
 pub fn cold_embed_wait() -> Duration {
-    let parsed = std::env::var("MIXDOG_RECALL_COLD_EMBED_WAIT_MS").ok().and_then(|text| {
+    let parsed = std::env::var("COY_RECALL_COLD_EMBED_WAIT_MS").ok().and_then(|text| {
         let n = mixdog_js::string_to_number(&text).floor();
         (n.is_finite() && n >= 0.0).then_some(n)
     });

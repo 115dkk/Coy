@@ -220,9 +220,9 @@ fn trimmed_env(name: &str) -> String {
 /// `(client id, client secret)` of Mixdog's Google client, or `None` when this build has none.
 /// The environment wins over the embedded one as a whole: the two are never mixed.
 pub fn google_client() -> Option<(String, String)> {
-    let id = trimmed_env("MIXDOG_GOOGLE_OAUTH_CLIENT_ID");
+    let id = trimmed_env("COY_GOOGLE_OAUTH_CLIENT_ID");
     if !id.is_empty() {
-        return Some((id, trimmed_env("MIXDOG_GOOGLE_OAUTH_CLIENT_SECRET")));
+        return Some((id, trimmed_env("COY_GOOGLE_OAUTH_CLIENT_SECRET")));
     }
     EMBEDDED_GOOGLE.map(|(id, secret)| (id.to_owned(), secret.to_owned()))
 }

@@ -1140,7 +1140,7 @@ impl GrokCredential {
     /// `preconnect(PROXY_BASE_URL)` (`grok-oauth.mjs:328-335`, `:425-428`): before a turn, the proxy origin is warmed,
     /// once per keep-alive window for the process.
     fn preconnect(&self) {
-        crate::transport::preconnect::preconnect(&self.http, super::PROXY_ORIGIN, now_ms(), ProcessEnv.var("MIXDOG_LLM_KEEPALIVE_MS"));
+        crate::transport::preconnect::preconnect(&self.http, super::PROXY_ORIGIN, now_ms(), ProcessEnv.var("COY_LLM_KEEPALIVE_MS"));
     }
 
     /// The identity header value for the signed-in user, once a turn loaded it.

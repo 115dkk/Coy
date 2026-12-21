@@ -49,7 +49,7 @@ fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Optio
 #[test]
 fn the_delay_is_nodes_env_delay_and_defaults_to_the_daemons_zero() {
     let delay = |pairs: &'static [(&str, &str)]| WarmupConfig::from_env(&env(pairs)).delay;
-    const KEY: &str = "MIXDOG_PROVIDER_MODEL_WARMUP_DELAY_MS";
+    const KEY: &str = "COY_PROVIDER_MODEL_WARMUP_DELAY_MS";
     assert_eq!(delay(&[]), Duration::ZERO);
     assert_eq!(delay(&[(KEY, "")]), Duration::ZERO);
     assert_eq!(delay(&[(KEY, "x")]), Duration::ZERO, "not a number keeps the default");
@@ -230,12 +230,12 @@ async fn an_invalidation_during_the_boot_warm_refuses_it_and_the_first_turn_warm
 async fn the_switches_gate_the_scheduled_warm_on_and_off() {
     static CASES: [(&[(&str, &str)], bool); 7] = [
         (&[], true),
-        (&[("MIXDOG_DISABLE_PROVIDER_WARMUP", "1")], false),
-        (&[("MIXDOG_DISABLE_MODEL_PREFETCH", "true")], false),
-        (&[("MIXDOG_DISABLE_MODEL_PREFETCH", "0")], true),
-        (&[("MIXDOG_DISABLE_PROVIDER_WARMUP", "off"), ("MIXDOG_DISABLE_MODEL_PREFETCH", "no")], true),
-        (&[("MIXDOG_DISABLE_PROVIDER_WARMUP", "maybe")], true),
-        (&[("MIXDOG_DISABLE_PROVIDER_WARMUP", " YES "), ("MIXDOG_DISABLE_MODEL_PREFETCH", "0")], false),
+        (&[("COY_DISABLE_PROVIDER_WARMUP", "1")], false),
+        (&[("COY_DISABLE_MODEL_PREFETCH", "true")], false),
+        (&[("COY_DISABLE_MODEL_PREFETCH", "0")], true),
+        (&[("COY_DISABLE_PROVIDER_WARMUP", "off"), ("COY_DISABLE_MODEL_PREFETCH", "no")], true),
+        (&[("COY_DISABLE_PROVIDER_WARMUP", "maybe")], true),
+        (&[("COY_DISABLE_PROVIDER_WARMUP", " YES "), ("COY_DISABLE_MODEL_PREFETCH", "0")], false),
     ];
     for (pairs, loaded) in CASES {
         let rig = scenario("custom-discovery").await;

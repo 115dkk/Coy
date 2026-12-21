@@ -52,7 +52,7 @@ pub struct StdioSpec<'a> {
     pub secrets: &'a [String],
     /// The configured `stderr` option: `ignore` leaves no pipe; anything else, `inherit` included, is piped and redacted.
     pub stderr: &'a str,
-    /// Where its stderr lines are logged; none while `MIXDOG_QUIET_MCP_LOG` quiets the client's log (`mcpLog`).
+    /// Where its stderr lines are logged; none while `COY_QUIET_MCP_LOG` quiets the client's log (`mcpLog`).
     pub log: Option<Arc<LogQueue>>,
 }
 
@@ -895,7 +895,7 @@ mod tests {
         assert_eq!(out, "MCP error -32000: closed x [redacted]\nretry [redacted]");
     }
 
-    /// Without a log (`MIXDOG_QUIET_MCP_LOG`) the tail is kept all the same.
+    /// Without a log (`COY_QUIET_MCP_LOG`) the tail is kept all the same.
     #[test]
     fn a_quiet_log_still_keeps_the_tail() {
         let tail = Arc::new(Mutex::new(String::new()));

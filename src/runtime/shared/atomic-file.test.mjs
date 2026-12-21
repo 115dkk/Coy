@@ -206,7 +206,7 @@ test('file-lock waiters do not consume the I/O slot needed by their current owne
   `;
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', source], {
     cwd: dir,
-    env: { ...process.env, MIXDOG_FILE_IO_MAX_CONCURRENCY: '1', ATOMIC_TEST_PATH: path },
+    env: { ...process.env, COY_FILE_IO_MAX_CONCURRENCY: '1', ATOMIC_TEST_PATH: path },
     encoding: 'utf8',
     timeout: 10_000,
   });

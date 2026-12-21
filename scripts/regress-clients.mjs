@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // Regression of the protocol client library, the TUI and the wire corpus.
 //   1. protocol-client typecheck and tests.
-//   2. The TUI smoke: a real `mixdogd serve` on an isolated profile, the protocol client of kind tui, a thread started
+//   2. The TUI smoke: a real `coyd serve` on an isolated profile, the protocol client of kind tui, a thread started
 //      and a status call answered (scripts/rust-core/smoke-mixdogd.mjs bootOnce).
 //   3. The corpus native/core/crates/mixdog-app-protocol/src/boundary/validate/fixtures/clients-accepted.json (every call
 //      the TUI, the phone, the protocol client and the desktop send) sent over a real connection of each client kind to
 //      a serving core: a refusal of a row (invalidParams, permissionDenied, methodNotFound) fails the run. Other errors
 //      (a thread that does not exist, a host that is not attached) are not refusals of the row.
-// A step whose prerequisite is not on this machine (a dependency that is not installed, no mixdogd binary) is reported
+// A step whose prerequisite is not on this machine (a dependency that is not installed, no coyd binary) is reported
 // as blocked with the reason and the run exits 2; a failed step exits 1; all passed exits 0.
 // Usage: node scripts/regress-clients.mjs [--mixdogd <path>] [--only <step>[,<step>...]]
-//   --mixdogd defaults to $MIXDOGD_BIN. Steps: protocol-client, tui-smoke, corpus.
+//   --mixdogd defaults to $COY_DAEMON_BIN. Steps: protocol-client, tui-smoke, corpus.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -256,11 +256,11 @@ export async function main(argv) {
   const want = new Set(only ? only.split(',') : STEPS);
   for (const step of want)
     if (!STEPS.includes(step)) throw new Error(`unknown step ${step} (steps: ${STEPS.join(', ')})`);
-  const given = arg('--mixdogd') ?? process.env.MIXDOGD_BIN;
+  const given = arg('--mixdogd') ?? process.env.COY_DAEMON_BIN;
   const bin = given ? resolve(given) : null;
   const withCore = (work) => async () => {
-    if (!bin) throw new Blocked('no mixdogd binary: pass --mixdogd <path> or set MIXDOGD_BIN');
-    if (!existsSync(bin)) throw new Blocked(`the mixdogd binary ${bin} does not exist`);
+    if (!bin) throw new Blocked('no coyd binary: pass --mixdogd <path> or set COY_DAEMON_BIN');
+    if (!existsSync(bin)) throw new Blocked(`the coyd binary ${bin} does not exist`);
     return work(bin);
   };
   const steps = {

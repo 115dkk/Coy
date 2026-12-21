@@ -13,7 +13,6 @@ pub mod media;
 pub mod memory;
 pub(crate) mod model_host;
 pub mod model_install;
-pub mod native_asset;
 pub mod onnx;
 pub(crate) mod params;
 #[cfg(test)]

@@ -195,7 +195,7 @@ mod tests {
     }
 
     /// The shell a spawn uses: off Windows always the platform's default; on Windows the setting (stored trimmed, as the
-    /// daemon's `ConfiguredShell` does) wins over `MIXDOG_SHELL`, which is used as written, and `bash` names no shell of
+    /// daemon's `ConfiguredShell` does) wins over `COY_SHELL`, which is used as written, and `bash` names no shell of
     /// the Windows family so it falls back to the default.
     #[test]
     fn the_chosen_shell_follows_the_platform_then_the_setting_then_the_variable() {

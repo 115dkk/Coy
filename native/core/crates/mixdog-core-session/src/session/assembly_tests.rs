@@ -117,7 +117,7 @@ async fn a_closing_session_is_ingested_by_the_memory_module() {
     ingest.ingest(&ThreadId::from("sess_2"), "/ws", Vec::new()).await;
     ingest.ingest(&ThreadId::from("sess_4"), "/ws", messages.clone()).await;
     super::MemoryCloseIngest::new(None, sensitive).ingest(&ThreadId::from("sess_3"), "/ws", messages.clone()).await;
-    if std::env::var("MIXDOG_DISABLE_MEMORY_INGEST").as_deref() == Ok("1") {
+    if std::env::var("COY_DISABLE_MEMORY_INGEST").as_deref() == Ok("1") {
         assert!(lock(&memory.0).is_empty());
     } else {
         assert_eq!(*lock(&memory.0), [json!({ "action": "ingest_session", "sessionId": "sess_1", "cwd": "/ws", "messages": messages })]);
@@ -158,7 +158,7 @@ async fn discarded_close_ingest_skips_model_context_reads() {
         assert!(directory.handle(&id).is_none());
         let calls = store.calls();
         let read = calls[before..].iter().any(|call| matches!(*call, "context_io" | "context_from_io" | "context_cpu"));
-        let expected = used && std::env::var("MIXDOG_DISABLE_MEMORY_INGEST").as_deref() != Ok("1");
+        let expected = used && std::env::var("COY_DISABLE_MEMORY_INGEST").as_deref() != Ok("1");
         assert_eq!(read, expected, "enabled={enabled}, used={used}: {:?}", &calls[before..]);
         assert_eq!(lock(&memory.0).len(), usize::from(expected));
         assert!(!memory.take_session_use(id.as_str()));

@@ -292,14 +292,14 @@ pub fn yield_ownership(peer: Option<u32>) {
     *lock(&PENDING) = Some(Pending { reason: format!("lost singleton claim to live peer pid={peer}"), error: None, wait_for_sidecar: true });
 }
 
-/// `mixdogd serve` over `run`. An error it returns is `main().catch` (`shutdown('fatal boot error', 2)`); a panic never
+/// `coyd serve` over `run`. An error it returns is `main().catch` (`shutdown('fatal boot error', 2)`); a panic never
 /// returns here, its record is the hook's ([`install`]). Answers the exit status, recorded as the process exit is.
 pub fn serve_recorded<E: std::fmt::Display>(run: impl FnOnce() -> Result<(), E>) -> i32 {
     let code = match run() {
         Ok(()) => 0,
         Err(error) => {
             // Not `eprintln!`: with a launcher's pipe gone a failed write would panic, which ends the process.
-            let _ = writeln!(std::io::stderr(), "mixdogd: {error}");
+            let _ = writeln!(std::io::stderr(), "coyd: {error}");
             settle_exit("fatal boot error", 2)
         }
     };

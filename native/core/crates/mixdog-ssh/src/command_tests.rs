@@ -50,10 +50,10 @@ fn refuses_option_injection_control_characters_and_shell_metacharacters() {
 
 #[test]
 fn refusals_name_the_target_variable_and_the_value() {
-    assert_eq!(parse_ssh_target("").unwrap_err().to_string(), "MIXDOG_SSH_TARGET is empty.");
-    assert_eq!(parse_ssh_target("-p").unwrap_err().to_string(), "MIXDOG_SSH_TARGET must not start with \"-\": \"-p\"");
-    assert_eq!(parse_ssh_target("host:abc").unwrap_err().to_string(), "MIXDOG_SSH_TARGET has an invalid port: \"host:abc\"");
-    assert_eq!(parse_ssh_target("alice@[::1").unwrap_err().to_string(), "MIXDOG_SSH_TARGET has an unbalanced IPv6 literal: \"alice@[::1\"");
+    assert_eq!(parse_ssh_target("").unwrap_err().to_string(), "COY_SSH_TARGET is empty.");
+    assert_eq!(parse_ssh_target("-p").unwrap_err().to_string(), "COY_SSH_TARGET must not start with \"-\": \"-p\"");
+    assert_eq!(parse_ssh_target("host:abc").unwrap_err().to_string(), "COY_SSH_TARGET has an invalid port: \"host:abc\"");
+    assert_eq!(parse_ssh_target("alice@[::1").unwrap_err().to_string(), "COY_SSH_TARGET has an unbalanced IPv6 literal: \"alice@[::1\"");
 }
 
 #[test]

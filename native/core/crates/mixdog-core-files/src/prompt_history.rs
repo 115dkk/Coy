@@ -98,7 +98,7 @@ pub struct FilePromptHistory {
     cache: std::sync::Mutex<CwdCache>,
 }
 
-/// `PROMPT_HISTORY_CACHE_LIMIT`: how many cwds' histories stay in memory (`MIXDOG_PROMPT_HISTORY_CACHE_LIMIT`, at least 8).
+/// `PROMPT_HISTORY_CACHE_LIMIT`: how many cwds' histories stay in memory (`COY_PROMPT_HISTORY_CACHE_LIMIT`, at least 8).
 const DEFAULT_CACHE_LIMIT: usize = 128;
 const MIN_CACHE_LIMIT: usize = 8;
 
@@ -319,7 +319,7 @@ fn history_doc(entries: &[String]) -> Value {
 
 impl FilePromptHistory {
     pub fn new(data_dir: &Path) -> Self {
-        let limit = std::env::var("MIXDOG_PROMPT_HISTORY_CACHE_LIMIT")
+        let limit = std::env::var("COY_PROMPT_HISTORY_CACHE_LIMIT")
             .ok()
             .and_then(|raw| raw.trim().parse::<f64>().ok())
             .filter(|n| !n.is_nan() && *n != 0.0)

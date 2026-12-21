@@ -17,14 +17,14 @@ import {
   markUserDataInitialized,
 } from './user-data-guard.mjs';
 
-process.env.MIXDOG_SETUP_QUIET = '1';
-delete process.env.MIXDOG_SKIP_USER_DATA_BACKUP;
+process.env.COY_SETUP_QUIET = '1';
+delete process.env.COY_SKIP_USER_DATA_BACKUP;
 
 function sandbox(t) {
   const root = mkdtempSync(join(tmpdir(), 'mixdog-user-data-guard-'));
   const saved = {
-    MIXDOG_DATA_DIR: process.env.MIXDOG_DATA_DIR,
-    MIXDOG_USER_DATA_BACKUP_ROOT: process.env.MIXDOG_USER_DATA_BACKUP_ROOT,
+    COY_DATA_DIR: process.env.COY_DATA_DIR,
+    COY_USER_DATA_BACKUP_ROOT: process.env.COY_USER_DATA_BACKUP_ROOT,
   };
   t.after(() => {
     for (const [key, value] of Object.entries(saved)) {
@@ -34,7 +34,7 @@ function sandbox(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const backupRoot = join(root, 'backups');
-  process.env.MIXDOG_USER_DATA_BACKUP_ROOT = backupRoot;
+  process.env.COY_USER_DATA_BACKUP_ROOT = backupRoot;
   const dir = (name) => {
     const path = join(root, name);
     mkdirSync(path, { recursive: true });
@@ -45,7 +45,7 @@ function sandbox(t) {
 }
 
 const use = (dataDir) => {
-  process.env.MIXDOG_DATA_DIR = dataDir;
+  process.env.COY_DATA_DIR = dataDir;
 };
 const configFile = (dataDir) => join(dataDir, 'mixdog-config.json');
 const complete = (tag) => ({ agent: { tag }, ui: { theme: tag } });
@@ -644,7 +644,7 @@ test('a first snapshot whose manifest failed is taken again by the next initiali
   const restore = failCall(t, fs, 'renameSync', ([, to]) => basename(to) === 'backup.json', error);
   assert.throws(() => ensureUserDataInitialized(a), isError(error));
   assert.equal(hasUserDataInitMarker(a), true, 'the marker survives the failed publication');
-  const marker = readFileSync(join(a, '.mixdog-user-data.json'));
+  const marker = readFileSync(join(a, '.coy-user-data.json'));
   const scope = join(backupRoot, scopes()[0]);
   assert.deepEqual(completedIn(scope), []);
 
@@ -652,7 +652,7 @@ test('a first snapshot whose manifest failed is taken again by the next initiali
   ensureUserDataInitialized(a);
   ensureUserDataInitialized(a);
   assert.equal(completedIn(scope).length, 1, 'retried once, no duplicate snapshot');
-  assert.deepEqual(readFileSync(join(a, '.mixdog-user-data.json')), marker, 'same instanceId');
+  assert.deepEqual(readFileSync(join(a, '.coy-user-data.json')), marker, 'same instanceId');
 
   rmSync(configFile(a));
   use(a);
@@ -666,7 +666,7 @@ function backedUp(t) {
   const config = JSON.stringify(complete('kept'));
   writeFileSync(configFile(a), config);
   const first = backupDir(backupUserData(a, 'first'));
-  const marker = join(a, '.mixdog-user-data.json');
+  const marker = join(a, '.coy-user-data.json');
   return { a, config, first, scope: dirname(first), marker, markerBytes: readFileSync(marker) };
 }
 
@@ -772,10 +772,10 @@ for (const { kind, backup, owner, read, remove } of modes) {
 
   test(`${kind} backup: a reporting error after completion keeps the backup`, async (t) => {
     const { a, config, first, scope } = backedUp(t);
-    const quiet = process.env.MIXDOG_SETUP_QUIET;
-    process.env.MIXDOG_SETUP_QUIET = '0';
+    const quiet = process.env.COY_SETUP_QUIET;
+    process.env.COY_SETUP_QUIET = '0';
     t.after(() => {
-      process.env.MIXDOG_SETUP_QUIET = quiet;
+      process.env.COY_SETUP_QUIET = quiet;
     });
     const error = new Error('report failed');
     const stderrWrite = process.stderr.write;

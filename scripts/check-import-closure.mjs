@@ -248,7 +248,7 @@ function main(argv) {
   }
   const result = check(tree, deletes);
   // The two shipped pptx skill scripts are kept byte for byte (mixdog-skill-scripts shipped.rs pins their digests) and the
-  // core runs their native versions on the Rust Office engine (mixdogd skill-run installs SkillOfficeEngine), so the Node
+  // core runs their native versions on the Rust Office engine (coyd skill-run installs SkillOfficeEngine), so the Node
   // Office engine they import is gone on purpose. They are named, not failed; any other missing import fails.
   const nativeScripts = new Set([
     'src/defaults/skills/pptx/scripts/source-extract.mjs',

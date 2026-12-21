@@ -1,4 +1,4 @@
-//! `mixdogd server-ensure` (LR §8.1): one pass over what is observed on the server, so a run
+//! `coyd server-ensure` (LR §8.1): one pass over what is observed on the server, so a run
 //! that has to wait for the user (a busy core) returns and is simply run again.
 
 use std::collections::HashSet;
@@ -187,9 +187,9 @@ fn launch_core(args: &ProgramArgs, access: &dyn CoreAccess, paths: &RemotePaths,
         // The launcher's OS-proxy decision is Node's `delete env[HANDOFF_VAR]` (`system-proxy.mjs:461`):
         // the core it starts never inherits it.
         env_remove: {
-            let mut names = vec!["MIXDOG_SYSTEM_PROXY_HANDOFF".to_owned()];
+            let mut names = vec!["COY_SYSTEM_PROXY_HANDOFF".to_owned()];
             if !model_proxy {
-                names.push("MIXDOG_MODEL_PROXY".to_owned());
+                names.push("COY_MODEL_PROXY".to_owned());
             }
             names
         },
@@ -210,18 +210,18 @@ fn launch_core(args: &ProgramArgs, access: &dyn CoreAccess, paths: &RemotePaths,
 fn launch_env(paths: &RemotePaths, model_proxy: bool, grace_ms: Option<u64>) -> Vec<(String, String)> {
     let text = |path: &Path| path.to_string_lossy().into_owned();
     let mut env = vec![
-        ("MIXDOG_RUNTIME_ROOT".to_owned(), text(&paths.runtime_root)),
-        ("MIXDOG_HOME".to_owned(), text(&paths.mixdog_home)),
-        ("MIXDOG_CONFIG_DIR".to_owned(), text(&paths.mixdog_home)),
-        ("MIXDOG_DATA_DIR".to_owned(), text(&paths.data_dir)),
+        ("COY_RUNTIME_ROOT".to_owned(), text(&paths.runtime_root)),
+        ("COY_HOME".to_owned(), text(&paths.mixdog_home)),
+        ("COY_CONFIG_DIR".to_owned(), text(&paths.mixdog_home)),
+        ("COY_DATA_DIR".to_owned(), text(&paths.data_dir)),
     ];
     if model_proxy {
-        env.push(("MIXDOG_MODEL_PROXY".to_owned(), "client".to_owned()));
+        env.push(("COY_MODEL_PROXY".to_owned(), "client".to_owned()));
     }
     // The host's grace after its last client leaves; the core reads it when it arms the grace (`ClientGrace::after`), and a
     // changed setting applies from the next core start (as in 1.4.5, `remote-install-daemon.ts`).
     if let Some(ms) = grace_ms {
-        env.push(("MIXDOG_REMOTE_CLIENT_GRACE_MS".to_owned(), ms.to_string()));
+        env.push(("COY_REMOTE_CLIENT_GRACE_MS".to_owned(), ms.to_string()));
     }
     env
 }

@@ -1,4 +1,4 @@
-//! A Lead route on an ACP agent through the exec: the exec's own core, composed in process as `mixdogd exec` composes it, runs
+//! A Lead route on an ACP agent through the exec: the exec's own core, composed in process as `coyd exec` composes it, runs
 //! the turn in the agent behind the host's switch of the feature, and the agent's answer is the exec's. The fake agent
 //! (`mixdog-acp/fake/agent.rs`) is this test binary, started on [`the_fake_agents_process`]. The exec sets the process's
 //! environment, so it runs in a child process of its own.
@@ -61,16 +61,16 @@ fn fake_preset() -> AgentPreset {
 /// The fake agent's model the run's Lead names: the CLI's preset offers no default model.
 const FAKE_MODEL: &str = "m1";
 
-/// The child's run: `mixdog exec --json --provider <the agent's> --model m1 tools`, its stdout kept in `exec.jsonl`.
+/// The child's run: `coy exec --json --provider <the agent's> --model m1 tools`, its stdout kept in `exec.jsonl`.
 fn exec_in(dir: &Path) {
-    // An install as `mixdogd exec` resolves its own: the manifest beside the core, an interpreter file, this tree's package.
+    // An install as `coyd exec` resolves its own: the manifest beside the core, an interpreter file, this tree's package.
     let core = dir.join("core");
     std::fs::create_dir_all(&core).unwrap();
     std::fs::write(core.join("node"), "").unwrap();
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..").canonicalize().expect("the package root");
     let manifest = json!({ "program": "./node", "packageRoot": package }).to_string();
     std::fs::write(core.join(mixdog_app_server_daemon::js_runtime::MANIFEST_FILE), manifest).unwrap();
-    let js = mixdog_app_server_daemon::js_runtime::resolve(&core.join("mixdogd"), None).expect("the install");
+    let js = mixdog_app_server_daemon::js_runtime::resolve(&core.join("coyd"), None).expect("the install");
     // The host's settings: the ACP agents turned on in Providers.
     let host_data = host_settings(dir, turned_on());
     let (ws, tmp) = (dir.join("ws"), dir.join("tmp"));
@@ -112,7 +112,7 @@ fn exec_in(dir: &Path) {
     assert_eq!(code, 0, "{:?}", sink.stderr());
 }
 
-/// `mixdog exec --json` on an ACP agent's route: the agent is started for the run's session, is handed the session's tools
+/// `coy exec --json` on an ACP agent's route: the agent is started for the run's session, is handed the session's tools
 /// over its MCP server, and what it answers is the run's result. The one-shot run leaves the agent's CLI as it found it.
 #[test]
 fn a_lead_route_on_an_acp_agent_runs_in_the_agent_and_its_answer_is_the_execs_result() {
@@ -128,9 +128,9 @@ fn a_lead_route_on_an_acp_agent_runs_in_the_agent_and_its_answer_is_the_execs_re
         // Every run of the fake agent, its version, update and ACP runs, logs what it was asked.
         .env("FAKE_AGENT_LOG", &agent_log)
         // Variables the boundary carries into the run: the core warms no catalog and no provider of its own.
-        .env("MIXDOG_DISABLE_MODEL_CATALOG_WARMUP", "1")
-        .env("MIXDOG_DISABLE_MODEL_PREFETCH", "1")
-        .env("MIXDOG_DISABLE_PROVIDER_WARMUP", "1")
+        .env("COY_DISABLE_MODEL_CATALOG_WARMUP", "1")
+        .env("COY_DISABLE_MODEL_PREFETCH", "1")
+        .env("COY_DISABLE_PROVIDER_WARMUP", "1")
         .output()
         .expect("the child runs");
     let shown = format!("{}{}", String::from_utf8_lossy(&ran.stdout), String::from_utf8_lossy(&ran.stderr));
@@ -193,7 +193,7 @@ fn boundary_on(dir: &Path, provider: &str, host: &Path, host_env: &BTreeMap<Stri
 #[test]
 fn an_acp_lead_runs_unless_the_host_switched_the_agents_off() {
     let none = BTreeMap::new();
-    let overridden: BTreeMap<String, String> = [("MIXDOG_FEATURE_ACP_AGENTS".to_owned(), "0".to_owned())].into();
+    let overridden: BTreeMap<String, String> = [("COY_FEATURE_ACP_AGENTS".to_owned(), "0".to_owned())].into();
     let switched_off = json!({ "builtins": { "acpAgents": { "installed": true } }, "modules": { "acpAgents": { "enabled": false } } });
     let switched_off_before = json!({ "modules": { "acpAgents": { "enabled": false } } });
     for (agent, env) in [(switched_off, &none), (switched_off_before, &none), (turned_on(), &overridden), (json!({}), &overridden)] {
@@ -226,7 +226,7 @@ fn daemon_first_start(host: &Path) {
     });
 }
 
-/// `mixdog exec --provider acp-antigravity-cli` of a profile from when the agents ran unless switched off (#419): the run
+/// `coy exec --provider acp-antigravity-cli` of a profile from when the agents ran unless switched off (#419): the run
 /// that names the agent runs it whether the daemon has started once since the upgrade or not, and leaves the host's
 /// saved switch as it found it.
 #[test]
@@ -276,7 +276,7 @@ fn a_route_profiles_role_on_an_acp_agent_is_refused_by_name() {
     let refused = boundary_on(dir.path(), "openai", &host, &BTreeMap::new(), Some(profile)).err().expect("refused");
     assert_eq!(
         refused,
-        "--route-profile route \"worker\" provider \"acp-antigravity\" is the ACP agent Antigravity; mixdog exec runs an ACP agent only on the Lead's route"
+        "--route-profile route \"worker\" provider \"acp-antigravity\" is the ACP agent Antigravity; coy exec runs an ACP agent only on the Lead's route"
     );
     assert_eq!(std::fs::read_dir(dir.path().join("tmp")).unwrap().count(), 0);
 }

@@ -552,7 +552,7 @@ async fn creation_carries_pending_changes_and_the_env_file_and_the_recovery_ref_
     let restored = git(&repo, &["status", "--porcelain", "--untracked-files=all"]);
     assert!(restored.contains("M  src/b.mjs") && restored.contains("?? new.txt"), "{restored}");
     worktrees.drop_recovery_ref(&top, &reference, &cancel).await.unwrap();
-    assert!(git(&repo, &["for-each-ref", "refs/mixdog/carry"]).is_empty());
+    assert!(git(&repo, &["for-each-ref", "refs/coy/carry"]).is_empty());
     let _ = head;
     // The same worktree comes off with its links and lock lifted.
     git(work, &["reset", "--hard", "--quiet"]);
@@ -1520,7 +1520,7 @@ async fn an_automatic_removal_whose_final_check_runs_out_of_time_is_kept_busy() 
 #[test]
 fn an_ownerless_directory_ages_out_after_an_hour() {
     let root = real_tempdir();
-    let path = root.path().join("mixdog-commit-nobody-1");
+    let path = root.path().join("coy-commit-nobody-1");
     std::fs::create_dir(&path).unwrap();
     let now = std::time::SystemTime::now();
     assert_eq!(crate::engine::sweep_dead_commit_scratch(root.path(), now), 0);
@@ -1537,7 +1537,7 @@ async fn a_commit_sweeps_the_temp_folder_it_builds_in() {
         std::env::temp_dir().join(format!("mixdog-scm-review-{}", std::process::id())),
     );
     assert_eq!(scm.commit_scratch_root(), std::env::temp_dir());
-    let orphan = scm.commit_scratch_root().join(format!("mixdog-commit-2147483646-{}", std::process::id()));
+    let orphan = scm.commit_scratch_root().join(format!("coy-commit-2147483646-{}", std::process::id()));
     std::fs::create_dir(&orphan).unwrap();
     assert!(scm.sweep_commit_scratch(&CancellationToken::new()).await.unwrap() >= 1);
     assert!(!orphan.exists());
@@ -1905,23 +1905,23 @@ async fn a_status_that_skips_line_stats_has_no_counts_and_leaves_the_counted_sca
 }
 
 /// Merging into a project folder whose only change is the untracked session identity marker is not refused `MERGE_TARGET_DIRTY`
-/// (creation leaves the marker out the same way); any other file under `.mixdog/` still is.
+/// (creation leaves the marker out the same way); any other file under `.coy/` still is.
 #[tokio::test]
 async fn a_merge_target_with_only_the_identity_marker_untracked_is_clean() {
     let (_guard, repo, _head) = clean_fixture_repo();
-    std::fs::create_dir_all(repo.join(".mixdog")).unwrap();
-    std::fs::write(repo.join(".mixdog/project.id"), "id\n").unwrap();
+    std::fs::create_dir_all(repo.join(".coy")).unwrap();
+    std::fs::write(repo.join(".coy/project.id"), "id\n").unwrap();
     let scm = scm();
     let cancel = CancellationToken::new();
     let merged = scm.merge_branch_into_checkout(&cancel, &repo, "feature", Some("main"), true, None).await.unwrap();
     assert!(merged.merged || merged.up_to_date);
 
-    std::fs::write(repo.join(".mixdog/other"), "x\n").unwrap();
+    std::fs::write(repo.join(".coy/other"), "x\n").unwrap();
     let dirty = scm.merge_branch_into_checkout(&cancel, &repo, "feature", Some("main"), true, None).await.unwrap_err();
     assert_eq!(dirty.code(), Some(crate::worktree::errors::MERGE_TARGET_DIRTY));
 
     // An untracked folder is named once, as Node's `uncommittedPaths` names it, not file by file.
-    std::fs::remove_file(repo.join(".mixdog/other")).unwrap();
+    std::fs::remove_file(repo.join(".coy/other")).unwrap();
     std::fs::create_dir_all(repo.join("newdir")).unwrap();
     std::fs::write(
         repo.join("newdir/x.txt"),
@@ -2322,7 +2322,7 @@ async fn a_snapshot_is_locked_for_its_holder_and_leased_to_it() {
         (&serde_json::json!("created"), &serde_json::json!("created"), &serde_json::json!("created"))
     );
     let listing = git(&repo, &["worktree", "list", "--porcelain"]);
-    assert_eq!(listing.lines().find(|line| line.starts_with("locked")), Some("locked mixdog snapshot session=holder-1"));
+    assert_eq!(listing.lines().find(|line| line.starts_with("locked")), Some("locked coy snapshot session=holder-1"));
     assert_eq!(listing.lines().filter(|line| line.starts_with("worktree ")).count(), 2);
     let lease = worktrees.read_owner_lease(&record, &cancel).await.unwrap().expect("the holder's lease");
     assert_eq!((lease.owner.session_id.as_str(), lease.owner.runtime_token.as_str()), ("holder-1", "runtime-1"));
@@ -2382,17 +2382,17 @@ fn the_commit_scratch_sweep_removes_dead_owners_and_stale_unowned_entries_only()
     let (dead, own) = (2_147_483_646u32, std::process::id());
     // (name, is a folder, age in ms, kept)
     let entries = [
-        (format!("mixdog-commit-{dead}-orphan"), true, 0, false),
-        (format!("mixdog-commit-{dead}-file"), false, 0, false),
-        (format!("mixdog-commit-+{dead}-plus"), true, 0, false),
-        (format!("mixdog-commit-{dead}"), true, 0, false),
-        (format!("mixdog-commit-{own}-live"), true, 0, true),
-        (format!("mixdog-commit-{own}-slow"), false, 72 * HOUR, true),
-        ("mixdog-commit-abc-old".to_owned(), false, 2 * HOUR, false),
-        ("mixdog-commit-abc-fresh".to_owned(), false, 0, true),
-        ("mixdog-commit--old".to_owned(), false, 2 * HOUR, false),
-        ("mixdog-commit-0-old".to_owned(), false, 2 * HOUR, false),
-        ("mixdog-commit-0-fresh".to_owned(), false, 0, true),
+        (format!("coy-commit-{dead}-orphan"), true, 0, false),
+        (format!("coy-commit-{dead}-file"), false, 0, false),
+        (format!("coy-commit-+{dead}-plus"), true, 0, false),
+        (format!("coy-commit-{dead}"), true, 0, false),
+        (format!("coy-commit-{own}-live"), true, 0, true),
+        (format!("coy-commit-{own}-slow"), false, 72 * HOUR, true),
+        ("coy-commit-abc-old".to_owned(), false, 2 * HOUR, false),
+        ("coy-commit-abc-fresh".to_owned(), false, 0, true),
+        ("coy-commit--old".to_owned(), false, 2 * HOUR, false),
+        ("coy-commit-0-old".to_owned(), false, 2 * HOUR, false),
+        ("coy-commit-0-fresh".to_owned(), false, 0, true),
         (format!("mixdog-other-{dead}-old"), false, 72 * HOUR, true),
         ("unrelated".to_owned(), true, 72 * HOUR, true),
     ];

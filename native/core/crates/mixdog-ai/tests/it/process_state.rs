@@ -183,7 +183,7 @@ fn the_scan_reads_every_static_or_names_it_unreadable() {
 #[test]
 fn a_replay_reads_the_lane_queue_bound_from_the_environment_again() {
     use mixdog_ai::admission::{LaneKey, process_lane_settings};
-    const NAME: &str = "MIXDOG_PROVIDER_ADMISSION_MAX_QUEUE";
+    const NAME: &str = "COY_PROVIDER_ADMISSION_MAX_QUEUE";
     let key = LaneKey::new("gemini".into(), "default");
     // SAFETY: this test's process (nextest runs each test in its own) has no other thread reading the environment.
     unsafe { std::env::set_var(NAME, "7") };

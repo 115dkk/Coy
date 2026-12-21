@@ -1,6 +1,7 @@
-// A `mixdogd serve` on an isolated profile and a protocol-2 connection to it, for the scripts that replace the
+import { ENV_PREFIX } from '../../../src/lib/brand.mjs';
+// A `coyd serve` on an isolated profile and a protocol-2 connection to it, for the scripts that replace the
 // Node-core CI, release and benchmark steps (K1). Nothing here reaches the user's profile, daemon or credentials:
-// every profile variable points under `root`, the parent's proxy/provider/MIXDOG_* variables are dropped, and the
+// every profile variable points under `root`, the parent's proxy/provider/COY_* variables are dropped, and the
 // only process ever stopped is the one this module started.
 
 import { execFile } from 'node:child_process';
@@ -12,7 +13,7 @@ import { promisify } from 'node:util';
 import { endTree, runTree, spawnTree } from './process-tree.mjs';
 
 export const REPO_ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..', '..', '..');
-const DROP = /^(MIXDOG_|HTTPS?_PROXY$|ALL_PROXY$|NO_PROXY$|OPENAI_|ANTHROPIC_|GOOGLE_|GEMINI_|AZURE_|XDG_|ELECTRON_)/i;
+const DROP = /^(HTTPS?_PROXY$|ALL_PROXY$|NO_PROXY$|OPENAI_|ANTHROPIC_|GOOGLE_|GEMINI_|AZURE_|XDG_|ELECTRON_)/i;
 
 /** Every profile path of an isolated core, under `root`. */
 export function isolatedPaths(root) {
@@ -20,8 +21,8 @@ export function isolatedPaths(root) {
   return {
     root,
     home,
-    mixdogHome: join(home, '.mixdog'),
-    dataDir: join(home, '.mixdog', 'data'),
+    mixdogHome: join(home, '.coy'),
+    dataDir: join(home, '.coy', 'data'),
     runtimeRoot: join(root, 'runtime'),
     appData: join(home, 'AppData', 'Roaming'),
     localAppData: join(home, 'AppData', 'Local'),
@@ -34,15 +35,15 @@ export function isolatedPaths(root) {
 /** The core's environment: the parent's, minus what could leave the box, plus the nine isolation variables. */
 export function isolatedEnv(paths, extra = {}, parent = process.env) {
   const env = {};
-  for (const [name, value] of Object.entries(parent)) if (!DROP.test(name)) env[name] = value;
+  for (const [name, value] of Object.entries(parent)) if (!name.toUpperCase().startsWith(ENV_PREFIX) && !DROP.test(name)) env[name] = value;
   return {
     ...env,
-    MIXDOG_DATA_DIR: paths.dataDir,
-    MIXDOG_HOME: paths.mixdogHome,
-    MIXDOG_CONFIG_DIR: paths.mixdogHome,
-    MIXDOG_DESKTOP_USER_DATA: join(paths.appData, 'Mixdog'),
-    MIXDOG_RUNTIME_ROOT: paths.runtimeRoot,
-    MIXDOG_SKIP_USER_DATA_BACKUP: '1',
+    COY_DATA_DIR: paths.dataDir,
+    COY_HOME: paths.mixdogHome,
+    COY_CONFIG_DIR: paths.mixdogHome,
+    COY_DESKTOP_USER_DATA: join(paths.appData, 'Mixdog'),
+    COY_RUNTIME_ROOT: paths.runtimeRoot,
+    COY_SKIP_USER_DATA_BACKUP: '1',
     HOME: paths.home,
     USERPROFILE: paths.home,
     APPDATA: paths.appData,
@@ -66,7 +67,7 @@ function layoutProfile(paths, config = {}) {
 /** Copies `bin` into `dir` with the `js-runtime.json` the core reads beside itself, and answers the copy. */
 export function stageExecutable(dir, bin, packageRoot = REPO_ROOT) {
   mkdirSync(dir, { recursive: true });
-  const staged = join(dir, process.platform === 'win32' ? 'mixdogd.exe' : 'mixdogd');
+  const staged = join(dir, process.platform === 'win32' ? 'coyd.exe' : 'coyd');
   copyFileSync(bin, staged);
   writeFileSync(join(dir, 'js-runtime.json'), JSON.stringify({ program: process.execPath, packageRoot }));
   return staged;
@@ -266,7 +267,7 @@ export function watchChild(child, tail) {
 /**
  * Starts `bin serve` on the profile under `root` and connects to it.
  * @param {object} options
- * @param {string} [options.bin]   the `mixdogd` binary to stage (never run in place: it needs `js-runtime.json` beside it);
+ * @param {string} [options.bin]   the `coyd` binary to stage (never run in place: it needs `js-runtime.json` beside it);
  *   needed unless `staged` is given
  * @param {string} [options.staged] a copy made by stageExecutable, run instead of a new copy of `bin`: the cores started from
  *   one copy share its first launch
@@ -293,7 +294,7 @@ export async function startCore({
   // (--version exits at once) before the clock starts.
   const launchStart = performance.now();
   await runTree(exe, ['--version'], {
-    label: 'first launch of the staged mixdogd',
+    label: 'first launch of the staged coyd',
     deadlineMs: 60_000,
     onDeadline: process.platform === 'darwin' ? () => launchObservation(exe) : undefined,
   });
@@ -325,7 +326,7 @@ export async function startCore({
       tail: () => tail.join('\n') || '(no output)',
       call: (method, params) => client.call(method, params),
       /**
-       * `POST /mgmt/stop` (the core's own stop, as `mixdogd ctl stop --when-idle --reason quit`), then the exit.
+       * `POST /mgmt/stop` (the core's own stop, as `coyd ctl stop --when-idle --reason quit`), then the exit.
        * Every step has a deadline (`timeoutMs`); on any failure the child this call started is ended by its own
        * handle and the failure is thrown with the core's output tail. A clean answer is the `{ code, signal }` of the exit.
        */

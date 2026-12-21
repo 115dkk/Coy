@@ -1334,14 +1334,14 @@ pub async fn run_nested(
     }
 }
 /// The deadline every run's read-only I/O calls get: `READ_ONLY_IO_TIMEOUT`, or what
-/// `MIXDOG_IO_TOOL_TIMEOUT_MS` sets, read at each call:
+/// `COY_IO_TOOL_TIMEOUT_MS` sets, read at each call:
 /// `0` is no deadline, a positive number its whole milliseconds (at least 1), anything else the default. Other tools have none.
 pub fn read_only_io_deadline() -> DeadlineFn {
     Arc::new(|spec: &ToolSpec| {
         if !READ_ONLY_IO_TOOL_NAMES.contains(&spec.name.as_str()) {
             return None;
         }
-        let raw = std::env::var_os("MIXDOG_IO_TOOL_TIMEOUT_MS").map(|raw| raw.to_string_lossy().into_owned()).unwrap_or_default();
+        let raw = std::env::var_os("COY_IO_TOOL_TIMEOUT_MS").map(|raw| raw.to_string_lossy().into_owned()).unwrap_or_default();
         io_timeout_from(&raw)
     })
 }

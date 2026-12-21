@@ -1,4 +1,4 @@
-//! The daemon: composition root and lifecycle of the `mixdogd` process (SPEC §3.2). Module
+//! The daemon: composition root and lifecycle of the `coyd` process (SPEC §3.2). Module
 //! owners add their own `pub mod` line below.
 
 #[cfg(all(test, not(all(feature = "replay-controls", feature = "test-hooks"))))]
@@ -134,7 +134,7 @@ pub enum ServeError {
     Compose(#[from] compose::ComposeError),
     #[error("resolving the JS runtime: {0}")]
     JsRuntime(#[from] js_runtime::JsRuntimeError),
-    #[error("no data directory (set MIXDOG_DATA_DIR or HOME)")]
+    #[error("no data directory (set COY_DATA_DIR or HOME)")]
     NoDataDir,
     #[error("serving: {0}")]
     Serving(#[from] serving::ServingError),
@@ -231,7 +231,7 @@ async fn serve(executors: &Arc<Executors>, tokens: LaneTokens, desktop_confirmat
         Some(library) => mixdog_services::onnx::OrtRuntime::Library(library),
         None => mixdog_services::onnx::OrtRuntime::NoBinding,
     };
-    // Node's `resolvePluginData()`, the dir `mixdogd migrate` converts.
+    // Node's `resolvePluginData()`, the dir `coyd migrate` converts.
     let data_dir = mixdog_store::paths::Paths::from_process(&js_runtime.package_root).ok_or(ServeError::NoDataDir)?.data_dir;
     let outgoing = mixdog_app_server::Outgoing::new();
     // LR §3 steps 1 to 5 (`boot`): the data-directory lock `L` (every log writer revalidates it), the control listener, the prior-owner verdict, barrier `B` and the
@@ -372,8 +372,8 @@ async fn serve(executors: &Arc<Executors>, tokens: LaneTokens, desktop_confirmat
     // the log, and a line Node writes to its stderr lands where its redirect put it (`mixdog_rt::node_log`): the memory worker's in its own
     // proxy log, every other in `daemon.log`, each as a `[<ISO>] ` row.
     ready_log.enable_file_logging();
-    // `MIXDOG_DAEMON_ALLOW_STDERR=1` skips only `installRedirect` (daemon-log.mjs:162): the daemon's lines stay bare, the memory mirror keeps its sink (installed above).
-    if std::env::var("MIXDOG_DAEMON_ALLOW_STDERR").as_deref() != Ok("1") {
+    // `COY_DAEMON_ALLOW_STDERR=1` skips only `installRedirect` (daemon-log.mjs:162): the daemon's lines stay bare, the memory mirror keeps its sink (installed above).
+    if std::env::var("COY_DAEMON_ALLOW_STDERR").as_deref() != Ok("1") {
         mixdog_rt::node_log::install(ready_log.node_sink());
     }
     // `announceDaemonReady` (daemon.mjs:856-857), the first two rows the file gets: the ready line (Node's `port` is the front door the clients discover; here the RPC listener) and the

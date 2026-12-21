@@ -305,7 +305,7 @@ pub struct JsRuntime {
 }
 
 /// The extension host of this install: the core executable run as `ext-worker`. The core's, and the migration's office
-/// extractor (`boot`, `mixdogd migrate`) start the same workers.
+/// extractor (`boot`, `coyd migrate`) start the same workers.
 pub fn ext_host_config(js: &JsRuntime, data_dir: &Path, tokens: &LaneTokens) -> ExtHostConfig {
     let (program, args) = (js.core_program.clone(), vec!["ext-worker".into()]);
     #[cfg(test)]
@@ -1587,7 +1587,7 @@ impl ComposedCore {
         self.real.restore_remote_intent();
     }
 
-    /// After the stop: closes the core's SQLite files, for a process that removes the data directory and lives on (`mixdogd exec`).
+    /// After the stop: closes the core's SQLite files, for a process that removes the data directory and lives on (`coyd exec`).
     /// The daemon never calls it; its process exit closes them.
     pub fn close_data_files(&self) {
         self.real.close_data_files();

@@ -33,7 +33,7 @@ impl EnsureHost for Host {
         self.processes.contains(&pid)
     }
     fn process_images(&self) -> Option<Vec<ProcessImage>> {
-        let image = RemotePaths::new(&self.home).versions.join("1.4.6-b6").join("mixdogd");
+        let image = RemotePaths::new(&self.home).versions.join("1.4.6-b6").join("coyd");
         Some(self.processes.iter().map(|pid| ProcessImage { pid: *pid, image: image.clone() }).collect())
     }
     fn now_ms(&self) -> u64 {

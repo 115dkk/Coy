@@ -8,7 +8,7 @@ publish.workspace = true
 workspace = true
 
 [features]
-# The test-only core `fake_core` (src/bin/fake_core.rs): writes discovery as `mixdogd serve` does and can crash. Never shipped.
+# The test-only core `fake_core` (src/bin/fake_core.rs): writes discovery as `coyd serve` does and can crash. Never shipped.
 fake-core = []
 
 [[bin]]
@@ -19,6 +19,7 @@ required-features = ["fake-core"]
 [dependencies]
 # Discovery (`Discovery::read`) and the client error a version refusal arrives as.
 mixdog-app-server-client = { workspace = true }
+mixdog-brand = { workspace = true }
 mixdog-statefile = { workspace = true }
 mixdog-store = { workspace = true }
 mixdog-js = { workspace = true }

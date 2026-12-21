@@ -282,13 +282,13 @@ test('a dev key may omit test edits only when every cached program excludes thos
   const rule = (...files) =>
     `program: ${files.map((file) => join(root, 'native/core/crates', file).replaceAll(' ', '\\ ')).join(' ')}`;
   const check = (extra) =>
-    devStoreProblem(root, ['mixdogd', 'mixdog'], (name) =>
-      name === 'mixdogd' ? rule('mixdog-cli/src/main.rs') : rule('mixdog-entry/src/main.rs', extra)
+    devStoreProblem(root, ['coyd', 'coy'], (name) =>
+      name === 'coyd' ? rule('mixdog-cli/src/main.rs') : rule('mixdog-entry/src/main.rs', extra)
     );
   assert.equal(check('mixdog-core-session/src/session/tests.rs'), null);
-  assert.match(check('alpha/src/exec/tests.rs'), /mixdog reads native\/core\/crates\/alpha\/src\/exec\/tests\.rs/);
+  assert.match(check('alpha/src/exec/tests.rs'), /coy reads native\/core\/crates\/alpha\/src\/exec\/tests\.rs/);
   assert.match(
-    devStoreProblem(root, ['mixdogd'], () => ''),
+    devStoreProblem(root, ['coyd'], () => ''),
     /missing main source/
   );
 });

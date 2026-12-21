@@ -99,7 +99,7 @@ fn refuses_the_unsupported_ones_by_name() {
 
 #[test]
 fn reads_the_probe_line_and_the_windows_shell_failure() {
-    let out = "noise\r\nMIXDOG_PLATFORM Linux x86_64|glibc\r\nMIXDOG_RESULT {}\n";
+    let out = "noise\r\nCOY_PLATFORM Linux x86_64|glibc\r\nCOY_RESULT {}\n";
     assert_eq!(parse_platform_line(out), Some(("Linux x86_64".to_owned(), "glibc".to_owned())));
     assert_eq!(parse_platform_line("nothing"), None);
     assert!(is_windows_shell_failure("'sh' is not recognized as an internal or external command"));
@@ -156,7 +156,7 @@ fn upload_args() -> ProgramArgs {
 #[test]
 fn the_script_runs_the_installed_or_the_uploaded_program() {
     let probe = remote_program_script(&ProgramArgs::new(Mode::Probe, "1.4.6", "abc")).unwrap();
-    assert!(probe.contains(r#"INSTALLED="$ROOT/versions/1.4.6-abc/mixdogd""#));
+    assert!(probe.contains(r#"INSTALLED="$ROOT/versions/1.4.6-abc/coyd""#));
     assert!(probe.contains(r#"if [ -x "$INSTALLED" ]; then exec "$INSTALLED" server-ensure "$ARGS"; fi"#));
     assert!(probe.contains(r#""installed":false"#));
     let ensure = remote_program_script(&ProgramArgs::new(Mode::Ensure, "1.4.6", "abc")).unwrap();
@@ -164,7 +164,7 @@ fn the_script_runs_the_installed_or_the_uploaded_program() {
     assert!(ensure.ends_with("server-ensure \"$ARGS\"\n"));
     let upload = remote_program_script(&upload_args()).unwrap();
     assert!(upload.contains(&format!("[ \"$ACTUAL\" = '{}' ]", "b".repeat(64))));
-    assert!(upload.contains(r#""$WORK/mixdogd" server-ensure "$ARGS""#));
+    assert!(upload.contains(r#""$WORK/coyd" server-ensure "$ARGS""#));
     assert!(!upload.contains("@BUNDLE_SHA256@"));
 }
 

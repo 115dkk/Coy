@@ -1740,7 +1740,7 @@ pub struct SessionTurns {
 }
 type PendingUnstarts = Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<oneshot::Receiver<Option<String>>>>>>;
 /// How long a spawned agent's first turn waits for the MCP servers still connecting
-/// (`MIXDOG_MCP_AGENT_GRACE_MS`, 3 s).
+/// (`COY_MCP_AGENT_GRACE_MS`, 3 s).
 const AGENT_MCP_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 #[async_trait]
 impl TurnSessions for SessionTurns {

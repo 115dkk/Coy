@@ -637,7 +637,7 @@ async fn keyless_registered_http_provider_is_rejected_and_custom_additional_keys
 
     // 2. A custom provider with no primary key but a valid additional key in the real AccountStore roster
     //    (provider-accounts.json, NOT injected into raw config.agent()) is admitted both via injected AccountStore
-    //    and via the default MIXDOG_DATA_DIR roster lookup used by compose_parts.
+    //    and via the default COY_DATA_DIR roster lookup used by compose_parts.
     let roster_dir = tempfile::tempdir().unwrap();
     let tokens = mixdog_rt::testing::tokens();
     let io = CredentialIo { read: tokens.interactive_io, write: tokens.durability_io };
@@ -665,12 +665,12 @@ async fn keyless_registered_http_provider_is_rejected_and_custom_additional_keys
     );
 
     let data_dir_str = roster_dir.path().to_string_lossy().into_owned();
-    let data_env = Arc::new(MapEnv(std::collections::HashMap::from([("MIXDOG_DATA_DIR", data_dir_str)])));
+    let data_env = Arc::new(MapEnv(std::collections::HashMap::from([("COY_DATA_DIR", data_dir_str)])));
     let (mut custom_host_file, _, _) = harness_with_keys(Arc::new(Script::default()), json!({}), custom_cfg, Some(keys)).await;
     custom_host_file.env = data_env;
     assert!(
         matches!(custom_host_file.runner("custom-pool").await, Ok(Some(Runner::Loop(_)))),
-        "custom provider with readable additional key in MIXDOG_DATA_DIR/provider-accounts.json must be admitted"
+        "custom provider with readable additional key in COY_DATA_DIR/provider-accounts.json must be admitted"
     );
 }
 
@@ -681,7 +681,7 @@ async fn registered_model_proxy_client_http_adapter_is_admitted_without_local_ke
             "anthropic": { "enabled": true },
         },
     });
-    let proxy_env = Arc::new(MapEnv(std::collections::HashMap::from([("MIXDOG_MODEL_PROXY", "client".to_owned())])));
+    let proxy_env = Arc::new(MapEnv(std::collections::HashMap::from([("COY_MODEL_PROXY", "client".to_owned())])));
     let remote_keys = ApiKeyStore::new(Arc::new(MemoryVault::default()), proxy_env.clone(), true);
     let (mut host, _, registry) = harness_with_keys(Arc::new(Script::default()), json!({}), config.clone(), Some(remote_keys)).await;
     host.env = proxy_env;
@@ -692,7 +692,7 @@ async fn registered_model_proxy_client_http_adapter_is_admitted_without_local_ke
         "already-registered model-proxy client HTTP adapter must be admitted without a local key"
     );
 
-    // Without MIXDOG_MODEL_PROXY=client, the exact same keyless registered adapter is still rejected.
+    // Without COY_MODEL_PROXY=client, the exact same keyless registered adapter is still rejected.
     let (local_host, _, local_registry) = harness_with_config(Arc::new(Script::default()), json!({}), config).await;
     local_registry.init_providers(&ensure_provider_enabled(&Obj::new(), "anthropic")).await.unwrap();
     assert!(matches!(local_host.runner("anthropic").await, Ok(None)));
@@ -1034,7 +1034,7 @@ async fn damaged_custom_key_roster_recovers_via_account_store_backup() {
         "AccountStore must recover damaged roster via .bak and admit custom-backup"
     );
 
-    // 2. Fallback MIXDOG_DATA_DIR path (when AccountStore is omitted) also recovers from .bak on damaged JSON.
+    // 2. Fallback COY_DATA_DIR path (when AccountStore is omitted) also recovers from .bak on damaged JSON.
     let fallback_dir = tempfile::tempdir().unwrap();
     let fallback_accounts = AccountStore::new(fallback_dir.path().to_path_buf(), io);
     fallback_accounts.set_custom_key_ids("custom-backup", vec![key1.clone()]).await.unwrap();
@@ -1043,8 +1043,8 @@ async fn damaged_custom_key_roster_recovers_via_account_store_backup() {
 
     let (mut env_host, _, _) = harness_with_config(Arc::new(Script::default()), json!({}), custom_cfg).await;
     env_host.keys = Some(keys);
-    env_host.env = Arc::new(MapEnv(std::collections::HashMap::from([("MIXDOG_DATA_DIR", fallback_dir.path().to_string_lossy().into_owned())])));
-    assert!(matches!(env_host.runner("custom-backup").await, Ok(Some(Runner::Loop(_)))), "MIXDOG_DATA_DIR fallback must also recover damaged roster via .bak");
+    env_host.env = Arc::new(MapEnv(std::collections::HashMap::from([("COY_DATA_DIR", fallback_dir.path().to_string_lossy().into_owned())])));
+    assert!(matches!(env_host.runner("custom-backup").await, Ok(Some(Runner::Loop(_)))), "COY_DATA_DIR fallback must also recover damaged roster via .bak");
 }
 
 #[tokio::test]

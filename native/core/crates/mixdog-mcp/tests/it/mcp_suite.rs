@@ -77,7 +77,7 @@ async fn an_auto_detect_server_reads_the_advert_at_each_connect() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("runtime");
     std::fs::create_dir_all(root.join("discovery")).unwrap();
-    let env = [("MIXDOG_RUNTIME_ROOT".to_owned(), root.display().to_string())].into_iter().collect();
+    let env = [("COY_RUNTIME_ROOT".to_owned(), root.display().to_string())].into_iter().collect();
     let config = McpServerConfig::from_entry("memory", &json!({"autoDetect": "mixdog-memory"}), &env).unwrap();
     let spiller = Spiller::new(dir.path().join("artifacts"), io().durability);
     let server = McpServer::new(config, io(), spiller, OutputPolicy::default(), None);

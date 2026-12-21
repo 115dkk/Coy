@@ -269,11 +269,11 @@ impl<T: Ord> Top<T> {
 static BROAD_SEARCH: std::sync::LazyLock<mixdog_rt::OwnerGate> = std::sync::LazyLock::new(|| mixdog_rt::OwnerGate::with_limit(broad_search_limit()));
 
 /// The broad searches that run at once: the cores the OS reports, at least 2 (as the content search's
-/// `SchedulerConfig::from_env` derives its `total`, the places the searches run in); `MIXDOG_BROAD_SEARCH_MAX_INFLIGHT`
+/// `SchedulerConfig::from_env` derives its `total`, the places the searches run in); `COY_BROAD_SEARCH_MAX_INFLIGHT`
 /// above 0 replaces it, within 1..=16. 1 is Node's one at a time.
 fn broad_search_limit() -> usize {
     let available = std::thread::available_parallelism().map_or(2, |n| n.get());
-    std::env::var("MIXDOG_BROAD_SEARCH_MAX_INFLIGHT")
+    std::env::var("COY_BROAD_SEARCH_MAX_INFLIGHT")
         .ok()
         .and_then(|raw| raw.trim().parse::<usize>().ok())
         .filter(|n| *n > 0)

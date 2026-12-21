@@ -459,7 +459,7 @@ fn log_once(inner: &mut Inner, account: &str, line: &str) {
         return;
     }
     record.logged = true;
-    if std::env::var_os("MIXDOG_QUIET_PROVIDER_LOG").is_none() {
+    if std::env::var_os("COY_QUIET_PROVIDER_LOG").is_none() {
         mixdog_rt::node_stderr!("[anthropic-threads] {line}");
     }
 }

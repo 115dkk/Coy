@@ -19,8 +19,8 @@ use tracing_subscriber::EnvFilter;
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::Context;
 
-/// Set and not empty: the stack's records are logged. Named and read as `MIXDOG_DEBUG_SESSION_LOG` is.
-pub(crate) const SWITCH: &str = "MIXDOG_DEBUG_WEBRTC_LOG";
+/// Set and not empty: the stack's records are logged. Named and read as `COY_DEBUG_SESSION_LOG` is.
+pub(crate) const SWITCH: &str = "COY_DEBUG_WEBRTC_LOG";
 const DRIVER: &str = "webrtc::peer_connection::driver";
 const REFUSED_WRITE: &str = "Failed to write packet to ";
 

@@ -16,6 +16,7 @@ crash-hook = ["mixdog-fsio/elide-syncs"]
 test-support = []
 
 [dependencies]
+mixdog-brand = { workspace = true }
 mixdog-rt = { workspace = true }
 mixdog-js = { workspace = true }
 mixdog-fsio = { workspace = true }

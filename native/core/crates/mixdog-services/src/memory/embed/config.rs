@@ -83,7 +83,7 @@ const PROFILES: [(&str, ModelProfile); 3] = [
 ];
 
 /// The embedding settings Node reads from the environment (`embedding-model-config.mjs`):
-/// `MIXDOG_EMBED_MODEL` and `MIXDOG_EMBED_DTYPE`, unset when absent.
+/// `COY_EMBED_MODEL` and `COY_EMBED_DTYPE`, unset when absent.
 #[derive(Debug, Clone, Default)]
 pub struct EmbedEnv {
     pub model: Option<String>,
@@ -95,7 +95,7 @@ pub fn default_device(model_id: &str) -> &'static str {
     profile(model_id).map_or("auto", |p| p.default_device)
 }
 
-/// The worker's `requestedDevice` / `preferGpu`: DirectML when `MIXDOG_MEMORY_EMBED_DEVICE` (else the
+/// The worker's `requestedDevice` / `preferGpu`: DirectML when `COY_MEMORY_EMBED_DEVICE` (else the
 /// profile's device) is `dml` or `gpu`, or is `auto` on Windows; the CPU otherwise.
 pub fn prefers_gpu(model_id: &str, requested: Option<&str>, windows: bool) -> bool {
     // `process.env.X || DEFAULT`: only an empty value falls back; a blank one is trimmed to nothing and names no device.
@@ -195,7 +195,7 @@ mod device_tests {
 
 impl EmbedEnv {
     pub fn from_process() -> Self {
-        Self { model: std::env::var("MIXDOG_EMBED_MODEL").ok(), dtype: std::env::var("MIXDOG_EMBED_DTYPE").ok() }
+        Self { model: std::env::var("COY_EMBED_MODEL").ok(), dtype: std::env::var("COY_EMBED_DTYPE").ok() }
     }
 
     /// `getConfiguredEmbeddingModelId`: the trimmed model setting, else the default model.

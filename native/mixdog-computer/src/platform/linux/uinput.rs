@@ -116,7 +116,7 @@ impl Device {
             ioctl(&file, UI_ABS_SETUP, &setup as *const AbsSetup as _)?;
         }
         let mut name = [0u8; 80];
-        let label = b"Mixdog Computer Use";
+        let label = b"Coy Computer Use";
         name[..label.len()].copy_from_slice(label);
         let setup = Setup { id: InputId { bustype: 0x06, vendor: 0x6d78, product: 0x0001, version: 1 }, name, ff_effects_max: 0 };
         ioctl(&file, UI_DEV_SETUP, &setup as *const Setup as _)?;

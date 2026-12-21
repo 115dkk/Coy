@@ -18,7 +18,7 @@ use crate::worktree::registry::WorktreeRecord;
 
 /// Paths a cleanup preview lists.
 pub const DIRTY_CHOICE_PREVIEW: usize = 50;
-const IDENTITY_FILE: &str = ".mixdog/project.id";
+const IDENTITY_FILE: &str = ".coy/project.id";
 
 fn repo_cwd(record: &WorktreeRecord) -> PathBuf {
     PathBuf::from(&record.project_path)

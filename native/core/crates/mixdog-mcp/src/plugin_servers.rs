@@ -32,9 +32,9 @@ use crate::scopes::resolve_path;
 /// `[A-Za-z0-9_-]`; a short hyphenated server name leaves the tool its room and can never contain
 /// the `__` delimiter.
 pub const PLUGIN_MCP_NAME_MAX: usize = 32;
-const LEGACY_ENV_KEYS: [&str; 2] = ["MIXDOG_PLUGIN_ROOT", "MIXDOG_PLUGIN_DATA"];
-const ROOT_NAMES: [&str; 4] = ["CLAUDE_PLUGIN_ROOT", "CODEX_PLUGIN_ROOT", "PLUGIN_ROOT", "MIXDOG_PLUGIN_ROOT"];
-const DATA_NAMES: [&str; 3] = ["CLAUDE_PLUGIN_DATA", "PLUGIN_DATA", "MIXDOG_PLUGIN_DATA"];
+const LEGACY_ENV_KEYS: [&str; 2] = ["COY_PLUGIN_ROOT", "COY_PLUGIN_DATA"];
+const ROOT_NAMES: [&str; 4] = ["CLAUDE_PLUGIN_ROOT", "CODEX_PLUGIN_ROOT", "PLUGIN_ROOT", "COY_PLUGIN_ROOT"];
+const DATA_NAMES: [&str; 3] = ["CLAUDE_PLUGIN_DATA", "PLUGIN_DATA", "COY_PLUGIN_DATA"];
 const PLACEHOLDER_FIELDS: [&str; 6] = ["command", "args", "env", "url", "headers", "cwd"];
 
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
@@ -253,12 +253,12 @@ pub fn resolve_plugin_placeholders(config: &Map<String, Value>, root: &str, data
 pub fn plugin_server_env(root: &str, data: &str) -> Map<String, Value> {
     let mut env = Map::new();
     if !root.is_empty() {
-        for name in ["CLAUDE_PLUGIN_ROOT", "MIXDOG_PLUGIN_ROOT", "PLUGIN_ROOT"] {
+        for name in ["CLAUDE_PLUGIN_ROOT", "COY_PLUGIN_ROOT", "PLUGIN_ROOT"] {
             env.insert(name.to_owned(), json!(root));
         }
     }
     if !data.is_empty() {
-        for name in ["CLAUDE_PLUGIN_DATA", "MIXDOG_PLUGIN_DATA", "PLUGIN_DATA"] {
+        for name in ["CLAUDE_PLUGIN_DATA", "COY_PLUGIN_DATA", "PLUGIN_DATA"] {
             env.insert(name.to_owned(), json!(data));
         }
     }
@@ -517,7 +517,7 @@ fn adopted_intent(
 }
 
 /// Adoption of server copies made by the earlier enable action. A copy is adopted only when its
-/// `env.MIXDOG_PLUGIN_ROOT` is a registered plugin's root AND its name follows that plugin's
+/// `env.COY_PLUGIN_ROOT` is a registered plugin's root AND its name follows that plugin's
 /// earlier naming; it then leaves `mcpServers` and its name, disabled state and user-added
 /// connection values become that server's intent. Everything else stays untouched with a warning.
 /// Idempotent: an already-adopted config yields an empty plan.
@@ -527,7 +527,7 @@ fn plan_copy_adoption(user: &Map<String, Value>, intents: &Map<String, Value>, d
     let mut plan = Adoption { removed: Vec::new(), intents: Map::new(), warnings: Vec::new(), owned: HashMap::new() };
     for name in ordered_keys(user) {
         let Some(copy) = user[name].as_object() else { continue };
-        let marker = plain_object(copy.get("env")).and_then(|env| env.get("MIXDOG_PLUGIN_ROOT")).map(clean).unwrap_or_default();
+        let marker = plain_object(copy.get("env")).and_then(|env| env.get("COY_PLUGIN_ROOT")).map(clean).unwrap_or_default();
         if marker.is_empty() {
             continue;
         }

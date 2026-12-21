@@ -565,11 +565,11 @@ mod tests {
 }
 
 /// The wait limit of a request that names none (`resolveToolApprovalTimeoutMs`, tool-approval.mjs:30): none unless
-/// `MIXDOG_TOOL_APPROVAL_TIMEOUT_MS` sets one (tests and ops), one second at least.
+/// `COY_TOOL_APPROVAL_TIMEOUT_MS` sets one (tests and ops), one second at least.
 fn default_limit() -> Option<Duration> {
     static LIMIT: std::sync::OnceLock<Option<Duration>> = std::sync::OnceLock::new();
     *LIMIT.get_or_init(|| {
-        let value = mixdog_js::string_to_number(&std::env::var("MIXDOG_TOOL_APPROVAL_TIMEOUT_MS").unwrap_or_default());
+        let value = mixdog_js::string_to_number(&std::env::var("COY_TOOL_APPROVAL_TIMEOUT_MS").unwrap_or_default());
         (value.is_finite() && value > 0.0).then(|| Duration::from_millis(value.round().max(1000.0) as u64))
     })
 }

@@ -1,4 +1,4 @@
-//! `ensure_core` against the test core `fake_core` (a stand-in for `mixdogd serve` that writes discovery the way the core
+//! `ensure_core` against the test core `fake_core` (a stand-in for `coyd serve` that writes discovery the way the core
 //! does): a core is started and attached to, two launchers racing for one core both attach to the winner, and a core that
 //! ends leaves its capture and sidecar. Runs only with the `fake-core` feature.
 #![allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "the test lays out folders, starts a process and reads what it left on disk")]
@@ -42,7 +42,7 @@ impl World {
             ready_timeout: WAIT,
             discovery_path: Some(self.runtime.join("daemon.json")),
             data_dir: Some(self.data.clone()),
-            env: vec![(OsString::from("MIXDOG_RUNTIME_ROOT"), self.runtime.clone().into_os_string()), (OsString::from("FAKE_CORE_MODE"), OsString::from(mode))],
+            env: vec![(OsString::from("COY_RUNTIME_ROOT"), self.runtime.clone().into_os_string()), (OsString::from("FAKE_CORE_MODE"), OsString::from(mode))],
             ..EnsureOptions::default()
         }
     }

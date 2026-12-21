@@ -177,8 +177,8 @@ impl Transport for PublishedDiscovery {
         Ok(RemoteReport {
             home: "/home/me".to_owned(),
             uid: 1000,
-            runtime_root: "/home/me/.mixdog".to_owned(),
-            version_dir: "/home/me/.mixdog/v".to_owned(),
+            runtime_root: "/home/me/.coy".to_owned(),
+            version_dir: "/home/me/.coy/v".to_owned(),
             installed: true,
             discovery: Some(parse_remote_discovery(&self.daemon_json).expect("the published discovery parses")),
             healthy: true,
@@ -230,7 +230,7 @@ fn assert_no_clients_end(last: &serde_json::Value) {
 #[allow(clippy::disallowed_methods, reason = "test: the grace is the core's launch setting, which the host passes through the environment")]
 fn an_ssh_attached_session_survives_the_disconnect_and_the_core_ends_itself_only_after_the_remote_grace() {
     // SAFETY: each composed test runs in its own process (nextest); this is set before the child, which inherits it, starts.
-    unsafe { std::env::set_var("MIXDOG_REMOTE_CLIENT_GRACE_MS", REMOTE_GRACE_MS.to_string()) };
+    unsafe { std::env::set_var("COY_REMOTE_CLIENT_GRACE_MS", REMOTE_GRACE_MS.to_string()) };
     crate::compose_test_support::in_child(
         module_path!(),
         "an_ssh_attached_session_survives_the_disconnect_and_the_core_ends_itself_only_after_the_remote_grace",

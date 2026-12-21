@@ -299,7 +299,7 @@ running image.
 
 > **`install` requires a pinned, signed release image.** The release workflow
 > compiles the release signer (subject DN + Artifact Signing profile EKU) into
-> the helper (`MIXDOG_SECURE_DESKTOP_SIGNER_SUBJECT` / `_EKU`), and `install`
+> the helper (`COY_SECURE_DESKTOP_SIGNER_SUBJECT` / `_EKU`), and `install`
 > stages itself only when its own held image verifies against that pin. A local
 > `target\release` build has no pin (and no signature) and is **refused** — by
 > design, with no override. Manual install/capture testing therefore runs from

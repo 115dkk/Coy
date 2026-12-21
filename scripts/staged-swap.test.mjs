@@ -118,8 +118,8 @@ test('a staged package whose verified runtime is not ready never replaces the in
     'no runtime in the cache': (_v, _pkg, folder) => rmSync(folder, { recursive: true }),
     'a runtime of other bytes': (_v, _pkg, folder) =>
       writeFileSync(join(folder, READY_FILE), readFileSync(join(folder, READY_FILE), 'utf8').replace(/"sha256":"[0-9a-f]+"/, `"sha256":"${'f'.repeat(64)}"`)),
-    'a program of the runtime missing': (_v, _pkg, folder) => rmSync(join(folder, 'mixdogd')),
-    'a program of the runtime of another size': (_v, _pkg, folder) => writeFileSync(join(folder, 'mixdog-askpass'), 'x'),
+    'a program of the runtime missing': (_v, _pkg, folder) => rmSync(join(folder, 'coyd')),
+    'a program of the runtime of another size': (_v, _pkg, folder) => writeFileSync(join(folder, 'coy-askpass'), 'x'),
     'a manifest with no runtime for this host': (version, pkg) =>
       writeFileSync(
         join(pkg, 'bin', 'runtime-manifest.json'),
@@ -219,8 +219,8 @@ test('a source checkout, a package outside node_modules, the swap switches and t
   const installed = rig({ staged: ['1.5.1'] });
   cleanup(t, checkout, installed);
   assert.equal(checkout.swap(), false);
-  assert.equal(installed.swap({ env: { MIXDOG_SWAP_REEXEC: '1' } }), false);
-  assert.equal(installed.swap({ env: { MIXDOG_DISABLE_STAGED_SWAP: '1' } }), false);
+  assert.equal(installed.swap({ env: { COY_SWAP_REEXEC: '1' } }), false);
+  assert.equal(installed.swap({ env: { COY_DISABLE_STAGED_SWAP: '1' } }), false);
   assert.equal(installed.version(), '1.5.0');
   assert.equal(installed.swap(), true);
 });
@@ -339,9 +339,9 @@ test('renaming over a read-only file is not retried: it never clears', (t) => {
 });
 
 test('the data folder is the one the core uses and versions compare as semver', () => {
-  assert.equal(dataDir({ MIXDOG_DATA_DIR: '/d' }, '/h'), '/d');
-  assert.equal(dataDir({ MIXDOG_HOME: '/m' }, '/h'), join('/m', 'data'));
-  assert.equal(dataDir({}, '/h'), join('/h', '.mixdog', 'data'));
+  assert.equal(dataDir({ COY_DATA_DIR: '/d' }, '/h'), '/d');
+  assert.equal(dataDir({ COY_HOME: '/m' }, '/h'), join('/m', 'data'));
+  assert.equal(dataDir({}, '/h'), join('/h', '.coy', 'data'));
   assert.ok(
     compareSemver('1.5.1', '1.5.0') > 0 &&
       compareSemver('1.5.0', '1.5.0-rc.1') > 0 &&
@@ -360,7 +360,7 @@ test("after a swap the launcher starts the new package's launcher with the guard
   });
   assert.equal(plan.program, '/usr/bin/node');
   assert.deepEqual(plan.args, [join('/p', 'node_modules', 'mixdog', 'bin', 'mixdog.mjs'), '--plain']);
-  assert.deepEqual(plan.env, { A: '1', MIXDOG_SWAP_REEXEC: '1' });
+  assert.deepEqual(plan.env, { A: '1', COY_SWAP_REEXEC: '1' });
   assert.equal(plan.reexec, true);
   assert.match(
     launchPlan({ packageRoot: join('/nowhere', 'node_modules', 'mixdog'), swapped: false, argv: [] }).error,
@@ -379,13 +379,13 @@ test('a re-run that cannot start falls back to the program in place, as 1.4.5 di
   let said = '';
   const common = { spawnProcess, exit: (code) => exits.push(code), stderr: { write: (text) => (said += text) } };
   const reexec = { program: 'node', args: ['new/bin/mixdog.mjs'], env: {}, reexec: true };
-  const inPlace = { program: '/native/mixdog', args: ['--plain'], env: {}, windowsHide: false };
+  const inPlace = { program: '/native/coy', args: ['--plain'], env: {}, windowsHide: false };
   startPlan({ plan: reexec, fallback: async () => inPlace, ...common });
   children[0].child.emit('error', new Error('spawn node ENOENT'));
   // The fallback plan settles before the next turn of the event loop.
   await new Promise(setImmediate);
   assert.equal(children.length, 2);
-  assert.equal(children[1].program, '/native/mixdog');
+  assert.equal(children[1].program, '/native/coy');
   assert.deepEqual(exits, [], 'nothing ended: the run went on in place');
   children[1].child.emit('exit', 7, null);
   assert.deepEqual(exits, [7]);
@@ -393,5 +393,5 @@ test('a re-run that cannot start falls back to the program in place, as 1.4.5 di
   startPlan({ plan: inPlace, fallback: () => assert.fail('no fallback'), ...common });
   children[2].child.emit('error', new Error('boom'));
   assert.deepEqual(exits, [7, 1]);
-  assert.match(said, /cannot start \/native\/mixdog: boom/);
+  assert.match(said, /cannot start \/native\/coy: boom/);
 });

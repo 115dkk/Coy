@@ -34,9 +34,9 @@ pub(super) fn lock_directory() -> PathBuf {
     let home = dirs::home_dir().unwrap_or_default();
     if cfg!(windows) {
         let local = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from);
-        local.unwrap_or_else(|| home.join("AppData").join("Local")).join("mixdog").join("locks")
+        local.unwrap_or_else(|| home.join("AppData").join("Local")).join(mixdog_brand::RUNTIME_FOLDER).join("locks")
     } else {
-        home.join(".mixdog").join("locks")
+        home.join(mixdog_brand::DATA_FOLDER).join("locks")
     }
 }
 
@@ -62,7 +62,7 @@ pub(super) fn lock_file_for(dir: &Path, target: &Path) -> PathBuf {
     let real = canonical_lock_target(target).to_string_lossy().into_owned();
     let key = if cfg!(windows) { real.to_lowercase() } else { real };
     let hash: String = Sha256::digest(key.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-    dir.join(format!("{hash}.mixdog-lock"))
+    dir.join(format!("{hash}.coy-lock"))
 }
 
 /// `ensurePrivateRuntimeRoot`.

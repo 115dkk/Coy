@@ -31,10 +31,10 @@ $english = [System.Globalization.CultureInfo]::GetCultureInfo('en-US')
 [System.Globalization.CultureInfo]::DefaultThreadCurrentCulture = $english
 [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false)
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-$module = $env:MIXDOG_TIDY_PSSA_MODULE
+$module = $env:COY_TIDY_PSSA_MODULE
 if (-not [string]::IsNullOrWhiteSpace($module)) { Import-Module -Name $module -Force -ErrorAction Stop }
 $out = New-Object System.Collections.ArrayList
-$write = $env:MIXDOG_TIDY_PSSA_WRITE -eq '1'
+$write = $env:COY_TIDY_PSSA_WRITE -eq '1'
 $analyze = @{}
 $settings = Join-Path (Get-Location).ProviderPath 'PSScriptAnalyzerSettings.psd1'
 if (Test-Path -LiteralPath $settings -PathType Leaf) { $analyze['Settings'] = $settings }
@@ -122,8 +122,8 @@ pub fn parse_psscriptanalyzer_json(stdout: &str, cwd: &Path) -> Option<Payload> 
 
 async fn invoke(req: &RunRequest, write: bool) -> RunnerResult {
     let mut env: HashMap<String, String> = std::env::vars().collect();
-    env.insert("MIXDOG_TIDY_PSSA_WRITE".into(), if write { "1" } else { "0" }.into());
-    env.insert("MIXDOG_TIDY_PSSA_MODULE".into(), req.module_path.clone().unwrap_or_default());
+    env.insert("COY_TIDY_PSSA_WRITE".into(), if write { "1" } else { "0" }.into());
+    env.insert("COY_TIDY_PSSA_MODULE".into(), req.module_path.clone().unwrap_or_default());
     let base: Vec<String> = req.args.iter().cloned().chain(["-NoProfile", "-NonInteractive", "-Command", SCRIPT].map(String::from)).collect();
     let plan = |files: &[String]| Invocation { args: base.clone(), env: Some(env.clone()), input: Some(serde_json::to_vec(files).expect("paths serialize")) };
     // The script settles each file itself, so a group it answers for is complete whatever its files did.
@@ -285,7 +285,7 @@ mod tests {
         let mut child = std::process::Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &korean])
             .current_dir(dir.path())
-            .env("MIXDOG_TIDY_PSSA_MODULE", "")
+            .env("COY_TIDY_PSSA_MODULE", "")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .spawn()

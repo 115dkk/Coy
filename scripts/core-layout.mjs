@@ -2,11 +2,11 @@
 // stages (stage-core, stage-js-bundle, prepare-runtime) or checks (verify-staged-package, the packaging
 // tests) a package reads it from here, so the three views of the layout cannot drift:
 //
-//   desktop   resources/core/mixdogd + js-runtime.json
+//   desktop   resources/core/coyd + js-runtime.json
 //             resources/runtime.asar.unpacked/node_modules/mixdog/             package root (real files)
 //             resources/runtime.asar.unpacked/node_modules/<closure>/          what the pptxgenjs authoring script and the skill launchers load
 //             resources/runtime.asar.unpacked/node_modules/onnxruntime-node/bin/napi-v6/<platform>/<arch>/
-//   remote    payload/js-runtime.json (beside mixdogd once the bundle is unpacked)
+//   remote    payload/js-runtime.json (beside coyd once the bundle is unpacked)
 //             payload/js/pkg/node_modules/mixdog/, .../<closure>/, .../onnxruntime-node/bin/napi-v6/<platform>/<arch>/
 //
 // The core reads `<package root>/src/<dir>` and `<package root>/package.json` with plain fs, so the package
@@ -26,7 +26,7 @@ export const JS_RUNTIME_MANIFEST = 'js-runtime.json';
 export const UNPACKED_NODE_MODULES = 'runtime.asar.unpacked/node_modules';
 export const PACKAGE_DIR = 'mixdog';
 /** The Office engine reads `assets/templates` beside the running executable (mixdog-office-design `Environment::process`),
- *  and `mixdogd ext-worker` is that executable, so the folder sits beside `mixdogd` in every layout. */
+ *  and `coyd ext-worker` is that executable, so the folder sits beside `coyd` in every layout. */
 export const OFFICE_TEMPLATES_DIR = 'assets/templates';
 export const OFFICE_TEMPLATES_SOURCE = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -61,7 +61,7 @@ export const ORT_PACKAGE = 'onnxruntime-node';
  *  sharp's native addon so it loads `@img/sharp-wasm32` by name (`sharp-electron-linux.mjs`, `capture-image-worker.ts`). */
 export const desktopExtraRoots = (platform) => (platform === 'linux' ? ['sharp', '@img/sharp-wasm32'] : ['sharp']);
 
-/** What `mixdogd` reads from the package root as plain files. Directories must hold at least one file. The
+/** What `coyd` reads from the package root as plain files. Directories must hold at least one file. The
  *  k1-assets slice owns the contents of the shipped directories; this is the one list the packaging checks.
  *  Derived from the core's reads of `<package root>/src` (`resource_root()`, mixdog-store paths.rs):
  *   package.json                  compose_domains/rows.rs `package_version`
@@ -71,7 +71,7 @@ export const desktopExtraRoots = (platform) => (platform === 'linux' ? ['sharp',
  *   src/output-styles  run_host/rules_lead.rs; compose_domains.rs; compose_mcp.rs
  *   src/agents         compose_flip.rs / compose_mcp.rs `build_agents`; mixdog-core-prompt real_sources.rs
  *   src/defaults       compose_mcp.rs `skill_roots` (the built-in skills);
- *                      src/defaults/shipped-history.json: read from MIXDOG_ROOT by the retirement pass of old
+ *                      src/defaults/shipped-history.json: read from COY_ROOT by the retirement pass of old
  *                      default-file copies (`Paths::plugin_root_of` in mixdog-store paths.rs, used by
  *                      `retirement_paths` in compose_flip.rs; branch seeds-retire, not merged yet)
  *   src/orchestration  compose_domains/rows.rs `shipped_orchestration`
@@ -93,7 +93,7 @@ export const CORE_READS = Object.freeze({
   dirs: ['src/rules', 'src/output-styles', 'src/agents', 'src/defaults', 'src/orchestration', 'src/workflows'],
 });
 
-/** The `MIXDOG_ROOT` the packaged desktop must give the core (`resource_root()` in mixdog-store paths.rs):
+/** The `COY_ROOT` the packaged desktop must give the core (`resource_root()` in mixdog-store paths.rs):
  *  the unpacked `src/` of the package, real files outside runtime.asar. `resources` is the app's resources dir. */
 export const desktopMixdogRoot = (resources) => join(resources, UNPACKED_NODE_MODULES, PACKAGE_DIR, 'src');
 

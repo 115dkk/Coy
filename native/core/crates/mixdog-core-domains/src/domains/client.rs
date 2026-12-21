@@ -1,7 +1,7 @@
 //! The client notifications `client/activity{at}` (read by the heartbeat's idle gate),
 //! `client/draftRoute{providers}` (reconciles ACP standby servers with active New Task drafts), and
 //! `client/perfLog{line}`, which writes `[mixdog-service] <line>` to stderr only when
-//! `MIXDOG_DESKTOP_PERF=1`. None has a reply or loads a session.
+//! `COY_DESKTOP_PERF=1`. None has a reply or loads a session.
 
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -53,7 +53,7 @@ pub struct StderrPerf {
 }
 
 impl StderrPerf {
-    /// `enabled`: `MIXDOG_DESKTOP_PERF == "1"`.
+    /// `enabled`: `COY_DESKTOP_PERF == "1"`.
     pub fn new(enabled: bool) -> Self {
         Self { enabled }
     }

@@ -332,7 +332,7 @@ impl ProviderAuth for ProviderLayer {
 pub struct CodexClient {
     pub user_agent: Live,
     pub version: Live,
-    /// MIXDOG_CODEX_ORIGINATOR, else codex_cli_rs (see [CodexProviderSession::originator_of]).
+    /// COY_CODEX_ORIGINATOR, else codex_cli_rs (see [CodexProviderSession::originator_of]).
     pub originator: Live,
     /// Node's `randomBytes(16).toString('hex')`.
     pub random_hex: Arc<dyn Fn() -> String + Send + Sync>,
@@ -347,7 +347,7 @@ pub struct CodexProviderSession {
     pub versions: Arc<ClientVersions>,
     pub user_agent: Live,
     pub version: Live,
-    /// `MIXDOG_CODEX_ORIGINATOR`, else `codex_cli_rs` (read per call, as Node does).
+    /// `COY_CODEX_ORIGINATOR`, else `codex_cli_rs` (read per call, as Node does).
     pub originator: Live,
     pub post: Arc<dyn JsonPost>,
     pub random_hex: Arc<dyn Fn() -> String + Send + Sync>,
@@ -376,7 +376,7 @@ impl CodexProviderSession {
 
     /// `originator` as `codexOriginator()` reads it from the environment.
     pub fn originator_of(env: OriginatorEnvironment) -> Live {
-        Live::new(move || env("MIXDOG_CODEX_ORIGINATOR").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()).unwrap_or_else(|| CODEX_ORIGINATOR.to_owned()))
+        Live::new(move || env("COY_CODEX_ORIGINATOR").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()).unwrap_or_else(|| CODEX_ORIGINATOR.to_owned()))
     }
 }
 

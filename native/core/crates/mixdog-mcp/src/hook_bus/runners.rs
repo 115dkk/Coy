@@ -45,23 +45,15 @@ use crate::hooks::HookHandler;
 
 /// Variables a user command must not inherit from the host (runtime root, daemon identity,
 /// Electron node mode).
-const SCRUBBED_ENV: [&str; 8] = [
-    "MIXDOG_ROOT",
-    "NODE_ENV",
-    "MIXDOG_DAEMON_HOST",
-    "MIXDOG_WORKER_MODE",
-    "MIXDOG_DAEMON_SPAWNED_FOR",
-    "MIXDOG_SUPERVISOR_PID",
-    "MIXDOG_SERVER_PID",
-    "ELECTRON_RUN_AS_NODE",
-];
+const SCRUBBED_ENV: [&str; 8] =
+    ["COY_ROOT", "NODE_ENV", "COY_DAEMON_HOST", "COY_WORKER_MODE", "COY_DAEMON_SPAWNED_FOR", "COY_SUPERVISOR_PID", "COY_SERVER_PID", "ELECTRON_RUN_AS_NODE"];
 
 fn resolve_placeholders(text: &str, project: &str, plugin_data: &str, plugin_root: &str) -> String {
     let mut out = text.to_owned();
     for (names, value) in [
-        (["CLAUDE_PROJECT_DIR", "MIXDOG_PROJECT_DIR"], project),
-        (["CLAUDE_PLUGIN_ROOT", "MIXDOG_PLUGIN_ROOT"], plugin_root),
-        (["CLAUDE_PLUGIN_DATA", "MIXDOG_PLUGIN_DATA"], plugin_data),
+        (["CLAUDE_PROJECT_DIR", "COY_PROJECT_DIR"], project),
+        (["CLAUDE_PLUGIN_ROOT", "COY_PLUGIN_ROOT"], plugin_root),
+        (["CLAUDE_PLUGIN_DATA", "COY_PLUGIN_DATA"], plugin_data),
     ] {
         for name in names {
             out = out.replace(&format!("${{{name}}}"), value);
@@ -452,9 +444,9 @@ impl CommandRunner {
         let cwd = if ctx.project_exists { ctx.project_dir.to_path_buf() } else { std::env::current_dir().unwrap_or_default() };
         let Some(cwd) = AbsPath::new(&cwd) else { return HandlerRun::spawn_failed("the hook working directory is not absolute") };
         let mut set = vec![
-            ("MIXDOG_PROJECT_DIR".to_owned(), project.clone()),
-            ("MIXDOG_PLUGIN_ROOT".to_owned(), plugin_root.clone()),
-            ("MIXDOG_PLUGIN_DATA".to_owned(), plugin_data.clone()),
+            ("COY_PROJECT_DIR".to_owned(), project.clone()),
+            ("COY_PLUGIN_ROOT".to_owned(), plugin_root.clone()),
+            ("COY_PLUGIN_DATA".to_owned(), plugin_data.clone()),
             ("CLAUDE_PROJECT_DIR".to_owned(), project),
             ("CLAUDE_PLUGIN_ROOT".to_owned(), plugin_root),
             ("CLAUDE_PLUGIN_DATA".to_owned(), plugin_data),

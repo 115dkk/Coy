@@ -73,7 +73,7 @@ fn adapter(
 fn context(switch: Option<&'static str>) -> Arc<SessionContext> {
     Arc::new(
         SessionContext::with_sources(|| 0, || "request-id".into())
-            .with_var(move |key| (key == "MIXDOG_OPENAI_HTTP_FALLBACK").then_some(switch).flatten().map(str::to_owned)),
+            .with_var(move |key| (key == "COY_OPENAI_HTTP_FALLBACK").then_some(switch).flatten().map(str::to_owned)),
     )
 }
 
@@ -329,8 +329,8 @@ async fn oauth_force_http_is_explicit_in_auto_and_is_ignored_when_pinned_to_ws()
     for mode in [TransportMode::Auto, TransportMode::WsDelta] {
         let expected_http = mode == TransportMode::Auto;
         let context = Arc::new(SessionContext::with_sources(|| 0, || "fixture".into()).with_var(|name| match name {
-            "MIXDOG_OPENAI_HTTP_FALLBACK" => Some("off".into()),
-            "MIXDOG_OPENAI_OAUTH_FORCE_HTTP_FALLBACK" => Some("yes".into()),
+            "COY_OPENAI_HTTP_FALLBACK" => Some("off".into()),
+            "COY_OPENAI_OAUTH_FORCE_HTTP_FALLBACK" => Some("yes".into()),
             _ => None,
         }));
         let http = Arc::new(Http::default());

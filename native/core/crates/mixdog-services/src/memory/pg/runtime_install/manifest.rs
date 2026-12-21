@@ -132,9 +132,9 @@ fn usable(asset: &Value) -> Option<Asset> {
     Some(Asset { url: url.to_owned(), sha256: sha256.to_owned(), size: size as u64 })
 }
 
-/// `MIXDOG_RUNTIME_RELEASE_REPOSITORY || RUNTIME_RELEASE_REPOSITORY || ''`, read through `read`.
+/// `COY_RUNTIME_RELEASE_REPOSITORY || RUNTIME_RELEASE_REPOSITORY || ''`, read through `read`.
 pub fn repositories_env(read: impl Fn(&str) -> Option<String>) -> String {
-    ["MIXDOG_RUNTIME_RELEASE_REPOSITORY", "RUNTIME_RELEASE_REPOSITORY"].iter().find_map(|name| read(name).filter(|value| !value.is_empty())).unwrap_or_default()
+    ["COY_RUNTIME_RELEASE_REPOSITORY", "RUNTIME_RELEASE_REPOSITORY"].iter().find_map(|name| read(name).filter(|value| !value.is_empty())).unwrap_or_default()
 }
 
 /// `runtimeAssetUrlCandidates`: the manifest url, then the same release path under each

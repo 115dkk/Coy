@@ -195,7 +195,7 @@ fn set_aside_item(file: SourceFile) -> Result<ManifestItem> {
     item(&key, KindGroup::DesktopProfile, ItemKind::SetAside, Contract::Retain, vec![file], None)
 }
 
-/// An interrupted write of the session-metadata file: `desktop-session-metadata.json.mixdog-tmp-<16 hex>` is what 1.4.5
+/// An interrupted write of the session-metadata file: `desktop-session-metadata.json.coy-tmp-<16 hex>` is what 1.4.5
 /// writes (`session-metadata-file.ts` publishes through the atomic writer). A profile that an older desktop build wrote also
 /// holds `.desktop-session-metadata.json.<24 hex>.tmp` (seen in the corpus profile); 1.4.5 neither writes nor reads it.
 fn is_session_metadata_tmp(name: &str) -> bool {

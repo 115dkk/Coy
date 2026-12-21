@@ -15,12 +15,12 @@ pub const POP_KITTY: &str = "\x1b[<u";
 pub const DISABLE_MODIFY_OTHER_KEYS: &str = "\x1b[>4;0m";
 
 /// Whether the terminal described by the environment is known to honor kitty and/or xterm modifyOtherKeys. The xterm.js
-/// based integrated terminal of VS Code mishandles these sequences, so it is excluded first. `MIXDOG_TUI_EXTENDED_KEYS`
+/// based integrated terminal of VS Code mishandles these sequences, so it is excluded first. `COY_TUI_EXTENDED_KEYS`
 /// opts out (`0`, `false`, `no`, `off`) or overrides (`1`, `true`, `yes`, `on`), case-insensitively. `var` reads one
 /// environment variable.
 pub fn supports_extended_keys_with(var: impl Fn(&str) -> Option<String>) -> bool {
     let present = |name: &str| var(name).filter(|value| !value.is_empty());
-    let raw = var("MIXDOG_TUI_EXTENDED_KEYS").unwrap_or_default();
+    let raw = var("COY_TUI_EXTENDED_KEYS").unwrap_or_default();
     let raw = raw.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}').to_ascii_lowercase();
     if matches!(raw.as_str(), "0" | "false" | "no" | "off") {
         return false;
@@ -103,12 +103,12 @@ mod tests {
     #[test]
     fn the_override_wins_either_way() {
         for off in ["0", "false", "No", " OFF "] {
-            assert!(!gate(&[("MIXDOG_TUI_EXTENDED_KEYS", off), ("WT_SESSION", "x")]), "{off:?}");
+            assert!(!gate(&[("COY_TUI_EXTENDED_KEYS", off), ("WT_SESSION", "x")]), "{off:?}");
         }
         for on in ["1", "TRUE", "yes", "On"] {
-            assert!(gate(&[("MIXDOG_TUI_EXTENDED_KEYS", on), ("TERM_PROGRAM", "vscode")]), "{on:?}");
+            assert!(gate(&[("COY_TUI_EXTENDED_KEYS", on), ("TERM_PROGRAM", "vscode")]), "{on:?}");
         }
-        assert!(gate(&[("MIXDOG_TUI_EXTENDED_KEYS", "maybe"), ("WT_SESSION", "x")]));
+        assert!(gate(&[("COY_TUI_EXTENDED_KEYS", "maybe"), ("WT_SESSION", "x")]));
     }
 }
 

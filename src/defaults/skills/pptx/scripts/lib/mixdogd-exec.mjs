@@ -1,13 +1,14 @@
-// Headless one-shot for the QC and review scripts: `mixdogd exec` (native/core/crates/mixdog-cli/src/exec).
+import { DAEMON_BINARY } from '../../../../../lib/brand.mjs';
+// Headless one-shot for the QC and review scripts: `coyd exec` (native/core/crates/mixdog-cli/src/exec).
 // The answer goes to `write`, errors to `writeErr`, and the exit code is returned.
 // `toolMode` maps to `--tool-mode readonly|full`.
 import { spawn } from 'node:child_process';
 
 export function mixdogdBin(env = process.env) {
-  return env.MIXDOGD_BIN || 'mixdogd';
+  return env.COY_DAEMON_BIN || DAEMON_BINARY;
 }
 
-/** The `mixdogd exec` arguments for one run. */
+/** The `coyd exec` arguments for one run. */
 export function mixdogdExecArgs({
   message,
   provider,
@@ -27,7 +28,7 @@ export function mixdogdExecArgs({
   return args;
 }
 
-/** Runs `mixdogd exec` hidden and resolves its exit code; a spawn failure resolves 1 with the error on `writeErr`. */
+/** Runs `coyd exec` hidden and resolves its exit code; a spawn failure resolves 1 with the error on `writeErr`. */
 export function runMixdogdExec(options, { spawnImpl = spawn, env = process.env } = {}) {
   const { write = () => {}, writeErr = () => {} } = options;
   return new Promise((resolveCode) => {
@@ -40,7 +41,7 @@ export function runMixdogdExec(options, { spawnImpl = spawn, env = process.env }
     child.stdout.setEncoding('utf8').on('data', (chunk) => write(chunk));
     child.stderr.setEncoding('utf8').on('data', (chunk) => writeErr(chunk));
     child.once('error', (error) => {
-      writeErr(`mixdogd exec could not start: ${error.message}\n`);
+      writeErr(`coyd exec could not start: ${error.message}\n`);
       resolveCode(1);
     });
     child.once('close', (code) => resolveCode(code ?? 1));

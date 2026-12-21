@@ -4,7 +4,7 @@
 //! 2. the control listener and the `booting` discovery (`serving::begin`, run as `startup::start`'s `init`);
 //! 3. the prior-owner verdict, a blocked one published on the lifecycle (discovery and the control listener answer it);
 //! 4. barrier `B`;
-//! 5. the migration's front (`mixdog_migrate::run::cli::front_with`, the roots of `mixdogd migrate`), publishing lifecycle `migrating` only when earlier-version data is actually converted: the plan and everything but the
+//! 5. the migration's front (`mixdog_migrate::run::cli::front_with`, the roots of `coyd migrate`), publishing lifecycle `migrating` only when earlier-version data is actually converted: the plan and everything but the
 //!    sessions. The sessions convert behind the serving core ([`Behind`]), so a first start after the update does not wait for them.
 //!
 //! Step 6 (composition, then the RPC listener and `serving`) is `serve`'s.
@@ -64,7 +64,7 @@ use crate::verdict::BlockedKind;
 use crate::verdict::Interrupt;
 
 /// The index projector of the migration: the store's `project_index`, which builds each catalog row with the store's one row builder (the same one as its live upsert).
-/// `mixdogd migrate` runs the same one.
+/// `coyd migrate` runs the same one.
 pub struct StoreProjector;
 
 impl IndexProjector for StoreProjector {
@@ -528,7 +528,7 @@ impl Settling {
 }
 
 /// Node's first read of a config that does not parse keeps it aside and restores the newest backup (`readAll`): the migration then reads a
-/// config that parses, or none, and a damaged file never stops the start. `mixdogd migrate` runs it too, before its own run. Not from an async context.
+/// config that parses, or none, and a damaged file never stops the start. `coyd migrate` runs it too, before its own run. Not from an async context.
 pub fn recover_malformed_config(data_dir: &Path, tokens: &LaneTokens, runtime: &tokio::runtime::Handle) -> Result<(), String> {
     let lanes = ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
     runtime
@@ -546,10 +546,10 @@ pub struct Begun {
     /// The sessions of the earlier version still to convert, once the core serves; `None` when the migration is complete.
     pub behind: Option<Behind>,
 }
-/// The roots the serving core migrates. It names no desktop profile of its own: the launcher's `MIXDOG_DESKTOP_USER_DATA` in `env` is the only way one is migrated (D-profile-1).
+/// The roots the serving core migrates. It names no desktop profile of its own: the launcher's `COY_DESKTOP_USER_DATA` in `env` is the only way one is migrated (D-profile-1).
 fn migration_roots(data_dir: &Path, env: &dyn Fn(&str) -> Option<std::ffi::OsString>, home: Option<std::path::PathBuf>) -> Result<MigrationRoots, String> {
     let args = MigrateArgs { data_dir: Some(data_dir.to_path_buf()), home: None, desktop_profile: None };
-    mixdog_migrate::run::cli::resolve_roots(&args, env, home).ok_or_else(|| "no home directory for the migration roots (set MIXDOG_HOME or HOME)".to_owned())
+    mixdog_migrate::run::cli::resolve_roots(&args, env, home).ok_or_else(|| "no home directory for the migration roots (set COY_HOME or HOME)".to_owned())
 }
 /// The sessions still to convert, as the directory asks for one that is opened.
 struct Converting(Arc<mixdog_migrate::run::Waiting>);
@@ -1144,7 +1144,7 @@ mod tests {
     #[test]
     fn the_profile_the_launcher_names_migrates() {
         let run = Isolated::new();
-        run.migrate(&[("MIXDOG_DESKTOP_USER_DATA", run.app_data_profile())]);
+        run.migrate(&[("COY_DESKTOP_USER_DATA", run.app_data_profile())]);
         assert_eq!(durable::read_optional(&run.data().join("remote").join("device.json")).unwrap().as_deref(), Some(DEVICE));
         assert_eq!(durable::read_optional(&run.app_data_profile().join("relay-device.json")).unwrap(), None, "the source is moved");
     }
@@ -1153,7 +1153,7 @@ mod tests {
     fn a_completed_migration_adopts_a_late_profile_once() {
         let run = Isolated::new();
         run.migrate(&[]);
-        let profile = [("MIXDOG_DESKTOP_USER_DATA", run.app_data_profile())];
+        let profile = [("COY_DESKTOP_USER_DATA", run.app_data_profile())];
         run.migrate(&profile);
         let complete = run.data().join(mixdog_store::schema::migration::COMPLETE_PATH);
         let receipt = durable::read(&complete).unwrap();
@@ -1190,9 +1190,9 @@ mod tests {
                 ("HOME", home.clone()),
                 ("USERPROFILE", home.clone()),
                 ("XDG_CONFIG_HOME", self.app_data()),
-                ("MIXDOG_HOME", home.join(".mixdog")),
-                ("MIXDOG_CONFIG_DIR", self.root.path().join("config")),
-                ("MIXDOG_RUNTIME_ROOT", self.root.path().join("runtime")),
+                ("COY_HOME", home.join(".coy")),
+                ("COY_CONFIG_DIR", self.root.path().join("config")),
+                ("COY_RUNTIME_ROOT", self.root.path().join("runtime")),
             ]
             .into_iter()
             .map(|(name, path)| (name.to_owned(), path.into_os_string()))
@@ -1295,7 +1295,7 @@ mod tests {
 
     /// A worker the retention deletes is removed unconverted. The serving core's run that finishes the migration removes
     /// its project transcript, its scratch folder and its read snapshot with its sources; a run without the core
-    /// (`mixdogd migrate`) finishes nothing of it and leaves all of them where they are.
+    /// (`coyd migrate`) finishes nothing of it and leaves all of them where they are.
     #[test]
     fn a_skipped_workers_transcript_scratch_and_read_snapshot_go_with_the_core_and_stay_without_it() {
         for with_core in [true, false] {
@@ -1309,7 +1309,7 @@ mod tests {
             });
             let kept = serde_json::json!({ "id": "sess_kept", "lastUsedAt": now - day, "messages": [{ "role": "user", "content": "hi" }] });
             let source = run.data().join("sessions").join("sess_worker.json");
-            let mixdog_home = run.root.path().join("home").join(".mixdog");
+            let mixdog_home = run.root.path().join("home").join(".coy");
             let transcript = mixdog_home.join("projects").join(mixdog_core_session::session::purge::project_slug(&cwd)).join("sess_worker.jsonl");
             let scratch = mixdog_tools::exec::session_scratch_dir(&run.data(), "sess_worker").unwrap().join("note.txt");
             let snapshot = run.data().join("read-snapshots").join("sess_worker.json");

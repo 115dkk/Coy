@@ -85,13 +85,13 @@ impl CtlError {
         }
     }
 
-    /// What `mixdogd ctl` prints on stderr for a failed call. Only a `Refused` is a refusal: a timeout is the core not
+    /// What `coyd ctl` prints on stderr for a failed call. Only a `Refused` is a refusal: a timeout is the core not
     /// answering, which Node's callers show as the bare `session timeout: <method> <path>` (`holdInTreeDaemon` and
     /// `stopInTreeDaemon` carry it as `error`; `probeSessionHealth` and `shutdownDaemon` show only that the core did not answer).
     pub fn cli_line(&self) -> String {
         match self {
-            Self::Refused { code, .. } => format!("mixdogd: refused: {code}: {self}"),
-            _ => format!("mixdogd: {self}"),
+            Self::Refused { code, .. } => format!("coyd: refused: {code}: {self}"),
+            _ => format!("coyd: {self}"),
         }
     }
 }

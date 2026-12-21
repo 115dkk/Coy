@@ -1,4 +1,4 @@
-//! `mixdogd skill-run`: the program the `mixdog-skill-node` launchers start, the replacement of
+//! `coyd skill-run`: the program the `mixdog-skill-node` launchers start, the replacement of
 //! `src/skill-script-entry.mjs`.
 
 use std::ffi::OsString;

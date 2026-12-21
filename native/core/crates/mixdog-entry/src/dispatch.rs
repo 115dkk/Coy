@@ -25,7 +25,7 @@ use crate::interactive::run_interactive;
 fn immediate(kind: &Kind, out: &mut dyn Write, err: &mut dyn Write) -> Option<i32> {
     match kind {
         Kind::Error(text) => {
-            let _ = writeln!(err, "mixdog: {text}");
+            let _ = writeln!(err, "coy: {text}");
             Some(1)
         }
         Kind::Help => {
@@ -53,14 +53,14 @@ mod tests {
 
     #[test]
     fn a_refusal_is_one_line_on_stderr_with_exit_1() {
-        assert_eq!(answer(&Kind::Error("unknown option --x".to_owned())), (Some(1), String::new(), "mixdog: unknown option --x\n".to_owned()));
+        assert_eq!(answer(&Kind::Error("unknown option --x".to_owned())), (Some(1), String::new(), "coy: unknown option --x\n".to_owned()));
     }
 
     #[test]
     fn help_is_the_usage_on_stdout_with_exit_0() {
         let (code, out, err) = answer(&Kind::Help);
         assert_eq!((code, out.as_str(), err.as_str()), (Some(0), HELP_TEXT, ""));
-        assert!(out.starts_with("mixdog — standalone mixdog CLI/TUI coding agent."));
+        assert!(out.starts_with("coy — standalone mixdog CLI/TUI coding agent."));
     }
 
     #[test]
@@ -80,7 +80,7 @@ mod tests {
     #[test]
     fn the_removed_react_flag_says_so_with_exit_1() {
         let (code, out, err) = answer(&Kind::React);
-        assert_eq!((code, out.as_str(), err.as_str()), (Some(1), "", "mixdog: --react was removed; run `mixdog` for the canonical TUI.\n"));
+        assert_eq!((code, out.as_str(), err.as_str()), (Some(1), "", "coy: --react was removed; run `coy` for the canonical TUI.\n"));
     }
 
     fn handed(words: &[&str]) -> Vec<String> {
@@ -89,7 +89,7 @@ mod tests {
         exec_line(words, options).words()
     }
 
-    /// `mixdogd exec` reads the handed line as this program read its own: the route and flags given anywhere, the message's words
+    /// `coyd exec` reads the handed line as this program read its own: the route and flags given anywhere, the message's words
     /// as given after `--`. A flag is read from the whole line, past a `--` too, as Node's `argv.includes` reads it; a word that is
     /// a flag only once trimmed is message text on both sides.
     #[test]
@@ -144,7 +144,7 @@ fn end_on_panic(lifecycle: Option<Arc<Mutex<Option<LifecycleHandle>>>>) {
     }));
 }
 
-/// The exec `mixdogd` runs for an exec line: its message's words and the options an exec takes.
+/// The exec `coyd` runs for an exec line: its message's words and the options an exec takes.
 fn exec_line(words: &[String], options: &Options) -> ExecLine {
     ExecLine {
         message: words.to_vec(),

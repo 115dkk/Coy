@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 fn run_server(input: &str) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_mixdog-patch"))
         .arg("--server")
-        .env("MIXDOG_PATCH_SERVER_IDLE_MS", "0")
+        .env("COY_PATCH_SERVER_IDLE_MS", "0")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

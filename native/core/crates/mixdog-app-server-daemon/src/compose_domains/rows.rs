@@ -32,11 +32,11 @@ use super::DomainInputs;
 use super::adapters::ActivityInput;
 use super::adapters::RemotePower;
 
-/// `resolveRelayUrl(process.env)` of the desktop over `MIXDOG_RELAY_URL`: the one rule of
+/// `resolveRelayUrl(process.env)` of the desktop over `COY_RELAY_URL`: the one rule of
 /// [`crate::domain_seams::remote::resolve_relay_url`], which the remote runtime resolves with too.
 fn relay_url(env: &super::EnvReader) -> RelayUrl {
     let env = env.clone();
-    Arc::new(move || crate::domain_seams::remote::resolve_relay_url(env("MIXDOG_RELAY_URL").as_deref()))
+    Arc::new(move || crate::domain_seams::remote::resolve_relay_url(env("COY_RELAY_URL").as_deref()))
 }
 
 /// The `version` of the installed `package.json` (`localPackageVersion`): an unreadable, malformed or version-less file
@@ -82,7 +82,7 @@ pub(super) async fn build(
     let mut services: Vec<Arc<dyn DomainService>> = Vec::new();
     let mut transfer_sources: Vec<Arc<dyn TransferSource>> = Vec::new();
 
-    let perf = StderrPerf::new(inputs.env.as_ref()("MIXDOG_DESKTOP_PERF").as_deref() == Some("1"));
+    let perf = StderrPerf::new(inputs.env.as_ref()("COY_DESKTOP_PERF").as_deref() == Some("1"));
     let client = ClientService::new(Arc::new(ActivityInput::new(seams.user_activity.clone())), Arc::new(perf), seams.draft_routes.clone());
     services.push(client.clone());
 

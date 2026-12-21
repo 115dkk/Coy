@@ -89,12 +89,10 @@ fn a_permission_error_is_never_a_navigation_miss() {
 fn the_trace_and_failure_files_never_hold_a_credential() {
     let dir = tempfile::tempdir().unwrap();
     let (trace_path, failures_path) = (dir.path().join("trace.jsonl"), dir.path().join("failures.jsonl"));
-    let env: BTreeMap<&str, String> = [
-        ("MIXDOG_AGENT_TRACE_PATH", trace_path.to_string_lossy().into_owned()),
-        ("MIXDOG_TOOL_FAILURE_LOG_PATH", failures_path.to_string_lossy().into_owned()),
-    ]
-    .into_iter()
-    .collect();
+    let env: BTreeMap<&str, String> =
+        [("COY_AGENT_TRACE_PATH", trace_path.to_string_lossy().into_owned()), ("COY_TOOL_FAILURE_LOG_PATH", failures_path.to_string_lossy().into_owned())]
+            .into_iter()
+            .collect();
     let trace = AgentTrace::new(&TraceConfig::from_env(dir.path(), &|name| env.get(name).cloned(), false));
     let command = "curl -H 'Authorization: Bearer tok-abc' --password hunter2 -p sekret https://user:pw-xyz@host/x?token=qq9";
     let failing = object(json!({
@@ -164,7 +162,7 @@ fn an_empty_cache_break_record_is_unknown_and_flags_are_false() {
 #[test]
 fn the_writer_leaves_the_cache_break_row_in_the_trace_file() {
     let dir = tempfile::tempdir().unwrap();
-    let env = |name: &str| (name == "MIXDOG_DIAGNOSTICS").then(|| "1".to_owned());
+    let env = |name: &str| (name == "COY_DIAGNOSTICS").then(|| "1".to_owned());
     let trace = AgentTrace::new(&TraceConfig::from_env(dir.path(), &env, false));
     let record = object(json!({
         "sessionId": "s1", "iteration": 1, "classification": "intentional", "reason": "image_strip_rebaseline",
@@ -296,7 +294,7 @@ fn a_flush_started_while_another_writes_waits_and_keeps_the_rows_in_order() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("trace").join("agent-trace.jsonl");
     let env: BTreeMap<String, String> =
-        [("MIXDOG_DIAGNOSTICS", "1"), ("MIXDOG_AGENT_TRACE_PATH", path.to_str().unwrap())].into_iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
+        [("COY_DIAGNOSTICS", "1"), ("COY_AGENT_TRACE_PATH", path.to_str().unwrap())].into_iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
     let trace = AgentTrace::new(&TraceConfig::from_env(dir.path(), &|name| env.get(name).cloned(), false));
     let (events, seen) = mpsc::channel();
     let (release, released) = mpsc::channel();

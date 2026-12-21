@@ -1,5 +1,5 @@
 //! Tests of the askpass server (cases of the desktop's `ssh-auth.test.mjs`). The client side is a test client that
-//! speaks the helper's wire (the `mixdog-askpass` binary is not started from a test).
+//! speaks the helper's wire (the `coy-askpass` binary is not started from a test).
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -186,7 +186,7 @@ async fn ask_over(endpoint: &str, request: &[u8]) -> Option<String> {
     (value["ok"] == true).then(|| value["secret"].as_str().map(str::to_owned)).flatten()
 }
 async fn run_helper(session: &AskpassSession, prompt: &str) -> Option<String> {
-    ask_over(&env_value(session, "MIXDOG_ASKPASS_ENDPOINT"), &request(&env_value(session, "MIXDOG_ASKPASS_TOKEN"), prompt)).await
+    ask_over(&env_value(session, "COY_ASKPASS_ENDPOINT"), &request(&env_value(session, "COY_ASKPASS_TOKEN"), prompt)).await
 }
 #[tokio::test]
 async fn helper_roundtrip_presents_the_token_and_gets_the_answer() {
@@ -197,9 +197,9 @@ async fn helper_roundtrip_presents_the_token_and_gets_the_answer() {
     assert_eq!(prompter.questions(), [AskpassQuestion { kind: AskpassKind::Passphrase, prompt: prompt.to_owned(), retry: false }]);
     assert_eq!(env_value(&session, "SSH_ASKPASS"), "askpass-helper");
     assert!(!session.cancelled());
-    let endpoint = env_value(&session, "MIXDOG_ASKPASS_ENDPOINT");
+    let endpoint = env_value(&session, "COY_ASKPASS_ENDPOINT");
     if cfg!(windows) {
-        assert!(endpoint.starts_with(r"\\.\pipe\mixdog-askpass-") && endpoint.len() == r"\\.\pipe\mixdog-askpass-".len() + 24);
+        assert!(endpoint.starts_with(r"\\.\pipe\coy-askpass-") && endpoint.len() == r"\\.\pipe\coy-askpass-".len() + 24);
         assert!(session.control_dir().is_none());
     } else {
         assert!(session.control_dir().is_some_and(|dir| endpoint.starts_with(dir.to_str().unwrap())));
@@ -210,11 +210,11 @@ async fn helper_roundtrip_presents_the_token_and_gets_the_answer() {
 async fn token_mismatch_refused() {
     let prompter = Scripted::new(|_| Some("secret".to_owned()));
     let session = server(prompter.clone()).start(Path::new("h")).await.unwrap();
-    let endpoint = env_value(&session, "MIXDOG_ASKPASS_ENDPOINT");
+    let endpoint = env_value(&session, "COY_ASKPASS_ENDPOINT");
     assert_eq!(ask_over(&endpoint, &request("not-the-token", "password: ")).await, None);
     assert_eq!(ask_over(&endpoint, b"not json\n").await, None);
     assert_eq!(ask_over(&endpoint, b"{\"token\":1,\"prompt\":\"p\"}\n").await, None);
-    let token = env_value(&session, "MIXDOG_ASKPASS_TOKEN");
+    let token = env_value(&session, "COY_ASKPASS_TOKEN");
     assert_eq!(ask_over(&endpoint, format!("{{\"token\":\"{token}\"}}\n").as_bytes()).await, None);
     assert!(prompter.questions().is_empty(), "a process that does not know the token never reaches the user");
     assert_eq!(run_helper(&session, "password: ").await.as_deref(), Some("secret"));
@@ -226,8 +226,8 @@ async fn token_mismatch_refused() {
 async fn a_request_over_the_cap_is_dropped_without_asking() {
     let prompter = Scripted::new(|_| Some("secret".to_owned()));
     let session = server(prompter.clone()).start(Path::new("h")).await.unwrap();
-    let endpoint = env_value(&session, "MIXDOG_ASKPASS_ENDPOINT");
-    let token = env_value(&session, "MIXDOG_ASKPASS_TOKEN");
+    let endpoint = env_value(&session, "COY_ASKPASS_ENDPOINT");
+    let token = env_value(&session, "COY_ASKPASS_TOKEN");
     let fits = request(&token, &"p".repeat(MAX_REQUEST_BYTES - request(&token, "").len()));
     assert_eq!(fits.len(), MAX_REQUEST_BYTES);
     assert_eq!(ask_over(&endpoint, &fits).await.as_deref(), Some("secret"));
@@ -299,7 +299,7 @@ async fn close_removes_the_session_folders_and_is_idempotent() {
     let session = server(Scripted::new(|_| None)).start(Path::new("h")).await.unwrap();
     if let Some(dir) = session.control_dir() {
         assert!(is_dir(&dir).await);
-        assert!(dir.file_name().unwrap().to_str().unwrap().starts_with("mxa-"));
+        assert!(dir.file_name().unwrap().to_str().unwrap().starts_with("cya-"));
         session.close().await;
         assert!(!exists(&dir).await);
     } else {
@@ -313,12 +313,12 @@ async fn two_sessions_have_their_own_endpoint_and_token() {
     let prompter = Scripted::new(|_| Some("x".to_owned()));
     let first = server(prompter.clone()).start(Path::new("h")).await.unwrap();
     let second = server(prompter).start(Path::new("h")).await.unwrap();
-    assert_ne!(env_value(&first, "MIXDOG_ASKPASS_ENDPOINT"), env_value(&second, "MIXDOG_ASKPASS_ENDPOINT"));
-    assert_ne!(env_value(&first, "MIXDOG_ASKPASS_TOKEN"), env_value(&second, "MIXDOG_ASKPASS_TOKEN"));
-    assert_eq!(env_value(&first, "MIXDOG_ASKPASS_TOKEN").len(), 48);
+    assert_ne!(env_value(&first, "COY_ASKPASS_ENDPOINT"), env_value(&second, "COY_ASKPASS_ENDPOINT"));
+    assert_ne!(env_value(&first, "COY_ASKPASS_TOKEN"), env_value(&second, "COY_ASKPASS_TOKEN"));
+    assert_eq!(env_value(&first, "COY_ASKPASS_TOKEN").len(), 48);
     // One session's token opens nothing of the other's.
-    let wrong = request(&env_value(&first, "MIXDOG_ASKPASS_TOKEN"), "password: ");
-    assert_eq!(ask_over(&env_value(&second, "MIXDOG_ASKPASS_ENDPOINT"), &wrong).await, None);
+    let wrong = request(&env_value(&first, "COY_ASKPASS_TOKEN"), "password: ");
+    assert_eq!(ask_over(&env_value(&second, "COY_ASKPASS_ENDPOINT"), &wrong).await, None);
     first.close().await;
     second.close().await;
 }

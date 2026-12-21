@@ -94,7 +94,7 @@ impl AgentTrace {
     }
 
     /// The gate of the timing rows, `traceAgentLoop` (`loop`) and `traceBrowserTiming` (`browser_timing`):
-    /// `MIXDOG_AGENT_TRACE_VERBOSE=1` or `MIXDOG_AGENT_TRACE_TIMING=1` (`TraceConfig::loop_rows`), and a trace that takes
+    /// `COY_AGENT_TRACE_VERBOSE=1` or `COY_AGENT_TRACE_TIMING=1` (`TraceConfig::loop_rows`), and a trace that takes
     /// rows (`append` keeps them). The caller checks it before it builds their rows (`loop_record`, `browser_timing_record`)
     /// or anything they are built from.
     pub fn timing_rows(&self) -> bool {

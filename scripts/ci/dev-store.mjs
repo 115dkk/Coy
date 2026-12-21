@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 
 import { devTestSource } from './core-select.mjs';
 
-const programs = { mixdogd: 'mixdog-cli', mixdog: 'mixdog-entry', 'mixdog-askpass': 'mixdog-askpass' };
+const programs = { coyd: 'mixdog-cli', coy: 'mixdog-entry', 'coy-askpass': 'mixdog-askpass' };
 
 /** The files a cargo dep-info names (the first rule; `\ ` is a space inside a path). */
 function parseDepInfo(text) {
@@ -45,7 +45,7 @@ export function devStoreProblem(root, names, read) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const target = process.env.CARGO_TARGET_DIR || 'native/core/target';
-  const names = process.argv[2] === 'dev-controls' ? Object.keys(programs) : ['mixdogd'];
+  const names = process.argv[2] === 'dev-controls' ? Object.keys(programs) : ['coyd'];
   const problem = devStoreProblem(process.cwd(), names, (name) =>
     readFileSync(join(target, 'debug', `${name}.d`), 'utf8')
   );

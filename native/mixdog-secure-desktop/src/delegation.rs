@@ -63,7 +63,7 @@ use crate::{install, ipc, log, paths, security, signature};
 
 /// The delegation pipe. Distinct from the control pipe
 /// ([`crate::paths::PIPE_NAME`]); it carries only enroll/revoke requests.
-pub const DELEGATION_PIPE_NAME: &str = r"\\.\pipe\mixdog-secure-desktop-delegate";
+pub const DELEGATION_PIPE_NAME: &str = r"\\.\pipe\coy-secure-desktop-delegate";
 
 /// A hard ceiling on a request/reply frame. A request is an op plus one
 /// base64url key (~90 bytes); 4 KiB is ample and refuses anything absurd

@@ -12,7 +12,7 @@
 //!   process; a failure is not retried for 10 min.
 //!
 //! The last answer of each lives in `client-versions.json` of the plugin data directory, and
-//! `MIXDOG_DISABLE_LIVE_CLI_VERSIONS=1` turns every lookup (and the file) off. A send warms its
+//! `COY_DISABLE_LIVE_CLI_VERSIONS=1` turns every lookup (and the file) off. A send warms its
 //! dialect's version before it goes out ([`ClientVersions::warm`]); what it then puts on the wire
 //! is read at request time ([`Live`]), so a version learned later reaches the next request.
 
@@ -69,7 +69,7 @@ pub enum VersionSource {
     Live,
     /// Reused from `client-versions.json` because the live lookup failed or never ran.
     Remembered,
-    /// Live lookups were turned off by `MIXDOG_DISABLE_LIVE_CLI_VERSIONS=1`.
+    /// Live lookups were turned off by `COY_DISABLE_LIVE_CLI_VERSIONS=1`.
     Disabled,
     /// No web-derived version was available (only a compiled floor, if any).
     Floor,
@@ -226,7 +226,7 @@ pub fn max_semver(candidates: &[Option<&str>]) -> Option<String> {
 }
 
 fn live_lookup_disabled(env: &dyn Environment) -> bool {
-    env.var("MIXDOG_DISABLE_LIVE_CLI_VERSIONS").as_deref() == Some("1")
+    env.var("COY_DISABLE_LIVE_CLI_VERSIONS").as_deref() == Some("1")
 }
 
 /// `/^[\w.+-]{1,64}$/`.
@@ -513,7 +513,7 @@ const ANTIGRAVITY_KEY: &str = "antigravity-hub";
 
 impl AntigravityVersion {
     fn override_in(&self) -> String {
-        self.env.var("MIXDOG_ANTIGRAVITY_VERSION").map(|v| mixdog_js::js_trim(&v).to_owned()).unwrap_or_default()
+        self.env.var("COY_ANTIGRAVITY_VERSION").map(|v| mixdog_js::js_trim(&v).to_owned()).unwrap_or_default()
     }
 
     /// `antigravityVersion()`: the override, else the discovered version, else the newer of the
@@ -621,7 +621,7 @@ pub struct ClientVersions {
     claude: Arc<ClaudeClientVersion>,
     cursor: Arc<RemoteVersion>,
     antigravity: Arc<AntigravityVersion>,
-    /// `MIXDOG_GROK_CLIENT_VERSION` / `MIXDOG_CURSOR_CLIENT_VERSION`, read once as Node does.
+    /// `COY_GROK_CLIENT_VERSION` / `COY_CURSOR_CLIENT_VERSION`, read once as Node does.
     grok_env: String,
     cursor_env: String,
     /// A minimum a 426 body stated (`learned`).
@@ -651,7 +651,7 @@ impl ClientVersions {
         Arc::new(Self {
             codex: npm(CODEX_NPM_PACKAGE, "codex-cli"),
             grok: npm(GROK_NPM_PACKAGE, "grok-cli"),
-            claude: ClaudeClientVersion::new(npm("@anthropic-ai/claude-code", "claude-cli"), &data_dir, io, &text("MIXDOG_CLI_VERSION")),
+            claude: ClaudeClientVersion::new(npm("@anthropic-ai/claude-code", "claude-cli"), &data_dir, io, &text("COY_CLI_VERSION")),
             cursor: RemoteVersion::new(
                 Arc::clone(&http),
                 CURSOR_INSTALL_URL.to_owned(),
@@ -669,8 +669,8 @@ impl ClientVersions {
                 now,
                 state: Mutex::new(AntigravityState::default()),
             }),
-            grok_env: text("MIXDOG_GROK_CLIENT_VERSION"),
-            cursor_env: text("MIXDOG_CURSOR_CLIENT_VERSION"),
+            grok_env: text("COY_GROK_CLIENT_VERSION"),
+            cursor_env: text("COY_CURSOR_CLIENT_VERSION"),
             learned: Mutex::new(None),
         })
     }

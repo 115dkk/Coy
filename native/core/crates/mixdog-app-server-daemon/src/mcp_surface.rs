@@ -46,14 +46,14 @@ const MAX_AGE_MS: f64 = 5.0 * 60_000.0;
 const WATCH_ID: &str = "mcp.bridge";
 const FEATURES: [&str; 4] = ["browser", "computer", "terminal", "visualize"];
 
-/// `bridgeDiscoveryDirectory()`: an isolated profile's `MIXDOG_BRIDGE_DISCOVERY_DIR`, else
-/// `MIXDOG_DATA_DIR`, else `<MIXDOG_HOME or ~/.mixdog>/data` (`||`: an empty value counts as unset).
+/// `bridgeDiscoveryDirectory()`: an isolated profile's `COY_BRIDGE_DISCOVERY_DIR`, else
+/// `COY_DATA_DIR`, else `<COY_HOME or ~/.coy>/data` (`||`: an empty value counts as unset).
 pub fn discovery_dir(env: &EnvReader, home: &Path) -> PathBuf {
     let set = |name: &str| env(name).filter(|value| !value.is_empty());
-    if let Some(dir) = set("MIXDOG_BRIDGE_DISCOVERY_DIR").or_else(|| set("MIXDOG_DATA_DIR")) {
+    if let Some(dir) = set("COY_BRIDGE_DISCOVERY_DIR").or_else(|| set("COY_DATA_DIR")) {
         return PathBuf::from(dir);
     }
-    set("MIXDOG_HOME").map_or_else(|| home.join(".mixdog"), PathBuf::from).join("data")
+    set("COY_HOME").map_or_else(|| home.join(mixdog_brand::DATA_FOLDER), PathBuf::from).join("data")
 }
 
 /// An advertisement as read: the file's mtime (`stat.mtimeMs`) and its JSON.
@@ -657,7 +657,7 @@ mod tests {
     #[test]
     fn the_default_folder_is_under_the_home() {
         let env: EnvReader = Arc::new(|_| None);
-        assert_eq!(discovery_dir(&env, Path::new("/h")), Path::new("/h").join(".mixdog").join("data"));
+        assert_eq!(discovery_dir(&env, Path::new("/h")), Path::new("/h").join(".coy").join("data"));
     }
 
     /// A started copy over a real `FolderWatcher`.

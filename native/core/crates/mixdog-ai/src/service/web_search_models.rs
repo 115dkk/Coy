@@ -6,7 +6,7 @@
 //! Four tiers answer a read, as in Node: a forced scan of the enabled providers; the adopted cache;
 //! the rows of the provider-models cache (a catalog read already made); else the quick rows (live
 //! rosters, else the public catalog's newest, plus the configured and current routes). Only the
-//! scan and the quick rows are adopted. Client mode (`MIXDOG_MODEL_PROXY=client`) has no cache of
+//! scan and the quick rows are adopted. Client mode (`COY_MODEL_PROXY=client`) has no cache of
 //! its own: the desktop-backed catalog is read each time.
 //!
 //! Everything a tier reads that has an owner of its own is behind [`QuickFacts`] / [`CatalogFacts`]

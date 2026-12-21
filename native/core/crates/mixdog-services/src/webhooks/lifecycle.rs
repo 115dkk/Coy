@@ -33,7 +33,7 @@ pub trait HookTunnel: Send {
 }
 
 /// Starts the tunnel against the local port. `Ok(None)` is a relay switched off
-/// (`MIXDOG_RELAY_URL` unset or switched off); `Err` is a start that failed, which leaves the server local-only.
+/// (`COY_RELAY_URL` unset or switched off); `Err` is a start that failed, which leaves the server local-only.
 #[async_trait]
 pub trait TunnelStarter: Send + Sync {
     async fn start(&self, local_port: LocalPort) -> Result<Option<Box<dyn HookTunnel>>, String>;

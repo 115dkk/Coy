@@ -202,7 +202,7 @@ fn payloads(platforms: &[&str]) -> FakePayloads {
 
 impl FakePayloads {
     fn digests(&self, key: &str) -> (String, String) {
-        (crate::install_wire::sha256_hex(format!("mixdogd {key}").as_bytes()), crate::install_wire::sha256_hex(&self.bundles[key]))
+        (crate::install_wire::sha256_hex(format!("coyd {key}").as_bytes()), crate::install_wire::sha256_hex(&self.bundles[key]))
     }
 }
 
@@ -246,25 +246,25 @@ fn current() -> String {
 }
 
 fn with_platform(body: &str) -> String {
-    format!("MIXDOG_PLATFORM Linux x86_64|glibc\n{body}\n")
+    format!("COY_PLATFORM Linux x86_64|glibc\n{body}\n")
 }
 
-/// A MIXDOG_RESULT reply for a Linux x64 glibc server: a serving, current core unless `overrides` say otherwise.
+/// A COY_RESULT reply for a Linux x64 glibc server: a serving, current core unless `overrides` say otherwise.
 fn result(overrides: Value) -> Reply {
     let mut value = json!({
         "home": "/home/alice", "uid": 1000, "runtimeRoot": "/tmp/mixdog-1000",
-        "versionDir": "/home/alice/.mixdog-remote/versions/1.4.6-0123456789abcdef", "installed": true,
+        "versionDir": "/home/alice/.coy-remote/versions/1.4.6-0123456789abcdef", "installed": true,
         "daemonJson": current(), "healthy": true, "coreCurrent": true, "started": false,
     });
     for (key, field) in overrides.as_object().into_iter().flatten() {
         value[key] = field.clone();
     }
-    Reply { stdout: with_platform(&format!("MIXDOG_RESULT {value}")), stderr: String::new(), code: 0 }
+    Reply { stdout: with_platform(&format!("COY_RESULT {value}")), stderr: String::new(), code: 0 }
 }
 
 fn error_reply(code: &str, message: &str, drain: Option<Value>) -> Reply {
-    let drain_line = drain.map(|drain| format!("MIXDOG_DRAIN {drain}\n")).unwrap_or_default();
-    Reply { stdout: with_platform(&format!("{drain_line}MIXDOG_ERROR {code} {message}")), stderr: String::new(), code: 3 }
+    let drain_line = drain.map(|drain| format!("COY_DRAIN {drain}\n")).unwrap_or_default();
+    Reply { stdout: with_platform(&format!("{drain_line}COY_ERROR {code} {message}")), stderr: String::new(), code: 3 }
 }
 
 /// What a server with an older core, or none, reports to the probe.
@@ -371,25 +371,25 @@ fn parse_result_and_error() {
     .unwrap();
     let draining = parse_remote_report(&stdout(&result(json!({ "daemonJson": object })))).unwrap();
     assert_eq!((draining.healthy, draining.core_current), (false, false));
-    assert_eq!(parse_remote_report("MIXDOG_RESULT {\"gcRemoved\":[\"a\",1]}\n").unwrap().gc_removed, ["a", "1"]);
+    assert_eq!(parse_remote_report("COY_RESULT {\"gcRemoved\":[\"a\",1]}\n").unwrap().gc_removed, ["a", "1"]);
 
-    let outdated = bootstrap_error(parse_remote_report("MIXDOG_ERROR client-outdated This Mixdog is older than the server.\n").map_err(ConnectError::from));
+    let outdated = bootstrap_error(parse_remote_report("COY_ERROR client-outdated This Mixdog is older than the server.\n").map_err(ConnectError::from));
     assert_eq!((outdated.code.as_str(), outdated.message.as_str()), ("client-outdated", "This Mixdog is older than the server."));
     assert!(outdated.is_terminal());
     let drain = json!({ "drainId": "d1", "confirmToken": "tok",
         "running": [{ "kind": "turn", "threadId": "t1", "turnId": null, "title": "fix the build" }] });
-    let busy = parse_remote_report(&format!("MIXDOG_DRAIN {drain}\nMIXDOG_ERROR daemon-busy-other-version The older core is running 1 turn.\n")).unwrap_err();
+    let busy = parse_remote_report(&format!("COY_DRAIN {drain}\nCOY_ERROR daemon-busy-other-version The older core is running 1 turn.\n")).unwrap_err();
     let listing = busy.detail.unwrap();
     assert_eq!((busy.code.as_str(), listing.confirm_token.as_str()), ("daemon-busy-other-version", "tok"));
     assert_eq!((listing.running[0].title.as_str(), listing.running[0].turn_id.clone()), ("fix the build", None));
     // The output of a shell that knows no sh holds no result.
     assert_eq!(parse_remote_report("bash: sh: not found").unwrap_err().code, "protocol");
-    assert_eq!(parse_remote_report("MIXDOG_RESULT {torn").unwrap_err().code, "protocol");
+    assert_eq!(parse_remote_report("COY_RESULT {torn").unwrap_err().code, "protocol");
 }
 
 #[test]
 fn an_unsupported_platform_outranks_whatever_failed_after_the_probe() {
-    let error = parse_remote_report("MIXDOG_PLATFORM Linux x86_64|musl\nMIXDOG_ERROR install-failed gzip missing\n").unwrap_err();
+    let error = parse_remote_report("COY_PLATFORM Linux x86_64|musl\nCOY_ERROR install-failed gzip missing\n").unwrap_err();
     assert!(error.code == "unsupported-platform" && error.message.contains("musl") && error.is_terminal());
 }
 
@@ -570,11 +570,8 @@ async fn a_windows_server_is_an_unsupported_platform() {
 
 #[tokio::test]
 async fn a_server_platform_with_no_shipped_runtime_is_refused_before_anything_is_sent() {
-    let reply = Reply {
-        stdout: "MIXDOG_PLATFORM Linux aarch64|glibc\nMIXDOG_RESULT {\"home\":\"/h\",\"installed\":false}\n".to_owned(),
-        stderr: String::new(),
-        code: 0,
-    };
+    let reply =
+        Reply { stdout: "COY_PLATFORM Linux aarch64|glibc\nCOY_RESULT {\"home\":\"/h\",\"installed\":false}\n".to_owned(), stderr: String::new(), code: 0 };
     let (env, ssh) = world(vec![reply]);
     let lonely = payloads(&["linux-x64"]);
     let error = bootstrap_error(run_bootstrap(&env, &AttemptContext::default(), "lonely", None, &lonely, &Phases::default()).await);
@@ -646,10 +643,10 @@ fn exists(path: &Path) -> bool {
 /// Makes `env` the machine of an app that carries the manifest of a 1.5.0 release with a linux-x64 bundle.
 fn app_carrying_manifest(env: &mut SshEnv) -> Carried {
     let dir = tempfile::tempdir().unwrap();
-    let bundle = b"mixdogd and payload for linux-x64".to_vec();
+    let bundle = b"coyd and payload for linux-x64".to_vec();
     let entry = ServerBinaryEntry {
         target: "x86_64-unknown-linux-gnu".to_owned(),
-        sha256: sha256_hex(b"mixdogd"),
+        sha256: sha256_hex(b"coyd"),
         size: 7,
         bundle: Some(ServerBundleEntry { asset: ASSET.to_owned(), sha256: sha256_hex(&bundle), size: bundle.len() as u64, content: "c".to_owned() }),
     };
@@ -659,7 +656,7 @@ fn app_carrying_manifest(env: &mut SshEnv) -> Carried {
     put(&cores.join(SERVER_MANIFEST_FILE), &serde_json::to_vec(&manifest).unwrap());
     let data = dir.path().join("data");
     env.server_cores_dir = Some(cores);
-    env.env.insert("MIXDOG_DATA_DIR".to_owned(), data.to_string_lossy().into_owned());
+    env.env.insert("COY_DATA_DIR".to_owned(), data.to_string_lossy().into_owned());
     Carried { _dir: dir, runtimes: data.join("server-runtimes"), install_id: manifest.install_id(), bundle }
 }
 

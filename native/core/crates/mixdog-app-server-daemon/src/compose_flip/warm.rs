@@ -82,7 +82,7 @@ pub(super) async fn build_warm(b: &Built, inputs: WarmInputs<'_>) -> Result<Warm
     default_builder.bind_usage_snapshots(oauth_usage.clone());
     let account_gate = Arc::new(mixdog_ai::warmer::gate::AccountGate::new(
         admission.clone(),
-        mixdog_ai::admission::provider_lane_settings((b.env)("MIXDOG_PROVIDER_ADMISSION_MAX_QUEUE").as_deref()),
+        mixdog_ai::admission::provider_lane_settings((b.env)("COY_PROVIDER_ADMISSION_MAX_QUEUE").as_deref()),
         account_store.clone(),
         rotation.clone(),
         mixdog_ai::warmer::gate::HostSeams {

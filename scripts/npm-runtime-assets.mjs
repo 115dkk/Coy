@@ -3,8 +3,8 @@
 //   node scripts/npm-runtime-assets.mjs --artifacts <folder> --out <folder> --package <folder> --build-id <id>
 //       [--repository <owner/name>] [--tag <tag>]
 //     writes <out>/mixdog-runtime-<key>.tar.gz for every platform, from per-target build artifacts downloaded side by
-//     side (<artifacts>/mixdogd-<target>/{mixdogd,mixdog-askpass} and <artifacts>/mixdog-entry-<target>/mixdog): the three
-//     programs and the Office templates the core reads beside mixdogd, as they sit in the runtime folder. Then, into the
+//     side (<artifacts>/mixdogd-<target>/{coyd,coy-askpass} and <artifacts>/mixdog-entry-<target>/mixdog): the three
+//     programs and the Office templates the core reads beside coyd, as they sit in the runtime folder. Then, into the
 //     package folder, bin/runtime-manifest.json, made from the archives as written, and src/cli.mjs, the command an install
 //     made by 1.4.5 links to. The tree carries neither: both are written for the pack.
 //   node scripts/npm-runtime-assets.mjs --from <folder> [--from <folder>]... --key <key> --out <folder>

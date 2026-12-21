@@ -1,7 +1,7 @@
 //! The launch policy of Computer Use: what the host that starts the core allows a session to do, and the in-process narrowing the
 //! embedding host or the reliability harness may add on top of it (`host/execution-policy.ts`, `host/authorization-settings.ts`).
 //!
-//! Only trusted launch configuration selects a policy: the file named by `MIXDOG_COMPUTER_POLICY_FILE`, never a tool argument. With
+//! Only trusted launch configuration selects a policy: the file named by `COY_COMPUTER_POLICY_FILE`, never a tool argument. With
 //! no file there is no policy and nothing is refused. A policy file that cannot be loaded does not open anything: every command
 //! but a lifecycle control is refused with `computer_policy_invalid`, the nearest to "Computer Use was not started".
 
@@ -22,7 +22,7 @@ use serde_json::Value;
 use serde_json::json;
 
 /// The environment variable the host names the policy file by.
-pub(super) const POLICY_FILE_ENV: &str = "MIXDOG_COMPUTER_POLICY_FILE";
+pub(super) const POLICY_FILE_ENV: &str = "COY_COMPUTER_POLICY_FILE";
 
 /// `COMPUTER_POLICY_ACTIONS` (`computer-bridge/actions.mjs`): the public actions a policy can name.
 const POLICY_ACTIONS: [&str; 10] = ["list", "capture", "diagnose", "act", "window", "menu", "verify", "launch", "clipboard_read", "clipboard_write"];

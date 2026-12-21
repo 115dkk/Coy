@@ -41,7 +41,7 @@ pub const DOWNLOAD_STALL_TIMEOUT: Duration = Duration::from_secs(60);
 const MANIFEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Environment variable that overrides the managed `agy` binary path.
-pub const BIN_ENV_OVERRIDE: &str = "MIXDOG_AGY_BIN";
+pub const BIN_ENV_OVERRIDE: &str = "COY_AGY_BIN";
 
 /// Maximum extracted executable size accepted from a `.tar.gz` archive (512 MiB).
 const MAX_TAR_ENTRY_BYTES: u64 = 512 * 1024 * 1024;
@@ -187,7 +187,7 @@ fn read_installed_record_with_proof<P: ReadProof>(proof: &P, bin_dir: &Path) -> 
     mixdog_fsio::is_file(proof, &binary).then_some((record, binary))
 }
 
-/// Resolves the `agy` binary path, honoring `MIXDOG_AGY_BIN` or installing/updating the
+/// Resolves the `agy` binary path, honoring `COY_AGY_BIN` or installing/updating the
 /// managed release under `<data_dir>/acp-agents/bin/antigravity-cli`.
 pub async fn resolve_agy_binary(data_dir: &Path, http: &reqwest::Client) -> Result<PathBuf, String> {
     resolve_agy_binary_with_version_inner(data_dir, http, None).await.map(|(path, _)| path)
@@ -200,7 +200,7 @@ pub async fn resolve_agy_binary_on_lane(data_dir: &Path, http: &reqwest::Client,
 }
 
 /// Lane-safe resolver returning `(binary_path, managed_version)` where `managed_version` is
-/// `None` when `MIXDOG_AGY_BIN` overrides the managed release.
+/// `None` when `COY_AGY_BIN` overrides the managed release.
 pub async fn resolve_agy_binary_with_version_on_lane(data_dir: &Path, http: &reqwest::Client, io: CredentialIo) -> Result<(PathBuf, Option<String>), String> {
     resolve_agy_binary_with_version_inner(data_dir, http, Some(io)).await
 }

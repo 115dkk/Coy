@@ -6,7 +6,7 @@
 //! and keeps the returned handle in the claim, so a replaced claim, a closed connection and the end
 //! of the process drop it and the resolver detaches (Node releases it with the client's visibility
 //! epoch). `SystemProxy::attach_resolver` is a no-op handle when the process routes nothing (user
-//! proxy variables set, or `MIXDOG_SYSTEM_PROXY=0`).
+//! proxy variables set, or `COY_SYSTEM_PROXY=0`).
 
 use std::any::Any;
 use std::sync::Arc;

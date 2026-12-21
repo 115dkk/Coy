@@ -375,7 +375,7 @@ mod tests {
     }
 
     /// Regression for issue #414: a Linux process launched below normal (nice >= 10) that cannot
-    /// raise its priority (as `Pipes::start_below_normal` launches `mixdogd embedding-host`) must
+    /// raise its priority (as `Pipes::start_below_normal` launches `coyd embedding-host`) must
     /// boot all real executors, stay at its inherited nice, and complete bulk jobs.
     #[test]
     fn below_normal_process_boots_executors_and_runs_bulk_job() {

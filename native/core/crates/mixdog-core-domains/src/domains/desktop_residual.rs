@@ -4,7 +4,7 @@
 //! - `desktop/attachment/resolve`: an attachment of a session by content hash, served only when THIS session's transcript
 //!   names the id and the stored bytes hash to it. The refusals carry the download reasons (`file-download:not-linked`,
 //!   `:not-found`, `:changed`). Answers the record, its verified byte count, its previewable name and a data URL.
-//! - `desktop/attachment/stage`: the same check, then the bytes written to `<temp>/mixdog-attachments/<id16>-<name>`.
+//! - `desktop/attachment/stage`: the same check, then the bytes written to `<temp>/coy-attachments/<id16>-<name>`.
 //! - `desktop/workflowConfig/read`: the object a JSONC file holds (`null` when it is missing, empty or NUL-filled).
 //! - `desktop/fonts/list`: the installed font families, listed once per process.
 //!
@@ -462,14 +462,14 @@ pub fn attachment_view_name(meta: &SessionAttachment) -> String {
     }
 }
 
-/// Writes the attachment to `<temp>/mixdog-attachments/<id16>-<name>` (the same temp convention as an opened data: attachment)
+/// Writes the attachment to `<temp>/coy-attachments/<id16>-<name>` (the same temp convention as an opened data: attachment)
 /// and returns its path, so the file previews through the ordinary file preview paths.
 #[allow(clippy::disallowed_types, reason = "attachment staging is invoked inside DesktopResidual durability-lane publication")]
 pub fn stage_session_attachment(temp: &Path, meta: &SessionAttachment, bytes: &[u8]) -> Result<PathBuf, String> {
     if temp.as_os_str().is_empty() {
         return Err("Unable to open file: no temporary directory.".to_owned());
     }
-    let directory = temp.join("mixdog-attachments");
+    let directory = temp.join("coy-attachments");
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let file = directory.join(format!("{}-{}", &meta.id[..16], attachment_view_name(meta)));
     let mut options = std::fs::OpenOptions::new();

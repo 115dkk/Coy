@@ -8,5 +8,5 @@ publish.workspace = true
 workspace = true
 
 [[bin]]
-name = "mixdog-askpass"
+name = "coy-askpass"
 path = "src/main.rs"

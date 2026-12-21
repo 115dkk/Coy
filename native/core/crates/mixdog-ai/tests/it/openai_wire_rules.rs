@@ -354,7 +354,7 @@ fn a_frames_own_client_metadata_is_kept_and_the_api_key_route_adds_none() {
 // process settings
 
 fn stateless(setting: Option<&str>) -> Ctx {
-    Ctx { settings: setting.map(|v| ("MIXDOG_OAI_STATELESS_HTTP".to_owned(), v.to_owned())).into_iter().collect(), ..Ctx::default() }
+    Ctx { settings: setting.map(|v| ("COY_OAI_STATELESS_HTTP".to_owned(), v.to_owned())).into_iter().collect(), ..Ctx::default() }
 }
 
 fn http_headers(ctx: Ctx, options: RequestOptions) -> Vec<(String, String)> {
@@ -459,10 +459,10 @@ fn the_reasoning_replay_switch_stops_reasoning_items_going_back_and_keeps_the_re
     };
     let default = types(Ctx::default());
     assert!(default.contains(&"reasoning".to_owned()), "{default:?}");
-    let disabled = types(Ctx { settings: vec![("MIXDOG_OAI_DISABLE_REASONING_REPLAY".into(), "1".into())], ..Ctx::default() });
+    let disabled = types(Ctx { settings: vec![("COY_OAI_DISABLE_REASONING_REPLAY".into(), "1".into())], ..Ctx::default() });
     assert!(!disabled.contains(&"reasoning".to_owned()), "{disabled:?}");
     assert_eq!(disabled.len() + 1, default.len(), "only the reasoning item is gone");
-    let spelled_off = types(Ctx { settings: vec![("MIXDOG_OAI_DISABLE_REASONING_REPLAY".into(), "no".into())], ..Ctx::default() });
+    let spelled_off = types(Ctx { settings: vec![("COY_OAI_DISABLE_REASONING_REPLAY".into(), "no".into())], ..Ctx::default() });
     assert_eq!(spelled_off, default);
 }
 

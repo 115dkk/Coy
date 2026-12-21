@@ -2,7 +2,7 @@
 //! `<base>/profile` (the desktop profile, when present), and prints where the time and the heap went: every interval
 //! between two of the migration's step points, named by the step that ends it. The profile is consumed: run it on a copy.
 //!
-//! Without `--serving` it is the one-shot run of `mixdogd migrate` (four converters, the index built whole), which stops
+//! Without `--serving` it is the one-shot run of `coyd migrate` (four converters, the index built whole), which stops
 //! after the front when a home history is left, as the command does. With it, the path of a core's first start: the front
 //! it blocks on, the home histories and the catalog rows it reads, the core's session index opened and the sessions still to
 //! convert listed in it as boot lists them, then the rest behind it on half the machine, each verified session adopted into
@@ -192,7 +192,7 @@ fn main() {
     let profile = base.join("profile");
     let roots = MigrationRoots { data: home.join("data"), home, profile: profile.is_dir().then_some(profile) };
     let serving = std::env::args().any(|arg| arg == "--serving");
-    // The serving core's boot takes half the machine (`boot.rs` `migrate_data`); `mixdogd migrate` the default four.
+    // The serving core's boot takes half the machine (`boot.rs` `migrate_data`); `coyd migrate` the default four.
     let workers = std::env::var("MIGRATION_WORKERS").ok().map(|w| w.parse().expect("a worker count")).unwrap_or_else(|| {
         if serving { std::thread::available_parallelism().map_or(4, usize::from).div_ceil(2).clamp(4, 12) } else { MigrateOptions::default().workers }
     });
@@ -252,8 +252,8 @@ fn main() {
     let complete = match front {
         Front::Complete(complete) => Some(complete),
         Front::Pending(back) if !serving && back.has_pending_home_history() => {
-            // `mixdogd migrate` (`run::cli::main`) stops here: the home histories wait for a serving core.
-            eprintln!("refused after the front, as mixdogd migrate refuses: a home history waits for a serving core's bot classification");
+            // `coyd migrate` (`run::cli::main`) stops here: the home histories wait for a serving core.
+            eprintln!("refused after the front, as coyd migrate refuses: a home history waits for a serving core's bot classification");
             None
         }
         Front::Pending(back) if !serving => {
@@ -376,7 +376,7 @@ fn main() {
     }
     let mut rows: Vec<_> = rows.into_iter().collect();
     rows.sort_by(|a, b| b.1.total.total_cmp(&a.1.total));
-    let mode = if serving { "serving core (a first start)" } else { "one-shot (mixdogd migrate)" };
+    let mode = if serving { "serving core (a first start)" } else { "one-shot (coyd migrate)" };
     println!(
         "{mode}, workers {workers}; front {:.1}s, all {:.1}s; heap peak {:.0} MiB",
         front_at.duration_since(began).as_secs_f64(),

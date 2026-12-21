@@ -207,10 +207,10 @@ fn adopt_with(worker: &Path, parent: Option<&Path>, roots: &dyn Roots) -> bool {
 }
 
 /// The ledgers an abort run is given: those of exited hosts
-/// (MIXDOG_ABORT_LEDGERS, separated by '|', host/lifecycle-abort.ts:48) and
+/// (COY_ABORT_LEDGERS, separated by '|', host/lifecycle-abort.ts:48) and
 /// the stopped host's own.
 fn paths() -> Vec<PathBuf> {
-    let listed = std::env::var_os("MIXDOG_ABORT_LEDGERS").unwrap_or_default();
+    let listed = std::env::var_os("COY_ABORT_LEDGERS").unwrap_or_default();
     listed.to_string_lossy().split('|').filter(|path| !path.is_empty()).map(PathBuf::from).chain(crate::config::inactive_ledger()).collect()
 }
 

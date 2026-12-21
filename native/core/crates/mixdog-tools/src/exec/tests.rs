@@ -63,7 +63,7 @@ struct FakeProcesses {
 
 impl FakeProcesses {
     fn read_hoisted(&self, script: &str) {
-        for part in script.split('"').filter(|part| part.contains("mixdog-inline-")) {
+        for part in script.split('"').filter(|part| part.contains("coy-inline-")) {
             if let Ok(contents) = std::fs::read_to_string(part) {
                 self.hoisted.lock().unwrap().insert(part.to_owned(), contents);
             }

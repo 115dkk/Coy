@@ -1140,7 +1140,7 @@
       "kind": "ignored",
       "reasonCode": "nextest-ignored",
       "owner": "release-engineering",
-      "reason": "the interactive scenarios drive the development mixdogd (mixdog-cli/dev-controls, which includes mixdog-ai/test-support), which only the Linux core-entry job receives from the mixdogd job",
+      "reason": "the interactive scenarios drive the development coyd (mixdog-cli/dev-controls, which includes mixdog-ai/test-support), which only the Linux core-entry job receives from the coyd job",
       "replacement": {
         "kind": "runs",
         "in": ["linux/core-entry/1of1#entry"]
@@ -1158,7 +1158,7 @@
       "kind": "ignored",
       "reasonCode": "nextest-ignored",
       "owner": "release-engineering",
-      "reason": "the interactive scenarios drive the development mixdogd (mixdog-cli/dev-controls, which includes mixdog-ai/test-support), which only the Linux core-entry job receives from the mixdogd job",
+      "reason": "the interactive scenarios drive the development coyd (mixdog-cli/dev-controls, which includes mixdog-ai/test-support), which only the Linux core-entry job receives from the coyd job",
       "replacement": {
         "kind": "runs",
         "in": ["linux/core-entry/1of1#entry"]

@@ -15,7 +15,7 @@ use super::locked;
 
 /// The helper's environment variable naming the file its input receipt is backed by: the keys and buttons a helper holds are
 /// recorded there, so they outlive a core that died and the next start releases them.
-pub(super) const RECEIPT_FILE_ENV: &str = "MIXDOG_COMPUTER_RECEIPT_FILE";
+pub(super) const RECEIPT_FILE_ENV: &str = "COY_COMPUTER_RECEIPT_FILE";
 
 /// `<session>-<marker>.receipt`, beside the ledger of the same run.
 pub(super) fn receipt_path(ledger: &Path) -> PathBuf {
@@ -133,7 +133,7 @@ impl ProcessComputerBackend {
             return;
         };
         for (path, marker) in ledgers {
-            let mut abort = vec![("MIXDOG_ABORT_LEDGERS".to_owned(), path.to_string_lossy().into_owned())];
+            let mut abort = vec![("COY_ABORT_LEDGERS".to_owned(), path.to_string_lossy().into_owned())];
             let receipt = receipt_path(&path);
             let kept = receipts.iter().position(|(found, _)| *found == receipt).map(|at| receipts.remove(at).0);
             if let Some(receipt) = &kept {

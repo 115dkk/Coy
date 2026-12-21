@@ -214,8 +214,8 @@ impl Profiles {
     }
 
     fn build<P: WriteProof>(&self, proof: &P, before: &dyn Fn(Step, &Path) -> io::Result<()>) -> Result<PathBuf, ProfileError> {
-        let created = make_temp_dir(proof, &self.temp_dir, "mixdog-office-profile-").map_err(|error| ProfileError {
-            message: os_message(&error, "mkdtemp", &self.temp_dir.join("mixdog-office-profile-")),
+        let created = make_temp_dir(proof, &self.temp_dir, "coy-office-profile-").map_err(|error| ProfileError {
+            message: os_message(&error, "mkdtemp", &self.temp_dir.join("coy-office-profile-")),
             code: error_code(&error).map(str::to_owned),
         })?;
         let user = created.join("user");
@@ -367,7 +367,7 @@ mod tests {
             attempts.fetch_add(1, Ordering::SeqCst);
             Err(io::Error::from_raw_os_error(if cfg!(windows) { 32 } else { 16 }))
         };
-        let dir = Path::new("scratch").join("mixdog-office-legacy-x");
+        let dir = Path::new("scratch").join("coy-office-legacy-x");
         remove_directory_with_retry(&Unlaned, &dir, &busy, &|line| lock(&logged).push(line.to_owned()), Duration::from_millis(1));
         assert_eq!(attempts.load(Ordering::SeqCst), 6);
         let logged = lock(&logged);
@@ -391,12 +391,12 @@ mod tests {
 
     #[test]
     fn a_message_never_names_a_private_folder_however_it_was_written() {
-        let hidden = if cfg!(windows) { Path::new("C:\\Temp\\mixdog-office-legacy-ab12cd") } else { Path::new("/tmp/mixdog-office-legacy-ab12cd") };
+        let hidden = if cfg!(windows) { Path::new("C:\\Temp\\coy-office-legacy-ab12cd") } else { Path::new("/tmp/coy-office-legacy-ab12cd") };
         let native = hidden.display().to_string();
         let slashed = native.replace('\\', "/");
         let text = format!("could not copy {native}\\out.xlsx or {slashed}/out.xlsx or {}", file_url(hidden));
         let redacted = redact_directories(&text, &[hidden]);
-        assert!(!redacted.contains("mixdog-office-legacy"), "{redacted}");
+        assert!(!redacted.contains("coy-office-legacy"), "{redacted}");
         assert!(redacted.contains("could not copy"), "{redacted}");
     }
 }

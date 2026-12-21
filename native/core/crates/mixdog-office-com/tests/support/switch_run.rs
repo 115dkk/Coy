@@ -30,18 +30,18 @@ pub fn scenario_file(area: &str) -> Json {
         mixdog_fsio::read_to_string(&mixdog_fsio::Unlaned, &crate_dir().join("tests").join("scenarios").join(format!("{area}.json"))).expect("the scenarios");
     serde_json::from_str(&text).expect("the scenarios are JSON")
 }
-fn mixdogd() -> PathBuf {
+fn coyd() -> PathBuf {
     let program = std::env::var_os("MIXDOG_TEST_MIXDOGD").map(PathBuf::from).unwrap_or_else(|| {
         let exe = std::env::current_exe().expect("the test binary's path");
-        exe.parent().and_then(Path::parent).expect("the target directory").join("mixdogd.exe")
+        exe.parent().and_then(Path::parent).expect("the target directory").join("coyd.exe")
     });
-    assert!(program.exists(), "build mixdogd first (cargo build -p mixdog-cli) or name it in MIXDOG_TEST_MIXDOGD: {}", program.display());
+    assert!(program.exists(), "build coyd first (cargo build -p mixdog-cli) or name it in MIXDOG_TEST_MIXDOGD: {}", program.display());
     program
 }
 
 pub fn transport(data: PathBuf) -> OfficeCom {
     let mut config = OfficeComConfig::new(data, mixdog_rt::testing::tokens());
-    config.rust_host_program = mixdogd();
+    config.rust_host_program = coyd();
     OfficeCom::new(config)
 }
 

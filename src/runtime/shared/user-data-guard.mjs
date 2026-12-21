@@ -1,3 +1,4 @@
+import { DATA_FOLDER } from '../../lib/brand.mjs';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import {
   mkdir as mkdirP,
@@ -13,13 +14,13 @@ import { writeFileAtomicAsync, writeFileAtomicSync, writeJsonAtomicSync } from '
 import { isPlainObject } from './object.mjs';
 import { mixdogHome } from './plugin-paths.mjs';
 
-// The root follows the isolated home (MIXDOG_HOME, then the legacy
-// MIXDOG_CONFIG_DIR), so a dev profile keeps its backups inside its own
-// profile; the installed app resolves to ~/.mixdog/backups/user-data.
+// The root follows the isolated home (COY_HOME, then the legacy
+// COY_CONFIG_DIR), so a dev profile keeps its backups inside its own
+// profile; the installed app resolves to ~/.coy/backups/user-data.
 function getBackupRoot() {
   return (
-    process.env.MIXDOG_USER_DATA_BACKUP_ROOT ||
-    join(process.env.MIXDOG_HOME || process.env.MIXDOG_CONFIG_DIR || mixdogHome(), 'backups', 'user-data')
+    process.env.COY_USER_DATA_BACKUP_ROOT ||
+    join(process.env.COY_HOME || process.env.COY_CONFIG_DIR || mixdogHome(), 'backups', 'user-data')
   );
 }
 
@@ -34,7 +35,7 @@ const BACKUP_MANIFEST = 'backup.json';
 // Lives INSIDE the data dir: deleting or recreating the profile drops it, so a
 // recreated profile at the same path is fresh. Its instanceId ties backups to
 // this incarnation of the data dir.
-const INIT_MARKER = '.mixdog-user-data.json';
+const INIT_MARKER = '.coy-user-data.json';
 export const USER_DATA_INIT_MARKER = INIT_MARKER;
 
 const SCOPE_PREFIX = 'scope-';
@@ -176,11 +177,11 @@ export function hasUserDataInitMarker(dataDir) {
 }
 
 // Older builds kept one unscoped ring plus `.initialized-<hash>.json` markers
-// under MIXDOG_CONFIG_DIR (or ~/.mixdog), ignoring MIXDOG_HOME.
+// under COY_CONFIG_DIR (or ~/.coy), ignoring COY_HOME.
 function legacyBackupRoots() {
   const legacy =
-    process.env.MIXDOG_USER_DATA_BACKUP_ROOT ||
-    join(process.env.MIXDOG_CONFIG_DIR || join(homedir(), '.mixdog'), 'backups', 'user-data');
+    process.env.COY_USER_DATA_BACKUP_ROOT ||
+    join(process.env.COY_CONFIG_DIR || join(homedir(), DATA_FOLDER), 'backups', 'user-data');
   const current = getBackupRoot();
   return normalizeDataDir(legacy) === normalizeDataDir(current) ? [current] : [current, legacy];
 }
@@ -460,7 +461,7 @@ function hasPublishedBackup(dataDir) {
 }
 
 function skipBackups() {
-  return process.env.MIXDOG_SKIP_USER_DATA_BACKUP === '1' || process.env.MIXDOG_SKIP_USER_DATA_BACKUP === 'true';
+  return process.env.COY_SKIP_USER_DATA_BACKUP === '1' || process.env.COY_SKIP_USER_DATA_BACKUP === 'true';
 }
 
 // Mark first so the manifest carries this incarnation's instanceId; the
@@ -505,7 +506,7 @@ export function backupUserData(dataDir, reason = 'snapshot', { dirs = [] } = {})
   }
   if (copied.length > 0) {
     pruneBackups(scopeDir, names, basename(backupDir));
-    if (process.env.MIXDOG_SETUP_QUIET !== '1') {
+    if (process.env.COY_SETUP_QUIET !== '1') {
       process.stderr.write(`[user-data-backup] ${reason}: copied ${copied.length} file(s) to ${backupDir}\n`);
     }
   } else {
@@ -565,7 +566,7 @@ export async function backupUserDataAsync(dataDir, reason = 'snapshot') {
   }
   if (copied.length > 0) {
     await pruneBackupsAsync(scopeDir, names, basename(backupDir));
-    if (process.env.MIXDOG_SETUP_QUIET !== '1') {
+    if (process.env.COY_SETUP_QUIET !== '1') {
       process.stderr.write(`[user-data-backup] ${reason}: copied ${copied.length} file(s) to ${backupDir}\n`);
     }
   } else {

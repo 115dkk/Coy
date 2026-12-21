@@ -379,9 +379,9 @@ async fn enabling_git_without_local_git_saves_preference_and_reports_availabilit
     assert_eq!(installed["git"]["localGitUnavailableReason"], GIT_UNAVAILABLE);
     cancel.cancel();
 
-    // Explicit MIXDOG_FEATURE_GIT=1 forces local git available with no unavailable reason.
+    // Explicit COY_FEATURE_GIT=1 forces local git available with no unavailable reason.
     let dir2 = tempfile::tempdir().unwrap();
-    let env: FeatureEnv = Arc::new(|name| (name == "MIXDOG_FEATURE_GIT").then(|| "1".to_owned()));
+    let env: FeatureEnv = Arc::new(|name| (name == "COY_FEATURE_GIT").then(|| "1".to_owned()));
     let (modules2, _, _, _, cancel2) = service(&dir2, Some(&stored), no_git.clone(), env).await;
     let forced = modules2.set_builtin_tool_enabled("git", true).await.unwrap();
     let typed_forced: mixdog_protocol::GitModule = serde_json::from_value(forced["git"].clone()).unwrap();
@@ -390,15 +390,15 @@ async fn enabling_git_without_local_git_saves_preference_and_reports_availabilit
     assert_eq!(typed_forced.local_git_unavailable_reason, None);
     cancel2.cancel();
 
-    // Explicit MIXDOG_FEATURE_GIT=0 keeps enabled false and explains the env override.
+    // Explicit COY_FEATURE_GIT=0 keeps enabled false and explains the env override.
     let dir3 = tempfile::tempdir().unwrap();
-    let env_off: FeatureEnv = Arc::new(|name| (name == "MIXDOG_FEATURE_GIT").then(|| "0".to_owned()));
+    let env_off: FeatureEnv = Arc::new(|name| (name == "COY_FEATURE_GIT").then(|| "0".to_owned()));
     let (modules3, _, _, _, cancel3) = service(&dir3, Some(&stored), no_git, env_off).await;
     let blocked = modules3.set_builtin_tool_enabled("git", true).await.unwrap();
     let typed_blocked: mixdog_protocol::GitModule = serde_json::from_value(blocked["git"].clone()).unwrap();
     assert!(!typed_blocked.enabled && !typed_blocked.local_git_available);
     assert_eq!(typed_blocked.local_git_unavailable_code, Some(mixdog_protocol::LocalGitUnavailableCode::EnvDisabled));
-    assert!(typed_blocked.local_git_unavailable_reason.as_deref().unwrap().contains("MIXDOG_FEATURE_GIT"));
+    assert!(typed_blocked.local_git_unavailable_reason.as_deref().unwrap().contains("COY_FEATURE_GIT"));
     cancel3.cancel();
 }
 
@@ -439,7 +439,7 @@ fn a_git_look_that_did_not_run_is_unchecked_not_missing() {
         #[serde(default)]
         local_git_unavailable_reason: Option<String>,
     }
-    let env_off = |name: &str| (name == "MIXDOG_FEATURE_GIT").then(|| "0".to_owned());
+    let env_off = |name: &str| (name == "COY_FEATURE_GIT").then(|| "0".to_owned());
     for git in [settings["git"].clone(), missing["git"].clone(), value::tool_module_settings(doc.as_object().unwrap(), &unread, &env_off)["git"].clone()] {
         let old: GitModuleV157 = serde_json::from_value(git.clone()).unwrap_or_else(|error| panic!("{git}: {error}"));
         assert!(!old.local_git_available);

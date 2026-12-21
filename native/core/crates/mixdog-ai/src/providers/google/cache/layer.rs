@@ -234,7 +234,7 @@ impl ExplicitCache {
 
 /// `withRetry`'s defaults (`stall-policy.mjs`): five attempts, the step at
 /// retry `n` being `[250, 1000, 2000, 4000, 8000][n]`, so 1/2/4/8 s, jittered
-/// symmetrically by `MIXDOG_PROVIDER_RETRY_JITTER_RATIO` (0.2); advice in full.
+/// symmetrically by `COY_PROVIDER_RETRY_JITTER_RATIO` (0.2); advice in full.
 fn create_retry_policy(tuning: &Tuning) -> RetryPolicy {
     let mut policy = RetryPolicy::codex_default();
     policy.request = RetryRow::single(RetrySchedule {

@@ -1,4 +1,4 @@
-//! The session-summary temp sweep: a temp the writer names `<target>.mixdog-tmp-<16 hex>` goes at ten minutes and not a millisecond before, and is not swept while a writer holds
+//! The session-summary temp sweep: a temp the writer names `<target>.coy-tmp-<16 hex>` goes at ten minutes and not a millisecond before, and is not swept while a writer holds
 //! the index lock.
 
 use std::time::Duration;
@@ -20,7 +20,7 @@ const TEN_MINUTES: Duration = Duration::from_secs(10 * 60);
     reason = "Test-only fixture setup, source inspection or owned-file/process assertions; preserve the recorded filesystem case."
 )]
 fn summary_temp_modified(dir: &std::path::Path, modified: SystemTime) -> std::path::PathBuf {
-    let temp = dir.join("session-summaries.json.mixdog-tmp-0123456789abcdef");
+    let temp = dir.join("session-summaries.json.coy-tmp-0123456789abcdef");
     mixdog_testkit::write(&temp, "{");
     std::fs::File::options().write(true).open(&temp).expect("open").set_modified(modified).expect("set the write time");
     temp

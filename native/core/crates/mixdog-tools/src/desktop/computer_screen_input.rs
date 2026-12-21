@@ -553,7 +553,7 @@ mod tests {
         assert_eq!(input.session(), Some(3));
         assert_eq!(input.identity(), Some(DesktopIdentity { session: 3, desktop: "default".into() }));
         assert_eq!(fake.args(0), vec![SCREEN_INPUT_MODE.to_owned()]);
-        assert_eq!(fake.env(0, "MIXDOG_SCREEN_INPUT_MARKER").as_deref(), Some("77"));
+        assert_eq!(fake.env(0, "COY_SCREEN_INPUT_MARKER").as_deref(), Some("77"));
         // A start while it runs spawns nothing.
         input.start().await.expect("already serving");
         assert_eq!(fake.spawned(), 1);
@@ -628,7 +628,7 @@ mod tests {
         assert!(fake.killed(0));
         assert_eq!(fake.spawned(), 2);
         assert_eq!(fake.args(1), vec!["--abort-cleanup".to_owned()]);
-        assert_eq!(fake.env(1, "MIXDOG_COMPUTER_INPUT_MARKER").as_deref(), Some("77"));
+        assert_eq!(fake.env(1, "COY_COMPUTER_INPUT_MARKER").as_deref(), Some("77"));
     }
     #[tokio::test(start_paused = true)]
     async fn a_process_that_dies_without_releasing_is_followed_by_the_abort_cleanup() {
@@ -640,7 +640,7 @@ mod tests {
         input.inner.wait_cleanups().await;
         assert_eq!(*exits.borrow(), 1);
         assert_eq!(fake.args(1), vec!["--abort-cleanup".to_owned()]);
-        assert_eq!(fake.env(1, "MIXDOG_COMPUTER_INPUT_MARKER").as_deref(), Some("77"));
+        assert_eq!(fake.env(1, "COY_COMPUTER_INPUT_MARKER").as_deref(), Some("77"));
         // What it held died with it: the cleanup lifts it.
         assert!(!input.alive());
     }
@@ -779,12 +779,8 @@ impl Inner {
     /// `mixdog-computer --abort-cleanup` under this input marker: lifts the keys and buttons a process that ended without
     /// releasing left down (the ownership receipt outlives it). Bounded; never fails.
     async fn abort_cleanup(&self) {
-        let request = self.request(
-            vec!["--abort-cleanup".to_owned()],
-            false,
-            ("MIXDOG_COMPUTER_INPUT_MARKER", self.config.marker.to_string()),
-            Some(ABORT_CLEANUP_TIMEOUT),
-        );
+        let request =
+            self.request(vec!["--abort-cleanup".to_owned()], false, ("COY_COMPUTER_INPUT_MARKER", self.config.marker.to_string()), Some(ABORT_CLEANUP_TIMEOUT));
         let handle = request.handle.clone();
         let run = async {
             let Ok((_, mut events)) = self.manager.spawn_subscribed(request).await else { return };
@@ -1043,7 +1039,7 @@ impl ScreenInput {
         if inner.state().stopping {
             return Err(ScreenInputError::new("start_failed"));
         }
-        let request = inner.request(vec![SCREEN_INPUT_MODE.to_owned()], true, ("MIXDOG_SCREEN_INPUT_MARKER", inner.config.marker.to_string()), None);
+        let request = inner.request(vec![SCREEN_INPUT_MODE.to_owned()], true, ("COY_SCREEN_INPUT_MARKER", inner.config.marker.to_string()), None);
         let handle = request.handle.clone();
         let Ok((_, events)) = inner.manager.spawn_subscribed(request).await else {
             return Err(ScreenInputError::new("start_failed"));

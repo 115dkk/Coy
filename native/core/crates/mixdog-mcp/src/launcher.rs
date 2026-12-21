@@ -1,5 +1,5 @@
 //! The `mixdog-skill-node` launcher (T §5). Skill scripts are run by the model through `shell`;
-//! this module generates, per installation, the small launcher files that run `mixdogd skill-run`
+//! this module generates, per installation, the small launcher files that run `coyd skill-run`
 //! (the interpreter is the daemon's own binary, the entry is the word `skill-run`), and puts their
 //! directory first on a model shell's PATH.
 //! Launchers carry two paths and nothing else: no credentials, no daemon identity.
@@ -13,10 +13,10 @@ use mixdog_rt::InLane;
 use sha2::Digest;
 use sha2::Sha256;
 
-/// The one command word `${MIXDOG_SKILL_NODE}` renders to, in every shell.
+/// The one command word `${COY_SKILL_NODE}` renders to, in every shell.
 pub const SKILL_LAUNCHER_COMMAND: &str = "mixdog-skill-node";
 /// Carries a PowerShell caller's arguments to the entry (UTF-8 base64, tagged).
-pub const SKILL_ARGV_ENV: &str = "MIXDOG_SKILL_ARGV";
+pub const SKILL_ARGV_ENV: &str = "COY_SKILL_ARGV";
 const SKILL_ARGV_TAG: &str = "mixdog1";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -43,14 +43,14 @@ impl Platform {
 pub struct SkillRuntime {
     pub platform: Platform,
     pub interpreter: String,
-    /// The word the interpreter is started with: `skill-run` for `mixdogd`.
+    /// The word the interpreter is started with: `skill-run` for `coyd`.
     pub entry: String,
-    /// The interpreter is an Electron binary that needs node mode (never `mixdogd`).
+    /// The interpreter is an Electron binary that needs node mode (never `coyd`).
     pub electron: bool,
 }
 
 impl SkillRuntime {
-    /// The runtime of this host: `interpreter` (the current `mixdogd`) is started with `entry`
+    /// The runtime of this host: `interpreter` (the current `coyd`) is started with `entry`
     /// (`skill-run`); `electron` only when the interpreter is an Electron binary that needs node mode.
     pub fn new(interpreter: impl Into<String>, entry: impl Into<String>, electron: bool) -> Self {
         Self { platform: Platform::current(), interpreter: interpreter.into(), entry: entry.into(), electron }
@@ -93,18 +93,18 @@ pub fn render_windows(runtime: &SkillRuntime) -> String {
         "setlocal EnableExtensions DisableDelayedExpansion".to_owned(),
     ];
     if unicode {
-        lines.push("for /f \"tokens=2 delims=:.\" %%C in ('chcp') do set \"MIXDOG_SKILL_CP=%%C\"".to_owned());
+        lines.push("for /f \"tokens=2 delims=:.\" %%C in ('chcp') do set \"COY_SKILL_CP=%%C\"".to_owned());
         lines.push("chcp 65001 >nul".to_owned());
     }
     if runtime.electron {
         lines.push("set \"ELECTRON_RUN_AS_NODE=1\"".to_owned());
     }
     lines.push(format!("{} {} %*", batch_quote(&runtime.interpreter), batch_quote(&runtime.entry)));
-    lines.push("set \"MIXDOG_SKILL_EXIT=%ERRORLEVEL%\"".to_owned());
+    lines.push("set \"COY_SKILL_EXIT=%ERRORLEVEL%\"".to_owned());
     if unicode {
-        lines.push("if defined MIXDOG_SKILL_CP chcp %MIXDOG_SKILL_CP% >nul".to_owned());
+        lines.push("if defined COY_SKILL_CP chcp %COY_SKILL_CP% >nul".to_owned());
     }
-    lines.push("exit /b %MIXDOG_SKILL_EXIT%".to_owned());
+    lines.push("exit /b %COY_SKILL_EXIT%".to_owned());
     lines.join("\r\n") + "\r\n"
 }
 
@@ -217,27 +217,27 @@ mod tests {
     use super::*;
 
     fn runtime(electron: bool) -> SkillRuntime {
-        SkillRuntime { platform: Platform::Posix, interpreter: "/opt/it's/mixdogd".to_owned(), entry: "skill-run".to_owned(), electron }
+        SkillRuntime { platform: Platform::Posix, interpreter: "/opt/it's/coyd".to_owned(), entry: "skill-run".to_owned(), electron }
     }
 
     #[test]
     fn posix_launcher_quotes_and_scopes_electron_mode() {
         let text = render_posix(&runtime(true));
         assert!(text.contains("export ELECTRON_RUN_AS_NODE"));
-        assert!(text.contains("exec '/opt/it'\\''s/mixdogd' 'skill-run' \"$@\""));
+        assert!(text.contains("exec '/opt/it'\\''s/coyd' 'skill-run' \"$@\""));
         let plain = render_posix(&runtime(false));
-        assert!(!plain.contains("ELECTRON") && plain.contains("exec '/opt/it'\\''s/mixdogd' 'skill-run' \"$@\""));
+        assert!(!plain.contains("ELECTRON") && plain.contains("exec '/opt/it'\\''s/coyd' 'skill-run' \"$@\""));
     }
 
     #[test]
     fn windows_launcher_switches_code_page_only_for_non_ascii() {
         let mut r = runtime(false);
-        r.interpreter = "C:\\Program Files\\Mixdog\\mixdogd.exe".to_owned();
+        r.interpreter = "C:\\Program Files\\Mixdog\\coyd.exe".to_owned();
         let ascii = render_windows(&r);
-        assert!(!ascii.contains("chcp") && ascii.contains("\"C:\\Program Files\\Mixdog\\mixdogd.exe\" \"skill-run\" %*"));
-        r.interpreter = "C:\\앱\\mixdogd.exe".to_owned();
+        assert!(!ascii.contains("chcp") && ascii.contains("\"C:\\Program Files\\Mixdog\\coyd.exe\" \"skill-run\" %*"));
+        r.interpreter = "C:\\앱\\coyd.exe".to_owned();
         let text = render_windows(&r);
-        assert!(text.contains("chcp 65001") && text.ends_with("exit /b %MIXDOG_SKILL_EXIT%\r\n"));
+        assert!(text.contains("chcp 65001") && text.ends_with("exit /b %COY_SKILL_EXIT%\r\n"));
     }
 
     #[test]

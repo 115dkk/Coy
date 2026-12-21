@@ -17,7 +17,7 @@ use crate::argv::Worktree;
 /// Which interactive run the line asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
-    /// The terminal interface (`mixdog`).
+    /// The terminal interface (`coy`).
     Tui,
     /// The line-based REPL (`mixdog --plain`).
     Plain,
@@ -114,11 +114,11 @@ mod tests {
 
     #[test]
     fn the_config_directory_is_the_variable_else_the_mixdog_folder_of_home() {
-        let set = |name: &str| (name == "MIXDOG_CONFIG_DIR").then(|| OsString::from("/cfg"));
+        let set = |name: &str| (name == "COY_CONFIG_DIR").then(|| OsString::from("/cfg"));
         assert_eq!(config_dir_of(&set, Some(PathBuf::from("/home/u"))), PathBuf::from("/cfg"));
-        let empty = |name: &str| (name == "MIXDOG_CONFIG_DIR").then(OsString::new);
-        assert_eq!(config_dir_of(&empty, Some(PathBuf::from("/home/u"))), PathBuf::from("/home/u").join(".mixdog"));
-        assert_eq!(config_dir_of(&|_| None, Some(PathBuf::from("/home/u"))), PathBuf::from("/home/u").join(".mixdog"));
+        let empty = |name: &str| (name == "COY_CONFIG_DIR").then(OsString::new);
+        assert_eq!(config_dir_of(&empty, Some(PathBuf::from("/home/u"))), PathBuf::from("/home/u").join(".coy"));
+        assert_eq!(config_dir_of(&|_| None, Some(PathBuf::from("/home/u"))), PathBuf::from("/home/u").join(".coy"));
     }
 }
 

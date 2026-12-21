@@ -5,7 +5,7 @@
 //! only on a Windows machine with Office, on request, with `MIXDOG_TEST_LIVE_OFFICE=1`. Without that variable a test that was asked
 //! for returns at once and says it did nothing (the Node suite's `skip`).
 //!
-//! The Word, Excel and PowerPoint documents are served by the Rust session host, `mixdogd office-com-host`, so build it first
+//! The Word, Excel and PowerPoint documents are served by the Rust session host, `coyd office-com-host`, so build it first
 //! (`cargo build -p mixdog-cli`); `MIXDOG_TEST_MIXDOGD` names another build of it.
 //!
 //! The profiles of the Node plan (`excel`, `word`, `powerpoint`, `author`, `attach`, `contract`, `compat`, `all`) are name filters
@@ -430,13 +430,13 @@ impl Drop for ExternalExcel {
 fn enabled() -> bool {
     std::env::var("MIXDOG_TEST_LIVE_OFFICE").is_ok_and(|value| value == "1")
 }
-/// The Rust session host: the daemon binary, `mixdogd office-com-host`.
-fn mixdogd() -> PathBuf {
+/// The Rust session host: the daemon binary, `coyd office-com-host`.
+fn coyd() -> PathBuf {
     let program = std::env::var_os("MIXDOG_TEST_MIXDOGD").map(PathBuf::from).unwrap_or_else(|| {
         let exe = std::env::current_exe().expect("the test binary's path");
-        exe.parent().and_then(Path::parent).expect("the target directory").join("mixdogd.exe")
+        exe.parent().and_then(Path::parent).expect("the target directory").join("coyd.exe")
     });
-    assert!(program.exists(), "build mixdogd first (cargo build -p mixdog-cli) or name it in MIXDOG_TEST_MIXDOGD: {}", program.display());
+    assert!(program.exists(), "build coyd first (cargo build -p mixdog-cli) or name it in MIXDOG_TEST_MIXDOGD: {}", program.display());
     program
 }
 /// The system's fonts, scanned once on this thread.
@@ -478,7 +478,7 @@ impl Live {
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().expect("a runtime");
         let lanes = mixdog_rt::testing::tokens();
         let mut config = OfficeComConfig::new(cwd.path().join("com"), lanes);
-        config.rust_host_program = mixdogd();
+        config.rust_host_program = coyd();
         let office = runtime.block_on(async { OfficeCom::new(config) });
         let fonts = system_fonts();
         let font_env = FontEnv::host();

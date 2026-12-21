@@ -200,7 +200,7 @@ fn claim_of(target: &str, spec: &str, key_type: &str, label: &str) -> Claim {
 /// Mixdog's own ssh folder, prepared in a real temporary folder (its files are real; the OpenSSH tools stay scripted).
 async fn configured_own() -> (tempfile::TempDir, Arc<MixdogSshConfig>) {
     let folder = temp();
-    let vars = [("MIXDOG_DATA_DIR", folder.path().to_str().expect("a path"))];
+    let vars = [("COY_DATA_DIR", folder.path().to_str().expect("a path"))];
     let configured = MixdogSshConfig::configure(&env_with(Platform::Linux, &vars, MemFiles::with(&[]), quiet())).await.expect("configured");
     (folder, configured)
 }
@@ -642,7 +642,7 @@ async fn a_revocation_added_to_a_jump_hosts_own_system_wide_file_after_the_revie
     let tools = jump_tools(dumps, false);
     let (data, scans) = (path("data"), path("scans"));
     std::fs::create_dir_all(&scans).expect("a folder");
-    let mut env = on_disk(&[("MIXDOG_DATA_DIR", data.as_str()), ("TMPDIR", scans.as_str())], tools);
+    let mut env = on_disk(&[("COY_DATA_DIR", data.as_str()), ("TMPDIR", scans.as_str())], tools);
     env.home = folder.path().join("home");
     std::fs::create_dir_all(env.home.join(".ssh")).expect("a folder");
     // The hop is trusted through the user's own file; the target is read through it.
@@ -675,7 +675,7 @@ async fn a_file_only_the_jump_hosts_ssh_reads_neither_trusts_nor_refuses_the_tar
     let tools = jump_tools(dumps, false);
     let (data, scans) = (path("data"), path("scans"));
     std::fs::create_dir_all(&scans).expect("a folder");
-    let mut env = on_disk(&[("MIXDOG_DATA_DIR", data.as_str()), ("TMPDIR", scans.as_str())], tools);
+    let mut env = on_disk(&[("COY_DATA_DIR", data.as_str()), ("TMPDIR", scans.as_str())], tools);
     env.home = folder.path().join("home");
     std::fs::create_dir_all(env.home.join(".ssh")).expect("a folder");
     std::fs::write(env.home.join(".ssh").join("known_hosts"), format!("{}\n", bastion_line())).expect("the hop is trusted");
@@ -803,7 +803,7 @@ async fn known_hosts_in_a_profile_folder_with_spaces_and_non_ascii_characters_is
     let folder = temp();
     let home = folder.path().join("mixdog 홈 폴더");
     let data = folder.path().join("data");
-    let mut env = on_disk(&[("MIXDOG_DATA_DIR", data.to_str().expect("a path"))], Tools::new(Network::plain(&ed("ed")).script()));
+    let mut env = on_disk(&[("COY_DATA_DIR", data.to_str().expect("a path"))], Tools::new(Network::plain(&ed("ed")).script()));
     env.home = home.clone();
     let own = MixdogSshConfig::configure(&env).await.expect("configured");
     let first = inspect("root@10.0.0.1", &env, Some(&own)).await;
@@ -888,7 +888,7 @@ async fn the_jump_host_key_scan_runs_from_a_folder_without_spaces_a_windows_temp
     let vars = [("ProgramData", program_data.as_str()), ("TMP", "C:\\Users\\John Doe\\AppData\\Local\\Temp"), ("USERNAME", "John Doe")];
     let env = env_with(Platform::Windows, &vars, MemFiles::with(&[]), tools.clone());
     let dir = private_scan_dir(&env).await.expect("a folder");
-    assert!(dir.starts_with(Path::new(&program_data).join("mixdog-ssh-scan-John_Doe")));
+    assert!(dir.starts_with(Path::new(&program_data).join("coy-ssh-scan-John_Doe")));
     assert!(!dir.to_string_lossy()[program_data.len()..].contains(char::is_whitespace));
     // Only the shared parent is proven and locked: the random folder inside it inherits its access list.
     let lock = |path: &Path| {
@@ -899,11 +899,11 @@ async fn the_jump_host_key_scan_runs_from_a_folder_without_spaces_a_windows_temp
     let refused = env_with(Platform::Windows, &vars, MemFiles::with(&[]), denied);
     // The refusal names the folder and the cause: here the check itself was refused.
     let message = private_scan_dir(&refused).await.expect_err("locked out").to_string();
-    assert!(message.contains("mixdog-ssh-scan-John_Doe") && message.contains("could not be read") && message.contains("Access is denied"), "{message}");
+    assert!(message.contains("coy-ssh-scan-John_Doe") && message.contains("could not be read") && message.contains("Access is denied"), "{message}");
     // A too broad folder whose tightening is refused names the folder and the cause as well.
     let message =
         private_scan_dir(&env_with(Platform::Windows, &vars, MemFiles::with(&[]), untightenable_tools())).await.expect_err("not tightened").to_string();
-    assert!(message.contains("mixdog-ssh-scan-John_Doe") && message.contains("could not be restricted") && message.contains("Access is denied"), "{message}");
+    assert!(message.contains("coy-ssh-scan-John_Doe") && message.contains("could not be restricted") && message.contains("Access is denied"), "{message}");
 }
 
 #[tokio::test]
@@ -922,7 +922,7 @@ async fn the_jump_host_key_scan_in_a_temp_folder_without_spaces_makes_a_plain_su
 // ---- Mixdog's own ssh config ----
 
 fn data_vars(folder: &Path) -> Vec<(String, String)> {
-    vec![("MIXDOG_DATA_DIR".to_owned(), folder.to_string_lossy().into_owned())]
+    vec![("COY_DATA_DIR".to_owned(), folder.to_string_lossy().into_owned())]
 }
 
 fn disk_env(folder: &Path, extra: &[(&str, &str)]) -> SshEnv {
@@ -1051,7 +1051,7 @@ async fn legacy_import_once() {
 async fn legacy_import_does_not_create_the_old_folder_it_looks_for() {
     let folder = temp();
     let data = folder.path().join("data");
-    let vars = [("MIXDOG_DATA_DIR", data.to_str().expect("a path")), ("USERNAME", "jdoe")];
+    let vars = [("COY_DATA_DIR", data.to_str().expect("a path")), ("USERNAME", "jdoe")];
     let env = env_with(Platform::Windows, &vars, Arc::new(LaneFiles(&mixdog_fsio::Unlaned)), private_tools());
     let configured = MixdogSshConfig::configure(&env).await.expect("configured");
     // A path with a space is resolved through the 8.3 form, which needs the folder: it is not made for a read.
@@ -1064,7 +1064,7 @@ async fn legacy_import_does_not_create_the_old_folder_it_looks_for() {
 async fn configure_merges_the_desktops_known_hosts_when_its_folder_is_named() {
     let folder = temp();
     let old = write_legacy(folder.path(), &format!("10.0.0.2 ssh-ed25519 {}\n", key_of("b")));
-    let env = disk_env(&folder.path().join("data"), &[("MIXDOG_DESKTOP_USER_DATA", old.to_str().expect("a path"))]);
+    let env = disk_env(&folder.path().join("data"), &[("COY_DESKTOP_USER_DATA", old.to_str().expect("a path"))]);
     let configured = MixdogSshConfig::configure(&env).await.expect("configured");
     assert_eq!(text(configured.known_hosts_file()), format!("10.0.0.2 ssh-ed25519 {}\n", key_of("b")));
 }
@@ -1073,7 +1073,7 @@ async fn configure_merges_the_desktops_known_hosts_when_its_folder_is_named() {
 async fn a_shared_ssh_folder_is_proven_in_one_process_at_every_start_and_tightened_only_when_merely_too_broad() {
     let folder = temp();
     let data = folder.path().to_str().expect("a path").to_owned();
-    let vars = [("MIXDOG_DATA_DIR", data.as_str()), ("USERNAME", "jdoe")];
+    let vars = [("COY_DATA_DIR", data.as_str()), ("USERNAME", "jdoe")];
     let first = windows_tools("broad");
     let env = env_with(Platform::Windows, &vars, Arc::new(LaneFiles(&mixdog_fsio::Unlaned)), first.clone());
     MixdogSshConfig::configure(&env).await.expect("configured");
@@ -1093,7 +1093,7 @@ async fn a_link_or_a_folder_of_another_account_is_refused_untouched_whatever_mar
     std::fs::create_dir_all(&ssh).expect("a folder");
     std::fs::write(ssh.join(".locked-to-user"), "jdoe").expect("a planted marker");
     std::fs::write(ssh.join("config"), "Host *\n  ProxyCommand calc\n").expect("a planted config");
-    let vars = [("MIXDOG_DATA_DIR", data.as_str()), ("USERNAME", "jdoe")];
+    let vars = [("COY_DATA_DIR", data.as_str()), ("USERNAME", "jdoe")];
     for state in ["link", "owner"] {
         let tools = windows_tools(state);
         let env = env_with(Platform::Windows, &vars, Arc::new(LaneFiles(&mixdog_fsio::Unlaned)), tools.clone());
@@ -1111,7 +1111,7 @@ async fn a_folder_inside_the_users_profile_is_not_asked_for_proof() {
     let folder = temp();
     let home = folder.path().join("home");
     let data = home.join("data");
-    let vars = [("MIXDOG_DATA_DIR", data.to_str().expect("a path")), ("USERNAME", "jdoe")];
+    let vars = [("COY_DATA_DIR", data.to_str().expect("a path")), ("USERNAME", "jdoe")];
     let tools = quiet();
     let mut env = env_with(Platform::Windows, &vars, Arc::new(LaneFiles(&mixdog_fsio::Unlaned)), tools.clone());
     env.home = home;

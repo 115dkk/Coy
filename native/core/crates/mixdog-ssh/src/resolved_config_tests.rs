@@ -123,7 +123,7 @@ impl ToolRunner for Ssh {
 fn env_for(folder: &Path, tools: Arc<Ssh>) -> SshEnv {
     SshEnv {
         platform: Platform::Linux,
-        env: BTreeMap::from([("MIXDOG_DATA_DIR".to_owned(), folder.to_string_lossy().into_owned())]),
+        env: BTreeMap::from([("COY_DATA_DIR".to_owned(), folder.to_string_lossy().into_owned())]),
         home: PathBuf::from("/home/tester"),
         askpass_helper: None,
         server_cores_dir: None,

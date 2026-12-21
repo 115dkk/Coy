@@ -797,7 +797,7 @@ pub struct Deps {
     /// The raw upload chunk the serving core advertises at `initialize` (`limits.maxBlobPutChunkBytes`), stated in the begin
     /// answer as a fact of the transfer. A sender takes the size from its connection's limits; this is for a UI that reads it here.
     pub upload_chunk_bytes: u64,
-    /// Mixdog's own home and data folders (`MIXDOG_HOME`, `MIXDOG_DATA_DIR`): the only folders whose secret subset a paired device is kept from.
+    /// Mixdog's own home and data folders (`COY_HOME`, `COY_DATA_DIR`): the only folders whose secret subset a paired device is kept from.
     pub secret_folders: Vec<PathBuf>,
 }
 
@@ -1910,9 +1910,9 @@ mod lsp_lifetime_tests {
         let program = base.join("fake-lsp.bin");
         std::fs::write(&program, b"").unwrap();
         let root = base.join("project");
-        std::fs::create_dir_all(root.join(".mixdog")).unwrap();
+        std::fs::create_dir_all(root.join(".coy")).unwrap();
         let cfg = json!({ "servers": make_servers(&program.to_string_lossy()) });
-        std::fs::write(root.join(".mixdog").join("lsp.json"), cfg.to_string()).unwrap();
+        std::fs::write(root.join(".coy").join("lsp.json"), cfg.to_string()).unwrap();
 
         let tokens = mixdog_rt::testing::tokens();
         let (state, _) = mixdog_store::state::CoreState::open(tokens.sqlite_writer_thread, tokens.interactive_io, &base.join("core.sqlite")).unwrap();

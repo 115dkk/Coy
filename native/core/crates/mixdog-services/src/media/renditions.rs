@@ -287,7 +287,7 @@ struct Posters {
     ffmpeg: Arc<dyn Fn() -> Option<PathBuf> + Send + Sync>,
 }
 
-/// `resolveFfmpeg`: the binary `MIXDOG_FFMPEG_PATH` (`explicit`) names when it exists, else the
+/// `resolveFfmpeg`: the binary `COY_FFMPEG_PATH` (`explicit`) names when it exists, else the
 /// ffmpeg of the managed voice runtime under `data_dir`; none when neither is there. Blocking: run
 /// it on a lane.
 #[allow(clippy::disallowed_methods, reason = "runs as a durability-lane job")]
@@ -667,10 +667,10 @@ pub struct Rendition {
     pub duration_seconds: Option<i64>,
 }
 type Outcome = Result<Option<Rendition>, RenditionError>;
-/// `MIXDOG_RENDITION_CACHE_MAX_BYTES` when it is a number of at least one rendition's cap, else
+/// `COY_RENDITION_CACHE_MAX_BYTES` when it is a number of at least one rendition's cap, else
 /// 512 MiB.
 pub fn cache_max_bytes() -> u64 {
-    let configured = std::env::var("MIXDOG_RENDITION_CACHE_MAX_BYTES").map_or(f64::NAN, |raw| mixdog_js::string_to_number(&raw));
+    let configured = std::env::var("COY_RENDITION_CACHE_MAX_BYTES").map_or(f64::NAN, |raw| mixdog_js::string_to_number(&raw));
     if configured.is_finite() && configured >= MAX_CACHED_RENDITION_BYTES as f64 { configured.floor() as u64 } else { DEFAULT_RENDITION_CACHE_MAX_BYTES }
 }
 /// `cachedRendition`: the first of webp, png, jpg that is a file with data. A data-less file a

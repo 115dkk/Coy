@@ -1,4 +1,4 @@
-//! The Rust transcript scroll engine: the `MIXDOG_TUI_SCROLL_*` tuning and the wheel acceleration, the reading anchor
+//! The Rust transcript scroll engine: the `COY_TUI_SCROLL_*` tuning and the wheel acceleration, the reading anchor
 //! arithmetic, the render-time lock and the post-commit reconciliation over seeded states, scripted scroll sequences (manual
 //! scroll, glide, history paging, blocked read-back, coalesced wheel), the swap reset and the activity signatures; and the
 //! port of `use-transcript-scroll.test.mjs` and `use-transcript-activity.test.mjs` (the selection tests of the first belong to
@@ -248,15 +248,15 @@ fn the_glide_eases_toward_the_target_and_drops_follow_only_above_the_tail() {
 #[test]
 fn tuning_parses_javascript_number_spellings() {
     let tuning = |name: &'static str, value: &'static str| ScrollTuning::from_lookup(move |key| (key == name).then(|| value.to_owned()));
-    assert_eq!(tuning("MIXDOG_TUI_SCROLL_SPEED", "0x10").step_rows, 16);
-    assert_eq!(tuning("MIXDOG_TUI_SCROLL_SPEED", "1e1").step_rows, 10);
-    assert_eq!(tuning("MIXDOG_TUI_SCROLL_SPEED", " 7 ").step_rows, 7);
-    assert_eq!(tuning("MIXDOG_TUI_SCROLL_SPEED", "2.9").step_rows, 2);
-    assert_eq!(tuning("MIXDOG_TUI_SCROLL_SPEED", "-3").step_rows, 3);
-    assert_eq!(tuning("MIXDOG_TUI_SCROLL_SPEED", "nan").step_rows, 3);
-    assert_eq!(tuning("MIXDOG_TUI_SCROLL_SPEED", "inf").step_rows, 3);
-    assert!(!tuning("MIXDOG_TUI_SCROLL_ACCELERATION", " Off ").accel_enabled);
-    assert!(tuning("MIXDOG_TUI_SCROLL_ACCELERATION", "maybe").accel_enabled);
+    assert_eq!(tuning("COY_TUI_SCROLL_SPEED", "0x10").step_rows, 16);
+    assert_eq!(tuning("COY_TUI_SCROLL_SPEED", "1e1").step_rows, 10);
+    assert_eq!(tuning("COY_TUI_SCROLL_SPEED", " 7 ").step_rows, 7);
+    assert_eq!(tuning("COY_TUI_SCROLL_SPEED", "2.9").step_rows, 2);
+    assert_eq!(tuning("COY_TUI_SCROLL_SPEED", "-3").step_rows, 3);
+    assert_eq!(tuning("COY_TUI_SCROLL_SPEED", "nan").step_rows, 3);
+    assert_eq!(tuning("COY_TUI_SCROLL_SPEED", "inf").step_rows, 3);
+    assert!(!tuning("COY_TUI_SCROLL_ACCELERATION", " Off ").accel_enabled);
+    assert!(tuning("COY_TUI_SCROLL_ACCELERATION", "maybe").accel_enabled);
 }
 
 #[test]
@@ -267,10 +267,10 @@ fn the_maximum_step_defaults_to_three_notches_and_never_falls_below_one() {
     let defaults = with(&[]);
     assert_eq!((defaults.coalesce_ms, defaults.step_rows, defaults.step_max_rows, defaults.accel_idle_ms), (16, 3, 9, 150));
     assert!(defaults.accel_enabled);
-    assert_eq!(with(&[("MIXDOG_TUI_SCROLL_SPEED", "5")]).step_max_rows, 15, "three notches of the chosen speed");
-    assert_eq!(with(&[("MIXDOG_TUI_SCROLL_SPEED", "5"), ("MIXDOG_TUI_SCROLL_SPEED_MAX", "4")]).step_max_rows, 5, "never below the base step");
-    assert_eq!(with(&[("MIXDOG_TUI_SCROLL_SPEED_MAX", "20")]).step_max_rows, 20);
-    assert_eq!(with(&[("MIXDOG_TUI_SCROLL_ACCEL_IDLE_MS", "0")]).accel_idle_ms, 150, "a value under one is not a setting");
+    assert_eq!(with(&[("COY_TUI_SCROLL_SPEED", "5")]).step_max_rows, 15, "three notches of the chosen speed");
+    assert_eq!(with(&[("COY_TUI_SCROLL_SPEED", "5"), ("COY_TUI_SCROLL_SPEED_MAX", "4")]).step_max_rows, 5, "never below the base step");
+    assert_eq!(with(&[("COY_TUI_SCROLL_SPEED_MAX", "20")]).step_max_rows, 20);
+    assert_eq!(with(&[("COY_TUI_SCROLL_ACCEL_IDLE_MS", "0")]).accel_idle_ms, 150, "a value under one is not a setting");
 }
 
 #[test]
@@ -288,7 +288,7 @@ fn consecutive_notches_in_one_direction_speed_up_to_the_maximum_and_a_pause_or_t
 
 #[test]
 fn with_acceleration_off_every_notch_is_the_base_step() {
-    let tuning = ScrollTuning::from_lookup(|key| (key == "MIXDOG_TUI_SCROLL_ACCELERATION").then(|| "off".to_owned()));
+    let tuning = ScrollTuning::from_lookup(|key| (key == "COY_TUI_SCROLL_ACCELERATION").then(|| "off".to_owned()));
     let mut wheel = WheelAccel::new(&tuning);
     let steps: Vec<i64> = (0..4).map(|n| wheel.notch(-1, 1_000 + n * 10, &tuning)).collect();
     assert_eq!(steps, [-3, -3, -3, -3]);

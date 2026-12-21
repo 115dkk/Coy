@@ -13,7 +13,7 @@ use windows::Win32::System::Threading::{CreateMutexW, OpenProcess, PROCESS_SYNCH
 use windows::core::PCWSTR;
 
 /// The mutex one watchdog per desktop session holds; a second exits without READY.
-const MUTEX_NAME: &str = "Local\\MixdogCursorTheme";
+const MUTEX_NAME: &str = "Local\\CoyCursorTheme";
 /// How long the host has to send its activation after READY.
 const ACTIVATION_WAIT: Duration = Duration::from_secs(5);
 /// The longest a lease lasts without an END.

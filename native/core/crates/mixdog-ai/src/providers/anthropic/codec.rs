@@ -88,7 +88,7 @@ pub struct AnthropicConfig {
     pub listing: ListingLookup,
     /// The fast-mode cooldown and disabled reason: the process-wide one.
     pub fast_mode: Arc<FastMode>,
-    /// Message threads (`messageThreads` of the provider config and `MIXDOG_ANTHROPIC_MESSAGE_THREADS`): on
+    /// Message threads (`messageThreads` of the provider config and `COY_ANTHROPIC_MESSAGE_THREADS`): on
     /// unless turned off. A conversation's thread state lives in `threads`.
     pub message_threads: bool,
     /// The thread state of every conversation: the process-wide one.
@@ -134,7 +134,7 @@ impl AnthropicConfig {
             extra_headers: Vec::new(),
             listing: ListingLookup::new(),
             fast_mode: Arc::clone(fast_mode::process()),
-            message_threads: std::env::var("MIXDOG_ANTHROPIC_MESSAGE_THREADS").map_or(true, |v| v != "0"),
+            message_threads: std::env::var("COY_ANTHROPIC_MESSAGE_THREADS").map_or(true, |v| v != "0"),
             threads: Arc::clone(threads::process()),
             capability_model: None,
             gateway_effort: None,

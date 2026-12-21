@@ -108,7 +108,7 @@ impl TraceRig {
     fn new() -> Self {
         let tokens = mixdog_rt::testing::tokens();
         let data = tempfile::tempdir().unwrap();
-        let config = TraceConfig::from_env(data.path(), &|name| (name == "MIXDOG_DIAGNOSTICS").then(|| "1".to_owned()), false);
+        let config = TraceConfig::from_env(data.path(), &|name| (name == "COY_DIAGNOSTICS").then(|| "1".to_owned()), false);
         let io = ToolIo { interactive: tokens.interactive_io, durability: tokens.durability_io, maintenance: tokens.maintenance_io };
         let writer = Arc::new(FailureWriter::new(&config, io, Arc::new(At(1))));
         let log = RunFailureLog::new(Arc::clone(&writer), "s", Some("lead"), "/ws");
@@ -239,7 +239,7 @@ async fn a_cross_turn_receipt_is_a_steer_row() {
 }
 
 /// A completed send's `loop` row and a host browser command's `browser_timing` row join the agent trace in Node's shape
-/// (`traceAgentLoop`, `traceBrowserTiming`) only under `MIXDOG_AGENT_TRACE_TIMING`; without it nothing of them is queued or
+/// (`traceAgentLoop`, `traceBrowserTiming`) only under `COY_AGENT_TRACE_TIMING`; without it nothing of them is queued or
 /// flushed, and the trace holds the run's other rows alone.
 #[tokio::test]
 async fn timing_rows_join_the_agent_trace_only_under_the_timing_env() {
@@ -247,7 +247,7 @@ async fn timing_rows_join_the_agent_trace_only_under_the_timing_env() {
     let tokens = mixdog_rt::testing::tokens();
     for timing in [false, true] {
         let data = tempfile::tempdir().unwrap();
-        let env = |name: &str| (name == "MIXDOG_DIAGNOSTICS" || (timing && name == "MIXDOG_AGENT_TRACE_TIMING")).then(|| "1".to_owned());
+        let env = |name: &str| (name == "COY_DIAGNOSTICS" || (timing && name == "COY_AGENT_TRACE_TIMING")).then(|| "1".to_owned());
         let config = TraceConfig::from_env(data.path(), &env, false);
         let io = ToolIo { interactive: tokens.interactive_io, durability: tokens.durability_io, maintenance: tokens.maintenance_io };
         let writer = Arc::new(FailureWriter::new(&config, io, Arc::new(At(1))));
@@ -283,9 +283,9 @@ async fn timing_rows_join_the_agent_trace_only_under_the_timing_env() {
             r#"{"kind":"browser_timing","action":"click","bridge_ms":12.5,"ok":true,"payload":{"queueMs":1,"commandMs":9},"ts":1,"session_id":"s"}"#
         );
     }
-    // The env alone, with no trace file to take the rows (no diagnostic I/O, no `MIXDOG_AGENT_TRACE_PATH`), opens nothing.
+    // The env alone, with no trace file to take the rows (no diagnostic I/O, no `COY_AGENT_TRACE_PATH`), opens nothing.
     let data = tempfile::tempdir().unwrap();
-    let env = |name: &str| (name == "MIXDOG_AGENT_TRACE_TIMING").then(|| "1".to_owned());
+    let env = |name: &str| (name == "COY_AGENT_TRACE_TIMING").then(|| "1".to_owned());
     let io = ToolIo { interactive: tokens.interactive_io, durability: tokens.durability_io, maintenance: tokens.maintenance_io };
     assert!(!FailureWriter::new(&TraceConfig::from_env(data.path(), &env, false), io, Arc::new(At(1))).timing_rows());
 }
@@ -320,7 +320,7 @@ async fn a_requests_usage_raw_row_joins_the_agent_trace() {
     let tokens = mixdog_rt::testing::tokens();
     for (provider, prompt) in [("anthropic", 160), ("openai", 100)] {
         let data = tempfile::tempdir().unwrap();
-        let env = |name: &str| (name == "MIXDOG_DIAGNOSTICS").then(|| "1".to_owned());
+        let env = |name: &str| (name == "COY_DIAGNOSTICS").then(|| "1".to_owned());
         let config = TraceConfig::from_env(data.path(), &env, false);
         let io = ToolIo { interactive: tokens.interactive_io, durability: tokens.durability_io, maintenance: tokens.maintenance_io };
         let writer = Arc::new(FailureWriter::new(&config, io, Arc::new(At(1))));

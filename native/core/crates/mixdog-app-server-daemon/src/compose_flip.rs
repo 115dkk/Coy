@@ -51,7 +51,7 @@ pub(crate) fn workers_step(workers: Arc<mixdog_core_session::session::agent_regi
 }
 
 /// Where the boot retirement reads the shipped files (`defaults/shipped-history.json`, skills, agents, ...): the one root every reader of
-/// the shipped files uses, `MIXDOG_ROOT` or else `<package>/src`. A packaged desktop sets `MIXDOG_ROOT` to the unpacked tree, as the
+/// the shipped files uses, `COY_ROOT` or else `<package>/src`. A packaged desktop sets `COY_ROOT` to the unpacked tree, as the
 /// archive itself cannot be read as files.
 pub(crate) fn retirement_paths(
     package_root: &std::path::Path,
@@ -67,7 +67,7 @@ fn line_edits_enabled(config: &Config) -> bool {
 }
 
 /// The configuration file of the data directory the core is composed over (`configPath()` of `shared/config.mjs`, which reads
-/// `MIXDOG_DATA_DIR` when it is called: the core's data directory is the one it was started with).
+/// `COY_DATA_DIR` when it is called: the core's data directory is the one it was started with).
 pub(crate) fn config_file(data_dir: &std::path::Path) -> std::path::PathBuf {
     data_dir.join(mixdog_core_config::user_data::CONFIG_FILE)
 }
@@ -902,7 +902,7 @@ const ROOM_RECOVERY_REPUBLISH: std::time::Duration = std::time::Duration::from_s
 /// runs ahead of the domain services). Until then a call is answered as any unclaimed method is (`CapabilityUnavailable`),
 /// and none of them is used by a client today. Each wiring task that registers the service removes its names here.
 const SERVICE_PENDING: &[&str] = &[
-    // The browser engine composed into mixdogd; the test hook only with MIXDOGD_TEST_HOOKS=1 (a `test-hooks` build), so an ordinary
+    // The browser engine composed into coyd; the test hook only with MIXDOGD_TEST_HOOKS=1 (a `test-hooks` build), so an ordinary
     // start leaves it unclaimed.
     "test/browserEngine/run",
     // DevComputerRun, served only by a `test-hooks` build started with MIXDOGD_TEST_HOOKS=1, so an ordinary start leaves the name unclaimed.
@@ -1263,7 +1263,7 @@ pub struct Real {
     pub catalog_index: Arc<mixdog_store::sqlite::SqliteStore>,
     /// `state/core.sqlite`, closed with the index by [`Real::close_data_files`].
     pub core_state: mixdog_store::state::CoreState,
-    /// `MIXDOG_DAEMON_SKIP_MEMORY=1` (daemon.mjs `registerMemoryRuntimeLazy`): no memory runtime in this process, so nothing starts PostgreSQL.
+    /// `COY_DAEMON_SKIP_MEMORY=1` (daemon.mjs `registerMemoryRuntimeLazy`): no memory runtime in this process, so nothing starts PostgreSQL.
     pub skip_memory: bool,
     /// Mixy's heartbeat and the bots', built here; start_heartbeat puts them on their timers once startup has finished.
     pub heartbeat: Arc<mixdog_services::bots::beat::HeartbeatFleet>,
@@ -1381,7 +1381,7 @@ impl Real {
     /// After ready: a data directory that already holds a PostgreSQL cluster starts it off the request path (Node's `startPostgresInBackground`).
     pub fn open_memory_in_background(&self) {
         if self.skip_memory {
-            self.log.log("memory runtime skipped (MIXDOG_DAEMON_SKIP_MEMORY=1)");
+            self.log.log("memory runtime skipped (COY_DAEMON_SKIP_MEMORY=1)");
             return;
         }
         self.memory.open_in_background();
@@ -2123,8 +2123,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // `os.homedir()` and the folder unclassified tasks run in (`<userData>/workspace/unclassified`, `session-host.ts`).
     let documents = Arc::new(mixdog_exthost::ExtDocumentText::new(b.ext_host.clone()));
     let home = std::env::home_dir().ok_or(ComposeError::NoHome)?;
-    // `mixdogHome()`: `MIXDOG_HOME`, else `~/.mixdog` (the layout `server_ensure` hands the daemon); the conversation transcripts live under its `projects`.
-    let mixdog_home = (b.env)("MIXDOG_HOME").filter(|v| !v.is_empty()).map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".mixdog"));
+    // `mixdogHome()`: `COY_HOME`, else `~/.coy` (the layout `server_ensure` hands the daemon); the conversation transcripts live under its `projects`.
+    let mixdog_home = (b.env)("COY_HOME").filter(|v| !v.is_empty()).map(std::path::PathBuf::from).unwrap_or_else(|| home.join(mixdog_brand::DATA_FOLDER));
     // A profile migrated from Node keeps the folder its tasks already ran in (the migration records it as
     // `desktop.unclassifiedWorkspaceRoot`); without it a new install starts in `<userData>/workspace/unclassified`.
     let task_workspace = recorded_task_workspace(config.get(mixdog_protocol::config::keys::DESKTOP_UNCLASSIFIED_WORKSPACE_ROOT))
@@ -2208,7 +2208,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let (builder_env, builder_shared) = mixdog_core::run_host::builder_env::builder_env_shared(&process);
     // Read from the builder inputs before the registry takes them: the media lanes' key store and the provider gate switch.
     let (media_keys, gated_off) = (builder_env.keys.clone(), builder_env.gated_off.clone());
-    // `MIXDOG_MODEL_PROXY=client`: this server holds no model credentials, and every provider is the connected PC's.
+    // `COY_MODEL_PROXY=client`: this server holds no model credentials, and every provider is the connected PC's.
     let model_proxy_client_mode = mixdog_core::run_host::process::remote_client(&*process.env);
     let model_proxy_client = model_proxy_client_mode.then(|| compose_parts::ModelProxyClient {
         transport: Arc::new(mixdog_core_domains::domains::ai_admin::model_proxy_service::HostProxyTransport { host: b.host.clone() }),
@@ -2657,7 +2657,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let built_remote = crate::domain_seams::remote::build_remote(crate::domain_seams::remote::RemoteInputs {
         dir: b.data_dir.join("remote"),
         migrated_activation: config.get(mixdog_protocol::config::keys::REMOTE_ACTIVATED_AT).and_then(|stamp| stamp.as_f64()).is_some_and(|at| at > 0.0),
-        relay_env: (b.env)("MIXDOG_RELAY_URL"),
+        relay_env: (b.env)("COY_RELAY_URL"),
         app_version: (build_version.clone(), None),
         durability: b.tokens.durability_io,
         cpu_bulk: b.tokens.cpu_bulk,
@@ -3216,7 +3216,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // Inputs the pool and the later stages both hold (moved up from where they were first needed): the one SCM engine, the turn review, the config document.
     // The ONE SCM engine (git and `gh` through the process manager): the turn review's git runner, `Worktrees` (and so the worktree maintenance, the workspace
     // sessions, the project service, the setup and the worktree tool) and the scm domain service take the same `Arc`. `<data>/scm-scratch` is review scratch only
-    // (flip-worktree-2): commit scratch is `<os tmp>/mixdog-commit-<pid>-*`, swept per commit by dead pid, so there is no boot sweep (`boot_sweep` is removed).
+    // (flip-worktree-2): commit scratch is `<os tmp>/coy-commit-<pid>-*`, swept per commit by dead pid, so there is no boot sweep (`boot_sweep` is removed).
     let scm = mixdog_scm::engine::Scm::new(b.process_manager.clone(), b.tokens.maintenance_io, b.data_dir.join("scm-scratch"));
     // The pane's and menus' git requests are waited for: they do not queue behind the turn reviews on the maintenance lane.
     scm.serve_requests_on(b.tokens.interactive_io);
@@ -3248,7 +3248,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // The agent trace and tool-failure log of this data directory: one buffer and file per kind, shared with every run's tool log.
     let agent_trace = mixdog_core_run::run_host::failure_log::FailureWriter::for_data_dir(&b.data_dir, tool_io, clock_agent.clone());
     // The timing row of each browser command (`traceBrowserTiming`), from the browser host and the secret fill alike, joins the agent trace only while it writes
-    // them (MIXDOG_AGENT_TRACE_TIMING / _VERBOSE and a trace file): otherwise no command is timed and no row is built.
+    // them (COY_AGENT_TRACE_TIMING / _VERBOSE and a trace file): otherwise no command is timed and no row is built.
     let browser_timing: Option<mixdog_tools::desktop::host::BrowserTimingLog> = if agent_trace.timing_rows() {
         let trace = Arc::clone(&agent_trace);
         Some(Arc::new(move |args: serde_json::Map<String, serde_json::Value>| trace.record_browser_timing(&args)))
@@ -3278,12 +3278,11 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         Arc::new(crate::compose_computer_bridge::BridgeFillTurns { fills: bridge_fill_turns.clone(), clock: saved_login_turns.clone() });
     let redactor: Arc<dyn mixdog_core_session::session::secret_input::Redact> =
         Arc::new(mixdog_core_session::session::secret_input::FullRedactor { saved: saved_logins.clone(), sessions: fill.clone() });
-    // The helper binary (`MIXDOG_COMPUTER_BIN`, else bundled `native-tools/`, else the local build); `cached` is `None`: nothing in this core downloads a native tool (the Computer places do not include the download).
+    // The helper binary (`COY_COMPUTER_BIN`, else bundled `native-tools/`, else the local build).
     let native_paths = Arc::new(mixdog_core::run_host::native_tools::NativeToolPaths::new(
         b.env.clone(),
         b.package_root.clone(),
         Arc::new(mixdog_core::run_host::native_tools::FileServiceExists { files: b.files.clone(), lane: b.tokens.interactive_io }),
-        None,
     ));
     // s3-19: the pool, the desktop channel binding and the GNOME extension follower in one call; `computer.register` (below) serves
     // `computer/userControl`, `computer/pointerReleased` and, in a test-hooks build, `dev/computer/run`.
@@ -3694,8 +3693,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         async move { memory.stop_for_quit().await }
     });
     // The one session-search writer of the memory service: `SessionDeps.search` and the import sessions ingest through it.
-    // Under `MIXDOG_DAEMON_SKIP_MEMORY=1` the process has no memory runtime, and its session-search copy would start one.
-    let skip_memory = (b.env)("MIXDOG_DAEMON_SKIP_MEMORY").as_deref() == Some("1");
+    // Under `COY_DAEMON_SKIP_MEMORY=1` the process has no memory runtime, and its session-search copy would start one.
+    let skip_memory = (b.env)("COY_DAEMON_SKIP_MEMORY").as_deref() == Some("1");
     let session_search = Arc::new(mixdog_core_session::session::SessionSearchTurns::new((!skip_memory).then(|| memory.search())));
     // The search-copy debts the owed rewrites leave (and an earlier boot's) are discharged through the memory stack; without
     // a memory runtime they stay owed for a boot that has one, and no search answers those sessions meanwhile.
@@ -3961,7 +3960,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         let config = config.clone();
         Arc::new(move || {
             config.agent().get("memoryTools").and_then(|tools| tools.get("enabled")).and_then(serde_json::Value::as_bool) == Some(false)
-                || mixdog_core_config::tool_modules::value::feature_env_override(&*env, "MIXDOG_BOOT_CORE_MEMORY") == Some(false)
+                || mixdog_core_config::tool_modules::value::feature_env_override(&*env, "COY_BOOT_CORE_MEMORY") == Some(false)
         })
     });
     // The workflow surface (flip-workflow-4): the `WorkflowSurface`, the `FeatureDenied` and the connector/contact reads of `LeadSurfaceHost`, one value.

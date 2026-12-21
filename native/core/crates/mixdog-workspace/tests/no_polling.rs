@@ -85,7 +85,7 @@ async fn setup_editor() -> EditorRig {
     // NTFS defers parent-directory metadata updates after file creation until the directory is
     // enumerated; listing the setup folders before `fs/watch` flushes them so `search/update`'s
     // walk does not emit a delayed `fs/changed` frame into the idle window.
-    for folder in [root.clone(), root.join("src"), root.join(".mixdog")] {
+    for folder in [root.clone(), root.join("src"), root.join(".coy")] {
         if let Ok(entries) = std::fs::read_dir(&folder) {
             for _ in entries {}
         }
@@ -145,7 +145,7 @@ async fn setup_editor() -> EditorRig {
     // the backend read past every setup write (even if coalesced into one callback in arbitrary path
     // order), and the second is strictly behind that callback in the watcher's FIFO queue so every
     // setup path has already flushed out of the batcher.
-    for marker in [".mixdog-watch-barrier-1", ".mixdog-watch-barrier-2"] {
+    for marker in [".coy-watch-barrier-1", ".coy-watch-barrier-2"] {
         std::fs::File::create_new(root.join(marker)).unwrap();
         mixdog_rt::time::timeout(
             Duration::from_secs(15),

@@ -327,7 +327,7 @@ re!(C_MEDIA, r"^generation failed on [^\n]+failed \([45]\d\d\):", "i");
 re!(C_CLOSING, r"^Web search failed: native web search failed: .+: runtime is closing$", "i");
 re!(C_PATCH_SURFACE, r"apply_patch|native patch|v4a|\*\*\* begin patch|hunk rejected|context not found", "");
 re!(C_ADD_EXISTS, r"add file target already exists", "");
-re!(C_LOCK, r"advisory lock (?:timeout|busy)|lock held by pid|\.mixdog-lock", "");
+re!(C_LOCK, r"advisory lock (?:timeout|busy)|lock held by pid|\.coy-lock", "");
 re!(C_PERMISSION, r"eacces|eperm|permission|denied|forbidden|operation not permitted", "");
 re!(C_STAT_DELETE, r"\bstat\b.*\bfor delete\b.*\(os error 2\)", "");
 re!(C_SCHEMA_A, r"requires either|invalid arguments|unknown parameter|unknown memory action", "i");
@@ -623,7 +623,7 @@ pub fn parse_grep_coverage(result_text: &Value, tool_name: &str, tool_args: Opti
     })
 }
 
-/// `MIXDOG_SLOW_TOOL_TRACE_MS` / `_NAMES`.
+/// `COY_SLOW_TOOL_TRACE_MS` / `_NAMES`.
 #[derive(Debug, Clone)]
 pub struct SlowTool {
     pub threshold_ms: i64,
@@ -633,7 +633,7 @@ pub struct SlowTool {
 
 impl SlowTool {
     pub fn from_env(get: &dyn Fn(&str) -> Option<String>) -> Self {
-        let threshold_ms = get("MIXDOG_SLOW_TOOL_TRACE_MS")
+        let threshold_ms = get("COY_SLOW_TOOL_TRACE_MS")
             .and_then(|v| {
                 let t = mixdog_js::js_trim_start(&v).to_string();
                 let digits: String = t.strip_prefix('+').unwrap_or(&t).chars().take_while(char::is_ascii_digit).collect();
@@ -641,7 +641,7 @@ impl SlowTool {
             })
             .filter(|n| *n > 0)
             .unwrap_or(3000);
-        let raw = get("MIXDOG_SLOW_TOOL_TRACE_NAMES").filter(|v| !v.is_empty()).unwrap_or_else(|| "recall,grep,code_graph".into());
+        let raw = get("COY_SLOW_TOOL_TRACE_NAMES").filter(|v| !v.is_empty()).unwrap_or_else(|| "recall,grep,code_graph".into());
         let names = if js_trim(&raw) == "*" { None } else { Some(raw.split(',').map(|n| js_trim(n).to_string()).filter(|n| !n.is_empty()).collect()) };
         Self { threshold_ms, names }
     }

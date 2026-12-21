@@ -24,7 +24,7 @@ use serde_json::json;
 
 #[test]
 fn only_the_client_value_of_the_proxy_switch_turns_remote_client_mode_on() {
-    let with = |value: Option<&str>| model_proxy_client_mode(&|name: &str| (name == "MIXDOG_MODEL_PROXY").then(|| value.map(str::to_owned)).flatten());
+    let with = |value: Option<&str>| model_proxy_client_mode(&|name: &str| (name == "COY_MODEL_PROXY").then(|| value.map(str::to_owned)).flatten());
     assert!(with(Some("client")));
     for other in [None, Some(""), Some("Client"), Some("server"), Some("1")] {
         assert!(!with(other), "{other:?}");

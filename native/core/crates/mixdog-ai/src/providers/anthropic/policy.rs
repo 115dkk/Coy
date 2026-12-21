@@ -47,7 +47,7 @@ pub(crate) fn retry_policy(retry_429: bool) -> RetryPolicy {
     retry_policy_with(retry_429, FirstByteSettings::default_jitter())
 }
 
-/// [`retry_policy`] with `default_jitter` as the mid-stream ratio (the shared `MIXDOG_PROVIDER_RETRY_JITTER_RATIO`).
+/// [`retry_policy`] with `default_jitter` as the mid-stream ratio (the shared `COY_PROVIDER_RETRY_JITTER_RATIO`).
 pub(crate) fn retry_policy_with(retry_429: bool, default_jitter: Jitter) -> RetryPolicy {
     let mut policy = RetryPolicy::codex_default();
     policy.request = RetryRow::single(RetrySchedule {

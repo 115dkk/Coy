@@ -176,20 +176,20 @@ async fn the_client_identity_follows_nodes_floors_and_overrides() {
     assert_eq!((id.grok.get().as_str(), id.cursor.get().as_str(), id.antigravity.get().as_str()), ("1.0.70", "cli-2026.10.22-27dcf5f", "2.32.1"));
 
     let id = identity(&[
-        ("MIXDOG_CODEX_ORIGINATOR", " codex_exec "),
+        ("COY_CODEX_ORIGINATOR", " codex_exec "),
         ("TERM_PROGRAM", " vscode "),
-        ("MIXDOG_CODEX_VERSION", "0.170.1"),
-        ("MIXDOG_CODEX_BETA_FEATURES", "a,b"),
-        ("MIXDOG_GROK_CLIENT_VERSION", "1.0.99"),
-        ("MIXDOG_CURSOR_CLIENT_VERSION", "cli-2027.01.01-abc"),
-        ("MIXDOG_ANTIGRAVITY_VERSION", "3.0.0"),
+        ("COY_CODEX_VERSION", "0.170.1"),
+        ("COY_CODEX_BETA_FEATURES", "a,b"),
+        ("COY_GROK_CLIENT_VERSION", "1.0.99"),
+        ("COY_CURSOR_CLIENT_VERSION", "cli-2027.01.01-abc"),
+        ("COY_ANTIGRAVITY_VERSION", "3.0.0"),
     ]);
     // The User-Agent carries the version the client reports live (the floor here), the `version`
     // header the pinned one.
     assert_eq!(id.codex.user_agent.get(), "codex_exec/0.166.0 (Windows 10.0.26100; x86_64) vscode");
     assert_eq!((id.codex.version.get().as_str(), id.codex.beta_features.as_str()), ("0.170.1", "a,b"));
     assert_eq!((id.grok.get().as_str(), id.cursor.get().as_str(), id.antigravity.get().as_str()), ("1.0.99", "cli-2027.01.01-abc", "3.0.0"));
-    assert_eq!(identity(&[("MIXDOG_CODEX_USER_AGENT", "ua/1")]).codex.user_agent.get(), "ua/1");
+    assert_eq!(identity(&[("COY_CODEX_USER_AGENT", "ua/1")]).codex.user_agent.get(), "ua/1");
 }
 
 /// A network that never answers: only the floors and the overrides are in play.
@@ -212,7 +212,7 @@ impl mixdog_ai::transport::http::HttpSend for NoNetwork {
 async fn the_installation_id_is_the_env_uuid_else_the_file_else_a_new_one_kept() {
     let dir = tempfile::tempdir().unwrap();
     let tokens = mixdog_rt::testing::tokens();
-    let set = |v: &str| TestEnv([("MIXDOG_CODEX_INSTALLATION_ID".to_owned(), v.to_owned())].into());
+    let set = |v: &str| TestEnv([("COY_CODEX_INSTALLATION_ID".to_owned(), v.to_owned())].into());
     let from_env = resolve_installation_id(&set(" 11111111-2222-4333-8444-555555555555 "), &tokens, dir.path()).await;
     assert_eq!(from_env, "11111111-2222-4333-8444-555555555555");
     // Not a uuid: ignored; a new id is created once and read back by the next process.
@@ -226,7 +226,7 @@ async fn the_installation_id_is_the_env_uuid_else_the_file_else_a_new_one_kept()
 #[tokio::test]
 async fn an_installation_id_needs_a_valid_version_and_variant_and_a_damaged_file_is_replaced() {
     let tokens = mixdog_rt::testing::tokens();
-    let set = |v: &str| TestEnv([("MIXDOG_CODEX_INSTALLATION_ID".to_owned(), v.to_owned())].into());
+    let set = |v: &str| TestEnv([("COY_CODEX_INSTALLATION_ID".to_owned(), v.to_owned())].into());
     let valid = "11111111-2222-8333-b444-555555555555";
     assert_eq!(resolve_installation_id(&set(&valid.to_uppercase()), &tokens, tempfile::tempdir().unwrap().path()).await, valid);
     for bad in [
@@ -299,7 +299,7 @@ async fn only_a_model_known_to_take_persistent_reasoning_is_told_so() {
 #[tokio::test]
 async fn the_always_enable_switch_gives_every_model_adaptive_effort() {
     let dir = tempfile::tempdir().unwrap();
-    let env = TestEnv([("MIXDOG_ANTHROPIC_ALWAYS_ENABLE_EFFORT".to_owned(), " Yes ".to_owned())].into());
+    let env = TestEnv([("COY_ANTHROPIC_ALWAYS_ENABLE_EFFORT".to_owned(), " Yes ".to_owned())].into());
     let caps = CatalogCaps::new(catalog_with(dir.path(), Vec::new()).await, &env);
     assert_eq!(caps.effort_levels_for("claude-haiku-4-5"), ["low", "medium", "high"]);
     assert_eq!(caps.effort_levels_for("some-gateway-model"), ["low", "medium", "high"]);
@@ -498,7 +498,7 @@ async fn after_a_reload_each_provider_kind_is_readied_from_the_agent_config() {
 }
 #[tokio::test]
 async fn a_remote_client_holds_no_model_credentials() {
-    let w = world(&[("MIXDOG_MODEL_PROXY", "client"), ("OPENAI_API_KEY", "sk-live")], json!({}), Vec::new()).await;
+    let w = world(&[("COY_MODEL_PROXY", "client"), ("OPENAI_API_KEY", "sk-live")], json!({}), Vec::new()).await;
     let env = builder_env(&w.services);
     assert!(env.keys.get("openai").await.unwrap().is_none());
     // The PC's providers are available whatever the local Developer option says.

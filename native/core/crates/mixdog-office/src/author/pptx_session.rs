@@ -11,7 +11,7 @@ use crate::session::registry::lock;
 use crate::session::{Backend, DesignState, Mode, SessionHandle};
 
 /// The prefix of a call's staging folder.
-pub const STAGING_PREFIX: &str = ".mixdog-authoring-";
+pub const STAGING_PREFIX: &str = ".coy-authoring-";
 
 /// Why an author call ended without its result: the caller cancelled it (Node's `AbortError`), or it failed with a reason.
 #[derive(Clone, Debug, PartialEq, Eq)]

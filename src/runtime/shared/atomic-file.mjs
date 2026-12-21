@@ -32,7 +32,7 @@ import { notePhase } from './slow-span.mjs';
 
 export { withFileLock, withFileLockSync };
 
-const _ioCeiling = Math.max(1, Math.floor(Number(process.env.MIXDOG_FILE_IO_MAX_CONCURRENCY) || 16));
+const _ioCeiling = Math.max(1, Math.floor(Number(process.env.COY_FILE_IO_MAX_CONCURRENCY) || 16));
 const _ioStartLimit = Math.min(4, _ioCeiling);
 // Writes of independent files keep moving however slow the disk reads.
 const _ioFloor = Math.min(2, _ioCeiling);
@@ -433,9 +433,9 @@ export function writeFileAtomicSync(filePath, data, opts = {}) {
 
 // Windows cloud-sync drives (Naver MYBOX, #138) refuse to create a file whose
 // name starts with '.', so neither a temp file nor a quarantined copy may
-// carry one. The temp shape is the edit tool's `<name>.mixdog-tmp-<hex>`.
+// carry one. The temp shape is the edit tool's `<name>.coy-tmp-<hex>`.
 function publishTempPath(filePath) {
-  return join(dirname(filePath), `${basename(filePath)}.mixdog-tmp-${randomBytes(8).toString('hex')}`);
+  return join(dirname(filePath), `${basename(filePath)}.coy-tmp-${randomBytes(8).toString('hex')}`);
 }
 
 function publishFileSync(filePath, data, opts) {

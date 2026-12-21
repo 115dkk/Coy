@@ -82,12 +82,12 @@ fn missing_client_version(source: crate::client_versions::VersionSource) -> Prov
     err.lasting = true;
     err.message = if source == crate::client_versions::VersionSource::Disabled {
         format!(
-            "Live {} client version lookups are disabled by MIXDOG_DISABLE_LIVE_CLI_VERSIONS=1; unset MIXDOG_DISABLE_LIVE_CLI_VERSIONS or set MIXDOG_CODEX_VERSION.",
+            "Live {} client version lookups are disabled by COY_DISABLE_LIVE_CLI_VERSIONS=1; unset COY_DISABLE_LIVE_CLI_VERSIONS or set COY_CODEX_VERSION.",
             crate::client_versions::CODEX_NPM_PACKAGE
         )
     } else {
         format!(
-            "Could not determine the live {} client version from the npm registry; check network access or set MIXDOG_CODEX_VERSION.",
+            "Could not determine the live {} client version from the npm registry; check network access or set COY_CODEX_VERSION.",
             crate::client_versions::CODEX_NPM_PACKAGE
         )
     };

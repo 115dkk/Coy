@@ -56,8 +56,8 @@ impl std::fmt::Display for EnsureError {
 impl std::error::Error for EnsureError {}
 
 impl EnsureError {
-    /// What this says, by code and with its parameters: the desktop words it in the user's language from the `MIXDOG_NOTICE` line,
-    /// and the English is what the `MIXDOG_ERROR` line carries (older desktops, logs).
+    /// What this says, by code and with its parameters: the desktop words it in the user's language from the `COY_NOTICE` line,
+    /// and the English is what the `COY_ERROR` line carries (older desktops, logs).
     pub fn said(&self) -> mixdog_app_protocol::message::Said {
         use mixdog_app_protocol::message::server as text;
         match self {

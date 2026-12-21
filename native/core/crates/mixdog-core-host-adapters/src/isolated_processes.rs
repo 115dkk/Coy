@@ -1,8 +1,8 @@
 //! Decorators for isolated workers:
 //! - [`IsolatedProcessManager`]: confines spawned process working directories to the worker's own
 //!   isolated checkout (and optional build dir), strips `GIT_*` repo-redirection variables, sets
-//!   `GIT_CEILING_DIRECTORIES` and `MIXDOG_ISOLATION_ROOT`, and injects per-worker build output
-//!   directories (`CARGO_TARGET_DIR`, `GOCACHE`, `PIP_CACHE_DIR`, `MIXDOG_ISOLATION_BUILD_DIR`).
+//!   `GIT_CEILING_DIRECTORIES` and `COY_ISOLATION_ROOT`, and injects per-worker build output
+//!   directories (`CARGO_TARGET_DIR`, `GOCACHE`, `PIP_CACHE_DIR`, `COY_ISOLATION_BUILD_DIR`).
 //! - [`IsolatedFileService`]: confines every mutating file-tool operation (`write`, `write_batch`,
 //!   `create_dir`, `rename`, `copy`, `remove`) to the worker's own isolated checkout (and build dir),
 //!   refusing any write targeting the shared tree or escaping through `..` / symlinks / junctions.
@@ -74,7 +74,7 @@ impl IsolatedProcessManager {
                 request.env.remove.push((*key).to_owned());
             }
         }
-        let mut forced: Vec<(&str, String)> = vec![("MIXDOG_ISOLATION_ROOT", self.worktree_root.to_string_lossy().into_owned())];
+        let mut forced: Vec<(&str, String)> = vec![("COY_ISOLATION_ROOT", self.worktree_root.to_string_lossy().into_owned())];
         if let Some(parent) = self.worktree_root.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -90,7 +90,7 @@ impl IsolatedProcessManager {
                 ("CARGO_TARGET_DIR", build_dir.join("cargo-target").to_string_lossy().into_owned()),
                 ("GOCACHE", build_dir.join("go-cache").to_string_lossy().into_owned()),
                 ("PIP_CACHE_DIR", build_dir.join("pip-cache").to_string_lossy().into_owned()),
-                ("MIXDOG_ISOLATION_BUILD_DIR", build_dir.to_string_lossy().into_owned()),
+                ("COY_ISOLATION_BUILD_DIR", build_dir.to_string_lossy().into_owned()),
             ];
             for (key, value) in vars {
                 request.env.remove.retain(|k| !k.eq_ignore_ascii_case(key));
@@ -407,12 +407,12 @@ mod tests {
         assert!(!patched.env.remove.iter().any(|k| k == "CARGO_TARGET_DIR"));
         assert!(patched.env.set.iter().any(|(k, v)| k == "CARGO_TARGET_DIR" && v.ends_with("cargo-target")));
         assert!(patched.env.set.iter().any(|(k, v)| k == "PIP_CACHE_DIR" && v.ends_with("pip-cache")));
-        assert!(patched.env.set.iter().any(|(k, v)| k == "MIXDOG_ISOLATION_BUILD_DIR" && v.contains("iso-build")));
+        assert!(patched.env.set.iter().any(|(k, v)| k == "COY_ISOLATION_BUILD_DIR" && v.contains("iso-build")));
         assert!(patched.env.set.iter().any(|(k, v)| k == "GOCACHE" && v == "/custom/go"));
         assert!(!patched.env.set.iter().any(|(k, _)| k.eq_ignore_ascii_case("GIT_DIR")));
         assert!(patched.env.remove.iter().any(|k| k == "GIT_DIR"));
         assert!(patched.env.set.iter().any(|(k, _)| k == "GIT_CEILING_DIRECTORIES"));
-        assert!(patched.env.set.iter().any(|(k, _)| k == "MIXDOG_ISOLATION_ROOT"));
+        assert!(patched.env.set.iter().any(|(k, _)| k == "COY_ISOLATION_ROOT"));
     }
 
     #[tokio::test]
@@ -453,11 +453,11 @@ mod tests {
         assert!(!escape_marker.exists(), "refused spawn must never launch a child process");
 
         // (b) Spawning a REAL child process inside the copy strips hostile `GIT_*` overrides and
-        // injects `MIXDOG_ISOLATION_ROOT`, `GIT_CEILING_DIRECTORIES`, and per-worker build dirs.
+        // injects `COY_ISOLATION_ROOT`, `GIT_CEILING_DIRECTORIES`, and per-worker build dirs.
         let req_ok = SpawnRequest {
             handle: ProcessHandle(format!("iso-ok-{}", std::process::id())),
             command: CommandSpec::Shell {
-                script: "node -e \"console.log(JSON.stringify({gitDir:process.env.GIT_DIR||null,gitWt:process.env.GIT_WORK_TREE||null,root:process.env.MIXDOG_ISOLATION_ROOT||null,ceiling:process.env.GIT_CEILING_DIRECTORIES||null,cargo:process.env.CARGO_TARGET_DIR||null}))\"".into(),
+                script: "node -e \"console.log(JSON.stringify({gitDir:process.env.GIT_DIR||null,gitWt:process.env.GIT_WORK_TREE||null,root:process.env.COY_ISOLATION_ROOT||null,ceiling:process.env.GIT_CEILING_DIRECTORIES||null,cargo:process.env.CARGO_TARGET_DIR||null}))\"".into(),
                 shell: None,
             },
             cwd: AbsPath::new(worktree.clone()).unwrap(),

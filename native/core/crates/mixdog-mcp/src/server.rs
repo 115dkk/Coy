@@ -172,7 +172,7 @@ pub enum ConnectError {
     #[error("{0}")]
     Failed(String),
     #[error(
-        "MCP server \"{name}\" startup exceeded {ms}ms budget — raise per-server \"startupTimeoutSec\"/\"startupTimeoutMs\" or env MIXDOG_MCP_STARTUP_TIMEOUT_MS"
+        "MCP server \"{name}\" startup exceeded {ms}ms budget — raise per-server \"startupTimeoutSec\"/\"startupTimeoutMs\" or env COY_MCP_STARTUP_TIMEOUT_MS"
     )]
     StartupTimeout { name: String, ms: u128 },
     /// Nothing was dialled: the server is known to need a sign-in that is not stored. `reported`: that was known before.

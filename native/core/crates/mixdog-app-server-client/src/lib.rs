@@ -4,7 +4,7 @@
 //! - `engine`: the client behind it (`connect`): driver, per-feed folding, op reconciliation, reconnect ladder.
 //! - `ws`, `inprocess`: the two transports (`Connector`s); `discovery` finds a local core; `mock`: the scripted peer the
 //!   conformance suite drives.
-//! - `ctl`: the management-path client (`mixdogd ctl`, the updater, the desktop main).
+//! - `ctl`: the management-path client (`coyd ctl`, the updater, the desktop main).
 
 pub mod api;
 pub mod ctl;

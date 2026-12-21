@@ -8,7 +8,7 @@
 //! it holds are the ones text was encoded with, in the order they were met.
 //!
 //! The choice of face for a document is [`embed_document_font`] and [`embed_bold_font`] (pdf-fonts.mjs): the
-//! standard font when it covers the text, else the explicit face, `MIXDOG_OCR_FONT`, or the first system face that
+//! standard font when it covers the text, else the explicit face, `COY_OCR_FONT`, or the first system face that
 //! does, and the typographic stand-ins ([`Font::with_stand_ins`]) for the characters a face often lacks.
 //!
 //! Differences from pdf-lib that are on purpose: the faces tried and rejected while choosing are not left in the file as
@@ -617,9 +617,9 @@ impl Font {
 
 // ---- choosing the font of a document ---------------------------------------------------------------------------------------
 
-const PDF_FONT_HINT: &str = "pass fontPath pointing to a Unicode TrueType/OpenType font (Windows: C:\\Windows\\Fonts\\malgun.ttf) or set MIXDOG_OCR_FONT";
+const PDF_FONT_HINT: &str = "pass fontPath pointing to a Unicode TrueType/OpenType font (Windows: C:\\Windows\\Fonts\\malgun.ttf) or set COY_OCR_FONT";
 
-/// What the choice of a font reads from the machine: the `MIXDOG_OCR_FONT` override and the list of system faces.
+/// What the choice of a font reads from the machine: the `COY_OCR_FONT` override and the list of system faces.
 #[derive(Debug, Clone, Default)]
 pub struct FontEnv {
     pub ocr_font: Option<String>,
@@ -766,7 +766,7 @@ mod tests {
 
 impl std::error::Error for EmbedError {}
 impl FontEnv {
-    /// The setting `MIXDOG_OCR_FONT` and the faces a machine of this platform is likely to have.
+    /// The setting `COY_OCR_FONT` and the faces a machine of this platform is likely to have.
     pub fn host() -> Self {
         let mut system_fonts: Vec<&str> = Vec::new();
         if cfg!(windows) {
@@ -785,7 +785,7 @@ impl FontEnv {
             "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
             "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
         ]);
-        Self { ocr_font: std::env::var("MIXDOG_OCR_FONT").ok(), system_fonts: system_fonts.into_iter().map(str::to_owned).collect() }
+        Self { ocr_font: std::env::var("COY_OCR_FONT").ok(), system_fonts: system_fonts.into_iter().map(str::to_owned).collect() }
     }
 }
 /// `path.resolve`: relative to the working directory, `.` and `..` folded away.
@@ -804,7 +804,7 @@ fn resolve(path: &str) -> String {
     }
     out.to_string_lossy().into_owned()
 }
-/// Readable Unicode fonts in preference order: the explicit path, the `MIXDOG_OCR_FONT` override, then the platform list.
+/// Readable Unicode fonts in preference order: the explicit path, the `COY_OCR_FONT` override, then the platform list.
 fn unicode_font_candidates<P: ReadProof>(proof: &P, env: &FontEnv, explicit: &str) -> Vec<String> {
     let mut wanted: Vec<String> = Vec::new();
     if !explicit.is_empty() {

@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 const modulePath = require.resolve('./keychain-cjs.cjs');
 const KEY = 'agent.openai.apiKey';
 const OTHER = 'agent.xai.apiKey';
-const findArgs = (account) => ['find-generic-password', '-a', account, '-s', 'mixdog', '-w'];
+const findArgs = (account) => ['find-generic-password', '-a', account, '-s', 'coy', '-w'];
 
 /** A darwin keychain module over a fake `security`: stored = account -> value.
  *  `locked` makes every find fail with something other than "not found". */
@@ -325,7 +325,7 @@ test('only the per-account find-generic-password is ever spawned to read, warm a
     for (const args of [...log.sync, ...log.async]) {
       assert.equal(args.length, 6);
       assert.deepEqual(args.slice(0, 1), ['find-generic-password']);
-      assert.deepEqual(args.slice(1, 2).concat(args.slice(3)), ['-a', '-s', 'mixdog', '-w']);
+      assert.deepEqual(args.slice(1, 2).concat(args.slice(3)), ['-a', '-s', 'coy', '-w']);
     }
     assert.equal(log.sync.length, 1, 'only the never-read account was read synchronously');
   } finally {
@@ -335,8 +335,8 @@ test('only the per-account find-generic-password is ever spawned to read, warm a
 
 test('a cached keychain absence still resolves the fallback file credential, as an uncached read does', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-darwin-fallback-'));
-  const savedDataDir = process.env.MIXDOG_DATA_DIR;
-  process.env.MIXDOG_DATA_DIR = dataDir;
+  const savedDataDir = process.env.COY_DATA_DIR;
+  process.env.COY_DATA_DIR = dataDir;
   const { keychain, log, restore } = darwinKeychain(new Map());
   try {
     const dir = path.join(dataDir, 'secrets');
@@ -356,8 +356,8 @@ test('a cached keychain absence still resolves the fallback file credential, as 
     assert.deepEqual(log.async, []);
   } finally {
     restore();
-    if (savedDataDir === undefined) delete process.env.MIXDOG_DATA_DIR;
-    else process.env.MIXDOG_DATA_DIR = savedDataDir;
+    if (savedDataDir === undefined) delete process.env.COY_DATA_DIR;
+    else process.env.COY_DATA_DIR = savedDataDir;
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

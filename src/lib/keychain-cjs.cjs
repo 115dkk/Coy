@@ -6,15 +6,15 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { resolvePluginData } = require('./plugin-paths.cjs');
 
-const SERVICE = 'mixdog';
+const { KEYCHAIN_SERVICE: SERVICE } = require('./brand.mjs');
 // Shared bound for every synchronous keychain provider (DPAPI/PowerShell on
 // Windows, security(1) on macOS, secret-tool on Linux). A single env override
 // keeps them consistent.
-const KEYCHAIN_TIMEOUT_MS = Number(process.env.MIXDOG_KEYCHAIN_TIMEOUT_MS || 15000);
+const KEYCHAIN_TIMEOUT_MS = Number(process.env.COY_KEYCHAIN_TIMEOUT_MS || 15000);
 const POWERSHELL_TIMEOUT_MS = KEYCHAIN_TIMEOUT_MS;
 
 const KEYCHAIN_CACHE_TTL_MS = (() => {
-  const value = Number(process.env.MIXDOG_KEYCHAIN_CACHE_TTL_MS);
+  const value = Number(process.env.COY_KEYCHAIN_CACHE_TTL_MS);
   return Number.isFinite(value) && value >= 0 ? value : Number.POSITIVE_INFINITY;
 })();
 /** @type {Map<string, {value: string, expiresAt: number}>} */
@@ -152,7 +152,7 @@ function powershellEnv() {
 
 function powershell(script, input = null) {
   const exe = resolvePowershellExe();
-  const profiled = /^(1|true|yes|on)$/i.test(String(process.env.MIXDOG_BOOT_PROFILE || ''));
+  const profiled = /^(1|true|yes|on)$/i.test(String(process.env.COY_BOOT_PROFILE || ''));
   const startedAt = profiled ? Date.now() : 0;
   const r = run(exe, ['-NonInteractive', '-NoProfile', '-Command', script], {
     timeout: POWERSHELL_TIMEOUT_MS,
@@ -234,7 +234,7 @@ function writeOwnerOnlyAtomicSync(file, text) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const temporary = path.join(
     dir,
-    `${path.basename(file)}.mixdog-tmp-${process.pid}-${randomBytes(4).toString('hex')}`
+    `${path.basename(file)}.coy-tmp-${process.pid}-${randomBytes(4).toString('hex')}`
   );
   let descriptor = null;
   try {
@@ -361,7 +361,7 @@ function darwinDelete(account) {
 function secretToolHint() {
   return (
     'install libsecret-tools (it provides secret-tool) and run a Secret Service provider such as ' +
-    'gnome-keyring or KeePassXC, or set the relevant MIXDOG_*/PROVIDER_API_KEY environment variable instead' +
+    'gnome-keyring or KeePassXC, or set the relevant COY_*/PROVIDER_API_KEY environment variable instead' +
     (isWSL() ? ' (WSL usually has no Secret Service; the environment variable is the reliable route)' : '')
   );
 }
@@ -394,7 +394,7 @@ function secretToolEnv() {
 // user-facing errors and print it only when explicitly debugging. Secrets are
 // never part of it: they travel on stdin only.
 function keychainDebug(what, detail) {
-  if (process.env.MIXDOG_KEYCHAIN_DEBUG) console.error(`[keychain:debug] ${what}: ${String(detail).slice(0, 500)}`);
+  if (process.env.COY_KEYCHAIN_DEBUG) console.error(`[keychain:debug] ${what}: ${String(detail).slice(0, 500)}`);
 }
 
 const KEYRING_UNAVAILABLE = 'KEYRING_UNAVAILABLE';
@@ -428,7 +428,7 @@ const NO_PROVIDER_STDERR = new RegExp(
 
 const SECRET_TOOL_MISSING_MESSAGE =
   '[keychain] secret-tool is not installed — install libsecret-tools (sudo apt install libsecret-tools), ' +
-  'or set the relevant MIXDOG_*/PROVIDER_API_KEY environment variable instead';
+  'or set the relevant COY_*/PROVIDER_API_KEY environment variable instead';
 
 // Bounded, non-prompting availability probe: `secret-tool --version` never
 // touches the keyring. Resolves true only when the spawn itself reports ENOENT;
@@ -580,12 +580,12 @@ function linuxGetBlocking(account) {
   return null;
 }
 
-const LINUX_PREWARM_TIMEOUT_MS = Number(process.env.MIXDOG_KEYCHAIN_PREWARM_TIMEOUT_MS || 4000);
-const LINUX_PREWARM_RETRY_MS = Number(process.env.MIXDOG_KEYCHAIN_RETRY_MS || 5000);
+const LINUX_PREWARM_TIMEOUT_MS = Number(process.env.COY_KEYCHAIN_PREWARM_TIMEOUT_MS || 4000);
+const LINUX_PREWARM_RETRY_MS = Number(process.env.COY_KEYCHAIN_RETRY_MS || 5000);
 // An explicit "Unlock keyring" waits on the user typing a password.
-const LINUX_INTERACTIVE_TIMEOUT_MS = Number(process.env.MIXDOG_KEYCHAIN_INTERACTIVE_TIMEOUT_MS || 120000);
+const LINUX_INTERACTIVE_TIMEOUT_MS = Number(process.env.COY_KEYCHAIN_INTERACTIVE_TIMEOUT_MS || 120000);
 // A window-focus re-check skips the TTL but not this floor (focus can flap).
-const LINUX_RECHECK_MIN_MS = Number(process.env.MIXDOG_KEYCHAIN_RECHECK_MIN_MS || 2000);
+const LINUX_RECHECK_MIN_MS = Number(process.env.COY_KEYCHAIN_RECHECK_MIN_MS || 2000);
 const LINUX_LOCKED_MESSAGE =
   '[keychain] the keyring is locked — unlock it (log in again or open Passwords and Keys) and retry';
 let _linuxLoadedUntil = 0;
@@ -593,7 +593,7 @@ let _linuxLastFailureAt = 0;
 let _linuxPrewarmInFlight = false;
 let _linuxSnapshotAt = 0;
 let _linuxSnapshotChanged = false;
-const LINUX_SNAPSHOT_TTL_MS = Number(process.env.MIXDOG_KEYCHAIN_SNAPSHOT_TTL_MS || 45000);
+const LINUX_SNAPSHOT_TTL_MS = Number(process.env.COY_KEYCHAIN_SNAPSHOT_TTL_MS || 45000);
 let _linuxBgTimer = null;
 let _linuxBgAttempt = 0;
 let _interactiveUnlock = false;

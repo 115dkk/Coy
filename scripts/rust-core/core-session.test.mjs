@@ -24,14 +24,14 @@ test('watchChild keeps the last 40 output lines per stream label and rejects wit
   assert.ok(!tail.includes('[stdout] line 1'));
 });
 
-// Needs a built mixdogd (MIXDOGD_BIN). Without it the tests FAIL: a skip
+// Needs a built coyd (COY_DAEMON_BIN). Without it the tests FAIL: a skip
 // would read as a pass in the lane. MIXDOG_TESTS_WITHOUT_CORE=1 is the explicit local opt-out; no lane sets it.
-const bin = process.env.MIXDOGD_BIN;
-const optOut = process.env.MIXDOG_TESTS_WITHOUT_CORE === '1' && 'MIXDOG_TESTS_WITHOUT_CORE=1: no mixdogd built';
+const bin = process.env.COY_DAEMON_BIN;
+const optOut = process.env.MIXDOG_TESTS_WITHOUT_CORE === '1' && 'MIXDOG_TESTS_WITHOUT_CORE=1: no coyd built';
 const needBin = () =>
   assert.ok(
     bin,
-    'MIXDOGD_BIN is not set: build mixdogd and set MIXDOGD_BIN before running this suite'
+    'COY_DAEMON_BIN is not set: build coyd and set COY_DAEMON_BIN before running this suite'
   );
 
 // Starts a core, runs `body(core, members)` with the core's processes recorded as first seen, and on every path (a failed

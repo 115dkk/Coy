@@ -157,10 +157,10 @@ mod unix_pty {
         let mut command = CommandBuilder::new(std::env::current_exe().expect("current exe"));
         command.args(["--exact", CHILD_TEST, "--nocapture", "--test-threads=1"]);
         command.env(CHILD_ENV, scenario);
-        command.env("MIXDOG_TUI_STDERR_LOG", stderr_log);
-        command.env("MIXDOG_TUI_EXTENDED_KEYS", "1");
+        command.env("COY_TUI_STDERR_LOG", stderr_log);
+        command.env("COY_TUI_EXTENDED_KEYS", "1");
         command.env("TERM", "xterm-256color");
-        for name in ["WT_SESSION", "MIXDOG_TUI_MOUSE", "MIXDOG_TUI_ALLOW_STDERR"] {
+        for name in ["WT_SESSION", "COY_TUI_MOUSE", "COY_TUI_ALLOW_STDERR"] {
             command.env_remove(name);
         }
         let child = pair.slave.spawn_command(command).expect("spawn the test program");
@@ -222,7 +222,7 @@ mod unix_pty {
     }
 
     fn expected_env() -> ModeEnv {
-        let vars = |name: &str| (name == "MIXDOG_TUI_EXTENDED_KEYS").then(|| "1".to_string());
+        let vars = |name: &str| (name == "COY_TUI_EXTENDED_KEYS").then(|| "1".to_string());
         ModeEnv::from_vars(vars)
     }
 

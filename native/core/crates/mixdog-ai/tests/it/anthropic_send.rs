@@ -237,7 +237,7 @@ async fn a_large_body_to_the_official_endpoint_is_sent_gzipped_and_a_small_or_fo
 async fn the_kill_switch_turns_compression_off() {
     mixdog_ai::reset_process_state();
     let endpoint = Endpoint::new([reply(200, OK)]);
-    let off: mixdog_ai::transport::preconnect::Setting = Arc::new(|name: &str| (name == "MIXDOG_ANTHROPIC_REQ_GZIP").then(|| "0".to_owned()));
+    let off: mixdog_ai::transport::preconnect::Setting = Arc::new(|name: &str| (name == "COY_ANTHROPIC_REQ_GZIP").then(|| "0".to_owned()));
     let adapter = adapter(config(ModelCaps::default()), &endpoint).with_settings(off);
     send(&adapter, ask("claude-sonnet-4-6", &large(), RequestOptions::default())).await.unwrap();
     assert!(header(&endpoint.sent()[0], "content-encoding").is_none());

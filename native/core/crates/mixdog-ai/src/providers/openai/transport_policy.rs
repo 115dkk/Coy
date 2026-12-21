@@ -1,5 +1,5 @@
 //! The shared Responses transport policy (`openai-transport-policy.mjs`): the
-//! `MIXDOG_OAI_TRANSPORT` switch normalized, gated by what the provider
+//! `COY_OAI_TRANSPORT` switch normalized, gated by what the provider
 //! supports, and resolved into the wire, the HTTP/SSE fallback and the delta
 //! frames. Pure.
 
@@ -119,7 +119,7 @@ pub struct Policy {
     pub capabilities: Capabilities,
 }
 
-/// `resolveResponsesTransportPolicy` over the value of `MIXDOG_OAI_TRANSPORT`.
+/// `resolveResponsesTransportPolicy` over the value of `COY_OAI_TRANSPORT`.
 pub fn resolve(setting: Option<&str>, caps: Capabilities) -> Policy {
     let requested_mode = normalize(setting.unwrap_or("")).unwrap_or(Mode::Auto);
     let mode = gate(requested_mode, caps);

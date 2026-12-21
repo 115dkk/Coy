@@ -76,7 +76,7 @@ export function resolveBrowserLaunchOptions() {
 }
 
 function puppeteerNoSandboxEnabled() {
-  const raw = (process.env.PUPPETEER_NO_SANDBOX || process.env.MIXDOG_PUPPETEER_NO_SANDBOX || '').trim().toLowerCase();
+  const raw = (process.env.PUPPETEER_NO_SANDBOX || process.env.COY_PUPPETEER_NO_SANDBOX || '').trim().toLowerCase();
   return raw === '1' || raw === 'true' || raw === 'yes';
 }
 

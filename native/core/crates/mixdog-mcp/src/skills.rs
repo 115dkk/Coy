@@ -1,7 +1,7 @@
 //! Skills (T §5): `SKILL.md` documents under the global, plugin and bundled roots, the prompt
 //! manifest, and the envelope delivered by the `Skill` tool. A skill that `requires` a feature
 //! (for example `jsRuntime`, the bundled script runtime) is offered only while that feature is
-//! active. Project-local `.mixdog/skills` is intentionally not read.
+//! active. Project-local `.coy/skills` is intentionally not read.
 
 use std::borrow::Borrow;
 use std::collections::HashMap;
@@ -557,7 +557,7 @@ fn escape_xml(text: &str) -> String {
 mod tests {
     use super::*;
 
-    const DOC: &str = "---\nname: demo-skill\ndescription: Does a thing\nwhen_to_use: when asked\nmetadata:\n  requires: [jsRuntime, git]\n---\n\nBody ${MIXDOG_SKILL_NODE} ${MIXDOG_SKILL_DIR}\n";
+    const DOC: &str = "---\nname: demo-skill\ndescription: Does a thing\nwhen_to_use: when asked\nmetadata:\n  requires: [jsRuntime, git]\n---\n\nBody ${COY_SKILL_NODE} ${COY_SKILL_DIR}\n";
 
     #[test]
     fn parses_frontmatter_and_body() {
@@ -713,7 +713,7 @@ mod tests {
 
     #[test]
     fn envelope_resolves_placeholders() {
-        let out = result_envelope("a<b", "run ${MIXDOG_SKILL_NODE} in ${MIXDOG_SKILL_DIR}", Some(Path::new("C:\\s\\d")));
+        let out = result_envelope("a<b", "run ${COY_SKILL_NODE} in ${COY_SKILL_DIR}", Some(Path::new("C:\\s\\d")));
         assert!(out.contains("<name>a&lt;b</name>"));
         assert!(out.contains("<base-dir>C:/s/d</base-dir>"));
         assert!(out.contains("run mixdog-skill-node in C:/s/d"));
@@ -760,14 +760,14 @@ mod tests {
     }
 }
 
-/// The `<skill>` envelope a `Skill` call delivers; `${MIXDOG_SKILL_NODE}` and
-/// `${MIXDOG_SKILL_DIR}` in the body are resolved here.
+/// The `<skill>` envelope a `Skill` call delivers; `${COY_SKILL_NODE}` and
+/// `${COY_SKILL_DIR}` in the body are resolved here.
 pub fn result_envelope(name: &str, body: &str, skill_dir: Option<&Path>) -> String {
-    let mut body = body.replace("${MIXDOG_SKILL_NODE}", crate::launcher::SKILL_LAUNCHER_COMMAND);
+    let mut body = body.replace("${COY_SKILL_NODE}", crate::launcher::SKILL_LAUNCHER_COMMAND);
     let mut dir_line = String::new();
     if let Some(dir) = skill_dir {
         let normalized = dir.to_string_lossy().replace('\\', "/");
-        body = body.replace("${MIXDOG_SKILL_DIR}", &normalized);
+        body = body.replace("${COY_SKILL_DIR}", &normalized);
         dir_line = format!("<base-dir>{}</base-dir>\n", escape_xml(&normalized));
     }
     format!("<skill>\n<name>{}</name>\n{dir_line}{body}\n</skill>", escape_xml(name))

@@ -3,11 +3,11 @@
 //! Triggers: boot ([`ProviderWarmup::start`]); the first turn settling, once per process
 //! ([`ProviderWarmup::first_turn_settled`]); a wake ([`ProviderWarmup::wake`]): a parked run re-checks on its own tick.
 //!
-//! A run before the first turn is deferred (unless `MIXDOG_PROVIDER_WARMUP_BEFORE_FIRST_TURN`), a busy runtime parks it;
+//! A run before the first turn is deferred (unless `COY_PROVIDER_WARMUP_BEFORE_FIRST_TURN`), a busy runtime parks it;
 //! otherwise it awaits the keychain prewarm, reloads the full config and readies the configured providers.
 //!
-//! Switches: the warm-up is opt-in (`MIXDOG_ENABLE_PROVIDER_WARMUP`, `MIXDOG_PROVIDER_WARMUP_BEFORE_FIRST_TURN` or either
-//! warm-up delay set, and not `MIXDOG_DISABLE_PROVIDER_WARMUP`); `MIXDOG_PROVIDER_WARMUP_DELAY_MS` (default 1 500, 0 to 60 000).
+//! Switches: the warm-up is opt-in (`COY_ENABLE_PROVIDER_WARMUP`, `COY_PROVIDER_WARMUP_BEFORE_FIRST_TURN` or either
+//! warm-up delay set, and not `COY_DISABLE_PROVIDER_WARMUP`); `COY_PROVIDER_WARMUP_DELAY_MS` (default 1 500, 0 to 60 000).
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -36,7 +36,7 @@ pub struct ProviderWarmupConfig {
     pub enabled: bool,
     /// `providerWarmupDelayMs`.
     pub delay: Duration,
-    /// `envFlag('MIXDOG_PROVIDER_WARMUP_BEFORE_FIRST_TURN')`.
+    /// `envFlag('COY_PROVIDER_WARMUP_BEFORE_FIRST_TURN')`.
     pub before_first_turn: bool,
 }
 
@@ -45,14 +45,14 @@ impl ProviderWarmupConfig {
         let flag = |name: &str| warmup_env_flag(env(name));
         // `envPresent(name)`: set at all, whatever the value.
         let present = |name: &str| env(name).is_some();
-        let before_first_turn = flag("MIXDOG_PROVIDER_WARMUP_BEFORE_FIRST_TURN");
+        let before_first_turn = flag("COY_PROVIDER_WARMUP_BEFORE_FIRST_TURN");
         Self {
-            enabled: !flag("MIXDOG_DISABLE_PROVIDER_WARMUP")
-                && (flag("MIXDOG_ENABLE_PROVIDER_WARMUP")
+            enabled: !flag("COY_DISABLE_PROVIDER_WARMUP")
+                && (flag("COY_ENABLE_PROVIDER_WARMUP")
                     || before_first_turn
-                    || present("MIXDOG_PROVIDER_WARMUP_DELAY_MS")
-                    || present("MIXDOG_PROVIDER_MODEL_WARMUP_DELAY_MS")),
-            delay: env_delay(env("MIXDOG_PROVIDER_WARMUP_DELAY_MS"), 1_500, 60_000.0),
+                    || present("COY_PROVIDER_WARMUP_DELAY_MS")
+                    || present("COY_PROVIDER_MODEL_WARMUP_DELAY_MS")),
+            delay: env_delay(env("COY_PROVIDER_WARMUP_DELAY_MS"), 1_500, 60_000.0),
             before_first_turn,
         }
     }

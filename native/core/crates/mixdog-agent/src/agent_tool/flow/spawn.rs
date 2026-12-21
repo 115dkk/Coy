@@ -54,7 +54,7 @@ use crate::agent_tool::views::JobViews;
 use crate::env::Clock;
 use tokio_util::sync::CancellationToken;
 
-/// How long a spawn may prepare before it fails (`MIXDOG_AGENT_SPAWN_PREP_TIMEOUT_MS`, 120 s).
+/// How long a spawn may prepare before it fails (`COY_AGENT_SPAWN_PREP_TIMEOUT_MS`, 120 s).
 const SPAWN_PREP_DEADLINE: Duration = Duration::from_secs(120);
 const SPAWN_PREP_TIMED_OUT: &str = "agent spawn prep timed out before session bind";
 

@@ -12,7 +12,7 @@ import { argValue, hasFlag } from './lib/cli-args.mjs';
 import { field, sessionId } from './lib/trace-row.mjs';
 
 function defaultTracePath() {
-  const data = process.env.MIXDOG_DATA_DIR || resolvePluginData() || resolve(homedir(), '.mixdog', 'data');
+  const data = process.env.COY_DATA_DIR || resolvePluginData() || resolve(homedir(), '.coy', 'data');
   return resolve(data, 'history', 'agent-trace.jsonl');
 }
 

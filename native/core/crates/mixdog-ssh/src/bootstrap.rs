@@ -27,7 +27,7 @@ pub const REMOTE_PROBE_TIMEOUT: Duration = Duration::from_secs(60);
 pub const REMOTE_ENSURE_TIMEOUT: Duration = Duration::from_secs(360);
 pub const REMOTE_INSTALL_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// `MIXDOG_ERROR` codes the desktop side raises itself and `BootstrapCode` does not list.
+/// `COY_ERROR` codes the desktop side raises itself and `BootstrapCode` does not list.
 const REMOTE_SHELL: &str = "remote-shell";
 const DAEMON_UNHEALTHY: &str = "daemon-unhealthy";
 
@@ -71,7 +71,7 @@ pub struct RemoteReport {
     pub runtime_root: String,
     /// The version directory this desktop's build installs into.
     pub version_dir: String,
-    /// This build's `mixdogd` exists on the server.
+    /// This build's `coyd` exists on the server.
     pub installed: bool,
     pub discovery: Option<RemoteDiscovery>,
     /// A core is serving (discovery names an RPC listener).
@@ -183,9 +183,9 @@ struct ParsedOutput {
     platform: Option<ServerPlatform>,
 }
 
-/// The last `MIXDOG_DRAIN` line, read as tolerantly as the server writes it: a listing without its id or token is none.
+/// The last `COY_DRAIN` line, read as tolerantly as the server writes it: a listing without its id or token is none.
 fn parse_drain_line(lines: &[&str]) -> Option<RemoteDrain> {
-    let line = lines.iter().rev().find_map(|line| line.strip_prefix("MIXDOG_DRAIN "))?;
+    let line = lines.iter().rev().find_map(|line| line.strip_prefix("COY_DRAIN "))?;
     let value: Value = serde_json::from_str(line).ok()?;
     let drain_id = value.get("drainId")?.as_str()?.to_owned();
     let confirm_token = value.get("confirmToken")?.as_str()?.to_owned();
@@ -207,7 +207,7 @@ fn parse_drain_line(lines: &[&str]) -> Option<RemoteDrain> {
 }
 
 /// The platform line first (an unsupported server is named as such even when a later step failed), then the last
-/// `MIXDOG_RESULT` / `MIXDOG_ERROR` line.
+/// `COY_RESULT` / `COY_ERROR` line.
 fn parse_remote_output(stdout: &str) -> Result<ParsedOutput, RemoteBootstrapError> {
     let platform = match parse_platform_line(stdout) {
         Some((uname, libc)) => Some(classify_platform(&uname, &libc)?),
@@ -215,14 +215,14 @@ fn parse_remote_output(stdout: &str) -> Result<ParsedOutput, RemoteBootstrapErro
     };
     let lines: Vec<&str> = stdout.lines().collect();
     for line in lines.iter().rev() {
-        if let Some(rest) = line.strip_prefix("MIXDOG_ERROR ")
+        if let Some(rest) = line.strip_prefix("COY_ERROR ")
             && let Some((code, message)) = rest.split_once(' ').filter(|(code, _)| !code.is_empty() && !code.contains(char::is_whitespace))
         {
             let mut error = RemoteBootstrapError::from_wire(code, message, parse_drain_line(&lines));
             error.notice = parse_notice_line(&lines).map(Box::new);
             return Err(error);
         }
-        let Some(result) = line.strip_prefix("MIXDOG_RESULT ") else { continue };
+        let Some(result) = line.strip_prefix("COY_RESULT ") else { continue };
         // A torn result line is no result.
         if let Ok(Value::Object(value)) = serde_json::from_str::<Value>(result) {
             return Ok(ParsedOutput { value, platform });
@@ -232,10 +232,10 @@ fn parse_remote_output(stdout: &str) -> Result<ParsedOutput, RemoteBootstrapErro
     Err(RemoteBootstrapError::said(BootstrapCode::Protocol, crate::said::NO_BOOTSTRAP_RESULT.plain()))
 }
 
-/// The `MIXDOG_NOTICE <json>` line before an error line: the sentence the server program (or its shell) means, by code, with the
+/// The `COY_NOTICE <json>` line before an error line: the sentence the server program (or its shell) means, by code, with the
 /// parameters. An older server prints none, so the error's own English text is what shows.
 fn parse_notice_line(lines: &[&str]) -> Option<mixdog_app_protocol::v2::connections::SshMessage> {
-    let json = lines.iter().rev().find_map(|line| line.strip_prefix("MIXDOG_NOTICE "))?;
+    let json = lines.iter().rev().find_map(|line| line.strip_prefix("COY_NOTICE "))?;
     serde_json::from_str::<mixdog_app_protocol::v2::connections::SshMessage>(json).ok().filter(|message| !message.code.is_empty())
 }
 
@@ -257,7 +257,7 @@ pub struct ServerIdentity {
 
 /// The runtime to upload for one server platform, as the manifest names it.
 pub struct ServerBinary {
-    /// sha256 of the `mixdogd` inside the bundle.
+    /// sha256 of the `coyd` inside the bundle.
     pub sha256: String,
     /// sha256 of the bundle, the wire form.
     pub bundle_sha256: String,
@@ -330,9 +330,9 @@ impl<P: mixdog_fsio::ReadProof + Sync> ServerPayloads for StagedPayloads<'_, P> 
 /// it only ever aborts work the user was shown; a changed set is refused again with the new listing.
 static PENDING_DRAINS: LazyLock<Mutex<BTreeMap<String, RemoteDrain>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
-/// The first `MIXDOG_RESULT`, `MIXDOG_ERROR` or `MIXDOG_PLATFORM` line: the server program ran.
+/// The first `COY_RESULT`, `COY_ERROR` or `COY_PLATFORM` line: the server program ran.
 fn has_program_output(stdout: &str) -> bool {
-    stdout.lines().any(|line| ["MIXDOG_RESULT ", "MIXDOG_ERROR ", "MIXDOG_PLATFORM "].iter().any(|marker| line.starts_with(marker)))
+    stdout.lines().any(|line| ["COY_RESULT ", "COY_ERROR ", "COY_PLATFORM "].iter().any(|marker| line.starts_with(marker)))
 }
 
 /// The server one attempt talks to.
@@ -349,7 +349,7 @@ impl Remote<'_> {
         self.env.diagnostics.log(self.context.diagnostics_key.as_deref(), text);
     }
 
-    /// One server program run over ssh: its raw `MIXDOG_RESULT` object and the server's platform.
+    /// One server program run over ssh: its raw `COY_RESULT` object and the server's platform.
     pub(crate) async fn run(self, args: &ProgramArgs, timeout: Duration, input: Option<Vec<u8>>) -> Result<(Map<String, Value>, ServerPlatform), ConnectError> {
         let command = remote_shell_command(&remote_program_script(args)?);
         let options = ExecOptions { target: self.target.clone(), command, input, timeout, context: Some(self.context.clone()) };

@@ -19,7 +19,7 @@ use crate::crash_capture::paths::data_dir;
 use crate::crash_capture::process_runs;
 use crate::crash_capture::spawn_capture::Log;
 
-/// How long a launcher waits for a core to serve (`MIXDOG_DAEMON_READY_TIMEOUT_MS` overrides it).
+/// How long a launcher waits for a core to serve (`COY_DAEMON_READY_TIMEOUT_MS` overrides it).
 pub const DEFAULT_READY_TIMEOUT: Duration = Duration::from_millis(15_000);
 /// How often discovery is read while waiting.
 pub const POLL: Duration = Duration::from_millis(50);
@@ -124,7 +124,7 @@ fn detach(command: &mut Command, detached: bool) {
     }
 }
 
-/// The machine: discovery file, process table, `mixdogd serve`.
+/// The machine: discovery file, process table, `coyd serve`.
 pub struct SystemHost {
     bin: PathBuf,
     discovery_path: PathBuf,
@@ -184,7 +184,7 @@ impl CoreHost for SystemHost {
         process_runs(pid)
     }
 
-    /// Starts `mixdogd serve` detached from this process, so closing the terminal never stops running work: a hidden console on
+    /// Starts `coyd serve` detached from this process, so closing the terminal never stops running work: a hidden console on
     /// Windows, its own session on Unix, stdin and stdout null, fd 2 the boot's crash capture (`<data>/daemon-crash`), whose
     /// sidecar the core fills with its own exit. A launcher that owns its core (`detached` false) starts it as an ordinary child.
     fn launch(&self) -> Result<SpawnCapture, EnsureError> {
@@ -241,14 +241,14 @@ fn not_ready(last: Option<&CoreView>) -> EnsureError {
     EnsureError::NotReady { state: last.map(|view| view.discovery.core.state.clone()), blocked: last.and_then(|view| view.blocked.clone()) }
 }
 
-/// The line a launcher prints when its connection to the core fails: `mixdog: <the protocol's message>`. A version refusal
+/// The line a launcher prints when its connection to the core fails: `coy: <the protocol's message>`. A version refusal
 /// from `initialize` names who is outdated and both versions.
 pub fn client_error_line(error: &ClientError) -> String {
     match error {
         ClientError::VersionRefused { reason, server_version, client_version } => {
-            format!("mixdog: version refused: {reason} (core {server_version}, this program {client_version})")
+            format!("coy: version refused: {reason} (core {server_version}, this program {client_version})")
         }
-        other => format!("mixdog: {other}"),
+        other => format!("coy: {other}"),
     }
 }
 
@@ -282,22 +282,22 @@ impl Default for EnsureOptions {
         }
     }
 }
-/// `Number(process.env.MIXDOG_DAEMON_READY_TIMEOUT_MS) || 15000`.
+/// `Number(process.env.COY_DAEMON_READY_TIMEOUT_MS) || 15000`.
 fn ready_timeout_of_process() -> Duration {
     let configured =
-        std::env::var("MIXDOG_DAEMON_READY_TIMEOUT_MS").ok().and_then(|text| text.trim().parse::<f64>().ok()).filter(|ms| ms.is_finite() && *ms != 0.0);
+        std::env::var("COY_DAEMON_READY_TIMEOUT_MS").ok().and_then(|text| text.trim().parse::<f64>().ok()).filter(|ms| ms.is_finite() && *ms != 0.0);
     // A negative number is a wait of the least length (`Math.max(1, ...)`).
     configured.map_or(DEFAULT_READY_TIMEOUT, |ms| Duration::from_millis(if ms < 0.0 { 1 } else { ms as u64 }))
 }
-/// `mixdogd`: `MIXDOGD_BIN` when set (development), else the one beside the running executable, else under `core/` beside it
+/// `coyd`: `COY_DAEMON_BIN` when set (development), else the one beside the running executable, else under `core/` beside it
 /// (the packaged desktop's layout), else the name itself for the system's search path.
 pub fn core_binary() -> PathBuf {
-    if let Some(bin) = std::env::var_os("MIXDOGD_BIN").filter(|bin| !bin.is_empty()) {
+    if let Some(bin) = std::env::var_os("COY_DAEMON_BIN").filter(|bin| !bin.is_empty()) {
         return PathBuf::from(bin);
     }
-    let name = if cfg!(windows) { "mixdogd.exe" } else { "mixdogd" };
+    let name = format!("{}{}", mixdog_brand::DAEMON_BINARY, std::env::consts::EXE_SUFFIX);
     if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf)) {
-        for candidate in [dir.join(name), dir.join("core").join(name)] {
+        for candidate in [dir.join(&name), dir.join("core").join(&name)] {
             if candidate.is_file() {
                 return candidate;
             }
@@ -444,8 +444,8 @@ mod tests {
     fn a_version_refusal_is_one_mixdog_line() {
         let refused =
             ClientError::VersionRefused { reason: "clientOutdated".to_owned(), server_version: "1.6.0".to_owned(), client_version: "1.5.0".to_owned() };
-        assert_eq!(client_error_line(&refused), "mixdog: version refused: clientOutdated (core 1.6.0, this program 1.5.0)");
-        assert_eq!(client_error_line(&ClientError::ConnectionLost), "mixdog: connection lost");
+        assert_eq!(client_error_line(&refused), "coy: version refused: clientOutdated (core 1.6.0, this program 1.5.0)");
+        assert_eq!(client_error_line(&ClientError::ConnectionLost), "coy: connection lost");
     }
 
     #[tokio::test]

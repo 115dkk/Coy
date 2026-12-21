@@ -302,7 +302,7 @@ mod tests {
             let seen = host.seen.borrow();
             assert_eq!(seen[1]["action"], json!("save_copy"));
             assert_eq!(seen[1]["format"], json!("xlsx"));
-            assert!(seen[1]["output"].as_str().is_some_and(|output| output.contains("mixdog-office-copy-") && output.ends_with(".xlsx")));
+            assert!(seen[1]["output"].as_str().is_some_and(|output| output.contains("coy-office-copy-") && output.ends_with(".xlsx")));
         });
     }
 
@@ -362,7 +362,7 @@ async fn read_saved_copy<P: WriteProof, H: ComHost, T>(
     view: &View,
     read: impl FnOnce(&Path) -> Result<T, String>,
 ) -> Result<T, String> {
-    let copy = std::env::temp_dir().join(format!("mixdog-office-copy-{}.{}", office_session_id(), view.format));
+    let copy = std::env::temp_dir().join(format!("coy-office-copy-{}.{}", office_session_id(), view.format));
     let payload = json!({
         "action": "save_copy",
         "session": view.id,

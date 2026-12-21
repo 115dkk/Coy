@@ -106,12 +106,12 @@ fn captures_live_in_the_daemon_crash_folder_of_the_data_folder() {
     assert_eq!(capture_dir(Path::new("data")), Path::new("data").join("daemon-crash"));
     let env =
         |vars: &'static [(&'static str, &'static str)]| move |name: &str| vars.iter().find(|(key, _)| *key == name).map(|(_, value)| OsString::from(*value));
-    // The data folder: MIXDOG_DATA_DIR, else `data` under MIXDOG_HOME; an empty variable counts as not set.
-    assert_eq!(data_dir_of(&env(&[("MIXDOG_DATA_DIR", "x")]), None), Some(PathBuf::from("x")));
-    assert_eq!(data_dir_of(&env(&[("MIXDOG_HOME", "h")]), None), Some(Path::new("h").join("data")));
-    assert_eq!(data_dir_of(&env(&[("MIXDOG_DATA_DIR", ""), ("MIXDOG_HOME", "h")]), None), Some(Path::new("h").join("data")));
-    assert_eq!(data_dir_of(&env(&[("MIXDOG_DATA_DIR", "x"), ("MIXDOG_HOME", "h")]), None), Some(PathBuf::from("x")));
-    assert_eq!(data_dir_of(&env(&[]), Some(PathBuf::from("home"))), Some(Path::new("home").join(".mixdog").join("data")));
+    // The data folder: COY_DATA_DIR, else `data` under COY_HOME; an empty variable counts as not set.
+    assert_eq!(data_dir_of(&env(&[("COY_DATA_DIR", "x")]), None), Some(PathBuf::from("x")));
+    assert_eq!(data_dir_of(&env(&[("COY_HOME", "h")]), None), Some(Path::new("h").join("data")));
+    assert_eq!(data_dir_of(&env(&[("COY_DATA_DIR", ""), ("COY_HOME", "h")]), None), Some(Path::new("h").join("data")));
+    assert_eq!(data_dir_of(&env(&[("COY_DATA_DIR", "x"), ("COY_HOME", "h")]), None), Some(PathBuf::from("x")));
+    assert_eq!(data_dir_of(&env(&[]), Some(PathBuf::from("home"))), Some(Path::new("home").join(".coy").join("data")));
     assert_eq!(data_dir_of(&env(&[]), None), None, "no variable and no home: nothing is kept");
 }
 
@@ -227,23 +227,23 @@ fn a_contender_that_lost_the_claim_and_said_nothing_leaves_no_file_but_a_core_th
 fn a_core_that_cannot_be_started_is_recorded_as_a_failed_start_with_its_message_in_one_line() {
     let silent = Boot::begin();
     silent.after(5);
-    silent.capture.note_spawn_error("spawn mixdogd ENOENT");
+    silent.capture.note_spawn_error("spawn coyd ENOENT");
     assert_eq!(silent.files(), [format!("{STEM}.json")], "no bytes were written: no capture file");
     let record = silent.sidecar();
     assert_eq!(
         (record["error"].clone(), record["exitedAt"].clone(), record["pid"].clone(), record["exitCode"].clone()),
-        (json!("spawn mixdogd ENOENT"), json!("2026-11-14T03:04:05.683Z"), Value::Null, Value::Null)
+        (json!("spawn coyd ENOENT"), json!("2026-11-14T03:04:05.683Z"), Value::Null, Value::Null)
     );
     let summary = silent.summary();
-    assert_eq!((summary["error"].clone(), summary["pid"].clone(), summary["stderrPath"].clone()), (json!("spawn mixdogd ENOENT"), Value::Null, Value::Null));
+    assert_eq!((summary["error"].clone(), summary["pid"].clone(), summary["stderrPath"].clone()), (json!("spawn coyd ENOENT"), Value::Null, Value::Null));
 
     let spoke = Boot::begin();
     spoke.stderr("the loader said this\n");
     spoke.after(5);
-    spoke.capture.note_spawn_error("  spawn   mixdogd\n EACCES ");
+    spoke.capture.note_spawn_error("  spawn   coyd\n EACCES ");
     assert_eq!(spoke.files(), [format!("{STEM}.err.log"), format!("{STEM}.json")], "what it said is kept");
     let record = spoke.sidecar();
-    assert_eq!((record["error"].clone(), record["stderrBytes"].clone()), (json!("spawn mixdogd EACCES"), json!(21)), "whitespace runs are one space");
+    assert_eq!((record["error"].clone(), record["stderrBytes"].clone()), (json!("spawn coyd EACCES"), json!(21)), "whitespace runs are one space");
 }
 
 #[test]

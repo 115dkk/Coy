@@ -1,4 +1,4 @@
-//! Which server speaks a language: the built-in table, a project's `.mixdog/lsp.json`, and the executable a spec resolves to.
+//! Which server speaks a language: the built-in table, a project's `.coy/lsp.json`, and the executable a spec resolves to.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -59,9 +59,9 @@ pub fn document_language_id(rel_path: &str, language_id: &str) -> String {
 }
 
 #[allow(clippy::disallowed_methods, reason = "a lane-job body: the manager only calls it through its maintenance lane")]
-/// Project servers from `<root>/.mixdog/lsp.json`.
+/// Project servers from `<root>/.coy/lsp.json`.
 pub(super) fn project_specs(root: &Path) -> WsResult<HashMap<String, Spec>> {
-    let path = root.join(".mixdog").join("lsp.json");
+    let path = mixdog_brand::project::entry_to_read(root, "lsp.json");
     let meta = match std::fs::metadata(&path) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),

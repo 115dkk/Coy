@@ -733,8 +733,8 @@ RECORDS = [
 MANIFEST = {
     "format": 1,
     "roots": {
-        "data": "C:/Users/u/.mixdog/data",
-        "home": "C:/Users/u/.mixdog",
+        "data": "C:/Users/u/.coy/data",
+        "home": "C:/Users/u/.coy",
         "profile": "C:/Users/u/AppData/Roaming/mixdog-desktop",
     },
     "items": [

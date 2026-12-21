@@ -58,7 +58,7 @@ pub fn unprofiled() -> RetryPolicy {
     unprofiled_with(FirstByteSettings::default_jitter())
 }
 
-/// [`unprofiled`] with `jitter` as the shared default ratio (`MIXDOG_PROVIDER_RETRY_JITTER_RATIO`).
+/// [`unprofiled`] with `jitter` as the shared default ratio (`COY_PROVIDER_RETRY_JITTER_RATIO`).
 pub(crate) fn unprofiled_with(jitter: Jitter) -> RetryPolicy {
     // Today's shared default: 5 attempts on `[250, 1000, 2000, 4000, 8000]`
     // ms with ±20 % jitter. The first value is never read (retry n reads
@@ -152,7 +152,7 @@ mod default_jitter_tests {
 
     fn tuned(ratio: &str) -> Jitter {
         let ratio = ratio.to_owned();
-        FirstByteSettings::from_env(move |name| (name == "MIXDOG_PROVIDER_RETRY_JITTER_RATIO").then(|| ratio.clone())).jitter()
+        FirstByteSettings::from_env(move |name| (name == "COY_PROVIDER_RETRY_JITTER_RATIO").then(|| ratio.clone())).jitter()
     }
 
     #[test]

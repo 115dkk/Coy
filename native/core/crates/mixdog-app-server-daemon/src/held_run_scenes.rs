@@ -863,7 +863,7 @@ impl RealTurn {
 /// under nextest.
 fn opt_in_limit_of_ten_minutes() {
     // SAFETY: set before any thread of the test reads the environment for it; the test process is single-test.
-    unsafe { std::env::set_var("MIXDOG_TOOL_APPROVAL_TIMEOUT_MS", "600000") };
+    unsafe { std::env::set_var("COY_TOOL_APPROVAL_TIMEOUT_MS", "600000") };
 }
 
 #[tokio::test(start_paused = true)]

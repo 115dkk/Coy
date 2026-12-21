@@ -101,7 +101,7 @@ slow-timeout = { period = "120s", terminate-after = 5 }
 
 # migration-corpus: the release gates over the migration corpus. MIXDOG_MIGRATION_CORPUS names the corpus (`v145/`, `dev146/`, `home/`,
 # `fixture-busy-seed/`, `manifest.json`); MIXDOG_CORPUS_DATA_DIR a directory whose `prompt-attachments/sha256/` holds the blobs the
-# corpus sessions name (`MIXDOG_DATA_DIR` is not used: the build gate points it at an empty directory).
+# corpus sessions name (`COY_DATA_DIR` is not used: the build gate points it at an empty directory).
 [profile.migration-corpus]
 default-filter = '''
     (package(mixdog-agent) & test(/^message_row::tests::/))

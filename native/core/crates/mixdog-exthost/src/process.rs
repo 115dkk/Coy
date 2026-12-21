@@ -70,7 +70,7 @@ fn spawn_contained(mut command: Command) -> Result<Proc, (std::io::Error, Option
 
 /// The launcher's OS-proxy decision. Node deletes it from `process.env` when it adopts it
 /// (`system-proxy.mjs:461`), so no worker it starts ever sees it.
-const SYSTEM_PROXY_HANDOFF: &str = "MIXDOG_SYSTEM_PROXY_HANDOFF";
+const SYSTEM_PROXY_HANDOFF: &str = "COY_SYSTEM_PROXY_HANDOFF";
 
 fn worker_command(program: &Path, args: &[OsString], envs: &[(&str, &str)]) -> Command {
     let mut command = Command::new(program);

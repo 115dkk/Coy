@@ -22,12 +22,12 @@ src/tui/dist/
 npm-debug.log*
 
 # Local Mixdog runtime state
-.mixdog/
-.mixdog-bench/
+.coy/
+.coy-bench/
 .dev-profile/
 .dev-profile-*/
 .dev-logs/
-.mixdog-dev/
+.coy-dev/
 # Kiwi Korean morph model cache (runtime-downloaded, never committed)
 kiwi-model/
 **/kiwi-model/
@@ -60,8 +60,8 @@ Thumbs.db
 
 # Scratch
 *.tmp
-# Atomic-writer temp files (`<name>.mixdog-tmp-<hex>`) a crashed write leaves.
-*.mixdog-tmp-*
+# Atomic-writer temp files (`<name>.coy-tmp-<hex>`) a crashed write leaves.
+*.coy-tmp-*
 tmp/
 .tmp-internal-comms-live.*
 # Every local probe/profile scratch dir follows the same .tmp- prefix, so one
@@ -94,7 +94,7 @@ scratch/
 # Tool backups
 .codex-backups/
 
-# Runtime data-dir state. These live in ~/.mixdog/data; they only appear at the
+# Runtime data-dir state. These live in ~/.coy/data; they only appear at the
 # repo root when a run points its data dir here, and they are never inputs to
 # the product.
 /agent-workers.json
@@ -115,7 +115,7 @@ scripts/bench/
 /bench/
 /jobs/
 scripts/recall-bench-*.txt
-.mixdog-bench-*.json
+.coy-bench-*.json
 
 .tmp-ppt/
 
@@ -134,7 +134,7 @@ native/mixdog-spawn/target/
 native/mixdog-supervisor/target/
 native/mixdog-computer/target/
 native/mixdog-secure-desktop/target/
-/.mixdog-probe/
+/.coy-probe/
 /native-tools/
 /.native-tools-install-*/
 
@@ -144,7 +144,7 @@ native/mixdog-secure-desktop/target/
 .audit-office/
 .pytest_cache/
 bench-results/
-.mixdog-smoke-data-empty/
+.coy-smoke-data-empty/
 .smoke/
 .browser-viewport-smoke/
 .browser-viewport-command-smoke/

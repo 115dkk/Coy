@@ -163,7 +163,7 @@ async fn render_with_microsoft_office(
     cancel: &CancellationToken,
     password: &str,
 ) -> Result<(), PreviewError> {
-    let scratch = create_scratch(preview.lanes, "mixdog-preview-").await?;
+    let scratch = create_scratch(preview.lanes, "coy-preview-").await?;
     let mut host_exit = None;
     let outcome = async {
         let copy = scratch.join(path.file_name().unwrap_or_default());
@@ -255,7 +255,7 @@ async fn render_unlocked_package(
     if cancel.is_cancelled() {
         return Err(PreviewError::aborted());
     }
-    let scratch = create_scratch(preview.lanes, "mixdog-unlocked-").await?;
+    let scratch = create_scratch(preview.lanes, "coy-unlocked-").await?;
     let outcome = render_decrypted(preview, path, output, format, cancel, &scratch, plain).await;
     remove_scratch(Arc::clone(&preview.engines), scratch, None).await;
     outcome
@@ -357,7 +357,7 @@ async fn render_unlocked(
     cancel: &CancellationToken,
     password: &str,
 ) -> Result<PdfPreview, PreviewError> {
-    let directory = create_scratch(preview.lanes, "mixdog-unlocked-preview-").await?;
+    let directory = create_scratch(preview.lanes, "coy-unlocked-preview-").await?;
     let output = directory.join(PREVIEW_PDF_NAME);
     if let Err(error) = render_preview_pdf(preview, path, &output, format, cancel, password).await {
         remove_scratch(Arc::clone(&preview.engines), directory, None).await;

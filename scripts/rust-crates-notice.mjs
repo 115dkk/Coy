@@ -679,6 +679,7 @@ export function checkTexts(crates) {
   }
 }
 
+// brand-keep-next-line: reproduce the checked-in upstream licensing notice verbatim
 const HEADER = `Rust crates linked into the Mixdog native binaries (mixdogd, mixdog, mixdog-askpass)
 ===================================================================================
 

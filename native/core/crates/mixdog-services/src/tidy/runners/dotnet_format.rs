@@ -229,7 +229,7 @@ async fn invoke(req: &RunRequest, verify: bool) -> RunnerResult {
     if spawns.is_empty() {
         return RunnerResult::default();
     }
-    let root = std::env::temp_dir().join(format!("mixdog-dotnet-format-{}", uuid::Uuid::new_v4().simple()));
+    let root = std::env::temp_dir().join(format!("coy-dotnet-format-{}", uuid::Uuid::new_v4().simple()));
     let (lane, made) = (req.lane, root.clone());
     if io_on_lane(lane, move || create_report_dir(&made)).await.is_err() {
         return engine_stopped(format!("{ID} could not run: cannot create a report directory"));

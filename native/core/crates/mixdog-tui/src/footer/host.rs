@@ -7,8 +7,8 @@ use mixdog_view_model::display::statusline_format::ModelMetadata;
 use serde_json::Map;
 use serde_json::Value;
 
-/// Where the footer reads: the plugin data directory (`MIXDOG_DATA_DIR`, else `<mixdog home>/data`: the config, session
-/// routes, quota cache, usage log, shell jobs) and the config directory (`MIXDOG_CONFIG_DIR`, else `~/.mixdog`: the
+/// Where the footer reads: the plugin data directory (`COY_DATA_DIR`, else `<mixdog home>/data`: the config, session
+/// routes, quota cache, usage log, shell jobs) and the config directory (`COY_CONFIG_DIR`, else `~/.coy`: the
 /// `settings.json` the Claude-current route is read from and `cc-statusline-last.json`).
 #[derive(Clone, Debug)]
 pub struct StatusPaths {

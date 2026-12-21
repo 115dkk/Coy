@@ -15,7 +15,7 @@ const HOST_PLATFORM = process.platform;
 // up (and a superseded one removed) under `<dataDir>/secrets` even when the
 // keychain works, and must never touch the real profile.
 const FILE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-file-'));
-process.env.MIXDOG_DATA_DIR = FILE_DATA_DIR;
+process.env.COY_DATA_DIR = FILE_DATA_DIR;
 after(() => {
   fs.rmSync(FILE_DATA_DIR, { recursive: true, force: true });
 });
@@ -24,10 +24,10 @@ test('win32 setSecret passes the secret via stdin with a minimal env', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-'));
   const realSpawnSync = childProcess.spawnSync;
   const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
-  const oldData = process.env.MIXDOG_DATA_DIR;
+  const oldData = process.env.COY_DATA_DIR;
   const oldSysRoot = process.env.SystemRoot;
   const calls = [];
-  process.env.MIXDOG_DATA_DIR = dir;
+  process.env.COY_DATA_DIR = dir;
   process.env.SystemRoot = process.env.SystemRoot || 'C:\\Windows';
   process.env.SOME_API_KEY = 'leaky';
   childProcess.spawnSync = (cmd, args, opts) => {
@@ -51,8 +51,8 @@ test('win32 setSecret passes the secret via stdin with a minimal env', () => {
     Object.defineProperty(process, 'platform', realPlatform);
     childProcess.spawnSync = realSpawnSync;
     delete process.env.SOME_API_KEY;
-    if (oldData === undefined) delete process.env.MIXDOG_DATA_DIR;
-    else process.env.MIXDOG_DATA_DIR = oldData;
+    if (oldData === undefined) delete process.env.COY_DATA_DIR;
+    else process.env.COY_DATA_DIR = oldData;
     if (oldSysRoot === undefined) delete process.env.SystemRoot;
     delete require.cache[require.resolve('./keychain-cjs.cjs')];
     fs.rmSync(dir, { recursive: true, force: true });
@@ -63,8 +63,8 @@ test('win32 deleteSecret is idempotent for a missing secret but surfaces real fa
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-del-'));
   const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
   const realUnlink = fs.unlinkSync;
-  const oldData = process.env.MIXDOG_DATA_DIR;
-  process.env.MIXDOG_DATA_DIR = dir;
+  const oldData = process.env.COY_DATA_DIR;
+  process.env.COY_DATA_DIR = dir;
   Object.defineProperty(process, 'platform', { value: 'win32' });
   try {
     const modPath = require.resolve('./keychain-cjs.cjs');
@@ -83,8 +83,8 @@ test('win32 deleteSecret is idempotent for a missing secret but surfaces real fa
   } finally {
     fs.unlinkSync = realUnlink;
     Object.defineProperty(process, 'platform', realPlatform);
-    if (oldData === undefined) delete process.env.MIXDOG_DATA_DIR;
-    else process.env.MIXDOG_DATA_DIR = oldData;
+    if (oldData === undefined) delete process.env.COY_DATA_DIR;
+    else process.env.COY_DATA_DIR = oldData;
     delete require.cache[require.resolve('./keychain-cjs.cjs')];
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -94,8 +94,8 @@ test('win32 hasSecret stats the secret file once per run, sees an outside change
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-has-'));
   const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
   const realExists = fs.existsSync;
-  const oldData = process.env.MIXDOG_DATA_DIR;
-  process.env.MIXDOG_DATA_DIR = dir;
+  const oldData = process.env.COY_DATA_DIR;
+  process.env.COY_DATA_DIR = dir;
   Object.defineProperty(process, 'platform', { value: 'win32' });
   try {
     delete require.cache[require.resolve('./keychain-cjs.cjs')];
@@ -118,8 +118,8 @@ test('win32 hasSecret stats the secret file once per run, sees an outside change
   } finally {
     fs.existsSync = realExists;
     Object.defineProperty(process, 'platform', realPlatform);
-    if (oldData === undefined) delete process.env.MIXDOG_DATA_DIR;
-    else process.env.MIXDOG_DATA_DIR = oldData;
+    if (oldData === undefined) delete process.env.COY_DATA_DIR;
+    else process.env.COY_DATA_DIR = oldData;
     delete require.cache[require.resolve('./keychain-cjs.cjs')];
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -129,8 +129,8 @@ test('win32 getSecret remembers an absent secret for one run: one disk access fo
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-miss-'));
   const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
   const realRead = fs.readFileSync;
-  const oldData = process.env.MIXDOG_DATA_DIR;
-  process.env.MIXDOG_DATA_DIR = dir;
+  const oldData = process.env.COY_DATA_DIR;
+  process.env.COY_DATA_DIR = dir;
   Object.defineProperty(process, 'platform', { value: 'win32' });
   try {
     delete require.cache[require.resolve('./keychain-cjs.cjs')];
@@ -162,8 +162,8 @@ test('win32 getSecret remembers an absent secret for one run: one disk access fo
   } finally {
     fs.readFileSync = realRead;
     Object.defineProperty(process, 'platform', realPlatform);
-    if (oldData === undefined) delete process.env.MIXDOG_DATA_DIR;
-    else process.env.MIXDOG_DATA_DIR = oldData;
+    if (oldData === undefined) delete process.env.COY_DATA_DIR;
+    else process.env.COY_DATA_DIR = oldData;
     delete require.cache[require.resolve('./keychain-cjs.cjs')];
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -171,11 +171,11 @@ test('win32 getSecret remembers an absent secret for one run: one disk access fo
 test('linux setSecretAsync without secret-tool stores into the private file, without blocking', async () => {
   const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
   const oldPath = process.env.PATH;
-  const oldData = process.env.MIXDOG_DATA_DIR;
+  const oldData = process.env.COY_DATA_DIR;
   const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-empty-'));
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kc-data-'));
   process.env.PATH = emptyDir;
-  process.env.MIXDOG_DATA_DIR = dataDir;
+  process.env.COY_DATA_DIR = dataDir;
   Object.defineProperty(process, 'platform', { value: 'linux' });
   try {
     delete require.cache[require.resolve('./keychain-cjs.cjs')];
@@ -195,8 +195,8 @@ test('linux setSecretAsync without secret-tool stores into the private file, wit
   } finally {
     Object.defineProperty(process, 'platform', realPlatform);
     process.env.PATH = oldPath;
-    if (oldData === undefined) delete process.env.MIXDOG_DATA_DIR;
-    else process.env.MIXDOG_DATA_DIR = oldData;
+    if (oldData === undefined) delete process.env.COY_DATA_DIR;
+    else process.env.COY_DATA_DIR = oldData;
     delete require.cache[require.resolve('./keychain-cjs.cjs')];
     fs.rmSync(emptyDir, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -222,7 +222,7 @@ function fakeGdbus(behavior, args) {
   const items =
     p.items ||
     [
-      ...String(behavior(['search', '--all', 'service', 'mixdog'])?.stderr || '').matchAll(
+      ...String(behavior(['search', '--all', 'service', 'coy'])?.stderr || '').matchAll(
         /attribute\.account = (.+)/g
       ),
     ].map((m) => ({ account: m[1], locked: !!p.locked }));
@@ -247,7 +247,7 @@ function fakeGdbus(behavior, args) {
         return fail(
           `Error: GDBus.Error:org.freedesktop.DBus.Error.UnknownMethod: Object does not exist at path “${objectPath}”`
         );
-      probe.stdout.end(`(<{'account': '${item.account}', 'service': 'mixdog'}>,)\n`);
+      probe.stdout.end(`(<{'account': '${item.account}', 'service': 'coy'}>,)\n`);
     }
     probe.stderr.end();
     setImmediate(() => probe.emit('close', 0));
@@ -314,7 +314,7 @@ async function withLinuxKeychain(behavior, env, fn, syncSpawn) {
 test('linux: an unanswered unlock prompt never blocks the event loop and reports an unlock message', async () => {
   await withLinuxKeychain(
     (args) => (args[0] === '__probe' ? { locked: true, items: [{ account: 'acct', locked: true }] } : { hang: true }),
-    { MIXDOG_KEYCHAIN_INTERACTIVE_TIMEOUT_MS: '300', MIXDOG_KEYCHAIN_RETRY_MS: '100000' },
+    { COY_KEYCHAIN_INTERACTIVE_TIMEOUT_MS: '300', COY_KEYCHAIN_RETRY_MS: '100000' },
     async (keychain) => {
       await keychain.prewarmSecrets();
       assert.equal(keychain.keychainStatus().state, 'locked');
@@ -335,7 +335,7 @@ test('linux: prewarm snapshot serves sync reads; absent accounts read as null; a
   // Real GNOME split: header/label/secret/... on stdout, attribute.* on stderr.
   const stdout =
     '[/org/x/1]\nlabel = mixdog acct\nsecret = s3cret\ncreated = 2024\nschema = org.freedesktop.Secret.Generic\n';
-  const stderr = 'attribute.service = mixdog\nattribute.account = acct\n';
+  const stderr = 'attribute.service = coy\nattribute.account = acct\n';
   await withLinuxKeychain(
     (args) =>
       args[0] === 'search'
@@ -364,7 +364,7 @@ test('linux: missing secret-tool reports the libsecret-tools hint', async () => 
   await withTempDataDir(async (dataDir) => {
     await withLinuxKeychain(
       () => ({ enoent: true }),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         await keychain.prewarmSecrets();
         assert.equal(keychain.keychainStatus().state, 'missing');
@@ -396,7 +396,7 @@ test('linux fallback: with no secret-tool, save / read / delete work through an 
   await withTempDataDir(async (dataDir) => {
     await withLinuxKeychain(
       () => ({ enoent: true }),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         await keychain.prewarmSecrets();
         assert.equal(keychain.keychainStatus().state, 'missing');
@@ -446,7 +446,7 @@ test('linux fallback: sync setSecret / getSecret / deleteSecret use the file whe
   await withTempDataDir(async (dataDir) => {
     await withLinuxKeychain(
       () => ({ enoent: true }),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         keychain.setSecret('acct', SECRET);
         const file = path.join(dataDir, 'secrets', 'acct.secret');
@@ -468,7 +468,7 @@ test('linux fallback: an account name cannot escape the secrets directory', asyn
   await withTempDataDir(async (dataDir) => {
     await withLinuxKeychain(
       () => ({ enoent: true }),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         await keychain.setSecretAsync('../../escape/acct', SECRET);
         const names = fs.readdirSync(path.join(dataDir, 'secrets'));
@@ -493,7 +493,7 @@ test('linux fallback: an available keychain is preferred and supersedes a fallba
         if (args[0] === 'store') stores.push(args);
         return { code: 0 };
       },
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         await keychain.setSecretAsync('acct', SECRET);
         assert.equal(stores.length, 1, 'the keychain was written');
@@ -509,7 +509,7 @@ test('linux fallback: a value saved without a keychain stays readable once a key
   await withTempDataDir(async (dataDir) => {
     await withLinuxKeychain(
       () => ({ enoent: true }),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         await keychain.setSecretAsync('only-file', 'from-file');
         await keychain.setSecretAsync('both', 'file-value');
@@ -522,7 +522,7 @@ test('linux fallback: a value saved without a keychain stays readable once a key
         if (args[0] === 'lookup') return args[4] === 'both' ? { stdout: 'keychain-value' } : { code: 1 };
         return { code: 0 };
       },
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         await keychain.prewarmSecrets();
         assert.equal(keychain.keychainStatus().state, 'ok');
@@ -551,7 +551,7 @@ test('linux fallback: no running Secret Service (secret-tool fails) uses the fil
         args[0] === 'store'
           ? { code: 1, stderr: 'secret-tool: Cannot autolaunch D-Bus without X11 $DISPLAY' }
           : { code: 0 },
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         await keychain.setSecretAsync('acct', SECRET);
         assert.equal(fs.readFileSync(path.join(dataDir, 'secrets', 'acct.secret'), 'utf8'), SECRET);
@@ -569,7 +569,7 @@ test('linux fallback: no running Secret Service (secret-tool fails) uses the fil
     await withTempDataDir(async (dataDir) => {
       await withLinuxKeychain(
         (args) => (args[0] === 'store' ? locked : { code: 0 }),
-        { MIXDOG_DATA_DIR: dataDir, MIXDOG_KEYCHAIN_TIMEOUT_MS: '80' },
+        { COY_DATA_DIR: dataDir, COY_KEYCHAIN_TIMEOUT_MS: '80' },
         async (keychain) => {
           await assert.rejects(keychain.setSecretAsync('acct', SECRET), /locked|unlock/i);
           assert.equal(
@@ -591,7 +591,7 @@ test('linux fallback: an unwritable secrets directory fails the save and never r
     fs.writeFileSync(path.join(dataDir, 'secrets'), 'not a directory');
     await withLinuxKeychain(
       () => ({ enoent: true }),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         await assert.rejects(keychain.setSecretAsync('acct', SECRET), (error) => {
           assert.match(error.message, /libsecret-tools/);
@@ -615,7 +615,7 @@ test('linux fallback: every unknown secret-tool error fails closed and writes no
     await withTempDataDir(async (dataDir) => {
       await withLinuxKeychain(
         (args) => (args[0] === 'store' ? { code: 1, stderr } : { code: 0 }),
-        { MIXDOG_DATA_DIR: dataDir },
+        { COY_DATA_DIR: dataDir },
         async (keychain) => {
           await assert.rejects(keychain.setSecretAsync('acct', SECRET), (error) => {
             assert.ok(!error.message.includes(SECRET));
@@ -628,7 +628,7 @@ test('linux fallback: every unknown secret-tool error fails closed and writes no
       // The sync path fails closed the same way.
       await withLinuxKeychain(
         () => ({ code: 0 }),
-        { MIXDOG_DATA_DIR: dataDir },
+        { COY_DATA_DIR: dataDir },
         async (keychain) => {
           assert.throws(() => keychain.setSecret('acct', SECRET), /secret-tool store failed/);
           assert.equal(fs.existsSync(path.join(dataDir, 'secrets')), false, `no file (sync) for: ${stderr}`);
@@ -643,7 +643,7 @@ test('linux fallback: a secret-tool that exists but cannot be started is not a m
   await withTempDataDir(async (dataDir) => {
     await withLinuxKeychain(
       () => ({ code: 0 }),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         assert.throws(() => keychain.setSecret('acct', SECRET), /could not be started/);
         assert.equal(fs.existsSync(path.join(dataDir, 'secrets')), false);
@@ -663,7 +663,7 @@ test('linux fallback: a recognised missing-provider report falls back to the fil
     await withTempDataDir(async (dataDir) => {
       await withLinuxKeychain(
         (args) => (args[0] === 'store' ? { code: 1, stderr } : { code: 0 }),
-        { MIXDOG_DATA_DIR: dataDir },
+        { COY_DATA_DIR: dataDir },
         async (keychain) => {
           await keychain.setSecretAsync('acct', SECRET);
           assert.equal(fs.readFileSync(path.join(dataDir, 'secrets', 'acct.secret'), 'utf8'), SECRET);
@@ -678,7 +678,7 @@ test('linux status: an unreachable keyring (failed passive probe) is never repor
     await withTempDataDir(async (dataDir) => {
       await withLinuxKeychain(
         (args) => (args[0] === '__probe' ? probe : { code: 1 }),
-        { MIXDOG_DATA_DIR: dataDir, MIXDOG_KEYCHAIN_RETRY_MS: '30000' },
+        { COY_DATA_DIR: dataDir, COY_KEYCHAIN_RETRY_MS: '30000' },
         async (keychain) => {
           await keychain.prewarmSecrets();
           assert.equal(keychain.keychainStatus().state, 'unreachable');
@@ -694,7 +694,7 @@ test('linux status: headless host (no gdbus, no secret-tool) is a confirmed miss
   await withTempDataDir(async (dataDir) => {
     await withLinuxKeychain(
       headless,
-      { MIXDOG_DATA_DIR: dataDir, MIXDOG_KEYCHAIN_RETRY_MS: '30000' },
+      { COY_DATA_DIR: dataDir, COY_KEYCHAIN_RETRY_MS: '30000' },
       async (keychain) => {
         await keychain.prewarmSecrets();
         assert.equal(keychain.keychainStatus().state, 'missing');
@@ -703,7 +703,7 @@ test('linux status: headless host (no gdbus, no secret-tool) is a confirmed miss
     );
     await withLinuxKeychain(
       headless,
-      { MIXDOG_DATA_DIR: dataDir, MIXDOG_KEYCHAIN_RETRY_MS: '30000' },
+      { COY_DATA_DIR: dataDir, COY_KEYCHAIN_RETRY_MS: '30000' },
       async (keychain) => {
         await keychain.setSecretAsync('acct', SECRET);
         assert.equal(keychain.keychainStatus().fallback, true);
@@ -730,7 +730,7 @@ test('linux fallback: a symlinked secrets directory is refused; nothing is writt
       }
       await withLinuxKeychain(
         () => ({ enoent: true }),
-        { MIXDOG_DATA_DIR: dataDir },
+        { COY_DATA_DIR: dataDir },
         async (keychain) => {
           await assert.rejects(keychain.setSecretAsync('acct', SECRET), (error) => {
             assert.match(error.message, /could not be written/);
@@ -760,7 +760,7 @@ test('linux status: the sync paths update the keyring health like the async ones
     // Sync fallback: missing tool -> health says missing + fallback, not unknown.
     await withLinuxKeychain(
       () => ({ code: 0 }),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         assert.equal(keychain.keychainStatus().state, 'unknown');
         keychain.setSecret('acct', SECRET);
@@ -774,7 +774,7 @@ test('linux status: the sync paths update the keyring health like the async ones
     // Sync success clears a stale failure.
     await withLinuxKeychain(
       () => ({ code: 0 }),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         assert.throws(() => keychain.setSecret('a', SECRET), /locked/);
         assert.equal(keychain.keychainStatus().state, 'locked');
@@ -798,7 +798,7 @@ test('linux fallback: hasFallbackSecret tells per account where the value lives'
   await withTempDataDir(async (dataDir) => {
     await withLinuxKeychain(
       () => ({ enoent: true }),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         await keychain.setSecretAsync('file-only', SECRET);
         assert.equal(keychain.hasFallbackSecret('file-only'), true);
@@ -808,7 +808,7 @@ test('linux fallback: hasFallbackSecret tells per account where the value lives'
     // The keychain recovered: the file-only account still says so, a keychain save does not.
     await withLinuxKeychain(
       (args) => (args[0] === '__probe' ? { items: [] } : { code: 0 }),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         assert.equal(keychain.hasFallbackSecret('file-only'), true);
         await keychain.setSecretAsync('in-keychain', SECRET);
@@ -823,10 +823,10 @@ test('linux fallback: hasFallbackSecret tells per account where the value lives'
 test('fallback file is Linux only: win32 and darwin keep their own backends', async () => {
   const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
   const realSpawnSync = childProcess.spawnSync;
-  const oldData = process.env.MIXDOG_DATA_DIR;
+  const oldData = process.env.COY_DATA_DIR;
   const oldSysRoot = process.env.SystemRoot;
   await withTempDataDir(async (dataDir) => {
-    process.env.MIXDOG_DATA_DIR = dataDir;
+    process.env.COY_DATA_DIR = dataDir;
     try {
       Object.defineProperty(process, 'platform', { value: 'darwin' });
       const calls = [];
@@ -854,8 +854,8 @@ test('fallback file is Linux only: win32 and darwin keep their own backends', as
     } finally {
       Object.defineProperty(process, 'platform', realPlatform);
       childProcess.spawnSync = realSpawnSync;
-      if (oldData === undefined) delete process.env.MIXDOG_DATA_DIR;
-      else process.env.MIXDOG_DATA_DIR = oldData;
+      if (oldData === undefined) delete process.env.COY_DATA_DIR;
+      else process.env.COY_DATA_DIR = oldData;
       if (oldSysRoot === undefined) delete process.env.SystemRoot;
       else process.env.SystemRoot = oldSysRoot;
       delete require.cache[require.resolve('./keychain-cjs.cjs')];
@@ -870,7 +870,7 @@ test('linux: a locked item list is not cached as loaded; an unlock is picked up 
       if (args[0] === '__probe') return { items: [{ account: 'acct', locked: !unlocked }] };
       return args[0] === 'lookup' ? { stdout: 's3cret' } : { code: 1 };
     },
-    { MIXDOG_KEYCHAIN_RETRY_MS: '50' },
+    { COY_KEYCHAIN_RETRY_MS: '50' },
     async (keychain) => {
       await keychain.prewarmSecrets();
       assert.equal(keychain.keychainStatus().state, 'locked');
@@ -893,7 +893,7 @@ test('linux: an interactive search that only lists items without attributes is s
         : args[0] === 'search'
           ? { stdout: '[/org/x/1]\nsecret = s3cret\n' }
           : { code: 1 },
-    { MIXDOG_KEYCHAIN_RETRY_MS: '100000' },
+    { COY_KEYCHAIN_RETRY_MS: '100000' },
     async (keychain) => {
       await keychain.prewarmSecrets();
       assert.equal(await keychain.retryKeychain({ interactive: true }), false);
@@ -910,7 +910,7 @@ test('linux: prewarm is bounded as a whole (search + lookups) and a background r
       if (args[0] === 'search') return { stdout: '[/org/x/1]\nsecret = s\n', stderr: 'attribute.account = acct\n' };
       return unlocked ? { stdout: 's3cret' } : { hang: true };
     },
-    { MIXDOG_KEYCHAIN_PREWARM_TIMEOUT_MS: '300', MIXDOG_KEYCHAIN_RETRY_MS: '60' },
+    { COY_KEYCHAIN_PREWARM_TIMEOUT_MS: '300', COY_KEYCHAIN_RETRY_MS: '60' },
     async (keychain) => {
       let recovered = 0;
       keychain.onKeychainRecovered(() => recovered++);
@@ -931,7 +931,7 @@ test('linux: the configured prewarm deadline (not the 4000 ms default) cuts off 
       args[0] === 'search'
         ? { stdout: '[/org/x/1]\nsecret = s\n', stderr: 'attribute.account = acct\n' }
         : { hang: true },
-    { MIXDOG_KEYCHAIN_PREWARM_TIMEOUT_MS: '300', MIXDOG_KEYCHAIN_RETRY_MS: '100000' },
+    { COY_KEYCHAIN_PREWARM_TIMEOUT_MS: '300', COY_KEYCHAIN_RETRY_MS: '100000' },
     async (keychain) => {
       t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
       const flush = async () => {
@@ -966,7 +966,7 @@ test('linux: background retry never runs secret-tool (no unlock prompt) while th
       if (args[0] === 'search') return { stdout: '[/org/x/1]\nsecret = s\n', stderr: 'attribute.account = acct\n' };
       return { stdout: 's3cret' };
     },
-    { MIXDOG_KEYCHAIN_RETRY_MS: '40' },
+    { COY_KEYCHAIN_RETRY_MS: '40' },
     async (keychain) => {
       await keychain.prewarmSecrets();
       assert.equal(keychain.keychainStatus().state, 'locked');
@@ -999,7 +999,7 @@ test('linux: an interactive retry (Unlock button) may reach secret-tool and prom
       }
       return { stdout: 's3cret' };
     },
-    { MIXDOG_KEYCHAIN_RETRY_MS: '100000' },
+    { COY_KEYCHAIN_RETRY_MS: '100000' },
     async (keychain) => {
       await keychain.prewarmSecrets();
       assert.equal(keychain.keychainStatus().state, 'locked');
@@ -1018,7 +1018,7 @@ async function passiveCase(probe, expectState) {
   secretToolCalls = 0;
   await withLinuxKeychain(
     (args) => (args[0] === '__probe' ? probe : args[0] === 'search' ? SEARCH_ONE : { stdout: 's3cret' }),
-    { MIXDOG_KEYCHAIN_RETRY_MS: '30' },
+    { COY_KEYCHAIN_RETRY_MS: '30' },
     async (keychain) => {
       await keychain.prewarmSecrets();
       await new Promise((r) => setTimeout(r, 200));
@@ -1075,7 +1075,7 @@ test('linux: unlocked items stay readable while other Mixdog items sit in a lock
         ? { items: [{ account: 'acct' }, { account: 'hidden', locked: true }] }
         : { stdout: args[4] === 'acct' ? 's3cret' : '' };
     },
-    { MIXDOG_KEYCHAIN_RETRY_MS: '100000' },
+    { COY_KEYCHAIN_RETRY_MS: '100000' },
     async (keychain) => {
       await keychain.prewarmSecrets();
       assert.equal(keychain.keychainStatus().state, 'locked');
@@ -1150,7 +1150,7 @@ test('linux snapshot refresh picks up external add / replace / delete (replace, 
             ? { stdout: store[args[4]] }
             : { code: 1 }
           : { code: 0 },
-    { MIXDOG_KEYCHAIN_SNAPSHOT_TTL_MS: '0' },
+    { COY_KEYCHAIN_SNAPSHOT_TTL_MS: '0' },
     async (keychain) => {
       await keychain.prewarmSecrets();
       assert.equal(keychain.getSecret('a'), 'one');
@@ -1185,7 +1185,7 @@ test('the secrets-changed event fires when what a read answers changes, never fo
             ? { stdout: store[args[4]] }
             : { code: 1 }
           : { code: 0 },
-    { MIXDOG_KEYCHAIN_SNAPSHOT_TTL_MS: '0' },
+    { COY_KEYCHAIN_SNAPSHOT_TTL_MS: '0' },
     async (keychain) => {
       let events = 0;
       keychain.onSecretsChanged(() => events++);
@@ -1218,7 +1218,7 @@ test('linux snapshot never overwrites a newer same-process set / delete', async 
         : args[0] === 'lookup'
           ? { stdout: 'stale', delay: 40 }
           : { code: 0 },
-    { MIXDOG_KEYCHAIN_SNAPSHOT_TTL_MS: '0' },
+    { COY_KEYCHAIN_SNAPSHOT_TTL_MS: '0' },
     async (keychain) => {
       await keychain.prewarmSecrets();
       const refresh = keychain.refreshKeychainStatus(); // lookups are slow
@@ -1239,7 +1239,7 @@ test('linux: raw secret-tool stderr never reaches user-facing errors', async () 
     // An unrecognised failure fails closed with the clean error.
     await withLinuxKeychain(
       (args) => (args[0] === 'store' ? { code: 1, stderr: detail } : {}),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         await assert.rejects(keychain.setSecretAsync('acct', 'v'), (error) => {
           assert.doesNotMatch(error.message, /home\/u|DBUS_X|boom/);
@@ -1251,7 +1251,7 @@ test('linux: raw secret-tool stderr never reaches user-facing errors', async () 
     // A recognised missing provider falls back; the status text stays clean.
     await withLinuxKeychain(
       (args) => (args[0] === 'store' ? { code: 1, stderr: `${detail} Cannot autolaunch D-Bus without X11` } : {}),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         await keychain.setSecretAsync('acct', 'v');
         assert.doesNotMatch(keychain.keychainStatus().message, /home\/u|DBUS_X|boom/);
@@ -1260,7 +1260,7 @@ test('linux: raw secret-tool stderr never reaches user-facing errors', async () 
     // Locked keyring: the save is refused, with a clean error.
     await withLinuxKeychain(
       (args) => (args[0] === 'store' ? { code: 1, stderr: `${detail} locked` } : {}),
-      { MIXDOG_DATA_DIR: dataDir },
+      { COY_DATA_DIR: dataDir },
       async (keychain) => {
         await assert.rejects(keychain.setSecretAsync('acct', 'v'), (error) => {
           assert.doesNotMatch(error.message, /home\/u|DBUS_X|boom/);
@@ -1283,7 +1283,7 @@ test('linux: Unlock keyring raises exactly one prompt, also while a passive retr
       }
       return { stdout: 's3cret' };
     },
-    { MIXDOG_KEYCHAIN_RETRY_MS: '40' },
+    { COY_KEYCHAIN_RETRY_MS: '40' },
     async (keychain) => {
       await keychain.prewarmSecrets();
       assert.equal(keychain.keychainStatus().state, 'locked');
@@ -1312,7 +1312,7 @@ test('linux: a declined prompt is not asked again by the second click already wa
       }
       return { code: 1 };
     },
-    { MIXDOG_KEYCHAIN_RETRY_MS: '100000' },
+    { COY_KEYCHAIN_RETRY_MS: '100000' },
     async (keychain) => {
       await keychain.prewarmSecrets();
       await Promise.all([keychain.retryKeychain({ interactive: true }), keychain.retryKeychain({ interactive: true })]);
@@ -1333,7 +1333,7 @@ test('linux: a focus re-check (force) re-snapshots before the TTL, a plain refre
             ? { stdout: store[args[4]] }
             : { code: 1 }
           : { code: 0 },
-    { MIXDOG_KEYCHAIN_SNAPSHOT_TTL_MS: '600000', MIXDOG_KEYCHAIN_RECHECK_MIN_MS: '0' },
+    { COY_KEYCHAIN_SNAPSHOT_TTL_MS: '600000', COY_KEYCHAIN_RECHECK_MIN_MS: '0' },
     async (keychain) => {
       await keychain.prewarmSecrets();
       assert.equal(keychain.getSecret('a'), 'one');

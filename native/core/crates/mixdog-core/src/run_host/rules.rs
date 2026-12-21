@@ -380,7 +380,7 @@ pub struct ProjectInstructionPart {
 }
 
 /// Resolves the active non-common project-instruction slug from `explicit_project_id` or `cwd`
-/// (reusing `.mixdog/project.id` lookup through `files`).
+/// (reusing `.coy/project.id` lookup through `files`).
 pub fn resolve_project_instruction_slug(files: &dyn PromptFiles, explicit_project_id: Option<&str>, cwd: Option<&str>) -> Option<String> {
     if let Some(raw) = explicit_project_id.map(js_trim).filter(|id| !id.is_empty()) {
         return project_instruction_slug(raw).filter(|slug| slug != COMMON_PROJECT_ID);

@@ -640,7 +640,7 @@ async fn the_servers_own_logins_are_listed_signed_in_first_with_the_account_and_
                     { "id": "custom-0", "name": "Mine", "authenticated": true, "custom": true, "apiKeyEnv": "MINE_KEY", "auth": "none" },
                     { "id": "xai", "authenticated": true, "credentialSource": "something-new" }
                 ],
-                "keychain": { "state": "locked", "message": "Unlock it", "kind": "x".repeat(41), "path": "/home/me/.mixdog" }
+                "keychain": { "state": "locked", "message": "Unlock it", "kind": "x".repeat(41), "path": "/home/me/.coy" }
             }),
         );
         sections.insert(
@@ -665,7 +665,7 @@ async fn the_servers_own_logins_are_listed_signed_in_first_with_the_account_and_
     assert_eq!((rows[5].credential_source, rows[5].from_environment), (Some(SshCredentialSource::Environment), Some(true)));
     // A field of the keychain issue that is not bounded plain text is left out; an issue without its message is not reported.
     let issue = listed.keychain.unwrap();
-    assert_eq!((issue.state.as_str(), issue.kind, issue.path.as_deref()), ("locked", None, Some("/home/me/.mixdog")));
+    assert_eq!((issue.state.as_str(), issue.kind, issue.path.as_deref()), ("locked", None, Some("/home/me/.coy")));
     rig.client.store.sections.lock().unwrap().get_mut(&("providerSetup", None)).unwrap()["keychain"] = json!({ "state": "locked", "message": "m".repeat(401) });
     assert_eq!(rig.logins.list("h1").await.unwrap().keychain, None);
 }

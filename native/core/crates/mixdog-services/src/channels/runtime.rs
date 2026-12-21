@@ -515,7 +515,7 @@ impl ChannelLifecycle for ChannelRuntime {
 
     async fn reload_config(&self) -> Result<String, String> {
         self.reload_runtime().await?;
-        // `tool-dispatch.mjs:66`: the agent reload runs only when `MIXDOG_STANDALONE !== '1'`; the channel worker is always spawned
+        // `tool-dispatch.mjs:66`: the agent reload runs only when `COY_STANDALONE !== '1'`; the channel worker is always spawned
         // with it (`channel-worker/daemon-spawn.mjs:32`), so the reply never names it.
         Ok(String::new())
     }

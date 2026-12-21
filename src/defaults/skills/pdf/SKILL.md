@@ -28,7 +28,7 @@ A PDF is a fixed rendering to read faithfully or a document to produce: a new do
 
 ## Create
 
-**Step 1 — design for content and reader**: choose structure, type, palette, and density for the use; existing files, templates, and brand rules take precedence. `${MIXDOG_SKILL_DIR}/../pptx/references/concepts.md` has optional examples; `concept:` is optional free text.
+**Step 1 — design for content and reader**: choose structure, type, palette, and density for the use; existing files, templates, and brand rules take precedence. `${COY_SKILL_DIR}/../pptx/references/concepts.md` has optional examples; `concept:` is optional free text.
 
 **Default — HTML for new documents**: write HTML/CSS and print via `office action:'author' path:<file.pdf> script:<html>` (read `references/html.md` first). The browser handles grid, flex, inline SVG, and Hangul breaks. Pick page model from content (`references/html.md` §1):
 

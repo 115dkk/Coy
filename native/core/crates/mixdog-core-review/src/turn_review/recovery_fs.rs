@@ -930,7 +930,7 @@ pub(super) fn unique_stage_name(leaf: &str) -> String {
     static SEQ: AtomicU64 = AtomicU64::new(1);
     let id = SEQ.fetch_add(1, Ordering::Relaxed);
     let prefix: String = leaf.chars().take(16).filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
-    format!(".mixdog-rec-{}-{}-{}.tmp", std::process::id(), id, if prefix.is_empty() { "f" } else { &prefix })
+    format!(".coy-rec-{}-{}-{}.tmp", std::process::id(), id, if prefix.is_empty() { "f" } else { &prefix })
 }
 
 fn write_stage_file(long_stage: &Path, bytes: &[u8], mode: u32) -> Result<Option<OsFileId>, GuardedOpError> {

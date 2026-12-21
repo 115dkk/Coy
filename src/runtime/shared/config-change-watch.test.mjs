@@ -14,10 +14,10 @@ for (const name of ['data', 'home', 'config', 'backups', 'bin']) {
   fs.mkdirSync(dirs[name]);
 }
 const env = {
-  MIXDOG_DATA_DIR: dirs.data,
-  MIXDOG_HOME: dirs.home,
-  MIXDOG_CONFIG_DIR: dirs.config,
-  MIXDOG_USER_DATA_BACKUP_ROOT: dirs.backups,
+  COY_DATA_DIR: dirs.data,
+  COY_HOME: dirs.home,
+  COY_CONFIG_DIR: dirs.config,
+  COY_USER_DATA_BACKUP_ROOT: dirs.backups,
   HOME: dirs.home,
   USERPROFILE: dirs.home,
   PATH: dirs.bin,
@@ -27,7 +27,7 @@ for (const [key, value] of Object.entries(env)) {
   saved.set(key, process.env[key]);
   process.env[key] = value;
 }
-for (const key of ['OPENAI_API_KEY', 'MIXDOG_AGENT_OPENAI_APIKEY']) {
+for (const key of ['OPENAI_API_KEY', 'COY_AGENT_OPENAI_APIKEY']) {
   saved.set(key, process.env[key]);
   delete process.env[key];
 }

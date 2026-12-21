@@ -1421,7 +1421,7 @@ mod tests {
 
 /// The pin of a process a replay spawns: every connect goes to `REPLAY_PROVIDER_PIN` (the stand-in's address) and
 /// trusts the DER certificate at `REPLAY_PROVIDER_PIN_CERT` alone, so the real binary runs against a stand-in
-/// provider. Read once; neither set, nothing is pinned. Not `MIXDOG_*`: an exec's boundary removes those from the
+/// provider. Read once; neither set, nothing is pinned. Not `COY_*`: an exec's boundary removes those from the
 /// process before its core builds a client.
 #[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::disallowed_methods, reason = "read once, when the first client is built; a test-only switch")]

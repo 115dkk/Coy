@@ -649,7 +649,7 @@ impl ServerDownloads {
         }
         let dir = downloads_dir.to_path_buf();
         let id = uuid::Uuid::new_v4().to_string();
-        let temp = dir.join(format!(".mixdog-{id}.part"));
+        let temp = dir.join(format!(".coy-{id}.part"));
         let file = {
             let (dir, temp) = (dir.clone(), temp.clone());
             self.on_lane(move || {

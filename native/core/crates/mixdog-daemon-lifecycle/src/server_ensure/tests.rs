@@ -91,7 +91,7 @@ impl CoreAccess for Access {
         *self.launched.borrow_mut() = Some(launch.clone());
         // The replacement core reports the proxy mode it was launched with.
         if let Some(CoreReport::Reached(core)) = self.boot.borrow_mut().as_mut() {
-            core.model_proxy = launch.env.contains(&("MIXDOG_MODEL_PROXY".to_owned(), "client".to_owned()));
+            core.model_proxy = launch.env.contains(&("COY_MODEL_PROXY".to_owned(), "client".to_owned()));
         }
         Ok(())
     }
@@ -103,7 +103,7 @@ impl CoreAccess for Access {
     }
 }
 
-const BODY: &[u8] = b"mixdogd";
+const BODY: &[u8] = b"coyd";
 
 /// A server home and the running (uploaded) binary.
 struct Env {
@@ -159,12 +159,12 @@ fn a_hosts_grace_reaches_the_launched_cores_environment() {
     graced.grace_ms = Some(300_000);
     env.run(&graced, &access).unwrap();
     let launch = access.launched.borrow().clone().unwrap();
-    assert!(launch.env.contains(&("MIXDOG_REMOTE_CLIENT_GRACE_MS".to_owned(), "300000".to_owned())));
+    assert!(launch.env.contains(&("COY_REMOTE_CLIENT_GRACE_MS".to_owned(), "300000".to_owned())));
     let env = self::env();
     let access = Access::new(None);
     env.run(&args("1.4.6", "b6"), &access).unwrap();
     let launch = access.launched.borrow().clone().unwrap();
-    assert!(!launch.env.iter().any(|(k, _)| k == "MIXDOG_REMOTE_CLIENT_GRACE_MS"), "no setting: the core's own default");
+    assert!(!launch.env.iter().any(|(k, _)| k == "COY_REMOTE_CLIENT_GRACE_MS"), "no setting: the core's own default");
 }
 
 fn running(title: &str) -> Vec<RunningWork> {
@@ -177,7 +177,7 @@ fn an_older_desktop_is_refused_and_nothing_is_installed_or_stopped() {
     let access = Access::new(Some(core("1.4.7", "x", DiscoveryPhase::Serving)));
     let error = env.run(&args("1.4.6", "b6"), &access).unwrap_err();
     assert_eq!(error.code(), "client-outdated");
-    assert!(result_line(&Err(error)).starts_with("MIXDOG_ERROR client-outdated "));
+    assert!(result_line(&Err(error)).starts_with("COY_ERROR client-outdated "));
     assert!(access.calls().is_empty());
     assert!(env.versions().is_empty());
 }
@@ -214,8 +214,8 @@ fn a_newer_desktop_holds_retires_the_idle_core_and_starts_the_new_one() {
     assert_eq!(access.calls(), ["hold:true", "stop_when_idle:SshReplace", "wait_exit", "launch"]);
     assert_eq!(env.versions(), ["1.4.6-b6"]);
     let launch = access.launched.borrow().clone().unwrap();
-    assert!(launch.env.contains(&("MIXDOG_MODEL_PROXY".to_owned(), "client".to_owned())));
-    assert!(launch.env.iter().any(|(k, v)| k == "MIXDOG_RUNTIME_ROOT" && Path::new(v).ends_with("runtime")));
+    assert!(launch.env.contains(&("COY_MODEL_PROXY".to_owned(), "client".to_owned())));
+    assert!(launch.env.iter().any(|(k, v)| k == "COY_RUNTIME_ROOT" && Path::new(v).ends_with("runtime")));
 }
 
 #[test]
@@ -227,8 +227,8 @@ fn a_busy_core_is_reported_with_its_work_and_only_a_confirmed_run_aborts_it() {
     assert_eq!(error.code(), "daemon-busy-other-version");
     let lines = result_line(&Err(error));
     let (drain, message) = lines.split_once('\n').unwrap();
-    assert_eq!(drain, r#"MIXDOG_DRAIN {"drainId":"d","running":[{"kind":"turn","threadId":null,"turnId":null,"title":"busy"}],"confirmToken":"ct"}"#);
-    assert!(message.starts_with("MIXDOG_ERROR daemon-busy-other-version "));
+    assert_eq!(drain, r#"COY_DRAIN {"drainId":"d","running":[{"kind":"turn","threadId":null,"turnId":null,"title":"busy"}],"confirmToken":"ct"}"#);
+    assert!(message.starts_with("COY_ERROR daemon-busy-other-version "));
     assert_eq!(access.calls(), ["hold:true", "stop_when_idle:SshReplace"], "no abort, no launch");
 
     // "Stop them": the confirmed run aborts under the token, waits for the exit, starts.
@@ -255,7 +255,7 @@ fn no_core_or_a_1_4_5_daemon_means_install_and_start() {
     assert!(report.started && report.replaced.is_none());
     assert_eq!(access.calls(), ["launch"]);
     let line = result_line(&Ok(report));
-    assert!(line.starts_with("MIXDOG_RESULT {") && line.contains(r#""started":true"#) && line.contains(r#""versionDir":"#));
+    assert!(line.starts_with("COY_RESULT {") && line.contains(r#""started":true"#) && line.contains(r#""versionDir":"#));
 }
 
 #[test]
@@ -266,8 +266,8 @@ fn the_server_model_login_launches_without_the_model_proxy() {
     server.model_login = Some(ModelLogin::Server);
     env.run(&server, &access).unwrap();
     let launch = access.launched.borrow().clone().unwrap();
-    assert!(!launch.env.iter().any(|(k, _)| k == "MIXDOG_MODEL_PROXY"));
-    assert!(launch.env_remove.contains(&"MIXDOG_MODEL_PROXY".to_owned()), "an inherited proxy setting is dropped too");
+    assert!(!launch.env.iter().any(|(k, _)| k == "COY_MODEL_PROXY"));
+    assert!(launch.env_remove.contains(&"COY_MODEL_PROXY".to_owned()), "an inherited proxy setting is dropped too");
 }
 
 #[test]
@@ -276,8 +276,8 @@ fn the_launched_core_does_not_inherit_the_launchers_system_proxy_decision() {
     let access = Access::new(None);
     env.run(&args("1.4.6", "b6"), &access).unwrap();
     let launch = access.launched.borrow().clone().unwrap();
-    assert!(launch.env_remove.contains(&"MIXDOG_SYSTEM_PROXY_HANDOFF".to_owned()));
-    assert!(!launch.env.iter().any(|(k, _)| k == "MIXDOG_SYSTEM_PROXY_HANDOFF"));
+    assert!(launch.env_remove.contains(&"COY_SYSTEM_PROXY_HANDOFF".to_owned()));
+    assert!(!launch.env.iter().any(|(k, _)| k == "COY_SYSTEM_PROXY_HANDOFF"));
 }
 
 #[test]
@@ -304,7 +304,7 @@ fn a_core_that_exits_while_booting_is_an_error_with_the_log_tail() {
     *access.boot.borrow_mut() = Some(CoreReport::Exited { status: Some(3) });
     let error = env.run(&args("1.4.6", "b6"), &access).unwrap_err();
     assert_eq!(error.code(), "core-exited");
-    assert!(result_line(&Err(error)).starts_with("MIXDOG_ERROR core-exited "));
+    assert!(result_line(&Err(error)).starts_with("COY_ERROR core-exited "));
 }
 
 #[test]
@@ -458,7 +458,7 @@ fn after_a_start_unused_older_installs_are_collected_but_running_ones_stay() {
     for old in ["1.4.4-x", "1.4.5-b5"] {
         std::fs::create_dir_all(paths.versions.join(old)).unwrap();
     }
-    let busy = Host { images: Some(vec![ProcessImage { pid: 5, image: paths.versions.join("1.4.5-b5").join("mixdogd") }]), ..env.host() };
+    let busy = Host { images: Some(vec![ProcessImage { pid: 5, image: paths.versions.join("1.4.5-b5").join("coyd") }]), ..env.host() };
     let report = run(&args("1.4.6", "b6"), &busy, &Access::new(None), &env.exe).unwrap();
     let mut left = env.versions();
     left.sort();

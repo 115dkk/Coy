@@ -74,7 +74,7 @@ pub(super) fn io_message(error: &io::Error, syscall: &str, path: Option<&Path>) 
 
 /// `err.message` of a failed write, from the step of Node's `atomicWrite` the file service reports:
 /// `open '<tmp>'`, `write`, `fsync` or `rename '<tmp>' -> '<target>'`. A failure that names no step
-/// reads as the rename of a temp file named like Node's (`<name>.mixdog-tmp-<8 hex>` beside the target).
+/// reads as the rename of a temp file named like Node's (`<name>.coy-tmp-<8 hex>` beside the target).
 pub(super) fn write_message(error: &FsError, target: &Path) -> String {
     match error.step.as_deref() {
         Some(FsStep::Open { path }) => fs_message(error, "open", path.as_path()),
@@ -85,7 +85,7 @@ pub(super) fn write_message(error: &FsError, target: &Path) -> String {
         None => {
             let id = uuid::Uuid::new_v4().simple().to_string();
             let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            rename_message(error, &target.with_file_name(format!("{name}.mixdog-tmp-{}", &id[..8])), target)
+            rename_message(error, &target.with_file_name(format!("{name}.coy-tmp-{}", &id[..8])), target)
         }
     }
 }
@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn a_write_failure_names_the_step_that_failed() {
         let target = abs("d/a.txt");
-        let tmp = abs("d/a.txt.mixdog-tmp-0123abcd");
+        let tmp = abs("d/a.txt.coy-tmp-0123abcd");
         let enoent = "ENOENT: no such file or directory";
         let open = failing(Some(FsStep::Open { path: tmp.clone() }));
         assert_eq!(write_message(&open, target.as_path()), format!("{enoent}, open '{}'", tmp.as_path().display()));
@@ -183,7 +183,7 @@ mod tests {
     fn a_failure_without_a_step_reads_as_the_rename_of_a_mixdog_temp_file() {
         let target = abs("w/dir/a.txt");
         let text = write_message(&failing(None), target.as_path());
-        let prefix = format!("ENOENT: no such file or directory, rename '{}", target.as_path().with_file_name("a.txt.mixdog-tmp-").display());
+        let prefix = format!("ENOENT: no such file or directory, rename '{}", target.as_path().with_file_name("a.txt.coy-tmp-").display());
         assert!(text.starts_with(&prefix), "{text}");
         let rest = &text[prefix.len()..];
         let tail = format!("' -> '{}'", target.as_path().display());

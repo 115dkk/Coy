@@ -846,12 +846,12 @@ fn compare_page_pictures_stay_out_of_the_documents_folder_until_session_ends() {
     assert!(!there(&deck_pictures), "releasing the deck session must remove its compare folder");
 }
 
-/// Defect caught: a process crash left `mixdog-author-pictures-*` folders in temp forever without a startup sweep.
+/// Defect caught: a process crash left `coy-author-pictures-*` folders in temp forever without a startup sweep.
 #[test]
 fn sweep_stale_picture_dirs_removes_dead_pid_and_keeps_live_pid() {
     let root = tempfile::tempdir().expect("temp root");
-    let live_dir = root.path().join(format!("mixdog-author-pictures-{}-live", std::process::id()));
-    let dead_dir = root.path().join("mixdog-author-pictures-99999999-crashed");
+    let live_dir = root.path().join(format!("coy-author-pictures-{}-live", std::process::id()));
+    let dead_dir = root.path().join("coy-author-pictures-99999999-crashed");
     let unrelated = root.path().join("other-temp-dir");
     mixdog_fsio::create_dir_all(&Unlaned, &live_dir).unwrap();
     mixdog_fsio::create_dir_all(&Unlaned, &dead_dir).unwrap();

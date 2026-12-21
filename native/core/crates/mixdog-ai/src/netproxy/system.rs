@@ -43,7 +43,7 @@ use super::route::EnvLookup;
 /// The handoff to a Mixdog process this one starts: JSON `{ proxy, bypass }`,
 /// `proxy` null for "decided: direct". Consumed (and removed from the env) by
 /// the receiver at startup.
-pub const HANDOFF_VAR: &str = "MIXDOG_SYSTEM_PROXY_HANDOFF";
+pub const HANDOFF_VAR: &str = "COY_SYSTEM_PROXY_HANDOFF";
 
 #[cfg(windows)]
 const INTERNET_SETTINGS_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
@@ -524,7 +524,7 @@ impl SystemProxy {
     /// the launching Mixdog process (the caller removes the variable from its
     /// environment) is the decision; without one, Windows reads the registry.
     /// Nothing happens when the user set a proxy variable or
-    /// `MIXDOG_SYSTEM_PROXY=0`. Returns true when a proxy was applied.
+    /// `COY_SYSTEM_PROXY=0`. Returns true when a proxy was applied.
     pub async fn adopt(&self, env: &dyn EnvLookup, handoff: Option<&str>, windows: bool, reader: &dyn RegistryReader) -> bool {
         let handoff = parse_handoff(handoff);
         {
@@ -534,7 +534,7 @@ impl SystemProxy {
             state.routing_installed = false;
             state.resolvers.clear();
             Inner::reset_routes(&mut state);
-            if env.get("MIXDOG_SYSTEM_PROXY").as_deref() == Some("0") || USER_PROXY_VARS.iter().any(|name| env.get(name).is_some()) {
+            if env.get("COY_SYSTEM_PROXY").as_deref() == Some("0") || USER_PROXY_VARS.iter().any(|name| env.get(name).is_some()) {
                 return false;
             }
             state.install_routing = true;

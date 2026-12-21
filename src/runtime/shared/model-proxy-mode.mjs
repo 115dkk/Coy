@@ -1,5 +1,5 @@
-// MIXDOG_MODEL_PROXY=client: the server holds no model credentials; the connected desktop client runs every model call.
-export const MODEL_PROXY_ENV = 'MIXDOG_MODEL_PROXY';
+// COY_MODEL_PROXY=client: the server holds no model credentials; the connected desktop client runs every model call.
+export const MODEL_PROXY_ENV = 'COY_MODEL_PROXY';
 
 export function modelProxyClientMode(env = process.env) {
   return env?.[MODEL_PROXY_ENV] === 'client';
