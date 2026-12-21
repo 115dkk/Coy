@@ -85,16 +85,6 @@ HARNESS_SNAPSHOT_MANIFEST_ENV = "MIXDOG_TB_HARNESS_SNAPSHOT_MANIFEST"
 # Every trial receives the same local runtime bundle captured before Harbor.
 PRISTINE_GUARD_ENV = PRISTINE_CONTRACT["guardEnv"]
 CONTAINER_SRC_SNAPSHOT = f"{CONTAINER_DATA_DIR}/src-snapshot.tar"
-# Effort judge (--ak effort_judge=steps|on|off, default steps): the effort judge
-# model files as one tar, built by harness/build-effort-judge-bundle.ps1; the
-# exec reads it from MIXDOG_EFFORT_JUDGE_DIR, with the core bundle's own ONNX
-# Runtime.
-EFFORT_JUDGE_BUNDLE_ENV = "MIXDOG_TB_EFFORT_JUDGE_BUNDLE"
-DEFAULT_EFFORT_JUDGE_BUNDLE = (
-    Path(__file__).resolve().parents[1] / "mixdog-prebake" / "effort-judge-bundle.tar"
-)
-CONTAINER_EFFORT_JUDGE_BUNDLE = "/opt/mixdog-effort-judge-bundle.tar"
-CONTAINER_EFFORT_JUDGE_DIR = "/opt/mixdog-effort-judge"
 # The core under test is the staged mixdogd bundle (mixdogd + its JS runtime
 # payload; harness/prebake-rust.ps1 copies it here). It is installed under
 # CONTAINER_CORE_DIR with `mixdog` (the core) and `node` (the payload's) on PATH.
@@ -520,58 +510,6 @@ GLIBC_LOADER_PROBE = (
     "then echo MIXDOG_GLIBC_LOADER; fi"
 )
 
-# The core's own judge host (`mixdog effort-judge-host`, the process the core
-# runs the model in) answers one request line per reply line, each tagged.
-EFFORT_JUDGE_REPLY_TAG = "MIXDOG-EFFORT-JUDGE "
-# The request bodies the check sends; mixdog-services host_tests deserialises
-# the same file with the host's own request type.
-EFFORT_JUDGE_REQUESTS_PATH = Path(__file__).resolve().with_name("effort-judge-requests.json")
-
-
-def effort_judge_requests(mode: str) -> list[dict]:
-    requests = json.loads(EFFORT_JUDGE_REQUESTS_PATH.read_text(encoding="utf-8"))
-    return [requests["turn"], requests["step"]] if mode == "steps" else [requests["turn"]]
-
-
-def effort_judge_check_shell(mode: str) -> str:
-    """Runs the installed core's judge host on the judge folder with the ONNX
-    Runtime the core bundle names (js-runtime.json `ortLibrary`)."""
-    requests = "".join(json.dumps(request) + "\n" for request in effort_judge_requests(mode))
-    return (
-        'CORE="$(dirname "$(readlink -f "$(command -v mixdog)")")"; '
-        "ORT=\"$(node -e 'const p = require(\"node:path\"); const m = require(p.join(process.argv[1], \"js-runtime.json\")); "
-        "if (!m.ortLibrary) process.exit(3); console.log(p.resolve(process.argv[1], m.ortLibrary))' \"$CORE\")\" "
-        '|| { echo "EFFORT_JUDGE_NO_ORT_LIBRARY"; exit 0; }; '
-        f"printf %s {shlex.quote(requests)} | timeout 60s mixdog effort-judge-host "
-        f'--dir {shlex.quote(CONTAINER_EFFORT_JUDGE_DIR)} --ort-library "$ORT" --explicit 2>&1'
-    )
-
-
-def effort_judge_check_failure(output: str, mode: str) -> str | None:
-    """None when the host loaded the model and answered every request with
-    probabilities; else what it answered instead."""
-    replies = []
-    for line in output.splitlines():
-        index = line.find(EFFORT_JUDGE_REPLY_TAG)
-        if index < 0:
-            continue
-        try:
-            replies.append(json.loads(line[index + len(EFFORT_JUDGE_REPLY_TAG):]))
-        except json.JSONDecodeError:
-            return "an unreadable reply"
-    if not replies:
-        return "no reply"
-    if replies[0].get("op") != "ready":
-        return f"the model did not load ({replies[0].get('kind')})"
-    answers = replies[1:]
-    wanted = len(effort_judge_requests(mode))
-    if len(answers) != wanted:
-        return f"{len(answers)} of {wanted} requests answered"
-    for answer in answers:
-        if answer.get("op") != "probs" or len(answer.get("probs") or []) != 4:
-            return f"a request failed ({answer.get('kind')})"
-    return None
-
 
 class MixdogAgent(BaseInstalledAgent):
     """Installed-agent adapter for the product ``mixdog exec`` command."""
@@ -587,16 +525,9 @@ class MixdogAgent(BaseInstalledAgent):
         provider: str | None = None,
         effort: str | None = None,
         route_profile: str | None = None,
-        effort_judge: str | None = None,
         **kwargs,
     ):
         route_profile = (route_profile or "").strip() or None
-        # Product Auto effort: steps (default, as the launchers) = judge each
-        # turn and each tool-result step, on = each turn only, off = the
-        # route's fixed effort.
-        self._effort_judge = (effort_judge or "steps").strip().lower()
-        if self._effort_judge not in {"on", "steps", "off"}:
-            raise ValueError(f"effort_judge must be on, steps or off, got {effort_judge!r}")
         reject_profile_conflicts(route_profile, provider=provider, effort=effort)
         # Accept mixdog_version via agents[].kwargs; default to the pinned release.
         self._mixdog_version = mixdog_version or DEFAULT_MIXDOG_VERSION
@@ -998,10 +929,6 @@ class MixdogAgent(BaseInstalledAgent):
         swap_started = time.monotonic()
         await self._inject_src_snapshot(environment, upload=False)
         timings["swap+warmup"] = time.monotonic() - swap_started
-        if self._effort_judge != "off":
-            judge_started = time.monotonic()
-            await self._install_effort_judge(environment)
-            timings["effort-judge"] = time.monotonic() - judge_started
         # Own/secure the copied setup so the user mixdog can read it; OAuth
         # refresh is explicitly forbidden below. default_user None => root.
         user = getattr(environment, "default_user", None)
@@ -1026,41 +953,6 @@ class MixdogAgent(BaseInstalledAgent):
             + " ".join(f"{k}={v:.1f}s" for k, v in timings.items()),
             flush=True,
         )
-
-    async def _install_effort_judge(self, environment: BaseEnvironment) -> None:
-        """Install the effort judge and prove it answers inside the container.
-
-        A judge that cannot load would silently leave every turn at the
-        default effort, so a failed check fails the trial instead.
-        """
-        bundle = Path(
-            os.environ.get(EFFORT_JUDGE_BUNDLE_ENV, "") or DEFAULT_EFFORT_JUDGE_BUNDLE
-        )
-        if not bundle.is_file():
-            raise RuntimeError(
-                f"effort_judge={self._effort_judge} needs the effort-judge "
-                f"bundle at {bundle} (harness/build-effort-judge-bundle.ps1)"
-            )
-        await environment.upload_file(bundle, CONTAINER_EFFORT_JUDGE_BUNDLE)
-        judge = shlex.quote(CONTAINER_EFFORT_JUDGE_DIR)
-        await self.exec_as_root(
-            environment,
-            command=(
-                "set -eu; "
-                f"rm -rf {judge}; mkdir -p {judge}; "
-                f"tar -xf {CONTAINER_EFFORT_JUDGE_BUNDLE} -C {judge}; "
-                f"rm -f {CONTAINER_EFFORT_JUDGE_BUNDLE}; "
-                f"chmod -R a+rX {judge}; "
-                # The first load caches the derived tokenizer.bin next to the model.
-                f"chmod a+w {judge}"
-            ),
-        )
-        check = await environment.exec(command=effort_judge_check_shell(self._effort_judge))
-        output = (getattr(check, "stdout", "") or "").strip()
-        failure = effort_judge_check_failure(output, self._effort_judge)
-        if failure is not None:
-            raise RuntimeError(f"effort judge did not answer in the container: {failure}: {output[-500:]}")
-        print(f"EFFORT_JUDGE_OK {self._effort_judge}", flush=True)
 
     @staticmethod
     def _load_src_snapshot():
@@ -1125,22 +1017,6 @@ class MixdogAgent(BaseInstalledAgent):
             ),
         )
 
-    def _auto_effort_env(self) -> dict[str, str]:
-        # Auto effort is on by default in the product; effort_judge=off keeps
-        # the effort the route names.
-        if self._effort_judge == "off":
-            return {"MIXDOG_AUTO_EFFORT": "off"}
-        return {
-            "MIXDOG_AUTO_EFFORT": "on",
-            "MIXDOG_AUTO_EFFORT_STEPS": "on" if self._effort_judge == "steps" else "off",
-            "MIXDOG_EFFORT_JUDGE_DIR": CONTAINER_EFFORT_JUDGE_DIR,
-            "MIXDOG_EFFORT_DECISIONS_LOG": "/logs/agent/effort-decisions.jsonl",
-            # Each trial is one cold process sharing the host's CPUs
-            # with seven others; let the first turn wait for the load.
-            "MIXDOG_EFFORT_JUDGE_COLD_WAIT_MS": "30000",
-            "MIXDOG_EFFORT_JUDGE_TIMEOUT_MS": "5000",
-        }
-
     @with_prompt_template
     async def run(
         self,
@@ -1164,7 +1040,6 @@ class MixdogAgent(BaseInstalledAgent):
             "MIXDOG_USAGE_LOG": "/logs/agent/usage.json",
             "MIXDOG_SESSION_TRANSCRIPT_LOG": "/logs/agent/session-transcript.json",
             "MIXDOG_AGENT_TRACE_PATH": "/logs/agent/agent-trace.jsonl",
-            **self._auto_effort_env(),
         }
         try:
             if self._mode == "worker":

@@ -605,52 +605,6 @@ class AdapterRunEnvironmentTests(unittest.TestCase):
         await agent._run_lead(Environment(), "adapter task", None, base_env)
         return captured[0]
 
-    def test_effort_judge_check_asks_the_cores_judge_host_and_needs_every_answer(self) -> None:
-        module = self.load_adapter_module()
-        tag = module.EFFORT_JUDGE_REPLY_TAG
-        ready = tag + '{"op":"ready"}'
-        probs = tag + '{"op":"probs","probs":[0.1,0.6,0.2,0.1]}'
-        shell = module.effort_judge_check_shell("steps")
-        self.assertIn("mixdog effort-judge-host", shell)
-        self.assertIn(f"--dir {module.CONTAINER_EFFORT_JUDGE_DIR}", shell)
-        self.assertIn("--explicit", shell)
-        fixture = json.loads(module.EFFORT_JUDGE_REQUESTS_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(module.effort_judge_requests("steps"), [fixture["turn"], fixture["step"]])
-        self.assertEqual(module.effort_judge_requests("on"), [fixture["turn"]])
-        self.assertIn("prev_request", fixture["turn"])
-        sent = "".join(json.dumps(request) + "\n" for request in [fixture["turn"], fixture["step"]])
-        self.assertIn(shlex.quote(sent), shell)
-        self.assertNotIn('"op": "step"', module.effort_judge_check_shell("on"))
-        self.assertIsNone(module.effort_judge_check_failure(f"{ready}\n{probs}", "on"))
-        self.assertIsNone(module.effort_judge_check_failure(f"banner {ready}\n{probs}\n{probs}", "steps"))
-        failures = {
-            "": "no reply",
-            "EFFORT_JUDGE_NO_ORT_LIBRARY": "no reply",
-            tag + '{"op":"loadFailed","kind":"notInstalled","message":"x"}': "did not load (notInstalled)",
-            f"{ready}\n{probs}": "1 of 2 requests answered",
-            f'{ready}\n{probs}\n{tag}{{"op":"failed","kind":"stepsUnsupported","message":""}}': "a request failed (stepsUnsupported)",
-        }
-        for output, message in failures.items():
-            with self.subTest(output=output):
-                self.assertIn(message, module.effort_judge_check_failure(output, "steps"))
-
-    def test_effort_judge_defaults_to_steps_and_maps_to_auto_effort_env(self) -> None:
-        module = self.load_adapter_module()
-
-        self.assertEqual(module.MixdogAgent()._effort_judge, "steps")
-        with self.assertRaises(ValueError):
-            module.MixdogAgent(effort_judge="sometimes")
-        expected = {
-            "off": ("off", None),
-            "on": ("on", "off"),
-            "steps": ("on", "on"),
-        }
-        for mode, (auto_effort, steps) in expected.items():
-            with self.subTest(mode=mode):
-                env = module.MixdogAgent(effort_judge=mode)._auto_effort_env()
-                self.assertEqual(env["MIXDOG_AUTO_EFFORT"], auto_effort)
-                self.assertEqual(env.get("MIXDOG_AUTO_EFFORT_STEPS"), steps)
-
     def test_headless_exec_uses_product_usage_contract(self) -> None:
         module = self.load_adapter_module()
         child_env = asyncio.run(
@@ -709,7 +663,6 @@ class AdapterRunEnvironmentTests(unittest.TestCase):
         agent = module.MixdogAgent.__new__(module.MixdogAgent)
         agent.model_name = None
         agent._route_profile_name = "fixture"
-        agent._effort_judge = "off"
         agent._route_profile = {"routes": {}, "leadFallback": fallback}
         agent._mode = "lead"
         calls = []
@@ -743,7 +696,6 @@ class AdapterRunEnvironmentTests(unittest.TestCase):
         agent = module.MixdogAgent.__new__(module.MixdogAgent)
         agent.model_name = None
         agent._route_profile_name = "fixture"
-        agent._effort_judge = "off"
         agent._route_profile = {"routes": {}}
         agent._mode = "lead"
         agent._inject_credentials = mock.AsyncMock()
@@ -874,7 +826,6 @@ class AdapterRunEnvironmentTests(unittest.TestCase):
                     agent = module.MixdogAgent.__new__(module.MixdogAgent)
                     agent.model_name = None
                     agent._route_profile_name = "fixture"
-                    agent._effort_judge = "off"
                     agent._route_profile = {
                         "routes": {},
                         "leadFallback": fallback,
@@ -962,7 +913,6 @@ class AdapterRunEnvironmentTests(unittest.TestCase):
         agent = module.MixdogAgent.__new__(module.MixdogAgent)
         agent.model_name = None
         agent._route_profile_name = None
-        agent._effort_judge = "off"
         agent._route_profile = None
         agent._mode = "lead"
         captured = []
@@ -989,6 +939,7 @@ class AdapterRunEnvironmentTests(unittest.TestCase):
         ):
             asyncio.run(agent.run("task", Environment(), None))
 
+        self.assertFalse(any("EFFORT" in key for key in captured[0]))
         self.assertEqual(captured[0]["MIXDOG_ANTHROPIC_OAUTH_REFRESH_DISABLED"], "1")
         self.assertEqual(captured[0]["MIXDOG_USAGE_LOG"], "/logs/agent/usage.json")
         self.assertEqual(
@@ -1061,7 +1012,6 @@ class AdapterRunEnvironmentTests(unittest.TestCase):
 
             agent = module.MixdogAgent.__new__(module.MixdogAgent)
             agent._route_profile_name = "fable-xhigh"
-            agent._effort_judge = "off"
             agent._route_profile = load_route_profile("fable-xhigh")
             agent._workflow = "default"
             agent._mode = "lead"
@@ -1542,7 +1492,6 @@ INSTALLER
                 return None
 
         agent = module.MixdogAgent.__new__(module.MixdogAgent)
-        agent._effort_judge = "off"
         agent._route_profile = None
         agent._provider = None
         agent._effort = None
