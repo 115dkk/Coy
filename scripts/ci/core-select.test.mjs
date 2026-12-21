@@ -78,11 +78,7 @@ test("a crate's manifest is not a test-only file: it reaches the crates above", 
 });
 
 test('shared fixtures and product inputs select all even when a literal reader is known', () => {
-  for (const path of [
-    `native/core/${'fixtures'}/delta-set/golden.json`,
-    'benchmarks/token-lang/suite.json',
-    'src/defaults/rules.json',
-  ])
+  for (const path of [`native/core/${'fixtures'}/delta-set/golden.json`, 'src/defaults/rules.json'])
     assert.equal(select([path]).core_scope, 'all');
 });
 
@@ -117,16 +113,17 @@ test("the build's own inputs and the gate itself reach every crate", () => {
   }
 });
 
-test('a Node or benchmark test file outside the crates selects no archive build', () => {
+test('a Node test or benchmark file outside the crates selects no archive build', () => {
   for (const path of [
     'scripts/ci/core-select.test.mjs',
-    'scripts/rust-core/tree-helper.test.mjs',
+    'scripts/rust-core/example.test.mjs',
     'src/runtime/x.test.mjs',
+    'benchmarks/token-lang/suite.json',
+    'benchmarks/terminal-bench-2.1/harness/run.ps1',
     'benchmarks/token-lang/measure-exec.test.mjs',
     'benchmarks/terminal-bench-2.1/harness/tests/test_x.py',
   ])
     assert.equal(select([path]).core_build, false, path);
-  assert.equal(select(['benchmarks/token-lang/fixture.json']).core_scope, 'all');
 });
 
 test('the standalone nextest config does not select workspace builds or tests', () => {
@@ -151,7 +148,7 @@ test('a path outside the core inputs selects no core job, on a partial run', () 
   }
 });
 
-test('outside the full gate the core runs on Linux: the crates a change can affect, every crate for an input outside them', () => {
+test('outside the full gate the core runs on Linux and Windows: the crates a change can affect, every crate for an input outside them', () => {
   for (const [path, scope] of [
     ['native/core/crates/delta/src/lib.rs', 'packages'],
     ['src/defaults/rules.json', 'all'],
@@ -159,8 +156,8 @@ test('outside the full gate the core runs on Linux: the crates a change can affe
   ]) {
     const result = select([path]);
     assert.equal(result.core_scope, scope, path);
-    assert.deepEqual(JSON.parse(result.core_systems), ['linux']);
-    assert.equal(result.core_windows, false);
+    assert.deepEqual(JSON.parse(result.core_systems), ['linux', 'windows']);
+    assert.equal(result.core_windows, true);
     assert.deepEqual(JSON.parse(result.lint_matrix).include, SYSTEMS);
     assert.deepEqual(JSON.parse(result.build_matrix_linux).include, [{ os: 'linux', runner: 'ubuntu-22.04' }]);
   }
@@ -355,10 +352,7 @@ test('a package-only archive gets the selected crate’s own test features on th
   const result = select(['native/core/crates/delta/tests/it.rs'], { metadata });
   assert.equal(result.core_archive_args, '-p delta');
   assert.equal(result.core_features, 'delta/probe,delta/test-support');
-  assert.equal(
-    select(['native/core/crates/fixture/src/lib.rs'], { metadata }).core_features,
-    'fixture/test-support'
-  );
+  assert.equal(select(['native/core/crates/fixture/src/lib.rs'], { metadata }).core_features, 'fixture/test-support');
 });
 
 const legsOf = (result) =>
@@ -384,24 +378,26 @@ test('Linux gets a test matrix with as many legs as the tests need', () => {
   rmSync(join(root, 'native/core/crates/delta/src/more.rs'));
 });
 
-test('an empty diff still builds the Linux daemon needed by runtime-slow, and no archive', () => {
-  assert.deepEqual(JSON.parse(select([]).mixdogd_matrix_linux).include, []);
-  const result = select([], { mixdogdDev: true });
-  assert.equal(result.core, false);
-  assert.equal(result.core_build, false);
-  assert.equal(result.mixdogd_linux, true);
-  assert.deepEqual(JSON.parse(result.mixdogd_matrix_linux).include, [{ os: 'linux', runner: 'ubuntu-22.04', exe: '' }]);
-  assert.deepEqual(legsOf(result), []);
-  assert.equal(select([]).mixdogd_linux, false);
+test('an empty diff or a Node-only change builds neither the dev daemon nor the archive', () => {
+  for (const paths of [[], ['scripts/test.mjs'], ['src/runtime/office/example.test.mjs']]) {
+    const result = select(paths);
+    assert.equal(result.core_build, false);
+    assert.equal(result.mixdogd_linux, false);
+    assert.deepEqual(JSON.parse(result.mixdogd_matrix_linux).include, []);
+    assert.deepEqual(legsOf(result), []);
+  }
 });
 
-test('an archive with the entry tests selects core-entry and the Linux dev daemon without runtime-slow', () => {
+test('an archive with the entry tests selects core-entry and the Linux dev daemon', () => {
   file('native/core/crates/mixdog-entry/tests/node_free.rs', '#[test]\n#[ignore]\nfn entry() {}\n');
   const withEntry = { packages: [...metadata.packages, crate('mixdog-entry')] };
   const nextest = select(['.github/actions/install-nextest/action.yml', 'native/.config/nextest-standalone.toml'], {
     metadata: withEntry,
   });
   assert.deepEqual([nextest.core_entry, nextest.mixdogd_linux], [true, true]);
+  assert.deepEqual(JSON.parse(nextest.mixdogd_matrix_linux).include, [
+    { os: 'linux', runner: 'ubuntu-22.04', exe: '' },
+  ]);
   // test legs alone need no daemon: the partitions depend on the archives only
   const other = select(['native/core/crates/delta/src/lib.rs'], { metadata: withEntry });
   assert.deepEqual([other.core, other.core_entry, other.mixdogd_linux], [true, false, false]);

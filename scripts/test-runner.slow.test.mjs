@@ -163,10 +163,9 @@ test('only the fast lane runs by default and exclusions can narrow all lanes', (
   assert.equal(laneSelected('fast', 'live'), false);
   const files = ['src/a.test.mjs', 'src/b.live.test.mjs', 'src/z.slow.test.mjs'];
   assert.deepEqual(selectTestFiles(files, parseArgs([])), ['src/a.test.mjs']);
-  assert.deepEqual(
-    selectTestFiles(files, parseArgs(['--lane=all', '--exclude-lane=live', '--exclude-lane=slow'])),
-    ['src/a.test.mjs']
-  );
+  assert.deepEqual(selectTestFiles(files, parseArgs(['--lane=all', '--exclude-lane=live', '--exclude-lane=slow'])), [
+    'src/a.test.mjs',
+  ]);
   assert.throws(() => parseArgs(['--exclude-lane=nightly']), {
     message: 'unknown excluded lane "nightly" (fast|slow|live)',
   });
@@ -352,7 +351,7 @@ test('re-run classification separates flaky from failed and always states the ex
   assert.match(USAGE, /--exclude-lane <lane>/);
 });
 
-test('discovery covers the package root, src, scripts, lib and deploy, excludes whole directory segments, and sorts paths', async (t) => {
+test('discovery covers the package root, src, scripts and packages, excludes whole directory segments, and sorts paths', async (t) => {
   const cwd = await fixture(t, {
     'src/a.test.mjs': '',
     'lib/leg.test.mjs': '',
@@ -368,7 +367,8 @@ test('discovery covers the package root, src, scripts, lib and deploy, excludes 
     'src/noop.test.ts': '',
     'outside.test.mjs': '',
     'packages/protocol/test/rule.test.ts': '',
-    'apps/mixdogd-npm/test/launcher.test.mjs': '',
+    'benchmarks/terminal-bench-2.1/analysis/report.test.mjs': '',
+    'packages/protocol-client/test/client.test.ts': '',
     'apps/sample/src/ignored.test.mjs': '',
     'src/node_modules/ignored.test.mjs': '',
     'src/.runtime/ignored.test.mjs': '',
@@ -379,9 +379,6 @@ test('discovery covers the package root, src, scripts, lib and deploy, excludes 
     'scripts/nested/target/ignored-test.mjs': '',
   });
   assert.deepEqual(await discoverTestFiles(cwd), [
-    'apps/mixdogd-npm/test/launcher.test.mjs',
-    'deploy/release.test.mjs',
-    'lib/leg.test.mjs',
     // The package root is shallow, so a nested workspace package (apps/sample
     // above) never joins the invoking package's suite.
     'outside.test.mjs',
@@ -394,6 +391,8 @@ test('discovery covers the package root, src, scripts, lib and deploy, excludes 
     'src/fixtures/node_modules-like/kept.test.mjs',
     'src/targeted/kept-test.mjs',
   ]);
+  const client = await discoverTestFiles(cwd, ['packages/protocol-client/test/']);
+  assert.ok(client.includes('packages/protocol-client/test/client.test.ts'));
 });
 
 test('discovery leaves out the tests that need a built core or cargo (scripts/rust-core), in every lane', async (t) => {
@@ -438,7 +437,10 @@ test('CLI listing uses its working directory, sorted lanes, filters, and an empt
   assert.equal(fast.stderr, '');
   const withoutLive = runNode(cwd, [runnerPath, '--lane=all', '--exclude-lane', 'live', '--list']);
   assert.equal(withoutLive.status, 0);
-  assert.equal(withoutLive.stdout, 'fast  scripts/zeta-test.mjs\nfast  src/alpha.test.mjs\nslow  src/omega.slow.test.mjs\n');
+  assert.equal(
+    withoutLive.stdout,
+    'fast  scripts/zeta-test.mjs\nfast  src/alpha.test.mjs\nslow  src/omega.slow.test.mjs\n'
+  );
   const help = runNode(cwd, [runnerPath, '--help']);
   assert.equal(help.status, 0);
   assert.equal(help.stdout, `${USAGE}\n`);
@@ -637,10 +639,7 @@ test('--changed-paths and --changed-paths-file ignore unrelated dirty files and 
   assert.equal(fromAt.stdout, 'fast  src/a.test.mjs\nfast  src/b.test.mjs\n');
 
   const nulFile = join(cwd, 'changed.nul');
-  await writeFile(
-    nulFile,
-    'apps/sample/src/ui.mjs\0apps/sample/src/removed.mjs\0native/core/crates/demo/src/lib.rs\0'
-  );
+  await writeFile(nulFile, 'apps/sample/src/ui.mjs\0apps/sample/src/removed.mjs\0native/core/crates/demo/src/lib.rs\0');
   const sampleCwd = join(cwd, 'apps/sample');
   assert.deepEqual(
     normalizeChangedPaths(

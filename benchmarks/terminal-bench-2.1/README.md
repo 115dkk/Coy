@@ -1,5 +1,7 @@
 # Mixdog — Terminal-Bench 2.1 controlled comparisons
 
+These are upstream Mixdog results, not Coy results. Coy keeps the harness and analysis tools, not upstream’s `records/` or `preset-history.json`. Historical comparisons require a separate copy of those files.
+
 Model-matched full runs compare Mixdog directly with the native coding harness
 for the same model family. Each run covers all 89 tasks with unmodified task
 timeouts and resources, scored by the official Harbor verifier.
@@ -24,14 +26,14 @@ results below.
 
 | Date | Model | Mixdog vs baseline | Score | Cost | Final context | Time / trial | Records |
 |---|---|---|---|---|---|---|---|
-| 2026-10-15 | GPT-6.1 Sol xhigh, `k=1` | Mixdog vs Codex CLI | 77 vs 78 /89 | **$9.01 vs $19.83 (−55%)** | **10.8K vs 33.6K (−68%)** | 344s vs 380s | [mixdog](records/mixdog/gpt-6.1-sol/2026-10-15/) · [codex](records/codex/gpt-6.1-sol/2026-10-15/) |
+| 2026-10-15 | GPT-6.1 Sol xhigh, `k=1` | Mixdog vs Codex CLI | 77 vs 78 /89 | **$9.01 vs $19.83 (−55%)** | **10.8K vs 33.6K (−68%)** | 344s vs 380s | mixdog · codex |
 
 Both sides ran with web search on; Mixdog's figures include its web-search
 sessions, repriced from traces ([`trace-cost.mjs`](analysis/trace-cost.mjs)):
 this run's usage snapshots and archived `report.json` predate the fix that
 counts those sessions and sum to $7.46, and the six tasks that searched are
 listed with their trace accounting under `mismatched` in
-[`records/trace-recovered-cost.json`](records/trace-recovered-cost.json).
+`records/trace-recovered-cost.json`.
 
 **2026-10-15 changes**
 
@@ -114,7 +116,7 @@ trials and all 89 Opus trials carry their own usage snapshot and none is
 priced by recovery. `analysis/trace-cost.mjs` still reprices a run from the
 raw `agent/agent-trace.jsonl` as an independent cross-check; rows recovered
 that way for earlier runs stay archived in
-[`records/trace-recovered-cost.json`](records/trace-recovered-cost.json).
+`records/trace-recovered-cost.json`.
 
 Cost is a token valuation at published API list rates, not an invoice: every
 run here authenticates through an OAuth subscription, so the dollar figures
@@ -139,7 +141,6 @@ The directory is split into how to run, what runs, and what was recorded.
 **How to run** — commands under "Reproduce" below
 - `run.ps1` — the synchronous benchmark runner
 - `presets.json` — model presets, the published runs, and the pinned baselines
-- `preset-history.json` — archived runs registered for preset comparisons
 
 **What runs**
 - `harness/` — Harbor installed-agent adapter, Lead driver, launcher
@@ -168,7 +169,7 @@ Local only: `jobs-*` — full local run directories, session transcripts include
 The comparison graphs are promo material and live in `design/promo/`.
 
 ## Reproduce
-Everything that defines the published runs is pinned in this directory:
+The harness files used by upstream are:
 `harness/mixdog_agent.py` (Harbor adapter), `harness/route_profiles.json`
 (the exact route configuration), and `harness/run-tb21.ps1` (launcher).
 Versions: Claude Code **2.1.220**
@@ -282,8 +283,7 @@ with that run's changes and notes. The root README's *Latest run* row points
 at the newest entry.
 
 ### Verify the published numbers from the raw artifacts
-Run from `benchmarks/terminal-bench-2.1`. These work from the committed
-committed export alone (a full local `jobs-*` copy is used instead when present):
+Run from `benchmarks/terminal-bench-2.1`. These need the upstream export (a full local `jobs-*` copy is used instead when present):
 ```powershell
 node analysis/verify-source-commit.mjs  # each published run ↔ the source commit it ran
 node analysis/results-table.mjs   # regenerates records/results.md/.json

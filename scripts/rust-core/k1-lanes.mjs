@@ -3,7 +3,7 @@
 // `cargo test` run per filter over tests that exist in a clean checkout of native/core: the lane filters are kept to
 // modules and test binaries that are tracked. cargo passes a filter that matches nothing, and libtest skips an
 // ignored test it matched, so each run first lists what the filter selects (`-- --list`, less `-- --list --ignored`)
-// and fails on zero; k1-lanes.test.mjs checks, without cargo, that every filter still has an ungated test to select.
+// and fails on zero.
 // Usage: node scripts/rust-core/k1-lanes.mjs [--list] [--dry-run] [--runner "cargo test"] [lane...]   (no lane: all;
 // --dry-run prints each lane, filter and command without running cargo). MIXDOG_CARGO, when set, is the command run in
 // place of cargo (a local build gate, e.g. `powershell -NoProfile -File <build-tools>\cargo-gate.ps1`); CI runs
@@ -200,9 +200,7 @@ export async function selectedTests(lane, filter = null, { pkg = LANES[lane].pkg
 
 // Test files that install an executor backend of their own (`mixdog_rt::install` / `exec::boot` / `boot_executors`): the
 // backend is once per process, so such a test only passes in a process of its own (nextest, or one invocation per
-// test). A lane whose filter selects one of them next to any other test must run under nextest; k1-lanes.test.mjs
-// checks that no lane selects a file of this list, and that no file a lane selects calls an installer (this list may
-// lag the sources; that check reads them).
+// test). A lane whose filter selects one of them next to any other test must run under nextest.
 export const BACKEND_PROCESS_ENTRIES = [
   'native/core/crates/mixdog-app-server-daemon/src/lib.rs',
   'native/core/crates/mixdog-cli/src/main.rs',

@@ -23,25 +23,15 @@ export const MACHINE_PATH = new RegExp(
 // material that is not tracked (or no longer tracked) match nothing, so the check passes before and after it leaves git.
 const exact = (...files) =>
   new RegExp(`^(?:${files.map((file) => file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`);
-const under = (...dirs) =>
-  new RegExp(`^(?:${dirs.map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})/`);
 
 export const ALLOW = [
-  {
-    path: under('benchmarks/terminal-bench-2.1/records'),
-    why: 'recorded benchmark run output: paths are what the run saw, never read as configuration',
-  },
   {
     path: exact('native/core/vendor/fancy-regex-differential/corpus/shell.json'),
     why: 'vendored differential corpus: shell commands recorded as data, compared byte for byte',
   },
   {
-    path: exact(
-      'packages/protocol-client/test/live-turn-items.json',
-      'native/core/crates/mixdog-highlight/tests/corpus/bash.docs.txt',
-      'native/core/crates/mixdog-markdown-ansi/tests/corpus/docs.json'
-    ),
-    why: 'recordings and recording-based tests, named file by file',
+    path: exact('packages/protocol-client/test/live-turn-items.json'),
+    why: 'recorded protocol events preserve the original paths',
   },
 ];
 export function scan(files, read, allow = ALLOW) {

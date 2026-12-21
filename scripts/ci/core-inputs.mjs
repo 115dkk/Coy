@@ -8,9 +8,9 @@
 import { posix } from 'node:path';
 
 // What a test reads when it starts the Node runtime from the package root (js-runtime.json `packageRoot`): the runtime's
-// sources, the protocol packages it imports, the launcher, and the root manifest and lockfile it is installed from (the
+// sources, the protocol packages it imports, and the root manifest and lockfile it is installed from (the
 // legs install pptxgenjs, jszip and @napi-rs/canvas from that lockfile).
-const NODE_RUNTIME = ['src/', 'packages/', 'bin/', 'package.json', 'package-lock.json'];
+const NODE_RUNTIME = ['src/', 'packages/', 'package.json', 'package-lock.json'];
 
 export const CORE_INPUTS = [
   /^native\/core\//,
@@ -32,13 +32,9 @@ export const CORE_INPUTS = [
   // core-lint's notice check (scripts/rust-crates-notice.mjs --check) reads these with the lockfile and the crates.
   /^scripts\/rust-crates-notice\.mjs$/,
   /^LICENSES\/(rust-crates-NOTICE|MIT)\.txt$/,
-  // Benchmark inputs.
-  /^benchmarks\/token-lang\//,
-  /^benchmarks\/terminal-bench-2\.1\/harness\//,
   // The Node runtime and what the core embeds from it (manifests, defaults, rules, skills), and the protocol packages.
   /^src\//,
   /^packages\//,
-  /^bin\//,
   /^package(-lock)?\.json$/,
 ];
 

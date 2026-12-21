@@ -1,37 +1,14 @@
 #!/usr/bin/env node
-// The native runtime archives of a release and what the npm package carries about them (scripts/npm-platforms.mjs says why):
-//   node scripts/npm-runtime-assets.mjs --artifacts <folder> --out <folder> --package <folder> --build-id <id>
-//       [--repository <owner/name>] [--tag <tag>]
-//     writes <out>/mixdog-runtime-<key>.tar.gz for every platform, from per-target build artifacts downloaded side by
-//     side (<artifacts>/mixdogd-<target>/{coyd,coy-askpass} and <artifacts>/mixdog-entry-<target>/mixdog): the three
-//     programs and the Office templates the core reads beside coyd, as they sit in the runtime folder. Then, into the
-//     package folder, bin/runtime-manifest.json, made from the archives as written, and src/cli.mjs, the command an install
-//     made by 1.4.5 links to. The tree carries neither: both are written for the pack.
-//   node scripts/npm-runtime-assets.mjs --from <folder> [--from <folder>]... --key <key> --out <folder>
-//     the archive of one platform, from folders that hold its built programs.
-// The multi-platform npm manifest uses the root package version and the supplied build id.
+// Pack one Coy release archive from the built programs and the Office templates.
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { createGzip } from 'node:zlib';
 
 import { OFFICE_TEMPLATES_DIR, OFFICE_TEMPLATES_SOURCE, OFFICE_TEMPLATE_FILES } from './core-layout.mjs';
-import { RUNTIME_MANIFEST, manifestProblems } from '../bin/runtime.mjs';
-import { NATIVE_PROGRAMS, PLATFORMS, platformOf, programFile, runtimeAssetName } from './npm-platforms.mjs';
-
-const root = dirname(dirname(fileURLToPath(import.meta.url)));
-
-/** The command 1.4.5 linked `mixdog` to, which its staged updater requires of a package before it swaps it in. */
-export const LEGACY_ENTRY = 'src/cli.mjs';
-export const LEGACY_ENTRY_SOURCE = `#!/usr/bin/env node
-// The command of an install that 1.4.5 made: npm linked its \`mixdog\` to this file, and its staged updater accepts only a
-// package that has it, swaps it in and starts this file again. A swap never rewrites that link: this file is the launcher.
-import { main } from '../bin/mixdog.mjs';
-
-await main();
-`;
+import { NATIVE_PROGRAMS, platformOf, programFile, runtimeAssetName } from './npm-platforms.mjs';
 
 /** The files of the runtime of `platform`, as paths in the archive and in the runtime folder: the programs, then the templates. */
 export const runtimeFiles = (platform) => [
@@ -86,7 +63,7 @@ async function sha256Of(file) {
 
 /**
  * Writes the archive of platform `key` into `out` from the programs in the `from` folders (each found in one of them) and
- * the templates in `templates`; returns what the manifest says of it. Throws naming a file that is not there.
+ * the templates in `templates`; returns the archive details. Throws naming a file that is not there.
  */
 export async function writeRuntimeArchive({ key, from, out, templates = OFFICE_TEMPLATES_SOURCE }) {
   const { platform } = platformOf(key);
@@ -95,44 +72,22 @@ export async function writeRuntimeArchive({ key, from, out, templates = OFFICE_T
     const source = programs.has(path)
       ? from.map((dir) => join(dir, path)).find((candidate) => existsSync(candidate))
       : join(templates, path.slice(OFFICE_TEMPLATES_DIR.length + 1));
-    if (!source || !existsSync(source)) throw new Error(`${path} of ${key} is not built (looked in ${programs.has(path) ? from.join(', ') : templates})`);
+    if (!source || !existsSync(source))
+      throw new Error(`${path} of ${key} is not built (looked in ${programs.has(path) ? from.join(', ') : templates})`);
     return { path, source, size: statSync(source).size, mode: programs.has(path) ? 0o755 : 0o644 };
   });
   mkdirSync(out, { recursive: true });
   const asset = runtimeAssetName(key);
   const file = join(out, asset);
   await writeTar(entries, file);
-  return { key, asset, file, length: statSync(file).size, sha256: await sha256Of(file), files: Object.fromEntries(entries.map(({ path, size }) => [path, size])) };
-}
-
-/** The runtime manifest of `archives` (what `writeRuntimeArchive` returned), checked as the launcher checks it. */
-export function runtimeManifest({ archives, version, buildId, repository, tag }) {
-  const manifest = {
-    schema: 1,
-    repository,
-    tag,
-    targets: Object.fromEntries(
-      archives.map(({ key, asset, length, sha256, files }) => [key, { asset, length, sha256, version, buildId, files }])
-    ),
+  return {
+    key,
+    asset,
+    file,
+    length: statSync(file).size,
+    sha256: await sha256Of(file),
+    files: Object.fromEntries(entries.map(({ path, size }) => [path, size])),
   };
-  const problems = manifestProblems(manifest, version);
-  if (problems.length > 0) throw new Error(`the runtime manifest is not sound: ${problems.join('; ')}`);
-  return manifest;
-}
-
-/** Writes what the package carries beyond the tree into `packageDir`: the runtime manifest and the 1.4.5 command. */
-export function writePackageFiles(packageDir, manifest) {
-  writeFileSync(join(packageDir, 'bin', RUNTIME_MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
-  mkdirSync(join(packageDir, 'src'), { recursive: true });
-  writeFileSync(join(packageDir, LEGACY_ENTRY), LEGACY_ENTRY_SOURCE);
-}
-
-/** `owner/name` of a package.json `repository` on GitHub. */
-export function githubRepository(repository) {
-  const url = typeof repository === 'string' ? repository : repository?.url;
-  const match = /github\.com[/:]([^/]+\/[^/]+?)(?:\.git)?$/.exec(url ?? '');
-  if (!match) throw new Error(`the repository ${JSON.stringify(url)} is not on GitHub`);
-  return match[1];
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
@@ -140,30 +95,16 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   const all = (name) => args.flatMap((arg, at) => (arg === name && args[at + 1] !== undefined ? [args[at + 1]] : []));
   const one = (name) => all(name)[0];
   const out = one('--out');
-  if (one('--artifacts') && out && one('--package') && one('--build-id')) {
-    const rootManifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-    const artifacts = resolve(one('--artifacts'));
-    const archives = await Promise.all(
-      PLATFORMS.map(({ key, target }) =>
-        writeRuntimeArchive({ key, from: [join(artifacts, `mixdogd-${target}`), join(artifacts, `mixdog-entry-${target}`)], out: resolve(out) })
-      )
-    );
-    const manifest = runtimeManifest({
-      archives,
-      version: rootManifest.version,
-      buildId: one('--build-id'),
-      repository: one('--repository') ?? githubRepository(rootManifest.repository),
-      tag: one('--tag') ?? `v${rootManifest.version}`,
+  if (all('--from').length > 0 && one('--key') && out) {
+    const archive = await writeRuntimeArchive({
+      key: one('--key'),
+      from: all('--from').map((dir) => resolve(dir)),
+      out: resolve(out),
     });
-    writePackageFiles(resolve(one('--package')), manifest);
-    for (const { file, length, sha256 } of archives) process.stdout.write(`${file} ${length} ${sha256}\n`);
-  } else if (all('--from').length > 0 && one('--key') && out) {
-    const archive = await writeRuntimeArchive({ key: one('--key'), from: all('--from').map((dir) => resolve(dir)), out: resolve(out) });
     process.stdout.write(`${archive.file} ${archive.length} ${archive.sha256}\n`);
   } else {
     process.stderr.write(
-      'usage: node scripts/npm-runtime-assets.mjs --artifacts <folder> --out <folder> --package <folder> --build-id <id> [--repository <owner/name>] [--tag <tag>]\n' +
-        '       node scripts/npm-runtime-assets.mjs --from <folder> [--from <folder>]... --key <key> --out <folder>\n'
+      'usage: node scripts/npm-runtime-assets.mjs --from <folder> [--from <folder>]... --key <key> --out <folder>\n'
     );
     process.exit(2);
   }

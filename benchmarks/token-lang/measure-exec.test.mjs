@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -9,15 +9,7 @@ import { assertTreeGone } from '../../scripts/rust-core/lib/process-probe.mjs';
 import { runTree, spawnTree } from '../../scripts/rust-core/lib/process-tree.mjs';
 
 const PROBE = fileURLToPath(new URL('../../scripts/rust-core/lib/process-probe.mjs', import.meta.url));
-import {
-  LANGS,
-  MODELS,
-  execInputTokens,
-  inputTokensOfFirstRequest,
-  measureModel,
-  renderTable,
-  usageLogInput,
-} from './measure-exec.mjs';
+import { LANGS, execInputTokens, inputTokensOfFirstRequest, measureModel, usageLogInput } from './measure-exec.mjs';
 
 const lines = (...events) => events.map((event) => JSON.stringify(event)).join('\n');
 const completed = (usage) => ({
@@ -26,41 +18,6 @@ const completed = (usage) => ({
   request_index: 1,
   duration_ms: 3,
   usage,
-});
-
-test('the table is the one Node measured: rendering results.json gives table.md', () => {
-  const recorded = JSON.parse(readFileSync(new URL('./results/results.json', import.meta.url), 'utf8'));
-  const results = recorded.results.map(({ ratio, ...row }) => row);
-  assert.equal(`${renderTable(results)}\n`, readFileSync(new URL('./results/table.md', import.meta.url), 'utf8'));
-});
-
-// results.json records the whole model list (`models`: name, route, model id, effort) and names the models it has no
-// measurement for (`unmeasured`, with the reason: Qwen 3.8 Flash has no row in the Node run). The test compares the
-// complete list, so a removed, renamed, remapped or added model fails it; nothing is filtered out.
-test('results.json records the whole model list, and every model has a row or a stated reason', () => {
-  const recorded = JSON.parse(readFileSync(new URL('./results/results.json', import.meta.url), 'utf8'));
-  assert.deepEqual(
-    recorded.models,
-    MODELS.map(([name, provider, model, effort]) => ({ name, provider, model, ...(effort ? { effort } : {}) }))
-  );
-  const measured = recorded.results.map((row) => row.name);
-  const unmeasured = recorded.unmeasured.map((row) => row.name);
-  assert.deepEqual(unmeasured, ['Qwen 3.8 Flash']);
-  assert.ok(recorded.unmeasured.every((row) => row.reason.length > 20));
-  assert.deepEqual(
-    MODELS.map(([name]) => name),
-    recorded.models.map((model) => model.name)
-  );
-  // The only name dropped is the one asserted above, Qwen 3.8 Flash; Node's measure.mjs run has no row for it either.
-  assert.deepEqual(
-    MODELS.map(([name]) => name).filter((name) => !unmeasured.includes(name)),
-    measured,
-    'rows are the models without a stated gap, in order'
-  );
-  assert.deepEqual(
-    LANGS.map(([lang]) => lang),
-    Object.keys(recorded.results[0].net)
-  );
 });
 
 test('the count is the first request: OpenAI includes cache, Anthropic adds it', () => {
@@ -293,7 +250,8 @@ test('at the deadline the exec and everything it started are gone, on a real pro
 });
 test('the command fails when a selected model fails, and leaves results.json as it was', async () => {
   const results = new URL('./results/results.json', import.meta.url);
-  const before = readFileSync(results, 'utf8');
+  const readResults = () => (existsSync(results) ? readFileSync(results, 'utf8') : null);
+  const before = readResults();
   // node is the "mixdogd" here: `node exec --json ...` exits 1, which is a failed measurement of the selected model.
   const run = await runTree(
     process.execPath,
@@ -311,5 +269,5 @@ test('the command fails when a selected model fails, and leaves results.json as 
   assert.notEqual(run.status, 0);
   assert.match(run.stderr, /FAILED: Kimi K3/);
   assert.match(run.stderr, /measurement failed for: Kimi K3/);
-  assert.equal(readFileSync(results, 'utf8'), before);
+  assert.equal(readResults(), before);
 });

@@ -16,8 +16,8 @@ function fixture(files) {
 }
 
 const TREE = {
-  'apps/mixdogd-npm/src/main/index.ts':
-    "import { a } from '../../../../src/runtime/a.mjs';\nconst b = await import('../../../../src/runtime/b.mjs');\n",
+  'scripts/main/index.ts':
+    "import { a } from '../../src/runtime/a.mjs';\nconst b = await import('../../src/runtime/b.mjs');\n",
   'packages/client/src/index.ts': "import x from 'strip-ansi';\nexport * from '../../../src/runtime/c.cjs';\n",
   'src/skill-script-entry.mjs': "await import('./runtime/skill.mjs');\n",
   'src/runtime/a.mjs': "import './a-helper.mjs';\n",

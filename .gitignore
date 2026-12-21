@@ -74,10 +74,10 @@ build-out*.txt
 baseline-dom.txt
 /.tm-*.png
 benchmarks/terminal-bench-2.1/jobs-*
-# Published verification artifacts (analysis/export-raw.mjs) live under
-# records/<harness>/<model>/<date>/ and are committed, so they must survive the generic artifacts/
-# rule above.
-!benchmarks/terminal-bench-2.1/records/**/artifacts/
+# Coy keeps the harness and inputs, not the results of local measurements.
+benchmarks/terminal-bench-2.1/records/
+benchmarks/terminal-bench-2.1/preset-history.json
+benchmarks/token-lang/results/
 # One-off probe scripts written during a run investigation; the published
 # metric scripts next to them are committed under their own names.
 benchmarks/terminal-bench-2.1/analysis/_tmp-*

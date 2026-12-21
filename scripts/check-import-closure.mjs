@@ -123,8 +123,7 @@ export function entryPoints(tree) {
   const add = (set, file) => {
     if (SOURCE.test(file)) set.add(file);
   };
-  for (const dir of ['apps/mixdogd-npm', 'scripts', 'bin'])
-    walk(join(tree, dir), (f) => add(production, f));
+  walk(join(tree, 'scripts'), (f) => add(production, f));
   for (const pkg of safeDirs(join(tree, 'packages'))) walk(join(tree, 'packages', pkg), (f) => add(production, f));
   for (const rel of ['src/skill-script-entry.mjs', 'src/runtime/office/authoring/pptx-script-entry.mjs'])
     if (existsSync(join(tree, rel))) production.add(join(tree, rel));
@@ -247,16 +246,18 @@ function main(argv) {
       if (line.trim() && !line.startsWith('#')) deletes.push(line.trim().replace(/\\/g, '/'));
   }
   const result = check(tree, deletes);
-  // The two shipped pptx skill scripts are kept byte for byte (mixdog-skill-scripts shipped.rs pins their digests) and the
-  // core runs their native versions on the Rust Office engine (coyd skill-run installs SkillOfficeEngine), so the Node
-  // Office engine they import is gone on purpose. They are named, not failed; any other missing import fails.
-  const nativeScripts = new Set([
-    'src/defaults/skills/pptx/scripts/source-extract.mjs',
-    'src/defaults/skills/pptx/scripts/qc-pages.mjs',
-  ]);
-  const runNatively = result.missing.filter(
-    (m) => nativeScripts.has(m.from) && m.resolved.startsWith('src/runtime/office/')
-  );
+  // shipped.rs pins the bytes of these scripts. The core runs their Rust ports instead of these Node imports.
+  const runNatively = result.missing.filter(({ from, resolved }) => {
+    if (from === 'src/defaults/skills/skill-creator/scripts/validate-skill.mjs')
+      return ['src/runtime/shared/skill-document.mjs', 'src/runtime/shared/skill-tool-dependencies.mjs'].includes(
+        resolved
+      );
+    return (
+      ['src/defaults/skills/pptx/scripts/source-extract.mjs', 'src/defaults/skills/pptx/scripts/qc-pages.mjs'].includes(
+        from
+      ) && resolved.startsWith('src/runtime/office/')
+    );
+  });
   result.missing = result.missing.filter((m) => !runNatively.includes(m));
   result.runNatively = runNatively;
   if (argv.includes('--json')) process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

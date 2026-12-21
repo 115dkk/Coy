@@ -7,7 +7,7 @@
 // Rust core's build, which is the gate's critical path by an order of magnitude, so a shard count only matters once the lane
 // itself becomes the longest job. The runner forwards `--test-shard=<n>/<of>` to `node --test`.
 //
-// Prints the runtime matrix and the subtree, if any, delegated to the packages lane (GitHub output format).
+// Prints the runtime matrix (GitHub output format).
 // Usage: node scripts/ci/node-shards.mjs        (from the repository root, before any install)
 import { pathToFileURL } from 'node:url';
 
@@ -15,7 +15,6 @@ import { discoverTestFiles, selectTestFiles } from '../test.mjs';
 
 export const FILES_PER_SHARD = 250;
 export const MAX_SHARDS = 3;
-export const PROTOCOL_CLIENT_TEST_PATH = 'packages/protocol-client/test';
 
 export function shardsFor(files) {
   return Math.min(MAX_SHARDS, Math.max(1, Math.ceil(files / FILES_PER_SHARD)));
@@ -26,13 +25,10 @@ export function shardMatrix(shards) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const delegated = process.env.PROTOCOL_IN_PACKAGES === 'true' ? PROTOCOL_CLIENT_TEST_PATH : '';
-  const excludePaths = delegated ? [delegated] : [];
-  const files = selectTestFiles(await discoverTestFiles(), { lane: 'fast', filters: [], excludePaths }).length;
+  const files = selectTestFiles(await discoverTestFiles(), { lane: 'fast', filters: [] }).length;
   const shards = shardsFor(files);
   console.error(`[node-shards] ${files} fast-lane files, ${shards} shard(s)`);
   console.log(`runtime_files=${files}`);
   console.log(`runtime_shards=${shards}`);
   console.log(`runtime_matrix=${JSON.stringify(shardMatrix(shards))}`);
-  console.log(`runtime_excluded_path=${delegated}`);
 }
