@@ -19,6 +19,19 @@ and CI mechanics in `docs/testing.md`.
   its own CI passes.
 - After a merge, watch the `main` run it starts until it ends, as for any push.
 
+## Publishing a pre-release
+
+- A publication is the owner's decision. Ask before each one and name its version.
+- Run `release.yml` on main with the new tag:
+
+  `gh api -X POST repos/115dkk/Coy/actions/workflows/release.yml/dispatches -f ref=main -f 'inputs[tag]=vX.Y.Z-pre.N'`
+
+  It runs the full gate, builds, and makes the tag together with the release once everything has passed. No tag is pushed: a
+  cloud session's git accepts branches only.
+- Merge nothing that changes `.github/workflows` while it runs, or GitHub refuses the new tag (ADR 0014).
+- A run that fails leaves no tag. Rerun its failed jobs once for a known flake; for anything else, fix it on main and start a
+  new run.
+
 ## Before pushing a change to the Rust core
 
 The checks that pull-request CI runs on a core change and that a narrower local run tends to miss:

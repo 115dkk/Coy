@@ -60,3 +60,12 @@ The core archive also carries the native helpers the core runs, in `native-tools
 ## Amended: the runtimes come from Coy's releases (2026-12-21)
 
 The owner decided that the runtimes the core downloads come from Coy's releases. `runtime-mirror.yml`, run by hand, publishes the memory database (`runtime-v0.4.2`, PostgreSQL 16.4 with pgvector 0.8.2) and the voice tools (`voice-runtime-v1.10.2`, whisper.cpp's `whisper-server` and FFmpeg 6.1.1) as pre-releases of this repository that are never marked latest: each asset is copied byte for byte from the upstream release of the same tag and checked against the manifest's SHA-256 and size, and the voice release carries FFmpeg's signed source, since its builds are LGPL-2.1-or-later. The manifests name these releases, so the core and the `core-pg` lanes download from them, and point 6's upstream asset is no longer used. The voice models still come from Hugging Face.
+
+## Amended: a run on main makes the tag (2026-12-21)
+
+A pre-release is published by running `release.yml` by hand on main with a new tag. The gate and the builds run for main's tip, and the last job makes the tag at that commit together with the release, once everything has passed. A run that fails therefore leaves no tag behind, where a tag pushed first stays without a release.
+
+The owner chose this when the first pre-release was due. Coy is developed in cloud sessions, which may push branches only, so a release that began with a pushed tag needed the owner's own terminal each time. Pushing a tag still publishes, and so does a run that names an existing tag. Any of the three is a publication, so each one remains the owner's decision.
+
+- **Nothing that changes `.github/workflows` is merged while a release runs.** The workflow's token has no workflow permission, and without it GitHub makes a new tag only on a commit whose workflow files also stand, unchanged, on a branch. The last job would fail, and the release would start again on the new tip.
+- **The release builds use no dependency cache.** A run on main would have saved four, the core and the desktop for each system, but the caches of `ci.yml` already fill the repository's 10 GB (thirteen, 9.8 GiB together), so pull requests would have lost some of theirs. No release build had ever found a cache, because only runs on main save them and there had been none. The Windows core, the longest build, takes 56 minutes without one, against 43 for the gate that runs beside it.

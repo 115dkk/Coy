@@ -3,9 +3,11 @@ name: Pre-release
 # Builds Coy's programs on GitHub-hosted runners and publishes them as a GitHub pre-release
 # (docs/adr/0014-ci-and-pre-releases.md). Every release is a pre-release and none is ever marked latest.
 #
-#   tag push       a pre-release tag (v0.1.0-pre.1: a version with a hyphen) runs the full gate (ci.yml) for the tagged commit,
-#                  builds, packs and publishes.
-#   manual         with `tag`: the same for an existing pre-release tag. Without it: build and pack only.
+#   manual         with `tag`, a pre-release version (v0.1.0-pre.1: a version with a hyphen): runs the full gate (ci.yml),
+#                  builds, packs and publishes. A run on main with a new tag publishes main's tip, and the publish job makes
+#                  the tag together with the release, so a run that fails leaves no tag. An existing tag publishes the
+#                  commit it is on. Without `tag`: build and pack only.
+#   tag push       the same for the pre-release tag pushed.
 #   pull request   a change to this workflow or to what it runs rehearses the build and the packing, and publishes nothing.
 #
 # What a pre-release carries for now, archives per platform with SHA256SUMS:
@@ -20,14 +22,18 @@ name: Pre-release
 #                build proves it on its unpacked archive.
 #   coy-spikes   the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames) from native/desktop.
 # Nothing is signed yet.
+#
+# The builds use no dependency cache. The CI caches of main fill the repository's 10 GB already, and four more (the core and
+# the desktop, on each system) would evict them for a run that happens once per release.
 
 on:
   push:
-    tags: ["v*-*"]
+    # A version only: the tags of the runtime releases (voice-runtime-v1.10.2, runtime-mirror.yml) can start with a v too.
+    tags: ["v[0-9]*-*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing pre-release tag to publish (vX.Y.Z-pre.N); empty builds and packs only"
+        description: "Pre-release tag to publish (vX.Y.Z-pre.N): a new one from main, or an existing one; empty builds and packs only"
         required: false
         default: ""
         type: string
@@ -58,6 +64,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
+      new_tag: ${{ steps.plan.outputs.new_tag }}
       version: ${{ steps.plan.outputs.version }}
       publish: ${{ steps.plan.outputs.publish }}
       sha: ${{ steps.plan.outputs.sha }}
@@ -75,10 +82,12 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           INPUT_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           tag=""
+          new_tag=false
           if [[ "$EVENT_NAME" == push ]]; then tag="$REF_NAME"; fi
           if [[ "$EVENT_NAME" == workflow_dispatch && -n "$INPUT_TAG" ]]; then tag="$INPUT_TAG"; fi
           if [[ -n "$tag" ]]; then
@@ -88,8 +97,19 @@ jobs:
               echo "::error::$tag is not a pre-release tag (vX.Y.Z-pre.N): Coy publishes pre-releases only"
               exit 1
             fi
-            git rev-parse -q --verify "refs/tags/$tag" > /dev/null || { echo "::error::no tag $tag in this repository"; exit 1; }
-            sha=$(git rev-parse "refs/tags/$tag^{commit}")
+            if gh api --silent "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2> /dev/null; then
+              echo "::error::$tag is published already, and a release is never replaced"
+              exit 1
+            fi
+            if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+              sha=$(git rev-parse "refs/tags/$tag^{commit}")
+            elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+              sha=$(git rev-parse HEAD)
+              new_tag=true
+            else
+              echo "::error::no tag $tag in this repository, and only a run on main makes a new one"
+              exit 1
+            fi
             version="${tag#v}"
             publish=true
           else
@@ -99,7 +119,8 @@ jobs:
             version="${base%%-*}-rehearsal.${GITHUB_RUN_NUMBER}"
             publish=false
           fi
-          printf 'tag=%s\nversion=%s\npublish=%s\nsha=%s\n' "$tag" "$version" "$publish" "$sha" | tee -a "$GITHUB_OUTPUT"
+          printf 'tag=%s\nnew_tag=%s\nversion=%s\npublish=%s\nsha=%s\n' "$tag" "$new_tag" "$version" "$publish" "$sha" |
+            tee -a "$GITHUB_OUTPUT"
 
   # The full gate for the exact commit a pre-release publishes. A rehearsal skips it: its pull request runs the gate anyway.
   gate:
@@ -123,11 +144,9 @@ jobs:
       matrix:
         include:
           - key: linux-x64
-            os: linux
             runner: ubuntu-22.04
             exe: ""
           - key: win32-x64
-            os: windows
             runner: windows-2022
             exe: ".exe"
     defaults:
@@ -154,23 +173,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: ${{ steps.rust-pin.outputs.version }}
-      - name: Resolve the version-neutral Cargo cache key
-        id: cargo-key
-        run: |
-          key=$(node scripts/cargo-cache-key.mjs native/core/Cargo.toml native/core/Cargo.lock native/core/.cargo/config.toml native/core/crates)
-          test -n "$key"
-          echo "key=$key" >> "$GITHUB_OUTPUT"
-      - name: Restore the compiled release dependencies
-        id: deps
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ runner.os == 'Windows' && 'D:/.cargo/registry' || '~/.cargo/registry' }}
-            ${{ runner.os == 'Windows' && 'D:/.cargo/git' || '~/.cargo/git' }}
-            native/core/target
-          key: core-release-${{ matrix.os }}-${{ runner.arch }}-shipping-${{ steps.rust-pin.outputs.version }}-${{ steps.cargo-key.outputs.key }}
-          restore-keys: |
-            core-release-${{ matrix.os }}-${{ runner.arch }}-shipping-${{ steps.rust-pin.outputs.version }}-
       # The version the programs report is the workspace's (scripts/set-core-version.mjs writes it into the manifest and the
       # lockfile of this checkout; nothing is committed).
       - name: Stamp the version
@@ -255,15 +257,6 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
           retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 3 }}
-      - name: Keep the compiled release dependencies
-        if: github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ runner.os == 'Windows' && 'D:/.cargo/registry' || '~/.cargo/registry' }}
-            ${{ runner.os == 'Windows' && 'D:/.cargo/git' || '~/.cargo/git' }}
-            native/core/target
-          key: ${{ steps.deps.outputs.cache-primary-key }}
 
   # The desktop programs (native/desktop: its own workspace and toolchain pin, ADR 0015): the app, which the bundle job packs
   # with the core, and the spikes of ADR 0001, which the owner runs on real input methods and displays. A pull request's
@@ -278,11 +271,9 @@ jobs:
       matrix:
         include:
           - key: linux-x64
-            os: linux
             runner: ubuntu-22.04
             exe: ""
           - key: win32-x64
-            os: windows
             runner: windows-2022
             exe: ".exe"
     defaults:
@@ -324,17 +315,6 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: node scripts/set-core-version.mjs "$VERSION"
-      - name: Restore the compiled release dependencies
-        id: deps
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ runner.os == 'Windows' && 'D:/.cargo/registry' || '~/.cargo/registry' }}
-            ${{ runner.os == 'Windows' && 'D:/.cargo/git' || '~/.cargo/git' }}
-            native/desktop/target
-          key: desktop-release-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-${{ hashFiles('native/desktop/Cargo.lock') }}
-          restore-keys: |
-            desktop-release-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-
       - name: Build the app and the spikes (release profile)
         run: cargo build --locked --release -p coy-desktop -p coy-spike-ime -p coy-spike-frames -p coy-frame-producer
       # Each spike opens its window on this runner and quits once it has drawn (coy-spike-frames: 30 producer frames and
@@ -397,15 +377,6 @@ jobs:
           path: native/desktop/target/release/coy-desktop${{ matrix.exe }}
           if-no-files-found: error
           retention-days: 3
-      - name: Keep the compiled release dependencies
-        if: github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ runner.os == 'Windows' && 'D:/.cargo/registry' || '~/.cargo/registry' }}
-            ${{ runner.os == 'Windows' && 'D:/.cargo/git' || '~/.cargo/git' }}
-            native/desktop/target
-          key: ${{ steps.deps.outputs.cache-primary-key }}
 
   # The app and the core in one folder per platform: coy-desktop at the top and the core's archive unpacked under core/,
   # where the app looks for coyd (mixdog-launch core_binary). The two were built in separate jobs from checkouts stamped with
@@ -528,16 +499,36 @@ jobs:
             echo "Coy ${TAG}: a pre-release built from ${SHA}."
             echo
             echo '- `coy-'"${TAG#v}"'-*` holds the desktop app (`coy-desktop`) and, under `core/`, the core it starts, one archive per platform; `README.txt` inside says how to run it. Start here.'
-            echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`) and the Office templates the core reads beside `coyd`, one archive per platform. Check each archive against `SHA256SUMS`.'
+            echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`), the native helpers the core runs (`mixdog-graph` and `mixdog-computer`, under `native-tools/`) and the Office templates the core reads beside `coyd`, one archive per platform. Check each archive against `SHA256SUMS`.'
             echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
             echo '- The programs have their own names, data folder (`~/.coy`), daemon and keychain entries, so they run beside an installed Mixdog without reading or changing its data (docs/adr/0007).'
             echo '- They never update themselves, and nothing is signed yet.'
             echo '- Each archive carries `LICENSE` and, under `licenses/`, the notice of every third-party crate linked into its programs.'
           } > ../notes.md
+      # gh uploads the files to a draft and publishes it last, and GitHub makes a new tag at that moment. An existing tag
+      # decides the release's commit whatever --target says, so the tag must still be what the plan found: absent, or at the
+      # commit these files were built from.
+      # GitHub refuses a new tag from a token without the workflow permission when the commit's workflow files are on no
+      # branch any more, so nothing that changes .github/workflows is merged while a release runs.
       - name: Publish the pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
-        run: >-
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false
-          --title "Coy $TAG" --notes-file notes.md dist/*.tar.gz dist/*.zip dist/SHA256SUMS
+          NEW_TAG: ${{ needs.plan.outputs.new_tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$NEW_TAG" == true ]]; then
+            expected=""
+            at=(--target "$SHA")
+          else
+            expected="$SHA"
+            at=(--verify-tag)
+          fi
+          found=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n 1 | cut -f 1)
+          if [[ "$found" != "$expected" ]]; then
+            echo "::error::$TAG changed during this run: found at ${found:-no commit}, expected at ${expected:-no commit}"
+            exit 1
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${at[@]}" --prerelease --latest=false \
+            --title "Coy $TAG" --notes-file notes.md dist/*.tar.gz dist/*.zip dist/SHA256SUMS

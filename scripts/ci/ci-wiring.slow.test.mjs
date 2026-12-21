@@ -138,9 +138,9 @@ test('the release gates the exact build commit and only publishes after the buil
   }
 });
 
-test('cache pruning recognizes the cache writers in CI, release, and dependency audit', () => {
+test('cache pruning recognizes the cache writers in CI and dependency audit', () => {
   const audit = parse(read('.github/workflows/dependency-audit.yml'));
-  for (const workflow of [gate, release, audit]) {
+  for (const workflow of [gate, audit]) {
     for (const [name, job] of Object.entries(workflow.jobs)) {
       const steps = stepsOf(job);
       for (const save of steps.filter((step) => step.uses?.startsWith('actions/cache/save@'))) {
