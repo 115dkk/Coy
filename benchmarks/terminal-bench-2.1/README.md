@@ -37,18 +37,18 @@ listed with their trace accounting under `mismatched` in
 
 | Change | Details |
 |---|---|
-| Effort judge active | Auto effort now runs on OpenAI OAuth routes: the judge picks each turn's effort and re-judges after every tool result (see below). It had been skipped on `openai-oauth`, which handed it a bare model id with no effort ladder; it now reads the catalog row (`autoEffortModel`) |
+| Auto effort on OpenAI OAuth routes | The judge picked each turn's effort and re-judged after every tool result. It had been skipped on `openai-oauth`, which supplied a bare model id with no effort ladder; for this run it read the catalog row (`autoEffortModel`) instead |
 | Web search unblocked | The baseline harnesses ship with web search on; this bench used to block Mixdog's. The [harness](harness/mixdog_agent.py) now passes `--web-search` |
 | GPT-6.1 Sol rates | $2 input / $0.10 cached / $10 output per M tokens; Codex `cost_usd` fits with zero residual ([`model-rates.mjs`](analysis/model-rates.mjs)) |
 
-**Effort judge** ([details](../../docs/auto-reasoning-effort.md))
+This run used Mixdog's Auto effort judge, which [Coy removed](../../docs/adr/0012-no-auto-reasoning-effort.md).
 
 | | |
 |---|---|
 | Model | EmbeddingGemma 2 encoder (18 of 24 layers) fine-tuned with a four-level head, 4-bit ONNX, ~150 MB, CPU only, no network |
-| Decision | Reads the request, or the step (task, plan, up to three tool calls and results), and moves from `medium` to `low` / `high` / `xhigh` by expected cost, penalising under-calls more |
+| Decision | The judge read the request, or the step (task, plan, up to three tool calls and results), and moved from `medium` to `low` / `high` / `xhigh` by expected cost, penalising under-calls more |
 | Accuracy | 78.5% exact level agreement vs 72.7% for Jev 1.13 on 12,029 held-out items; half the two-level misses (0.6% vs 1.4%) |
-| In this run | 825 judgments: 591 `medium`, 127 `high`, 105 `low`, 2 `xhigh`; the route's fixed `xhigh` applies only when the judge is off |
+| In this run | 825 judgments: 591 `medium`, 127 `high`, 105 `low`, 2 `xhigh`; the route's fixed `xhigh` applied only when the judge was off |
 
 Notes: the run used an uncommitted tree from before the contract digest change, so its archived contract still lists web search as disabled (10 tools; the run had 11 including `load_tool`), and its `preset-run.json` comparison block was added after the run to pair it with Codex. Cyber-policy refusals (`vulnerable-secret`, `break-filter-js-from-html`) vary between runs; two QEMU tasks hit Debian mirror 404s.
 
@@ -209,47 +209,15 @@ cd benchmarks/terminal-bench-2.1
 .\run.ps1 -Preset opus5-solo
 
 # Full-suite equivalents used for published comparisons (fixed effort)
-.\run.ps1 -Preset full-opus5-solo -EffortJudge off
-.\run.ps1 -Preset full-sol-xhigh -EffortJudge off
+.\run.ps1 -Preset full-opus5-solo
+.\run.ps1 -Preset full-sol-xhigh
 
-# Bench log 2026-10-15: GPT-6.1 Sol xhigh, Auto effort (steps), web search on,
-# paired with the pinned Codex CLI run (codex-gpt61-sol)
+# Bench log 2026-10-15: GPT-6.1 Sol xhigh was recorded with Mixdog's Auto effort
+# (steps) and web search on, paired with the pinned Codex CLI run (codex-gpt61-sol).
 .\run.ps1 -Preset full-sol61
 ```
 
-### Effort judge
-Every preset runs with the product's default Auto effort: a local effort
-judge picks the effort of each turn and re-judges after every tool result.
-`-EffortJudge` switches it for any preset:
-
-| `-EffortJudge` | Effect |
-|---|---|
-| `steps` (default) | the judge picks each turn's effort and re-judges after every tool result, as the product does (needs a step-trained judge) |
-| `on` | the judge picks each turn's effort only |
-| `off` | fixed effort from the route profile, as in the published runs |
-
-The judge runs from `mixdog-prebake/effort-judge-bundle.tar`, built once from
-the release that `src/runtime/effort-judge/model-manifest.json` names (files
-downloaded from the Mixdog GitHub release and sha256-checked); the ONNX Runtime
-is the one the core bundle ships. Each trial proves the judge answers by running
-the installed core's judge host (`mixdog effort-judge-host`) on it before the
-agent starts. The first real
-run builds it automatically (at `MIXDOG_TB_EFFORT_JUDGE_BUNDLE` when set);
-the manual command stays available:
-```powershell
-.\harness\build-effort-judge-bundle.ps1
-```
-Before launching, the runner checks that the bundle exists, holds that
-release (step-trained for `steps`), and matches its stamp digest. A real run
-rebuilds a missing or stale bundle with that script, re-verifies it, and stops
-with the rebuild hint if the build fails. `-DryRun` never builds: it prints a
-notice that the bundle is missing/stale and continues with the expected command. The judge mode and release are part of the preset
-fingerprint (`off` leaves it unchanged), and every trial records its
-decisions in `agent/effort-decisions.jsonl`. `run.ps1` and `run-tb21.ps1`
-pass the mode to the Harbor adapter as `--ak effort_judge=<mode>`; launching
-`harness.mixdog_agent:MixdogAgent` directly defaults to the same `steps`, so
-add `--ak effort_judge=off` for a fixed-effort run there.
-Each preset pins its task suite, complete model route, concurrency, and repeat
+Each preset pins its task suite, complete model route (including fixed effort), concurrency, and repeat
 count. The runner auto-retries infra errors only — agent timeouts and verifier
 failures are never retried. At completion it synchronously writes
 `report.json` / `report.md`, prints the score, time, tokens, and reduction

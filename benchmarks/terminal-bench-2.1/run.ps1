@@ -6,11 +6,6 @@ param(
     # Not part of the fingerprint: an A/B pair must stay comparable in history,
     # so the switch under test is recorded in the manifest instead.
     [string[]]$AgentEnv = @(),
-    # Effort judge (product Auto effort) for any preset: steps (product
-    # default) = judge each turn and each tool-result step, on = each turn
-    # only, off = the route's fixed effort.
-    # Fingerprinted only when not off, so off matches the pre-switch history.
-    [ValidateSet("on", "steps", "off")][string]$EffortJudge = "steps",
     # Disable the local Docker dependency-archive cache for setup comparisons.
     [switch]$ColdSetup,
     [switch]$DryRun,
@@ -120,63 +115,6 @@ function Assert-PrebakeCurrent {
     "prebake $baked ok"
 }
 
-function Get-EffortJudgeBundleProblem([string]$Mode, [string]$TarPath, [string]$Release) {
-    # $null when the bundle holds exactly the manifest release (step-trained
-    # for steps mode) and matches its stamp digest; else what is wrong.
-    $stampPath = "$TarPath.json"
-    if (-not (Test-Path -LiteralPath $TarPath -PathType Leaf) -or -not (Test-Path -LiteralPath $stampPath -PathType Leaf)) {
-        return "effort-judge bundle or its stamp missing ($TarPath)"
-    }
-    try {
-        $stamp = Get-Content -Raw -LiteralPath $stampPath | ConvertFrom-Json
-    }
-    catch {
-        return "effort-judge bundle stamp unreadable ($stampPath)"
-    }
-    if ([string]$stamp.release -ne $Release) {
-        return "effort-judge bundle holds $($stamp.release) but the manifest names $Release"
-    }
-    if ($Mode -eq "steps" -and $stamp.steps -ne $true) {
-        return "effort judge $Release is not step-trained; -EffortJudge steps needs one"
-    }
-    if ((Get-FileHash -LiteralPath $TarPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne [string]$stamp.sha256) {
-        return "effort-judge bundle digest differs from its stamp"
-    }
-    return $null
-}
-
-function Assert-EffortJudgeBundle([string]$Mode) {
-    # The bundle must hold exactly the release the product manifest names;
-    # check it here, in seconds, instead of in every trial container. A real
-    # run builds a missing or stale bundle; a dry run never does.
-    $repoRoot = (Resolve-Path (Join-Path $benchRoot "..\..")).Path
-    $release = [string]((Get-Content -Raw -LiteralPath (Join-Path $repoRoot "src/runtime/effort-judge/model-manifest.json") | ConvertFrom-Json).release)
-    $tarPath = [string]$env:MIXDOG_TB_EFFORT_JUDGE_BUNDLE
-    if ([string]::IsNullOrWhiteSpace($tarPath)) {
-        $tarPath = Join-Path $benchRoot "mixdog-prebake/effort-judge-bundle.tar"
-    }
-    $rebuildHint = "rebuild with: pwsh -NoLogo -NoProfile -File harness/build-effort-judge-bundle.ps1 (or run with -EffortJudge off)"
-    $problem = Get-EffortJudgeBundleProblem $Mode $tarPath $release
-    if ($null -eq $problem) {
-        return $release
-    }
-    if ($DryRun) {
-        Write-Host "NOTICE: $problem - effort-judge bundle missing/stale; a real run builds it automatically"
-        return $release
-    }
-    Write-Host "$problem; building the effort-judge bundle (harness/build-effort-judge-bundle.ps1)"
-    try {
-        & (Join-Path $benchRoot "harness/build-effort-judge-bundle.ps1") -Out $tarPath | ForEach-Object { Write-Host $_ }
-    }
-    catch {
-        throw "effort-judge bundle build failed: $($_.Exception.Message); $rebuildHint"
-    }
-    $problem = Get-EffortJudgeBundleProblem $Mode $tarPath $release
-    if ($null -ne $problem) {
-        throw "$problem after the automatic build; $rebuildHint"
-    }
-    return $release
-}
 function Write-JsonAtomic([object]$Value, [string]$Path) {
     $temporary = "$Path.tmp-$PID"
     $Value | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $temporary -Encoding utf8
@@ -309,12 +247,6 @@ $definition = [ordered]@{
     # unblocked must not share a fingerprint with runs after it.
     webSearch    = $true
 }
-if ($EffortJudge -ne "off") {
-    $definition.effortJudge = [ordered]@{
-        mode    = $EffortJudge
-        release = Assert-EffortJudgeBundle $EffortJudge
-    }
-}
 $definitionJson = $definition | ConvertTo-Json -Depth 20 -Compress
 $sha = [Security.Cryptography.SHA256]::Create()
 try {
@@ -334,7 +266,6 @@ $resolvedJobsDir = Resolve-JobsPath $JobsDir
 $lead = $routeProperty.Value.routes.lead
 $taskLabel = if ($tasks.Count -eq 0) { "full" } else { [string]$tasks.Count }
 "preset ${Preset}: suite=$taskLabel model=$($lead.provider)/$($lead.model) effort=$($lead.effort) concurrent=$concurrent repeat=$attempts"
-"effort-judge $EffortJudge$(if ($EffortJudge -ne 'off') { " ($($definition.effortJudge.release))" })"
 "fingerprint $fingerprint"
 "jobs $resolvedJobsDir"
 if ($null -ne $comparison) {
@@ -349,7 +280,6 @@ $runnerArgs = @{
     Attempts     = $attempts
     MaxRetries   = $maxRetries
     RouteProfile = $routeProfile
-    EffortJudge  = $EffortJudge
     DryRun       = [bool]$DryRun
     FastSetup    = ($tasks.Count -eq 8 -and $attempts -eq 1 -and -not $ColdSetup)
 }
@@ -368,7 +298,7 @@ if ($agentEnvEntries.Count -gt 0) {
 }
 
 # The fingerprint pins the run definition (dataset, suite, routes, concurrency,
-# attempts, retries, effort judge), not the prompt surface. Capture the prompt surface —
+# attempts, retries), not the prompt surface. Capture the prompt surface —
 # rules and tool schemas as the container will see them — before the snapshot
 # is taken, so the report identifies the exact contract under measurement. A
 # dry run takes it too, so it proves the digest step a real run depends on.
