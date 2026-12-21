@@ -302,7 +302,9 @@ impl OpenAiModels {
                 (API_MODELS_URL.to_owned(), vec![("Authorization".to_owned(), format!("Bearer {}", credential.bearer))], self.identity_of(&credential, None))
             }
             Route::Codex => {
-                let resolved = self.resolve_codex_version().ok_or_else(|| missing_client_version(crate::client_versions::VersionSource::Floor))?;
+                let client = self.codec.identity().ok_or_else(|| missing_client_version(crate::client_versions::VersionSource::Floor))?;
+                client.version.warm_for_listing().await;
+                let resolved = client.version.resolve_web();
                 let source = resolved.source;
                 let version = resolved.value.clone().filter(|v| !v.is_empty()).ok_or_else(|| missing_client_version(source))?;
                 let identity = self.identity_of(&credential, resolved.confirmed());

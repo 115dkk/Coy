@@ -986,7 +986,11 @@ impl DefaultProviderBuilder {
                     .is_some_and(|raw| matches!(mixdog_js::js_trim(&raw).to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no"));
             (OpenAiConfig::api_key(store, facts, context), Arc::new(OpenAiKey(self.key_source(name, cfg))))
         } else {
-            (OpenAiConfig::codex(false, self.env.codex_identity.clone(), facts, context), Arc::new(OpenAiOAuth::new(self.file(name)?, self.env.http.clone())))
+            let mut identity = self.env.codex_identity.clone();
+            if let Some(versions) = &self.env.client_versions {
+                identity.version = identity.version.with_source(versions, Dialect::Codex);
+            }
+            (OpenAiConfig::codex(false, identity, facts, context), Arc::new(OpenAiOAuth::new(self.file(name)?, self.env.http.clone())))
         };
         Ok(adapter(
             OpenAiAdapter::new(

@@ -803,6 +803,64 @@ async fn custom_provider_sends_saved_max_output_tokens_on_all_three_wires_withou
 }
 
 #[tokio::test]
+async fn startup_catalog_without_credentials_does_not_look_up_versions_but_the_first_send_does() {
+    use crate::catalog::{CatalogService, CatalogSnapshot, ProviderReadiness};
+    use crate::client_versions::{Net, versions_in};
+    use crate::transport::{Exchange, HttpResponse};
+    use mixdog_core_api::domain::provider::WireRequest;
+
+    struct EmptyEnv;
+    impl Environment for EmptyEnv {
+        fn var(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+    #[derive(Default)]
+    struct Calls(std::sync::Mutex<Vec<String>>);
+    #[async_trait]
+    impl HttpSend for Calls {
+        async fn send(&self, request: WireRequest, _: Exchange) -> Result<HttpResponse, ProviderError> {
+            self.0.lock().unwrap().push(request.method);
+            Err(ProviderError::new(ErrorKind::Transient, DeliveryState::NotSent))
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let calls = Arc::new(Calls::default());
+    let net = Arc::new(Net::default());
+    let clock = Arc::new(std::sync::atomic::AtomicU64::new(1_800_000_000_000));
+    let versions = versions_in(dir.path(), &net, Default::default(), &clock);
+    let mut builder = builder_over(&dir, Arc::new(EmptyEnv), Some(calls.clone()), Arc::new(SessionContext::new()));
+    builder.env.codex_identity.version = versions.codex_live();
+    builder.env.grok_client_version = Some(versions.grok_live());
+    builder.env.cursor_client_version = Some(versions.cursor_live());
+    builder.env.client_versions = Some(versions);
+    let provider = "anthropic-oauth";
+    let file = builder.file(provider).unwrap();
+    let catalog = Arc::new(
+        CatalogService::composed(CatalogSnapshot::default(), vec![], calls.clone(), dir.path().to_owned(), builder.env.io, builder.env.gzip_lane).await,
+    );
+    let registry = Arc::new(super::super::providers::ProviderRegistry::new(Arc::new(builder)));
+    let ready = ProviderReadiness::new(registry.clone(), catalog.clone());
+    let names = [provider, "openai-oauth", "grok-oauth", "cursor-oauth"];
+    ready.set_providers(names.iter().map(|name| (name.to_string(), json!({"enabled":true}))).collect());
+    ready.ensure_providers_ready(None).await.unwrap();
+    ready.settle_refreshes().await;
+    for name in names {
+        registry.registered(name).unwrap().models().unwrap().roster_identity().await;
+    }
+    assert!(!catalog.snapshot().models_of(&provider.into()).is_empty(), "the offline floor is visible");
+    assert!(net.log.lock().unwrap().is_empty());
+    assert!(calls.0.lock().unwrap().is_empty());
+
+    file.save(&json!({"claudeAiOauth": {"accessToken":"fixture", "refreshToken":"fixture-refresh", "expiresAt":4_000_000_000_000u64}})).await.unwrap();
+    let adapter = registry.registered(provider).unwrap();
+    let _ = adapter.attempt(Arc::new(custom_turn("m", Default::default()))).await;
+    assert_eq!(net.log.lock().unwrap().len(), 1);
+    assert_eq!(*calls.0.lock().unwrap(), ["HEAD", "POST"]);
+}
+
+#[tokio::test]
 async fn mimo_region_discovery_errors_only_when_mimo_is_used() {
     use crate::transport::{Exchange, HttpResponse};
     use mixdog_core_api::domain::provider::WireRequest;

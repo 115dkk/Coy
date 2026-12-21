@@ -1264,8 +1264,8 @@ impl GrokCredential {
 
     /// The attempt a request is sent on: its bearer, and the generation it is of.
     async fn served(&self, rejected: Option<&StoredTokens>) -> Result<Recovered, ProviderError> {
-        self.preconnect();
         let (tokens, exchanged) = self.ensure(rejected).await?;
+        self.preconnect();
         self.current.store(Some(Arc::new(tokens.clone())));
         let header = ("authorization".to_owned(), format!("Bearer {}", tokens.access_token));
         Ok(Recovered { attempt: Attempt::served_under(Some(header), tokens), exchanged })

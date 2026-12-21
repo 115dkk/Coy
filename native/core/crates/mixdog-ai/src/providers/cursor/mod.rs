@@ -408,6 +408,7 @@ impl CursorAdapter {
     }
 
     async fn unary(&self, path: &str, body: Vec<u8>, access_token: &str) -> Result<Vec<u8>, ProviderError> {
+        self.client_version.warm_for_listing().await;
         let head = self
             .http
             .send(

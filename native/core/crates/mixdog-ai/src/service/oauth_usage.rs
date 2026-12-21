@@ -157,12 +157,8 @@ pub trait CursorApiPlan: Send + Sync {
     async fn read(&self) -> Result<Value, UsageError>;
 }
 
-/// The Grok CLI version gate (`grok-client-version.mjs`).
-#[async_trait]
+/// Usage reads use the current version without starting a lookup.
 pub trait GrokClient: Send + Sync {
-    /// Awaited before the first proxy/usage call so a cold start never sends
-    /// the floor version.
-    async fn warm(&self);
     /// `x-grok-client-version` and `User-Agent`.
     fn headers(&self) -> Vec<(String, String)>;
 }
@@ -881,7 +877,6 @@ impl OAuthUsage {
             return Ok(None);
         };
         let user_id = or_truthy(&auth, &["user_id", "userId", "principal_id", "principalId"]).and_then(Value::as_str).unwrap_or("").to_owned();
-        self.deps.grok.warm().await;
         let cli = Self::grok_headers(&token, &user_id, self.deps.grok.headers());
         let mut refused = None;
         if let Some(billing) = self.probe_grok_billing(&cli, route, &mut refused).await {
@@ -1180,10 +1175,7 @@ mod gate_tests {
 
     struct StubGrok;
 
-    #[async_trait]
     impl GrokClient for StubGrok {
-        async fn warm(&self) {}
-
         fn headers(&self) -> Vec<(String, String)> {
             Vec::new()
         }
