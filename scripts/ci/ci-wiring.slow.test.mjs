@@ -815,6 +815,21 @@ test('ci.yml: `changes` resolves a partial selection against the whole build onc
   for (const name of Object.keys(gate.jobs)) assert.doesNotMatch(name, /merge|half/, name);
 });
 
+test('ci.yml: DESKTOP_CORE_CRATES matches the core crates native/desktop builds by path', () => {
+  const pathsRun = stepsOf(gate.jobs.changes).find((step) => step.id === 'paths').run;
+  const match = /DESKTOP_CORE_CRATES='mixdog-\(([^)]+)\)'/.exec(pathsRun);
+  assert.ok(match, 'DESKTOP_CORE_CRATES pattern present in changes.paths');
+  const listed = match[1]
+    .split('|')
+    .map((suffix) => `mixdog-${suffix}`)
+    .sort();
+  // Every mixdog- package in the desktop's lockfile is a core crate it builds by path (none comes from a registry).
+  const lock = read('native/desktop/Cargo.lock');
+  const actual = [...lock.matchAll(/^name = "(mixdog-[^"]+)"$/gm)].map(([, name]) => name).sort();
+  assert.deepEqual(listed, actual);
+  assert.match(pathsRun, /flag desktop "\^\(native\/desktop\/\|native\/core\/crates\/\$\{DESKTOP_CORE_CRATES\}\//);
+});
+
 test('ci.yml: SPAWN_CORE_CRATES matches native/mixdog-spawn core path-dependency closure', () => {
   const pathsRun = stepsOf(gate.jobs.changes).find((step) => step.id === 'paths').run;
   const match = /SPAWN_CORE_CRATES='mixdog-\(([^)]+)\)'/.exec(pathsRun);
