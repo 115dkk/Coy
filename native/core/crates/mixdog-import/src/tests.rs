@@ -223,6 +223,11 @@ async fn imports_a_pristine_folder_and_pauses_only_staged_automation() {
         assert_eq!(report.keychain_accounts, BTreeSet::from(["agent.demo.apiKey".into()]));
         assert!(report.unknown_config_keys.contains("future") && report.unknown_config_keys.contains("desktop.unfamiliar"));
         assert!(r.roots.home.join("projects.json").exists());
+        // A folder Coy never started gets a completion record, so the core's migration does not take the stores for Node's.
+        let complete: mixdog_store::schema::migration::Complete =
+            serde_json::from_slice(&fs::read(out.join(mixdog_store::schema::migration::COMPLETE_PATH)).unwrap()).unwrap();
+        assert_eq!(complete.format, mixdog_store::schema::migration::COMPLETE_FORMAT);
+        assert_eq!(complete.kinds.data.quarantined_expected + complete.kinds.data.quarantined_unexpected, 0);
         assert!(!r.roots.home.join("projects").exists());
         #[cfg(unix)]
         assert_eq!(fs::read_link(out.join("rules/link")).unwrap(), Path::new("a.md"));
@@ -274,6 +279,17 @@ async fn replaces_only_first_start_stores_and_skips_incompatible_memory() {
         for name in ["installation-id", "installation_id", "daemon-owner.json", ".coy-user-data.json", "migration/complete.json"] {
             assert_eq!(fs::read(out.join(name)).unwrap(), b"coy");
         }
+    })
+    .await;
+}
+
+/// A Coy folder holding a migration of its own that never finished is refused: the import would publish a completion record
+/// over it.
+#[tokio::test]
+async fn an_unfinished_coy_migration_is_refused() {
+    fixture(|lane, r| {
+        write(r.roots.data.join("migration/journal.000000"), b"coy");
+        r.refusal(lane, Mode::Check, "coy_migration_unfinished");
     })
     .await;
 }

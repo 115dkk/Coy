@@ -358,5 +358,30 @@ pub fn prepare(
     }
     report.keychain_accounts.retain(|name| crate::keys::api_account(name));
     routines(&data, &mut report)?;
+    completion(stage, roots)?;
     Ok(report)
+}
+
+/// The stores come in the format this core reads: Mixdog upgraded them (its `migration/complete.json` is a condition of the
+/// import), so nothing migrates again (ADR 0016, decision 10). Coy's migration starts from the beginning in a folder without a
+/// completion record and would take them for Node's (its ledger step expects `user_version` 2), so a folder Coy never started
+/// gets one, staged and published with the stores. It names the import's plan and counts nothing: no Mixdog quarantine came
+/// over for it to point at. A folder a first start filled keeps its own (decision 2).
+fn completion(stage: &Path, roots: &Roots) -> Result<()> {
+    use mixdog_store::schema::migration::{COMPLETE_FORMAT, COMPLETE_PATH, Complete, CompleteKinds, Counts};
+    if roots.data.join(COMPLETE_PATH).try_exists()? {
+        return Ok(());
+    }
+    let none = Counts { verified: 0, quarantined_expected: 0, quarantined_unexpected: 0, retired: 0, retained: 0, dangling: 0, expired: 0 };
+    let plan = stage.parent().context("The stage has no import folder")?.join("plan.json");
+    let complete = Complete {
+        format: COMPLETE_FORMAT,
+        manifest_sha256: crate::plan::digest(&plan)?,
+        journal_end_ordinal: 0,
+        kinds: CompleteKinds { data: none, desktop_profile: none },
+    };
+    let record = stage.join("data").join(COMPLETE_PATH);
+    checks::no_link(record.parent().unwrap())?;
+    fs::create_dir_all(record.parent().unwrap())?;
+    write_json(&record, &complete)
 }

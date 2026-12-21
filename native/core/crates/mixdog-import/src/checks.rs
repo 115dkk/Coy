@@ -129,6 +129,11 @@ pub fn empty(roots: &Roots) -> Result<()> {
         no_link(&path)?;
         let name = entry.file_name();
         let db = match name.to_str().unwrap_or_default() {
+            // The import publishes a completion record into a folder without one (stage::completion): a migration of Coy's own
+            // that never finished would sit under it.
+            "migration" if !roots.data.join(mixdog_store::schema::migration::COMPLETE_PATH).try_exists()? && fs::read_dir(&path)?.next().is_some() => {
+                return Err(refuse("coy_migration_unfinished", "Coy's own upgrade of this folder did not finish. Start and quit Coy once, then import."));
+            }
             ownership::LOCK_FILE
             | "daemon-owner.json"
             | "daemon-owner.json.claim.lock"
