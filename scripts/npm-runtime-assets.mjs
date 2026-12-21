@@ -8,11 +8,22 @@ import { pathToFileURL } from 'node:url';
 import { createGzip } from 'node:zlib';
 
 import { OFFICE_TEMPLATES_DIR, OFFICE_TEMPLATES_SOURCE, OFFICE_TEMPLATE_FILES } from './core-layout.mjs';
-import { NATIVE_PROGRAMS, platformOf, programFile, runtimeAssetName } from './npm-platforms.mjs';
+import {
+  NATIVE_PROGRAMS,
+  NATIVE_TOOLS,
+  NATIVE_TOOLS_DIR,
+  platformOf,
+  programFile,
+  runtimeAssetName,
+} from './npm-platforms.mjs';
 
-/** The files of the runtime of `platform`, as paths in the archive and in the runtime folder: the programs, then the templates. */
+/**
+ * The files of the runtime of `platform`, as paths in the archive and in the runtime folder: the programs, the native
+ * helpers in `native-tools/`, then the templates.
+ */
 export const runtimeFiles = (platform) => [
   ...NATIVE_PROGRAMS.map((name) => programFile(name, platform)),
+  ...NATIVE_TOOLS.map((name) => `${NATIVE_TOOLS_DIR}/${programFile(name, platform)}`),
   ...OFFICE_TEMPLATE_FILES.map((name) => `${OFFICE_TEMPLATES_DIR}/${name}`),
 ];
 
@@ -62,19 +73,24 @@ async function sha256Of(file) {
 }
 
 /**
- * Writes the archive of platform `key` into `out` from the programs in the `from` folders (each found in one of them) and
- * the templates in `templates`; returns the archive details. Throws naming a file that is not there.
+ * Writes the archive of platform `key` into `out` from the programs and native helpers in the `from` folders (each found
+ * by its file name in one of them) and the templates in `templates`; returns the archive details. Throws naming a file
+ * that is not there.
  */
 export async function writeRuntimeArchive({ key, from, out, templates = OFFICE_TEMPLATES_SOURCE }) {
   const { platform } = platformOf(key);
-  const programs = new Set(NATIVE_PROGRAMS.map((name) => programFile(name, platform)));
+  const built = new Map([
+    ...NATIVE_PROGRAMS.map((name) => [programFile(name, platform), programFile(name, platform)]),
+    ...NATIVE_TOOLS.map((name) => [`${NATIVE_TOOLS_DIR}/${programFile(name, platform)}`, programFile(name, platform)]),
+  ]);
   const entries = runtimeFiles(platform).map((path) => {
-    const source = programs.has(path)
-      ? from.map((dir) => join(dir, path)).find((candidate) => existsSync(candidate))
+    const file = built.get(path);
+    const source = file
+      ? from.map((dir) => join(dir, file)).find((candidate) => existsSync(candidate))
       : join(templates, path.slice(OFFICE_TEMPLATES_DIR.length + 1));
     if (!source || !existsSync(source))
-      throw new Error(`${path} of ${key} is not built (looked in ${programs.has(path) ? from.join(', ') : templates})`);
-    return { path, source, size: statSync(source).size, mode: programs.has(path) ? 0o755 : 0o644 };
+      throw new Error(`${path} of ${key} is not built (looked in ${file ? from.join(', ') : templates})`);
+    return { path, source, size: statSync(source).size, mode: file ? 0o755 : 0o644 };
   });
   mkdirSync(out, { recursive: true });
   const asset = runtimeAssetName(key);

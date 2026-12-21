@@ -12,7 +12,8 @@ name: Pre-release
 #   coy          the desktop app (coy-desktop) with the core's archive unpacked under core/, where the app looks for coyd.
 #                Both are built from checkouts stamped with one version, and each build proves it on the packed folder:
 #                the app starts its core and the core accepts the app's initialize (scripts/check-desktop-bundle.mjs).
-#   coy-core     the core's three programs (coyd, coy, coy-askpass) and the Office templates the core reads beside
+#   coy-core     the core's three programs (coyd, coy, coy-askpass), the native helpers the core runs from native-tools/
+#                beside coyd (mixdog-graph, mixdog-computer) and the Office templates the core reads beside
 #                coyd. They have their own names and data folder (ADR 0007), and they never update
 #                themselves: the core treats an install outside node_modules as a development install.
 #                coyd carries the files the core reads and serves with no JavaScript runtime (ADR 0018); each
@@ -182,6 +183,13 @@ jobs:
           -p mixdog-cli --bin coyd
           -p mixdog-entry --bin coy
           -p mixdog-askpass --bin coy-askpass
+      # The helpers the core runs from native-tools/ beside coyd, each from its own workspace with the repository toolchain:
+      # mixdog-graph (the code graph, tidy's structural rules) and mixdog-computer (Computer Use).
+      - name: Build the native helpers (release profile)
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --manifest-path native/mixdog-graph/Cargo.toml
+          cargo build --locked --release --manifest-path native/mixdog-computer/Cargo.toml
       # coyd reports the stamped version; coy (the terminal program) has no --version and answers --help itself.
       - name: Check that the programs start and coyd reports the version
         env:
@@ -193,23 +201,32 @@ jobs:
           echo "coyd: ${out}"
           [[ "$out" == *"$VERSION"* ]] || { echo "::error::coyd --version does not name ${VERSION}"; exit 1; }
           "native/core/target/release/coy${EXE}" --help > /dev/null
+          "native/mixdog-computer/target/release/mixdog-computer${EXE}" --version
+          "native/mixdog-graph/target/release/mixdog-graph${EXE}" . --langs > /dev/null
       - name: Pack the runtime archive
         env:
           KEY: ${{ matrix.key }}
           VERSION: ${{ needs.plan.outputs.version }}
+          EXE: ${{ matrix.exe }}
         run: |
           set -euo pipefail
-          node scripts/npm-runtime-assets.mjs --from native/core/target/release --key "$KEY" --out dist
-          # The runtime archive holds the programs and templates only; the licence, NOTICE.md and the notice of every
-          # third-party crate linked into the programs, with the licence texts it refers to, go in beside them.
+          node scripts/npm-runtime-assets.mjs --key "$KEY" --out dist \
+            --from native/core/target/release --from native/mixdog-graph/target/release --from native/mixdog-computer/target/release
+          # The runtime archive holds the programs, the helpers and the templates only; the licence, NOTICE.md and the
+          # notice of every third-party crate linked into the programs and the helpers, with the licence texts it refers
+          # to, go in beside them.
           mkdir -p notices/licenses
           cp LICENSE NOTICE.md notices/
-          cp LICENSES/rust-crates-NOTICE.txt LICENSES/MIT.txt LICENSES/Apache-2.0.txt notices/licenses/
+          cp LICENSES/rust-crates-NOTICE.txt LICENSES/rust-crates-graph-NOTICE.txt LICENSES/rust-crates-computer-NOTICE.txt \
+            LICENSES/MIT.txt LICENSES/Apache-2.0.txt notices/licenses/
           gzip -d "dist/mixdog-runtime-${KEY}.tar.gz"
           tar -rf "dist/mixdog-runtime-${KEY}.tar" -C notices LICENSE NOTICE.md licenses
           gzip -9 "dist/mixdog-runtime-${KEY}.tar"
           mv "dist/mixdog-runtime-${KEY}.tar.gz" "dist/coy-core-${VERSION}-${KEY}.tar.gz"
-          tar -tzf "dist/coy-core-${VERSION}-${KEY}.tar.gz" | grep -x 'licenses/rust-crates-NOTICE.txt'
+          for entry in licenses/rust-crates-NOTICE.txt licenses/rust-crates-graph-NOTICE.txt licenses/rust-crates-computer-NOTICE.txt \
+            "native-tools/mixdog-graph${EXE}" "native-tools/mixdog-computer${EXE}"; do
+            tar -tzf "dist/coy-core-${VERSION}-${KEY}.tar.gz" | grep -qxF "$entry" || { echo "::error::the archive lacks $entry"; exit 1; }
+          done
           ls -l dist
       # ADR 0018: the programs of the archive, unpacked outside the checkout, serve on their own: coyd unpacks the shipped
       # tree it carries into a fresh data folder and answers a client's initialize, skills and rules from it. A relative

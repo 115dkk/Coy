@@ -13,6 +13,15 @@ export const platformOf = (key) => {
 /** The programs of a runtime, beside each other (the core looks for coy-askpass and the templates beside coyd). */
 export const NATIVE_PROGRAMS = Object.freeze(['coy', 'coyd', 'coy-askpass']);
 
+/**
+ * The native helpers the core runs, each built from its own workspace under native/ and packed in `native-tools/` beside
+ * the programs: with no JavaScript runtime the core's package root is coyd's folder, and the core looks for them in its
+ * `native-tools/` (mixdog-core `run_host/native_tools.rs`). mixdog-graph serves the code graph and the structural rules
+ * of tidy; mixdog-computer serves Computer Use.
+ */
+export const NATIVE_TOOLS = Object.freeze(['mixdog-graph', 'mixdog-computer']);
+export const NATIVE_TOOLS_DIR = 'native-tools';
+
 export const programFile = (name, platform) => (platform === 'win32' ? `${name}.exe` : name);
 
 /** The release asset that holds the runtime of platform `key`. */
