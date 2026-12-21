@@ -38,6 +38,14 @@ pub enum Mode {
     Abandon,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PathRewrite {
+    pub file: String,
+    pub old_path: String,
+    pub new_path: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
@@ -47,6 +55,8 @@ pub struct Report {
     pub paused: BTreeSet<String>,
     #[serde(default)]
     pub unlisted_entries: BTreeSet<String>,
+    #[serde(default)]
+    pub path_rewrites: Vec<PathRewrite>,
     pub unknown_config_keys: BTreeSet<String>,
     pub memory: String,
     pub account_references: BTreeSet<String>,
@@ -146,7 +156,9 @@ fn execute(lane: &InLane<DurabilityIo>, roots: &Roots, from: Option<PathBuf>, mo
         }
     }
     if mode == Mode::Check {
-        return Ok(Report { memory, unlisted_entries: plan::unlisted(&source)?, ..Report::default() });
+        let mut report = Report { memory, unlisted_entries: plan::unlisted(&source)?, ..Report::default() };
+        stage::configuration(&source, roots, None, &mut report)?;
+        return Ok(report);
     }
     let plan = match existing {
         Some(plan) => plan,
@@ -175,7 +187,7 @@ fn execute(lane: &InLane<DurabilityIo>, roots: &Roots, from: Option<PathBuf>, mo
         plan.copy(&stage, &mut journal)?;
         plan.verify_stage(&stage, &journal)?;
         progress("Reading staged logs and pausing automation");
-        let report = stage::prepare(lane, &stage, &plan, &mut journal)?;
+        let report = stage::prepare(lane, &stage, &plan, roots, &mut journal)?;
         plan.unchanged()?;
         checks::empty(roots)?;
         journal.ready(report, roots)?;

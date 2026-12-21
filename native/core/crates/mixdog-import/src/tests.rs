@@ -571,3 +571,38 @@ async fn amended_stores_and_unlisted_top_level_entries() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn paths_in_configuration_keys_and_values_but_not_history() {
+    fixture(|lane, r| {
+        let old = r.data.join("tools/server");
+        let home = r.source.join("bin");
+        let outside = r.source.with_file_name("source-extra");
+        let doc = json!({"servers":[{"args":[old, home, outside, "relative", r.data.join("../..")]}]});
+        write(r.data.join(".mcp.json"), doc.to_string());
+        write(r.data.join("project-connectors.json"), json!({"projects":{(old.display().to_string()):{"off":["x"]}}}).to_string());
+        let history = ["routine-results.json", "work-provenance.json", "tui-prompt-history/p.json"];
+        for file in history {
+            write(r.data.join(file), doc.to_string());
+        }
+        let preview = r.run(lane, Mode::Check).unwrap();
+        let report = r.run(lane, Mode::Import).unwrap();
+        assert_eq!(preview.path_rewrites, report.path_rewrites);
+        assert_eq!(report.path_rewrites.len(), 5);
+        for file in [".mcp.json", "project-connectors.json"] {
+            assert!(report.path_rewrites.contains(&PathRewrite {
+                file: file.into(),
+                old_path: old.display().to_string(),
+                new_path: r.roots.data.join("tools/server").display().to_string()
+            }));
+        }
+        let args = read_json(&r.roots.data.join(".mcp.json")).unwrap();
+        assert_eq!(args["servers"][0]["args"], json!([r.roots.data.join("tools/server"), r.roots.home.join("bin"), outside, "relative", r.data.join("../..")]));
+        let projects = read_json(&r.roots.data.join("project-connectors.json")).unwrap();
+        assert_eq!(projects["projects"][r.roots.data.join("tools/server").display().to_string()]["off"], json!(["x"]));
+        for file in history {
+            assert_eq!(fs::read_to_string(r.roots.data.join(file)).unwrap(), doc.to_string());
+        }
+    })
+    .await;
+}

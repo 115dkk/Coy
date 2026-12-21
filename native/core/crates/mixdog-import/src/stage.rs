@@ -15,7 +15,7 @@ use mixdog_store::{
 };
 use serde_json::{Value, json};
 
-use crate::{CONFIG, Journal, Plan, Report, checks, database, journal::write_json, plan::category, read_json};
+use crate::{CONFIG, Journal, PathRewrite, Plan, Report, Roots, checks, database, journal::write_json, plan::category, read_json};
 
 fn readable(lane: &InLane<DurabilityIo>, dir: &Path, blobs: &BlobStore) -> Result<()> {
     let opened = log::open_log(lane, dir, blobs, &NoIndex)?;
@@ -31,15 +31,86 @@ fn readable(lane: &InLane<DurabilityIo>, dir: &Path, blobs: &BlobStore) -> Resul
     }
 }
 
-fn rewrite(value: &mut Value, plan: &Plan) {
-    let Some(path) = value.as_str().map(Path::new).filter(|path| path.is_absolute()) else { return };
-    if let Ok(suffix) = path.strip_prefix(&plan.source) {
-        let dest = match suffix.strip_prefix("data") {
-            Ok(rest) => plan.data.join(rest),
-            Err(_) => plan.home.join(suffix),
+struct Rewriter<'a> {
+    source: &'a Path,
+    roots: &'a Roots,
+    file: &'a str,
+    changes: &'a mut Vec<PathRewrite>,
+}
+
+impl Rewriter<'_> {
+    fn path(&mut self, text: &mut String) {
+        let Ok(suffix) = Path::new(text).strip_prefix(self.source) else { return };
+        if suffix.components().any(|c| c == std::path::Component::ParentDir) {
+            return;
+        }
+        let (root, rest) = match suffix.strip_prefix("data") {
+            Ok(rest) => (&self.roots.data, rest),
+            Err(_) => (&self.roots.home, suffix),
         };
-        *value = Value::from(dest.to_string_lossy().as_ref());
+        let dest = if rest.as_os_str().is_empty() { root.clone() } else { root.join(rest) };
+        let old_path = std::mem::replace(text, dest.to_string_lossy().into_owned());
+        self.changes.push(PathRewrite { file: self.file.into(), old_path, new_path: text.clone() });
     }
+
+    fn visit(&mut self, value: &mut Value) -> Result<()> {
+        match value {
+            Value::String(text) => self.path(text),
+            Value::Array(items) => {
+                for item in items {
+                    self.visit(item)?;
+                }
+            }
+            Value::Object(fields) => {
+                // Project roots are object keys, not just string values.
+                for (mut key, mut child) in std::mem::take(fields) {
+                    self.path(&mut key);
+                    self.visit(&mut child)?;
+                    ensure!(fields.insert(key, child).is_none(), "Rewritten paths collide in {}", self.file);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+// Derive changes from the immutable originals on every pass. An interruption
+// after an atomic replacement must not lose the old paths from the report.
+pub fn configuration(source: &Path, roots: &Roots, stage: Option<&Path>, report: &mut Report) -> Result<()> {
+    let data = source.join("data");
+    checks::no_link(&data.join("plugins"))?;
+    for file in [CONFIG, "plugins/registry.json", ".mcp.json", "project-connectors.json"] {
+        let path = data.join(file);
+        checks::no_link(&path)?;
+        if !path.try_exists()? || stage.is_some_and(|dir| !dir.join(file).exists()) {
+            continue;
+        }
+        let mut doc = read_json(&path)?;
+        let before = report.path_rewrites.len();
+        let mut edit = Rewriter { source, roots, file, changes: &mut report.path_rewrites };
+        match file {
+            CONFIG => {
+                if let Some(Value::String(root)) = doc.pointer_mut("/desktop/unclassifiedWorkspaceRoot") {
+                    edit.path(root);
+                }
+            }
+            "plugins/registry.json" => {
+                for row in doc["plugins"].as_array_mut().into_iter().flatten() {
+                    if let Some(Value::String(root)) = row.get_mut("root") {
+                        edit.path(root);
+                    }
+                }
+            }
+            _ => edit.visit(&mut doc)?,
+        }
+        if let Some(dir) = stage
+            && report.path_rewrites.len() != before
+        {
+            write_json(&dir.join(file), &doc)?;
+        }
+    }
+    Ok(())
 }
 
 fn pause(row: &mut Value, name: &str, report: &mut Report) -> Result<()> {
@@ -96,7 +167,7 @@ fn references(value: &Value, path: &str, report: &mut Report) {
     }
 }
 
-fn settings(doc: &mut Value, plan: &Plan, bots: BTreeSet<String>, report: &mut Report) -> Result<()> {
+fn settings(doc: &mut Value, bots: BTreeSet<String>, report: &mut Report) -> Result<()> {
     let map = doc.as_object_mut().context("Expected an object in the Mixdog config")?;
     for (key, section) in map.iter() {
         if !config::registered_setting(key)
@@ -145,9 +216,6 @@ fn settings(doc: &mut Value, plan: &Plan, bots: BTreeSet<String>, report: &mut R
         if !mixdog_ai::accounts::ACCOUNT_PROVIDERS.contains(&id.as_str()) && provider["auth"] != "none" {
             report.keychain_accounts.insert(api_key_account(id));
         }
-    }
-    if let Some(root) = doc.pointer_mut("/desktop/unclassifiedWorkspaceRoot") {
-        rewrite(root, plan);
     }
     if let Some(channels) = doc.get_mut("channels").and_then(Value::as_object_mut) {
         for (key, row) in channels {
@@ -234,7 +302,7 @@ fn known_agent_key(name: &str) -> bool {
     )
 }
 
-pub fn prepare(lane: &InLane<DurabilityIo>, stage: &Path, plan: &Plan, journal: &mut Journal) -> Result<Report> {
+pub fn prepare(lane: &InLane<DurabilityIo>, stage: &Path, plan: &Plan, roots: &Roots, journal: &mut Journal) -> Result<Report> {
     let data = stage.join("data");
     let blobs = BlobStore::new(&data);
     let mut report = Report {
@@ -278,16 +346,8 @@ pub fn prepare(lane: &InLane<DurabilityIo>, stage: &Path, plan: &Plan, journal: 
         if matches!(cat, "agents" | "bots") && rel.components().count() == 3 && rel.ends_with("agent.json") {
             references(&read_json(&path)?, &rel.display().to_string(), &mut report);
         }
-        if rel == Path::new("plugins/registry.json") {
-            let mut registry = read_json(&path)?;
-            for row in registry["plugins"].as_array_mut().into_iter().flatten() {
-                if let Some(root) = row.get_mut("root") {
-                    rewrite(root, plan);
-                }
-            }
-            write_json(&path, &registry)?;
-        }
     }
+    configuration(&plan.source, roots, Some(&data), &mut report)?;
     report.omitted_sessions = journal.omitted.clone();
     let marker = plan.source.join("data").join(config::secret_changes::MARKER_FILE);
     if marker.is_file() && !marker.is_symlink() {
@@ -301,7 +361,7 @@ pub fn prepare(lane: &InLane<DurabilityIo>, stage: &Path, plan: &Plan, journal: 
     checks::no_link(&path)?;
     if path.try_exists()? || !bots.is_empty() {
         let mut doc = if path.try_exists()? { read_json(&path)? } else { json!({}) };
-        settings(&mut doc, plan, bots, &mut report)?;
+        settings(&mut doc, bots, &mut report)?;
         write_json(&path, &doc)?;
     }
     #[cfg(unix)]

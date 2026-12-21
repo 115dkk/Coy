@@ -265,6 +265,9 @@ fn import_mixdog(from: Option<PathBuf>, check: bool, json: bool, abandon: bool) 
                 println!("{status}");
                 if !abandon {
                     println!("Memory: {}", report.memory);
+                    for change in report.path_rewrites {
+                        println!("{}: {} -> {}", change.file, change.old_path, change.new_path);
+                    }
                     for name in report.unlisted_entries {
                         println!("Unlisted, not copied: {name}");
                     }
