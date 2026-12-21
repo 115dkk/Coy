@@ -5,7 +5,7 @@
 # ONCE in a throwaway debian container and tars the result into
 #   mixdog-prebake/mixdog-core-prebake.tar.gz (+ .tar.zst and zstd-amd64)
 # which install() then `docker cp`s and extracts in seconds. The core is the
-# staged server bundle (scripts/stage-core.mjs:
+# staged server bundle (
 # <runtime>/server-cores/mixdog-server-linux-x64.tgz: mixdogd and its JS runtime),
 # which prebake-rust.ps1 checks against the server manifest's digest and the
 # pinned version and leaves as mixdog-prebake/mixdogd-linux-x64.tgz, the

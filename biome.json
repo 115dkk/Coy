@@ -35,16 +35,7 @@
       "!**/.bench*",
       "!**/node_modules",
       "!**/*.min.js",
-      "!src/defaults/skills/pptx/scripts/review-deck.mjs",
-      "!scripts/rust-core/recorded",
-      "!scripts/generate-voice-runtime-manifest.mjs",
-      "!scripts/build-voice-runtime-windows.ps1",
-      "!scripts/build-voice-runtime-unix.sh",
-      "!scripts/build-ffmpeg-runtime.sh",
-      "!scripts/voice-runtime-config.json",
-      "!scripts/plan-voice-runtime-release.mjs",
-      "!scripts/verify-voice-runtime-release.mjs",
-      "!scripts/sync-voice-runtime-manifest.mjs"
+      "!src/defaults/skills/pptx/scripts/review-deck.mjs"
     ]
   },
   "formatter": {

@@ -33,7 +33,6 @@ on:
       - scripts/set-core-version.mjs
       - scripts/check-release-version.mjs
       - scripts/core-layout.mjs
-      - scripts/remote-js-roots.mjs
       - native/desktop/**
 
 permissions:

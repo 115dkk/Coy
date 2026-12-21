@@ -36,7 +36,7 @@
     "lint:changed": "node scripts/lint-changed.mjs",
     "test:bench-tools": "node scripts/test-direct.mjs --test-force-exit benchmarks/terminal-bench-2.1/harness/anthropic_oauth_preflight_rust.test.mjs benchmarks/terminal-bench-2.1/harness/prebake-rust.test.mjs",
     "check:rust-crates-notice": "node scripts/rust-crates-notice.mjs --check",
-    "test:release-assets": "node scripts/test-direct.mjs scripts/check-release-version.test.mjs scripts/generate-voice-runtime-manifest.test.mjs",
+    "test:release-assets": "node scripts/test-direct.mjs scripts/check-release-version.test.mjs",
     "test:release-critical": "npm run test:release-assets",
     "test:office": "node scripts/test-direct.mjs native/core/crates/mixdog-office-author/assets/page/pptx-cell-runs.test.mjs src/runtime/office/authoring/pptx-script-normalize.test.mjs src/runtime/office/portable/font-provisioner.test.mjs src/runtime/office/portable/portable-xml.test.mjs src/runtime/office/pptx-chart-styling.test.mjs src/runtime/office/pptx-kit-index.test.mjs",
     "office:icons": "node scripts/office/build-pptx-icons.mjs",

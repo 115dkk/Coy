@@ -28,8 +28,6 @@ benchmarks/terminal-bench-2.1/records/*/*/*/** -text whitespace=-blank-at-eol,-b
 # must check out as LF on every platform. text=auto keeps binary fixtures untouched.
 native/core/** text=auto eol=lf
 
-# cargo's output as recorded (scripts/rust-core/recorded/manifest.json), kept byte for byte.
-scripts/rust-core/recorded/** text eol=lf
 
 # Binary
 *.png binary
