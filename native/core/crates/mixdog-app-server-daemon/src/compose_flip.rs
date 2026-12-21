@@ -2975,7 +2975,6 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         setup_ui: late_setup_ui.clone(), // TRUE CYCLE (pool -> setup tool -> SetupRequests -> setup_ui -> directory -> pool): bound after `TurnPath::new`
         network_proxy,
         routed_clients,
-        system_proxy: net.system.clone(),
         session_cwds: Arc::new(crate::compose_domains::HeaderCwds(late_headers.clone())),
         compaction_host: config_hosts.clone(),
         workflow_host: config_hosts.clone(),
@@ -2987,12 +2986,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         package_version: build_version.clone(),
         voice_manifest,
         tokens: b.tokens,
-        paths: DomainPaths {
-            data_dir: b.data_dir.clone(),
-            user_data_dir: b.user_data_dir.clone(),
-            package_root: b.package_root.clone(),
-            packaged_desktop: b.js_runtime.electron,
-        },
+        paths: DomainPaths { data_dir: b.data_dir.clone(), user_data_dir: b.user_data_dir.clone(), package_root: b.package_root.clone() },
         env: b.env.clone(),
         app_feed: b.app_feed.clone(),
         state: state.clone(),

@@ -122,7 +122,6 @@ pub mod sweep_store;
 pub mod system_proxy_claim;
 pub mod takeover_port;
 pub mod terminal_folder_release;
-pub mod update_installer;
 #[cfg(test)]
 mod warmup_scheduler_tests;
 #[cfg(test)]

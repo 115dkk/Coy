@@ -1982,7 +1982,34 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
         {
             let client = state.get_client();
             let mut state = client.borrow_mut();
-            if capabilities.contains(wl_seat::Capability::Keyboard) {
+            // Coy: a seat sends its whole capability set again whenever a device comes or goes, such as a wireless
+            // mouse that sleeps and wakes or a virtual pointer. Recreating the keyboard and the text input on each of
+            // those dropped a composing syllable without committing it and left the input method off until the window
+            // was focused again, so only a capability that appears or disappears changes anything here.
+            let has_keyboard = capabilities.contains(wl_seat::Capability::Keyboard);
+            let has_pointer = capabilities.contains(wl_seat::Capability::Pointer);
+            if !has_keyboard {
+                if let Some(text_input) = state.text_input.take() {
+                    text_input.destroy();
+                    state.ime_pre_edit = None;
+                    state.composing = false;
+                }
+                if let Some(wl_keyboard) = state.wl_keyboard.take() {
+                    wl_keyboard.release();
+                }
+            }
+            if !has_pointer {
+                if let Some(cursor_shape_device) = state.cursor_shape_device.take() {
+                    cursor_shape_device.destroy();
+                }
+                if let Some(pinch_gesture) = state.pinch_gesture.take() {
+                    pinch_gesture.destroy();
+                }
+                if let Some(wl_pointer) = state.wl_pointer.take() {
+                    wl_pointer.release();
+                }
+            }
+            if has_keyboard && state.wl_keyboard.is_none() {
                 let keyboard = seat.get_keyboard(qh, ());
 
                 if let Some(text_input) = state.text_input.take() {
@@ -2003,7 +2030,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
 
                 state.wl_keyboard = Some(keyboard);
             }
-            if capabilities.contains(wl_seat::Capability::Pointer) {
+            if has_pointer && state.wl_pointer.is_none() {
                 let pointer = seat.get_pointer(qh, ());
 
                 if let Some(cursor_shape_device) = state.cursor_shape_device.take() {

@@ -12,6 +12,7 @@ mixdog-rt = { workspace = true }
 mixdog-app-server-transport = { workspace = true }
 mixdog-app-protocol = { workspace = true }
 # WP-WEBRTC (src/webrtc/**)
+mixdog-brand = { workspace = true }
 mixdog-core-api = { workspace = true }
 async-trait = { workspace = true }
 futures = { workspace = true, features = ["std", "async-await"] }

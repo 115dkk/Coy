@@ -55,7 +55,7 @@ pub type Probe = Result<Option<Value>, ProbeFailed>;
 #[async_trait]
 pub trait DoctorSources: Send + Sync {
     /// `getUpdateSettings()`: the version check the core last made, `{currentVersion, latestVersion, updateAvailable,
-    /// lastCheckedAt, …}`; the registry is not asked.
+    /// lastCheckedAt, …}`; the release listing is not requested.
     async fn update(&self) -> Probe;
     /// The JS runtime: `{version, engines}` (`process.versions.node`, `package.json` engines).
     async fn node_runtime(&self) -> Probe;
@@ -284,34 +284,26 @@ fn name_of(entry: &Value) -> String {
 
 // The reports
 
-/// The version check the core last made, as it remembered it: the registry is not asked again for the row.
+/// The version check the core last made, as it remembered it: the release listing is not requested again for the row.
 fn report_update(package_version: Option<&str>, update: &Value) -> Option<Verdict> {
     let current = if truthy(update.get("currentVersion")) {
         js_text(update.get("currentVersion"))
     } else {
         package_version.filter(|v| !v.is_empty()).unwrap_or("unknown").to_owned()
     };
-    if !truthy(update.get("latestVersion")) {
-        if !truthy(update.get("lastCheckedAt")) {
-            return verdict(Level::NotChecked, [phrase_with("v{{current}} · no update check has run yet", [("current", current)])]);
-        }
-        return verdict(Level::Warn, [phrase_with("v{{current}} · update check skipped (registry unreachable)", [("current", current)])]);
-    }
-    let latest = js_text(update.get("latestVersion"));
-    // The packaged desktop's updater is the only path: the row names it instead of offering `/update`, which would do nothing.
-    if update.get("managedBy").and_then(Value::as_str) == Some("desktop") {
-        let detail = if truthy(update.get("updateAvailable")) {
-            phrase_with("v{{current}} · update available → v{{latest}} · installed by the Mixdog desktop app", [("current", current), ("latest", latest)])
-        } else {
-            phrase_with("v{{current}} · up to date · updates are installed by the Mixdog desktop app", [("current", current)])
-        };
-        return verdict(Level::Ok, [detail]);
-    }
-    if truthy(update.get("updateAvailable")) {
-        with_command(Level::Warn, [phrase_with("v{{current}} · update available → v{{latest}}", [("current", current), ("latest", latest)])], "/update")
+    let available = truthy(update.get("latestVersion")) && truthy(update.get("updateAvailable"));
+    let (level, status) = if available {
+        (Level::Warn, phrase_with("v{{current}} · update available → v{{latest}}", [("current", current), ("latest", js_text(update.get("latestVersion")))]))
+    } else if truthy(update.get("latestVersion")) {
+        (Level::Ok, phrase_with("v{{current}} · up to date", [("current", current)]))
+    } else if truthy(update.get("lastCheckedAt")) {
+        (Level::Warn, phrase_with("v{{current}} · update check skipped (release listing unreachable)", [("current", current)]))
     } else {
-        verdict(Level::Ok, [phrase_with("v{{current}} · up to date", [("current", current)])])
-    }
+        (Level::NotChecked, phrase_with("v{{current}} · no update check has run yet", [("current", current)]))
+    };
+    let newer = update.get("latestVersion").and_then(Value::as_str).filter(|_| available);
+    let download = phrase_with("{{message}}", [("message", super::update::manual_update_message(newer))]);
+    verdict(level, [status, download])
 }
 
 /// `nodeEngineSupport`: only the stable `^major.minor.patch` and `>=major.minor.patch`

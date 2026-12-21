@@ -30,6 +30,7 @@ mixdog-daemon-domain-hosts = { workspace = true }
 # The OS process table the verdicts read, and the crash captures' directory, exit words and retention, which the launcher
 # that starts a core keeps with the same implementation.
 mixdog-launch = { workspace = true }
+mixdog-brand = { workspace = true }
 mixdog-browser-engine = { workspace = true }
 mixdog-browser-policy = { workspace = true }
 mixdog-connections = { workspace = true }

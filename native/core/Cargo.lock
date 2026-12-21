@@ -4393,6 +4393,7 @@ dependencies = [
  "hyper-util",
  "jsonschema",
  "mixdog-app-protocol",
+ "mixdog-brand",
  "mixdog-core-api",
  "mixdog-fsio",
  "mixdog-image-egress",
@@ -4582,6 +4583,7 @@ dependencies = [
  "mixdog-app-server",
  "mixdog-app-server-client",
  "mixdog-app-server-transport",
+ "mixdog-brand",
  "mixdog-browser-engine",
  "mixdog-browser-policy",
  "mixdog-connections",
@@ -4684,6 +4686,13 @@ dependencies = [
 [[package]]
 name = "mixdog-askpass"
 version = "0.0.0"
+
+[[package]]
+name = "mixdog-brand"
+version = "0.0.0"
+dependencies = [
+ "mixdog-workspace-hack",
+]
 
 [[package]]
 name = "mixdog-browser-engine"
@@ -5098,6 +5107,7 @@ dependencies = [
  "mixdog-ai",
  "mixdog-app-protocol",
  "mixdog-app-server",
+ "mixdog-brand",
  "mixdog-browser-engine",
  "mixdog-core-api",
  "mixdog-core-base",
@@ -5129,6 +5139,7 @@ dependencies = [
  "pulldown-cmark",
  "regex",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6722,6 +6733,7 @@ dependencies = [
  "mixdog-app-protocol",
  "mixdog-app-server",
  "mixdog-app-server-transport",
+ "mixdog-brand",
  "mixdog-core-api",
  "mixdog-fsio",
  "mixdog-image-egress",
@@ -6862,6 +6874,7 @@ dependencies = [
  "indexmap",
  "libc",
  "mixdog-app-protocol",
+ "mixdog-brand",
  "mixdog-core-api",
  "mixdog-core-base",
  "mixdog-fsio",
@@ -7105,6 +7118,7 @@ dependencies = [
  "hmac 0.12.1",
  "mixdog-app-protocol",
  "mixdog-app-server-client",
+ "mixdog-brand",
  "mixdog-core-api",
  "mixdog-core-base",
  "mixdog-fsio",

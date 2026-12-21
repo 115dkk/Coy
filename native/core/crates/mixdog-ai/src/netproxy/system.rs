@@ -585,21 +585,6 @@ impl SystemProxy {
         ResolverHandle { inner: Some(Arc::clone(&self.inner)), id }
     }
 
-    /// npm's own proxy settings for the one Mixdog-owned npm spawn (the self-update install): the
-    /// route of the registry npm uses, asked only when this process routes at all; empty for DIRECT or
-    /// without a decision. For that spawn's env only, never for the process env.
-    pub async fn npm_env(&self, registry: &str) -> Vec<(&'static str, String)> {
-        if !self.inner.state().install_routing {
-            return Vec::new();
-        }
-        let Ok(url) = Url::parse(registry) else { return Vec::new() };
-        if is_local_host(url.host_str().unwrap_or_default()) {
-            return Vec::new();
-        }
-        let Some(proxy) = self.route(&url.origin().ascii_serialization()).await.proxy else { return Vec::new() };
-        vec![("npm_config_proxy", proxy.clone()), ("npm_config_https_proxy", proxy), ("npm_config_noproxy", "localhost,127.0.0.1,::1,.local".to_owned())]
-    }
-
     pub fn handoff_env(&self) -> Option<(&'static str, String)> {
         let state = self.inner.state();
         state.active.as_ref().map(|active| (HANDOFF_VAR, active.to_value().to_string()))

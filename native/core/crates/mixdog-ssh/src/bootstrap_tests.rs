@@ -693,10 +693,7 @@ async fn a_missing_install_downloads_its_platforms_bundle_once_and_the_next_inst
     let release = FakeRelease::answering(Ok(carried.bundle.clone()));
     let payloads = StagedPayloads::with_fetcher(&Unlaned, &env, release.clone()).unwrap();
     run_bootstrap(&env, &AttemptContext::default(), "fresh-server", None, &payloads, &Phases::default()).await.unwrap();
-    assert_eq!(
-        release.asked(),
-        [("https://github.com/tribgames/mixdog/releases/download/v1.5.0/mixdog-server-linux-x64.tgz".to_owned(), carried.bundle.len() as u64)]
-    );
+    assert_eq!(release.asked(), [(mixdog_brand::release_asset_url("v1.5.0", ASSET), carried.bundle.len() as u64)]);
     assert_eq!(ssh.input(1), carried.bundle, "the downloaded bytes go up the ssh connection");
     assert_eq!(mixdog_fsio::read(&Unlaned, carried.cached()).unwrap(), carried.bundle);
     assert!(!exists(earlier.parent().unwrap()), "an earlier build's bundle is not kept once this build's is");
@@ -735,7 +732,7 @@ async fn a_failed_download_ends_the_attempt_before_the_server_is_touched_and_nam
         let payloads = StagedPayloads::with_fetcher(&Unlaned, &env, FakeRelease::answering(answer)).unwrap();
         let error = bootstrap_error(run_bootstrap(&env, &AttemptContext::default(), "offline-pc", None, &payloads, &Phases::default()).await);
         assert!(error.code == "local-payload" && error.is_terminal(), "{reason}: {}", error.code);
-        for named in [reason, ASSET, "https://github.com/tribgames/mixdog/releases/tag/v1.5.0", &carried.runtimes.join("import").display().to_string()] {
+        for named in [reason, ASSET, &mixdog_brand::release_page("v1.5.0"), &carried.runtimes.join("import").display().to_string()] {
             assert!(error.message.contains(named), "{reason}: the message names {named}: {}", error.message);
         }
         assert_eq!(ssh.call_count(), 1, "{reason}: only the probe ran, so the server's older core runs on");

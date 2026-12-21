@@ -586,6 +586,11 @@ fn seeded_model_facts_fill_what_the_listing_lacks() {
 }
 
 #[test]
+fn openrouter_attributes_requests_to_coy() {
+    assert_eq!(CompatProfile::openrouter().headers, &[("HTTP-Referer", mixdog_brand::HOMEPAGE), ("X-OpenRouter-Title", mixdog_brand::PRODUCT_NAME)]);
+}
+
+#[test]
 fn tiered_system_messages_go_out_as_node_sends_them() {
     // Recorded from Node: `toOpenAIMessages(seedSessionMessages(…), 'openrouter',
     // {cacheControl: true})` yields plain string system content and no

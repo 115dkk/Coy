@@ -1,6 +1,5 @@
-//! `goldens/update.json` is what `compareSemver` and `checkLatestVersion` of the 1.4.5 daemon
-//! answered (`tools/gen-update-golden.mjs`, with a stubbed registry); the controller's
-//! install path runs against a scripted installer.
+//! Scripted GitHub release listings exercise the check and cache without network access.
+//! The controller runs against both the production manual installer and a scripted installer.
 
 #![allow(clippy::disallowed_methods, reason = "test setup: seeds and inspects the cache files on the test thread")]
 
@@ -16,6 +15,17 @@ use mixdog_core_base::support::testing::request;
 use mixdog_core_base::support::testing::scopes;
 use mixdog_core_base::support::testing::value;
 use mixdog_core_base::support::testing::with_op;
+
+const NEWER: &str = r#"[{"tag_name":"v9.9.9"}]"#;
+const OLDER: &str = r#"[{"tag_name":"v0.0.1"}]"#;
+
+fn releases_message() -> String {
+    format!("Coy does not update itself yet. New versions are published at {}", mixdog_brand::RELEASES_PAGE)
+}
+
+fn download_message() -> String {
+    format!("Coy does not update itself yet. Download 9.9.9 from {}", mixdog_brand::release_page("v9.9.9"))
+}
 
 /// What a scripted registry answers: each request takes the next entry, the last one repeats.
 struct Script {
@@ -41,7 +51,7 @@ impl RegistryHttp for FakeRegistry {
 }
 
 fn script(answers: Vec<(u16, &'static str)>) -> (String, Arc<AtomicUsize>) {
-    let url = format!("fake://registry/{}/mixdog/latest", NEXT_REGISTRY.fetch_add(1, AtomicOrdering::SeqCst));
+    let url = format!("fake://registry/{}/releases", NEXT_REGISTRY.fetch_add(1, AtomicOrdering::SeqCst));
     let hits = Arc::new(AtomicUsize::new(0));
     SCRIPTS.lock().unwrap().insert(url.clone(), Script { answers, hits: hits.clone() });
     (url, hits)
@@ -54,7 +64,7 @@ fn registry(status: u16, body: &'static str) -> (String, Arc<AtomicUsize>) {
 
 /// A registry nothing answers: the request fails.
 fn closed() -> String {
-    "fake://registry/closed/mixdog/latest".to_owned()
+    "fake://registry/closed/releases".to_owned()
 }
 
 struct Installer {
@@ -106,7 +116,7 @@ struct Rig {
     notices: Arc<Mutex<Vec<String>>>,
 }
 
-async fn rig(registry_url: String, installer: Arc<Installer>, current: &str) -> Rig {
+async fn rig(registry_url: String, installer: Arc<dyn UpdateInstaller>, current: &str) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let host = Arc::new(MockHostChannel::default());
     let tokens = mixdog_rt::testing::tokens();
@@ -162,11 +172,45 @@ async fn call(rig: &Rig, method: &'static str, params: Value, op: Option<u64>) -
     value(&*rig.service, request(method, params, op)).await
 }
 
+#[tokio::test]
+async fn published_tags_include_prereleases_and_use_semantic_order_not_listing_order() {
+    let (url, _) = sequence(&[
+        r#"[
+            {"draft":true,"tag_name":"v99.0.0"},
+            {"tag_name":"v0.1.0"},
+            {"draft":false,"prerelease":true,"tag_name":"v0.2.0-pre.10"},
+            {"tag_name":"v0.2.0-pre.9"},
+            {"tag_name":"v9.9"}, {"tag_name":"v9.9.9junk"}, {"tag_name":"9.9.9"}, {"tag_name":42}
+        ]"#,
+        r#"[{"tag_name":"V1.0.0"},{"tag_name":"nightly"},{"tag_name":"v1.0.0-pre.01"}]"#,
+        r#"{"version":"9.9.9"}"#,
+    ]);
+    let rig = rig(url, Arc::new(ManualInstaller), "0.2.0-pre.9").await;
+    assert_eq!(rig.service.fetch_latest().await.as_deref(), Some("0.2.0-pre.10"));
+    assert_eq!(rig.service.fetch_latest().await, None);
+    assert_eq!(rig.service.fetch_latest().await, None);
+}
+
+#[tokio::test]
+async fn coy_only_offers_manual_downloads_of_newer_releases() {
+    let (url, _) = sequence(&[NEWER, OLDER]);
+    let rig = rig(url, Arc::new(ManualInstaller), "1.4.5").await;
+    assert!(ManualInstaller.is_dev_install());
+    assert_eq!(ManualInstaller.stage("9.9.9").await, Err(download_message()));
+    assert!(!ManualInstaller.is_staged("9.9.9").await);
+    rig.service.start_boot_check().await.unwrap();
+    assert!(rig.notices.lock().unwrap().is_empty());
+    let refused = call(&rig, "update/runUpdateNow", json!({}), Some(1)).await.unwrap();
+    assert_eq!(refused, json!({ "ok": false, "phase": "failed", "version": null, "error": download_message() }));
+    call(&rig, "update/checkForUpdate", json!({ "options": { "force": true } }), Some(2)).await.unwrap();
+    assert_eq!(call(&rig, "update/runUpdateNow", json!({}), Some(3)).await.unwrap()["error"], releases_message());
+}
+
 /// A staging that never completes is polled every 3 s for 10 min (paused time), then given up on
 /// without a notice.
 #[tokio::test(start_paused = true)]
 async fn the_boot_check_gives_up_on_a_staging_that_never_completes() {
-    let (url, _) = registry(200, r#"{"version":"9.9.9"}"#);
+    let (url, _) = registry(200, NEWER);
     let installer = Installer::new(Err("staging in progress".into()));
     let rig = rig(url, installer.clone(), "1.4.5").await;
     rig.service.start_boot_check().await.unwrap();
@@ -175,10 +219,10 @@ async fn the_boot_check_gives_up_on_a_staging_that_never_completes() {
 }
 
 /// The packaged desktop's core still learns the latest version (the settings and the doctor row show it), but it never stages,
-/// never announces "update ready", and `runUpdateNow` says who installs updates there.
+/// never announces "update ready", and `runUpdateNow` points to the download.
 #[tokio::test]
 async fn the_packaged_desktop_core_never_stages_or_announces_an_update() {
-    let (url, _) = registry(200, r#"{"version":"9.9.9"}"#);
+    let (url, _) = registry(200, NEWER);
     let installer =
         Arc::new(Installer { dev: false, desktop: true, outcome: Ok(None), staged: Mutex::new(Vec::new()), gate: None, started: Arc::new(Notify::new()) });
     let desktop = rig(url, installer.clone(), "1.4.5").await;
@@ -189,11 +233,12 @@ async fn the_packaged_desktop_core_never_stages_or_announces_an_update() {
     assert_eq!((settings["latestVersion"].as_str(), settings["updateAvailable"].as_bool()), (Some("9.9.9"), Some(true)));
     assert_eq!(settings["managedBy"], "desktop");
     let now = call(&desktop, "update/runUpdateNow", json!({}), Some(1)).await.unwrap();
-    assert_eq!((now["ok"].as_bool(), now["error"].as_str()), (Some(false), Some(MANAGED_BY_DESKTOP)));
+    assert_eq!(now["ok"], false);
+    assert_eq!(now["error"], download_message());
     assert!(installer.staged.lock().unwrap().is_empty());
 
     // Every other install keeps the settings' shape: no `managedBy`.
-    let (url, _) = registry(200, r#"{"version":"9.9.9"}"#);
+    let (url, _) = registry(200, NEWER);
     let plain = rig(url, Installer::new(Ok(None)), "1.4.5").await;
     plain.service.start_boot_check().await.unwrap();
     assert!(call(&plain, "config/getUpdateSettings", json!({}), None).await.unwrap().get("managedBy").is_none());
@@ -203,7 +248,7 @@ async fn the_packaged_desktop_core_never_stages_or_announces_an_update() {
 /// read answers, and leaves the phase alone.
 #[tokio::test]
 async fn the_boot_check_remembers_the_latest_version() {
-    let (url, hits) = registry(200, r#"{"version":"9.9.9"}"#);
+    let (url, hits) = registry(200, NEWER);
     let installer = Installer::new(Ok(None));
     let rig = rig(url, installer.clone(), "1.4.5").await;
     rig.service.start_boot_check().await.unwrap();
@@ -220,7 +265,7 @@ async fn the_boot_check_remembers_the_latest_version() {
 
 #[tokio::test]
 async fn the_status_starts_idle_and_a_check_reports_the_update_settings() {
-    let (url, hits) = registry(200, r#"{"version":"9.9.9"}"#);
+    let (url, hits) = registry(200, NEWER);
     let rig = rig(url, Installer::new(Ok(None)), "1.4.5").await;
     assert_eq!(call(&rig, "update/getUpdateStatus", json!({}), None).await.unwrap(), json!({ "phase": "idle", "version": null, "error": null }));
     // Nothing is known before a check.
@@ -239,7 +284,7 @@ async fn the_status_starts_idle_and_a_check_reports_the_update_settings() {
 
 #[tokio::test]
 async fn update_now_stages_the_version_a_check_found() {
-    let (url, _) = registry(200, r#"{"version":"9.9.9"}"#);
+    let (url, _) = registry(200, NEWER);
     let installer = Installer::new(Ok(None));
     let rig = rig(url, installer.clone(), "1.4.5").await;
     // No check yet: nothing to install.
@@ -254,7 +299,7 @@ async fn update_now_stages_the_version_a_check_found() {
 
 #[tokio::test]
 async fn update_now_reports_a_failed_stage_and_a_dev_install() {
-    let (url, _) = registry(200, r#"{"version":"9.9.9"}"#);
+    let (url, _) = registry(200, NEWER);
     let rig_failed = rig(url.clone(), Installer::new(Err("npm install exited with code 1".into())), "1.4.5").await;
     call(&rig_failed, "update/checkForUpdate", json!({ "options": { "force": true } }), Some(1)).await.unwrap();
     let failed = call(&rig_failed, "update/runUpdateNow", json!({}), Some(2)).await.unwrap();
@@ -267,13 +312,13 @@ async fn update_now_reports_a_failed_stage_and_a_dev_install() {
         Arc::new(Installer { dev: true, desktop: false, outcome: Ok(None), staged: Mutex::new(Vec::new()), gate: None, started: Arc::new(Notify::new()) });
     let rig_dev = rig(url, dev.clone(), "1.4.5").await;
     let refused = call(&rig_dev, "update/runUpdateNow", json!({}), Some(1)).await.unwrap();
-    assert_eq!(refused, json!({ "ok": false, "phase": "failed", "version": null, "error": "dev install — update skipped" }));
+    assert_eq!(refused, json!({ "ok": false, "phase": "failed", "version": null, "error": releases_message() }));
     assert!(dev.staged.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn a_second_update_while_one_installs_is_told_so() {
-    let (url, _) = registry(200, r#"{"version":"9.9.9"}"#);
+    let (url, _) = registry(200, NEWER);
     let gate = Arc::new(Notify::new());
     let installer = Arc::new(Installer {
         dev: false,
@@ -338,10 +383,10 @@ fn golden() -> Value {
         ],
         "controller": [
             { "name": "status at start", "result": { "phase": "idle", "version": null, "error": null } },
-            { "name": "update now before any check", "result": { "ok": false, "phase": "failed", "version": null, "error": "dev install — update skipped" } },
-            { "name": "status after refusal", "result": { "phase": "failed", "version": null, "error": "dev install — update skipped" } },
+            { "name": "update now before any check", "result": { "ok": false, "phase": "failed", "version": null, "error": releases_message() } },
+            { "name": "status after refusal", "result": { "phase": "failed", "version": null, "error": releases_message() } },
             { "name": "check newer", "result": { "autoUpdate": true, "currentVersion": "<local>", "latestVersion": "9.9.9", "updateAvailable": true, "lastCheckedAt": "<fresh>" } },
-            { "name": "update now with an update found", "result": { "ok": false, "phase": "failed", "version": null, "error": "dev install — update skipped" } },
+            { "name": "update now with an update found", "result": { "ok": false, "phase": "failed", "version": null, "error": download_message() } },
             { "name": "check older", "result": { "autoUpdate": true, "currentVersion": "<local>", "latestVersion": "0.0.1", "updateAvailable": false, "lastCheckedAt": "<fresh>" } },
             { "name": "check without force reads the fresh cache", "result": { "autoUpdate": true, "currentVersion": "<local>", "latestVersion": "0.0.1", "updateAvailable": false, "lastCheckedAt": "<fresh>" } },
         ],
@@ -402,15 +447,15 @@ async fn the_registry_check_answers_what_the_node_check_answered() {
     for scenario in golden["scenarios"].as_array().unwrap() {
         let name = scenario["name"].as_str().unwrap();
         let (url, cache, force): (String, Option<Value>, bool) = match name {
-            "registry newer, force" => registry(200, r#"{"version":" 9.9.9 "}"#).0.pipe(|u| (u, None, true)),
+            "registry newer, force" => registry(200, NEWER).0.pipe(|u| (u, None, true)),
             "fresh cache is used" => (closed(), Some(json!({ "latestVersion": "9.9.8", "lastCheckedAt": now - 1000 })), false),
-            "stale cache refreshed" => registry(200, r#"{"version":"9.9.9"}"#)
-                .0
-                .pipe(|u| (u, Some(json!({ "latestVersion": "9.9.8", "lastCheckedAt": now - day_ms - 3_600_000 })), false)),
+            "stale cache refreshed" => {
+                registry(200, NEWER).0.pipe(|u| (u, Some(json!({ "latestVersion": "9.9.8", "lastCheckedAt": now - day_ms - 3_600_000 })), false))
+            }
             "offline falls back to stale cache" => (closed(), Some(json!({ "latestVersion": "9.9.8", "lastCheckedAt": 1000 })), true),
             "registry not ok falls back" => registry(500, "{}").0.pipe(|u| (u, Some(json!({ "latestVersion": "9.9.8", "lastCheckedAt": 1000 })), true)),
             "registry body without version" => registry(200, "{}").0.pipe(|u| (u, Some(json!({ "latestVersion": local, "lastCheckedAt": 1000 })), true)),
-            "older registry" => registry(200, r#"{"version":"0.0.1"}"#).0.pipe(|u| (u, None, true)),
+            "older registry" => registry(200, OLDER).0.pipe(|u| (u, None, true)),
             other => panic!("unknown scenario {other}"),
         };
         let rig = rig(url, Installer::new(Ok(None)), &local).await;
@@ -442,7 +487,7 @@ async fn the_auto_update_switch_answers_what_the_node_api_answered() {
     let local = golden["local"].as_str().unwrap().to_owned();
     // The golden's settings carry the check state of a registry that answered 0.0.1 before the
     // first step (`getUpdateSettings` reads the remembered check, it never checks itself).
-    let (url, _) = registry(200, r#"{"version":"0.0.1"}"#);
+    let (url, _) = registry(200, OLDER);
     let rig = rig(url, Installer::new(Ok(None)), &local).await;
     let now = now_ms();
     call(&rig, "update/checkForUpdate", json!({ "options": { "force": true } }), Some(1)).await.unwrap();
@@ -472,15 +517,11 @@ async fn the_auto_update_switch_answers_what_the_node_api_answered() {
         assert_eq!(stored["agent"].get("update"), kept, "stored switch after {name}");
     }
 }
-/// The Node controller and its settings API replayed (`controller` of the golden). Node ran
-/// from a git checkout, a dev install, so its staging path is not recorded; the Rust service
-/// runs with a dev installer. `settings …` steps are `getUpdateSettings`, which the update
-/// domain does not serve: a check answers the same object and is compared instead.
 #[tokio::test]
-async fn the_update_methods_answer_what_the_node_api_answered() {
+async fn the_update_methods_keep_the_controller_shapes_with_manual_download_messages() {
     let golden = golden();
     let local = golden["local"].as_str().unwrap().to_owned();
-    let (url, hits) = sequence(&[r#"{"version":"9.9.9"}"#, r#"{"version":"0.0.1"}"#]);
+    let (url, hits) = sequence(&[NEWER, OLDER]);
     let installer =
         Arc::new(Installer { dev: true, desktop: false, outcome: Ok(None), staged: Mutex::new(Vec::new()), gate: None, started: Arc::new(Notify::new()) });
     let rig = rig(url, installer.clone(), &local).await;
@@ -519,9 +560,19 @@ struct Unanswered {
 impl HttpSend for Unanswered {
     async fn send(
         &self,
-        _request: WireRequest,
+        request: WireRequest,
         exchange: mixdog_ai::transport::Exchange,
     ) -> Result<mixdog_ai::transport::HttpResponse, mixdog_core_api::domain::provider::ProviderError> {
+        assert_eq!(request.url, mixdog_brand::RELEASES_API_URL);
+        assert_eq!(request.method, "GET");
+        assert_eq!(
+            request.headers,
+            [
+                ("Accept".to_owned(), "application/vnd.github+json".to_owned()),
+                ("X-GitHub-Api-Version".to_owned(), "2022-11-28".to_owned()),
+                ("User-Agent".to_owned(), mixdog_brand::user_agent(mixdog_rt::app_version())),
+            ]
+        );
         let expired = exchange.liveness.bound_head(std::future::pending::<()>()).await.expect_err("never answered");
         self.windows.lock().unwrap().push((expired.after, exchange.surface.timeout_text(expired.after)));
         Err(mixdog_ai::transport::link::deadline_error(expired, mixdog_core_api::domain::provider::DeliveryState::Ambiguous, exchange.surface))
@@ -531,7 +582,7 @@ impl HttpSend for Unanswered {
 #[tokio::test(start_paused = true)]
 async fn a_registry_that_does_not_answer_is_given_five_seconds_and_no_check_result() {
     let transport = Unanswered { windows: Mutex::new(Vec::new()) };
-    assert!(get_through(&transport, REGISTRY_URL).await.is_none());
+    assert!(get_through(&transport, mixdog_brand::RELEASES_API_URL).await.is_none());
     assert_eq!(
         *transport.windows.lock().unwrap(),
         [(std::time::Duration::from_secs(5), Some(mixdog_ai::transport::ABORTED.to_owned()))],

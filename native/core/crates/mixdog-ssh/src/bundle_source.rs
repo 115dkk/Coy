@@ -3,6 +3,7 @@
 //! this version's GitHub release. Every copy is held to the manifest the app carries
 //! ([`InstallPayload::check`]) before it is used or kept, and nothing downloaded beside the archive is read. The server never
 //! reaches the release: the bytes go up the ssh connection of the install.
+//! Coy releases do not carry server bundles yet, so downloads currently fail like any other missing asset.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -21,8 +22,6 @@ use crate::mixdog_config::{data_dir, publish_file};
 #[path = "bundle_source_tests.rs"]
 mod bundle_source_tests;
 
-/// The repository whose release `v<version>` holds the server bundles.
-pub const RELEASE_REPOSITORY: &str = "tribgames/mixdog";
 /// The folder under the core's data folder that keeps the bundles: one folder per `<version>-<build>`, and [`IMPORT_FOLDER`].
 pub const CACHE_FOLDER: &str = "server-runtimes";
 /// Where a person puts a bundle they downloaded elsewhere, under its asset name.
@@ -32,12 +31,12 @@ const STALL: Duration = Duration::from_secs(60);
 
 /// The release page of `version`, where a person finds its assets.
 pub fn release_page(version: &str) -> String {
-    format!("https://github.com/{RELEASE_REPOSITORY}/releases/tag/v{version}")
+    mixdog_brand::release_page(&format!("v{version}"))
 }
 
 /// Where the release serves a payload's asset.
 pub fn asset_url(payload: &InstallPayload) -> String {
-    format!("https://github.com/{RELEASE_REPOSITORY}/releases/download/v{}/{}", payload.version, payload.asset)
+    mixdog_brand::release_asset_url(&format!("v{}", payload.version), &payload.asset)
 }
 
 /// Downloads a release asset.
@@ -53,7 +52,7 @@ pub struct HttpFetcher;
 #[async_trait]
 impl AssetFetcher for HttpFetcher {
     async fn fetch(&self, url: &str, length: u64) -> Result<Vec<u8>, String> {
-        let client = reqwest::Client::builder().user_agent(format!("mixdog/{}", mixdog_rt::app_version())).build().map_err(|error| describe(&error))?;
+        let client = reqwest::Client::builder().user_agent(mixdog_brand::user_agent(mixdog_rt::app_version())).build().map_err(|error| describe(&error))?;
         fetch_with(&client, url, length).await
     }
 }

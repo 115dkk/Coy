@@ -30,6 +30,7 @@ mixdog-protocol = { workspace = true }
 mixdog-js = { workspace = true }
 mixdog-fsio = { workspace = true }
 mixdog-statefile = { workspace = true }
+mixdog-brand = { workspace = true }
 mixdog-core-api = { workspace = true }
 mixdog-imaging = { workspace = true }
 mixdog-image-egress = { workspace = true }

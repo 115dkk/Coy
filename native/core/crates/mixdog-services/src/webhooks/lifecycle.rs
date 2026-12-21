@@ -33,7 +33,7 @@ pub trait HookTunnel: Send {
 }
 
 /// Starts the tunnel against the local port. `Ok(None)` is a relay switched off
-/// (`MIXDOG_RELAY_URL=off`); `Err` is a start that failed, which leaves the server local-only.
+/// (`MIXDOG_RELAY_URL` unset or switched off); `Err` is a start that failed, which leaves the server local-only.
 #[async_trait]
 pub trait TunnelStarter: Send + Sync {
     async fn start(&self, local_port: LocalPort) -> Result<Option<Box<dyn HookTunnel>>, String>;
@@ -71,7 +71,7 @@ impl WebhookServer {
             return;
         }
         match self.tunnels.start(self.port.clone()).await {
-            Ok(None) => mixdog_rt::node_stderr!("mixdog webhook: hook tunnel disabled (MIXDOG_RELAY_URL=off)"),
+            Ok(None) => mixdog_rt::node_stderr!("mixdog webhook: hook tunnel disabled"),
             Ok(Some(tunnel)) => {
                 mixdog_rt::node_stderr!("mixdog webhook: public hook base: {}", tunnel.public_base());
                 self.tunnel = Some(tunnel);

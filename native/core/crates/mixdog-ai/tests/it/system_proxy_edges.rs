@@ -343,30 +343,6 @@ async fn a_lookup_that_never_answers_ends_after_three_seconds_as_direct() {
     assert_eq!(lines.lock().unwrap().len(), 1);
 }
 
-#[tokio::test]
-async fn the_npm_spawn_gets_the_proxy_of_its_registry_except_for_a_local_one() {
-    let (system, _) = adopted_with_handoff().await;
-    let env = system.npm_env("https://registry.npmjs.org/").await;
-    assert_eq!(
-        env,
-        [
-            ("npm_config_proxy", "http://hand.off:3128".to_owned()),
-            ("npm_config_https_proxy", "http://hand.off:3128".to_owned()),
-            ("npm_config_noproxy", "localhost,127.0.0.1,::1,.local".to_owned()),
-        ]
-    );
-    assert!(system.npm_env("http://localhost:4873/").await.is_empty(), "a local registry is never proxied");
-    assert!(system.npm_env("http://127.0.0.1:4873/").await.is_empty());
-    assert!(system.npm_env("not a url").await.is_empty());
-    assert!(system.npm_env("https://sub.corp.example/").await.is_empty(), "an excepted registry goes direct");
-
-    let direct = SystemProxy::new(Arc::new(|_: &str| {}));
-    direct.adopt(&no_env(), Some(r#"{"proxy":null}"#), false, &Registry(None)).await;
-    assert!(direct.npm_env("https://registry.npmjs.org/").await.is_empty());
-    let undecided = SystemProxy::new(Arc::new(|_: &str| {}));
-    assert!(undecided.npm_env("https://registry.npmjs.org/").await.is_empty());
-}
-
 struct CountingRegistry {
     reads: AtomicUsize,
 }

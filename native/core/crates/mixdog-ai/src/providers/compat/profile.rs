@@ -531,7 +531,7 @@ impl CompatProfile {
             responses: ResponsesShape::Gateway,
             responses_prompt_cache_key: true,
             wires: WireOffer { offered: &[Wire::Chat, Wire::Messages, Wire::Responses], families: OPENROUTER_FAMILIES, ..WireOffer::CHAT_ONLY },
-            headers: &[("HTTP-Referer", "https://github.com/tribgames/mixdog"), ("X-OpenRouter-Title", "mixdog")],
+            headers: &[("HTTP-Referer", mixdog_brand::HOMEPAGE), ("X-OpenRouter-Title", mixdog_brand::PRODUCT_NAME)],
             chat: ChatDialect {
                 reasoning_shape: Some(ReasoningShape::Reasoning),
                 effort: EffortDialect::OpenRouter,
