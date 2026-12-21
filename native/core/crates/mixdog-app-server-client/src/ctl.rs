@@ -704,6 +704,7 @@ mod tests {
             clock
         }
 
+        #[allow(clippy::disallowed_methods)] // Only a tokio blocking task inhibits the test clock's auto-advance.
         fn hold_until_the_run_ends(&self) {
             let mut state = self.0.lock().unwrap();
             if state.1 {

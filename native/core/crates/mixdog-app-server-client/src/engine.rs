@@ -116,13 +116,14 @@ struct Unanswered {
 }
 
 enum FoldItem {
-    Feed { n: RpcNotification, f: FeedStamp, snapshot: bool, cur_gen: u64 },
+    Feed { n: RpcNotification, f: FeedStamp, snapshot: bool, cur_gen: u64, subscription: Option<std::sync::Weak<()>> },
     Connection { n: RpcNotification, cur_gen: u64 },
 }
 
 #[derive(Default)]
 struct StoreData {
     threads: HashMap<String, ThreadFold>,
+    observer: Option<Arc<dyn ThreadObserver>>,
     sections: HashMap<SectionName, BTreeMap<String, SectionEntry>>,
     app: Option<FeedStamp>,
 }
@@ -133,7 +134,8 @@ struct Shared {
     connected: bool,
     terminal: Option<ClientError>,
     store: StoreData,
-    subs: Vec<(String, ResumeWindow)>,
+    // Dropping the last strong token invalidates even a queued snapshot still waiting for a blob on the old lane.
+    subs: Vec<(String, ResumeWindow, Arc<()>)>,
     app_subscribed: bool,
     /// Feeds of scoped subscriptions the caller made on this connection (they end with it: the caller subscribes again).
     scoped: HashSet<String>,
@@ -365,12 +367,7 @@ impl ProtocolClient for Client {
     }
 
     async fn unsubscribe_thread(&self, thread_id: &ThreadId) -> Result<(), ClientError> {
-        {
-            let mut s = self.inner.lock();
-            s.subs.retain(|(t, _)| t != thread_id.as_str());
-            s.recv.remove(thread_id.as_str());
-            s.store.threads.remove(thread_id.as_str());
-        }
+        self.inner.lock().drop_thread(thread_id.as_str());
         let _ = self.inner.cmd.send(Cmd::DropLane { feed: thread_id.as_str().to_string() });
         let params = to_json(&ThreadIdParams { thread_id: thread_id.clone() });
         self.inner.run("thread/unsubscribe", params, &INTERNAL, None, false).await.map(|_| ())
@@ -469,6 +466,17 @@ fn scoped_feed_of(method: &str, params: &Json, subscribe: bool) -> Option<String
 }
 
 impl Shared {
+    fn drop_thread(&mut self, id: &str) {
+        self.recv.remove(id);
+        self.store.threads.remove(id);
+        if let Some(index) = self.subs.iter().position(|(t, _, _)| t == id) {
+            self.subs.remove(index);
+            if let Some(observer) = &self.store.observer {
+                observer.dropped(id);
+            }
+        }
+    }
+
     /// The live socket of this client.
     fn attachment(&self) -> AttachmentId {
         AttachmentId::new(self.writer, self.generation)
@@ -476,6 +484,11 @@ impl Shared {
 }
 
 impl Client {
+    /// Install the observer before resuming any thread. Existing folds are not replayed. `None` stops observation.
+    pub fn set_thread_observer(&self, observer: Option<Arc<dyn ThreadObserver>>) {
+        self.inner.lock().store.observer = observer;
+    }
+
     /// Returns once every notification the client has read so far is folded into the store: each lane has folded what was
     /// queued on it when this was called (a lane waiting on a blob waits for its reads).
     #[cfg(feature = "test-support")]
@@ -653,8 +666,8 @@ impl Inner {
 
     fn resume_params(&self, thread_id: &ThreadId, window: &ResumeWindow) -> Json {
         let s = self.lock();
-        let resume_from = match (s.store.threads.get(thread_id.as_str()), s.subs.iter().find(|(t, _)| t == thread_id.as_str())) {
-            (Some(prev), Some((_, pw))) => Some(ThreadResumePosition {
+        let resume_from = match (s.store.threads.get(thread_id.as_str()), s.subs.iter().find(|(t, _, _)| t == thread_id.as_str())) {
+            (Some(prev), Some((_, pw, _))) => Some(ThreadResumePosition {
                 epoch: prev.feed.epoch.clone(),
                 seq: prev.feed.seq,
                 window: pw.clone(),
@@ -742,7 +755,7 @@ impl Inner {
     async fn fold_item(&self, item: FoldItem) {
         match item {
             FoldItem::Connection { n, cur_gen } => self.fold_connection_notification(n, cur_gen),
-            FoldItem::Feed { n, f, snapshot, cur_gen } => self.fold_feed_notification(n, f, snapshot, cur_gen).await,
+            FoldItem::Feed { n, f, snapshot, cur_gen, subscription } => self.fold_feed_notification(n, f, snapshot, cur_gen, subscription).await,
         }
     }
 
@@ -763,7 +776,7 @@ impl Inner {
         }
     }
 
-    async fn fold_feed_notification(&self, n: RpcNotification, f: FeedStamp, snapshot: bool, cur_gen: u64) {
+    async fn fold_feed_notification(&self, n: RpcNotification, f: FeedStamp, snapshot: bool, cur_gen: u64, subscription: Option<std::sync::Weak<()>>) {
         let mut failed = Vec::new();
         let params = match self.resolve_blobs(n.params.clone().unwrap_or(Json::Null), &mut failed).await {
             Ok(p) => p,
@@ -776,7 +789,7 @@ impl Inner {
         resolved.params = Some(params.clone());
         let passthrough = {
             let mut guard = self.lock();
-            if guard.generation != cur_gen {
+            if guard.generation != cur_gen || subscription.is_some_and(|token| token.strong_count() == 0) {
                 return;
             }
             let scoped = guard.scoped.contains(f.id.as_str());
@@ -823,11 +836,17 @@ impl Inner {
         let id = f.id.to_string();
         if snapshot {
             let state = reducer.as_ref().map_or_else(|| params.clone(), |r| r.initial(params));
-            st.threads.insert(id.clone(), ThreadFold { feed: f, state });
+            let fold = st.threads.entry(id.clone()).insert_entry(ThreadFold { feed: f, state });
+            if let Some(observer) = &st.observer {
+                observer.snapshot(&id, &fold.get().feed, params);
+            }
         } else if let Some(prev) = st.threads.get_mut(f.id.as_str()) {
             prev.feed = f;
             if let Some(r) = reducer.as_ref() {
                 r.apply_in_place(&mut prev.state, resolved);
+            }
+            if let Some(observer) = &st.observer {
+                observer.notification(&id, &prev.feed, resolved);
             }
         } else {
             return;
@@ -892,7 +911,7 @@ impl Inner {
     fn restore_subscriptions(self: &Arc<Self>) {
         let (subs, app) = {
             let s = self.lock();
-            (s.subs.clone(), s.app_subscribed)
+            (s.subs.iter().map(|(id, window, _)| (id.clone(), window.clone())).collect::<Vec<_>>(), s.app_subscribed)
         };
         for (thread_id, window) in subs {
             tokio::spawn(self.clone().restore_thread(thread_id, window));
@@ -907,11 +926,7 @@ impl Inner {
         let params = self.resume_params(&ThreadId::from(thread_id.as_str()), &window);
         let hook = Hook::Attach { feed_id: thread_id.clone(), thread: Some((thread_id.clone(), window)) };
         if let Err(error @ ClientError::Rpc(_)) = self.run("thread/resume", params, &INTERNAL, Some(hook), false).await {
-            {
-                let mut s = self.lock();
-                s.subs.retain(|(t, _)| *t != thread_id);
-                s.store.threads.remove(&thread_id);
-            }
+            self.lock().drop_thread(&thread_id);
             self.emit(ClientEvent::SubscriptionLost { thread_id, error });
         }
     }
@@ -1192,9 +1207,9 @@ impl Driver {
         let mut sh = self.inner.lock();
         sh.recv.insert(feed_id.clone(), (s.epoch.to_string(), s.start_seq.saturating_sub(1)));
         match (thread, hook) {
-            (Some((id, w)), _) => match sh.subs.iter_mut().find(|(t, _)| t == id) {
+            (Some((id, w)), _) => match sh.subs.iter_mut().find(|(t, _, _)| t == id) {
                 Some(e) => e.1 = w.clone(),
-                None => sh.subs.push((id.clone(), w.clone())),
+                None => sh.subs.push((id.clone(), w.clone(), Arc::new(()))),
             },
             (None, Hook::Scoped { .. }) => {
                 sh.scoped.insert(feed_id.clone());
@@ -1253,6 +1268,7 @@ impl Driver {
         };
         let snapshot = n.method == wire::THREAD_SNAPSHOT || n.method == wire::APP_SNAPSHOT || n.method == FEED_SNAPSHOT;
         let id = f.id.to_string();
+        let mut subscription = None;
         let gap = {
             let mut s = self.inner.lock();
             s.feed_events += 1;
@@ -1263,7 +1279,8 @@ impl Driver {
             } else if s.scoped.contains(&id) {
                 true
             } else {
-                s.subs.iter().any(|(t, _)| *t == id)
+                subscription = s.subs.iter().find(|(t, _, _)| *t == id).map(|(_, _, token)| Arc::downgrade(token));
+                subscription.is_some()
             };
             if !tracked {
                 None
@@ -1281,7 +1298,7 @@ impl Driver {
             None => {}
             Some(true) => self.violation(1002, &format!("feed gap on {id}")).await,
             Some(false) => {
-                self.fold(Some(id), FoldItem::Feed { n, f, snapshot, cur_gen });
+                self.fold(Some(id), FoldItem::Feed { n, f, snapshot, cur_gen, subscription });
             }
         }
     }
@@ -1433,6 +1450,80 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct Observed(Mutex<Vec<String>>);
+
+    impl ThreadObserver for Observed {
+        fn snapshot(&self, id: &str, feed: &FeedStamp, params: &Json) {
+            self.0.lock().unwrap().push(format!("{id}:{} reset {}", feed.seq, params["text"]));
+        }
+        fn notification(&self, id: &str, feed: &FeedStamp, n: &RpcNotification) {
+            self.0.lock().unwrap().push(format!("{id}:{} {} {}", feed.seq, n.method, n.params.as_ref().unwrap()["delta"]));
+        }
+        fn dropped(&self, id: &str) {
+            self.0.lock().unwrap().push(format!("{id} dropped"));
+        }
+    }
+
+    async fn observed_thread() -> (Arc<Client>, Arc<MockNetwork>, crate::mock::MockConn, Arc<Observed>) {
+        let (client, net, conn) = ready(None).await;
+        let log = Arc::new(Observed::default());
+        client.set_thread_observer(Some(log.clone()));
+        let resume = {
+            let c = client.clone();
+            tokio::spawn(async move { c.resume_thread(&ThreadId::from("t1"), ResumeWindow::LastItems { last_items: 50 }).await })
+        };
+        let req: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+        conn.server_send(&json!({ "id": req["id"], "result": thread_result("t1") }));
+        resume.await.unwrap().unwrap();
+        (client, net, conn, log)
+    }
+
+    #[tokio::test]
+    async fn the_observer_sees_only_folded_frames_in_order_then_unsubscribe() {
+        let (client, _net, conn, log) = observed_thread().await;
+        let send = |seq, method, params| conn.server_send(&json!({ "method": method, "params": params, "feed": { "id": "t1", "epoch": "e1", "seq": seq } }));
+        send(1, "item/agentMessage/delta", json!({"delta":"ignored"}));
+        send(2, "thread/snapshot", json!({"text":"start"}));
+        send(3, "item/agentMessage/delta", json!({"delta":{"blob":{"digest":format!("sha256:{}", "a".repeat(64)),"bytes":5,"mediaType":"text/plain"}}}));
+        send(4, "item/agentMessage/delta", json!({"delta":"!"}));
+        let read: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+        conn.server_send(&json!({"id":read["id"],"result":{"bytesB64":"aGVsbG8="}}));
+        until("folded", || client.store().thread("t1").is_some_and(|t| t.feed.seq == 4)).await;
+        let unsub = tokio::spawn(async move { client.unsubscribe_thread(&ThreadId::from("t1")).await });
+        let req: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+        conn.server_send(&json!({"id":req["id"],"result":{}}));
+        unsub.await.unwrap().unwrap();
+        assert_eq!(
+            *log.0.lock().unwrap(),
+            [r#"t1:2 reset "start""#, r#"t1:3 item/agentMessage/delta "hello""#, r#"t1:4 item/agentMessage/delta "!""#, "t1 dropped"]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_observer_restarts_on_restore_and_drops_on_failed_restore() {
+        let (client, net, mut conn, log) = observed_thread().await;
+        let mut events = client.events();
+        for seq in 1..=2 {
+            conn.server_send(&json!({"method":"thread/snapshot","params":{"text":seq},"feed":{"id":"t1","epoch":"e1","seq":seq}}));
+            until("snapshot", || client.store().thread("t1").is_some_and(|t| t.feed.seq == seq)).await;
+            conn.server_close(1006, "gone");
+            conn = net.accept().await;
+            let init: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+            conn.server_send(&json!({"id":init["id"],"result":client.server()}));
+            conn.next_sent().await;
+            let resume: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+            assert_eq!(resume["method"], "thread/resume");
+            if seq == 1 {
+                conn.server_send(&json!({"id":resume["id"],"result":thread_result("t1")}));
+            } else {
+                conn.server_send(&json!({"id":resume["id"],"error":{"code":-32602,"message":"gone"}}));
+            }
+        }
+        while !matches!(events.recv().await.unwrap(), ClientEvent::SubscriptionLost { .. }) {}
+        assert_eq!(*log.0.lock().unwrap(), ["t1:1 reset 1", "t1:2 reset 2", "t1 dropped"]);
+    }
+
     /// A lane's task holds a reference on the shared state, so the reference count shows whether the task is alive.
     #[tokio::test(flavor = "current_thread")]
     async fn an_unsubscribed_feeds_lane_ends_after_its_queued_items() {
@@ -1470,6 +1561,7 @@ mod tests {
 
         conn.server_send(&json!({ "id": read["id"], "result": { "bytesB64": "aGVsbG8=" } }));
         until("lane ended", || Arc::strong_count(&client.inner) == base).await;
+        assert!(client.store().thread("t1").is_none(), "the queued snapshot must not revive the dropped fold");
     }
 
     /// A clock whose waits never end: only a cut-short wait lets the ladder go on.

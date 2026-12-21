@@ -209,6 +209,17 @@ pub trait ThreadReducer: Send + Sync {
     }
 }
 
+/// Observes the fold in feed order, under the store lock. Record the change and return without blocking or calling back
+/// into the client. Install with [`crate::engine::Client::set_thread_observer`] before resuming any thread.
+pub trait ThreadObserver: Send + Sync {
+    /// The thread's snapshot was folded (first subscription, and every restore after a reconnect or a gap): start the thread over.
+    fn snapshot(&self, thread_id: &str, feed: &FeedStamp, params: &Json);
+    /// A later notification of the thread was folded, in feed order, with text blob stubs already resolved.
+    fn notification(&self, thread_id: &str, feed: &FeedStamp, notification: &RpcNotification);
+    /// The thread was unsubscribed, or its subscription was lost.
+    fn dropped(&self, thread_id: &str);
+}
+
 /// One entry of the section store (desktop-services.md §2.1, §2.3). A stubbed section keeps `value = null`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SectionEntry {
