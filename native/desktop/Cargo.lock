@@ -1339,6 +1339,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "coy-theme"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cpubits"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

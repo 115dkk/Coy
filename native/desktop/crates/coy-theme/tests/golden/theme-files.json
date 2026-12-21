@@ -1,0 +1,2726 @@
+[
+  {"label":"json","source":"{","error":{"code":"json"}},
+  {"label":"json-empty","source":"","error":{"code":"json"}},
+  {"label":"shape-array","source":"[]","error":{"code":"shape"}},
+  {"label":"shape-string","source":"\"theme\"","error":{"code":"shape"}},
+  {"label":"shape-null","source":"null","error":{"code":"shape"}},
+  {
+    "label": "version-2",
+    "source": "{\"$schema\":\"https://example.com/mixdog-theme/v2.json\",\"name\":\"a\"}",
+    "error": {"code":"version","detail":"https://example.com/mixdog-theme/v2.json"}
+  },
+  {"label":"version-number","source":"{\"$schema\":3,\"name\":\"a\"}","error":{"code":"version","detail":"3"}},
+  {"label":"version-null","source":"{\"$schema\": null, \"name\": \"a\"}","error":{"code":"version","detail":"null"}},
+  {
+    "label": "version-array",
+    "source": "{\"$schema\":[\"a\",1,null,[2,3]],\"name\":\"a\"}",
+    "error": {"code":"version","detail":"a,1,,2,3"}
+  },
+  {
+    "label": "version-object",
+    "source": "{\"$schema\":{},\"name\":\"a\"}",
+    "error": {"code":"version","detail":"[object Object]"}
+  },
+  {"label":"version-big","source":"{\"$schema\": 1e21, \"name\": \"a\"}","error":{"code":"version","detail":"1e+21"}},
+  {
+    "label": "version-leading-zero",
+    "source": "{\"$schema\":\"mixdog-theme/v01\",\"name\":\"a\"}",
+    "error": {"code":"version","detail":"mixdog-theme/v01"}
+  },
+  {
+    "label": "version-trailing-space",
+    "source": "{\"$schema\":\"mixdog-theme/v1.json \",\"name\":\"a\"}",
+    "error": {"code":"version","detail":"mixdog-theme/v1.json "}
+  },
+  {
+    "label": "version-bare",
+    "source": "{\"$schema\":\"mixdog-theme/v1\",\"name\":\"a\"}",
+    "theme": {"name":"a","appearance":null,"roles":{}},
+    "warnings": [],
+    "resolved": {
+      "dark": {
+        "mode": "dark",
+        "painted": [
+          ["--mx-danger","#ff7d78"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
+          ["--mx-skill-token-ink","#7abfff"],
+          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "skill-mention",
+            "from": "#5bb0ff",
+            "to": "#7abfff",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#ff6e69",
+            "to": "#ff7d78",
+            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#4a1618",
+            "to": "#391517",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          }
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-text-muted","#585858"],
+          ["--mx-md-code","#0a5bc7"],
+          ["--mx-danger","#b61d1c"],
+          ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #fcfcfc)"],
+          ["--mx-success","#066b25"],
+          ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
+          ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
+          ["--mx-skill-token-ink","#084daa"],
+          ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "text-muted",
+            "from": "#606060",
+            "to": "#585858",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#0a5fd1",
+            "to": "#0a5bc7",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {
+            "role": "skill-mention",
+            "from": "#0a5fd1",
+            "to": "#084daa",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#fdeaea",
+            "to": "#fdefef",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
+          {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  },
+  {"label":"name-missing","source":"{}","error":{"code":"name"}},
+  {"label":"name-empty","source":"{\"name\":\"\"}","error":{"code":"name"}},
+  {"label":"name-blank","source":"{\"name\":\" \\t　 \"}","error":{"code":"name"}},
+  {"label":"name-number","source":"{\"name\":5}","error":{"code":"name"}},
+  {
+    "label": "name-64",
+    "source": "{\"name\":\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"}",
+    "theme": {"name":"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn","appearance":null,"roles":{}},
+    "warnings": [],
+    "resolved": {
+      "dark": {
+        "mode": "dark",
+        "painted": [
+          ["--mx-danger","#ff7d78"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
+          ["--mx-skill-token-ink","#7abfff"],
+          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "skill-mention",
+            "from": "#5bb0ff",
+            "to": "#7abfff",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#ff6e69",
+            "to": "#ff7d78",
+            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#4a1618",
+            "to": "#391517",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          }
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-text-muted","#585858"],
+          ["--mx-md-code","#0a5bc7"],
+          ["--mx-danger","#b61d1c"],
+          ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #fcfcfc)"],
+          ["--mx-success","#066b25"],
+          ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
+          ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
+          ["--mx-skill-token-ink","#084daa"],
+          ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "text-muted",
+            "from": "#606060",
+            "to": "#585858",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#0a5fd1",
+            "to": "#0a5bc7",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {
+            "role": "skill-mention",
+            "from": "#0a5fd1",
+            "to": "#084daa",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#fdeaea",
+            "to": "#fdefef",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
+          {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  },
+  {
+    "label": "name-65",
+    "source": "{\"name\":\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"}",
+    "error": {"code":"name"}
+  },
+  {
+    "label": "name-emoji",
+    "source": "{\"name\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}",
+    "error": {"code":"name"}
+  },
+  {
+    "label": "name-bom",
+    "source": "{\"name\":\"﻿Bom﻿\"}",
+    "theme": {"name":"Bom","appearance":null,"roles":{}},
+    "warnings": [],
+    "resolved": {
+      "dark": {
+        "mode": "dark",
+        "painted": [
+          ["--mx-danger","#ff7d78"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
+          ["--mx-skill-token-ink","#7abfff"],
+          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "skill-mention",
+            "from": "#5bb0ff",
+            "to": "#7abfff",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#ff6e69",
+            "to": "#ff7d78",
+            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#4a1618",
+            "to": "#391517",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          }
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-text-muted","#585858"],
+          ["--mx-md-code","#0a5bc7"],
+          ["--mx-danger","#b61d1c"],
+          ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #fcfcfc)"],
+          ["--mx-success","#066b25"],
+          ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
+          ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
+          ["--mx-skill-token-ink","#084daa"],
+          ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "text-muted",
+            "from": "#606060",
+            "to": "#585858",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#0a5fd1",
+            "to": "#0a5bc7",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {
+            "role": "skill-mention",
+            "from": "#0a5fd1",
+            "to": "#084daa",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#fdeaea",
+            "to": "#fdefef",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
+          {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  },
+  {"label":"appearance-dim","source":"{\"name\":\"a\",\"appearance\":\"dim\"}","error":{"code":"appearance"}},
+  {"label":"appearance-null","source":"{\"name\": \"a\", \"appearance\": null}","error":{"code":"appearance"}},
+  {"label":"section-defs","source":"{\"name\":\"a\",\"defs\":[]}","error":{"code":"section","detail":"defs"}},
+  {"label":"section-roles","source":"{\"name\":\"a\",\"roles\":\"x\"}","error":{"code":"section","detail":"roles"}},
+  {"label":"section-defs-zero","source":"{\"name\":\"a\",\"defs\":0}","error":{"code":"section","detail":"defs"}},
+  {
+    "label": "section-null",
+    "source": "{\"name\": \"a\", \"defs\": null, \"roles\": null}",
+    "theme": {"name":"a","appearance":null,"roles":{}},
+    "warnings": [],
+    "resolved": {
+      "dark": {
+        "mode": "dark",
+        "painted": [
+          ["--mx-danger","#ff7d78"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
+          ["--mx-skill-token-ink","#7abfff"],
+          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "skill-mention",
+            "from": "#5bb0ff",
+            "to": "#7abfff",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#ff6e69",
+            "to": "#ff7d78",
+            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#4a1618",
+            "to": "#391517",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          }
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-text-muted","#585858"],
+          ["--mx-md-code","#0a5bc7"],
+          ["--mx-danger","#b61d1c"],
+          ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #fcfcfc)"],
+          ["--mx-success","#066b25"],
+          ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
+          ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
+          ["--mx-skill-token-ink","#084daa"],
+          ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "text-muted",
+            "from": "#606060",
+            "to": "#585858",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#0a5fd1",
+            "to": "#0a5bc7",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {
+            "role": "skill-mention",
+            "from": "#0a5fd1",
+            "to": "#084daa",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#fdeaea",
+            "to": "#fdefef",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
+          {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  },
+  {
+    "label": "color-role",
+    "source": "{\"name\":\"a\",\"roles\":{\"text\":\"#ggg\"}}",
+    "error": {"code":"color","detail":"roles.text"}
+  },
+  {
+    "label": "color-number",
+    "source": "{\"name\":\"a\",\"roles\":{\"text\":12}}",
+    "error": {"code":"color","detail":"roles.text"}
+  },
+  {
+    "label": "color-array",
+    "source": "{\"name\":\"a\",\"roles\":{\"text\":[\"#fff\"]}}",
+    "error": {"code":"color","detail":"roles.text"}
+  },
+  {
+    "label": "color-side",
+    "source": "{\"name\":\"a\",\"roles\":{\"text\":{\"dark\":\"#12345\"}}}",
+    "error": {"code":"color","detail":"roles.text.dark"}
+  },
+  {
+    "label": "color-def",
+    "source": "{\"name\":\"a\",\"defs\":{\"a\":\"b\",\"b\":\"#zzz\"}}",
+    "error": {"code":"color","detail":"defs.b"}
+  },
+  {
+    "label": "color-space-in-name",
+    "source": "{\"name\":\"a\",\"roles\":{\"text\":\"a b\"}}",
+    "error": {"code":"color","detail":"roles.text"}
+  },
+  {
+    "label": "reference-role",
+    "source": "{\"name\":\"a\",\"roles\":{\"text\":\"missing\"}}",
+    "error": {"code":"reference","detail":"roles.text"}
+  },
+  {
+    "label": "reference-def-key",
+    "source": "{\"name\":\"a\",\"defs\":{\"9x\":\"#fff\"}}",
+    "error": {"code":"reference","detail":"defs.9x"}
+  },
+  {
+    "label": "cycle-three",
+    "source": "{\"name\":\"a\",\"defs\":{\"a\":\"b\",\"b\":\"c\",\"c\":\"a\"}}",
+    "error": {"code":"cycle","detail":"a → b → c → a"}
+  },
+  {"label":"cycle-self","source":"{\"name\":\"a\",\"defs\":{\"a\":\"a\"}}","error":{"code":"cycle","detail":"a → a"}},
+  {
+    "label": "cycle-from-role",
+    "source": "{\"name\":\"a\",\"defs\":{\"x\":\"y\",\"y\":\"x\"},\"roles\":{\"text\":\"x\"}}",
+    "error": {"code":"cycle","detail":"x → y → x"}
+  },
+  {
+    "label": "pair-empty",
+    "source": "{\"name\":\"a\",\"roles\":{\"text\":{}}}",
+    "error": {"code":"pair","detail":"roles.text"}
+  },
+  {
+    "label": "pair-unknown-side",
+    "source": "{\"name\":\"a\",\"roles\":{\"text\":{\"dim\":\"#fff\"}}}",
+    "error": {"code":"pair","detail":"roles.text"}
+  },
+  {
+    "label": "warnings",
+    "source": "{\"name\": \"a\", \"extra\": 1, \"roles\": {\"glow\": \"#fff\", \"text\": {\"dark\": \"#fff\", \"dim\": \"#000\"}}, \"2\": 0, \"1\": 0}",
+    "theme": {"name":"a","appearance":null,"roles":{"text":{"dark":"#ffffff"}}},
+    "warnings": [{"code":"unknown-keys","detail":"1, 2, extra, roles.glow, roles.text.dim"}],
+    "resolved": {
+      "dark": {
+        "mode": "dark",
+        "painted": [
+          ["--mx-text","#ffffff"],
+          ["--mx-code-ink","#ffffff"],
+          ["--mx-danger","#ff7d78"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
+          ["--mx-skill-token-ink","#7abfff"],
+          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "skill-mention",
+            "from": "#5bb0ff",
+            "to": "#7abfff",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#ff6e69",
+            "to": "#ff7d78",
+            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#4a1618",
+            "to": "#391517",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          }
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-text-muted","#585858"],
+          ["--mx-md-code","#0a5bc7"],
+          ["--mx-danger","#b61d1c"],
+          ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #fcfcfc)"],
+          ["--mx-success","#066b25"],
+          ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
+          ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
+          ["--mx-skill-token-ink","#084daa"],
+          ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "text-muted",
+            "from": "#606060",
+            "to": "#585858",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#0a5fd1",
+            "to": "#0a5bc7",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {
+            "role": "skill-mention",
+            "from": "#0a5fd1",
+            "to": "#084daa",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#fdeaea",
+            "to": "#fdefef",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
+          {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  },
+  {
+    "label": "reads",
+    "source": "{\"$schema\":\"https://raw.githubusercontent.com/tribgames/mixdog/main/apps/desktop/src/renderer/appearance/schema/mixdog-theme/v1.json\",\"name\":\"  Sea  \",\"defs\":{\"ink\":\"#ABC\",\"base\":\"ink\",\"glass\":\"#11223380\",\"solid\":\"#112233FF\",\"a.b-c_d\":\" #FfF \"},\"roles\":{\"text\":\"base\",\"background\":{\"dark\":\"glass\",\"light\":\"a.b-c_d\"},\"border\":\"solid\",\"accent\":{\"light\":\"#0a5fd1\"}}}",
+    "theme": {
+      "name": "Sea",
+      "appearance": null,
+      "roles": {
+        "text": {"dark":"#aabbcc","light":"#aabbcc"},
+        "background": {"dark":"#11223380","light":"#ffffff"},
+        "border": {"dark":"#112233","light":"#112233"},
+        "accent": {"light":"#0a5fd1"}
+      }
+    },
+    "warnings": [],
+    "resolved": {
+      "dark": {
+        "mode": "dark",
+        "painted": [
+          ["--mx-bg-deep","#11223380"],
+          ["--mx-workspace-sheet","#11223380"],
+          ["--mx-text","#b0c0d0"],
+          ["--mx-border","#112233"],
+          ["--mx-border-muted","color-mix(in srgb, #112233 72%, transparent)"],
+          ["--mx-code-ink","#aabbcc"],
+          ["--mx-danger","#ff8783"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff8783 16%, #11223380)"],
+          ["--mx-skill-token-ink","#84c4ff"],
+          ["--mx-danger-bg","color-mix(in srgb, #4a1618 90%, #11223380)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "skill-mention",
+            "from": "#5bb0ff",
+            "to": "#84c4ff",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {"role":"text","from":"#aabbcc","to":"#b0c0d0","against":["canvas"]},
+          {
+            "role": "danger",
+            "from": "#ff6e69",
+            "to": "#ff8783",
+            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#4a1618",
+            "to": "#441719",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          }
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-bg-deep","#ffffff"],
+          ["--mx-workspace-sheet","#ffffff"],
+          ["--mx-text","#475f77"],
+          ["--mx-border","#112233"],
+          ["--mx-border-muted","color-mix(in srgb, #112233 72%, transparent)"],
+          ["--mx-text-accent","#0a5fd1"],
+          ["--mx-accent-bg","#0a5fd1"],
+          ["--mx-md-code","#0a5dcc"],
+          ["--mx-code-ink","#516c87"],
+          ["--mx-text-muted","#5b5b5b"],
+          ["--mx-danger","#b61d1c"],
+          ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #ffffff)"],
+          ["--mx-success","#066b25"],
+          ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #ffffff)"],
+          ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
+          ["--mx-skill-token-ink","#0850af"],
+          ["--mx-danger-bg","color-mix(in srgb, #fdeaea 80%, #ffffff)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 16%, transparent)"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #077528 19%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "text",
+            "from": "#aabbcc",
+            "to": "#475f77",
+            "against": [
+              "canvas",
+              "canvas-hover",
+              "sidebar",
+              "sidebar-hover",
+              "surface",
+              "surface-hover",
+              "menu",
+              "menu-hover",
+              "menu-pressed",
+              "menu-chosen",
+              "menu-chosen-active",
+              "composer",
+              "composer-hover",
+              "agent-bubble",
+              "agent-bubble-hover",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "text-muted",
+            "from": "#606060",
+            "to": "#5b5b5b",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#0a5fd1",
+            "to": "#0a5dcc",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {"role":"code-text","from":"#aabbcc","to":"#516c87","against":["code","code-in-bubble"]},
+          {
+            "role": "skill-mention",
+            "from": "#0a5fd1",
+            "to": "#0850af",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#fdeaea",
+            "to": "#fdeeee",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#f4d2d2","to":"#f6dbdb","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
+          {"role":"diff-added-fill","from":"#cde3d4","to":"#d0e5d7","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  },
+  {
+    "label": "guard-accent-only",
+    "source": "{\"name\":\"Accent\",\"roles\":{\"accent\":\"#888888\"}}",
+    "theme": {"name":"Accent","appearance":null,"roles":{"accent":{"dark":"#888888","light":"#888888"}}},
+    "warnings": [],
+    "resolved": {
+      "dark": {
+        "mode": "dark",
+        "painted": [
+          ["--mx-text-accent","#9f9f9f"],
+          ["--mx-accent-bg","#888888"],
+          ["--mx-md-code","#a9a9a9"],
+          ["--mx-accent-fg","#1f1f1f"],
+          ["--mx-danger","#ff7d78"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
+          ["--mx-skill-token-ink","#b6b6b6"],
+          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "accent",
+            "from": "#888888",
+            "to": "#9f9f9f",
+            "against": ["canvas","canvas-hover","sidebar","surface","menu","menu-hover","composer","composer-hover"]
+          },
+          {
+            "role": "link",
+            "from": "#888888",
+            "to": "#a9a9a9",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {"role":"accent-text","from":"#ffffff","to":"#1f1f1f","against":["accent-fill"]},
+          {
+            "role": "skill-mention",
+            "from": "#9f9f9f",
+            "to": "#b6b6b6",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#ff6e69",
+            "to": "#ff7d78",
+            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#4a1618",
+            "to": "#391517",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          }
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-text-accent","#6c6c6c"],
+          ["--mx-accent-bg","#888888"],
+          ["--mx-md-code","#5f5f5f"],
+          ["--mx-text-muted","#5b5b5b"],
+          ["--mx-accent-fg","#1f1f1f"],
+          ["--mx-danger","#b61d1c"],
+          ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #fcfcfc)"],
+          ["--mx-success","#066b25"],
+          ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
+          ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
+          ["--mx-skill-token-ink","#525252"],
+          ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "accent",
+            "from": "#888888",
+            "to": "#6c6c6c",
+            "against": ["canvas","canvas-hover","sidebar","surface","menu","menu-hover","composer","composer-hover"]
+          },
+          {
+            "role": "text-muted",
+            "from": "#606060",
+            "to": "#5b5b5b",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#888888",
+            "to": "#5f5f5f",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {"role":"accent-text","from":"#ffffff","to":"#1f1f1f","against":["accent-fill"]},
+          {
+            "role": "skill-mention",
+            "from": "#6c6c6c",
+            "to": "#525252",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#fdeaea",
+            "to": "#fdefef",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
+          {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  },
+  {
+    "label": "guard-translucent-inks",
+    "source": "{\"name\":\"Glass\",\"roles\":{\"text\":\"#ffffff99\",\"text-muted\":\"#ffffff66\",\"accent\":\"#5bb0ffcc\"}}",
+    "theme": {
+      "name": "Glass",
+      "appearance": null,
+      "roles": {
+        "text": {"dark":"#ffffff99","light":"#ffffff99"},
+        "text-muted": {"dark":"#ffffff66","light":"#ffffff66"},
+        "accent": {"dark":"#5bb0ffcc","light":"#5bb0ffcc"}
+      }
+    },
+    "warnings": [],
+    "resolved": {
+      "dark": {
+        "mode": "dark",
+        "painted": [
+          ["--mx-text","#ffffff"],
+          ["--mx-text-muted","#ffffff"],
+          ["--mx-text-accent","#5bb0ff"],
+          ["--mx-accent-bg","#5bb0ffcc"],
+          ["--mx-md-code","#5bb0ff"],
+          ["--mx-code-ink","#ffffff99"],
+          ["--mx-accent-fg","#212121"],
+          ["--mx-danger","#ff7d78"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
+          ["--mx-skill-token-ink","#79bfff"],
+          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "accent",
+            "from": "#5bb0ffcc",
+            "to": "#5bb0ff",
+            "against": ["canvas","canvas-hover","sidebar","surface","menu","menu-hover","composer","composer-hover"]
+          },
+          {
+            "role": "text-muted",
+            "from": "#ffffff66",
+            "to": "#ffffff",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#5bb0ffcc",
+            "to": "#5bb0ff",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {"role":"accent-text","from":"#ffffff","to":"#212121","against":["accent-fill"]},
+          {
+            "role": "skill-mention",
+            "from": "#5bb0ff",
+            "to": "#79bfff",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {"role":"text","from":"#ffffff99","to":"#ffffff","against":["canvas"]},
+          {
+            "role": "danger",
+            "from": "#ff6e69",
+            "to": "#ff7d78",
+            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#4a1618",
+            "to": "#391517",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          }
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-text","#494949"],
+          ["--mx-text-muted","#595959"],
+          ["--mx-text-accent","#0069cb"],
+          ["--mx-accent-bg","#5bb0ffcc"],
+          ["--mx-md-code","#005eb7"],
+          ["--mx-code-ink","#696969"],
+          ["--mx-accent-fg","#474747"],
+          ["--mx-danger","#b61d1c"],
+          ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #fcfcfc)"],
+          ["--mx-success","#066b25"],
+          ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
+          ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
+          ["--mx-skill-token-ink","#00519d"],
+          ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "accent",
+            "from": "#5bb0ffcc",
+            "to": "#0069cb",
+            "against": ["canvas","canvas-hover","sidebar","surface","menu","menu-hover","composer","composer-hover"]
+          },
+          {"role":"text","from":"#ffffff99","to":"#494949","against":["canvas"]},
+          {
+            "role": "text-muted",
+            "from": "#ffffff66",
+            "to": "#595959",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#5bb0ffcc",
+            "to": "#005eb7",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {"role":"accent-text","from":"#ffffff","to":"#474747","against":["accent-fill"]},
+          {"role":"code-text","from":"#ffffff99","to":"#696969","against":["code","code-in-bubble"]},
+          {
+            "role": "skill-mention",
+            "from": "#0069cb",
+            "to": "#00519d",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#fdeaea",
+            "to": "#fdefef",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
+          {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  },
+  {
+    "label": "guard-single-light",
+    "source": "{\"name\":\"Day\",\"appearance\":\"light\",\"roles\":{\"accent\":\"#ffcc00\",\"background\":\"#ffffff\",\"reply-bold\":\"#dddddd\"}}",
+    "theme": {
+      "name": "Day",
+      "appearance": "light",
+      "roles": {
+        "accent": {"dark":"#ffcc00","light":"#ffcc00"},
+        "background": {"dark":"#ffffff","light":"#ffffff"},
+        "reply-bold": {"dark":"#dddddd","light":"#dddddd"}
+      }
+    },
+    "warnings": [],
+    "resolved": {
+      "dark": {
+        "mode": "light",
+        "painted": [
+          ["--mx-bg-deep","#ffffff"],
+          ["--mx-workspace-sheet","#ffffff"],
+          ["--mx-reply-bold","#5e5e5e"],
+          ["--mx-text-accent","#856a00"],
+          ["--mx-accent-bg","#ffcc00"],
+          ["--mx-md-code","#705a00"],
+          ["--mx-text-muted","#5d5d5d"],
+          ["--mx-accent-fg","#595959"],
+          ["--mx-danger","#b61d1c"],
+          ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #ffffff)"],
+          ["--mx-success","#066b25"],
+          ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #ffffff)"],
+          ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
+          ["--mx-skill-token-ink","#665200"],
+          ["--mx-danger-bg","color-mix(in srgb, #fdeaea 80%, #ffffff)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 16%, transparent)"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #077528 19%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "accent",
+            "from": "#ffcc00",
+            "to": "#856a00",
+            "against": ["canvas","canvas-hover","sidebar","surface","menu","menu-hover","composer","composer-hover"]
+          },
+          {
+            "role": "text-muted",
+            "from": "#606060",
+            "to": "#5d5d5d",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "reply-bold",
+            "from": "#dddddd",
+            "to": "#5e5e5e",
+            "against": [
+              "canvas",
+              "surface",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#ffcc00",
+            "to": "#705a00",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {"role":"accent-text","from":"#ffffff","to":"#595959","against":["accent-fill"]},
+          {
+            "role": "skill-mention",
+            "from": "#856a00",
+            "to": "#665200",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#fdeaea",
+            "to": "#fdeeee",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#f4d2d2","to":"#f6dbdb","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
+          {"role":"diff-added-fill","from":"#cde3d4","to":"#d0e5d7","against":["diff-added","diff-added-on-row"]}
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-bg-deep","#ffffff"],
+          ["--mx-workspace-sheet","#ffffff"],
+          ["--mx-reply-bold","#5e5e5e"],
+          ["--mx-text-accent","#856a00"],
+          ["--mx-accent-bg","#ffcc00"],
+          ["--mx-md-code","#705a00"],
+          ["--mx-text-muted","#5d5d5d"],
+          ["--mx-accent-fg","#595959"],
+          ["--mx-danger","#b61d1c"],
+          ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #ffffff)"],
+          ["--mx-success","#066b25"],
+          ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #ffffff)"],
+          ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
+          ["--mx-skill-token-ink","#665200"],
+          ["--mx-danger-bg","color-mix(in srgb, #fdeaea 80%, #ffffff)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 16%, transparent)"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #077528 19%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "accent",
+            "from": "#ffcc00",
+            "to": "#856a00",
+            "against": ["canvas","canvas-hover","sidebar","surface","menu","menu-hover","composer","composer-hover"]
+          },
+          {
+            "role": "text-muted",
+            "from": "#606060",
+            "to": "#5d5d5d",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "reply-bold",
+            "from": "#dddddd",
+            "to": "#5e5e5e",
+            "against": [
+              "canvas",
+              "surface",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#ffcc00",
+            "to": "#705a00",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {"role":"accent-text","from":"#ffffff","to":"#595959","against":["accent-fill"]},
+          {
+            "role": "skill-mention",
+            "from": "#856a00",
+            "to": "#665200",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#fdeaea",
+            "to": "#fdeeee",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#f4d2d2","to":"#f6dbdb","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
+          {"role":"diff-added-fill","from":"#cde3d4","to":"#d0e5d7","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  },
+  {
+    "label": "guard-siblings",
+    "source": "{\"name\":\"Kin\",\"roles\":{\"accent\":\"#ff00ff\",\"text\":\"#cccccc\",\"border-strong\":\"#ffffff40\"}}",
+    "theme": {
+      "name": "Kin",
+      "appearance": null,
+      "roles": {
+        "accent": {"dark":"#ff00ff","light":"#ff00ff"},
+        "text": {"dark":"#cccccc","light":"#cccccc"},
+        "border-strong": {"dark":"#ffffff40","light":"#ffffff40"}
+      }
+    },
+    "warnings": [],
+    "resolved": {
+      "dark": {
+        "mode": "dark",
+        "painted": [
+          ["--mx-text","#cccccc"],
+          ["--mx-border-strong","#ffffff40"],
+          ["--mx-text-accent","#ff52ff"],
+          ["--mx-accent-bg","#ff00ff"],
+          ["--mx-md-code","#ff6bff"],
+          ["--mx-code-ink","#cccccc"],
+          ["--mx-focus","#ffffff40"],
+          ["--mx-accent-fg","#292929"],
+          ["--mx-danger","#ff7d78"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
+          ["--mx-skill-token-ink","#ff7bff"],
+          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "accent",
+            "from": "#ff00ff",
+            "to": "#ff52ff",
+            "against": ["canvas","canvas-hover","sidebar","surface","menu","menu-hover","composer","composer-hover"]
+          },
+          {
+            "role": "link",
+            "from": "#ff00ff",
+            "to": "#ff6bff",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {"role":"accent-text","from":"#ffffff","to":"#292929","against":["accent-fill"]},
+          {
+            "role": "skill-mention",
+            "from": "#ff52ff",
+            "to": "#ff7bff",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#ff6e69",
+            "to": "#ff7d78",
+            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#4a1618",
+            "to": "#391517",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          }
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-text","#565656"],
+          ["--mx-border-strong","#ffffff40"],
+          ["--mx-text-accent","#bd00bd"],
+          ["--mx-accent-bg","#ff00ff"],
+          ["--mx-md-code","#ad00ad"],
+          ["--mx-code-ink","#696969"],
+          ["--mx-focus","#ffffff40"],
+          ["--mx-text-muted","#565656"],
+          ["--mx-accent-fg","#292929"],
+          ["--mx-danger","#b61d1c"],
+          ["--mx-danger-bg","color-mix(in srgb, #b61d1c 16%, #fcfcfc)"],
+          ["--mx-success","#066b25"],
+          ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
+          ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
+          ["--mx-skill-token-ink","#8f008f"],
+          ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "accent",
+            "from": "#ff00ff",
+            "to": "#bd00bd",
+            "against": ["canvas","canvas-hover","sidebar","surface","menu","menu-hover","composer","composer-hover"]
+          },
+          {
+            "role": "text",
+            "from": "#cccccc",
+            "to": "#565656",
+            "against": [
+              "canvas",
+              "canvas-hover",
+              "sidebar",
+              "sidebar-hover",
+              "surface",
+              "surface-hover",
+              "menu",
+              "menu-hover",
+              "menu-pressed",
+              "menu-chosen",
+              "menu-chosen-active",
+              "composer",
+              "composer-hover",
+              "agent-bubble",
+              "agent-bubble-hover",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "text-muted",
+            "from": "#606060",
+            "to": "#565656",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#ff00ff",
+            "to": "#ad00ad",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {"role":"accent-text","from":"#ffffff","to":"#292929","against":["accent-fill"]},
+          {"role":"code-text","from":"#cccccc","to":"#696969","against":["code","code-in-bubble"]},
+          {
+            "role": "skill-mention",
+            "from": "#bd00bd",
+            "to": "#8f008f",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#fdeaea",
+            "to": "#fdefef",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
+          {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  },
+  {
+    "label": "guard-grey",
+    "source": "{\"name\":\"Grey\",\"roles\":{\"background\":\"#808080\",\"text\":\"#7f7f7f\",\"text-muted\":\"#7a7a7a\",\"danger\":\"#ff0000\",\"warning\":\"#ffff00\",\"success\":\"#00ff00\"}}",
+    "theme": {
+      "name": "Grey",
+      "appearance": null,
+      "roles": {
+        "background": {"dark":"#808080","light":"#808080"},
+        "text": {"dark":"#7f7f7f","light":"#7f7f7f"},
+        "text-muted": {"dark":"#7a7a7a","light":"#7a7a7a"},
+        "danger": {"dark":"#ff0000","light":"#ff0000"},
+        "warning": {"dark":"#ffff00","light":"#ffff00"},
+        "success": {"dark":"#00ff00","light":"#00ff00"}
+      }
+    },
+    "warnings": [],
+    "resolved": {
+      "dark": {
+        "mode": "dark",
+        "painted": [
+          ["--mx-bg-deep","#808080"],
+          ["--mx-workspace-sheet","#808080"],
+          ["--mx-text","#ffffff"],
+          ["--mx-text-muted","#ffffff"],
+          ["--mx-danger","#140000"],
+          ["--mx-danger-bg","color-mix(in srgb, #140000 16%, #808080)"],
+          ["--mx-warning","#0a0a00"],
+          ["--mx-warning-bg","color-mix(in srgb, #0a0a00 16%, #808080)"],
+          ["--mx-success","#000000"],
+          ["--mx-success-bg","color-mix(in srgb, #000000 16%, #808080)"],
+          ["--mx-success-border","color-mix(in srgb, #000000 45%, transparent)"],
+          ["--mx-code-ink","#ffffff"],
+          ["--mx-text-accent","#ffffff"],
+          ["--mx-md-code","#ffffff"],
+          ["--mx-persistent","#ffffff"],
+          ["--mx-skill-token-ink","#ffffff"],
+          ["--mx-route-ultra-ink","#ffffff"],
+          ["--mx-syntax-comment","#ffffff"],
+          ["--mx-syntax-keyword","#ffffff"],
+          ["--mx-syntax-control","#ffffff"],
+          ["--mx-syntax-string","#ffffff"],
+          ["--mx-syntax-number","#ffffff"],
+          ["--mx-syntax-type","#ffffff"],
+          ["--mx-syntax-function","#ffffff"],
+          ["--mx-syntax-variable","#ffffff"],
+          ["--mx-syntax-meta","#ffffff"],
+          ["--mx-warning-bg","color-mix(in srgb, #ffff00 10%, color-mix(in srgb, #808080 100%, rgb(255 255 255)))"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff0000 10%, color-mix(in srgb, #808080 95%, rgb(255 255 255)))"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ff0000 10%, rgb(255 255 255 / 5%))"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #001900 19%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "accent",
+            "from": "#5bb0ff",
+            "to": "#ffffff",
+            "against": ["canvas","canvas-hover","sidebar","surface","menu","menu-hover","composer","composer-hover"]
+          },
+          {
+            "role": "text",
+            "from": "#7f7f7f",
+            "to": "#ffffff",
+            "against": [
+              "canvas",
+              "canvas-hover",
+              "sidebar",
+              "sidebar-hover",
+              "surface",
+              "surface-hover",
+              "menu",
+              "menu-hover",
+              "menu-pressed",
+              "menu-chosen",
+              "menu-chosen-active",
+              "composer",
+              "composer-hover",
+              "agent-bubble",
+              "agent-bubble-hover",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "text-muted",
+            "from": "#7a7a7a",
+            "to": "#ffffff",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#ffffff",
+            "to": "#ffffff",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {"role":"code-text","from":"#7f7f7f","to":"#ffffff","against":["code","code-in-bubble"]},
+          {
+            "role": "danger",
+            "from": "#ff0000",
+            "to": "#140000",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {"role":"warning","from":"#ffff00","to":"#0a0a00","against":["canvas","notice-warn"]},
+          {"role":"success","from":"#00ff00","to":"#000000","against":["canvas","diff-added","diff-added-on-row"]},
+          {
+            "role": "persistent",
+            "from": "#b9a0ff",
+            "to": "#ffffff",
+            "against": [
+              "canvas",
+              "canvas-hover",
+              "sidebar",
+              "sidebar-hover",
+              "surface",
+              "surface-hover",
+              "menu",
+              "menu-hover",
+              "composer",
+              "composer-hover",
+              "agent-bubble"
+            ]
+          },
+          {
+            "role": "skill-mention",
+            "from": "#ffffff",
+            "to": "#ffffff",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "route-ultra",
+            "from": "#240a00",
+            "to": "#ffffff",
+            "against": ["canvas","canvas-hover","menu","menu-hover","composer","composer-hover"]
+          },
+          {"role":"syntax-comment","from":"#78aa68","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-keyword","from":"#5aa9ff","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-control","from":"#d096f5","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-string","from":"#f0a070","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-number","from":"#8fd18a","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-type","from":"#3fd0b4","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-function","from":"#e8cf70","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-variable","from":"#8fd0ff","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-meta","from":"#f58585","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"warning-bg","from":"#6f6f6c","to":"#8d8d73","against":["notice-warn"]},
+          {
+            "role": "danger-bg",
+            "from": "#746c6c",
+            "to": "#927979",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#716666","to":"#927979","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"diff-added-fill","from":"#666b66","to":"#686d68","against":["diff-added","diff-added-on-row"]}
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-bg-deep","#808080"],
+          ["--mx-workspace-sheet","#808080"],
+          ["--mx-text","#000000"],
+          ["--mx-text-muted","#000000"],
+          ["--mx-danger","#140000"],
+          ["--mx-danger-bg","color-mix(in srgb, #140000 16%, #808080)"],
+          ["--mx-warning","#0a0a00"],
+          ["--mx-warning-bg","color-mix(in srgb, #0a0a00 16%, #808080)"],
+          ["--mx-success","#000000"],
+          ["--mx-success-bg","color-mix(in srgb, #000000 16%, #808080)"],
+          ["--mx-success-border","color-mix(in srgb, #000000 45%, transparent)"],
+          ["--mx-code-ink","#0c0c0c"],
+          ["--mx-text-accent","#02142c"],
+          ["--mx-md-code","#00040a"],
+          ["--mx-persistent","#170c32"],
+          ["--mx-skill-token-ink","#000000"],
+          ["--mx-syntax-comment","#0c0d0e"],
+          ["--mx-syntax-keyword","#020d1f"],
+          ["--mx-syntax-control","#13061c"],
+          ["--mx-syntax-string","#190901"],
+          ["--mx-syntax-number","#010f0e"],
+          ["--mx-syntax-type","#010c0f"],
+          ["--mx-syntax-function","#0f0b00"],
+          ["--mx-syntax-variable","#050c18"],
+          ["--mx-syntax-meta","#1b0606"],
+          ["--mx-warning-bg","color-mix(in srgb, #ffff00 10%, color-mix(in srgb, #808080 100%, rgb(255 255 255)))"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff0000 10%, color-mix(in srgb, #808080 95%, rgb(255 255 255)))"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ff0000 10%, rgb(255 255 255 / 5%))"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #001900 18%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "accent",
+            "from": "#0a5fd1",
+            "to": "#02142c",
+            "against": ["canvas","canvas-hover","sidebar","surface","menu","menu-hover","composer","composer-hover"]
+          },
+          {
+            "role": "text",
+            "from": "#7f7f7f",
+            "to": "#000000",
+            "against": [
+              "canvas",
+              "canvas-hover",
+              "sidebar",
+              "sidebar-hover",
+              "surface",
+              "surface-hover",
+              "menu",
+              "menu-hover",
+              "menu-pressed",
+              "menu-chosen",
+              "menu-chosen-active",
+              "composer",
+              "composer-hover",
+              "agent-bubble",
+              "agent-bubble-hover",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "text-muted",
+            "from": "#7a7a7a",
+            "to": "#000000",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#02142c",
+            "to": "#00040a",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {"role":"code-text","from":"#7f7f7f","to":"#0c0c0c","against":["code","code-in-bubble"]},
+          {
+            "role": "danger",
+            "from": "#ff0000",
+            "to": "#140000",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {"role":"warning","from":"#ffff00","to":"#0a0a00","against":["canvas","notice-warn"]},
+          {"role":"success","from":"#00ff00","to":"#000000","against":["canvas","diff-added","diff-added-on-row"]},
+          {
+            "role": "persistent",
+            "from": "#6a3fd0",
+            "to": "#170c32",
+            "against": [
+              "canvas",
+              "canvas-hover",
+              "sidebar",
+              "sidebar-hover",
+              "surface",
+              "surface-hover",
+              "menu",
+              "menu-hover",
+              "composer",
+              "composer-hover",
+              "agent-bubble"
+            ]
+          },
+          {
+            "role": "skill-mention",
+            "from": "#02142c",
+            "to": "#000000",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {"role":"syntax-comment","from":"#565c67","to":"#0c0d0e","against":["code","code-in-bubble"]},
+          {"role":"syntax-keyword","from":"#0a55c4","to":"#020d1f","against":["code","code-in-bubble"]},
+          {"role":"syntax-control","from":"#842dc1","to":"#13061c","against":["code","code-in-bubble"]},
+          {"role":"syntax-string","from":"#a03909","to":"#190901","against":["code","code-in-bubble"]},
+          {"role":"syntax-number","from":"#05675d","to":"#010f0e","against":["code","code-in-bubble"]},
+          {"role":"syntax-type","from":"#0a647c","to":"#010c0f","against":["code","code-in-bubble"]},
+          {"role":"syntax-function","from":"#7a5700","to":"#0f0b00","against":["code","code-in-bubble"]},
+          {"role":"syntax-variable","from":"#1f4fa6","to":"#050c18","against":["code","code-in-bubble"]},
+          {"role":"syntax-meta","from":"#ae2626","to":"#1b0606","against":["code","code-in-bubble"]},
+          {"role":"warning-bg","from":"#6f6f6c","to":"#8d8d73","against":["notice-warn"]},
+          {
+            "role": "danger-bg",
+            "from": "#746c6c",
+            "to": "#927979",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#716666","to":"#927979","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"diff-added-fill","from":"#666b66","to":"#696d69","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  },
+  {
+    "label": "guard-black",
+    "source": "{\"name\":\"Black\",\"roles\":{\"background\":\"#000000\",\"surface\":\"#000000\",\"danger\":\"#330000\",\"success\":\"#003300\"}}",
+    "theme": {
+      "name": "Black",
+      "appearance": null,
+      "roles": {
+        "background": {"dark":"#000000","light":"#000000"},
+        "surface": {"dark":"#000000","light":"#000000"},
+        "danger": {"dark":"#330000","light":"#330000"},
+        "success": {"dark":"#003300","light":"#003300"}
+      }
+    },
+    "warnings": [],
+    "resolved": {
+      "dark": {
+        "mode": "dark",
+        "painted": [
+          ["--mx-bg-deep","#000000"],
+          ["--mx-workspace-sheet","#000000"],
+          ["--mx-bg-base","#000000"],
+          ["--mx-danger","#ff3d3d"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff3d3d 16%, #000000)"],
+          ["--mx-success","#009400"],
+          ["--mx-success-bg","color-mix(in srgb, #009400 16%, #000000)"],
+          ["--mx-success-border","color-mix(in srgb, #009400 45%, transparent)"],
+          ["--mx-danger-bg","color-mix(in srgb, #330000 10%, color-mix(in srgb, #000000 100%, rgb(0 0 0)))"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #330000 10%, rgb(0 0 0 / 0%))"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #008a00 11%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "danger",
+            "from": "#330000",
+            "to": "#ff3d3d",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {"role":"success","from":"#003300","to":"#009400","against":["canvas","diff-added","diff-added-on-row"]},
+          {
+            "role": "danger-bg",
+            "from": "#260000",
+            "to": "#050000",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#300000","to":"#050000","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"diff-added-fill","from":"#001c00","to":"#000f00","against":["diff-added","diff-added-on-row"]}
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-bg-deep","#000000"],
+          ["--mx-workspace-sheet","#000000"],
+          ["--mx-bg-base","#000000"],
+          ["--mx-danger","#ff2929"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff2929 16%, #000000)"],
+          ["--mx-success","#009900"],
+          ["--mx-success-bg","color-mix(in srgb, #009900 16%, #000000)"],
+          ["--mx-success-border","color-mix(in srgb, #009900 45%, transparent)"],
+          ["--mx-text-accent","#ffffff"],
+          ["--mx-text","#ffffff"],
+          ["--mx-text-muted","#ffffff"],
+          ["--mx-md-code","#ffffff"],
+          ["--mx-code-ink","#ffffff"],
+          ["--mx-warning","#c16200"],
+          ["--mx-warning-bg","color-mix(in srgb, #c16200 16%, #000000)"],
+          ["--mx-persistent","#ffffff"],
+          ["--mx-route-ultra-ink","#ea3500"],
+          ["--mx-syntax-comment","#ffffff"],
+          ["--mx-syntax-keyword","#ffffff"],
+          ["--mx-syntax-control","#ffffff"],
+          ["--mx-syntax-string","#ffffff"],
+          ["--mx-syntax-number","#ffffff"],
+          ["--mx-syntax-type","#ffffff"],
+          ["--mx-syntax-function","#ffffff"],
+          ["--mx-syntax-variable","#ffffff"],
+          ["--mx-syntax-meta","#ffffff"],
+          ["--mx-warning-bg","color-mix(in srgb, #1e0f00 80%, #000000)"],
+          ["--mx-danger-bg","color-mix(in srgb, #330000 10%, color-mix(in srgb, #000000 100%, rgb(0 0 0)))"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #330000 10%, rgb(0 0 0 / 0%))"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #008a00 15%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "accent",
+            "from": "#0a5fd1",
+            "to": "#ffffff",
+            "against": ["canvas","canvas-hover","sidebar","surface","menu","menu-hover","composer","composer-hover"]
+          },
+          {
+            "role": "text",
+            "from": "#222222",
+            "to": "#ffffff",
+            "against": [
+              "canvas",
+              "canvas-hover",
+              "sidebar",
+              "sidebar-hover",
+              "surface",
+              "surface-hover",
+              "menu",
+              "menu-hover",
+              "menu-pressed",
+              "menu-chosen",
+              "menu-chosen-active",
+              "composer",
+              "composer-hover",
+              "agent-bubble",
+              "agent-bubble-hover",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "text-muted",
+            "from": "#606060",
+            "to": "#ffffff",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "link",
+            "from": "#ffffff",
+            "to": "#ffffff",
+            "against": [
+              "canvas",
+              "agent-bubble",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble"
+            ]
+          },
+          {"role":"code-text","from":"#ffffff","to":"#ffffff","against":["code","code-in-bubble"]},
+          {
+            "role": "danger",
+            "from": "#330000",
+            "to": "#ff2929",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {"role":"warning","from":"#a35200","to":"#c16200","against":["canvas","notice-warn"]},
+          {"role":"success","from":"#003300","to":"#009900","against":["canvas","diff-added","diff-added-on-row"]},
+          {
+            "role": "persistent",
+            "from": "#6a3fd0",
+            "to": "#ffffff",
+            "against": [
+              "canvas",
+              "canvas-hover",
+              "sidebar",
+              "sidebar-hover",
+              "surface",
+              "surface-hover",
+              "menu",
+              "menu-hover",
+              "composer",
+              "composer-hover",
+              "agent-bubble"
+            ]
+          },
+          {
+            "role": "route-ultra",
+            "from": "#d63000",
+            "to": "#ea3500",
+            "against": ["canvas","canvas-hover","menu","menu-hover","composer","composer-hover"]
+          },
+          {"role":"syntax-comment","from":"#565c67","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-keyword","from":"#0a55c4","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-control","from":"#842dc1","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-string","from":"#a03909","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-number","from":"#05675d","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-type","from":"#0a647c","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-function","from":"#7a5700","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-variable","from":"#1f4fa6","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"syntax-meta","from":"#ae2626","to":"#ffffff","against":["code","code-in-bubble"]},
+          {"role":"warning-bg","from":"#1e0f00","to":"#180c00","against":["notice-warn"]},
+          {
+            "role": "danger-bg",
+            "from": "#260000",
+            "to": "#050000",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#300000","to":"#050000","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"diff-added-fill","from":"#001c00","to":"#001500","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  },
+  {
+    "label": "guard-white",
+    "source": "{\"name\":\"White\",\"roles\":{\"background\":\"#ffffff\",\"surface-raised\":\"#ffffff\",\"warning\":\"#ffee88\",\"danger\":\"#ffaaaa\"}}",
+    "theme": {
+      "name": "White",
+      "appearance": null,
+      "roles": {
+        "background": {"dark":"#ffffff","light":"#ffffff"},
+        "surface-raised": {"dark":"#ffffff","light":"#ffffff"},
+        "warning": {"dark":"#ffee88","light":"#ffee88"},
+        "danger": {"dark":"#ffaaaa","light":"#ffaaaa"}
+      }
+    },
+    "warnings": [],
+    "resolved": {
+      "dark": {
+        "mode": "dark",
+        "painted": [
+          ["--mx-bg-deep","#ffffff"],
+          ["--mx-workspace-sheet","#ffffff"],
+          ["--mx-bg-layer-1","#ffffff"],
+          ["--mx-bg-layer-2","color-mix(in srgb, #ffffff 95%, #000000)"],
+          ["--mx-bg-layer-3","color-mix(in srgb, #ffffff 90%, #000000)"],
+          ["--mx-danger","#cd0000"],
+          ["--mx-danger-bg","color-mix(in srgb, #cd0000 16%, #ffffff)"],
+          ["--mx-warning","#796700"],
+          ["--mx-warning-bg","color-mix(in srgb, #796700 16%, #ffffff)"],
+          ["--mx-text-accent","#000000"],
+          ["--mx-text","#000000"],
+          ["--mx-text-muted","#000000"],
+          ["--mx-success","#157533"],
+          ["--mx-success-bg","color-mix(in srgb, #157533 16%, #ffffff)"],
+          ["--mx-success-border","color-mix(in srgb, #157533 45%, transparent)"],
+          ["--mx-persistent","#000000"],
+          ["--mx-skill-token-ink","#000000"],
+          ["--mx-route-ultra-ink","#000000"],
+          ["--mx-syntax-comment","#507843"],
+          ["--mx-syntax-keyword","#006bdf"],
+          ["--mx-syntax-control","#a230eb"],
+          ["--mx-syntax-string","#b44f13"],
+          ["--mx-syntax-number","#367d31"],
+          ["--mx-syntax-type","#1e7b69"],
+          ["--mx-syntax-function","#816b15"],
+          ["--mx-syntax-variable","#0071c2"],
+          ["--mx-syntax-meta","#d91212"],
+          ["--mx-warning-bg","color-mix(in srgb, #ebe8d6 90%, #ffffff)"],
+          ["--mx-danger-bg","color-mix(in srgb, #ffaaaa 10%, color-mix(in srgb, #ffffff 100%, rgb(255 255 255)))"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ec0000 12%, transparent)"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #18863a 17%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "accent",
+            "from": "#5bb0ff",
+            "to": "#000000",
+            "against": ["canvas","canvas-hover","sidebar","surface","menu","menu-hover","composer","composer-hover"]
+          },
+          {
+            "role": "text",
+            "from": "#e9e9e9",
+            "to": "#000000",
+            "against": [
+              "canvas",
+              "canvas-hover",
+              "sidebar",
+              "sidebar-hover",
+              "surface",
+              "surface-hover",
+              "menu",
+              "menu-hover",
+              "menu-pressed",
+              "menu-chosen",
+              "menu-chosen-active",
+              "composer",
+              "composer-hover",
+              "agent-bubble",
+              "agent-bubble-hover",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "text-muted",
+            "from": "#a8a8a8",
+            "to": "#000000",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "danger",
+            "from": "#ffaaaa",
+            "to": "#cd0000",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {"role":"warning","from":"#ffee88","to":"#796700","against":["canvas","notice-warn"]},
+          {"role":"success","from":"#3ddc6e","to":"#157533","against":["canvas","diff-added","diff-added-on-row"]},
+          {
+            "role": "persistent",
+            "from": "#b9a0ff",
+            "to": "#000000",
+            "against": [
+              "canvas",
+              "canvas-hover",
+              "sidebar",
+              "sidebar-hover",
+              "surface",
+              "surface-hover",
+              "menu",
+              "menu-hover",
+              "composer",
+              "composer-hover",
+              "agent-bubble"
+            ]
+          },
+          {
+            "role": "skill-mention",
+            "from": "#000000",
+            "to": "#000000",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "route-ultra",
+            "from": "#b83800",
+            "to": "#000000",
+            "against": ["canvas","canvas-hover","menu","menu-hover","composer","composer-hover"]
+          },
+          {"role":"syntax-comment","from":"#78aa68","to":"#507843","against":["code","code-in-bubble"]},
+          {"role":"syntax-keyword","from":"#5aa9ff","to":"#006bdf","against":["code","code-in-bubble"]},
+          {"role":"syntax-control","from":"#d096f5","to":"#a230eb","against":["code","code-in-bubble"]},
+          {"role":"syntax-string","from":"#f0a070","to":"#b44f13","against":["code","code-in-bubble"]},
+          {"role":"syntax-number","from":"#8fd18a","to":"#367d31","against":["code","code-in-bubble"]},
+          {"role":"syntax-type","from":"#3fd0b4","to":"#1e7b69","against":["code","code-in-bubble"]},
+          {"role":"syntax-function","from":"#e8cf70","to":"#816b15","against":["code","code-in-bubble"]},
+          {"role":"syntax-variable","from":"#8fd0ff","to":"#0071c2","against":["code","code-in-bubble"]},
+          {"role":"syntax-meta","from":"#f58585","to":"#d91212","against":["code","code-in-bubble"]},
+          {"role":"warning-bg","from":"#ebe8d6","to":"#edeada","against":["notice-warn"]},
+          {
+            "role": "danger-bg",
+            "from": "#fcd6d6",
+            "to": "#fff7f7",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#fbcccc","to":"#fde0e0","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"diff-added-fill","from":"#d1e7d8","to":"#d8ebde","against":["diff-added","diff-added-on-row"]}
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-bg-deep","#ffffff"],
+          ["--mx-workspace-sheet","#ffffff"],
+          ["--mx-bg-layer-1","#ffffff"],
+          ["--mx-bg-layer-2","color-mix(in srgb, #ffffff 95%, #222222)"],
+          ["--mx-bg-layer-3","color-mix(in srgb, #ffffff 90%, #222222)"],
+          ["--mx-danger","#c30000"],
+          ["--mx-danger-bg","color-mix(in srgb, #c30000 16%, #ffffff)"],
+          ["--mx-warning","#796700"],
+          ["--mx-warning-bg","color-mix(in srgb, #796700 16%, #ffffff)"],
+          ["--mx-text-muted","#5b5b5b"],
+          ["--mx-success","#066b25"],
+          ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #ffffff)"],
+          ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
+          ["--mx-skill-token-ink","#084daa"],
+          ["--mx-warning-bg","color-mix(in srgb, #ebe8d6 90%, #ffffff)"],
+          ["--mx-danger-bg","color-mix(in srgb, #ffaaaa 10%, color-mix(in srgb, #ffffff 100%, rgb(255 255 255)))"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ffaaaa 10%, rgb(255 255 255 / 0%))"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #077528 19%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "text-muted",
+            "from": "#606060",
+            "to": "#5b5b5b",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "danger",
+            "from": "#ffaaaa",
+            "to": "#c30000",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {"role":"warning","from":"#ffee88","to":"#796700","against":["canvas","notice-warn"]},
+          {
+            "role": "skill-mention",
+            "from": "#0a5fd1",
+            "to": "#084daa",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {"role":"warning-bg","from":"#ebe8d6","to":"#edeada","against":["notice-warn"]},
+          {
+            "role": "danger-bg",
+            "from": "#fcd6d6",
+            "to": "#fff7f7",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {"role":"diff-removed-fill","from":"#fbcccc","to":"#fff6f6","against":["diff-removed","diff-removed-on-row"]},
+          {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
+          {"role":"diff-added-fill","from":"#cde3d4","to":"#d0e5d7","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  },
+  {
+    "label": "guard-translucent-background",
+    "source": "{\"name\":\"Veil\",\"roles\":{\"background\":\"#00000080\",\"surface\":\"#20202080\"}}",
+    "theme": {
+      "name": "Veil",
+      "appearance": null,
+      "roles": {"background":{"dark":"#00000080","light":"#00000080"},"surface":{"dark":"#20202080","light":"#20202080"}}
+    },
+    "warnings": [],
+    "resolved": {
+      "dark": {
+        "mode": "dark",
+        "painted": [
+          ["--mx-bg-deep","#00000080"],
+          ["--mx-workspace-sheet","#00000080"],
+          ["--mx-bg-base","#20202080"],
+          ["--mx-danger","#ff7d78"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #00000080)"],
+          ["--mx-danger-bg","color-mix(in srgb, #4a1618 75%, #00000080)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "danger",
+            "from": "#ff6e69",
+            "to": "#ff7d78",
+            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          },
+          {
+            "role": "danger-bg",
+            "from": "#4a1618",
+            "to": "#371112",
+            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+          }
+        ]
+      },
+      "light": {
+        "mode": "light",
+        "painted": [
+          ["--mx-bg-deep","#00000080"],
+          ["--mx-workspace-sheet","#00000080"],
+          ["--mx-bg-base","#20202080"],
+          ["--mx-text-accent","#000000"],
+          ["--mx-text","#000000"],
+          ["--mx-text-muted","#000000"],
+          ["--mx-danger","#ffffff"],
+          ["--mx-danger-bg","color-mix(in srgb, #ffffff 16%, #00000080)"],
+          ["--mx-warning","#ffffff"],
+          ["--mx-warning-bg","color-mix(in srgb, #ffffff 16%, #00000080)"],
+          ["--mx-success","#000000"],
+          ["--mx-success-bg","color-mix(in srgb, #000000 16%, #00000080)"],
+          ["--mx-success-border","color-mix(in srgb, #000000 45%, transparent)"],
+          ["--mx-persistent","#000000"],
+          ["--mx-skill-token-ink","#c4c4c4"],
+          ["--mx-route-ultra-ink","#ffffff"],
+          ["--mx-syntax-comment","#090a0b"],
+          ["--mx-syntax-keyword","#010b1a"],
+          ["--mx-syntax-control","#100517"],
+          ["--mx-syntax-string","#140701"],
+          ["--mx-syntax-number","#010b0a"],
+          ["--mx-syntax-type","#010c0f"],
+          ["--mx-syntax-function","#0a0700"],
+          ["--mx-syntax-variable","#040914"],
+          ["--mx-syntax-meta","#170505"],
+          ["--mx-warning-bg","color-mix(in srgb, #3a3835 100%, #00000080)"],
+          ["--mx-danger-bg","color-mix(in srgb, #3c3636 100%, #00000080)"],
+          ["--mx-diff-removed-fill","color-mix(in srgb, #290706 20%, transparent)"],
+          ["--mx-diff-added-fill","color-mix(in srgb, #011507 16%, transparent)"]
+        ],
+        "adjustments": [
+          {
+            "role": "accent",
+            "from": "#0a5fd1",
+            "to": "#000000",
+            "against": ["canvas","canvas-hover","sidebar","surface","menu","menu-hover","composer","composer-hover"]
+          },
+          {
+            "role": "text",
+            "from": "#222222",
+            "to": "#000000",
+            "against": [
+              "canvas",
+              "canvas-hover",
+              "sidebar",
+              "sidebar-hover",
+              "surface",
+              "surface-hover",
+              "menu",
+              "menu-hover",
+              "menu-pressed",
+              "menu-chosen",
+              "menu-chosen-active",
+              "composer",
+              "composer-hover",
+              "agent-bubble",
+              "agent-bubble-hover",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "table-head",
+              "table-head-in-bubble",
+              "table-head-code",
+              "table-head-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "text-muted",
+            "from": "#606060",
+            "to": "#000000",
+            "against": [
+              "canvas",
+              "sidebar",
+              "surface",
+              "menu",
+              "menu-hover",
+              "composer",
+              "agent-bubble",
+              "notice",
+              "tool-row",
+              "inline-code",
+              "inline-code-in-bubble",
+              "user-bubble",
+              "sent-bubble"
+            ]
+          },
+          {
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#ffffff",
+            "against": [
+              "canvas",
+              "notice-error",
+              "danger-button",
+              "danger-button-hover",
+              "danger-button-pressed",
+              "drop-label",
+              "diff-removed",
+              "diff-removed-on-row"
+            ]
+          },
+          {"role":"warning","from":"#a35200","to":"#ffffff","against":["canvas","notice-warn"]},
+          {"role":"success","from":"#077528","to":"#000000","against":["canvas","diff-added","diff-added-on-row"]},
+          {
+            "role": "persistent",
+            "from": "#6a3fd0",
+            "to": "#000000",
+            "against": [
+              "canvas",
+              "canvas-hover",
+              "sidebar",
+              "sidebar-hover",
+              "surface",
+              "surface-hover",
+              "menu",
+              "menu-hover",
+              "composer",
+              "composer-hover",
+              "agent-bubble"
+            ]
+          },
+          {
+            "role": "skill-mention",
+            "from": "#000000",
+            "to": "#c4c4c4",
+            "against": ["composer-mention","user-mention","sent-mention"]
+          },
+          {
+            "role": "route-ultra",
+            "from": "#240b03",
+            "to": "#ffffff",
+            "against": ["canvas","canvas-hover","menu","menu-hover","composer","composer-hover"]
+          },
+          {"role":"syntax-comment","from":"#565c67","to":"#090a0b","against":["code","code-in-bubble"]},
+          {"role":"syntax-keyword","from":"#0a55c4","to":"#010b1a","against":["code","code-in-bubble"]},
+          {"role":"syntax-control","from":"#842dc1","to":"#100517","against":["code","code-in-bubble"]},
+          {"role":"syntax-string","from":"#a03909","to":"#140701","against":["code","code-in-bubble"]},
+          {"role":"syntax-number","from":"#05675d","to":"#010b0a","against":["code","code-in-bubble"]},
+          {"role":"syntax-type","from":"#0a647c","to":"#010c0f","against":["code","code-in-bubble"]},
+          {"role":"syntax-function","from":"#7a5700","to":"#0a0700","against":["code","code-in-bubble"]},
+          {"role":"syntax-variable","from":"#1f4fa6","to":"#040914","against":["code","code-in-bubble"]},
+          {"role":"syntax-meta","from":"#ae2626","to":"#170505","against":["code","code-in-bubble"]},
+          {"role":"diff-added-fill","from":"#666a67","to":"#6b6e6c","against":["diff-added","diff-added-on-row"]}
+        ]
+      }
+    }
+  }
+]
