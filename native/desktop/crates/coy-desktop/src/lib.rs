@@ -3,8 +3,11 @@
 //! the interface catalogs (`coy-i18n`).
 
 pub mod assets;
+pub mod bridge;
 pub mod connection;
+pub mod rows;
 pub mod sessions;
 pub mod shell;
 pub mod strings;
 pub mod theme;
+pub mod transcript;

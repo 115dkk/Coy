@@ -1,5 +1,5 @@
 //! The window (App.tsx, ActivityRail.tsx and the shell's CSS layers): the title bar, the 48px activity rail, the
-//! Sessions panel, and the main panel with its tab strip and the connection banner.
+//! Sessions panel, and the main panel with its tab strip, the connection banner and the transcript.
 
 use std::collections::HashSet;
 
@@ -12,10 +12,12 @@ use mixdog_app_server_client::ClientError;
 use mixdog_protocol::ThreadSummary;
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use crate::bridge;
 use crate::connection::{Attachment, Core, Link, LinkEvent, LinkStatus};
 use crate::sessions::{self, SessionIndex};
 use crate::strings::{t, t_with};
 use crate::theme::{self, AppTheme};
+use crate::transcript::TranscriptView;
 
 /// The side panel's width (`DESKTOP_SIDEBAR_DEFAULT_WIDTH`).
 const SIDE_PANEL_WIDTH: f32 = 280.0;
@@ -25,6 +27,7 @@ const PANEL_BAND: f32 = 44.0;
 struct Tab {
     /// The session, once the tab has one; a new task's tab has none until its first prompt starts it.
     thread_id: Option<String>,
+    transcript: Option<Entity<TranscriptView>>,
     /// The model has had this tab's thread as a lane: a lane that goes later (archived, deleted, lost) takes the tab.
     opened: bool,
 }
@@ -109,8 +112,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// The model's change sets on the foreground: each wakeup drains what is queued; lanes and approvals that changed
-    /// redraw the tabs and the panel's marks.
+    /// The bridge's foreground half: each wakeup drains what is queued, merges it, and updates the entities it names.
     fn follow_changes(mut changes: coy_presentation::ChangeReceiver, window: &Window, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn_in(window, async move |this, cx| {
             while let Some(first) = changes.recv().await {
@@ -118,19 +120,24 @@ impl Shell {
                 while let Some(more) = changes.try_recv() {
                     queued.push(more);
                 }
-                let lanes = queued.iter().any(|change| change.lanes_changed || change.thread_id.is_none());
-                let approvals = queued.iter().any(|change| change.approvals_changed);
-                if this.update_in(cx, |shell, window, cx| shell.apply_changes(lanes, approvals, window, cx)).is_err() {
+                let batch = bridge::coalesce(queued);
+                if this.update_in(cx, |shell, window, cx| shell.apply_batch(batch, window, cx)).is_err() {
                     break;
                 }
             }
         })
     }
 
-    fn apply_changes(&mut self, lanes: bool, approvals: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_batch(&mut self, batch: bridge::Batch, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
+        for tab in &self.tabs {
+            let (Some(thread), Some(transcript)) = (&tab.thread_id, &tab.transcript) else { continue };
+            if let Some(delta) = batch.delta(thread) {
+                transcript.update(cx, |view, cx| view.apply(&core.model, &delta, cx));
+            }
+        }
         // The tabs follow the model's lanes: a lane that went (archived, deleted, its subscription lost) takes its tab.
-        if lanes {
+        if batch.lanes || batch.everything {
             let open: HashSet<String> = core.model.lanes().into_iter().map(|lane| lane.thread_id).collect();
             for tab in &mut self.tabs {
                 tab.opened |= tab.thread_id.as_ref().is_some_and(|thread| open.contains(thread));
@@ -141,7 +148,7 @@ impl Shell {
                 self.remove_tab(index, false, window, cx);
             }
         }
-        if lanes || approvals {
+        if batch.lanes || batch.approvals {
             cx.notify();
         }
     }
@@ -160,13 +167,17 @@ impl Shell {
         .detach();
     }
 
-    fn make_tab(&mut self, thread_id: Option<String>) -> Tab {
-        Tab { thread_id, opened: false }
+    fn make_tab(&mut self, thread_id: Option<String>, cx: &mut Context<Self>) -> Tab {
+        let transcript = match (&thread_id, &self.core) {
+            (Some(thread), Some(core)) => Some(cx.new(|cx| TranscriptView::new(thread.clone(), &core.model, cx))),
+            _ => None,
+        };
+        Tab { thread_id, transcript, opened: false }
     }
 
     /// Opens a new task tab (the tab strip's `+` and the panel's New task).
     pub fn new_task(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let tab = self.make_tab(None);
+        let tab = self.make_tab(None, cx);
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
         cx.notify();
@@ -179,7 +190,7 @@ impl Shell {
         } else {
             // A new task's tab gives its place to the session.
             let reuse = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none());
-            let tab = self.make_tab(Some(thread.clone()));
+            let tab = self.make_tab(Some(thread.clone()), cx);
             if reuse {
                 self.tabs[self.active] = tab;
             } else {
@@ -485,15 +496,17 @@ impl Shell {
     }
 
     fn conversation(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
-        let draft = self.tabs[self.active].thread_id.is_none();
+        let tab = &self.tabs[self.active];
+        let transcript = tab.transcript.clone().filter(|view| !view.read(cx).is_empty());
         let empty_line = t(cx, "Start a fresh chat");
         v_flex()
             .flex_1()
             .min_h_0()
             .w_full()
             .relative()
-            .child(
-                v_flex()
+            .child(match transcript {
+                Some(view) => div().flex_1().min_h_0().w_full().child(view).into_any_element(),
+                None => v_flex()
                     .flex_1()
                     .min_h_0()
                     .w_full()
@@ -501,8 +514,9 @@ impl Shell {
                     .justify_center()
                     .text_size(app.font_body)
                     .text_color(app.text_muted)
-                    .when(draft, |empty| empty.child(empty_line)),
-            )
+                    .child(empty_line)
+                    .into_any_element(),
+            })
             .children(self.banner(app, cx).map(|banner| div().absolute().top(px(12.)).left_0().right_0().flex().justify_center().child(banner)))
     }
 }
