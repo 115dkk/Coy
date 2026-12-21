@@ -442,8 +442,8 @@ export function selectCore({ root, changed, all = false, mixdogdDev = false, met
   const entry = selected.some((crate) => crate.name === 'mixdog-entry');
   const daemon = mixdogdDev || entry;
   const core = scope !== 'none';
-  // A workspace-wide change on a PR is still a partial gate: only --all enables Windows tests.
-  const systems = core ? (all ? SYSTEMS : [LINUX]) : [];
+  // Windows tests the same selection as Linux, on a pull request too (the owner, 2026-12-21).
+  const systems = core ? SYSTEMS : [];
   const legs = core ? Math.min(MAX_LEGS, Math.max(1, Math.ceil(tests / TESTS_PER_LEG))) : 0;
   const partitions = Array.from({ length: legs }, (_, index) => ({ ...LINUX, part: index + 1, of: legs }));
   // The doctest packages (coverage/plan.json rust.doctests) the selection holds.
@@ -451,7 +451,7 @@ export function selectCore({ root, changed, all = false, mixdogdDev = false, met
   return {
     core,
     core_systems: JSON.stringify(systems.map(({ os }) => os)),
-    core_windows: core && all,
+    core_windows: core,
     build_matrix_linux: JSON.stringify({ include: core ? [LINUX] : [] }),
     lint_matrix: JSON.stringify({ include: core ? SYSTEMS : [] }),
     core_doctests: JSON.stringify(doctests),

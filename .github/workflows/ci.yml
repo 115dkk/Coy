@@ -1352,10 +1352,10 @@ jobs:
         with:
           name: ${{ matrix.os }}-core-tests-${{ matrix.part }}of${{ matrix.of }}
 
-  # The full gate's Windows leg: one job builds the test programs and runs them where the build left them, without packing,
-  # uploading, or extracting a test archive. Two proofs come from that one build: the tests of the selection (slot `ci`) and
-  # the hand-off scenarios of mixdog-entry against the coyd built beside mixdog (slot `handoff`). A hosted Windows build
-  # of every crate takes about 47 minutes, which is why pull requests lint Windows (core-lint) instead of testing it.
+  # The Windows leg: one job builds the test programs and runs them where the build left them, without packing, uploading, or
+  # extracting a test archive. It tests the same selection as Linux, on pull requests too (the owner, 2026-12-21): a hosted
+  # Windows build of every crate takes about 47 minutes, a pull request's selection less. A build of every crate also proves
+  # the hand-off scenarios of mixdog-entry against the coyd built beside mixdog (slot `handoff`).
   core-tests-windows:
     name: core-tests (${{ matrix.os }})
     needs: changes
@@ -1502,11 +1502,12 @@ jobs:
             --config-file native/core/.config/nextest.toml --profile ci -E "$FILTER" \
             -- --no-tests=fail
       # The hand-off (the job that ends coyd with mixdog among it, and the execs against the stand-in provider) against the
-      # coyd of this build, which holds mixdog-cli: the Windows variant's `handoff` profile, after the tests whatever they
-      # ended, never after a failed build.
+      # coyd of this build: the Windows variant's `handoff` profile, after the tests whatever they ended, never after a failed
+      # build. Only a build of every crate is sure to hold mixdog-cli's coyd; for a pull request's selection, core-entry runs
+      # the Linux variant's hand-off against the daemon mixdogd-linux builds.
       - name: Run the hand-off scenarios (against the coyd of the build)
         id: handoff
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.core_scope == 'all' }}
         env:
           MIXDOG_SLOT: handoff
           MIXDOG_RECEIPT: ${{ runner.temp }}/receipts/handoff.json

@@ -148,10 +148,10 @@ Coy's CI is two workflows on GitHub-hosted runners, Linux and Windows only (docs
 
 ### The gate, `ci.yml`
 
-| Run                                              | Rust core                                                                                | Other lanes     |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------- | --------------- |
-| Pull request                                     | the crates the change can affect: built and tested on Linux, linted on Linux and Windows | by changed path |
-| Full gate: a push to main, a call, `full` manual | every crate: tested on Linux and Windows, linted on Linux and Windows                    | every lane      |
+| Run                                              | Rust core                                                                                  | Other lanes     |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------ | --------------- |
+| Pull request                                     | the crates the change can affect: tested on Linux and Windows, linted on Linux and Windows | by changed path |
+| Full gate: a push to main, a call, `full` manual | every crate: tested on Linux and Windows, linted on Linux and Windows                      | every lane      |
 
 `complete` is the one check a merge needs. A full run requires every job to have succeeded (a skipped job is a missing leg); a
 pull request may skip a job its change did not select and must pass every job it did. Each job's selection is repeated in
@@ -169,7 +169,8 @@ pull request may skip a job its change did not select and must pass every job it
   (`--partition slice:k/N`, one leg per 3,000 tests, at most six). `core-pg` runs the Postgres profiles from the same
   archive, `core-doctests` the rustdoc examples, and `core-entry` the entry scenarios against the development `mixdogd`
   that `mixdogd-linux` builds. `core-lint` compiles the same selection on plain stable with clippy, on Linux and Windows.
-  `core-tests-windows` (full gate only) builds and tests on Windows in one job.
+  `core-tests-windows` builds and tests the same selection on Windows in one job; the hand-off scenarios run there only for a
+  build of every crate, and `core-entry` runs them on Linux for a pull request.
 - **Node.** `runtime` (the root default lane, sharded by `scripts/ci/node-shards.mjs`), `runtime-slow` and `packages`.
 - **Native tools.** `spawn`, `patch`, `graph`, `secure-desktop` and `computer-backend`, each when its files change.
 - **Desktop.** `desktop` checks `native/desktop` (the GPUI workspace, ADR 0015) on Linux and Windows: format, clippy with

@@ -40,3 +40,7 @@ The upstream CI (27 workflows, about 13,000 lines, with about 21,500 lines of sc
 - The Electron desktop, the relay and the Capacitor phone are no longer tested and leave the tree in the next change.
 - Signing (Authenticode, and later Android) is decided when there is a desktop app to sign.
 - When the GPUI desktop crates land, they get a lane in `ci.yml` and a row in the build matrix of `release.yml`.
+
+## Amended: pull requests test Windows too (2026-12-21)
+
+The owner asked for Windows in pull-request runs. `core-tests-windows` now tests the same selection as Linux on every pull request whose change reaches the Rust core, so a Windows-only failure shows before the merge instead of on main. A pull request that reaches every crate pays the 47-minute Windows build; most reach fewer. The hand-off scenarios stay with a build of every crate on Windows, because a pull request's selection may not hold mixdog-cli's coyd; `core-entry` runs them on Linux for a pull request, as before.

@@ -151,7 +151,7 @@ test('a path outside the core inputs selects no core job, on a partial run', () 
   }
 });
 
-test('outside the full gate the core runs on Linux: the crates a change can affect, every crate for an input outside them', () => {
+test('outside the full gate the core runs on Linux and Windows: the crates a change can affect, every crate for an input outside them', () => {
   for (const [path, scope] of [
     ['native/core/crates/delta/src/lib.rs', 'packages'],
     ['src/defaults/rules.json', 'all'],
@@ -159,8 +159,8 @@ test('outside the full gate the core runs on Linux: the crates a change can affe
   ]) {
     const result = select([path]);
     assert.equal(result.core_scope, scope, path);
-    assert.deepEqual(JSON.parse(result.core_systems), ['linux']);
-    assert.equal(result.core_windows, false);
+    assert.deepEqual(JSON.parse(result.core_systems), ['linux', 'windows']);
+    assert.equal(result.core_windows, true);
     assert.deepEqual(JSON.parse(result.lint_matrix).include, SYSTEMS);
     assert.deepEqual(JSON.parse(result.build_matrix_linux).include, [{ os: 'linux', runner: 'ubuntu-22.04' }]);
   }

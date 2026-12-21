@@ -289,6 +289,8 @@ test('Linux test legs reuse one archive; Windows tests use their in-place build'
   for (const name of ['runtime-slow', 'core-entry']) assert.ok(needsOf(gate.jobs[name]).includes('mixdogd-linux'));
   const win = gate.jobs['core-tests-windows'];
   assert.equal(win['runs-on'], 'windows-2022');
+  // a pull request's selection may not hold mixdog-cli, whose coyd the Windows hand-off runs against
+  assert.match(stepsOf(win).find((step) => step.id === 'handoff').if, /needs\.changes\.outputs\.core_scope == 'all'/);
   assert.match(runOf(win), /cargo nextest list .*--list-type binaries-only/);
   assert.match(runOf(win), /--binaries-metadata/);
   for (const job of [win, build, gate.jobs['core-lint']]) {
