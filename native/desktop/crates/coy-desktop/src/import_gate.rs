@@ -241,8 +241,25 @@ pub struct ImportReport {
     pub memory: String,
     /// References to accounts that need a new sign-in.
     pub account_references: Vec<String>,
-    /// Names of keychain accounts not copied.
+    /// The API-key accounts the import looked for in the keychain.
     pub keychain_accounts: Vec<String>,
+    /// Per API-key account, what the import did with it: `copied`, `equal`, `conflict`, `fileCopied` or `reenter`.
+    pub keychain_results: BTreeMap<String, String>,
+    /// Top-level entries of the Mixdog folder in neither of the import's lists, so not brought over.
+    pub unlisted_entries: Vec<String>,
+}
+
+impl ImportReport {
+    /// The API keys to enter again: those the import could not copy. An account without a result comes from a core that
+    /// copied no keys at all.
+    pub fn keys_to_reenter(&self) -> Vec<String> {
+        self.keychain_accounts.iter().filter(|account| self.keychain_results.get(*account).is_none_or(|result| result == "reenter")).cloned().collect()
+    }
+
+    /// The API keys Coy already held with another value: Coy's were kept.
+    pub fn key_conflicts(&self) -> Vec<String> {
+        self.keychain_results.iter().filter(|(_, result)| *result == "conflict").map(|(account, _)| account.clone()).collect()
+    }
 }
 
 /// One JSON line of `coyd import-mixdog --json`.
@@ -265,8 +282,8 @@ pub enum ImportLine {
     Result {
         /// The core's summary of the operation.
         status: String,
-        /// The details of the import or check.
-        report: ImportReport,
+        /// The details of the import or check, boxed: the report is far larger than the other variants.
+        report: Box<ImportReport>,
     },
 }
 
@@ -277,8 +294,8 @@ pub enum ImportOutcome {
     Done {
         /// The success status as printed by the core.
         status: String,
-        /// The accompanying report.
-        report: ImportReport,
+        /// The accompanying report, boxed as in [`ImportLine::Result`].
+        report: Box<ImportReport>,
     },
     /// Exit 1 with an error line.
     Refused {
@@ -415,6 +432,7 @@ pub const REFUSAL_CODES: &[&str] = &[
     "state_version",
     "ledger_version",
     "coy_not_empty",
+    "coy_migration_unfinished",
     "already_imported",
     "coy_locked",
     "source_missing",
@@ -443,6 +461,7 @@ pub fn refusal_copy(code: &str) -> RefusalCopy {
             "Sessions can only be brought over into a Coy that has none; histories cannot be merged. Coy starts with the data it has.",
             true,
         ),
+        "coy_migration_unfinished" => ("Coy's own update did not finish", "Coy starts without your Mixdog data.", false),
         "already_imported" => ("Your Mixdog data is already in Coy", "It was brought over before. Coy starts as usual.", false),
         "coy_locked" => ("Coy is already running", "Quit the Coy program that is running, then try again.", true),
         "source_missing" => ("Mixdog's folder was not found", "Nothing was copied. Coy starts without it.", true),
@@ -773,7 +792,7 @@ mod tests {
         ]
         .concat();
         let report = ImportReport { memory: "omitted: no PG_VERSION".into(), ..Default::default() };
-        assert_eq!(outcome_of(&[parse_line(&ready).unwrap()], Some(0), ""), ImportOutcome::Done { status: "Ready to import".into(), report });
+        assert_eq!(outcome_of(&[parse_line(&ready).unwrap()], Some(0), ""), ImportOutcome::Done { status: "Ready to import".into(), report: Box::new(report) });
     }
 
     #[test]
@@ -782,7 +801,9 @@ mod tests {
             r#"{"type":"result","status":"Import complete","report":{"copied":{"sessions":12,"mixdog-config.json":1},"excluded":{"derived":3,"sign-ins":2},"#,
             r#""omittedSessions":{"s-9":"unknown item kind"},"paused":["schedules/nightly.json"],"unknownConfigKeys":["agent.futureKey"],"#,
             r#""memory":"compatible: PostgreSQL 16","accountReferences":["presets/workflow-lead: anthropic-oauth"],"#,
-            r#""keychainAccounts":["agent.openai.apiKey"]}}"#,
+            r#""keychainAccounts":["agent.openai.apiKey","agent.groq.apiKey","agent.xai.apiKey"],"#,
+            r#""keychainResults":{"agent.openai.apiKey":"reenter","agent.groq.apiKey":"copied","agent.xai.apiKey":"conflict"},"#,
+            r#""unlistedEntries":["data/future.json"],"pathRewrites":[]}}"#,
         ]
         .concat();
         let report = ImportReport {
@@ -793,9 +814,28 @@ mod tests {
             unknown_config_keys: ["agent.futureKey".into()].into(),
             memory: "compatible: PostgreSQL 16".into(),
             account_references: ["presets/workflow-lead: anthropic-oauth".into()].into(),
-            keychain_accounts: ["agent.openai.apiKey".into()].into(),
+            keychain_accounts: ["agent.openai.apiKey".into(), "agent.groq.apiKey".into(), "agent.xai.apiKey".into()].into(),
+            keychain_results: BTreeMap::from([
+                ("agent.openai.apiKey".into(), "reenter".into()),
+                ("agent.groq.apiKey".into(), "copied".into()),
+                ("agent.xai.apiKey".into(), "conflict".into()),
+            ]),
+            unlisted_entries: ["data/future.json".into()].into(),
         };
-        assert_eq!(outcome_of(&[parse_line(&complete).unwrap()], Some(0), ""), ImportOutcome::Done { status: "Import complete".into(), report });
+        assert_eq!(report.keys_to_reenter(), ["agent.openai.apiKey"]);
+        assert_eq!(report.key_conflicts(), ["agent.xai.apiKey"]);
+        assert_eq!(
+            outcome_of(&[parse_line(&complete).unwrap()], Some(0), ""),
+            ImportOutcome::Done { status: "Import complete".into(), report: Box::new(report) }
+        );
+    }
+
+    /// A core that copies no keys reports no results: every account it names is one to enter again.
+    #[test]
+    fn keys_without_results_are_to_enter_again() {
+        let report = ImportReport { keychain_accounts: ["agent.openai.apiKey".into()].into(), ..ImportReport::default() };
+        assert_eq!(report.keys_to_reenter(), ["agent.openai.apiKey"]);
+        assert!(report.key_conflicts().is_empty());
     }
 
     #[test]
@@ -883,7 +923,7 @@ exit 0"#,
         );
         assert_eq!(
             run_import(&program, ImportMode::Import, None, &mut |_| {}),
-            ImportOutcome::Done { status: "Import complete".into(), report: ImportReport::default() }
+            ImportOutcome::Done { status: "Import complete".into(), report: Box::default() }
         );
     }
 
@@ -970,6 +1010,7 @@ exit 0"#,
             ("state_version", "This Mixdog is newer than Coy", true),
             ("ledger_version", "This Mixdog is newer than Coy", true),
             ("coy_not_empty", "Coy already has data", true),
+            ("coy_migration_unfinished", "Coy's own update did not finish", false),
             ("already_imported", "Your Mixdog data is already in Coy", false),
             ("coy_locked", "Coy is already running", true),
             ("source_missing", "Mixdog's folder was not found", true),

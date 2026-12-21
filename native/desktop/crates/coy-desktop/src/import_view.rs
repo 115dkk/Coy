@@ -39,7 +39,7 @@ pub enum Phase {
 }
 
 /// Refusals a retry cannot fix: Coy starts as it is.
-const FINAL: [&str; 5] = ["coy_not_empty", "already_imported", "source_missing", "overlap", "no_import"];
+const FINAL: [&str; 6] = ["coy_not_empty", "coy_migration_unfinished", "already_imported", "source_missing", "overlap", "no_import"];
 
 pub enum ImportEvent {
     /// Start or find the core as before (after an import, a skip, or a refusal Coy starts past).
@@ -169,7 +169,7 @@ impl ImportView {
 pub fn ended(mode: ImportMode, outcome: ImportOutcome) -> Phase {
     match (mode, outcome) {
         (ImportMode::Check, ImportOutcome::Done { report, .. }) => Phase::Ready { memory: report.memory },
-        (ImportMode::Import, ImportOutcome::Done { report, .. }) => Phase::Done { report },
+        (ImportMode::Import, ImportOutcome::Done { report, .. }) => Phase::Done { report: *report },
         // An abandoned import leaves Coy's folder as it was: the offer stands again.
         (ImportMode::Abandon, ImportOutcome::Done { .. }) => Phase::Offer,
         (_, ImportOutcome::Refused { code, message }) => Phase::Refused { code, message },
@@ -319,8 +319,16 @@ fn report_lines(report: &ImportReport, app: &AppTheme, cx: &App) -> Vec<AnyEleme
     if !report.unknown_config_keys.is_empty() {
         asks.push(t_with(cx, "Settings this Coy does not know: {{items}}", &[("items", coy_i18n::Arg::Str(&report.unknown_config_keys.join(", ")))]));
     }
-    if !report.keychain_accounts.is_empty() {
-        asks.push(t_with(cx, "Keychain keys not copied: {{items}}", &[("items", coy_i18n::Arg::Str(&report.keychain_accounts.join(", ")))]));
+    let reenter = report.keys_to_reenter();
+    if !reenter.is_empty() {
+        asks.push(t_with(cx, "Keychain keys not copied: {{items}}", &[("items", coy_i18n::Arg::Str(&reenter.join(", ")))]));
+    }
+    let kept = report.key_conflicts();
+    if !kept.is_empty() {
+        asks.push(t_with(cx, "API keys Coy already had, kept: {{items}}", &[("items", coy_i18n::Arg::Str(&kept.join(", ")))]));
+    }
+    if !report.unlisted_entries.is_empty() {
+        asks.push(t_with(cx, "Not brought over, unknown to this Coy: {{items}}", &[("items", coy_i18n::Arg::Str(&report.unlisted_entries.join(", ")))]));
     }
     lines.extend(asks.into_iter().map(|line| div().text_color(app.text).child(line).into_any_element()));
     lines
