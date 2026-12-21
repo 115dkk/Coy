@@ -110,6 +110,15 @@ async fn a_learned_cli_minimum_updates_the_messages_replay_listing_and_token_exc
 // Requests
 
 #[tokio::test]
+async fn the_subscription_warms_once_on_send_and_not_at_construction() {
+    let (adapter, http, _store) = subscription(caps_config(ModelCaps::default()), vec![Scripted::body(200, ""), Scripted::body(200, OK)]);
+    let adapter = adapter.with_preconnect(crate::transport::preconnect::Preconnect::new(http.clone(), Arc::new(|| 1000), Arc::new(|_| None)));
+    assert!(http.sent().is_empty());
+    assert_eq!(text_of(&adapter, ask("m", RequestOptions::default())).await.unwrap(), "fine");
+    assert_eq!(http.sent().iter().map(|r| r.method.as_str()).collect::<Vec<_>>(), ["HEAD", "POST"]);
+}
+
+#[tokio::test]
 async fn the_subscription_listing_is_one_get_on_anthropics_origin_with_the_cli_identity_and_the_bearer_token() {
     let (adapter, http, _store) = subscription(
         {

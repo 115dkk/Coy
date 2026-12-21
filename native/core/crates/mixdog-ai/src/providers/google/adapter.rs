@@ -206,10 +206,8 @@ impl GoogleAdapter {
         self
     }
 
-    /// Warms the Gemini API now, as `GeminiProvider`'s constructor does (`gemini.mjs:291`), and again before each send
-    /// (`send`, `gemini.mjs:651`).
+    /// Keep the warm-up for sends; building the adapter must not open a connection.
     pub fn with_preconnect(mut self, preconnect: Preconnect) -> Self {
-        preconnect.warm(super::codec::GEMINI_ORIGIN);
         self.preconnect = Some(preconnect);
         self
     }
