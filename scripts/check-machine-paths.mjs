@@ -30,12 +30,8 @@ export const ALLOW = [
     why: 'vendored differential corpus: shell commands recorded as data, compared byte for byte',
   },
   {
-    path: exact(
-      'packages/protocol-client/test/live-turn-items.json',
-      'native/core/crates/mixdog-highlight/tests/corpus/bash.docs.txt',
-      'native/core/crates/mixdog-markdown-ansi/tests/corpus/docs.json'
-    ),
-    why: 'recordings and recording-based tests, named file by file',
+    path: exact('packages/protocol-client/test/live-turn-items.json'),
+    why: 'recorded protocol events preserve the original paths',
   },
 ];
 export function scan(files, read, allow = ALLOW) {
