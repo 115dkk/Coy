@@ -147,6 +147,7 @@ fn classify(path: &Path, memory: bool) -> Result<(), &'static str> {
         "connector-accounts-by-conversation.json" | "connector-accounts-in-use.json" => Err("sign-ins"),
         "quota-resume.json" | "gateway-session-routes.json" => Err("in-flight"),
         "projects" | "state" | "usage" | "desktop" | "userdata" if rel.components().count() == 1 => Err("container"),
+        // brand-keep-next-line: Mixdog's own user-data marker, in the Mixdog folder the import reads.
         "sessions-rewrite" | ".mixdog-user-data.json" | mixdog_core_config::config::secret_changes::MARKER_FILE => Err("bookkeeping"),
         "last-exit.json" | "watchdog-exit.json" => Err("lifecycle"),
         "index" | "cache" | "runtime" | "runtimes" | "helpers" | "update-check-cache.json" | "channels" => Err("derived"),
