@@ -1,0 +1,22 @@
+[package]
+name = "coy-desktop"
+description = "Coy's desktop (ADR 0001, ADR 0015, ADR 0017): the shell, the sessions, the transcript, the composer and the approvals on GPUI Kit, over the presentation model, the theme builder and the interface catalogs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "coy-desktop"
+path = "src/main.rs"
+
+[dependencies]
+gpui-kit.workspace = true
+log.workspace = true
+coy-i18n = { path = "../coy-i18n" }
+coy-theme = { path = "../coy-theme" }
+# The release version the core's version gate compares (`set_app_version`, as the core's own binaries do).
+mixdog-rt = { path = "../../../core/crates/mixdog-rt" }
+serde_json = "1"
+# The system's preferred interface languages (the version GPUI already locks).
+sys-locale = "0.3"

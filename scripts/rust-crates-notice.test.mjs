@@ -82,7 +82,7 @@ test('--set defaults to core and works with --check in either order', () => {
 
 test('the desktop header names the shipped programs, lockfile and targets', () => {
   const [header] = renderNotice([], 'desktop').split('## Crates');
-  assert.match(header, /coy-spike-ime, coy-spike-frames, coy-frame-producer/);
+  assert.match(header, /coy-desktop, coy-spike-ime, coy-spike-frames, coy-frame-producer/);
   assert.match(header, /native\/desktop\/Cargo\.lock/);
   assert.match(header, /x86_64-pc-windows-msvc/);
   assert.match(header, /x86_64-unknown-linux-gnu/);

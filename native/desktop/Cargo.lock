@@ -1283,6 +1283,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "coy-desktop"
+version = "0.0.0"
+dependencies = [
+ "coy-i18n",
+ "coy-theme",
+ "gpui-kit",
+ "log",
+ "mixdog-rt",
+ "serde_json",
+ "sys-locale",
+]
+
+[[package]]
 name = "coy-frame-channel"
 version = "0.0.0"
 dependencies = [
