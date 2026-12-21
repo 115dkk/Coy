@@ -61,7 +61,6 @@ pub fn hidden_session_header(route: &Value, profile: &Value, now_ms: i64) -> Hea
     let pid = profile.get("clientHostPid").filter(|pid| truthy(Some(pid))).cloned();
     header.insert("clientHostPid".into(), pid.unwrap_or_else(|| json!(std::process::id())));
     header.insert("fast".into(), json!(route.get("fast") == Some(&Value::Bool(true))));
-    mixdog_ai::effort::EffortAuto::carry_field(route, &mut header);
     let params = route.get("modelParameters").filter(|p| truthy(Some(p))).cloned();
     header.insert("modelParameters".into(), params.unwrap_or_else(|| json!({})));
     header.insert("contextTokens".into(), Value::Null);

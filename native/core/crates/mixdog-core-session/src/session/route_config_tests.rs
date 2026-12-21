@@ -37,7 +37,7 @@ async fn model_and_effort_changes_reach_both_the_route_feed_and_thread_read() {
     handle.set_section(Section::Route(ThreadRoute { effort: Some("medium".into()), ..Default::default() })).await.unwrap();
     for (set, unset, model, effort) in [
         (json!({ "provider": "p", "model": "running", "effort": "low" }), vec![], "running", Some("low")),
-        (json!({ "effort": "high", "effortAuto": false }), vec![], "running", Some("high")),
+        (json!({ "effort": "high" }), vec![], "running", Some("high")),
         (json!({ "pendingRoute": { "provider": "p", "model": "next", "effort": "ultra", "effectiveEffort": "high" } }), vec![], "next", Some("high")),
         (json!({ "model": "fallback", "effort": "low" }), vec![], "next", Some("high")),
         (json!({ "pendingRoute": { "provider": "p", "model": "next", "effort": null } }), vec![], "next", None),

@@ -166,19 +166,15 @@ pub(crate) fn requested_route(args: &Value) -> Option<Value> {
     let mut route = serde_json::Map::new();
     let model = clean(args.get("model"));
     let effort = clean(args.get("effort"));
-    let effort_is_auto = effort.eq_ignore_ascii_case("auto");
     if !model.is_empty() {
         route.insert("provider".into(), Value::String(clean(args.get("provider"))));
         route.insert("model".into(), Value::String(model));
     }
-    if !effort.is_empty() && !effort_is_auto {
-        route.insert("effort".into(), Value::String(effort.clone()));
+    if !effort.is_empty() {
+        route.insert("effort".into(), Value::String(effort));
     }
     if let Some(fast) = args.get("fast") {
         route.insert("fast".into(), Value::Bool(fast == &Value::Bool(true)));
-    }
-    if !effort.is_empty() || args.get("effortAuto").is_some_and(Value::is_boolean) || args.get("autoEffort").is_some_and(Value::is_boolean) {
-        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut route);
     }
     (!route.is_empty()).then_some(Value::Object(route))
 }
@@ -1244,23 +1240,5 @@ impl AgentPort for AgentRuntime {
         self.run(&args, &caller, request.cancel)
             .await
             .map_err(|message| PortError::Failed { capability: "agent".to_owned(), message: self.deps.errors.present(&message) })
-    }
-}
-
-#[cfg(test)]
-mod auto_effort_tests {
-    use serde_json::json;
-
-    use super::requested_route;
-
-    #[test]
-    fn requested_route_never_enables_auto() {
-        let explicit = requested_route(&json!({ "model": "openai/gpt-5", "effort": "high" })).expect("route");
-        assert_eq!(explicit["effort"], "high");
-        assert_eq!(explicit["effortAuto"], false);
-
-        let auto = requested_route(&json!({ "model": "openai/gpt-5", "effort": "auto" })).expect("route");
-        assert!(auto.get("effort").is_none(), "auto is not written as a literal concrete effort");
-        assert_eq!(auto["effortAuto"], false);
     }
 }

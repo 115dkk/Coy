@@ -20,7 +20,7 @@ use mixdog_agent::text_only::{MediaText, TextOnlyInput, TextOnlyModel};
 use mixdog_ai::providers::anthropic::ModelCaps;
 use mixdog_ai::providers::custom::reasoning::{EFFORT_LEVELS as CUSTOM_EFFORT_LEVELS, is_custom_provider_name};
 use mixdog_ai::providers::local::PROVIDER_ID as LOCAL_PROVIDER;
-use mixdog_ai::service::effort_configuration::{UnsupportedEfforts, UpdateMode, custom_auto_effort_capable, effort_configuration_mode};
+use mixdog_ai::service::effort_configuration::{UnsupportedEfforts, UpdateMode, custom_effort_capable, effort_configuration_mode};
 use mixdog_core_api::domain::provider::ProviderAdapter;
 use serde_json::{Map, Value, json};
 
@@ -132,7 +132,7 @@ pub fn turn_effort_configuration_mode(
     let custom = is_custom_provider_name(route.provider) && {
         let mut row: Map<String, Value> = facts.cached_model.as_ref().and_then(Value::as_object).cloned().unwrap_or_default();
         row.insert("id".into(), json!(route.model));
-        custom_auto_effort_capable(route.provider, protocol.as_ref(), &Value::Object(row))
+        custom_effort_capable(route.provider, protocol.as_ref(), &Value::Object(row))
     };
     let mode = effort_configuration_mode(route.provider, &json!(route.model), &Value::Object(opts), unsupported, codex_declared);
     match mode {
@@ -199,7 +199,7 @@ pub fn prepare_turn_effort_configuration(
     }
     let first = route.messages.iter().filter_map(|m| m.effort.as_ref()).find(|s| valid_snapshot(s, route.provider, route.model, mode));
     let initial_effort = first.map(|s| s.initial_effort.clone()).filter(|e| !e.is_empty()).unwrap_or_else(|| effort.clone());
-    Some(EffortSnapshot { provider: route.provider.to_owned(), model: model_key(route.model), mode, initial_effort, effort, judged: false })
+    Some(EffortSnapshot { provider: route.provider.to_owned(), model: model_key(route.model), mode, initial_effort, effort })
 }
 
 /// The managed local model's catalog entry (`localProviderModelEntry(model)`).
@@ -329,12 +329,7 @@ impl HopWiring for RouteWirer {
         let route = TurnRoute { provider: name, model, effort: route_effort_of(updated), model_parameters: &parameters, messages: &messages };
         let facts = self.source.facts(name, model, provider);
         let text_only = text_only_input(name, model, self.source.local_entry(model).as_ref(), self.source.runtime_tools(model), self.source.media(updated));
-        let mut wired = wire_route(&route, &facts, None, provider, &self.unsupported, &*self.codex_declared, text_only);
-        if updated.get("__effortJudged") == Some(&Value::Bool(true))
-            && let Some(seed) = wired.effort.as_mut().and_then(|w| w.route.seed.as_mut())
-        {
-            seed.judged = true;
-        }
+        let wired = wire_route(&route, &facts, None, provider, &self.unsupported, &*self.codex_declared, text_only);
         (wired.effort, wired.text_only)
     }
 }

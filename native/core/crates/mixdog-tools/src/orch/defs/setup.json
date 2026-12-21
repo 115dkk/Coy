@@ -34,7 +34,6 @@
           "set_recap_enabled",
           "set_web_search_enabled",
           "set_instruction_files",
-          "set_auto_effort_base",
           "set_builtin_enabled",
           "install_builtin",
           "install_local_model",
@@ -199,10 +198,6 @@
           "fast": {
             "type": "boolean"
           },
-          "autoEffort": {
-            "type": "boolean",
-            "description": "Main/agent Auto reasoning."
-          },
           "modelParameters": {
             "type": "object",
             "additionalProperties": {
@@ -252,9 +247,6 @@
                   "type": "string"
                 },
                 "fast": {
-                  "type": "boolean"
-                },
-                "autoEffort": {
                   "type": "boolean"
                 },
                 "modelParameters": {
@@ -386,15 +378,6 @@
           "off"
         ],
         "description": "Instruction files to load."
-      },
-      "autoEffortBase": {
-        "type": "string",
-        "enum": [
-          "low",
-          "medium",
-          "high"
-        ],
-        "description": "Auto reasoning base level."
       },
       "name": {
         "type": "string",

@@ -47,7 +47,7 @@ impl std::fmt::Display for RouteReadUnavailable {
     }
 }
 
-const LEAF_FIELDS: [&str; 8] = ["effort", "fast", "effortAuto", "modelParameters", "contextPercent", "contextDefaultPercent", "contextTokens", "account"];
+const LEAF_FIELDS: [&str; 7] = ["effort", "fast", "modelParameters", "contextPercent", "contextDefaultPercent", "contextTokens", "account"];
 
 fn truthy(v: Option<&Value>) -> Option<&Value> {
     v.filter(|x| mixdog_js::truthy(x))
@@ -95,9 +95,7 @@ pub fn route_leaf(route: Option<&Value>) -> Obj {
     let route = route.unwrap_or(&Value::Null);
     let mut leaf = model_of(route);
     for key in LEAF_FIELDS {
-        if key == "effortAuto" {
-            mixdog_ai::effort::EffortAuto::carry_field(route, &mut leaf);
-        } else if let Some(v) = route.get(key).filter(|v| !v.is_null()) {
+        if let Some(v) = route.get(key).filter(|v| !v.is_null()) {
             leaf.insert(key.to_owned(), v.clone());
         }
     }

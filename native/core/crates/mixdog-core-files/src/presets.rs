@@ -1,7 +1,6 @@
 //! The shipped agent presets (`DEFAULT_PRESETS`, `config-storage.mjs`) under the stored ones (`withDefaultPresets`): what the
 //! config loader lists, and what the footer names a route's preset from.
 
-use mixdog_ai::effort::EffortAuto;
 use mixdog_js::value_to_string;
 use serde_json::Value;
 use serde_json::json;
@@ -43,7 +42,6 @@ pub fn with_default_presets(stored: Option<&Value>) -> Vec<Value> {
 
 /// `DEFAULT_PRESETS`: shipped agent presets start at their manual effort level.
 pub fn default_presets() -> Vec<Value> {
-    let effort_auto = EffortAuto::default_for_new().as_bool();
     let preset = |id: &str, name: &str, family: &str, effort: Option<&str>| {
         let mut preset = json!({
             "id": id,
@@ -51,7 +49,6 @@ pub fn default_presets() -> Vec<Value> {
             "type": "agent",
             "provider": "anthropic-oauth",
             "model": anthropic_family_model(family),
-            "effortAuto": effort_auto,
         });
         if let Some(effort) = effort {
             preset["effort"] = json!(effort);

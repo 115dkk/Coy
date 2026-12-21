@@ -285,7 +285,6 @@ async fn a_toggle_names_a_known_feature_and_a_boolean() {
     assert_eq!(refused(json!({ "action": "set_memory_enabled", "enabled": "yes" })).await, "enabled (boolean) is required");
     assert_eq!(refused(json!({ "action": "set_recap_enabled" })).await, "enabled (boolean) is required");
     assert!(refused(json!({ "action": "set_instruction_files", "instructionFiles": "everything" })).await.starts_with("instructionFiles must be one of"));
-    assert!(refused(json!({ "action": "set_auto_effort_base", "autoEffortBase": "" })).await.starts_with("autoEffortBase must be one of"));
 }
 
 // ---- open -----------------------------------------------------------------------------------

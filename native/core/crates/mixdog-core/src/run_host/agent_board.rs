@@ -160,7 +160,6 @@ mod tests {
     async fn the_catalog_reports_a_signed_out_providers_state_and_the_agents_saved_provider() {
         use mixdog_ai::catalog::{CatalogService, CatalogSnapshot, ModelsDevSource};
         use mixdog_ai::oauth::CredentialIo;
-        use mixdog_ai::service::effort_configuration::UnsupportedEfforts;
         use mixdog_core_api::mock::MockStatePublisher;
         use mixdog_core_config::config::{Config, ConfigLanes};
 
@@ -195,13 +194,7 @@ mod tests {
         );
         let lanes = ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
         let (config, _) = Config::open(path, Arc::new(MockStatePublisher::default()), lanes).await.unwrap();
-        let models = Arc::new(ModelListService {
-            catalog,
-            config,
-            primary_provider: Arc::new(String::new),
-            unsupported: Arc::new(UnsupportedEfforts::default()),
-            host: None,
-        });
+        let models = Arc::new(ModelListService { catalog, config, primary_provider: Arc::new(String::new), host: None });
         let registry = Arc::new(ProviderRegistry::new(Arc::new(CursorSignedOut)));
         let providers = json!({ "anthropic": { "enabled": true }, "cursor-oauth": { "enabled": true } });
         registry.init_providers(providers.as_object().unwrap()).await.unwrap();

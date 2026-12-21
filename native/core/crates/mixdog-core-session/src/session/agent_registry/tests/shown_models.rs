@@ -70,7 +70,7 @@ async fn a_turn_admitted_with_fast_on_the_seated_model_shows_fast_before_the_ses
 
     let world = ShownWorld::up().await;
     let handle = &world.handle;
-    world.patch(json!({ "pendingRoute": { "provider": "p", "model": "m-a", "effortAuto": false, "effectiveEffort": "low", "fast": true } }), &[]).await;
+    world.patch(json!({ "pendingRoute": { "provider": "p", "model": "m-a", "effectiveEffort": "low", "fast": true } }), &[]).await;
     turn(handle, "work", "op-1").await;
     eventually_on!(&[&handle.cell.stepped], || (!idle(handle)).then_some(())).await;
     world.hold("m-c").await;
@@ -100,7 +100,7 @@ async fn a_scan_after_a_restart_writes_an_idle_worker_with_the_model_held_for_it
     let header = obj(json!({
         "owner": "agent", "agent": "worker", "agentTag": "w1", "parentSessionId": "lead-a", "ownerSessionId": "lead-a",
         "status": "idle", "createdAt": at(NOW - HOUR), "provider": "p", "model": "m-a", "effort": "high", "fast": false,
-        "pendingRoute": { "provider": "p", "model": "m-b", "effortAuto": false, "effectiveEffort": "low", "fast": true },
+        "pendingRoute": { "provider": "p", "model": "m-b", "effectiveEffort": "low", "fast": true },
     }));
     let summary = mixdog_store::summary::catalog_row_of("sess_w1", "log", None, &header, &Default::default(), NOW as f64).summary;
     rig.store.sessions.lock().unwrap().push(serde_json::from_str(&summary).expect("the summary is a row"));

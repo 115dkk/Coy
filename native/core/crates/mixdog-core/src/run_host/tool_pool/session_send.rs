@@ -302,11 +302,6 @@ fn assert_send_request(args: &Value, session_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Omission and the retired `auto` choice do not request a write. Null and empty still clear.
-fn effort_pick(args: &Value) -> Option<&Value> {
-    args.get("effort").filter(|value| !mixdog_ai::effort::is_auto_effort(Some(value)))
-}
-
 /// Only an explicit choice reaches the target; a clear is a write of `None`.
 async fn write_effort(target: &dyn SessionEffort, session_id: &str, level: Option<Option<String>>) -> Result<(), String> {
     if let Some(level) = level {
@@ -326,9 +321,7 @@ pub fn check_effort(value: &Value, provider: &str, model: &str, rows: &[Value]) 
     let allowed: Option<Vec<String>> = row.map(|row| {
         row.get("effortOptions")
             .and_then(Value::as_array)
-            .map(|options| {
-                options.iter().filter_map(|o| o.get("value")).filter(|v| !mixdog_ai::effort::is_auto_effort(Some(v))).map(mixdog_js::value_to_string).collect()
-            })
+            .map(|options| options.iter().filter_map(|o| o.get("value")).map(mixdog_js::value_to_string).collect())
             .unwrap_or_default()
     });
     let offer =
@@ -514,7 +507,7 @@ impl SessionSend {
 
     /// The menu's effort pick on the target: checked now, applied just before the prompt is queued.
     async fn requested_effort(&self, args: &Value, in_room: bool, session_id: &str, this: &str, caller: &str) -> Result<Option<Option<String>>, SendError> {
-        let Some(effort) = effort_pick(args) else { return Ok(None) };
+        let Some(effort) = args.get("effort") else { return Ok(None) };
         if in_room {
             return Err("session: effort applies to a session, not a group room".into());
         }
@@ -612,7 +605,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn session_send_auto_leaves_the_target_sessions_effort_unchanged() {
+    async fn session_send_distinguishes_omitted_effort_from_a_clear() {
         struct Target(std::sync::Mutex<Option<String>>);
         #[async_trait]
         impl SessionEffort for Target {
@@ -621,16 +614,11 @@ mod tests {
                 Ok(())
             }
         }
-        for (args, expected) in [
-            (json!({ "effort": "auto" }), Some("max")),
-            (json!({ "effort": " AUTO " }), Some("max")),
-            (json!({}), Some("max")),
-            (json!({ "effort": "high" }), Some("high")),
-            (json!({ "effort": null }), None),
-            (json!({ "effort": "" }), None),
-        ] {
+        for (args, expected) in
+            [(json!({}), Some("max")), (json!({ "effort": "high" }), Some("high")), (json!({ "effort": null }), None), (json!({ "effort": "" }), None)]
+        {
             let target = Target(std::sync::Mutex::new(Some("max".to_owned())));
-            let level = effort_pick(&args).map(|pick| check_effort(pick, "openai", "gpt-5", &catalog()).unwrap());
+            let level = args.get("effort").map(|pick| check_effort(pick, "openai", "gpt-5", &catalog()).unwrap());
             write_effort(&target, "target", level).await.unwrap();
             assert_eq!(target.0.lock().unwrap().as_deref(), expected, "{args}");
         }

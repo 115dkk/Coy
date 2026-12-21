@@ -69,9 +69,8 @@ fn backup_count(dir: &Path) -> usize {
 
 const UPGRADE_MS: i64 = 1_800_000_000_123;
 
-/// A pre-v3 install must not acquire an enabled Auto module during migration.
 #[tokio::test]
-async fn pre_v3_upgrade_leaves_auto_effort_off_across_restart_and_runs_once() {
+async fn pre_v3_upgrade_stamps_the_version_once_without_a_backup() {
     let dir = tempfile::tempdir().expect("dir");
     put(dir.path().join("mixdog-config.json"), serde_json::to_string(&json!({ "defaultsVersion": 2, "agent": { "default": "workflow-lead" } })).unwrap()).await;
 
@@ -81,36 +80,17 @@ async fn pre_v3_upgrade_leaves_auto_effort_off_across_restart_and_runs_once() {
     let on_disk = read_disk_json(dir.path());
     assert_eq!(on_disk["defaultsVersion"], json!(3));
     assert!(on_disk["agent"].get("modules").is_none());
-    assert!(!crate::tool_modules::value::builtin_feature_active(&config.agent(), "autoEffort", &|_| None, true));
-    assert!(!mixdog_ai::service::admin_route::config_default_auto_effort(&config.agent()));
     assert_eq!(backup_count(dir.path()), 0);
 
-    // The version marker alone does not need a backup. On restart: Auto stays off and the migration does not run a second time.
+    // The version marker alone does not need a backup.
     let restarted = open(dir.path()).await;
     restarted.separate_defaults(UPGRADE_MS + 60_000).await.expect("restart");
     assert!(read_disk_json(dir.path())["agent"].get("modules").is_none());
-    assert!(!mixdog_ai::service::admin_route::config_default_auto_effort(&restarted.agent()));
-    assert_eq!(backup_count(dir.path()), 0);
-
-    // Once at v3, even if the key is later turned off or removed, the upgrade step never runs again.
-    restarted
-        .update_agent(|agent| {
-            agent.shift_remove("modules");
-            Ok(())
-        })
-        .await
-        .expect("clear modules");
-    let after_clear = open(dir.path()).await;
-    after_clear.separate_defaults(UPGRADE_MS + 120_000).await.expect("second restart");
-    assert!(read_disk_json(dir.path())["agent"].get("modules").is_none());
-    assert!(!mixdog_ai::service::admin_route::config_default_auto_effort(&after_clear.agent()));
     assert_eq!(backup_count(dir.path()), 0);
 }
 
-/// A fresh install starts at `high` with Auto effort off, stamps `defaultsVersion: 3` on first write,
-/// and is never pinned to Auto on across restarts.
 #[tokio::test]
-async fn fresh_install_gets_high_with_auto_effort_off_and_is_not_pinned() {
+async fn fresh_install_stamps_the_version_on_first_write() {
     let dir = tempfile::tempdir().expect("dir");
     let config = open(dir.path()).await;
     config.separate_defaults(UPGRADE_MS).await.expect("fresh separate");
@@ -118,62 +98,30 @@ async fn fresh_install_gets_high_with_auto_effort_off_and_is_not_pinned() {
 
     let on_disk = read_disk_json(dir.path());
     assert_eq!(on_disk["defaultsVersion"], json!(3));
-    assert!(on_disk.get("agent").and_then(|a| a.get("modules")).is_none(), "fresh install must not pin autoEffort");
-    assert!(!crate::tool_modules::value::builtin_feature_active(&config.agent(), "autoEffort", &|_| None, true));
-    assert!(!mixdog_ai::service::admin_route::config_default_auto_effort(&config.agent()));
-    assert_eq!(crate::tool_modules::value::auto_effort_base(config.agent().get("autoEffortBase")), "high");
     assert_eq!(mixdog_ai::effort::DEFAULT_EFFORT, "high");
 
-    // Restarting a fresh install keeps Auto off and creates no migration backup.
     let restarted = open(dir.path()).await;
     restarted.separate_defaults(UPGRADE_MS + 60_000).await.expect("restart");
-    assert!(!crate::tool_modules::value::builtin_feature_active(&restarted.agent(), "autoEffort", &|_| None, true));
-    assert!(!mixdog_ai::service::admin_route::config_default_auto_effort(&restarted.agent()));
     assert_eq!(backup_count(dir.path()), 0);
-}
-
-/// A v1.5.3 user who explicitly turned Auto effort off stays off after upgrading.
-#[tokio::test]
-async fn pre_v3_explicit_auto_effort_false_stays_off_after_upgrade() {
-    let dir = tempfile::tempdir().expect("dir");
-    put(
-        dir.path().join("mixdog-config.json"),
-        serde_json::to_string(&json!({
-            "defaultsVersion": 2,
-            "agent": { "modules": { "autoEffort": { "enabled": false } } }
-        }))
-        .unwrap(),
-    )
-    .await;
-
-    let config = open(dir.path()).await;
-    config.separate_defaults(UPGRADE_MS).await.expect("upgrade");
-
-    let on_disk = read_disk_json(dir.path());
-    assert_eq!(on_disk["defaultsVersion"], json!(3));
-    assert_eq!(on_disk["agent"]["modules"]["autoEffort"]["enabled"], json!(false));
-    assert!(!crate::tool_modules::value::builtin_feature_active(&config.agent(), "autoEffort", &|_| None, true));
-    assert!(!mixdog_ai::service::admin_route::config_default_auto_effort(&config.agent()));
-
-    let restarted = open(dir.path()).await;
-    assert_eq!(restarted.agent()["modules"]["autoEffort"]["enabled"], json!(false));
-    assert!(!mixdog_ai::service::admin_route::config_default_auto_effort(&restarted.agent()));
 }
 
 /// Loading old flags must not change the chosen effort or stamp unrelated routes.
 #[tokio::test]
-async fn stored_routes_ignore_auto_effort_after_upgrade() {
+async fn retired_route_keys_are_dropped_on_read_and_the_next_save() {
     let dir = tempfile::tempdir().expect("dir");
     put(
         dir.path().join("mixdog-config.json"),
         serde_json::to_string(&json!({
-            "defaultsVersion": 2,
+            "defaultsVersion": 3,
             "agent": {
+                "autoEffortBase": "low",
+                "workflowRoutes": { "lead": { "effortAuto": true, "fallbacks": [{ "autoEffort": false, "effort": "low" }] } },
+                "maintenance": { "webhook": { "autoEffort": true } },
                 "modules": { "autoEffort": { "enabled": true } },
                 "default": "workflow-lead",
                 "presets": [{ "id": "workflow-lead", "name": "WORKFLOW LEAD", "provider": "openai", "model": "gpt-5", "effort": "high", "effortAuto": true }],
                 "agents": { "worker": { "provider": "openai", "model": "gpt-5", "effort": "medium", "autoEffort": true } },
-                "modelSettings": { "openai/gpt-5": { "effort": "high", "fast": false } }
+                "modelSettings": { "openai/gpt-5": { "effort": "high", "effortAuto": false, "fast": false } }
             }
         }))
         .unwrap(),
@@ -181,16 +129,23 @@ async fn stored_routes_ignore_auto_effort_after_upgrade() {
     .await;
 
     let config = open(dir.path()).await;
-    config.separate_defaults(UPGRADE_MS).await.expect("upgrade");
-
-    let agent = open(dir.path()).await.agent();
-    assert_eq!(agent["modules"]["autoEffort"]["enabled"], false);
-    assert!(agent["modelSettings"]["openai/gpt-5"].get("effortAuto").is_none());
-    let lead = crate::workflow::presets::effective_presets(&agent).into_iter().find(|p| p["id"] == "workflow-lead").expect("lead preset");
-    assert_eq!((&lead["effortAuto"], &lead["effort"]), (&json!(false), &json!("high")));
-    let worker = crate::config::agent_routes::route_of(&agent, &agent["agents"]["worker"]).expect("worker route");
-    assert_eq!((&worker["effortAuto"], &worker["effort"]), (&json!(false), &json!("medium")));
-    assert!(worker.get("autoEffort").is_none());
-    let resolved = mixdog_ai::service::admin_route::resolve_route(&agent, &Map::new(), &|_, _| true).expect("resolved");
-    assert_eq!(resolved["effortAuto"], false);
+    let check = |agent: &Value| {
+        let text = agent.to_string();
+        for key in ["autoEffortBase", "effortAuto", "autoEffort"] {
+            assert!(!text.contains(key), "retired key {key} in {text}");
+        }
+        assert_eq!(agent["presets"][0]["effort"], "high");
+        assert_eq!(agent["agents"]["worker"]["effort"], "medium");
+        assert_eq!(agent["workflowRoutes"]["lead"]["fallbacks"][0]["effort"], "low");
+    };
+    check(&Value::Object(config.agent()));
+    assert!(read_disk_json(dir.path())["agent"].get("autoEffortBase").is_some());
+    config
+        .update_agent(|agent| {
+            agent.insert("instructionFiles".into(), json!("off"));
+            Ok(())
+        })
+        .await
+        .expect("save");
+    check(&read_disk_json(dir.path())["agent"]);
 }

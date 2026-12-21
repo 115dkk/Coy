@@ -64,7 +64,7 @@ const prompt = composeSessionSystem(
 );
 const record = buildSessionRecord({
   opts,
-  route: { providerName: 'custom-harness', modelName: 'harness-model', toolPreset: 'full', effort: null, fast: false, autoEffort: true, modelParameters: {}, contextPercent: null, contextTokens: null, id: 'sess_fixture' },
+  route: { providerName: 'custom-harness', modelName: 'harness-model', toolPreset: 'full', effort: null, fast: false, modelParameters: {}, contextPercent: null, contextTokens: null, id: 'sess_fixture' },
   presetObj: null,
   surface,
   prompt,

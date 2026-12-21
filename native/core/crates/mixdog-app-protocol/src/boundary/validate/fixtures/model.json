@@ -35,7 +35,6 @@
         "model": "m",
         "effort": "high",
         "fast": true,
-        "autoEffort": false,
         "modelParameters": {
           "k": "v"
         },
@@ -858,21 +857,6 @@
     },
     "path": "/route/fast",
     "expected": "selection.fast must be a boolean."
-  },
-  {
-    "case": "autoEffort type",
-    "method": "route/set",
-    "params": {
-      "threadId": "thread-1",
-      "opId": "0190f3c2-7a31-7c00-8000-000000000001",
-      "route": {
-        "provider": "p",
-        "model": "m",
-        "autoEffort": "on"
-      }
-    },
-    "path": "/route/autoEffort",
-    "expected": "selection.autoEffort must be a boolean."
   },
   {
     "case": "modelParameters null",

@@ -245,8 +245,7 @@ fn with_model_settings(args: &Value, hit: &ModelRow) -> Result<Value, String> {
     }
     out["modelDefaults"] = defaults;
     let asked = clean(args.get("effort")).to_lowercase();
-    // `auto` is the Auto opt-in the preset reads, not a level of the model's ladder.
-    if !asked.is_empty() && asked != "auto" {
+    if !asked.is_empty() {
         let meta = row_effort_meta(&hit.id, &hit.row, &values);
         let resolved = mixdog_ai::effort::resolve_route_effort(&mixdog_ai::effort::EffortResolveInput {
             provider: &hit.provider,
@@ -668,9 +667,6 @@ mod tests {
         let (claude_explicit, _) =
             resolve_requested_model(&json!({ "provider": "anthropic", "model": "claude-sonnet-4-5", "effort": "low" }), Some(&catalog)).await.unwrap();
         assert_eq!(claude_explicit["effort"], "low", "explicit low on manual-thinking Sonnet 4.5 must survive effortOptions check");
-
-        let (auto, _) = resolve_requested_model(&json!({ "provider": "xai", "model": "grok-4.3", "effort": "auto" }), Some(&catalog)).await.unwrap();
-        assert_eq!(auto["effort"], "auto", "the Auto opt-in reaches the preset");
     }
 
     #[tokio::test]

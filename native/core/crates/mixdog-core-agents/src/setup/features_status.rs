@@ -18,7 +18,6 @@ use super::status::StatusReader;
 
 /// `FEATURE_STATUS_KEYS` and `FEATURE_EXTRA_STATUS_KEYS`.
 const KEYS: [&str; 2] = ["enabled", "installed"];
-const AUTO_EFFORT_KEYS: [&str; 3] = ["supported", "ready", "installing"];
 const GIT_KEYS: [&str; 3] = ["localGitAvailable", "localGitUnavailableCode", "localGitUnavailableReason"];
 
 /// `builtinFeatureActive(config, id)` for the bridge-gated tools (`browser`, `computer`,
@@ -55,7 +54,6 @@ impl FeatureStatus {
                 continue;
             };
             let extra: &[&str] = match name.as_str() {
-                "autoEffort" => &AUTO_EFFORT_KEYS,
                 "git" => &GIT_KEYS,
                 _ => &[],
             };

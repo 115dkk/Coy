@@ -5840,14 +5840,6 @@
     },
     {
       "list": "actions",
-      "name": "setAutoEffortBase",
-      "target": {
-        "kind": "method",
-        "target": "config/setAutoEffortBase"
-      }
-    },
-    {
-      "list": "actions",
       "name": "setWebhookConfig",
       "target": {
         "kind": "method",

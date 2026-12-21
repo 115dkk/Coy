@@ -729,7 +729,6 @@
   "setToolMode",
   "setWebSearchEnabled",
   "setInstructionFiles",
-  "setAutoEffortBase",
   "setWebhookConfig",
   "setWebhookEnabled",
   "setWorkflow",

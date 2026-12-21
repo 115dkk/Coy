@@ -225,7 +225,6 @@ const SAMPLE_ARGS = {
   },
   setInstructionFiles: { mode: 'all' },
   setHeartbeatInterval: { minutes: 30 },
-  setAutoEffortBase: { level: 'medium' },
   setBuiltinToolEnabled: { name: 'git' },
   installBuiltinFeature: { name: 'tidy', options: { engines: ['ruff'] } },
   setNetworkProxy: { patch: { mode: 'system' } },

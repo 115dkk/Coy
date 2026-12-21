@@ -226,58 +226,14 @@ async fn host_status_and_other_config_writers_push_without_polling() {
 
     config
         .update_agent(|doc| {
-            doc.insert("autoEffortBase".into(), json!("low"));
+            doc.insert("instructionFiles".into(), json!("off"));
             Ok(())
         })
         .await
         .unwrap();
     until(|| tool_modules_frames(&publisher) == 3).await;
-    assert_eq!(modules.settings().await["autoEffortBase"], "low");
+    assert_eq!(modules.settings().await["instructionFiles"], "off");
 
-    cancel.cancel();
-}
-
-#[tokio::test]
-async fn auto_effort_stays_off_with_legacy_config_and_environment_overrides() {
-    let dir = tempfile::tempdir().unwrap();
-    let (modules, _, _, config, cancel) = service(&dir, None, plain_external(), Arc::new(|_| None)).await;
-    let fresh = modules.settings().await;
-    assert!(!builtin_feature_active(&config.agent(), "autoEffort", &|_| None, true));
-    assert_eq!(fresh["autoEffort"]["enabled"], false);
-    assert_eq!(fresh["autoEffortBase"], "high");
-
-    config
-        .update_agent(|doc| {
-            doc.insert("modules".into(), json!({ "autoEffort": { "enabled": true } }));
-            doc.insert("autoEffortBase".into(), json!("medium"));
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let enabled = modules.settings().await;
-    assert!(!builtin_feature_active(&config.agent(), "autoEffort", &|_| Some("1".into()), true));
-    assert_eq!(enabled["autoEffort"]["enabled"], false);
-    assert_eq!(enabled["autoEffort"]["supported"], false);
-    assert_eq!(enabled["autoEffortBase"], "medium");
-    cancel.cancel();
-}
-
-#[tokio::test]
-async fn auto_effort_toggle_and_install_fail_before_preparation_or_config_writes() {
-    let dir = tempfile::tempdir().unwrap();
-    let legacy = json!({ "modules": { "autoEffort": { "enabled": true } } });
-    let (modules, host, _, config, cancel) = service(&dir, Some(&legacy), plain_external(), Arc::new(|_| None)).await;
-    let before = config.agent();
-    assert_eq!(modules.settings().await["autoEffort"]["enabled"], false);
-    for result in [
-        modules.set_builtin_tool_enabled("autoEffort", true).await,
-        modules.set_builtin_tool_enabled("autoEffort", false).await,
-        modules.install_builtin_feature("autoEffort", None).await,
-    ] {
-        assert_eq!(result.unwrap_err().to_string(), "Auto reasoning effort was removed in Coy (ADR 0012).");
-    }
-    assert!(host.calls.lock().unwrap().is_empty());
-    assert_eq!(config.agent(), before);
     cancel.cancel();
 }
 

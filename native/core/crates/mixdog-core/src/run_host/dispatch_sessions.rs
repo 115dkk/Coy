@@ -110,8 +110,6 @@ pub fn apply_fallback_to_preset(base: &Value, candidate: &Value) -> Value {
         "model",
         "effort",
         "fast",
-        "autoEffort",
-        "effortAuto",
         "modelParameters",
         "contextPercent",
         "contextDefaultPercent",
@@ -136,7 +134,6 @@ pub fn apply_fallback_to_preset(base: &Value, candidate: &Value) -> Value {
         out.insert("effort".into(), Value::String(effort));
     }
     out.insert("fast".into(), Value::Bool(candidate.get("fast") == Some(&Value::Bool(true))));
-    mixdog_ai::effort::EffortAuto::carry_field(candidate, &mut out);
     if let Some(params) = candidate.get("modelParameters").filter(|value| value.is_object()) {
         out.insert("modelParameters".into(), params.clone());
     }
@@ -406,7 +403,6 @@ pub fn stamped_header(spec: &PrepareSpec, admit: impl FnOnce(&str) -> Result<(),
     header.insert("presetName".into(), field("name").cloned().unwrap_or(Value::Null));
     header.insert("effort".into(), field("effort").cloned().unwrap_or(Value::Null));
     header.insert("fast".into(), json!(preset.get("fast") == Some(&Value::Bool(true))));
-    mixdog_ai::effort::EffortAuto::carry_field(preset, &mut header);
     header.insert("modelParameters".into(), preset.get("modelParameters").filter(|value| value.is_object()).cloned().unwrap_or_else(|| json!({})));
     if let Some(account) = preset.get("account").and_then(Value::as_str).filter(|account| !account.is_empty()) {
         header.insert("account".into(), json!(account));

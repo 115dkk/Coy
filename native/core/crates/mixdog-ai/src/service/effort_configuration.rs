@@ -1,6 +1,4 @@
-//! `effortConfigurationMode` and `customAutoEffortCapable` (`providers/effort-configuration.mjs`):
-//! whether a route takes a mid-conversation effort update (and on which wire), and whether a
-//! custom route takes a per-request effort. Row hydration reads both (`autoEffortCapable`).
+//! Whether a route takes a mid-conversation effort update (and on which wire).
 
 use std::collections::HashSet;
 use std::sync::{Mutex, PoisonError};
@@ -139,9 +137,9 @@ pub fn effort_configuration_mode(
     .then_some(UpdateMode::Anthropic)
 }
 
-/// `customAutoEffortCapable(provider, protocol, model)`: a custom route on a Chat/Responses
+/// A custom route takes a per-request effort on a Chat/Responses
 /// protocol whose model row declares a non-empty effort level list.
-pub fn custom_auto_effort_capable(provider: &str, protocol: Option<&Value>, model: &Value) -> bool {
+pub fn custom_effort_capable(provider: &str, protocol: Option<&Value>, model: &Value) -> bool {
     is_custom_provider_name(provider)
         && protocol.is_some_and(|p| *p == "openai-chat" || *p == "openai-responses")
         && custom_levels(model).is_some_and(|levels| !levels.is_empty())

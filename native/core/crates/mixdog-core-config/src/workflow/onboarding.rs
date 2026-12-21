@@ -29,11 +29,7 @@ const WORKFLOW_ROUTE_SLOTS: [&str; 3] = ["lead", "agent", "memory"];
 const FIXED_AGENT_IDS: [&str; 2] = ["maintainer", "explore"];
 
 fn requested_route(route: &Value, fallback: &Value) -> Result<Option<Value>, String> {
-    let mut normalized = mixdog_ai::service::admin_route::normalize_requested_workflow_route(route, fallback, true)?;
-    if let Some(Value::Object(map)) = &mut normalized {
-        mixdog_ai::effort::disable_auto_effort(map);
-    }
-    Ok(normalized)
+    mixdog_ai::service::admin_route::normalize_requested_workflow_route(route, fallback, true)
 }
 
 /// `storedStarterGuide(value)`: the stored copy read tolerantly, `Null` when there is none.
@@ -253,28 +249,19 @@ pub(crate) fn lead_selection(lead: &Value) -> Value {
     if let Some(effort) = lead.get("effort") {
         selection["effort"] = effort.clone();
     }
-    if let Some(obj) = selection.as_object_mut() {
-        mixdog_ai::effort::EffortAuto::carry_field(lead, obj);
-    }
     selection
 }
 
 #[cfg(test)]
-mod auto_effort_tests {
+mod tests {
     use super::*;
 
     #[test]
-    fn default_route_keeps_explicit_effort_and_lead_selection_disables_auto() {
-        let main = json!({ "provider": "openai", "model": "gpt-5", "effort": "medium", "effortAuto": true });
+    fn default_route_keeps_explicit_effort() {
+        let main = json!({ "provider": "openai", "model": "gpt-5", "effort": "medium" });
         let payload = json!({ "defaultRoute": { "provider": "openai", "model": "gpt-5", "effort": "low" } });
         let done = completed(&Doc::new(), &payload, &main, &[], "2026-01-01T00:00:00Z").unwrap();
         let lead = done.lead.expect("lead");
-        assert_eq!((&lead["effort"], &lead["effortAuto"]), (&json!("low"), &json!(false)));
-        assert_eq!(done.after["presets"][0]["effortAuto"], json!(false));
-
-        let auto_payload = json!({ "defaultRoute": { "provider": "openai", "model": "gpt-5", "effort": "high", "effortAuto": true } });
-        let done_auto = completed(&Doc::new(), &auto_payload, &main, &[], "2026-01-01T00:00:00Z").unwrap();
-        let auto_lead = done_auto.lead.expect("auto lead");
-        assert_eq!(lead_selection(&auto_lead)["effortAuto"], json!(false));
+        assert_eq!(lead_selection(&lead)["effort"], "low");
     }
 }

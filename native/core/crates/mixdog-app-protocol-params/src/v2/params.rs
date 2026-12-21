@@ -2193,20 +2193,6 @@ pub struct ConfigSetWebSearchRouteParams {
 
 has_op_id!(ConfigSetWebSearchRouteParams);
 
-/// Params of `config/setAutoEffortBase`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[cfg_attr(feature = "codegen", ts(optional_fields))]
-pub struct ConfigSetAutoEffortBaseParams {
-    pub op_id: OpId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thread_id: Option<ThreadId>,
-    pub level: String,
-}
-
-has_op_id!(ConfigSetAutoEffortBaseParams);
-
 /// Params of `config/setBuiltinToolEnabled`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]

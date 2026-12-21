@@ -1000,8 +1000,7 @@ pub(crate) fn build_models(tokens: &LaneTokens, data_dir: &Path, ort_library: Or
                 EmbedConfig {
                     model_id: embed_env.model_id(),
                     // Node's model cache (`MODEL_CACHE_DIR = join(resolvePluginData(), 'memory-models')`, embedding-worker.mjs:80), where 1.4.5
-                    // left the installed model. `models` is the effort judge's folder: looked for there, the embedding model read as not
-                    // installed and no memory was embedded since the core took over.
+                    // left the installed model.
                     cache_dir: data_dir.join("memory-models"),
                     ort_library: library,
                     dtype: embed_env.dtype.clone(),

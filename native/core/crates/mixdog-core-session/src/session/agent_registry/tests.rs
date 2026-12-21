@@ -1229,7 +1229,7 @@ impl ShownWorld {
 
     /// A model picked for the worker's next turn, as the route API holds it.
     async fn hold(&self, model: &str) {
-        self.patch(json!({ "pendingRoute": { "provider": "p", "model": model, "effortAuto": false, "effectiveEffort": "low", "fast": true } }), &[]).await;
+        self.patch(json!({ "pendingRoute": { "provider": "p", "model": model, "effectiveEffort": "low", "fast": true } }), &[]).await;
     }
 
     /// The model, effort and Fast the worker's card shows, and the model its worker row is written with.

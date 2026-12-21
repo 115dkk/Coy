@@ -190,7 +190,6 @@ export const ACTION_NAMESPACES = Object.freeze({
     'setTheme',
     'setWebSearchEnabled',
     'setWebSearchRoute',
-    'setAutoEffortBase',
     'setMemoryToolsEnabled',
     'setBuiltinToolEnabled',
     'installBuiltinFeature',

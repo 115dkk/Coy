@@ -8,9 +8,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use mixdog_ai::catalog::{CatalogService, ProviderReadiness, is_known_provider};
 use mixdog_ai::registry::providers::ProviderRegistry;
-use mixdog_ai::service::admin_models::{CatalogRowFacts, auto_effort_capable, is_selectable_llm_model, model_proxy_client_mode, provider_available};
+use mixdog_ai::service::admin_models::{is_selectable_llm_model, model_proxy_client_mode, provider_available};
 use mixdog_ai::service::admin_route::{Obj, ensure_provider_enabled, provider_switched_off, window_meta_of};
-use mixdog_ai::service::effort_configuration::UnsupportedEfforts;
 use mixdog_ai::service::model_listing::listing_value;
 use mixdog_ai::service::routes::{
     DefaultSearchFallback, DefaultSearchRoute, canonical_route_provider, pick_quick_web_search_model, web_search_capable_for, web_search_provider_family,
@@ -54,12 +53,6 @@ pub trait RouteFacts: Send + Sync {
     fn fast_capable(&self, provider: &str, meta: &Value, effort: Option<&str>, params: &Value) -> bool;
     /// `ultrafastCapableFor(provider, meta)`.
     fn ultrafast_capable(&self, provider: &str, meta: &Value) -> bool;
-    /// Whether `(provider, model)` with `meta` and `params` supports Auto effort: the same
-    /// `autoEffortCapable` fact published on hydrated model rows. `None` when the row is still a
-    /// placeholder and says nothing about effort.
-    fn auto_effort_capable(&self, _provider: &str, _model: &str, _meta: &Value, _params: &Value) -> Option<bool> {
-        None
-    }
     /// Provider-level configured reasoning effort (`providers.<id>.reasoningEffort`), if any.
     fn provider_effort(&self, _provider: &str) -> Option<String> {
         None
@@ -103,13 +96,12 @@ pub trait RouteFacts: Send + Sync {
     }
 }
 
-/// Keeps a chain entry Manual and clamps its window and Fast fields against `facts` through
+/// Clamps a chain entry's window and Fast fields against `facts` through
 /// [`mixdog_ai::service::admin_route::finish_chain_entry`].
-pub fn clamp_chain_entry(facts: &dyn RouteFacts, config: &Obj, mut selected: Obj) -> Obj {
+pub fn clamp_chain_entry(facts: &dyn RouteFacts, config: &Obj, selected: Obj) -> Obj {
     let provider = mixdog_ai::service::admin_route::clean(selected.get("provider"));
     let model = mixdog_ai::service::admin_route::clean(selected.get("model"));
     if provider.is_empty() || model.is_empty() {
-        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut selected);
         return selected;
     }
     let meta = facts.model_meta(&provider, &model);
@@ -198,8 +190,6 @@ pub struct CatalogFacts {
     pub registry: Arc<ProviderRegistry>,
     /// The provider entries a custom provider's own model rows come from.
     pub config: Config,
-    /// The models that rejected a mid-conversation effort update in this process.
-    pub unsupported: Arc<UnsupportedEfforts>,
 }
 
 #[async_trait]
@@ -243,17 +233,6 @@ impl RouteFacts for CatalogFacts {
 
     fn ultrafast_capable(&self, provider: &str, meta: &Value) -> bool {
         self.catalog.ultrafast_capable(provider, meta)
-    }
-
-    fn auto_effort_capable(&self, provider: &str, model: &str, meta: &Value, params: &Value) -> Option<bool> {
-        let config = self.config.agent();
-        let snapshot = self.catalog.snapshot();
-        let facts = CatalogRowFacts::new(&self.catalog, &snapshot, &self.unsupported, &config);
-        if auto_effort_capable(&config, provider, model, meta, Some(params), None, &facts) {
-            return Some(true);
-        }
-        // A placeholder row says nothing about effort yet: unknown, not "no Auto".
-        mixdog_ai::service::admin_route::model_meta_looks_resolved(Some(meta)).then_some(false)
     }
 
     fn provider_effort(&self, provider: &str) -> Option<String> {

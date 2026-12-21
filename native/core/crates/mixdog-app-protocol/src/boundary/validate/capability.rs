@@ -108,7 +108,6 @@ const CAPABILITIES: &[(&str, &str, &[&str])] = &[
     ("config/saveWorkflowPack", "saveWorkflowPack", &["payload"]),
     ("config/setAiSessionTitles", "setAiSessionTitles", &["enabled"]),
     ("config/setAutoClear", "setAutoClear", &[]),
-    ("config/setAutoEffortBase", "setAutoEffortBase", &["level"]),
     ("config/setAutoUpdate", "setAutoUpdate", &["enabled"]),
     ("config/setBuiltinToolEnabled", "setBuiltinToolEnabled", &["name", "enabled"]),
     ("config/setCacheWarmingEnabled", "setCacheWarmingEnabled", &["enabled"]),

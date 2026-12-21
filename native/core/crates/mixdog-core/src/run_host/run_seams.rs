@@ -316,7 +316,6 @@ impl ConfigSeams for ConfigRunSeams {
             auto_clear: Some(Value::Object(mixdog_agent::compact::settings::get_auto_clear(&self.config.agent(), provider))),
             system_shell: Some(serde_json::json!({ "command": command, "effective": effective, "source": source })),
             web_search_route,
-            effort_auto: Some(false),
             provider: route_provider,
             model: route_model,
             ..Default::default()

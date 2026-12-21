@@ -531,7 +531,7 @@ async fn the_status_is_the_sessions_route_and_project() {
                 "sess_a",
                 json!({
                     "title": "Fix it", "titleSource": "ai", "provider": "anthropic", "model": "claude-sonnet-4", "effort": "high",
-                    "autoEffort": false, "fast": true, "workspace": { "projectPath": "/proj" }
+                    "fast": true, "workspace": { "projectPath": "/proj" }
                 }),
             ),
             ("sess_b", json!({ "desktopSession": { "projectPath": "/desk" } })),
@@ -546,12 +546,12 @@ async fn the_status_is_the_sessions_route_and_project() {
         serde_json::to_value(&a).expect("json"),
         json!({
             "sessionId": "sess_a", "title": "Fix it", "titleSource": "ai", "cwd": shown, "project": "/proj",
-            "provider": "anthropic", "model": "claude-sonnet-4", "effort": "high", "autoEffort": false, "fast": true
+            "provider": "anthropic", "model": "claude-sonnet-4", "effort": "high", "fast": true
         })
     );
     assert_eq!(p.port.status(&thread("sess_b"), &cwd).await.project, "/desk");
     let c = p.port.status(&thread("sess_c"), &cwd).await;
-    assert_eq!((c.project.as_str(), c.title, c.provider, c.auto_effort, c.fast), (shown.as_str(), None, None, false, false));
+    assert_eq!((c.project.as_str(), c.title, c.provider, c.fast), (shown.as_str(), None, None, false));
 }
 
 /// `updateSessionAiTitle`: a title the model chose never overwrites the user's, locks against

@@ -46,7 +46,7 @@ fn check_route(action: &str, route: &Map<String, Value>) -> Result<(), ToolError
     if has("fallbacks") && !["set_route", "set_agent_route", "set_web_search_route"].contains(&action) {
         return Err(refuse("route.fallbacks is only accepted by set_route, set_agent_route and set_web_search_route".to_owned()));
     }
-    for field in ["contextPercent", "contextTokens", "autoEffort", "account"] {
+    for field in ["contextPercent", "contextTokens", "account"] {
         if action != "set_route" && action != "set_agent_route" && has(field) {
             return Err(refuse(format!("route.{field} is only accepted by set_route and set_agent_route")));
         }
@@ -259,7 +259,6 @@ mod tests {
                 "autoclear" => json!({"enabled": true}),
                 "enabled" | "licenseAccepted" => json!(true),
                 "instructionFiles" => json!("all"),
-                "autoEffortBase" => json!("medium"),
                 "phase" => json!("runtime"),
                 "operation" => json!("verify"),
                 "minutes" => json!(60),

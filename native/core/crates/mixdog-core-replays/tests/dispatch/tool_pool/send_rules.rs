@@ -894,8 +894,6 @@ async fn status_reports_live_response_activity_only_while_busy_and_available() {
             "provider": "openai",
             "model": "gpt-5",
             "effort": null,
-            "effortAuto": false,
-            "autoEffort": false,
             "fast": null,
             "busy": busy,
             "agentsWorking": false,

@@ -422,7 +422,7 @@ pub(crate) mod tests {
         if let Some(providers) = config.agent().get("providers").and_then(Value::as_object) {
             readiness.set_providers(providers.clone());
         }
-        Arc::new(OutsideAgent(Arc::new(CatalogFacts { catalog, readiness, registry, config, unsupported: Arc::default() })))
+        Arc::new(OutsideAgent(Arc::new(CatalogFacts { catalog, readiness, registry, config })))
     }
 
     /// [`route_facts`] over `registry`, with a cold catalog and an empty config, both in `dir`.

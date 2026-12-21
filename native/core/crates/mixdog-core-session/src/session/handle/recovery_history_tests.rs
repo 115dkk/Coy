@@ -218,7 +218,7 @@ async fn a_routed_fork_fits_the_destination_and_owns_its_history_as_a_root_lead(
             json!({
                 "threadId": source.id, "opId": "fork",
                 "route": { "provider": "openai", "model": "destination", "effort": "high", "fast": true,
-                    "effortAuto": false, "modelParameters": { "context": "wide" }, "contextTokens": 12000 },
+                    "modelParameters": { "context": "wide" }, "contextTokens": 12000 },
             }),
             "fork",
         ))
@@ -233,7 +233,6 @@ async fn a_routed_fork_fits_the_destination_and_owns_its_history_as_a_root_lead(
     assert!(header.get("isolatedSourceCwd").is_none(), "the root Lead loads memory from its own folder: {header:?}");
     assert_eq!(header["effort"], "high");
     assert_eq!(header["fast"], true);
-    assert_eq!(header["effortAuto"], false);
     assert_eq!(header["modelParameters"], json!({ "context": "wide" }));
     assert_eq!(header["contextTokens"], 12000);
     assert_eq!(*lock(&rig.inherit.asked), [("openai".into(), "destination".into(), None, Some(heir), 1)]);

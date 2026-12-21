@@ -12,8 +12,6 @@ use mixdog_js::value_to_string;
 use serde_json::Map;
 use serde_json::Value;
 
-use crate::effort::EffortAuto;
-
 use super::routes::normalize_route_chain;
 
 pub const DEFAULT_PROVIDER: &str = "anthropic-oauth";
@@ -328,24 +326,11 @@ fn resolve_context_tokens(context_tokens: Option<&Value>, explicit_percent: bool
     normalize_context_tokens(nullish(saved.get("contextTokens"), preset.and_then(|p| p.get("contextTokens"))))
 }
 
-/// ADR 0012: neither a saved switch nor an environment override can enable the judge.
-pub fn config_default_auto_effort_with(_config: &Obj, _env_var: Option<&str>, _onnx_supported: bool) -> bool {
-    false
-}
-
-pub fn config_default_auto_effort(config: &Obj) -> bool {
-    config_default_auto_effort_with(config, None, false)
-}
-
-fn requested_effort(route: &Obj) -> Option<&Value> {
-    route.get("effort").filter(|value| !crate::effort::is_auto_effort(Some(value)))
-}
-
 /// `resolveRoute(config, request)`.
 pub fn resolve_route(config: &Obj, request: &Obj, is_known: &dyn Fn(&str, &Obj) -> bool) -> Result<Obj, String> {
     let explicit_provider = clean(request.get("provider"));
     let explicit_model = clean(request.get("model"));
-    let has_effort = requested_effort(request).is_some();
+    let has_effort = request.contains_key("effort");
     let explicit_effort = if has_effort { normalize_effort_input(request.get("effort"))? } else { None };
     let explicit_percent = request.contains_key("contextPercent");
     let context_tokens = request.get("contextTokens");
@@ -369,7 +354,6 @@ pub fn resolve_route(config: &Obj, request: &Obj, is_known: &dyn Fn(&str, &Obj) 
         route.insert("preset".into(), preset.cloned().unwrap_or(Value::Null));
         route.insert("effort".into(), Value::from(effort));
         route.insert("fast".into(), Value::Bool(fast_value));
-        EffortAuto::Manual.write_to(&mut route);
         route.insert("modelParameters".into(), Value::Object(params));
         if let Some(p) = percent {
             route.insert("contextPercent".into(), jnum(p));
@@ -430,14 +414,12 @@ pub fn save_model_settings(config: &mut Obj, route: &Obj, fast_capable: bool) {
         _ => Obj::new(),
     };
     match route.get("effort") {
-        Some(e) if crate::effort::is_auto_effort(Some(e)) => {}
         Some(e) if truthy(Some(e)) => {
             next.insert("effort".into(), e.clone());
         }
         _ => del(&mut next, "effort"),
     }
     next.insert("fast".into(), Value::Bool(fast_capable && route.get("fast") == Some(&Value::Bool(true))));
-    EffortAuto::Manual.write_to(&mut next);
     match route.get("modelParameters") {
         Some(Value::Object(o)) => {
             next.insert("modelParameters".into(), Value::Object(clean_model_parameters(Some(&Value::Object(o.clone())))));
@@ -493,7 +475,7 @@ fn workflow_leaf(route: &Value, fallback: &Value) -> Result<Option<Value>, Strin
     if provider.is_empty() || model.is_empty() || !is_likely_raw_model_id(Some(&Value::from(model.as_str()))) {
         return Ok(None);
     }
-    let choice = route.as_object().and_then(requested_effort);
+    let choice = route.get("effort");
     let effort = normalize_effort_input(nullish(choice, fb("effort")))?;
     let fast = nullish(get("fast"), fb("fast"));
     let params = nullish(get("modelParameters"), fb("modelParameters"));
@@ -509,9 +491,6 @@ fn workflow_leaf(route: &Value, fallback: &Value) -> Result<Option<Value>, Strin
     }
     if let Some(Value::Bool(b)) = fast {
         out.insert("fast".into(), Value::Bool(*b));
-    }
-    for source in [route, fallback].into_iter().filter_map(Value::as_object) {
-        crate::effort::project_manual_effort(source, &mut out);
     }
     if let Some(p) = params.filter(|p| p.is_object() || p.is_array()) {
         out.insert("modelParameters".into(), spread_object(p));
@@ -538,7 +517,7 @@ fn account_id(value: &Value) -> Option<String> {
 }
 
 /// A copy of a route's primary model, as a session is created or a call sent on it: `provider` and
-/// `model` as stored, then what the route sets of effort, `fast`, the effort-auto switch, model
+/// `model` as stored, then what the route sets of effort, `fast`, model
 /// parameters and the account pin. Every copy of a primary goes through here, so a field a route
 /// gains reaches them all. A fallback entry is not a primary and keeps no pin
 /// ([`normalize_workflow_route`] strips it).
@@ -553,7 +532,6 @@ pub fn primary_route_fields(route: &Obj) -> Obj {
     if let Some(fast) = route.get("fast").filter(|fast| fast.is_boolean()) {
         out.insert("fast".into(), fast.clone());
     }
-    crate::effort::project_manual_effort(route, &mut out);
     if let Some(parameters) = route.get("modelParameters").filter(|parameters| parameters.is_object() || parameters.is_array()) {
         out.insert("modelParameters".into(), parameters.clone());
     }
@@ -723,7 +701,6 @@ pub fn refresh_route_fields(
         .or_else(|| if window_known { None } else { positive_number(target.get("selectedContextWindow")) });
     let context_tokens = if window_known { state.context_tokens } else { normalize_context_tokens(target.get("contextTokens")) };
     let mut route = target.clone();
-    EffortAuto::Manual.write_to(&mut route);
     route.shift_remove("contextTokens");
     route.insert("fast".into(), Value::Bool(fast_capable && target.get("fast") == Some(&Value::Bool(true))));
     route.insert("fastCapable".into(), Value::Bool(fast_capable));
@@ -802,7 +779,6 @@ pub fn upsert_workflow_preset(presets: &Value, slot: &str, route: &Value) -> Res
         // The Lead keeps an explicit Standard: an absent `fast` reads back as the model's default speed.
         preset.insert("fast".into(), Value::Bool(false));
     }
-    crate::effort::EffortAuto::carry_field(&route, &mut preset);
     if let Some(p) = route.get("modelParameters") {
         preset.insert("modelParameters".into(), p.clone());
     }
@@ -820,20 +796,8 @@ pub fn upsert_workflow_preset(presets: &Value, slot: &str, route: &Value) -> Res
 
 // selection validation and the Lead route
 
-const MODEL_SELECTION_KEYS: [&str; 12] = [
-    "provider",
-    "model",
-    "effort",
-    "fast",
-    "autoEffort",
-    "effortAuto",
-    "modelParameters",
-    "contextPercent",
-    "contextTokens",
-    "fallbacks",
-    "onlyIfEmpty",
-    "account",
-];
+const MODEL_SELECTION_KEYS: [&str; 10] =
+    ["provider", "model", "effort", "fast", "modelParameters", "contextPercent", "contextTokens", "fallbacks", "onlyIfEmpty", "account"];
 
 /// `requiredString(value, name, maximum)`.
 fn required_string(value: Option<&Value>, name: &str, maximum: usize) -> Result<String, String> {
@@ -868,12 +832,6 @@ pub fn required_model_selection(value: &Value) -> Result<Obj, String> {
     }
     if defined("fast").is_some_and(|v| !v.is_boolean()) {
         return Err("selection.fast must be a boolean.".into());
-    }
-    if defined("autoEffort").is_some_and(|v| !v.is_boolean()) {
-        return Err("selection.autoEffort must be a boolean.".into());
-    }
-    if defined("effortAuto").is_some_and(|v| !v.is_boolean()) {
-        return Err("selection.effortAuto must be a boolean.".into());
     }
     if let Some(p) = defined("modelParameters") {
         let ok = p.as_object().is_some_and(|o| o.iter().all(|(k, v)| !k.is_empty() && v.is_string()));
@@ -913,7 +871,7 @@ pub fn required_model_selection(value: &Value) -> Result<Obj, String> {
     if defined("effort").is_some() {
         out.insert("effort".into(), Value::String(required_string(selection.get("effort"), "selection.effort", 64)?));
     }
-    for key in ["fast", "autoEffort", "effortAuto", "modelParameters", "contextPercent", "contextTokens", "account"] {
+    for key in ["fast", "modelParameters", "contextPercent", "contextTokens", "account"] {
         if let Some(v) = defined(key) {
             out.insert(key.into(), v.clone());
         }
@@ -957,12 +915,6 @@ pub fn selection_fast_capable(meta: Option<&Value>, catalog_capable: impl FnOnce
     !model_meta_looks_resolved(meta) || catalog_capable()
 }
 
-/// Whether the selection may keep Auto effort: `None` means the model's effort facts have not
-/// arrived yet (unknown, not "no Auto"); `Some(capable)` is the row's `autoEffortCapable` fact.
-pub fn selection_auto_effort_capable(catalog_capable: impl FnOnce() -> Option<bool>) -> bool {
-    catalog_capable().unwrap_or(true)
-}
-
 fn put(map: &mut Obj, key: &str, value: Option<Value>) {
     match value {
         Some(v) => {
@@ -983,7 +935,7 @@ pub fn start_chain_entry(config: &Obj, requested: &Obj, stored: &Obj, is_known: 
     let defined = |k: &str| requested.contains_key(k);
     let stored_truthy = |k: &str| stored.get(k).filter(|v| truthy(Some(*v))).cloned();
     let window = if same_model && !defined("contextPercent") && !defined("contextTokens") { stored } else { requested };
-    let effort = if requested_effort(requested).is_some() {
+    let effort = if requested.contains_key("effort") {
         selected.get("effort").cloned()
     } else {
         Some(if same_model { stored_truthy("effort").unwrap_or(Value::Null) } else { Value::Null })
@@ -1015,7 +967,6 @@ pub fn finish_chain_entry(mut selected: Obj, meta: Option<&Value>, window_meta: 
     let capable = selection_fast_capable(meta, || fast_catalog(&selected));
     let fast = capable && selected.get("fast") == Some(&Value::Bool(true));
     selected.insert("fast".into(), Value::Bool(fast));
-    EffortAuto::Manual.write_to(&mut selected);
     selected
 }
 

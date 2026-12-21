@@ -1,6 +1,6 @@
 //! The Codex (`openai-oauth`) roster is kept per signed-in identity in `openai-oauth-models.<key>.json`, read back for the
 //! route's effort ladder, and a model the account lists but the bundled catalog does not carries its levels all the way to
-//! Auto. No roster is ever read as another account's, however the credential moves while a fetch is in flight, and a
+//! the picker. No roster is ever read as another account's, however the credential moves while a fetch is in flight, and a
 //! switch of account discards the lists kept for the others.
 
 use std::path::PathBuf;
@@ -16,7 +16,6 @@ use mixdog_ai::catalog::Published;
 use mixdog_ai::catalog::Roster;
 use mixdog_ai::catalog::RosterAccounts;
 use mixdog_ai::catalog::Rosters;
-use mixdog_ai::effort::auto_effort_ladder;
 use mixdog_ai::effort::effort_items_for;
 use mixdog_ai::effort::effort_options_for;
 use mixdog_ai::effort::ladder_row;
@@ -24,8 +23,6 @@ use mixdog_ai::oauth::CredentialIo;
 use mixdog_ai::service::admin_models::HydrationFacts;
 use mixdog_ai::service::admin_models::hydrate_provider_model_row;
 use mixdog_ai::service::admin_route::Obj;
-use mixdog_ai::service::effort_configuration::UnsupportedEfforts;
-use mixdog_ai::service::effort_configuration::effort_configuration_mode;
 use mixdog_core_api::domain::provider::DeliveryState;
 use mixdog_core_api::domain::provider::ErrorKind;
 use mixdog_core_api::domain::provider::ListedRoster;
@@ -167,7 +164,7 @@ fn ids(rows: &[mixdog_ai::catalog::ModelRecord]) -> Vec<String> {
     rows.iter().map(|r| r.id.clone()).collect()
 }
 
-struct Real(UnsupportedEfforts);
+struct Real;
 
 impl HydrationFacts for Real {
     fn fast_capable(&self, _: &str, _: &Value) -> bool {
@@ -178,15 +175,6 @@ impl HydrationFacts for Real {
     }
     fn effort_items(&self, provider: &str, row: &Value) -> Value {
         Value::Array(effort_items_for(provider, row, None, None).into_iter().map(|i| json!({ "value": i.value })).collect())
-    }
-    fn effort_configuration_mode(&self, provider: &str, model: &str, opts: &Value) -> bool {
-        effort_configuration_mode(provider, &Value::from(model), opts, &self.0, &|_| None).is_some()
-    }
-    fn custom_auto_effort_capable(&self, _: &str, _: Option<&Value>, _: &Value) -> bool {
-        false
-    }
-    fn provider_config(&self, _: &str) -> Obj {
-        Obj::new()
     }
 }
 
@@ -308,7 +296,7 @@ async fn a_zero_filled_file_is_reported_damaged_and_replaced_by_a_fetch() {
 }
 
 #[tokio::test]
-async fn an_unbundled_model_the_account_lists_reaches_its_ladder_and_the_label_says_auto() {
+async fn an_unbundled_model_the_account_lists_reaches_its_ladder_and_the_picker() {
     let accounts = RosterAccounts::default();
     let rig =
         setup_with(tempfile::tempdir().unwrap(), Fetch::new(Some(listed()), who("acct-a", "0.166.0")), FETCHED_AT, who("acct-a", "0.166.0"), accounts.clone());
@@ -319,13 +307,11 @@ async fn an_unbundled_model_the_account_lists_reaches_its_ladder_and_the_label_s
     let row = ladder_row("gpt-6.2-astra", stored.as_object().cloned());
     let options = effort_options_for("openai-oauth", &row, None);
     assert_eq!(options, ["low", "medium", "high", "xhigh"]);
-    assert_eq!(auto_effort_ladder(&options), ["low", "medium", "high", "xhigh"], "the judge has a ladder to move along");
 
-    // The model row the picker and the cards read says Auto, from the same options.
-    let facts = Real(UnsupportedEfforts::default());
+    let facts = Real;
     let listing_row = json!({ "id": "gpt-6.2-astra", "provider": "openai-oauth", "reasoningLevels": options });
     let hydrated = hydrate_provider_model_row(&Obj::new(), &listing_row, &facts);
-    assert_eq!(hydrated["autoEffortCapable"], json!(true));
+    assert_eq!(hydrated["effortOptions"][0]["value"], "low");
 }
 
 #[tokio::test]

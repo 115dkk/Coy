@@ -138,11 +138,11 @@ fn a_saved_web_search_route_keeps_its_provider_model_and_known_settings_in_wire_
     });
     let saved = normalize_web_search_route_config(&route, &json!({})).unwrap().unwrap();
     assert_eq!(saved.to_string(), r#"{"provider":"openai","model":"gpt-5.5","effort":"high","fast":true,"modelParameters":{"a":1},"toolType":"web_search"}"#);
-    let sparse = json!({"provider": "gemini", "model": "gemini-2.5-pro", "effort": "auto", "fast": "yes", "modelParameters": [1]});
+    let sparse = json!({"provider": "gemini", "model": "gemini-2.5-pro", "effort": "", "fast": "yes", "modelParameters": [1]});
     assert_eq!(
         normalize_web_search_route_config(&sparse, &json!({})).unwrap().unwrap().to_string(),
         r#"{"provider":"gemini","model":"gemini-2.5-pro"}"#,
-        "auto effort, a non-boolean fast and non-object parameters are not saved"
+        "empty effort, a non-boolean fast and non-object parameters are not saved"
     );
 }
 

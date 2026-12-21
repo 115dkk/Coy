@@ -781,7 +781,6 @@ pub static INVENTORY: &[(InventoryList, &str, Target)] = &[
     (InventoryList::Actions, "setToolMode", Target::Method("thread/setToolMode")),
     (InventoryList::Actions, "setWebSearchEnabled", Target::Method("config/setWebSearchEnabled")),
     (InventoryList::Actions, "setInstructionFiles", Target::Method("instructions/setInstructionFiles")),
-    (InventoryList::Actions, "setAutoEffortBase", Target::Method("config/setAutoEffortBase")),
     (InventoryList::Actions, "setWebhookConfig", Target::Method("channel/setWebhookConfig")),
     (InventoryList::Actions, "setWebhookEnabled", Target::Method("channel/setWebhookEnabled")),
     (InventoryList::Actions, "setWorkflow", Target::Method("thread/setWorkflow")),

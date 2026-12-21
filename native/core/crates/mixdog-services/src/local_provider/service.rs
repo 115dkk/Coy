@@ -337,7 +337,7 @@ mod tests {
         }
 
         async fn tool_module_settings(&self) -> Value {
-            json!({"autoEffortBase": "medium"})
+            json!({"instructionFiles": "off"})
         }
     }
 
@@ -353,6 +353,6 @@ mod tests {
             Reply::Value(v) => v,
             _ => panic!("not a value"),
         };
-        assert_eq!(answer, json!({"autoEffortBase": "medium"}));
+        assert_eq!(answer, json!({"instructionFiles": "off"}));
     }
 }

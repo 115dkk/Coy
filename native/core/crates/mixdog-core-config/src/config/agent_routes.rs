@@ -33,11 +33,7 @@ const BOTS_DIR: &str = "bots";
 /// it names. `None` for a value that is neither.
 pub fn route_of(agent: &Map<String, Value>, candidate: &Value) -> Option<Value> {
     let effective = crate::workflow::presets::effective(agent);
-    let mut route = crate::workflow::presets::route_of_candidate(&effective.config, candidate).ok().flatten()?;
-    if let Some(map) = route.as_object_mut() {
-        crate::workflow::presets::resolve_route_map_effort_auto(map);
-    }
-    Some(route)
+    crate::workflow::presets::route_of_candidate(&effective.config, candidate).ok().flatten()
 }
 const MIGRATION_MANIFEST: &str = "migration.json";
 const MIGRATION_VERSION: i64 = 1;

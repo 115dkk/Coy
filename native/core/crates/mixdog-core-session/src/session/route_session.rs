@@ -488,11 +488,11 @@ mod tests {
     /// `applyRouteFields`: only the fields the route names; a chain restart clears the hop.
     #[test]
     fn route_fields_follow_apply_route_fields() {
-        let header = obj(json!({ "provider": "openai", "model": "gpt-a", "effortAuto": false, "routeFallbackIndex": 1 }));
+        let header = obj(json!({ "provider": "openai", "model": "gpt-a", "routeFallbackIndex": 1 }));
         let change = route_fields(
             &header,
             &obj(json!({
-                "provider": "anthropic", "model": "", "fast": "yes", "effortAuto": true, "effort": "",
+                "provider": "anthropic", "model": "", "fast": "yes", "effort": "",
                 "routeFallbacks": [], "modelParameters": 3, "contextPercent": 34, "contextTokens": 0.4,
                 "selectedContextWindow": "x",
             })),
@@ -500,11 +500,11 @@ mod tests {
         assert_eq!(
             Value::Object(change.set),
             json!({
-                "provider": "anthropic", "fast": false, "effortAuto": false, "effort": null, "modelParameters": {},
+                "provider": "anthropic", "fast": false, "effort": null, "modelParameters": {},
                 "contextPercent": 30, "contextTokens": null, "selectedContextWindow": null,
             })
         );
-        assert_eq!(change.unset, ["autoEffort", "routeFallbacks", "routeFallbackIndex", "routeFallbackFailures", "routeFallbackPrimary"]);
+        assert_eq!(change.unset, ["routeFallbacks", "routeFallbackIndex", "routeFallbackFailures", "routeFallbackPrimary"]);
         let codex = route_fields(&obj(json!({ "codexWireSessionId": " 0190F0A0-1C2D-7E3F-8A4B-5C6D7E8F9A0D " })), &obj(json!({ "provider": "openai-oauth" })));
         assert_eq!(codex.set["codexWireSessionId"], "0190f0a0-1c2d-7e3f-8a4b-5c6d7e8f9a0d");
         let minted = route_fields(&obj(json!({ "codexWireSessionId": "nope" })), &obj(json!({ "provider": "openai-oauth" })));
@@ -694,7 +694,7 @@ mod tests {
         // The picker names the fallback model when retuning it. The session runs on its seated fields until
         // turn preparation applies that pending route, even when it is the same provider and model.
         let pick = obj(json!({ "provider": "anthropic", "model": "claude-x", "effort": "high", "effectiveEffort": "high",
-            "fast": true, "effortAuto": false, "modelParameters": { "verbosity": "low" } }));
+            "fast": true, "modelParameters": { "verbosity": "low" } }));
         let records = Arc::new(SessionThreads::new(directory.clone()));
         let routes = mixdog_core_ports::ports::route::SessionRoutes::new(records.clone(), records, adapter, Arc::new(Live(pick)));
         let follow = mixdog_core_ports::ports::route::FollowOptions {
@@ -709,10 +709,7 @@ mod tests {
         assert_eq!(staged["pendingRoute"]["fast"], true);
         routes.apply_pending(&thread).await.unwrap();
         let seated = session.header().unwrap();
-        assert_eq!(
-            (&seated["model"], &seated["effort"], &seated["fast"], &seated["effortAuto"]),
-            (&json!("claude-x"), &json!("high"), &json!(true), &json!(false))
-        );
+        assert_eq!((&seated["model"], &seated["effort"], &seated["fast"]), (&json!("claude-x"), &json!("high"), &json!(true)));
         assert_eq!(seated["modelParameters"], json!({ "verbosity": "low" }));
         assert!(!seated.contains_key("pendingRoute"));
     }
@@ -1017,13 +1014,6 @@ fn route_fields(header: &Header, route: &Route) -> HeaderChange {
     if let Some(fast) = route.get("fast") {
         set(&mut change, "fast", json!(fast == &Value::Bool(true)));
     }
-    if route.get("effortAuto").is_some_and(Value::is_boolean) || route.get("autoEffort").is_some_and(Value::is_boolean) {
-        set(&mut change, "effortAuto", Value::Bool(false));
-        unset(&mut change, "autoEffort");
-    } else if route.contains_key("effortAuto") || route.contains_key("autoEffort") {
-        unset(&mut change, "effortAuto");
-        unset(&mut change, "autoEffort");
-    }
     if let Some(effort) = route.get("effort") {
         set(&mut change, "effort", if truthy(Some(effort)) { effort.clone() } else { Value::Null });
     }
@@ -1093,8 +1083,6 @@ impl SessionRouteAdapter {
         "provider",
         "model",
         "fast",
-        "autoEffort",
-        "effortAuto",
         "effort",
         "effectiveEffort",
         "wireRoute",
@@ -1304,32 +1292,5 @@ impl SessionRouteAdapter {
         extra(header, &mut next);
         seen.store(true, std::sync::atomic::Ordering::SeqCst);
         next
-    }
-}
-
-#[cfg(test)]
-mod auto_effort_tests {
-    use super::*;
-    use mixdog_ai::effort::EffortAuto;
-
-    #[test]
-    fn session_header_save_and_load_disable_auto_effort_and_strip_legacy() {
-        let mut header: Header = json!({ "provider": "openai", "model": "gpt-5", "effort": "high", "autoEffort": true }).as_object().cloned().unwrap();
-        for (label, state) in [("auto", EffortAuto::Auto), ("manual", EffortAuto::Manual)] {
-            let mut update = Route::new();
-            update.insert("provider".into(), json!("openai"));
-            update.insert("model".into(), json!("gpt-5"));
-            update.insert("effort".into(), json!("high"));
-            state.write_to(&mut update);
-
-            let change = route_fields(&header, &update);
-            header = applied(&header, &change);
-            assert_eq!(EffortAuto::read_explicit(&header), Some(EffortAuto::Manual), "saved header resolves {label} as manual");
-            assert!(header.get("autoEffort").is_none(), "writing effortAuto clears legacy autoEffort");
-
-            let loaded = super::super::new_route::record_route(&header).expect("record_route");
-            assert_eq!(EffortAuto::read_explicit(&loaded), Some(EffortAuto::Manual));
-            assert_eq!(loaded["effort"], "high");
-        }
     }
 }

@@ -304,7 +304,7 @@ async fn facts(registry: Arc<ProviderRegistry>, catalog: Arc<CatalogService>) ->
     let lanes = ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
     let (config, _) = Config::open(dir.path().join("mixdog-config.json"), Arc::new(MockStatePublisher::default()), lanes).await.unwrap();
     let readiness = ProviderReadiness::new(registry.clone(), catalog.clone());
-    Arc::new(Facts { inner: CatalogFacts { catalog, readiness, registry, config, unsupported: Arc::default() }, _config_dir: dir })
+    Arc::new(Facts { inner: CatalogFacts { catalog, readiness, registry, config }, _config_dir: dir })
 }
 
 struct EmptyEnv;

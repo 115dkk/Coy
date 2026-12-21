@@ -263,17 +263,12 @@ pub(crate) struct SessionState {
 /// A route section update over the held one: a field the update states replaces it (the section is published whole, so
 /// a producer that knows one field leaves the others).
 fn merge_route(held: ThreadRoute, new: ThreadRoute) -> ThreadRoute {
-    let route_changed = (new.provider.is_some() && new.provider != held.provider)
-        || (new.model.is_some() && new.model != held.model)
-        || new.effort_auto.is_some()
-        || new.auto_effort.is_some();
+    let route_changed = (new.provider.is_some() && new.provider != held.provider) || (new.model.is_some() && new.model != held.model);
     ThreadRoute {
         session_provider: new.session_provider.or(held.session_provider),
         session_model: new.session_model.or(held.session_model),
         fast: new.fast.or(held.fast),
         fast_capable: new.fast_capable.or(held.fast_capable),
-        auto_effort: new.auto_effort.or(held.auto_effort).map(|_| false),
-        effort_auto: new.effort_auto.or(held.effort_auto).map(|_| false),
         model_parameters: new.model_parameters.or(held.model_parameters),
         selected_context_window: new.selected_context_window.or(held.selected_context_window),
         effort: new.effort.or(held.effort),
@@ -614,12 +609,11 @@ mod tests {
     }
 
     #[test]
-    fn route_change_or_auto_opt_out_clears_stale_turn_effort_and_absent_auto_stays_none() {
+    fn route_change_clears_stale_turn_effort() {
         let mut state = SessionState::new(10);
-        assert_eq!(state.route().effort_auto, None);
         state.apply(&Change::Section(Section::TurnEffort(Some("high".into()))), None);
-        state.apply(&Change::Section(Section::Route(ThreadRoute { effort_auto: Some(false), effort: Some("low".into()), ..ThreadRoute::default() })), None);
-        assert_eq!((state.route().turn_effort, state.route().effort_auto), (None, Some(false)));
+        state.apply(&Change::Section(Section::Route(ThreadRoute { model: Some("m".into()), effort: Some("low".into()), ..ThreadRoute::default() })), None);
+        assert_eq!(state.route().turn_effort, None);
     }
 }
 
@@ -831,15 +825,6 @@ impl SessionState {
         {
             route.effort = None;
         }
-        if !pick_held
-            && ["model", "provider", "autoEffort", "effortAuto", "pendingRoute"]
-                .iter()
-                .any(|k| change.set.contains_key(*k) || change.unset.iter().any(|u| u == k))
-            && let Some(route) = self.sections.route.as_mut()
-        {
-            route.auto_effort = None;
-            route.effort_auto = None;
-        }
         if hop && let Some(route) = self.sections.route.as_mut() {
             route.session_provider = None;
             route.session_model = None;
@@ -847,8 +832,6 @@ impl SessionState {
             route.model = None;
             route.fast = None;
             route.fast_capable = None;
-            route.auto_effort = None;
-            route.effort_auto = None;
             route.model_parameters = None;
             route.selected_context_window = None;
             if !pick_held {
@@ -1151,8 +1134,6 @@ impl SessionState {
             session_model: header_text("model"),
             fast: Some(selected.get("fast") == Some(&Value::Bool(true))),
             fast_capable: Some(false),
-            auto_effort: None,
-            effort_auto: mixdog_ai::effort::EffortAuto::read_explicit(selected).map(|_| false),
             model_parameters: Some(model_parameters),
             selected_context_window: selected_window,
             effort: mixdog_core_ports::ports::route::facade_effort(selected).and_then(Value::as_str).map(str::to_owned),

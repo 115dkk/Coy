@@ -2253,7 +2253,7 @@ impl mixdog_core_session::session::purge::SessionAgentProcesses for Agents {
 /// non-local context policy, and an explicit user selection sets the effective window and the compaction boundary up to
 /// that maximum. A compaction replaces the stored conversation with its summary, and the agent's next turn starts a
 /// session of its own on that summary.
-pub const NOT_APPLICABLE: [&str; 4] = ["effort", "autoEffort", "fast", "fallbacks"];
+pub const NOT_APPLICABLE: [&str; 3] = ["effort", "fast", "fallbacks"];
 
 #[cfg(test)]
 mod tests {

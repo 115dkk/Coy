@@ -19,7 +19,6 @@ use mixdog_ai::registry::effective::EffectiveProviders;
 use mixdog_ai::registry::keys::{ApiKeyStore, Environment, MemoryVault, SecretVault, VaultError};
 use mixdog_ai::registry::providers::{ProviderBuilder, ProviderRegistry};
 use mixdog_ai::service::admin_route::{Obj, resolve_route};
-use mixdog_ai::service::effort_configuration::UnsupportedEfforts;
 use mixdog_ai::transport::http::{BodyStream, HttpResponse, HttpSend};
 use mixdog_ai::transport::{Exchange, KeepaliveDialer, KeepaliveSchedule, ReqwestLink};
 use mixdog_core_api::domain::provider::{ProviderAdapter, ProviderError, TransportFault, WireRequest};
@@ -391,7 +390,6 @@ pub(super) async fn rig_on(scenario: &Value, seeds: &Value, fail: bool, clock: O
         catalog: catalog.clone(),
         config: config.clone(),
         primary_provider: Arc::new(move || route().get("provider").and_then(Value::as_str).unwrap_or_default().to_owned()),
-        unsupported: Arc::new(UnsupportedEfforts::default()),
         host: Some(host.clone()),
     });
     let rewarms = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -454,7 +452,6 @@ pub(super) fn web_search(rig: &Rig) -> WebSearchModelsService {
         readiness: rig.readiness.clone(),
         registry: rig.registry.clone(),
         config: rig.config.clone(),
-        unsupported: Arc::default(),
     });
     WebSearchModelsService::new(
         rig.catalog.clone(),

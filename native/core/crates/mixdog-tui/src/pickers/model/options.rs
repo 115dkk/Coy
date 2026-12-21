@@ -565,10 +565,10 @@ pub fn agent_model_parts(route: &Value) -> Vec<MetaPart> {
     vec![MetaPart { text: model, width: 17 }, MetaPart { text: route_effort_label(route), width: 6 }, MetaPart { text: route_speed_label(route), width: 9 }]
 }
 
-/// `routeFromModel(model, effort)`: the route naming a model, with an effort other than `auto`.
+/// `routeFromModel(model, effort)`: the route naming a model, with an effort.
 pub fn route_from_model(model: &Value, effort: Option<&str>) -> Value {
     let mut route = json!({"provider": model.get("provider").cloned().unwrap_or(Value::Null), "model": model.get("id").cloned().unwrap_or(Value::Null)});
-    if let Some(effort) = effort.filter(|effort| !effort.is_empty() && *effort != "auto") {
+    if let Some(effort) = effort.filter(|effort| !effort.is_empty()) {
         route["effort"] = json!(effort);
     }
     route

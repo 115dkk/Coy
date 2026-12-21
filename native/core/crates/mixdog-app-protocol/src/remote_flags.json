@@ -40,20 +40,6 @@
     "hostDirectories": { "calls": { "listHostDirectories": { "method": "projectFs/browseDirs" } } },
     "usageRequests": { "calls": { "readCapabilities": { "method": "usage/getUsageRequests" } } },
     "projectRecovery": { "calls": { "projectRecovery": { "method": "projectFs/recovery" } } },
-    "routeAutoEffort": {
-      "calls": {
-        "submitNewTask": { "method": "thread/start" },
-        "setModelRoute": { "method": "route/set" },
-        "inheritSession": { "method": "thread/fork" }
-      }
-    },
-    "routeEffortAuto": {
-      "calls": {
-        "submitNewTask": { "method": "thread/start" },
-        "setModelRoute": { "method": "route/set" },
-        "inheritSession": { "method": "thread/fork" }
-      }
-    },
     "visualize": {
       "calls": {
         "visualizeState": { "method": "visualize/command" },

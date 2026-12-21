@@ -312,7 +312,6 @@ fn apply_route_options(options: &mut mixdog_core_api::domain::provider::RequestO
 /// Resolves the request effort for a turn or hop through the single core effort resolver.
 fn resolve_request_effort_with(
     header: &Header,
-    judged: Option<&str>,
     model_meta: impl FnOnce(&str, &str) -> Value,
     provider_effort: impl FnOnce(&str) -> Option<String>,
     effort_rejection: impl FnOnce(&str, &str) -> Option<mixdog_ai::effort::RejectionEntry>,
@@ -326,7 +325,6 @@ fn resolve_request_effort_with(
     mixdog_ai::effort::resolve_route_effort(&mixdog_ai::effort::EffortResolveInput {
         provider: provider_id,
         model: model_id,
-        judged_effort: judged,
         route_effort,
         provider_effort: configured.as_deref(),
         saved_tier: None,
@@ -337,10 +335,9 @@ fn resolve_request_effort_with(
     })
 }
 
-fn resolve_request_effort(header: &Header, judged: Option<&str>, facts: &dyn mixdog_core_ports::ports::route_facts::RouteFacts) -> Option<String> {
+fn resolve_request_effort(header: &Header, facts: &dyn mixdog_core_ports::ports::route_facts::RouteFacts) -> Option<String> {
     resolve_request_effort_with(
         header,
-        judged,
         |provider_id, model_id| facts.effort_meta(provider_id, model_id).unwrap_or_else(|| facts.model_meta(provider_id, model_id)),
         |provider_id| facts.provider_effort(provider_id),
         |provider_id, model_id| facts.effort_rejection(provider_id, model_id),
@@ -731,15 +728,14 @@ mod identity_tests {
 
     #[test]
     fn request_effort_defaults_to_high_across_provider_families_and_preserves_explicit_header_effort() {
-        let resolve = |header: serde_json::Value, judged: Option<&str>, meta: serde_json::Value| {
+        let resolve = |header: serde_json::Value, meta: serde_json::Value| {
             let header: Header = header.as_object().unwrap().clone();
-            resolve_request_effort_with(&header, judged, |_, _| meta.clone(), |_| None, |_, _| None)
+            resolve_request_effort_with(&header, |_, _| meta.clone(), |_| None, |_, _| None)
         };
         // GPT subscription with catalog defaultEffort "low" sends "high".
         assert_eq!(
             resolve(
                 json!({ "provider": "openai-oauth", "model": "gpt-6.2-sol" }),
-                None,
                 json!({ "id": "gpt-6.2-sol", "provider": "openai-oauth", "display": "GPT-6.2 Sol", "defaultEffort": "low", "reasoningLevels": ["low", "medium", "high", "xhigh"] }),
             )
             .as_deref(),
@@ -749,7 +745,6 @@ mod identity_tests {
         assert_eq!(
             resolve(
                 json!({ "provider": "openai", "model": "gpt-5.4" }),
-                None,
                 json!({ "id": "gpt-5.4", "provider": "openai", "display": "GPT-5.4", "reasoningLevels": ["none", "low", "medium", "high", "xhigh"] }),
             )
             .as_deref(),
@@ -759,7 +754,6 @@ mod identity_tests {
         assert_eq!(
             resolve(
                 json!({ "provider": "anthropic-oauth", "model": "claude-sonnet-4-6" }),
-                None,
                 json!({ "id": "claude-sonnet-4-6", "provider": "anthropic-oauth", "family": "sonnet" }),
             )
             .as_deref(),
@@ -768,7 +762,6 @@ mod identity_tests {
         assert_eq!(
             resolve(
                 json!({ "provider": "anthropic-oauth", "model": "claude-haiku-4-5" }),
-                None,
                 json!({ "id": "claude-haiku-4-5", "provider": "anthropic-oauth", "family": "haiku" }),
             ),
             None
@@ -777,23 +770,20 @@ mod identity_tests {
         assert_eq!(
             resolve(
                 json!({ "provider": "google", "model": "gemini-3.8-flash" }),
-                None,
                 json!({ "id": "gemini-3.8-flash", "provider": "google", "reasoningOptions": [{"type": "effort", "values": ["minimal", "low", "medium", "high"]}] }),
             )
             .as_deref(),
             Some("high")
         );
-        // Explicit header effort and judged Auto effort stay untouched.
         let meta = json!({ "id": "gpt-6.2-sol", "provider": "openai-oauth", "reasoningLevels": ["low", "medium", "high", "xhigh"] });
-        assert_eq!(resolve(json!({ "provider": "openai-oauth", "model": "gpt-6.2-sol", "effort": "low" }), None, meta.clone()).as_deref(), Some("low"));
-        assert_eq!(resolve(json!({ "provider": "openai-oauth", "model": "gpt-6.2-sol", "effort": "low" }), Some("medium"), meta).as_deref(), Some("medium"));
+        assert_eq!(resolve(json!({ "provider": "openai-oauth", "model": "gpt-6.2-sol", "effort": "low" }), meta).as_deref(), Some("low"));
     }
 
     #[test]
     fn configured_provider_effort_wins_over_high_default_in_turn_assembly() {
         let header: Header = json!({ "provider": "xai", "model": "grok-4.3" }).as_object().unwrap().clone();
         let meta = json!({ "id": "grok-4.3", "provider": "xai", "reasoningLevels": ["low", "medium", "high", "xhigh"] });
-        let got = resolve_request_effort_with(&header, None, |_, _| meta.clone(), |p| (p == "xai").then(|| "low".into()), |_, _| None);
+        let got = resolve_request_effort_with(&header, |_, _| meta.clone(), |p| (p == "xai").then(|| "low".into()), |_, _| None);
         assert_eq!(got.as_deref(), Some("low"), "providers.xai.reasoningEffort must win over the high default");
     }
 
@@ -814,10 +804,10 @@ mod identity_tests {
             "provider": "google",
             "reasoningOptions": [{"type": "effort", "values": ["minimal", "low", "medium", "high"]}]
         });
-        let hop_effort = resolve_request_effort_with(&hop_header, None, |_, _| meta.clone(), |_| None, |_, _| None);
+        let hop_effort = resolve_request_effort_with(&hop_header, |_, _| meta.clone(), |_| None, |_, _| None);
         // Next turn header on the same hopped route.
         let next_turn_header: Header = json!({ "provider": "google", "model": "gemini-3.8-flash", "effort": null }).as_object().unwrap().clone();
-        let next_turn_effort = resolve_request_effort_with(&next_turn_header, None, |_, _| meta, |_| None, |_, _| None);
+        let next_turn_effort = resolve_request_effort_with(&next_turn_header, |_, _| meta, |_| None, |_, _| None);
         assert_eq!(hop_effort.as_deref(), Some("high"));
         assert_eq!(hop_effort, next_turn_effort, "fallback hop and next turn must resolve the same Gemini thinkingLevel");
     }
@@ -827,7 +817,7 @@ mod identity_tests {
         let header: Header = json!({ "provider": "openai", "model": "gpt-5.4" }).as_object().unwrap().clone();
         let meta = json!({ "id": "gpt-5.4", "provider": "openai", "reasoningLevels": ["low", "medium", "high", "xhigh"] });
         let rejected = mixdog_ai::effort::RejectionEntry { rejected: vec!["high".into()], allowed: Vec::new() };
-        let got = resolve_request_effort_with(&header, None, |_, _| meta, |_| None, |_, _| Some(rejected.clone()));
+        let got = resolve_request_effort_with(&header, |_, _| meta, |_| None, |_, _| Some(rejected.clone()));
         assert_eq!(got.as_deref(), Some("medium"), "turn assembly must honor stored high rejection");
     }
 
@@ -842,20 +832,20 @@ mod identity_tests {
             "reasoningOptions": []
         });
         assert_eq!(
-            resolve_request_effort_with(&unchosen, None, |_, _| raw_meta.clone(), |_| None, |_, _| None),
+            resolve_request_effort_with(&unchosen, |_, _| raw_meta.clone(), |_| None, |_, _| None),
             None,
             "manual-thinking Claude Sonnet 4.5 must not default to high"
         );
         let mut ladder = mixdog_ai::effort::anthropic_ladder_row("claude-sonnet-4-5", Vec::new());
         ladder["manualThinking"] = json!(true);
         assert_eq!(
-            resolve_request_effort_with(&unchosen, None, |_, _| ladder.clone(), |_| None, |_, _| None),
+            resolve_request_effort_with(&unchosen, |_, _| ladder.clone(), |_| None, |_, _| None),
             None,
             "authoritative empty Anthropic ladder must resolve to None when unchosen"
         );
         let explicit: Header = json!({ "provider": "anthropic-oauth", "model": "claude-sonnet-4-5", "effort": "high" }).as_object().unwrap().clone();
         assert_eq!(
-            resolve_request_effort_with(&explicit, None, |_, _| ladder, |_| None, |_, _| None).as_deref(),
+            resolve_request_effort_with(&explicit, |_, _| ladder, |_| None, |_, _| None).as_deref(),
             Some("high"),
             "explicit user effort on manual-thinking Claude must stay"
         );
@@ -870,13 +860,13 @@ mod identity_tests {
         });
         let unchosen: Header = json!({ "provider": "gemini", "model": "gemini-2.5-pro" }).as_object().unwrap().clone();
         assert_eq!(
-            resolve_request_effort_with(&unchosen, None, |_, _| meta.clone(), |_| None, |_, _| None),
+            resolve_request_effort_with(&unchosen, |_, _| meta.clone(), |_| None, |_, _| None),
             None,
             "Gemini 2.5 Pro must not default to fixed high thinkingBudget"
         );
         let explicit: Header = json!({ "provider": "gemini", "model": "gemini-2.5-pro", "effort": "medium" }).as_object().unwrap().clone();
         assert_eq!(
-            resolve_request_effort_with(&explicit, None, |_, _| meta, |_| None, |_, _| None).as_deref(),
+            resolve_request_effort_with(&explicit, |_, _| meta, |_| None, |_, _| None).as_deref(),
             Some("medium"),
             "explicit user effort on Gemini 2.5 Pro must stay"
         );
@@ -1213,7 +1203,7 @@ impl HostRunParts {
         let mut options = mixdog_core_api::domain::provider::RequestOptions::default();
         apply_identity(&mut options, thread, header, source.turn);
         apply_route_options(&mut options, header);
-        options.effort = resolve_request_effort(header, None, &*s.facts);
+        options.effort = resolve_request_effort(header, &*s.facts);
         options.model_max_output_tokens = settings.model_max_output_tokens;
         options.provider_state = source.provider_state;
         let directory = s.directory.upgrade().ok_or_else(|| refuse("the session directory is gone"))?;
@@ -1278,7 +1268,7 @@ impl HostRunParts {
                 let mut options = mixdog_core_api::domain::provider::RequestOptions::default();
                 apply_identity(&mut options, &thread, header, Some(turn.clone()));
                 apply_route_options(&mut options, header);
-                options.effort = resolve_request_effort(header, None, &*facts);
+                options.effort = resolve_request_effort(header, &*facts);
                 let ceiling = ceilings.ceilings(text(header, "provider"), text(header, "model"), header);
                 options.model_max_output_tokens = ceiling.model_max;
                 let run = seams.run_settings(&thread, header);
@@ -1439,9 +1429,9 @@ impl HostRunParts {
     }
 
     /// The effort a rebuild of `header` produces (same core resolver as `request_parts` and `rebuild_request`,
-    /// with no per-turn Auto judge), used by cache warming to compare resolved effort against resolved effort.
+    /// without overrides), used by cache warming to compare resolved effort against resolved effort.
     pub(crate) fn rebuilt_effort(&self, header: &Header) -> Option<String> {
-        resolve_request_effort(header, None, &*self.services.facts)
+        resolve_request_effort(header, &*self.services.facts)
     }
 
     /// The source of the tail reminder the session's sends carry (`withTailReminder`): loaded on the

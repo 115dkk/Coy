@@ -263,11 +263,6 @@ pub fn catalog_row_of<H: HeaderFields + ?Sized>(session: &str, log_id: &str, bas
     if let Some(pick @ Value::Object(_)) = get(h, "pendingRoute") {
         s.insert("pendingRoute".into(), pick.clone());
     }
-    if let Some(Value::Bool(enabled)) = get(h, "effortAuto") {
-        s.insert("effortAuto".into(), json!(*enabled));
-    } else if let Some(Value::Bool(enabled)) = get(h, "autoEffort") {
-        s.insert("autoEffort".into(), json!(*enabled));
-    }
     s.insert(
         "modelParameters".into(),
         match get(h, "modelParameters") {

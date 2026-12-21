@@ -483,7 +483,7 @@ pub enum RunEvent {
     /// `session/send-with-recovery.mjs:767`): Node's `partial_tool_recovery` trace row.
     PartialToolRecovery(PartialToolRecovery),
     /// The effort the turn in flight runs at (`currentTurnEffort`, `turn-effort.mjs`): the turn's
-    /// own snapshot as the run starts (`None` without one), then each step the Auto judge marks.
+    /// own snapshot as the run starts (`None` without one).
     TurnEffort(Option<String>),
     /// `onProviderSendStarted` (`send-phase.mjs:183`): the loop sends the transcript, once per send whatever its retries.
     ProviderSendStarted,

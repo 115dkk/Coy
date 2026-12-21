@@ -368,9 +368,7 @@ impl HeaderMoves {
             held,
             todo: moved(&["todo"]),
             cwd,
-            route: moved(&["provider", "model", "effort", "autoEffort", "effortAuto", "fast", "modelParameters", "selectedContextWindow", "account"])
-                || cwd
-                || held,
+            route: moved(&["provider", "model", "effort", "fast", "modelParameters", "selectedContextWindow", "account"]) || cwd || held,
             choice: moved(&["contextPercent", "contextTokens"]),
             project_move: moved(&[super::thread_settings::PENDING_PROJECT_MOVE, super::thread_settings::PROJECT_MOVE_FAILED]),
         }

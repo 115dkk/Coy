@@ -20,7 +20,6 @@ use mixdog_ai::service::admin_models::{
     CatalogRowFacts, hydrate_provider_model_row, is_selectable_llm_model, model_proxy_client_mode, provider_available, sort_provider_models, with_catalog_state,
 };
 use mixdog_ai::service::admin_route::Obj;
-use mixdog_ai::service::effort_configuration::UnsupportedEfforts;
 use mixdog_ai::service::model_listing::listing_value;
 use mixdog_app_protocol::v2::params::ModelListParams;
 use mixdog_core_api::call::{CoreRequest, Reply};
@@ -38,8 +37,6 @@ pub struct ModelListService {
     pub config: Config,
     /// The provider of the live route (`route().provider`): its models list first.
     pub primary_provider: Arc<dyn Fn() -> String + Send + Sync>,
-    /// The models that rejected a mid-conversation effort update in this process.
-    pub unsupported: Arc<UnsupportedEfforts>,
     /// The providers of the loaded config and the registry that serves them. `None` reads the
     /// catalog as it is (a host without a provider registry).
     pub host: Option<ListHost>,
@@ -509,7 +506,7 @@ impl ModelListService {
         let _pass = self.catalog.pass();
         let cache_rows: Vec<Value> =
             collect_picker_rows(&self.catalog, &snapshot, |name| provider_available(name, client_mode, &developer)).into_iter().map(Value::Object).collect();
-        let mut rows = self.hydrate_cache_rows(&snapshot, &cache_rows, &config, &developer, client_mode, true);
+        let mut rows = self.hydrate_cache_rows(&cache_rows, &config, &developer, client_mode, true);
         let (complete_providers, failed_providers) = if authoritative_read {
             (
                 snapshot
@@ -589,24 +586,16 @@ impl ModelListService {
         self.cache_rows_with_options(snapshot, rows, false)
     }
 
-    fn cache_rows_with_options(&self, snapshot: &CatalogSnapshot, rows: &[Value], include_saved_effort: bool) -> Vec<Value> {
+    fn cache_rows_with_options(&self, _snapshot: &CatalogSnapshot, rows: &[Value], include_saved_effort: bool) -> Vec<Value> {
         let config = self.config.agent();
         let developer = config.get("developer").cloned().unwrap_or(Value::Null);
         let client_mode = model_proxy_client_mode(&|name| std::env::var(name).ok());
         let _pass = self.catalog.pass();
-        self.hydrate_cache_rows(snapshot, rows, &config, &developer, client_mode, include_saved_effort)
+        self.hydrate_cache_rows(rows, &config, &developer, client_mode, include_saved_effort)
     }
 
-    fn hydrate_cache_rows(
-        &self,
-        snapshot: &CatalogSnapshot,
-        rows: &[Value],
-        config: &Obj,
-        developer: &Value,
-        client_mode: bool,
-        include_saved_effort: bool,
-    ) -> Vec<Value> {
-        let facts = CatalogRowFacts::new(&self.catalog, snapshot, &self.unsupported, config);
+    fn hydrate_cache_rows(&self, rows: &[Value], config: &Obj, developer: &Value, client_mode: bool, include_saved_effort: bool) -> Vec<Value> {
+        let facts = CatalogRowFacts::new(&self.catalog);
         let mut rows: Vec<Value> = rows
             .iter()
             .filter(|row| provider_available(row.get("provider").and_then(Value::as_str).unwrap_or_default(), client_mode, developer))

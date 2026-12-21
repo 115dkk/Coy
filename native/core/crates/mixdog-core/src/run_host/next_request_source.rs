@@ -110,7 +110,7 @@ impl NextRequestSource {
     }
 
     /// The effort a rebuild of a loaded thread takes: resolved through the same core effort resolver as
-    /// `request_parts` / `rebuild_request` (with no per-turn Auto judge). `None` for a thread that is not loaded.
+    /// `request_parts` / `rebuild_request`. `None` for a thread that is not loaded.
     pub fn live_effort(&self, thread: &ThreadId) -> Option<Option<String>> {
         let (directory, parts) = self.bound.get()?;
         let header = directory.upgrade()?.loaded_fields(thread, &["provider", "model", "effort", "fast", "preset", "modelParameters"])?;

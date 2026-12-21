@@ -472,13 +472,8 @@ mod tests {
         let registry = Arc::new(mixdog_ai::registry::providers::ProviderRegistry::new(builder));
         let readiness = mixdog_ai::catalog::ProviderReadiness::new(registry.clone(), catalog.clone());
         readiness.set_providers(loaded.providers());
-        let facts: Arc<dyn mixdog_core_ports::ports::route_facts::RouteFacts> = Arc::new(mixdog_core_ports::ports::route_facts::CatalogFacts {
-            catalog: catalog.clone(),
-            readiness,
-            registry,
-            config: config.clone(),
-            unsupported: Arc::default(),
-        });
+        let facts: Arc<dyn mixdog_core_ports::ports::route_facts::RouteFacts> =
+            Arc::new(mixdog_core_ports::ports::route_facts::CatalogFacts { catalog: catalog.clone(), readiness, registry, config: config.clone() });
         let summaries = SummaryServices::new(SummaryDeps {
             facts,
             catalog,
@@ -771,13 +766,8 @@ mod tests {
         let registry = Arc::new(mixdog_ai::registry::providers::ProviderRegistry::new(builder).with_remote(Arc::new(RemotePc)));
         let readiness = mixdog_ai::catalog::ProviderReadiness::new(registry.clone(), catalog.clone());
         readiness.set_providers(loaded.providers());
-        let facts: Arc<dyn mixdog_core_ports::ports::route_facts::RouteFacts> = Arc::new(mixdog_core_ports::ports::route_facts::CatalogFacts {
-            catalog: catalog.clone(),
-            readiness,
-            registry,
-            config: config.clone(),
-            unsupported: Arc::default(),
-        });
+        let facts: Arc<dyn mixdog_core_ports::ports::route_facts::RouteFacts> =
+            Arc::new(mixdog_core_ports::ports::route_facts::CatalogFacts { catalog: catalog.clone(), readiness, registry, config: config.clone() });
         let summaries = SummaryServices::new(SummaryDeps {
             facts,
             catalog,
@@ -872,13 +862,7 @@ mod tests {
         });
         acp_agents.restore_windows().await;
 
-        let catalog_facts = Arc::new(mixdog_core_ports::ports::route_facts::CatalogFacts {
-            catalog: catalog.clone(),
-            readiness,
-            registry,
-            config,
-            unsupported: Arc::default(),
-        });
+        let catalog_facts = Arc::new(mixdog_core_ports::ports::route_facts::CatalogFacts { catalog: catalog.clone(), readiness, registry, config });
         let provider_facts: Arc<dyn mixdog_core_ports::ports::route_facts::RouteFacts> =
             Arc::new(mixdog_acp::routes::AgentRouteFacts { inner: catalog_facts, agents: acp_agents });
 
@@ -2467,13 +2451,11 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             }));
         })
     });
-    let unsupported = process.unsupported.clone(); // the SAME Arc<UnsupportedEfforts> as the route wirer and the effort judge
     let facts = Arc::new(mixdog_core_domains::domains::ai_admin::chain::CatalogFacts {
         catalog: b.catalog.clone(),
         readiness: readiness.clone(),
         registry: registry.clone(),
         config: config.clone(),
-        unsupported: unsupported.clone(),
     });
     // What every reader of a route asks of its provider, a route on an ACP agent answered as a provider's: no reader takes
     // a route's provider to the catalog or the registry past these.
@@ -2495,7 +2477,6 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             let main = main_route.clone();
             Arc::new(move || main.provider())
         },
-        unsupported: unsupported.clone(),
         host: Some(mixdog_core_domains::domains::ai_admin::model_list::ListHost::new(
             readiness.clone(),
             effective.clone(),

@@ -55,7 +55,7 @@ static YEAR_PREFIX: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"^
 static STORED_ID: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(SESSION_ID_PATTERN.0, SESSION_ID_PATTERN.1));
 
 /// The header fields the pool reads of a worker session record (`WORKER_HEADER_FIELDS`).
-pub const HEADER_FIELDS: [&str; 35] = [
+pub const HEADER_FIELDS: [&str; 33] = [
     "owner",
     "agent",
     "sourceType",
@@ -67,8 +67,6 @@ pub const HEADER_FIELDS: [&str; 35] = [
     "effort",
     "fast",
     "modelParameters",
-    "autoEffort",
-    "effortAuto",
     "createdAt",
     "updatedAt",
     "cwd",
@@ -591,14 +589,8 @@ impl Assembly<'_> {
         if let Some(account) = pinned {
             out.insert("account".into(), json!(account));
         }
-        if let Some(request) = &request_route {
+        if request_route.is_some() {
             out.insert("routeObserved".into(), Value::Bool(true));
-            // A header for another route (e.g. during a hop) cannot describe this request's Auto setting.
-            if let Some(saved) = session.filter(|saved| ["provider", "model"].iter().all(|key| saved.get(*key) == request.get(*key))) {
-                mixdog_ai::effort::EffortAuto::carry_field_map(saved, &mut out);
-            }
-        } else if let Some(r) = route {
-            mixdog_ai::effort::EffortAuto::carry_field_map(r, &mut out);
         }
         out.insert("status".into(), json!(shown_status));
         out.insert("stage".into(), json!(shown_stage));
@@ -689,7 +681,6 @@ impl Assembly<'_> {
             out.insert(key.into(), text_or_null(clean_value(row.get(key))));
         }
         out.insert("fast".into(), Value::Bool(row.get("fast") == Some(&Value::Bool(true))));
-        mixdog_ai::effort::EffortAuto::carry_field_map(row, &mut out);
         out.insert("status".into(), json!(shown));
         out.insert("stage".into(), json!(shown));
         self.note_settled_before_work(&session_id, row, working);

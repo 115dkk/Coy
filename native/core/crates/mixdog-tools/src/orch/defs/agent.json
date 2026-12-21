@@ -87,7 +87,7 @@
       },
       "effort": {
         "type": "string",
-        "description": "spawn/send: reasoning effort override (level or \"auto\"); works without model, keeping role route and fallbacks."
+        "description": "spawn/send: reasoning effort override; works without model, keeping role route and fallbacks."
       },
       "fast": {
         "type": "boolean",

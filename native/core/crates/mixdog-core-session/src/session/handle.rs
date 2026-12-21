@@ -1206,8 +1206,6 @@ fn heir_route(
         "model",
         "effort",
         "fast",
-        "autoEffort",
-        "effortAuto",
         "modelParameters",
         "contextPercent",
         "contextDefaultPercent",

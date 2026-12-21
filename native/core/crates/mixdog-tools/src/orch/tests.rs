@@ -71,7 +71,6 @@ impl SessionPort for Stub {
             provider: Some("anthropic".into()),
             model: Some("claude-x".into()),
             effort: Some("high".into()),
-            auto_effort: true,
             fast: false,
         }
     }
@@ -182,7 +181,7 @@ async fn session_actions_answer_with_their_json_or_their_refusal() {
     let tool = SessionTool::new(Arc::new(Stub), Arc::new(Facts));
     let cwd = root().as_path().to_string_lossy().replace('\\', "\\\\");
     let status = format!(
-        "{{\n  \"sessionId\": \"sess_lead1\",\n  \"title\": \"My title\",\n  \"titleSource\": \"user\",\n  \"cwd\": \"{cwd}\",\n  \"project\": \"{cwd}\",\n  \"provider\": \"anthropic\",\n  \"model\": \"claude-x\",\n  \"effort\": \"high\",\n  \"autoEffort\": true,\n  \"fast\": false\n}}"
+        "{{\n  \"sessionId\": \"sess_lead1\",\n  \"title\": \"My title\",\n  \"titleSource\": \"user\",\n  \"cwd\": \"{cwd}\",\n  \"project\": \"{cwd}\",\n  \"provider\": \"anthropic\",\n  \"model\": \"claude-x\",\n  \"effort\": \"high\",\n  \"fast\": false\n}}"
     );
     let cases = [
         (json!({"action":"status"}), true, status.clone()),

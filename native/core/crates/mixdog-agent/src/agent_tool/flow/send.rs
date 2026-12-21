@@ -55,15 +55,14 @@ use crate::agent_tool::scope::normalize_agent_name;
 use crate::agent_tool::views::JobViews;
 
 /// `AGENT_ROUTE_KEYS` (`agent-profile-changes.mjs`).
-const AGENT_ROUTE_KEYS: [&str; 9] = ["provider", "model", "effort", "fast", "effortAuto", "modelParameters", "contextPercent", "contextTokens", "account"];
+const AGENT_ROUTE_KEYS: [&str; 8] = ["provider", "model", "effort", "fast", "modelParameters", "contextPercent", "contextTokens", "account"];
 
 /// Header fields [`SendFlowImpl`] reads during a route-less send's route-following decision, reusing
-/// `AGENT_ROUTE_KEYS` plus the preset, legacy auto-effort, context-window, fallback, and `pendingRoute` keys.
-pub const ROUTE_SESSION_FIELDS: [&str; AGENT_ROUTE_KEYS.len() + 13] = {
-    const EXTRA: [&str; 13] = [
+/// `AGENT_ROUTE_KEYS` plus the preset, context-window, fallback, and `pendingRoute` keys.
+pub const ROUTE_SESSION_FIELDS: [&str; AGENT_ROUTE_KEYS.len() + 12] = {
+    const EXTRA: [&str; 12] = [
         "presetName",
         "preset",
-        mixdog_ai::effort::EffortAuto::LEGACY_KEY,
         "contextDefaultPercent",
         "selectedContextWindow",
         "contextWindow",
@@ -181,13 +180,7 @@ fn route_field_matches(key: &str, preset: &Value, target: &Value, config: &Obj) 
 }
 
 fn route_matches(keys: &[&str], preset: &Value, target: &Value, config: &Obj) -> bool {
-    // A stale flag needs correction, but is not a change of assignment: never bounce a healthy fallback.
-    keys.iter().all(|key| *key == "effortAuto" || route_field_matches(key, preset, target, config))
-}
-
-fn manual_correction(session: &Value) -> Option<Value> {
-    let stale = ["effortAuto", "autoEffort"].iter().any(|key| session.get(*key) == Some(&Value::Bool(true)));
-    stale.then(|| serde_json::json!({ "effortAuto": false }))
+    keys.iter().all(|key| route_field_matches(key, preset, target, config))
 }
 
 fn fallback_source_changed(session: &Value, preset: &Value) -> bool {
@@ -212,7 +205,7 @@ fn active_fallback_permitted(session: &Value, preset: &Value, config: &Obj) -> b
         let keys: Vec<&str> = AGENT_ROUTE_KEYS
             .into_iter()
             .filter(|key| {
-                matches!(*key, "provider" | "model" | "effort" | "fast" | "effortAuto" | "modelParameters" | "contextTokens")
+                matches!(*key, "provider" | "model" | "effort" | "fast" | "modelParameters" | "contextTokens")
                     || !matches!(entry.get(*key), None | Some(Value::Null))
             })
             .collect();
@@ -247,7 +240,6 @@ fn route_to_set(keys: &[&str], preset: &Value, clear_context_tokens: bool) -> Va
             "fast" => {
                 route.insert("fast".into(), Value::Bool(preset.get("fast") == Some(&Value::Bool(true))));
             }
-            "effortAuto" => mixdog_ai::effort::EffortAuto::Manual.write_to(&mut route),
             other => {
                 route.insert(other.into(), preset[other].clone());
             }
@@ -282,7 +274,6 @@ fn send_job_meta(session: &Value, id: &str, tag: Option<String>, reused: bool, r
         reused,
         respawned: false,
         resumed,
-        effort_auto: mixdog_ai::effort::EffortAuto::read_explicit_value(session).map(|_| mixdog_ai::effort::EffortAuto::Manual),
         continues_task_id,
     }
 }
@@ -484,15 +475,13 @@ impl SendFlowImpl {
         let own = [format!("agent-{agent}"), agent_preset_name(&agent), preset_key(Some(preset))];
         let named = current.preset_name.as_str().is_some_and(|n| n == spawned_on);
         if spawned_on.is_empty() || !(own.contains(&spawned_on) || named) {
-            return Ok(manual_correction(session));
+            return Ok(None);
         }
         if !truthy(preset.get("provider")) || !truthy(preset.get("model")) {
             return Ok(None);
         }
-        let set: Vec<&str> = AGENT_ROUTE_KEYS
-            .into_iter()
-            .filter(|key| matches!(*key, "fast" | "effortAuto" | "account") || !matches!(preset.get(*key), None | Some(Value::Null)))
-            .collect();
+        let set: Vec<&str> =
+            AGENT_ROUTE_KEYS.into_iter().filter(|key| matches!(*key, "fast" | "account") || !matches!(preset.get(*key), None | Some(Value::Null))).collect();
         let mut compare_keys = set.clone();
         if !compare_keys.contains(&"contextTokens") {
             compare_keys.push("contextTokens");
@@ -504,7 +493,7 @@ impl SendFlowImpl {
             if truthy(session.get("heldRoute")) {
                 self.world.hold_session_route(&id, None);
             }
-            return Ok(manual_correction(session));
+            return Ok(None);
         }
         // Keep an active fallback route only when the agent's configured assignment has not changed
         // and the active fallback is still permitted by the current fallback chain.
@@ -524,7 +513,7 @@ impl SendFlowImpl {
                 if truthy(session.get("heldRoute")) {
                     self.world.hold_session_route(&id, None);
                 }
-                return Ok(manual_correction(session));
+                return Ok(None);
             }
         }
         if let Some(held) = session.get("heldRoute").filter(|h| truthy(Some(h))) {

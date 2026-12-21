@@ -2,7 +2,6 @@
 //! helpers of `agent-tool/helpers.mjs`), and the task meta a spawn carries
 //! (`job-views/spawn-meta.mjs`).
 
-use mixdog_ai::effort::disable_auto_effort;
 use mixdog_ai::service::admin_route::Obj;
 use mixdog_ai::service::admin_route::clean;
 use mixdog_ai::service::admin_route::find_preset;
@@ -38,23 +37,13 @@ fn shipped_default_presets() -> Vec<Value> {
     let haiku = anthropic_family_model("haiku");
     let sonnet = anthropic_family_model("sonnet");
     let opus = anthropic_family_model("opus");
-    let effort_auto = mixdog_ai::effort::EffortAuto::default_for_new().as_bool();
     vec![
-        serde_json::json!({ "id": "haiku", "name": "HAIKU", "type": "agent", "provider": "anthropic-oauth", "model": haiku, "effortAuto": effort_auto, "tools": "full" }),
-        serde_json::json!({ "id": "sonnet-mid", "name": "SONNET MID", "type": "agent", "provider": "anthropic-oauth", "model": sonnet, "effort": "medium", "effortAuto": effort_auto, "tools": "full" }),
-        serde_json::json!({ "id": "sonnet-high", "name": "SONNET HIGH", "type": "agent", "provider": "anthropic-oauth", "model": sonnet, "effort": "high", "effortAuto": effort_auto, "tools": "full" }),
-        serde_json::json!({ "id": "opus-mid", "name": "OPUS MID", "type": "agent", "provider": "anthropic-oauth", "model": opus, "effort": "medium", "effortAuto": effort_auto, "tools": "full" }),
-        serde_json::json!({ "id": "opus-high", "name": "OPUS HIGH", "type": "agent", "provider": "anthropic-oauth", "model": opus, "effort": "high", "effortAuto": effort_auto, "tools": "full" }),
+        serde_json::json!({ "id": "haiku", "name": "HAIKU", "type": "agent", "provider": "anthropic-oauth", "model": haiku, "tools": "full" }),
+        serde_json::json!({ "id": "sonnet-mid", "name": "SONNET MID", "type": "agent", "provider": "anthropic-oauth", "model": sonnet, "effort": "medium", "tools": "full" }),
+        serde_json::json!({ "id": "sonnet-high", "name": "SONNET HIGH", "type": "agent", "provider": "anthropic-oauth", "model": sonnet, "effort": "high", "tools": "full" }),
+        serde_json::json!({ "id": "opus-mid", "name": "OPUS MID", "type": "agent", "provider": "anthropic-oauth", "model": opus, "effort": "medium", "tools": "full" }),
+        serde_json::json!({ "id": "opus-high", "name": "OPUS HIGH", "type": "agent", "provider": "anthropic-oauth", "model": opus, "effort": "high", "tools": "full" }),
     ]
-}
-
-fn with_resolved_effort_auto(value: &Value) -> Value {
-    let mut converted = value.clone();
-    if let Some(obj) = converted.as_object_mut() {
-        disable_auto_effort(obj);
-        mixdog_ai::effort::EffortAuto::Manual.write_to(obj);
-    }
-    converted
 }
 
 /// Effective preset list matching `mixdog-core-config::workflow::presets::effective_keeping`:
@@ -70,7 +59,7 @@ fn effective_presets(config: &Obj) -> Vec<Value> {
                     let id = clean(p.get("id"));
                     id != "workflow-search" && !preset_key(Some(p)).is_empty() && normalize_agent_route(Some(p)).is_some()
                 })
-                .map(with_resolved_effort_auto)
+                .cloned()
                 .collect()
         })
         .unwrap_or_default();
@@ -142,8 +131,6 @@ pub fn normalize_agent_route(route: Option<&Value>) -> Option<Obj> {
         out.insert("effort".into(), effort.into());
     }
     out.insert("fast".into(), (route.get("fast") == Some(&Value::Bool(true))).into());
-    mixdog_ai::effort::EffortAuto::carry_field(route, &mut out);
-    disable_auto_effort(&mut out);
     match route.get("modelParameters") {
         Some(Value::Object(o)) => {
             out.insert("modelParameters".into(), Value::Object(o.clone()));
@@ -177,7 +164,7 @@ pub fn resolve_agent_route_candidate(config: &Obj, candidate: &Value) -> Option<
 
 fn resolve_stored_candidate(config: &Obj, candidate: &Value) -> Option<(Value, Option<String>)> {
     if candidate.is_object() {
-        return normalize_agent_route(Some(candidate)).map(|_| (with_resolved_effort_auto(candidate), None));
+        return normalize_agent_route(Some(candidate)).map(|_| (candidate.clone(), None));
     }
     let key = clean(Some(candidate));
     if key.is_empty() {
@@ -279,13 +266,11 @@ pub fn resolve_agent_spawn_preset(config: &Obj, args: &Value, candidates: &[Valu
                 preset.insert(key.into(), v.clone());
             }
         }
-        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut preset);
         preset.insert("tools".into(), "full".into());
         SpawnPreset { preset_name, preset: Value::Object(preset) }
     };
 
-    let raw_asked_effort = Some(clean(arg("effort"))).filter(|e| !e.is_empty());
-    let asked_effort = raw_asked_effort.filter(|e| !e.eq_ignore_ascii_case("auto"));
+    let asked_effort = Some(clean(arg("effort"))).filter(|e| !e.is_empty());
 
     if truthy(arg("provider")) && truthy(arg("model")) {
         let (provider, model) = (clean(arg("provider")), clean(arg("model")));
@@ -387,7 +372,6 @@ fn direct_model_preset(
     }
     let fast = asked_fast.unwrap_or_else(|| defaults.and_then(|d| d.get("fast")) == Some(&Value::Bool(true)));
     preset.insert("fast".into(), fast.into());
-    mixdog_ai::effort::EffortAuto::Manual.write_to(&mut preset);
     preset.insert("tools".into(), "full".into());
     let name = if truthy(arg("preset")) { arg("preset").cloned().unwrap_or(Value::Null) } else { DIRECT_PRESET.into() };
     SpawnPreset { preset_name: name, preset: Value::Object(preset) }
@@ -440,10 +424,6 @@ pub fn bound_preset_for_session(planned: &Value, session: &Value) -> Value {
     } else if route_changed {
         bound.insert("fast".into(), Value::Bool(false));
     }
-    if route_changed || session.get("effortAuto").is_some() || session.get("autoEffort").is_some() {
-        mixdog_ai::effort::EffortAuto::Manual.write_to(&mut bound);
-    }
-    disable_auto_effort(&mut bound);
     if let Some(params) = session.get("modelParameters") {
         if params.is_object() {
             bound.insert("modelParameters".into(), params.clone());
@@ -491,7 +471,6 @@ pub fn preset_descriptor(agent: &str, preset: &Value, preset_name: &Value) -> Ob
     let effort = preset.get("effort");
     out.insert("effort".into(), if truthy(effort) { effort.cloned().unwrap_or(Value::Null) } else { Value::Null });
     out.insert("fast".into(), (preset.get("fast") == Some(&Value::Bool(true))).into());
-    mixdog_ai::effort::EffortAuto::carry_field(preset, &mut out);
     out
 }
 
@@ -514,7 +493,6 @@ pub fn prepared_spawn_meta(tag: &str, session_id: &str, agent: &str, preset: &Va
         reused: false,
         respawned,
         resumed: false,
-        effort_auto: mixdog_ai::effort::EffortAuto::read_explicit_value(preset),
         continues_task_id: None,
     }
 }
@@ -541,71 +519,27 @@ pub fn pending_spawn_meta(args: &Value, resolved: Option<&Value>, respawned: boo
         reused: false,
         respawned,
         resumed: false,
-        effort_auto: resolved.and_then(mixdog_ai::effort::EffortAuto::read_explicit_value),
         continues_task_id: None,
     }
 }
 
 /// `mergeJobMeta(job, preparedSpawnMeta(..))`: the prepared spawn's meta over the pending card's.
 /// A prepared meta defines every identity key (an unset one is `null`, which still replaces), so
-/// those come from the update; the flags (`respawned`, `resumed`, explicit `effortAuto`) are kept.
+/// those come from the update; the flags (`respawned`, `resumed`) are kept.
 pub fn merge_prepared_meta(job: &JobMeta, prepared: &JobMeta) -> JobMeta {
     JobMeta {
         reused: prepared.reused || job.reused,
         respawned: prepared.respawned || job.respawned,
         resumed: prepared.resumed || job.resumed,
-        effort_auto: prepared.effort_auto.or(job.effort_auto),
         continues_task_id: prepared.continues_task_id.clone().or_else(|| job.continues_task_id.clone()),
         ..prepared.clone()
     }
 }
 
 #[cfg(test)]
-mod auto_effort_tests {
+mod tests {
     use super::*;
-    use mixdog_ai::effort::EffortAuto;
     use serde_json::json;
-
-    #[test]
-    fn shipped_presets_and_direct_spawns_are_always_manual() {
-        let on = json!({ "modules": { "autoEffort": { "enabled": true } } }).as_object().cloned().unwrap();
-        let off = json!({ "modules": { "autoEffort": { "enabled": false } } }).as_object().cloned().unwrap();
-        for name in ["haiku", "sonnet-mid", "sonnet-high", "opus-mid", "opus-high", "opus-xhigh"] {
-            let resolved_on = resolve_agent_spawn_preset(&on, &json!({ "preset": name }), &[]).expect(name);
-            assert_eq!(resolved_on.preset["effortAuto"], json!(false), "{name} defaults to manual even when switch is on");
-            assert!(resolved_on.preset.get("autoEffort").is_none());
-
-            let resolved_off = resolve_agent_spawn_preset(&off, &json!({ "preset": name }), &[]).expect(name);
-            assert_eq!(resolved_off.preset["effortAuto"], json!(false), "{name} defaults to manual when switch is off");
-            assert!(resolved_off.preset.get("autoEffort").is_none());
-        }
-
-        let direct_default_on = resolve_agent_spawn_preset(&on, &json!({ "provider": "openai", "model": "gpt-5" }), &[]).unwrap();
-        assert_eq!(direct_default_on.preset["effortAuto"], json!(false));
-        let direct_default_off = resolve_agent_spawn_preset(&off, &json!({ "provider": "openai", "model": "gpt-5" }), &[]).unwrap();
-        assert_eq!(direct_default_off.preset["effortAuto"], json!(false));
-
-        let direct = resolve_agent_spawn_preset(&on, &json!({ "provider": "openai", "model": "gpt-5", "effort": "high" }), &[]).unwrap();
-        assert_eq!((&direct.preset["effort"], &direct.preset["effortAuto"]), (&json!("high"), &json!(false)));
-
-        let direct_auto = resolve_agent_spawn_preset(&off, &json!({ "provider": "openai", "model": "gpt-5", "effort": "auto" }), &[]).unwrap();
-        assert_eq!((direct_auto.preset.get("effort"), &direct_auto.preset["effortAuto"]), (None, &json!(false)));
-
-        let candidates = [json!({ "provider": "openai", "model": "gpt-5", "effortAuto": true })];
-        for route in [json!({"effortAuto": true}), json!({"autoEffort": true})] {
-            let mut candidate = route;
-            candidate["provider"] = json!("openai");
-            candidate["model"] = json!("gpt-5");
-            candidate["effort"] = json!("xhigh");
-            let fixed = resolve_agent_spawn_preset(&on, &json!({"agent": "worker"}), &[candidate]).unwrap();
-            assert_eq!(fixed.preset["effort"], "xhigh");
-            assert_eq!(fixed.preset["effortAuto"], false);
-            assert!(fixed.preset.get("autoEffort").is_none());
-        }
-        let override_effort =
-            resolve_agent_spawn_preset(&on, &json!({ "agent": "worker", "provider": "openai", "model": "gpt-5", "effort": "low" }), &candidates).unwrap();
-        assert_eq!((&override_effort.preset["effort"], &override_effort.preset["effortAuto"]), (&json!("low"), &json!(false)));
-    }
 
     /// A sub-agent sends through its own route's account pin: the spawned preset carries it, its fallbacks never do,
     /// and a session that left the pinned model keeps no pin.
@@ -630,36 +564,6 @@ mod auto_effort_tests {
         let moved = bound_preset_for_session(&resolved.preset, &json!({ "provider": "anthropic-oauth", "model": "opus" }));
         assert!(moved.get("account").is_none(), "a fallback session keeps no pin");
     }
-
-    #[test]
-    fn explicit_effort_auto_is_manual_in_spawn_preset_and_meta() {
-        let config = Obj::new();
-        for (label, state) in [("auto", EffortAuto::Auto), ("manual", EffortAuto::Manual)] {
-            let mut candidate = json!({ "provider": "openai", "model": "gpt-5", "effort": "high" });
-            state.write_to(candidate.as_object_mut().unwrap());
-
-            let normalized = normalize_agent_route(Some(&candidate)).expect("normalized");
-            assert_eq!(EffortAuto::read_explicit(&normalized), Some(EffortAuto::Manual), "normalize_agent_route resolves {label} as manual");
-
-            let resolved = resolve_agent_spawn_preset(&config, &json!({ "agent": "worker" }), &[candidate.clone()]).expect("resolved");
-            assert_eq!(EffortAuto::read_explicit_value(&resolved.preset), Some(EffortAuto::Manual), "resolve_agent_spawn_preset resolves {label} as manual");
-
-            let descriptor = preset_descriptor("worker", &resolved.preset, &resolved.preset_name);
-            assert_eq!(EffortAuto::read_explicit(&descriptor), Some(EffortAuto::Manual), "preset_descriptor resolves {label} as manual");
-
-            let prepared = prepared_spawn_meta("w1", "sess_w1", "worker", &resolved.preset, &resolved.preset_name, false);
-            assert_eq!(prepared.effort_auto, Some(EffortAuto::Manual), "prepared_spawn_meta resolves {label} as manual");
-
-            let pending = pending_spawn_meta(&json!({ "agent": "worker" }), Some(&resolved.preset), false);
-            let merged = merge_prepared_meta(&pending, &prepared);
-            assert_eq!(merged.effort_auto, Some(EffortAuto::Manual), "merge_prepared_meta resolves {label} as manual");
-
-            let mut session = json!({ "provider": "anthropic", "model": "opus", "effort": "low" });
-            state.write_to(session.as_object_mut().unwrap());
-            let bound = bound_preset_for_session(&resolved.preset, &session);
-            assert_eq!(EffortAuto::read_explicit_value(&bound), Some(EffortAuto::Manual), "bound_preset_for_session resolves {label} as manual");
-        }
-    }
 }
 
 #[cfg(test)]
@@ -672,7 +576,6 @@ mod role_routing_tests {
             "provider": "openai",
             "model": "gpt-5",
             "effort": "medium",
-            "effortAuto": true,
             "account": "acct-primary",
             "fallbacks": [
                 { "provider": "anthropic", "model": "claude-sonnet-4-6", "effort": "low", "account": "acct-fb" }
@@ -691,36 +594,28 @@ mod role_routing_tests {
             (&inline.preset["provider"], &inline.preset["model"], &inline.preset["account"]),
             (&json!("openai"), &json!("gpt-5"), &json!("acct-primary"))
         );
-        assert_eq!((&inline.preset["effort"], &inline.preset["effortAuto"]), (&json!("xhigh"), &json!(false)));
+        assert_eq!(inline.preset["effort"], "xhigh");
         assert_eq!((&inline.preset["fallbacks"], &inline.preset["fallbackSource"]), (&fallback, &json!({ "agent": "worker" })));
 
         let mut stored = role_route_with_fallback();
         stored["id"] = json!("worker-route");
         stored["name"] = json!("WORKER ROUTE");
-        stored["effortAuto"] = json!(false);
         let preset_cfg = json!({ "default": "worker-route", "presets": [stored] });
         let preset_cfg = preset_cfg.as_object().unwrap();
 
         let via_preset = resolve_agent_spawn_preset(preset_cfg, &json!({ "agent": "worker", "effort": "low" }), &[json!("worker-route")]).expect("preset");
         assert_eq!((&via_preset.preset_name, &via_preset.preset["id"]), (&json!("AGENT WORKER"), &json!("agent-worker")));
-        assert_eq!((&via_preset.preset["effort"], &via_preset.preset["effortAuto"]), (&json!("low"), &json!(false)));
+        assert_eq!(via_preset.preset["effort"], "low");
         assert_eq!((&via_preset.preset["fallbacks"], &via_preset.preset["fallbackSource"]), (&fallback, &json!({ "preset": "worker-route" })));
-
-        let via_auto = resolve_agent_spawn_preset(preset_cfg, &json!({ "agent": "worker", "effort": "auto" }), &[json!("worker-route")]).expect("auto");
-        assert_eq!((&via_auto.preset["effort"], &via_auto.preset["effortAuto"]), (&json!("medium"), &json!(false)));
-        assert_eq!((&via_auto.preset["fallbacks"], &via_auto.preset["fallbackSource"]), (&fallback, &json!({ "preset": "worker-route" })));
 
         let main = resolve_agent_spawn_preset(preset_cfg, &json!({ "agent": "worker", "effort": "high" }), &[]).expect("main");
         assert_eq!((&main.preset_name, &main.preset["provider"], &main.preset["model"]), (&json!("worker-route"), &json!("openai"), &json!("gpt-5")));
-        assert_eq!((&main.preset["effort"], &main.preset["effortAuto"]), (&json!("high"), &json!(false)));
+        assert_eq!(main.preset["effort"], "high");
         assert_eq!(
             (&main.preset["fallbacks"][0]["provider"], &main.preset["fallbacks"][0]["model"], &main.preset["fallbacks"][0]["effort"]),
             (&json!("anthropic"), &json!("claude-sonnet-4-6"), &json!("low"))
         );
         assert_eq!(main.preset["fallbackSource"], json!({ "agent": "worker" }));
-
-        let main_auto = resolve_agent_spawn_preset(preset_cfg, &json!({ "agent": "worker", "effort": "auto" }), &[]).expect("main auto");
-        assert_eq!((&main_auto.preset["effort"], &main_auto.preset["effortAuto"]), (&json!("medium"), &json!(false)));
     }
 
     #[test]
@@ -736,7 +631,7 @@ mod role_routing_tests {
             .expect(model);
             assert_eq!((&spawn.preset_name, &spawn.preset["id"]), (&json!(DIRECT_PRESET), &json!(DIRECT_PRESET)));
             assert_eq!((&spawn.preset["provider"], &spawn.preset["model"]), (&json!(provider), &json!(model)));
-            assert_eq!((&spawn.preset["effort"], &spawn.preset["effortAuto"]), (&json!(effort), &json!(false)));
+            assert_eq!(spawn.preset["effort"], effort);
             assert!(spawn.preset.get("fallbacks").is_none() && spawn.preset.get("fallbackSource").is_none(), "{model}");
         }
     }

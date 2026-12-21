@@ -277,8 +277,6 @@ fn a_provider_scope_picks_the_rows_of_that_provider() {
 struct Facts {
     fast: bool,
     ultrafast: bool,
-    auto_by_mode: bool,
-    auto_custom: bool,
 }
 
 impl HydrationFacts for Facts {
@@ -289,16 +287,7 @@ impl HydrationFacts for Facts {
         self.ultrafast
     }
     fn effort_items(&self, _: &str, _: &Value) -> Value {
-        json!([{"value": "auto"}, {"value": "low"}, {"value": "high"}])
-    }
-    fn effort_configuration_mode(&self, _: &str, _: &str, _: &Value) -> bool {
-        self.auto_by_mode
-    }
-    fn custom_auto_effort_capable(&self, _: &str, _: Option<&Value>, _: &Value) -> bool {
-        self.auto_custom
-    }
-    fn provider_config(&self, _: &str) -> Obj {
-        Obj::new()
+        json!([{"value": "low"}, {"value": "high"}])
     }
 }
 
@@ -311,17 +300,17 @@ fn a_row_carries_the_users_saved_settings_for_its_model() {
     let cfg = config(json!({
         "providers": {"custom-x": {"name": "  My Box  ", "protocol": "openai-chat"}},
         "modelSettings": {"custom-x/m1": {
-            "alias": "  Quick  ", "fast": true, "effort": "high", "effortAuto": true, "modelParameters": {"context": "1m"},
+            "alias": "  Quick  ", "fast": true, "effort": "high", "modelParameters": {"context": "1m"},
             "contextPercent": 50, "contextTokens": 0, "hidden": true, "favorite": true,
         }},
     }));
     let row = json!({"id": "m1", "provider": "custom-x", "display": "m1", "providerName": "stale"});
-    let out = hydrate_provider_model_row(&cfg, &row, &Facts { fast: true, auto_custom: true, ..Facts::default() });
+    let out = hydrate_provider_model_row(&cfg, &row, &Facts { fast: true, ..Facts::default() });
     assert_eq!(out["providerName"], "My Box", "a custom provider shows its configured name, trimmed");
     assert_eq!((out["display"].clone(), out["displayAlias"].clone()), (json!("Quick"), json!("Quick")));
     assert_eq!(out["effortOptions"], json!([{"value": "low"}, {"value": "high"}]));
     assert_eq!((out["fastCapable"].clone(), out["fastPreferred"].clone(), out["savedFast"].clone()), (json!(true), json!(true), json!(true)));
-    assert_eq!((out["savedEffort"].clone(), out["savedEffortAuto"].clone(), out["autoEffortCapable"].clone()), (json!("high"), json!(false), json!(true)));
+    assert_eq!(out["savedEffort"], "high");
     assert_eq!(out["savedModelParameters"], json!({"context": "1m"}));
     assert_eq!(out["savedContextPercent"], 50);
     assert!(out.get("savedContextTokens").is_none(), "a zero is no saved choice");
@@ -338,9 +327,9 @@ fn a_row_with_no_saved_settings_states_no_saved_facts() {
     let out = hydrate_provider_model_row(&Obj::new(), &row, &Facts::default());
     assert_eq!(out["display"], "GPT-5");
     assert!(out.get("displayAlias").is_none());
-    assert_eq!((out["fastCapable"].clone(), out["fastPreferred"].clone(), out["autoEffortCapable"].clone()), (json!(false), json!(false), json!(false)));
+    assert_eq!((out["fastCapable"].clone(), out["fastPreferred"].clone()), (json!(false), json!(false)));
     assert_eq!((out["savedEffort"].clone(), out["savedModelParameters"].clone()), (Value::Null, json!({})));
-    for absent in ["savedFast", "savedEffortAuto", "savedContextPercent", "savedContextTokens", "savedHidden", "favorite"] {
+    for absent in ["savedFast", "savedContextPercent", "savedContextTokens", "savedHidden", "favorite"] {
         assert!(out.get(absent).is_none(), "{absent}");
     }
 }
@@ -381,12 +370,6 @@ fn provider_specific_parameter_options_are_added_once_and_replace_a_stale_copy()
 
     let openrouter = hydrate_provider_model_row(&Obj::new(), &json!({"id": "m", "provider": "openrouter"}), &Facts::default());
     assert_eq!(openrouter["modelParameterOptions"], json!([openrouter_sort_option()]));
-}
-
-#[test]
-fn auto_effort_is_offered_when_the_effort_configuration_allows_it() {
-    let row = json!({"id": "m", "provider": "openai-oauth"});
-    assert_eq!(hydrate_provider_model_row(&Obj::new(), &row, &Facts { auto_by_mode: true, ..Facts::default() })["autoEffortCapable"], true);
 }
 
 // a partial catalog

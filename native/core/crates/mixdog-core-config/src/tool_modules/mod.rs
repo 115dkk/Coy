@@ -37,7 +37,6 @@ use crate::config::Config;
 use crate::config::ConfigError;
 use mixdog_core_base::state::change_of;
 
-pub use value::AUTO_EFFORT_BASES;
 pub use value::External;
 pub use value::GIT_UNAVAILABLE;
 pub use value::GIT_UNCHECKED;
@@ -47,8 +46,6 @@ pub use value::adopt;
 pub use value::adopted_stored_agent;
 pub use value::builtin_feature_active;
 pub use value::feature_env_var;
-
-const AUTO_EFFORT_REMOVED: &str = "Auto reasoning effort was removed in Coy (ADR 0012).";
 
 const TOGGLEABLE_BUILTINS: [&str; 7] = ["git", "office", "tidy", "localProvider", "visualize", "media", "acpAgents"];
 const INSTALLABLE_BUILTINS: [&str; 6] = ["git", "memory", "office", "tidy", "localProvider", "acpAgents"];
@@ -62,7 +59,7 @@ pub trait ToolModulesHost: Send + Sync + 'static {
     /// The runtime state behind the value.
     async fn external(&self) -> External;
 
-    /// Ticks when any of that state changes (local-provider status, judge download, embedder
+    /// Ticks when any of that state changes (local-provider status, embedder
     /// readiness). The subscription replaces the desktop's status polls.
     fn changes(&self) -> watch::Receiver<u64>;
 
@@ -255,19 +252,6 @@ impl ToolModules {
         Ok(self.refresh().await)
     }
 
-    /// `setAutoEffortBase`.
-    pub async fn set_auto_effort_base(&self, level: &str) -> Result<Value, ToolModulesError> {
-        if !AUTO_EFFORT_BASES.contains(&level) {
-            return Err(ToolModulesError::InvalidArgument(format!("Auto reasoning base must be one of {}.", AUTO_EFFORT_BASES.join(", "))));
-        }
-        let level = level.to_owned();
-        self.write(move |doc| {
-            doc.insert("autoEffortBase".into(), Value::String(level));
-        })
-        .await?;
-        Ok(self.refresh().await)
-    }
-
     /// `setRecapEnabled`: gates only the background memory cycles; not part of the value.
     pub async fn set_recap_enabled(&self, enabled: bool) -> Result<Value, ToolModulesError> {
         self.write(move |doc| edit::set_recap_enabled(doc, enabled)).await?;
@@ -294,9 +278,6 @@ impl ToolModules {
 
     /// `setBuiltinToolEnabled`.
     pub async fn set_builtin_tool_enabled(&self, name: &str, enabled: bool) -> Result<Value, ToolModulesError> {
-        if name == "autoEffort" {
-            return Err(ToolModulesError::Failed(AUTO_EFFORT_REMOVED.into()));
-        }
         if !TOGGLEABLE_BUILTINS.contains(&name) {
             return Err(ToolModulesError::InvalidArgument("Built-in tool must be git, office, tidy, localProvider, visualize, media, or acpAgents.".into()));
         }
@@ -364,9 +345,6 @@ impl ToolModules {
     /// `installBuiltinFeature`: prepare, then mark installed and enabled in one step. With
     /// `engines` for `tidy` it only fetches those engines and leaves the state as set.
     pub async fn install_builtin_feature(&self, name: &str, engines: Option<Vec<String>>) -> Result<Value, ToolModulesError> {
-        if name == "autoEffort" {
-            return Err(ToolModulesError::Failed(AUTO_EFFORT_REMOVED.into()));
-        }
         if !INSTALLABLE_BUILTINS.contains(&name) {
             return Err(ToolModulesError::InvalidArgument("Built-in feature must be git, memory, office, tidy, localProvider, or acpAgents.".into()));
         }

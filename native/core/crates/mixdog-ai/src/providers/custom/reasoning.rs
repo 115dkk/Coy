@@ -3,9 +3,6 @@
 //! mapping; this module snaps a requested effort to a supported level and
 //! serializes it for the provider's protocol. First-party providers never
 //! route through here.
-//!
-//! [`ReasoningRow::effort_levels`] is the ladder input of the step-effort
-//! judge: pass it as `AutoLadder::options` for a custom route.
 
 use std::collections::BTreeMap;
 
@@ -95,8 +92,7 @@ pub struct ReasoningRow {
 impl ReasoningRow {
     /// Supported levels declared on the row, ranked and deduplicated, or
     /// `None` when the row declares none (unknown). An explicit empty list
-    /// stays empty (no reasoning). This is the ladder the step-effort judge
-    /// builds from.
+    /// stays empty (no reasoning).
     pub fn effort_levels(&self) -> Option<Vec<String>> {
         let raw = self.reasoning_options.iter().find(|o| o.kind.trim().eq_ignore_ascii_case("effort")).map(|o| &o.values).or(self.reasoning_levels.as_ref())?;
         let known: Vec<&str> = raw.iter().filter_map(|v| normalize_effort(v)).collect();

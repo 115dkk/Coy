@@ -5,36 +5,18 @@
 //!
 //! [`read_file`]: super::read_file
 
-use mixdog_ai::effort::disable_auto_effort;
 use serde_json::Value;
 
 use super::Doc;
 
-/// Normalize both versions of the retired Auto flag before any config consumer sees them.
-pub(super) fn convert_stored_routes(agent: &mut Doc) {
-    if agent.get("modules").and_then(|m| m.get("autoEffort")).is_some() {
-        crate::tool_modules::edit::set_module_enabled(agent, "autoEffort", false);
-    }
-    if let Some(settings) = agent.get_mut("modelSettings").and_then(Value::as_object_mut) {
-        for map in settings.values_mut().filter_map(Value::as_object_mut) {
-            disable_auto_effort(map);
-        }
-    }
-    if let Some(presets) = agent.get_mut("presets").and_then(Value::as_array_mut) {
-        for map in presets.iter_mut().filter_map(Value::as_object_mut) {
-            disable_auto_effort(map);
-        }
-    }
-    for key in ["agents", "workflowRoutes"] {
-        if let Some(routes) = agent.get_mut(key).and_then(Value::as_object_mut) {
-            for map in routes.values_mut().filter_map(Value::as_object_mut) {
-                disable_auto_effort(map);
-            }
-        }
-    }
-    if let Some(maint) = agent.get_mut("maintenance").and_then(Value::as_object_mut) {
-        for map in maint.values_mut().filter_map(Value::as_object_mut) {
-            disable_auto_effort(map);
+// Drop retired route keys on read and save, including fallback routes. Leave arbitrary
+// provider data (in particular modelParameters) alone.
+fn drop_retired_route_keys(route: &mut Doc) {
+    route.shift_remove("effortAuto");
+    route.shift_remove("autoEffort");
+    if let Some(chain) = route.get_mut("fallbacks").and_then(Value::as_array_mut) {
+        for entry in chain.iter_mut().filter_map(Value::as_object_mut) {
+            drop_retired_route_keys(entry);
         }
     }
 }
@@ -52,10 +34,25 @@ pub(super) fn canonicalize(mut next: Doc) -> Doc {
     agent.shift_remove("search");
     agent.shift_remove("capabilities");
 
-    let mut modules = agent.get("modules").and_then(Value::as_object).cloned().unwrap_or_default();
-    if modules.contains_key("memory") {
+    agent.shift_remove("autoEffortBase");
+    if let Some(modules) = agent.get_mut("modules").and_then(Value::as_object_mut) {
         modules.shift_remove("memory");
-        agent.insert("modules".into(), Value::Object(modules));
+        modules.shift_remove("autoEffort");
+    }
+    for key in ["modelSettings", "agents", "workflowRoutes", "maintenance"] {
+        if let Some(routes) = agent.get_mut(key).and_then(Value::as_object_mut) {
+            for route in routes.values_mut().filter_map(Value::as_object_mut) {
+                drop_retired_route_keys(route);
+            }
+        }
+    }
+    if let Some(presets) = agent.get_mut("presets").and_then(Value::as_array_mut) {
+        for route in presets.iter_mut().filter_map(Value::as_object_mut) {
+            drop_retired_route_keys(route);
+        }
+    }
+    if let Some(route) = agent.get_mut("webSearchRoute").and_then(Value::as_object_mut) {
+        drop_retired_route_keys(route);
     }
 
     if let Some(memory) = next.get("memory").and_then(Value::as_object) {
@@ -88,7 +85,6 @@ pub(super) fn canonicalize(mut next: Doc) -> Doc {
     next.shift_remove("search");
     next.shift_remove("capabilities");
     if had_agent || !agent.is_empty() {
-        convert_stored_routes(&mut agent);
         next.insert("agent".into(), Value::Object(agent));
     }
     next

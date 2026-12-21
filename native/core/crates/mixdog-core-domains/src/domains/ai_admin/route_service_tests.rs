@@ -18,7 +18,6 @@ use super::model_list_tests::Offline;
 use super::route_service::{LiveControls, RouteService, SessionFollow};
 use mixdog_ai::catalog::{CatalogService, CatalogSnapshot, ModelRecord as CatalogModelRecord, ModelSource, ModelsDevSource};
 use mixdog_ai::oauth::CredentialIo;
-use mixdog_ai::service::effort_configuration::UnsupportedEfforts;
 use mixdog_core_config::config::Config;
 use mixdog_core_config::config::ConfigLanes;
 use mixdog_core_ports::ports::route::FollowOptions;
@@ -94,10 +93,6 @@ impl RouteFacts for Facts {
 
     fn ultrafast_capable(&self, provider: &str, _: &Value) -> bool {
         self.case["ultraTable"][provider].as_bool().unwrap_or(false)
-    }
-
-    fn auto_effort_capable(&self, provider: &str, model: &str, _: &Value, _: &Value) -> Option<bool> {
-        self.case["autoTable"][format!("{provider}/{model}")].as_bool()
     }
 }
 
@@ -199,13 +194,7 @@ pub(super) async fn rig(case: &Value) -> (RouteService, Arc<Writer>, Arc<Mutex<L
         if case["snapshot"].is_null() { CatalogSnapshot::default() } else { serde_json::from_value(case["snapshot"].clone()).unwrap() };
     let io = CredentialIo { read: tokens.interactive_io, write: tokens.durability_io };
     let catalog = Arc::new(CatalogService::cold_start(snapshot, Vec::new(), ModelsDevSource::new(Arc::new(Offline), dir.path().to_path_buf(), io)).await);
-    let models = Arc::new(ModelListService {
-        catalog,
-        config: config.clone(),
-        primary_provider: Arc::new(String::new),
-        unsupported: Arc::new(UnsupportedEfforts::default()),
-        host: None,
-    });
+    let models = Arc::new(ModelListService { catalog, config: config.clone(), primary_provider: Arc::new(String::new), host: None });
     if !case["fileOverride"].is_null() {
         std::fs::write(&path, serde_json::to_vec(&json!({ "agent": case["fileOverride"] })).unwrap()).unwrap();
     }
@@ -249,13 +238,7 @@ async fn a_model_chosen_while_the_catalog_is_read_is_taken_not_refused() {
     let catalog = Arc::new(
         CatalogService::cold_start(CatalogSnapshot::default(), vec![source], ModelsDevSource::new(Arc::new(Offline), dir.path().to_path_buf(), io)).await,
     );
-    service.models = Arc::new(ModelListService {
-        catalog,
-        config: service.config.clone(),
-        primary_provider: Arc::new(String::new),
-        unsupported: Arc::new(UnsupportedEfforts::default()),
-        host: None,
-    });
+    service.models = Arc::new(ModelListService { catalog, config: service.config.clone(), primary_provider: Arc::new(String::new), host: None });
     let pick = async {
         asked.notified().await;
         *writer.route.lock().unwrap() = obj(&json!({ "provider": "anthropic-oauth", "model": "claude-x" }));
@@ -295,13 +278,7 @@ async fn a_default_route_with_no_model_is_told_to_choose_one_when_the_catalog_li
     let catalog = Arc::new(
         CatalogService::cold_start(CatalogSnapshot::default(), vec![source], ModelsDevSource::new(Arc::new(Offline), dir.path().to_path_buf(), io)).await,
     );
-    service.models = Arc::new(ModelListService {
-        catalog,
-        config: service.config.clone(),
-        primary_provider: Arc::new(String::new),
-        unsupported: Arc::new(UnsupportedEfforts::default()),
-        host: None,
-    });
+    service.models = Arc::new(ModelListService { catalog, config: service.config.clone(), primary_provider: Arc::new(String::new), host: None });
     let refused = service.ready_default(&thread).await.expect_err("a model-less route is refused");
     assert_eq!(refused, "No model selected. Choose a model first.");
     assert!(log.lock().unwrap().refreshes.is_empty(), "nothing is readied for it");
@@ -655,7 +632,7 @@ fn assert_followed_effort_unpin(log: &Arc<Mutex<Log>>) {
 }
 
 #[tokio::test]
-async fn set_effort_auto_leaves_a_hopped_tier_route_as_it_is() {
+async fn invalid_effort_leaves_a_hopped_tier_route_as_it_is() {
     let thread = ThreadId::from("t");
     let snapshot = antigravity_snapshot(&[("gemini-4-neon", &["low", "medium", "high", "xhigh"])]);
     let hopped_case = json!({
@@ -663,14 +640,13 @@ async fn set_effort_auto_leaves_a_hopped_tier_route_as_it_is() {
         "live": { "provider": "openai", "model": "gpt-5", "effort": "high" },
         "tuningPick": { "provider": "acp-antigravity", "model": "gemini-4-neon-high", "contextTokens": 524_288 },
         "metas": neon_metas("acp-antigravity"),
-        "autoTable": { "acp-antigravity/gemini-4-neon": true },
         "snapshot": snapshot.clone()
     });
     let (service, writer, log, _dir) = rig(&hopped_case).await;
     let before = writer.route(&thread);
     let config = service.config.agent();
-    let auto = service.set_effort(&thread, &json!("auto"), false).await.unwrap();
-    assert_eq!(auto, Value::Object(before.clone()));
+    assert!(service.set_effort(&thread, &json!("invalid"), false).await.is_err());
+
     assert_eq!(writer.route(&thread), before);
     assert_eq!(service.config.agent(), config);
     assert!(log.lock().unwrap().follows.is_empty());
@@ -690,7 +666,7 @@ async fn set_effort_unpins_saved_native_antigravity_tier_route_preserving_scopes
     let snapshot = antigravity_snapshot(&[("gemini-4-neon", &["low", "medium", "high", "xhigh"])]);
 
     // Main Lead is the saved tier pin: explicit /effort unpins to the grouped base, preserves live context and
-    // saved modelSettings context, replaces legacy autoEffort, and updates the Lead preset with its fallbacks.
+    // saved modelSettings context, and updates the Lead preset with its fallbacks.
     let lead = json!({
         "id": "workflow-lead", "name": "WORKFLOW LEAD", "type": "agent", "tools": "full",
         "provider": "acp-antigravity", "model": "gemini-4-neon-high",
@@ -702,34 +678,30 @@ async fn set_effort_unpins_saved_native_antigravity_tier_route_preserving_scopes
             "presets": [{ "id": "other", "name": "workflow-lead", "provider": "openai", "model": "gpt-5" }, lead.clone()],
             "modelSettings": { "acp-antigravity/gemini-4-neon": { "contextPercent": 80 } }
         },
-        "live": { "provider": "acp-antigravity", "model": "gemini-4-neon-high", "contextTokens": 524_288, "autoEffort": true },
+        "live": { "provider": "acp-antigravity", "model": "gemini-4-neon-high", "contextTokens": 524_288 },
         "metas": neon_metas("acp-antigravity"),
         "snapshot": snapshot.clone()
     });
     let (service, writer, log, _dir) = rig(&main_case).await;
     let updated = service.set_effort(&thread, &json!("low"), false).await.expect("explicit effort edit");
     assert_eq!(
-        (&updated["provider"], &updated["model"], &updated["effort"], &updated["effortAuto"]),
-        (&json!("acp-antigravity"), &json!("gemini-4-neon"), &json!("low"), &json!(false)),
+        (&updated["provider"], &updated["model"], &updated["effort"]),
+        (&json!("acp-antigravity"), &json!("gemini-4-neon"), &json!("low")),
         "explicit /effort unpins saved native Antigravity tier route to its grouped base"
     );
-    assert!(updated.get("autoEffort").is_none(), "legacy autoEffort is replaced by explicit effortAuto");
     assert_eq!(updated.get("contextTokens"), Some(&json!(524_288)), "thread contextTokens is preserved");
     assert!(updated.get("contextPercent").is_none(), "saved modelSettings contextPercent must not override thread context");
     assert_eq!(writer.route(&thread)["model"], json!("gemini-4-neon"));
     assert_eq!(log.lock().unwrap().refreshes.last().unwrap()["meta"]["id"], json!("gemini-4-neon"), "effort refresh uses base model metadata");
     assert_followed_effort_unpin(&log);
     let config = service.config.agent();
-    assert_eq!(
-        (&config["modelSettings"]["acp-antigravity/gemini-4-neon"]["effort"], &config["modelSettings"]["acp-antigravity/gemini-4-neon"]["effortAuto"]),
-        (&json!("low"), &json!(false))
-    );
+    assert_eq!(config["modelSettings"]["acp-antigravity/gemini-4-neon"]["effort"], "low");
     assert_eq!(saved_context(&service, "acp-antigravity/gemini-4-neon"), (json!(80), Value::Null), "saved base window is preserved");
     assert!(config["modelSettings"].get("acp-antigravity/gemini-4-neon-high").is_none(), "old tier pin settings key is not written");
     let stored_lead = lead_preset(&config);
     assert_eq!(
-        (&stored_lead["provider"], &stored_lead["model"], &stored_lead["effort"], &stored_lead["effortAuto"]),
-        (&json!("acp-antigravity"), &json!("gemini-4-neon"), &json!("low"), &json!(false)),
+        (&stored_lead["provider"], &stored_lead["model"], &stored_lead["effort"]),
+        (&json!("acp-antigravity"), &json!("gemini-4-neon"), &json!("low")),
         "Lead pinned to the edited tier route moves to the grouped base"
     );
     assert_eq!(stored_lead["fallbacks"], lead["fallbacks"], "Lead fallbacks are preserved");
@@ -747,10 +719,7 @@ async fn set_effort_unpins_saved_native_antigravity_tier_route_preserving_scopes
     let (service, writer, log, _dir) = rig(&main_case).await;
     let before_config = service.config.agent();
     let updated = service.set_effort(&thread, &json!("low"), true).await.expect("session-only effort edit");
-    assert_eq!(
-        (&updated["provider"], &updated["model"], &updated["effort"], &updated["effortAuto"]),
-        (&json!("acp-antigravity"), &json!("gemini-4-neon"), &json!("low"), &json!(false))
-    );
+    assert_eq!((&updated["provider"], &updated["model"], &updated["effort"]), (&json!("acp-antigravity"), &json!("gemini-4-neon"), &json!("low")));
     assert_eq!(updated.get("contextTokens"), Some(&json!(524_288)));
     assert_eq!(writer.route(&thread)["model"], json!("gemini-4-neon"));
     assert_eq!(log.lock().unwrap().refreshes.last().unwrap()["meta"]["id"], json!("gemini-4-neon"));
@@ -771,10 +740,7 @@ async fn set_effort_unpins_saved_native_antigravity_tier_route_preserving_scopes
     });
     let (service, _writer, log, _dir) = rig(&non_main_case).await;
     let updated = service.set_effort(&thread, &json!("medium"), false).await.expect("non-main effort edit");
-    assert_eq!(
-        (&updated["provider"], &updated["model"], &updated["effort"], &updated["effortAuto"]),
-        (&json!("acp-antigravity"), &json!("gemini-4-neon"), &json!("medium"), &json!(false))
-    );
+    assert_eq!((&updated["provider"], &updated["model"], &updated["effort"]), (&json!("acp-antigravity"), &json!("gemini-4-neon"), &json!("medium")));
     assert_eq!(updated.get("contextPercent"), Some(&json!(50)));
     assert_followed_effort_unpin(&log);
     let config = service.config.agent();
@@ -797,10 +763,7 @@ async fn set_effort_unpins_saved_native_antigravity_tier_route_preserving_scopes
     });
     let (service, _writer, log, _dir) = rig(&legacy_case).await;
     let legacy = service.set_effort(&thread, &json!("low"), true).await.expect("legacy alias effort edit");
-    assert_eq!(
-        (&legacy["provider"], &legacy["model"], &legacy["effort"], &legacy["effortAuto"]),
-        (&json!("acp-antigravity-cli"), &json!("gemini-4-neon"), &json!("low"), &json!(false))
-    );
+    assert_eq!((&legacy["provider"], &legacy["model"], &legacy["effort"]), (&json!("acp-antigravity-cli"), &json!("gemini-4-neon"), &json!("low")));
     assert_eq!(log.lock().unwrap().refreshes.last().unwrap()["meta"]["id"], json!("gemini-4-neon"));
     assert_followed_effort_unpin(&log);
 }
@@ -882,7 +845,7 @@ async fn set_effort_keeps_stored_tier_pins_when_unqualified_or_other_provider() 
         assert_eq!(log.lock().unwrap().tunes, 1);
     }
 
-    // Invalid input, empty/null (non-explicit) input, and /effort auto leave a supported pin untouched.
+    // Invalid input, empty/null (non-explicit) input leave a supported pin untouched.
     let snapshot = antigravity_snapshot(&[("gemini-4-neon", &["low", "medium", "high", "xhigh"])]);
     let supported_case = json!({
         "config": {
@@ -891,7 +854,6 @@ async fn set_effort_keeps_stored_tier_pins_when_unqualified_or_other_provider() 
         },
         "live": { "provider": "acp-antigravity", "model": "gemini-4-neon-high" },
         "metas": neon_metas("acp-antigravity"),
-        "autoTable": { "acp-antigravity/gemini-4-neon": false, "acp-antigravity/gemini-4-neon-high": false },
         "snapshot": snapshot
     });
     let (service, writer, log, _dir) = rig(&supported_case).await;
@@ -910,11 +872,6 @@ async fn set_effort_keeps_stored_tier_pins_when_unqualified_or_other_provider() 
     let nulled = service.set_effort(&thread, &Value::Null, false).await.expect("null input keeps pin");
     assert_eq!(nulled["model"], json!("gemini-4-neon-high"));
     assert_eq!(lead_preset(&service.config.agent())["model"], json!("gemini-4-neon-high"));
-    assert!(log.lock().unwrap().follows.is_empty());
-    assert_eq!(log.lock().unwrap().tunes, 2);
-
-    let auto = service.set_effort(&thread, &json!("auto"), true).await.expect("auto keeps pin");
-    assert_eq!((&auto["model"], &auto["effortAuto"]), (&json!("gemini-4-neon-high"), &json!(false)));
     assert!(log.lock().unwrap().follows.is_empty());
     assert_eq!(log.lock().unwrap().tunes, 2);
 }

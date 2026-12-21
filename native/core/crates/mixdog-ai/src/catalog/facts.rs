@@ -498,8 +498,8 @@ impl CatalogService {
         }
         (*meta).clone()
     }
-    /// `providerImpl.getCachedModelInfo(model)` asked of the registered provider itself, outside the memo (the step
-    /// judge's ladder asks every provider this way): `None` for a provider without the function or without the row.
+    /// `providerImpl.getCachedModelInfo(model)` asked of the registered provider itself, outside the memo:
+    /// `None` for a provider without the function or without the row.
     pub fn cached_row(&self, provider: &str, model: &str) -> Option<Arc<Value>> {
         // Publication can succeed even when saving the roster failed. The picker uses the published rows.
         if provider == "openai-oauth"

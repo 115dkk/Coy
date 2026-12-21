@@ -9,7 +9,6 @@ use serde_json::json;
 pub(super) type Doc = Map<String, Value>;
 
 pub const INSTRUCTION_FILES_MODES: [&str; 4] = ["all", "agents", "claude", "off"];
-pub const AUTO_EFFORT_BASES: [&str; 3] = ["low", "medium", "high"];
 pub const LOCAL_PROVIDER_ID: &str = "mixdog-local";
 pub const GIT_UNAVAILABLE: &str = "Git executable was not found on PATH; local Git features are unavailable.";
 pub const GIT_UNCHECKED: &str = "Whether a Git executable is on PATH could not be checked; it is checked again at the next refresh.";
@@ -68,7 +67,7 @@ fn entry<'a>(doc: &'a Doc, section: &str, name: &str) -> Option<&'a Value> {
 }
 
 pub fn module_enabled(doc: &Doc, name: &str) -> bool {
-    name != "autoEffort" && section_enabled(entry(doc, "modules", name), true)
+    section_enabled(entry(doc, "modules", name), true)
 }
 
 const GRANDFATHERED_BUILTIN_IDS: [&str; 3] = ["git", "memory", "office"];
@@ -197,16 +196,6 @@ pub fn normalize_instruction_files(value: Option<&Value>) -> &'static str {
     INSTRUCTION_FILES_MODES.into_iter().find(|mode| value.and_then(Value::as_str) == Some(*mode)).unwrap_or("off")
 }
 
-/// `autoEffortBase`: `String(setting ?? '')` trimmed and lower-cased; anything else is `high`.
-pub fn auto_effort_base(value: Option<&Value>) -> &'static str {
-    let text = match value {
-        None | Some(Value::Null) => String::new(),
-        Some(other) => mixdog_js::value_to_string(other),
-    };
-    let effort = mixdog_js::js_trim(&text).to_lowercase();
-    AUTO_EFFORT_BASES.into_iter().find(|base| *base == effort).unwrap_or("high")
-}
-
 /// `getToolModuleSettings()`, key for key.
 pub fn tool_module_settings(doc: &Doc, external: &External, env: Env<'_>) -> Value {
     let onnx = external.onnx_supported;
@@ -250,7 +239,6 @@ pub fn tool_module_settings(doc: &Doc, external: &External, env: Env<'_>) -> Val
     local_provider.insert("installed".into(), json!(installed("localProvider") && runtime_installed));
     json!({
         "instructionFiles": normalize_instruction_files(doc.get("instructionFiles")),
-        "autoEffortBase": auto_effort_base(doc.get("autoEffortBase")),
         "webSearch": { "enabled": active("webSearch") },
         "memory": {
             "enabled": active("memory"),
@@ -264,14 +252,5 @@ pub fn tool_module_settings(doc: &Doc, external: &External, env: Env<'_>) -> Val
         "visualize": always_on("visualize", "COY_FEATURE_VISUALIZE"),
         "media": always_on("media", "COY_FEATURE_MEDIA"),
         "localProvider": Value::Object(local_provider),
-        "autoEffort": {
-            "supported": false,
-            "enabled": false,
-            "installed": false,
-            "installing": false,
-            "ready": false,
-            "lastError": "",
-            "info": null,
-        },
     })
 }

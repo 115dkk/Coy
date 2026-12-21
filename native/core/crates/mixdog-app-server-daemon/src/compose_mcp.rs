@@ -346,7 +346,7 @@ impl mixdog_mcp::mcp_service::SessionToasts for LateSessionToasts {
 use mixdog_js::truthy;
 
 /// The ids `requires` can name that `builtinFeatureActive` decides from the config.
-const CONFIG_FEATURES: [&str; 8] = ["webSearch", "memory", "git", "office", "tidy", "localProvider", "autoEffort", "media"];
+const CONFIG_FEATURES: [&str; 7] = ["webSearch", "memory", "git", "office", "tidy", "localProvider", "media"];
 
 impl SkillSettingsSource for ConfigSkillSettings {
     fn current(&self) -> SkillSettings {

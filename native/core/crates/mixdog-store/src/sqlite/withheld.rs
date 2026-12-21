@@ -54,8 +54,6 @@ const STRUCTURAL: &[&str] = &[
     "presetName",
     "effort",
     "fast",
-    "autoEffort",
-    "effortAuto",
     "modelParameters",
     "agentTag",
     "tag",

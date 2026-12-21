@@ -180,7 +180,7 @@ fn ds_all_1_every_inventory_name_is_mapped_once() {
         (InventoryList::Operations, "operations", 174),
         (InventoryList::Services, "services", 61),
         (InventoryList::Remote, "remote", 193),
-        (InventoryList::Actions, "actions", 331),
+        (InventoryList::Actions, "actions", 330),
     ];
     let methods: HashSet<&str> = CLIENT_METHODS.iter().map(|s| s.method).collect();
     let notifications: HashSet<&str> = SERVER_NOTIFICATIONS.iter().map(|s| s.method).collect();
@@ -684,7 +684,7 @@ fn new_tab_created_is_a_client_notification() {
 fn a_route_section_carries_the_efforts_and_the_selected_route() {
     use mixdog_app_protocol::ServerNotification;
     let route = json!({
-        "sessionProvider": "anthropic-oauth", "sessionModel": "m", "fast": false, "fastCapable": false, "effortAuto": true,
+        "sessionProvider": "anthropic-oauth", "sessionModel": "m", "fast": false, "fastCapable": false,
         "modelParameters": {}, "effort": "high", "provider": "anthropic-oauth", "model": "m", "turnEffort": "low",
         "effortOptions": ["low", "high"],
         // Node's context-state.mjs sends `runtime.session?.forkedFrom || null`: the key is always present.
