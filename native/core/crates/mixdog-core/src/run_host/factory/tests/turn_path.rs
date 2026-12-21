@@ -171,7 +171,6 @@ async fn a_primary_unavailable_at_preflight_runs_the_turn_on_the_fallback_and_th
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed),
     )
     .await;
@@ -312,7 +311,6 @@ async fn a_failure_after_a_mid_turn_hop_names_the_provider_the_turn_ended_on() {
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -381,7 +379,6 @@ async fn a_removed_intermediate_provider_is_skipped_at_preflight() {
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed),
     )
     .await;
@@ -419,7 +416,6 @@ async fn a_switched_off_primary_on_a_cold_registry_runs_the_turn_on_a_key_only_f
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -455,7 +451,6 @@ async fn a_primary_switched_off_after_it_was_registered_is_not_used() {
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed),
     )
     .await;
@@ -563,7 +558,6 @@ async fn a_mid_turn_hop_to_a_bridge_route_sends_its_roster_and_the_return_sends_
             Arc::new(Fixed),
             Arc::new(Config),
             false,
-            None,
             Some(routed),
         )
         .await;
@@ -678,7 +672,6 @@ async fn route_switches_emit_structured_stage_events_for_preflight_recovery_and_
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers.clone(), config)),
     )
     .await;
@@ -796,7 +789,6 @@ async fn unknown_acp_primary_falls_back_to_ready_http_provider_end_to_end() {
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -855,7 +847,6 @@ async fn persisted_preflight_switch_emits_stage_event_even_when_carry_turn_fails
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -1174,7 +1165,6 @@ async fn pre_output_acp_account_refusal_fails_over_to_http_fallback_and_post_out
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config.clone())),
     )
     .await;
@@ -1230,7 +1220,6 @@ async fn pre_output_acp_account_refusal_fails_over_to_http_fallback_and_post_out
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers2, config)),
     )
     .await;
@@ -1360,7 +1349,6 @@ async fn acp_failover_allows_pre_prompt_compaction_and_blocks_visible_image_card
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config.clone())),
     )
     .await;
@@ -1405,7 +1393,6 @@ async fn acp_failover_allows_pre_prompt_compaction_and_blocks_visible_image_card
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers2, config)),
     )
     .await;
@@ -1488,7 +1475,6 @@ async fn pre_output_acp_failover_unsets_freshly_saved_acp_session() {
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -1601,7 +1587,6 @@ async fn cancel_during_acp_fallback_probe_interrupts_and_reclaims_prompt() {
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -1731,7 +1716,6 @@ async fn cancel_after_fallback_route_write_unsets_acp_session_and_interrupts() {
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -1850,7 +1834,6 @@ async fn stop_during_handoff_leave_agent_unsets_acp_session_and_interrupts() {
             Arc::new(Fixed),
             Arc::new(Config),
             false,
-            None,
             Some(routed(providers, config)),
         )
         .await;
@@ -1902,7 +1885,6 @@ async fn stop_during_handoff_leave_agent_unsets_acp_session_and_interrupts() {
             Arc::new(Fixed),
             Arc::new(Config),
             false,
-            None,
             Some(routed(providers, config)),
         )
         .await;
@@ -2022,7 +2004,6 @@ async fn stop_during_handoff_leave_agent_unsets_acp_session_and_interrupts() {
             Arc::new(Fixed),
             Arc::new(Config),
             false,
-            None,
             Some(routed(providers, config)),
         )
         .await;
@@ -2169,7 +2150,6 @@ async fn chained_acp_http_acp_handoff_preserves_preloaded_skill_rows() {
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -2316,7 +2296,6 @@ async fn outside_skill_selection_skips_retried_and_injected_turns() {
         Arc::new(Config),
         false,
         None,
-        None,
     )
     .await;
     let (id, handle) = started_thread(
@@ -2452,7 +2431,6 @@ async fn stop_after_hidden_skill_preload_reclaims_unanswered_prompt() {
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         None,
     )
     .await;

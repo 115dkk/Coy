@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use mixdog_acp::preset::AgentPreset;
 use mixdog_acp::preset::Distribution;
-use mixdog_services::effort_judge::model::OrtRuntime;
+use mixdog_services::onnx::OrtRuntime;
 
 use super::*;
 use crate::exec::launcher::InProcessLauncher;

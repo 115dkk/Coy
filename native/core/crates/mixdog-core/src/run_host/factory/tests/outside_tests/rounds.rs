@@ -241,7 +241,6 @@ async fn outside_turn_continuation_round_computes_compaction_due_from_refreshed_
         Arc::new(Fixed),
         Arc::new(HeaderCompactConfig),
         false,
-        None,
     )
     .await;
     let (id, handle) = started_thread(&world, json!({ "provider": "outside", "model": "default" })).await;
@@ -294,7 +293,6 @@ async fn outside_turn_mid_turn_compaction_compacts_live_context_and_clamps_stale
         Arc::new(Fixed),
         Arc::new(HeaderCompactConfig),
         false,
-        None,
     )
     .await;
     let (id, handle) = started_thread(&world, header).await;
@@ -346,7 +344,6 @@ async fn outside_turn_marks_turn_final_only_when_outer_loop_ends() {
         Arc::new(Fixed),
         Arc::new(HeaderCompactConfig),
         false,
-        None,
     )
     .await;
     let todos = world.rig.todos.clone();

@@ -1282,7 +1282,6 @@ fn build_harness(scenario: &Value, defined: &[Value]) -> (Run, Harness) {
         tail: None,
         mcp: None,
         side: None,
-        step_judge: None,
         artifacts: None,
         images: None,
         failures: None,

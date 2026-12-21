@@ -227,7 +227,6 @@ impl Harness {
             tail: self.tail.clone(),
             mcp: self.mcp.clone(),
             side: self.side.clone(),
-            step_judge: None,
             artifacts: self.artifacts.clone(),
             images: None,
             failures: self.failures.clone(),

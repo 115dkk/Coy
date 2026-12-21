@@ -15,7 +15,6 @@ use mixdog_core_config::tool_modules::HostParts;
 use mixdog_core_config::tool_modules::ServicesToolModulesHost;
 use mixdog_exthost::ExtImageCodec;
 use mixdog_rt::TaskClass;
-use mixdog_services::effort_judge::install::Manifest;
 use mixdog_services::local_provider::LocalProvider;
 use mixdog_services::local_provider::LocalProviderService;
 use mixdog_services::local_provider::Parts;
@@ -201,15 +200,12 @@ pub(super) async fn build(inputs: &DomainInputs, config: &Config) -> Result<Loca
     let resolver = Arc::new(SystemEngineResolver::new(processes.clone(), data_dir, None, None));
     services.push(Arc::new(TidyService::new(resolver, tidy_job.clone())));
 
-    let judge_manifest = Manifest::bundled().map_err(|error| ComposeDomainsError::Build(error.to_string()))?;
     let command_error = local_service.clone();
     let tool_modules_host = ServicesToolModulesHost::new(
         HostParts {
             local_provider: provider.clone(),
             installation_command_error: Arc::new(move || command_error.installation_command_error()),
             embedder: inputs.models.embeddings.clone(),
-            judge: inputs.models.effort_judge.clone(),
-            judge_manifest,
             tick: inputs.models.tick.clone(),
             plugin_data: data_dir.to_owned(),
             tidy_job,

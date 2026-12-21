@@ -306,7 +306,7 @@ mod tests {
                 user_data_dir: dir.join("userdata"),
                 runtime_root: dir.join("runtime"),
                 js_runtime: crate::js_runtime::fixture(dir),
-                ort_library: mixdog_services::effort_judge::model::OrtRuntime::NoBinding,
+                ort_library: mixdog_services::onnx::OrtRuntime::NoBinding,
                 outgoing: outgoing.clone(),
                 ownership: Arc::new(mixdog_core_api::domain::mock::MockOwnership::default()),
                 log: crate::daemon_log::DaemonLog::new(

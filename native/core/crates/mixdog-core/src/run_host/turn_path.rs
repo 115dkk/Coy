@@ -12,7 +12,6 @@ use mixdog_mcp::hook_bus::HookBus;
 use mixdog_mcp::hook_bus::session::CommonOf;
 use mixdog_mcp::skill_select::SkillNames;
 use mixdog_rt::LaneTokens;
-use mixdog_services::effort_judge::judge::EffortJudgeModel;
 use mixdog_store::paths::Paths;
 use mixdog_tools::policy::{ConnectorPermissions, ToolPolicy, ToolResolver};
 use mixdog_tools::state::todo::TodoStore;
@@ -27,7 +26,6 @@ use super::prewarm::StartupProbes;
 use super::reactions::ReactionTargets;
 use super::session_tools::{SessionMcp, SessionToolBuilder, SkillsListed};
 use super::settings::SettingsSources;
-use super::step_judge::LadderSources;
 use super::unattended::UnattendedRunRegistry;
 use mixdog_core_agents::agents::AgentDefinitions;
 use mixdog_core_agents::agents::ContactIds;
@@ -53,8 +51,6 @@ pub struct TurnPathParts {
     /// What a route's provider is, an agent's route included: the process's route facts over its one provider registry
     /// (`compose_parts::provider_registry`). The turns reach a route's provider through these only.
     pub facts: Arc<dyn RouteFacts>,
-    /// The shared effort-judge model (needs the ONNX Runtime library, WP-INTEGRATE).
-    pub effort_judge: Arc<EffortJudgeModel>,
     /// The one side-question store: compaction.requests is built over the same instance.
     pub side: super::side_requests::SideRequests,
     /// The source of a thread's next request: the one SideQuestionService (in deps) is built over; bound here.
@@ -94,9 +90,8 @@ pub struct TurnPathParts {
     pub work: Arc<dyn RunningWork>,
     pub config: Arc<dyn ConfigSeams>,
     /// The settings the config does not hold: the route wiring (`RouteWirer`), attachments, heartbeat marks, output
-    /// ceilings and auto-effort settings.
+    /// ceilings.
     pub settings: SettingsSources,
-    pub ladder: Arc<dyn LadderSources>,
     /// The session directory's own dependencies, given the real run factory (WP-SESSION).
     pub deps: Box<dyn FnOnce(Arc<dyn RunFactory>) -> SessionDeps + Send>,
     /// The session compactors, built over the compaction world (WP-COMPACTION-WORLD) by the composition: the manual compaction and the inheritance fit
@@ -161,7 +156,6 @@ impl TurnPath {
             clock,
             paths,
             facts,
-            effort_judge,
             side,
             next,
             files,
@@ -189,7 +183,6 @@ impl TurnPath {
             work,
             config,
             settings,
-            ladder,
             deps,
             compactors,
             hops,
@@ -231,7 +224,6 @@ impl TurnPath {
             blobs,
             reaction_targets: reaction_targets.clone(),
             reuses: reuses.clone(),
-            effort_judge: Some(effort_judge),
             side,
             next,
             settings,
@@ -241,7 +233,6 @@ impl TurnPath {
                 post_tool: Arc::new(BusPostToolDispatch::new(hook_bus, hook_common)),
                 skills: skill_tool.map(|tool| SkillParts { names: skill_names, tool, deliveries: skill_deliveries }),
                 config,
-                ladder,
                 images: Some(Arc::new(ToolImageCompactor::new(Arc::new(ExtImageCodec::new(ext_pool))).with_intake(intake))),
                 paths,
             },

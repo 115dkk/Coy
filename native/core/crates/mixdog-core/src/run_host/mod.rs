@@ -35,9 +35,8 @@ pub mod usage_stats_feed;
 pub mod watchdog;
 pub use mixdog_agent::message_row;
 pub use mixdog_core_host_adapters::{
-    accounting_scope, builder_env, code_graph_prewarm, config_hosts, cycle1_dispatch, hop_bindings, host_info, isolated_processes, ladder_sources, live_turn,
-    local_models, model_proxy_pc, process, proxy_providers, quota_channel, quota_usage, reactions, session_cache_opts, single_flight, step_judge,
-    thinking_binding, vault,
+    accounting_scope, builder_env, code_graph_prewarm, config_hosts, cycle1_dispatch, hop_bindings, host_info, isolated_processes, live_turn, local_models,
+    model_proxy_pc, process, proxy_providers, quota_channel, quota_usage, reactions, session_cache_opts, single_flight, thinking_binding, vault,
 };
 pub use mixdog_core_host_media::{attachment_reference, attachment_store, media};
 pub mod agent_activity;
@@ -49,7 +48,6 @@ pub mod agent_send_world;
 pub mod agent_spawn_world;
 pub mod agent_variants;
 pub mod agent_world;
-pub mod auto_effort;
 pub mod boot;
 pub mod bot_work_summaries;
 pub mod builtin_agent_prompt;
@@ -150,7 +148,6 @@ pub mod tool_progress;
 #[cfg(test)]
 mod tool_surface_rules_tests;
 pub mod turn_inputs;
-pub mod turn_judge;
 pub mod turn_liveness;
 pub mod turn_path;
 pub mod turn_reminders;

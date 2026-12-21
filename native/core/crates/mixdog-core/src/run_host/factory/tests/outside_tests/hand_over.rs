@@ -102,7 +102,6 @@ async fn an_agent_fallback_of_the_loop_goes_on_within_the_stop_hook_continuation
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -297,7 +296,6 @@ async fn falling_back_to_the_agent(
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -394,7 +392,6 @@ async fn mid_turn_tool_only_hand_over_uses_real_compactor_and_keeps_input_before
         Arc::new(Fixed),
         Arc::new(Windowed { auto: false }),
         true,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -468,7 +465,6 @@ async fn chained_fallback_on_fresh_session_treats_turn_as_having_no_prior_conver
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -524,7 +520,6 @@ async fn stopping_acp_fallback_after_earlier_hop_and_tool_round_does_not_rewind_
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -582,7 +577,6 @@ async fn mid_turn_hand_over_preserves_todo_guards_and_finished_todo_list() {
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config.clone())),
     )
     .await;
@@ -648,7 +642,6 @@ async fn mid_turn_hand_over_preserves_todo_guards_and_finished_todo_list() {
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;

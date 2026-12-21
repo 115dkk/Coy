@@ -11,10 +11,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-use crate::effort_judge::install::{self, Manifest, ManifestFile};
-use crate::effort_judge::model::{ModelConfig, OrtRuntime};
 use crate::memory::embed::engine::EmbedConfig;
-use crate::model_install::{DownloadError, InstallError, Progress, ProgressSink, Spec, download_to_file, sha256_file};
+use crate::model_install::{DownloadError, Progress, ProgressSink, Spec, download_to_file, sha256_file};
 
 #[derive(Clone)]
 pub(super) enum Route {
@@ -96,28 +94,8 @@ pub(super) fn recorder() -> (ProgressSink, Arc<Mutex<Vec<Progress>>>) {
     (Arc::new(move |p| sink.lock().expect("progress").push(p)), log)
 }
 
-pub(super) fn manifest(server: &Server, release: &str, files: &[(&str, &[u8])]) -> Manifest {
-    Manifest::with_files(
-        release,
-        files
-            .iter()
-            .map(|(name, bytes)| ((*name).to_owned(), ManifestFile { url: format!("{}/{name}", server.base), sha256: sha(bytes), size: bytes.len() as u64 })),
-    )
-}
-
-pub(super) fn config(dir: &Path) -> ModelConfig {
-    ModelConfig { dir: dir.to_owned(), explicit: false, ort_library: OrtRuntime::Library(PathBuf::from("unused")) }
-}
-
 pub(super) fn big(seed: u8, len: usize) -> Vec<u8> {
     (0..len).map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed) | 1).collect()
-}
-
-#[test]
-fn the_bundled_manifest_is_valid() {
-    let m = Manifest::bundled().expect("valid");
-    assert_eq!(m.release, "effort-judge-v7");
-    assert_eq!(m.files().count(), 3);
 }
 
 pub(super) fn lane() -> mixdog_rt::CpuBulk {
@@ -180,69 +158,6 @@ async fn a_cancelled_download_ends_without_any_timer() {
     });
     assert!(matches!(result, Err(DownloadError::Cancelled)));
     assert!(!dest.exists());
-}
-#[tokio::test(flavor = "multi_thread")]
-async fn judge_install_verifies_stamps_skips_and_repairs() {
-    let (model, tokenizer, calibration) = (big(2, 300_000), big(3, 120_000), br#"{"temperature":1.5,"steps":1}"#.to_vec());
-    let files: [(&str, &[u8]); 3] = [("model.onnx", &model), ("tokenizer.json", &tokenizer), ("calibration.json", &calibration)];
-    let server = Server::start(files.iter().map(|(n, b)| (format!("/{n}").leak() as &str, Route::Body(b.to_vec()))).collect()).await;
-    let m = manifest(&server, "v1", &files);
-    let dir = tempfile::tempdir().expect("dir");
-    let target = dir.path().join("models").join("effort-judge");
-    let cfg = config(&target);
-    let cancel = CancellationToken::new();
-    let (sink, log) = recorder();
-
-    assert!(!crate::effort_judge::model::available(&cfg));
-    install::ensure_installed(&cfg, &m, lane(), Some(&sink), &cancel).await.expect("installs");
-    assert!(crate::effort_judge::model::available(&cfg));
-    assert!(install::install_stamped(&target) && install::install_current(&target, &m));
-    assert_eq!(std::fs::read(target.join("model.onnx")).expect("model"), model);
-    assert!(log.lock().expect("log").iter().any(|p| p.label.ends_with("model.onnx") && p.downloaded == p.total));
-    assert!(std::fs::read_dir(&target).expect("dir").all(|e| !e.expect("entry").file_name().to_string_lossy().ends_with(".part")));
-
-    // Already current: nothing is fetched again.
-    install::ensure_installed(&cfg, &m, lane(), None, &cancel).await.expect("current");
-    assert_eq!(server.hits("/model.onnx"), 1);
-
-    // A damaged file (same size, zeroed tail) invalidates the stamp; repair fetches only it.
-    let mut damaged = model.clone();
-    let cut = damaged.len() - 100;
-    damaged[cut..].fill(0);
-    std::fs::write(target.join("model.onnx"), damaged).expect("damage");
-    let repaired = install::repair(&cfg, &m, lane(), None, &cancel).await.expect("repairs");
-    assert_eq!(repaired, ["model.onnx"]);
-    assert_eq!((server.hits("/model.onnx"), server.hits("/tokenizer.json")), (2, 1));
-    assert!(install::install_current(&target, &m));
-    assert_eq!(std::fs::read(target.join("model.onnx")).expect("model"), model);
-
-    // A newer release downloads only what changed.
-    let calibration2 = br#"{"temperature":2,"steps":1}"#.to_vec();
-    let server2 = Server::start(vec![("/calibration.json", Route::Body(calibration2.clone()))]).await;
-    let files2: [(&str, &[u8]); 3] = [("model.onnx", &model), ("tokenizer.json", &tokenizer), ("calibration.json", &calibration2)];
-    let m2 = manifest(&server2, "v2", &files2);
-    install::ensure_installed(&cfg, &m2, lane(), None, &cancel).await.expect("updates");
-    assert_eq!(install::stamped_release(&target), "v2");
-    assert_eq!(server2.hits("/calibration.json"), 1);
-    assert_eq!(std::fs::read(target.join("calibration.json")).expect("cal"), calibration2);
-}
-#[tokio::test(flavor = "multi_thread")]
-async fn a_hash_mismatch_never_replaces_a_working_file() {
-    let good = big(4, 50_000);
-    let evil = big(5, 50_000);
-    let server = Server::start(vec![("/model.onnx", Route::Body(evil))]).await;
-    let m = manifest(&server, "v1", &[("model.onnx", &good)]);
-    let dir = tempfile::tempdir().expect("dir");
-    std::fs::write(dir.path().join("model.onnx"), b"previous working model").expect("seed");
-    let error = install::install_model(dir.path(), &m, lane(), None, &CancellationToken::new()).await.expect_err("mismatch");
-    assert!(matches!(error, InstallError::Hash { .. }), "{error}");
-    assert_eq!(std::fs::read(dir.path().join("model.onnx")).expect("kept"), b"previous working model");
-    assert!(!install::install_stamped(dir.path()));
-}
-/// The staged ONNX Runtime, for the integration tests that run real inference
-/// (those are `#[ignore]`d with the reason; run them with `--ignored`).
-pub(super) fn real_ort() -> PathBuf {
-    PathBuf::from(std::env::var_os("MIXDOG_ORT_LIBRARY").expect("MIXDOG_ORT_LIBRARY names the staged onnxruntime"))
 }
 pub(super) fn embed_config_with(cache: &Path, ort_library: PathBuf) -> EmbedConfig {
     EmbedConfig {

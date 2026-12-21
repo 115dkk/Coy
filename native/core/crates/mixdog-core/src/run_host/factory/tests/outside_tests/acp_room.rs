@@ -49,7 +49,6 @@ async fn manual_compaction_enforces_acp_replay_byte_limit_on_oversized_multibyte
             Arc::new(Fixed),
             Arc::new(HeaderCompactConfig),
             true,
-            None,
         )
         .await;
         world.registry.init_providers(json!({ ACP_ANTIGRAVITY: { "enabled": true } }).as_object().expect("providers")).await.expect("init acp-antigravity");
@@ -271,7 +270,6 @@ async fn setup_acp_armed_idle_overflow_fixture() -> AcpArmedIdleOverflowFixture 
             clock,
             Arc::new(AcpIdleConfig(auto_clear)),
             true,
-            None,
         )
         .await;
         world.registry.init_providers(json!({ ACP_ANTIGRAVITY: { "enabled": true } }).as_object().expect("providers")).await.expect("init acp-antigravity");
@@ -401,7 +399,6 @@ async fn acp_source_compacted_copy_to_non_acp_heir_allows_over_acp_byte_limit_wh
         Arc::new(Fixed),
         Arc::new(HeaderCompactConfig),
         true,
-        None,
     )
     .await;
     world.registry.init_providers(json!({ ACP_ANTIGRAVITY: { "enabled": true } }).as_object().expect("providers")).await.expect("init acp-antigravity");

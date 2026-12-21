@@ -67,7 +67,6 @@ pub mod desktop_defaults;
 #[cfg(feature = "test-hooks")]
 mod dev_computer;
 pub mod domain_seams;
-pub mod effort_judge_host;
 pub mod embedding_host;
 pub mod event_pipeline;
 pub mod exec;
@@ -230,8 +229,8 @@ async fn serve(executors: &Arc<Executors>, tokens: LaneTokens, desktop_confirmat
     let runtime_resolved = std::time::Instant::now();
     // The install names its ONNX Runtime library in the same manifest; one that names none has no models.
     let ort_library = match ort_library {
-        Some(library) => mixdog_services::effort_judge::model::OrtRuntime::Library(library),
-        None => mixdog_services::effort_judge::model::OrtRuntime::NoBinding,
+        Some(library) => mixdog_services::onnx::OrtRuntime::Library(library),
+        None => mixdog_services::onnx::OrtRuntime::NoBinding,
     };
     // Node's `resolvePluginData()`, the dir `mixdogd migrate` converts.
     let data_dir = mixdog_store::paths::Paths::from_process(&js_runtime.package_root).ok_or(ServeError::NoDataDir)?.data_dir;

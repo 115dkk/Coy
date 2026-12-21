@@ -8,8 +8,8 @@ use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// `ext-worker` sends the extension host's READY frame on its stdout and ends when the pool closes its stdin; `effort-judge-host`
-/// takes the judge host's own options, so a line missing one is refused by that grammar (exit 2, naming the option).
+/// `ext-worker` sends the extension host's READY frame on its stdout and ends when the pool closes its stdin; `embedding-host`
+/// takes the embedding host's own options, so a line missing one is refused by that grammar (exit 2, naming the option).
 #[test]
 fn mixdogd_serves_the_helpers_its_core_starts() {
     let mut worker = Command::new(mixdog_testkit::bin_exe!("mixdogd"))
@@ -33,13 +33,13 @@ fn mixdogd_serves_the_helpers_its_core_starts() {
     assert!(worker.wait().expect("the worker's exit").success(), "the worker ends when its pipe closes");
 
     let dir = tempfile::tempdir().unwrap();
-    let judge = Command::new(mixdog_testkit::bin_exe!("mixdogd"))
-        .args(["effort-judge-host", "--dir"])
+    let embedding = Command::new(mixdog_testkit::bin_exe!("mixdogd"))
+        .args(["embedding-host", "--cache-dir"])
         .arg(dir.path())
         .stdin(Stdio::null())
         .output()
-        .expect("the judge host runs");
-    let stderr = String::from_utf8_lossy(&judge.stderr);
-    assert_eq!(judge.status.code(), Some(2), "{stderr}");
+        .expect("the embedding host runs");
+    let stderr = String::from_utf8_lossy(&embedding.stderr);
+    assert_eq!(embedding.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("--ort-library"), "{stderr}");
 }

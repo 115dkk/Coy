@@ -262,7 +262,7 @@ fn send(output: &mut impl Write, reply: &Reply) -> bool {
 
 /// Runs on the host's main thread; its executors carry model loading and inference.
 pub fn serve(config: EmbedConfig, runtime: &tokio::runtime::Handle, input: impl BufRead, output: impl Write) -> i32 {
-    crate::effort_judge::host::end_with_parent();
+    crate::model_host::end_with_parent();
     serve_model(
         || runtime.block_on(super::engine::Embedder::load(config)),
         |model, request| runtime.block_on(model.embed(&request.text, if request.query { InputType::Query } else { InputType::Document })),

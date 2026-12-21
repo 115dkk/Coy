@@ -31,7 +31,6 @@ async fn a_turn_on_a_route_whose_agent_cannot_run_hops_to_the_routes_fallback() 
         Arc::new(Fixed),
         Arc::new(Config),
         false,
-        None,
         Some(routed(providers, config)),
     )
     .await;
@@ -89,7 +88,6 @@ async fn an_agent_out_of_quota_mid_turn_hands_the_turn_with_its_tool_results_to_
             Arc::new(Fixed),
             Arc::new(Config),
             false,
-            None,
             Some(routed(providers, config)),
         )
         .await;

@@ -5,7 +5,7 @@
 //! ([`ToolModulesHost`]). It is pushed whenever either changes: every setter here refreshes
 //! after its write, the service follows [`Config::changes`] (so another writer or an external
 //! edit pushes too), and follows the host's [`ToolModulesHost::changes`] tick (local-provider
-//! installation and server status, effort-judge download, embedding readiness). A refresh
+//! installation and server status, embedding readiness). A refresh
 //! publishes only when the value differs from the last one published.
 
 pub(crate) mod edit;
@@ -38,7 +38,6 @@ use crate::config::ConfigError;
 use mixdog_core_base::state::change_of;
 
 pub use value::AUTO_EFFORT_BASES;
-pub use value::EffortJudgeState;
 pub use value::External;
 pub use value::GIT_UNAVAILABLE;
 pub use value::GIT_UNCHECKED;
@@ -56,7 +55,7 @@ const INSTALLABLE_BUILTINS: [&str; 6] = ["git", "memory", "office", "tidy", "loc
 const ACP_AGENTS_OFF: &str = "Antigravity ACP is off. Turn it on in Settings > Providers to install it.";
 
 /// What the config cannot tell and the side effects the setters trigger. The owners of the
-/// local provider, the effort judge, the embedder and the session surface implement it; reads
+/// local provider, the embedder and the session surface implement it; reads
 /// run on their own lanes, which is why they are async.
 #[async_trait]
 pub trait ToolModulesHost: Send + Sync + 'static {
@@ -75,7 +74,6 @@ pub trait ToolModulesHost: Send + Sync + 'static {
     }
     async fn stop_local_provider_server(&self);
     async fn sync_local_provider_registry(&self, enabled: bool);
-    async fn shutdown_effort_judge(&self);
     fn invalidate_context_status_cache(&self);
     fn invalidate_pre_session_tool_surface(&self);
 

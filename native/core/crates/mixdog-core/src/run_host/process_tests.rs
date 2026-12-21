@@ -1,14 +1,13 @@
 //! The turn-assembly seams built from one [`ProcessServices`]: the provider builder's inputs, the
-//! accounting identity of a send, the step judge's ladder and the hop's wiring and error text.
+//! accounting identity of a send, and the hop's wiring and error text.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use mixdog_agent::text_only::MediaText;
 use mixdog_ai::catalog::{CatalogService, CatalogSnapshot, ListingLookup, ModelRecord, ModelsDevSource};
 use mixdog_ai::client_versions::ClientVersions;
-use mixdog_ai::effort::RejectionEntry;
 use mixdog_ai::netproxy::NetworkProxy;
 use mixdog_ai::netproxy::system::SystemProxy;
 use mixdog_ai::oauth::CredentialIo;
@@ -28,9 +27,7 @@ use super::accounting_scope::HeaderScope;
 use super::builder_env::{CatalogCaps, CatalogOpenAiFacts, builder_env, client_identity};
 use super::fixture_fs;
 use super::hop_bindings::HopBindings;
-use super::ladder_sources::ProcessLadder;
-use super::process::{EffortRejections, FileRejections, HostInfo, LocalModels, ProcessServices, SessionHeaders, resolve_installation_id};
-use super::step_judge::{LadderSources, ladder_facts};
+use super::process::{HostInfo, LocalModels, ProcessServices, SessionHeaders, resolve_installation_id};
 use mixdog_core_config::config::Config;
 use mixdog_core_config::config::ConfigLanes;
 use mixdog_core_run::run_host::route_wiring::LocalEntry;
@@ -58,16 +55,6 @@ struct Headers(Mutex<HashMap<String, Arc<Header>>>);
 impl SessionHeaders for Headers {
     fn header(&self, session_id: &str) -> Option<Arc<Header>> {
         self.0.lock().unwrap().get(session_id).cloned()
-    }
-}
-
-#[derive(Default)]
-struct Rejections(Mutex<BTreeMap<(String, String), RejectionEntry>>);
-
-#[async_trait]
-impl EffortRejections for Rejections {
-    async fn entry(&self, provider: &str, model: &str) -> Option<RejectionEntry> {
-        self.0.lock().unwrap().get(&(provider.to_owned(), model.to_owned())).cloned()
     }
 }
 
@@ -147,7 +134,6 @@ impl mixdog_ai::providers::local::LocalRuntime for NoRuntime {
 
 pub(crate) struct World {
     pub(crate) services: ProcessServices,
-    rejections: Arc<Rejections>,
     _dir: tempfile::TempDir,
 }
 
@@ -164,19 +150,6 @@ async fn catalog_with(dir: &std::path::Path, records: Vec<ModelRecord>) -> Arc<C
     let io = CredentialIo { read: tokens.interactive_io, write: tokens.durability_io };
     let metadata = ModelsDevSource::new(Arc::new(Offline), dir.to_path_buf(), io);
     Arc::new(CatalogService::cold_start(snapshot, Vec::new(), metadata).await)
-}
-
-/// A subscription-route row in Node's shape: `reasoningOptions` (a stated ladder, possibly empty)
-/// and `thinkingTypes`, each only where the row has them.
-fn anthropic_row(row: &Value) -> ModelRecord {
-    let mut record = ModelRecord::new(ProviderId::from("anthropic-oauth"), row["id"].as_str().unwrap());
-    if let Some(options) = row.get("reasoningOptions").and_then(Value::as_array) {
-        record.efforts_stated = true;
-        record.picker.reasoning_options = serde_json::from_value(Value::Array(options.clone())).unwrap();
-    }
-    record.thinking_adaptive = row["thinkingTypes"]["adaptive"].as_bool();
-    record.thinking_enabled = row["thinkingTypes"]["enabled"].as_bool();
-    record
 }
 
 fn host() -> HostInfo {
@@ -446,7 +419,6 @@ pub(crate) async fn world(env: &[(&str, &str)], providers: Value, records: Vec<M
     bind_providers(&catalog, &providers_config, &records);
     let env: Arc<dyn Environment> = Arc::new(TestEnv(env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()));
     let headers = Arc::new(Headers::default());
-    let rejections = Arc::new(Rejections::default());
     let services = ProcessServices {
         config,
         catalog,
@@ -462,11 +434,10 @@ pub(crate) async fn world(env: &[(&str, &str)], providers: Value, records: Vec<M
         installation_id: "11111111-2222-4333-8444-555555555555".into(),
         ledger: Arc::new(|| None),
         sessions: headers.clone(),
-        rejections: rejections.clone(),
         unsupported: Arc::new(UnsupportedEfforts::default()),
         local: Arc::new(Local),
     };
-    World { services, rejections, _dir: dir }
+    World { services, _dir: dir }
 }
 #[tokio::test]
 async fn every_builder_input_comes_from_the_process_services() {
@@ -534,88 +505,6 @@ async fn a_remote_client_holds_no_model_credentials() {
     assert!(!(env.gated_off)("cursor-oauth"));
     let local = world(&[("OPENAI_API_KEY", "sk-live")], json!({}), Vec::new()).await;
     assert_eq!(builder_env(&local.services).keys.get("openai").await.unwrap().as_deref(), Some("sk-live"));
-}
-// ---- LadderSources -----------------------------------------------------------------------
-
-#[tokio::test]
-async fn the_ladder_reads_the_process_stores() {
-    let providers = json!({
-        "custom-acme": {"type": "custom", "schemaVersion": 2, "name": "Custom", "protocol": "openai-chat", "baseURL": "https://example.test/v1",
-            "modelOverrides": {"m1": {"manual": true, "reasoning": {"levels": ["low", "high"]}}}},
-    });
-    let w = world(
-        &[],
-        providers,
-        vec![anthropic_row(&json!({"id": "claude-sonnet-4-6", "reasoningOptions": [{"type": "effort", "values": ["low", "medium", "high", "max"]}]}))],
-    )
-    .await;
-    w.rejections.0.lock().unwrap().insert(("openai".into(), "gpt-5.5".into()), RejectionEntry { rejected: vec!["xhigh".into()], allowed: Vec::new() });
-    let ladder = ProcessLadder::new(&w.services);
-
-    // The custom provider's config, and the row it states for a model.
-    assert_eq!(ladder.custom_config("custom-acme").map(|(_, url)| url).as_deref(), Some("https://example.test/v1"));
-    assert!(ladder.custom_config("openai").is_none());
-    assert!(ladder.custom_config("custom-missing").is_none());
-    let row = ladder.cached_row("custom-acme", "m1").unwrap();
-    assert_eq!(row["reasoningLevels"], json!(["low", "high"]));
-    assert_eq!(row["reasoningOptions"], json!([{"type": "effort", "values": ["low", "high"]}]));
-    // First-party adapters without a listing of their own have no cached row.
-    assert!(ladder.cached_row("openai", "gpt-5.5").is_none());
-
-    // What an endpoint refused.
-    assert_eq!(ladder.rejected("openai", "gpt-5.5").await.map(|e| e.rejected), Some(vec!["xhigh".to_owned()]));
-    assert!(ladder.rejected("openai", "gpt-5.4").await.is_none());
-
-    // The Anthropic efforts of the catalog's caps.
-    assert_eq!(ladder.anthropic_levels("claude-sonnet-4-6"), ["low", "medium", "high"]);
-    assert_eq!(ladder.anthropic_levels("claude-opus-5"), ["low", "medium", "high", "xhigh"]);
-    assert!(ladder.anthropic_levels("claude-haiku-4-5").is_empty());
-}
-#[tokio::test]
-async fn the_ladder_facts_of_a_custom_and_an_anthropic_route() {
-    let providers = json!({
-        "custom-acme": {"type": "custom", "schemaVersion": 2, "name": "Custom", "protocol": "openai-chat", "baseURL": "https://example.test/v1",
-            "modelOverrides": {"m1": {"manual": true, "reasoning": {"levels": ["low", "high"]}}}},
-    });
-    let w = world(&[], providers, Vec::new()).await;
-    let ladder = ProcessLadder::new(&w.services);
-    let custom = ladder_facts(&ladder, "custom-acme", "m1").await;
-    let route = custom.custom.expect("a custom route carries its row and config");
-    assert_eq!(route.base_url, "https://example.test/v1");
-    let anthropic = ladder_facts(&ladder, "anthropic", "claude-opus-5").await;
-    assert_eq!(anthropic.options, ["low", "medium", "high", "xhigh"]);
-    assert!(anthropic.custom.is_none());
-}
-#[tokio::test]
-async fn a_rejection_the_file_holds_reaches_the_ladder() {
-    let w = world(&[], json!({}), Vec::new()).await;
-    fixture_fs::create_dir_all(&w.services.plugin_data);
-    fixture_fs::write(
-        w.services.plugin_data.join("effort-rejections.json"),
-        r#"{"version":1,"models":{"openai:gpt-5.5":{"rejected":["xhigh"],"allowed":["low","high"]},"x:y":{"rejected":[]}}}"#,
-    );
-    let store = FileRejections::new(&w.services.lanes, &w.services.plugin_data);
-    let entry = store.entry("openai", "GPT-5.5 ").await.unwrap();
-    assert_eq!((entry.rejected, entry.allowed), (vec!["xhigh".to_owned()], vec!["low".to_owned(), "high".to_owned()]));
-    assert!(store.entry("openai", "gpt-5.4").await.is_none());
-}
-/// `effort-rejection.mjs` `load`: the cached copy is trusted only while the file's mtime and size
-/// are unchanged, so a rejection another process persists (or a file it removes) shows on the
-/// next read.
-#[tokio::test]
-async fn a_file_another_process_changed_is_reloaded_on_the_next_read() {
-    let w = world(&[], json!({}), Vec::new()).await;
-    let file = w.services.plugin_data.join("effort-rejections.json");
-    fixture_fs::create_dir_all(&w.services.plugin_data);
-    let store = FileRejections::new(&w.services.lanes, &w.services.plugin_data);
-    assert!(store.entry("openai", "gpt-5.5").await.is_none(), "no file holds nothing");
-    fixture_fs::write(&file, r#"{"version":1,"models":{"openai:gpt-5.5":{"rejected":["xhigh"]}}}"#);
-    assert_eq!(store.entry("openai", "gpt-5.5").await.map(|e| e.rejected), Some(vec!["xhigh".to_owned()]));
-    fixture_fs::write(&file, r#"{"version":1,"models":{"openai:gpt-5.5":{"rejected":["xhigh","high"]},"x:y":{"rejected":["low"]}}}"#);
-    assert_eq!(store.entry("openai", "gpt-5.5").await.map(|e| e.rejected), Some(vec!["xhigh".to_owned(), "high".to_owned()]));
-    assert_eq!(store.entry("x", "y").await.map(|e| e.rejected), Some(vec!["low".to_owned()]));
-    fixture_fs::remove_file(&file);
-    assert!(store.entry("openai", "gpt-5.5").await.is_none(), "a removed file holds nothing");
 }
 // ---- HopWiring and ErrorText --------------------------------------------------------------
 

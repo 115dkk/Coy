@@ -27,19 +27,6 @@ pub struct External {
     pub local_provider: Value,
     /// `localSettings.status().installationCommandError`.
     pub installation_command_error: Option<String>,
-    pub effort_judge: EffortJudgeState,
-}
-
-/// `effortJudge*()` of `judge-client.mjs`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct EffortJudgeState {
-    pub available: bool,
-    pub installing: bool,
-    pub ready: bool,
-    /// `effortJudgeLastError()`: a string, or null.
-    pub last_error: Value,
-    /// `effortJudgeInfo()`.
-    pub info: Value,
 }
 
 /// `MIXDOG_FEATURE_*` lookups; the process environment in production.
@@ -261,7 +248,6 @@ pub fn tool_module_settings(doc: &Doc, external: &External, env: Env<'_>) -> Val
     local_provider.insert("installationCommandError".into(), external.installation_command_error.clone().map_or(Value::Null, Value::String));
     local_provider.insert("enabled".into(), json!(active("localProvider")));
     local_provider.insert("installed".into(), json!(installed("localProvider") && runtime_installed));
-    let judge = &external.effort_judge;
     json!({
         "instructionFiles": normalize_instruction_files(doc.get("instructionFiles")),
         "autoEffortBase": auto_effort_base(doc.get("autoEffortBase")),
@@ -280,12 +266,12 @@ pub fn tool_module_settings(doc: &Doc, external: &External, env: Env<'_>) -> Val
         "localProvider": Value::Object(local_provider),
         "autoEffort": {
             "supported": false,
-            "enabled": active("autoEffort"),
-            "installed": judge.available,
-            "installing": judge.installing,
-            "ready": judge.ready,
-            "lastError": judge.last_error,
-            "info": judge.info,
+            "enabled": false,
+            "installed": false,
+            "installing": false,
+            "ready": false,
+            "lastError": "",
+            "info": null,
         },
     })
 }

@@ -25,7 +25,6 @@ use mixdog_core_api::domain::tool::{SurfaceKind, Tool, ToolIo};
 use mixdog_core_api::ids::ThreadId;
 use mixdog_core_session::session::SessionDirectory;
 use mixdog_protocol::TurnError;
-use mixdog_services::effort_judge::judge::EffortJudgeModel;
 use mixdog_store::schema::record::Header;
 use mixdog_tools::policy::{ConnectorPermissions, ToolPolicy, ToolResolver};
 use serde_json::{Value, json};
@@ -611,10 +610,6 @@ struct RequestSource<'a> {
     header: &'a Header,
     surface: &'a mixdog_tools::policy::SessionSurface,
     prior: &'a [Value],
-    request: &'a str,
-    injected: bool,
-    /// Only a real turn has a cancellable first send; previews never judge.
-    first_send: Option<&'a tokio_util::sync::CancellationToken>,
     provider_state: Option<mixdog_core_api::domain::provider::ProviderState>,
     /// The turn the request is for, when there is one. (The thread's compaction count is not a request fact: the wire
     /// window is fixed at `<wire id>:0`, [`wire_thread`].)
@@ -987,7 +982,6 @@ pub struct RunSettings {
     pub read_body_required: bool,
     pub vision: Option<Arc<dyn mixdog_agent::env::ModelVision>>,
     pub effort: Option<mixdog_agent::effort::EffortWiring>,
-    pub step_auto_effort: Option<mixdog_agent::step_effort::StepAutoEffort>,
     pub text_only: Option<mixdog_agent::text_only::TextOnlyInput>,
     pub attachments: Option<Arc<dyn mixdog_agent::attachments::AttachmentText>>,
     pub file_text: Option<Arc<dyn mixdog_agent::text_only::MediaText>>,
@@ -1051,16 +1045,6 @@ pub trait SessionSeams: Send + Sync + 'static {
     /// The tail reminder's language and role. Owner: WP-RUN-HOST (`rules_lead::build_lead_language`
     /// over the system locale) with WP-CONFIG for the role.
     fn tail_context(&self, header: &Header) -> mixdog_agent::tail_rules::TailContext;
-    /// What the turn's route says about its efforts, for the step judge's ladder
-    /// (`effortOptionsFor(provider, autoEffortModel(..))`, and a custom route's row, protocol and
-    /// base URL). The host picks the ladder and builds the judge over its `EffortJudgeModel`.
-    /// Owner: WP-AI-SVC (catalog rows, registry, custom config). `None`: the route has no facts.
-    async fn step_ladder_facts(
-        &self,
-        thread: &ThreadId,
-        header: &Header,
-        auto: &mixdog_agent::step_effort::StepAutoEffort,
-    ) -> Option<super::step_judge::StepLadderFacts>;
     /// Tool-result image compaction. Owner: WP-AGENT (ImageCompactor has no implementation).
     fn image_compactor(&self) -> Option<Arc<dyn mixdog_agent::offload::ImageCompactor>>;
     /// The install's plugin root (`rules/`, `output-styles/`): `mixdog_store::paths::Paths::plugin_root`.
@@ -1202,17 +1186,9 @@ impl HostRunParts {
         let s = &self.services;
         let (thread, header) = (source.thread, source.header);
         let cwd = cwd_of(header)?;
-        let tools_fut = self.run_tools(thread, header, source.surface);
-        let judged_fut = async {
-            match (&s.settings.first_auto_effort, source.first_send) {
-                (Some(auto), Some(cancel)) => auto.first_request_effort(thread.as_str(), header, source.prior, source.request, source.injected, cancel).await,
-                _ => None,
-            }
-        };
-        let (tool_set, judged) = tokio::join!(tools_fut, judged_fut);
-        let tool_set = tool_set?;
+        let tool_set = self.run_tools(thread, header, source.surface).await?;
         let base_settings = s.seams.run_settings(thread, header);
-        self.finish_request_parts(source, provider, cwd, tool_set, judged, base_settings)
+        self.finish_request_parts(source, provider, cwd, tool_set, base_settings)
     }
 
     #[allow(
@@ -1225,31 +1201,19 @@ impl HostRunParts {
         provider: Arc<dyn mixdog_core_api::domain::provider::ProviderAdapter>,
         cwd: PathBuf,
         tool_set: ToolSet,
-        judged: Option<(&'static str, bool)>,
         base_settings: RunSettings,
     ) -> Result<RequestParts, TurnError> {
         let s = &self.services;
         let (thread, header) = (source.thread, source.header);
-        let effort = judged.map(|(effort, _)| effort);
         let settings = super::settings::merge_settings(
             base_settings,
             &s.settings,
-            &super::settings::TurnFacts {
-                thread,
-                header,
-                provider: &provider,
-                prior: source.prior,
-                request: source.request,
-                injected: source.injected,
-                tools: &tool_set.definitions(),
-                now_ms: s.clock.now_ms(),
-            },
-            judged,
+            &super::settings::TurnFacts { thread, header, provider: &provider, prior: source.prior, tools: &tool_set.definitions(), now_ms: s.clock.now_ms() },
         );
         let mut options = mixdog_core_api::domain::provider::RequestOptions::default();
         apply_identity(&mut options, thread, header, source.turn);
         apply_route_options(&mut options, header);
-        options.effort = resolve_request_effort(header, effort, &*s.facts);
+        options.effort = resolve_request_effort(header, None, &*s.facts);
         options.model_max_output_tokens = settings.model_max_output_tokens;
         options.provider_state = source.provider_state;
         let directory = s.directory.upgrade().ok_or_else(|| refuse("the session directory is gone"))?;
@@ -1455,8 +1419,7 @@ impl HostRunParts {
             return None;
         }
         let provider_state = header.get("providerState").and_then(|state| serde_json::from_value(state.clone()).ok());
-        let source =
-            RequestSource { thread, header, surface, prior: &rows, request: "", injected: false, first_send: None, provider_state, turn: None, generation };
+        let source = RequestSource { thread, header, surface, prior: &rows, provider_state, turn: None, generation };
         let provider = self.ready_provider(thread, header).await.ok().flatten()?;
         let parts = self.request_parts(source, provider).await.ok()?;
         let mut messages = rebuilt_messages(header, &rows)?;
@@ -1572,9 +1535,6 @@ pub struct HostServices {
     /// The session directory: each session's live header, grants and thread window. Boot builds it with
     /// `Arc::new_cyclic` since the directory owns the run factory that owns these services.
     pub directory: std::sync::Weak<mixdog_core_session::session::SessionDirectory>,
-    /// The shared effort-judge model, present when the install has the ONNX Runtime library; each run's judge is
-    /// built over it with the run's ladder.
-    pub effort_judge: Option<Arc<EffortJudgeModel>>,
     /// The side-question store the loop's sends record into (the one compaction.requests reads).
     pub side: super::side_requests::SideRequests,
     pub seams: Arc<dyn SessionSeams>,
@@ -2055,12 +2015,6 @@ impl HostRunParts {
         let (overlay_dir, overlay_thread) = (seams.data_dir(), thread.as_str().to_owned());
         let provider_state_fut = input.port.provider_state();
         let tools_fut = self.run_tools(thread, header, &input.surface);
-        let judged_fut = async {
-            match &s.settings.first_auto_effort {
-                Some(auto) => auto.first_request_effort(thread.as_str(), header, input.prior, input.request, input.injected, input.cancel).await,
-                None => None,
-            }
-        };
         let overlay_fut = async {
             mixdog_core_base::support::on_lane_wait(s.io.interactive, input.cancel, move |_| {
                 mixdog_core_session::session::image_overlay_store::load(&overlay_dir, &overlay_thread)
@@ -2074,7 +2028,7 @@ impl HostRunParts {
                 let _ = route.refresh_has_fallbacks().await;
             }
         };
-        let (provider_state, tool_set, judged, image_overlay, ()) = tokio::join!(provider_state_fut, tools_fut, judged_fut, overlay_fut, fallbacks_fut);
+        let (provider_state, tool_set, image_overlay, ()) = tokio::join!(provider_state_fut, tools_fut, overlay_fut, fallbacks_fut);
         let tool_set = tool_set?;
         let RequestParts { provider, cwd, tool_set, settings, mut options } = self.finish_request_parts(
             RequestSource {
@@ -2082,9 +2036,6 @@ impl HostRunParts {
                 header,
                 surface: &input.surface,
                 prior: input.prior,
-                request: input.request,
-                injected: input.injected,
-                first_send: Some(input.cancel),
                 provider_state,
                 turn: Some(input.turn.clone()),
                 generation: input.generation,
@@ -2092,7 +2043,6 @@ impl HostRunParts {
             provider,
             cwd,
             tool_set,
-            judged,
             base_settings,
         )?;
         let agent = header.get("agent").and_then(Value::as_str).filter(|a| !a.is_empty());
@@ -2126,8 +2076,6 @@ impl HostRunParts {
         config.read_body_required = settings.read_body_required;
         config.vision = settings.vision;
         config.effort = settings.effort;
-        config.step_auto_effort = None;
-        let step_judge = None;
         config.text_only = settings.text_only;
         config.attachments = settings.attachments;
         config.file_text = settings.file_text;
@@ -2215,7 +2163,6 @@ impl HostRunParts {
             reaction_scope: Some(ReactionScope::new(s.reaction_targets.clone(), session_id)),
             tail: Some(self.tail_reminder(header).await),
             side: Some(side),
-            step_judge,
             artifacts: Some(artifacts),
             images: seams.image_compactor(),
             failures: Some(Arc::new(RunFailureLog::new(

@@ -313,8 +313,8 @@ pub fn run_command(options: ExecOptions) -> i32 {
         }
     };
     let ort_library = match mixdog_app_server_daemon::js_runtime::resolve_ort_library_current() {
-        Ok(Some(library)) => mixdog_services::effort_judge::model::OrtRuntime::Library(library),
-        Ok(None) => mixdog_services::effort_judge::model::OrtRuntime::NoBinding,
+        Ok(Some(library)) => mixdog_services::onnx::OrtRuntime::Library(library),
+        Ok(None) => mixdog_services::onnx::OrtRuntime::NoBinding,
         Err(err) => {
             eprintln!("mixdog: resolving the ONNX Runtime: {err}");
             return 1;

@@ -55,7 +55,7 @@ use threads::WorkerThreads;
 const LANES: [LaneKind; 7] =
     [LaneKind::CpuInteractive, LaneKind::CpuBulk, LaneKind::InteractiveIo, LaneKind::DurabilityIo, LaneKind::MaintenanceIo, LaneKind::SpawnIo, LaneKind::PtyIo];
 
-const THREAD_KINDS: [ThreadKind; 5] = [ThreadKind::Control, ThreadKind::Computer, ThreadKind::WebrtcMedia, ThreadKind::SqliteWriter, ThreadKind::EffortJudge];
+const THREAD_KINDS: [ThreadKind; 4] = [ThreadKind::Control, ThreadKind::Computer, ThreadKind::WebrtcMedia, ThreadKind::SqliteWriter];
 
 fn lane_index(kind: LaneKind) -> usize {
     match kind {
@@ -75,7 +75,6 @@ fn thread_index(kind: ThreadKind) -> usize {
         ThreadKind::Computer => 1,
         ThreadKind::WebrtcMedia => 2,
         ThreadKind::SqliteWriter => 3,
-        ThreadKind::EffortJudge => 4,
     }
 }
 
@@ -109,12 +108,11 @@ const fn lane_lease(kind: LaneKind) -> Duration {
     }
 }
 
-/// OS priority of each dedicated-thread kind: the management listener above normal, video encoders below normal. The effort judge
-/// runs at normal priority: a judgment that waits behind bulk work misses its 500 ms deadline.
+/// OS priority of each dedicated-thread kind: the management listener above normal, video encoders below normal.
 const fn thread_priority(kind: ThreadKind) -> Priority {
     match kind {
         ThreadKind::Control => Priority::AboveNormal,
-        ThreadKind::Computer | ThreadKind::SqliteWriter | ThreadKind::EffortJudge => Priority::Normal,
+        ThreadKind::Computer | ThreadKind::SqliteWriter => Priority::Normal,
         ThreadKind::WebrtcMedia => Priority::BelowNormal,
     }
 }

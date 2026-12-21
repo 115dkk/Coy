@@ -46,7 +46,6 @@ use mixdog_remote::section::RemoteSection;
 use mixdog_remote::section::RemoteSectionValue;
 use mixdog_services::bots::beat::HeartbeatStore;
 use mixdog_services::bots::beat::UserActivity;
-use mixdog_services::effort_judge::model::OrtRuntime;
 use mixdog_services::import::ImportSessions;
 use mixdog_services::import::ImportedSession;
 use mixdog_services::media::GeneratedMedia;
@@ -56,6 +55,7 @@ use mixdog_services::media::MediaGenerator;
 use mixdog_services::media::MediaUsageCall;
 use mixdog_services::media::MediaUsageLedger;
 use mixdog_services::media::ResolvedMedia;
+use mixdog_services::onnx::OrtRuntime;
 use mixdog_services::voice::Missing;
 use mixdog_services::voice::ProgressHint;
 use mixdog_services::voice::ProgressHints;
@@ -529,8 +529,7 @@ fn every_method_of_the_domains_built_here_has_a_real_service() {
                     Arc::new(mixdog_spawn::LocalProcessManager::new(tokens.spawn_io, mixdog_spawn::ProcessConfig::default())),
                     tokens.durability_io,
                 ),
-            )
-            .unwrap();
+            );
             let app_feed = core.app_feed_core().clone();
             let state = Arc::new(mixdog_core_base::state::StateRuntime::new(app_feed.clone()));
             let (config, _) = mixdog_core_config::config::Config::open(
@@ -563,7 +562,7 @@ fn every_method_of_the_domains_built_here_has_a_real_service() {
                 ext_host,
                 processes: core.tidy_processes().clone(),
                 catalog: core.catalog().service().clone(),
-                models: Models { tick: models.tick.clone(), embeddings: models.embeddings.clone(), effort_judge: models.effort_judge.clone() },
+                models: Models { tick: models.tick.clone(), embeddings: models.embeddings.clone() },
                 scopes: OpScopeSource::new(gates, Arc::new(NoThreads)),
                 limits: Default::default(),
                 cancel,

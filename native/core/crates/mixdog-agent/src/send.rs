@@ -1819,10 +1819,6 @@ impl Run {
     fn seat_route(&mut self, switch: RouteSwitch) {
         // The new provider takes no other provider's replay state.
         self.strip_replay_for_new_route();
-        // A switch onto the route the run already stands on (a preflight one, which the run was assembled on) keeps the judge.
-        if self.provider.id() != switch.provider.id() || self.model != switch.model {
-            self.leave_step_judge();
-        }
         if let Some(system) = switch.request.system {
             let leading = self.messages.iter().take_while(|m| m.message.role == mixdog_core_api::domain::provider::Role::System).count();
             self.messages.splice(..leading, system);
@@ -2233,7 +2229,6 @@ mod retry_escalation_tests {
             tail: None,
             mcp: None,
             side: None,
-            step_judge: None,
             artifacts: None,
             images: None,
             failures: None,
@@ -2627,7 +2622,6 @@ mod retry_escalation_tests {
                 tail: None,
                 mcp: None,
                 side: None,
-                step_judge: None,
                 artifacts: None,
                 images: None,
                 failures: None,
@@ -2825,7 +2819,6 @@ mod retry_escalation_tests {
                 tail: None,
                 mcp: None,
                 side: None,
-                step_judge: None,
                 artifacts: None,
                 images: None,
                 failures: None,

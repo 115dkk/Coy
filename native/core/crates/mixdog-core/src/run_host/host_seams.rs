@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use mixdog_agent::env::Compactor;
 use mixdog_agent::offload::ImageCompactor;
-use mixdog_agent::step_effort::StepAutoEffort;
 use mixdog_agent::tail_rules::TailContext;
 use mixdog_agent::todo::TodoView;
 use mixdog_core_api::ids::ThreadId;
@@ -18,7 +17,6 @@ use serde_json::Value;
 use super::assemble::{CompactorInput, RunSettings, SessionSeams, SessionTools, SkillParts};
 use super::hooks::PostToolDispatch;
 use super::session_tools::SessionToolBuilder;
-use super::step_judge::{LadderSources, StepLadderFacts, ladder_facts};
 use mixdog_core_run::ports::todo_view::TodoViews;
 use mixdog_core_run::run_host::hop_host::HopFactory;
 use mixdog_core_run::run_host::route_fallback::HopHost;
@@ -89,7 +87,6 @@ pub struct SeamParts {
     /// `None`: no `Skill` tool is registered.
     pub skills: Option<SkillParts>,
     pub config: Arc<dyn ConfigSeams>,
-    pub ladder: Arc<dyn LadderSources>,
     pub images: Option<Arc<dyn ImageCompactor>>,
     pub paths: Paths,
 }
@@ -108,10 +105,6 @@ impl HostSeams {
     pub fn bind(&self, late: DirectoryParts) -> Result<(), DirectoryParts> {
         self.late.set(late)
     }
-}
-
-fn text<'a>(header: &'a Header, key: &str) -> &'a str {
-    header.get(key).and_then(Value::as_str).map_or("", mixdog_js::js_trim)
 }
 
 #[async_trait::async_trait]
@@ -162,10 +155,6 @@ impl SessionSeams for HostSeams {
 
     fn tail_context(&self, header: &Header) -> TailContext {
         super::tail::tail_context(header, || self.parts.config.response_language())
-    }
-
-    async fn step_ladder_facts(&self, _thread: &ThreadId, header: &Header, _auto: &StepAutoEffort) -> Option<StepLadderFacts> {
-        Some(ladder_facts(&*self.parts.ladder, text(header, "provider"), text(header, "model")).await)
     }
 
     fn image_compactor(&self) -> Option<Arc<dyn ImageCompactor>> {

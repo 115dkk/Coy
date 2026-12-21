@@ -71,7 +71,7 @@ mod tests {
     use mixdog_core_api::ids::{ConnectionId, Method, OpId, ThreadId};
     use mixdog_core_api::mock::MockStatePublisher;
     use mixdog_core_config::config::{Config, ConfigLanes};
-    use mixdog_core_config::tool_modules::{EffortJudgeState, External, GIT_UNAVAILABLE, ToolModules, ToolModulesHost};
+    use mixdog_core_config::tool_modules::{External, GIT_UNAVAILABLE, ToolModules, ToolModulesHost};
     use mixdog_core_session::session::{NewThreadTools, SessionDirectory, testing::Rig};
     use mixdog_rt::CancellationToken;
     use mixdog_store::schema::record::Header;
@@ -115,7 +115,6 @@ mod tests {
                 git_available: Some(self.git_available),
                 local_provider: Value::Null,
                 installation_command_error: None,
-                effort_judge: EffortJudgeState { available: false, installing: false, ready: false, last_error: json!(""), info: json!({}) },
             }
         }
         fn changes(&self) -> watch::Receiver<u64> {
@@ -126,7 +125,6 @@ mod tests {
         }
         async fn stop_local_provider_server(&self) {}
         async fn sync_local_provider_registry(&self, _: bool) {}
-        async fn shutdown_effort_judge(&self) {}
         fn invalidate_context_status_cache(&self) {}
         fn invalidate_pre_session_tool_surface(&self) {}
     }

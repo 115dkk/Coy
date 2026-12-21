@@ -40,7 +40,7 @@ pub(super) fn real_launch(config: &EmbedConfig) -> HostLaunch {
 #[tokio::test(flavor = "multi_thread")]
 async fn host_process_body() {
     let Ok(mode) = std::env::var(MODE) else { return };
-    crate::effort_judge::host::end_with_parent();
+    crate::model_host::end_with_parent();
     if let Ok(address) = std::env::var(REPORT) {
         use std::io::{Read, Write};
         let mut stream = std::net::TcpStream::connect(address).unwrap();
