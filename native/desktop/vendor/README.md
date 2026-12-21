@@ -4,10 +4,10 @@ Each folder is the crates.io release named below with a Coy change marked `// Co
 desktop workspace applies them with `[patch.crates-io]`. Drop a copy (and its patch entry) once the upstream release that
 GPUI pins carries the fix.
 
-| Folder                | Release                     | Licence    | Change                                                                                                                                                                                                                                                                                                                     |
-| --------------------- | --------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `zed-xim-parser`      | `zed-xim-parser` 0.3.0      | MIT        | `ErrorCode::read` reads an error code the XIM protocol does not define as `BadSomething` instead of failing the read.                                                                                                                                                                                                      |
-| `gpui_platform_linux` | `gpui_platform_linux` 0.3.0 | Apache-2.0 | The X11 client sends no `SetIcValues` before the server has answered `CreateIc`, and it keeps its input method connection when the server answers a request with `XIM_ERROR`. A click that committed the preedit drops the input method's repeat of it, and a reset goes out at once (see "Clicking another field" below). |
+| Folder                | Release                     | Licence    | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------- | --------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `zed-xim-parser`      | `zed-xim-parser` 0.3.0      | MIT        | `ErrorCode::read` reads an error code the XIM protocol does not define as `BadSomething` instead of failing the read.                                                                                                                                                                                                                                                                                                                                                             |
+| `gpui_platform_linux` | `gpui_platform_linux` 0.3.0 | Apache-2.0 | The X11 client sends no `SetIcValues` before the server has answered `CreateIc`, and it keeps its input method connection when the server answers a request with `XIM_ERROR`. A click that committed the preedit drops the input method's repeat of it, and a reset goes out at once (see "Clicking another field" below). The Wayland client recreates the keyboard, the text input and the pointer only when their seat capability appears or disappears (see "Wayland" below). |
 
 ## Why
 
@@ -53,6 +53,29 @@ preedit, and commits that preedit itself first.
   in the same field (upstream kept it: 세요 안녕하) and a click on a checkbox (upstream: 안녕하세요). The fix that
   remains is a D-Bus client for fcitx5 and IBus, which gives the client the preedit in every mode. Until then the spike
   readme tells over-the-spot users that the syllable moves.
+
+## Wayland
+
+Measured in a headless sway 1.9 with fcitx5 5.1.7 over input-method-v2 and text-input-v3: keys came from `wtype` and
+clicks from a virtual pointer that stayed attached to the seat. GNOME with IBus and KDE with fcitx5 are still unmeasured.
+
+| Case                                                              | Upstream GPUI                                                                       | With this patch       |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------- |
+| Composition in the Kit textarea                                   | inside the field, underlined, exact commits                                         | unchanged             |
+| Click the one-line field while 세 is composing                    | 안녕하세 / 요                                                                       | unchanged             |
+| Click the textarea while 녕 composes in the plain field           | 안녕 / 하                                                                           | unchanged             |
+| A pointer appears, then disappears, while a syllable is composing | 안녕하dy dkssudgk: the syllable vanished and the input method stayed off afterwards | 안녕하세요 안녕하     |
+| Keyboard focus moves to another window while 세 is composing      | 안녕하요 in the first window; 세 was committed in the window that took focus        | unchanged, still open |
+
+- **A device comes or goes.** The seat repeats its whole capability set whenever a device is added or removed, for
+  example a wireless mouse that sleeps and wakes on a PC without a touchpad. GPUI recreated the keyboard and the text
+  input on every such event: it dropped the preedit without committing it, and the new text input stayed disabled until
+  the window was focused again. The patch creates or releases the keyboard, the text input and the pointer only when
+  their capability appears or disappears.
+- **Another window takes focus, still open.** On keyboard leave GPUI deletes the marked text, and fcitx5's commit of the
+  syllable reaches the window that took focus, because sway routes it to the text input that is active when it arrives.
+  Committing the preedit locally on leave, as GTK and Qt do, would keep it in the first window, but under sway the other
+  window would still get a copy. The fix is left for the composer, to be decided with GNOME and KDE measurements.
 
 To check a new GPUI release without these copies: remove the `[patch.crates-io]` entries, build `coy-spike-ime`, run it
 under X11 with `XMODIFIERS=@im=fcitx` and fcitx5 + fcitx5-hangul, switch to Hangul (Ctrl+Space) and type. The spike
