@@ -228,7 +228,8 @@ async fn imports_a_pristine_folder_and_pauses_only_staged_automation() {
         assert_eq!(fs::read_link(out.join("rules/link")).unwrap(), Path::new("a.md"));
         let doc = read_json(&out.join(CONFIG)).unwrap();
         assert_eq!(doc["future"], 42);
-        assert_eq!(doc["desktop"]["unclassifiedWorkspaceRoot"], json!(out.join("userdata/workspace/unclassified")));
+        // Compared as paths: the rewrite writes the platform's separators, and `/` in a joined literal stays `/` on Windows.
+        assert_eq!(Path::new(doc["desktop"]["unclassifiedWorkspaceRoot"].as_str().unwrap()), out.join("userdata/workspace/unclassified"));
         assert_eq!(doc["agent"]["heartbeat"], false);
         assert!(doc["agent"]["autoEffortBase"].is_null() && doc["agent"]["presets"][0]["effortAuto"].is_null());
         assert!(mixdog_core_config::config::agent_routes::agent_disabled(doc["agent"].as_object().unwrap(), "scout"));

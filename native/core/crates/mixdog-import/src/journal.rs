@@ -122,10 +122,15 @@ impl Journal {
     fn append(&mut self, event: Event) -> Result<()> {
         let mut bytes = serde_json::to_vec(&event)?;
         bytes.push(b'\n');
-        let mut file = OpenOptions::new().create(true).append(true).open(self.work.join("journal.jsonl"))?;
+        let path = self.work.join("journal.jsonl");
+        // A torn final record is cut through a handle of its own: an append handle on Windows lacks the write-data access
+        // that changing a file's length takes ("Access is denied"), so a resume after a crash mid-append would fail there.
         if let Some(len) = self.trim_to.take() {
-            file.set_len(len)?;
+            let torn = OpenOptions::new().write(true).open(&path)?;
+            torn.set_len(len)?;
+            torn.sync_all()?;
         }
+        let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
         file.write_all(&bytes)?;
         file.sync_all()?;
         if self.empty() {
