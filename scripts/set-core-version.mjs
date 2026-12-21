@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// Sets the release version of the Rust workspace: `native/core/Cargo.toml` [workspace.package] `version` (inherited only
-// by the version-bearing shipped binaries `mixdog-cli` and `mixdog-entry`; library crates stay pinned at `0.0.0` so a
-// release bump does not recompile them) and their entries in `native/core/Cargo.lock`, so a `--locked` build accepts it.
-// The pre-release workflow runs it in its build checkout and commits nothing.
+// Sets the release version everywhere a program reads it: `native/core/Cargo.toml` [workspace.package] `version`
+// (inherited only by the version-bearing shipped binaries `mixdog-cli` and `mixdog-entry`; library crates stay pinned at
+// `0.0.0` so a release bump does not recompile them) and their entries in `native/core/Cargo.lock`, so a `--locked` build
+// accepts it; and the root `package.json` `version`, which `coy-desktop` compiles in. The core accepts a client of its own
+// version only, so a desktop and a core built from one stamped checkout connect, and ones built apart do not.
+// The pre-release workflow runs it in its build checkouts and commits nothing.
 //   node scripts/set-core-version.mjs 0.1.0-pre.1
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -33,6 +35,12 @@ export async function setCoreVersion(version, root = DEFAULT_ROOT) {
     throw new Error(`refusing to rewrite from reserved library placeholder version 0.0.0 in ${manifestPath}`);
   }
 
+  // The top-level `version` of the root manifest, its formatting kept; checked before anything is written.
+  const packagePath = join(root, 'package.json');
+  const field = /^(\s*"version"\s*:\s*")[^"]*(")/m;
+  const stamped = (await readFile(packagePath, 'utf8')).replace(field, `$1${version}$2`);
+  if (JSON.parse(stamped).version !== version) throw new Error(`no top-level version in ${packagePath}`);
+
   const manifest = await readFile(manifestPath, 'utf8');
   const section = /(\[workspace\.package\][\s\S]*?^\s*version\s*=\s*")[^"]+(")/m;
   if (!section.test(manifest)) throw new Error(`no [workspace.package] version in ${manifestPath}`);
@@ -51,13 +59,15 @@ export async function setCoreVersion(version, root = DEFAULT_ROOT) {
     });
     await writeFile(lockPath, lock);
   }
+
+  await writeFile(packagePath, stamped);
   return { from, lockEntries };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const { from, lockEntries } = await setCoreVersion(process.argv[2] ?? '');
-    console.log(`[set-core-version] ${from} -> ${process.argv[2]} (${lockEntries} Cargo.lock entries)`);
+    console.log(`[set-core-version] ${from} -> ${process.argv[2]} (${lockEntries} Cargo.lock entries, package.json)`);
   } catch (error) {
     console.error(`[set-core-version] ${error.message}`);
     process.exitCode = 1;

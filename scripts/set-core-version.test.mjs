@@ -39,12 +39,15 @@ const LOCK = [
   'version = "0.1.0"',
   '',
 ].join('\n');
+const PACKAGE =
+  '{\n  "name": "coy",\n  "version": "1.4.5",\n  "dependencies": {\n    "left": { "version": "9.9.9" }\n  }\n}\n';
 
 async function tree() {
   const root = await mkdtemp(join(tmpdir(), 'core-version-'));
   await mkdir(join(root, 'native/core'), { recursive: true });
   await writeFile(join(root, 'native/core/Cargo.toml'), MANIFEST);
   await writeFile(join(root, 'native/core/Cargo.lock'), LOCK);
+  await writeFile(join(root, 'package.json'), PACKAGE);
   return root;
 }
 
@@ -62,13 +65,18 @@ test('the workspace version and the workspace-versioned binaries of Cargo.lock m
   assert.match(lock, /name = "mixdog-workspace-hack"\nversion = "0\.1\.0"/);
 });
 
-test('a pre-release version is written to both the manifest and the lockfile', async () => {
+test('a pre-release version is written to the manifest, the lockfile and the root package.json', async () => {
   const root = await tree();
   assert.deepEqual(await setCoreVersion('0.1.0-pre.1', root), { from: '1.4.5', lockEntries: 1 });
   assert.equal(await workspaceVersion(join(root, 'native/core/Cargo.toml')), '0.1.0-pre.1');
   assert.match(
     await readFile(join(root, 'native/core/Cargo.lock'), 'utf8'),
     /name = "mixdog-a"\nversion = "0\.1\.0-pre\.1"/
+  );
+  // The desktop compiles the root package.json's version in: only the top-level field moves, and the formatting stays.
+  assert.equal(
+    await readFile(join(root, 'package.json'), 'utf8'),
+    PACKAGE.replace('"version": "1.4.5"', '"version": "0.1.0-pre.1"')
   );
 });
 
@@ -102,6 +110,7 @@ test('a version that is not a strict non-zero version changes nothing', async ()
   await assert.rejects(setCoreVersion('1.2.3-01', root), /strict/);
   assert.equal(await readFile(join(root, 'native/core/Cargo.lock'), 'utf8'), LOCK);
   assert.equal(await readFile(join(root, 'native/core/Cargo.toml'), 'utf8'), MANIFEST);
+  assert.equal(await readFile(join(root, 'package.json'), 'utf8'), PACKAGE);
 });
 
 test('only the version-bearing binaries inherit the workspace version, and pinned crates never read CARGO_PKG_VERSION', async () => {

@@ -8,14 +8,17 @@ name: Pre-release
 #   manual         with `tag`: the same for an existing pre-release tag. Without it: build and pack only.
 #   pull request   a change to this workflow or to what it runs rehearses the build and the packing, and publishes nothing.
 #
-# What a pre-release carries for now, one archive per platform with SHA256SUMS:
+# What a pre-release carries for now, archives per platform with SHA256SUMS:
+#   coy          the desktop app (coy-desktop) with the core's archive unpacked under core/, where the app looks for coyd.
+#                Both are built from checkouts stamped with one version, and each build proves it on the packed folder:
+#                the app starts its core and the core accepts the app's initialize (scripts/check-desktop-bundle.mjs).
 #   coy-core     the core's three programs (coyd, coy, coy-askpass) and the Office templates the core reads beside
 #                coyd. They have their own names and data folder (ADR 0007), and they never update
 #                themselves: the core treats an install outside node_modules as a development install.
 #                coyd carries the files the core reads and serves with no JavaScript runtime (ADR 0018); each
 #                build proves it on its unpacked archive.
 #   coy-spikes   the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames) from native/desktop.
-# The desktop app joins as it exists. Nothing is signed yet.
+# Nothing is signed yet.
 
 on:
   push:
@@ -36,6 +39,7 @@ on:
       - scripts/check-release-version.mjs
       - scripts/core-layout.mjs
       - scripts/check-archive-serve.mjs
+      - scripts/check-desktop-bundle.mjs
       - scripts/rust-core/lib/core-session.mjs
       - native/desktop/**
 
@@ -236,8 +240,9 @@ jobs:
             native/core/target
           key: ${{ steps.deps.outputs.cache-primary-key }}
 
-  # The desktop programs (native/desktop: its own workspace and toolchain pin, ADR 0015). For now the spikes of ADR 0001,
-  # which the owner runs on real input methods and displays; a pull request's rehearsal keeps them as artifacts.
+  # The desktop programs (native/desktop: its own workspace and toolchain pin, ADR 0015): the app, which the bundle job packs
+  # with the core, and the spikes of ADR 0001, which the owner runs on real input methods and displays. A pull request's
+  # rehearsal keeps them as artifacts.
   desktop:
     name: desktop (${{ matrix.key }})
     needs: plan
@@ -284,6 +289,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: ${{ steps.rust-pin.outputs.version }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      # The app compiles the root package.json's version in, and the core accepts a client of its own version only: the same
+      # stamp as the core's build job, so the bundle's two programs connect.
+      - name: Stamp the version
+        working-directory: .
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/set-core-version.mjs "$VERSION"
       - name: Restore the compiled release dependencies
         id: deps
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -295,8 +310,8 @@ jobs:
           key: desktop-release-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-${{ hashFiles('native/desktop/Cargo.lock') }}
           restore-keys: |
             desktop-release-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-pin.outputs.version }}-
-      - name: Build the spikes (release profile)
-        run: cargo build --locked --release -p coy-spike-ime -p coy-spike-frames -p coy-frame-producer
+      - name: Build the app and the spikes (release profile)
+        run: cargo build --locked --release -p coy-desktop -p coy-spike-ime -p coy-spike-frames -p coy-frame-producer
       # Each spike opens its window on this runner and quits once it has drawn (coy-spike-frames: 30 producer frames and
       # one input round trip through the frame channel), or fails after two minutes, so a program that cannot start on the
       # system it was built for never reaches the archive. Linux draws through Mesa's software Vulkan driver in Xvfb. The
@@ -349,6 +364,14 @@ jobs:
             native/desktop/dist/*.zip
           if-no-files-found: error
           retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 14 }}
+      # The app goes to the bundle job only; it is published inside the bundle.
+      - name: Hand the app to the bundle job
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-app-${{ matrix.key }}
+          path: native/desktop/target/release/coy-desktop${{ matrix.exe }}
+          if-no-files-found: error
+          retention-days: 3
       - name: Keep the compiled release dependencies
         if: github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -359,8 +382,103 @@ jobs:
             native/desktop/target
           key: ${{ steps.deps.outputs.cache-primary-key }}
 
+  # The app and the core in one folder per platform: coy-desktop at the top and the core's archive unpacked under core/,
+  # where the app looks for coyd (mixdog-launch core_binary). The two were built in separate jobs from checkouts stamped with
+  # one version; the check starts the packed app in a fresh home and passes only once its core has accepted the app's
+  # initialize, which is what a version mismatch would refuse.
+  bundle:
+    name: bundle (${{ matrix.key }})
+    needs: [plan, build, desktop]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - key: linux-x64
+            runner: ubuntu-22.04
+            exe: ""
+          - key: win32-x64
+            runner: windows-2022
+            exe: ".exe"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      # The libraries the app loads, a virtual display (Xvfb) and Mesa's software Vulkan driver, as for the desktop job's smoke run.
+      - name: Install the libraries the app loads (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev xvfb xauth mesa-vulkan-drivers && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 10))
+          done
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: pre-release-${{ matrix.key }}
+          path: core-archive
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: desktop-app-${{ matrix.key }}
+          path: desktop-app
+      # An artifact keeps no file modes: the app gets its executable bit back. The core's programs keep theirs inside the
+      # core's archive. The licence and the notice at the top are the app's; core/ carries the core's own.
+      - name: Assemble the bundle
+        env:
+          KEY: ${{ matrix.key }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          EXE: ${{ matrix.exe }}
+        run: |
+          set -euo pipefail
+          dir="coy-${VERSION}-${KEY}"
+          mkdir -p "dist/$dir/core" "dist/$dir/licenses"
+          tar -xzf "core-archive/coy-core-${VERSION}-${KEY}.tar.gz" -C "dist/$dir/core"
+          cp "desktop-app/coy-desktop${EXE}" "dist/$dir/"
+          chmod +x "dist/$dir/coy-desktop${EXE}"
+          cp native/desktop/bundle-readme.txt "dist/$dir/README.txt"
+          cp LICENSE NOTICE.md "dist/$dir/"
+          cp LICENSES/rust-crates-desktop-NOTICE.txt "dist/$dir/licenses/rust-crates-NOTICE.txt"
+          cp LICENSES/MIT.txt LICENSES/Apache-2.0.txt "dist/$dir/licenses/"
+          find "dist/$dir" -maxdepth 2 | sort
+      - name: Start the packed app against its core
+        env:
+          KEY: ${{ matrix.key }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/check-desktop-bundle.mjs --bundle "dist/coy-${VERSION}-${KEY}"
+      - name: Pack the bundle
+        env:
+          KEY: ${{ matrix.key }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          dir="coy-${VERSION}-${KEY}"
+          cd dist
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            pwsh -NoLogo -NoProfile -Command "Compress-Archive -Path '$dir' -DestinationPath '$dir.zip'"
+          else
+            tar -czf "$dir.tar.gz" "$dir"
+          fi
+          ls -l
+      - name: Upload the bundle
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pre-release-bundle-${{ matrix.key }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 14 }}
+
   publish:
-    needs: [plan, gate, build, desktop]
+    needs: [plan, gate, build, desktop, bundle]
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -384,6 +502,7 @@ jobs:
           {
             echo "Coy ${TAG}: a pre-release built from ${SHA}."
             echo
+            echo '- `coy-'"${TAG#v}"'-*` holds the desktop app (`coy-desktop`) and, under `core/`, the core it starts, one archive per platform; `README.txt` inside says how to run it. Start here.'
             echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`) and the Office templates the core reads beside `coyd`, one archive per platform. Check each archive against `SHA256SUMS`.'
             echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
             echo '- The programs have their own names, data folder (`~/.coy`), daemon and keychain entries, so they run beside an installed Mixdog without reading or changing its data (docs/adr/0007).'
