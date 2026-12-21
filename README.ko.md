@@ -39,7 +39,7 @@ Coy는 모델 제공자를 쓸 때만 그 제공자에 접속합니다. 그 밖�
 
 - **models.dev와 LiteLLM의 가격표**(`raw.githubusercontent.com`): 모델 이름, 문맥 크기, 가격을 시작할 때와 그 뒤로 가끔 받아 옵니다.
 - **GitHub의 Coy 릴리스**(`api.github.com`): 새 프리릴리스가 있는지 확인합니다. `~/.coy/data/mixdog-config.json`에 `"agent": {"update": {"auto": false}}`를 넣으면 확인하지 않습니다.
-- **메모리 런타임**: pgvector를 넣은 PostgreSQL 빌드(약 23 MB)를 Coy의 메모리를 처음 쓸 때 GitHub의 Mixdog 릴리스에서 한 번 내려받고, SHA-256으로 확인합니다. 코어를 시작할 때는 내려받지 않습니다.
+- **메모리 런타임**: pgvector를 넣은 PostgreSQL 빌드(약 23 MB)를 Coy의 메모리를 처음 쓸 때 GitHub의 Coy 릴리스에서 한 번 내려받고, SHA-256으로 확인합니다. 코어를 시작할 때는 내려받지 않습니다.
 
 ## 문서
 

@@ -39,7 +39,7 @@ Coy contacts a model provider only when you use that provider. On its own it con
 
 - **models.dev and LiteLLM's price table** (`raw.githubusercontent.com`), for model names, context windows and prices, at start and from time to time.
 - **Coy's releases on GitHub** (`api.github.com`), to check for a newer pre-release. Setting `"agent": {"update": {"auto": false}}` in `~/.coy/data/mixdog-config.json` turns the check off.
-- **The memory runtime**, a PostgreSQL build with pgvector (about 23 MB), downloaded once from Mixdog's releases on GitHub the first time Coy's memory is used, and checked against its SHA-256. The core does not download it at start.
+- **The memory runtime**, a PostgreSQL build with pgvector (about 23 MB), downloaded once from Coy's releases on GitHub the first time Coy's memory is used, and checked against its SHA-256. The core does not download it at start.
 
 ## Documentation
 
