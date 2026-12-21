@@ -47,7 +47,9 @@ pub struct Check<'a> {
     pub ok: bool,
 }
 
-pub fn render(keyboard_layout: &str, checks: &[Check<'_>], note: &str, fields: &[Field<'_>], entries: &[Entry]) -> String {
+/// The report text. `platform_log` is false for the clipboard copy: the platform log is most of a report (about 360 KB on
+/// X11), and on WSL a copy that size hung the X server's clipboard transfer twice (issue #7). The saved file keeps it.
+pub fn render(keyboard_layout: &str, checks: &[Check<'_>], note: &str, fields: &[Field<'_>], entries: &[Entry], platform_log: bool) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "Coy S1 Hangul composition report");
     let _ = writeln!(out, "written: {} (unix seconds)", SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
@@ -71,9 +73,13 @@ pub fn render(keyboard_layout: &str, checks: &[Check<'_>], note: &str, fields: &
         }
     }
     let platform = crate::platform_log::lines();
-    let _ = writeln!(out, "\nplatform log ({}):", platform.len());
-    for line in platform {
-        let _ = writeln!(out, "  {line}");
+    if platform_log {
+        let _ = writeln!(out, "\nplatform log ({}):", platform.len());
+        for line in platform {
+            let _ = writeln!(out, "  {line}");
+        }
+    } else {
+        let _ = writeln!(out, "\nplatform log: in the saved file only ({} lines)", platform.len());
     }
     let _ = writeln!(out, "\nevents ({}):", entries.len());
     for entry in entries {
@@ -100,4 +106,21 @@ pub fn save(text: &str) -> std::io::Result<PathBuf> {
         }
     }
     Err(last)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Field, render};
+
+    #[test]
+    fn the_clipboard_copy_leaves_the_platform_log_out() {
+        crate::platform_log::push("      12 ms  DEBUG zed_xim::client: <-: Commit");
+        let fields = [Field { name: "kit-textarea", text: "안녕" }];
+        let file = render("Korean", &[], "", &fields, &[], true);
+        let clipboard = render("Korean", &[], "", &fields, &[], false);
+        assert!(file.contains("<-: Commit"));
+        assert!(!clipboard.contains("<-: Commit"));
+        assert!(clipboard.contains("platform log: in the saved file only (1 lines)"));
+        assert!(clipboard.contains("kit-textarea: \"안녕\""));
+    }
 }

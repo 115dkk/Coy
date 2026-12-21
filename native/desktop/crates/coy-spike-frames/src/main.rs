@@ -32,6 +32,10 @@ struct FrameSpike {
     name: String,
     scale: u32,
     fps_target: u32,
+    /// The scale and rate of the run whose frames are shown: the buttons change `scale` and `fps_target` before the run
+    /// they start, and the line of the run they end must keep its own.
+    run_scale: u32,
+    run_fps: u32,
     producer: Option<producer::Producer>,
     reader: Option<FrameReader>,
     image: Option<Arc<RenderImage>>,
@@ -57,6 +61,8 @@ impl FrameSpike {
             name: String::new(),
             scale: 1,
             fps_target: 60,
+            run_scale: 1,
+            run_fps: 60,
             producer: None,
             reader: None,
             image: None,
@@ -92,6 +98,9 @@ impl FrameSpike {
         }
         self.metrics.reset();
         self.pings.clear();
+        (self.run_scale, self.run_fps) = (self.scale, self.fps_target);
+        // No pointer goes to the new run until its first frame gives the size to map it on.
+        self.image_size = (0, 0);
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
         self.name = format!("spike-{}-{nanos}", std::process::id());
         match producer::Producer::start(&self.name, self.scale, self.fps_target) {
@@ -164,16 +173,13 @@ impl FrameSpike {
         self.image_size = (width, height);
     }
 
-    /// Window coordinates -> frame pixels, when the point is on the painted frame.
+    /// Window coordinates -> the frame's logical pixels, when the point is on the painted frame.
     fn to_frame(&self, position: Point<Pixels>) -> Option<(f32, f32)> {
         let bounds = self.painted.get()?;
-        let (width, height) = self.image_size;
-        if width == 0 || !bounds.contains(&position) {
+        if self.image_size.0 == 0 || !bounds.contains(&position) {
             return None;
         }
-        let x = f32::from(position.x - bounds.origin.x) / f32::from(bounds.size.width) * width as f32;
-        let y = f32::from(position.y - bounds.origin.y) / f32::from(bounds.size.height) * height as f32;
-        Some((x, y))
+        Some(frame_point(position - bounds.origin, bounds.size, self.image_size, self.run_scale))
     }
 
     fn send(&mut self, event: InputEvent) {
@@ -188,8 +194,8 @@ impl FrameSpike {
             "{}x{} (scale {}, target {} fps): shown fps p50 {} p5 {}, frame age p50 {} ms p95 {} ms, copy p50 {} ms p95 {} ms, frame interval p95 {} ms, skipped {} of {}, input round trip p50 {} ms p95 {} ms",
             self.image_size.0,
             self.image_size.1,
-            self.scale,
-            self.fps_target,
+            self.run_scale,
+            self.run_fps,
             fmt_ms(m.fps.percentile(50.0)),
             fmt_ms(m.fps.percentile(5.0)),
             fmt_ms(m.age_ms.percentile(50.0)),
@@ -247,6 +253,16 @@ impl FrameSpike {
 }
 
 /// UTF-16 offset inside `text` -> UTF-8 byte offset (the channel carries byte offsets, as Servo's ImeEvent does).
+/// An offset from the painted frame's top-left corner, in window pixels, as the frame's logical pixels: the unit of the
+/// pointer fields of the input record (ADR 0009). The producer draws `scale` device pixels per logical pixel, and
+/// `frame` is the frame's size in device pixels.
+fn frame_point(offset: Point<Pixels>, painted: Size<Pixels>, frame: (u32, u32), scale: u32) -> (f32, f32) {
+    let scale = scale.max(1) as f32;
+    let x = f32::from(offset.x) / f32::from(painted.width) * frame.0 as f32 / scale;
+    let y = f32::from(offset.y) / f32::from(painted.height) * frame.1 as f32 / scale;
+    (x, y)
+}
+
 fn utf16_to_byte(text: &str, utf16: usize) -> usize {
     let mut units = 0;
     for (byte, c) in text.char_indices() {
@@ -343,7 +359,7 @@ impl Render for FrameSpike {
             ("화면 간격 p50 / p95", format!("{} / {} ms", fmt_ms(m.frame_interval_ms.percentile(50.0)), fmt_ms(m.frame_interval_ms.percentile(95.0)))),
             ("건너뛴 프레임", format!("{} / {}", m.skipped, m.shown + m.skipped)),
             ("입력 왕복 p50 / p95", format!("{} / {} ms", fmt_ms(m.round_trip_ms.percentile(50.0)), fmt_ms(m.round_trip_ms.percentile(95.0)))),
-            ("프레임 크기", format!("{} × {} ({}배)", self.image_size.0, self.image_size.1, self.scale)),
+            ("프레임 크기", format!("{} × {} ({}배)", self.image_size.0, self.image_size.1, self.run_scale)),
         ];
 
         let pane = canvas(
@@ -490,7 +506,8 @@ impl Render for FrameSpike {
 
 fn main() {
     smoke::start("coy-spike-frames", Duration::from_secs(120));
-    gpui_kit::application().run(|cx: &mut App| {
+    // The icons the Kit components draw (the checkbox tick among them) come from `Assets`; without it they render blank.
+    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(|cx: &mut App| {
         gpui_kit::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
         let bounds = Bounds::centered(None, size(px(1680.), px(960.)), cx);
@@ -502,4 +519,22 @@ fn main() {
         gpui_kit::open_window(options, cx, |_, cx| cx.new(FrameSpike::new)).detach();
         cx.activate(true);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frame_point;
+    use gpui_kit::{point, px, size};
+
+    #[test]
+    fn the_pointer_reaches_the_producer_in_logical_pixels_at_any_scale() {
+        // Issue #7: at 2x the dot was drawn at twice the cursor's offset, because the spike sent device pixels and the
+        // producer scaled them again.
+        let at = |x: f32, y: f32| point(px(x), px(y));
+        let logical = size(px(1280.), px(900.));
+        assert_eq!(frame_point(at(283., 146.), logical, (2560, 1800), 2), (283., 146.));
+        assert_eq!(frame_point(at(310., 189.), logical, (1280, 900), 1), (310., 189.));
+        // A frame painted at half its logical size: the point halfway across is still halfway across the frame.
+        assert_eq!(frame_point(at(320., 225.), size(px(640.), px(450.)), (2560, 1800), 2), (640., 450.));
+    }
 }

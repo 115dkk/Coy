@@ -3,6 +3,9 @@
 //! byte 3 = optional KeyDown text length (255 = None). Starting at 4: LE
 //! f32 coordinates/deltas, u32 dimensions/scale or selection endpoints, or
 //! u64 ping time, in declaration order. UTF-8 strings are concatenated at 20.
+//! Pointer and scroll coordinates are logical pixels from the view's top-left
+//! corner, whatever the frame's scale: the engine multiplies them by the scale
+//! `Resize` gave it (ADR 0009).
 //! Only KeyDown can exceed 256 bytes: the excess starts at byte 0 of the next
 //! record. Both records are committed or dropped together, even across wrap.
 use crate::ChannelError;
