@@ -2,31 +2,36 @@
 
 [English](README.md) | **한국어**
 
-Coy는 오픈소스 코딩 에이전트 [Mixdog 1.5.7](https://github.com/tribgames/mixdog)을 바탕으로, 원본과 다른 방향으로 다시 만드는 포크입니다. Windows와 Linux용 네이티브 데스크톱 앱, 개발자가 운영하는 서버를 거치지 않는 안드로이드 원격 조종, 모델마다 따로 고르는 하네스를 목표로 합니다.
-
-아직 아무것도 다시 만들지 않았습니다. 지금 이 저장소의 코드는 이름까지 Mixdog 1.5.7 그대로이고 업데이트도 Mixdog 쪽에서 받으므로, Coy를 기대하고 설치하거나 빌드하지 마십시오.
+Coy는 오픈소스 코딩 에이전트 [Mixdog 1.5.7](https://github.com/tribgames/mixdog)을 바탕으로 다시 만들고 있는 코딩 에이전트입니다. 윈도와 리눅스용 네이티브 데스크톱 앱이 있고, 이름과 데이터 폴더가 따로 있어 Mixdog와 함께 설치해 쓸 수 있으며, 프롬프트와 하네스를 모델마다 따로 정합니다. 개발자가 운영하는 서버 없이 안드로이드 휴대폰으로 원격 조종하는 기능도 계획에 있습니다.
 
 다시 만드는 이유와 결정은 [docs/adr/](docs/adr/)에, 프로젝트에서 쓰는 용어는 [CONTEXT.md](CONTEXT.md)에 정리했습니다.
 
 ## 프로젝트 현황
 
-Coy는 2026-12-20에 Mixdog를 포크해 시작했습니다. 지금까지는 설계만 있습니다. 어떤 기술로 만들지 정해서 [#1](https://github.com/115dkk/Coy/pull/1)에 기록했습니다.
+Coy는 프리릴리스만 배포합니다. 서명하지 않은 프로그램이고, 스스로 업데이트하지 않으며, 새 프리릴리스에서 이전 프리릴리스의 동작이 바뀔 수 있습니다.
 
-계획한 작업:
+프리릴리스에는 다음이 들어 있습니다.
 
-1. 네이티브 GUI([ADR 0001](docs/adr/0001-desktop-on-gpui-phone-on-compose.md)). Electron 데스크톱 앱을 GPUI와 GPUI Kit으로 만든 Rust 앱으로 바꿉니다. 먼저 두 가지를 실험합니다. Windows와 Linux에서 한글이 제대로 조합되는지, 그리고 브라우저 엔진이 렌더링한 페이지를 초당 30프레임으로 표시할 수 있는지입니다. 둘 중 하나라도 실패하면 Qt 6 QML로 갑니다.
-2. 브라우저 엔진([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). WebKit과 Blink는 쓰지 않습니다. 브라우저 창, Browser Use, 웹 페이지 렌더링을 별도 프로세스의 Servo로 옮기고, Servo가 아직 처리하지 못하는 사이트는 사용자 PC의 Firefox를 WebDriver BiDi로 조종해 처리합니다.
-3. 원격 조종([ADR 0003](docs/adr/0003-direct-remote-connections-without-a-developer-relay.md)). 휴대폰이 PC에 직접 연결합니다. 같은 공유기에 있을 때, 앱이 공유기 포트를 열었거나 사용자가 포트포워딩을 해 두었을 때, 고정 주소가 있을 때 연결할 수 있습니다. Mixdog의 중계 서버는 없애고, iOS와 macOS도 지원하지 않습니다.
-4. 하네스 프로필([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)). 모델마다 프롬프트, 도구 구성, 타임아웃, 맥락 관리 방식을 따로 정합니다. 어느 모델에 무엇을 줄지는 Terminal-Bench로 재서 정합니다.
-5. 별개의 신원([ADR 0007](docs/adr/0007-coy-coexists-with-mixdog.md)). Coy만의 이름, 데이터 폴더, 업데이트 출처를 써서 Mixdog를 건드리지 않고 나란히 설치되게 합니다.
+- **네이티브 데스크톱 앱**([ADR 0001](docs/adr/0001-desktop-on-gpui-phone-on-compose.md), [ADR 0015](docs/adr/0015-desktop-keeps-mixdog-screens-on-gpui-kit.md)): GPUI와 GPUI Kit로 만든 앱으로, 세션 목록, 대화 기록, 입력창, 승인 카드, 모델 제공자와 화면 설정, 처음 실행할 때의 설정 과정이 있습니다. Mixdog의 Electron 앱을 대신합니다.
+- **코어와 터미널 프로그램**: 데스크톱과 터미널이 함께 연결하는 코어 `coyd`와 터미널 프로그램 `coy`입니다. `coyd`는 필요한 파일을 실행 파일 안에 담고 있어 자바스크립트 런타임 없이 동작합니다([ADR 0018](docs/adr/0018-coyd-carries-the-files-it-reads.md)).
+- **별개의 신원**([ADR 0007](docs/adr/0007-coy-coexists-with-mixdog.md)): Coy는 데이터를 `~/.coy`에 저장하고, 설치된 Mixdog의 데이터는 읽거나 바꾸지 않습니다. Coy를 처음 실행할 때 Mixdog 폴더가 있으면 그 폴더의 설정, 세션, 키를 Coy로 복사할지 고르는 화면이 나옵니다([ADR 0016](docs/adr/0016-mixdog-import-copies-a-quiet-folder.md)).
+- **프롬프트 레이어**: 모델 계열별, 모델별로 직접 쓴 텍스트를 기본 규칙에 덧붙일 수 있습니다([ADR 0011](docs/adr/0011-user-prompt-layers-per-family-and-model.md), [docs/prompt-layers.md](docs/prompt-layers.md)).
+- **사용자가 작성한 규칙으로 판정하는 자동 모드**([ADR 0013](docs/adr/0013-auto-mode-with-user-written-rules.md), [docs/auto-mode.md](docs/auto-mode.md)). 추론 강도는 언제나 사용자가 고른 값을 쓰고, 자동으로 정하지 않습니다([ADR 0012](docs/adr/0012-no-auto-reasoning-effort.md)).
 
-## 주요 기능
+아직 없는 것은 다음과 같습니다.
 
-아직 없습니다. Coy만의 기능은 위의 작업에서 시작합니다.
+- **브라우저 엔진**([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). Coy는 WebKit과 Blink를 쓰지 않습니다. 별도 프로세스에서 도는 Servo를 준비하고 있고, Servo가 아직 처리하지 못하는 사이트는 사용자의 Firefox로 넘길 예정입니다. 그때까지 `web_fetch`는 브라우저로 렌더링해야 읽을 수 있는 페이지를 읽지 못하고, HTML로 Office 문서를 만들 수 없으며, 브라우저 패널도 없습니다.
+- **휴대폰 원격 조종**([ADR 0003](docs/adr/0003-direct-remote-connections-without-a-developer-relay.md)). Mixdog의 중계 서버는 없앴고, 중계 서버 대신 쓸 직접 연결은 아직 만들지 않았습니다.
+- **모델별 하네스 프로필**([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)). Terminal-Bench로 측정해 정할 예정입니다.
+- macOS와 iOS는 지원할 계획이 없습니다.
 
 ## 설치
 
-아직 설치할 것이 없습니다. 쓸 만한 결과물이 나오면 [릴리스 페이지](https://github.com/115dkk/Coy/releases)에 올리겠습니다. 그전까지 동작하는 코딩 에이전트가 필요하면 [Mixdog](https://github.com/tribgames/mixdog)을 쓰십시오.
+[릴리스 페이지](https://github.com/115dkk/Coy/releases)에서 시스템에 맞는 압축 파일을 받으십시오. 윈도는 `coy-<버전>-win32-x64.zip`, 리눅스는 `coy-<버전>-linux-x64.tar.gz`입니다. `SHA256SUMS`로 파일을 확인하고 압축을 푼 뒤 `coy-desktop`(윈도에서는 `coy-desktop.exe`)을 실행하십시오. 앱은 옆에 있는 `core` 폴더에서 코어를 띄우므로 둘을 함께 두어야 합니다. 터미널에서 쓰려면 `core/coy`를 실행하십시오.
+
+- 서명하지 않은 프로그램이라 윈도에서 SmartScreen 경고가 나옵니다. **추가 정보**를 누른 뒤 **실행**을 누르십시오.
+- 리눅스에서는 libxkbcommon, libxkbcommon-x11, libxcb, FreeType과 Vulkan 드라이버가 필요합니다.
+- `coy-core-<버전>-<플랫폼>`에는 데스크톱 앱 없이 코어와 터미널 프로그램만 들어 있습니다.
 
 ## 문서
 
@@ -34,15 +39,29 @@ Coy는 2026-12-20에 Mixdog를 포크해 시작했습니다. 지금까지는 설
 - [CONTEXT.md](CONTEXT.md): 설계와 코드에서 쓰는 용어입니다.
 - [docs/research/](docs/research/): 결정의 근거가 된 조사 자료와 출처입니다.
 
-나머지 [docs/](docs/)는 지금 코드가 어떻게 동작하는지에 대한 Mixdog의 문서입니다.
+나머지 [docs/](docs/)의 상당 부분은 Mixdog가 코드에 관해 쓴 문서이고, Coy가 코드를 바꾸는 대로 다시 쓰고 있습니다.
 
 ## 빌드
 
-지금은 Mixdog와 같은 방식으로 빌드합니다. Node.js 22.19 이상(또는 24)과, `rust-toolchain.toml`에 고정된 Rust 1.99.1이 필요합니다. 자세한 내용은 [docs/development.md](docs/development.md)를 보십시오. 다시 만드는 작업이 들어오면서 바뀔 예정입니다.
+코어는 `native/core`의 Rust 워크스페이스이고, `rust-toolchain.toml`에 고정된 Rust 1.99.1로 빌드합니다.
+
+```sh
+cd native/core
+cargo build -p mixdog-cli --bin coyd -p mixdog-entry --bin coy
+```
+
+데스크톱은 `native/desktop`에 있는 별도 워크스페이스이고 Rust 1.100.1을 씁니다. rustup이 이 버전을 쓰도록 그 폴더에서 cargo를 실행하십시오. 리눅스에서는 위 라이브러리의 개발 패키지가 필요합니다.
+
+```sh
+cd native/desktop
+cargo run -p coy-desktop
+```
+
+스크립트와 Node 테스트에는 Node.js 22.19 이상 또는 24가 필요합니다. 자세한 내용은 Mixdog 시절에 작성한 [docs/development.md](docs/development.md)를 보십시오.
 
 ## 테스트
 
-Mixdog의 테스트를 그대로 씁니다. `npm test`와 `native/core` 워크스페이스의 Rust 테스트입니다. [docs/testing.md](docs/testing.md)를 보십시오.
+`npm test`는 Node 테스트를, `cargo test`(또는 `cargo nextest run`)는 `native/core`와 `native/desktop`의 Rust 테스트를 실행합니다. CI는 리눅스와 윈도에서 이 테스트를 돌립니다([ADR 0014](docs/adr/0014-ci-and-pre-releases.md)). 코어의 테스트 모음은 [docs/testing.md](docs/testing.md)를 보십시오.
 
 ## 기여
 
