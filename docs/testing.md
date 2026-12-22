@@ -238,10 +238,11 @@ twice or after a newer one: the publish job looks again right before the release
 builds run on Linux x64 and Windows x64 in the release profile, with no dependency cache; `scripts/set-core-version.mjs` stamps
 the version in their checkouts only. Each platform has three archives, checked before they are published:
 
-- **`coy-core-*`**, the core's programs, native helpers and Office templates (`scripts/npm-runtime-assets.mjs --from`, with the
-  licence and the crate notices added). `coyd --version` must name the version, and the unpacked archive must serve on its own
-  and run one approved turn (`scripts/check-archive-serve.mjs`, `scripts/check-archive-turn.mjs`). On Linux it must also
-  contact no host that README.md does not name (`scripts/check-archive-egress.mjs`).
+- **`coy-core-*`**, the core's programs, native helpers, Office templates and, for Linux, the GNOME Shell extension
+  (`scripts/npm-runtime-assets.mjs --from`, with the licence and the crate notices added). `coyd --version` must name the
+  version, and the unpacked archive must serve on its own and run one approved turn (`scripts/check-archive-serve.mjs`,
+  `scripts/check-archive-turn.mjs`). On Linux it must also contact no host that README.md does not name
+  (`scripts/check-archive-egress.mjs`).
 - **`coy-spikes-*`**, the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames). Each runs once with `--smoke`
   on the system it was built for: Linux in Xvfb with Mesa's software Vulkan, Windows on the WARP adapter.
 - **`coy-*`**, the desktop app with the core's archive under `core/`. The packed app must start its core, and the core must

@@ -356,6 +356,7 @@ test('what an archive holds, and what decides it, makes a release due; tests, to
     'native/desktop/assets/i18n/locales/ko.json',
     'native/mixdog-graph/src/main.rs',
     'native/mixdog-secure-desktop/src/inject.rs',
+    'native/gnome-extension/coy-windows@115dkk.github.io/extension.js',
     'src/rules/shared/05-tool-calls.md',
     'NOTICE.md',
     'LICENSES/rust-crates-NOTICE.txt',

@@ -19,8 +19,9 @@ name: Release
 #                Both are built from checkouts stamped with one version, and each build proves it on the packed folder:
 #                the app starts its core and the core accepts the app's initialize (scripts/check-desktop-bundle.mjs).
 #   coy-core     the core's three programs (coyd, coy, coy-askpass), the native helpers the core runs from native-tools/
-#                beside coyd (mixdog-graph, mixdog-computer) and the Office templates the core reads beside
-#                coyd. They have their own names and data folder (ADR 0007), and they never update
+#                beside coyd (mixdog-graph, mixdog-computer), the Office templates the core reads beside coyd
+#                and, for Linux, the GNOME Shell extension that Computer Use installs on Wayland
+#                (gnome-extension/). They have their own names and data folder (ADR 0007), and they never update
 #                themselves: the core treats an install outside node_modules as a development install.
 #                coyd carries the files the core reads and serves with no JavaScript runtime (ADR 0018); each
 #                build proves it on its unpacked archive.
@@ -250,7 +251,7 @@ jobs:
           set -euo pipefail
           node scripts/npm-runtime-assets.mjs --key "$KEY" --out dist \
             --from native/core/target/release --from native/mixdog-graph/target/release --from native/mixdog-computer/target/release
-          # The runtime archive holds the programs, the helpers and the templates only; the licence, NOTICE.md and the
+          # The runtime archive holds the programs, the helpers and the files the core reads; the licence, NOTICE.md and the
           # notice of every third-party crate linked into the programs and the helpers, with the licence texts it refers
           # to, go in beside them.
           mkdir -p notices/licenses
@@ -564,7 +565,7 @@ jobs:
             fi
             printf '\n## Files\n\n'
             echo '- `coy-'"${TAG#v}"'-*` holds the desktop app (`coy-desktop`) and, under `core/`, the core it starts, one archive per platform; `README.txt` inside says how to run it. Start here.'
-            echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`), the native helpers the core runs (`mixdog-graph` and `mixdog-computer`, under `native-tools/`) and the Office templates the core reads beside `coyd`, one archive per platform. Check each archive against `SHA256SUMS`.'
+            echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`), the native helpers the core runs (`mixdog-graph` and `mixdog-computer`, under `native-tools/`) and the files the core reads beside `coyd` (the Office templates and, on Linux, the GNOME Shell extension that finds windows on Wayland), one archive per platform. Check each archive against `SHA256SUMS`.'
             echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
             echo '- The programs have their own names, data folder (`~/.coy`), daemon and keychain entries, so they run beside an installed Mixdog without reading or changing its data (docs/adr/0007).'
             echo '- They never update themselves, and nothing is signed yet.'

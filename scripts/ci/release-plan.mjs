@@ -30,7 +30,7 @@ const SHIPS_NOTHING = [
   // one shipped value, the version, is stamped by the build.
   /^(?!NOTICE\.md$)[^/]+\.md$/,
   /^(\.[^/]+|biome\.json|dprint\.json|package(-lock)?\.json)$/,
-  /^native\/(\.config\/|gnome-extension\/|rustfmt\.toml$)/,
+  /^native\/(\.config\/|rustfmt\.toml$)/,
   // Tests, and the crates that only tests and measurements link.
   /^native\/.+\/([a-z0-9_]+_)?(tests|benches|examples)(\/|\.rs$)/,
   /^native\/core\/crates\/(mixdog-(alloc-report|core-replays|core-session-replays|testkit)|mixdog-rt\/feature-off)\//,

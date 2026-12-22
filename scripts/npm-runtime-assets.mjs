@@ -1,13 +1,20 @@
 #!/usr/bin/env node
-// Pack one Coy release archive from the built programs and the Office templates.
+// Pack one Coy release archive from the built programs, the Office templates and, for Linux, the GNOME extension.
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { createGzip } from 'node:zlib';
 
-import { OFFICE_TEMPLATES_DIR, OFFICE_TEMPLATES_SOURCE, OFFICE_TEMPLATE_FILES } from './core-layout.mjs';
+import {
+  GNOME_EXTENSION_DIR,
+  GNOME_EXTENSION_FILES,
+  GNOME_EXTENSION_SOURCE,
+  OFFICE_TEMPLATES_DIR,
+  OFFICE_TEMPLATES_SOURCE,
+  OFFICE_TEMPLATE_FILES,
+} from './core-layout.mjs';
 import {
   NATIVE_PROGRAMS,
   NATIVE_TOOLS,
@@ -19,12 +26,13 @@ import {
 
 /**
  * The files of the runtime of `platform`, as paths in the archive and in the runtime folder: the programs, the native
- * helpers in `native-tools/`, then the templates.
+ * helpers in `native-tools/`, the templates and, for Linux, the GNOME extension.
  */
 export const runtimeFiles = (platform) => [
   ...NATIVE_PROGRAMS.map((name) => programFile(name, platform)),
   ...NATIVE_TOOLS.map((name) => `${NATIVE_TOOLS_DIR}/${programFile(name, platform)}`),
   ...OFFICE_TEMPLATE_FILES.map((name) => `${OFFICE_TEMPLATES_DIR}/${name}`),
+  ...(platform === 'linux' ? GNOME_EXTENSION_FILES.map((name) => `${GNOME_EXTENSION_DIR}/${name}`) : []),
 ];
 
 const octalField = (value, length) => `${value.toString(8).padStart(length - 1, '0')}\0`;
@@ -74,22 +82,23 @@ async function sha256Of(file) {
 
 /**
  * Writes the archive of platform `key` into `out` from the programs and native helpers in the `from` folders (each found
- * by its file name in one of them) and the templates in `templates`; returns the archive details. Throws naming a file
+ * by its file name in one of them) and what the repository holds itself; returns the archive details. Throws naming a file
  * that is not there.
  */
-export async function writeRuntimeArchive({ key, from, out, templates = OFFICE_TEMPLATES_SOURCE }) {
+export async function writeRuntimeArchive({ key, from, out }) {
   const { platform } = platformOf(key);
   const built = new Map([
     ...NATIVE_PROGRAMS.map((name) => [programFile(name, platform), programFile(name, platform)]),
     ...NATIVE_TOOLS.map((name) => [`${NATIVE_TOOLS_DIR}/${programFile(name, platform)}`, programFile(name, platform)]),
   ]);
+  const held = { [OFFICE_TEMPLATES_DIR]: OFFICE_TEMPLATES_SOURCE, [GNOME_EXTENSION_DIR]: GNOME_EXTENSION_SOURCE };
   const entries = runtimeFiles(platform).map((path) => {
     const file = built.get(path);
     const source = file
       ? from.map((dir) => join(dir, file)).find((candidate) => existsSync(candidate))
-      : join(templates, path.slice(OFFICE_TEMPLATES_DIR.length + 1));
+      : join(held[dirname(path)], basename(path));
     if (!source || !existsSync(source))
-      throw new Error(`${path} of ${key} is not built (looked in ${file ? from.join(', ') : templates})`);
+      throw new Error(`${path} of ${key} is not there (looked in ${file ? from.join(', ') : dirname(source)})`);
     return { path, source, size: statSync(source).size, mode: file ? 0o755 : 0o644 };
   });
   mkdirSync(out, { recursive: true });
