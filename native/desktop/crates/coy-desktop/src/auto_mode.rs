@@ -17,7 +17,7 @@ use crate::strings::t;
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 
-const SECTION: &str = "autoMode";
+pub const SECTION: &str = "autoMode";
 
 /// The lists of rules: the section's key, the heading and what the list does.
 const LISTS: [(&str, &str, &str); 4] = [
@@ -189,25 +189,6 @@ impl AutoModePanel {
         h_flex().gap(px(6.)).child(choice("failure-goes-on", go_on, "allow", !blocks, cx)).child(choice("failure-blocks", block, "block", blocks, cx))
     }
 
-    fn setting(&self, title: SharedString, help: Option<SharedString>, control: impl IntoElement, last: bool, app: &AppTheme) -> AnyElement {
-        h_flex()
-            .w_full()
-            .py(px(14.))
-            .gap(px(24.))
-            .justify_between()
-            .when(!last, |row| row.border_b_1().border_color(app.border_muted))
-            .child(
-                v_flex()
-                    .min_w_0()
-                    .flex_1()
-                    .gap(px(4.))
-                    .child(div().text_size(app.font_ui).line_height(app.line_ui).font_weight(FontWeight::MEDIUM).text_color(app.text).child(title))
-                    .children(help.map(|help| widgets::muted(help, app))),
-            )
-            .child(div().flex_none().child(control))
-            .into_any_element()
-    }
-
     fn list(&self, at: usize, app: &AppTheme, cx: &App) -> AnyElement {
         let (_, title, help) = LISTS[at];
         v_flex()
@@ -242,9 +223,9 @@ impl Render for AutoModePanel {
         );
         let fails = t(cx, "The model does not answer in time, refuses, or its quota is spent.");
         let settings = vec![
-            self.setting(t(cx, "Check tool calls"), Some(about), switch, false, &app),
-            self.setting(t(cx, "Model that checks"), None, self.picker.clone(), false, &app),
-            self.setting(t(cx, "When a check fails"), Some(fails), self.failure_choice(&app, cx), true, &app),
+            widgets::setting(t(cx, "Check tool calls"), Some(about), switch, false, &app),
+            widgets::setting(t(cx, "Model that checks"), None, self.picker.clone(), false, &app),
+            widgets::setting(t(cx, "When a check fails"), Some(fails), self.failure_choice(&app, cx), true, &app),
         ];
         let no_judge = self.saved.enabled() && self.saved.judge().is_none();
         let save = typed.then(|| {

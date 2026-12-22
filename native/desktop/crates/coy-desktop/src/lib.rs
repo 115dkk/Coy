@@ -14,6 +14,7 @@ pub mod import_gate;
 pub mod import_view;
 pub mod model_picker;
 pub mod notices;
+pub mod notifications;
 pub mod onboarding;
 pub mod prefs;
 pub mod project;
