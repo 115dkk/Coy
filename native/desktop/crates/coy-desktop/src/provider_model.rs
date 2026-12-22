@@ -526,11 +526,11 @@ pub struct Flow {
     pub manual_url: Option<String>,
     /// The device code to enter in the browser.
     pub user_code: Option<String>,
-    /// Whether the provider is finishing sign-in without further user input.
+    /// Whether the sign-in finishes without the person: an MCP server's does once the browser has come back.
     pub settling: bool,
     /// Whether the core accepts a pasted code or redirect.
     pub manual_code_supported: bool,
-    /// The diagnostic from the core, if any.
+    /// The diagnostic from the core, if any, or its catalog key when an MCP server's sign-in gives a code.
     pub error: Option<String>,
 }
 
@@ -544,9 +544,9 @@ impl Flow {
             url: text(&status["url"]).map(str::to_owned),
             manual_url: text(&status["manualUrl"]).map(str::to_owned),
             user_code: text(&status["userCode"]).map(str::to_owned),
-            settling: status["settling"] == true,
+            settling: status["settling"] == true || matches!(text(&status["step"]), Some("connecting" | "tools")),
             manual_code_supported: status["manualCodeSupported"] == true,
-            error: text(&status["error"]).map(str::to_owned),
+            error: text(&status["errorCode"]).and_then(crate::mcp::code_key).or(text(&status["error"])).map(str::to_owned),
         })
     }
 

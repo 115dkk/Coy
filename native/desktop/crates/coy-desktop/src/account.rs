@@ -46,26 +46,32 @@ pub async fn forget(client: Arc<Client>, provider: String, account: Option<Strin
     call(&client, "account/forgetProviderAuth", params).await
 }
 
-/// What a sign-in signs in to (OAuthControl's `loginArgs`): a first sign-in, another account, or one account again.
+/// What a sign-in signs in to (OAuthControl's `loginArgs`): a provider for the first time, with another account or with one
+/// account again, or an MCP server. The core keeps a flow for each and reports all of them alike.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignInTarget {
     First,
     AddAccount,
     Account(String),
+    McpServer,
 }
 
 impl SignInTarget {
     fn options(&self) -> Option<Value> {
         match self {
-            SignInTarget::First => None,
+            SignInTarget::First | SignInTarget::McpServer => None,
             SignInTarget::AddAccount => Some(json!({ "addAccount": true })),
             SignInTarget::Account(id) => Some(json!({ "accountId": id })),
         }
     }
 }
 
-/// `account/beginOAuthProviderLogin`: the flow's first status record.
+/// `account/beginOAuthProviderLogin`, or `mcp/beginMcpOAuthLogin`: the flow's first status record. The core opens the page in
+/// the system's browser.
 pub async fn begin_sign_in(client: Arc<Client>, provider: String, target: SignInTarget) -> Answer {
+    if target == SignInTarget::McpServer {
+        return call(&client, "mcp/beginMcpOAuthLogin", json!({ "name": provider })).await;
+    }
     let mut params = json!({ "providerId": provider });
     if let Some(options) = target.options() {
         params["options"] = options;
@@ -73,9 +79,10 @@ pub async fn begin_sign_in(client: Arc<Client>, provider: String, target: SignIn
     call(&client, "account/beginOAuthProviderLogin", params).await
 }
 
-/// `account/getOAuthProviderLoginStatus`.
-pub async fn sign_in_status(client: Arc<Client>, flow_id: String) -> Answer {
-    call(&client, "account/getOAuthProviderLoginStatus", json!({ "flowId": flow_id })).await
+/// `account/getOAuthProviderLoginStatus`, or `mcp/getMcpOAuthLoginStatus`.
+pub async fn sign_in_status(client: Arc<Client>, target: SignInTarget, flow_id: String) -> Answer {
+    let method = if target == SignInTarget::McpServer { "mcp/getMcpOAuthLoginStatus" } else { "account/getOAuthProviderLoginStatus" };
+    call(&client, method, json!({ "flowId": flow_id })).await
 }
 
 /// `account/completeOAuthProviderLogin` with the pasted redirect address or code.
@@ -83,9 +90,10 @@ pub async fn complete_sign_in(client: Arc<Client>, flow_id: String, code: String
     call(&client, "account/completeOAuthProviderLogin", json!({ "flowId": flow_id, "callbackUrl": code })).await
 }
 
-/// `account/cancelOAuthProviderLogin`.
-pub async fn cancel_sign_in(client: Arc<Client>, flow_id: String) -> Answer {
-    call(&client, "account/cancelOAuthProviderLogin", json!({ "flowId": flow_id })).await
+/// `account/cancelOAuthProviderLogin`, or `mcp/cancelMcpOAuthLogin`.
+pub async fn cancel_sign_in(client: Arc<Client>, target: SignInTarget, flow_id: String) -> Answer {
+    let method = if target == SignInTarget::McpServer { "mcp/cancelMcpOAuthLogin" } else { "account/cancelOAuthProviderLogin" };
+    call(&client, method, json!({ "flowId": flow_id })).await
 }
 
 /// `account/testCustomProvider`.
@@ -138,6 +146,11 @@ pub fn error_text(error: &ClientError) -> String {
     error.to_string()
 }
 
+/// A failed sign-in call's text: a catalog key when the core gives a code for it, else [`error_text`].
+pub fn sign_in_error(error: &ClientError) -> String {
+    crate::mcp::failure_key(error).map_or_else(|| error_text(error), str::to_owned)
+}
+
 /// Where a sign-in stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignInPhase {
@@ -145,7 +158,7 @@ pub enum SignInPhase {
     Starting,
     /// The core's flow: pending until it completes, fails, is cancelled or expires.
     Flow(Flow),
-    /// The begin call failed: its message.
+    /// The begin call failed: its message, or the catalog key of one ([`sign_in_error`]).
     Failed(String),
 }
 
@@ -359,7 +372,7 @@ mod tests {
         // A status that omits the page keeps it while the flow is pending.
         let read = exchange(
             &conn,
-            sign_in_status(client.clone(), "oauth_a_1".into()),
+            sign_in_status(client.clone(), SignInTarget::First, "oauth_a_1".into()),
             "account/getOAuthProviderLoginStatus",
             json!({"flowId":"oauth_a_1"}),
             status("oauth_a_1", "pending", json!({"manualCodeSupported": true})),
@@ -371,7 +384,7 @@ mod tests {
         // A failed read says so and the next good one clears it.
         let failed = exchange(
             &conn,
-            sign_in_status(client.clone(), "oauth_a_1".into()),
+            sign_in_status(client.clone(), SignInTarget::First, "oauth_a_1".into()),
             "account/getOAuthProviderLoginStatus",
             json!({}),
             json!({"code":-32603,"message":"internal"}),
@@ -382,7 +395,7 @@ mod tests {
 
         let done = exchange(
             &conn,
-            sign_in_status(client.clone(), "oauth_a_1".into()),
+            sign_in_status(client.clone(), SignInTarget::First, "oauth_a_1".into()),
             "account/getOAuthProviderLoginStatus",
             json!({}),
             status("oauth_a_1", "complete", json!({})),
@@ -425,7 +438,7 @@ mod tests {
 
         let failed = exchange(
             &conn,
-            sign_in_status(client.clone(), "oauth_a_2".into()),
+            sign_in_status(client.clone(), SignInTarget::First, "oauth_a_2".into()),
             "account/getOAuthProviderLoginStatus",
             json!({}),
             status("oauth_a_2", "failed", json!({"error":"DEVIN_OAUTH_LOGIN_TIMED_OUT: no callback"})),
@@ -456,7 +469,7 @@ mod tests {
         let flow = sign_in.close().expect("a pending flow is cancelled on close");
         let cancelled = exchange(
             &conn,
-            cancel_sign_in(client.clone(), flow),
+            cancel_sign_in(client.clone(), sign_in.target.clone(), flow),
             "account/cancelOAuthProviderLogin",
             json!({"flowId":"oauth_b_1"}),
             status("oauth_b_1", "cancelled", json!({"provider":"openai-oauth"})),
@@ -465,6 +478,54 @@ mod tests {
         sign_in.on_status(cancelled);
         assert_eq!(sign_in.flow().unwrap().state, FlowState::Cancelled);
         assert_eq!(flow_failure(sign_in.flow().unwrap()), None, "a cancellation the person asked for needs no explanation");
+    }
+
+    #[tokio::test]
+    async fn an_mcp_server_signs_in_by_its_own_calls() {
+        let (conn, client) = open().await;
+        let mut sign_in = SignIn::new("linear", SignInTarget::McpServer);
+        let record = |state: &str, extra: Json| {
+            let mut value = json!({ "flowId": "mcp_oauth_1", "state": state });
+            value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            value
+        };
+        let begun = exchange(
+            &conn,
+            begin_sign_in(client.clone(), "linear".into(), SignInTarget::McpServer),
+            "mcp/beginMcpOAuthLogin",
+            json!({"name":"linear"}),
+            record("pending", json!({"url":"https://mcp.linear.app/authorize?state=1"})),
+        )
+        .await;
+        sign_in.on_begun(begun);
+        assert_eq!(sign_in.flow().unwrap().page_host().as_deref(), Some("mcp.linear.app"));
+        assert_eq!(sign_in.close().as_deref(), Some("mcp_oauth_1"), "nobody signed in yet, so closing takes it back");
+
+        let read = |answer| {
+            exchange(
+                &conn,
+                sign_in_status(client.clone(), SignInTarget::McpServer, "mcp_oauth_1".into()),
+                "mcp/getMcpOAuthLoginStatus",
+                json!({"flowId":"mcp_oauth_1"}),
+                answer,
+            )
+        };
+        let connecting = read(record("pending", json!({"step":"connecting"}))).await;
+        assert!(sign_in.on_status(connecting));
+        assert_eq!(sign_in.close(), None, "the browser came back: the core finishes it");
+        let failed = read(record("failed", json!({"error":"MCP OAuth sign-in timed out","errorCode":"MCP_LOGIN_TIMED_OUT"}))).await;
+        sign_in.on_status(failed);
+        assert_eq!(flow_failure(sign_in.flow().unwrap()).unwrap().detail.as_deref(), Some("Sign-in timed out. Try again."));
+
+        exchange(
+            &conn,
+            cancel_sign_in(client.clone(), SignInTarget::McpServer, "mcp_oauth_2".into()),
+            "mcp/cancelMcpOAuthLogin",
+            json!({"flowId":"mcp_oauth_2"}),
+            record("cancelled", json!({})),
+        )
+        .await
+        .unwrap();
     }
 
     #[tokio::test]

@@ -203,9 +203,7 @@ impl ProvidersPanel {
 
     fn sign_in(&mut self, provider: String, name: String, target: SignInTarget, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
-        let view = cx.new(|cx| SignInView::new(core, provider, name, target, window, cx));
-        let title = t(cx, "Sign in");
-        window.open_dialog(cx, move |dialog, _, _| dialog.title(title.clone()).w(px(460.)).child(view.clone()));
+        SignInView::open(core, provider, name, target, window, cx);
     }
 
     // ── custom providers ──
@@ -638,7 +636,8 @@ impl Render for ProvidersPanel {
 }
 
 /// The sign-in dialog's content (oauth-login-flow.tsx `OAuthLoginDialog`): the page to sign in on, a device code or a
-/// paste field, the wait, and why a sign-in ended without completing. Closing it cancels a pending flow.
+/// paste field, the wait, and why a sign-in ended without completing. Closing it cancels a pending flow. MCP servers sign in
+/// here too.
 pub struct SignInView {
     core: Core,
     name: String,
@@ -649,6 +648,14 @@ pub struct SignInView {
 }
 
 impl SignInView {
+    /// Opens the dialog and begins the sign-in.
+    pub fn open(core: Core, provider: String, name: String, target: SignInTarget, window: &mut Window, cx: &mut App) -> Entity<SignInView> {
+        let view = cx.new(|cx| SignInView::new(core, provider, name, target, window, cx));
+        let (title, shown) = (t(cx, "Sign in"), view.clone());
+        window.open_dialog(cx, move |dialog, _, _| dialog.title(title.clone()).w(px(460.)).child(shown.clone()));
+        view
+    }
+
     fn new(core: Core, provider: String, name: String, target: SignInTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (_, placeholder) = provider_model::paste_labels(&provider);
         let placeholder = t(cx, placeholder);
@@ -664,42 +671,41 @@ impl SignInView {
             let answer = begun.await;
             let ok = this.update(cx, |view, cx| {
                 view.sign_in
-                    .on_begun(answer.map_or_else(|| Err(account::NOT_STARTED.to_owned()), |answer| answer.map_err(|error| account::error_text(&error))));
+                    .on_begun(answer.map_or_else(|| Err(account::NOT_STARTED.to_owned()), |answer| answer.map_err(|error| account::sign_in_error(&error))));
                 cx.notify();
             });
             if ok.is_err() {
                 return;
             }
-            // Follow the flow's status until it ends or the dialog closes.
-            loop {
-                cx.background_executor().timer(Duration::from_millis(account::STATUS_POLL_MS)).await;
-                let Ok(Some((core, flow))) = this.update(cx, |view, _| view.sign_in.pending_flow().map(|flow| (view.core.clone(), flow.to_owned()))) else {
+            // Follow the flow's status until it ends or the dialog closes. A saved sign-in may have been enough from the start.
+            while let Ok((core, target, flow, completed)) = this.update(cx, |view, _| {
+                let flow = view.sign_in.pending_flow().map(str::to_owned);
+                (view.core.clone(), view.sign_in.target.clone(), flow, view.sign_in.completed())
+            }) {
+                if completed {
+                    // Mixdog reads the provider setup again, then the dialog closes. The page of MCP servers follows by itself.
+                    let refreshed = target == SignInTarget::McpServer
+                        || matches!(core.spawn(account::refresh_provider_setup(core.client.clone(), true)).await, Some(Ok(_)));
+                    let _ = this.update_in(cx, |view, window, cx| {
+                        if refreshed {
+                            window.close_dialog(cx);
+                        } else {
+                            view.sign_in.refresh_failed = true;
+                            cx.notify();
+                        }
+                    });
                     break;
-                };
-                let answer = core.spawn(account::sign_in_status(core.client.clone(), flow)).await;
-                let completed = this.update(cx, |view, cx| {
+                }
+                let Some(flow) = flow else { break };
+                cx.background_executor().timer(Duration::from_millis(account::STATUS_POLL_MS)).await;
+                let answer = core.spawn(account::sign_in_status(core.client.clone(), target, flow)).await;
+                let read = this.update(cx, |view, cx| {
                     if view.sign_in.on_status(answer.map_or_else(|| Err(String::new()), |answer| answer.map_err(|error| account::error_text(&error)))) {
                         cx.notify();
                     }
-                    view.sign_in.completed()
                 });
-                match completed {
-                    Ok(true) => {
-                        // Mixdog reads the provider setup again, then the dialog closes.
-                        let core = core.clone();
-                        let refreshed = core.spawn(account::refresh_provider_setup(core.client.clone(), true)).await;
-                        let _ = this.update_in(cx, |view, window, cx| {
-                            if matches!(refreshed, Some(Ok(_))) {
-                                window.close_dialog(cx);
-                            } else {
-                                view.sign_in.refresh_failed = true;
-                                cx.notify();
-                            }
-                        });
-                        break;
-                    }
-                    Ok(false) => {}
-                    Err(_) => break,
+                if read.is_err() {
+                    break;
                 }
             }
         }));
@@ -744,7 +750,7 @@ impl Drop for SignInView {
     /// The dialog closed, whatever closed it: a pending flow is cancelled (a settling one is left to finish).
     fn drop(&mut self) {
         if let Some(flow) = self.sign_in.close() {
-            drop(self.core.spawn(account::cancel_sign_in(self.core.client.clone(), flow)));
+            drop(self.core.spawn(account::cancel_sign_in(self.core.client.clone(), self.sign_in.target.clone(), flow)));
         }
     }
 }
@@ -836,12 +842,11 @@ impl Render for SignInView {
                 Some(recovery) => SharedString::from(format!("{} {}", t(cx, failure.summary), t(cx, recovery))),
                 None => t(cx, failure.summary),
             };
-            body = body.child(error_notice(summary, failure.detail.map(|detail| SharedString::from(provider_model::failure_reason_summary(&detail))), &app));
+            body = body.child(error_notice(summary, failure.detail.map(|detail| t(cx, &provider_model::failure_reason_summary(&detail))), &app));
         }
         if let SignInPhase::Failed(message) = &self.sign_in.phase {
-            // The core's own words stay as they came; the one line the desktop writes goes through the catalogs.
-            let detail = if message == account::NOT_STARTED { t(cx, account::NOT_STARTED) } else { SharedString::from(message.clone()) };
-            body = body.child(error_notice(t(cx, "Sign-in didn't finish."), Some(detail), &app));
+            // The core's own words, which no catalog has, stay as they came.
+            body = body.child(error_notice(t(cx, "Sign-in didn't finish."), Some(t(cx, message)), &app));
         }
         if self.sign_in.status_failed {
             let key = if self.sign_in.provider == "cursor-oauth" { "Cursor OAuth status could not be checked." } else { "OAuth status could not be checked." };
