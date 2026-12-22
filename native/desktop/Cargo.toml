@@ -28,6 +28,9 @@ strip = "symbols"
 [patch.crates-io]
 zed-xim-parser = { path = "vendor/zed-xim-parser" }
 gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
+# In both, a line of Korean ends between words; see vendor/README.md.
+gpui = { path = "vendor/gpui" }
+unicode-linebreak = { path = "vendor/unicode-linebreak" }
 # Both slant the upright faces of a font without italics; on Windows a font the app embeds may also stand in for the
 # characters another font lacks. See vendor/README.md.
 gpui_platform_windows = { path = "vendor/gpui_platform_windows" }

@@ -9,8 +9,8 @@ use coy_desktop::fonts::{self, FontPrefs, Fonts};
 use coy_desktop::prefs::Prefs;
 use coy_desktop::theme;
 use gpui_kit::{
-    App, Font, FontFallbacks, FontFeatures, FontId, FontRun, FontStyle, FontWeight, LineLayout, RenderGlyphParams, SharedString, TextRun, WindowTextSystem,
-    font, platform, point, px,
+    App, Font, FontFallbacks, FontFeatures, FontId, FontRun, FontStyle, FontWeight, IndentAdjustment, LineFragment, LineLayout, RenderGlyphParams,
+    SharedString, TextRun, WindowTextSystem, font, platform, point, px,
 };
 
 /// A font with no Korean, which the fonts of the machine that runs the tests may all lack or all have.
@@ -91,6 +91,36 @@ fn a_chosen_font_takes_the_korean_it_lacks_from_the_built_in_one(cx: &App) {
     }
 }
 
+/// `text` as the app shows it, and as an editor wraps it, when `columns` cells of Sarasa Mono K are free.
+fn lines(text: &str, columns: usize, cx: &App) -> Vec<String> {
+    let (font, width) = (weighted(fonts::SARASA, FontWeight::NORMAL), px(columns as f32 * SIZE / 2. + 1.));
+    let split = |at: Vec<usize>| -> Vec<String> {
+        let ends = at.iter().copied().chain([text.len()]);
+        [0].into_iter().chain(at.iter().copied()).zip(ends).map(|(start, end)| text[start..end].trim_end().to_owned()).collect()
+    };
+    let run = TextRun { len: text.len(), font: font.clone(), color: Default::default(), background_color: None, underline: None, strikethrough: None };
+    let shown = WindowTextSystem::new(cx.text_system().clone()).shape_text(text.to_owned().into(), px(SIZE), &[run], Some(width), None).unwrap();
+    let layout = &shown[0];
+    let shown = split(layout.wrap_boundaries().iter().map(|at| layout.runs()[at.run_ix].glyphs.get(at.glyph_ix).unwrap().index).collect());
+    let mut wrapper = cx.text_system().line_wrapper(font, px(SIZE));
+    let fragments = [LineFragment::text(text)];
+    let edited = split(wrapper.wrap_line(&fragments, width, IndentAdjustment::NoIndent).map(|at| at.ix).collect());
+    assert_eq!(shown, edited, "a reply and an editor wrap alike");
+    shown
+}
+
+fn a_line_of_korean_ends_between_words(cx: &App) {
+    assert_eq!(lines("설정을 읽는 함수를 고쳤습니다", 14, cx), ["설정을 읽는", "함수를", "고쳤습니다"]);
+    // A particle stays with the word it follows, whatever that word is written in.
+    assert_eq!(lines("파일은 config를 봅니다", 14, cx), ["파일은", "config를", "봅니다"]);
+    assert_eq!(lines("값은 (기본값)을 씁니다", 14, cx), ["값은", "(기본값)을", "씁니다"]);
+    // A word longer than the line still breaks inside.
+    assert_eq!(lines("가나다라마바사아자", 8, cx), ["가나다라", "마바사아", "자"]);
+    // Scripts written without spaces break as they did.
+    assert_eq!(lines("設定を読む関数を直した", 8, cx), ["設定を読", "む関数を", "直した"]);
+    assert_eq!(lines("one two three", 8, cx), ["one two", "three"]);
+}
+
 fn a_choice_reaches_the_theme_and_a_font_that_is_gone_does_not(cx: &mut App) {
     let shown = |cx: &App| (Fonts::global(cx).interface.to_string(), Fonts::global(cx).code.to_string());
     assert_eq!(shown(cx), ("Pretendard".to_owned(), "Coy Mono".to_owned()));
@@ -117,9 +147,10 @@ fn the_fonts() {
         theme::apply(coy_theme::Mode::Dark, cx);
         cx.text_system().add_fonts(vec![Cow::Borrowed(LATIN)]).unwrap();
         // All of them run, since one engine may fail several and only CI has the other one.
-        let parts: [fn(&mut App); 5] = [
+        let parts: [fn(&mut App); 6] = [
             |cx| the_code_font_is_one_font_with_korean_on_two_cells(cx),
             |cx| the_interface_font_has_each_weight_the_app_names(cx),
+            |cx| a_line_of_korean_ends_between_words(cx),
             |cx| signs_are_joined_only_where_they_may_be(cx),
             |cx| a_chosen_font_takes_the_korean_it_lacks_from_the_built_in_one(cx),
             a_choice_reaches_the_theme_and_a_font_that_is_gone_does_not,
@@ -129,6 +160,18 @@ fn the_fonts() {
         // The loop has yet to start, and starts anew what was stopped before it.
         cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });
+}
+
+/// The Kit asks this crate where a paragraph with code in it, and a line in an editor, may break. The patched copy holds
+/// the rule of `a_line_of_korean_ends_between_words`.
+#[test]
+fn the_kits_line_breaker_keeps_korean_words_whole() {
+    let pieces = |text: &'static str| -> Vec<&'static str> {
+        unicode_linebreak::linebreaks(text).scan(0, |start, (end, _)| Some(&text[std::mem::replace(start, end)..end])).collect()
+    };
+    assert_eq!(pieces("파일은 config를 봅니다"), ["파일은 ", "config를 ", "봅니다"]);
+    assert_eq!(pieces("값은 (기본값)을 씁니다"), ["값은 ", "(기본값)을 ", "씁니다"]);
+    assert_eq!(pieces("設定を読む"), ["設", "定", "を", "読", "む"]);
 }
 
 /// No built-in font has slanted letters of its own. The engine slants the upright ones, or `*this*` in a reply would look

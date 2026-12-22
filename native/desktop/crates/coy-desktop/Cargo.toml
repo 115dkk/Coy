@@ -35,3 +35,5 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"
 [dev-dependencies]
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "macros", "time"] }
+# The Kit wraps a paragraph with code in it by this crate: tests/fonts.rs holds the patched copy to the same rule as gpui's.
+unicode-linebreak = "0.1.5"

@@ -4,6 +4,7 @@
     "changelog/**",
     "benchmarks/**",
     "native/core/vendor/**",
+    "native/desktop/vendor/*/**",
     "**/fixtures/**",
     "src/rules/**",
     "src/defaults/skills/pptx/references/kit-index.md",
