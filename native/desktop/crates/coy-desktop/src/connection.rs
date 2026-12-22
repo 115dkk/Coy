@@ -678,8 +678,9 @@ mod tests {
                         let line = head.lines().next().unwrap().trim_end_matches(" HTTP/1.1");
                         asked.lock().unwrap().push(format!("{line} {}", String::from_utf8(body).unwrap()).trim_end().to_owned());
                         let reply = reply.to_string();
-                        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len()).unwrap();
+                        // Before the answer: whoever has read the last one finds the core gone.
                         left.fetch_sub(1, SeqCst);
+                        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len()).unwrap();
                     }
                 }
             });
