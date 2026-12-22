@@ -393,8 +393,12 @@ impl RowView {
             .into_any_element()
     }
 
-    fn compaction(&self, app: &AppTheme, cx: &App) -> AnyElement {
+    fn divider(&self, app: &AppTheme, cx: &App) -> AnyElement {
         let strings = cx.global::<I18n>().0;
+        let icon = match self.row.as_ref() {
+            Row::ContextCompaction { .. } => gpui_kit::assets::IconName::FoldVertical,
+            _ => gpui_kit::assets::IconName::ArrowLeftRight,
+        };
         let rule = || div().h(px(1.)).flex_1().bg(app.border_muted);
         h_flex()
             .w_full()
@@ -403,8 +407,8 @@ impl RowView {
             .text_size(app.font_ui)
             .text_color(app.text_muted)
             .child(rule())
-            .child(Icon::new(gpui_kit::assets::IconName::FoldVertical).size(px(16.)).text_color(app.icon_muted))
-            .child(rows::compaction_text(&strings, &self.row))
+            .child(Icon::new(icon).size(px(16.)).flex_none().text_color(app.icon_muted))
+            .child(rows::divider_text(&strings, &self.row))
             .child(rule())
             .into_any_element()
     }
@@ -447,7 +451,7 @@ impl Render for RowView {
             Shape::Reasoning => self.reasoning(&app, cx),
             Shape::Tool => self.tool(&app, cx),
             Shape::TurnEnd => self.turn_end(&app, cx),
-            Shape::Compaction => self.compaction(&app, cx),
+            Shape::Divider => self.divider(&app, cx),
             Shape::Line => self.line(&app),
         }
     }

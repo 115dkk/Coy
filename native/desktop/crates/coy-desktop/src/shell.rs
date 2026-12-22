@@ -1,7 +1,7 @@
 //! The window (App.tsx, ActivityRail.tsx and the shell's CSS layers): the title bar, the 48px activity rail, the
 //! Sessions panel, and the main panel with its tab strip, the connection banner, the transcript and the composer dock.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use coy_presentation::Approval;
 use gpui_kit::component::tooltip::Tooltip;
@@ -18,9 +18,11 @@ use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
+use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
 use crate::prefs::Prefs;
+use crate::provider_model::ProviderPage;
 use crate::sessions::{self, SessionIndex};
-use crate::settings::SettingsView;
+use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
 use crate::theme::{self, AppTheme};
 use crate::transcript::{COLUMN, TranscriptView};
@@ -39,6 +41,8 @@ struct Tab {
     thread_id: Option<String>,
     transcript: Option<Entity<TranscriptView>>,
     composer: Entity<Composer>,
+    /// The route picked for a new task; without one it starts on the default route.
+    route: Option<RoutePick>,
     /// A first prompt on its way: the thread is being started.
     starting: bool,
     /// The model has had this tab's thread as a lane: a lane that goes later (archived, deleted, lost) takes the tab.
@@ -73,6 +77,13 @@ pub struct Shell {
     project: Option<String>,
     /// The route a new task starts on (the Lead's home route).
     default_route: Option<RouteLabel>,
+    /// What the composers' pickers list, read when one is opened, and that read.
+    models: Models,
+    reading_models: Option<Task<()>>,
+    /// The providers' names (the `providerSetup` section).
+    provider_names: Names,
+    /// Routes picked for open sessions that the core has not answered yet.
+    picked: HashMap<String, RoutePick>,
     /// Approvals answered here and not yet resolved by the core.
     answering: HashSet<String>,
     /// Sessions whose turn was told to stop and has not ended yet.
@@ -111,6 +122,10 @@ impl Shell {
             active: 0,
             project,
             default_route: None,
+            models: Models::default(),
+            reading_models: None,
+            provider_names: Names::default(),
+            picked: HashMap::new(),
             answering: HashSet::new(),
             stopping: HashSet::new(),
             notice: None,
@@ -233,6 +248,15 @@ impl Shell {
         if let Some(wizard) = &self.wizard {
             wizard.update(cx, |wizard, cx| wizard.sections_changed(cx));
         }
+        self.read_provider_names();
+        self.sync_composers(cx);
+    }
+
+    fn read_provider_names(&mut self) {
+        let setup = self.core.as_ref().and_then(|core| core.section(SectionName::ProviderSetup, None));
+        if let Some(page) = setup.as_ref().and_then(ProviderPage::from_setup) {
+            self.provider_names = Names::new(page.names());
+        }
     }
 
     /// The first-run wizard opens when the core says onboarding is not complete (`config` section, key `onboarding`).
@@ -251,6 +275,7 @@ impl Shell {
             WizardEvent::Done => {
                 this.wizard = None;
                 this.wizard_done = true;
+                this.read_default_route(cx);
                 cx.notify();
             }
         });
@@ -288,16 +313,8 @@ impl Shell {
                 }
                 self.check_onboarding(window, cx);
                 self.relist(cx);
-                let route = core.spawn(Core::default_route_value(core.client.clone()));
-                cx.spawn(async move |this, cx| {
-                    if let Some(Some(route)) = route.await {
-                        let _ = this.update(cx, |shell, cx| {
-                            shell.default_route = RouteLabel::from_value(&route);
-                            shell.sync_composers(cx);
-                        });
-                    }
-                })
-                .detach();
+                self.read_provider_names();
+                self.read_default_route(cx);
                 // Tabs that kept a session across Retry get their transcript back and open their threads again.
                 for tab in &mut self.tabs {
                     if let Some(thread) = tab.thread_id.clone().filter(|_| tab.transcript.is_none()) {
@@ -410,18 +427,22 @@ impl Shell {
                     });
                     (
                         self.sessions.get(thread).and_then(|summary| summary.project_path.clone().or_else(|| Some(summary.cwd.clone()))),
-                        route.filter(|r| !r.model.is_empty()),
+                        self.picked.get(thread).map(RoutePick::label).or(route).filter(|r| !r.model.is_empty()),
                     )
                 }
-                None => (self.project.clone(), self.default_route.clone()),
+                None => (self.project.clone(), tab.route.as_ref().map(RoutePick::label).or_else(|| self.default_route.clone())),
             };
+            let (default, models, names) = (self.default_route.clone(), self.models.clone(), self.provider_names.clone());
             let draft = tab.thread_id.is_none();
             let blocked = blocked.clone();
             tab.composer.update(cx, |composer, cx| {
                 composer.set_blocked(blocked, cx);
                 composer.set_draft(draft, cx);
                 composer.set_folder(folder, cx);
-                composer.set_route(route, cx);
+                composer.picker().update(cx, |picker, cx| {
+                    picker.set_routes(route, default, cx);
+                    picker.set_models(models, names, cx);
+                });
                 composer.set_running(running, cx);
                 composer.set_queued(queued, cx);
             });
@@ -449,11 +470,28 @@ impl Shell {
             ComposerEvent::PickFolder => this.pick_folder(cx),
         });
         self._subscriptions.push(subscription);
+        let owner = composer.downgrade();
+        let picker = composer.read(cx).picker().clone();
+        self._subscriptions.push(cx.subscribe(&picker, move |this, _, event: &PickerEvent, cx| match event {
+            PickerEvent::Opened => this.read_models(cx),
+            PickerEvent::Picked(route) => {
+                if let Some(index) = this.tabs.iter().position(|tab| tab.composer.downgrade() == owner) {
+                    this.pick_route(index, route.clone(), cx);
+                }
+            }
+            PickerEvent::Default(route) => this.make_default(route.clone(), cx),
+            PickerEvent::Providers => {
+                this.show_page(Page::Settings, cx);
+                if let Some(settings) = &this.settings {
+                    settings.update(cx, |settings, cx| settings.show(Category::Providers, cx));
+                }
+            }
+        }));
         let transcript = match (&thread_id, &self.core) {
             (Some(thread), Some(core)) => Some(cx.new(|cx| TranscriptView::new(thread.clone(), &core.model, cx))),
             _ => None,
         };
-        Tab { thread_id, transcript, composer, starting: false, opened: false }
+        Tab { thread_id, transcript, composer, route: None, starting: false, opened: false }
     }
 
     /// Opens a new task tab (the tab strip's `+` and the panel's New task).
@@ -545,14 +583,15 @@ impl Shell {
     }
 
     /// The composer's prompt: a turn in an open session, or a new thread in the project folder and then its turn.
-    fn send(&mut self, index: usize, prompt: String, _window: &mut Window, cx: &mut Context<Self>) {
+    fn send(&mut self, index: usize, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
         let Some(tab) = self.tabs.get_mut(index) else { return };
+        let composer = tab.composer.clone();
         if let Some(thread) = tab.thread_id.clone() {
-            let turn = core.spawn(Core::start_turn(core.client.clone(), thread, prompt));
-            cx.spawn(async move |this, cx| {
+            let turn = core.spawn(Core::start_turn(core.client.clone(), thread, prompt.clone()));
+            cx.spawn_in(window, async move |this, cx| {
                 let result = turn.await;
-                let _ = this.update(cx, |shell, cx| shell.report(result, cx));
+                let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, prompt, window, cx));
             })
             .detach();
             return;
@@ -561,12 +600,102 @@ impl Shell {
             return;
         }
         tab.starting = true;
-        let composer = tab.composer.clone();
         let folder = self.project.clone();
-        let starting = core.spawn(Core::start_thread(core.client.clone(), folder));
-        cx.spawn(async move |this, cx| {
+        let route = tab.route.as_ref().map(RoutePick::value);
+        let starting = core.spawn(Core::start_thread(core.client.clone(), folder, route));
+        cx.spawn_in(window, async move |this, cx| {
             let started = starting.await;
-            let _ = this.update(cx, |shell, cx| shell.thread_started(composer, started, prompt, cx));
+            let _ = this.update_in(cx, |shell, window, cx| shell.thread_started(composer, started, prompt, window, cx));
+        })
+        .detach();
+    }
+
+    /// The core has answered a prompt: one that it did not take goes back to the composer it came from.
+    fn sent(&mut self, composer: &Entity<Composer>, result: Option<Result<(), ClientError>>, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(result, Some(Ok(()))) {
+            composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+        }
+        self.report(result, cx);
+    }
+
+    /// Reads the route new tasks start on.
+    fn read_default_route(&mut self, cx: &mut Context<Self>) {
+        let Some(core) = &self.core else { return };
+        let route = core.spawn(Core::default_route_value(core.client.clone()));
+        cx.spawn(async move |this, cx| {
+            if let Some(Some(route)) = route.await {
+                let _ = this.update(cx, |shell, cx| {
+                    shell.default_route = RouteLabel::from_value(&route);
+                    shell.sync_composers(cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Reads the models for the pickers: first what the core holds, then, unless that was all, the full list.
+    fn read_models(&mut self, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        self.models.reading = true;
+        self.sync_composers(cx);
+        self.reading_models = Some(cx.spawn(async move |this, cx| {
+            for quick in [true, false] {
+                let Some(read) = core.spawn(Core::models(core.client.clone(), quick)).await else { break };
+                let done = this.update(cx, |shell, cx| {
+                    let done = shell.models.read(read.as_ref().ok(), quick);
+                    if let Err(error) = &read {
+                        log::warn!("model/list: {error}");
+                    }
+                    shell.sync_composers(cx);
+                    done
+                });
+                if done.unwrap_or(true) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Runs the tab on `route`: an open session from its next turn on, a new task when it starts.
+    fn pick_route(&mut self, index: usize, route: RoutePick, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get_mut(index) else { return };
+        let Some(thread) = tab.thread_id.clone() else {
+            tab.route = Some(route.clone());
+            self.sync_composers(cx);
+            // The first model that is ever picked is what new tasks start on, until another is made so.
+            if self.default_route.is_none() {
+                self.make_default(route, cx);
+            }
+            return;
+        };
+        let Some(core) = self.core.clone() else { return };
+        let setting = core.spawn(Core::set_route(core.client.clone(), thread.clone(), route.value()));
+        self.picked.insert(thread.clone(), route.clone());
+        self.sync_composers(cx);
+        cx.spawn(async move |this, cx| {
+            let result = setting.await;
+            let _ = this.update(cx, |shell, cx| {
+                // Another pick may have followed this one.
+                if shell.picked.get(&thread) == Some(&route) {
+                    shell.picked.remove(&thread);
+                }
+                shell.sync_composers(cx);
+                shell.report(result, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Has new tasks start on `route`, here and wherever else the core is asked for one.
+    fn make_default(&mut self, route: RoutePick, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        let setting = core.spawn(Core::set_default_route(core.client.clone(), route.value()));
+        cx.spawn(async move |this, cx| {
+            let result = setting.await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.read_default_route(cx);
+                shell.report(result, cx);
+            });
         })
         .detach();
     }
@@ -617,14 +746,21 @@ impl Shell {
         .detach();
     }
 
-    fn thread_started(&mut self, composer: Entity<Composer>, started: Option<Result<ThreadSummary, ClientError>>, prompt: String, cx: &mut Context<Self>) {
+    fn thread_started(
+        &mut self,
+        composer: Entity<Composer>,
+        started: Option<Result<ThreadSummary, ClientError>>,
+        prompt: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(core) = self.core.clone() else { return };
         let Some(index) = self.tabs.iter().position(|tab| tab.composer == composer) else { return };
         self.tabs[index].starting = false;
         let summary = match started {
             Some(Ok(summary)) => summary,
             other => {
-                self.report(other.map(|result| result.map(|_| ())), cx);
+                self.sent(&composer, other.map(|result| result.map(drop)), prompt, window, cx);
                 return;
             }
         };
@@ -636,13 +772,14 @@ impl Shell {
         tab.transcript = Some(transcript);
         let model = core.model.clone();
         let client = core.client.clone();
+        let first = prompt.clone();
         let opening = core.spawn(async move {
             model.open(&thread).await?;
-            Core::start_turn(client, thread, prompt).await
+            Core::start_turn(client, thread, first).await
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let result = opening.await;
-            let _ = this.update(cx, |shell, cx| shell.report(result, cx));
+            let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, prompt, window, cx));
         })
         .detach();
         self.sync_composers(cx);

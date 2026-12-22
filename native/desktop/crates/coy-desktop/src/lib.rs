@@ -11,6 +11,7 @@ pub mod composer;
 pub mod connection;
 pub mod import_gate;
 pub mod import_view;
+pub mod model_picker;
 pub mod onboarding;
 pub mod prefs;
 pub mod provider_model;

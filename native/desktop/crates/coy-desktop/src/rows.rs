@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use coy_i18n::{Arg, Strings};
-use coy_presentation::{Row, ToolCard};
+use coy_presentation::{Row, SessionChange, ToolCard};
 use mixdog_protocol::{CompactionStatus, ItemStatus, TurnEndStatus};
 
 use crate::strings::elapsed;
@@ -19,8 +19,8 @@ pub enum Shape {
     Reasoning,
     /// A tool call, as a card from the presentation model's tool card.
     Tool,
-    /// A context compaction, as a divider.
-    Compaction,
+    /// A context compaction or a change of the session itself, as a divider.
+    Divider,
     /// The end of a turn: its status and how long it ran.
     TurnEnd,
     /// Sub-agent activity, status, room and job rows: one quiet line.
@@ -33,7 +33,7 @@ pub fn shape(row: &Row) -> Shape {
         Row::AgentMessage { .. } => Shape::Agent,
         Row::Reasoning { .. } => Shape::Reasoning,
         Row::ToolCall { .. } => Shape::Tool,
-        Row::ContextCompaction { .. } => Shape::Compaction,
+        Row::ContextCompaction { .. } | Row::StatusRow { change: Some(_), .. } => Shape::Divider,
         Row::TurnEnd { .. } => Shape::TurnEnd,
         Row::SubAgentActivity { .. } | Row::StatusRow { .. } | Row::RoomRow { .. } | Row::AgentJob { .. } => Shape::Line,
     }
@@ -47,7 +47,7 @@ pub fn gap_before(previous: Option<Shape>, this: Shape) -> f32 {
         (Some(Shape::User), _) => 36.0,
         (Some(Shape::TurnEnd), _) => 20.0,
         (_, Shape::TurnEnd) => 16.0,
-        (_, Shape::Compaction) | (Some(Shape::Compaction), _) => 24.0,
+        (_, Shape::Divider) | (Some(Shape::Divider), _) => 24.0,
         _ => 8.0,
     }
 }
@@ -136,9 +136,13 @@ pub fn turn_end_stopped(status: TurnEndStatus) -> bool {
     !matches!(status, TurnEndStatus::Done)
 }
 
-/// A compaction divider's words: the core's own label when it sends one, else Mixdog's.
-pub fn compaction_text(strings: &Strings, row: &Row) -> String {
-    let Row::ContextCompaction { meta, status, .. } = row else { return String::new() };
+/// A divider's words: a compaction's own label when the core sends one, else Mixdog's.
+pub fn divider_text(strings: &Strings, row: &Row) -> String {
+    let (meta, status) = match row {
+        Row::ContextCompaction { meta, status, .. } => (meta, status),
+        Row::StatusRow { change: Some(change), .. } => return change_text(strings, change),
+        _ => return String::new(),
+    };
     if let Some(label) = meta.label.as_deref().filter(|label| !label.trim().is_empty()) {
         return strings.t(label).into_owned();
     }
@@ -148,6 +152,27 @@ pub fn compaction_text(strings: &Strings, row: &Row) -> String {
         _ => "Conversation compacted",
     };
     strings.t(key).into_owned()
+}
+
+/// What changed about the session (`sessionChangeDivider`).
+fn change_text(strings: &Strings, change: &SessionChange) -> String {
+    let between = |key: &str, from: &str, to: &str| strings.t_with(key, &[("from", Arg::Str(from)), ("to", Arg::Str(to))]);
+    let mode = |mode: &str| match mode {
+        "none" => strings.t("Solo").into_owned(),
+        "focused" => strings.t("Assisted").into_owned(),
+        "balanced" => strings.t("Collaborative").into_owned(),
+        "swarm" => strings.t("Swarm").into_owned(),
+        other => other.to_owned(),
+    };
+    match change {
+        SessionChange::Model(model) => strings.t_with("Switched to {{model}}", &[("model", Arg::Str(model))]),
+        SessionChange::Inherited => strings.t("Session forked").into_owned(),
+        SessionChange::Workflow { from, to, unavailable: true } => {
+            between("Workflow {{to}} is no longer available; this conversation keeps {{from}}", from, to)
+        }
+        SessionChange::Workflow { from, to, .. } => between("Switched the workflow {{from}} → {{to}}", from, to),
+        SessionChange::Delegation { from, to } => between("Switched the delegation mode {{from}} → {{to}}", &mode(from), &mode(to)),
+    }
 }
 
 /// A one-line row's text: who and what, from the row's own fields.
@@ -238,8 +263,9 @@ mod tests {
         assert_eq!(shape(&reasoning), Shape::Reasoning);
         let turn = Row::TurnEnd { meta: meta(None), status: TurnEndStatus::Done, elapsed_ms: 0, checkpoint_id: None, changes: None, tool_count: None };
         assert_eq!(shape(&turn), Shape::TurnEnd);
-        let status = Row::StatusRow { meta: meta(None), kind: "model-switch".into() };
-        assert_eq!(shape(&status), Shape::Line);
+        let status = |change| Row::StatusRow { meta: meta(None), kind: "statusdone".into(), change };
+        assert_eq!(shape(&status(None)), Shape::Line);
+        assert_eq!(shape(&status(Some(SessionChange::Inherited))), Shape::Divider);
         let agent = Row::SubAgentActivity { meta: meta(None), agent: "worker".into(), thread_id: None };
         assert_eq!(shape(&agent), Shape::Line);
         assert_eq!(shape(&Row::AgentMessage { meta: meta(None), text: "hi".into() }), Shape::Agent);
@@ -253,7 +279,7 @@ mod tests {
         assert_eq!(gap_before(Some(Shape::Agent), Shape::Tool), 8.0);
         assert_eq!(gap_before(Some(Shape::Tool), Shape::TurnEnd), 16.0);
         assert_eq!(gap_before(Some(Shape::TurnEnd), Shape::User), 20.0);
-        assert_eq!(gap_before(Some(Shape::Agent), Shape::Compaction), 24.0);
+        assert_eq!(gap_before(Some(Shape::Agent), Shape::Divider), 24.0);
     }
 
     #[test]
@@ -322,16 +348,30 @@ mod tests {
     fn compaction_and_line_rows() {
         let en = Strings::new(Locale::En);
         let done = Row::ContextCompaction { meta: meta(Some(ItemStatus::Completed)), summary: None, status: Some(CompactionStatus::Compacted) };
-        assert_eq!(compaction_text(&en, &done), "Conversation compacted");
+        assert_eq!(divider_text(&en, &done), "Conversation compacted");
         let running = Row::ContextCompaction { meta: meta(Some(ItemStatus::InProgress)), summary: None, status: None };
-        assert_eq!(compaction_text(&en, &running), "Compacting conversation");
+        assert_eq!(divider_text(&en, &running), "Compacting conversation");
         let mut labelled = meta(None);
         labelled.label = Some("Reviewing".into());
         labelled.detail = Some("3 files".into());
         let agent = Row::SubAgentActivity { meta: labelled, agent: "worker".into(), thread_id: None };
         assert_eq!(line_text(&agent), "worker · Reviewing · 3 files");
-        let status = Row::StatusRow { meta: meta(None), kind: "model-switch".into() };
+        let status = Row::StatusRow { meta: meta(None), kind: "model-switch".into(), change: None };
         assert_eq!(line_text(&status), "model-switch");
+    }
+
+    #[test]
+    fn a_change_of_the_session_is_worded_by_the_catalog() {
+        let text = |strings: &Strings, change| divider_text(strings, &Row::StatusRow { meta: meta(None), kind: "statusdone".into(), change: Some(change) });
+        let (en, ko) = (Strings::new(Locale::En), Strings::new(Locale::Ko));
+        assert_eq!(text(&en, SessionChange::Model("glm-5".into())), "Switched to glm-5");
+        assert_eq!(text(&ko, SessionChange::Model("glm-5".into())), "glm-5로 전환", "the particle goes with how the number is read");
+        assert_eq!(text(&ko, SessionChange::Inherited), "세션 분할");
+        let workflow = |unavailable| SessionChange::Workflow { from: "Default".into(), to: "Review".into(), unavailable };
+        assert_eq!(text(&en, workflow(false)), "Switched the workflow Default → Review");
+        assert_eq!(text(&en, workflow(true)), "Workflow Review is no longer available; this conversation keeps Default");
+        let delegation = SessionChange::Delegation { from: "none".into(), to: "swarm".into() };
+        assert_eq!(text(&en, delegation), "Switched the delegation mode Solo → Swarm");
     }
 
     #[test]

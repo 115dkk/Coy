@@ -420,12 +420,16 @@ impl Core {
         Ok(threads)
     }
 
-    /// `thread/start` for a new task in `folder` (the composer's project chip).
-    pub async fn start_thread(client: Arc<Client>, folder: Option<String>) -> Result<ThreadSummary, ClientError> {
-        let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" } });
+    /// `thread/start` for a new task in `folder` (the composer's project chip), on `route` when one was picked for it, else on
+    /// the Lead's home route.
+    pub async fn start_thread(client: Arc<Client>, folder: Option<String>, route: Option<Value>) -> Result<ThreadSummary, ClientError> {
+        let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {} });
         if let Some(folder) = folder {
             params["projectPath"] = json!(folder);
-            params["draft"] = json!({ "projectPath": folder });
+            params["draft"]["projectPath"] = json!(folder);
+        }
+        if let Some(route) = route {
+            params["draft"]["route"] = route;
         }
         let answer = client.call_raw("thread/start", params, CallOptions::default()).await?;
         serde_json::from_value(answer["thread"].clone()).map_err(|error| ClientError::ProtocolViolation(format!("thread/start: {error}")))
@@ -453,6 +457,24 @@ impl Core {
         let params = json!({ "threadId": thread_id, "queuedId": queued_id, "restore": true, "currentText": typed });
         let answer = client.call_raw("thread/queue/delete", params, CallOptions::default()).await?;
         Ok(answer["text"].as_str().unwrap_or_default().to_owned())
+    }
+
+    /// `model/list`: the models of the connected providers. A quick read answers from what the core holds and has it look for
+    /// the rest.
+    pub async fn models(client: Arc<Client>, quick: bool) -> Result<Value, ClientError> {
+        client.call_raw("model/list", json!({ "quick": quick }), CallOptions::default()).await
+    }
+
+    /// `route/set` for an open session, whose next turn runs on `route`; the home route stays as it is.
+    pub async fn set_route(client: Arc<Client>, thread_id: String, mut route: Value) -> Result<(), ClientError> {
+        route["applyToCurrentSession"] = json!(true);
+        route["keepMainModel"] = json!(true);
+        client.call_raw("route/set", json!({ "threadId": thread_id, "route": route }), CallOptions::default()).await.map(drop)
+    }
+
+    /// `route/set` for the Lead: `route` becomes the home route.
+    pub async fn set_default_route(client: Arc<Client>, route: Value) -> Result<(), ClientError> {
+        client.call_raw("route/set", json!({ "agentId": "lead", "route": route }), CallOptions::default()).await.map(drop)
     }
 
     /// The route a new task starts on: the Lead's home route (`agent/getLeadHomeRoute`). The core has no read of a

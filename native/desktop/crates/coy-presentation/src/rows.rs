@@ -51,6 +51,40 @@ pub struct RowMeta {
     pub at: Option<i64>,
 }
 
+/// A change of the session itself, marked in the transcript where it came (the core's `statusdone` rows).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionChange {
+    /// It went on with this model.
+    Model(String),
+    /// It took over the context of the session it was made from.
+    Inherited,
+    /// `unavailable`: the workflow it was to go on with is gone, and it stayed with the one it had.
+    Workflow {
+        from: String,
+        to: String,
+        unavailable: bool,
+    },
+    Delegation {
+        from: String,
+        to: String,
+    },
+}
+
+impl SessionChange {
+    fn read(meta: &ItemMeta) -> Option<Self> {
+        let text = |key: &str| meta.ext.get(key).and_then(Json::as_str).unwrap_or_default().to_owned();
+        Some(match meta.ext.get("status")?.as_str()? {
+            "model-switched" => Self::Model(meta.model_id.clone()?),
+            "inherited" => Self::Inherited,
+            "workflow-switched" => {
+                Self::Workflow { from: text("from"), to: text("to"), unavailable: meta.ext.get("unavailable").and_then(Json::as_bool) == Some(true) }
+            }
+            "orchestration-mode-switched" => Self::Delegation { from: text("from"), to: text("to") },
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
     UserMessage {
@@ -97,6 +131,7 @@ pub enum Row {
     StatusRow {
         meta: RowMeta,
         kind: String,
+        change: Option<SessionChange>,
     },
     RoomRow {
         meta: RowMeta,
@@ -189,7 +224,10 @@ impl Row {
                 let tool_count = meta.ext.get("toolCount").and_then(Json::as_u64);
                 Self::TurnEnd { meta: common(meta), status, elapsed_ms, checkpoint_id, changes, tool_count }
             }
-            ThreadItem::StatusRow { meta, kind, .. } => Self::StatusRow { meta: common(meta), kind },
+            ThreadItem::StatusRow { meta, kind, .. } => {
+                let change = SessionChange::read(&meta);
+                Self::StatusRow { meta: common(meta), kind, change }
+            }
             ThreadItem::RoomRow { meta, room, text, .. } => Self::RoomRow { meta: common(meta), room, text: inline(text).unwrap_or_default() },
             ThreadItem::AgentJob { meta, tag, task_id, .. } => Self::AgentJob { meta: common(meta), tag, task_id },
         })

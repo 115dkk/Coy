@@ -1,6 +1,6 @@
 //! The composer (Composer.tsx, ComposerFooter.tsx, 15-composer.css): the project chip and what the running turn is doing
-//! above, the Kit textarea with input-method composition, and the route and send button below. Enter sends and Shift+Enter
-//! starts a new line, as in Mixdog. While a turn runs, the button stops it for as long as nothing is typed, and Escape
+//! above, the Kit textarea with input-method composition, and the model picker and send button below. Enter sends and
+//! Shift+Enter starts a new line, as in Mixdog. While a turn runs, the button stops it for as long as nothing is typed, and Escape
 //! always does. While the connection is down it takes no input and says why.
 
 use coy_i18n::Strings;
@@ -10,6 +10,7 @@ use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::model_picker::ModelPicker;
 use crate::strings::{I18n, elapsed, t};
 use crate::theme::AppTheme;
 use crate::working_mark::WorkingMark;
@@ -116,22 +117,6 @@ impl RouteLabel {
         }
         Some(provider.trim_end_matches("-oauth").to_owned())
     }
-
-    /// The effort's catalog key (`Effort: High`), which Mixdog shows as the effort's own word.
-    pub fn effort_key(&self) -> Option<String> {
-        let effort = self.effort.as_deref()?;
-        let word = match effort.to_ascii_lowercase().as_str() {
-            "none" => "None",
-            "minimal" => "Minimal",
-            "low" => "Low",
-            "medium" => "Medium",
-            "high" => "High",
-            "xhigh" => "XHigh",
-            "max" => "Max",
-            _ => return None,
-        };
-        Some(format!("Effort: {word}"))
-    }
 }
 
 pub enum ComposerEvent {
@@ -150,7 +135,7 @@ pub struct Composer {
     /// A new task's composer: the project chip picks the folder.
     draft: bool,
     folder: Option<String>,
-    route: Option<RouteLabel>,
+    picker: Entity<ModelPicker>,
     running: Option<Running>,
     queued: Vec<Queued>,
     _subscription: Subscription,
@@ -171,7 +156,8 @@ impl Composer {
                 }
             }
         });
-        Composer { input, blocked: None, draft, folder: None, route: None, running: None, queued: Vec::new(), _subscription: subscription }
+        let picker = cx.new(|cx| ModelPicker::new(window, cx));
+        Composer { input, blocked: None, draft, folder: None, picker, running: None, queued: Vec::new(), _subscription: subscription }
     }
 
     /// Stops the running turn, once.
@@ -181,7 +167,12 @@ impl Composer {
         }
     }
 
+    /// Sends the prompt. A new task needs a model first: without one the prompt stays, and the models are shown.
     fn send(&mut self, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.draft && !self.picker.read(cx).has_route() {
+            self.picker.update(cx, |picker, cx| picker.open_models(true, window, cx));
+            return;
+        }
         self.input.update(cx, |state, cx| state.set_value("", window, cx));
         cx.emit(ComposerEvent::Send(prompt));
     }
@@ -193,7 +184,7 @@ impl Composer {
         }
     }
 
-    /// Puts a prompt that a stop handed back into the field, unless something has been typed since.
+    /// Puts a prompt that was not taken, or that a stop handed back, into the field, unless something has been typed since.
     pub fn take_back(&mut self, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
         if !prompt.is_empty() && self.is_empty(cx) {
             self.set_text(prompt, window, cx);
@@ -217,7 +208,13 @@ impl Composer {
         self.input.update(cx, |state, cx| state.focus(window, cx));
     }
 
+    /// The model and effort beside the send button.
+    pub fn picker(&self) -> &Entity<ModelPicker> {
+        &self.picker
+    }
+
     pub fn set_blocked(&mut self, blocked: Option<SharedString>, cx: &mut Context<Self>) {
+        self.picker.update(cx, |picker, cx| picker.set_enabled(blocked.is_none(), cx));
         if self.blocked != blocked {
             self.blocked = blocked;
             cx.notify();
@@ -234,13 +231,6 @@ impl Composer {
     pub fn set_folder(&mut self, folder: Option<String>, cx: &mut Context<Self>) {
         if self.folder != folder {
             self.folder = folder;
-            cx.notify();
-        }
-    }
-
-    pub fn set_route(&mut self, route: Option<RouteLabel>, cx: &mut Context<Self>) {
-        if self.route != route {
-            self.route = route;
             cx.notify();
         }
     }
@@ -336,21 +326,6 @@ impl Composer {
                 chip.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(folder.clone()).build(window, cx))
             })
     }
-
-    fn route_label(&self, app: &AppTheme, cx: &App) -> Option<impl IntoElement> {
-        let route = self.route.as_ref()?;
-        let effort = route.effort_key().map(|key| t(cx, &key));
-        Some(
-            h_flex()
-                .h(px(28.))
-                .gap(px(6.))
-                .px(px(8.))
-                .text_size(app.font_ui)
-                .when_some(route.provider_name(), |line, provider| line.child(div().text_color(app.text_muted).child(provider)))
-                .child(div().text_color(app.text).font_weight(FontWeight::SEMIBOLD).child(route.model.clone()))
-                .when_some(effort, |line, effort| line.child(div().text_color(app.text_muted).child(effort))),
-        )
-    }
 }
 
 impl Render for Composer {
@@ -411,7 +386,7 @@ impl Render for Composer {
                         .line_height(app.line_body),
                 ),
             )
-            .child(h_flex().w_full().h(px(44.)).px(px(8.)).justify_between().child(h_flex().min_w_0().children(self.route_label(&app, cx))).child(send));
+            .child(h_flex().w_full().h(px(44.)).px(px(8.)).justify_between().child(div().min_w_0().child(self.picker.clone())).child(send));
         let queue = self.queue(&app, cx);
         let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(self.project_chip(&app, cx).flex_none());
         let escape = cx.listener(|this, event: &KeyDownEvent, _, cx| {
@@ -485,10 +460,10 @@ mod tests {
         let route = RouteLabel::from_value(&serde_json::json!({"provider":"custom-1111","model":"smoke","effort":"high"})).unwrap();
         assert_eq!(route.model, "smoke");
         assert_eq!(route.provider_name(), None);
-        assert_eq!(route.effort_key().as_deref(), Some("Effort: High"));
+        assert_eq!(route.effort.as_deref(), Some("high"));
         let named = RouteLabel::from_value(&serde_json::json!({"provider":"anthropic-oauth","model":"claude-opus-5-5"})).unwrap();
         assert_eq!(named.provider_name().as_deref(), Some("anthropic"));
-        assert_eq!(named.effort_key(), None);
+        assert_eq!(named.effort, None);
         assert_eq!(RouteLabel::from_value(&serde_json::json!({"provider":"p"})), None);
     }
 }
