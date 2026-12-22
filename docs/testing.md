@@ -22,6 +22,28 @@ default lane is sharded by `scripts/ci/node-shards.mjs`, which sizes the count
 from the files the lane discovers (one shard per 250 files, at most three; one
 today).
 
+## Writing fast tests
+
+Each rule below was a slow or intermittent test in this repository. The general method is the built-in
+`test-suite` skill.
+
+- Wait on what the code produces: its promise or message, the server's close, a reply read to its framing.
+  Never end a read on a silence window, a fixed frame count or a sleep. When time is the subject, use a
+  fake or paused clock (`t.mock.timers`, `tokio::time::pause`) or the code's own timestamps.
+- Dial the address the test server bound (`127.0.0.1` and the port it reported), never `localhost`:
+  Windows tries `::1` first and spends the test's budget there.
+- Start a browser, server or process once per file. Give each test a fresh context, page or data
+  directory instead of a fresh launch.
+- In the Rust core, a test of public behaviour goes in the crate's replay `it` target
+  (`mixdog-core-session-replays`, `mixdog-core-replays`), not in a `#[cfg(test)]` module of a large
+  crate. A test-only edit then rebuilds the small target in seconds, not the crate's unit tests.
+  A test that needs private fixtures stays inline.
+- Independent slow stages, such as the PostgreSQL profiles, run beside the main test run, not after it.
+- Restore what a test changes in the process (environment, working directory, timers, mocks) in its
+  teardown. A test that starts a process ends the whole tree before it finishes.
+- A file over ~10s alone goes to the slow lane. A file that is slow only in a full run is contention:
+  find its cause, do not move it.
+
 ## Runner flags
 
 - `npm test -- src/runtime/office` narrows to a path substring; `--test-*`
@@ -161,7 +183,11 @@ pull request may skip a job its change did not select and must pass every job it
   that depends on them, or the whole workspace for a core input outside the crates (`scripts/ci/core-inputs.mjs`
   `CORE_INPUTS`: the workspace manifest and lockfile, the toolchain pin, `ci.yml`, its actions and scripts, and every path
   outside `native/` a core build script or test reads). A partial selection is resolved once against the whole build
-  (`scripts/ci/core-align.mjs`), so a crate compiles with the features the whole workspace gives it.
+  (`scripts/ci/core-align.mjs`), so a crate compiles with the features the whole workspace gives it. A file that only its
+  own crate's tests compile selects that crate and the crates that read the file, not the crates above it: a file of a
+  `tests/`, `benches/` or `examples/` target, or a module whose declaration stands under a plain `#[cfg(test)]`. Anything
+  the script cannot prove (a declaration behind another `cfg`, one made through `#[path]`, a file the product includes)
+  counts as product.
 - **Format.** `rustfmt` runs inside `changes`, before any job fans out.
 - **Rust core.** `core-build-linux` compiles the selection's tests once (`cargo nextest archive`, the workspace crates through
   the parallel front end of `scripts/ci/rustc-threads.rs`) and `core-tests-linux` runs the archive in legs
@@ -182,7 +208,8 @@ pull request may skip a job its change did not select and must pass every job it
   checks `LICENSES/rust-crates-desktop-NOTICE.txt` against the lockfile (`scripts/rust-crates-notice.mjs --set desktop
   --check`).
 - **Caches.** Only a full build on main writes the compiled-dependency caches (`core-deps-*`, `mixdogd-deps-*`); pull requests
-  read them. The development `coyd` is kept in a store keyed by its inputs (`core-select.mjs` `store_key_mixdogd_dev`).
+  read them. The development `coyd` is kept in a store keyed by its inputs and by what `cargo build` is given
+  (`core-select.mjs` `store_key_mixdogd_dev`, `DEV_BUILD`).
   `cache-prune.yml` deletes superseded entries on main.
 
 ### Pre-releases, `release.yml`

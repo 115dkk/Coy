@@ -200,6 +200,14 @@ opt-level = 0
 [profile.release-local.package.mixdog-app-server-daemon]
 opt-level = 0
 
+# Protocol types and MCP plumbing: no loop of theirs runs over more than one message. mixdog-tools (patch-hint
+# substring search over every file line), mixdog-services (tokenizers) and mixdog-ai (request bodies) stay at 1.
+[profile.release-local.package.mixdog-app-protocol]
+opt-level = 0
+
+[profile.release-local.package.mixdog-mcp]
+opt-level = 0
+
 # Registry and git dependencies are compiled optimised; the workspace's own crates stay unoptimised, so an edit
 # rebuilds as fast as before. A dependency is compiled once per checkout and never again on an edit, while the
 # tests spend their processor time inside them (SQLite, sha2, serde_json, tokio). Measured 2026-11-10 on five

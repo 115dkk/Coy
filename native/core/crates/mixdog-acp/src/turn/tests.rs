@@ -3007,7 +3007,7 @@ async fn acp_steering_injects_with_stable_id_and_falls_back_on_refusal_or_null()
                 let (prompt_sent, still_supported, response, sub_id) = (prompt_sent.clone(), still_supported.clone(), response.clone(), sub_id.clone());
                 Box::pin(async move {
                     start.port.input_durable().await.expect("input durable");
-                    let (session, mut written, event_tx, _incoming) = interactive_session().await;
+                    let (session, mut written, event_tx, mut incoming) = interactive_session().await;
                     session.set_steering_supported(true);
                     let surface: Arc<dyn TurnSurface> = Arc::new(start.port.clone());
                     let mut ctx = test_context(start.cancel.clone());
@@ -3030,8 +3030,19 @@ async fn acp_steering_injects_with_stable_id_and_falls_back_on_refusal_or_null()
                         let mut reply = response;
                         reply["jsonrpc"] = json!("2.0");
                         reply["id"] = json!(steer_rpc_id);
-                        let _ = event_tx.send(ProcessEvent::Output { seq: 1, stream: OutputStream::Stdout, bytes: format!("{reply}\n").into_bytes() });
-                        session_agent.take(prompt_ends(prompt_id, "end_turn"));
+                        // Both answers go through the agent's output in order, as one connection reads them: the steering
+                        // reply is taken before the prompt's end reaches the turn.
+                        let ends = json!({ "jsonrpc": "2.0", "id": prompt_id, "result": { "stopReason": "end_turn" } });
+                        let _ = event_tx.send(ProcessEvent::Output { seq: 1, stream: OutputStream::Stdout, bytes: format!("{reply}\n{ends}\n").into_bytes() });
+                        loop {
+                            match incoming.recv().await.expect("the prompt's end is read") {
+                                answer @ Incoming::Response { id, .. } if id == prompt_id => {
+                                    session_agent.take(answer);
+                                    break;
+                                }
+                                _ => {}
+                            }
+                        }
                     });
 
                     let end = run(&session, surface, hi(), ctx).await;
@@ -3563,6 +3574,88 @@ async fn acp_steering_does_not_block_turn_events_and_skips_unsteerable_entries()
     assert!(blocks.is_none(), "image-only entry for agent without image support must not be steered: {blocks:?}");
 }
 
+/// An agent that never answers `_session/steering` does not hold the turn: its end abandons the pending request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn acp_turn_ends_while_steering_request_goes_unanswered() {
+    use mixdog_core_api::ThreadHandle;
+    use mixdog_core_api::call::CallContext;
+    use mixdog_core_api::call::CoreRequest;
+    use mixdog_core_api::ids::Method;
+    use mixdog_core_api::ids::OpId;
+    use mixdog_core_api::ids::ThreadId;
+    use mixdog_core_session::session::RunOutcome;
+    use mixdog_core_session::session::SessionDirectory;
+    use mixdog_core_session::session::testing::Rig;
+
+    let _ = mixdog_rt::testing::tokens();
+    let rig = Rig::new();
+    let id = ThreadId::from("sess-acp-steer-unanswered");
+    let prompt_sent = Arc::new(tokio::sync::Notify::new());
+    rig.set_script(Arc::new({
+        let prompt_sent = prompt_sent.clone();
+        move |start| {
+            let prompt_sent = prompt_sent.clone();
+            Box::pin(async move {
+                start.port.input_durable().await.expect("input durable");
+                // The agent's output stays open for the whole turn: only the turn's end can release the steering request.
+                let (session, mut written, _event_tx, _incoming) = interactive_session().await;
+                session.set_steering_supported(true);
+                let surface: Arc<dyn TurnSurface> = Arc::new(start.port.clone());
+                let mut ctx = test_context(start.cancel.clone());
+                ctx.turn = start.turn.clone();
+                ctx.steer_port = Some(start.port.clone());
+                let session_agent = session.clone();
+                let agent = tokio::spawn(async move {
+                    let first = written.recv().await.expect("session/prompt");
+                    assert_eq!(first["method"], "session/prompt");
+                    let prompt_id = first["id"].as_u64().expect("prompt id");
+                    prompt_sent.notify_one();
+                    let steer_req = written.recv().await.expect("_session/steering");
+                    assert_eq!(steer_req["method"], "_session/steering");
+                    session_agent.take(prompt_ends(prompt_id, "end_turn"));
+                    steer_req["id"].as_u64().expect("steer rpc id")
+                });
+                let end = tokio::time::timeout(std::time::Duration::from_secs(30), run(&session, surface, hi(), ctx))
+                    .await
+                    .expect("the turn ends though the steering request is never answered");
+                let steer_id = agent.await.expect("agent");
+                assert!(matches!(end, TurnEnd::Completed { .. }), "{end:?}");
+                assert!(!session.connection.waits_for(steer_id), "the abandoned steering request is awaited no more");
+                RunOutcome::Completed(Default::default())
+            })
+        }
+    }));
+
+    let directory = SessionDirectory::new(rig.deps());
+    let header = json!({ "cwd": "/ws", "provider": "custom-harness", "model": "harness-model" }).as_object().cloned().expect("header");
+    directory.create_with_id(id.clone(), header, json!({})).await.expect("create");
+    let handle = directory.open_handle(&id, &CallContext::internal("test")).await.expect("open");
+    handle
+        .request(CoreRequest {
+            method: Method("turn/start"),
+            params: json!({ "threadId": id, "opId": "op-un-1", "input": { "prompt": "turn-1" } }),
+            op: Some(OpId::from("op-un-1")),
+            ctx: CallContext::internal("test"),
+        })
+        .await
+        .expect("turn 1");
+    prompt_sent.notified().await;
+    handle
+        .request(CoreRequest {
+            method: Method("turn/start"),
+            params: json!({ "threadId": id, "opId": "op-un-q", "input": { "prompt": "steer never answered" } }),
+            op: Some(OpId::from("op-un-q")),
+            ctx: CallContext::internal("test"),
+        })
+        .await
+        .expect("queue");
+    let completed = wait_until_notified(handle.stepped(), &rig.store.committed, || {
+        rig.feeds.frames(id.as_str()).iter().any(|(_, m, p)| m == "turn/completed" && p["turn"]["status"] == "completed")
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(60), completed).await.expect("the turn completes");
+    directory.shutdown().await;
+}
+
 /// Defect caught: a steered task notification was sent without the turn's tail reminder, so it (not the reminder and
 /// its language rule) was the last thing the agent read.
 #[tokio::test]
@@ -3585,6 +3678,27 @@ async fn steered_task_notification_ends_with_the_tail_reminder_when_there_is_one
     assert_eq!(with_tail.last(), Some(&json!({ "type": "text", "text": tail })), "{with_tail:?}");
     assert_eq!(&with_tail[..with_tail.len() - 1], bare.as_slice());
     assert!(bare.iter().all(|block| block["text"].as_str().is_none_or(|text| !text.contains("system-reminder"))), "{bare:?}");
+    assert!(bare.iter().all(|block| block["text"].as_str().is_none_or(|text| !text.contains("kind=\"steering\""))), "{bare:?}");
+}
+
+/// A message the user typed mid-turn reaches an ACP agent with the same steering note the other providers get.
+#[tokio::test]
+async fn steered_typed_message_carries_the_steering_note() {
+    let steer = mixdog_core_session::session::SteerInput {
+        queued_ids: vec![mixdog_core_api::ids::QueuedId::from("q-typed")],
+        content: json!("what is the status?"),
+        text: None,
+        mode: mixdog_agent::env::SteerMode::Prompt,
+        execution: None,
+        submitted_at: None,
+        message_id: None,
+        originals_missing: 0,
+        transcript_meta: Some(json!({ mixdog_agent::message_row::TYPED: true })),
+        redelivery: false,
+    };
+    let blocks = crate::runs::steer_prompt_blocks(&steer, (false, false), &crate::runs::NoAttachments, None).await.expect("steerable");
+    let note = format!("{}\n\nwhat is the status?", mixdog_agent::project::STEERING_NOTE);
+    assert_eq!(blocks, vec![json!({ "type": "text", "text": note })]);
 }
 
 /// Defect caught: passing raw `ask.name` (`"call_tool"`) instead of the wrapped target tool name caused
@@ -3862,6 +3976,9 @@ async fn mid_stream_surface_storage_failure_returns_save_failed_instead_of_inter
 #[derive(Clone, Default)]
 struct CommitCaptureSurface {
     commits: Arc<std::sync::Mutex<Vec<Value>>>,
+    /// A tool result committed on the turn's own surface cancels this token and is refused, as a stop landing mid-commit.
+    cancel_on_result: Option<CancellationToken>,
+    closing: bool,
 }
 
 #[async_trait::async_trait]
@@ -3882,6 +3999,13 @@ impl TurnSurface for CommitCaptureSurface {
         Ok(())
     }
     async fn commit(&self, item: mixdog_core_session::session::ItemCommit) -> Result<(), RunError> {
+        if !self.closing
+            && item.body["toolCallId"].is_string()
+            && let Some(cancel) = &self.cancel_on_result
+        {
+            cancel.cancel();
+            return Err(RunError::Cancelled);
+        }
         self.commits.lock().unwrap().push(item.body);
         Ok(())
     }
@@ -3913,8 +4037,36 @@ impl TurnSurface for CommitCaptureSurface {
         0
     }
     fn closing(&self) -> Arc<dyn TurnSurface> {
-        Arc::new(self.clone())
+        Arc::new(Self { closing: true, ..self.clone() })
     }
+}
+
+/// A stop landing while a finished call's result row is committed leaves the call open: the turn's close commits its
+/// result on the closing surface, so no tool_call card is left without one.
+#[tokio::test]
+async fn cancel_during_call_close_commit_still_closes_the_call() {
+    let gated = gated_session().await;
+    let cancel = CancellationToken::new();
+    let surface = CommitCaptureSurface { cancel_on_result: Some(cancel.clone()), ..CommitCaptureSurface::default() };
+    let feeder = gated.reply_to_next_prompt(vec![
+        agent_says(json!({ "sessionUpdate": "tool_call", "toolCallId": "tc-1", "title": "Run", "kind": "execute", "status": "in_progress" })),
+        agent_says(json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "tc-1",
+            "status": "completed",
+            "content": [{ "type": "content", "content": { "type": "text", "text": "ok" } }],
+        })),
+        prompt_ends(1, "end_turn"),
+    ]);
+    let end = run(&gated.session, Arc::new(surface.clone()), hi(), test_context(cancel.clone())).await;
+    feeder.await.expect("feeder");
+    assert!(matches!(end, TurnEnd::Interrupted), "{end:?}");
+    let commits = surface.commits.lock().unwrap().clone();
+    let call_ids: HashSet<String> =
+        commits.iter().filter_map(|body| body["toolCalls"].as_array()).flatten().filter_map(|call| call["id"].as_str().map(str::to_owned)).collect();
+    let result_ids: HashSet<String> = commits.iter().filter_map(|body| body["toolCallId"].as_str().map(str::to_owned)).collect();
+    assert_eq!(call_ids.len(), 1, "{commits:?}");
+    assert_eq!(call_ids, result_ids, "every opened tool_call row gets a result: {commits:?}");
 }
 
 #[tokio::test]

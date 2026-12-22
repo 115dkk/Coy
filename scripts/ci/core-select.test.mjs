@@ -6,7 +6,7 @@ import test from 'node:test';
 
 import { parse } from 'yaml';
 
-import { SYSTEMS, selectCore, TESTS_PER_LEG } from './core-select.mjs';
+import { DEV_BUILD, devTestSources, SYSTEMS, selectCore, TESTS_PER_LEG } from './core-select.mjs';
 import { devStoreProblem } from './dev-store.mjs';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'core-select-')));
@@ -68,8 +68,8 @@ test('a changed leaf crate selects only itself', () => {
   assert.deepEqual(packages(select(['native/core/crates/gamma/src/lib.rs'])), ['gamma']);
 });
 
-test('test changes propagate because a tests path is not exclusive ownership proof', () => {
-  assert.deepEqual(packages(select(['native/core/crates/alpha/tests/it.rs'])), ['alpha', 'beta', 'gamma']);
+test("a change to a crate's own test target tests that crate alone: no dependent compiles it", () => {
+  assert.deepEqual(packages(select(['native/core/crates/alpha/tests/it.rs'])), ['alpha']);
   assert.deepEqual(packages(select(['native/core/crates/delta/src/fixtures_tests.rs'])), ['delta']);
 });
 
@@ -192,8 +192,9 @@ test("a stored program's key moves with the inputs its build compiles, and with 
     });
     const meta = {
       packages: [
-        member('mixdog-cli', [['alpha'], ['codegen', 'build'], ['probe', 'dev']]),
+        member('mixdog-cli', [['alpha'], ['mixdog-mcp'], ['codegen', 'build'], ['probe', 'dev']]),
         member('alpha'),
+        member('mixdog-mcp'),
         member('codegen'),
         member('probe'),
         member('named'),
@@ -224,6 +225,22 @@ test("a stored program's key moves with the inputs its build compiles, and with 
     write('native/mixdog-tool/src/lib.rs', 'mod inner;\n');
     write('native/mixdog-tool/src/inner.rs', '');
     write('native/core/crates/alpha/src/exec/tests.rs', '#[test] fn local() {}');
+    // a support module its crate's tests alone compile (#[cfg(test)]), and one the product compiles
+    write('native/core/crates/alpha/src/lib.rs', 'mod voice;\n');
+    write(
+      'native/core/crates/alpha/src/voice/mod.rs',
+      '#[cfg(test)]\nmod whisper_test_support;\nmod plain_test_support;\n'
+    );
+    write('native/core/crates/alpha/src/voice/whisper_test_support.rs', '');
+    write('native/core/crates/alpha/src/voice/plain_test_support.rs', '');
+    // an OUT_DIR include resolves to the crate root, so included() matches every file of mixdog-mcp
+    write(
+      'native/core/crates/mixdog-mcp/src/lib.rs',
+      'include!(concat!(env!("OUT_DIR"), "/google_client.rs"));\n#[cfg(test)]\nmod client_test_support;\n'
+    );
+    write('native/core/crates/mixdog-mcp/src/client_test_support.rs', '');
+    write('native/core/crates/mixdog-mcp/tests/it/main.rs', 'mod flow;\n');
+    write('native/core/crates/mixdog-mcp/tests/it/flow.rs', '#[test] fn flow() {}');
     const files = [
       'native/core/Cargo.toml',
       'native/core/crates/mixdog-cli/Cargo.toml',
@@ -234,6 +251,12 @@ test("a stored program's key moves with the inputs its build compiles, and with 
       ...meta.packages.map((crate) => `native/core/crates/${crate.name}/src/lib.rs`),
       'native/core/crates/alpha/tests/it.rs',
       'native/core/crates/alpha/src/exec/tests.rs',
+      'native/core/crates/alpha/src/voice/mod.rs',
+      'native/core/crates/alpha/src/voice/whisper_test_support.rs',
+      'native/core/crates/alpha/src/voice/plain_test_support.rs',
+      'native/core/crates/mixdog-mcp/src/client_test_support.rs',
+      'native/core/crates/mixdog-mcp/tests/it/main.rs',
+      'native/core/crates/mixdog-mcp/tests/it/flow.rs',
       'native/core/Cargo.lock',
       'src/runtime/manifest.json',
       'src/runtime/unread.json',
@@ -245,10 +268,36 @@ test("a stored program's key moves with the inputs its build compiles, and with 
     const keys = (changed) => selectCore({ root: where, changed: [], metadata: meta, stage: stage(changed) });
     const base = keys();
     assert.match(base.store_key_mixdogd_dev, /^[a-f0-9]{40}$/);
-    for (const path of ['native/core/crates/alpha/tests/it.rs', 'native/core/crates/alpha/src/exec/tests.rs']) {
+    for (const path of [
+      'native/core/crates/alpha/tests/it.rs',
+      'native/core/crates/alpha/src/exec/tests.rs',
+      'native/core/crates/alpha/src/voice/whisper_test_support.rs',
+      'native/core/crates/mixdog-mcp/tests/it/main.rs',
+      'native/core/crates/mixdog-mcp/tests/it/flow.rs',
+    ]) {
       const edited = keys(path);
       assert.equal(edited.store_key_mixdogd_dev, base.store_key_mixdogd_dev, `dev controls rebuild for ${path}`);
     }
+    for (const [path, why] of [
+      [
+        'native/core/crates/alpha/src/voice/plain_test_support.rs',
+        'a test-named module outside #[cfg(test)] is product',
+      ],
+      [
+        'native/core/crates/mixdog-mcp/src/client_test_support.rs',
+        'an include!() that may read any file proves nothing',
+      ],
+    ])
+      assert.notEqual(keys(path).store_key_mixdogd_dev, base.store_key_mixdogd_dev, why);
+    // and a build that compiles the left-out module is not kept under the key
+    const depInfo = (file) => () =>
+      `coyd: ${['mixdog-cli/src/main.rs', file].map((path) => join(where, 'native/core/crates', path)).join(' ')}`;
+    const left = devTestSources({ root: where, metadata: meta });
+    assert.match(
+      devStoreProblem(where, ['coyd'], depInfo('alpha/src/voice/whisper_test_support.rs'), left),
+      /reads native\/core\/crates\/alpha\/src\/voice\/whisper_test_support\.rs/
+    );
+    assert.equal(devStoreProblem(where, ['coyd'], depInfo('alpha/src/voice/plain_test_support.rs'), left), null);
     for (const path of [
       'native/core/crates/alpha/src/lib.rs',
       'native/core/crates/codegen/src/lib.rs',
@@ -270,6 +319,20 @@ test("a stored program's key moves with the inputs its build compiles, and with 
     ])
       assert.equal(keys(path).store_key_mixdogd_dev, base.store_key_mixdogd_dev, path);
     assert.equal(select([]).store_key_mixdogd_dev, undefined, 'no key without the tracked files');
+    // the build spec is in the key: a build given another profile, other features or another wrapper is another program
+    for (const [field, value] of [
+      ['profile', 'release'],
+      ['features', ['extra']],
+      ['wrapper', 'none'],
+    ]) {
+      const kept = DEV_BUILD[field];
+      DEV_BUILD[field] = value;
+      try {
+        assert.notEqual(keys().store_key_mixdogd_dev, base.store_key_mixdogd_dev, field);
+      } finally {
+        DEV_BUILD[field] = kept;
+      }
+    }
   } finally {
     rmSync(where, { recursive: true, force: true });
   }
@@ -278,14 +341,24 @@ test("a stored program's key moves with the inputs its build compiles, and with 
 test('a dev key may omit test edits only when every cached program excludes those sources', () => {
   const rule = (...files) =>
     `program: ${files.map((file) => join(root, 'native/core/crates', file).replaceAll(' ', '\\ ')).join(' ')}`;
+  const devTestSource = devTestSources({ root, metadata });
   const check = (extra) =>
-    devStoreProblem(root, ['coyd', 'coy'], (name) =>
-      name === 'coyd' ? rule('mixdog-cli/src/main.rs') : rule('mixdog-entry/src/main.rs', extra)
+    devStoreProblem(
+      root,
+      ['coyd', 'coy'],
+      (name) => (name === 'coyd' ? rule('mixdog-cli/src/main.rs') : rule('mixdog-entry/src/main.rs', extra)),
+      devTestSource
     );
   assert.equal(check('mixdog-core-session/src/session/tests.rs'), null);
+  // session::tests' submodules are linked too: their contents stay keyed
+  const linked = 'mixdog-core-session/src/session/tests/approvals.rs';
+  assert.equal(check(linked), null);
+  assert.equal(devTestSource(`native/core/crates/${linked}`), false);
+  assert.equal(devTestSource('native/core/crates/alpha/tests/it.rs'), true);
+  assert.equal(devTestSource('native/core/crates/unowned/tests/it.rs'), false, 'a file no crate owns stays keyed');
   assert.match(check('alpha/src/exec/tests.rs'), /coy reads native\/core\/crates\/alpha\/src\/exec\/tests\.rs/);
   assert.match(
-    devStoreProblem(root, ['coyd'], () => ''),
+    devStoreProblem(root, ['coyd'], () => '', devTestSource),
     /missing main source/
   );
 });
@@ -405,13 +478,56 @@ test('an archive with the entry tests selects core-entry and the Linux dev daemo
 
 test('a crate that includes another crate test module is selected without a Cargo dependency', () => {
   file('native/core/crates/delta/src/shared.rs', '#[path = "../../alpha/tests/it.rs"] mod shared;');
-  assert.deepEqual(packages(select(['native/core/crates/alpha/tests/it.rs'])), ['alpha', 'beta', 'delta', 'gamma']);
-  assert.deepEqual(packages(select(['native/core/crates/alpha/tests/deleted.rs'])), [
-    'alpha',
-    'beta',
-    'delta',
-    'gamma',
+  assert.deepEqual(packages(select(['native/core/crates/alpha/tests/it.rs'])), ['alpha', 'delta']);
+  assert.deepEqual(packages(select(['native/core/crates/alpha/tests/deleted.rs'])), ['alpha', 'delta']);
+});
+
+test("a test module's change tests its crate and its readers; a product change still reaches every dependent", () => {
+  // kern <- kuser (normal); kread names kern's test file only in its #[cfg(test)] module; kprod names it in product code,
+  // and kabove depends on kprod; kern's product #[path]-includes one file of its tests folder.
+  const graph = { packages: [crate('kern'), crate('kuser', ['kern']), crate('kread'), crate('kreadtop', ['kread'])] };
+  const withProduct = { packages: [...graph.packages, crate('kprod'), crate('kabove', ['kprod'])] };
+  file(
+    'native/core/crates/kern/src/lib.rs',
+    'pub fn f() {}\nmod run;\n#[path = "run/tests/linked.rs"]\nmod linked;\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() { let s = "}"; }\n}\n'
+  );
+  // run.rs declares its tests folder under #[cfg(test)], the folder its case: proved test-only; its feature module is not
+  file(
+    'native/core/crates/kern/src/run.rs',
+    '#[cfg(test)]\nmod tests;\n#[cfg(any(test, feature = "x"))]\nmod feature_tests;\n// mod commented_tests;\n'
+  );
+  file('native/core/crates/kern/src/run/tests.rs', 'mod case;\n');
+  file('native/core/crates/kern/src/run/tests/case.rs', tests(1));
+  file('native/core/crates/kern/src/run/tests/linked.rs', '');
+  file('native/core/crates/kern/src/run/feature_tests.rs', tests(1));
+  file('native/core/crates/kern/src/run/commented_tests.rs', tests(1));
+  file('native/core/crates/kern/src/run/undeclared_tests.rs', tests(1));
+  for (const name of ['kuser', 'kreadtop', 'kabove']) file(`native/core/crates/${name}/src/lib.rs`, '');
+  file(
+    'native/core/crates/kread/src/lib.rs',
+    'pub fn r() {}\n#[cfg(test)]\nmod tests {\n    const DIR: &str = "native/core/crates/kern/src/run/tests/case.rs";\n}\n'
+  );
+  file(
+    'native/core/crates/kprod/src/lib.rs',
+    'pub const P: &str = "native/core/crates/kern/src/run/tests/other.rs";\n'
+  );
+  const pick = (path) => select([path], { metadata: graph });
+  assert.deepEqual(packages(pick('native/core/crates/kern/src/run/tests/case.rs')), ['kern', 'kread']);
+  // a product reader of the test file still carries it to its dependents
+  assert.deepEqual(packages(select(['native/core/crates/kern/src/run/tests/case.rs'], { metadata: withProduct })), [
+    'kabove',
+    'kern',
+    'kprod',
+    'kread',
   ]);
+  // a test-named module not proved test-only (feature-gated, declared only in a comment, not declared) is product
+  for (const name of ['feature_tests', 'commented_tests', 'undeclared_tests'])
+    assert.deepEqual(packages(pick(`native/core/crates/kern/src/run/${name}.rs`)), ['kern', 'kread', 'kuser'], name);
+  // a test file the crate's product includes is product
+  const linked = pick('native/core/crates/kern/src/run/tests/linked.rs');
+  assert.deepEqual(packages(linked), ['kern', 'kread', 'kuser']);
+  // the reader in kread's #[cfg(test)] module is no product reader: kreadtop is never selected
+  assert.deepEqual(packages(pick('native/core/crates/kern/src/lib.rs')), ['kern', 'kread', 'kuser']);
 });
 
 test('a dev dependency, a test-only reader and a prose mention do not carry a change to further crates', () => {

@@ -13,7 +13,7 @@
 //
 // `--parallel-partitions <N>` runs N concurrent nextest processes over the parallelizable subset (`slice:1/N..N/N`, total active test
 // threads capped to the host's CPU count) alongside a single-process `groups` pass for `test-group` overrides (so group `max-threads`
-// limits hold without waiting for all partitions to end; on the measured full 20-core Windows `ci` run with 10 partitions, `groups` starts
+// limits hold without waiting for all partitions to end; on the full 20-core Windows `ci` run with 4 partitions, `groups` starts
 // when the first slice finishes instead of reserving 2 cores up front), then runs any `threads-required != 1` overrides in a final
 // exclusive `serial` pass, merging every pass's JUnit report into `options.junit` and the one receipt.
 //
@@ -478,6 +478,13 @@ export function mergeJunitReports(xmlStrings) {
     : `${header}\n</testsuites>\n`;
 }
 
+// The full-gate core-tests runners (release-gate.yml): Windows on the 20-core PC, macOS on the 10-core M4. Few wide slices: a
+// slice's threads take its next test as each one ends, where ten narrow ones left part 6/10 alone 14-20 s at the end.
+const DEFERRED_GROUP_RUNNERS = {
+  win32: { totalCores: 20, parallelPartitions: 4 },
+  darwin: { totalCores: 10, parallelPartitions: 4 },
+};
+
 export function buildParallelPlan({
   scope,
   extra,
@@ -525,17 +532,19 @@ export function buildParallelPlan({
     };
   };
 
-  // On the Windows runner the 17 grouped tests took 15–20s, leaving two cores idle for over 9 minutes.
+  // On the Windows runner the 17 grouped tests took 15–20s, leaving two cores idle for over 9 minutes; on the M4 (10 cores)
+  // the reserved two idled for 355 s.
   const groupConcurrent = groupRunFilter !== null && parallelFilter !== null && totalCores > 1;
   const groupThreads = groupConcurrent ? Math.min(2, Math.max(1, totalCores - parallelPartitions)) : totalCores;
+  const deferredShape = DEFERRED_GROUP_RUNNERS[platform];
   const deferGroup =
     groupConcurrent &&
-    platform === 'win32' &&
+    deferredShape !== undefined &&
     profile === 'ci' &&
     baseFilter === 'all()' &&
     runIgnoredMode([...scope, ...extra]) === 'default' &&
-    totalCores === 20 &&
-    parallelPartitions === 10;
+    totalCores === deferredShape.totalCores &&
+    parallelPartitions === deferredShape.parallelPartitions;
   const reserved = groupConcurrent && !deferGroup ? groupThreads : 0;
   const shares = planPartitionThreads(parallelPartitions, totalCores - reserved);
   const parallelPasses =
