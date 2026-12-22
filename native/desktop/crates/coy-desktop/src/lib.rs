@@ -10,6 +10,7 @@ pub mod attachments;
 pub mod auto_mode;
 pub mod awake;
 pub mod bridge;
+pub mod commands;
 pub mod composer;
 pub mod connection;
 pub mod font_settings;

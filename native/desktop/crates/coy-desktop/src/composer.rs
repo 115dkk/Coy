@@ -7,13 +7,14 @@
 use coy_i18n::{Arg, Strings};
 use coy_presentation::{Activity, ContextUse, Lane, Queued};
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{InputEvent, Paste, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::attachments::{self, Attachment, Content, Prompt, Refusal, Taken};
+use crate::commands::{self, Command};
 use crate::fonts;
 use crate::model_picker::ModelPicker;
 use crate::strings::{self, I18n, elapsed, t};
@@ -135,6 +136,8 @@ pub enum ComposerEvent {
     PickFolder,
     /// Put a summary in place of what was said so far.
     Compact,
+    NewTask,
+    Settings,
 }
 
 pub struct Composer {
@@ -150,7 +153,11 @@ pub struct Composer {
     /// How full the session's context is.
     context: Option<ContextUse>,
     context_open: bool,
+    /// The marked line of the list of commands.
+    marked: usize,
     attachments: Vec<Attachment>,
+    /// Why the last command did not run, until the text changes.
+    not_run: Option<SharedString>,
     /// Why the last thing that was to be attached is not.
     refusal: Option<SharedString>,
     _subscription: Subscription,
@@ -163,6 +170,10 @@ impl Composer {
         let placeholder = t(cx, "Ask anything…");
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).placeholder(placeholder));
         let subscription = cx.subscribe_in(&input, window, |this, state, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::Change) {
+                (this.marked, this.not_run) = (0, None);
+                cx.notify();
+            }
             if let InputEvent::PressEnter { secondary, shift } = event {
                 let composing = state.update(cx, |state, cx| state.marked_text_range(window, cx)).is_some();
                 let text = state.read(cx).value().to_string();
@@ -182,7 +193,9 @@ impl Composer {
             queued: Vec::new(),
             context: None,
             context_open: false,
+            marked: 0,
             attachments: Vec::new(),
+            not_run: None,
             refusal: None,
             _subscription: subscription,
         }
@@ -197,6 +210,17 @@ impl Composer {
 
     /// Sends the prompt. A new task needs a model first: without one the prompt stays, and the models are shown.
     fn send(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.attachments.is_empty() {
+            let command = self.commands(cx).get(self.marked).map(|entry| Ok(entry.command)).or_else(|| commands::parse(&text));
+            match command {
+                Some(Ok(command)) => return self.run(command, window, cx),
+                Some(Err(name)) => {
+                    self.not_run = Some(strings::t_with(cx, "Unknown command: /{{name}}", &[("name", Arg::Str(&name))]));
+                    return cx.notify();
+                }
+                None => {}
+            }
+        }
         if self.draft && !self.picker.read(cx).has_route() {
             self.picker.update(cx, |picker, cx| picker.open_models(true, window, cx));
             return;
@@ -204,6 +228,64 @@ impl Composer {
         self.input.update(cx, |state, cx| state.set_value("", window, cx));
         self.refusal = None;
         cx.emit(ComposerEvent::Send(Prompt { text, attachments: std::mem::take(&mut self.attachments) }));
+    }
+
+    /// The commands that what is typed may become.
+    fn commands(&self, cx: &App) -> Vec<&'static commands::Entry> {
+        if self.attachments.is_empty() { commands::matching(&self.input.read(cx).value()) } else { Vec::new() }
+    }
+
+    fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        self.refusal = None;
+        if command == Command::Compact && self.draft {
+            self.not_run = Some(t(cx, "Start the task with a message before running this command."));
+            return cx.notify();
+        }
+        self.set_text(String::new(), window, cx);
+        match command {
+            Command::Compact => cx.emit(ComposerEvent::Compact),
+            Command::NewTask => cx.emit(ComposerEvent::NewTask),
+            Command::Settings => cx.emit(ComposerEvent::Settings),
+            Command::Model => self.picker.update(cx, |picker, cx| picker.open_models(true, window, cx)),
+            Command::Effort => self.picker.update(cx, |picker, cx| picker.open_efforts(true, cx)),
+        }
+        cx.notify();
+    }
+
+    /// Moves the mark in the list of commands, around its ends. Without a list the key is the field's.
+    fn mark(&mut self, step: isize, cx: &mut Context<Self>) {
+        let count = self.commands(cx).len() as isize;
+        if count > 0 {
+            cx.stop_propagation();
+            self.marked = (self.marked as isize + step).rem_euclid(count) as usize;
+            cx.notify();
+        }
+    }
+
+    /// The commands, over the field: the marked one runs on Enter, any on a click.
+    fn command_list(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
+        let commands = self.commands(cx);
+        if commands.is_empty() {
+            return None;
+        }
+        let rows = commands.into_iter().enumerate().map(|(at, entry)| {
+            h_flex()
+                .id(entry.name)
+                .w_full()
+                .h(px(32.))
+                .px(px(10.))
+                .gap(px(12.))
+                .rounded(app.radius_md)
+                .cursor_pointer()
+                .text_size(app.font_ui)
+                .when(at == self.marked, |row| row.bg(app.pressed))
+                .hover(|style| style.bg(app.hover))
+                .child(div().w(px(88.)).flex_none().text_color(app.text).font_weight(fonts::LABEL).child(format!("/{}", entry.name)))
+                .child(div().min_w_0().truncate().text_color(app.text_muted).child(t(cx, entry.about)))
+                .on_click(cx.listener(move |this, _, window, cx| this.run(entry.command, window, cx)))
+        });
+        let rows: Vec<_> = rows.collect();
+        Some(v_flex().w_full().p(px(6.)).mb(px(8.)).rounded(app.radius_lg).border_1().border_color(app.border_muted).bg(app.composer_surface).children(rows))
     }
 
     fn send_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -602,6 +684,8 @@ impl Render for Composer {
                 div()
                     .w_full()
                     .capture_action(cx.listener(Self::paste))
+                    .capture_action(cx.listener(|this, _: &MoveUp, _, cx| this.mark(-1, cx)))
+                    .capture_action(cx.listener(|this, _: &MoveDown, _, cx| this.mark(1, cx)))
                     .px(px(16.))
                     .pt(px(10.))
                     .pb(px(2.))
@@ -629,21 +713,27 @@ impl Render for Composer {
                     .child(send),
             );
         let queue = self.queue(&app, cx);
+        let commands = self.command_list(&app, cx);
         let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(self.project_chip(&app, cx).flex_none());
         let escape = cx.listener(|this, event: &KeyDownEvent, _, cx| {
             if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
                 this.stop(cx);
             }
         });
-        v_flex().w_full().on_key_down(escape).child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.))))).children(queue).child(card).child(
-            h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
-                match (&self.blocked, &self.refusal) {
+        v_flex()
+            .w_full()
+            .on_key_down(escape)
+            .child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.)))))
+            .children(queue)
+            .children(commands)
+            .child(card)
+            .child(h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
+                match (&self.blocked, self.not_run.as_ref().or(self.refusal.as_ref())) {
                     (Some(reason), _) => line.child(reason.clone()),
                     (None, Some(refusal)) => line.text_color(app.danger).child(refusal.clone()),
                     (None, None) => line,
                 }
-            }),
-        )
+            }))
     }
 }
 

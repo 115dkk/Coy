@@ -648,6 +648,8 @@ impl Shell {
                 }
             }
             ComposerEvent::PickFolder => this.pick_folder(cx),
+            ComposerEvent::NewTask => this.new_task(window, cx),
+            ComposerEvent::Settings => this.show_page(Page::Settings, cx),
             ComposerEvent::Compact => {
                 if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
                     this.change_session(|client| Core::compact(client, thread), cx);

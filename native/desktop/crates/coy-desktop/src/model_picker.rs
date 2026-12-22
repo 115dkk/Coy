@@ -341,7 +341,7 @@ impl ModelPicker {
         cx.notify();
     }
 
-    fn open_efforts(&mut self, open: bool, cx: &mut Context<Self>) {
+    pub fn open_efforts(&mut self, open: bool, cx: &mut Context<Self>) {
         self.efforts_open = open && self.enabled;
         if self.efforts_open {
             cx.emit(PickerEvent::Opened);
