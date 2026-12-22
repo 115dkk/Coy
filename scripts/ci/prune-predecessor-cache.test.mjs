@@ -22,9 +22,8 @@ const KEY_NEWER = `${PREFIX}3333333`;
 test('successive versions share a cache family, but systems, architectures and profiles stay separate', () => {
   const prefixes = [
     PREFIX,
-    'core-release-linux-X64-shipping-',
-    'core-release-windows-X64-shipping-',
     'core-deps-linux-X64-',
+    'core-deps-windows-X64-',
     'core-deps-linux-ARM64-',
     'core-clippy-linux-X64-',
     'spawn-deps-Windows-X64-',
