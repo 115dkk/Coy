@@ -1548,8 +1548,12 @@ impl Real {
     pub fn sweep_store(&self, data_dir: &std::path::Path, stop: tokio_util::sync::CancellationToken) -> Arc<crate::sweep_store::DirectorySweepStore> {
         let rows = Arc::new(crate::sweep_store::CatalogSweepRows::new(self.catalog_index.clone(), data_dir.join("sessions")));
         let scratch = crate::sweep_store::ScratchReaper::new(data_dir, self.maintenance_io);
+        let probes = mixdog_ai::providers::antigravity_cli::ProbeLeftovers::new(data_dir, self.maintenance_io);
         Arc::new(
-            crate::sweep_store::DirectorySweepStore::new(rows, self.directory.clone(), stop).with_scratch(scratch).with_agent_storage(self.acp_storage.clone()),
+            crate::sweep_store::DirectorySweepStore::new(rows, self.directory.clone(), stop)
+                .with_scratch(scratch)
+                .with_agent_storage(self.acp_storage.clone())
+                .with_probe_leftovers(probes),
         )
     }
 
@@ -1602,14 +1606,12 @@ impl Real {
     /// (`disconnectAll` has no caller on that path); they end with the process.
     pub fn runtime_stop_steps(&self, reason: Arc<crate::compose::StopReasonCell>) -> Vec<StopStep> {
         let agent_index = workers_step(self.workers.clone(), self.log.clone());
-        let (ledgers, log) = (self.ledgers.clone(), self.log.clone());
+        let ledgers = self.ledgers.clone();
         let drain: StopStep = (
             "usage ledger",
             Box::pin(async move {
-                if let Some(open) = ledgers.if_open()
-                    && let Err(error) = open.writer.settle_writes().await
-                {
-                    log.log(&format!("durable write drain failed: {error}"));
+                if let Some(open) = ledgers.if_open() {
+                    open.writer.settle_writes().await;
                 }
                 ledgers.close_all();
             }),
