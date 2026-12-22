@@ -300,7 +300,15 @@ impl RowView {
             .line_height(app.line_ui)
             .child(Icon::new(IconName::SquareTerminal).size(px(14.)).text_color(app.icon_muted).flex_none())
             .child(div().flex_none().text_color(app.text_muted).child(tool_words::header(&strings, &card.label_text)))
-            .child(div().min_w_0().flex_1().truncate().text_color(app.text_soft).code_font(cx).child(card.summary_text.clone()))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .text_color(app.text_soft)
+                    .map(|line| if card.summary_is_prose { line } else { line.code_font(cx) })
+                    .child(card.summary_text.clone()),
+            )
             .when_some(outcome, |line, outcome| {
                 // A failure's first line is the part that gives way (up to 60% of the row), so the command stays readable.
                 line.child(
