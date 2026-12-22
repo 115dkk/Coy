@@ -20,6 +20,7 @@ use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
 use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
 use crate::prefs::Prefs;
+use crate::project;
 use crate::provider_model::ProviderPage;
 use crate::sessions::{self, SessionIndex};
 use crate::settings::{Category, SettingsView};
@@ -73,7 +74,7 @@ pub struct Shell {
     sessions: SessionIndex,
     tabs: Vec<Tab>,
     active: usize,
-    /// The folder a new task starts in (the project chip).
+    /// The folder a new task starts in (the project chip). Without one the core gives the task a folder of its own.
     project: Option<String>,
     /// The route a new task starts on (the Lead's home route).
     default_route: Option<RouteLabel>,
@@ -106,7 +107,7 @@ impl Shell {
                 theme::apply(mode, cx);
             }
         });
-        let project = std::env::current_dir().ok().map(|dir| dir.display().to_string());
+        let project = project::started_in();
         let mut shell = Shell {
             link: None,
             link_tasks: Vec::new(),
@@ -388,6 +389,10 @@ impl Shell {
             if let Some(Ok(threads)) = listing.await {
                 let _ = this.update(cx, |shell, cx| {
                     shell.sessions.replace(threads);
+                    if shell.project.is_none() {
+                        shell.project = project::last_used(shell.sessions.listed());
+                    }
+                    shell.sync_composers(cx);
                     cx.notify();
                 });
             }
@@ -789,14 +794,22 @@ impl Shell {
     fn pick_folder(&mut self, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = paths.await
-                && let Some(folder) = paths.into_iter().next()
-            {
-                let _ = this.update(cx, |shell, cx| {
-                    shell.project = Some(folder.display().to_string());
-                    shell.sync_composers(cx);
-                });
-            }
+            let picked = paths.await;
+            let _ = this.update(cx, |shell, cx| match picked {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(folder) = paths.first() {
+                        shell.project = Some(folder.display().to_string());
+                        shell.sync_composers(cx);
+                    }
+                }
+                // A Linux session without a file dialog (xdg-desktop-portal).
+                Ok(Err(error)) => {
+                    log::warn!("picking a folder failed: {error}");
+                    shell.notice = Some(SharedString::from(error.to_string()));
+                    cx.notify();
+                }
+                _ => {}
+            });
         })
         .detach();
     }

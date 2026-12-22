@@ -14,6 +14,7 @@ pub mod import_view;
 pub mod model_picker;
 pub mod onboarding;
 pub mod prefs;
+pub mod project;
 pub mod provider_model;
 pub mod providers;
 pub mod rows;
