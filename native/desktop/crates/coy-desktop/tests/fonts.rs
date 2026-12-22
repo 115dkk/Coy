@@ -7,7 +7,10 @@ use std::sync::Arc;
 use coy_desktop::fonts::{self, FontPrefs, Fonts};
 use coy_desktop::prefs::Prefs;
 use coy_desktop::theme;
-use gpui_kit::{App, Font, FontFallbacks, FontFeatures, FontId, FontWeight, LineLayout, SharedString, TextRun, WindowTextSystem, font, px};
+use gpui_kit::{
+    App, Font, FontFallbacks, FontFeatures, FontId, FontRun, FontStyle, FontWeight, LineLayout, RenderGlyphParams, SharedString, TextRun, WindowTextSystem,
+    font, platform, point, px,
+};
 
 /// A font with no Korean, which the fonts of the machine that runs the tests may all lack or all have.
 const LATIN: &[u8] = include_bytes!("../../../../core/crates/mixdog-pdf/assets/standard_fonts/LiberationSans-Regular.ttf");
@@ -120,4 +123,36 @@ fn the_fonts() {
         // The loop has yet to start, and starts anew what was stopped before it.
         cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });
+}
+
+/// No built-in font has slanted letters of its own. The engine slants the upright ones, or `*this*` in a reply would look
+/// like the text around it.
+#[test]
+fn emphasis_is_slanted() {
+    let engine = platform::current_platform(true).text_system();
+    engine.add_fonts(fonts::built_in()).unwrap();
+    let width = |family: &str, style: FontStyle, letter: char| {
+        let font_id = engine.font_id(&Font { style, ..font(SharedString::from(family.to_owned())) }).unwrap();
+        let line = engine.layout_line(letter.encode_utf8(&mut [0; 4]), px(SIZE), &[FontRun { len: letter.len_utf8(), font_id }]);
+        let run = &line.runs[0];
+        let (font_id, glyph_id) = (run.font_id, run.glyphs.iter().next().unwrap().id);
+        let params = RenderGlyphParams {
+            font_id,
+            glyph_id,
+            font_size: px(SIZE),
+            subpixel_variant: point(0, 0),
+            scale_factor: 1.,
+            is_emoji: false,
+            subpixel_rendering: false,
+            dilation: 0,
+        };
+        engine.glyph_raster_bounds(&params).unwrap().size.width.0
+    };
+    for family in [fonts::INTERFACE, fonts::CODE, fonts::SARASA] {
+        // Letters whose ink a slant to the right widens.
+        for letter in ['H', '|', '이'] {
+            let [upright, slanted] = [FontStyle::Normal, FontStyle::Italic].map(|style| width(family, style, letter));
+            assert!(slanted > upright + 5, "{family} {letter}: {upright} upright, {slanted} slanted");
+        }
+    }
 }

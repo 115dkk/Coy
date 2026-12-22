@@ -24,5 +24,6 @@ Until 0.1.0-pre.4 the desktop drew its text in whatever the system calls its int
 
 - The program grows by 17 MB.
 - Chinese characters and Japanese kanji still come from the system's fonts, in prose and in code.
-- `native/desktop/vendor/gpui_platform_windows` is a patched copy of GPUI's Windows platform crate, for decision 4 (`vendor/README.md`). The default fonts do not depend on it.
+- No built-in font has italics, and GPUI drew emphasis like the text around it. Two patched copies slant the upright letters, as browsers do: `gpui_renderer_wgpu` on Linux and `gpui_platform_windows` on Windows (`native/desktop/vendor/README.md`).
+- The copy for Windows is also there for decision 4. The default fonts do not depend on that part.
 - `crates/coy-desktop/tests/fonts.rs` measures the widths and the faces in the system's own text engine, on Linux and Windows, since a mistake here shows as another font and never as an error.

@@ -151,9 +151,14 @@ pub fn as_written() -> FontFeatures {
     FontFeatures(Arc::new(["calt", "clig", "liga"].map(|feature| (feature.to_owned(), 0)).to_vec()))
 }
 
+/// The font files the program carries.
+pub fn built_in() -> Vec<Cow<'static, [u8]>> {
+    FILES.iter().map(|file| Cow::Borrowed(*file)).collect()
+}
+
 /// Loads the built-in fonts and gives every window's text its family, weight and features. Before the first window.
 pub fn install(cx: &mut App) {
-    if let Err(error) = cx.text_system().add_fonts(FILES.iter().map(|file| Cow::Borrowed(*file)).collect()) {
+    if let Err(error) = cx.text_system().add_fonts(built_in()) {
         log::error!("the built-in fonts did not load: {error:#}");
     }
     cx.set_global(choice(cx));

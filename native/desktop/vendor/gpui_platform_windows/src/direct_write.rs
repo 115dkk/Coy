@@ -443,7 +443,20 @@ impl DirectWriteState {
         for index in 0..total_number {
             let res = maybe!({
                 let font_face_ref = unsafe { font.GetFontFaceReference(index).log_err()? };
-                let font_face = unsafe { font_face_ref.CreateFontFace().log_err()? };
+                let mut font_face = unsafe { font_face_ref.CreateFontFace().log_err()? };
+                // Coy: a family without slanted faces answers with an upright one, which DirectWrite can slant.
+                if style != FontStyle::Normal
+                    && unsafe { font_face_style(&font_face) } == DWRITE_FONT_STYLE_NORMAL
+                {
+                    font_face = unsafe {
+                        let simulations = font_face_ref.GetSimulations().0;
+                        font_face_ref
+                            .CreateFontFaceWithSimulations(DWRITE_FONT_SIMULATIONS(
+                                simulations | DWRITE_FONT_SIMULATIONS_OBLIQUE.0,
+                            ))
+                            .log_err()?
+                    };
+                }
                 let direct_write_features =
                     unsafe { Self::generate_font_features(factory, features).log_err()? };
                 let fallbacks = fallbacks.as_ref().and_then(|fallbacks| {
@@ -592,7 +605,7 @@ impl DirectWriteState {
                         &font_info.font_family_h,
                         collection,
                         font_info.font_face.GetWeight(),
-                        font_info.font_face.GetStyle(),
+                        font_face_style(&font_info.font_face),
                         DWRITE_FONT_STRETCH_NORMAL,
                         font_size.as_f32(),
                         &components.locale,
@@ -654,7 +667,7 @@ impl DirectWriteState {
                     font_size.as_f32()
                 };
                 text_layout.SetFontSize(font_size, text_range)?;
-                text_layout.SetFontStyle(font_info.font_face.GetStyle(), text_range)?;
+                text_layout.SetFontStyle(font_face_style(&font_info.font_face), text_range)?;
                 text_layout.SetFontWeight(font_info.font_face.GetWeight(), text_range)?;
                 text_layout.SetTypography(&font_info.features, text_range)?;
 
@@ -1705,6 +1718,16 @@ fn font_style_from_dwrite(value: DWRITE_FONT_STYLE) -> FontStyle {
     }
 }
 
+/// Coy: the style a face is drawn in. The documentation leaves open whether `GetStyle` counts a slant DirectWrite adds.
+unsafe fn font_face_style(font_face: &IDWriteFontFace3) -> DWRITE_FONT_STYLE {
+    let (style, simulations) = unsafe { (font_face.GetStyle(), font_face.GetSimulations()) };
+    if style == DWRITE_FONT_STYLE_NORMAL && simulations.0 & DWRITE_FONT_SIMULATIONS_OBLIQUE.0 != 0 {
+        DWRITE_FONT_STYLE_OBLIQUE
+    } else {
+        style
+    }
+}
+
 fn font_weight_to_dwrite(weight: FontWeight) -> DWRITE_FONT_WEIGHT {
     DWRITE_FONT_WEIGHT(weight.0 as i32)
 }
@@ -1741,7 +1764,7 @@ fn font_face_to_font(font_face: &IDWriteFontFace3, locale: &HSTRING) -> Option<F
     let localized_family_name = unsafe { font_face.GetFamilyNames().log_err() }?;
     let family_name = get_name(localized_family_name, locale).log_err()?;
     let weight = unsafe { font_face.GetWeight() };
-    let style = unsafe { font_face.GetStyle() };
+    let style = unsafe { font_face_style(font_face) };
     Some(Font {
         family: family_name.into(),
         features: FontFeatures::default(),

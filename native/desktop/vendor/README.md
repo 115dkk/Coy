@@ -9,7 +9,8 @@ carries the fix.
 | ----------------------- | ----------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `zed-xim-parser`        | `zed-xim-parser` 0.3.0        | MIT        | `ErrorCode::read` reads an error code the XIM protocol does not define as `BadSomething` instead of failing the read.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `gpui_platform_linux`   | `gpui_platform_linux` 0.3.0   | Apache-2.0 | The X11 client sends no `SetIcValues` before the server has answered `CreateIc`, and it keeps its input method connection when the server answers a request with `XIM_ERROR`. A click that committed the preedit drops the input method's repeat of it, and a reset goes out at once (see "Clicking another field" below). The Wayland client recreates the keyboard, the text input and the pointer only when their seat capability appears or disappears, and it commits a syllable still composing to a window that loses keyboard focus (see "Wayland" below). |
-| `gpui_platform_windows` | `gpui_platform_windows` 0.3.0 | Apache-2.0 | A fallback font family is looked for among the fonts the app loaded, then among the system's (see "Fonts the app loaded" below).                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `gpui_platform_windows` | `gpui_platform_windows` 0.3.0 | Apache-2.0 | A fallback font family is looked for among the fonts the app loaded, then among the system's (see "Fonts the app loaded" below). Emphasis in a font without italics is slanted (see "Emphasis" below).                                                                                                                                                                                                                                                                                                                                                             |
+| `gpui_renderer_wgpu`    | `gpui_renderer_wgpu` 0.3.0    | Apache-2.0 | The text engine on Linux: emphasis in a font without italics is slanted (see "Emphasis" below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ## Why
 
@@ -63,7 +64,15 @@ fonts it knows. On Windows `generate_font_fallbacks` asks the system's font coll
 `add_fonts` is passed over without a word, and Korean in a font without Korean comes from Malgun Gothic. A person who
 picks such a font in Settings is promised the built-in one for the rest (docs/adr/0019). The change looks in the app's
 collection first and hands DirectWrite the collection it found the family in. `crates/coy-desktop/tests/fonts.rs` measures it
-in the system's own text engine; without the change the test fails on Windows.
+in the system's own text engine.
+
+## Emphasis
+
+The built-in fonts have no italics. GPUI asks for a slanted face, gets the upright one and draws it as it is, so
+`*emphasis*` in a reply looked like the text around it. Browsers slant the upright face in that case, and so do both
+patches: on Linux (`gpui_renderer_wgpu`) a second font with the same face is drawn through a skew of 14 degrees, on
+Windows (`gpui_platform_windows`) DirectWrite is asked for the face with `DWRITE_FONT_SIMULATIONS_OBLIQUE`. A font with
+italics of its own keeps them. `emphasis_is_slanted` in the same test file measures it.
 
 ## Wayland
 
