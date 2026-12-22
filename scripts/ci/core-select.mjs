@@ -34,7 +34,7 @@ const PG_PROFILES = [
 ];
 const slash = (path) => path.split(sep).join('/');
 
-// A change to any of these reaches every crate: the build's own inputs, and this gate.
+// A change to any of these reaches every crate: the build's own inputs, and this gate (release.yml has scripts of its own there).
 const WHOLE = [
   /^native\/core\/(Cargo\.(toml|lock)|clippy\.toml)$/,
   /^native\/rustfmt\.toml$/,
@@ -42,7 +42,7 @@ const WHOLE = [
   /^rust-toolchain\.toml$/,
   /^\.github\/workflows\/ci\.yml$/,
   /^\.github\/actions\/install-nextest\/action\.yml$/,
-  /^scripts\/ci\//,
+  /^scripts\/ci\/(?!release-)/,
 ];
 
 // What every program's build reads beyond the crates it compiles: the workspace manifest and lockfile, the cargo config, the

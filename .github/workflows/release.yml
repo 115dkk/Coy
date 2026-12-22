@@ -1,16 +1,20 @@
-name: Pre-release
+name: Release
 
-# Builds Coy's programs on GitHub-hosted runners and publishes them as a GitHub pre-release
-# (docs/adr/0014-ci-and-pre-releases.md). Every release is a pre-release and none is ever marked latest.
+# Builds Coy's programs on GitHub-hosted runners and publishes them as a GitHub release
+# (docs/adr/0014-ci-and-pre-releases.md). scripts/ci/release-plan.mjs decides what a run does:
 #
-#   manual         with `tag`, a pre-release version (v0.1.0-pre.1: a version with a hyphen): runs the full gate (ci.yml),
-#                  builds, packs and publishes. A run on main with a new tag publishes main's tip, and the publish job makes
-#                  the tag together with the release, so a run that fails leaves no tag. An existing tag publishes the
-#                  commit it is on. Without `tag`: build and pack only.
-#   tag push       the same for the pre-release tag pushed.
+#   push to main   publishes by itself when something that goes into a release has changed since the last one, as the next
+#                  version of the stage in .github/release.json (pre-releases vX.Y.Z-pre.N for now, vX.Y.Z once it says
+#                  "stable"). The builds run beside main's own run of ci.yml, and nothing is published before that has passed.
+#   manual         with `tag`: publishes that version. A new tag in a run on main takes main's tip, an existing tag the commit
+#                  it is on, after a full gate of its own. Without `tag`: build and pack only.
+#   tag push       publishes the commit the version tag is on, after a full gate of its own.
 #   pull request   a change to this workflow or to what it runs rehearses the build and the packing, and publishes nothing.
 #
-# What a pre-release carries for now, archives per platform with SHA256SUMS:
+# A new tag is made by the publish job together with the release, so a run that fails leaves none, and the next push to main
+# publishes what it would have.
+#
+# What a release carries for now, archives per platform with SHA256SUMS:
 #   coy          the desktop app (coy-desktop) with the core's archive unpacked under core/, where the app looks for coyd.
 #                Both are built from checkouts stamped with one version, and each build proves it on the packed folder:
 #                the app starts its core and the core accepts the app's initialize (scripts/check-desktop-bundle.mjs).
@@ -28,18 +32,21 @@ name: Pre-release
 
 on:
   push:
+    branches: [main]
     # A version only: the tags of the runtime releases (voice-runtime-v1.10.2, runtime-mirror.yml) can start with a v too.
-    tags: ["v[0-9]*-*"]
+    tags: ["v[0-9]*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Pre-release tag to publish (vX.Y.Z-pre.N): a new one from main, or an existing one; empty builds and packs only"
+        description: "Version tag to publish (vX.Y.Z-pre.N): a new one from main, or an existing one; empty builds and packs only"
         required: false
         default: ""
         type: string
   pull_request:
     paths:
+      - .github/release.json
       - .github/workflows/release.yml
+      - scripts/ci/release-plan.mjs
       - scripts/npm-runtime-assets.mjs
       - scripts/npm-platforms.mjs
       - scripts/set-core-version.mjs
@@ -47,6 +54,7 @@ on:
       - scripts/core-layout.mjs
       - scripts/check-archive-serve.mjs
       - scripts/check-archive-turn.mjs
+      - scripts/check-archive-egress.mjs
       - scripts/check-desktop-bundle.mjs
       - scripts/rust-core/lib/core-session.mjs
       - native/desktop/**
@@ -54,8 +62,10 @@ on:
 permissions:
   contents: read
 
+# One release at a time for main: a push during a release waits for it, and a later push takes the place of one that waits.
+# A manual run stands in no line: there it would take the place of a push that waits.
 concurrency:
-  group: pre-release-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  group: release-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -63,11 +73,15 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
+      build: ${{ steps.plan.outputs.build }}
+      publish: ${{ steps.plan.outputs.publish }}
       tag: ${{ steps.plan.outputs.tag }}
       new_tag: ${{ steps.plan.outputs.new_tag }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
       version: ${{ steps.plan.outputs.version }}
-      publish: ${{ steps.plan.outputs.publish }}
       sha: ${{ steps.plan.outputs.sha }}
+      previous: ${{ steps.plan.outputs.previous }}
+      changes: ${{ steps.plan.outputs.changes }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -76,7 +90,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
-      - name: Decide the tag, the version and whether to publish
+      - name: Decide the version and whether to publish
         id: plan
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -86,46 +100,66 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=""
-          new_tag=false
-          if [[ "$EVENT_NAME" == push ]]; then tag="$REF_NAME"; fi
-          if [[ "$EVENT_NAME" == workflow_dispatch && -n "$INPUT_TAG" ]]; then tag="$INPUT_TAG"; fi
-          if [[ -n "$tag" ]]; then
-            # A pre-release version only: vMAJOR.MINOR.PATCH-PRERELEASE, the semver grammar scripts/set-core-version.mjs accepts.
-            ident='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
-            if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-${ident}(\.${ident})*$ ]]; then
-              echo "::error::$tag is not a pre-release tag (vX.Y.Z-pre.N): Coy publishes pre-releases only"
-              exit 1
-            fi
-            if gh api --silent "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2> /dev/null; then
-              echo "::error::$tag is published already, and a release is never replaced"
-              exit 1
-            fi
-            if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
-              sha=$(git rev-parse "refs/tags/$tag^{commit}")
-            elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
-              sha=$(git rev-parse HEAD)
-              new_tag=true
-            else
-              echo "::error::no tag $tag in this repository, and only a run on main makes a new one"
-              exit 1
-            fi
-            version="${tag#v}"
-            publish=true
-          else
-            # A rehearsal: the workspace's own version with a rehearsal suffix, so the version stamp runs as it would.
-            sha=$(git rev-parse HEAD)
-            base=$(node --input-type=module -e "import { workspaceVersion } from './scripts/check-release-version.mjs'; console.log(await workspaceVersion());")
-            version="${base%%-*}-rehearsal.${GITHUB_RUN_NUMBER}"
-            publish=false
-          fi
-          printf 'tag=%s\nnew_tag=%s\nversion=%s\npublish=%s\nsha=%s\n' "$tag" "$new_tag" "$version" "$publish" "$sha" |
-            tee -a "$GITHUB_OUTPUT"
+          published=$(mktemp)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name' > "$published"
+          node scripts/ci/release-plan.mjs "$published"
 
-  # The full gate for the exact commit a pre-release publishes. A rehearsal skips it: its pull request runs the gate anyway.
+  # The full gate for the exact commit a release publishes. A commit of main has had it: main_gate waits for main's own run of
+  # ci.yml, which starts with the same push. Any other commit gets a run of its own. A rehearsal has neither: its pull request
+  # runs the gate anyway.
+  main_gate:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.new_tag == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      passed: ${{ steps.wait.outputs.passed }}
+    steps:
+      # A newer push to main cancels the run of an older one (ci.yml, concurrency), and its own release publishes both
+      # changes: the older release then ends here, with nothing published and nothing failed.
+      - name: Wait for main's own run of the gate
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&per_page=1"
+          for ((minute = 0; minute < 170; minute++)); do
+            state=$(gh api "$runs" --jq '.workflow_runs[0] // {} | "\(.status) \(.conclusion) \(.html_url)"' || echo "unknown")
+            read -r status conclusion url <<< "$state"
+            if [[ "$status" == completed ]]; then
+              if [[ "$conclusion" == success ]]; then
+                echo "passed=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              if [[ "$conclusion" == cancelled ]]; then
+                # No answer says nothing about a newer push: ask again.
+                if ! tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha); then
+                  sleep 60
+                  continue
+                fi
+                if [[ "$tip" != "$SHA" ]]; then
+                  echo "::notice::A newer push to main took this one's place. Its release carries these changes."
+                  echo "passed=false" >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+              fi
+              echo "::error::main's gate for $SHA ended as $conclusion: $url. Once a rerun of it has passed, rerun this job."
+              exit 1
+            fi
+            sleep 60
+          done
+          echo "::error::main's gate for $SHA did not end within 170 minutes"
+          exit 1
+
   gate:
     needs: plan
-    if: needs.plan.outputs.publish == 'true'
+    if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.new_tag != 'true'
     permissions:
       contents: read
       actions: read
@@ -137,6 +171,7 @@ jobs:
   build:
     name: build (${{ matrix.key }})
     needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
@@ -250,6 +285,11 @@ jobs:
       # turn's end with the file written. The model is a local fake that streams two replies (scripts/check-archive-turn.mjs).
       - name: Run one approved turn on the unpacked archive
         run: node scripts/check-archive-turn.mjs --programs unpacked
+      # README.md ("Network use") names the hosts a core with nothing set up contacts. The unpacked core runs for a minute in a
+      # network of its own, with a name server that writes down what it looks up.
+      - name: Check which hosts a fresh core contacts (Linux)
+        if: runner.os == 'Linux'
+        run: node scripts/check-archive-egress.mjs --programs unpacked
       - name: Upload the archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -264,6 +304,7 @@ jobs:
   desktop:
     name: desktop (${{ matrix.key }})
     needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
@@ -376,7 +417,7 @@ jobs:
           name: desktop-app-${{ matrix.key }}
           path: native/desktop/target/release/coy-desktop${{ matrix.exe }}
           if-no-files-found: error
-          retention-days: 3
+          retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 3 }}
 
   # The app and the core in one folder per platform: coy-desktop at the top and the core's archive unpacked under core/,
   # where the app looks for coyd (mixdog-launch core_binary). The two were built in separate jobs from checkouts stamped with
@@ -474,13 +515,29 @@ jobs:
           retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 14 }}
 
   publish:
-    needs: [plan, gate, build, desktop, bundle]
-    if: needs.plan.outputs.publish == 'true'
+    needs: [plan, main_gate, gate, build, desktop, bundle]
+    # One of the two gates is always skipped, and a skipped need would skip this job without a status function. A pull request's
+    # plan is the pull request's own code, so what it says is not enough here.
+    if: >-
+      !cancelled()
+      && github.event_name != 'pull_request'
+      && needs.plan.outputs.publish == 'true'
+      && (needs.main_gate.outputs.passed == 'true' || needs.gate.result == 'success')
+      && needs.build.result == 'success'
+      && needs.desktop.result == 'success'
+      && needs.bundle.result == 'success'
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: pre-release-*
@@ -490,14 +547,22 @@ jobs:
         env:
           TAG: ${{ needs.plan.outputs.tag }}
           SHA: ${{ needs.plan.outputs.sha }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
+          CHANGES: ${{ needs.plan.outputs.changes }}
         run: |
           set -euo pipefail
           cd dist
           sha256sum -- *.tar.gz *.zip > SHA256SUMS
           cat SHA256SUMS
           {
-            echo "Coy ${TAG}: a pre-release built from ${SHA}."
-            echo
+            if [[ "$PRERELEASE" == true ]]; then echo "Coy ${TAG}, a pre-release built from ${SHA}."; else echo "Coy ${TAG}, built from ${SHA}."; fi
+            if [[ -n "$PREVIOUS" ]]; then
+              printf '\n## Changes since %s\n\n' "$PREVIOUS"
+              if [[ -n "$CHANGES" ]]; then printf '%s\n\n' "$CHANGES"; fi
+              echo "[Every commit](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${PREVIOUS}...${TAG})"
+            fi
+            printf '\n## Files\n\n'
             echo '- `coy-'"${TAG#v}"'-*` holds the desktop app (`coy-desktop`) and, under `core/`, the core it starts, one archive per platform; `README.txt` inside says how to run it. Start here.'
             echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`), the native helpers the core runs (`mixdog-graph` and `mixdog-computer`, under `native-tools/`) and the Office templates the core reads beside `coyd`, one archive per platform. Check each archive against `SHA256SUMS`.'
             echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
@@ -508,16 +573,22 @@ jobs:
       # gh uploads the files to a draft and publishes it last, and GitHub makes a new tag at that moment. An existing tag
       # decides the release's commit whatever --target says, so the tag must still be what the plan found: absent, or at the
       # commit these files were built from.
-      # GitHub refuses a new tag from a token without the workflow permission when the commit's workflow files are on no
-      # branch any more, so nothing that changes .github/workflows is merged while a release runs.
-      - name: Publish the pre-release
+      # GitHub refuses a new tag from a token without the workflow permission when the commit's workflow files stand on no
+      # branch any more. A merge that changed them during this run has started a release of its own, which carries these
+      # changes too: this one then ends with nothing published and nothing failed.
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
           NEW_TAG: ${{ needs.plan.outputs.new_tag }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
           set -euo pipefail
+          # A newer version may be out by now: another run published it, or this is a rerun of an old one.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name' > published
+          node scripts/ci/release-plan.mjs published "$TAG"
+          remote="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           if [[ "$NEW_TAG" == true ]]; then
             expected=""
             at=(--target "$SHA")
@@ -525,10 +596,21 @@ jobs:
             expected="$SHA"
             at=(--verify-tag)
           fi
-          found=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n 1 | cut -f 1)
+          found=$(git ls-remote "$remote" "refs/tags/$TAG" "refs/tags/$TAG^{}" | tail -n 1 | cut -f 1)
           if [[ "$found" != "$expected" ]]; then
             echo "::error::$TAG changed during this run: found at ${found:-no commit}, expected at ${expected:-no commit}"
             exit 1
           fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${at[@]}" --prerelease --latest=false \
+          if [[ "$NEW_TAG" == true ]]; then
+            git init -q trees
+            git -C trees fetch -q --depth=1 --filter=blob:none "$remote" "$SHA:refs/heads/built" refs/heads/main:refs/heads/tip
+            built=$(git -C trees rev-parse --verify built:.github/workflows)
+            tip=$(git -C trees rev-parse --verify tip:.github/workflows)
+            if [[ "$built" != "$tip" ]]; then
+              echo "::notice::The workflows on main changed during this run. The release of that push carries these changes: $TAG is not published."
+              exit 0
+            fi
+          fi
+          if [[ "$PRERELEASE" == true ]]; then kind=(--prerelease --latest=false); else kind=(--latest); fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${at[@]}" "${kind[@]}" \
             --title "Coy $TAG" --notes-file notes.md dist/*.tar.gz dist/*.zip dist/SHA256SUMS

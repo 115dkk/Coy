@@ -216,30 +216,39 @@ pull request may skip a job its change did not select and must pass every job it
   (`core-select.mjs` `store_key_mixdogd_dev`, `DEV_BUILD`).
   `cache-prune.yml` deletes superseded entries on main.
 
-### Pre-releases, `release.yml`
+### Releases, `release.yml`
 
-Every release is a GitHub pre-release and none is marked latest. A run that names a tag `vX.Y.Z-pre.N` publishes:
+A merge to main publishes by itself. `scripts/ci/release-plan.mjs` decides what a run does:
 
-| Run                                                                     | Publishes                                                        |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Manual on main, with a new tag                                          | main's tip; the last job makes the tag together with the release |
-| Manual with an existing tag, or a pushed tag                            | the commit the tag is on                                         |
-| Manual without a tag; a pull request to the workflow or to what it runs | nothing: it builds and packs only (a rehearsal)                  |
+| Run                                                                     | Publishes                                                                                              |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| A push to main                                                          | main's tip as the next version, when something that ships changed since the last release; else nothing |
+| Manual on main, with a new tag                                          | main's tip as that version                                                                             |
+| Manual with an existing tag, or a pushed tag                            | the commit the tag is on                                                                               |
+| Manual without a tag; a pull request to the workflow or to what it runs | nothing: it builds and packs only (a rehearsal)                                                        |
 
-A publication runs the full gate for its commit and publishes, with `SHA256SUMS`, only when every job has passed. The builds
-run on Linux x64 and Windows x64 in the release profile, with no dependency cache; `scripts/set-core-version.mjs` stamps the
-version in their checkouts only. Each platform has three archives, checked before they are published:
+`.github/release.json` holds the stage (`pre` for `vX.Y.Z-pre.N`, marked as a pre-release and never as the latest; `stable` for
+`vX.Y.Z`) and the lowest version the next release may take. The titles of the pull requests merged since the last stable
+version raise the next one, and the titles of those since the last release make its notes.
+
+A publication needs the full gate of its commit: main's own run of `ci.yml` for main's tip, which the release waits for, and a
+run of its own for any other commit. It publishes, with `SHA256SUMS`, only when every job has passed, and makes a new tag
+together with the release, so a run that fails leaves none. The next push publishes what it would have. No version is published
+twice or after a newer one: the publish job looks again right before the release, so an old run started again fails there. The
+builds run on Linux x64 and Windows x64 in the release profile, with no dependency cache; `scripts/set-core-version.mjs` stamps
+the version in their checkouts only. Each platform has three archives, checked before they are published:
 
 - **`coy-core-*`**, the core's programs, native helpers and Office templates (`scripts/npm-runtime-assets.mjs --from`, with the
   licence and the crate notices added). `coyd --version` must name the version, and the unpacked archive must serve on its own
-  and run one approved turn (`scripts/check-archive-serve.mjs`, `scripts/check-archive-turn.mjs`).
+  and run one approved turn (`scripts/check-archive-serve.mjs`, `scripts/check-archive-turn.mjs`). On Linux it must also
+  contact no host that README.md does not name (`scripts/check-archive-egress.mjs`).
 - **`coy-spikes-*`**, the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames). Each runs once with `--smoke`
   on the system it was built for: Linux in Xvfb with Mesa's software Vulkan, Windows on the WARP adapter.
 - **`coy-*`**, the desktop app with the core's archive under `core/`. The packed app must start its core, and the core must
   accept it (`scripts/check-desktop-bundle.mjs`).
 
-A rehearsal reaches neither the choice of the commit a publication takes nor the step that publishes it.
-`scripts/ci/release-publish.test.mjs` runs both as the workflow has them, against scratch repositories.
+A rehearsal reaches neither the choice of the version and the commit a publication takes, nor the wait for main's gate, nor the
+step that publishes. `scripts/ci/release-publish.test.mjs` runs all three as the workflow has them, against scratch repositories.
 
 ### What each layer guarantees
 

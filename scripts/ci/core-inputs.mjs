@@ -24,10 +24,11 @@ export const CORE_INPUTS = [
   /^native\/\.config\//,
   /^native\/rustfmt\.toml$/,
   /^rust-toolchain\.toml$/,
-  // The jobs themselves: this workflow, its actions and helper scripts, the CI scripts and the core's own scripts.
+  // The jobs themselves: this workflow, its actions and helper scripts, the CI scripts (release.yml's own aside, which no core
+  // job runs) and the core's own scripts.
   /^\.github\/workflows\/ci\.yml$/,
   /^\.github\/actions\//,
-  /^scripts\/ci\//,
+  /^scripts\/ci\/(?!release-)/,
   /^scripts\/rust-core\//,
   // core-lint's notice check (scripts/rust-crates-notice.mjs --check) reads these with the lockfile and the crates.
   /^scripts\/rust-crates-notice\.mjs$/,

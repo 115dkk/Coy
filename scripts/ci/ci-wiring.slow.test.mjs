@@ -121,15 +121,31 @@ for (const [label, workflow] of Object.entries({ 'ci.yml': gate, 'release.yml': 
 }
 
 test('the release gates the exact build commit and only publishes after the build, desktop and bundle jobs pass', () => {
-  const { gate: call, build, desktop, bundle, publish } = release.jobs;
+  const { main_gate: wait, gate: call, build, desktop, bundle, publish } = release.jobs;
   assert.equal(call.uses, './.github/workflows/ci.yml');
   assert.equal(call.with.ref, '${{ needs.plan.outputs.sha }}');
   for (const job of [build, desktop, bundle]) {
     assert.equal(stepsOf(job).find((step) => step.uses?.startsWith('actions/checkout@')).with.ref, call.with.ref);
   }
-  assert.equal(call.if, "needs.plan.outputs.publish == 'true'");
-  assert.equal(publish.if, call.if);
-  assert.deepEqual(needsOf(publish).sort(), ['build', 'bundle', 'desktop', 'gate', 'plan']);
+  // A new tag is on main's tip, whose own run of ci.yml is waited for; the commit of any other publication gets a run here.
+  const publishes = "needs.plan.outputs.publish == 'true'";
+  assert.equal(wait.if, `${publishes} && needs.plan.outputs.new_tag == 'true'`);
+  assert.equal(call.if, `${publishes} && needs.plan.outputs.new_tag != 'true'`);
+  const waiting = stepsOf(wait).find((step) => step.id === 'wait');
+  assert.equal(waiting.env.SHA, call.with.ref);
+  assert.deepEqual(gate.on.push.branches, ['main']);
+  for (const job of [build, desktop]) assert.equal(job.if, "needs.plan.outputs.build == 'true'");
+  assert.deepEqual(needsOf(publish).sort(), ['build', 'bundle', 'desktop', 'gate', 'main_gate', 'plan']);
+  assert.equal(
+    publish.if,
+    [
+      '!cancelled()',
+      "github.event_name != 'pull_request'",
+      publishes,
+      "(needs.main_gate.outputs.passed == 'true' || needs.gate.result == 'success')",
+      ...['build', 'desktop', 'bundle'].map((job) => `needs.${job}.result == 'success'`),
+    ].join(' && ')
+  );
   // The bundle packs what the two build jobs made, from checkouts stamped with one version.
   assert.deepEqual(needsOf(bundle).sort(), ['build', 'desktop', 'plan']);
   for (const job of [build, desktop]) {

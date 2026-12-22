@@ -7,7 +7,7 @@ and CI mechanics in `docs/testing.md`.
 
 - When a pull request's CI passes, merge it at once, without asking. The owner set this standing rule on 2026-12-20.
 - "CI passes" means every check on the pull request's current head has finished as success or skipped. That covers
-  `complete` (the aggregate of `ci.yml`) and, when the change starts them, `dependency-audit` and the `Pre-release`
+  `complete` (the aggregate of `ci.yml`) and, when the change starts them, `dependency-audit` and the `Release`
   rehearsal. The pull request must also have no merge conflict. A failed, cancelled or pending check means not yet.
 - Merge with a merge commit (`merge_method=merge`, "Create a merge commit"). Never squash or rebase.
   - An upstream merge keeps upstream's history as a parent only through a merge commit.
@@ -17,20 +17,27 @@ and CI mechanics in `docs/testing.md`.
   `git log --first-parent main` shows the history one pull request at a time.
 - A pull request stacked on another one's branch is retargeted to `main` once the lower one has merged. It merges after
   its own CI passes.
-- After a merge, watch the `main` run it starts until it ends, as for any push.
+- After a merge, watch the `main` runs it starts, `CI` and `Release`, until they end, as for any push.
 
-## Publishing a pre-release
+## Releases
 
-- A publication is the owner's decision. Ask before each one and name its version.
-- Run `release.yml` on main with the new tag:
+- A merge to `main` publishes by itself, pre-releases now and stable releases later (ADR 0014). The owner decided this on
+  2026-12-22, for both kinds, as in the owner's other repositories. Do not ask before a version is published, and do not
+  start a release by hand.
+- A release goes out when something that ships has changed since the last one. `scripts/ci/release-plan.mjs` decides that
+  from the paths, and the version from `.github/release.json`. That file is the owner's to change: its `stage` makes the
+  releases stable, and its `version` is the lowest the next one may take.
+- Title every pull request `feat: …`, `fix: …` or another type, with `!` for a breaking change. The titles are the release
+  notes, and once Coy is stable they decide how far the version goes up. Write them for a person who uses Coy. A title with
+  `[skip ci]` in it would keep both `CI` and the release from starting on `main`.
+- The work ends when the release is out: after a merge that ships something, check that the version is on the Releases page with
+  its seven files.
+- A release that fails leaves no tag, and the next merge publishes what it would have. Rerun its failed jobs once for a known
+  flake, and only on the newest release run; for anything else, fix it on `main`. When `CI` failed on `main`, rerun that first,
+  then the release's `main_gate`.
+- To publish a version by name, run `release.yml` with it:
 
   `gh api -X POST repos/115dkk/Coy/actions/workflows/release.yml/dispatches -f ref=main -f 'inputs[tag]=vX.Y.Z-pre.N'`
-
-  It runs the full gate, builds, and makes the tag together with the release once everything has passed. No tag is pushed: a
-  cloud session's git accepts branches only.
-- Merge nothing that changes `.github/workflows` while it runs, or GitHub refuses the new tag (ADR 0014).
-- A run that fails leaves no tag. Rerun its failed jobs once for a known flake; for anything else, fix it on main and start a
-  new run.
 
 ## Before pushing a change to the Rust core
 

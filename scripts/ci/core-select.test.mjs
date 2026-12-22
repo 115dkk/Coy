@@ -166,6 +166,9 @@ test('a path outside the core inputs selects no core job, on a partial run', () 
     'apps/sample/src/app.tsx',
     'apps/sample/server.mjs',
     '.github/workflows/cache-prune.yml',
+    '.github/workflows/release.yml',
+    'scripts/ci/release-plan.mjs',
+    'scripts/ci/release-publish.test.mjs',
     'CHANGELOG.md',
     'removed-shared-input.json',
   ]) {
