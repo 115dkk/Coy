@@ -544,6 +544,15 @@ impl ModelPicker {
         self.in_use()?.daybreak.contains(&chosen).then_some(chosen)
     }
 
+    /// The program that the model in use has while Daybreak is off; `Daybreak` where it has both.
+    pub fn daybreak_to_offer(&self) -> Option<&'static str> {
+        match self.in_use().filter(|_| self.daybreak_in_use().is_none())?.daybreak.as_slice() {
+            [] => None,
+            [only] => daybreak_name(only),
+            _ => Some("Daybreak"),
+        }
+    }
+
     /// Turns Daybreak on or off; where the account has both programs, shows them.
     pub fn switch_daybreak(&mut self, cx: &mut Context<Self>) {
         let Some(offered) = self.in_use().map(|model| model.daybreak.clone()).filter(|_| self.enabled) else { return };

@@ -331,6 +331,13 @@ impl ProviderPage {
         Some(Self { managed_by_client: setup["managedByClient"] == true, pending_secrets, keychain, oauth, api, custom })
     }
 
+    /// The providers whose models a task can run on, with the number of rows a custom one has.
+    pub fn connected(&self) -> Vec<(String, usize)> {
+        let signed_in = self.oauth.iter().filter(|row| row.connected).map(|row| (row.id.clone(), 0));
+        let keyed = self.api.iter().filter(|row| row.authenticated).map(|row| (row.id.clone(), 0));
+        signed_in.chain(keyed).chain(self.custom.iter().map(|row| (row.id.clone(), row.models))).collect()
+    }
+
     /// Every provider's name by its id.
     pub fn names(&self) -> HashMap<String, String> {
         let signed_in = self.oauth.iter().map(|row| (&row.id, &row.name));
@@ -1073,6 +1080,8 @@ mod tests {
         });
         let page = ProviderPage::from_setup(&setup).unwrap();
         assert!(!page.managed_by_client && !page.pending_secrets);
+        let connected = [("anthropic-oauth", 0), ("openrouter", 0), ("openai", 0), ("custom-1", 2)];
+        assert_eq!(page.connected(), connected.map(|(id, models)| (id.to_owned(), models)));
         let issue = page.keychain.unwrap();
         assert!(issue.can_unlock());
         assert_eq!(issue.message, "Keyring is locked.");

@@ -41,7 +41,7 @@ const PHRASES: [Phrase; 68] = [
     (
         "compaction-limit-reached",
         &[("reason", "no_progress")],
-        "Automatic compaction repeated {{limit}} times without an edit or reply and is off for the rest of this turn.",
+        "Automatic compaction ran {{limit}} times in quick succession without an edit or reply and is off for the rest of this turn.",
     ),
     ("goal-resume-failed", &[], "Could not resume the goal ({{reason}})."),
     ("goal-resume-failed", &[], "Could not resume the goal."),
@@ -136,7 +136,7 @@ fn names(strings: &Strings, code: &str, params: &BTreeMap<String, String>) -> BT
     let usual = |name: &str, value: &str, names: &mut BTreeMap<String, String>| {
         names.entry(name.to_owned()).or_insert_with(|| value.to_owned());
     };
-    let limit = params.get("count").cloned().unwrap_or_else(|| if code == "stop-hook-limit-reached" { "1" } else { "3" }.to_owned());
+    let limit = params.get("count").cloned().unwrap_or_else(|| if code == "stop-hook-limit-reached" { "1" } else { "4" }.to_owned());
     usual("limit", &limit, &mut names);
     usual("count", "1", &mut names);
     usual("event", "Stop", &mut names);
