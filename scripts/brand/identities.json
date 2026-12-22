@@ -5205,7 +5205,7 @@
     },
     {
       "id": "product-name",
-      "pattern": "(?:(?<![A-Za-z0-9_])|(?<=\\\\[nrt]))(?<!X-|Copyright \\(C\\) |::)Mixdog(?![A-Za-z0-9_]|-(?:Relay|Window|Voice)|\\.(?:internalConsole|requestRefused))",
+      "pattern": "(?:(?<![A-Za-z0-9_])|(?<=\\\\[nrt]))(?<!X-|Copyright \\(C\\) |::)Mixdog(?![A-Za-z0-9_]|-(?:Relay|Window|Voice)|\\.(?:internalConsole|requestRefused)| (?:App|Desktop)\\\\?\")",
       "to": "Coy",
       "comments": false,
       "exclude": [

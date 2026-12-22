@@ -41,7 +41,7 @@ impl DomainCalls for Domains {
                 let listed = json!({
                     "info": { "relayBrowserUrl": "credential-canary" },
                     "clients": [
-                        { "id": "phone1", "name": "Galaxy · Coy App", "alias": "My phone" },
+                        { "id": "phone1", "name": "Galaxy · Mixdog App", "alias": "My phone" },
                         { "id": "laptop", "name": "Laptop · Chrome" },
                         { "id": "gone", "name": "Old laptop", "pendingRemoval": true },
                     ],

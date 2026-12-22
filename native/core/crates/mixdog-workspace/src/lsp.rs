@@ -765,7 +765,7 @@ fn initialize_params(root: &Path, spec: &Spec) -> Value {
     }]);
     let mut params = json!({
         "processId": std::process::id(),
-        "clientInfo": { "name": "Coy Desktop", "version": "0.9" },
+        "clientInfo": { "name": "Mixdog Desktop", "version": "0.9" },
         "rootUri": file_uri(root),
         "rootPath": root.to_string_lossy(),
         "workspaceFolders": workspace_folders,

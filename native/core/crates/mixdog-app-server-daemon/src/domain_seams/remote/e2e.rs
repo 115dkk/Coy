@@ -1009,12 +1009,12 @@ async fn a_local_client_is_refused_the_relay_only_screen_methods_and_the_desktop
 #[test]
 fn a_local_client_is_recorded_by_what_it_states_and_a_relay_or_claimed_phone_is_not() {
     let registry = DeviceRegistry::default();
-    register_local(&registry, ConnectionId(1), Origin::Local, "Coy Desktop", ConnectionKind::Desktop);
+    register_local(&registry, ConnectionId(1), Origin::Local, "Mixdog Desktop", ConnectionKind::Desktop);
     register_local(&registry, ConnectionId(2), Origin::Ssh, "mixdog-cli", ConnectionKind::Cli);
     register_local(&registry, ConnectionId(3), Origin::Local, "liar", ConnectionKind::Phone);
     register_local(&registry, ConnectionId(4), Origin::Relay, "Coy Phone", ConnectionKind::Phone);
     let kind = |connection| registry.describe(connection).map(|described| (described.device, described.kind));
-    assert_eq!(kind(1), Some(("Coy Desktop".to_owned(), LinkKind::Local(LocalKind::Desktop))));
+    assert_eq!(kind(1), Some(("Mixdog Desktop".to_owned(), LinkKind::Local(LocalKind::Desktop))));
     assert_eq!(kind(2), Some(("mixdog-cli".to_owned(), LinkKind::Local(LocalKind::Cli))));
     assert_eq!(kind(3), None, "a local client that says it is a phone is no paired phone");
     assert_eq!(kind(4), None, "a relay connection is recorded by the dialer that opened it");

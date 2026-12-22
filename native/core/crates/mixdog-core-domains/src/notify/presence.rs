@@ -9,7 +9,7 @@ use super::audience::{PairedClient, Presence};
 use super::screen::ScreenSessions;
 
 /// The `browser` the Mixdog phone app reports in its pairing claim (`MIXDOG_APP_CLIENT_BROWSER`).
-const APP_BROWSER: &str = "Coy App";
+const APP_BROWSER: &str = "Mixdog App";
 
 pub struct RuntimePresence {
     remote: Arc<RemoteRuntime>,

@@ -12,10 +12,12 @@ use crate::com::Obj;
 use crate::com::Result;
 use crate::ps::text;
 
-/// `[string]$existing.Name -eq $name` over the document's list templates: the template already added, if any.
+/// `[string]$existing.Name -eq $name` over the document's list templates: the template already added, if any. Mixdog, and
+/// Coy's builds before 0.1.0-pre.4, added the same one under Mixdog's name.
 fn find_template(document: &Obj, name: &str) -> Result<Option<Com>> {
+    let earlier = name.replacen("Coy", "Mixdog", 1); // brand-keep
     for existing in super::items_of(&document.get("ListTemplates")?)? {
-        let named = existing.member("Name").map(|value| same(&super::string(&value), name));
+        let named = existing.member("Name").map(|value| super::string(&value)).map(|given| same(&given, name) || same(&given, &earlier));
         if named.unwrap_or(false) {
             return Ok(Some(existing));
         }

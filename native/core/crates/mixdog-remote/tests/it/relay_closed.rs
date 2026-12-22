@@ -83,7 +83,7 @@ async fn rotating_while_disabled_publishes_an_empty_roster_without_reopening_the
     settings.set_enabled(false).unwrap();
     let paired = json!({
         "id": "0123456789abcdef0123456789abcdef", "name": "Phone", "platform": "Android",
-        "browser": "Coy App", "createdAt": 5, "lastSeenAt": 6
+        "browser": "Mixdog App", "createdAt": 5, "lastSeenAt": 6
     });
     std::fs::write(
         dir.path().join("clients.json"),

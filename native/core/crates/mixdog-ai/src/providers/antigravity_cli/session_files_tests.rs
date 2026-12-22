@@ -113,6 +113,7 @@ async fn only_a_probe_of_ours_that_ran_nothing_is_removed() {
     let account = runtime(&data);
     let probe = |id: &str| metadata(PROBE_AGENT_NAME, PROBE_AGENT_DESCRIPTION, id);
     account.probe("probe");
+    account.session("earlier", &metadata(PROBE_AGENT_NAME, "Mixdog model catalog probe", "earlier"), ""); // brand-keep: an earlier build's
     let bridge = metadata("mixdog-bridge", "Host-provided system prompt and tools.", "real");
     account.session("real", &bridge, "INSERT INTO steps (idx) VALUES (0); INSERT INTO gen_metadata (idx) VALUES (0);");
     account.session("empty-bridge", &bridge, "");
@@ -134,8 +135,8 @@ async fn only_a_probe_of_ours_that_ran_nothing_is_removed() {
 
     let later = SystemTime::now() + HOURS;
     let (sweep, live) = (leftovers(&data), CancellationToken::new());
-    assert_eq!(sweep.reap_at(later, &live).await, 1);
-    assert_eq!(account.left("probe"), 0);
+    assert_eq!(sweep.reap_at(later, &live).await, 2);
+    assert_eq!((account.left("probe"), account.left("earlier")), (0, 0));
     for id in ["real", "empty-bridge", "stepped", "generated", "copied", "lookalike", "named", "completed", "claimed", "garbage"] {
         assert_eq!(account.left(id), WHOLE, "{id}");
     }

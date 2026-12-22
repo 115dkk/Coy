@@ -68,6 +68,7 @@ test('the name people read is Coy, and a comment may speak of Mixdog', (t) => {
     'src/rules/a.md': '# Mixdog setup\nMixdog keeps it.\n',
     'run.sh': '# Mixdog\necho Mixdog\n',
     'src/names.rs': '"MixdogTable" "MixdogPivot1" PluginFormat::Mixdog MixdogTables "Mixdog-Window" "X-Mixdog-Gmail-Account" "Copyright (C) Mixdog"\n',
+    'src/client.rs': 'browser == "Mixdog App"; say("Restart Mixdog Desktop to pick it up."); "{\\"name\\":\\"Mixdog Desktop\\"}"\n',
     'README.md': 'Coy comes from Mixdog.\n', 'native/core/crates/mixdog-import/src/a.rs': '"Quit Mixdog"\n',
   });
   assert.equal(run('--check').status, 1);
@@ -79,6 +80,8 @@ test('the name people read is Coy, and a comment may speak of Mixdog', (t) => {
     read('src/names.rs'),
     '"CoyTable" "CoyPivot1" PluginFormat::Mixdog MixdogTables "Mixdog-Window" "X-Mixdog-Gmail-Account" "Copyright (C) Mixdog"\n'
   );
+  // What a client calls itself is no text for people.
+  assert.equal(read('src/client.rs'), 'browser == "Mixdog App"; say("Restart Coy Desktop to pick it up."); "{\\"name\\":\\"Mixdog Desktop\\"}"\n');
   assert.equal(read('README.md'), 'Coy comes from Mixdog.\n');
   assert.equal(read('native/core/crates/mixdog-import/src/a.rs'), '"Quit Mixdog"\n');
   assert.equal(run('--check').status, 0);

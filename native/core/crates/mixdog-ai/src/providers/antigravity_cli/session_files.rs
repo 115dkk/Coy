@@ -31,6 +31,8 @@ use super::ephemeral::is_linked;
 
 pub(super) const PROBE_AGENT_NAME: &str = "mixdog-probe";
 pub(super) const PROBE_AGENT_DESCRIPTION: &str = "Coy model catalog probe";
+/// What Coy's builds before 0.1.0-pre.4 called it, as Mixdog does. The files they left are swept as well.
+const EARLIER_AGENT_DESCRIPTION: &str = "Mixdog model catalog probe"; // brand-keep
 
 /// Stands in an account's runtime folder while no probe's files are left there.
 pub(super) const SWEPT_MARK: &str = "mixdog-probes-swept";
@@ -340,8 +342,9 @@ fn is_unused_probe(database: &Path, id: &str) -> bool {
         let metadata: Vec<u8> = db.query_row(sole, [], |row| row.get(0))?;
         // The session's agent is field 4 (its name 1, its description 8), the session's id field 6.
         let agent = field(&metadata, 4).unwrap_or_default();
-        let stated = [(field(agent, 1), PROBE_AGENT_NAME), (field(agent, 8), PROBE_AGENT_DESCRIPTION), (field(&metadata, 6), id)];
-        Ok(own && stated.into_iter().all(|(value, text)| value == Some(text.as_bytes())))
+        let states = |value: Option<&[u8]>, text: &str| value == Some(text.as_bytes());
+        let described = [PROBE_AGENT_DESCRIPTION, EARLIER_AGENT_DESCRIPTION].into_iter().any(|text| states(field(agent, 8), text));
+        Ok(own && described && states(field(agent, 1), PROBE_AGENT_NAME) && states(field(&metadata, 6), id))
     };
     read().unwrap_or(false)
 }
