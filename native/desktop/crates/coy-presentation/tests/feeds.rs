@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use coy_presentation::{Activity, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, NullReducer, PresentationModel, Queued, Route, Row, Tone};
+use coy_presentation::{Activity, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, NullReducer, PresentationModel, Queued, Remedy, Route, Row, Tone};
 use mixdog_app_server_client::{
     ClientError, ConnectOptions, Json, ProtocolClient, Target, connect,
     engine::Client,
@@ -187,6 +187,8 @@ async fn a_notice_and_a_failed_turn_say_what_happened() {
         end("unknown", json!({"detail":"No first response within 30s.","errorDetails":"No first response within 30s."})),
         end("spent", json!({"detail":"Provider quota/rate limit hit.","errorDetails":"No applicable account has quota for this model.",
             "errorKind":{"kind":"quota_exhausted","code":"","status":0,"retryAfterMs":null,"resetAt":1_798_321_984_000_i64,"providerName":"OpenAI OAuth"}})),
+        end("cyber", json!({"detail":"Blocked.","errorDetails":"This request has been flagged.","errorKind":{"kind":"policy","code":"cyber_policy","status":400}})),
+        end("policy", json!({"detail":"Blocked.","errorDetails":"Blocked.","errorKind":{"kind":"policy","code":"content_filter","status":400}})),
         end("silent", json!({})),
         end("stopped", json!({"status":"cancelled","detail":"Stopped."})),
     ]))
@@ -205,8 +207,11 @@ async fn a_notice_and_a_failed_turn_say_what_happened() {
     assert_eq!(failure("busy"), said("The provider is busy right now.", "Try again in a moment, or switch to another model.", ""));
     assert_eq!(failure("unknown"), said("No first response within 30s.", "", ""));
     assert_eq!((failure("silent"), failure("stopped")), (None, None));
-    let spent = |id: &str| matches!(row(id).as_ref(), Row::TurnEnd { failure: Some(failure), .. } if failure.limit_spent);
-    assert_eq!(["spent", "auth", "busy", "unknown"].map(spent), [true, false, false, false]);
+    let remedy = |id: &str| match row(id).as_ref() {
+        Row::TurnEnd { failure: Some(failure), .. } => failure.remedy,
+        _ => panic!("a failure"),
+    };
+    assert_eq!(["spent", "cyber", "policy", "auth", "unknown"].map(remedy), [Some(Remedy::Usage), Some(Remedy::Daybreak), None, None, None]);
 }
 
 #[tokio::test]

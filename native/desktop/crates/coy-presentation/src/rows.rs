@@ -125,6 +125,15 @@ impl Notice {
     }
 }
 
+/// What the app itself has for a failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Remedy {
+    /// The account's limit is spent: its usage says when it starts anew, and whether credits may go on.
+    Usage,
+    /// The provider took the request for an attack: an account that has Daybreak may ask with it.
+    Daybreak,
+}
+
 /// Why a turn failed, in the words of the model that the terminal shows failures by (`describeError`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Failure {
@@ -135,8 +144,7 @@ pub struct Failure {
     pub params: BTreeMap<String, String>,
     /// What the provider said, when it says more.
     pub details: String,
-    /// The account's limit is spent: its usage says when it starts anew, and whether credits may go on.
-    pub limit_spent: bool,
+    pub remedy: Option<Remedy>,
 }
 
 impl Failure {
@@ -146,6 +154,7 @@ impl Failure {
         let filled = |text: Option<&str>| text.map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
         let (reason, details) = (filled(reason), filled(details));
         let message = details.clone().or_else(|| reason.clone())?;
+        let cyber = kind.as_ref().is_some_and(|kind| matches!(kind["code"].as_str(), Some("cyber_policy" | "cyber_policy_violation")));
         let mut error = json!({ "message": message });
         if let Some(kind) = kind {
             error["errorKind"] = kind;
@@ -159,7 +168,11 @@ impl Failure {
             None => (known.summary, if known.recovery_template.is_empty() { known.recovery } else { known.recovery_template }),
         };
         let details = details.filter(|details| *details != summary && known.show_details).unwrap_or_default();
-        Some(Failure { summary, recovery, params, details, limit_spent: known.kind == "quota" })
+        let remedy = match known.kind.as_ref() {
+            "quota" => Some(Remedy::Usage),
+            _ => cyber.then_some(Remedy::Daybreak),
+        };
+        Some(Failure { summary, recovery, params, details, remedy })
     }
 }
 

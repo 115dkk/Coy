@@ -6,7 +6,8 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
-use coy_presentation::{PresentationModel, Row, Tone};
+use coy_i18n::Arg;
+use coy_presentation::{PresentationModel, Remedy, Row, Tone};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::{TextView, TextViewState, TextViewStyle};
@@ -22,7 +23,7 @@ use crate::composer;
 use crate::fonts::{self, CodeText};
 use crate::notices;
 use crate::rows::{self, Shape, ToolState, TurnFoot};
-use crate::strings::{self, I18n, t};
+use crate::strings::{self, I18n, t, t_with};
 use crate::theme::AppTheme;
 use crate::tool_words;
 use crate::widgets::{Look, action};
@@ -38,6 +39,8 @@ pub struct TranscriptView {
     mirror: Mirror,
     rows: Vec<Entity<RowView>>,
     scroller: Entity<MessageScrollerState>,
+    /// The Daybreak program that the session's model has and does not ask for.
+    daybreak: Option<&'static str>,
 }
 
 impl TranscriptView {
@@ -48,13 +51,23 @@ impl TranscriptView {
         let rows: Vec<_> = mirror.rows().iter().map(|row| cx.new(|cx| RowView::new(row.clone(), transcript.clone(), cx))).collect();
         let count = rows.len();
         let scroller = cx.new(|cx| MessageScrollerState::new(count, cx));
-        let view = TranscriptView { thread_id, mirror, rows, scroller };
+        let view = TranscriptView { thread_id, mirror, rows, scroller, daybreak: None };
         view.settle_ends(0..count, cx);
         view
     }
 
     pub fn thread_id(&self) -> &str {
         &self.thread_id
+    }
+
+    /// `program`: what a request that was taken for an attack may be asked with instead.
+    pub fn set_daybreak(&mut self, program: Option<&'static str>, cx: &mut Context<Self>) {
+        if self.daybreak != program {
+            self.daybreak = program;
+            self.settle_ends(0..self.rows.len(), cx);
+            self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(0..self.rows.len(), cx));
+            cx.notify();
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -106,7 +119,7 @@ impl TranscriptView {
         let foot = |at| Some((at, rows::turn_foot(rows, at)?));
         let after = (changed.end..rows.len()).find_map(foot);
         for (at, foot) in changed.filter_map(foot).chain(after) {
-            self.rows[at].update(cx, |view, cx| view.set_foot(foot, cx));
+            self.rows[at].update(cx, |view, cx| view.set_foot(foot, self.daybreak, cx));
         }
     }
 
@@ -122,6 +135,8 @@ pub enum TranscriptEvent {
     OpenAttachment(String),
     /// How much of the account's limits is used is asked for, where a turn failed because one is spent.
     ShowUsage,
+    /// Daybreak is asked for, where a request was taken for an attack.
+    Daybreak,
 }
 
 impl EventEmitter<TranscriptEvent> for TranscriptView {}
@@ -151,6 +166,7 @@ pub struct RowView {
     markdown: Option<Entity<TextViewState>>,
     tool_tick: Option<Task<()>>,
     foot: TurnFoot,
+    daybreak: Option<&'static str>,
     /// Runs while the copy button shows that it has copied.
     copied: Option<Task<()>>,
 }
@@ -166,12 +182,12 @@ impl RowView {
             _ => None,
         };
         let open = rows::starts_open(&row);
-        RowView { row, transcript, open, markdown, tool_tick: None, foot: TurnFoot::default(), copied: None }
+        RowView { row, transcript, open, markdown, tool_tick: None, foot: TurnFoot::default(), daybreak: None, copied: None }
     }
 
-    fn set_foot(&mut self, foot: TurnFoot, cx: &mut Context<Self>) {
-        if self.foot != foot {
-            self.foot = foot;
+    fn set_foot(&mut self, foot: TurnFoot, daybreak: Option<&'static str>, cx: &mut Context<Self>) {
+        if self.foot != foot || self.daybreak != daybreak {
+            (self.foot, self.daybreak) = (foot, daybreak);
             cx.notify();
         }
     }
@@ -436,9 +452,18 @@ impl RowView {
             .children(copy);
         let Some(failure) = failure else { return foot.into_any_element() };
         let details = Some(failure.details.trim()).filter(|details| !details.is_empty());
-        let usage = failure.limit_spent.then(|| {
-            action("show-usage", t(cx, "Open usage"), Look::Plain, true, app).on_click(cx.listener(|this, _, _, cx| {
-                let _ = this.transcript.update(cx, |_, cx| cx.emit(TranscriptEvent::ShowUsage));
+        let remedy = match (failure.remedy, self.daybreak) {
+            (Some(Remedy::Usage), _) => Some((t(cx, "Open usage"), Remedy::Usage)),
+            (Some(Remedy::Daybreak), Some(program)) => Some((t_with(cx, "Turn on {{name}}", &[("name", Arg::Str(program))]), Remedy::Daybreak)),
+            _ => None,
+        };
+        let remedy = remedy.map(|(words, remedy)| {
+            action("remedy", words, Look::Plain, true, app).on_click(cx.listener(move |this, _, _, cx| {
+                let event = match remedy {
+                    Remedy::Usage => TranscriptEvent::ShowUsage,
+                    Remedy::Daybreak => TranscriptEvent::Daybreak,
+                };
+                let _ = this.transcript.update(cx, |_, cx| cx.emit(event));
             }))
         });
         v_flex()
@@ -458,7 +483,7 @@ impl RowView {
                             div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(shown)
                         }),
                     ))
-                    .children(usage),
+                    .children(remedy),
             )
             .child(foot)
             .into_any_element()

@@ -27,7 +27,7 @@ use tokio::sync::broadcast::error::RecvError;
 pub use changes::{ChangeReceiver, ChangeSet};
 pub use diff::{DiffFile, DiffScope};
 use rows::Transcript;
-pub use rows::{AutoVerdict, Failure, Notice, Row, RowMeta, SessionChange, Tone, ToolCard};
+pub use rows::{AutoVerdict, Failure, Notice, Remedy, Row, RowMeta, SessionChange, Tone, ToolCard};
 use sessions::Pending;
 pub use sessions::{Activity, Approval, ApprovalKind, Choice, ContextUse, Lane, Question, Queued, Route};
 

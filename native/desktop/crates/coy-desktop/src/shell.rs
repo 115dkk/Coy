@@ -89,11 +89,13 @@ pub struct Shell {
     project: Option<String>,
     /// The route a new task starts on (the Lead's home route).
     default_route: Option<RouteLabel>,
-    /// What the composers' pickers list, read when one is opened, and that read.
+    /// What the composers' pickers list, and the read of it: at the start, when other providers are connected, and when a list
+    /// is opened.
     models: Models,
     reading_models: Option<Task<()>>,
     /// The providers' names (the `providerSetup` section).
     provider_names: Names,
+    connected: Vec<(String, usize)>,
     /// Routes picked for open sessions that the core has not answered yet.
     picked: HashMap<String, RoutePick>,
     /// Approvals answered here and not yet resolved by the core.
@@ -169,6 +171,7 @@ impl Shell {
             models: Models::default(),
             reading_models: None,
             provider_names: Names::default(),
+            connected: Vec::new(),
             picked: HashMap::new(),
             answering: HashSet::new(),
             questions: HashMap::new(),
@@ -317,15 +320,19 @@ impl Shell {
         if let Some(wizard) = &self.wizard {
             wizard.update(cx, |wizard, cx| wizard.sections_changed(cx));
         }
-        self.read_provider_names();
+        if self.read_providers() {
+            self.read_models(cx);
+        }
         self.sync_composers(cx);
     }
 
-    fn read_provider_names(&mut self) {
+    /// Answers whether other providers are connected than before.
+    fn read_providers(&mut self) -> bool {
         let setup = self.core.as_ref().and_then(|core| core.section(SectionName::ProviderSetup, None));
-        if let Some(page) = setup.as_ref().and_then(ProviderPage::from_setup) {
-            self.provider_names = Names::new(page.names());
-        }
+        let Some(page) = setup.as_ref().and_then(ProviderPage::from_setup) else { return false };
+        self.provider_names = Names::new(page.names());
+        let connected = page.connected();
+        std::mem::replace(&mut self.connected, connected.clone()) != connected
     }
 
     /// The first-run wizard opens when the core says onboarding is not complete (`config` section, key `onboarding`).
@@ -392,8 +399,10 @@ impl Shell {
                 }
                 self.check_onboarding(window, cx);
                 self.relist(cx);
-                self.read_provider_names();
+                self.read_providers();
                 self.read_default_route(cx);
+                // The composer shows what the model in use offers.
+                self.read_models(cx);
                 // Tabs that kept a session across Retry get their transcript back and open their threads again.
                 for tab in &mut self.tabs {
                     if let Some(thread) = tab.thread_id.clone().filter(|_| tab.transcript.is_none()) {
@@ -627,6 +636,10 @@ impl Shell {
                 composer.set_queued(queued, cx);
                 composer.set_context(context, cx);
             });
+            if let Some(transcript) = &tab.transcript {
+                let program = tab.composer.read(cx).picker().read(cx).daybreak_to_offer();
+                transcript.update(cx, |transcript, cx| transcript.set_daybreak(program, cx));
+            }
         }
     }
 
@@ -685,6 +698,12 @@ impl Shell {
                 this.open_attachment(thread, id.clone(), cx);
             }
             TranscriptEvent::ShowUsage => this.show_settings(Category::Usage, cx),
+            TranscriptEvent::Daybreak => {
+                if let Some(tab) = this.tabs.iter().find(|tab| tab.transcript.as_ref() == Some(&transcript)) {
+                    let picker = tab.composer.read(cx).picker().clone();
+                    picker.update(cx, |picker, cx| picker.switch_daybreak(cx));
+                }
+            }
         })
         .detach();
         transcript
