@@ -208,7 +208,7 @@ impl RowView {
             .iter()
             .map(|it| {
                 let picture = (it.kind == AttachmentKind::Image).then(|| Thumbnails::get(&it.attachment_ref, cx)).flatten();
-                composer::tile(&it.name.clone().into(), picture.map(ImageSource::from), px(96.), app)
+                composer::tile(&attachments::label(&it.name, &cx.global::<I18n>().0), picture.map(ImageSource::from), px(96.), app)
             })
             .collect();
         v_flex()

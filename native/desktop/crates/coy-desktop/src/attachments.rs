@@ -1,6 +1,9 @@
 //! What goes to the agent with a prompt besides its text: pictures, and documents that a model reads whole. The core keeps
 //! each original and makes the smaller copy a provider needs, so the bytes go as they are. Any other file goes as its path,
 //! which the agent opens on this computer. The limits are the core's own (`boundary/validate/prompt.rs`).
+//!
+//! A long text that is pasted is attached as well, as in Mixdog (paste-text-policy.mjs): the field lays out every line it holds,
+//! and a log of two thousand lines kept it busy for most of a minute.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +24,12 @@ const PICTURE_BYTES: usize = 12_000_000;
 const PICTURES_BYTES: usize = 22_500_000;
 /// 28 million characters of base64, for one as for all.
 const DOCUMENTS_BYTES: usize = 20 * 1024 * 1024;
+/// A pasted text with more characters is attached.
+const FIELD_CHARS: usize = 1000;
+/// One with more of them does not go back into the field.
+const EDITABLE_CHARS: usize = 20_000;
+/// Of all pasted texts: the prompt they become part of has a limit of a million.
+const TEXTS_CHARS: usize = 850_000;
 
 #[derive(Clone, Debug)]
 pub struct Attachment {
@@ -32,6 +41,14 @@ pub struct Attachment {
 pub enum Content {
     Picture(Arc<Image>),
     Document { mime: &'static str, bytes: Arc<[u8]> },
+    Text(Arc<str>),
+}
+
+impl Attachment {
+    /// A pasted text that is short enough for the field.
+    pub fn editable(&self) -> Option<Arc<str>> {
+        if let Content::Text(text) = &self.content { Some(text.clone()).filter(|text| chars(text) <= EDITABLE_CHARS) } else { None }
+    }
 }
 
 /// What a file becomes in the composer.
@@ -51,6 +68,7 @@ pub enum Refusal {
     Pictures,
     Document(SharedString),
     Documents,
+    Texts,
     TooMany,
 }
 
@@ -65,6 +83,7 @@ impl Refusal {
             Refusal::Document(name) if name.to_ascii_lowercase().ends_with(".pdf") => named("{{name}}: PDFs must be under 20 MB.", name),
             Refusal::Document(name) => named("{{name}}: Office files must be under 20 MB.", name),
             Refusal::Documents => strings.t("Attached PDFs and Office files are too large together. Remove one or use smaller files.").into_owned(),
+            Refusal::Texts => strings.t("Inline text attachments are too large together. Keep the total under 850 KB.").into_owned(),
             Refusal::TooMany => strings.t_with("Attach up to {{count}} items at a time.", &[("count", Arg::Int(MOST as i64))]),
         }
     }
@@ -116,6 +135,35 @@ pub fn pasted(picture_bytes: Vec<u8>, name: SharedString) -> Result<Attachment, 
     picture(name, picture_bytes)
 }
 
+fn chars(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// A long text off the clipboard, by the name that tells the core how many lines it has; `None` when the field takes it.
+/// Line ends at its end are not lines.
+pub fn long_text(text: &str) -> Option<Attachment> {
+    if chars(text) <= FIELD_CHARS {
+        return None;
+    }
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let name = format!("Pasted text · {} lines", lines(&text)).into();
+    Some(Attachment { name, content: Content::Text(text.into()) })
+}
+
+fn lines(text: &str) -> usize {
+    let text = text.trim_end_matches('\n');
+    if text.is_empty() { 0 } else { text.split('\n').count() }
+}
+
+/// An attachment's name as a person reads it: that of a pasted text is Coy's own.
+pub fn label(name: &str, strings: &Strings) -> SharedString {
+    let count = name.strip_prefix("Pasted text · ").and_then(|rest| rest.strip_suffix(" lines")).and_then(|count| count.parse().ok());
+    match count {
+        Some(count) => strings.t_with("Pasted text · {{count}} lines", &[("count", Arg::Int(count))]).into(),
+        None => name.to_owned().into(),
+    }
+}
+
 /// Reads a dropped or picked file. Slow: not for the thread that draws.
 pub fn read(path: &Path) -> Result<Taken, Refusal> {
     let name: SharedString = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned().into();
@@ -144,9 +192,11 @@ pub fn read(path: &Path) -> Result<Taken, Refusal> {
 pub fn admit(held: &[Attachment], new: &Attachment) -> Result<(), Refusal> {
     let pictures = || held.iter().filter_map(|it| if let Content::Picture(picture) = &it.content { Some(picture.bytes.len()) } else { None });
     let documents = || held.iter().filter_map(|it| if let Content::Document { bytes, .. } = &it.content { Some(bytes.len()) } else { None });
+    let texts = || held.iter().filter_map(|it| if let Content::Text(text) = &it.content { Some(chars(text)) } else { None });
     let (count, total, most, refusal) = match &new.content {
         Content::Picture(picture) => (pictures().count(), pictures().sum::<usize>() + picture.bytes.len(), PICTURES_BYTES, Refusal::Pictures),
         Content::Document { bytes, .. } => (documents().count(), documents().sum::<usize>() + bytes.len(), DOCUMENTS_BYTES, Refusal::Documents),
+        Content::Text(text) => (texts().count(), texts().sum::<usize>() + chars(text), TEXTS_CHARS, Refusal::Texts),
     };
     match () {
         _ if count >= MOST => Err(Refusal::TooMany),
@@ -167,27 +217,26 @@ impl Prompt {
         self.text.trim().is_empty() && self.attachments.is_empty()
     }
 
-    /// The text as the core takes it: it refuses a prompt without words, so attachments alone are named, as Mixdog's composer
-    /// does. [`shown`] leaves the names out again.
+    /// The text as the core takes it, as Mixdog's composer writes it: a pasted text goes where its name stands, and since the
+    /// core refuses a prompt without words, other attachments are named as well when there is no text. [`shown`] leaves the
+    /// names out again.
     pub fn words(&self) -> String {
-        if !self.text.trim().is_empty() || self.attachments.is_empty() {
-            return self.text.clone();
-        }
-        let names = self.attachments.iter().enumerate().map(|(at, it)| match it.content {
-            Content::Picture(_) => format!("[Image #{}]", at + 1),
-            Content::Document { .. } => format!("[File #{}: {}]", at + 1, it.name),
+        let wordless = self.text.trim().is_empty();
+        let names = self.attachments.iter().enumerate().filter_map(|(at, it)| match &it.content {
+            Content::Text(text) => Some(format!("[Pasted text #{} +{} lines]", at + 1, lines(text))),
+            Content::Picture(_) if wordless => Some(format!("[Image #{}]", at + 1)),
+            Content::Document { .. } if wordless => Some(format!("[File #{}: {}]", at + 1, it.name)),
+            _ => None,
         });
-        names.collect::<Vec<_>>().join("\n")
+        let text = (!wordless || self.attachments.is_empty()).then(|| self.text.clone());
+        text.into_iter().chain(names).collect::<Vec<_>>().join("\n")
     }
 
-    /// The `prompt` and the `pastedImages` of a `turn/start`: the text alone, or its parts. A picture is named in the table,
-    /// which its part refers to.
-    pub fn input(&self) -> (Value, Option<Value>) {
-        if self.attachments.is_empty() {
-            return (json!(self.text), None);
-        }
+    /// The `prompt` of a `turn/start`, the text alone or its parts, and the tables among its options: `pastedImages` has the
+    /// names of the pictures, which their parts refer to, and `pastedTexts` the texts that [`Prompt::words`] names.
+    pub fn input(&self) -> (Value, serde_json::Map<String, Value>) {
         let mut parts = vec![json!({ "type": "text", "text": self.words() })];
-        let mut pictures = serde_json::Map::new();
+        let (mut pictures, mut texts) = (serde_json::Map::new(), serde_json::Map::new());
         for (at, attachment) in self.attachments.iter().enumerate() {
             let (id, name) = (at + 1, attachment.name.as_ref());
             match &attachment.content {
@@ -200,16 +249,22 @@ impl Prompt {
                 Content::Document { mime, bytes } => {
                     parts.push(json!({ "type": "file", "mimeType": mime, "data": STANDARD.encode(bytes), "filename": name }));
                 }
+                Content::Text(text) => {
+                    let entry = json!({ "id": id, "text": &**text, "filename": name, "mimeType": "text/plain", "source": "paste" });
+                    texts.insert(id.to_string(), entry);
+                }
             }
         }
-        (json!(parts), (!pictures.is_empty()).then(|| Value::Object(pictures)))
+        let prompt = if parts.len() == 1 { json!(self.words()) } else { json!(parts) };
+        let tables = [("pastedImages", pictures), ("pastedTexts", texts)].into_iter().filter(|(_, table)| !table.is_empty());
+        (prompt, tables.map(|(key, table)| (key.to_owned(), Value::Object(table))).collect())
     }
 }
 
 /// The text of a message with attachments as a person reads it: without the lines that name them, the core's own
 /// (`[Image: image/png]`) and those of [`Prompt::words`].
 pub fn shown(text: &str) -> String {
-    let names = |line: &&str| (line.starts_with("[Image #") || line.starts_with("[Image: ") || line.starts_with("[File #")) && line.ends_with(']');
+    let names = |line: &&str| ["[Image #", "[Image: ", "[File #", "[Pasted text #"].iter().any(|start| line.starts_with(start)) && line.ends_with(']');
     text.lines().filter(|line| !names(line)).collect::<Vec<_>>().join("\n").trim().to_owned()
 }
 
@@ -230,7 +285,10 @@ fn handed_back(answer: &Value) -> Vec<Attachment> {
         let mime = document_mime(part["filename"].as_str()?)?;
         Some(Attachment { name: name(part), content: Content::Document { mime, bytes: bytes(&part["data"])?.into() } })
     });
-    pictures.chain(documents).collect()
+    let mut texts: Vec<&Value> = answer["pastedTexts"].as_object().into_iter().flat_map(|table| table.values()).collect();
+    texts.sort_by_key(|entry| entry["id"].as_u64());
+    let texts = texts.into_iter().filter_map(|entry| long_text(entry["text"].as_str()?));
+    pictures.chain(documents).chain(texts).collect()
 }
 
 /// The picture of a `data:` URL.
@@ -345,13 +403,13 @@ mod tests {
     #[test]
     fn a_prompt_goes_as_its_parts_and_comes_back_as_it_was() {
         let alone = Prompt { text: "hi".into(), attachments: Vec::new() };
-        assert_eq!(alone.input(), (json!("hi"), None));
+        assert_eq!(alone.input(), (json!("hi"), Default::default()));
         let document = Attachment { name: "a.pdf".into(), content: Content::Document { mime: "application/pdf", bytes: b"%PDF"[..].into() } };
         let prompt = Prompt { text: " ".into(), attachments: vec![document, of_size("shot.png", 9)] };
         assert!(!prompt.is_empty());
-        let (parts, pictures) = prompt.input();
+        let (parts, tables) = prompt.input();
         assert_eq!(parts[0], json!({ "type": "text", "text": "[File #1: a.pdf]\n[Image #2]" }), "the core takes no prompt without words");
-        assert_eq!((&parts[2]["pasteId"], &pictures.unwrap()["2"]["filename"]), (&json!(2), &json!("shot.png")));
+        assert_eq!((&parts[2]["pasteId"], &tables["pastedImages"]["2"]["filename"]), (&json!(2), &json!("shot.png")));
         assert_eq!(shown("look at this\n[Image: image/png]"), "look at this");
         assert_eq!(shown(&prompt.words()), "");
 
@@ -367,10 +425,33 @@ mod tests {
     }
 
     #[test]
+    fn a_long_text_goes_beside_the_prompt_and_comes_back() {
+        assert!(long_text(&"가".repeat(FIELD_CHARS)).is_none(), "the field takes it");
+        let log = "a line of a log\r\n".repeat(100);
+        let pasted = long_text(&log).unwrap();
+        assert_eq!(pasted.name, "Pasted text · 100 lines");
+        assert_eq!(label(&pasted.name, &Strings::new(Locale::Ko)), "붙여넣은 텍스트 · 100줄");
+        assert_eq!(label("Pasted text · of mine", &Strings::new(Locale::Ko)), "Pasted text · of mine");
+
+        let prompt = Prompt { text: "why?".into(), attachments: vec![pasted.clone()] };
+        let (words, tables) = prompt.input();
+        assert_eq!(words, json!("why?\n[Pasted text #1 +100 lines]"));
+        let sent = &tables["pastedTexts"]["1"];
+        assert_eq!((sent["text"].as_str(), &sent["source"]), (Some("a line of a log\n".repeat(100).as_str()), &json!("paste")));
+        let back = returned(&json!({ "restoreText": words, "pastedTexts": tables["pastedTexts"] }), "restoreText");
+        assert_eq!((back.text.as_str(), back.attachments[0].name.clone()), ("why?", pasted.name.clone()));
+
+        let mixed = Prompt { text: String::new(), attachments: vec![of_size("shot.png", 9), pasted.clone()] };
+        assert_eq!(mixed.input().0[0]["text"], "[Image #1]\n[Pasted text #2 +100 lines]");
+        let large = long_text(&"x".repeat(TEXTS_CHARS)).unwrap();
+        assert_eq!((admit(&[], &large), admit(&[pasted], &large)), (Ok(()), Err(Refusal::Texts)));
+    }
+
+    #[test]
     fn every_refusal_is_in_the_catalogs() {
         let (ko, name) = (Strings::new(Locale::Ko), SharedString::from("a"));
         let named = [Refusal::Empty, Refusal::Unreadable, Refusal::Picture, Refusal::Document].map(|refusal| refusal(name.clone()));
-        for refusal in named.into_iter().chain([Refusal::Pictures, Refusal::Documents, Refusal::TooMany]) {
+        for refusal in named.into_iter().chain([Refusal::Pictures, Refusal::Documents, Refusal::Texts, Refusal::TooMany]) {
             assert_ne!(refusal.text(&ko), refusal.text(&Strings::new(Locale::En)));
         }
     }

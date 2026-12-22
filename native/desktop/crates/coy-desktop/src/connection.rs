@@ -500,11 +500,10 @@ impl Core {
     /// `turn/start` with one prompt.
     pub async fn start_turn(client: Arc<Client>, thread_id: String, prompt: Prompt) -> Result<(), ClientError> {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_default();
-        let (content, pictures) = prompt.input();
-        let mut options = json!({ "displayText": prompt.words(), "submittedAt": now, "clientSubmissionId": format!("coy-desktop-{now}") });
-        if let Some(pictures) = pictures {
-            options["pastedImages"] = pictures;
-        }
+        let (content, mut options) = prompt.input();
+        options.insert("displayText".into(), prompt.words().into());
+        options.insert("submittedAt".into(), now.into());
+        options.insert("clientSubmissionId".into(), format!("coy-desktop-{now}").into());
         let params = json!({ "threadId": thread_id, "input": { "prompt": content, "options": options } });
         client.call_raw("turn/start", params, CallOptions::default()).await.map(|_| ())
     }

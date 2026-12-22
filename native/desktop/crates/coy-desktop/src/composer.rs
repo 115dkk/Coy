@@ -351,8 +351,8 @@ impl Composer {
         cx.notify();
     }
 
-    /// Files and a picture on the clipboard are attached. Text is the field's own to paste, also where a program put a picture of
-    /// it beside it.
+    /// Files, a picture and a long text on the clipboard are attached. Other text is the field's own to paste, also where a program
+    /// put a picture of it beside it.
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         let Some(item) = cx.read_from_clipboard().filter(|_| self.blocked.is_none()) else { return };
         let (mut files, mut picture, mut text) = (Vec::new(), None, false);
@@ -366,6 +366,9 @@ impl Composer {
         if !files.is_empty() {
             cx.stop_propagation();
             self.take_files(files, window, cx);
+        } else if let Some(long) = item.text().as_deref().and_then(attachments::long_text) {
+            cx.stop_propagation();
+            self.put(vec![Ok(Taken::Attached(long))], window, cx);
         } else if let Some(bytes) = picture.filter(|_| !text) {
             cx.stop_propagation();
             let name = t(cx, "Pasted image");
@@ -387,6 +390,15 @@ impl Composer {
             }
         })
         .detach();
+    }
+
+    /// Puts a pasted text into the field after all.
+    fn edit_text(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = self.attachments[index].editable() {
+            self.detach(index, cx);
+            self.input.update(cx, |state, cx| state.insert(text.to_string(), window, cx));
+            self.focus(window, cx);
+        }
     }
 
     fn detach(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -551,7 +563,9 @@ impl Composer {
     /// What is attached: a picture as itself, a document by its name, each with a button that takes it off.
     fn attached(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
         let tiles = self.attachments.iter().enumerate().map(|(index, attachment)| {
-            let label = strings::t_with(cx, "Remove {{name}}", &[("name", Arg::Str(&attachment.name))]);
+            let name = attachments::label(&attachment.name, &cx.global::<I18n>().0);
+            let label = strings::t_with(cx, "Remove {{name}}", &[("name", Arg::Str(&name))]);
+            let edit = attachment.editable().is_some().then(|| t(cx, "Edit pasted text"));
             let remove = div()
                 .id(("detach", index))
                 .absolute()
@@ -567,7 +581,12 @@ impl Composer {
                 .child(Icon::new(IconName::Close).size(px(12.)).text_color(app.sheet))
                 .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx))
                 .on_click(cx.listener(move |this, _, _, cx| this.detach(index, cx)));
-            div().relative().flex_none().child(tile(&attachment.name, picture_of(attachment), px(56.), app)).child(remove)
+            let tile = div().id(("attachment", index)).child(tile(&name, picture_of(attachment), px(56.), app)).when_some(edit, |tile, edit| {
+                tile.cursor_pointer()
+                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(edit.clone()).build(window, cx))
+                    .on_click(cx.listener(move |this, _, window, cx| this.edit_text(index, window, cx)))
+            });
+            div().relative().flex_none().child(tile).child(remove)
         });
         let tiles: Vec<_> = tiles.collect();
         (!tiles.is_empty()).then(|| h_flex().w_full().flex_wrap().gap(px(10.)).px(px(16.)).pt(px(14.)).children(tiles))
