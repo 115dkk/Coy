@@ -69,7 +69,13 @@ fn every_translation_preserves_placeholders_and_has_its_plural_forms() {
         let strings = Strings::new(locale);
         let catalog = read_catalog(&format!("locales/{}.json", locale.tag()));
         for (key, text) in &catalog {
-            assert_eq!(strings.t(key), text.as_str(), "{locale:?}: {key}");
+            // Upstream's strings are shown with Coy's name.
+            let shown = strings.t(&key.replace("Mixdog", "Coy")).into_owned();
+            if text.contains("Mixdog") {
+                assert!(shown.contains("Coy") && !shown.contains("Mixdog"), "{locale:?}: {key}: {shown}");
+            } else {
+                assert_eq!(shown, *text, "{locale:?}: {key}");
+            }
             assert_eq!(placeholders(key), placeholders(text), "{locale:?}: {key}");
             if let Some((base, "zero" | "one" | "two" | "few" | "many" | "other")) = key.rsplit_once('_') {
                 bases.insert(base.to_owned());

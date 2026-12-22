@@ -403,8 +403,11 @@ impl Shell {
     }
 
     /// What the core tells goes to the person through the system, a session's newest in the place of its last, and marks the
-    /// window's button in the taskbar.
-    fn show_notification(&self, shown: Shown, window: &Window, cx: &mut Context<Self>) {
+    /// window's button in the taskbar. The core words a test, which is of no session, in English.
+    fn show_notification(&self, mut shown: Shown, window: &Window, cx: &mut Context<Self>) {
+        if shown.thread.is_empty() {
+            shown.body = t(cx, &shown.body).to_string();
+        }
         cx.show_system_notification(SystemNotification { tag: shown.thread.into(), title: shown.title.into(), body: shown.body.into(), actions: Vec::new() });
         if self.core.as_ref().is_some_and(|core| notifications::preferences(core).taskbar_flash) {
             window.request_attention();

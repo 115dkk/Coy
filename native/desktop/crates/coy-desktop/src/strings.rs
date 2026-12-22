@@ -101,6 +101,19 @@ mod tests {
         assert_eq!(time_in(&Strings::new(Locale::En), i64::MAX, &chrono::Utc), None);
     }
 
+    /// The strings that stand in a table, which `coy-i18n`'s look through the sources for `t(cx, "…")` does not see.
+    #[test]
+    fn the_words_kept_in_tables_are_in_the_catalogs() {
+        use crate::{account, import_gate, import_view, onboarding};
+        let refusals = import_gate::REFUSAL_CODES.iter().map(|code| import_gate::refusal_copy(code)).flat_map(|copy| [copy.title, copy.advice]);
+        let memory = ["compatible: PostgreSQL 16", "omitted: none"].map(|line| import_view::memory_line(line).0);
+        let steps = onboarding::STEPS.iter().flat_map(|step| [step.label(), step.title(), step.subtitle()]);
+        let texts: Vec<&str> = refusals.chain(import_view::COMES_OVER).chain(memory).chain(steps).chain([account::NOT_STARTED]).collect();
+        let strings = Strings::new(Locale::Ko);
+        let english: Vec<_> = texts.into_iter().filter(|text| strings.t(text) == *text).collect();
+        assert!(english.is_empty(), "{english:#?}");
+    }
+
     #[test]
     fn the_kit_follows_the_app_language_where_it_has_it() {
         assert_eq!(kit_locale(Locale::Ja), "ja");
