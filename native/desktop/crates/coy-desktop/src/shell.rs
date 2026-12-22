@@ -1,11 +1,11 @@
 //! The window (App.tsx, ActivityRail.tsx and the shell's CSS layers): the title bar, the 48px activity rail, the
-//! Sessions panel, and the main panel with its tab strip, the connection banner, the transcript and the composer dock.
+//! Sessions panel (`shell/session_panel.rs`), and the main panel with its tab strip, the connection banner, the transcript and the composer dock.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use coy_i18n::Arg;
-use coy_presentation::{Approval, ApprovalKind};
+use coy_presentation::{Approval, ApprovalKind, Lane};
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
@@ -33,7 +33,7 @@ use crate::prefs::Prefs;
 use crate::project;
 use crate::provider_model::ProviderPage;
 use crate::question::{self, LONGEST_ANSWER, QuestionCard};
-use crate::sessions::{self, SessionIndex};
+use crate::sessions::SessionIndex;
 use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
 use crate::theme::{self, AppTheme};
@@ -42,6 +42,8 @@ use crate::wizard::{WizardEvent, WizardView};
 use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
+
+mod session_panel;
 
 /// The side panel's width (`DESKTOP_SIDEBAR_DEFAULT_WIDTH`).
 const SIDE_PANEL_WIDTH: f32 = 280.0;
@@ -83,6 +85,8 @@ pub struct Shell {
     /// The wizard finished or was skipped in this run: a section read before the core's push does not reopen it.
     wizard_done: bool,
     sessions: SessionIndex,
+    /// The Sessions panel lists the archived ones.
+    in_archive: bool,
     tabs: Vec<Tab>,
     active: usize,
     /// The folder a new task starts in (the project chip). Without one the core gives the task a folder of its own.
@@ -112,25 +116,6 @@ pub struct Shell {
     awake: Awake,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
-}
-
-/// A session row's menu.
-fn session_menu(
-    shell: WeakEntity<Shell>,
-    thread: String,
-    title: SharedString,
-    rename: SharedString,
-    delete: SharedString,
-) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu {
-    move |menu, _, _| {
-        let item = |label: &SharedString, run: fn(&mut Shell, String, SharedString, &mut Window, &mut Context<Shell>)| {
-            let (shell, thread, title) = (shell.clone(), thread.clone(), title.clone());
-            PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
-                let _ = shell.update(cx, |shell, cx| run(shell, thread.clone(), title.clone(), window, cx));
-            })
-        };
-        menu.item(item(&rename, Shell::rename_session)).separator().item(item(&delete, Shell::delete_session).danger())
-    }
 }
 
 impl Shell {
@@ -164,6 +149,7 @@ impl Shell {
             wizard: None,
             wizard_done: false,
             sessions: SessionIndex::default(),
+            in_archive: false,
             tabs: Vec::new(),
             active: 0,
             project,
@@ -745,8 +731,11 @@ impl Shell {
         cx.notify();
     }
 
-    /// Shows a session: its tab when one is open, else a new tab subscribed to it.
+    /// Shows a session: its tab when one is open, else a new tab subscribed to it. An archived one comes back first.
     fn show_session(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sessions.is_archived(&thread) {
+            return self.reopen_session(thread, window, cx);
+        }
         if let Some(index) = self.tabs.iter().position(|tab| tab.thread_id.as_deref() == Some(thread.as_str())) {
             self.active = index;
         } else {
@@ -1092,47 +1081,6 @@ impl Shell {
         cx.notify();
     }
 
-    /// Asks for a session's name. A blank one changes nothing.
-    fn rename_session(&mut self, thread: String, title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        let name = cx.new(|cx| InputState::new(window, cx).default_value(title));
-        name.update(cx, |name, cx| {
-            name.select_all(window, cx);
-            name.focus(window, cx);
-        });
-        let (title, ok, cancel) = (t(cx, "Rename session"), t(cx, "Rename"), t(cx, "Cancel"));
-        let shell = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (shell, thread, field) = (shell.clone(), thread.clone(), name.clone());
-            alert.confirm().title(title.clone()).ok_text(ok.clone()).cancel_text(cancel.clone()).child(Input::new(&name)).on_ok(move |_, _, cx| {
-                let name = field.read(cx).value().trim().to_owned();
-                if !name.is_empty() {
-                    let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::rename(client, thread.clone(), name), cx));
-                }
-                true
-            })
-        });
-    }
-
-    fn delete_session(&mut self, thread: String, title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        let question = t_with(cx, "Delete {{name}} permanently? This cannot be undone.", &[("name", Arg::Str(&title))]);
-        let (title, ok, cancel) = (t(cx, "Delete"), t(cx, "Delete"), t(cx, "Cancel"));
-        let shell = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (shell, thread) = (shell.clone(), thread.clone());
-            alert
-                .confirm()
-                .title(title.clone())
-                .description(question.clone())
-                .ok_text(ok.clone())
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(cancel.clone())
-                .on_ok(move |_, _, cx| {
-                    let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::delete(client, thread.clone()), cx));
-                    true
-                })
-        });
-    }
-
     /// Makes a change to a session. The list and the tabs follow the core's own events.
     fn change_session<F>(&mut self, change: impl FnOnce(Arc<Client>) -> F, cx: &mut Context<Self>)
     where
@@ -1205,99 +1153,6 @@ impl Shell {
                     .child(Icon::new(IconName::Settings).size(px(22.)))
                     .tooltip(move |window, cx| Tooltip::new(settings_label.clone()).build(window, cx))
                     .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Settings, cx))),
-            )
-    }
-
-    fn side_panel(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
-        let new_task = t(cx, "New task");
-        let model = self.core.as_ref().map(|core| core.model.clone());
-        let lanes = model.as_ref().map(|model| model.lanes()).unwrap_or_default();
-        let approvals = model.as_ref().map(|model| model.approvals()).unwrap_or_default();
-        let active = self.active_thread().map(str::to_owned);
-        let listed: Vec<ThreadSummary> = self.sessions.listed().into_iter().cloned().collect();
-        let empty = listed.is_empty();
-        let rows = listed.into_iter().map(|summary| {
-            let id = summary.id.0.clone();
-            let lane = lanes.iter().find(|lane| lane.thread_id == id);
-            let marks = sessions::marks(&summary, lane, &approvals);
-            let selected = active.as_deref() == Some(id.as_str());
-            let title = lane.map(|lane| lane.title.clone()).filter(|title| !title.trim().is_empty()).unwrap_or_else(|| summary.title.clone());
-            let title = if title.trim().is_empty() { t(cx, "Untitled session") } else { SharedString::from(title) };
-            let status = if marks.question {
-                Some(Icon::new(gpui_kit::assets::IconName::MessageCircleQuestionMark).size(px(12.)).text_color(app.status_needs_you).into_any_element())
-            } else if marks.approval {
-                Some(Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element())
-            } else if marks.working {
-                Some(WorkingMark::new(app.status_running).with_size(gpui_kit::component::Size::XSmall).into_any_element())
-            } else {
-                None
-            };
-            h_flex()
-                .id(SharedString::from(format!("session-{id}")))
-                .h(px(36.))
-                .flex_none()
-                .gap(px(8.))
-                .px(px(12.))
-                .rounded(app.radius_lg)
-                .cursor_pointer()
-                .text_size(app.font_ui)
-                .text_color(if selected { app.row_title_active } else { app.row_title })
-                .when(selected, |row| row.bg(app.row_selected))
-                .when(!selected, |row| row.hover(|style| style.bg(app.row_hover).text_color(app.row_title_active)))
-                .child(div().min_w_0().flex_1().truncate().child(title.clone()))
-                .children(status)
-                .on_click(cx.listener({
-                    let id = id.clone();
-                    move |this, _, window, cx| this.show_session(id.clone(), window, cx)
-                }))
-                .context_menu(session_menu(cx.entity().downgrade(), id, title, t(cx, "Rename…"), t(cx, "Delete…")))
-        });
-        v_flex()
-            .w(px(SIDE_PANEL_WIDTH))
-            .h_full()
-            .flex_none()
-            .px(px(8.))
-            .pb(px(8.))
-            .border_r_1()
-            .border_color(app.border_structure)
-            .bg(app.side_panel)
-            .child(
-                h_flex()
-                    .h(px(PANEL_BAND))
-                    .flex_none()
-                    .gap(px(6.))
-                    .pl(px(6.))
-                    .pr(px(4.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(app.font_panel_title)
-                            .font_weight(fonts::LABEL)
-                            .text_color(app.text)
-                            .child(t(cx, "Sessions")),
-                    )
-                    .child(
-                        div()
-                            .id("new-task")
-                            .size(px(28.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(app.radius_md)
-                            .cursor_pointer()
-                            .text_color(app.icon_muted)
-                            .hover(|style| style.bg(app.hover).text_color(app.text))
-                            .child(Icon::new(IconName::Plus).size(px(16.)))
-                            .tooltip(move |window, cx| Tooltip::new(new_task.clone()).build(window, cx))
-                            .on_click(cx.listener(|this, _, window, cx| this.new_task(window, cx))),
-                    ),
-            )
-            .child(
-                v_flex().id("session-list").flex_1().min_h_0().overflow_y_scroll().pt(px(4.)).gap(px(1.)).children(rows).when(empty, |list| {
-                    list.child(div().px(px(12.)).py(px(8.)).text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "No sessions.")))
-                }),
             )
     }
 

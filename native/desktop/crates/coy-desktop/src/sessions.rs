@@ -38,9 +38,18 @@ impl SessionIndex {
                 }
                 Err(_) => false,
             },
-            "thread/deleted" | "thread/archived" | "thread/unlisted" => params["threadId"].as_str().is_some_and(|id| self.threads.shift_remove(id).is_some()),
+            "thread/deleted" | "thread/unlisted" => params["threadId"].as_str().is_some_and(|id| self.threads.shift_remove(id).is_some()),
+            "thread/archived" | "thread/unarchived" => {
+                params["threadId"].as_str().is_some_and(|id| self.set_archived(id, notification.method == "thread/archived"))
+            }
             _ => false,
         }
+    }
+
+    /// True when that changed the list.
+    pub fn set_archived(&mut self, id: &str, archived: bool) -> bool {
+        let archived = archived.then_some(true);
+        self.threads.get_mut(id).is_some_and(|thread| std::mem::replace(&mut thread.archived, archived) != archived)
     }
 
     /// Whether any session works now, an agent's own among them.
@@ -50,10 +59,23 @@ impl SessionIndex {
 
     /// What the panel lists: top-level sessions that are not archived, the most recent activity first.
     pub fn listed(&self) -> Vec<&ThreadSummary> {
+        self.top_level(false)
+    }
+
+    /// The archived top-level sessions, in the same order.
+    pub fn archived(&self) -> Vec<&ThreadSummary> {
+        self.top_level(true)
+    }
+
+    pub fn is_archived(&self, id: &str) -> bool {
+        self.get(id).is_some_and(|thread| thread.archived == Some(true))
+    }
+
+    fn top_level(&self, archived: bool) -> Vec<&ThreadSummary> {
         let mut listed: Vec<&ThreadSummary> = self
             .threads
             .values()
-            .filter(|thread| thread.archived != Some(true) && thread.agent_session != Some(true) && thread.parent_thread_id.is_none())
+            .filter(|thread| (thread.archived == Some(true)) == archived && thread.agent_session != Some(true) && thread.parent_thread_id.is_none())
             .collect();
         listed.sort_by_key(|thread| std::cmp::Reverse(thread.activity_at.unwrap_or(thread.updated_at).max(thread.updated_at)));
         listed
@@ -131,6 +153,7 @@ mod tests {
         ]);
         let ids: Vec<&str> = index.listed().iter().map(|thread| thread.id.as_str()).collect();
         assert_eq!(ids, ["touched", "new", "old"]);
+        assert_eq!(index.archived().iter().map(|thread| thread.id.as_str()).collect::<Vec<_>>(), ["archived"]);
     }
 
     #[test]
@@ -142,7 +165,13 @@ mod tests {
         assert!(!index.apply(&notification("thread/summary/updated", json!({"thread": summary("a", 4, json!({"title":"Renamed"}))}))));
         assert_eq!(index.listed()[0].title, "Renamed");
         assert!(index.apply(&notification("thread/archived", json!({"threadId":"b"}))));
+        assert!(!index.apply(&notification("thread/archived", json!({"threadId":"b"}))));
         assert!(!index.apply(&notification("thread/deleted", json!({"threadId":"missing"}))));
+        assert_eq!((index.listed().len(), index.archived().len()), (1, 1));
+        assert!(index.is_archived("b") && !index.is_archived("a") && !index.is_archived("missing"));
+        assert!(index.apply(&notification("thread/unarchived", json!({"threadId":"b"}))));
+        assert_eq!((index.listed().len(), index.archived().len()), (2, 0));
+        assert!(index.apply(&notification("thread/deleted", json!({"threadId":"b"}))));
         assert_eq!(index.listed().len(), 1);
     }
 
