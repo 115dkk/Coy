@@ -53,8 +53,13 @@ pub fn elapsed(strings: &Strings, ms: u64) -> String {
     if total == 0 {
         return String::new();
     }
-    let parts = [(total / 3_600, "{{hours}}h", "hours"), (total / 60 % 60, "{{minutes}}m", "minutes"), (total % 60, "{{seconds}}s", "seconds")];
-    let first = parts.iter().position(|(count, ..)| *count > 0).unwrap_or(2);
+    let parts = [
+        (total / 86_400, "{{days}}d", "days"),
+        (total / 3_600 % 24, "{{hours}}h", "hours"),
+        (total / 60 % 60, "{{minutes}}m", "minutes"),
+        (total % 60, "{{seconds}}s", "seconds"),
+    ];
+    let first = parts.iter().position(|(count, ..)| *count > 0).unwrap_or(parts.len() - 1);
     let last = parts.iter().rposition(|(count, ..)| *count > 0).unwrap_or(first).max(first);
     parts[first..=last]
         .iter()
@@ -132,6 +137,8 @@ mod tests {
         assert_eq!(elapsed(&en, 65_000), "1m 05s");
         assert_eq!(elapsed(&en, 120_000), "2m");
         assert_eq!(elapsed(&en, 3_600_000 + 3_000), "1h 00m 03s");
-        assert_eq!(elapsed(&Strings::new(Locale::Ko), 65_000), "1분 05초");
+        assert_eq!(elapsed(&en, 76 * 3_600_000), "3d 04h");
+        let ko = Strings::new(Locale::Ko);
+        assert_eq!((elapsed(&ko, 65_000), elapsed(&ko, 76 * 3_600_000)), ("1분 05초".into(), "3일 04시간".into()));
     }
 }

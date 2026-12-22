@@ -553,6 +553,30 @@ impl Core {
         client.call_raw("config/value/write", json!({ "path": section, "value": value }), CallOptions::default()).await.map(drop)
     }
 
+    /// `usage/getUsageDashboard`: what the providers report of their limits. `anew`: whatever the core remembers of them.
+    pub async fn usage(client: Arc<Client>, anew: bool) -> Result<Value, ClientError> {
+        client.call_raw("usage/getUsageDashboard", json!({ "options": { "refresh": anew } }), CallOptions::default()).await
+    }
+
+    /// `instructions/listPromptLayers`: the person's own instruction texts, in the order a prompt takes them.
+    pub async fn prompt_layers(client: Arc<Client>) -> Result<Value, ClientError> {
+        client.call_raw("instructions/listPromptLayers", json!({}), CallOptions::default()).await
+    }
+
+    pub async fn save_prompt_layer(client: Arc<Client>, input: Value) -> Result<(), ClientError> {
+        client.call_raw("instructions/savePromptLayer", json!({ "input": input }), CallOptions::default()).await.map(drop)
+    }
+
+    pub async fn delete_prompt_layer(client: Arc<Client>, id: String, revision: Value) -> Result<(), ClientError> {
+        client.call_raw("instructions/deletePromptLayer", json!({ "id": id, "expectedRevision": revision }), CallOptions::default()).await.map(drop)
+    }
+
+    /// `instructions/matchPromptLayer`: for each of the `candidates` in the question, whether its text is for it.
+    pub async fn match_prompt_layer(client: Arc<Client>, question: Value) -> Result<Vec<bool>, ClientError> {
+        let answer = client.call_raw("instructions/matchPromptLayer", question, CallOptions::default()).await?;
+        Ok(answer["matches"].as_array().into_iter().flatten().map(|matches| *matches == true).collect())
+    }
+
     /// This PC's notification settings: those that `changed` names, the others stay.
     pub async fn write_notifications(client: Arc<Client>, changed: Value) -> Result<(), ClientError> {
         let params = json!({ "path": "notifications.devices.pc", "value": changed, "mode": "mergePatch" });

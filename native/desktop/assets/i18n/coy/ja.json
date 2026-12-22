@@ -12,6 +12,7 @@
   "Bring over your Mixdog sessions and settings": "Mixdog のセッションと設定をインポート",
   "Check tool calls": "ツール呼び出しをチェック",
   "Choose a model: without one every check fails.": "モデルを選択してください。選択しないと、すべてのチェックが失敗します。",
+  "Choose none for every family.": "何も選択しないと、すべてのモデルファミリーに指示が適用されます。",
   "Coy already has data": "Coy にすでにデータがあります",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "Mixdog のデータを Coy にコピーできます。Mixdog のフォルダーは変更されません。",
   "Coy cannot start until it is finished. Finish it, or abandon it if no files have moved yet.": "Coy を起動するには、インポートを完了してください。まだファイルを移動していない場合は、インポートを放棄することもできます。",
@@ -43,10 +44,12 @@
   "Mixdog's folder was not found": "Mixdog のフォルダーが見つかりませんでした",
   "Mixdog's memory server is still running": "Mixdog のメモリサーバーがまだ実行中です",
   "Mixdog's status could not be read": "Mixdog の状態を確認できませんでした",
+  "Model families": "モデルファミリー",
   "Model that checks": "チェックを担当するモデル",
   "Not brought over, unknown to this Coy: {{items}}": "このバージョンの Coy が認識できず、インポートしなかった項目: {{items}}",
   "Not now starts Coy without your Mixdog data. Once Coy has data of its own, it cannot be brought over.": "「今はしない」を選ぶと、Mixdog のデータをインポートせずに Coy が起動します。Coy にデータが保存されると、Mixdog のデータはインポートできなくなります。",
   "Nothing was copied. Coy starts without it.": "データは何もコピーされていません。インポートせずに Coy が起動します。",
+  "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.": "モデル ID を1行に1つずつ入力してください。claude-opus-* のように、* は任意の文字列を表します。空欄にすると、すべてのモデルに指示が適用されます。",
   "One rule a line, in your own words. A call that no rule covers goes on.": "ルールは自分の言葉で1行に1つずつ書いてください。どのルールにも当てはまらない呼び出しは、そのまま実行します。",
   "Paused until you turn them on: {{items}}": "手動でオンにするまで一時停止中の項目: {{items}}",
   "Provider sign-ins do not move: sign in again under Settings → Providers. Keep Mixdog closed until the import ends.": "プロバイダーのサインイン情報は引き継がれません。「設定 → プロバイダー」で再度サインインしてください。インポートが終わるまで Mixdog は起動しないでください。",
@@ -86,5 +89,7 @@
   "Waiting for the other version to finish its work and stop…": "別のバージョンが処理を終えて停止するのを待っています…",
   "What it should know": "モデルに伝えておくこと",
   "When a check fails": "チェックに失敗した場合",
-  "Your Mixdog data is already in Coy": "Mixdog のデータはすでに Coy にあります"
+  "Your Mixdog data is already in Coy": "Mixdog のデータはすでに Coy にあります",
+  "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy は標準の指示に続けて、ここで入力した指示をモデルに送ります。新しい会話には変更がすぐに反映されます。進行中の会話では、会話の圧縮時またはモデルの切り替え時に反映されます。",
+  "{{days}}d": "{{days}}日"
 }

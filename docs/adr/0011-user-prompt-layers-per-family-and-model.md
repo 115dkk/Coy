@@ -14,7 +14,7 @@ Before the harness work goes further, the owner requires (2026-12-20) that users
 - A key takes a one-line list (`[claude, gpt]` or `claude, gpt`) or a YAML block list. A key that is present but lists nothing matches no model, and a layer whose frontmatter never closes is skipped, so a mistake in a layer never spreads it to every model.
 - Layers only add text. Removal markers belong to the harness profile work of ADR 0006. Layers never change approvals, sandboxing or budgets.
 - The context inspection view should list the layers that applied to a request. That is deferred: the view splits BP1 at level-one headings and knows no files, so until it does, a layer that starts with a `# ` heading shows as its own entry.
-- Until the desktop settings screen can edit them, layers are plain files.
+- Layers are plain files; a settings screen may edit them, and never becomes the only way to.
 
 ## Amended during implementation (2026-12-20)
 
@@ -31,3 +31,10 @@ Upstream's 1.5.8 added a harness configuration with three neighbours of the prom
 - The switch rebuild finds the previous BP1 by its shipped part with the user's overrides applied, so an override does not hide the block either.
 
 Removal of shipped text, which this ADR left to ADR 0006, now exists as a rule override; ADR 0006's profiles remain the place for a model-wide choice of prompt slices.
+
+## Amended with the settings page (2026-12-22)
+
+- The desktop edits the layers under Settings, Model instructions. The core lists, saves, deletes and matches them (`instructions/listPromptLayers`, `savePromptLayer`, `deletePromptLayer`, `matchPromptLayer`), so the program that composes the prompt is also the one that reads the keys; the page never parses a file.
+- A new key, `enabled: false`, switches a layer off without losing its text. A present key with any other value than `true` is off too, as mistakes fail closed.
+- The page writes the four known keys anew and keeps every other line of the frontmatter. A save names the revision it read, so a file that was changed elsewhere is not overwritten.
+- The name a person gives a layer is its file name, in any script. It still decides the order within a group.

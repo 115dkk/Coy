@@ -12,6 +12,7 @@
   "Bring over your Mixdog sessions and settings": "Importer vos sessions et réglages depuis Mixdog",
   "Check tool calls": "Vérifier les appels d’outils",
   "Choose a model: without one every check fails.": "Choisissez un modèle. Sans modèle, toutes les vérifications échoueront.",
+  "Choose none for every family.": "Si vous ne sélectionnez aucune famille, les instructions s’appliquent à toutes.",
   "Coy already has data": "Coy contient déjà des données",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "Vous pouvez copier vos données de Mixdog dans Coy. Le dossier de Mixdog restera intact.",
   "Coy cannot start until it is finished. Finish it, or abandon it if no files have moved yet.": "Terminez l’importation pour démarrer Coy. Si aucun fichier n’a encore été déplacé, vous pouvez aussi abandonner l’importation.",
@@ -43,10 +44,12 @@
   "Mixdog's folder was not found": "Dossier de Mixdog introuvable",
   "Mixdog's memory server is still running": "Le serveur de mémoire de Mixdog est toujours en cours d’exécution",
   "Mixdog's status could not be read": "Impossible de lire l’état de Mixdog",
+  "Model families": "Familles de modèles",
   "Model that checks": "Modèle de vérification",
   "Not brought over, unknown to this Coy: {{items}}": "Éléments non importés car cette version de Coy ne les reconnaît pas : {{items}}",
   "Not now starts Coy without your Mixdog data. Once Coy has data of its own, it cannot be brought over.": "Si vous choisissez « Pas maintenant », Coy démarrera sans vos données Mixdog. Dès que Coy aura ses propres données, vous ne pourrez plus importer celles de Mixdog.",
   "Nothing was copied. Coy starts without it.": "Aucune donnée n’a été copiée. Coy démarrera sans les données de ce dossier.",
+  "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.": "Saisissez un ID de modèle par ligne. L’astérisque * remplace n’importe quelle suite de caractères, comme dans claude-opus-*. Laissez ce champ vide pour appliquer les instructions à tous les modèles.",
   "One rule a line, in your own words. A call that no rule covers goes on.": "Écrivez les règles avec vos propres mots, une par ligne. Si aucune règle ne s’applique à un appel, il s’exécute comme d’habitude.",
   "Paused until you turn them on: {{items}}": "Éléments en pause jusqu’à ce que vous les activiez : {{items}}",
   "Provider sign-ins do not move: sign in again under Settings → Providers. Keep Mixdog closed until the import ends.": "Les connexions aux fournisseurs ne sont pas transférées. Reconnectez-vous dans Réglages → Fournisseurs. Laissez Mixdog fermé jusqu’à la fin de l’importation.",
@@ -86,5 +89,7 @@
   "Waiting for the other version to finish its work and stop…": "En attente de la fin des tâches et de l’arrêt de l’autre version…",
   "What it should know": "Ce que le modèle doit savoir",
   "When a check fails": "En cas d’échec de la vérification",
-  "Your Mixdog data is already in Coy": "Vos données Mixdog sont déjà dans Coy"
+  "Your Mixdog data is already in Coy": "Vos données Mixdog sont déjà dans Coy",
+  "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy ajoute vos instructions pour le modèle à la suite de ses instructions par défaut. Les modifications s’appliquent immédiatement aux nouvelles conversations. Dans une conversation en cours, elles prennent effet dès que la conversation est compactée ou que vous changez de modèle.",
+  "{{days}}d": "{{days}} j"
 }

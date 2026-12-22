@@ -12,6 +12,7 @@
   "Bring over your Mixdog sessions and settings": "从 Mixdog 导入会话和设置",
   "Check tool calls": "检查工具调用",
   "Choose a model: without one every check fails.": "请选择模型，否则每次检查都会失败。",
+  "Choose none for every family.": "如果不选择任何系列，指令将应用于所有系列。",
   "Coy already has data": "Coy 中已有数据",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "可以将 Mixdog 的数据复制到 Coy，不会更改 Mixdog 的文件夹。",
   "Coy cannot start until it is finished. Finish it, or abandon it if no files have moved yet.": "请先完成导入，再启动 Coy。如果还没有移动任何文件，也可以放弃导入。",
@@ -43,10 +44,12 @@
   "Mixdog's folder was not found": "找不到 Mixdog 的文件夹",
   "Mixdog's memory server is still running": "Mixdog 的记忆服务器仍在运行",
   "Mixdog's status could not be read": "无法读取 Mixdog 的状态",
+  "Model families": "模型系列",
   "Model that checks": "负责检查的模型",
   "Not brought over, unknown to this Coy: {{items}}": "当前版本的 Coy 无法识别以下项目，因此未导入：{{items}}",
   "Not now starts Coy without your Mixdog data. Once Coy has data of its own, it cannot be brought over.": "选择“暂不”将直接启动 Coy，不导入 Mixdog 的数据。一旦 Coy 有了自己的数据，就无法再从 Mixdog 导入数据。",
   "Nothing was copied. Coy starts without it.": "未复制任何数据。Coy 将直接启动，不导入该文件夹中的数据。",
+  "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.": "每行输入一个模型 ID。星号 * 代表任意字符串，例如 claude-opus-*。留空则将指令应用于所有模型。",
   "One rule a line, in your own words. A call that no rule covers goes on.": "用自己的话写下规则，每行一条。如果没有适用的规则，调用就会照常执行。",
   "Paused until you turn them on: {{items}}": "以下项目已暂停，需手动开启：{{items}}",
   "Provider sign-ins do not move: sign in again under Settings → Providers. Keep Mixdog closed until the import ends.": "不会保留提供商账号的登录状态。请在“设置 → 提供商”中重新登录。导入完成前，请勿启动 Mixdog。",
@@ -86,5 +89,7 @@
   "Waiting for the other version to finish its work and stop…": "正在等待另一个版本完成当前任务并退出…",
   "What it should know": "模型需要了解的信息",
   "When a check fails": "检查失败时",
-  "Your Mixdog data is already in Coy": "你的 Mixdog 数据已在 Coy 中"
+  "Your Mixdog data is already in Coy": "你的 Mixdog 数据已在 Coy 中",
+  "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy 会把你在这里输入的指令加在默认指令之后，一起发给模型。修改会在新对话中立即生效。对于已打开的对话，修改会在对话压缩或切换模型时生效。",
+  "{{days}}d": "{{days}} 天"
 }
