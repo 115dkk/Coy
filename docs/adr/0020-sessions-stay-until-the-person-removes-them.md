@@ -17,6 +17,6 @@ Nothing was lost in Coy. The core runs these steps only while the computer rests
 ## Consequences
 
 - Sessions archived in Mixdog show up after an import. Before, they were copied and in no list.
-- The setting is reached through the `setup` skill until Settings has a page for it. That page must come with a real answer about the resting computer, or its switch does nothing.
+- The days can be set through the `setup` skill, and nothing acts on them yet. A real answer about the resting computer and a page in Settings that shows the days come in one change, never the answer alone: a config from Mixdog may name days, and its old archives would be due at once.
 - Sub-agent sessions are not covered. The core archives a finished one after three days and deletes it after seven, as Mixdog does: they are the working notes of a session, whose own transcript holds their results.
 - Upstream's tests of the two defaults differ in Coy, in `mixdog-core-config` and `compose/checkpoint_retention_tests.rs`.
