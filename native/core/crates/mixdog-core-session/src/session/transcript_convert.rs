@@ -405,6 +405,7 @@ fn result_update(fact: ResultFact, ctx: &Ctx<'_>) -> ThreadItem {
         output: Some(MaybeBlob::Inline(mixdog_protocol::ToolOutput::Text(text.clone()))),
         run: Box::new(ToolRun {
             call_id: Some(fact.call_id),
+            completed_at: fact.completed_at,
             result: Some(MaybeBlob::Inline(text)),
             is_error: fact.is_error,
             ui_diff: fact.ui_diff.map(MaybeBlob::Inline),

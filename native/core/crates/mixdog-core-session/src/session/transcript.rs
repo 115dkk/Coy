@@ -403,6 +403,20 @@ fn stored_attachments(input: &TurnInput) -> Vec<Value> {
 }
 
 impl Transcript for RecordTranscript {
+    fn stamp_tool_time(&self, message: &mut Value, at: i64) {
+        match message.get("role").and_then(Value::as_str) {
+            Some("assistant") if !transcript_rows::message_calls(message).is_empty() => {}
+            // Calls refused before dispatch, for example, have no execution timing.
+            Some("tool") if message.pointer("/meta/backgroundPending") != Some(&Value::Bool(true)) && transcript_rows::result_time(message).is_none() => {}
+            _ => return,
+        }
+        let Some(message) = message.as_object_mut() else { return };
+        let Some(meta) = message.entry("meta").or_insert_with(|| json!({})).as_object_mut() else { return };
+        if let Some(transcript) = meta.entry("transcript").or_insert_with(|| json!({})).as_object_mut() {
+            transcript.entry("at").or_insert_with(|| json!(at));
+        }
+    }
+
     fn items(&self, lane: &InLane<CpuInteractive>, record: &ItemRecord) -> Vec<Shown> {
         self.items_as(lane, record, None)
     }

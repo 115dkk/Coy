@@ -97,6 +97,7 @@ pub struct RowView {
     row: Arc<Row>,
     open: bool,
     markdown: Option<Entity<TextViewState>>,
+    tool_tick: Option<Task<()>>,
 }
 
 impl RowView {
@@ -110,7 +111,7 @@ impl RowView {
             _ => None,
         };
         let open = rows::starts_open(&row);
-        RowView { row, open, markdown }
+        RowView { row, open, markdown, tool_tick: None }
     }
 
     /// A newer value of the same row: Markdown that extends the last text is appended, not parsed again.
@@ -125,6 +126,7 @@ impl RowView {
                 markdown.update(cx, |state, cx| state.set_text(&text, cx));
             }
         }
+        self.tool_tick = None;
         self.row = row;
         cx.notify();
     }
@@ -202,9 +204,25 @@ impl RowView {
             .into_any_element()
     }
 
-    fn tool(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+    fn tool(&mut self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let Row::ToolCall { card, verdict, .. } = self.row.as_ref() else { return div().into_any_element() };
         let state = rows::tool_state(card);
+        let outcome = if card.running_since.is_some() {
+            // Only a rendered running row schedules its next refresh. Replacing the row drops the task.
+            self.tool_tick.get_or_insert_with(|| {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+                    let _ = this.update(cx, |view, cx| {
+                        view.tool_tick = None;
+                        cx.notify();
+                    });
+                })
+            });
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+            card.running_elapsed(now.as_millis() as i64)
+        } else {
+            rows::tool_outcome(card).filter(|_| state != ToolState::Running).map(str::to_owned)
+        };
         let has_body = rows::tool_has_body(card);
         let open = self.open && has_body;
         let mark = match state {
@@ -225,7 +243,7 @@ impl RowView {
             .child(Icon::new(IconName::SquareTerminal).size(px(14.)).text_color(app.icon_muted).flex_none())
             .child(div().flex_none().text_color(app.text_muted).child(card.label_text.clone()))
             .child(div().min_w_0().flex_1().truncate().text_color(app.text_soft).font_family(cx.theme_mono()).child(card.summary_text.clone()))
-            .when_some(rows::tool_outcome(card).filter(|_| state != ToolState::Running).map(str::to_owned), |line, outcome| {
+            .when_some(outcome, |line, outcome| {
                 // A failure's first line is the part that gives way (up to 60% of the row), so the command stays readable.
                 line.child(
                     div()

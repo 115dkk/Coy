@@ -3384,6 +3384,10 @@ impl SessionActor {
                         if !live {
                             return shown;
                         }
+                        // Carried calls and results are history, not work done at the time of inheritance.
+                        if row.turn.is_none() && matches!(&shown, Shown::Item(ThreadItem::ToolCall { .. }) | Shown::Update(ThreadItem::ToolCall { .. })) {
+                            return shown;
+                        }
                         let (attempt, raw) = match &row.body {
                             mixdog_store::schema::blob::Slot::Inline(body) => {
                                 (body.pointer("/meta/transcript/attemptId").and_then(Value::as_str), body.get("content").and_then(Value::as_str))
@@ -4170,6 +4174,7 @@ impl SessionActor {
         if is_assistant {
             self.stamp_provisional_tool_identities(&mut item.body);
         }
+        self.deps.transcript.stamp_tool_time(&mut item.body, self.deps.clock.now_ms());
         let display = self.row_display(item.role.as_deref(), &item.body);
         // A provider batch of tool calls opens its cards as the assistant row that holds them is committed
         // (`openToolCalls`): the live end counts the ones Node would give a card.
@@ -4410,11 +4415,12 @@ impl SessionActor {
 
     /// Replaces the provisional background-handoff tool row `result_iid` of detached call `call_id` with its final
     /// stored tool-result body once the background call finishes.
-    fn settle_detached_result(&mut self, call_id: &str, result_iid: &str, body: Value) {
+    fn settle_detached_result(&mut self, call_id: &str, result_iid: &str, mut body: Value) {
         if self.tombstoned || self.deleting || self.shutting_down || !self.detached.contains(call_id) {
             return;
         }
         let Ok(iid) = text(result_iid, "iid") else { return };
+        self.deps.transcript.stamp_tool_time(&mut body, self.deps.clock.now_ms());
         let Some(update) = super::transcript::tool_result_update(&body) else { return };
         if !self.calls.is_empty() {
             Arc::make_mut(&mut self.calls).settle_detached(call_id, &update);

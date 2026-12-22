@@ -2,6 +2,190 @@
 
 use super::*;
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_finished_tool_keeps_its_live_times_on_reopen_and_on_older_pages() {
+    use std::sync::atomic::Ordering::SeqCst;
+
+    let data = tempfile::tempdir().expect("data dir");
+    let store = real_store(data.path()).await;
+    let rig = Rig::new();
+    let clock = rig.clock.clone();
+    rig.set_script(Arc::new(move |run| {
+        let clock = clock.clone();
+        Box::pin(async move {
+            run.port.input_durable().await.expect("input durable");
+            let call = json!({ "id": "c1", "name": "shell", "arguments": { "command": "ls" } });
+            let asked = json!({ "role": "assistant", "content": "", "toolCalls": [call], "meta": { "transcript": { "at": 1000 } } });
+            run.port.commit_item(visible_row("a1", "assistant", asked)).await.expect("call");
+            // An older page ending before this row cannot see the result in its own records.
+            run.port.commit_item(visible_row("note", "assistant", json!({ "role": "assistant", "content": "working" }))).await.expect("note");
+            // The batch publishes in call order, later than the tool actually returned.
+            clock.0.store(8000, SeqCst);
+            let answer = json!({ "role": "tool", "toolCallId": "c1", "content": "a.txt", "toolTiming": {
+                "dispatchStartedAt": 1100, "executionStartedAt": 1200, "executionCompletedAt": 5800,
+                "postprocessStartedAt": 5900, "resultCompletedAt": 6000
+            } });
+            run.port.commit_item(visible_row("t1", "tool", answer)).await.expect("result");
+            run.port.commit_item(visible_row("a2", "assistant", json!({ "role": "assistant", "content": "done" }))).await.expect("reply");
+            RunOutcome::Completed(Default::default())
+        })
+    }));
+    let times = |items: &Value| {
+        let item = items.as_array().expect("items").iter().find(|item| item["run"]["callId"] == "c1").expect("shell card");
+        (item["run"]["startedAt"].as_i64(), item["run"]["completedAt"].as_i64(), item["run"]["result"].clone())
+    };
+    let first = record_directory(&rig, store.clone());
+    let handle = start_thread(&first).await;
+    let id = handle.id.clone();
+    turn(&handle, "list", "op-1").await;
+    eventually_on!(&[&handle.cell.stepped], || settled_idle(&handle).then_some(())).await;
+    caught_up(&handle).await;
+    let live = times(&json!(handle.cell.view.load_full().items));
+    assert_eq!(live, (Some(1000), Some(6000), json!("a.txt")));
+    drop(handle);
+    first.shutdown().await;
+
+    rig.clock.0.store(900_000, SeqCst);
+    let reopened = record_directory(&rig, store);
+    let handle = reopened.open_handle(&id, &CallContext::internal("test")).await.expect("reopen");
+    caught_up(&handle).await;
+    let conn = subscribed(&reopened, &id, 2, "resume", false).await;
+    let frames = lane_frames(&conn.drain_text());
+    let snapshot = frames.iter().find(|frame| frame["method"] == "thread/snapshot").expect("resume snapshot");
+    let Reply::Value(read) = handle.request(request("thread/read", json!({ "threadId": id }), "read")).await.expect("read") else { panic!("value") };
+    let page = |params| async {
+        let Reply::Value(page) = reopened.request(request("thread/items/list", params, "page")).await.expect("page") else { panic!("value") };
+        page
+    };
+    let older = page(json!({ "threadId": id, "cursor": "h1:0:note", "limit": 10 })).await;
+    let by_id = request("thread/items/read", json!({ "threadId": id, "itemIds": ["a1"] }), "by-id");
+    let Reply::Value(item) = reopened.request(by_id).await.expect("item") else { panic!("value") };
+    let turns = request("thread/turns/list", json!({ "threadId": id, "itemsView": true }), "turns");
+    let Reply::Value(turns) = reopened.request(turns).await.expect("turns") else { panic!("value") };
+    for items in [&snapshot["params"]["items"], &read["items"], &older["data"], &item["items"], &turns["data"][0]["items"]] {
+        assert_eq!(times(items), live, "{items}");
+    }
+
+    let fork = request("thread/fork", json!({ "threadId": id, "opId": "fork" }), "fork");
+    let Reply::Value(heir) = handle.request(fork).await.expect("fork") else { panic!("value") };
+    let fork_id = ThreadId::from(heir["thread"]["id"].as_str().expect("fork id"));
+    let fork = reopened.open_handle(&fork_id, &CallContext::internal("test")).await.expect("fork opens");
+    assert_eq!(times(&json!(fork.cell.view.load_full().items)), live);
+
+    rig.set_script(Arc::new(|run| {
+        Box::pin(async move {
+            run.port.input_durable().await.expect("input durable");
+            let summary = json!({ "role": "user", "content": "[summary] earlier work" });
+            let compaction = super::super::run::Compaction { replacement: vec![(ItemId::from("sum1"), summary)], at: 900_000, dropped_count: 5, dropped: None };
+            run.port.compacted(compaction).await.expect("compacted");
+            RunOutcome::Completed(Default::default())
+        })
+    }));
+    turn(&handle, "compact", "op-2").await;
+    eventually_on!(&[&handle.cell.stepped], || settled_idle(&handle).then_some(())).await;
+    let archived = page(json!({ "threadId": id, "limit": 10 })).await;
+    assert_eq!(times(&archived["data"]), live);
+    assert!(archived["data"].as_array().unwrap().iter().any(|item| item["run"]["callId"] == "c1" && item["meta"]["ext"]["archived"] == true));
+}
+
+/// A new result without execution marks (e.g. refused before dispatch) can be timed at commit.
+/// A carried conversation has already ended: only the times in its messages are known.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn untimed_tool_results_are_stamped_only_by_the_turn_that_produced_them() {
+    let data = tempfile::tempdir().expect("data dir");
+    let store = real_store(data.path()).await;
+    let rig = Rig::new();
+    let clock = rig.clock.clone();
+    rig.set_script(Arc::new(move |run| {
+        let clock = clock.clone();
+        Box::pin(async move {
+            run.port.input_durable().await.expect("input durable");
+            let call = json!({ "role": "assistant", "content": "", "toolCalls": [{ "id": "new", "name": "shell", "arguments": {} }] });
+            run.port.commit_item(visible_row("a1", "assistant", call)).await.expect("call");
+            clock.0.store(4000, std::sync::atomic::Ordering::SeqCst);
+            let answer = json!({ "role": "tool", "toolCallId": "new", "content": "refused", "toolKind": "error" });
+            run.port.commit_item(visible_row("t1", "tool", answer)).await.expect("result");
+            RunOutcome::Completed(Default::default())
+        })
+    }));
+    let first = record_directory(&rig, store.clone());
+    let handle = start_thread(&first).await;
+    let id = handle.id.clone();
+    let messages = json!([
+        { "role": "assistant", "content": "", "meta": { "transcript": { "at": 100 } }, "toolCalls": [
+            { "id": "old", "name": "shell", "arguments": {} }, { "id": "dated", "name": "shell", "arguments": {} }
+        ] },
+        { "role": "tool", "toolCallId": "old", "content": "done" },
+        { "role": "tool", "toolCallId": "dated", "content": "done", "meta": { "transcript": { "at": 500 } } }
+    ]);
+    let append =
+        CoreRequest { method: Method("thread/inheritedRows/append"), params: json!({ "messages": messages }), op: None, ctx: CallContext::internal("test") };
+    handle.request(append).await.expect("inherit");
+    turn(&handle, "list", "op-1").await;
+    eventually_on!(&[&handle.cell.stepped], || settled_idle(&handle).then_some(())).await;
+    let cards = |handle: &SessionHandle| {
+        handle
+            .cell
+            .view
+            .load_full()
+            .items
+            .iter()
+            .filter_map(|item| match item.as_ref() {
+                ThreadItem::ToolCall { run, meta, .. } => Some((run.started_at, run.completed_at, meta.status)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    use mixdog_protocol::ItemStatus::{Completed, Failed};
+    let expected = [(Some(100), None, Some(Completed)), (Some(100), Some(500), Some(Completed)), (Some(1000), Some(4000), Some(Failed))];
+    let live = cards(&handle);
+    drop(handle);
+    first.shutdown().await;
+    let reopened = record_directory(&rig, store);
+    let handle = reopened.open_handle(&id, &CallContext::internal("test")).await.expect("open");
+    assert_eq!((live, cards(&handle)), (expected.to_vec(), expected.to_vec()));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stopped_tools_cancellation_time_survives_reopen() {
+    let data = tempfile::tempdir().expect("data dir");
+    let store = real_store(data.path()).await;
+    let rig = Rig::new();
+    rig.set_script(Arc::new(|run| {
+        Box::pin(async move {
+            run.port.input_durable().await.expect("input durable");
+            let call = json!({ "role": "assistant", "content": "", "toolCalls": [{ "id": "c1", "name": "shell", "arguments": {} }] });
+            run.port.commit_item(visible_row("a1", "assistant", call)).await.expect("call");
+            run.cancel.cancelled().await;
+            let stopped = json!({ "role": "tool", "toolCallId": "c1", "content": "Cancelled", "isError": true });
+            run.port.closing().commit_item(visible_row("t1", "tool", stopped)).await.expect("cancelled");
+            RunOutcome::Interrupted
+        })
+    }));
+    let first = record_directory(&rig, store.clone());
+    let handle = start_thread(&first).await;
+    let id = handle.id.clone();
+    turn(&handle, "run", "op-1").await;
+    eventually_on!(&[&handle.cell.stepped], || tail_call(&handle, "c1")).await;
+    rig.clock.0.store(7000, std::sync::atomic::Ordering::SeqCst);
+    handle.stop(mixdog_core_api::thread::Stop { turn: None, restore_prompt: None, submission_id: None, ctx: connection() }).await.expect("stop");
+    eventually_on!(&[&handle.cell.stepped], || settled_idle(&handle).then_some(())).await;
+    let times = |handle: &SessionHandle| {
+        handle.cell.view.load_full().items.iter().find_map(|item| match item.as_ref() {
+            ThreadItem::ToolCall { run, .. } if run.result.is_some() => Some((run.started_at, run.completed_at)),
+            _ => None,
+        })
+    };
+    let live = times(&handle);
+    assert_eq!(live, Some((Some(1000), Some(7000))));
+    drop(handle);
+    first.shutdown().await;
+    rig.clock.0.store(8000, std::sync::atomic::Ordering::SeqCst);
+    let reopened = record_directory(&rig, store);
+    let handle = reopened.open_handle(&id, &CallContext::internal("test")).await.expect("open");
+    assert_eq!(times(&handle), live);
+}
+
 /// A question still waiting for the person: the unit of its stored record (what a positioned snapshot or window holds once
 /// the record is stored) shows its call open, as the live card does, not finished without a result, which a client draws
 /// as a question closed unanswered. The stored answer finishes it.

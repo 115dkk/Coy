@@ -113,7 +113,7 @@ pub(crate) fn live_result(
     abort_ended: &std::collections::HashMap<String, String>,
 ) -> mixdog_protocol::ThreadItem {
     if let mixdog_protocol::ThreadItem::ToolCall { run, output, meta, .. } = &mut update {
-        run.completed_at = Some(at);
+        run.completed_at.get_or_insert(at);
         // The result counts its calls done (`completedCount: visualCompleted`, aggregate-result.mjs:35-45): the card opened at 0.
         if run.completed_count.is_none() {
             run.completed_count = Some(run.count.unwrap_or(1));

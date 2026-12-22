@@ -177,6 +177,7 @@ async fn display_rows(
             let own = transcript.rows_as(lane, record, end);
             stored_ids.extend(canonical_ids_for(record, end, &own));
             decorate(&mut shown, own, decor.get(at));
+            fold_record_result(&mut shown, transcript.as_ref(), lane, record);
         }
         (shown, stored_ids)
     })
@@ -407,40 +408,7 @@ pub(super) async fn transcript_units(
     records: usize,
     ctl: &ReadCtl,
 ) -> Result<Option<Units>, CoreError> {
-    let Some(mut read) = page_shown(store, transcript, lanes, id, at, records, true, ctl).await? else { return Ok(None) };
-    // The calls the page shows without a result, each with the ordinal of the record that shows it.
-    let open: Vec<(u64, String)> = read
-        .units
-        .iter()
-        .flat_map(|(ordinal, rows)| {
-            read.rows[rows.clone()].iter().filter_map(move |(item, _)| match item {
-                ThreadItem::ToolCall { run, .. } if run.result.is_none() => run.call_id.clone().map(|call| (*ordinal, call)),
-                _ => None,
-            })
-        })
-        .collect();
-    // A page that reaches the newest record holds every record after its calls already.
-    if !read.reaches_end && !open.is_empty() {
-        store.unheld(id).await;
-        let (reading, thread) = (store.clone(), id.clone());
-        let (rev, records) = on_lane_wait(lanes.io, &ctl.cancel, move |lane| reading.call_results(lane, &thread, &open)).await??;
-        // Records of another history revision answer nothing of this one's rows.
-        if rev == read.rev && !records.is_empty() {
-            let (transcript, job) = (transcript.clone(), ctl.clone());
-            let updates = on_lane_wait(lanes.cpu, &ctl.cancel, move |lane| {
-                let mut updates = Vec::new();
-                for record in &records {
-                    job.check()?;
-                    updates.extend(updates_of(transcript.items(lane, record)));
-                }
-                Ok::<_, CoreError>(updates)
-            })
-            .await??;
-            for update in &updates {
-                fold_update(&mut read.rows, update);
-            }
-        }
-    }
+    let Some(read) = page_shown(store, transcript, lanes, id, at, records, true, ctl).await? else { return Ok(None) };
     let job = ctl.clone();
     let sized = on_lane_wait(lanes.cpu, &ctl.cancel, move |_lane| {
         let mut units = Vec::with_capacity(read.units.len() + read.boundaries.len());
@@ -469,10 +437,26 @@ fn updates_of(shown: Vec<super::seams::Shown>) -> impl Iterator<Item = ThreadIte
     })
 }
 
+/// `rows_as` only returns display rows. A tool message updates an earlier row instead.
+fn fold_record_result(
+    rows: &mut [(ThreadItem, usize)],
+    transcript: &dyn Transcript,
+    lane: &mixdog_rt::InLane<mixdog_rt::CpuInteractive>,
+    record: &mixdog_store::schema::record::ItemRecord,
+) {
+    if record.role.as_ref().is_none_or(|role| role.as_str() == "tool") {
+        for update in updates_of(transcript.items(lane, record)) {
+            fold_update(rows, &update);
+        }
+    }
+}
+
 /// `update` merged into the row of `rows` it is for, when one is there.
 fn fold_update(rows: &mut [(ThreadItem, usize)], update: &ThreadItem) {
-    if let Some((row, _)) = rows.iter_mut().find(|(row, _)| super::seams::updates(row, update)) {
+    if let Some((row, bytes)) = rows.iter_mut().rev().find(|(row, _)| meta(row).turn_id == meta(update).turn_id && super::seams::updates(row, update)) {
         merge_stored_update(row, update);
+        // The result can be much larger than the call the page initially budgeted for.
+        *bytes = json_bytes(row);
     }
 }
 
@@ -521,8 +505,7 @@ async fn stored_page(
     }
 }
 
-/// [`stored_page`] with its records shown as rows; on a page of `occurrences`, each row carries the updates its own
-/// record stores.
+/// Both ordinary history pages and positioned units need the result, even when it falls beyond this page.
 #[allow(clippy::too_many_arguments)]
 async fn page_shown(
     store: &Arc<dyn ThreadStore>,
@@ -536,7 +519,7 @@ async fn page_shown(
 ) -> Result<Option<Window>, CoreError> {
     ctl.trace.fetch(records);
     let Some(read) = stored_page(store, lanes, id, &at, records, occurrences, ctl).await? else { return Ok(None) };
-    let (transcript, job) = (transcript.clone(), ctl.clone());
+    let (projection, job) = (transcript.clone(), ctl.clone());
     let back = matches!(at, PageAt::Before(_));
     let named = matches!(at, PageAt::Before(_) | PageAt::After(_));
     let shown = on_lane_wait(lanes.cpu, &ctl.cancel, move |lane| {
@@ -563,7 +546,7 @@ async fn page_shown(
             job.check()?;
             let from = rows.len();
             let decor = read.decor.get(at);
-            decorate(&mut rows, transcript.rows_as(lane, record, end_of(&read.decor, at)), decor);
+            decorate(&mut rows, projection.rows_as(lane, record, end_of(&read.decor, at)), decor);
             if at == 0 {
                 first_rows = from..rows.len();
             }
@@ -584,11 +567,7 @@ async fn page_shown(
             if named && at == if back { last } else { 0 } {
                 named_rows = from..rows.len();
             }
-            if occurrences {
-                for update in updates_of(transcript.items(lane, record)) {
-                    fold_update(&mut rows, &update);
-                }
-            }
+            fold_record_result(&mut rows, projection.as_ref(), lane, record);
         }
         job.trace.enter(Stage::Queue);
         let (reaches_start, reaches_end) = (read.reaches_start, read.reaches_end);
@@ -613,7 +592,38 @@ async fn page_shown(
             watermark,
         })
     });
-    Ok(Some(shown.await??))
+    let mut read = shown.await??;
+    // The calls the page shows without a result, each with the ordinal of the record that shows it.
+    let open: Vec<(u64, String)> = read
+        .units
+        .iter()
+        .flat_map(|(ordinal, rows)| {
+            read.rows[rows.clone()].iter().filter_map(move |(item, _)| match item {
+                ThreadItem::ToolCall { run, .. } if run.result.is_none() => run.call_id.clone().map(|call| (*ordinal, call)),
+                _ => None,
+            })
+        })
+        .collect();
+    // A page that reaches the newest record holds every record after its calls already.
+    if !read.reaches_end && !open.is_empty() {
+        store.unheld(id).await;
+        let (reading, thread) = (store.clone(), id.clone());
+        let (rev, records) = on_lane_wait(lanes.io, &ctl.cancel, move |lane| reading.call_results(lane, &thread, &open)).await??;
+        // Records of another history revision answer nothing of this one's rows.
+        if rev == read.rev && !records.is_empty() {
+            let (transcript, job) = (transcript.clone(), ctl.clone());
+            read.rows = on_lane_wait(lanes.cpu, &ctl.cancel, move |lane| {
+                let mut rows = read.rows;
+                for record in &records {
+                    job.check()?;
+                    fold_record_result(&mut rows, transcript.as_ref(), lane, record);
+                }
+                Ok::<_, CoreError>(rows)
+            })
+            .await??;
+        }
+    }
+    Ok(Some(read))
 }
 
 /// The `ext` member a row carries the compaction dividers shown after it under: the items of each divider (its row, then
@@ -1830,6 +1840,7 @@ impl DirInner {
             for (at, record) in records.into_iter().enumerate() {
                 check_turn_read_cancel(&cpu_cancel)?;
                 decorate(&mut rows, transcript.rows_as(lane, &record, end_of(&decor, at)), decor.get(at));
+                fold_record_result(&mut rows, transcript.as_ref(), lane, &record);
             }
             Ok::<_, CoreError>(rows.into_iter().map(|(item, _)| item).collect::<Vec<_>>())
         })

@@ -43,6 +43,7 @@ pub enum Restored {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResultFact {
     pub call_id: String,
+    pub completed_at: Option<i64>,
     pub text: String,
     /// The stored message's own `isError` flag, when it is a boolean.
     pub is_error: Option<bool>,
@@ -393,7 +394,7 @@ fn content_text(message: &Value) -> String {
     }
 }
 
-fn message_calls(message: &Value) -> &[Value] {
+pub(super) fn message_calls(message: &Value) -> &[Value] {
     for key in ["tool_calls", "toolCalls"] {
         if let Some(Value::Array(calls)) = message.get(key) {
             return calls;
@@ -488,6 +489,11 @@ fn owner_session_id(id: &str) -> bool {
     (1..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'))
 }
 
+/// The batch may commit in call order, well after this individual result was ready.
+pub(super) fn result_time(message: &Value) -> Option<i64> {
+    message.pointer("/toolTiming/resultCompletedAt").and_then(Value::as_i64).or_else(|| message.pointer("/meta/transcript/at").and_then(Value::as_i64))
+}
+
 pub(super) fn result_fact(message: &Value) -> Option<ResultFact> {
     if message.pointer("/meta/backgroundPending").and_then(Value::as_bool) == Some(true) {
         return None;
@@ -501,6 +507,7 @@ pub(super) fn result_fact(message: &Value) -> Option<ResultFact> {
     }
     Some(ResultFact {
         call_id,
+        completed_at: result_time(message),
         text: content_text(message),
         // A tool result states its failure by `toolKind: "error"` alone (`finalize.mjs`); `toolCallOutcome` reads either.
         is_error: match message.get("toolKind").and_then(Value::as_str) {
