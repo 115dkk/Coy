@@ -266,3 +266,31 @@ pub fn builder_env_shared(p: &ProcessServices) -> (BuilderEnv, BuilderShared) {
     };
     (built, shared)
 }
+
+#[cfg(test)]
+mod tests {
+    use mixdog_ai::catalog::{CatalogSnapshot, ModelRecord, ModelsDevSource};
+    use mixdog_ai::providers::openai::daybreak::access_program;
+
+    use super::*;
+
+    /// The roster's list of a model reaches the facts that a request is built from, and an unlisted model's is not known.
+    #[tokio::test]
+    async fn a_request_knows_the_access_programs_of_its_model() {
+        let rt = mixdog_rt::testing::tokens();
+        let io = CredentialIo { read: rt.interactive_io, write: rt.durability_io };
+        let dir = tempfile::tempdir().unwrap();
+        let provider = ProviderId::from("openai-oauth");
+        let mut snapshot = CatalogSnapshot::default();
+        for (id, programs) in [("both", Some(vec!["standard", "daybreak_blue"])), ("plain", Some(vec!["standard"])), ("silent", None)] {
+            let mut row = ModelRecord::new(provider.clone(), id);
+            row.picker.access_programs = programs.map(|programs| programs.into_iter().map(str::to_owned).collect());
+            snapshot.models.entry(provider.clone()).or_default().push(row);
+        }
+        let link = Arc::new(ReqwestLink::new(&KeepaliveSchedule::SPEC, false).unwrap());
+        let metadata = ModelsDevSource::new(link, dir.path().to_path_buf(), io);
+        let facts = CatalogOpenAiFacts::new(Arc::new(CatalogService::cold_start(snapshot, Vec::new(), metadata).await));
+        let asked = |model: &str| access_program(facts.facts(model).access_programs.as_deref(), Some(&json!({ "daybreak": "on" })));
+        assert_eq!(["both", "plain", "silent", "unknown"].map(asked), [Some("daybreak_blue"), None, Some("daybreak_blue"), Some("daybreak_blue")]);
+    }
+}
