@@ -131,8 +131,9 @@ fn a_line_of_korean_ends_between_words(cx: &App) {
     assert_eq!(lines("값은 (기본값)을 씁니다", 14, cx), ["값은", "(기본값)을", "씁니다"]);
     // A word longer than the line still breaks inside.
     assert_eq!(lines("가나다라마바사아자", 8, cx), ["가나다라", "마바사아", "자"]);
-    // Scripts written without spaces break as they did.
-    assert_eq!(lines("設定を読む関数を直した", 8, cx), ["設定を読", "む関数を", "直した"]);
+    // Scripts written without spaces break as they did. (Kana are in the font; a Chinese character has another width where
+    // no font has it.)
+    assert_eq!(lines("ひらがなのながいことば", 8, cx), ["ひらがな", "のながい", "ことば"]);
     assert_eq!(lines("one two three", 8, cx), ["one two", "three"]);
 }
 
