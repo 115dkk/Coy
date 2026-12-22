@@ -19,7 +19,7 @@ doctest = false
 
 [dependencies]
 ignore = "0.4"
-notify = "8.2"
+notify = "9.0.1"
 grep = { version = "0.3.2", features = ["pcre2"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }

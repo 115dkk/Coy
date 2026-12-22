@@ -315,6 +315,11 @@ impl FileListStore {
         let watched = watcher.as_mut().is_some_and(|watcher| watcher.watch(&root, RecursiveMode::Recursive).is_ok());
         if watched {
             let mut trusted = write_recover(trusted_watch_roots());
+            // notify can report a failed descendant through the callback while watch() itself succeeds.
+            // Check under the same lock the callback uses to clear trust, so we cannot undo that clear.
+            if !self.watcher_healthy.load(Ordering::Acquire) {
+                return false;
+            }
             trusted.insert(root.clone());
             trusted.insert(operand.to_path_buf());
             drop(trusted);

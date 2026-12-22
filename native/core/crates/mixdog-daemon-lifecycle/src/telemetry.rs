@@ -647,7 +647,8 @@ impl Telemetry {
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             let concerns_flag = match &event {
                 Ok(event) => {
-                    event.paths.iter().any(|path| path.file_name().is_some_and(|name| name == LAG_PROFILE_FLAG_FILE || name == HEAP_SUMMARY_FLAG_FILE))
+                    event.need_rescan()
+                        || event.paths.iter().any(|path| path.file_name().is_some_and(|name| name == LAG_PROFILE_FLAG_FILE || name == HEAP_SUMMARY_FLAG_FILE))
                 }
                 Err(_) => true,
             };
