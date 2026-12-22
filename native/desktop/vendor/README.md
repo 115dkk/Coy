@@ -1,8 +1,9 @@
 # Patched upstream crates
 
 Each folder is the crates.io release named below with a Coy change marked `// Coy:` in the source. `Cargo.toml` of the
-desktop workspace applies them with `[patch.crates-io]`. Drop a copy (and its patch entry) once the upstream release that
-GPUI pins carries the fix.
+desktop workspace applies them with `[patch.crates-io]`, and `native/core/vendor/audit-bases.lock` lists that release for the
+dependency audit, which passes over a patched copy. Drop a copy (and both entries) once the upstream release that GPUI pins
+carries the fix.
 
 | Folder                  | Release                       | Licence    | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ----------------------- | ----------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
