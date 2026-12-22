@@ -2,13 +2,18 @@
 //! Sessions panel, and the main panel with its tab strip, the connection banner, the transcript and the composer dock.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use coy_i18n::Arg;
 use coy_presentation::Approval;
+use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use mixdog_app_server_client::ClientError;
+use mixdog_app_server_client::{ClientError, engine::Client};
 use mixdog_protocol::ThreadSummary;
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -94,6 +99,25 @@ pub struct Shell {
     mode: coy_theme::Mode,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// A session row's menu.
+fn session_menu(
+    shell: WeakEntity<Shell>,
+    thread: String,
+    title: SharedString,
+    rename: SharedString,
+    delete: SharedString,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu {
+    move |menu, _, _| {
+        let item = |label: &SharedString, run: fn(&mut Shell, String, SharedString, &mut Window, &mut Context<Shell>)| {
+            let (shell, thread, title) = (shell.clone(), thread.clone(), title.clone());
+            PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
+                let _ = shell.update(cx, |shell, cx| run(shell, thread.clone(), title.clone(), window, cx));
+            })
+        };
+        menu.item(item(&rename, Shell::rename_session)).separator().item(item(&delete, Shell::delete_session).danger())
+    }
 }
 
 impl Shell {
@@ -834,6 +858,61 @@ impl Shell {
         cx.notify();
     }
 
+    /// Asks for a session's name. A blank one changes nothing.
+    fn rename_session(&mut self, thread: String, title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let name = cx.new(|cx| InputState::new(window, cx).default_value(title));
+        name.update(cx, |name, cx| {
+            name.select_all(window, cx);
+            name.focus(window, cx);
+        });
+        let (title, ok, cancel) = (t(cx, "Rename session"), t(cx, "Rename"), t(cx, "Cancel"));
+        let shell = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (shell, thread, field) = (shell.clone(), thread.clone(), name.clone());
+            alert.confirm().title(title.clone()).ok_text(ok.clone()).cancel_text(cancel.clone()).child(Input::new(&name)).on_ok(move |_, _, cx| {
+                let name = field.read(cx).value().trim().to_owned();
+                if !name.is_empty() {
+                    let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::rename(client, thread.clone(), name), cx));
+                }
+                true
+            })
+        });
+    }
+
+    fn delete_session(&mut self, thread: String, title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let question = t_with(cx, "Delete {{name}} permanently? This cannot be undone.", &[("name", Arg::Str(&title))]);
+        let (title, ok, cancel) = (t(cx, "Delete"), t(cx, "Delete"), t(cx, "Cancel"));
+        let shell = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (shell, thread) = (shell.clone(), thread.clone());
+            alert
+                .confirm()
+                .title(title.clone())
+                .description(question.clone())
+                .ok_text(ok.clone())
+                .ok_variant(ButtonVariant::Danger)
+                .cancel_text(cancel.clone())
+                .on_ok(move |_, _, cx| {
+                    let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::delete(client, thread.clone()), cx));
+                    true
+                })
+        });
+    }
+
+    /// Makes a change to a session. The list and the tabs follow the core's own events.
+    fn change_session<F>(&mut self, change: impl FnOnce(Arc<Client>) -> F, cx: &mut Context<Self>)
+    where
+        F: Future<Output = Result<(), ClientError>> + Send + 'static,
+    {
+        let Some(core) = &self.core else { return };
+        let changing = core.spawn(change(core.client.clone()));
+        cx.spawn(async move |this, cx| {
+            let result = changing.await;
+            let _ = this.update(cx, |shell, cx| shell.report(result, cx));
+        })
+        .detach();
+    }
+
     fn active_thread(&self) -> Option<&str> {
         self.tabs.get(self.active)?.thread_id.as_deref()
     }
@@ -931,9 +1010,13 @@ impl Shell {
                 .text_color(if selected { app.row_title_active } else { app.row_title })
                 .when(selected, |row| row.bg(app.row_selected))
                 .when(!selected, |row| row.hover(|style| style.bg(app.row_hover).text_color(app.row_title_active)))
-                .child(div().min_w_0().flex_1().truncate().child(title))
+                .child(div().min_w_0().flex_1().truncate().child(title.clone()))
                 .children(status)
-                .on_click(cx.listener(move |this, _, window, cx| this.show_session(id.clone(), window, cx)))
+                .on_click(cx.listener({
+                    let id = id.clone();
+                    move |this, _, window, cx| this.show_session(id.clone(), window, cx)
+                }))
+                .context_menu(session_menu(cx.entity().downgrade(), id, title, t(cx, "Rename…"), t(cx, "Delete…")))
         });
         v_flex()
             .w(px(SIDE_PANEL_WIDTH))

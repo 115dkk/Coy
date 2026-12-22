@@ -459,6 +459,16 @@ impl Core {
         Ok(answer["text"].as_str().unwrap_or_default().to_owned())
     }
 
+    /// `thread/name/set`: a session has the name that the person gave it, and no generated one replaces it.
+    pub async fn rename(client: Arc<Client>, thread_id: String, title: String) -> Result<(), ClientError> {
+        client.call_raw("thread/name/set", json!({ "threadId": thread_id, "title": title }), CallOptions::default()).await.map(drop)
+    }
+
+    /// `thread/delete`: a session goes with its transcript.
+    pub async fn delete(client: Arc<Client>, thread_id: String) -> Result<(), ClientError> {
+        client.call_raw("thread/delete", json!({ "threadId": thread_id }), CallOptions::default()).await.map(drop)
+    }
+
     /// `model/list`: the models of the connected providers. A quick read answers from what the core holds and has it look for
     /// the rest.
     pub async fn models(client: Arc<Client>, quick: bool) -> Result<Value, ClientError> {
