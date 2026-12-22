@@ -153,8 +153,8 @@ pub struct Composer {
     /// How full the session's context is.
     context: Option<ContextUse>,
     context_open: bool,
-    /// The marked line of the list of commands.
-    marked: usize,
+    /// The marked line of the list of commands; `None` once Escape has put the list away, until the text changes.
+    marked: Option<usize>,
     attachments: Vec<Attachment>,
     /// Why the last command did not run, until the text changes.
     not_run: Option<SharedString>,
@@ -171,7 +171,7 @@ impl Composer {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).placeholder(placeholder));
         let subscription = cx.subscribe_in(&input, window, |this, state, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::Change) {
-                (this.marked, this.not_run) = (0, None);
+                (this.marked, this.not_run) = (Some(0), None);
                 cx.notify();
             }
             if let InputEvent::PressEnter { secondary, shift } = event {
@@ -193,7 +193,7 @@ impl Composer {
             queued: Vec::new(),
             context: None,
             context_open: false,
-            marked: 0,
+            marked: Some(0),
             attachments: Vec::new(),
             not_run: None,
             refusal: None,
@@ -211,7 +211,7 @@ impl Composer {
     /// Sends the prompt. A new task needs a model first: without one the prompt stays, and the models are shown.
     fn send(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.attachments.is_empty() {
-            let command = self.commands(cx).get(self.marked).map(|entry| Ok(entry.command)).or_else(|| commands::parse(&text));
+            let command = self.marked.and_then(|at| self.commands(cx).get(at).map(|entry| Ok(entry.command))).or_else(|| commands::parse(&text));
             match command {
                 Some(Ok(command)) => return self.run(command, window, cx),
                 Some(Err(name)) => {
@@ -232,7 +232,7 @@ impl Composer {
 
     /// The commands that what is typed may become.
     fn commands(&self, cx: &App) -> Vec<&'static commands::Entry> {
-        if self.attachments.is_empty() { commands::matching(&self.input.read(cx).value()) } else { Vec::new() }
+        if self.attachments.is_empty() && self.marked.is_some() { commands::matching(&self.input.read(cx).value()) } else { Vec::new() }
     }
 
     fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
@@ -255,9 +255,9 @@ impl Composer {
     /// Moves the mark in the list of commands, around its ends. Without a list the key is the field's.
     fn mark(&mut self, step: isize, cx: &mut Context<Self>) {
         let count = self.commands(cx).len() as isize;
-        if count > 0 {
+        if let Some(at) = self.marked.filter(|_| count > 0) {
             cx.stop_propagation();
-            self.marked = (self.marked as isize + step).rem_euclid(count) as usize;
+            self.marked = Some((at as isize + step).rem_euclid(count) as usize);
             cx.notify();
         }
     }
@@ -278,7 +278,7 @@ impl Composer {
                 .rounded(app.radius_md)
                 .cursor_pointer()
                 .text_size(app.font_ui)
-                .when(at == self.marked, |row| row.bg(app.pressed))
+                .when(Some(at) == self.marked, |row| row.bg(app.pressed))
                 .hover(|style| style.bg(app.hover))
                 .child(div().w(px(88.)).flex_none().text_color(app.text).font_weight(fonts::LABEL).child(format!("/{}", entry.name)))
                 .child(div().min_w_0().truncate().text_color(app.text_muted).child(t(cx, entry.about)))
@@ -716,8 +716,15 @@ impl Render for Composer {
         let commands = self.command_list(&app, cx);
         let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(self.project_chip(&app, cx).flex_none());
         let escape = cx.listener(|this, event: &KeyDownEvent, _, cx| {
-            if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+            if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() {
+                return;
+            }
+            // The list of commands goes first: whoever puts it away does not mean the turn.
+            if this.commands(cx).is_empty() {
                 this.stop(cx);
+            } else {
+                this.marked = None;
+                cx.notify();
             }
         });
         v_flex()
