@@ -215,7 +215,7 @@ impl Shell {
         self.notice = None;
         self.wizard = None;
         if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| settings.set_core(None, cx));
+            settings.update(cx, |settings, cx| settings.set_core(None, window, cx));
         }
         self.start_link(begin, window, cx);
         cx.notify();
@@ -252,7 +252,12 @@ impl Shell {
                     Some(_) => false,
                     None => true,
                 };
-                if !accounts && !onboarding {
+                let auto_mode = match &change {
+                    Some(StoreChange::Section { section: SectionName::Config, key }) => key.as_deref() == Some("autoMode"),
+                    Some(_) => false,
+                    None => true,
+                };
+                if !accounts && !onboarding && !auto_mode {
                     continue;
                 }
                 let updated = this.update_in(cx, |shell, window, cx| {
@@ -261,6 +266,9 @@ impl Shell {
                     }
                     if onboarding {
                         shell.check_onboarding(window, cx);
+                    }
+                    if let Some(settings) = shell.settings.as_ref().filter(|_| auto_mode) {
+                        settings.update(cx, |settings, cx| settings.auto_mode_changed(window, cx));
                     }
                 });
                 if updated.is_err() {
@@ -316,7 +324,16 @@ impl Shell {
     fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
         if page == Page::Settings && self.settings.is_none() {
             let core = self.core.clone();
-            self.settings = Some(cx.new(|cx| SettingsView::new(core, cx)));
+            let settings = cx.new(|cx| SettingsView::new(core, cx));
+            cx.subscribe(&settings, |this, _, event: &PickerEvent, cx| {
+                if matches!(event, PickerEvent::Opened) {
+                    this.read_models(cx);
+                }
+            })
+            .detach();
+            let (models, names) = (self.models.clone(), self.provider_names.clone());
+            settings.update(cx, |settings, cx| settings.set_models(models, names, cx));
+            self.settings = Some(settings);
         }
         self.page = page;
         cx.notify();
@@ -338,7 +355,7 @@ impl Shell {
                 self.link_tasks.push(Self::follow_sections(&core, window, cx));
                 if let Some(settings) = &self.settings {
                     let core = core.clone();
-                    settings.update(cx, |settings, cx| settings.set_core(Some(core), cx));
+                    settings.update(cx, |settings, cx| settings.set_core(Some(core), window, cx));
                 }
                 self.check_onboarding(window, cx);
                 self.relist(cx);
@@ -477,6 +494,10 @@ impl Shell {
         let blocked = self.blocked_reason(cx);
         let model = self.core.as_ref().map(|core| core.model.clone());
         let lanes = model.as_ref().map(|model| model.lanes()).unwrap_or_default();
+        if let Some(settings) = &self.settings {
+            let (models, names) = (self.models.clone(), self.provider_names.clone());
+            settings.update(cx, |settings, cx| settings.set_models(models, names, cx));
+        }
         self.stopping.retain(|thread| model.as_ref().is_some_and(|model| model.activity(thread).is_some()));
         for approval in model.as_ref().map(|model| model.approvals()).unwrap_or_default() {
             if let Some(card) = self.questions.get(&request_key(&approval)) {

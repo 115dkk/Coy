@@ -459,6 +459,11 @@ impl Core {
         Ok(answer["text"].as_str().unwrap_or_default().to_owned())
     }
 
+    /// `config/value/write`: one section of the core's configuration, whole.
+    pub async fn write_config(client: Arc<Client>, section: &'static str, value: Value) -> Result<(), ClientError> {
+        client.call_raw("config/value/write", json!({ "path": section, "value": value }), CallOptions::default()).await.map(drop)
+    }
+
     /// `thread/name/set`: a session has the name that the person gave it, and no generated one replaces it.
     pub async fn rename(client: Arc<Client>, thread_id: String, title: String) -> Result<(), ClientError> {
         client.call_raw("thread/name/set", json!({ "threadId": thread_id, "title": title }), CallOptions::default()).await.map(drop)

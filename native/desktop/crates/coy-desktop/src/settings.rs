@@ -1,13 +1,15 @@
 //! The Settings page (SettingsView.tsx, 17-settings.css, settings.css): Mixdog's category list and panel, in the main
-//! area. This package's categories are Providers, Appearance and About; Mixdog's others come later and are not shown.
+//! area. The categories are Providers, Coy's own Auto mode, Appearance and About; Mixdog's others come later and are not shown.
 
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::ProtocolClient;
 
+use crate::auto_mode::AutoModePanel;
 use crate::connection::Core;
 use crate::import_gate::Appearance;
+use crate::model_picker::{Models, Names, PickerEvent};
 use crate::prefs::Prefs;
 use crate::providers::{PanelMode, ProvidersPanel};
 use crate::strings::t;
@@ -18,16 +20,18 @@ use crate::widgets;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Category {
     Providers,
+    AutoMode,
     Appearance,
     About,
 }
 
 impl Category {
-    pub const ALL: [Category; 3] = [Category::Providers, Category::Appearance, Category::About];
+    pub const ALL: [Category; 4] = [Category::Providers, Category::AutoMode, Category::Appearance, Category::About];
 
     pub fn label(self) -> &'static str {
         match self {
             Category::Providers => "Providers",
+            Category::AutoMode => "Auto mode",
             Category::Appearance => "Appearance",
             Category::About => "About",
         }
@@ -36,6 +40,7 @@ impl Category {
     fn icon(self) -> gpui_kit::assets::IconName {
         match self {
             Category::Providers => gpui_kit::assets::IconName::Cable,
+            Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
             Category::Appearance => gpui_kit::assets::IconName::Palette,
             Category::About => gpui_kit::assets::IconName::Heart,
         }
@@ -49,22 +54,63 @@ pub struct SettingsView {
     category: Category,
     core: Option<Core>,
     providers: Entity<ProvidersPanel>,
+    /// Made when it is first shown.
+    auto_mode: Option<Entity<AutoModePanel>>,
+    /// What the panels' model pickers list.
+    models: (Models, Names),
 }
+
+/// A panel's model picker asks for the models, or for the providers' page.
+impl EventEmitter<PickerEvent> for SettingsView {}
 
 impl SettingsView {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
         let providers = cx.new(|cx| ProvidersPanel::new(PanelMode::Settings, core.clone(), cx));
-        SettingsView { category: Category::Providers, core, providers }
+        SettingsView { category: Category::Providers, core, providers, auto_mode: None, models: Default::default() }
     }
 
-    pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
+    pub fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
         self.core = core.clone();
+        if let Some(panel) = &self.auto_mode {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
+        }
         self.providers.update(cx, |panel, cx| panel.set_core(core, cx));
         cx.notify();
     }
 
     pub fn sections_changed(&mut self, cx: &mut Context<Self>) {
         self.providers.update(cx, |panel, cx| panel.sections_changed(cx));
+    }
+
+    /// The core's `autoMode` section changed.
+    pub fn auto_mode_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = &self.auto_mode {
+            panel.update(cx, |panel, cx| panel.section_changed(window, cx));
+        }
+    }
+
+    pub fn set_models(&mut self, models: Models, names: Names, cx: &mut Context<Self>) {
+        self.models = (models.clone(), names.clone());
+        if let Some(panel) = &self.auto_mode {
+            panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
+        }
+    }
+
+    fn auto_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<AutoModePanel> {
+        if let Some(panel) = &self.auto_mode {
+            return panel.clone();
+        }
+        let core = self.core.clone();
+        let panel = cx.new(|cx| AutoModePanel::new(core, window, cx));
+        cx.subscribe(&panel, |this, _, event: &PickerEvent, cx| match event {
+            PickerEvent::Providers => this.show(Category::Providers, cx),
+            PickerEvent::Opened => cx.emit(PickerEvent::Opened),
+            PickerEvent::Picked(_) | PickerEvent::Default(_) => {}
+        })
+        .detach();
+        let (models, names) = self.models.clone();
+        panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
+        self.auto_mode.insert(panel).clone()
     }
 
     pub fn show(&mut self, category: Category, cx: &mut Context<Self>) {
@@ -201,10 +247,11 @@ pub fn appearance_tiles(app: &AppTheme, cx: &mut App) -> Div {
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let body: AnyElement = match self.category {
             Category::Providers => self.providers.clone().into_any_element(),
+            Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
             Category::Appearance => v_flex()
                 .gap(px(16.))
                 .child(div().text_size(app.font_body).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(t(cx, "Choose an appearance")))
@@ -246,8 +293,8 @@ mod tests {
     use crate::import_gate::Appearance;
 
     #[test]
-    fn the_categories_are_this_packages_three_in_mixdogs_order() {
-        assert_eq!(Category::ALL.map(Category::label), ["Providers", "Appearance", "About"]);
+    fn the_categories_stand_in_mixdogs_order_with_coys_own_after_the_providers() {
+        assert_eq!(Category::ALL.map(Category::label), ["Providers", "Auto mode", "Appearance", "About"]);
         assert_eq!(APPEARANCES.map(|(appearance, _)| appearance), [Appearance::System, Appearance::Dark, Appearance::Light]);
     }
 }

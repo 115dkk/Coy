@@ -1,6 +1,6 @@
 # Auto mode
 
-Auto mode is off by default. To enable it, add a top-level `autoMode` section to `mixdog-config.json`. Replace the provider and model with IDs from your configured providers. This example uses the default timeout and failure policy. All four lists start empty; the entries below are examples, not built-in rules.
+Auto mode is off by default. Turn it on in the app under **Settings → Auto mode**, where you also pick the model that checks and write the rules. The settings are the top-level `autoMode` section of `mixdog-config.json`, which you can edit instead. Replace the provider and model with IDs from your configured providers. This example uses the default timeout and failure policy. All four lists start empty; the entries below are examples, not built-in rules.
 
 ```json
 {
