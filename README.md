@@ -35,7 +35,7 @@ Download the archive for your system from the [Releases page](https://github.com
 
 ## Network use
 
-Coy contacts a model provider only when you use that provider. On its own it contacts these hosts:
+Coy contacts a model provider only after you set it up: for your work, for its list of models and for your usage. Otherwise it contacts these hosts on its own:
 
 - **models.dev and LiteLLM's price table** (`raw.githubusercontent.com`), for model names, context windows and prices, at start and from time to time.
 - **Coy's releases on GitHub** (`api.github.com`), to check for a newer pre-release. Setting `"agent": {"update": {"auto": false}}` in `~/.coy/data/mixdog-config.json` turns the check off.
