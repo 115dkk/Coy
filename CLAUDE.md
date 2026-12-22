@@ -53,3 +53,12 @@ The checks that pull-request CI runs on a core change and that a narrower local 
   starts from the last upstream commit merged.
 - What Coy removed stays removed: the Electron desktop, the phone, the relay and upstream's workflows. Coy's ADRs win
   where an upstream change disagrees with them.
+- Start it with `git -c merge.directoryRenames=false merge --no-commit upstream/main`. Otherwise git moves upstream's new
+  renderer files into `native/desktop/assets/i18n`. Then `git rm` what comes back under `apps/`,
+  `native/core/crates/mixdog-relay` and `.github/workflows`, and list what the merge adds
+  (`git diff --cached --name-status --diff-filter=A`): a new file arrives without a conflict.
+- Generate the generated files again instead of resolving them: the lockfiles (`cargo metadata --offline`), the workspace
+  hack (`cargo hakari generate`) and the crate notices (`node scripts/rust-crates-notice.mjs`, each `--set`).
+- Run `node scripts/brand/apply.mjs --write`. A merged test that still looks for upstream's name can pass without testing
+  anything.
+- Upstream fixes its own workflows too. Read those changes for a cause Coy's `ci.yml` shares, and port them by hand.
