@@ -536,9 +536,9 @@ fn a_large_reply_is_packed_on_the_blocking_pool_and_keeps_its_place() {
     });
 }
 
-/// An attached reply is sampled and deflated on the bulk CPU lane, and no message sent after it waits for that: with the lane held
-/// full the delta sent behind a range of text reaches the phone, and the reply once the lane is free. One thread, as the lane is
-/// held full for the jobs of this thread alone: on another worker the packing found it free, and the reply went first.
+/// An attached reply is sampled and deflated on the bulk CPU lane, and no message sent after it waits for that: with the reply at
+/// the lane, held full, the delta sent behind it reaches the phone, and the reply once the lane is free. The runtime has one
+/// thread: a lane is held full only for the jobs of the thread that holds it.
 #[tokio::test]
 async fn a_message_sent_after_an_attached_reply_does_not_wait_for_its_packing() {
     let mut pair = Pair::open(&challenge_flags(true, true, true), true).await;
