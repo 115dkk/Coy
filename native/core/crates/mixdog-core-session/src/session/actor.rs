@@ -1341,6 +1341,9 @@ pub(crate) enum Inbox {
     AskEnded,
     #[cfg(test)]
     Listened(oneshot::Sender<Vec<(String, Option<String>)>>),
+    /// Told once every job queued before this message was handled ([`JobDone::CaughtUp`]).
+    #[cfg(any(test, feature = "test-support"))]
+    CaughtUp(oneshot::Sender<()>),
     /// The idle deadline, come now: a test on the real clock does not wait out [`IDLE_EVICT`]. The unload is decided as the
     /// deadline's is: a thread that is watched, working or busy stays.
     #[cfg(any(test, feature = "test-support"))]
@@ -1686,6 +1689,9 @@ pub(in crate::session) enum JobDone {
     PruneGrant(oneshot::Sender<Option<offload_prune::Held>>),
     /// The prune under way ended.
     Pruned,
+    /// Queued by [`Inbox::CaughtUp`]: every job queued before it is handled.
+    #[cfg(any(test, feature = "test-support"))]
+    CaughtUp(oneshot::Sender<()>),
 }
 
 /// A manual compaction's result and the context read to reconcile it with.
@@ -3677,6 +3683,10 @@ impl SessionActor {
             JobDone::PruneListed(candidates) => self.prune_listed(candidates),
             JobDone::PruneGrant(grant) => self.prune_grant(grant),
             JobDone::Pruned => self.pruned(),
+            #[cfg(any(test, feature = "test-support"))]
+            JobDone::CaughtUp(tx) => {
+                let _ = tx.send(());
+            }
             JobDone::QuotaUnresumable(turn) => {
                 self.notice_coded(
                     Some(&turn),
@@ -4970,6 +4980,10 @@ impl SessionActor {
             Inbox::AskEnded => {
                 self.cell.ask_marked.store(false, SeqCst);
                 self.run_deferred_prune();
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            Inbox::CaughtUp(tx) => {
+                let _ = self.jobs_tx.send(JobDone::CaughtUp(tx));
             }
             #[cfg(test)]
             Inbox::Listened(tx) => {
