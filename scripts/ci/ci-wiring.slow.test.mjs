@@ -9,7 +9,7 @@ import { parse } from 'yaml'; // throws on duplicate mapping keys
 import { PROTOCOL_CLIENT_TEST_PATH, discoverTestFiles, parseArgs, selectTestFiles } from '../test.mjs';
 import { fileURLToPath } from 'node:url';
 import { buildScriptReads, inputProblems, isCoreInput, outsideReads } from './core-inputs.mjs';
-import { readWorkspace, selectCore, DEV_PACKAGES, storeInputs } from './core-select.mjs';
+import { DEV_BUILD, readWorkspace, selectCore, storeInputs } from './core-select.mjs';
 import { familyOfKey } from './prune-predecessor-cache.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
@@ -588,7 +588,7 @@ test('the store keys hold every path outside the crates that a compiled source, 
   const sites = outsideReads(paths, read).filter((site) => site.path !== undefined);
   const underTest = (path, crate) => /^(tests|benches|examples)\//.test(path.slice(crate.dir.length + 1));
   const store = 'mixdogd_dev';
-  const { built, inputs } = storeInputs({ root: rootPath, crates, paths, packages: DEV_PACKAGES });
+  const { built, inputs } = storeInputs({ root: rootPath, crates, paths, packages: DEV_BUILD.packages });
   const keyed = new Set(inputs.map((index) => paths[index]));
   const under = (read) => paths.filter((path) => path === read || path.startsWith(`${read}/`));
   for (const site of sites) {
@@ -619,6 +619,43 @@ test('the store keys hold every path outside the crates that a compiled source, 
     !paths.some((path) => /^scripts\/ci\//.test(path) && keyed.has(path)),
     `${store}: no CI script is a key input`
   );
+});
+
+test("the stored dev programs are built as their key's spec says", () => {
+  // The flags that decide what the build is belong to the spec (core-select.mjs DEV_BUILD); the rest change no program.
+  const built = { packages: [], bins: [], profile: 'dev', features: [], target: 'host' };
+  const job = gate.jobs['mixdogd-linux'];
+  const steps = stepsOf(job);
+  const at = steps.findIndex((step) => step.name === 'Build the development programs for core-entry');
+  assert.ok(at >= 0, 'the build step');
+  const lines = steps[at].run.split('\n').filter((line) => /\bcargo build\b/.test(line));
+  assert.equal(lines.length, 1);
+  const tokens = lines[0]
+    .slice(lines[0].indexOf('cargo build') + 'cargo build'.length)
+    .trim()
+    .split(/\s+/);
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token === '-p') built.packages.push(tokens[++index]);
+    else if (token === '--bin') built.bins.push(tokens[++index]);
+    else if (token === '--release') built.profile = 'release';
+    else if (token === '--profile') built.profile = tokens[++index];
+    else if (token === '--target') built.target = tokens[++index];
+    else if (token === '--features') built.features = tokens[++index].split(',');
+    else if (token === '--manifest-path') index += 1;
+    else assert.equal(token, '--locked', `cargo build flag ${token} is not modelled in DEV_BUILD`);
+  }
+  const { rustflags, wrapper, ...spec } = DEV_BUILD;
+  assert.deepEqual(built, spec);
+  // no build flags reach the step: from the workflow, the job, the step, or what an earlier step leaves in $GITHUB_ENV
+  assert.equal(rustflags, '');
+  const BUILD_ENV = /RUSTFLAGS|RUSTC_WRAPPER|CARGO_PROFILE_/;
+  for (const value of [gate.env, job.env, steps[at].env, steps[at].run])
+    assert.doesNotMatch(JSON.stringify(value ?? ''), BUILD_ENV);
+  for (const step of steps.slice(0, at).filter((earlier) => /GITHUB_ENV/.test(earlier.run ?? '')))
+    assert.doesNotMatch(step.run, BUILD_ENV, step.name);
+  const threads = steps.findIndex((step) => step.uses === './.github/actions/rustc-threads');
+  assert.equal(threads >= 0 && threads < at ? 'rustc-threads' : 'none', wrapper);
 });
 
 test('the core inputs cover every path outside native/core that a tracked core source reads', () => {

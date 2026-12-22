@@ -8,7 +8,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { buildScriptReads, isCoreInput, reachesOf, REVIEWED } from './core-inputs.mjs';
+import { canonical } from './coverage/ids.mjs';
+import { buildScriptReads, codeMap, isCoreInput, reachesOf, REVIEWED } from './core-inputs.mjs';
 
 // Linux builds one archive and partitions the tests. Windows builds and tests in a single job.
 export const TESTS_PER_LEG = 3000;
@@ -102,6 +103,57 @@ export function readWorkspace({ root, metadata }) {
   }));
 }
 
+const CFG_TEST = /#\[\s*cfg\s*\(\s*test\s*\)\s*\]/y;
+const INNER_CFG_TEST = /#!\[\s*cfg\s*\(\s*test\s*\)\s*\]/y;
+
+/** A Rust source split into the items under a plain #[cfg(test)] (a file under #![cfg(test)] whole) and the rest. */
+export function splitCfgTest(text) {
+  const code = codeMap(text);
+  const product = [];
+  const tests = [];
+  let depth = 0;
+  let from = 0;
+  // The item under #[cfg(test)]: where it starts and the bracket depth it ends at.
+  let item = null;
+  const close = (end) => {
+    tests.push(text.slice(item.start, end));
+    from = end;
+    item = null;
+  };
+  for (let i = 0; i < text.length; ) {
+    if (!code[i]) {
+      i += 1;
+      continue;
+    }
+    const c = text[i];
+    if (c === '#' && item === null) {
+      INNER_CFG_TEST.lastIndex = i;
+      if (depth === 0 && INNER_CFG_TEST.test(text)) return { product: '', tests: text };
+      CFG_TEST.lastIndex = i;
+      if (CFG_TEST.test(text)) {
+        product.push(text.slice(from, i));
+        from = i;
+        item = { start: i, depth };
+        i = CFG_TEST.lastIndex;
+        continue;
+      }
+    }
+    if (c === '{' || c === '(' || c === '[') depth += 1;
+    else if (c === '}' || c === ')' || c === ']') {
+      depth -= 1;
+      // A closing bracket below the item's depth ends the block around it; one back at its depth ends its own body.
+      if (item && depth < item.depth) close(i);
+      else if (item && depth === item.depth && c === '}') close(i + 1);
+    } else if (item && depth === item.depth && (c === ';' || c === ',')) close(i + 1);
+    i += 1;
+  }
+  product.push(text.slice(from));
+  return { product: product.join(''), tests: tests.join('\n') };
+}
+
+// A path named in a comment is prose, not a read.
+const withoutCommentLines = (text) => text.replace(/^[ \t]*\/\/.*$/gm, '');
+
 // One read of each crate's sources, split into what its tests alone compile and the rest.
 function crateTexts(root) {
   const texts = new Map();
@@ -109,15 +161,18 @@ function crateTexts(root) {
     if (!texts.has(crate.name)) {
       const product = [];
       const tests = [];
+      const files = [];
       let count = 0;
       for (const file of walkRust(join(root, crate.dir))) {
         const text = readFileSync(file, 'utf8');
         const inside = slash(relative(join(root, crate.dir), file));
-        // A path named in a comment is prose, not a read.
-        (TEST_ONLY.test(inside) ? tests : product).push(text.replace(/^[ \t]*\/\/.*$/gm, ''));
+        const split = TEST_ONLY.test(inside) ? { product: '', tests: text } : splitCfgTest(text);
+        product.push(withoutCommentLines(split.product));
+        tests.push(withoutCommentLines(split.tests));
+        if (split.product) files.push({ path: slash(relative(root, file)), text: split.product });
         count += (text.match(/#\[\s*(?:[A-Za-z0-9_]+::)*(?:test|rstest|test_case)\b/g) ?? []).length;
       }
-      texts.set(crate.name, { product: product.join('\n'), tests: tests.join('\n'), count });
+      texts.set(crate.name, { product: product.join('\n'), tests: tests.join('\n'), files, count });
     }
     return texts.get(crate.name);
   };
@@ -162,9 +217,68 @@ function crateReaders(root, crates) {
     readerCache.set(path, result);
     return result;
   };
-  return { textOf, readers };
+  // What a crate's product sources include (#[path], include_str! and the like): a test-only file among them is compiled
+  // into the crate's dependents too.
+  const includeCache = new Map();
+  const included = (crate, path) => {
+    if (!includeCache.has(crate.name))
+      includeCache.set(
+        crate.name,
+        textOf(crate).files.flatMap((file) =>
+          reachesOf(file.path, file.text, crate.dir).flatMap((reach) => (reach.path === undefined ? [] : [reach.path]))
+        )
+      );
+    return includeCache.get(crate.name).some((reach) => path === reach || path.startsWith(`${reach}/`));
+  };
+  // A module file under src/ that the crate's tests alone compile: a `mod` line on its chain of declarations up to the crate
+  // root stands under a plain #[cfg(test)] (splitCfgTest). Anything else is not proved and counts as product: a declaration
+  // under another attribute (`#[cfg(any(test, feature = ...))]`), one made through #[path], one in a binary root as well as
+  // the library's, one not found (a deleted or renamed file).
+  const testModule = (crate, path) => {
+    const src = `${crate.dir}/src`;
+    const roots = ['lib.rs', 'main.rs'];
+    let file = path;
+    while (file.startsWith(`${src}/`)) {
+      const dir = posix.dirname(file);
+      const base = posix.basename(file);
+      if (dir === src && roots.includes(base)) return false;
+      const moduleDir = base === 'mod.rs' ? dir : null;
+      const name = moduleDir ? posix.basename(moduleDir) : base.replace(/\.rs$/, '');
+      const parentDir = moduleDir ? posix.dirname(moduleDir) : dir;
+      const parents =
+        parentDir === src ? roots.map((rootFile) => `${src}/${rootFile}`) : [`${parentDir}.rs`, `${parentDir}/mod.rs`];
+      const declares = new RegExp(`(?:^|[^\\w])mod\\s+${escapeRegExp(name)}\\s*;`);
+      const product = [];
+      let test = false;
+      for (const parent of parents) {
+        let text;
+        try {
+          text = readFileSync(join(root, parent), 'utf8');
+        } catch {
+          continue;
+        }
+        // Comments and string contents blanked: a `mod` line in either declares nothing.
+        const code = codeMap(text);
+        const split = splitCfgTest([...text].map((c, i) => (code[i] || c === '\n' ? c : ' ')).join(''));
+        if (declares.test(split.product)) product.push(parent);
+        else if (declares.test(split.tests)) test = true;
+      }
+      if (product.length === 0) return test;
+      if (test || product.length > 1) return false;
+      file = product[0];
+    }
+    return false;
+  };
+  return { textOf, readers, included, testModule };
 }
-function classifyChanges({ changed, all, owner, readers }) {
+
+// Test-only files that a feature of the crate links into its product build (DEV_LINKED_TESTS).
+const devLinked = (path) =>
+  path === 'native/core/crates/mixdog-core-session/src/session/tests.rs' ||
+  path.startsWith(DEV_LINKED_TESTS) ||
+  path === 'native/core/crates/mixdog-core-session/src/session/worktree_tests.rs';
+
+function classifyChanges({ changed, all, owner, readers, included, testModule }) {
   let whole = all;
   const direct = new Set();
   const propagate = new Set();
@@ -195,15 +309,25 @@ function classifyChanges({ changed, all, owner, readers }) {
         continue;
       }
       direct.add(crate.name);
-      // A tests/ filename is not ownership proof: other crates use #[path]
-      // to compile those very modules (app-server-daemon reads app-server tests).
-      // Propagate all owned changes; a reader propagates when its product sources read the path.
-      propagate.add(crate.name);
-      // Readers of the file by its path, and of the crate's folder by name (a test that walks the crate's sources).
-      for (const found of [readers(path), readers(crate.dir)]) {
+      // A file of the crate's tests/, benches/ or examples/ targets, or a module its tests alone compile (testModule), is
+      // compiled by no dependent: the crate alone is tested again, unless its product sources include the file or a feature
+      // links it (DEV_LINKED_TESTS). A test-like name proves nothing: such a module may be compiled into the product. It is no
+      // ownership proof either: other crates use #[path] to compile those very modules (app-server-daemon reads app-server
+      // tests), and the readers below find them by the path. A reader propagates when its product sources read it.
+      const testFile =
+        (TARGET_ONLY.test(path.slice(crate.dir.length + 1)) || testModule(crate, path)) &&
+        !devLinked(path) &&
+        !included(crate, path);
+      if (!testFile) propagate.add(crate.name);
+      // Readers of the file by its path, and of the crate's folder by name (a test that walks the crate's sources); a test
+      // file's change reaches the folder's readers' own tests alone.
+      for (const [found, carries] of [
+        [readers(path), true],
+        [readers(crate.dir), !testFile],
+      ]) {
         for (const name of found.product) {
           direct.add(name);
-          propagate.add(name);
+          if (carries) propagate.add(name);
         }
         for (const name of found.testOnly) direct.add(name);
       }
@@ -263,8 +387,18 @@ const ownerOf = (crates) => (path) =>
     .filter((crate) => path === crate.dir || path.startsWith(`${crate.dir}/`))
     .sort((a, b) => b.dir.length - a.dir.length)[0];
 
-// The three programs built together by mixdogd-linux for core-entry.
-export const DEV_PACKAGES = ['mixdog-cli', 'mixdog-entry', 'mixdog-askpass'];
+// What mixdogd-linux gives `cargo build` for the three programs core-entry drives. The spec is hashed into their store key with
+// their inputs: the same sources built with another profile, other features, flags or another compiler wrapper are other
+// programs. `rustc-threads` is that action's RUSTC_WORKSPACE_WRAPPER. The wiring test holds the build step of ci.yml to it.
+export const DEV_BUILD = {
+  packages: ['mixdog-cli', 'mixdog-entry', 'mixdog-askpass'],
+  bins: ['coyd', 'coy', 'coy-askpass'],
+  profile: 'dev',
+  features: ['dev-controls'],
+  rustflags: '',
+  target: 'host',
+  wrapper: 'rustc-threads',
+};
 
 /**
  * The inputs of a program built from `packages`, as indexes into `paths`: every tracked file of the crates its build compiles, the
@@ -379,24 +513,32 @@ export function storeInputs({ root, crates, stage, paths = stagePaths(stage), pa
   return { built, inputs };
 }
 
-// dev-controls links session::tests and worktree_tests through test-support. For every other candidate,
-// dev-store.mjs must prove absence from Cargo's dep-info before the job may save under the reduced key.
-export function devTestSource(path) {
-  return (
-    path.startsWith('native/core/crates/') &&
-    path.endsWith('.rs') &&
-    TEST_ONLY.test(path) &&
-    path !== 'native/core/crates/mixdog-core-session/src/session/tests.rs' &&
-    path !== 'native/core/crates/mixdog-core-session/src/session/worktree_tests.rs'
-  );
+// dev-controls links session::tests (with its submodules in session/tests/) and worktree_tests through test-support, so
+// their contents stay in the dev key. For every other candidate, dev-store.mjs must prove absence from Cargo's dep-info before
+// the job may save under the reduced key.
+const DEV_LINKED_TESTS = 'native/core/crates/mixdog-core-session/src/session/tests/';
+// The sources the dev keys leave out: a test-named file, or a module its crate's tests alone compile (testModule) on the
+// conditions classifyChanges sets for one. A file no crate owns is not proved and stays in the key. dev-store.mjs refuses a
+// build that compiled any of them.
+export function devTestSources({ root, crates, metadata }) {
+  const all = crates ?? readWorkspace({ root, metadata });
+  const owner = ownerOf(all);
+  const { included, testModule } = crateReaders(root, all);
+  return (path) => {
+    if (!path.startsWith('native/core/crates/') || !path.endsWith('.rs') || devLinked(path)) return false;
+    const crate = owner(path);
+    if (!crate) return false;
+    return TEST_ONLY.test(path) || (testModule(crate, path) && !included(crate, path));
+  };
 }
 
 const stagePaths = (stage) => stage.map((entry) => entry.slice(entry.indexOf('\t') + 1));
 
 function devStoreKey({ root, crates, stage }) {
   const paths = stagePaths(stage);
-  const { inputs } = storeInputs({ root, crates, paths, packages: DEV_PACKAGES });
-  const hash = createHash('sha256').update(`${DEV_PACKAGES.join(',')}\n`);
+  const devTestSource = devTestSources({ root, crates });
+  const { inputs } = storeInputs({ root, crates, paths, packages: DEV_BUILD.packages });
+  const hash = createHash('sha256').update(`${canonical(DEV_BUILD)}\n`);
   for (const index of inputs) {
     const entry = stage[index];
     // Keep file names and modes even for test sources that dev-store verifies are not compiled.
@@ -410,8 +552,15 @@ export function selectCore({ root, changed, all = false, metadata, stage }) {
   const byName = new Map(crates.map((crate) => [crate.name, crate]));
   const owner = ownerOf(crates);
 
-  const { textOf, readers } = crateReaders(root, crates);
-  const { whole, direct, propagate, reasons } = classifyChanges({ changed, all, owner, readers });
+  const { textOf, readers, included, testModule } = crateReaders(root, crates);
+  const { whole, direct, propagate, reasons } = classifyChanges({
+    changed,
+    all,
+    owner,
+    readers,
+    included,
+    testModule,
+  });
 
   let scope = 'none';
   let packages = [];

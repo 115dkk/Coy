@@ -13,6 +13,7 @@ use mixdog_core_api::turn_review::TurnReviewApi;
 
 use super::nodepath;
 use super::testing::review_at;
+use super::testing::start_capture_done;
 
 // ── whole turns ─────────────────────────────────────────────────────────────
 
@@ -266,11 +267,9 @@ async fn project_undo_snapshots_usage_busy_refusal_clear_and_reseed_preserve_har
     let err = review.clear_project_undo_snapshots(&ws_text, during.bytes).await.unwrap_err();
     assert_eq!(err.code, Some(mixdog_protocol::TurnReviewErrorCode::TurnRunning));
 
-    // After sealing, an unreadable undo-ops manifest fails closed (busy) until cleared. The turn-start raw capture runs
-    // after `begin_turn` returns and keeps the project busy until it ends, so a slow runner can still be copying when the
-    // seal returns: wait for it, or the clears below answer "turn running".
+    // After sealing, an unreadable undo-ops manifest fails closed (busy) until cleared.
     assert!(review.complete_turn("s1", Some(&token)).await);
-    super::testing::start_capture_done(&review, "s1").await;
+    start_capture_done(&review, "s1").await;
     let corrupt_op = data.join("turn-snapshots").join("undo-ops").join("corrupt-op");
     std::fs::create_dir_all(&corrupt_op).unwrap();
     std::fs::write(corrupt_op.join("manifest.json"), b"{not valid json").unwrap();
@@ -308,7 +307,7 @@ async fn project_undo_snapshots_usage_busy_refusal_clear_and_reseed_preserve_har
     // Subsequent turns recreate a clean shadow repository safely.
     let token2 = review.begin_turn(&ws_text, "s1", TurnOpen { checkpoint_id: "cp2".into() }).await.unwrap();
     assert!(review.complete_turn("s1", Some(&token2)).await);
-    super::testing::start_capture_done(&review, "s1").await;
+    start_capture_done(&review, "s1").await;
     let after = review.project_undo_snapshots_usage(&ws_text).await.unwrap();
     assert!(after.exists && after.bytes > 0 && !after.busy);
 }
@@ -349,6 +348,7 @@ async fn project_undo_snapshots_stay_protected_during_edits_beyond_the_turn_cach
     assert_eq!(err.code, Some(mixdog_protocol::TurnReviewErrorCode::TurnRunning));
 
     assert!(review.complete_turn("s-evicted", Some(&token0)).await, "the original turn token must still complete the edited turn");
+    start_capture_done(&review, "s-evicted").await;
 
     let idle = review.project_undo_snapshots_usage(&target_text).await.unwrap();
     assert!(idle.exists && !idle.busy, "target project becomes idle once the turn completes");
