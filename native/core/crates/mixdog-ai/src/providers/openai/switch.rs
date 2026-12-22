@@ -76,8 +76,9 @@ pub fn eligible(error: &ProviderError) -> bool {
 /// WebSocket" (`handshakeErrorPolicy`).
 fn upgrade_refusal(route: Route, status: u16) -> bool {
     match route {
-        Route::Codex => status == 404,
-        Route::ApiKey => matches!(status, 403 | 404 | 429),
+        // 405 is a proxy's that passed the upgrade on as a plain GET.
+        Route::Codex => matches!(status, 404 | 405),
+        Route::ApiKey => matches!(status, 403 | 404 | 405 | 429),
     }
 }
 

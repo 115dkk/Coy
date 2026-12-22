@@ -33,8 +33,6 @@ const RETIRED_AGENT_FIELDS: [&str; 9] =
 const CODEX_PROVIDER_ID: &str = "openai-oauth";
 /// The saved `openai-oauth` credential (`account_id` names the account the catalog is listed for).
 const CODEX_CREDENTIALS_FILE: &str = "openai-oauth.json";
-const DAYBREAK_BLUE_PROGRAM: &str = "daybreak_blue";
-const STANDARD_PROGRAM: &str = "standard";
 
 // the saved openai-oauth catalog
 
@@ -56,7 +54,7 @@ pub(super) fn saved_catalog(data_dir: &Path) -> Option<Vec<Value>> {
 /// `accessProgramOnly(model)`: the program a model exists only for.
 fn access_program_only(model: &Value) -> Option<&Value> {
     let programs = model.get("accessPrograms")?.as_array()?;
-    if programs.is_empty() || programs.iter().any(|program| program.as_str() == Some(STANDARD_PROGRAM)) {
+    if programs.is_empty() || programs.iter().any(|program| program.as_str() == Some(mixdog_ai::providers::openai::daybreak::STANDARD)) {
         return None;
     }
     programs.first()
@@ -75,10 +73,11 @@ fn successor(models: &[Value], model_id: &str, now_ms: i64) -> Option<Successor>
     }
     let entry = models.iter().find(|model| model.get("id").and_then(Value::as_str) == Some(model_id))?;
     if let Some(program) = access_program_only(entry) {
-        // `accessProgramModelParameters`: only Daybreak Blue has a toggle.
-        if program.as_str() != Some(DAYBREAK_BLUE_PROGRAM) {
-            return None;
-        }
+        let choice = match program.as_str()? {
+            mixdog_ai::providers::openai::daybreak::BLUE => "on",
+            mixdog_ai::providers::openai::daybreak::RED => "red",
+            _ => return None,
+        };
         let priority = |model: &Value| model.get("priority").and_then(Value::as_f64).unwrap_or(f64::INFINITY);
         let mut targets: Vec<&Value> = models
             .iter()
@@ -91,7 +90,7 @@ fn successor(models: &[Value], model_id: &str, now_ms: i64) -> Option<Successor>
             })
             .collect();
         targets.sort_by(|a, b| priority(a).total_cmp(&priority(b)));
-        return targets.first().map(|target| Successor { model: target["id"].clone(), parameters: Some(json!({ "daybreak": "on" })) });
+        return targets.first().map(|target| Successor { model: target["id"].clone(), parameters: Some(json!({ "daybreak": choice })) });
     }
     let upgrade = entry.get("upgrade")?;
     let retires_at = chrono::DateTime::parse_from_rfc3339(upgrade.get("retirementAt").and_then(Value::as_str).unwrap_or_default()).ok()?.timestamp_millis();
@@ -404,5 +403,27 @@ mod skills_section_tests {
         );
         assert_eq!(stored(json!({"userOnly": {"global:deploy": true}})), Some(json!({"userOnly": {"global:deploy": true}})));
         assert_eq!(stored(json!({"disabled": [], "userOnly": {}})), None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn red_moves_to_the_first_visible_standard_target_by_priority() {
+        let route = json!({"provider":"openai-oauth", "model":"variant", "modelParameters":{"serviceTier":"priority"}});
+        let models = [
+            json!({"id":"variant", "accessPrograms":["daybreak_red"]}),
+            json!({"id":"hidden", "priority":1, "hidden":true, "accessPrograms":["standard","daybreak_red"]}),
+            json!({"id":"blue", "priority":2, "accessPrograms":["standard","daybreak_blue"]}),
+            json!({"id":"later", "priority":4, "accessPrograms":["standard","daybreak_red"]}),
+            json!({"id":"target", "priority":3, "accessPrograms":["standard","daybreak_red"]}),
+        ];
+        assert_eq!(migrate_codex_route_over(&route, &models[..3], 0), route);
+        assert_eq!(
+            migrate_codex_route_over(&route, &models, 0),
+            json!({"provider":"openai-oauth", "model":"target", "modelParameters":{"serviceTier":"priority", "daybreak":"red"}})
+        );
     }
 }

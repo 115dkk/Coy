@@ -39,6 +39,7 @@ use super::adapter::CredentialSource;
 use super::codec::OpenAiCodec;
 use super::config::CODEX_ORIGINATOR;
 use super::config::Route;
+use super::daybreak::STANDARD;
 use crate::catalog::ListingLookup;
 use crate::transport::HttpSend;
 
@@ -46,9 +47,6 @@ const API_MODELS_URL: &str = "https://api.openai.com/v1/models";
 const CODEX_MODELS_URL: &str = "https://chatgpt.com/backend-api/codex/models";
 /// `outputTokens` when the catalog row names none.
 const DEFAULT_OUTPUT_TOKENS: u64 = 32768;
-/// The program a standard model carries; a model whose list names programs
-/// but not this one exists only as another program's variant.
-const STANDARD_PROGRAM: &str = "standard";
 
 #[derive(Clone)]
 pub struct OpenAiModels {
@@ -169,7 +167,6 @@ pub fn codex_record(row: &Value) -> Option<ModelRecord> {
         .map(|levels| levels.iter().filter_map(|l| l.get("effort").and_then(Value::as_str).map(str::to_owned)).collect())
         .unwrap_or_default();
     let display = row.get("display_name").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(id);
-    let access_only = picker.access_programs.as_ref().is_some_and(|p| !p.is_empty() && !p.iter().any(|p| p == STANDARD_PROGRAM));
     let mut record = ModelRecord::new(id);
     record.picker = picker;
     record.picker.tier = Some("version".to_owned());
@@ -196,10 +193,27 @@ pub fn codex_record(row: &Value) -> Option<ModelRecord> {
     }
     record.default_reasoning_level = row.get("default_reasoning_level").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
     record.reasoning_levels = levels;
-    record.hidden = row.get("visibility").and_then(Value::as_str) == Some("hide") || access_only;
+    record.hidden = row.get("visibility").and_then(Value::as_str) == Some("hide");
     record.supports_images = row.get("input_modalities").and_then(Value::as_array).map(|modalities| modalities.iter().any(|m| m.as_str() == Some("image")));
     record.raw = Some(row.clone());
     Some(record)
+}
+
+/// A program-only row stays visible until every program it offers has a visible standard alternative.
+fn hide_replaced_variants(rows: &mut [ModelRecord]) {
+    let offered: std::collections::HashSet<String> = rows
+        .iter()
+        .filter(|row| !row.hidden)
+        .filter_map(|row| row.picker.access_programs.as_ref())
+        .filter(|programs| programs.iter().any(|p| p == STANDARD))
+        .flatten()
+        .cloned()
+        .collect();
+    for row in rows {
+        if let Some(programs) = &row.picker.access_programs {
+            row.hidden |= !programs.is_empty() && programs.iter().all(|p| p != STANDARD && offered.contains(p));
+        }
+    }
 }
 
 /// `_codexFamily`: the group `latest` is decided in.
@@ -337,6 +351,7 @@ impl OpenAiModels {
             Route::Codex => {
                 let rows = document.get("models").map_or(Some(&[][..]), |m| m.as_array().map(Vec::as_slice));
                 let mut listed: Vec<ModelRecord> = rows.ok_or_else(|| malformed("a list"))?.iter().filter_map(codex_record).collect();
+                hide_replaced_variants(&mut listed);
                 mark_latest(&mut listed);
                 self.lookup.enrich_listed("openai-oauth", listed)
             }

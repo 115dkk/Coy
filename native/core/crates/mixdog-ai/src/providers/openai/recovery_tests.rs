@@ -157,6 +157,23 @@ async fn fallback_opt_out_blocks_switching_and_prior_stickiness_but_not_explicit
     }
 }
 
+/// A proxy that does not know the upgrade asks the endpoint with a plain GET, which it refuses as a method.
+#[tokio::test]
+async fn an_upgrade_refused_as_a_method_goes_on_over_http_at_once() {
+    for codex in [true, false] {
+        let http = Arc::new(Http::default());
+        http.replies.lock().unwrap().push_back((200, sse(&[DONE])));
+        let dial = ScriptedDial::with(vec![Dialed::Rejected { status: 405, body: r#"{"detail":"Method Not Allowed"}"#.into() }]);
+        let provider = if codex {
+            codex_adapter(TransportMode::Auto, context(None), Arc::default(), dial.clone(), http.clone())
+        } else {
+            adapter(TransportKind::WebSocket, TransportMode::Auto, context(None), Arc::default(), dial.clone(), http.clone())
+        };
+        assert!(result(&provider, request()).await.1.is_none());
+        assert_eq!((dial.wire().len(), http.requests.lock().unwrap().len()), (1, 1), "one upgrade, then one request");
+    }
+}
+
 #[tokio::test]
 async fn public_websocket_reloads_in_band_401_once_and_never_after_visible_output_or_a_call() {
     for (frames, reload, second_401) in
@@ -1027,4 +1044,104 @@ async fn ws_warm_continuation_and_late_results_renewal_preserve_encrypted_reason
     assert_eq!(input_types(&frames[2]), ["user", "reasoning", "function_call", "function_call_output", "configuration_update"]);
     assert_eq!(frames[2]["input"][1]["encrypted_content"], "ENC_SECRET");
     assert_eq!(frames[2]["input"][4], renewal());
+}
+
+fn sent_frames(dial: &ScriptedDial) -> Vec<Value> {
+    dial.wire()
+        .into_iter()
+        .filter_map(|entry| match entry {
+            SocketWire::Frame(text) => Some(serde_json::from_str(&text).unwrap()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn only_codex_sends_the_selected_program_on_either_wire() {
+    for (choice, program) in [("on", "daybreak_blue"), ("RED", "daybreak_red")] {
+        for codex in [true, false] {
+            let dial = ScriptedDial::with(vec![socket(&[DONE])]);
+            let keys = Arc::new(Keys::default());
+            let http = Arc::new(Http::default());
+            http.replies.lock().unwrap().push_back((200, sse(&[DONE])));
+            let provider = if codex {
+                codex_adapter(TransportMode::Auto, context(None), keys, dial.clone(), http.clone())
+            } else {
+                adapter(TransportKind::WebSocket, TransportMode::Auto, context(None), keys, dial.clone(), http.clone())
+            };
+            let mut req = request();
+            req.options.model_parameters = Some(json!({"daybreak":choice}));
+            assert!(result(&provider, req.clone()).await.1.is_none());
+            provider.pool.mark_http("scope");
+            req.options.request_kind = Some("compaction".into());
+            assert!(result(&provider, req).await.1.is_none());
+            let frames = sent_frames(&dial);
+            assert_eq!(frames[0]["type"], "response.create");
+            for body in [&frames[0], &http.requests.lock().unwrap()[0]] {
+                assert_eq!(body.get("access_programs"), codex.then(|| json!({"cyber":program})).as_ref());
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_program_change_starts_a_full_frame_on_the_same_socket() {
+    let dial = ScriptedDial::with(vec![socket(&[DONE, DONE, DONE])]);
+    let provider = codex_adapter(TransportMode::WsDelta, context(None), Arc::default(), dial.clone(), Arc::default());
+    let mut req = request();
+    for choice in ["on", "on", "red"] {
+        req.options.model_parameters = Some(json!({"daybreak":choice}));
+        assert!(result(&provider, req.clone()).await.1.is_none());
+        req.messages.push(ChatMessage::new(Role::User, Content::Text("follow-up".into())));
+    }
+    let frames = sent_frames(&dial);
+    assert_eq!(frames[1]["previous_response_id"], "r");
+    assert_eq!(frames[1]["input"].as_array().unwrap().len(), 1);
+    assert!(frames[2].get("previous_response_id").is_none());
+    assert_eq!(frames[2]["input"].as_array().unwrap().len(), 3);
+    assert_eq!(frames[2]["access_programs"]["cyber"], "daybreak_red");
+}
+
+#[tokio::test]
+async fn program_refusals_surface_the_reason_without_renewal_or_replay() {
+    use crate::retry::classify::{Facts as RetryFacts, kind_of};
+    use crate::service::error_text::{ErrorView, PresentOptions, present_error_text};
+    use base64::Engine;
+    for (code, status, kind, message) in [
+        ("daybreak_red_strong_session_required", 401, ErrorKind::Permission, Some("Use a passkey.")),
+        ("daybreak_red_strong_session_required", 401, ErrorKind::Permission, None),
+        ("access_program_not_enabled", 403, ErrorKind::Permission, Some("Ask your administrator.")),
+        ("invalid_access_program", 400, ErrorKind::InvalidRequest, Some("Invalid program.")),
+        ("unsupported_access_program", 400, ErrorKind::InvalidRequest, Some("This model does not offer Red.")),
+    ] {
+        assert_eq!(kind_of(&RetryFacts { code: Some(code), status: Some(status), ..Default::default() }), kind);
+        let error = json!({"code":code, "message":message, "type":if status == 401 {"authentication_error"} else {"invalid_request_error"}});
+        let frame = json!({"type":"error", "status":status, "error":error}).to_string();
+        let failed = json!({"type":"response.failed", "response":{"error":error}}).to_string();
+        let body = json!({"error":error}).to_string();
+        for (over_http, reply) in [
+            (false, socket(&[&frame])),
+            (false, socket(&[&failed])),
+            (false, Dialed::Rejected { status, body: json!({"detail":error}).to_string() }),
+            (false, Dialed::RejectedWithHeader { status, name: "x-error-json", value: base64::engine::general_purpose::STANDARD.encode(&body) }),
+            (true, socket(&[DONE])),
+        ] {
+            let http = Arc::new(Http::default());
+            let keys = Arc::new(Keys::default());
+            let dial = ScriptedDial::with(vec![reply]);
+            let provider = codex_adapter(TransportMode::Auto, context(None), keys.clone(), dial.clone(), http.clone());
+            if over_http {
+                provider.pool.mark_http("scope");
+                http.replies.lock().unwrap().push_back((status, body.clone()));
+            }
+            let failure = result(&provider, request()).await.1.expect("refused");
+            assert_eq!((failure.kind, failure.code.as_deref()), (kind, Some(code)));
+            assert!(!failure.reauth_required);
+            assert_eq!(failure.should_retry, Some(false));
+            assert_eq!(keys.0.load(Ordering::SeqCst), 0);
+            assert_eq!(http.requests.lock().unwrap().len(), usize::from(over_http));
+            let shown = present_error_text(&ErrorView::from(&failure), &PresentOptions::default());
+            assert!(shown.contains(message.unwrap_or("Sign in again with a passkey or SSO, then try again.")), "{shown}");
+        }
+    }
 }

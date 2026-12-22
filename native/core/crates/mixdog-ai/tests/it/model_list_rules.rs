@@ -3,7 +3,6 @@
 //! saved per-model settings.
 
 use mixdog_ai::service::admin_models::HydrationFacts;
-use mixdog_ai::service::admin_models::daybreak_option;
 use mixdog_ai::service::admin_models::developer_option_enabled;
 use mixdog_ai::service::admin_models::developer_option_for_provider;
 use mixdog_ai::service::admin_models::hydrate_provider_model_row;
@@ -359,7 +358,11 @@ fn provider_specific_parameter_options_are_added_once_and_replace_a_stale_copy()
     let out = hydrate_provider_model_row(&Obj::new(), &daybreak_row, &Facts { fast: true, ultrafast: true, ..Facts::default() });
     let options = out["modelParameterOptions"].as_array().unwrap();
     assert_eq!(options[0], json!({"id": "other"}), "options the row already had stay, in their place");
-    assert_eq!(options[1], daybreak_option());
+    assert_eq!(
+        options[1],
+        json!({"id":"daybreak", "label":"Daybreak Blue", "kind":"boolean",
+        "options":[{"value":"off","label":"Off"},{"value":"on","label":"On"}]})
+    );
     assert_eq!(options[2]["id"], "serviceTier");
     assert_eq!(options[2]["options"], json!([{"value": "priority", "label": "Fast"}, {"value": "ultrafast", "label": "Ultrafast"}]));
     assert_eq!(options.len(), 3);
@@ -387,4 +390,24 @@ fn rows_of_a_partial_answer_say_what_is_missing_and_when_to_retry() {
         );
     }
     assert_eq!(out[1]["id"], "b");
+}
+
+#[test]
+fn daybreak_options_follow_the_signed_in_models_programs() {
+    let offered = |provider, programs: Value| {
+        let row = json!({"id":"m", "provider":provider, "accessPrograms":programs, "modelParameterOptions":[]});
+        hydrate_provider_model_row(&Obj::new(), &row, &Facts::default())["modelParameterOptions"].clone()
+    };
+    let off = json!({"value":"off", "label":"Off"});
+    let red = json!({"value":"red", "label":"Red"});
+    assert_eq!(
+        offered("openai-oauth", json!(["standard", "daybreak_red"])),
+        json!([{"id":"daybreak", "label":"Daybreak Red", "kind":"enum", "options":[off,red]}])
+    );
+    assert_eq!(
+        offered("openai-oauth", json!(["daybreak_red", "standard", "daybreak_blue"])),
+        json!([{"id":"daybreak", "label":"Daybreak", "kind":"enum", "options":[off,{"value":"on", "label":"Blue"},red]}])
+    );
+    assert_eq!(offered("openai-oauth", json!(["standard"])), json!([]));
+    assert_eq!(offered("openai", json!(["daybreak_red", "daybreak_blue"])), json!([]));
 }

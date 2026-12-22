@@ -147,7 +147,9 @@ fn build_resolved(config: &OpenAiConfig, request: &ModelRequest, resolved: &Reso
         service_tier: tier.map(str::to_owned),
         prompt_cache_key: true,
         text_verbosity: caps.verbosity.then(|| DEFAULT_VERBOSITY.to_owned()),
-        access_programs: facts.access_programs.clone().filter(|_| codex),
+        access_programs: super::daybreak::access_program(facts.access_programs.as_deref(), request.options.model_parameters.as_ref())
+            .filter(|_| codex)
+            .map(|program| serde_json::json!({ "cyber": program })),
         max_output_tokens: !codex || resolved.oauth_send_max_output_tokens,
         cache_lifetime: if route == Route::ApiKey && config.store { facts.prompt_cache } else { PromptCacheLifetime::None },
         tool_label: "[openai] tool".to_owned(),

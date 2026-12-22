@@ -68,6 +68,7 @@ use super::delta;
 use super::delta::Chain;
 use super::effort::EffortProjection;
 use super::effort_retry::{EffortUpdateSupport, SentUpdates};
+use super::error::program_refusal;
 use super::hedge;
 use super::models::OpenAiModels;
 use super::persistent;
@@ -1004,6 +1005,7 @@ impl OpenAiAdapter {
 
     fn unknown_model(&self, error: &ProviderError) -> bool {
         self.codec.route() == Route::Codex
+            && !program_refusal(error)
             && crate::providers::rejections::names_unknown_model(error.status, &error.message)
             && !(error.ws_phase == Some(WsPhase::Handshake) && error.status == Some(404))
             && replay_safe(error)
@@ -1177,6 +1179,9 @@ impl ResponsesSend {
             self.end_at_deadline(error);
             return Ok(());
         }
+        if program_refusal(&error) {
+            return Err(error);
+        }
         if self.reasoning_exposed {
             // Shown reasoning rules out this send's own reconnect and refresh; whether the cut is replayed
             // is the loop's decision, which can withdraw what was shown (`latchExposure` marks it unsafe
@@ -1222,6 +1227,9 @@ impl ResponsesSend {
             if let Some(Failed { mut error, bare_compact_upgrade, effort_rejected, names_other }) = failed.take() {
                 self.may_have_submitted |= error.delivery != DeliveryState::NotSent;
                 error.unsafe_to_retry |= self.output_exposed;
+                if program_refusal(&error) {
+                    return Err(error);
+                }
                 if persistent::ends_turn(&error) {
                     self.end_at_deadline(error);
                     return Ok(());
@@ -2343,9 +2351,11 @@ mod idle_tests {
             exclusions_sink.fetch_add(1, Ordering::SeqCst);
         })));
         let effort = super::super::effort::EffortProjection { initial_effort: "low".into(), updates: std::collections::BTreeMap::new() };
+        req.options.model_parameters = Some(serde_json::json!({ "daybreak": "red" }));
         let mut encoded = codec.encode_ws_with(&req, Some(&effort));
         assert_eq!(exclusions.load(Ordering::SeqCst), 1, "exclusion reported once on initial encode");
         let original = encoded.body.as_ref().expect("initial ws body").clone();
+        assert_eq!(original["access_programs"], serde_json::json!({ "cyber": "daybreak_red" }));
         let original_keys: Vec<String> = original.keys().cloned().collect();
 
         encoded.release_body();
@@ -2599,9 +2609,13 @@ impl OpenAiAdapter {
             // The credential this request carried is redacted from whatever the refusal echoes of it (the message, the
             // body's error text), the upgrade rejection included.
             let rejected = scrub_refusal(rejected, &credential);
+            let mut failure = self.refusal_failure(wire_kind, request, wire, &rejected, &http_updates, auth);
+            if program_refusal(&failure.error) {
+                failure.error.message = crate::oauth::scrub::scrub_oauth_secrets(&failure.error.message, &[&credential.bearer]);
+                return Err(failure);
+            }
             if rejected.status == Some(401) && !auth.spent {
                 if compaction_session(request).is_some() {
-                    let failure = self.refusal_failure(wire_kind, request, wire, &rejected, &http_updates, auth);
                     self.trace_compact_refresh(request, &failure.error);
                 }
                 // `openai-oauth-dispatch.mjs:205` (HTTP/SSE) and `openai-oauth.mjs:285` (WebSocket).
@@ -2622,7 +2636,7 @@ impl OpenAiAdapter {
                     Err(_) => {}
                 }
             }
-            return Err(self.refusal_failure(wire_kind, request, wire, &rejected, &http_updates, auth));
+            return Err(failure);
         }
     }
 }

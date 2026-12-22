@@ -341,7 +341,7 @@ impl RouteSelection {
         true
     }
 
-    /// Cycles the model's toggle parameter (`thinking`, or Daybreak Blue's on/off).
+    /// Cycles the model's toggle parameter (`thinking` or `daybreak`).
     pub fn cycle_thinking(&mut self, model: &Value) -> bool {
         self.cycle_parameter(model, &["thinking", DAYBREAK_PARAMETER_ID])
     }

@@ -181,7 +181,7 @@ impl ModelFactsSource for CatalogOpenAiFacts {
             fast_tier: self.catalog.fast_capable("openai", &row, None, &json!({})),
             ultrafast_tier: self.catalog.ultrafast_capable("openai", &row),
             prompt_cache,
-            access_programs: None,
+            access_programs: codex_row.and_then(|r| r.picker.access_programs.clone()),
             persistent_reasoning: mixdog_ai::effort::effort_options_for("openai", &mixdog_ai::effort::ladder_row(id, self.meta(id)), None)
                 .iter()
                 .any(|level| level == mixdog_ai::effort::PERSISTENT_EFFORT),
