@@ -25,6 +25,7 @@ pub mod shell;
 pub mod smoke;
 pub mod strings;
 pub mod theme;
+pub mod tool_words;
 pub mod transcript;
 pub mod widgets;
 pub mod wizard;

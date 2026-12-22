@@ -19,6 +19,7 @@ use crate::bridge::{Mirror, RowOp, ThreadDelta};
 use crate::rows::{self, Shape, ToolState, TurnFoot};
 use crate::strings::{self, I18n, t};
 use crate::theme::AppTheme;
+use crate::tool_words;
 use crate::working_mark::WorkingMark;
 
 /// The reading column: 768px of text plus the pane and text insets on each side (12-transcript.css `--pane-column`).
@@ -265,6 +266,7 @@ impl RowView {
 
     fn tool(&mut self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let Row::ToolCall { card, verdict, .. } = self.row.as_ref() else { return div().into_any_element() };
+        let strings = cx.global::<I18n>().0;
         let state = rows::tool_state(card);
         let outcome = if card.running_since.is_some() {
             // Only a rendered running row schedules its next refresh. Replacing the row drops the task.
@@ -280,13 +282,14 @@ impl RowView {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
             card.running_elapsed(now.as_millis() as i64)
         } else {
-            rows::tool_outcome(card).filter(|_| state != ToolState::Running).map(str::to_owned)
+            rows::tool_outcome(card).filter(|_| state != ToolState::Running).map(|text| tool_words::outcome(&strings, text))
         };
         let has_body = rows::tool_has_body(card);
         let open = self.open && has_body;
         let mark = match state {
             ToolState::Running => WorkingMark::new(app.status_running).into_any_element(),
             ToolState::Failed => Icon::new(IconName::CircleX).size(px(14.)).text_color(app.danger).into_any_element(),
+            ToolState::Warned => Icon::new(IconName::TriangleAlert).size(px(14.)).text_color(app.warning).into_any_element(),
             ToolState::Done => Icon::new(IconName::Check).size(px(14.)).text_color(app.text_muted).into_any_element(),
         };
         let header = h_flex()
@@ -300,7 +303,7 @@ impl RowView {
             .text_size(app.font_code)
             .line_height(app.line_ui)
             .child(Icon::new(IconName::SquareTerminal).size(px(14.)).text_color(app.icon_muted).flex_none())
-            .child(div().flex_none().text_color(app.text_muted).child(card.label_text.clone()))
+            .child(div().flex_none().text_color(app.text_muted).child(tool_words::header(&strings, &card.label_text)))
             .child(div().min_w_0().flex_1().truncate().text_color(app.text_soft).font_family(cx.theme_mono()).child(card.summary_text.clone()))
             .when_some(outcome, |line, outcome| {
                 // A failure's first line is the part that gives way (up to 60% of the row), so the command stays readable.

@@ -207,6 +207,8 @@ pub fn line_text(row: &Row) -> String {
 pub enum ToolState {
     Running,
     Done,
+    /// The tool did its work, and the command it ran ended with an error code.
+    Warned,
     Failed,
 }
 
@@ -217,14 +219,23 @@ pub fn tool_state(card: &ToolCard) -> ToolState {
     } else if !card.header_failure_text.is_empty() || matches!(status.as_str(), "failed" | "error" | "denied" | "cancelled" | "interrupted" | "outcome-unknown")
     {
         ToolState::Failed
+    } else if exit_code(card).is_some_and(|code| code != 0) {
+        ToolState::Warned
     } else {
         ToolState::Done
     }
 }
 
-/// The quiet outcome at the end of a tool card's header: its failure, else its detail line (an exit code, a count).
+/// The code a command ended with, from the card's detail line (`Exit 2`).
+fn exit_code(card: &ToolCard) -> Option<i64> {
+    card.detail_line.split(" \u{b7} ").find_map(|part| part.trim().strip_prefix("Exit ")?.parse().ok())
+}
+
+/// The quiet outcome at the end of a tool card's header: its failure, else its detail line (an exit code, a count). That it
+/// has finished, the mark says.
 pub fn tool_outcome(card: &ToolCard) -> Option<&str> {
-    [card.header_failure_text.as_str(), card.detail_line.as_str()].into_iter().map(str::trim).find(|text| !text.is_empty())
+    let texts = [card.header_failure_text.as_str(), card.detail_line.as_str()];
+    texts.into_iter().map(str::trim).find(|text| !text.is_empty()).filter(|text| *text != "Finished")
 }
 
 /// Whether a tool card has a result body to open.
@@ -388,5 +399,8 @@ mod tests {
         assert_eq!(tool_outcome(&card("completed", false, "", "x")), Some("Exit 0"));
         assert_eq!(tool_outcome(&card("failed", false, "Denied", "x")), Some("Denied"));
         assert!(!tool_has_body(&card("completed", false, "", "  ")));
+        let ended = |detail: &str| ToolCard { detail_line: detail.into(), ..card("completed", false, "", "x") };
+        assert_eq!(tool_state(&ended("Exit 3 \u{b7} 12 lines")), ToolState::Warned, "the tool worked, the command did not");
+        assert_eq!((tool_state(&ended("2 lines")), tool_outcome(&ended("Finished"))), (ToolState::Done, None));
     }
 }
