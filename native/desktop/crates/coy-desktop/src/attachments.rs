@@ -135,6 +135,11 @@ pub fn pasted(picture_bytes: Vec<u8>, name: SharedString) -> Result<Attachment, 
     picture(name, picture_bytes)
 }
 
+/// A text off the clipboard with `\n` alone at the ends of its lines: Windows writes `\r\n`.
+pub fn one_line_end(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 fn chars(text: &str) -> usize {
     text.encode_utf16().count()
 }
@@ -145,7 +150,7 @@ pub fn long_text(text: &str) -> Option<Attachment> {
     if chars(text) <= FIELD_CHARS {
         return None;
     }
-    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let text = one_line_end(text);
     let name = format!("Pasted text · {} lines", lines(&text)).into();
     Some(Attachment { name, content: Content::Text(text.into()) })
 }
@@ -434,6 +439,7 @@ mod tests {
     #[test]
     fn a_long_text_goes_beside_the_prompt_and_comes_back() {
         assert!(long_text(&"가".repeat(FIELD_CHARS)).is_none(), "the field takes it");
+        assert_eq!(one_line_end("a\r\nb\rc\n"), "a\nb\nc\n");
         let log = "a line of a log\r\n".repeat(100);
         let pasted = long_text(&log).unwrap();
         assert_eq!(pasted.name, "Pasted text · 100 lines");

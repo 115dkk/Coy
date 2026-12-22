@@ -73,8 +73,12 @@ impl Layer {
     fn target(&self, strings: &Strings) -> String {
         let families = self.families.iter().flatten().map(|family| family_name(family));
         let keys: Vec<&str> = families.chain(self.models.iter().chain(&self.providers).flatten().map(String::as_str)).collect();
-        let any = [&self.families, &self.models, &self.providers].into_iter().all(Option::is_none);
-        if any { strings.t("All models").into_owned() } else { keys.join(", ") }
+        let lists = [&self.families, &self.models, &self.providers];
+        match () {
+            _ if lists.into_iter().all(Option::is_none) => strings.t("All models").into_owned(),
+            _ if lists.into_iter().flatten().any(Vec::is_empty) => strings.t("No configured model matches").into_owned(),
+            _ => keys.join(", "),
+        }
     }
 }
 
@@ -113,8 +117,11 @@ struct Editor {
     /// What it was; `None` for a new one.
     previous: Option<Layer>,
     name: Entity<InputState>,
-    families: Vec<String>,
+    /// `None` for every family. An empty list, which is for none, stays until a family is chosen.
+    families: Option<Vec<String>>,
     models: Entity<TextareaState>,
+    /// The file lists no model, and nothing was typed since.
+    lists_no_model: bool,
     /// Only a hand writes them. The page keeps them, or drops them all.
     providers: Option<Vec<String>>,
     body: Entity<TextareaState>,
@@ -132,8 +139,8 @@ impl Editor {
         Layer {
             id: self.name.read(cx).value().trim().to_owned(),
             enabled: previous.is_none_or(|layer| layer.enabled),
-            families: (!self.families.is_empty()).then(|| self.families.clone()),
-            models: listed(&self.models.read(cx).value()),
+            families: self.families.clone(),
+            models: listed(&self.models.read(cx).value()).or_else(|| self.lists_no_model.then(Vec::new)),
             providers: self.providers.clone(),
             body: self.body.read(cx).value().trim().to_owned(),
             revision: Value::Null,
@@ -267,7 +274,8 @@ impl LayersPanel {
                 }
             }),
             cx.subscribe(&models, |this, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
+                if let (InputEvent::Change, Some(editor)) = (event, &mut this.editor) {
+                    editor.lists_no_model = false;
                     this.ask_matches(cx)
                 }
             }),
@@ -275,7 +283,8 @@ impl LayersPanel {
         name.update(cx, |name, cx| name.focus(window, cx));
         self.error = None;
         self.editor = Some(Editor {
-            families: layer.as_ref().and_then(|layer| layer.families.clone()).unwrap_or_default(),
+            families: layer.as_ref().and_then(|layer| layer.families.clone()),
+            lists_no_model: layer.as_ref().and_then(|layer| layer.models.as_ref()).is_some_and(Vec::is_empty),
             providers: layer.as_ref().and_then(|layer| layer.providers.clone()),
             previous: layer,
             name,
@@ -307,10 +316,12 @@ impl LayersPanel {
 
     fn toggle_family(&mut self, family: &str, cx: &mut Context<Self>) {
         let Some(editor) = &mut self.editor else { return };
-        match editor.families.iter().position(|held| held == family) {
-            Some(at) => drop(editor.families.remove(at)),
-            None => editor.families.push(family.to_owned()),
+        let mut families = editor.families.take().unwrap_or_default();
+        match families.iter().position(|held| held == family) {
+            Some(at) => drop(families.remove(at)),
+            None => families.push(family.to_owned()),
         }
+        editor.families = (!families.is_empty()).then_some(families);
         self.ask_matches(cx);
     }
 
@@ -440,9 +451,10 @@ impl LayersPanel {
 
     /// The families as plates to switch on. One that Coy does not know stays, for a hand wrote it.
     fn family_plates(&self, editor: &Editor, app: &AppTheme, cx: &mut Context<Self>) -> Div {
-        let unknown = editor.families.iter().filter(|family| !self.families.contains(family));
+        let chosen = editor.families.as_deref().unwrap_or_default();
+        let unknown = chosen.iter().filter(|family| !self.families.contains(family));
         let plates = self.families.iter().chain(unknown).cloned().map(|family| {
-            let look = if editor.families.contains(&family) { Look::Primary } else { Look::Plain };
+            let look = if chosen.contains(&family) { Look::Primary } else { Look::Plain };
             let name = SharedString::from(family_name(&family).to_owned());
             widgets::action(SharedString::from(format!("family-{family}")), name, look, true, app)
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_family(&family, cx)))
@@ -589,6 +601,8 @@ mod tests {
         assert_eq!(every.target(&ko), "모든 모델");
         let some = Layer { models: Some(vec!["claude-opus-*".into()]), providers: Some(vec!["anthropic".into()]), ..layer };
         assert_eq!(some.target(&ko), "Claude, GPT, claude-opus-*, anthropic");
+        let none = Layer { models: Some(Vec::new()), ..some };
+        assert_eq!(none.target(&ko), "현재 설정된 모델 중 맞는 게 없음", "an empty list is for no model");
         assert_eq!(family_name("their-own"), "their-own");
     }
 

@@ -62,7 +62,7 @@ The vendor line of a model, read from its id (`claude-*`, `gpt-*`, `gemini-*`, a
 _Avoid_: provider (a provider is the route, such as `anthropic-oauth` or a custom endpoint)
 
 **Prompt layer**:
-Text a user adds for every model, one model family or one model pattern, read from `<data>/prompt-layers/` and appended to BP1 after the shipped rules. On the desktop's settings page it is a "model instruction" (모델별 지침).
+Text a user adds for every model, one model family or one model pattern, read from `<data>/prompt-layers/` and appended to BP1 after the shipped rules. On the desktop's settings page it is a "model instruction" (모델별 지침); Mixdog's app gave that name to a model rule, which Coy's screens call a "model rule" (모델 규칙).
 _Avoid_: custom system prompt, persona
 
 **Model rule**:

@@ -375,7 +375,7 @@ impl Composer {
             (Some(text), _) => match attachments::long_text(&text) {
                 Some(long) => self.put(vec![Ok(Taken::Attached(long))], window, cx),
                 None => {
-                    self.input.update(cx, |input, cx| input.replace(text, window, cx));
+                    self.input.update(cx, |input, cx| input.replace(attachments::one_line_end(&text), window, cx));
                     self.text_changed(cx);
                 }
             },
