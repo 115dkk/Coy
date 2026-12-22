@@ -1,10 +1,10 @@
-//! Settings, Auto mode (ADR 0013, docs/auto-mode.md): the switch, the model that checks tool calls, what happens when it cannot,
-//! and the rules the person writes. The core keeps them as the `autoMode` section of its configuration; what this page does not
-//! show of it stays as it is.
+//! Settings, Auto mode (ADR 0013, docs/auto-mode.md): the switch, and under it, folded away while it is off, the model that
+//! checks tool calls, what happens when it cannot, and the rules the person writes. The core keeps them as the `autoMode`
+//! section of its configuration; what this page does not show of it stays as it is.
 
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_protocol::SectionName;
@@ -82,6 +82,8 @@ pub struct AutoModePanel {
     saved: AutoMode,
     picker: Entity<ModelPicker>,
     lists: [Entity<TextareaState>; 4],
+    /// Whether the person unfolded or folded what is under the switch; `None` leaves it to the switch.
+    unfolded: Option<bool>,
     /// A write is on its way.
     saving: bool,
     error: Option<SharedString>,
@@ -108,7 +110,8 @@ impl AutoModePanel {
                 }
             })
         }));
-        let mut panel = AutoModePanel { core: None, saved: AutoMode::read(None), picker, lists, saving: false, error: None, _subscriptions: subscriptions };
+        let mut panel =
+            AutoModePanel { core: None, saved: AutoMode::read(None), picker, lists, unfolded: None, saving: false, error: None, _subscriptions: subscriptions };
         panel.set_core(core, window, cx);
         panel
     }
@@ -214,17 +217,34 @@ impl Render for AutoModePanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let (connected, typed) = (self.core.is_some(), self.typed(cx).contains(&true));
-        let switch = Switch::new("auto-mode")
-            .checked(self.saved.enabled())
-            .disabled(!connected)
-            .on_click(cx.listener(|this, on: &bool, _, cx| this.write(this.saved.clone().with(&["enabled"], json!(on)), cx)));
+        let switch = Switch::new("auto-mode").checked(self.saved.enabled()).disabled(!connected).on_click(cx.listener(|this, on: &bool, _, cx| {
+            this.unfolded = None;
+            this.write(this.saved.clone().with(&["enabled"], json!(on)), cx);
+        }));
+        // Rules that were typed and not saved are not folded away with the switch.
+        let open = self.unfolded.unwrap_or(self.saved.enabled() || typed);
+        let fold = h_flex()
+            .id("auto-mode-fold")
+            .gap(px(6.))
+            .px(px(4.))
+            .cursor_pointer()
+            .text_size(app.font_ui)
+            .line_height(app.line_ui)
+            .text_color(app.text_muted)
+            .hover(|style| style.text_color(app.text))
+            .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)))
+            .child(t(cx, "Checking model and rules"))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.unfolded = Some(!open);
+                cx.notify();
+            }));
         let about = t(
             cx,
             "A model of your choice reads each tool call and applies your rules. Each check is one more request to its provider, with the call's arguments and your latest messages.",
         );
         let fails = t(cx, "The model does not answer in time, refuses, or its quota is spent.");
+        let switch = widgets::setting(t(cx, "Auto mode"), Some(about), switch, true, &app);
         let settings = vec![
-            widgets::setting(t(cx, "Check tool calls"), Some(about), switch, false, &app),
             widgets::setting(t(cx, "Model that checks"), None, self.picker.clone(), false, &app),
             widgets::setting(t(cx, "When a check fails"), Some(fails), self.failure_choice(&app, cx), true, &app),
         ];
@@ -237,46 +257,35 @@ impl Render for AutoModePanel {
             h_flex().gap(px(8.)).child(discard).child(save).into_any_element()
         });
         let lists = (0..LISTS.len()).map(|at| self.list(at, &app, cx)).collect();
-        v_flex()
+        let page = v_flex()
             .w_full()
-            .gap(px(24.))
+            .gap(px(16.))
             .children(self.error.clone().map(|detail| widgets::error_notice(t(cx, "The setting could not be saved."), Some(detail), &app)))
-            .child(v_flex().gap(px(8.)).child(widgets::card(settings, &app)).when(no_judge, |settings| {
-                settings.child(
-                    div()
-                        .px(px(4.))
-                        .text_size(app.font_meta)
-                        .line_height(app.line_meta)
-                        .text_color(app.warning)
-                        .child(t(cx, "Choose a model: without one every check fails.")),
-                )
-            }))
-            .child(
-                v_flex()
-                    .gap(px(12.))
-                    .child(
-                        h_flex()
-                            .min_h(px(28.))
-                            .gap(px(24.))
-                            .justify_between()
-                            .child(
-                                v_flex()
-                                    .min_w_0()
-                                    .gap(px(4.))
-                                    .child(
-                                        div()
-                                            .text_size(app.font_body)
-                                            .line_height(app.line_ui)
-                                            .font_weight(fonts::TITLE)
-                                            .text_color(app.text)
-                                            .child(t(cx, "Rules")),
-                                    )
-                                    .child(widgets::muted(t(cx, "One rule a line, in your own words. A call that no rule covers goes on."), &app)),
-                            )
-                            .children(save),
-                    )
-                    .child(widgets::card(lists, &app)),
-            )
+            .child(widgets::card(vec![switch], &app))
+            .child(h_flex().child(fold));
+        if !open {
+            return page;
+        }
+        let no_judge = no_judge.then(|| {
+            div()
+                .px(px(4.))
+                .text_size(app.font_meta)
+                .line_height(app.line_meta)
+                .text_color(app.warning)
+                .child(t(cx, "Choose a model: without one every check fails."))
+        });
+        let rules = v_flex()
+            .min_w_0()
+            .gap(px(4.))
+            .child(div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(t(cx, "Rules")))
+            .child(widgets::muted(t(cx, "One rule a line, in your own words. A call that no rule covers goes on."), &app));
+        page.child(v_flex().gap(px(8.)).child(widgets::card(settings, &app)).children(no_judge)).child(
+            v_flex()
+                .pt(px(8.))
+                .gap(px(12.))
+                .child(h_flex().min_h(px(28.)).gap(px(24.)).justify_between().child(rules).children(save))
+                .child(widgets::card(lists, &app)),
+        )
     }
 }
 
@@ -291,7 +300,7 @@ mod tests {
     #[test]
     fn the_lists_are_named_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
-        for text in LISTS.iter().flat_map(|(_, title, help)| [*title, *help]).chain([Category::AutoMode.label()]) {
+        for text in LISTS.iter().flat_map(|(_, title, help)| [*title, *help]).chain([Category::AutoMode.label(), "Checking model and rules"]) {
             assert_ne!(ko.t(text), text);
         }
     }
