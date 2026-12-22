@@ -92,16 +92,18 @@ impl Window {
 }
 
 impl Credits {
-    /// A whole count, or dollars; `None` when the provider does not say how much is left.
+    /// What is left is a whole count, or dollars, or a dash when the provider does not say. Credits that are allowed are read
+    /// even when the provider names none, so that they can be disallowed.
     fn read(row: &Value, strings: &Strings) -> Option<Credits> {
         let credits = &row["credits"];
+        let on = row["useCredits"] == true;
         let left = match credits["balance"].as_f64() {
             _ if credits["unlimited"] == true => strings.t("Unlimited").into_owned(),
             Some(left) if credits["unit"] == "usd" => format!("${left:.2}"),
             Some(left) => grouped(left.max(0.0).round() as u64),
-            None => return None,
+            None => "—".to_owned(),
         };
-        Some(Credits { left, on: row["useCredits"] == true })
+        (on || credits.is_object()).then_some(Credits { left, on })
     }
 }
 
@@ -320,13 +322,14 @@ mod tests {
         assert_eq!(row(json!({ "authenticated": false, "remainingUsd": 3.0 })), None);
         let paid = row(json!({ "remainingUsd": 3.0 })).unwrap();
         assert_eq!((paid.provider.as_str(), paid.remaining_usd, paid.updated_at), ("OpenAI OAuth", Some(3.0), Some(1_790_000_000_000)));
-        assert_eq!(row(json!({ "credits": null, "useCredits": true })), None);
+        assert_eq!(row(json!({ "credits": null, "useCredits": false })), None);
+        assert_eq!(row(json!({ "credits": null, "useCredits": true })).unwrap().credits, Some(Credits { left: "—".into(), on: true }));
         let left =
             |balance: serde_json::Value| row(json!({ "credits": balance, "useCredits": true })).and_then(|limits| limits.credits).map(|credits| credits.left);
         assert_eq!(left(json!({ "unit": "credits", "balance": 8937.64 })).as_deref(), Some("8,938"));
         assert_eq!(left(json!({ "unit": "usd", "balance": 12.5, "monthlyLimit": 50 })).as_deref(), Some("$12.50"));
         assert_eq!(left(json!({ "unlimited": true })).as_deref(), Some("무제한"));
-        assert_eq!(left(json!({ "unit": "credits", "balance": null })), None);
+        assert_eq!(left(json!({ "unit": "credits", "balance": null })).as_deref(), Some("—"));
         assert_eq!([0, 999, 1_000, 1_234_567].map(grouped), ["0", "999", "1,000", "1,234,567"]);
         let kept = row(json!({ "credits": { "balance": 1 } })).unwrap();
         assert_eq!(kept.credits, Some(Credits { left: "1".into(), on: false }), "not unless the person says so");

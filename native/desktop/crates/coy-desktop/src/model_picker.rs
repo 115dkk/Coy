@@ -105,7 +105,8 @@ pub struct RoutePick {
     pub provider: String,
     pub model: String,
     pub effort: Option<String>,
-    pub parameters: Parameters,
+    /// `None` leaves them to the core, which takes those last chosen for the model.
+    pub parameters: Option<Parameters>,
 }
 
 impl RoutePick {
@@ -113,18 +114,16 @@ impl RoutePick {
     pub fn of(model: &ModelChoice, in_use: Option<&str>) -> RoutePick {
         let kept = in_use.filter(|effort| model.efforts.iter().any(|offered| offered == effort)).map(str::to_owned);
         let effort = kept.or_else(|| model.effort.clone());
-        RoutePick { provider: model.provider.clone(), model: model.id.clone(), effort, parameters: model.parameters.clone() }
+        RoutePick { provider: model.provider.clone(), model: model.id.clone(), effort, parameters: Some(model.parameters.clone()) }
     }
 
     /// The route in use, for a call that has to name it; `None` while its provider is not known.
     pub fn in_use(route: &RouteLabel) -> Option<RoutePick> {
-        let parameters = route.parameters.clone().unwrap_or_default();
-        Some(RoutePick { provider: route.provider.clone()?, model: route.model.clone(), effort: route.effort.clone(), parameters })
+        Some(RoutePick { provider: route.provider.clone()?, model: route.model.clone(), effort: route.effort.clone(), parameters: route.parameters.clone() })
     }
 
     pub fn label(&self) -> RouteLabel {
-        let parameters = Some(self.parameters.clone());
-        RouteLabel { provider: Some(self.provider.clone()), model: self.model.clone(), effort: self.effort.clone(), parameters }
+        RouteLabel { provider: Some(self.provider.clone()), model: self.model.clone(), effort: self.effort.clone(), parameters: self.parameters.clone() }
     }
 
     /// The core's `ModelSelection`.
@@ -133,8 +132,9 @@ impl RoutePick {
         if let Some(effort) = &self.effort {
             route["effort"] = json!(effort);
         }
-        if !self.parameters.is_empty() {
-            route["modelParameters"] = json!(self.parameters);
+        // An empty set too: without one the core would take those that another session chose for the model.
+        if let Some(parameters) = &self.parameters {
+            route["modelParameters"] = json!(parameters);
         }
         route
     }
@@ -527,10 +527,10 @@ impl ModelPicker {
         cx.notify();
     }
 
-    /// The parameters of the route in use.
-    fn parameters(&self) -> Parameters {
+    /// The parameters of the route in use, as far as they are known.
+    fn parameters(&self) -> Option<Parameters> {
         let named = self.route.as_ref().and_then(|route| route.parameters.clone());
-        named.or_else(|| Some(self.in_use()?.parameters.clone())).unwrap_or_default()
+        named.or_else(|| Some(self.in_use()?.parameters.clone()))
     }
 
     /// Whether the model in use can ask for Daybreak.
@@ -540,7 +540,7 @@ impl ModelPicker {
 
     /// The value of [`DAYBREAK`] in use, `None` while it is off.
     fn daybreak_in_use(&self) -> Option<String> {
-        let chosen = self.parameters().remove(DAYBREAK)?;
+        let chosen = self.parameters()?.remove(DAYBREAK)?;
         self.in_use()?.daybreak.contains(&chosen).then_some(chosen)
     }
 
@@ -563,9 +563,9 @@ impl ModelPicker {
     fn set_daybreak(&mut self, value: &str, cx: &mut Context<Self>) {
         self.daybreak_open = false;
         if let Some(route) = self.route.as_ref().and_then(RoutePick::in_use) {
-            let mut parameters = self.parameters();
+            let mut parameters = self.parameters().unwrap_or_default();
             parameters.insert(DAYBREAK.to_owned(), value.to_owned());
-            cx.emit(PickerEvent::Picked(RoutePick { parameters, ..route }));
+            cx.emit(PickerEvent::Picked(RoutePick { parameters: Some(parameters), ..route }));
         }
         cx.notify();
     }
@@ -712,7 +712,7 @@ impl ModelPicker {
     fn default_box(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
         let pick = RoutePick { parameters: self.parameters(), ..RoutePick::in_use(self.route.as_ref().filter(|_| self.in_composer)?)? };
         // Parameters that the default does not name are those last chosen for its model, which are the ones in use.
-        let default = self.default.clone().map(|route| RouteLabel { parameters: route.parameters.or_else(|| Some(self.parameters())), ..route });
+        let default = self.default.clone().map(|route| RouteLabel { parameters: route.parameters.or_else(|| self.parameters()), ..route });
         let is_default = default == Some(pick.label());
         let take = cx.listener(move |_, _: &bool, _, cx| cx.emit(PickerEvent::Default(pick.clone())));
         let default = Checkbox::new("new-task-default").small().label(t(cx, "New task default")).checked(is_default).disabled(is_default).on_change(take);
@@ -902,9 +902,9 @@ mod tests {
         assert_eq!(RoutePick::of(&models[0], Some("low")).effort.as_deref(), Some("low"));
         assert_eq!(RoutePick::of(&models[0], Some("minimal")).effort.as_deref(), Some("high"));
         let none = RoutePick::of(&models[2], Some("high"));
-        assert_eq!(none.value(), json!({ "provider": "anthropic", "model": "claude-haiku" }));
+        assert_eq!(none.value(), json!({ "provider": "anthropic", "model": "claude-haiku", "modelParameters": {} }));
         let pick = RoutePick::of(&models[1], None);
-        assert_eq!(pick.value(), json!({ "provider": "openai", "model": "gpt-6", "effort": "max" }));
+        assert_eq!(pick.value(), json!({ "provider": "openai", "model": "gpt-6", "effort": "max", "modelParameters": {} }));
         assert!(models[1].is(&pick.label()) && !models[0].is(&pick.label()));
         assert_eq!(RoutePick::in_use(&pick.label()), Some(pick));
         assert_eq!(RoutePick::in_use(&RouteLabel { model: "m".into(), ..RouteLabel::default() }), None);
@@ -924,9 +924,10 @@ mod tests {
 
         let model = read(&["off", "on"], json!({ "daybreak": "on", "verbosity": "low", "odd": 1 }));
         let pick = RoutePick::of(&model, None);
-        assert_eq!(pick.parameters, Parameters::from([("daybreak".into(), "on".into()), ("verbosity".into(), "low".into())]));
+        assert_eq!(pick.parameters, Some(Parameters::from([("daybreak".into(), "on".into()), ("verbosity".into(), "low".into())])));
         assert_eq!(pick.value()["modelParameters"], json!({ "daybreak": "on", "verbosity": "low" }));
         assert_eq!(RouteLabel::from_value(&pick.value()), Some(pick.label()), "the core's answer is read back");
+        assert_eq!(RoutePick { parameters: None, ..pick }.value().get("modelParameters"), None, "what is not known is not cleared");
     }
 
     #[test]
