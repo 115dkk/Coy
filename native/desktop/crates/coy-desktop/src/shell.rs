@@ -18,6 +18,7 @@ use mixdog_protocol::{ThreadSummary, ToolApprovalDecision};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::approval::{self, PlateIcon};
+use crate::attachments::{Prompt, Taken, Thumbnails};
 use crate::auto_mode;
 use crate::awake::{Awake, Work};
 use crate::bridge;
@@ -229,6 +230,7 @@ impl Shell {
         self.link_tasks.clear();
         self.link = None;
         self.core = None;
+        Thumbnails::set_core(None, cx);
         for tab in &mut self.tabs {
             tab.transcript = None;
             tab.opened = false;
@@ -381,6 +383,7 @@ impl Shell {
             }
             LinkEvent::Attached(Attachment { core, changes }) => {
                 self.core = Some(core.clone());
+                Thumbnails::set_core(Some(core.clone()), cx);
                 self.link_tasks.push(Self::follow_changes(changes, window, cx));
                 self.link_tasks.push(Self::follow_sections(&core, window, cx));
                 if let Some(settings) = &self.settings {
@@ -750,7 +753,7 @@ impl Shell {
         match result {
             Some(Err(error)) => {
                 log::warn!("request failed: {error}");
-                self.notice = Some(SharedString::from(error.to_string()));
+                self.notice = Some(SharedString::from(crate::account::error_text(&error)));
             }
             _ => self.notice = None,
         }
@@ -758,16 +761,17 @@ impl Shell {
     }
 
     /// The composer's prompt: a turn in an open session, or a new thread in the project folder and then its turn.
-    fn send(&mut self, index: usize, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn send(&mut self, index: usize, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
         let Some(tab) = self.tabs.get_mut(index) else { return };
         let composer = tab.composer.clone();
         if let Some(thread) = tab.thread_id.clone() {
             // What is typed while the agent waits for an answer is the answer.
-            if prompt.encode_utf16().count() <= LONGEST_ANSWER
+            if prompt.attachments.is_empty()
+                && prompt.text.encode_utf16().count() <= LONGEST_ANSWER
                 && let Some((approval, card)) = self.open_question(&thread)
             {
-                let decision = question::replied(&prompt, card.read(cx).given());
+                let decision = question::replied(&prompt.text, card.read(cx).given());
                 self.answer(&approval, decision, Some((composer, prompt)), window, cx);
                 return;
             }
@@ -794,7 +798,7 @@ impl Shell {
     }
 
     /// The core has answered a prompt: one that it did not take goes back to the composer it came from.
-    fn sent(&mut self, composer: &Entity<Composer>, result: Option<Result<(), ClientError>>, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn sent(&mut self, composer: &Entity<Composer>, result: Option<Result<(), ClientError>>, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(result, Some(Ok(()))) {
             composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         }
@@ -915,12 +919,12 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let result = taking.await;
             let _ = this.update_in(cx, |shell, window, cx| {
-                if let Some(Ok(text)) = &result {
+                if let Some(Ok(prompt)) = &result {
                     composer.update(cx, |composer, cx| {
                         // What was typed while the core answered comes after the text it gave back.
                         let since = composer.text(cx).strip_prefix(typed.as_str()).unwrap_or_default().to_owned();
-                        composer.set_text(format!("{text}{since}"), window, cx);
-                        composer.focus(window, cx);
+                        composer.set_text(format!("{}{since}", prompt.text), window, cx);
+                        composer.put(prompt.attachments.iter().cloned().map(|it| Ok(Taken::Attached(it))).collect(), window, cx);
                     });
                 }
                 shell.report(result.map(|result| result.map(drop)), cx);
@@ -933,7 +937,7 @@ impl Shell {
         &mut self,
         composer: Entity<Composer>,
         started: Option<Result<ThreadSummary, ClientError>>,
-        prompt: String,
+        prompt: Prompt,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -997,7 +1001,7 @@ impl Shell {
         &mut self,
         approval: &Approval,
         decision: ToolApprovalDecision,
-        typed: Option<(Entity<Composer>, String)>,
+        typed: Option<(Entity<Composer>, Prompt)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1498,11 +1502,16 @@ impl Shell {
         });
         let transcript = tab.transcript.clone().filter(|view| !view.read(cx).is_empty());
         let empty_line = t(cx, "Start a fresh chat");
+        let composer = tab.composer.clone();
         v_flex()
             .flex_1()
             .min_h_0()
             .w_full()
             .relative()
+            .drag_over::<ExternalPaths>(|style, _, _, cx| style.bg(AppTheme::global(cx).hover))
+            .on_drop(move |files: &ExternalPaths, window, cx| {
+                composer.update(cx, |composer, cx| composer.take_files(files.paths().to_vec(), window, cx));
+            })
             .child(match transcript {
                 Some(view) => div().flex_1().min_h_0().w_full().child(view).into_any_element(),
                 None => v_flex()

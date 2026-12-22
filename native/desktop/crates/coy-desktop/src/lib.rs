@@ -6,6 +6,7 @@
 pub mod account;
 pub mod approval;
 pub mod assets;
+pub mod attachments;
 pub mod auto_mode;
 pub mod awake;
 pub mod bridge;

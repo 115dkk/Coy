@@ -1,17 +1,19 @@
 //! The composer (Composer.tsx, ComposerFooter.tsx, 15-composer.css): the project chip and what the running turn is doing
 //! above, the Kit textarea with input-method composition, and the model picker and send button below. Enter sends and
 //! Shift+Enter starts a new line, as in Mixdog. While a turn runs, the button stops it for as long as nothing is typed, and Escape
-//! always does. While the connection is down it takes no input and says why.
+//! always does. While the connection is down it takes no input and says why. Pictures and documents go with the prompt: pasted,
+//! dropped on the conversation or picked with the plus button.
 
-use coy_i18n::Strings;
+use coy_i18n::{Arg, Strings};
 use coy_presentation::{Activity, Lane, Queued};
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, Paste, Textarea, TextareaState};
 use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::attachments::{self, Attachment, Content, Prompt, Refusal, Taken};
 use crate::model_picker::ModelPicker;
-use crate::strings::{I18n, elapsed, t};
+use crate::strings::{self, I18n, elapsed, t};
 use crate::theme::AppTheme;
 use crate::working_mark::WorkingMark;
 
@@ -26,13 +28,14 @@ pub enum EnterOutcome {
 }
 
 /// Enter sends what was typed; Shift+Enter is a new line; Ctrl+Enter (the secondary Enter) sends too. An Enter while
-/// the input method still composes a syllable belongs to the input method, and a field with only spaces sends nothing.
-pub fn on_enter(shift: bool, secondary: bool, composing: bool, text: &str, can_send: bool) -> EnterOutcome {
+/// the input method still composes a syllable belongs to the input method, and a field with only spaces sends nothing unless
+/// something is attached.
+pub fn on_enter(shift: bool, secondary: bool, composing: bool, text: &str, attached: bool, can_send: bool) -> EnterOutcome {
     if composing || (shift && !secondary) || !can_send {
         return EnterOutcome::Keep;
     }
     let prompt = text.trim();
-    if prompt.is_empty() { EnterOutcome::Keep } else { EnterOutcome::Send(prompt.to_owned()) }
+    if prompt.is_empty() && !attached { EnterOutcome::Keep } else { EnterOutcome::Send(prompt.to_owned()) }
 }
 
 /// What the open session's turn is doing.
@@ -120,7 +123,7 @@ impl RouteLabel {
 }
 
 pub enum ComposerEvent {
-    Send(String),
+    Send(Prompt),
     /// Stop the running turn.
     Stop,
     /// Take a queued prompt back into the field, by its id.
@@ -138,6 +141,9 @@ pub struct Composer {
     picker: Entity<ModelPicker>,
     running: Option<Running>,
     queued: Vec<Queued>,
+    attachments: Vec<Attachment>,
+    /// Why the last thing that was to be attached is not.
+    refusal: Option<SharedString>,
     _subscription: Subscription,
 }
 
@@ -151,13 +157,24 @@ impl Composer {
             if let InputEvent::PressEnter { secondary, shift } = event {
                 let composing = state.update(cx, |state, cx| state.marked_text_range(window, cx)).is_some();
                 let text = state.read(cx).value().to_string();
-                if let EnterOutcome::Send(prompt) = on_enter(*shift, *secondary, composing, &text, this.blocked.is_none()) {
+                if let EnterOutcome::Send(prompt) = on_enter(*shift, *secondary, composing, &text, !this.attachments.is_empty(), this.blocked.is_none()) {
                     this.send(prompt, window, cx);
                 }
             }
         });
         let picker = cx.new(|cx| ModelPicker::new(window, cx));
-        Composer { input, blocked: None, draft, folder: None, picker, running: None, queued: Vec::new(), _subscription: subscription }
+        Composer {
+            input,
+            blocked: None,
+            draft,
+            folder: None,
+            picker,
+            running: None,
+            queued: Vec::new(),
+            attachments: Vec::new(),
+            refusal: None,
+            _subscription: subscription,
+        }
     }
 
     /// Stops the running turn, once.
@@ -168,27 +185,121 @@ impl Composer {
     }
 
     /// Sends the prompt. A new task needs a model first: without one the prompt stays, and the models are shown.
-    fn send(&mut self, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn send(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.draft && !self.picker.read(cx).has_route() {
             self.picker.update(cx, |picker, cx| picker.open_models(true, window, cx));
             return;
         }
         self.input.update(cx, |state, cx| state.set_value("", window, cx));
-        cx.emit(ComposerEvent::Send(prompt));
+        self.refusal = None;
+        cx.emit(ComposerEvent::Send(Prompt { text, attachments: std::mem::take(&mut self.attachments) }));
     }
 
     fn send_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().to_string();
-        if let EnterOutcome::Send(prompt) = on_enter(false, false, false, &text, self.blocked.is_none()) {
+        if let EnterOutcome::Send(prompt) = on_enter(false, false, false, &text, !self.attachments.is_empty(), self.blocked.is_none()) {
             self.send(prompt, window, cx);
         }
     }
 
     /// Puts a prompt that was not taken, or that a stop handed back, into the field, unless something has been typed since.
-    pub fn take_back(&mut self, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn take_back(&mut self, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
         if !prompt.is_empty() && self.is_empty(cx) {
-            self.set_text(prompt, window, cx);
+            self.set_text(prompt.text, window, cx);
+            self.attachments = prompt.attachments;
+            cx.notify();
         }
+    }
+
+    /// Reads files away from the thread that draws, then attaches them or writes their paths into the text.
+    pub fn take_files(&mut self, paths: Vec<std::path::PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.blocked.is_some() || paths.is_empty() {
+            return;
+        }
+        let reading = cx.background_spawn(async move { paths.iter().map(|path| attachments::read(path)).collect::<Vec<_>>() });
+        cx.spawn_in(window, async move |this, cx| {
+            let taken = reading.await;
+            let _ = this.update_in(cx, |composer, window, cx| composer.put(taken, window, cx));
+        })
+        .detach();
+    }
+
+    /// Adds what was read; what does not go says why.
+    pub fn put(&mut self, taken: Vec<Result<Taken, Refusal>>, window: &mut Window, cx: &mut Context<Self>) {
+        self.refusal = None;
+        let mut paths = Vec::new();
+        for taken in taken {
+            let refused = match taken {
+                Ok(Taken::Attached(attachment)) => match attachments::admit(&self.attachments, &attachment) {
+                    Ok(()) => {
+                        self.attachments.push(attachment);
+                        None
+                    }
+                    Err(refusal) => Some(refusal),
+                },
+                Ok(Taken::Path(path)) => {
+                    paths.push(attachments::written(&path));
+                    None
+                }
+                Err(refusal) => Some(refusal),
+            };
+            if let Some(refusal) = refused {
+                self.refusal = Some(refusal.text(&cx.global::<I18n>().0).into());
+            }
+        }
+        if !paths.is_empty() {
+            self.input.update(cx, |state, cx| {
+                let before = &state.value()[..state.cursor()];
+                let gap = if before.is_empty() || before.ends_with(char::is_whitespace) { "" } else { " " };
+                state.insert(format!("{gap}{} ", paths.join(" ")), window, cx);
+            });
+        }
+        self.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Files and a picture on the clipboard are attached. Text is the field's own to paste, also where a program put a picture of
+    /// it beside it.
+    fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = cx.read_from_clipboard().filter(|_| self.blocked.is_none()) else { return };
+        let (mut files, mut picture, mut text) = (Vec::new(), None, false);
+        for entry in item.entries() {
+            match entry {
+                ClipboardEntry::ExternalPaths(paths) => files.extend(paths.paths().iter().cloned()),
+                ClipboardEntry::Image(image) => picture = Some(image.bytes.clone()),
+                ClipboardEntry::String(string) => text |= !string.text().trim().is_empty(),
+            }
+        }
+        if !files.is_empty() {
+            cx.stop_propagation();
+            self.take_files(files, window, cx);
+        } else if let Some(bytes) = picture.filter(|_| !text) {
+            cx.stop_propagation();
+            let name = t(cx, "Pasted image");
+            let reading = cx.background_spawn(async move { attachments::pasted(bytes, name).map(Taken::Attached) });
+            cx.spawn_in(window, async move |this, cx| {
+                let taken = reading.await;
+                let _ = this.update_in(cx, |composer, window, cx| composer.put(vec![taken], window, cx));
+            })
+            .detach();
+        }
+    }
+
+    fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let options = PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some(t(cx, "Attach files")) };
+        let picked = cx.prompt_for_paths(options);
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picked.await {
+                let _ = this.update_in(cx, |composer, window, cx| composer.take_files(paths, window, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn detach(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.attachments.remove(index);
+        self.refusal = None;
+        cx.notify();
     }
 
     pub fn text(&self, cx: &App) -> String {
@@ -199,9 +310,9 @@ impl Composer {
         self.input.update(cx, |state, cx| state.set_value(text, window, cx));
     }
 
-    /// Nothing typed.
+    /// Nothing typed and nothing attached.
     pub fn is_empty(&self, cx: &App) -> bool {
-        self.input.read(cx).value().trim().is_empty()
+        self.attachments.is_empty() && self.input.read(cx).value().trim().is_empty()
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -284,6 +395,31 @@ impl Composer {
         rows.collect()
     }
 
+    /// What is attached: a picture as itself, a document by its name, each with a button that takes it off.
+    fn attached(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
+        let tiles = self.attachments.iter().enumerate().map(|(index, attachment)| {
+            let label = strings::t_with(cx, "Remove {{name}}", &[("name", Arg::Str(&attachment.name))]);
+            let remove = div()
+                .id(("detach", index))
+                .absolute()
+                .top(px(-6.))
+                .right(px(-6.))
+                .size(px(20.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(app.text)
+                .cursor_pointer()
+                .child(Icon::new(IconName::Close).size(px(12.)).text_color(app.sheet))
+                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx))
+                .on_click(cx.listener(move |this, _, _, cx| this.detach(index, cx)));
+            div().relative().flex_none().child(tile(&attachment.name, picture_of(attachment), px(56.), app)).child(remove)
+        });
+        let tiles: Vec<_> = tiles.collect();
+        (!tiles.is_empty()).then(|| h_flex().w_full().flex_wrap().gap(px(10.)).px(px(16.)).pt(px(14.)).children(tiles))
+    }
+
     /// What the running turn is doing, beside the project chip. The mark's steps draw the time anew; a turn that waits for the
     /// person stands still.
     fn status(&self, app: &AppTheme, cx: &App) -> Option<Div> {
@@ -331,9 +467,9 @@ impl Composer {
 impl Render for Composer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
-        let text = self.input.read(cx).value();
-        let can_send = self.blocked.is_none() && !text.trim().is_empty();
-        let stops = self.running.as_ref().filter(|_| self.blocked.is_none() && text.trim().is_empty());
+        let nothing = self.is_empty(cx);
+        let can_send = self.blocked.is_none() && !nothing;
+        let stops = self.running.as_ref().filter(|_| self.blocked.is_none() && nothing);
         let can_stop = stops.is_some_and(|running| !running.stopping);
         let (mark, label) = if stops.is_some() {
             (div().size(px(10.)).rounded(px(2.)).bg(app.sheet).into_any_element(), t(cx, "Stop"))
@@ -363,6 +499,20 @@ impl Render for Composer {
                 }
             })
             .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx));
+        let (label, enabled) = (t(cx, "Attach files"), self.blocked.is_none());
+        let attach = div()
+            .id("attach")
+            .size(px(28.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(app.radius_md)
+            .child(Icon::new(IconName::Plus).size(px(16.)).text_color(app.icon_muted))
+            .when(enabled, |button| {
+                button.cursor_pointer().hover(|style| style.bg(app.hover)).on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
+            })
+            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx));
         let card = v_flex()
             .w_full()
             .rounded(app.radius_sheet)
@@ -376,17 +526,27 @@ impl Render for Composer {
                 spread_radius: px(-4.),
                 inset: false,
             }])
+            .children(self.attached(&app, cx))
             .child(
-                div().w_full().px(px(16.)).pt(px(10.)).pb(px(2.)).min_h(px(44.)).text_size(app.font_reply).line_height(app.line_body).child(
-                    Textarea::new(&self.input)
-                        .appearance(false)
-                        .bordered(false)
-                        .disabled(self.blocked.is_some())
-                        .text_size(app.font_reply)
-                        .line_height(app.line_body),
-                ),
+                div()
+                    .w_full()
+                    .capture_action(cx.listener(Self::paste))
+                    .px(px(16.))
+                    .pt(px(10.))
+                    .pb(px(2.))
+                    .min_h(px(44.))
+                    .text_size(app.font_reply)
+                    .line_height(app.line_body)
+                    .child(
+                        Textarea::new(&self.input)
+                            .appearance(false)
+                            .bordered(false)
+                            .disabled(self.blocked.is_some())
+                            .text_size(app.font_reply)
+                            .line_height(app.line_body),
+                    ),
             )
-            .child(h_flex().w_full().h(px(44.)).px(px(8.)).justify_between().child(div().min_w_0().child(self.picker.clone())).child(send));
+            .child(h_flex().w_full().h(px(44.)).px(px(8.)).gap(px(4.)).child(attach).child(h_flex().min_w_0().flex_1().child(self.picker.clone())).child(send));
         let queue = self.queue(&app, cx);
         let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(self.project_chip(&app, cx).flex_none());
         let escape = cx.listener(|this, event: &KeyDownEvent, _, cx| {
@@ -395,14 +555,40 @@ impl Render for Composer {
             }
         });
         v_flex().w_full().on_key_down(escape).child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.))))).children(queue).child(card).child(
-            h_flex()
-                .min_h(px(12.))
-                .px(px(16.))
-                .py(px(6.))
-                .text_size(app.font_meta)
-                .text_color(app.text_muted)
-                .when_some(self.blocked.clone(), |line, reason| line.child(reason)),
+            h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
+                match (&self.blocked, &self.refusal) {
+                    (Some(reason), _) => line.child(reason.clone()),
+                    (None, Some(refusal)) => line.text_color(app.danger).child(refusal.clone()),
+                    (None, None) => line,
+                }
+            }),
         )
+    }
+}
+
+fn picture_of(attachment: &Attachment) -> Option<ImageSource> {
+    if let Content::Picture(picture) = &attachment.content { Some(picture.clone().into()) } else { None }
+}
+
+/// An attachment as the composer and the transcript show it: its picture in a square of `side`, or its name beside a mark.
+pub fn tile(name: &SharedString, picture: Option<ImageSource>, side: Pixels, app: &AppTheme) -> AnyElement {
+    let frame = h_flex().flex_none().overflow_hidden().rounded(app.radius_lg).border_1().border_color(app.border_muted).bg(app.pressed);
+    match picture {
+        Some(picture) => {
+            // A picture is not cut by the frame's corners: it has its own, inside the border.
+            let inner = (app.radius_lg - px(1.)).max(px(0.));
+            frame.size(side).child(img(picture).size_full().rounded(inner).object_fit(ObjectFit::Cover)).into_any_element()
+        }
+        None => frame
+            .h(side.min(px(56.)))
+            .max_w(px(240.))
+            .gap(px(8.))
+            .px(px(12.))
+            .text_size(app.font_meta)
+            .text_color(app.text)
+            .child(Icon::new(IconName::File).size(px(16.)).flex_none().text_color(app.icon_muted))
+            .child(div().min_w_0().truncate().child(name.clone()))
+            .into_any_element(),
     }
 }
 
@@ -441,18 +627,19 @@ mod tests {
 
     #[test]
     fn enter_sends_and_shift_enter_is_a_new_line() {
-        assert_eq!(on_enter(false, false, false, "  make the build  ", true), EnterOutcome::Send("make the build".into()));
-        assert_eq!(on_enter(true, false, false, "line one", true), EnterOutcome::Keep);
-        assert_eq!(on_enter(true, true, false, "ctrl-shift-enter sends", true), EnterOutcome::Send("ctrl-shift-enter sends".into()));
-        assert_eq!(on_enter(false, true, false, "ctrl-enter sends", true), EnterOutcome::Send("ctrl-enter sends".into()));
+        assert_eq!(on_enter(false, false, false, "  make the build  ", false, true), EnterOutcome::Send("make the build".into()));
+        assert_eq!(on_enter(true, false, false, "line one", false, true), EnterOutcome::Keep);
+        assert_eq!(on_enter(true, true, false, "ctrl-shift-enter sends", false, true), EnterOutcome::Send("ctrl-shift-enter sends".into()));
+        assert_eq!(on_enter(false, true, false, "ctrl-enter sends", false, true), EnterOutcome::Send("ctrl-enter sends".into()));
     }
 
     #[test]
     fn enter_never_sends_while_composing_when_empty_or_disconnected() {
-        assert_eq!(on_enter(false, false, true, "안녕하세", true), EnterOutcome::Keep, "the input method owns an Enter while it composes");
-        assert_eq!(on_enter(false, false, false, " \n\t", true), EnterOutcome::Keep);
-        assert_eq!(on_enter(false, false, false, "hello", false), EnterOutcome::Keep);
-        assert_eq!(on_enter(false, false, false, "줄 하나\n줄 둘", true), EnterOutcome::Send("줄 하나\n줄 둘".into()));
+        assert_eq!(on_enter(false, false, true, "안녕하세", false, true), EnterOutcome::Keep, "the input method owns an Enter while it composes");
+        assert_eq!(on_enter(false, false, false, " \n\t", false, true), EnterOutcome::Keep);
+        assert_eq!(on_enter(false, false, false, " ", true, true), EnterOutcome::Send(String::new()), "a picture needs no words");
+        assert_eq!(on_enter(false, false, false, "hello", false, false), EnterOutcome::Keep);
+        assert_eq!(on_enter(false, false, false, "줄 하나\n줄 둘", false, true), EnterOutcome::Send("줄 하나\n줄 둘".into()));
     }
 
     #[test]

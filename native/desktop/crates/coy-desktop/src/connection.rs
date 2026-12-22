@@ -26,6 +26,8 @@ use serde_json::{Value, json};
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::{broadcast::error::RecvError, mpsc, oneshot, watch};
 
+use crate::attachments::{self, Prompt};
+
 /// The core's message to show a notification, and its question whether this desktop can.
 pub const SHOW_NOTIFICATION: &str = "host/notification/show";
 const NOTIFICATION_STATUS: &str = "host/notification/status";
@@ -495,28 +497,36 @@ impl Core {
         serde_json::from_value(answer["thread"].clone()).map_err(|error| ClientError::ProtocolViolation(format!("thread/start: {error}")))
     }
 
-    /// `turn/start` with one typed prompt.
-    pub async fn start_turn(client: Arc<Client>, thread_id: String, prompt: String) -> Result<(), ClientError> {
+    /// `turn/start` with one prompt.
+    pub async fn start_turn(client: Arc<Client>, thread_id: String, prompt: Prompt) -> Result<(), ClientError> {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_default();
-        let params = json!({
-            "threadId": thread_id,
-            "input": { "prompt": prompt, "options": { "displayText": prompt, "submittedAt": now, "clientSubmissionId": format!("coy-desktop-{now}") } },
-        });
+        let (content, pictures) = prompt.input();
+        let mut options = json!({ "displayText": prompt.words(), "submittedAt": now, "clientSubmissionId": format!("coy-desktop-{now}") });
+        if let Some(pictures) = pictures {
+            options["pastedImages"] = pictures;
+        }
+        let params = json!({ "threadId": thread_id, "input": { "prompt": content, "options": options } });
         client.call_raw("turn/start", params, CallOptions::default()).await.map(|_| ())
     }
 
     /// `turn/interrupt`: stops the thread's running turn. What it has done stays. A prompt that nothing has come of yet leaves
-    /// the transcript and is handed back when `hand_back` says that there is room for it; the answer is its text, else empty.
-    pub async fn stop_turn(client: Arc<Client>, thread_id: String, hand_back: bool) -> Result<String, ClientError> {
+    /// the transcript and is handed back when `hand_back` says that there is room for it, else the answer is empty.
+    pub async fn stop_turn(client: Arc<Client>, thread_id: String, hand_back: bool) -> Result<Prompt, ClientError> {
         let answer = client.call_raw("turn/interrupt", json!({ "threadId": thread_id, "restorePrompt": hand_back }), CallOptions::default()).await?;
-        Ok(answer["restoreText"].as_str().unwrap_or_default().to_owned())
+        Ok(attachments::returned(&answer, "restoreText"))
     }
 
     /// `thread/queue/delete`: takes a queued prompt back. The answer is its text with what the composer holds after it.
-    pub async fn unqueue(client: Arc<Client>, thread_id: String, queued_id: String, typed: String) -> Result<String, ClientError> {
+    pub async fn unqueue(client: Arc<Client>, thread_id: String, queued_id: String, typed: String) -> Result<Prompt, ClientError> {
         let params = json!({ "threadId": thread_id, "queuedId": queued_id, "restore": true, "currentText": typed });
         let answer = client.call_raw("thread/queue/delete", params, CallOptions::default()).await?;
-        Ok(answer["text"].as_str().unwrap_or_default().to_owned())
+        Ok(attachments::returned(&answer, "text"))
+    }
+
+    /// `desktop/attachment/thumbnail`: a small copy of a picture in the store; `None` when there is none to show.
+    pub async fn thumbnail(client: Arc<Client>, reference: String) -> Option<Arc<gpui_kit::Image>> {
+        let answer = client.call_raw("desktop/attachment/thumbnail", json!({ "attachmentRef": reference }), CallOptions::default()).await.ok()?;
+        attachments::from_data_url(answer["dataUrl"].as_str()?)
     }
 
     /// `config/value/write`: one section of the core's configuration, whole.
