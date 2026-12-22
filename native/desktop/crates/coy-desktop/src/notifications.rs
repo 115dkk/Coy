@@ -1,14 +1,19 @@
 //! The system's notifications: what the core has the desktop show, and the Settings page that chooses what is told
 //! (notification-panel.tsx). The core decides when: at the end of a reply, a question or an approval in a session that the
-//! person is not looking at. The settings are this PC's entry in its `notifications` section; a value that was never set has
-//! its default.
+//! person is not looking at, and not in the quiet hours. The settings are this PC's entry in its `notifications` section; a
+//! value that was never set has its default.
 
+use std::ops::RangeInclusive;
+use std::rc::Rc;
+
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_protocol::SectionName;
-use mixdog_protocol::config::{NotificationDevicePreferences, NotificationEvents, NotificationScope};
+use mixdog_protocol::config::{NotificationDevicePreferences, NotificationEvents, NotificationQuietDays, NotificationScope};
 use serde_json::{Value, json};
 
 use crate::connection::Core;
@@ -71,9 +76,65 @@ const EVENTS: [Event; 4] = [
     ("error", "When a turn stops on an error", None, |events| events.error),
 ];
 
+/// The two times of the quiet hours: the setting's name and what the field is called.
+const TIMES: [(&str, &str); 2] = [("start", "Quiet hours start"), ("end", "Quiet hours end")];
+
+/// A time of day as the core stores it. A person may leave a zero out or type the colon of an East Asian keyboard; `None` for
+/// what is no time.
+fn clock(typed: &str) -> Option<String> {
+    let typed = typed.trim().replace('：', ":");
+    let (hours, minutes) = typed.split_once(':')?;
+    let number = |text: &str, digits: RangeInclusive<usize>, below: u8| {
+        let whole = digits.contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit());
+        text.parse::<u8>().ok().filter(|number| whole && *number < below)
+    };
+    Some(format!("{:02}:{:02}", number(hours, 1..=2, 24)?, number(minutes, 2..=2, 60)?))
+}
+
+/// The days that quiet hours can be on: the setting's value and its name.
+#[derive(Clone)]
+struct Days(NotificationQuietDays, SharedString);
+
+const DAYS: [(NotificationQuietDays, &str); 3] =
+    [(NotificationQuietDays::Every, "Every day"), (NotificationQuietDays::Weekdays, "Weekdays"), (NotificationQuietDays::Weekends, "Weekends")];
+
+impl SelectItem for Days {
+    type Value = NotificationQuietDays;
+
+    fn title(&self) -> SharedString {
+        self.1.clone()
+    }
+
+    fn value(&self) -> &Self::Value {
+        &self.0
+    }
+}
+
+/// What a time field holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Typed {
+    /// The time that holds.
+    Saved,
+    /// Something that is not saved yet.
+    Open,
+    /// Something that is no time.
+    NoTime,
+}
+
+/// The controls of the quiet hours that hold what is typed or chosen in them.
+#[derive(Clone)]
+struct QuietControls {
+    times: [Entity<InputState>; 2],
+    days: Entity<SelectState<Vec<Days>>>,
+    _subscriptions: Rc<[Subscription; 3]>,
+}
+
 pub struct NotificationsPanel {
     core: Option<Core>,
     saved: NotificationDevicePreferences,
+    /// Made when the page is first drawn.
+    quiet: Option<QuietControls>,
+    typed: [Typed; 2],
     error: Option<SharedString>,
     /// How the last test went.
     tested: Option<bool>,
@@ -81,7 +142,8 @@ pub struct NotificationsPanel {
 
 impl NotificationsPanel {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
-        let mut panel = NotificationsPanel { core: None, saved: NotificationDevicePreferences::default(), error: None, tested: None };
+        let saved = NotificationDevicePreferences::default();
+        let mut panel = NotificationsPanel { core: None, saved, quiet: None, typed: [Typed::Saved; 2], error: None, tested: None };
         panel.set_core(core, cx);
         panel
     }
@@ -130,13 +192,123 @@ impl NotificationsPanel {
         cx.notify();
     }
 
+    fn quiet_controls(window: &mut Window, cx: &mut Context<Self>) -> QuietControls {
+        let times = TIMES.map(|_| cx.new(|cx| InputState::new(window, cx)));
+        let items = DAYS.map(|(days, name)| Days(days, t(cx, name))).to_vec();
+        let days = cx.new(|cx| SelectState::new(items, None, window, cx));
+        let typed = |at: usize, cx: &mut Context<Self>| {
+            cx.subscribe_in(&times[at], window, move |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => {
+                    this.typed[at] = Typed::Open;
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } | InputEvent::Blur => this.save_time(at, window, cx),
+                InputEvent::Focus => {}
+            })
+        };
+        let subscriptions = [
+            typed(0, cx),
+            typed(1, cx),
+            cx.subscribe(&days, |this, _, event: &SelectEvent<Vec<Days>>, cx| {
+                if let SelectEvent::Confirm(Some(days)) = event {
+                    this.saved.quiet_hours.days = *days;
+                    this.write(json!({ "quietHours": { "days": days } }), cx);
+                }
+            }),
+        ];
+        QuietControls { times, days, _subscriptions: Rc::new(subscriptions) }
+    }
+
+    fn quiet_time(&mut self, at: usize) -> &mut String {
+        if at == 0 { &mut self.saved.quiet_hours.start } else { &mut self.saved.quiet_hours.end }
+    }
+
+    /// Saves what was typed in a field. What is no time stays in it, with a line that says so.
+    fn save_time(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(field) = self.quiet.as_ref().map(|quiet| quiet.times[at].clone()).filter(|_| self.typed[at] == Typed::Open) else { return };
+        let time = clock(&field.read(cx).value());
+        self.typed[at] = if time.is_some() { Typed::Saved } else { Typed::NoTime };
+        cx.notify();
+        let Some(time) = time else { return };
+        // As the core writes it: 8:00 becomes 08:00.
+        field.update(cx, |field, cx| field.set_value(time.clone(), window, cx));
+        if *self.quiet_time(at) != time {
+            self.quiet_time(at).clone_from(&time);
+            self.write(json!({ "quietHours": { TIMES[at].0: time } }), cx);
+        }
+    }
+
+    /// The controls, showing what holds, but for a field with something typed that is not saved.
+    fn quiet_now(&mut self, window: &mut Window, cx: &mut Context<Self>) -> QuietControls {
+        let quiet = self.quiet.get_or_insert_with(|| Self::quiet_controls(window, cx)).clone();
+        let saved = &self.saved.quiet_hours;
+        for ((field, time), typed) in quiet.times.iter().zip([&saved.start, &saved.end]).zip(self.typed) {
+            if typed == Typed::Saved && field.read(cx).value() != time.as_str() {
+                field.update(cx, |field, cx| field.set_value(time.clone(), window, cx));
+            }
+        }
+        if quiet.days.read(cx).selected_value() != Some(&saved.days) {
+            quiet.days.update(cx, |list, cx| list.set_selected_value(&saved.days, window, cx));
+        }
+        quiet
+    }
+
+    /// Escape gives a field back the time that holds.
+    fn time_field(&self, at: usize, field: &Entity<InputState>, enabled: bool, app: &AppTheme, cx: &mut Context<Self>) -> Div {
+        let input = Input::new(field).aria_label(t(cx, TIMES[at].1)).disabled(!enabled).appearance(false).bordered(false);
+        div()
+            .w(px(72.))
+            .h(px(32.))
+            .rounded(app.radius_md)
+            .bg(app.bg_base)
+            .border_1()
+            .border_color(if self.typed[at] == Typed::NoTime { app.danger } else { app.border })
+            .child(input.h(px(30.)).text_size(app.font_ui))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() {
+                    return;
+                }
+                cx.stop_propagation();
+                this.typed[at] = Typed::Saved;
+                cx.notify();
+            }))
+    }
+
+    fn quiet_hours(&mut self, told: bool, app: &AppTheme, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let quiet = self.quiet_now(window, cx);
+        let saved = &self.saved.quiet_hours;
+        let set = |name: &str, on: bool| json!({ "quietHours": { name: on } });
+        let on = self.switch("enabled", saved.enabled, told, set, cx);
+        let waiting = self.switch("allowWaiting", saved.allow_waiting, told, set, cx);
+        let whole_day = (saved.start == saved.end).then(|| t(cx, "Start and end are the same, so this is the whole day."));
+        let [start, end] = [0, 1].map(|at| self.time_field(at, &quiet.times[at], told, app, cx));
+        let times = h_flex().gap(px(8.)).child(start).child(div().text_color(app.text_muted).child("–")).child(end);
+        let no_time = self.typed.contains(&Typed::NoTime).then(|| {
+            let text = t(cx, "Not saved. Write the time like 23:00 or 08:30.");
+            div().max_w(px(200.)).text_right().text_size(app.font_meta).line_height(app.line_meta).text_color(app.danger).child(text)
+        });
+        let days = div().w(px(150.)).child(Select::new(&quiet.days).id("quiet-days").accessibility_label(t(cx, "Days")).disabled(!told));
+        vec![
+            widgets::setting(t(cx, "Use quiet hours"), Some(t(cx, "In these hours Coy shows no notification and does not flash the taskbar.")), on, false, app),
+            widgets::setting(t(cx, "Time"), whole_day, v_flex().items_end().gap(px(6.)).child(times).children(no_time), false, app),
+            widgets::setting(t(cx, "Days"), Some(t(cx, "What counts is the day on which the quiet hours start.")), days, false, app),
+            widgets::setting(
+                t(cx, "Still notify questions and approvals"),
+                Some(t(cx, "Only when the agent stopped to wait for your answer.")),
+                waiting,
+                true,
+                app,
+            ),
+        ]
+    }
+
     fn switch(&self, name: &'static str, on: bool, enabled: bool, change: fn(&str, bool) -> Value, cx: &mut Context<Self>) -> Switch {
         Switch::new(name).checked(on).disabled(!enabled).on_click(cx.listener(move |this, on: &bool, _, cx| this.write(change(name, *on), cx)))
     }
 }
 
 impl Render for NotificationsPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let connected = self.core.is_some();
         let scope = self.saved.scope;
@@ -153,6 +325,7 @@ impl Render for NotificationsPanel {
             let switch = self.switch(name, on(&self.saved.events), told, |name, on| json!({ "events": { name: on } }), cx);
             events.push(widgets::setting(t(cx, title), about.map(|about| t(cx, about)), switch, at + 1 == EVENTS.len(), &app));
         }
+        let quiet = self.quiet_hours(told, &app, window, cx);
         let flash = self.switch("taskbarFlash", self.saved.taskbar_flash, told, |name, on| json!({ name: on }), cx);
         let test = widgets::action("test-notification", t(cx, "Send"), Look::Plain, connected, &app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, _, cx| this.test(cx))));
@@ -166,6 +339,7 @@ impl Render for NotificationsPanel {
             .gap(px(24.))
             .children(self.error.clone().map(|detail| widgets::error_notice(t(cx, "Couldn't save notification settings."), Some(detail), &app)))
             .child(widgets::group(t(cx, "What to notify"), None, events, &app))
+            .child(widgets::group(t(cx, "Quiet hours"), None, quiet, &app))
             .child(widgets::group(t(cx, "On this PC"), None, here, &app))
             .children(self.tested.map(|sent| {
                 if sent {
@@ -183,7 +357,7 @@ mod tests {
     use mixdog_protocol::config::NotificationScope;
     use serde_json::json;
 
-    use super::{EVENTS, Shown, read, scope_name, scopes};
+    use super::{DAYS, EVENTS, Shown, TIMES, clock, read, scope_name, scopes};
     use crate::settings::Category;
 
     #[test]
@@ -191,7 +365,8 @@ mod tests {
         let ko = Strings::new(Locale::Ko);
         let scopes = [NotificationScope::All, NotificationScope::Bots, NotificationScope::Off].map(|scope| scope_name(scope).1);
         let events = EVENTS.iter().flat_map(|(_, title, about, _)| [Some(*title), *about]).flatten();
-        for text in events.chain(scopes).chain([Category::Notifications.label()]) {
+        let quiet = DAYS.map(|(_, name)| name).into_iter().chain(TIMES.map(|(_, name)| name));
+        for text in events.chain(scopes).chain(quiet).chain([Category::Notifications.label()]) {
             assert_ne!(ko.t(text), text);
         }
     }
@@ -211,6 +386,23 @@ mod tests {
     fn a_scope_that_coy_does_not_offer_is_shown_to_who_has_it() {
         assert_eq!(scopes(NotificationScope::All), [NotificationScope::All, NotificationScope::Off]);
         assert_eq!(scopes(NotificationScope::Bots).len(), 3);
+    }
+
+    #[test]
+    fn a_time_is_saved_as_the_core_writes_it_and_anything_else_is_not() {
+        for (typed, time) in [("23:00", "23:00"), (" 8:05 ", "08:05"), ("0:00", "00:00"), ("23：30", "23:30")] {
+            assert_eq!(clock(typed).as_deref(), Some(time), "{typed}");
+        }
+        for typed in ["", "23", "24:00", "12:60", "8:5", "008:00", "+8:00", "11:00 PM", "오후 11:00", "8:00:00", "12:3٣"] {
+            assert_eq!(clock(typed), None, "{typed}");
+        }
+    }
+
+    #[test]
+    fn quiet_hours_have_the_cores_defaults() {
+        let quiet = read(Some(&json!({ "devices": { "pc": { "quietHours": { "end": "07:00", "days": "weekdays" } } } }))).quiet_hours;
+        assert_eq!((quiet.enabled, quiet.start.as_str(), quiet.end.as_str(), quiet.allow_waiting), (false, "23:00", "07:00", false));
+        assert_eq!(quiet.days, DAYS[1].0);
     }
 
     #[test]
