@@ -289,9 +289,9 @@ fn auto_deleting_an_expired_session_purges_its_checkpoints_and_keeps_survivor_an
         };
 
         let core = compose_core(&tokens, &data, &base).await;
-        let policy = core.real.config.session_retention().expect("default session retention policy is valid");
-        assert_eq!(policy.auto_archive_days, 7, "default auto-archive window is 7 days");
-        assert_eq!(policy.auto_delete_days, 30, "default auto-delete window is 30 days");
+        for (key, days) in [("desktop.sessionAutoArchiveDays", 7), ("desktop.sessionAutoDeleteDays", 30)] {
+            core.real.config.write(key, json!(days), mixdog_protocol::ConfigWriteMode::Replace).await.expect("the person turns the cleanup on");
+        }
         assert!(core.real.config.session_auto_delete_checkpoints(), "default sessionAutoDeleteCheckpoints is enabled");
 
         let review: &dyn TurnReviewApi = core.real.turn_review.as_ref();

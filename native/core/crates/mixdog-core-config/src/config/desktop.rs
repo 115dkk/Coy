@@ -258,23 +258,23 @@ mod tests {
     }
 
     #[test]
-    fn session_retention_defaults_to_7_archive_and_30_delete_while_preserving_explicit_values() {
-        assert_eq!(session_retention(&Map::new()), Some(SessionRetention { auto_archive_days: 7, auto_delete_days: 30 }));
+    fn session_retention_is_off_by_default_while_preserving_explicit_values() {
+        assert_eq!(session_retention(&Map::new()), Some(SessionRetention { auto_archive_days: 0, auto_delete_days: 0 }));
         let defaults = desktop_settings(&Map::new());
-        assert_eq!((defaults.session_auto_archive_days, defaults.session_auto_delete_days), (7, 30));
+        assert_eq!((defaults.session_auto_archive_days, defaults.session_auto_delete_days), (0, 0));
 
         let explicit_90 = config(json!({ "sessionAutoDeleteDays": 90 }));
-        assert_eq!(session_retention(&explicit_90), Some(SessionRetention { auto_archive_days: 7, auto_delete_days: 90 }));
+        assert_eq!(session_retention(&explicit_90), Some(SessionRetention { auto_archive_days: 0, auto_delete_days: 90 }));
         assert_eq!(desktop_settings(&explicit_90).session_auto_delete_days, 90);
 
         let custom = config(json!({ "sessionAutoArchiveDays": 30, "sessionAutoDeleteDays": 90 }));
         assert_eq!(session_retention(&custom), Some(SessionRetention { auto_archive_days: 30, auto_delete_days: 90 }));
 
-        let disabled = config(json!({ "sessionAutoArchiveDays": 0, "sessionAutoDeleteDays": 0 }));
-        assert_eq!(session_retention(&disabled), Some(SessionRetention { auto_archive_days: 0, auto_delete_days: 0 }));
+        let mixdog = config(json!({ "sessionAutoArchiveDays": 7, "sessionAutoDeleteDays": 30 }));
+        assert_eq!(session_retention(&mixdog), Some(SessionRetention { auto_archive_days: 7, auto_delete_days: 30 }));
 
         let invalid_toggle = config(json!({ "sessionAutoDeleteCheckpoints": "yes" }));
-        assert_eq!(session_retention(&invalid_toggle), Some(SessionRetention { auto_archive_days: 7, auto_delete_days: 30 }));
+        assert_eq!(session_retention(&invalid_toggle), Some(SessionRetention { auto_archive_days: 0, auto_delete_days: 0 }));
         assert!(!session_auto_delete_checkpoints(&invalid_toggle));
     }
 }

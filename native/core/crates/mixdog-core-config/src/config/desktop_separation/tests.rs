@@ -8,17 +8,17 @@ use super::super::separation::tests::put;
 const NOW_MS: i64 = 1_800_000_000_123;
 
 #[tokio::test]
-async fn legacy_desktop_keeps_its_omitted_ninety_days_until_the_user_selects_thirty() {
+async fn legacy_desktop_with_no_days_deletes_nothing_until_the_user_selects_thirty() {
     let dir = tempfile::tempdir().unwrap();
     put(dir.path().join("mixdog-config.json"), r#"{"defaultsVersion":3,"desktop":{"defaultsSeparationVersion":1}}"#.to_owned()).await;
     let config = open(dir.path()).await;
-    assert_eq!(config.session_retention().unwrap().auto_delete_days, 90);
-    assert_eq!(config.full()["desktop"]["sessionAutoDeleteDays"], 90);
+    assert_eq!(config.session_retention().unwrap().auto_delete_days, 0);
+    assert_eq!(config.full()["desktop"], serde_json::json!({ "defaultsSeparationVersion": 2 }));
     assert!(config.session_auto_delete_checkpoints());
     config.write("desktop.sessionAutoDeleteDays", Value::from(30), mixdog_protocol::ConfigWriteMode::Replace).await.unwrap();
     let reopened = open(dir.path()).await;
     assert_eq!(reopened.session_retention().unwrap().auto_delete_days, 30);
-    assert_eq!(reopened.desktop_settings().session_auto_archive_days, 7);
+    assert_eq!(reopened.desktop_settings().session_auto_archive_days, 0);
 }
 
 #[tokio::test]
@@ -46,7 +46,7 @@ async fn a_new_profile_is_separated_and_stamped_in_one_write_without_a_backup() 
 
     let on_disk: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert_eq!(on_disk["desktop"], serde_json::json!({ "defaultsSeparationVersion": 2 }));
-    assert_eq!(config.session_retention().unwrap().auto_delete_days, 30);
+    assert_eq!(config.session_retention().unwrap().auto_delete_days, 0);
     assert!(config.session_auto_delete_checkpoints());
     assert_eq!(on_disk["notifications"], serde_json::json!({ "migratedAt": 4_242 }));
     assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), long_ago, "the stamp wrote the config a second time");

@@ -61,11 +61,11 @@ fn marked(desktop: &Doc) -> bool {
     desktop.get(MARKER).and_then(Value::as_f64).is_some_and(|version| version >= 1.0)
 }
 
+/// A config that Mixdog separated at version 1 names no days where its default of 90 applied. Mixdog writes the 90 out here;
+/// Coy deletes nothing by itself (ADR 0020), so an import of such a config leaves the days unset.
 pub(super) fn preserve_retention(doc: &mut Doc) {
     let Some(desktop) = doc.get_mut("desktop").and_then(Value::as_object_mut) else { return };
     if desktop.get(MARKER).and_then(Value::as_f64) == Some(1.0) {
-        // The old writer omitted 90 even when explicitly chosen. Materialize it before any edit can remove the new default.
-        desktop.entry("sessionAutoDeleteDays").or_insert(Value::from(90));
         desktop.insert(MARKER.into(), Value::from(VERSION));
     }
 }
