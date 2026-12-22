@@ -3999,7 +3999,7 @@
       "reason": "needs a bundled PostgreSQL runtime (MIXDOG_PG_RUNTIME)",
       "replacement": {
         "kind": "runs",
-        "in": ["linux/core-pg/services-pg", "macos/core-tests/1of1#services-pg"]
+        "in": ["linux/core-pg/services-pg"]
       }
     },
     {

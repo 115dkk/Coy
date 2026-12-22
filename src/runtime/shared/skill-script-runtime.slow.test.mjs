@@ -54,7 +54,7 @@ test('a built-in script under the sidecar maps back into the archive that holds 
   // Drive and folder case differ between what the model typed and the package.
   assert.equal(
     canonicalSkillScriptPath(
-      `c:\\program files\\mixdog\\resources\\runtime.asar.unpacked\\node_modules\\mixdog\\${SCRIPT}`,
+      `c:\\program files\\coy\\resources\\runtime.asar.unpacked\\node_modules\\mixdog\\${SCRIPT}`,
       options
     ),
     expected
