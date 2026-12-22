@@ -203,15 +203,11 @@ impl Sub {
 
 #[derive(Default)]
 struct OsPath {
-    /// The path the watch was registered under (the first one of its case-folded key), and the one the backend knows it by
-    /// unless it has a `.` or `..` step ([`Self::given`]).
+    /// The spelling the subscriber registered (the first one of its case-folded key).
     path: PathBuf,
-    /// `path` resolved, as the backend may name it in events ([`crate::pathguard::resolved`]). Of a path with a `.` or `..`
-    /// step: the path it was opened under ([`Self::given`]).
+    /// The resolved root used to match changes reported under a different spelling.
     real: PathBuf,
-    /// What the backend was asked to open for this watch and is asked to close for it, and whether recursively; `None` while it
-    /// holds none. `path` itself, or of a `path` with a `.` or `..` step its resolution by the OS
-    /// ([`crate::pathguard::without_dot_steps`]): the backend is never given such a step.
+    /// The exact backend registration and its mode. Keep it for unwatch even after the folder disappears.
     given: Option<(PathBuf, bool)>,
     recursive_refs: usize,
     /// Recursive subscribers directly rooted at this path (excludes external git-dir watches).
@@ -261,9 +257,8 @@ impl Backend {
         }
     }
 
-    /// Returns once the backend has acted on every unwatch sent to it before: Windows' backend only queues an unwatch for its own
-    /// thread, which closes the handle later, and answers a configure request after everything queued ahead of it. The other
-    /// backends unwatch within the call. A request the backend did not answer is no proof: an error.
+    /// notify 9 acknowledges Windows unwatch after detaching the target and draining the last read if it was the last
+    /// target. Keep the explicit round trip to detect a disconnected backend: individual unwatches are best effort.
     fn settle(&mut self) -> WsResult<()> {
         #[cfg(windows)]
         match self {
@@ -280,10 +275,8 @@ impl Backend {
 }
 
 impl OsPath {
-    /// Gives up what the backend holds for this watch; what it is then asked to close: what it was asked to open for it, else
-    /// (as ever, though it holds none) the registered path, unless that has a `.` or `..` step.
     fn give_up(&mut self) -> Option<PathBuf> {
-        self.given.take().map(|(given, _)| given).or_else(|| (!crate::pathguard::has_dot_step(&self.path)).then(|| self.path.clone()))
+        self.given.take().map(|(given, _)| given)
     }
 
     fn arm_coverage(&mut self) {
@@ -467,7 +460,7 @@ fn watch_failure(error: &notify::Error, path: &Path) -> WsError {
     let failure = match &error.kind {
         notify::ErrorKind::Io(io) => crate::nodeerr::io_error(io, "watch", path),
         notify::ErrorKind::PathNotFound => crate::nodeerr::io_error(&std::io::ErrorKind::NotFound.into(), "watch", path),
-        // The inotify watch limit: libuv's ENOSPC.
+        // notify uses this for inotify, kqueue and FSEvents capacity limits.
         notify::ErrorKind::MaxFilesWatch => WsError::coded("ENOSPC", String::new()),
         _ => WsError::new(Reason::Io, format!("Cannot watch {}: {error}", path.display())),
     };
@@ -550,20 +543,36 @@ impl State {
             entry.arm_coverage();
             return Ok(());
         }
-        if let Some(was) = entry.give_up() {
-            self.close(&was);
+        let previous = entry.give_up();
+        if let Some(was) = &previous {
+            self.close(was);
         }
         // Under a held root the registration stays without a handle; the hold's end opens it.
         if held(&path) {
             return Ok(());
         }
         let dotted = crate::pathguard::has_dot_step(&path);
-        // Where a path with a step does not resolve, its watch fails as the backend's own open of it would.
+        // notify replaces a registration with the same backend key. Share that key here too, or unwatching one
+        // spelling would silence the other. FSEvents keys by canonical path; other backends use absolute paths.
         let given = crate::pathguard::without_dot_steps(&path).map_err(|error| crate::nodeerr::io_error(&error, "watch", &path))?;
-        let open = self.open(&given, recursive).map_err(|error| watch_failure(&error, &path))?;
+        let real = if dotted { given.clone() } else { crate::pathguard::resolved(&path) };
+        let given = if cfg!(target_os = "macos") {
+            real.clone()
+        } else if given.is_relative() {
+            std::path::absolute(given).map_err(|error| crate::nodeerr::io_error(&error, "watch", &path))?
+        } else {
+            given
+        };
+        if previous.is_none() && !dotted {
+            self.close(&given);
+        }
+        let open = self.open(&given, recursive).map_err(|error| {
+            // A recursive registration may fail after installing some watches.
+            self.close(&given);
+            watch_failure(&error, &path)
+        })?;
         if let Some(entry) = self.os.get_mut(&key) {
-            // Resolved at each open: a hold's end may reopen the watch on a folder that replaced the old one.
-            entry.real = if dotted { given.clone() } else { crate::pathguard::resolved(&path) };
+            entry.real = real;
             entry.given = Some((given, open));
             entry.arm_coverage();
         }
@@ -625,13 +634,14 @@ impl State {
         Ok(())
     }
 
-    /// A reported path in every form the watches are compared in: first as the backend named it, then with each registered root it
-    /// is under replaced by that root's resolved form ([`OsPath::real`]). A backend names a file under one spelling of its folder
-    /// only: inotify keeps one path per directory (the one registered last), macOS names the resolved one. The roots were resolved
-    /// when their watches opened, so nothing is read from the disk here (a held root admits no handle).
+    /// Map the spelling reported by notify to each matching root's resolved form. A relative subscriber may have
+    /// registered an absolute symlink with the backend. Use only paths captured at open: a held root admits no handle.
     fn forms(&self, path: &Path) -> Vec<PathBuf> {
         let mut forms = vec![path.to_path_buf()];
-        forms.extend(self.os.values().filter_map(|entry| Some(joined(&entry.real, &below(&entry.path, path)?))));
+        forms.extend(self.os.values().filter_map(|entry| {
+            let root = entry.given.as_ref().map_or(&entry.path, |(given, _)| given);
+            Some(joined(&entry.real, &below(root, path)?))
+        }));
         forms
     }
 
@@ -1382,7 +1392,7 @@ mod tests {
 
     /// A path with a `..` step is opened under its resolution, which here is the very path another watch is registered under.
     /// The backend is asked to open that path once and to close it once, when the last of the two goes, whichever is registered
-    /// first and whichever goes first (Windows' backend replaces a watch opened twice without closing its handle); each gets
+    /// first and whichever goes first (notify replaces repeated registrations rather than counting them); each gets
     /// every event in its own spelling for as long as it is registered, and the one that stays misses nothing.
     #[test]
     fn a_path_opened_for_two_watches_is_opened_once_and_closed_when_the_last_of_them_goes() {
@@ -1462,9 +1472,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn relative_and_absolute_watches_share_a_registration_but_keep_their_spelling() {
+        let relative = Path::new("src");
+        let absolute = std::path::absolute(relative).unwrap();
+        let watcher = recording();
+        watcher.watch("relative", relative, false).unwrap();
+        watcher.watch("absolute", &absolute, false).unwrap();
+        let given = if cfg!(target_os = "macos") { crate::pathguard::canonical(&absolute).unwrap() } else { absolute.clone() };
+        let opened = watcher.asked();
+        assert_eq!(opened, [Asked::Unwatch(given.clone()), Asked::Watch(given.clone(), false)]);
+        let changed = given.join("lib.rs");
+        assert_eq!(batch_of(&watcher, &changed), [modified("absolute", absolute.join("lib.rs")), modified("relative", relative.join("lib.rs"))]);
+        watcher.unwatch("absolute");
+        assert_eq!(watcher.asked(), opened);
+        assert_eq!(batch_of(&watcher, &changed), [modified("relative", relative.join("lib.rs"))]);
+        watcher.unwatch("relative");
+        assert_eq!(watcher.asked().last(), Some(&Asked::Unwatch(given)));
+    }
+
     /// Two recursive watches on one folder through two spellings (a link and its target; macOS' `/var/…` and `/private/var/…`): an
     /// event reaches both, each in its own spelling, and both revisions change, whichever spelling the backend names the file in
-    /// (macOS the resolved one, inotify the one registered last) and whichever watch was registered first.
+    /// and whichever watch was registered first.
     #[test]
     fn one_event_reaches_the_watches_of_both_spellings_of_a_folder() {
         let dir = tempfile::tempdir().unwrap();

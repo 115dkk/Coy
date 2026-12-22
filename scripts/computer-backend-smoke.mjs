@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 import { computerActionsWith } from '../src/runtime/computer-bridge/actions.mjs';
@@ -84,6 +85,33 @@ async function entryOf(windowId) {
   return { snapshot, entry: snapshot.elements.find((element) => element.role === 'Edit') };
 }
 
+/**
+ * What X11 and the dialog's own process show when the backend never listed it: whether its window was never mapped, was
+ * mapped and never managed, or was managed all along.
+ */
+function dialogEvidence(child) {
+  const answer = (program, ...args) => {
+    try {
+      return execFileSync(program, args, { encoding: 'utf8', timeout: 5_000 }).trim();
+    } catch (error) {
+      return `${program}: ${error.message}`;
+    }
+  };
+  const proc = (file) => {
+    try {
+      return readFileSync(`/proc/${child.pid}/${file}`, 'utf8').trim();
+    } catch (error) {
+      return error.code;
+    }
+  };
+  return [
+    answer('xprop', '-root', '_NET_SUPPORTING_WM_CHECK', '_NET_CLIENT_LIST', '_NET_CLIENT_LIST_STACKING'),
+    answer('xwininfo', '-root', '-tree'),
+    answer('xinput', 'list'),
+    `zenity ${child.pid}: ${/^State:.*$/m.exec(proc('status'))?.[0] ?? 'gone'}, waiting in ${proc('wchan')}`,
+  ].join('\n');
+}
+
 async function openDialog(title) {
   const child = spawn('zenity', ['--entry', `--title=${title}`, '--text=Name'], {
     stdio: ['ignore', 'ignore', 'inherit'],
@@ -96,7 +124,10 @@ async function openDialog(title) {
       assertAlive(host, 'mixdog-computer');
       assertAlive(child, `zenity (${title})`);
     }
-  );
+  ).catch((error) => {
+    console.error(dialogEvidence(child));
+    throw error;
+  });
   return { process: child, window: listed.windows.find((candidate) => candidate.title === title) };
 }
 
