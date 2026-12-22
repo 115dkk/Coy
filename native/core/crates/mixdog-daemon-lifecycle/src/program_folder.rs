@@ -78,9 +78,9 @@ impl Drop for ProgramFolder {
 }
 
 /// Removes the folder. Windows refuses while another process works in it, or has a file of it open without sharing its deletion.
-/// Both pass by themselves: what an ended core had started ends a moment after it, and the `coyd` in here may be open while
-/// the next test starts its own hard link of it, since Windows shares a file and not a link. So it may take until `within`.
-/// The error names what the folder still holds; when that is nothing, a process works in the folder.
+/// Both pass by themselves: what an ended core had started ends a moment after it, and what looks a new program over closes it
+/// again. So it may take until `within`. The error names what the folder still holds; when that is nothing, a process works in
+/// the folder.
 fn remove(folder: &Path, within: Duration) -> io::Result<()> {
     let given_up = Instant::now() + within;
     loop {
@@ -340,15 +340,14 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn a_folder_whose_program_is_open_by_another_link_is_removed_once_that_is_closed() {
+    fn a_folder_whose_program_is_open_elsewhere_is_removed_once_that_is_closed() {
         use std::os::windows::fs::OpenOptionsExt;
         let parent = tempfile::tempdir().unwrap();
         let folder = ProgramFolder::new(parent.path(), "programs-");
-        let built = parent.path().join("built.exe");
-        std::fs::write(&built, "").unwrap();
-        std::fs::hard_link(&built, folder.path().join("coyd.exe")).unwrap();
-        // FILE_SHARE_READ alone: the file cannot be deleted while this is open, by any of its links.
-        let open = std::fs::OpenOptions::new().read(true).share_mode(1).open(&built).unwrap();
+        let program = folder.path().join("coyd.exe");
+        std::fs::write(&program, "").unwrap();
+        // FILE_SHARE_READ alone: nothing deletes the file under this name while it is open. (Another hard link of it can go.)
+        let open = std::fs::OpenOptions::new().read(true).share_mode(1).open(&program).unwrap();
         let refused = remove(folder.path(), Duration::ZERO).unwrap_err();
         assert!(refused.to_string().ends_with(r#"it still holds ["coyd.exe"]"#), "{refused}");
         let reader = std::thread::spawn(move || {
@@ -357,8 +356,7 @@ mod tests {
         });
         drop(folder);
         reader.join().unwrap();
-        let left: Vec<_> = std::fs::read_dir(parent.path()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
-        assert_eq!(left, ["built.exe"], "the folder is gone, and the program it linked is not");
+        assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0, "the folder is gone");
     }
 
     #[test]
