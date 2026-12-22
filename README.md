@@ -32,6 +32,7 @@ Download the archive for your system from the [Releases page](https://github.com
 - Windows shows a SmartScreen warning because the programs are not signed: choose **More info**, then **Run anyway**.
 - Linux needs libxkbcommon, libxkbcommon-x11, libxcb, FreeType and a Vulkan driver.
 - `coy-core-<version>-<platform>` holds the core and the terminal program without the desktop app.
+- To update, unpack the new version into a folder of its own and run it from there. A new pre-release comes out by itself whenever a change that goes into it is merged. If the core of the earlier version still runs, the app offers to let it finish its work and stop it. Your data stays in `~/.coy`.
 
 ## Network use
 
