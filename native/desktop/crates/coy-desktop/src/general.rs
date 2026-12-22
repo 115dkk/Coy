@@ -1,6 +1,7 @@
-//! Settings, General: what holds for the whole program. Whether the computer stays awake while Coy works on it, and whether
-//! the core compacts a conversation by itself. To compact is to put a summary in place of what was said, so a person who
-//! wants to choose the moment switches it off and compacts from the composer's context button.
+//! Settings, General: what holds for the whole program. Whether the computer stays awake while Coy works on it, whether the
+//! core compacts a conversation by itself, and how long it keeps sessions (`retention.rs`). To compact is to put a summary in
+//! place of what was said, so a person who wants to choose the moment switches it off and compacts from the composer's
+//! context button.
 
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, v_flex};
@@ -11,6 +12,7 @@ use crate::account::error_text;
 use crate::awake;
 use crate::connection::Core;
 use crate::prefs::Prefs;
+use crate::retention::SessionsGroup;
 use crate::strings::t;
 use crate::theme::AppTheme;
 use crate::widgets;
@@ -26,19 +28,30 @@ pub struct GeneralPanel {
     /// `config/getCompactionSettings`; `None` until it was read.
     compaction: Option<Value>,
     error: Option<SharedString>,
+    /// Made when the page is first drawn.
+    sessions: Option<Entity<SessionsGroup>>,
 }
 
 impl GeneralPanel {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
-        let mut panel = GeneralPanel { core: None, compaction: None, error: None };
+        let mut panel = GeneralPanel { core: None, compaction: None, error: None, sessions: None };
         panel.set_core(core, cx);
         panel
     }
 
     pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
+        if let Some(sessions) = &self.sessions {
+            sessions.update(cx, |sessions, cx| sessions.set_core(core.clone(), cx));
+        }
         self.core = core;
         self.compaction = None;
         self.compaction(None, cx);
+    }
+
+    pub fn section_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(sessions) = &self.sessions {
+            sessions.update(cx, |sessions, cx| sessions.read(cx));
+        }
     }
 
     /// Reads the compaction settings, or writes those that `changed` names. The answer is what holds then.
@@ -66,7 +79,7 @@ impl GeneralPanel {
 }
 
 impl Render for GeneralPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let awake = Switch::new("keep-awake").checked(!Prefs::get(cx).sleep_while_working).on_click(cx.listener(|_, on: &bool, _, cx| {
             Prefs::update(cx, |prefs| prefs.sleep_while_working = !on);
@@ -83,12 +96,15 @@ impl Render for GeneralPanel {
             widgets::setting(t(cx, title), Some(t(cx, help)), switch, at + 1 == COMPACTION.len(), &app)
         });
         let compaction = compaction.collect();
+        let core = self.core.clone();
+        let sessions = self.sessions.get_or_insert_with(|| cx.new(|cx| SessionsGroup::new(core, window, cx))).clone();
         v_flex()
             .w_full()
             .gap(px(24.))
             .children(self.error.clone().map(|detail| widgets::error_notice(detail, None, &app)))
             .child(widgets::card(vec![awake], &app))
             .child(widgets::group(t(cx, "Compaction"), None, compaction, &app))
+            .child(sessions)
     }
 }
 

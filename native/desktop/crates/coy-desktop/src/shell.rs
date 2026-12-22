@@ -33,6 +33,7 @@ use crate::prefs::Prefs;
 use crate::project;
 use crate::provider_model::ProviderPage;
 use crate::question::{self, LONGEST_ANSWER, QuestionCard};
+use crate::retention;
 use crate::sessions::SessionIndex;
 use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
@@ -269,7 +270,7 @@ impl Shell {
                 // What a page of Settings shows of the configuration.
                 let config = match &change {
                     Some(StoreChange::Section { section: SectionName::Config, key }) => {
-                        key.as_deref().is_some_and(|key| [auto_mode::SECTION, notifications::SECTION].contains(&key))
+                        key.as_deref().is_some_and(|key| [auto_mode::SECTION, notifications::SECTION, retention::SECTION].contains(&key))
                     }
                     Some(_) => false,
                     None => true,

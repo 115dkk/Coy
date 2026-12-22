@@ -16,7 +16,7 @@ use mixdog_app_server_client::ctl::{CtlClient, CtlError, StopMode, StopReason};
 use mixdog_app_server_client::discovery::DiscoveryError;
 use mixdog_app_server_client::{
     CallOptions, ClientError, ClientEvent, ClientInfo, ConnectOptions, ConnectionStatus, InitializeCapabilities, ProtocolClient, ProtocolClientExt,
-    RpcNotification, ServerRequest, ServerRequestAnswer, Target, connect, engine::Client, ws::WsConnector,
+    ReplyAddress, RpcNotification, ServerRequest, ServerRequestAnswer, Target, connect, engine::Client, ws::WsConnector,
 };
 use mixdog_launch::crash_capture::exit_record::describe_exit;
 use mixdog_launch::crash_capture::spawn_capture::SpawnCapture;
@@ -27,6 +27,7 @@ use tokio::runtime::{Handle, Runtime};
 use tokio::sync::{broadcast::error::RecvError, mpsc, oneshot, watch};
 
 use crate::attachments::{self, Prompt};
+use crate::idle;
 
 /// The core's message to show a notification, and its question whether this desktop can.
 pub const SHOW_NOTIFICATION: &str = "host/notification/show";
@@ -222,6 +223,15 @@ async fn take_host_role(client: Arc<Client>, language: &'static str) {
     }
 }
 
+/// Says that this PC shows notifications, and for how long nobody has used it: the core archives and deletes old sessions, where
+/// the person chose that, only at a computer at rest (ADR 0020). It is answered also where the system does not tell the time.
+async fn answer_status(client: Arc<Client>, address: ReplyAddress) {
+    let status = json!({ "supported": true, "idleSeconds": idle::seconds().await });
+    if let Err(error) = client.respond(address, ServerRequestAnswer::Result(status)).await {
+        log::debug!("{NOTIFICATION_STATUS} was not answered: {error}");
+    }
+}
+
 /// Tells the core which sessions the person is looking at: they need no notification.
 async fn tell_screen(client: &Client, sessions: Vec<String>) {
     if let Err(error) = client.notify("ui/screenSessions/changed", json!({ "sessionIds": sessions })).await {
@@ -309,11 +319,8 @@ async fn run(begin: Begin, language: &'static str, events: mpsc::UnboundedSender
             }
             Ok(ClientEvent::Notification(notification)) => send(LinkEvent::App(notification)),
             Ok(ClientEvent::ServerRequest(ServerRequest::HostNotificationStatus { .. }, address)) => {
-                // How long the person has been away matters to paired phones alone, which Coy has none of.
-                let status = ServerRequestAnswer::Result(json!({ "supported": true, "idleSeconds": null }));
-                if let Err(error) = client.respond(address, status).await {
-                    log::debug!("{NOTIFICATION_STATUS} was not answered: {error}");
-                }
+                // Beside this loop, which the system's answer must not hold up.
+                tokio::spawn(answer_status(client.clone(), address));
             }
             Err(RecvError::Lagged(_)) => {
                 send(LinkEvent::Status(LinkStatus::from(&client.status())));
@@ -686,6 +693,19 @@ mod tests {
         tell_screen(&client, vec!["sess_a".to_owned()]).await;
         let told = sent(&conn).await;
         assert_eq!((told["method"].as_str(), &told["params"]), (Some("ui/screenSessions/changed"), &json!({ "sessionIds": ["sess_a"] })));
+
+        // Without an answer the core would take this PC for one that shows no notifications.
+        let mut events = client.events();
+        conn.server_send(&json!({ "id": 7, "method": NOTIFICATION_STATUS, "params": {} }));
+        while let Ok(event) = events.recv().await {
+            if let ClientEvent::ServerRequest(ServerRequest::HostNotificationStatus { .. }, address) = event {
+                answer_status(client.clone(), address).await;
+                break;
+            }
+        }
+        let status = sent(&conn).await;
+        assert_eq!((&status["id"], &status["result"]["supported"]), (&json!(7), &json!(true)));
+        assert!(status["result"].as_object().unwrap()["idleSeconds"].as_f64().is_none_or(|idle| idle >= 0.));
     }
 
     /// A core that runs until its control listener has given `replies`, one a request.
