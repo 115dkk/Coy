@@ -35,3 +35,7 @@ ADR 0015 decision 6 puts a typed presentation model without GPUI between the cor
 
 - `mixdog-app-server-client` gains a public trait and a method on its client; no other caller changes.
 - The presentation model's tests run on the desktop's CI lane, against the client library's mock connector.
+
+## Amended: a core of another version (2026-12-22)
+
+A core accepts clients of its own version only, and every release is another version (ADR 0014), so an updated desktop can meet a core that an older program started and still uses. The desktop says so in plain words with both versions, and leaves the choice to the person. "Stop and connect" asks that core to finish: `/mgmt/stop` with `whenIdle` cancels nothing and takes nothing new, the banner counts what still runs, and the desktop starts its own core once the old process is gone. "Cancel" takes the stop back (`/mgmt/cancelDrain`). The desktop never stops a core by itself, because someone may be working in it.

@@ -43,6 +43,57 @@ impl Lane {
     }
 }
 
+/// What the running turn of an open thread is doing (its snapshot's `state.runtime`, then `thread/runtime/updated`). It holds
+/// what a status line says, not the counts that move with every streamed word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Activity {
+    /// The phase as the core names it: `requesting`, `model-thinking`, `thinking`, `responding`, `tool-use`, `compacting`,
+    /// `reconnecting`.
+    pub mode: String,
+    /// When the turn began (epoch ms), moved on by the waits on the person that are over.
+    pub since: i64,
+    /// When the wait on the person that is open now began (epoch ms).
+    pub paused_since: Option<i64>,
+    /// The provider has sent nothing for a while.
+    pub quiet: bool,
+    /// Why the provider is asked again (`rate_limited`, `overloaded`, ...), from the second try on.
+    pub retry: Option<String>,
+}
+
+impl Activity {
+    pub(crate) fn read(runtime: &Json) -> Option<Self> {
+        let spinner = runtime["spinner"].as_object().filter(|_| runtime["busy"] == true)?;
+        let number = |key: &str| spinner.get(key).and_then(Json::as_i64).filter(|n| *n > 0);
+        let text = |key: &str| spinner.get(key).and_then(Json::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+        Some(Self {
+            mode: text("mode").unwrap_or_default(),
+            since: number("startedAt")? + number("pausedMs").unwrap_or(0),
+            paused_since: number("pausedSince"),
+            quiet: spinner.get("quiet").is_some_and(|quiet| !quiet.is_null()),
+            retry: text("reasonClass").filter(|_| number("attempt").is_some_and(|attempt| attempt > 1)),
+        })
+    }
+
+    /// How long the turn has worked at `now_ms`; a wait on the person does not count.
+    pub fn worked_ms(&self, now_ms: i64) -> u64 {
+        u64::try_from(self.paused_since.unwrap_or(now_ms) - self.since).unwrap_or(0)
+    }
+}
+
+/// A prompt sent while a turn runs, waiting for its own (the snapshot's `state.queued`, then `thread/queue/changed`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Queued {
+    pub id: String,
+    #[serde(default)]
+    pub text: String,
+}
+
+impl Queued {
+    pub(crate) fn read(list: &Json) -> Vec<Self> {
+        list.as_array().into_iter().flatten().filter_map(|entry| Self::deserialize(entry).ok()).collect()
+    }
+}
+
 /// The route an open thread runs on (its snapshot's `state.route`, then `thread/route/updated`): the selected provider
 /// and model, and the effort the route has, if any.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -4422,6 +4422,7 @@
           "onlyIfEmpty": true,
           "provider": "provider-1"
         },
+        "title": "title-1",
         "workflowId": "workflowId-1",
         "worktree": {}
       },
@@ -4719,6 +4720,7 @@
         "optOutNotificationMethods": [
           "optOutNotificationMethods-1"
         ],
+        "sectionPatches": true,
         "toolOutput": {
           "chars": 1,
           "lines": 1
@@ -5364,6 +5366,7 @@
     "method": "projectFs/previewFile",
     "params": {
       "accessToken": "accessToken-1",
+      "page": {},
       "rel": "rel-1",
       "root": "root-1"
     },
@@ -11457,7 +11460,8 @@
         "feedRanges": true,
         "optOutNotificationMethods": [
           "thread/tokenUsage/updated"
-        ]
+        ],
+        "sectionPatches": true
       }
     },
     "source": "edge:initialize",
@@ -11494,7 +11498,8 @@
         "feedRanges": null,
         "host": null,
         "modelProxy": null,
-        "optOutNotificationMethods": null
+        "optOutNotificationMethods": null,
+        "sectionPatches": null
       }
     },
     "source": "edge:initialize",

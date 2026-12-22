@@ -14,3 +14,20 @@ export const OFFICE_TEMPLATE_FILES = Object.freeze([
   'mixdog-executive.pptx.mixdog.json',
   'mixdog-executive.mixdog-edit.pptx',
 ]);
+
+/** The GNOME Shell extension that tells Computer Use which windows a Wayland session has. The core looks for it in
+ *  `gnome-extension/` beside `coyd` (mixdog-tools `desktop/computer_gnome_extension.rs` `bundled_dir`) and copies it to the
+ *  person's own extensions, so the Linux layout carries it. */
+export const GNOME_EXTENSION_DIR = 'gnome-extension/coy-windows@115dkk.github.io';
+export const GNOME_EXTENSION_SOURCE = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../native',
+  GNOME_EXTENSION_DIR
+);
+export const GNOME_EXTENSION_FILES = Object.freeze([
+  'LICENSE',
+  'extension.js',
+  'indicator.js',
+  'metadata.json',
+  'screenshot.js',
+]);

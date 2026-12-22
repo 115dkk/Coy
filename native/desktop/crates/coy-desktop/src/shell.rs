@@ -1,31 +1,39 @@
 //! The window (App.tsx, ActivityRail.tsx and the shell's CSS layers): the title bar, the 48px activity rail, the
 //! Sessions panel, and the main panel with its tab strip, the connection banner, the transcript and the composer dock.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use coy_i18n::Arg;
 use coy_presentation::Approval;
-use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use mixdog_app_server_client::ClientError;
+use mixdog_app_server_client::{ClientError, engine::Client};
 use mixdog_protocol::ThreadSummary;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::approval::{self, PlateIcon};
 use crate::bridge;
-use crate::composer::{Composer, ComposerEvent, RouteLabel};
-use crate::connection::{Attachment, Core, Link, LinkEvent, LinkState, LinkStatus};
+use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
+use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
+use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
 use crate::prefs::Prefs;
+use crate::project;
+use crate::provider_model::ProviderPage;
 use crate::sessions::{self, SessionIndex};
-use crate::settings::SettingsView;
+use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
 use crate::theme::{self, AppTheme};
 use crate::transcript::{COLUMN, TranscriptView};
 use crate::wizard::{WizardEvent, WizardView};
+use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
@@ -39,6 +47,8 @@ struct Tab {
     thread_id: Option<String>,
     transcript: Option<Entity<TranscriptView>>,
     composer: Entity<Composer>,
+    /// The route picked for a new task; without one it starts on the default route.
+    route: Option<RoutePick>,
     /// A first prompt on its way: the thread is being started.
     starting: bool,
     /// The model has had this tab's thread as a lane: a lane that goes later (archived, deleted, lost) takes the tab.
@@ -69,17 +79,45 @@ pub struct Shell {
     sessions: SessionIndex,
     tabs: Vec<Tab>,
     active: usize,
-    /// The folder a new task starts in (the project chip).
+    /// The folder a new task starts in (the project chip). Without one the core gives the task a folder of its own.
     project: Option<String>,
     /// The route a new task starts on (the Lead's home route).
     default_route: Option<RouteLabel>,
+    /// What the composers' pickers list, read when one is opened, and that read.
+    models: Models,
+    reading_models: Option<Task<()>>,
+    /// The providers' names (the `providerSetup` section).
+    provider_names: Names,
+    /// Routes picked for open sessions that the core has not answered yet.
+    picked: HashMap<String, RoutePick>,
     /// Approvals answered here and not yet resolved by the core.
     answering: HashSet<String>,
+    /// Sessions whose turn was told to stop and has not ended yet.
+    stopping: HashSet<String>,
     /// The last failure of a request this window made, shown under the banner until the next one succeeds.
     notice: Option<SharedString>,
     mode: coy_theme::Mode,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// A session row's menu.
+fn session_menu(
+    shell: WeakEntity<Shell>,
+    thread: String,
+    title: SharedString,
+    rename: SharedString,
+    delete: SharedString,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu {
+    move |menu, _, _| {
+        let item = |label: &SharedString, run: fn(&mut Shell, String, SharedString, &mut Window, &mut Context<Shell>)| {
+            let (shell, thread, title) = (shell.clone(), thread.clone(), title.clone());
+            PopupMenuItem::new(label.clone()).on_click(move |_, window, cx| {
+                let _ = shell.update(cx, |shell, cx| run(shell, thread.clone(), title.clone(), window, cx));
+            })
+        };
+        menu.item(item(&rename, Shell::rename_session)).separator().item(item(&delete, Shell::delete_session).danger())
+    }
 }
 
 impl Shell {
@@ -93,7 +131,7 @@ impl Shell {
                 theme::apply(mode, cx);
             }
         });
-        let project = std::env::current_dir().ok().map(|dir| dir.display().to_string());
+        let project = project::started_in();
         let mut shell = Shell {
             link: None,
             link_tasks: Vec::new(),
@@ -109,7 +147,12 @@ impl Shell {
             active: 0,
             project,
             default_route: None,
+            models: Models::default(),
+            reading_models: None,
+            provider_names: Names::default(),
+            picked: HashMap::new(),
             answering: HashSet::new(),
+            stopping: HashSet::new(),
             notice: None,
             mode,
             _tasks: Vec::new(),
@@ -117,13 +160,13 @@ impl Shell {
         };
         shell.new_task(window, cx);
         match import_gate_of(cx) {
-            Gate::Start => shell.start_link(window, cx),
+            Gate::Start => shell.start_link(Begin::Connect, window, cx),
             gate => {
                 let view = cx.new(|_| ImportView::new(gate));
                 let answered = cx.subscribe_in(&view, window, |this, _, event: &ImportEvent, window, cx| match event {
                     ImportEvent::Start => {
                         this.gate = None;
-                        this.start_link(window, cx);
+                        this.start_link(Begin::Connect, window, cx);
                         cx.notify();
                     }
                 });
@@ -135,9 +178,9 @@ impl Shell {
         shell
     }
 
-    /// The batch 1 start path: find or start the core, connect, attach the model. Retry runs it again.
-    fn start_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match Link::start() {
+    /// The start path: find or start the core, connect, attach the model.
+    fn start_link(&mut self, begin: Begin, window: &mut Window, cx: &mut Context<Self>) {
+        match Link::start(begin) {
             Ok((link, events)) => {
                 self.link = Some(link);
                 self.link_tasks.push(Self::follow_link(events, self.state.generation(), window, cx));
@@ -150,10 +193,10 @@ impl Shell {
         self.sync_composers(cx);
     }
 
-    /// Connection lost's Retry: the old link, its client, model and tasks go; the tabs keep their sessions and open
-    /// them again once the new link attaches.
-    fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.state.retry().is_none() {
+    /// The banner's button: the old link, its client, model and tasks go; the tabs keep their sessions and open them
+    /// again once the new link attaches.
+    fn restart_link(&mut self, begin: Begin, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.begin(begin).is_none() {
             return;
         }
         self.link_tasks.clear();
@@ -170,7 +213,7 @@ impl Shell {
         if let Some(settings) = &self.settings {
             settings.update(cx, |settings, cx| settings.set_core(None, cx));
         }
-        self.start_link(window, cx);
+        self.start_link(begin, window, cx);
         cx.notify();
     }
 
@@ -230,6 +273,15 @@ impl Shell {
         if let Some(wizard) = &self.wizard {
             wizard.update(cx, |wizard, cx| wizard.sections_changed(cx));
         }
+        self.read_provider_names();
+        self.sync_composers(cx);
+    }
+
+    fn read_provider_names(&mut self) {
+        let setup = self.core.as_ref().and_then(|core| core.section(SectionName::ProviderSetup, None));
+        if let Some(page) = setup.as_ref().and_then(ProviderPage::from_setup) {
+            self.provider_names = Names::new(page.names());
+        }
     }
 
     /// The first-run wizard opens when the core says onboarding is not complete (`config` section, key `onboarding`).
@@ -248,6 +300,7 @@ impl Shell {
             WizardEvent::Done => {
                 this.wizard = None;
                 this.wizard_done = true;
+                this.read_default_route(cx);
                 cx.notify();
             }
         });
@@ -285,16 +338,8 @@ impl Shell {
                 }
                 self.check_onboarding(window, cx);
                 self.relist(cx);
-                let route = core.spawn(Core::default_route_value(core.client.clone()));
-                cx.spawn(async move |this, cx| {
-                    if let Some(Some(route)) = route.await {
-                        let _ = this.update(cx, |shell, cx| {
-                            shell.default_route = RouteLabel::from_value(&route);
-                            shell.sync_composers(cx);
-                        });
-                    }
-                })
-                .detach();
+                self.read_provider_names();
+                self.read_default_route(cx);
                 // Tabs that kept a session across Retry get their transcript back and open their threads again.
                 for tab in &mut self.tabs {
                     if let Some(thread) = tab.thread_id.clone().filter(|_| tab.transcript.is_none()) {
@@ -368,6 +413,10 @@ impl Shell {
             if let Some(Ok(threads)) = listing.await {
                 let _ = this.update(cx, |shell, cx| {
                     shell.sessions.replace(threads);
+                    if shell.project.is_none() {
+                        shell.project = project::last_used(shell.sessions.listed());
+                    }
+                    shell.sync_composers(cx);
                     cx.notify();
                 });
             }
@@ -380,7 +429,9 @@ impl Shell {
             LinkStatus::Ready => None,
             LinkStatus::Connecting => Some(t(cx, "Connecting…")),
             LinkStatus::Reconnecting { .. } => Some(t(cx, "Reconnecting…")),
-            LinkStatus::Closed { .. } | LinkStatus::Exited { .. } => Some(t(cx, "Not connected")),
+            LinkStatus::Closed { .. } | LinkStatus::Exited { .. } | LinkStatus::OtherVersion { .. } | LinkStatus::Replacing { .. } => {
+                Some(t(cx, "Not connected"))
+            }
         }
     }
 
@@ -388,7 +439,14 @@ impl Shell {
     fn sync_composers(&mut self, cx: &mut Context<Self>) {
         let blocked = self.blocked_reason(cx);
         let model = self.core.as_ref().map(|core| core.model.clone());
+        let lanes = model.as_ref().map(|model| model.lanes()).unwrap_or_default();
+        self.stopping.retain(|thread| model.as_ref().is_some_and(|model| model.activity(thread).is_some()));
         for tab in &self.tabs {
+            let queued = tab.thread_id.as_ref().zip(model.as_ref()).map(|(thread, model)| model.queued(thread)).unwrap_or_default();
+            let running = tab.thread_id.as_ref().and_then(|thread| {
+                let lane = lanes.iter().find(|lane| lane.thread_id == *thread);
+                Some(Running { activity: model.as_ref()?.activity(thread)?, waits_for: lane.and_then(Wait::of), stopping: self.stopping.contains(thread) })
+            });
             let (folder, route) = match &tab.thread_id {
                 Some(thread) => {
                     let route = model.as_ref().and_then(|model| model.route(thread)).map(|route| RouteLabel {
@@ -398,18 +456,24 @@ impl Shell {
                     });
                     (
                         self.sessions.get(thread).and_then(|summary| summary.project_path.clone().or_else(|| Some(summary.cwd.clone()))),
-                        route.filter(|r| !r.model.is_empty()),
+                        self.picked.get(thread).map(RoutePick::label).or(route).filter(|r| !r.model.is_empty()),
                     )
                 }
-                None => (self.project.clone(), self.default_route.clone()),
+                None => (self.project.clone(), tab.route.as_ref().map(RoutePick::label).or_else(|| self.default_route.clone())),
             };
+            let (default, models, names) = (self.default_route.clone(), self.models.clone(), self.provider_names.clone());
             let draft = tab.thread_id.is_none();
             let blocked = blocked.clone();
             tab.composer.update(cx, |composer, cx| {
                 composer.set_blocked(blocked, cx);
                 composer.set_draft(draft, cx);
                 composer.set_folder(folder, cx);
-                composer.set_route(route, cx);
+                composer.picker().update(cx, |picker, cx| {
+                    picker.set_routes(route, default, cx);
+                    picker.set_models(models, names, cx);
+                });
+                composer.set_running(running, cx);
+                composer.set_queued(queued, cx);
             });
         }
     }
@@ -422,14 +486,41 @@ impl Shell {
                     this.send(index, prompt.clone(), window, cx);
                 }
             }
+            ComposerEvent::Stop => {
+                if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
+                    this.stop(thread, composer.clone(), window, cx);
+                }
+            }
+            ComposerEvent::Unqueue(id) => {
+                if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
+                    this.unqueue(thread, id.clone(), composer.clone(), window, cx);
+                }
+            }
             ComposerEvent::PickFolder => this.pick_folder(cx),
         });
         self._subscriptions.push(subscription);
+        let owner = composer.downgrade();
+        let picker = composer.read(cx).picker().clone();
+        self._subscriptions.push(cx.subscribe(&picker, move |this, _, event: &PickerEvent, cx| match event {
+            PickerEvent::Opened => this.read_models(cx),
+            PickerEvent::Picked(route) => {
+                if let Some(index) = this.tabs.iter().position(|tab| tab.composer.downgrade() == owner) {
+                    this.pick_route(index, route.clone(), cx);
+                }
+            }
+            PickerEvent::Default(route) => this.make_default(route.clone(), cx),
+            PickerEvent::Providers => {
+                this.show_page(Page::Settings, cx);
+                if let Some(settings) = &this.settings {
+                    settings.update(cx, |settings, cx| settings.show(Category::Providers, cx));
+                }
+            }
+        }));
         let transcript = match (&thread_id, &self.core) {
             (Some(thread), Some(core)) => Some(cx.new(|cx| TranscriptView::new(thread.clone(), &core.model, cx))),
             _ => None,
         };
-        Tab { thread_id, transcript, composer, starting: false, opened: false }
+        Tab { thread_id, transcript, composer, route: None, starting: false, opened: false }
     }
 
     /// Opens a new task tab (the tab strip's `+` and the panel's New task).
@@ -521,14 +612,15 @@ impl Shell {
     }
 
     /// The composer's prompt: a turn in an open session, or a new thread in the project folder and then its turn.
-    fn send(&mut self, index: usize, prompt: String, _window: &mut Window, cx: &mut Context<Self>) {
+    fn send(&mut self, index: usize, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
         let Some(tab) = self.tabs.get_mut(index) else { return };
+        let composer = tab.composer.clone();
         if let Some(thread) = tab.thread_id.clone() {
-            let turn = core.spawn(Core::start_turn(core.client.clone(), thread, prompt));
-            cx.spawn(async move |this, cx| {
+            let turn = core.spawn(Core::start_turn(core.client.clone(), thread, prompt.clone()));
+            cx.spawn_in(window, async move |this, cx| {
                 let result = turn.await;
-                let _ = this.update(cx, |shell, cx| shell.report(result, cx));
+                let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, prompt, window, cx));
             })
             .detach();
             return;
@@ -537,24 +629,167 @@ impl Shell {
             return;
         }
         tab.starting = true;
-        let composer = tab.composer.clone();
         let folder = self.project.clone();
-        let starting = core.spawn(Core::start_thread(core.client.clone(), folder));
-        cx.spawn(async move |this, cx| {
+        let route = tab.route.as_ref().map(RoutePick::value);
+        let starting = core.spawn(Core::start_thread(core.client.clone(), folder, route));
+        cx.spawn_in(window, async move |this, cx| {
             let started = starting.await;
-            let _ = this.update(cx, |shell, cx| shell.thread_started(composer, started, prompt, cx));
+            let _ = this.update_in(cx, |shell, window, cx| shell.thread_started(composer, started, prompt, window, cx));
         })
         .detach();
     }
 
-    fn thread_started(&mut self, composer: Entity<Composer>, started: Option<Result<ThreadSummary, ClientError>>, prompt: String, cx: &mut Context<Self>) {
+    /// The core has answered a prompt: one that it did not take goes back to the composer it came from.
+    fn sent(&mut self, composer: &Entity<Composer>, result: Option<Result<(), ClientError>>, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(result, Some(Ok(()))) {
+            composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+        }
+        self.report(result, cx);
+    }
+
+    /// Reads the route new tasks start on.
+    fn read_default_route(&mut self, cx: &mut Context<Self>) {
+        let Some(core) = &self.core else { return };
+        let route = core.spawn(Core::default_route_value(core.client.clone()));
+        cx.spawn(async move |this, cx| {
+            if let Some(Some(route)) = route.await {
+                let _ = this.update(cx, |shell, cx| {
+                    shell.default_route = RouteLabel::from_value(&route);
+                    shell.sync_composers(cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Reads the models for the pickers: first what the core holds, then, unless that was all, the full list.
+    fn read_models(&mut self, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        self.models.reading = true;
+        self.sync_composers(cx);
+        self.reading_models = Some(cx.spawn(async move |this, cx| {
+            for quick in [true, false] {
+                let Some(read) = core.spawn(Core::models(core.client.clone(), quick)).await else { break };
+                let done = this.update(cx, |shell, cx| {
+                    let done = shell.models.read(read.as_ref().ok(), quick);
+                    if let Err(error) = &read {
+                        log::warn!("model/list: {error}");
+                    }
+                    shell.sync_composers(cx);
+                    done
+                });
+                if done.unwrap_or(true) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Runs the tab on `route`: an open session from its next turn on, a new task when it starts.
+    fn pick_route(&mut self, index: usize, route: RoutePick, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get_mut(index) else { return };
+        let Some(thread) = tab.thread_id.clone() else {
+            tab.route = Some(route.clone());
+            self.sync_composers(cx);
+            // The first model that is ever picked is what new tasks start on, until another is made so.
+            if self.default_route.is_none() {
+                self.make_default(route, cx);
+            }
+            return;
+        };
+        let Some(core) = self.core.clone() else { return };
+        let setting = core.spawn(Core::set_route(core.client.clone(), thread.clone(), route.value()));
+        self.picked.insert(thread.clone(), route.clone());
+        self.sync_composers(cx);
+        cx.spawn(async move |this, cx| {
+            let result = setting.await;
+            let _ = this.update(cx, |shell, cx| {
+                // Another pick may have followed this one.
+                if shell.picked.get(&thread) == Some(&route) {
+                    shell.picked.remove(&thread);
+                }
+                shell.sync_composers(cx);
+                shell.report(result, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Has new tasks start on `route`, here and wherever else the core is asked for one.
+    fn make_default(&mut self, route: RoutePick, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        let setting = core.spawn(Core::set_default_route(core.client.clone(), route.value()));
+        cx.spawn(async move |this, cx| {
+            let result = setting.await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.read_default_route(cx);
+                shell.report(result, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Stops the session's running turn. The status says so until the turn has ended, and a prompt that nothing has come of yet
+    /// goes back into the empty composer.
+    fn stop(&mut self, thread: String, composer: Entity<Composer>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        let stopping = core.spawn(Core::stop_turn(core.client.clone(), thread.clone(), composer.read(cx).is_empty(cx)));
+        self.stopping.insert(thread.clone());
+        self.sync_composers(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let result = stopping.await;
+            let _ = this.update_in(cx, |shell, window, cx| {
+                match &result {
+                    Some(Ok(prompt)) => composer.update(cx, |composer, cx| composer.take_back(prompt.clone(), window, cx)),
+                    Some(Err(_)) => {
+                        shell.stopping.remove(&thread);
+                        shell.sync_composers(cx);
+                    }
+                    None => {}
+                }
+                shell.report(result.map(|result| result.map(drop)), cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Takes a queued prompt back into the composer it was sent from.
+    fn unqueue(&mut self, thread: String, queued: String, composer: Entity<Composer>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        let typed = composer.read(cx).text(cx);
+        let taking = core.spawn(Core::unqueue(core.client.clone(), thread, queued, typed.clone()));
+        cx.spawn_in(window, async move |this, cx| {
+            let result = taking.await;
+            let _ = this.update_in(cx, |shell, window, cx| {
+                if let Some(Ok(text)) = &result {
+                    composer.update(cx, |composer, cx| {
+                        // What was typed while the core answered comes after the text it gave back.
+                        let since = composer.text(cx).strip_prefix(typed.as_str()).unwrap_or_default().to_owned();
+                        composer.set_text(format!("{text}{since}"), window, cx);
+                        composer.focus(window, cx);
+                    });
+                }
+                shell.report(result.map(|result| result.map(drop)), cx);
+            });
+        })
+        .detach();
+    }
+
+    fn thread_started(
+        &mut self,
+        composer: Entity<Composer>,
+        started: Option<Result<ThreadSummary, ClientError>>,
+        prompt: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(core) = self.core.clone() else { return };
         let Some(index) = self.tabs.iter().position(|tab| tab.composer == composer) else { return };
         self.tabs[index].starting = false;
         let summary = match started {
             Some(Ok(summary)) => summary,
             other => {
-                self.report(other.map(|result| result.map(|_| ())), cx);
+                self.sent(&composer, other.map(|result| result.map(drop)), prompt, window, cx);
                 return;
             }
         };
@@ -566,13 +801,14 @@ impl Shell {
         tab.transcript = Some(transcript);
         let model = core.model.clone();
         let client = core.client.clone();
+        let first = prompt.clone();
         let opening = core.spawn(async move {
             model.open(&thread).await?;
-            Core::start_turn(client, thread, prompt).await
+            Core::start_turn(client, thread, first).await
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let result = opening.await;
-            let _ = this.update(cx, |shell, cx| shell.report(result, cx));
+            let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, prompt, window, cx));
         })
         .detach();
         self.sync_composers(cx);
@@ -582,14 +818,22 @@ impl Shell {
     fn pick_folder(&mut self, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = paths.await
-                && let Some(folder) = paths.into_iter().next()
-            {
-                let _ = this.update(cx, |shell, cx| {
-                    shell.project = Some(folder.display().to_string());
-                    shell.sync_composers(cx);
-                });
-            }
+            let picked = paths.await;
+            let _ = this.update(cx, |shell, cx| match picked {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(folder) = paths.first() {
+                        shell.project = Some(folder.display().to_string());
+                        shell.sync_composers(cx);
+                    }
+                }
+                // A Linux session without a file dialog (xdg-desktop-portal).
+                Ok(Err(error)) => {
+                    log::warn!("picking a folder failed: {error}");
+                    shell.notice = Some(SharedString::from(error.to_string()));
+                    cx.notify();
+                }
+                _ => {}
+            });
         })
         .detach();
     }
@@ -612,6 +856,61 @@ impl Shell {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Asks for a session's name. A blank one changes nothing.
+    fn rename_session(&mut self, thread: String, title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let name = cx.new(|cx| InputState::new(window, cx).default_value(title));
+        name.update(cx, |name, cx| {
+            name.select_all(window, cx);
+            name.focus(window, cx);
+        });
+        let (title, ok, cancel) = (t(cx, "Rename session"), t(cx, "Rename"), t(cx, "Cancel"));
+        let shell = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (shell, thread, field) = (shell.clone(), thread.clone(), name.clone());
+            alert.confirm().title(title.clone()).ok_text(ok.clone()).cancel_text(cancel.clone()).child(Input::new(&name)).on_ok(move |_, _, cx| {
+                let name = field.read(cx).value().trim().to_owned();
+                if !name.is_empty() {
+                    let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::rename(client, thread.clone(), name), cx));
+                }
+                true
+            })
+        });
+    }
+
+    fn delete_session(&mut self, thread: String, title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let question = t_with(cx, "Delete {{name}} permanently? This cannot be undone.", &[("name", Arg::Str(&title))]);
+        let (title, ok, cancel) = (t(cx, "Delete"), t(cx, "Delete"), t(cx, "Cancel"));
+        let shell = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (shell, thread) = (shell.clone(), thread.clone());
+            alert
+                .confirm()
+                .title(title.clone())
+                .description(question.clone())
+                .ok_text(ok.clone())
+                .ok_variant(ButtonVariant::Danger)
+                .cancel_text(cancel.clone())
+                .on_ok(move |_, _, cx| {
+                    let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::delete(client, thread.clone()), cx));
+                    true
+                })
+        });
+    }
+
+    /// Makes a change to a session. The list and the tabs follow the core's own events.
+    fn change_session<F>(&mut self, change: impl FnOnce(Arc<Client>) -> F, cx: &mut Context<Self>)
+    where
+        F: Future<Output = Result<(), ClientError>> + Send + 'static,
+    {
+        let Some(core) = &self.core else { return };
+        let changing = core.spawn(change(core.client.clone()));
+        cx.spawn(async move |this, cx| {
+            let result = changing.await;
+            let _ = this.update(cx, |shell, cx| shell.report(result, cx));
+        })
+        .detach();
     }
 
     fn active_thread(&self) -> Option<&str> {
@@ -695,7 +994,7 @@ impl Shell {
             } else if marks.approval {
                 Some(Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element())
             } else if marks.working {
-                Some(Spinner::new().color(app.status_running).with_size(gpui_kit::component::Size::XSmall).into_any_element())
+                Some(WorkingMark::new(app.status_running).with_size(gpui_kit::component::Size::XSmall).into_any_element())
             } else {
                 None
             };
@@ -711,9 +1010,13 @@ impl Shell {
                 .text_color(if selected { app.row_title_active } else { app.row_title })
                 .when(selected, |row| row.bg(app.row_selected))
                 .when(!selected, |row| row.hover(|style| style.bg(app.row_hover).text_color(app.row_title_active)))
-                .child(div().min_w_0().flex_1().truncate().child(title))
+                .child(div().min_w_0().flex_1().truncate().child(title.clone()))
                 .children(status)
-                .on_click(cx.listener(move |this, _, window, cx| this.show_session(id.clone(), window, cx)))
+                .on_click(cx.listener({
+                    let id = id.clone();
+                    move |this, _, window, cx| this.show_session(id.clone(), window, cx)
+                }))
+                .context_menu(session_menu(cx.entity().downgrade(), id, title, t(cx, "Rename…"), t(cx, "Delete…")))
         });
         v_flex()
             .w(px(SIDE_PANEL_WIDTH))
@@ -851,7 +1154,7 @@ impl Shell {
     }
 
     /// The core link's state (ConnectionStatusBanner.tsx `CoreLinkStatus`): hidden while ready; Connection lost says
-    /// why and offers Reconnect, which runs the start path again.
+    /// why and offers Reconnect, which runs the start path again. A core of another version can be stopped from here.
     fn banner(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let (spinning, title, detail) = match &self.state.status {
             LinkStatus::Ready => return self.notice.clone().map(|notice| banner_pill(app, false, notice, None, None)),
@@ -864,26 +1167,46 @@ impl Shell {
             LinkStatus::Exited { exit } => {
                 (false, t(cx, "Connection lost"), Some(t_with(cx, "The core stopped: {{reason}}", &[("reason", coy_i18n::Arg::Str(exit))])))
             }
+            LinkStatus::OtherVersion { app: ours, core } => {
+                let versions = [("app", coy_i18n::Arg::Str(ours)), ("core", coy_i18n::Arg::Str(core))];
+                (
+                    false,
+                    t(cx, "Another version of Coy is running"),
+                    Some(t_with(
+                        cx,
+                        "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.",
+                        &versions,
+                    )),
+                )
+            }
+            LinkStatus::Replacing { running } => (
+                true,
+                t(cx, "Waiting for the other version to finish its work and stop…"),
+                (*running > 0).then(|| t_with(cx, "{{count}} tasks", &[("count", coy_i18n::Arg::Int(*running as i64))])),
+            ),
         };
-        let retry = self.state.can_retry().then(|| {
+        // The first that is offered: a core of another version is stopped, not only asked again.
+        let actions = [(Begin::Replace, "Stop and connect"), (Begin::Keep, "Cancel"), (Begin::Connect, "Reconnect")];
+        let action = actions.into_iter().find(|(begin, _)| self.state.offers(*begin)).map(|(begin, label)| {
             div()
-                .id("banner-retry")
+                .id("banner-action")
                 .h(px(28.))
                 .flex_none()
                 .px(px(11.))
                 .flex()
                 .items_center()
                 .rounded(app.radius_md)
-                .bg(app.accent_bg)
-                .text_color(app.accent_fg)
                 .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
-                .hover(|style| style.bg(app.accent_bg_hover))
-                .child(t(cx, "Reconnect"))
-                .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx)))
+                .map(|button| match begin {
+                    Begin::Keep => button.border_1().border_color(app.border_muted).text_color(app.text).hover(|style| style.bg(app.hover)),
+                    Begin::Replace | Begin::Connect => button.bg(app.accent_bg).text_color(app.accent_fg).hover(|style| style.bg(app.accent_bg_hover)),
+                })
+                .child(t(cx, label))
+                .on_click(cx.listener(move |this, _, window, cx| this.restart_link(begin, window, cx)))
                 .into_any_element()
         });
-        Some(banner_pill(app, spinning, title, detail, retry))
+        Some(banner_pill(app, spinning, title, detail, action))
     }
 
     fn approval_card(&self, approval: &Approval, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1059,7 +1382,7 @@ fn banner_pill(app: &AppTheme, spinning: bool, title: SharedString, detail: Opti
         .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.24), offset: point(px(0.), px(8.)), blur_radius: px(20.), spread_radius: px(0.), inset: false }])
         .text_size(app.font_meta)
         .child(if spinning {
-            Spinner::new().color(app.status_running).with_size(gpui_kit::component::Size::Small).into_any_element()
+            WorkingMark::new(app.status_running).into_any_element()
         } else {
             Icon::new(IconName::TriangleAlert).size(px(14.)).text_color(app.warning).into_any_element()
         })

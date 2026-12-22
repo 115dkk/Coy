@@ -4,7 +4,7 @@
 
 use coy_desktop::assets::CoyAssets;
 use coy_desktop::shell::Shell;
-use coy_desktop::{strings, theme};
+use coy_desktop::{strings, theme, working_mark};
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
@@ -51,6 +51,7 @@ fn main() {
     gpui_kit::application().with_assets(CoyAssets).run(move |cx: &mut App| {
         gpui_kit::init(cx);
         strings::install(locale, cx);
+        working_mark::init(cx);
         cx.set_global(coy_desktop::prefs::Prefs::load());
         theme::apply(coy_theme::Mode::Dark, cx);
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);

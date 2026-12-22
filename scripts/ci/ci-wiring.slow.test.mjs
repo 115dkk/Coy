@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
 
@@ -10,13 +10,18 @@ import { PROTOCOL_CLIENT_TEST_PATH, discoverTestFiles, parseArgs, selectTestFile
 import { fileURLToPath } from 'node:url';
 import { buildScriptReads, inputProblems, isCoreInput, outsideReads } from './core-inputs.mjs';
 import { DEV_BUILD, readWorkspace, selectCore, storeInputs } from './core-select.mjs';
+import { programProblems, readerProblems } from './input-readers.mjs';
 import { familyOfKey } from './prune-predecessor-cache.mjs';
+import { ships } from './release-plan.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
 const gateText = read('.github/workflows/ci.yml');
 const gate = parse(gateText);
 const release = parse(read('.github/workflows/release.yml'));
+// `cargo metadata` runs on the toolchain a runner brings: rustup would install the pinned one, and two test files that made it do
+// so at once would break each other's.
+process.env.RUSTUP_TOOLCHAIN ??= 'stable';
 const bashPath = () =>
   process.platform === 'win32' ? `${process.env.ProgramFiles || 'C:/Program Files'}/Git/bin/bash.exe` : 'bash';
 const needsOf = (job) => [job.needs ?? []].flat();
@@ -50,7 +55,6 @@ const selectAll = (names = []) => {
 // Each Postgres nextest profile the selector hands out, with the workspace crate whose selection brings it.
 let pgProfileList;
 const pgProfiles = () => {
-  process.env.RUSTUP_TOOLCHAIN ??= 'stable';
   pgProfileList ??= readWorkspace({ root: fileURLToPath(ROOT) }).flatMap(({ name }) =>
     JSON.parse(selectAll([name]).core_pg_matrix).include.map(({ profile }) => ({ profile, name }))
   );
@@ -120,15 +124,31 @@ for (const [label, workflow] of Object.entries({ 'ci.yml': gate, 'release.yml': 
 }
 
 test('the release gates the exact build commit and only publishes after the build, desktop and bundle jobs pass', () => {
-  const { gate: call, build, desktop, bundle, publish } = release.jobs;
+  const { main_gate: wait, gate: call, build, desktop, bundle, publish } = release.jobs;
   assert.equal(call.uses, './.github/workflows/ci.yml');
   assert.equal(call.with.ref, '${{ needs.plan.outputs.sha }}');
   for (const job of [build, desktop, bundle]) {
     assert.equal(stepsOf(job).find((step) => step.uses?.startsWith('actions/checkout@')).with.ref, call.with.ref);
   }
-  assert.equal(call.if, "needs.plan.outputs.publish == 'true'");
-  assert.equal(publish.if, call.if);
-  assert.deepEqual(needsOf(publish).sort(), ['build', 'bundle', 'desktop', 'gate', 'plan']);
+  // A new tag is on main's tip, whose own run of ci.yml is waited for; the commit of any other publication gets a run here.
+  const publishes = "needs.plan.outputs.publish == 'true'";
+  assert.equal(wait.if, `${publishes} && needs.plan.outputs.new_tag == 'true'`);
+  assert.equal(call.if, `${publishes} && needs.plan.outputs.new_tag != 'true'`);
+  const waiting = stepsOf(wait).find((step) => step.id === 'wait');
+  assert.equal(waiting.env.SHA, call.with.ref);
+  assert.deepEqual(gate.on.push.branches, ['main']);
+  for (const job of [build, desktop]) assert.equal(job.if, "needs.plan.outputs.build == 'true'");
+  assert.deepEqual(needsOf(publish).sort(), ['build', 'bundle', 'desktop', 'gate', 'main_gate', 'plan']);
+  assert.equal(
+    publish.if,
+    [
+      '!cancelled()',
+      "github.event_name != 'pull_request'",
+      publishes,
+      "(needs.main_gate.outputs.passed == 'true' || needs.gate.result == 'success')",
+      ...['build', 'desktop', 'bundle'].map((job) => `needs.${job}.result == 'success'`),
+    ].join(' && ')
+  );
   // The bundle packs what the two build jobs made, from checkouts stamped with one version.
   assert.deepEqual(needsOf(bundle).sort(), ['build', 'desktop', 'plan']);
   for (const job of [build, desktop]) {
@@ -720,6 +740,103 @@ test('the core inputs cover every path outside native/core that a tracked core s
   );
 });
 
+test('every crate that reads an input INPUT_READERS names is listed for it', () => {
+  assert.deepEqual(readerProblems(sourcePaths(), read), []);
+  const dir = (name) => `native/core/crates/${name}`;
+  const sources = {
+    'src/data/a.json': '',
+    'src/run.mjs': "import { b } from '../lib/b.mjs';\n",
+    'lib/b.mjs': '',
+    ...Object.fromEntries(
+      ['embeds', 'tests-it', 'starts', 'shares', 'walks'].map((name) => [
+        `${dir(name)}/Cargo.toml`,
+        `[package]\nname = "${name}"\n`,
+      ])
+    ),
+    [`${dir('embeds')}/src/lib.rs`]: 'const A: &str = include_str!("../../../../../src/data/a.json");\n',
+    [`${dir('tests-it')}/src/lib.rs`]:
+      '#[cfg(test)]\nmod tests {\n    const A: &str = include_str!("../../../../../src/data/a.json");\n}\n',
+    [`${dir('starts')}/tests/it.rs`]:
+      'fn m() { std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/run.mjs"); }\n',
+    // compiles a test source of another crate, which reads the file from there
+    [`${dir('shares')}/tests/it.rs`]: '#[path = "../../starts/tests/it.rs"]\nmod it;\n',
+    [`${dir('walks')}/tests/it.rs`]:
+      'fn w() { std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/data"); }\n',
+  };
+  const problems = (entries) => readerProblems(Object.keys(sources), (path) => sources[path], entries).sort();
+  const complete = [
+    { inputs: /^src\/data\//, product: ['embeds'], tests: ['tests-it', 'walks'] },
+    { inputs: /^lib\//, tests: ['shares', 'starts'] },
+  ];
+  assert.deepEqual(problems(complete), []);
+  assert.deepEqual(
+    problems([
+      { inputs: /^src\/data\//, tests: ['embeds'] },
+      { inputs: /^lib\//, tests: ['walks'] },
+    ]),
+    [
+      'INPUT_READERS /^lib\\// lists walks, which reads none of it: remove it',
+      `${dir('embeds')}/src/lib.rs: the build of embeds reads src/data/a.json: list it as a product reader`,
+      `${dir('starts')}/tests/it.rs: shares reads lib/b.mjs: list it as a reader`,
+      `${dir('starts')}/tests/it.rs: starts reads lib/b.mjs: list it as a reader`,
+      `${dir('tests-it')}/src/lib.rs: tests-it reads src/data/a.json: list it as a reader`,
+      `${dir('walks')}/tests/it.rs: walks reads src/data/a.json: list it as a reader`,
+    ]
+  );
+});
+
+test('every test that starts a program of another package is listed with it, and every lane builds the package list of the selection', () => {
+  assert.deepEqual(programProblems(sourcePaths(), read), []);
+  for (const job of ['core-build-linux', 'core-tests-windows']) {
+    const builds = stepsOf(gate.jobs[job]).filter((step) =>
+      /cargo nextest (archive|list) --manifest-path/.test(step.run ?? '')
+    );
+    assert.ok(builds.length, `${job}: its build`);
+    for (const step of builds) {
+      assert.equal(step.env.ARCHIVE_ARGS, '${{ needs.changes.outputs.core_build_args }}', job);
+      assert.match(step.run, /--tests \$ARCHIVE_ARGS/, job);
+    }
+  }
+  const dir = (name) => `native/core/crates/${name}`;
+  const manifest = (name, more = '') => `[package]\nname = "${name}"\n${more}`;
+  const beside = (name) =>
+    `fn p() { let exe = std::env::current_exe().unwrap(); exe.parent().and_then(Path::parent).unwrap().join("${name}"); }\n`;
+  const sources = {
+    [`${dir('server')}/Cargo.toml`]: manifest('server', '[[bin]]\nname = "serverd"\n[[test]]\nname = "it"\n'),
+    [`${dir('server')}/tests/it.rs`]: 'fn own() { bin_exe!("serverd"); }\n',
+    [`${dir('bare')}/Cargo.toml`]: manifest('bare'),
+    [`${dir('bare')}/src/main.rs`]: 'fn main() {}\n',
+    [`${dir('ui')}/Cargo.toml`]: manifest('ui'),
+    [`${dir('ui')}/tests/it.rs`]: beside('serverd.exe'),
+    [`${dir('ui')}/src/lib.rs`]: '#[cfg(test)]\nmod tests {\n    fn s() { Command::new("bare"); }\n}\n',
+    [`${dir('ui')}/src/find.rs`]: beside('serverd'),
+    [`${dir('any')}/Cargo.toml`]: manifest('any'),
+    [`${dir('any')}/tests/it.rs`]: beside('unnamed'),
+  };
+  const source = (path) => {
+    assert.ok(path in sources, path);
+    return sources[path];
+  };
+  const problems = (listed) => programProblems(Object.keys(sources), source, listed).sort();
+  assert.deepEqual(problems({}), [
+    `${dir('any')}/tests/it.rs looks for a program beside the test: list it in TEST_PROGRAMS with the packages that build it`,
+    `${dir('ui')}/src/lib.rs looks for a program of bare: list it in TEST_PROGRAMS with the packages that build it`,
+    `${dir('ui')}/tests/it.rs looks for a program of server: list it in TEST_PROGRAMS with the packages that build it`,
+  ]);
+  assert.deepEqual(
+    problems({
+      [`${dir('any')}/tests/it.rs`]: { packages: [] },
+      [`${dir('ui')}/src/lib.rs`]: { packages: ['bare'] },
+      [`${dir('ui')}/tests/it.rs`]: { packages: [] },
+      [`${dir('server')}/tests/it.rs`]: { packages: [] },
+    }),
+    [
+      `TEST_PROGRAMS names ${dir('server')}/tests/it.rs, which looks for no program: remove it`,
+      `TEST_PROGRAMS ${dir('ui')}/src/lib.rs: bare has no [[test]], so no build of it holds its program`,
+    ]
+  );
+});
+
 test('ci.yml: the format check runs in changes before downstream fan-out, follows its files on PRs, and fails on format drift', () => {
   for (const path of [
     'native/mixdog-computer/src/main.rs',
@@ -922,4 +1039,45 @@ test('ci.yml: SPAWN_CORE_CRATES matches native/mixdog-spawn core path-dependency
     .filter((name) => name !== 'mixdog-spawn')
     .sort();
   assert.deepEqual(listed, actual);
+});
+
+test('every crate the released programs link makes a release due', () => {
+  const root = fileURLToPath(ROOT);
+  for (const [job, workspace] of [
+    ['build', 'native/core'],
+    ['desktop', 'native/desktop'],
+  ]) {
+    const steps = release.jobs[job].steps.map(({ run = '' }) => run).join('\n');
+    const args = ['metadata', '--locked', '--no-deps', '--format-version', '1'];
+    const metadata = execFileSync('cargo', args, { cwd: join(root, workspace), encoding: 'utf8', maxBuffer: 1 << 28 });
+    const crates = new Map(JSON.parse(metadata).packages.map((crate) => [crate.name, crate]));
+    const linked = new Set();
+    const sources = new Set();
+    const link = (name) => {
+      if (linked.has(name)) return;
+      linked.add(name);
+      for (const { name: needed, kind, optional, path } of crates.get(name).dependencies) {
+        // The test helpers are a dependency only of the feature that tests turn on.
+        if (!path || kind === 'dev' || (optional && needed === 'mixdog-testkit')) continue;
+        if (crates.has(needed)) link(needed);
+        else {
+          // A package outside the workspace may build the library of another folder (mixdog-secure-desktop).
+          const manifest = readFileSync(join(path, 'Cargo.toml'), 'utf8');
+          sources.add(join(path, /^\[lib\]\n(?:(?!\[).*\n)*?path = "(.+)"$/m.exec(manifest)?.[1] ?? 'src/lib.rs'));
+        }
+      }
+    };
+    const programs = [...steps.matchAll(/ -p ([a-z-]+)/g)].map(([, name]) => name).filter((name) => crates.has(name));
+    assert.ok(programs.length > 2, `the programs that ${job} builds: ${programs}`);
+    programs.forEach(link);
+    assert.ok(linked.size > programs.length);
+    for (const name of linked) {
+      const built = programs.includes(name) ? ['bin', 'lib', 'custom-build'] : ['lib', 'proc-macro', 'custom-build'];
+      for (const { kind, src_path } of crates.get(name).targets) if (built.includes(kind[0])) sources.add(src_path);
+    }
+    for (const source of sources) {
+      const path = relative(root, source).split(sep).join('/');
+      assert.ok(ships(path), path);
+    }
+  }
 });

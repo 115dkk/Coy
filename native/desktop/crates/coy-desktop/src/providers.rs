@@ -9,9 +9,8 @@ use std::time::Duration;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Icon, IconName, Sizable, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_protocol::SectionName;
@@ -25,6 +24,7 @@ use crate::provider_model::{
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look, action, error_notice, field, muted, notice_text, pill, status_pill, success_notice};
+use crate::working_mark::WorkingMark;
 
 /// Where the panel is shown: the Settings page, or the wizard's compact provider step.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -821,11 +821,7 @@ impl Render for SignInView {
         }
         // The wait, or what the flow came to.
         let wait = if pending {
-            h_flex()
-                .gap(px(8.))
-                .text_color(app.text_muted)
-                .child(Spinner::new().color(app.status_running).with_size(gpui_kit::component::Size::Small))
-                .child(t(cx, "Waiting…"))
+            h_flex().gap(px(8.)).text_color(app.text_muted).child(WorkingMark::new(app.status_running)).child(t(cx, "Waiting…"))
         } else if let Some(flow) = &flow {
             let status = flow.state.status();
             h_flex().child(status_pill(&status, &app, cx))

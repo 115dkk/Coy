@@ -67,9 +67,39 @@ pub fn elapsed(strings: &Strings, ms: u64) -> String {
         .join(" ")
 }
 
+/// When something happened, on this computer's clock.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LocalTime {
+    /// The time of day as the language writes it.
+    pub time: String,
+    /// The date with it, for a tooltip.
+    pub full: String,
+}
+
+/// `at_ms` (Unix time) in `zone`; `None` for a time that does not exist.
+fn time_in<Zone: chrono::TimeZone>(strings: &Strings, at_ms: i64, zone: &Zone) -> Option<LocalTime> {
+    use chrono::{Datelike, Timelike};
+    let at = zone.timestamp_millis_opt(at_ms).single()?;
+    let time = strings.time_of_day(at.hour(), at.minute());
+    Some(LocalTime { full: format!("{:04}-{:02}-{:02} {time}", at.year(), at.month(), at.day()), time })
+}
+
+pub fn local_time(strings: &Strings, at_ms: i64) -> Option<LocalTime> {
+    time_in(strings, at_ms, &chrono::Local)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_is_read_on_the_zones_clock() {
+        let at = |locale, zone: i32| time_in(&Strings::new(locale), 1_798_000_320_000, &chrono::FixedOffset::east_opt(zone * 3_600).unwrap()).unwrap();
+        assert_eq!(at(Locale::En, 0), LocalTime { time: "4:32 AM".into(), full: "2026-12-23 4:32 AM".into() });
+        assert_eq!(at(Locale::Ko, 9).full, "2026-12-23 오후 1:32");
+        assert_eq!(at(Locale::De, -8).full, "2026-12-22 20:32");
+        assert_eq!(time_in(&Strings::new(Locale::En), i64::MAX, &chrono::Utc), None);
+    }
 
     #[test]
     fn the_kit_follows_the_app_language_where_it_has_it() {

@@ -10,6 +10,8 @@ pub mod daemon_log;
 pub mod discovery;
 pub mod lifecycle;
 pub mod ownership;
+#[cfg(any(test, feature = "test-support"))]
+pub mod program_folder;
 pub mod server_ensure;
 pub mod signals;
 pub mod stale_temps;

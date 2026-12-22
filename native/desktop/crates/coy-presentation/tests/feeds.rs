@@ -1,13 +1,13 @@
 use std::{sync::Arc, time::Duration};
 
-use coy_presentation::{ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, NullReducer, PresentationModel, Route, Row};
+use coy_presentation::{Activity, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, NullReducer, PresentationModel, Queued, Route, Row};
 use mixdog_app_server_client::{
     ClientError, ConnectOptions, Json, ProtocolClient, Target, connect,
     engine::Client,
     mock::{MockConn, MockNetwork},
 };
 use mixdog_protocol::{ApprovalRemember, TurnEndChangeState};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::time::timeout;
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -349,4 +349,60 @@ async fn the_route_follows_the_snapshot_and_its_updates() {
     closed.unwrap();
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.route("t"), None);
+}
+
+#[tokio::test]
+async fn what_a_running_turn_does_follows_its_live_state() {
+    let mut peer = Peer::open().await;
+    let runtime = |busy: bool, spinner: Value| json!({"threadId":"t","value":{"busy":busy,"spinner":spinner}});
+    let spinner = |mode: &str, words: u64| json!({"active":true,"verb":"Baking","startedAt":5_000,"outputTokens":words,"mode":mode,"quiet":null});
+    let state = json!({"runtime":{"busy":true,"spinner":spinner("requesting", 0)}});
+    peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":state,"items":[]}));
+    peer.change().await;
+    let first = Activity { mode: "requesting".into(), since: 5_000, paused_since: None, quiet: false, retry: None };
+    assert_eq!(peer.model.activity("t"), Some(first.clone()));
+    assert_eq!((first.worked_ms(65_000), first.worked_ms(4_000)), (60_000, 0));
+
+    // The counts that move with every word change nothing here: the next change is the phase's.
+    peer.send("t", 2, "thread/runtime/updated", runtime(true, spinner("requesting", 7)));
+    peer.send("t", 3, "thread/runtime/updated", runtime(true, spinner("tool-use", 9)));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.activity("t").unwrap().mode, "tool-use");
+
+    let mut waits = spinner("tool-use", 9);
+    (waits["pausedMs"], waits["pausedSince"], waits["quiet"]) = (json!(2_000), json!(20_000), json!({"quietMs":30_000}));
+    peer.send("t", 4, "thread/runtime/updated", runtime(true, waits));
+    assert!(peer.change().await.lanes_changed);
+    let waiting = peer.model.activity("t").unwrap();
+    assert_eq!((waiting.worked_ms(99_000), waiting.quiet), (13_000, true), "neither the wait that is over nor the open one counts");
+
+    let mut retry = spinner("reconnecting", 9);
+    (retry["reasonClass"], retry["attempt"]) = (json!("overloaded"), json!(1));
+    peer.send("t", 5, "thread/runtime/updated", runtime(true, retry.clone()));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.activity("t").unwrap().retry, None, "one blip is no news");
+    retry["attempt"] = json!(2);
+    peer.send("t", 6, "thread/runtime/updated", runtime(true, retry));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.activity("t").unwrap().retry.as_deref(), Some("overloaded"));
+
+    peer.send("t", 7, "thread/runtime/updated", runtime(false, Value::Null));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.activity("t"), None);
+}
+
+#[tokio::test]
+async fn the_prompts_that_wait_follow_the_queue() {
+    let mut peer = Peer::open().await;
+    let entry = |id: &str, text: &str| json!({"id":id,"text":text,"mode":"prompt","priority":"next","device":"d","enqueuedAt":1});
+    let queued = |id: &str, text: &str| Queued { id: id.into(), text: text.into() };
+    peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":{"queued":[entry("a", "one")]},"items":[]}));
+    peer.change().await;
+    assert_eq!(peer.model.queued("t"), [queued("a", "one")]);
+    peer.send("t", 2, "thread/queue/changed", json!({"threadId":"t","queued":[entry("a", "one"), entry("b", "two")]}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.queued("t"), [queued("a", "one"), queued("b", "two")]);
+    peer.send("t", 3, "thread/queue/changed", json!({"threadId":"t","queued":[]}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.queued("t"), []);
 }

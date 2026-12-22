@@ -32,10 +32,11 @@ Download the archive for your system from the [Releases page](https://github.com
 - Windows shows a SmartScreen warning because the programs are not signed: choose **More info**, then **Run anyway**.
 - Linux needs libxkbcommon, libxkbcommon-x11, libxcb, FreeType and a Vulkan driver.
 - `coy-core-<version>-<platform>` holds the core and the terminal program without the desktop app.
+- To update, unpack the new version into a folder of its own and run it from there. A new pre-release comes out by itself whenever a change that goes into it is merged. If the core of the earlier version still runs, the app offers to let it finish its work and stop it. Your data stays in `~/.coy`.
 
 ## Network use
 
-Coy contacts a model provider only when you use that provider. On its own it contacts these hosts:
+Coy contacts a model provider only after you set it up: for your work, for its list of models and for your usage. Otherwise it contacts these hosts on its own:
 
 - **models.dev and LiteLLM's price table** (`raw.githubusercontent.com`), for model names, context windows and prices, at start and from time to time.
 - **Coy's releases on GitHub** (`api.github.com`), to check for a newer pre-release. Setting `"agent": {"update": {"auto": false}}` in `~/.coy/data/mixdog-config.json` turns the check off.

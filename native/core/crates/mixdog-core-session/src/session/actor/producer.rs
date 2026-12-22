@@ -328,6 +328,13 @@ impl SessionActor {
                 self.live_workspace_reads += 1;
                 self.accept_view(Change::Section(section), Vec::new());
             }
+            ProducerMsg::Section(Section::ShellJobs(strip)) => {
+                let unreported = super::super::goal_lane::shell_ended_unreported(self.projected.sections.shell_jobs.as_ref(), &strip);
+                self.accept_view(Change::Section(Section::ShellJobs(strip)), Vec::new());
+                if unreported && self.goal_active() {
+                    self.schedule_goal_continuation();
+                }
+            }
             ProducerMsg::Section(section) => self.accept_view(Change::Section(section), Vec::new()),
             ProducerMsg::ItemStarted { turn, item } => {
                 if !self.active(&turn) {
@@ -370,7 +377,7 @@ impl SessionActor {
                         output = run.live_output.streamed(mixdog_js::utf16_len(&text) as u64, now);
                     }
                 }
-                let note = Note { method, params, positioned: None };
+                let note = Note { method, params, positioned: None, figures: false };
                 self.accept_view(Change::Delta { item, text }, vec![note]);
                 if let Some(figure) = figure {
                     self.patch_spinner([("liveCall", figure)]);

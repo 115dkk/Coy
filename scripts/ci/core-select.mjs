@@ -9,7 +9,15 @@ import { join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { canonical } from './coverage/ids.mjs';
-import { buildScriptReads, codeMap, isCoreInput, reachesOf, REVIEWED } from './core-inputs.mjs';
+import {
+  buildScriptReads,
+  codeMap,
+  inputReaders,
+  isCoreInput,
+  reachesOf,
+  REVIEWED,
+  TEST_PROGRAMS,
+} from './core-inputs.mjs';
 
 // Linux builds one archive and partitions the tests. Windows builds and tests in a single job.
 export const TESTS_PER_LEG = 3000;
@@ -26,7 +34,7 @@ const PG_PROFILES = [
 ];
 const slash = (path) => path.split(sep).join('/');
 
-// A change to any of these reaches every crate: the build's own inputs, and this gate.
+// A change to any of these reaches every crate: the build's own inputs, and this gate (release.yml has scripts of its own there).
 const WHOLE = [
   /^native\/core\/(Cargo\.(toml|lock)|clippy\.toml)$/,
   /^native\/rustfmt\.toml$/,
@@ -34,7 +42,7 @@ const WHOLE = [
   /^rust-toolchain\.toml$/,
   /^\.github\/workflows\/ci\.yml$/,
   /^\.github\/actions\/install-nextest\/action\.yml$/,
-  /^scripts\/ci\//,
+  /^scripts\/ci\/(?!release-)/,
 ];
 
 // What every program's build reads beyond the crates it compiles: the workspace manifest and lockfile, the cargo config, the
@@ -49,7 +57,7 @@ const NODE_TEST = /(?:\.test|-test)\.(?:mjs|ts)$/;
 const STANDALONE = /^native\/(mixdog-(?:spawn|patch|graph|secure-desktop))\/(?:src\/|Cargo\.(?:toml|lock)$|build\.rs$)/;
 
 // Reader text classification only: a changed file propagates whatever its name; a reader in these files reaches its tests alone.
-const TEST_ONLY = /(^|\/)(tests|benches|examples)\/|_tests?\.rs$|\/tests\.rs$/;
+export const TEST_ONLY = /(^|\/)(tests|benches|examples)\/|_tests?\.rs$|\/tests\.rs$/;
 // The folders of a crate (relative to it) that only its test, bench and example targets compile.
 const TARGET_ONLY = /^(tests|benches|examples)\//;
 
@@ -105,9 +113,11 @@ export function readWorkspace({ root, metadata }) {
 
 const CFG_TEST = /#\[\s*cfg\s*\(\s*test\s*\)\s*\]/y;
 const INNER_CFG_TEST = /#!\[\s*cfg\s*\(\s*test\s*\)\s*\]/y;
+const ANY_CFG_TEST = /#!?\[\s*cfg\s*\(\s*test\s*\)\s*\]/;
 
 /** A Rust source split into the items under a plain #[cfg(test)] (a file under #![cfg(test)] whole) and the rest. */
 export function splitCfgTest(text) {
+  if (!ANY_CFG_TEST.test(text)) return { product: text, tests: '' };
   const code = codeMap(text);
   const product = [];
   const tests = [];
@@ -154,8 +164,29 @@ export function splitCfgTest(text) {
 // A path named in a comment is prose, not a read.
 const withoutCommentLines = (text) => text.replace(/^[ \t]*\/\/.*$/gm, '');
 
+// The text of each source under `root`, read once: the selection and the store keys go over the same files.
+function sourceTexts(root) {
+  const texts = new Map();
+  return (path) => {
+    if (!texts.has(path)) texts.set(path, readFileSync(join(root, path), 'utf8'));
+    return texts.get(path);
+  };
+}
+
+// Comments and string contents blanked, line breaks kept.
+function codeOnly(text) {
+  const code = codeMap(text);
+  let out = '';
+  for (let from = 0, to = 0; from < text.length; from = to) {
+    while (to < text.length && code[to] === code[from]) to += 1;
+    const run = text.slice(from, to);
+    out += code[from] ? run : run.replace(/[^\n]/g, ' ');
+  }
+  return out;
+}
+
 // One read of each crate's sources, split into what its tests alone compile and the rest.
-function crateTexts(root) {
+function crateTexts(root, sourceOf) {
   const texts = new Map();
   return (crate) => {
     if (!texts.has(crate.name)) {
@@ -164,7 +195,7 @@ function crateTexts(root) {
       const files = [];
       let count = 0;
       for (const file of walkRust(join(root, crate.dir))) {
-        const text = readFileSync(file, 'utf8');
+        const text = sourceOf(slash(relative(root, file)));
         const inside = slash(relative(join(root, crate.dir), file));
         const split = TEST_ONLY.test(inside) ? { product: '', tests: text } : splitCfgTest(text);
         product.push(withoutCommentLines(split.product));
@@ -198,8 +229,8 @@ function pathNames(path) {
   return { plain: [...plain], joined };
 }
 
-function crateReaders(root, crates) {
-  const textOf = crateTexts(root);
+export function crateReaders(root, crates, sourceOf = sourceTexts(root)) {
+  const textOf = crateTexts(root, sourceOf);
   const readerCache = new Map();
   const readers = (path) => {
     if (readerCache.has(path)) return readerCache.get(path);
@@ -234,40 +265,48 @@ function crateReaders(root, crates) {
   // root stands under a plain #[cfg(test)] (splitCfgTest). Anything else is not proved and counts as product: a declaration
   // under another attribute (`#[cfg(any(test, feature = ...))]`), one made through #[path], one in a binary root as well as
   // the library's, one not found (a deleted or renamed file).
+  const declarations = new Map();
+  const declarationsIn = (parent) => {
+    if (!declarations.has(parent)) {
+      let text = null;
+      try {
+        text = sourceOf(parent);
+      } catch {}
+      // A `mod` line in a comment or a string declares nothing.
+      declarations.set(parent, text === null ? null : splitCfgTest(codeOnly(text)));
+    }
+    return declarations.get(parent);
+  };
+  const testModules = new Map();
   const testModule = (crate, path) => {
+    const key = `${crate.dir}\0${path}`;
+    if (!testModules.has(key)) testModules.set(key, isTestModule(crate, path));
+    return testModules.get(key);
+  };
+  const isTestModule = (crate, file) => {
     const src = `${crate.dir}/src`;
     const roots = ['lib.rs', 'main.rs'];
-    let file = path;
-    while (file.startsWith(`${src}/`)) {
-      const dir = posix.dirname(file);
-      const base = posix.basename(file);
-      if (dir === src && roots.includes(base)) return false;
-      const moduleDir = base === 'mod.rs' ? dir : null;
-      const name = moduleDir ? posix.basename(moduleDir) : base.replace(/\.rs$/, '');
-      const parentDir = moduleDir ? posix.dirname(moduleDir) : dir;
-      const parents =
-        parentDir === src ? roots.map((rootFile) => `${src}/${rootFile}`) : [`${parentDir}.rs`, `${parentDir}/mod.rs`];
-      const declares = new RegExp(`(?:^|[^\\w])mod\\s+${escapeRegExp(name)}\\s*;`);
-      const product = [];
-      let test = false;
-      for (const parent of parents) {
-        let text;
-        try {
-          text = readFileSync(join(root, parent), 'utf8');
-        } catch {
-          continue;
-        }
-        // Comments and string contents blanked: a `mod` line in either declares nothing.
-        const code = codeMap(text);
-        const split = splitCfgTest([...text].map((c, i) => (code[i] || c === '\n' ? c : ' ')).join(''));
-        if (declares.test(split.product)) product.push(parent);
-        else if (declares.test(split.tests)) test = true;
-      }
-      if (product.length === 0) return test;
-      if (test || product.length > 1) return false;
-      file = product[0];
+    if (!file.startsWith(`${src}/`)) return false;
+    const dir = posix.dirname(file);
+    const base = posix.basename(file);
+    if (dir === src && roots.includes(base)) return false;
+    const moduleDir = base === 'mod.rs' ? dir : null;
+    const name = moduleDir ? posix.basename(moduleDir) : base.replace(/\.rs$/, '');
+    const parentDir = moduleDir ? posix.dirname(moduleDir) : dir;
+    const parents =
+      parentDir === src ? roots.map((rootFile) => `${src}/${rootFile}`) : [`${parentDir}.rs`, `${parentDir}/mod.rs`];
+    const declares = new RegExp(`(?:^|[^\\w])mod\\s+${escapeRegExp(name)}\\s*;`);
+    const product = [];
+    let test = false;
+    for (const parent of parents) {
+      const split = declarationsIn(parent);
+      if (split === null) continue;
+      if (declares.test(split.product)) product.push(parent);
+      else if (declares.test(split.tests)) test = true;
     }
-    return false;
+    if (product.length === 0) return test;
+    if (test || product.length > 1) return false;
+    return testModule(crate, product[0]);
   };
   return { textOf, readers, included, testModule };
 }
@@ -278,7 +317,7 @@ const devLinked = (path) =>
   path.startsWith(DEV_LINKED_TESTS) ||
   path === 'native/core/crates/mixdog-core-session/src/session/worktree_tests.rs';
 
-function classifyChanges({ changed, all, owner, readers, included, testModule }) {
+function classifyChanges({ changed, all, byName, owner, readers, included, testModule }) {
   let whole = all;
   const direct = new Set();
   const propagate = new Set();
@@ -333,13 +372,22 @@ function classifyChanges({ changed, all, owner, readers, included, testModule })
       }
       continue;
     }
-    // Outside the crates: a declared core input reaches every crate, since its readers are not provably complete; any other path
-    // is read by no core job (scripts/ci/core-inputs.mjs: the wiring test fails on a core source that reads outside that set).
-    // The sources' mention of a path is no reader proof here: README.md is named in
-    // comments and messages of crates that never read them.
+    // Outside the crates: a core input whose readers are listed (INPUT_READERS, held complete by the wiring test) reaches them,
+    // any other core input every crate; any other path is read by no core job (scripts/ci/core-inputs.mjs: the wiring test
+    // fails on a core source that reads outside that set). The sources' mention of a path is no reader proof here: README.md is
+    // named in comments and messages of crates that never read it.
     if (isCoreInput(path)) {
+      const listed = inputReaders(path);
+      if (listed && [...listed.product, ...listed.tests].every((name) => byName.has(name))) {
+        for (const name of listed.product) {
+          direct.add(name);
+          propagate.add(name);
+        }
+        for (const name of listed.tests) direct.add(name);
+        continue;
+      }
       whole = true;
-      reasons.push(`${path}: a core input outside the crates; reader inventory is not provably complete`);
+      reasons.push(`${path}: a core input outside the crates with no listed readers`);
     }
   }
   return { whole, direct, propagate, reasons };
@@ -364,6 +412,12 @@ function affectedPackages({ crates, byName, direct, propagate }) {
   // Core media replays spawn this binary beside deps; include its package so
   // nextest archives the non-test executable and its CARGO_BIN_EXE metadata.
   if (affected.size && byName.has('mixdog-exthost-worker')) affected.add('mixdog-exthost-worker');
+  // The packages whose programs a selected crate's tests start; one of them may have such tests too.
+  const programs = Object.entries(TEST_PROGRAMS);
+  for (const name of affected)
+    for (const [file, needed] of programs)
+      if (byName.has(name) && file.startsWith(`${byName.get(name).dir}/`))
+        for (const needs of needed.packages) affected.add(needs);
   affected.delete(HACK);
   return [...affected].filter((name) => byName.has(name)).sort();
 }
@@ -382,10 +436,17 @@ const DOCTEST_DIRS = JSON.parse(
 ).rust.doctests.map((entry) => entry.manifestDir);
 
 // The crate that owns a path: the one with the deepest directory containing it.
-const ownerOf = (crates) => (path) =>
-  crates
-    .filter((crate) => path === crate.dir || path.startsWith(`${crate.dir}/`))
-    .sort((a, b) => b.dir.length - a.dir.length)[0];
+const ownerOf = (crates) => {
+  const byDir = new Map();
+  for (const crate of crates) if (!byDir.has(crate.dir)) byDir.set(crate.dir, crate);
+  return (path) => {
+    for (let end = path.length; end > 0; end = path.lastIndexOf('/', end - 1)) {
+      const crate = byDir.get(path.slice(0, end));
+      if (crate) return crate;
+    }
+    return undefined;
+  };
+};
 
 // What mixdogd-linux gives `cargo build` for the three programs core-entry drives. The spec is hashed into their store key with
 // their inputs: the same sources built with another profile, other features, flags or another compiler wrapper are other
@@ -411,7 +472,14 @@ export const DEV_BUILD = {
  * root counts what REVIEWED says it reads, and a reach the scan cannot resolve counts every crate).
  * The gate uses paths in index order; a local source scan can supply the working tree instead.
  */
-export function storeInputs({ root, crates, stage, paths = stagePaths(stage), packages }) {
+export function storeInputs({
+  root,
+  crates,
+  stage,
+  paths = stagePaths(stage),
+  packages,
+  sourceOf = sourceTexts(root),
+}) {
   const byName = new Map(crates.map((crate) => [crate.name, crate]));
   const owner = ownerOf(crates);
   const tracked = new Set(paths);
@@ -482,7 +550,7 @@ export function storeInputs({ root, crates, stage, paths = stagePaths(stage), pa
     if (scanned.has(file)) continue;
     scanned.add(file);
     const base = owner(file)?.dir ?? file.slice(0, file.lastIndexOf('/'));
-    const text = readFileSync(join(root, file), 'utf8');
+    const text = sourceOf(file);
     for (const reach of reachesOf(file, text, base)) {
       if (reach.path !== undefined) {
         read(reach.path);
@@ -522,8 +590,10 @@ const DEV_LINKED_TESTS = 'native/core/crates/mixdog-core-session/src/session/tes
 // build that compiled any of them.
 export function devTestSources({ root, crates, metadata }) {
   const all = crates ?? readWorkspace({ root, metadata });
-  const owner = ownerOf(all);
-  const { included, testModule } = crateReaders(root, all);
+  return testSources({ owner: ownerOf(all), ...crateReaders(root, all) });
+}
+
+function testSources({ owner, included, testModule }) {
   return (path) => {
     if (!path.startsWith('native/core/crates/') || !path.endsWith('.rs') || devLinked(path)) return false;
     const crate = owner(path);
@@ -534,10 +604,9 @@ export function devTestSources({ root, crates, metadata }) {
 
 const stagePaths = (stage) => stage.map((entry) => entry.slice(entry.indexOf('\t') + 1));
 
-function devStoreKey({ root, crates, stage }) {
+function devStoreKey({ root, crates, stage, sourceOf, devTestSource }) {
   const paths = stagePaths(stage);
-  const devTestSource = devTestSources({ root, crates });
-  const { inputs } = storeInputs({ root, crates, paths, packages: DEV_BUILD.packages });
+  const { inputs } = storeInputs({ root, crates, paths, packages: DEV_BUILD.packages, sourceOf });
   const hash = createHash('sha256').update(`${canonical(DEV_BUILD)}\n`);
   for (const index of inputs) {
     const entry = stage[index];
@@ -552,10 +621,12 @@ export function selectCore({ root, changed, all = false, metadata, stage }) {
   const byName = new Map(crates.map((crate) => [crate.name, crate]));
   const owner = ownerOf(crates);
 
-  const { textOf, readers, included, testModule } = crateReaders(root, crates);
+  const sourceOf = sourceTexts(root);
+  const { textOf, readers, included, testModule } = crateReaders(root, crates, sourceOf);
   const { whole, direct, propagate, reasons } = classifyChanges({
     changed,
     all,
+    byName,
     owner,
     readers,
     included,
@@ -617,7 +688,17 @@ export function selectCore({ root, changed, all = false, metadata, stage }) {
     mixdogd_linux: entry,
     mixdogd_matrix_linux: JSON.stringify({ include: entry ? [{ ...LINUX, exe: '' }] : [] }),
     test_matrix_linux: JSON.stringify({ include: partitions }),
-    ...(stage ? { store_key_mixdogd_dev: devStoreKey({ root, crates, stage }) } : {}),
+    ...(stage
+      ? {
+          store_key_mixdogd_dev: devStoreKey({
+            root,
+            crates,
+            stage,
+            sourceOf,
+            devTestSource: testSources({ owner, included, testModule }),
+          }),
+        }
+      : {}),
     reasons,
   };
 }

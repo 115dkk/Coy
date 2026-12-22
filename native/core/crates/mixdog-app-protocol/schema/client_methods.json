@@ -7044,6 +7044,13 @@
             "null"
           ]
         },
+        "sectionPatches": {
+          "description": "Folds a section update that tells a list's changed rows (`patch`) on the value it holds. A client without it gets every value whole.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "toolOutput": {
           "anyOf": [
             {
@@ -12293,6 +12300,9 @@
             "string",
             "null"
           ]
+        },
+        "page": {
+          "description": "An HTML page as a paired phone builds it, instead of what the file is: `{known?, first?}` answers its text, `{ranges}` pieces of its file, `{assets, room}` many of the files it names (`visualize_pane::project_page`, `project_assets`)."
         },
         "rel": {
           "type": "string"

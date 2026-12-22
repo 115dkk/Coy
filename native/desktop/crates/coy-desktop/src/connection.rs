@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use coy_presentation::{ChangeReceiver, NullReducer, PresentationModel};
 use mixdog_app_protocol::v2::thread::ThreadListResponse;
+use mixdog_app_server_client::ctl::{CtlClient, CtlError, StopMode, StopReason};
 use mixdog_app_server_client::discovery::DiscoveryError;
 use mixdog_app_server_client::{
     CallOptions, ClientError, ClientEvent, ClientInfo, ConnectOptions, ConnectionStatus, InitializeCapabilities, ProtocolClient, ProtocolClientExt,
@@ -36,9 +37,19 @@ pub enum LinkStatus {
     Reconnecting {
         attempt: u32,
     },
-    /// Terminal: the core could not be found or started, refused this version, or the client closed.
+    /// Terminal: the core could not be found or started, or the client closed.
     Closed {
         reason: String,
+    },
+    /// Terminal: the core that runs is another version of Coy, and a core takes clients of its own version only. It goes on
+    /// for whoever uses it until the person has it stopped ([`Begin::Replace`]).
+    OtherVersion {
+        app: String,
+        core: String,
+    },
+    /// That core finishes the work it has and ends. This desktop then starts its own.
+    Replacing {
+        running: usize,
     },
     /// Terminal: the core this desktop started ended while the desktop was attached to it (its exit in words).
     Exited {
@@ -47,14 +58,35 @@ pub enum LinkStatus {
 }
 
 impl LinkStatus {
-    /// The link has ended and only the person's Retry starts it again.
+    /// The link has ended and only the person starts it again.
     pub fn ended(&self) -> bool {
-        matches!(self, LinkStatus::Closed { .. } | LinkStatus::Exited { .. })
+        matches!(self, LinkStatus::Closed { .. } | LinkStatus::Exited { .. } | LinkStatus::OtherVersion { .. })
+    }
+
+    /// What a client that closed for good leaves behind.
+    fn closed(error: &ClientError) -> Self {
+        match error {
+            ClientError::VersionRefused { server_version, client_version, .. } => {
+                LinkStatus::OtherVersion { app: client_version.clone(), core: server_version.clone() }
+            }
+            other => LinkStatus::Closed { reason: client_error_line(other) },
+        }
     }
 }
 
-/// The link's state across Retry, without a window: the status the banner shows, and the generation of the link it
-/// follows. Retry starts a new link (a new generation); what an older link still sends is dropped.
+/// What a new link does first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Begin {
+    /// Finds the core that runs, or starts one.
+    Connect,
+    /// Has the core of another version finish its work and end, then connects.
+    Replace,
+    /// Takes that back: the core goes on, and connecting finds it of another version again.
+    Keep,
+}
+
+/// The link's state across the links the person starts, without a window: the status the banner shows, and the generation
+/// of the link it follows. What an older link still sends is dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkState {
     pub status: LinkStatus,
@@ -72,8 +104,8 @@ impl LinkState {
         self.generation
     }
 
-    /// A status from the link of `generation`; true when the state changed. Statuses of a link Retry replaced are
-    /// dropped, and an ended link stays ended until Retry.
+    /// A status from the link of `generation`; true when the state changed. Statuses of a link another one replaced are
+    /// dropped, and an ended link stays ended until the person starts the next.
     pub fn on_status(&mut self, generation: u64, status: LinkStatus) -> bool {
         if generation != self.generation || self.status.ended() || self.status == status {
             return false;
@@ -82,19 +114,23 @@ impl LinkState {
         true
     }
 
-    /// Retry is offered once the link has ended (closed, or the core it started exited), never while the client still
-    /// reconnects on its own.
-    pub fn can_retry(&self) -> bool {
-        self.status.ended()
+    /// Whether the person can start a new link with `begin` now. Connecting again is offered once the link has ended, never
+    /// while the client still reconnects on its own.
+    pub fn offers(&self, begin: Begin) -> bool {
+        match begin {
+            Begin::Connect => self.status.ended(),
+            Begin::Replace => matches!(self.status, LinkStatus::OtherVersion { .. }),
+            Begin::Keep => matches!(self.status, LinkStatus::Replacing { .. }),
+        }
     }
 
-    /// Starts over: Connecting, under a new generation the next link's events carry. `None` when Retry is not offered.
-    pub fn retry(&mut self) -> Option<u64> {
-        if !self.can_retry() {
+    /// Starts over, under a new generation the next link's events carry. `None` when `begin` is not offered.
+    pub fn begin(&mut self, begin: Begin) -> Option<u64> {
+        if !self.offers(begin) {
             return None;
         }
         self.generation += 1;
-        self.status = LinkStatus::Connecting;
+        self.status = if begin == Begin::Replace { LinkStatus::Replacing { running: 0 } } else { LinkStatus::Connecting };
         Some(self.generation)
     }
 }
@@ -104,7 +140,7 @@ impl From<&ConnectionStatus> for LinkStatus {
         match status {
             ConnectionStatus::Ready { .. } => LinkStatus::Ready,
             ConnectionStatus::Reconnecting { attempt } => LinkStatus::Reconnecting { attempt: *attempt },
-            ConnectionStatus::Closed { reason } => LinkStatus::Closed { reason: client_error_line(reason) },
+            ConnectionStatus::Closed { reason } => LinkStatus::closed(reason),
         }
     }
 }
@@ -131,10 +167,10 @@ pub struct Link {
 
 impl Link {
     /// Starts the runtime and the connection. Events arrive on the returned receiver until the client closes.
-    pub fn start() -> std::io::Result<(Link, mpsc::UnboundedReceiver<LinkEvent>)> {
+    pub fn start(begin: Begin) -> std::io::Result<(Link, mpsc::UnboundedReceiver<LinkEvent>)> {
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("coy-link").enable_all().build()?;
         let (events, receiver) = mpsc::unbounded_channel();
-        runtime.spawn(run(events));
+        runtime.spawn(run(begin, events));
         Ok((Link { runtime }, receiver))
     }
 
@@ -163,15 +199,26 @@ fn connect_options() -> ConnectOptions {
     options
 }
 
-async fn run(events: mpsc::UnboundedSender<LinkEvent>) {
+async fn run(begin: Begin, events: mpsc::UnboundedSender<LinkEvent>) {
     let send = |event| {
         let _ = events.send(event);
     };
-    send(LinkEvent::Status(LinkStatus::Connecting));
     // The desktop owns the core it starts: an ordinary child, not a detached one. The host keeps that child's capture,
     // which `ensure_core` drops, so the desktop learns when the core it started ends.
     let options = EnsureOptions { detached: false, log: Arc::new(|line: &str| log::info!("{line}")), ..EnsureOptions::default() };
     let host = KeepCapture { inner: SystemHost::new(&options), capture: Mutex::new(None) };
+    match begin {
+        Begin::Connect => {}
+        Begin::Replace => {
+            let waiting = |running| send(LinkEvent::Status(LinkStatus::Replacing { running }));
+            if let Err(error) = stop_running(&host, waiting).await {
+                send(LinkEvent::Status(LinkStatus::Closed { reason: error.to_string() }));
+                return;
+            }
+        }
+        Begin::Keep => keep_running(&host).await,
+    }
+    send(LinkEvent::Status(LinkStatus::Connecting));
     let view = match wait_for_core(&host, options.ready_timeout, POLL).await {
         Ok(view) => view,
         Err(error) => {
@@ -183,7 +230,7 @@ async fn run(events: mpsc::UnboundedSender<LinkEvent>) {
     let client = match connect(connect_options()).await {
         Ok(client) => Arc::new(client),
         Err(error) => {
-            send(LinkEvent::Status(LinkStatus::Closed { reason: client_error_line(&error) }));
+            send(LinkEvent::Status(LinkStatus::closed(&error)));
             return;
         }
     };
@@ -226,6 +273,43 @@ async fn run(events: mpsc::UnboundedSender<LinkEvent>) {
             Err(RecvError::Closed) => break,
             Ok(_) => {}
         }
+    }
+}
+
+/// How often the desktop looks at a core that finishes its work.
+const STOP_POLL: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 500 });
+
+/// The core that runs and its control listener; `None` when no core runs.
+fn running_core(host: &impl CoreHost) -> Result<Option<(u32, CtlClient)>, CtlError> {
+    let Some(view) = host.read_discovery()? else { return Ok(None) };
+    let pid = view.discovery.pid;
+    Ok(host.runs(pid).then(|| (pid, CtlClient::new(view.discovery.control_endpoint()))))
+}
+
+/// Has the core that runs finish the work it has and end: nothing is cancelled, and it takes nothing new meanwhile
+/// (`/mgmt/stop`, `whenIdle`). `waiting` hears how much still runs. Resolves once the core's process is gone.
+async fn stop_running(host: &impl CoreHost, waiting: impl Fn(usize)) -> Result<(), CtlError> {
+    let Some((pid, core)) = running_core(host)? else { return Ok(()) };
+    let mut status = core.stop(StopMode::WhenIdle, StopReason::UserStop, None).await?;
+    while host.runs(pid) {
+        waiting(status.running.len());
+        tokio::time::sleep(STOP_POLL).await;
+        // No answer is no news: a core about to end closes its listener first.
+        if let Ok(next) = core.status().await {
+            status = next;
+        }
+    }
+    Ok(())
+}
+
+/// Has the core that is finishing its work go on after all. When it is too late for that, it ends, and connecting starts
+/// this desktop's own.
+async fn keep_running(host: &impl CoreHost) {
+    let Ok(Some((_, core))) = running_core(host) else { return };
+    if let Ok(Some(drain)) = core.status().await.map(|status| status.drain)
+        && let Err(error) = core.cancel_drain(&drain.drain_id).await
+    {
+        log::warn!("the other version could not be kept: {error}");
     }
 }
 
@@ -336,12 +420,16 @@ impl Core {
         Ok(threads)
     }
 
-    /// `thread/start` for a new task in `folder` (the composer's project chip).
-    pub async fn start_thread(client: Arc<Client>, folder: Option<String>) -> Result<ThreadSummary, ClientError> {
-        let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" } });
+    /// `thread/start` for a new task in `folder` (the composer's project chip), on `route` when one was picked for it, else on
+    /// the Lead's home route.
+    pub async fn start_thread(client: Arc<Client>, folder: Option<String>, route: Option<Value>) -> Result<ThreadSummary, ClientError> {
+        let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {} });
         if let Some(folder) = folder {
             params["projectPath"] = json!(folder);
-            params["draft"] = json!({ "projectPath": folder });
+            params["draft"]["projectPath"] = json!(folder);
+        }
+        if let Some(route) = route {
+            params["draft"]["route"] = route;
         }
         let answer = client.call_raw("thread/start", params, CallOptions::default()).await?;
         serde_json::from_value(answer["thread"].clone()).map_err(|error| ClientError::ProtocolViolation(format!("thread/start: {error}")))
@@ -357,6 +445,48 @@ impl Core {
         client.call_raw("turn/start", params, CallOptions::default()).await.map(|_| ())
     }
 
+    /// `turn/interrupt`: stops the thread's running turn. What it has done stays. A prompt that nothing has come of yet leaves
+    /// the transcript and is handed back when `hand_back` says that there is room for it; the answer is its text, else empty.
+    pub async fn stop_turn(client: Arc<Client>, thread_id: String, hand_back: bool) -> Result<String, ClientError> {
+        let answer = client.call_raw("turn/interrupt", json!({ "threadId": thread_id, "restorePrompt": hand_back }), CallOptions::default()).await?;
+        Ok(answer["restoreText"].as_str().unwrap_or_default().to_owned())
+    }
+
+    /// `thread/queue/delete`: takes a queued prompt back. The answer is its text with what the composer holds after it.
+    pub async fn unqueue(client: Arc<Client>, thread_id: String, queued_id: String, typed: String) -> Result<String, ClientError> {
+        let params = json!({ "threadId": thread_id, "queuedId": queued_id, "restore": true, "currentText": typed });
+        let answer = client.call_raw("thread/queue/delete", params, CallOptions::default()).await?;
+        Ok(answer["text"].as_str().unwrap_or_default().to_owned())
+    }
+
+    /// `thread/name/set`: a session has the name that the person gave it, and no generated one replaces it.
+    pub async fn rename(client: Arc<Client>, thread_id: String, title: String) -> Result<(), ClientError> {
+        client.call_raw("thread/name/set", json!({ "threadId": thread_id, "title": title }), CallOptions::default()).await.map(drop)
+    }
+
+    /// `thread/delete`: a session goes with its transcript.
+    pub async fn delete(client: Arc<Client>, thread_id: String) -> Result<(), ClientError> {
+        client.call_raw("thread/delete", json!({ "threadId": thread_id }), CallOptions::default()).await.map(drop)
+    }
+
+    /// `model/list`: the models of the connected providers. A quick read answers from what the core holds and has it look for
+    /// the rest.
+    pub async fn models(client: Arc<Client>, quick: bool) -> Result<Value, ClientError> {
+        client.call_raw("model/list", json!({ "quick": quick }), CallOptions::default()).await
+    }
+
+    /// `route/set` for an open session, whose next turn runs on `route`; the home route stays as it is.
+    pub async fn set_route(client: Arc<Client>, thread_id: String, mut route: Value) -> Result<(), ClientError> {
+        route["applyToCurrentSession"] = json!(true);
+        route["keepMainModel"] = json!(true);
+        client.call_raw("route/set", json!({ "threadId": thread_id, "route": route }), CallOptions::default()).await.map(drop)
+    }
+
+    /// `route/set` for the Lead: `route` becomes the home route.
+    pub async fn set_default_route(client: Arc<Client>, route: Value) -> Result<(), ClientError> {
+        client.call_raw("route/set", json!({ "agentId": "lead", "route": route }), CallOptions::default()).await.map(drop)
+    }
+
     /// The route a new task starts on: the Lead's home route (`agent/getLeadHomeRoute`). The core has no read of a
     /// draft's route before its thread exists, and this is the route `thread/start` gives a new thread.
     pub async fn default_route_value(client: Arc<Client>) -> Option<Value> {
@@ -366,29 +496,152 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
-    use super::{LinkState, LinkStatus};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+    use mixdog_app_server_client::discovery::Discovery;
+
+    use super::*;
+
+    /// A core that runs until its control listener has given `replies`, one a request.
+    struct Running {
+        document: Value,
+        left: Arc<AtomicUsize>,
+        asked: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Running {
+        fn new(replies: Vec<Value>) -> Self {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let control = json!({ "port": listener.local_addr().unwrap().port() });
+            let core = json!({ "version": "0.1.0", "build": "b", "instanceId": "i", "processStartTime": "0", "state": "serving", "control": control });
+            let document = json!({ "pid": 7, "endpoints": { "session": { "port": control["port"], "token": "t" } }, "core": core });
+            let (left, asked) = (Arc::new(AtomicUsize::new(replies.len())), Arc::new(Mutex::new(Vec::new())));
+            std::thread::spawn({
+                let (left, asked) = (left.clone(), asked.clone());
+                move || {
+                    for reply in replies {
+                        let (mut stream, _) = listener.accept().unwrap();
+                        let mut request = Vec::new();
+                        let mut byte = [0];
+                        while !request.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap() > 0 {
+                            request.push(byte[0]);
+                        }
+                        let head = String::from_utf8(request).unwrap();
+                        let length = head.lines().find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length: ")?.parse().ok()).unwrap_or(0);
+                        let mut body = vec![0; length];
+                        stream.read_exact(&mut body).unwrap();
+                        let line = head.lines().next().unwrap().trim_end_matches(" HTTP/1.1");
+                        asked.lock().unwrap().push(format!("{line} {}", String::from_utf8(body).unwrap()).trim_end().to_owned());
+                        let reply = reply.to_string();
+                        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len()).unwrap();
+                        left.fetch_sub(1, SeqCst);
+                    }
+                }
+            });
+            Running { document, left, asked }
+        }
+
+        fn asked(&self) -> Vec<String> {
+            self.asked.lock().unwrap().clone()
+        }
+    }
+
+    impl CoreHost for Running {
+        fn read_discovery(&self) -> Result<Option<CoreView>, DiscoveryError> {
+            let discovery = Discovery::parse(self.document.to_string().as_bytes(), Path::new("daemon.json"))?;
+            Ok(Some(CoreView { discovery, blocked: None }))
+        }
+
+        fn runs(&self, pid: u32) -> bool {
+            assert_eq!(pid, 7);
+            self.left.load(SeqCst) > 0
+        }
+
+        fn launch(&self) -> Result<SpawnCapture, EnsureError> {
+            unreachable!("stopping or keeping a core starts none")
+        }
+    }
+
+    fn status(running: usize) -> Value {
+        let work = json!({ "kind": "turn", "threadId": null, "turnId": null, "title": "a turn" });
+        json!({
+            "state": "draining", "version": "0.1.0", "instanceId": "i", "hold": false, "clients": 1, "running": vec![work; running],
+            "blocked": null, "migration": null, "fenced": null, "terminateToken": "t", "seqOfSnapshot": 1, "stalledMs": 0,
+            "drain": { "drainId": "d1", "reason": "userStop", "confirmToken": "c", "releasing": false },
+        })
+    }
+
+    #[tokio::test]
+    async fn stopping_a_core_cancels_nothing_and_lasts_until_its_process_is_gone() {
+        let core = Running::new(vec![status(2), status(1), status(0)]);
+        let seen = Mutex::new(Vec::new());
+        stop_running(&core, |running| seen.lock().unwrap().push(running)).await.unwrap();
+        assert_eq!(*seen.lock().unwrap(), [2, 1], "what still ran, until the process was gone");
+        assert_eq!(core.asked(), [r#"POST /mgmt/stop {"mode":"whenIdle","reason":"userStop"}"#, "GET /mgmt/status", "GET /mgmt/status"]);
+
+        let gone = Running::new(Vec::new());
+        stop_running(&gone, |_| panic!("no core runs: nothing to wait for")).await.unwrap();
+        assert!(gone.asked().is_empty());
+    }
+
+    #[tokio::test]
+    async fn keeping_a_core_takes_its_own_drain_back() {
+        let core = Running::new(vec![status(1), status(1)]);
+        keep_running(&core).await;
+        assert_eq!(core.asked(), ["GET /mgmt/status", r#"POST /mgmt/cancelDrain {"drainId":"d1"}"#]);
+    }
 
     #[test]
-    fn retry_is_offered_only_once_the_link_has_ended() {
+    fn connecting_again_is_offered_only_once_the_link_has_ended() {
         let mut state = LinkState::default();
         assert_eq!(state.status, LinkStatus::Connecting);
-        assert!(!state.can_retry() && state.retry().is_none(), "nothing to retry while connecting");
+        assert!(!state.offers(Begin::Connect) && state.begin(Begin::Connect).is_none(), "nothing to start while connecting");
         assert!(state.on_status(1, LinkStatus::Ready));
         assert!(state.on_status(1, LinkStatus::Reconnecting { attempt: 1 }));
-        assert!(!state.can_retry(), "the client reconnects on its own: no Retry");
+        assert!(!state.offers(Begin::Connect), "the client reconnects on its own");
         assert!(state.on_status(1, LinkStatus::Exited { exit: "killed by signal SIGKILL".into() }));
-        assert!(state.can_retry());
+        assert!(state.offers(Begin::Connect) && !state.offers(Begin::Replace), "no other core to stop");
         assert!(!state.on_status(1, LinkStatus::Closed { reason: "coy: client closed".into() }), "an ended link keeps its first cause");
         assert_eq!(state.status, LinkStatus::Exited { exit: "killed by signal SIGKILL".into() });
     }
 
     #[test]
-    fn retry_starts_a_new_link_and_drops_the_old_one() {
+    fn a_core_of_another_version_is_stopped_or_kept_as_the_person_says() {
+        let refused = ClientError::VersionRefused { reason: "serverOutdated".into(), server_version: "0.1.0".into(), client_version: "0.2.0".into() };
+        let other = LinkStatus::closed(&refused);
+        assert_eq!(other, LinkStatus::OtherVersion { app: "0.2.0".into(), core: "0.1.0".into() });
+        assert!(matches!(LinkStatus::closed(&ClientError::ProtocolViolation("x".into())), LinkStatus::Closed { .. }));
+
+        let mut state = LinkState::default();
+        assert!(state.begin(Begin::Replace).is_none(), "no core of another version is known");
+        state.on_status(1, other.clone());
+        assert!(state.offers(Begin::Connect), "the other core may have ended meanwhile");
+        assert_eq!(state.begin(Begin::Replace), Some(2));
+        assert_eq!(state.status, LinkStatus::Replacing { running: 0 });
+        assert!(state.on_status(2, LinkStatus::Replacing { running: 3 }));
+        assert!(!state.offers(Begin::Connect) && !state.offers(Begin::Replace));
+
+        // Taken back: the next link finds the other core still there.
+        assert_eq!(state.begin(Begin::Keep), Some(3));
+        assert!(!state.on_status(2, LinkStatus::Replacing { running: 2 }), "the link that waited is gone");
+        assert!(state.on_status(3, other));
+
+        // Or it ends, and the same link goes on to start this desktop's own.
+        assert_eq!(state.begin(Begin::Replace), Some(4));
+        assert!(state.on_status(4, LinkStatus::Connecting) && state.on_status(4, LinkStatus::Ready));
+        assert!(!state.offers(Begin::Keep));
+    }
+
+    #[test]
+    fn a_new_link_drops_the_old_one() {
         let mut state = LinkState::default();
         state.on_status(1, LinkStatus::Closed { reason: "core is not ready".into() });
-        assert_eq!(state.retry(), Some(2));
+        assert_eq!(state.begin(Begin::Connect), Some(2));
         assert_eq!(state.status, LinkStatus::Connecting);
-        assert!(state.retry().is_none(), "Retry runs once until the new link ends");
+        assert!(state.begin(Begin::Connect).is_none(), "once, until the new link ends");
         assert!(!state.on_status(1, LinkStatus::Ready), "the replaced link's late status is dropped");
         assert_eq!(state.status, LinkStatus::Connecting);
         assert!(state.on_status(2, LinkStatus::Ready));

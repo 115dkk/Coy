@@ -479,10 +479,12 @@ export function mergeJunitReports(xmlStrings) {
 }
 
 // The full-gate core-tests runners (release-gate.yml): Windows on the 20-core PC, macOS on the 10-core M4. Few wide slices: a
-// slice's threads take its next test as each one ends, where ten narrow ones left part 6/10 alone 14-20 s at the end.
+// slice's threads take its next test as each one ends, where ten narrow ones left part 6/10 alone 14-20 s at the end. Every
+// slice holds as many tests, so the count divides the cores: with four on the M4's ten, the two slices of two threads ended
+// 26-55 s after the two of three (seven runs, 50777904636 to 50875836956).
 const DEFERRED_GROUP_RUNNERS = {
   win32: { totalCores: 20, parallelPartitions: 4 },
-  darwin: { totalCores: 10, parallelPartitions: 4 },
+  darwin: { totalCores: 10, parallelPartitions: 2 },
 };
 
 export function buildParallelPlan({
@@ -782,10 +784,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     );
     process.exit(2);
   }
+  // Before anything can fail: the CI uploads this file whatever the run's end, and the folder outlives the run.
+  rmSync(options.junit, { force: true });
   const env = { ...process.env };
-  // The tests' physical flushes are skipped, as in the local merge check (mixdog-fsio elide.rs): no test observes a power
-  // loss, and a test of the flush itself keeps its own.
+  // The tests' physical flushes are skipped, as in the local merge check (mixdog-fsio elide.rs), and those of the git they
+  // run: no test observes a power loss, and a test of the flush itself keeps its own.
   env.MIXDOG_TEST_ELIDE_SYNCS ??= '1';
+  env.GIT_TEST_FSYNC ??= '0';
   const receipt = receiptPath(env);
   delete env.MIXDOG_RECEIPT;
   delete env.MIXDOG_CHILD_RECEIPTS;
@@ -810,7 +815,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         .filter(Boolean)
     : [];
   const byName = receipt ? packagesByName(tracked, read).byName : null;
-  if (existsSync(options.junit)) rmSync(options.junit);
   let listing;
   if (receipt && options.list) {
     const listed = spawnSync('cargo', ['nextest', 'list', ...scope, '--message-format', 'json'], {

@@ -3,6 +3,8 @@
 //! (provider-panel.tsx, ProviderAccountsList.tsx, oauth-login-flow.tsx, oauth-failure-copy.ts,
 //! custom-provider-section.tsx).
 
+use std::collections::HashMap;
+
 use serde_json::{Value, json};
 
 // ECMAScript includes the BOM in whitespace, but not NEXT LINE.
@@ -326,6 +328,14 @@ impl ProviderPage {
             }
         }
         Some(Self { managed_by_client: setup["managedByClient"] == true, pending_secrets, keychain, oauth, api, custom })
+    }
+
+    /// Every provider's name by its id.
+    pub fn names(&self) -> HashMap<String, String> {
+        let signed_in = self.oauth.iter().map(|row| (&row.id, &row.name));
+        let keyed = self.api.iter().map(|row| (&row.id, &row.name));
+        let custom = self.custom.iter().map(|row| (&row.id, &row.name));
+        signed_in.chain(keyed).chain(custom).map(|(id, name)| (id.clone(), name.clone())).collect()
     }
 }
 
@@ -1484,6 +1494,10 @@ mod tests {
         assert_eq!(page.api.len(), 8, "the eight built-in API-key providers; custom ones are apart");
         let custom: Vec<(&str, &str, usize)> = page.custom.iter().map(|row| (row.name.as_str(), row.base_url.as_str(), row.models)).collect();
         assert_eq!(custom, [("Stand-in", "http://127.0.0.1:18431", 1), ("Probe key", "http://127.0.0.1:18431", 1)]);
+        let names = page.names();
+        assert_eq!((names["anthropic-oauth"].as_str(), names["openai"].as_str()), (page.oauth[1].name.as_str(), openai.name.as_str()));
+        assert_eq!(names[&page.custom[0].id], "Stand-in");
+        assert_eq!(names.len(), 7 + 8 + 2);
         assert!(page.custom.iter().all(|row| row.status.label == "Connected" && row.protocol == "openai-chat"));
         let pools: Vec<AccountPool> = recorded["providerAccounts"].as_object().unwrap().values().filter_map(AccountPool::from_section).collect();
         assert_eq!(pools.len(), 7);

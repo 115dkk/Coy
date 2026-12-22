@@ -6,8 +6,7 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{Sizable, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 use tokio::sync::mpsc;
 
@@ -16,6 +15,7 @@ use crate::prefs::Prefs;
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{Look, action, error_notice, muted, success_notice};
+use crate::working_mark::WorkingMark;
 
 /// What the screen shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -223,14 +223,7 @@ impl Render for ImportView {
             ),
             Phase::Checking => (
                 t(cx, "Bring over your Mixdog sessions and settings"),
-                vec![
-                    h_flex()
-                        .gap(px(8.))
-                        .text_color(app.text_muted)
-                        .child(Spinner::new().color(app.status_running).with_size(gpui_kit::component::Size::Small))
-                        .child(t(cx, "Checking…"))
-                        .into_any_element(),
-                ],
+                vec![h_flex().gap(px(8.)).text_color(app.text_muted).child(WorkingMark::new(app.status_running)).child(t(cx, "Checking…")).into_any_element()],
             ),
             Phase::Ready { memory } => {
                 let (line, reason) = memory_line(memory);
@@ -251,14 +244,7 @@ impl Render for ImportView {
                 let mut body: Vec<AnyElement> =
                     progress.iter().rev().skip(1).rev().map(|line| muted(SharedString::from(line.clone()), &app).into_any_element()).collect();
                 let current = progress.last().cloned().map(SharedString::from).unwrap_or_else(|| t(cx, "Importing…"));
-                body.push(
-                    h_flex()
-                        .gap(px(8.))
-                        .text_color(app.text)
-                        .child(Spinner::new().color(app.status_running).with_size(gpui_kit::component::Size::Small))
-                        .child(current)
-                        .into_any_element(),
-                );
+                body.push(h_flex().gap(px(8.)).text_color(app.text).child(WorkingMark::new(app.status_running)).child(current).into_any_element());
                 (t(cx, "Importing…"), body)
             }
             Phase::Done { report } => (t(cx, "Import finished"), report_lines(report, &app, cx)),

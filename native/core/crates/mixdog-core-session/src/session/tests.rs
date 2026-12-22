@@ -1269,6 +1269,11 @@ fn assert_next_still_queued(frames: &[Value]) {
 /// The real thread store (log writer, codec, index) over the data dir `data`
 /// (`StoreThreads::over_data_dir`).
 pub async fn real_store(data: &std::path::Path) -> Arc<dyn super::ThreadStore> {
+    real_store_and_index(data).await.0
+}
+
+/// [`real_store`] with its index, for a test that closes it (`testing::DataDir`).
+pub async fn real_store_and_index(data: &std::path::Path) -> (Arc<dyn super::ThreadStore>, mixdog_store::sqlite::SqliteStore) {
     use mixdog_core_api::domain::mock::MockOwnership;
     use mixdog_store::sqlite::SqliteStore;
 
@@ -1282,7 +1287,8 @@ pub async fn real_store(data: &std::path::Path) -> Arc<dyn super::ThreadStore> {
     .expect("job ran")
     .expect("index");
     let ownership = Arc::new(MockOwnership::default());
-    Arc::new(super::StoreThreads::over_data_dir(data, index, ownership, tokens.maintenance_io).await.expect("the thread store"))
+    let store = super::StoreThreads::over_data_dir(data, index.clone(), ownership, tokens.maintenance_io).await.expect("the thread store");
+    (Arc::new(store), index)
 }
 
 struct LiveEvents {
@@ -1524,12 +1530,15 @@ async fn stage_turn(rig: &Rig, steps: &'static [&'static str], ending: &'static 
     StageTurn { _directory: directory, handle, gate, late, turn_id }
 }
 
-/// Returns once the actor has taken a message of its inbox. The loop is biased (jobs and deadlines before the inbox), so every
-/// timer that is due, and every job it queued, was handled first.
+/// Returns once the actor has handled every timer due and every job queued before the call. The loop is biased (deadlines and
+/// jobs before the inbox), but that alone does not order a job before a message sent after it: the actor may have looked at its
+/// jobs just before both came, and a job stays out of sight while another thread is still putting one queued ahead of it. So the
+/// message queues a job of its own, which is handled behind them all. An actor that ends first drops the answer: it has nothing
+/// left to handle.
 pub async fn caught_up(handle: &SessionHandle) {
-    let (tx, taken) = tokio::sync::oneshot::channel();
-    handle.inbox.send(super::actor::Inbox::QuotaFacts { tx }).await.expect("the actor takes the inbox");
-    crate::session::testing::awaiting(|| "the actor to take a message of its inbox".to_owned(), taken).await.expect("the actor answers");
+    let (tx, handled) = tokio::sync::oneshot::channel();
+    handle.inbox.send(super::actor::Inbox::CaughtUp(tx)).await.expect("the actor takes the inbox");
+    let _ = crate::session::testing::awaiting(|| "the actor to handle the jobs it has".to_owned(), handled).await;
 }
 
 fn drain(stage: DrainStage) -> DrainRequest {

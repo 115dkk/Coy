@@ -16,8 +16,12 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 
-// What a rehearsal of release.yml never runs: the choice of the commit a publication takes, and the publication itself.
-// Both steps run here as the workflow has them, against scratch repositories and a stand-in for gh.
+import { INPUT_READERS } from './core-inputs.mjs';
+import { compareVersions, describeChange, describeMerges, nextTag, parseTag, raise, ships } from './release-plan.mjs';
+
+// What a rehearsal of release.yml never runs: the choice of the version and the commit a publication takes, the wait for main's
+// gate, and the publication itself. The steps run here as the workflow has them, against scratch repositories and a stand-in
+// for gh.
 const ROOT = new URL('../../', import.meta.url);
 const release = parse(readFileSync(new URL('.github/workflows/release.yml', ROOT), 'utf8'));
 const scriptOf = (job, name) => release.jobs[job].steps.find((step) => step.name === name).run;
@@ -26,49 +30,35 @@ const bash =
 
 const base = mkdtempSync(join(tmpdir(), 'coy-release-'));
 test.after(() => rmSync(base, { recursive: true, force: true }));
+const SETTINGS = ['user.name=t', 'user.email=t@example.com', 'commit.gpgsign=false', 'tag.gpgsign=false'];
 const git = (cwd, ...args) =>
-  execFileSync(
-    'git',
-    [
-      '-c',
-      'user.name=t',
-      '-c',
-      'user.email=t@example.com',
-      '-c',
-      'commit.gpgsign=false',
-      '-c',
-      'tag.gpgsign=false',
-      ...args,
-    ],
-    { cwd, encoding: 'utf8' }
-  ).trim();
+  execFileSync('git', [...SETTINGS.flatMap((setting) => ['-c', setting]), ...args], { cwd, encoding: 'utf8' }).trim();
 
-// gh writes its arguments down, one a line, and knows one published release: $PUBLISHED.
+// gh writes its arguments down, one a line. It knows the published releases ($PUBLISHED), main's tip ($MAIN_TIP) and the
+// states main's gate goes through ($GATE_STATES). The last two are lists, one an answer, and a "-" among them is an answer
+// that fails. sleep takes no time.
 const bin = join(base, 'bin');
 mkdirSync(bin);
 writeFileSync(
   join(bin, 'gh'),
   `#!/bin/sh
 printf '%s\\n' "$@" >> "$GH_LOG"
-if [ "$1" = api ]; then case "$*" in *"/releases/tags/$PUBLISHED") exit 0 ;; *) exit 1 ;; esac; fi
+[ "$1" = api ] || exit 0
+answer() {
+  said=$(echo "$2" | cut -d, -f"$(grep -c "$1" "$GH_LOG")")
+  [ "$said" = - ] && exit 1
+  echo "$said"
+}
+case "$*" in
+  *"/releases?"*) for tag in $PUBLISHED; do echo "$tag"; done ;;
+  *"/commits/main"*) answer /commits/main "$MAIN_TIP" ;;
+  *"/ci.yml/runs?"*) answer '/ci.yml/runs?' "$GATE_STATES" ;;
+  *) exit 1 ;;
+esac
 `
 );
-chmodSync(join(bin, 'gh'), 0o755);
-
-// main has two commits; a plain and an annotated tag are on the first.
-const repo = join(base, 'repo');
-for (const file of ['scripts/check-release-version.mjs', 'native/core/Cargo.toml']) {
-  mkdirSync(dirname(join(repo, file)), { recursive: true });
-  copyFileSync(fileURLToPath(new URL(file, ROOT)), join(repo, file));
-}
-git(repo, 'init', '-q', '-b', 'main');
-git(repo, 'add', '.');
-git(repo, 'commit', '-q', '-m', 'first');
-git(repo, 'tag', 'v0.1.0-pre.1');
-git(repo, 'tag', '-a', 'v0.1.0-pre.2', '-m', 'second');
-git(repo, 'commit', '-q', '--allow-empty', '-m', 'second');
-const tagged = git(repo, 'rev-parse', 'HEAD~1');
-const tip = git(repo, 'rev-parse', 'HEAD');
+writeFileSync(join(bin, 'sleep'), '#!/bin/sh\n');
+for (const program of ['gh', 'sleep']) chmodSync(join(bin, program), 0o755);
 
 let runs = 0;
 const run = (script, cwd, env) => {
@@ -82,120 +72,495 @@ const run = (script, cwd, env) => {
     env: {
       ...process.env,
       PUBLISHED: '',
+      GITHUB_REPOSITORY: 'owner/repo',
       ...env,
       GH_LOG: log,
       GITHUB_OUTPUT: output,
       PATH: `${bin}${delimiter}${process.env.PATH}`,
     },
   });
-  const lines = (file) => (existsSync(file) ? readFileSync(file, 'utf8').trimEnd().split('\n') : []);
-  const outputs = Object.fromEntries(lines(output).map((line) => line.split(/=(.*)/s).slice(0, 2)));
-  return { status, said: stdout + stderr, outputs, gh: lines(log) };
+  const text = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+  const outputs = {};
+  const rest = text(output).split('\n');
+  while (rest.length) {
+    const line = rest.shift();
+    const [, name, end] = /^(\w+)<<(.+)$/.exec(line) ?? [];
+    if (name)
+      outputs[name] = rest
+        .splice(0, rest.indexOf(end) + 1)
+        .slice(0, -1)
+        .join('\n');
+    else if (line) [outputs[line.split('=')[0]]] = line.split(/=(.*)/s).slice(1);
+  }
+  return { status, said: stdout + stderr, outputs, gh: text(log).trimEnd().split('\n').filter(Boolean) };
 };
 
-const plan = ({ event = 'workflow_dispatch', ref = 'refs/heads/main', input = '', published = '' }) =>
-  run(scriptOf('plan', 'Decide the tag, the version and whether to publish'), repo, {
+const SCRIPTS = ['scripts/check-release-version.mjs', 'scripts/ci/release-plan.mjs'];
+const copyTo = (folder, files) => {
+  for (const file of files) {
+    mkdirSync(dirname(join(folder, file)), { recursive: true });
+    copyFileSync(fileURLToPath(new URL(file, ROOT)), join(folder, file));
+  }
+};
+
+/** A scratch repository with what the plan step runs and reads, on main. */
+function scratch(name, line = { stage: 'pre', version: '0.1.0' }) {
+  const repo = join(base, name);
+  copyTo(repo, [...SCRIPTS, 'native/core/Cargo.toml', '.github/workflows/release.yml']);
+  const write = (path, content) => {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), content);
+  };
+  let changes = 0;
+  const commit = (message, path) => {
+    changes += 1;
+    if (path) write(path, `${changes}`);
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', message);
+    return git(repo, 'rev-parse', 'HEAD');
+  };
+  /** Merges a pull request whose one commit changes `path`, as GitHub does it: the title is the merge commit's body. */
+  const merge = (number, title, path) => {
+    git(repo, 'switch', '-q', '-c', `work-${number}`);
+    commit('feat(desktop)!: a commit of the branch, which decides nothing', path);
+    git(repo, 'switch', '-q', 'main');
+    git(
+      repo,
+      'merge',
+      '-q',
+      '--no-ff',
+      `work-${number}`,
+      '-m',
+      `Merge pull request #${number} from owner/work`,
+      '-m',
+      title
+    );
+    return git(repo, 'rev-parse', 'HEAD');
+  };
+  const stage = (next) => write('.github/release.json', JSON.stringify(next));
+  git(base, 'init', '-q', '-b', 'main', repo);
+  stage(line);
+  commit('first');
+  return { repo, commit, merge, stage };
+}
+
+const plan = (repo, { event = 'push', ref = 'refs/heads/main', input = '', published = '' } = {}) =>
+  run(scriptOf('plan', 'Decide the version and whether to publish'), repo, {
     EVENT_NAME: event,
     REF_NAME: ref.replace(/^refs\/(heads|tags)\//, ''),
     INPUT_TAG: input,
     PUBLISHED: published,
     GITHUB_REF: ref,
-    GITHUB_REPOSITORY: 'owner/repo',
     GITHUB_RUN_NUMBER: '7',
   });
+const manual = (repo, input, options = {}) => plan(repo, { event: 'workflow_dispatch', input, ...options });
 
-test('a publication takes the commit of an existing tag, and main tip for a new tag of a run on main', () => {
-  const existing = { tag: 'v0.1.0-pre.1', new_tag: 'false', version: '0.1.0-pre.1', publish: 'true', sha: tagged };
-  assert.deepEqual(plan({ event: 'push', ref: 'refs/tags/v0.1.0-pre.1' }).outputs, existing);
-  assert.deepEqual(plan({ input: 'v0.1.0-pre.1' }).outputs, existing);
-  assert.deepEqual(plan({ input: 'v0.1.0-pre.1', ref: 'refs/heads/work' }).outputs, existing);
-  assert.equal(plan({ input: 'v0.1.0-pre.2' }).outputs.sha, tagged, 'an annotated tag names its commit');
+test('a push to main publishes the next pre-release when something that ships has changed since the last one', () => {
+  const { repo, merge } = scratch('pushes');
+  git(repo, 'tag', 'v0.1.0-pre.1');
+  const published = 'voice-runtime-v1.10.2 v0.1.0-pre.1';
+  const nothing = { build: 'false', publish: 'false' };
+  assert.deepEqual(plan(repo, { published }).outputs, nothing, 'the commit of the last release');
 
-  const made = { tag: 'v0.1.0-pre.3', new_tag: 'true', version: '0.1.0-pre.3', publish: 'true', sha: tip };
-  assert.deepEqual(plan({ input: 'v0.1.0-pre.3' }).outputs, made);
-  const elsewhere = plan({ input: 'v0.1.0-pre.3', ref: 'refs/heads/work' });
-  assert.equal(elsewhere.status, 1);
-  assert.match(elsewhere.said, /only a run on main makes a new one/);
+  merge(5, 'docs: say more', 'docs/guide.md');
+  merge(6, 'test(core): cover a case', 'native/core/crates/a/src/session/tests/steer.rs');
+  const quiet = plan(repo, { published });
+  assert.deepEqual(quiet.outputs, nothing);
+  assert.match(quiet.said, /Nothing that goes into a release has changed since v0\.1\.0-pre\.1/);
+
+  merge(7, 'fix(core): keep the time of a finished tool', 'native/core/crates/a/src/lib.rs');
+  merge(8, "Merge upstream Mixdog's 126 commits", 'src/rules/shared/a.md');
+  const sha = merge(9, 'docs: update @types/node words', 'NOTICE.md');
+  const due = plan(repo, { published });
+  assert.doesNotMatch(due.said, /finished tool/, 'a title, which anyone writes, stays out of the log');
+  assert.deepEqual(due.outputs, {
+    build: 'true',
+    publish: 'true',
+    tag: 'v0.1.0-pre.2',
+    new_tag: 'true',
+    prerelease: 'true',
+    version: '0.1.0-pre.2',
+    sha,
+    previous: 'v0.1.0-pre.1',
+    changes: [
+      '### Fixed',
+      '',
+      '- Keep the time of a finished tool (#7)',
+      '',
+      '### Also changed',
+      '',
+      "- Merge upstream Mixdog's 126 commits (#8)",
+      '- Update @\u200btypes/node words (#9)',
+    ].join('\n'),
+  });
+
+  // A tag whose release never came out keeps its number taken, and its changes stay due.
+  git(repo, 'tag', 'v0.1.0-pre.2');
+  const { tag, previous } = plan(repo, { published }).outputs;
+  assert.deepEqual([tag, previous], ['v0.1.0-pre.3', 'v0.1.0-pre.1']);
 });
 
-test('a publication refuses what is no pre-release version, and a tag that is published already', () => {
-  for (const input of [
-    'v0.1.0',
-    '0.1.0-pre.1',
-    'v0.1.0-pre.01',
-    'v0.1-pre.1',
-    'voice-runtime-v1.10.2',
-    'v0.1.0-pre.1 ',
-  ]) {
-    const refused = plan({ input });
+test('the first stable release is the last pre-release under its final name, and titles raise the ones after it', () => {
+  const { repo, merge, stage, commit } = scratch('stable');
+  git(repo, 'tag', 'v0.1.0-pre.4');
+  stage({ stage: 'stable', version: '0.1.0' });
+  const sha = commit('chore: Coy is stable');
+  const first = plan(repo, { published: 'v0.1.0-pre.4' }).outputs;
+  assert.deepEqual([first.tag, first.prerelease, first.sha], ['v0.1.0', 'false', sha]);
+
+  git(repo, 'tag', 'v0.1.0');
+  const published = 'v0.1.0-pre.4 v0.1.0';
+  assert.equal(plan(repo, { published }).outputs.publish, 'false', 'nothing merged since');
+  merge(1, 'fix: a', 'native/core/a.rs');
+  assert.equal(plan(repo, { published }).outputs.tag, 'v0.1.1');
+  merge(2, 'feat: a page about it', 'docs/b.md');
+  assert.equal(plan(repo, { published }).outputs.tag, 'v0.1.1', 'a feature that ships nothing raises nothing');
+  merge(3, 'feat(desktop): b', 'native/desktop/b.rs');
+  assert.equal(plan(repo, { published }).outputs.tag, 'v0.2.0');
+
+  // Back to pre-releases, for the version the changes lead to.
+  stage({ stage: 'pre', version: '0.1.0' });
+  commit('chore: a pre-release first');
+  assert.equal(plan(repo, { published }).outputs.tag, 'v0.2.0-pre.1');
+  stage({ stage: 'stable', version: '1.0.0' });
+  commit('chore: 1.0');
+  assert.equal(plan(repo, { published }).outputs.tag, 'v1.0.0');
+});
+
+test('a run that names a tag publishes the commit of an existing one, and main tip for a new one on main', () => {
+  const { repo, commit } = scratch('named');
+  const tagged = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'tag', 'v0.1.0-pre.1');
+  git(repo, 'tag', '-a', 'v0.1.0-pre.2', '-m', 'second');
+  const tip = commit('second', 'native/core/a.rs');
+  const of = ({ tag, new_tag, version, publish, sha }) => ({ tag, new_tag, version, publish, sha });
+  const existing = { tag: 'v0.1.0-pre.1', new_tag: 'false', version: '0.1.0-pre.1', publish: 'true', sha: tagged };
+  assert.deepEqual(of(plan(repo, { ref: 'refs/tags/v0.1.0-pre.1' }).outputs), existing);
+  assert.deepEqual(of(manual(repo, 'v0.1.0-pre.1').outputs), existing);
+  assert.deepEqual(of(manual(repo, 'v0.1.0-pre.1', { ref: 'refs/heads/work' }).outputs), existing);
+  assert.equal(manual(repo, 'v0.1.0-pre.2').outputs.sha, tagged, 'an annotated tag names its commit');
+
+  const made = { tag: 'v0.1.0-pre.3', new_tag: 'true', version: '0.1.0-pre.3', publish: 'true', sha: tip };
+  assert.deepEqual(of(manual(repo, 'v0.1.0-pre.3').outputs), made);
+  const elsewhere = manual(repo, 'v0.1.0-pre.3', { ref: 'refs/heads/work' });
+  assert.equal(elsewhere.status, 1);
+  assert.match(elsewhere.said, /only a run on main makes a new one/);
+
+  for (const input of ['0.1.0-pre.1', 'v0.1.0-pre.01', 'v0.1-pre.1', 'voice-runtime-v1.10.2', 'v0.1.0-pre.1 ']) {
+    const refused = manual(repo, input);
     assert.equal(refused.status, 1, input);
-    assert.match(refused.said, /is not a pre-release tag/, input);
+    assert.match(refused.said, /is not a version tag/, input);
   }
-  const published = plan({ input: 'v0.1.0-pre.1', published: 'v0.1.0-pre.1' });
+  const early = manual(repo, 'v0.1.0');
+  assert.equal(early.status, 1, 'a stable version while the stage is "pre"');
+  assert.match(early.said, /Coy publishes pre-releases/);
+  const published = manual(repo, 'v0.1.0-pre.1', { published: 'v0.1.0-pre.1' });
   assert.equal(published.status, 1);
   assert.match(published.said, /published already/);
-  assert.equal(plan({ input: 'v0.1.0-pre.1', published: 'v0.1.0-pre.2' }).status, 0);
+  const older = manual(repo, 'v0.1.0-pre.1', { published: 'v0.1.0-pre.2' });
+  assert.equal(older.status, 1);
+  assert.match(older.said, /v0\.1\.0-pre\.2 is published, and v0\.1\.0-pre\.1 comes before it/);
+  assert.equal(manual(repo, 'v0.1.0-pre.2', { published: 'v0.1.0-pre.1' }).status, 0);
 });
 
 test('a pull request and a run without a tag rehearse the checked-out commit and publish nothing', () => {
-  for (const { outputs } of [plan({ event: 'pull_request', ref: 'refs/pull/9/merge' }), plan({})]) {
+  const { repo } = scratch('rehearsals');
+  const sha = git(repo, 'rev-parse', 'HEAD');
+  for (const { outputs } of [plan(repo, { event: 'pull_request', ref: 'refs/pull/9/merge' }), manual(repo, '')]) {
     assert.match(outputs.version, /^\d+\.\d+\.\d+-rehearsal\.7$/);
-    assert.deepEqual(
-      { ...outputs, version: '' },
-      { tag: '', new_tag: 'false', version: '', publish: 'false', sha: tip }
-    );
+    assert.deepEqual({ ...outputs, version: '' }, { build: 'true', publish: 'false', version: '', sha });
   }
 });
 
-test('a pushed version tag starts a run; the tags of the runtime releases do not', () => {
+test('the version chosen always comes after every published one', () => {
+  // A long history of releases in both stages, with every kind of change between them.
+  const kinds = ['other', 'fix', 'feat', 'breaking'];
+  const published = [];
+  const since = new Map();
+  for (let i = 0; i < 400; i += 1) {
+    const stage = (i >> 4) % 3 === 0 ? 'pre' : 'stable';
+    for (const list of since.values()) list.push(kinds[((i * 7) % 11) % 4]);
+    const version = i < 300 ? '0.1.0' : '3.0.0';
+    const tag = nextTag({ stage, version }, { published, tags: published, kindsSince: (last) => since.get(last) });
+    for (const before of published)
+      assert.ok(compareVersions(parseTag(tag), parseTag(before)) > 0, `${tag} after ${before}`);
+    assert.equal(Boolean(parseTag(tag).pre), stage === 'pre');
+    published.push(tag);
+    since.set(tag, []);
+  }
+  assert.ok(published.length === 400 && published.includes('v3.0.0'));
+
+  const [line, stable] = ['pre', 'stable'].map((stage) => ({ stage, version: '0.1.0' }));
+  const history = (tags, published = tags, kinds = []) => ({ tags, published, kindsSince: () => kinds });
+  // A version published by name goes on from there, in either stage.
+  assert.equal(nextTag(line, history(['v0.9.0-pre.1'])), 'v0.9.0-pre.2');
+  assert.equal(nextTag(stable, history(['v0.9.0-pre.1'])), 'v0.9.0');
+  assert.equal(nextTag(stable, history(['v0.1.0', 'v0.1.1-pre.1'], undefined, ['fix'])), 'v0.1.1');
+  assert.equal(nextTag(stable, history(['v0.1.0', 'v0.1.1-pre.1'], undefined, ['feat'])), 'v0.2.0');
+  // A tag whose release never came out keeps its number taken.
+  assert.equal(nextTag(stable, history(['v0.1.0', 'v0.1.1', 'v0.1.2'], [])), 'v0.1.3');
+  assert.equal(nextTag(stable, history(['v0.1.0', 'v0.1.1'], ['v0.1.0'])), 'v0.1.2');
+  assert.throws(() => nextTag(line, history(['v0.1.0-rc.1'])), /raise "version"/);
+  assert.throws(() => nextTag(line, history([], ['v0.1.0-pre.1'])), /raise "version"/, 'the published version itself');
+  for (const wrong of [{ stage: 'beta', version: '0.1.0' }, { stage: 'pre', version: '0.1.0-pre.1' }, { stage: 'pre' }])
+    assert.throws(() => nextTag(wrong, history([])), /release\.json needs/);
+});
+
+test('versions compare as Semantic Versioning orders them, and changes raise them', () => {
+  const order = [
+    'v0.1.0-alpha',
+    'v0.1.0-pre.2',
+    'v0.1.0-pre.10',
+    'v0.1.0-pre.10.1',
+    'v0.1.0',
+    'v0.1.1-pre.1',
+    'v0.10.0',
+    'v1.0.0',
+  ];
+  assert.deepEqual(
+    [...order].reverse().sort((a, b) => compareVersions(parseTag(a), parseTag(b))),
+    order
+  );
+  assert.deepEqual(raise([0, 1, 2], ['other', 'fix']), [0, 1, 3]);
+  assert.deepEqual(raise([0, 1, 2], ['fix', 'feat']), [0, 2, 0]);
+  assert.deepEqual(raise([0, 1, 2], ['breaking']), [0, 2, 0]);
+  assert.deepEqual(raise([1, 4, 2], ['breaking', 'feat']), [2, 0, 0]);
+  const kind = (title, message) => describeChange({ title, message }).kind;
+  assert.deepEqual(
+    ['feat(core): a', 'fix: a', 'perf: a', 'feat!: a', 'docs: a', 'Merge upstream', 'Note: a'].map((title) =>
+      kind(title)
+    ),
+    ['feat', 'fix', 'fix', 'breaking', 'other', 'other', 'other']
+  );
+  assert.equal(kind('fix: a', 'fix: a\n\nBREAKING CHANGE: b'), 'breaking');
+  assert.equal(kind('docs: say what a BREAKING CHANGE: is', 'docs: say what a BREAKING CHANGE: is'), 'other');
+  assert.equal(describeMerges([{ title: 'Note: a' }]), '### Also changed\n\n- Note: a');
+
+  // The publish job gets the list in one environment variable, which holds 128 KiB: the longest titles GitHub takes, 256
+  // characters of up to 3 bytes, stay well inside it, and what is left out is the least.
+  const long = Array.from({ length: 150 }, (_, i) => ({
+    title: `${i < 140 ? 'docs' : 'feat'}: ${'가'.repeat(250)}`,
+    number: i,
+  }));
+  const list = describeMerges(long);
+  assert.ok(Buffer.byteLength(list) < 100_000);
+  assert.match(list, /^### New\n/);
+  assert.equal(list.match(/^- /gm).length, 100);
+  assert.match(list, /\n\nAnd 50 more\.$/);
+});
+
+test('what an archive holds, and what decides it, makes a release due; tests, tools and texts do not', () => {
+  for (const path of [
+    'native/core/crates/a/src/lib.rs',
+    'native/core/Cargo.lock',
+    'native/desktop/assets/i18n/locales/ko.json',
+    'native/mixdog-graph/src/main.rs',
+    'native/mixdog-secure-desktop/src/inject.rs',
+    'native/gnome-extension/coy-windows@115dkk.github.io/extension.js',
+    'src/rules/shared/05-tool-calls.md',
+    'NOTICE.md',
+    'LICENSES/rust-crates-NOTICE.txt',
+    'rust-toolchain.toml',
+    'scripts/npm-runtime-assets.mjs',
+  ])
+    assert.ok(ships(path), path);
+  for (const path of [
+    '.github/workflows/ci.yml',
+    '.gitignore',
+    'README.md',
+    'docs/testing.md',
+    'package.json',
+    'packages/protocol-client/src/index.ts',
+    'scripts/ci/core-select.mjs',
+    'scripts/set-core-version.test.mjs',
+    'src/lib/a.test.mjs',
+    'native/.config/nextest.toml',
+    'native/core/crates/a/tests/it/main.rs',
+    'native/core/crates/a/src/session/tests.rs',
+    'native/core/crates/a/src/session/undo_tests.rs',
+    'native/core/crates/a/src/turn_ops_tests/stops.rs',
+    'native/core/crates/a/benches/b.rs',
+    'native/core/crates/mixdog-testkit/src/lib.rs',
+  ])
+    assert.ok(!ships(path), path);
+});
+
+test('every file beyond the crates that the core is built from makes a release due', () => {
+  const tracked = git(fileURLToPath(ROOT), 'ls-files').split('\n');
+  const built = INPUT_READERS.filter(({ product }) => product?.length);
+  assert.ok(built.length > 3);
+  for (const { inputs } of built)
+    for (const path of tracked) if (inputs.test(path) && !path.endsWith('.test.mjs')) assert.ok(ships(path), path);
+});
+
+test('a push to main and a version tag start a run; the tags of the runtime releases do not', () => {
+  assert.deepEqual(release.on.push.branches, ['main']);
   const [pattern, ...others] = release.on.push.tags;
   assert.deepEqual(others, []);
   const matches = new RegExp(`^${pattern.replaceAll('.', '\\.').replaceAll('*', '[^/]*')}$`);
-  for (const tag of ['v0.1.0-pre.1', 'v10.2.3-rc.1']) assert.match(tag, matches);
-  for (const tag of ['v0.1.0', 'runtime-v0.4.2', 'voice-runtime-v1.10.2']) assert.doesNotMatch(tag, matches);
+  for (const tag of ['v0.1.0-pre.1', 'v10.2.3-rc.1', 'v0.1.0']) assert.match(tag, matches);
+  for (const tag of ['runtime-v0.4.2', 'voice-runtime-v1.10.2']) assert.doesNotMatch(tag, matches);
+});
+
+test('the pushes to main stand in one line, and no other run takes a place in it', () => {
+  // GitHub's expression is JavaScript too.
+  const [, expression] = /^release-\$\{\{(.+)\}\}$/.exec(release.concurrency.group);
+  const line = (event_name, run_id, ref, number) =>
+    new Function('github', `return ${expression}`)({ event_name, run_id, ref, event: { pull_request: { number } } });
+  const main = 'refs/heads/main';
+  assert.equal(line('push', 1, main), line('push', 2, main));
+  const others = [
+    line('workflow_dispatch', 3, main),
+    line('workflow_dispatch', 4, main),
+    line('push', 5, 'refs/tags/v0.1.0-pre.1'),
+    line('pull_request', 6, 'refs/pull/9/merge', 9),
+    line('pull_request', 7, 'refs/pull/8/merge', 8),
+  ];
+  assert.equal(new Set([line('push', 1, main), ...others]).size, 6);
+  assert.equal(line('pull_request', 6, 'refs/pull/9/merge', 9), line('pull_request', 8, 'refs/pull/9/merge', 9));
+});
+
+test('a release of main waits for the gate of its own commit, and gives way to a newer push', () => {
+  const wait = (states, tip = 'built') =>
+    run(scriptOf('main_gate', "Wait for main's own run of the gate"), base, {
+      SHA: 'built',
+      GATE_STATES: states.join(','),
+      MAIN_TIP: tip,
+    });
+  const going = ['null null null', '-', 'queued null u', 'in_progress null u'];
+  const passed = wait([...going, 'completed success u']);
+  assert.equal(passed.status, 0, passed.said);
+  assert.deepEqual(passed.outputs, { passed: 'true' });
+  assert.ok(passed.gh.some((argument) => /ci\.yml\/runs\?head_sha=built&event=push&branch=main/.test(argument)));
+
+  const replaced = wait([...going, 'completed cancelled u'], 'newer');
+  assert.deepEqual([replaced.status, replaced.outputs], [0, { passed: 'false' }]);
+  assert.match(replaced.said, /::notice::A newer push/);
+  // Only main's own tip says that a newer push came: a question without an answer is asked again.
+  const cancelled = ['completed cancelled u', 'completed cancelled u'];
+  assert.deepEqual(wait(cancelled, '-,newer').outputs, { passed: 'false' });
+  assert.equal(wait(cancelled, '-,built').status, 1);
+
+  for (const states of [['completed failure u'], ['completed cancelled u'], ['completed timed_out u']]) {
+    const failed = wait([...going, ...states]);
+    assert.equal(failed.status, 1, states[0]);
+    assert.deepEqual(failed.outputs, {});
+    assert.match(failed.said, /::error::main's gate for built ended as/);
+  }
+  const forever = wait(Array.from({ length: 170 }, () => 'in_progress null u'));
+  assert.equal(forever.status, 1);
+  assert.match(forever.said, /did not end within/);
 });
 
 test('publishing makes a new tag at the built commit, and never publishes under a tag that changed meanwhile', () => {
+  const { repo, commit } = scratch('published');
+  const tagged = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'tag', 'v0.1.0-pre.1');
+  git(repo, 'tag', '-a', 'v0.1.0-pre.2', '-m', 'second');
+  const built = commit('second', 'native/core/a.rs');
   // The repository on GitHub, as the publish job sees it: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY.
   const remote = join(base, 'owner', 'repo');
   mkdirSync(dirname(remote));
   git(base, 'clone', '-q', '--bare', repo, remote);
-  const work = join(base, 'work');
-  mkdirSync(join(work, 'dist'), { recursive: true });
-  for (const file of ['notes.md', 'dist/a.tar.gz', 'dist/b.zip', 'dist/SHA256SUMS'])
-    writeFileSync(join(work, file), '');
-  const publish = (tag, isNew, sha) =>
-    run(scriptOf('publish', 'Publish the pre-release'), work, {
+  const publish = (tag, isNew, sha, { prerelease = true, published = '' } = {}) => {
+    const work = mkdtempSync(join(base, 'work-'));
+    copyTo(work, SCRIPTS);
+    mkdirSync(join(work, 'dist'));
+    for (const file of ['notes.md', 'dist/a.tar.gz', 'dist/b.zip', 'dist/SHA256SUMS'])
+      writeFileSync(join(work, file), '');
+    const { gh, ...result } = run(scriptOf('publish', 'Publish the release'), work, {
       TAG: tag,
       NEW_TAG: String(isNew),
+      PRERELEASE: String(prerelease),
       SHA: sha,
+      PUBLISHED: published,
       GITHUB_SERVER_URL: pathToFileURL(base).href,
-      GITHUB_REPOSITORY: 'owner/repo',
     });
-  for (const [tag, isNew, sha, at] of [
-    ['v0.1.0-pre.3', true, tip, `--target ${tip}`],
-    ['v0.1.0-pre.1', false, tagged, '--verify-tag'],
-    ['v0.1.0-pre.2', false, tagged, '--verify-tag'],
+    const at = gh.indexOf('release');
+    return { ...result, made: at < 0 ? '' : gh.slice(at).join(' ') };
+  };
+  const created = (tag, at, kind) =>
+    `release create ${tag} --repo owner/repo ${at} ${kind} --title Coy ${tag} ` +
+    '--notes-file notes.md dist/a.tar.gz dist/b.zip dist/SHA256SUMS';
+  const pre = '--prerelease --latest=false';
+  // A later merge that leaves the workflows alone changes nothing for this release.
+  commit('third', 'native/core/b.rs');
+  git(repo, 'push', '-q', remote, 'main');
+  for (const [tag, isNew, sha, at, kind] of [
+    ['v0.1.0-pre.3', true, built, `--target ${built}`, pre],
+    ['v0.1.0-pre.1', false, tagged, '--verify-tag', pre],
+    ['v0.1.0-pre.2', false, tagged, '--verify-tag', pre],
+    ['v0.1.0', true, built, `--target ${built}`, '--latest'],
   ]) {
-    const { status, said, gh } = publish(tag, isNew, sha);
+    const { status, said, made } = publish(tag, isNew, sha, { prerelease: kind === pre });
     assert.equal(status, 0, said);
-    assert.equal(
-      gh.join(' '),
-      `release create ${tag} --repo owner/repo ${at} --prerelease --latest=false --title Coy ${tag} ` +
-        '--notes-file notes.md dist/a.tar.gz dist/b.zip dist/SHA256SUMS'
-    );
+    assert.equal(made, created(tag, at, kind));
   }
 
-  const changed = [
-    publish('v0.1.0-pre.1', true, tip), // made by someone else while this run was building
-    publish('v0.1.0-pre.1', false, tip), // moved
-    publish('v0.1.0-pre.3', false, tip), // deleted
-  ];
-  for (const { status, said, gh } of changed) {
+  for (const [{ status, said, made }, why] of [
+    [publish('v0.1.0-pre.1', true, built), /changed during this run/], // made by someone else while this run was building
+    [publish('v0.1.0-pre.1', false, built), /changed during this run/], // moved
+    [publish('v0.1.0-pre.3', false, built), /changed during this run/], // deleted
+    // An old run, rerun after a newer version came out.
+    [
+      publish('v0.1.0-pre.3', true, built, { published: 'v0.1.0-pre.2 v0.1.0-pre.10' }),
+      /v0\.1\.0-pre\.10 is published/,
+    ],
+    [publish('v0.1.0-pre.1', false, tagged, { published: 'v0.1.0-pre.1' }), /published already/],
+  ]) {
     assert.equal(status, 1);
-    assert.match(said, /changed during this run/);
-    assert.deepEqual(gh, []);
+    assert.match(said, why);
+    assert.equal(made, '');
   }
+
+  // Once a merge has changed the workflows, GitHub refuses a new tag on the built commit; the release of that merge follows.
+  commit('fourth', '.github/workflows/ci.yml');
+  git(repo, 'push', '-q', remote, 'main');
+  const late = publish('v0.1.0-pre.3', true, built);
+  assert.equal(late.status, 0, late.said);
+  assert.match(late.said, /::notice::The workflows on main changed/);
+  assert.equal(late.made, '');
+  assert.notEqual(publish('v0.1.0-pre.1', false, tagged).made, '', 'an existing tag needs no such permission');
+});
+
+test('the notes name the version, what changed since the last one and the files', () => {
+  const work = join(base, 'notes');
+  mkdirSync(join(work, 'dist'), { recursive: true });
+  for (const file of ['a.tar.gz', 'b.zip']) writeFileSync(join(work, 'dist', file), file);
+  const notes = (env) => {
+    const { status, said } = run(scriptOf('publish', 'Write the checksums and the notes'), work, {
+      TAG: 'v0.1.0-pre.2',
+      SHA: 'abc',
+      PRERELEASE: 'true',
+      PREVIOUS: 'v0.1.0-pre.1',
+      CHANGES: '### Fixed\n\n- A `b` $(c) (#1)',
+      GITHUB_SERVER_URL: 'https://github.com',
+      ...env,
+    });
+    assert.equal(status, 0, said);
+    return readFileSync(join(work, 'notes.md'), 'utf8');
+  };
+  const text = notes({});
+  assert.match(
+    text,
+    /^Coy v0\.1\.0-pre\.2, a pre-release built from abc\.\n\n## Changes since v0\.1\.0-pre\.1\n\n### Fixed\n\n- A `b` \$\(c\) \(#1\)\n\n/
+  );
+  assert.match(
+    text,
+    /\(https:\/\/github\.com\/owner\/repo\/compare\/v0\.1\.0-pre\.1\.\.\.v0\.1\.0-pre\.2\)\n\n## Files\n\n- `coy-0\.1\.0-pre\.2-\*`/
+  );
+  assert.match(
+    readFileSync(join(work, 'dist/SHA256SUMS'), 'utf8'),
+    /^[0-9a-f]{64} {2}a\.tar\.gz\n[0-9a-f]{64} {2}b\.zip\n$/
+  );
+  assert.match(
+    notes({ TAG: 'v0.1.0', PRERELEASE: 'false', CHANGES: '' }),
+    /^Coy v0\.1\.0, built from abc\.\n\n## Changes since v0\.1\.0-pre\.1\n\n\[Every commit\]/
+  );
+  assert.match(
+    notes({ PREVIOUS: '', CHANGES: '' }),
+    /^Coy v0\.1\.0-pre\.2, a pre-release built from abc\.\n\n## Files\n/
+  );
 });
 
 test('the release builds neither restore nor save a cache', () => {

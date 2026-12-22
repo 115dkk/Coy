@@ -1,6 +1,7 @@
 //! Desktop interface strings, keyed by the English copy (ADR 0015, decision 8).
 
 mod catalog;
+mod clock;
 mod interpolate;
 mod locale;
 mod plural;
