@@ -3,19 +3,26 @@
 
 use std::borrow::Cow;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use coy_desktop::fonts::{self, FontPrefs, Fonts};
 use coy_desktop::prefs::Prefs;
 use coy_desktop::theme;
 use gpui_kit::{
-    App, Font, FontFallbacks, FontFeatures, FontId, FontRun, FontStyle, FontWeight, IndentAdjustment, LineFragment, LineLayout, RenderGlyphParams,
-    SharedString, TextRun, WindowTextSystem, font, platform, point, px,
+    App, Application, Font, FontFallbacks, FontFeatures, FontId, FontRun, FontStyle, FontWeight, IndentAdjustment, LineFragment, LineLayout, Platform,
+    RenderGlyphParams, SharedString, TextRun, WindowTextSystem, font, platform, point, px,
 };
 
 /// A font with no Korean, which the fonts of the machine that runs the tests may all lack or all have.
 const LATIN: &[u8] = include_bytes!("../../../../core/crates/mixdog-pdf/assets/standard_fonts/LiberationSans-Regular.ttf");
 const SIZE: f32 = 100.;
+
+/// The platform with the system's text engine. On Windows a platform without windows has a stand-in, to which every letter is
+/// one glyph of one width; no window is opened here.
+fn with_text() -> Rc<dyn Platform> {
+    platform::current_platform(!cfg!(windows))
+}
 
 /// The width of `text` in `font`, and its line.
 fn laid_out(font: &Font, text: &str, cx: &App) -> (f32, Arc<LineLayout>) {
@@ -34,6 +41,14 @@ fn weighted(family: &str, weight: FontWeight) -> Font {
     Font { weight, ..font(SharedString::from(family.to_owned())) }
 }
 
+/// `text` in `font` is `expected` wide. A failure names the font and the glyph of each letter.
+fn measures(font: &Font, text: &str, expected: f32, cx: &App) {
+    let (width, line) = laid_out(font, text, cx);
+    let glyphs: Vec<_> = line.runs.iter().flat_map(|run| run.glyphs.iter().map(|glyph| (run.font_id, glyph.id))).collect();
+    let own = cx.text_system().resolve_font(font);
+    assert!((width - expected).abs() < 0.5, "{text:?} in {} ({own:?}): {width}, not {expected}; {glyphs:?}", font.family);
+}
+
 fn near(what: &str, found: f32, expected: f32) {
     assert!((found - expected).abs() < 0.5, "{what}: {found}, not {expected}");
 }
@@ -42,10 +57,10 @@ fn the_code_font_is_one_font_with_korean_on_two_cells(cx: &App) {
     for (family, cell) in [(fonts::CODE, 60.), (fonts::SARASA, 50.)] {
         for weight in [FontWeight::NORMAL, FontWeight::BOLD] {
             let font = weighted(family, weight);
-            near(family, drawn(&font, "a", cx).0, cell);
-            near(family, drawn(&font, "가", cx).0, 2. * cell);
-            let (width, from) = drawn(&font, "| 한글 | code |", cx);
-            near(family, width, 15. * cell);
+            measures(&font, "a", cell, cx);
+            measures(&font, "가", 2. * cell, cx);
+            measures(&font, "| 한글 | code |", 15. * cell, cx);
+            let (_, from) = drawn(&font, "| 한글 | code |", cx);
             assert_eq!(from, [cx.text_system().resolve_font(&font)], "{family}: every glyph is its own");
         }
     }
@@ -86,8 +101,8 @@ fn a_chosen_font_takes_the_korean_it_lacks_from_the_built_in_one(cx: &App) {
     let mut chosen = font("Liberation Sans");
     for (own, width) in [(fonts::CODE, 120.), (fonts::INTERFACE, 86.4)] {
         chosen.fallbacks = Some(FontFallbacks::from_fonts(vec![own.to_owned()]));
-        near(own, drawn(&chosen, "가", cx).0, width);
-        near("its own letters", drawn(&chosen, "a", cx).0, 55.6);
+        measures(&chosen, "가", width, cx);
+        measures(&chosen, "a", 55.6, cx);
     }
 }
 
@@ -140,7 +155,7 @@ fn a_choice_reaches_the_theme_and_a_font_that_is_gone_does_not(cx: &mut App) {
 
 #[test]
 fn the_fonts() {
-    gpui_kit::platform::headless().run(|cx| {
+    Application::with_platform(with_text()).run(|cx| {
         gpui_kit::init(cx);
         cx.set_global(Prefs::for_this_run(Default::default()));
         fonts::install(cx);
@@ -178,7 +193,7 @@ fn the_kits_line_breaker_keeps_korean_words_whole() {
 /// like the text around it.
 #[test]
 fn emphasis_is_slanted() {
-    let engine = platform::current_platform(true).text_system();
+    let engine = with_text().text_system();
     engine.add_fonts(fonts::built_in()).unwrap();
     let width = |family: &str, style: FontStyle, letter: char| {
         let font_id = engine.font_id(&Font { style, ..font(SharedString::from(family.to_owned())) }).unwrap();
@@ -204,71 +219,4 @@ fn emphasis_is_slanted() {
             assert!(slanted > upright + 5, "{family} {letter}: {upright} upright, {slanted} slanted");
         }
     }
-}
-
-/// What the system's engine makes of the Korean in the code fonts, as they are and with one property changed at a time.
-/// Written past the test harness, which keeps what a passing test prints to itself.
-#[test]
-fn facts_about_wide_letters() {
-    use std::io::Write;
-    type Change = (&'static str, fn(&mut Vec<u8>));
-    fn table(file: &[u8], tag: &[u8; 4]) -> Option<(usize, usize)> {
-        let word = |at: usize| u32::from_be_bytes(file[at..at + 4].try_into().unwrap()) as usize;
-        let count = usize::from(u16::from_be_bytes([file[4], file[5]]));
-        (0..count).map(|ix| 12 + 16 * ix).find(|&at| &file[at..at + 4] == tag).map(|at| (at, word(at + 8)))
-    }
-    fn set(file: &mut [u8], tag: &[u8; 4], offset: usize, value: &[u8]) {
-        let (_, start) = table(file, tag).unwrap();
-        file[start + offset..start + offset + value.len()].copy_from_slice(value);
-    }
-    fn hide(file: &mut [u8], tags: &[(&[u8; 4], &[u8; 4])]) {
-        for (tag, other) in tags {
-            if let Some((at, _)) = table(file, tag) {
-                file[at..at + 4].copy_from_slice(*other);
-            }
-        }
-    }
-    let changes: [Change; 8] = [
-        ("as it is", |_| ()),
-        ("isFixedPitch 1", |file| set(file, b"post", 12, &[0, 0, 0, 1])),
-        ("isFixedPitch 0", |file| set(file, b"post", 12, &[0; 4])),
-        ("isFixedPitch 1, panose proportion 0", |file| {
-            set(file, b"post", 12, &[0, 0, 0, 1]);
-            set(file, b"OS/2", 35, &[0]);
-        }),
-        ("isFixedPitch 0, panose proportion 9", |file| {
-            set(file, b"post", 12, &[0; 4]);
-            set(file, b"OS/2", 35, &[9]);
-        }),
-        ("isFixedPitch 0, panose proportion 0", |file| {
-            set(file, b"post", 12, &[0; 4]);
-            set(file, b"OS/2", 35, &[0]);
-        }),
-        ("no GSUB, no GPOS", |file| hide(file, &[(b"GSUB", b"GSUC"), (b"GPOS", b"GPOT")])),
-        ("no hints", |file| hide(file, &[(b"cvt ", b"cvtz"), (b"fpgm", b"fpgn"), (b"prep", b"preq")])),
-    ];
-    let mut out = String::new();
-    for family in [fonts::CODE, fonts::SARASA] {
-        for (what, change) in &changes {
-            let engine = platform::current_platform(true).text_system();
-            let files = fonts::built_in().into_iter().map(|file| {
-                let mut file = file.into_owned();
-                if table(&file, b"glyf").is_some() {
-                    change(&mut file);
-                }
-                Cow::Owned(file)
-            });
-            engine.add_fonts(files.collect()).unwrap();
-            let font_id = engine.font_id(&font(SharedString::from(family.to_owned()))).unwrap();
-            let of = |text: &str| {
-                let line = engine.layout_line(text, px(SIZE), &[FontRun { len: text.len(), font_id }]);
-                let glyphs: Vec<_> = line.runs.iter().flat_map(|run| run.glyphs.iter().map(|glyph| (run.font_id.0, glyph.id.0))).collect();
-                format!("{} {glyphs:?}", f32::from(line.width))
-            };
-            let glyph = engine.glyph_for_char(font_id, '가');
-            let advance = glyph.map(|glyph| engine.advance(font_id, glyph).unwrap().width);
-            out += &format!("{family}, {what}: font {}, 가 {glyph:?} design {advance:?}, line {}; a {}; 가a {}\n", font_id.0, of("가"), of("a"), of("가a"));
-        }
-    }
-    std::io::stderr().write_all(format!("\nFACTS\n{out}END OF FACTS\n").as_bytes()).unwrap();
 }
