@@ -685,7 +685,7 @@ async fn run_image_with_sandbox(
 
     let agent_cfg = AgentDefConfig {
         name: IMAGE_AGENT_NAME.to_owned(),
-        description: "Generates and edits images with generate_image for Mixdog.".to_owned(),
+        description: "Generates and edits images with generate_image for Coy.".to_owned(),
         builtin_tools: vec!["generate_image".to_owned()],
         mcp_server: None,
         body: IMAGE_AGENT_BODY.to_owned(),
@@ -1093,7 +1093,7 @@ async fn run_search_with_sandbox(
 ) -> Result<AgySearchReply, AgyEphemeralError> {
     let agent_cfg = AgentDefConfig {
         name: SEARCH_AGENT_NAME.to_owned(),
-        description: "Runs isolated web searches with search_web for Mixdog.".to_owned(),
+        description: "Runs isolated web searches with search_web for Coy.".to_owned(),
         builtin_tools: vec!["search_web".to_owned()],
         mcp_server: None,
         body: SEARCH_AGENT_BODY.to_owned(),

@@ -11,7 +11,7 @@ use crate::object::{Dict, Obj, Ref};
 use crate::write::PdfDocument;
 
 /// What a document made here names itself in `Producer` and, when it has none, in `Creator`.
-pub const PRODUCER: &str = "Mixdog";
+pub const PRODUCER: &str = "Coy";
 
 /// The properties a caller may set in one go (`applyDocumentProperties`): an absent one leaves the entry alone.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

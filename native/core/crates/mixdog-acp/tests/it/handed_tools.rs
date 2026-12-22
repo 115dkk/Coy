@@ -99,7 +99,7 @@ async fn a_call_made_again_of_a_tool_still_running_is_out_of_the_agents_time_unt
     let (surface, clock) = (Surface::default(), Arc::new(std::sync::atomic::AtomicI64::new(0)));
     let again = within("the call made again", timed_turn(&world, &tools, &surface, &clock, &call)).await;
     let said = completed_text(&again);
-    assert!(said.contains("still running as Mixdog background task"), "the answer names the running task: {said}");
+    assert!(said.contains("still running as Coy background task"), "the answer names the running task: {said}");
     assert_eq!(surface.usage().request_ms, text_ms(&surface), "the agent had the turn for its text alone");
 }
 

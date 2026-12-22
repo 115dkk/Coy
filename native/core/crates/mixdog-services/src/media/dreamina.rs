@@ -79,7 +79,7 @@ pub(super) const PAYER_OPTION: &str = "__mixdogDreaminaPayer";
 /// Shared cap on error text surfaced from Dreamina CLI replies and job snapshots.
 pub(super) const MAX_ERROR_CHARS: usize = 500;
 const CLI_NAME: &str = "dreamina-canvas";
-const CANVAS_NAME: &str = "Mixdog Studio";
+const CANVAS_NAME: &str = "Coy Studio";
 const RUNS_FILE: &str = "dreamina-runs.json";
 /// What a new connection lets one generation spend until the user sets their own limit: the CLI runs
 /// nothing priced above the ceiling approved on the user's behalf.
@@ -172,10 +172,10 @@ const FOLLOWERS: usize = 2;
 
 const NOT_INSTALLED: &str = "The Dreamina CLI (dreamina-canvas) is not installed.";
 const NOT_CONNECTED: &str = "Dreamina is not connected. Connect it in Extensions → Connectors.";
-const PAYER_SWITCHED: &str = "The Dreamina account or space chosen in Mixdog changed after this job was started, so it was not charged to the one chosen now. Nothing was spent. Start it again to run it there.";
+const PAYER_SWITCHED: &str = "The Dreamina account or space chosen in Coy changed after this job was started, so it was not charged to the one chosen now. Nothing was spent. Start it again to run it there.";
 const SIGN_IN_AGAIN: &str = "Dreamina needs you to sign in again. Reconnect it in Extensions → Connectors.";
 /// Why a charged run being followed waits: Dreamina answers about it only once the user signs in again.
-const SIGN_IN_TO_COLLECT: &str = "Dreamina needs you to sign in again before it hands over this charged generation. Reconnect it in Extensions → Connectors; Mixdog keeps asking and collects the result once you have.";
+const SIGN_IN_TO_COLLECT: &str = "Dreamina needs you to sign in again before it hands over this charged generation. Reconnect it in Extensions → Connectors; Coy keeps asking and collects the result once you have.";
 
 /// The alphabet of the CLI's own node ids.
 const NODE_ID_CHARS: &[u8] = b"0123456789abcdefghjkmnpqrstvwxyz";
@@ -404,13 +404,13 @@ fn space_label(team: &str, name: &str) -> String {
 fn payer_mismatch(saved: &Saved, payer: &Payer) -> Option<String> {
     if saved.account_key.is_empty() {
         return Some(
-            "Mixdog does not know which Dreamina account was connected, so it charges none. Nothing was spent. Connect Dreamina again in Extensions → Connectors → Dreamina."
+            "Coy does not know which Dreamina account was connected, so it charges none. Nothing was spent. Connect Dreamina again in Extensions → Connectors → Dreamina."
                 .to_owned(),
         );
     }
     if payer.account != saved.account_key {
         return Some(
-            "The Dreamina CLI is signed in to another account than the one connected in Mixdog, so it would charge that one. Nothing was spent. Connect Dreamina again in Extensions → Connectors → Dreamina to let this account pay, or sign the Dreamina CLI back in to the connected account."
+            "The Dreamina CLI is signed in to another account than the one connected in Coy, so it would charge that one. Nothing was spent. Connect Dreamina again in Extensions → Connectors → Dreamina to let this account pay, or sign the Dreamina CLI back in to the connected account."
                 .to_owned(),
         );
     }
@@ -421,7 +421,7 @@ fn payer_mismatch(saved: &Saved, payer: &Payer) -> Option<String> {
     let (paying, chosen) = (space_label(team, name), space_label(&saved.space, &saved.space_name));
     let back = if saved.space.is_empty() { "personal".to_owned() } else { format!("team {}", saved.space) };
     Some(format!(
-        "Dreamina would charge {paying}, but {chosen} is the space chosen in Mixdog. Nothing was spent. Choose {paying} in Extensions → Connectors → Dreamina, or switch the Dreamina CLI back with `{CLI_NAME} space use {back}`."
+        "Dreamina would charge {paying}, but {chosen} is the space chosen in Coy. Nothing was spent. Choose {paying} in Extensions → Connectors → Dreamina, or switch the Dreamina CLI back with `{CLI_NAME} space use {back}`."
     ))
 }
 
@@ -1375,7 +1375,7 @@ impl Dreamina {
         } else if let Some((error, _)) = &unupdated {
             view["update"] = json!({
                 "version": LOWEST_CLI_VERSION,
-                "summary": bound_message(format!("Mixdog could not install it on its own: {error}")),
+                "summary": bound_message(format!("Coy could not install it on its own: {error}")),
                 "installable": offered.is_some(),
             });
         }
@@ -1586,11 +1586,11 @@ impl Dreamina {
         let journaled = self
             .recovering()
             .await
-            .map_err(|error| bound_message(format!("Mixdog keeps the space: its record of charged Dreamina runs could not be read ({error}).")))?;
+            .map_err(|error| bound_message(format!("Coy keeps the space: its record of charged Dreamina runs could not be read ({error}).")))?;
         if !journaled.is_empty() {
             let jobs: Vec<String> = journaled.iter().map(|run| value_text(&run["job"])).collect();
             return Err(bound_message(format!(
-                "Dreamina holds {} charged run(s) Mixdog has not saved yet (job {}); switch spaces once they are saved, or they could no longer be collected. Stopping the recovery of one lets it go, its result left on the Dreamina canvas.",
+                "Dreamina holds {} charged run(s) Coy has not saved yet (job {}); switch spaces once they are saved, or they could no longer be collected. Stopping the recovery of one lets it go, its result left on the Dreamina canvas.",
                 jobs.len(),
                 jobs.join(", ")
             )));
@@ -1636,10 +1636,10 @@ impl Dreamina {
     /// Why Mixdog cannot collect every charged run it journaled: its journal or a run's record cannot be read.
     fn recovery_error(recovering: &Result<Vec<Value>, String>) -> Option<String> {
         let unreadable: Vec<&str> = match recovering {
-            Err(error) => return Some(bound_message(format!("Mixdog's record of charged Dreamina runs could not be read: {error}"))),
+            Err(error) => return Some(bound_message(format!("Coy's record of charged Dreamina runs could not be read: {error}"))),
             Ok(runs) => runs.iter().filter_map(|run| run["unreadable"].as_str()).collect(),
         };
-        (!unreadable.is_empty()).then(|| bound_message(format!("Mixdog cannot collect these charged runs: {}.", unreadable.join("; "))))
+        (!unreadable.is_empty()).then(|| bound_message(format!("Coy cannot collect these charged runs: {}.", unreadable.join("; "))))
     }
 
     /// Stops collecting the charged run journaled for a job on the user's word (`{ job, confirmed: true }`): the only
@@ -1666,15 +1666,15 @@ impl Dreamina {
         let journaled = on_disk(self.io, move |_| Ok(read_journal(&read_from)))
             .await
             .map_err(|error| error.to_string())?
-            .map_err(|error| bound_message(format!("Mixdog's record of charged Dreamina runs could not be read: {error}")))?;
+            .map_err(|error| bound_message(format!("Coy's record of charged Dreamina runs could not be read: {error}")))?;
         let location = match journaled.get(&job) {
-            None => return Err(format!("Mixdog is not recovering a Dreamina run of job {job}.")),
+            None => return Err(format!("Coy is not recovering a Dreamina run of job {job}.")),
             Some(Ok(sub)) => submission_location(sub),
             Some(Err(unreadable)) => unreadable.location.clone(),
         };
         if stop.get("confirmed") != Some(&Value::Bool(true)) {
             return Err(bound_message(format!(
-                "Stopping the recovery of job {job} lets its charged result go from Mixdog for good: nothing is deleted on Dreamina or run again, and the result stays on {location}. Confirm to stop it."
+                "Stopping the recovery of job {job} lets its charged result go from Coy for good: nothing is deleted on Dreamina or run again, and the result stays on {location}. Confirm to stop it."
             )));
         }
         let key = job.clone();
@@ -2019,7 +2019,7 @@ impl Dreamina {
             let saved = self.saved().await;
             return Err(MediaFailure::new(
                 bound_message(format!(
-                    "Dreamina made Mixdog's canvas outside {}, the space chosen in Mixdog, as its space was switched meanwhile. Nothing was placed on it or spent. Try again.",
+                    "Dreamina made Coy's canvas outside {}, the space chosen in Coy, as its space was switched meanwhile. Nothing was placed on it or spent. Try again.",
                     space_label(&saved.space, &saved.space_name)
                 )),
                 "MEDIA_PAYER_CHANGED",

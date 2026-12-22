@@ -79,7 +79,7 @@ const IMAGE_SCALE: f64 = 2.0;
 /// A drawing that leaves most of its frame clear is named as a motif: it is opaque over less than this share.
 const DRAWING_OPAQUE_SHARE: f64 = 0.6;
 /// The name of such a drawing.
-const MOTIF_NAME: &str = "Mixdog Motif drawing";
+const MOTIF_NAME: &str = "Coy Motif drawing";
 
 /// The first baseline's depth under the content top, in em, measured on PowerPoint renders of Noto Sans KR, its
 /// ExtraBold, Noto Serif KR and Malgun Gothic from 20 to 330 px at line heights 0.9-1.5: one line up to 100 % spacing

@@ -233,7 +233,7 @@ async fn stored_coded_notice_survives_session_restore_with_code_params_and_detai
                 .detail("The operation was aborted due to timeout");
             run.port
                 .coded_notice(
-                    "Mixdog could not summarize the conversation mid-turn for Antigravity (timed out); continuing in the current session.".into(),
+                    "Coy could not summarize the conversation mid-turn for Antigravity (timed out); continuing in the current session.".into(),
                     mixdog_agent::env::Tone::Warn,
                     payload,
                 )
@@ -268,7 +268,7 @@ async fn stored_coded_notice_survives_session_restore_with_code_params_and_detai
     assert_eq!(live.1, Some(json!("acp-mid-turn-summary-failed")));
     assert_eq!(live.2, Some(json!({ "agent": "Antigravity", "reason": "timeout" })));
     assert_eq!(live.3, Some(json!("warn")));
-    assert_eq!(live.4, Some(json!("Mixdog could not summarize the conversation mid-turn for Antigravity (timed out); continuing in the current session.")));
+    assert_eq!(live.4, Some(json!("Coy could not summarize the conversation mid-turn for Antigravity (timed out); continuing in the current session.")));
 
     let reloaded = SessionDirectory::new(rig.deps_on(rig.store.clone()));
     let reopened = reloaded.open_handle(&handle.id, &CallContext::internal("test")).await.expect("reopen from store");

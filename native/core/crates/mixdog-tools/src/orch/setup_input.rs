@@ -286,7 +286,7 @@ mod tests {
                 "activityRailPins" => json!(["sessions"]),
                 "hookRule" => json!({"action": "ask"}),
                 "ruleIndex" => json!(0),
-                "vocabulary" => json!(["Mixdog"]),
+                "vocabulary" => json!(["Coy"]),
                 "notifications" => json!({"scope": "bots"}),
                 other => panic!("add minimal sample for required setup field `{other}` (action `{action}`)"),
             }

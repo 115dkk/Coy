@@ -154,7 +154,7 @@ fn openai_plan(tokens: [Option<&Value>; 2]) -> Value {
 
 fn describe_openai(tokens: &Value, now: f64) -> Value {
     if !truthy(tokens.get("access_token")) {
-        return not_set("Mixdog token store");
+        return not_set("Coy token store");
     }
     let has_refresh = truthy(tokens.get("refresh_token"));
     let expires_at = normalize_expires_at_ms(tokens.get("expires_at").filter(|v| !v.is_null()).or(tokens.get("expiresAt")));
@@ -171,12 +171,12 @@ fn describe_openai(tokens: &Value, now: f64) -> Value {
 
 fn describe_grok(tokens: &Value, now: f64) -> Value {
     if !truthy(tokens.get("access_token")) {
-        return not_set("Mixdog token store");
+        return not_set("Coy token store");
     }
     let has_refresh = truthy(tokens.get("refresh_token"));
     let expires_at = normalize_expires_at_ms(tokens.get("expires_at"));
     let detail = match tokens.get("source").and_then(Value::as_str) {
-        Some("own") => "Mixdog token store",
+        Some("own") => "Coy token store",
         _ => text(tokens.get("source")).unwrap_or("oauth"),
     };
     with_fields(credential_status(has_refresh, expires_at, detail, now), identity_fields(tokens.get("user_id"), tokens.get("email")))
@@ -184,9 +184,9 @@ fn describe_grok(tokens: &Value, now: f64) -> Value {
 
 fn describe_muse_code(tokens: &Value) -> Value {
     if !truthy(tokens.get("apiKey")) {
-        return not_set("Mixdog token store");
+        return not_set("Coy token store");
     }
-    with_fields(valid_key("Mixdog token store"), identity_fields(tokens.get("accountId"), tokens.get("email")))
+    with_fields(valid_key("Coy token store"), identity_fields(tokens.get("accountId"), tokens.get("email")))
 }
 
 fn describe_command_code(tokens: &Value) -> Value {
@@ -194,7 +194,7 @@ fn describe_command_code(tokens: &Value) -> Value {
     if let Some(name) = text(tokens.get("userName")) {
         fields.push(("accountId", json!(name)));
     }
-    with_fields(valid_key("Mixdog token store; API key"), fields)
+    with_fields(valid_key("Coy token store; API key"), fields)
 }
 
 fn describe_opencode_go(tokens: &Value, now: f64) -> Value {
@@ -213,12 +213,12 @@ fn describe_opencode_go(tokens: &Value, now: f64) -> Value {
 }
 
 fn describe_mimo(tokens: &Value) -> Value {
-    with_fields(valid_key("Mixdog token store; API key"), identity_fields(tokens.get("uid"), None))
+    with_fields(valid_key("Coy token store; API key"), identity_fields(tokens.get("uid"), None))
 }
 
 fn describe_antigravity(provider: &str, tokens: &Value, now: f64) -> Value {
     if !truthy(tokens.get("access_token")) {
-        return not_set("Mixdog token store");
+        return not_set("Coy token store");
     }
     let cli = provider == "acp-antigravity";
     let revoked = cli && tokens.get("reauth_required") == Some(&Value::Bool(true));
@@ -227,7 +227,7 @@ fn describe_antigravity(provider: &str, tokens: &Value, now: f64) -> Value {
     let expired = expires_at > 0.0 && expires_at <= now;
     let usable = !revoked && (!expired || has_refresh);
     let email = text(tokens.get("email"));
-    let mut detail = email.unwrap_or("Mixdog token store").to_owned();
+    let mut detail = email.unwrap_or("Coy token store").to_owned();
     let mut fields = identity_fields(tokens.get(if cli { "account_id" } else { "user_id" }), tokens.get("email"));
     fields.push(("email", json!(email.unwrap_or_default())));
     let mut out = Map::new();
@@ -339,9 +339,9 @@ fn describe_devin(tokens: &Value, now: f64) -> Value {
 /// What a provider reports with no credential.
 fn not_set_detail(provider: &str) -> &'static str {
     match provider {
-        "anthropic-oauth" => "Mixdog OAuth credentials",
-        "cursor-oauth" => "Mixdog token store or CURSOR_ACCESS_TOKEN",
-        _ => "Mixdog token store",
+        "anthropic-oauth" => "Coy OAuth credentials",
+        "cursor-oauth" => "Coy token store or CURSOR_ACCESS_TOKEN",
+        _ => "Coy token store",
     }
 }
 

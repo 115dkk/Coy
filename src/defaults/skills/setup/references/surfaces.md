@@ -148,7 +148,7 @@ An attached Desktop may navigate and return `opened:true`. There is no dedicated
   accounts, connected server) logs a provider in or out on the server; an API
   key saved there is kept in a private file (owner-only) when the server has
   no keychain, as on Linux. Changing the model login restarts the server's
-  Mixdog after one confirmation and stops its running sessions.
+  Coy after one confirmation and stops its running sessions.
 - Settings → System: update and auto-update, keep-awake, run in background after the window
   closes, and Doctor.
 - Settings → Developer options: data-driven sections (approvals, risk-gated

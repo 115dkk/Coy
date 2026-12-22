@@ -149,7 +149,7 @@ impl Contract {
     /// whose `--model` the schema leaves open (`model <step> --kind post_edit`), by rework index.
     fn from_schema(tree: &Value, models: &HashMap<usize, Vec<String>>) -> Result<Self, String> {
         let listing = |group: &str| ["ls", "list"].into_iter().find(|verb: &&str| schema_command(tree, &[group, *verb]).is_some());
-        let unknown = |group: &str| format!("The installed Dreamina CLI has no `{group} ls` or `{group} list` that Mixdog can read; update Mixdog.");
+        let unknown = |group: &str| format!("The installed Dreamina CLI has no `{group} ls` or `{group} list` that Coy can read; update Coy.");
         let models_verb = listing("model").ok_or_else(|| unknown("model"))?;
         let voices_verb = listing("voice").ok_or_else(|| unknown("voice"))?;
         let reworks = EDITS

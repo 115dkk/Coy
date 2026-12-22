@@ -77,7 +77,7 @@ fn replace_sheets<P: WriteProof>(actions: &Actions<'_, P>, book: &Obj, app: &Com
     let original_sheets = items_of(&book.get("Worksheets")?)?;
     let temporary = book.get("Worksheets")?.call_member("Add", &[])?;
     let guid = actions.env.platform.new_guid_n();
-    temporary.set_member("Name", Com::Str(format!("__MixdogRestore{}", &guid[..guid.len().min(8)])))?;
+    temporary.set_member("Name", Com::Str(format!("__CoyRestore{}", &guid[..guid.len().min(8)])))?;
     for sheet in original_sheets {
         sheet.call_member("Delete", &[])?;
     }

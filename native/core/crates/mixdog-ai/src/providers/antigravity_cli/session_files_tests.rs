@@ -119,13 +119,13 @@ async fn only_a_probe_of_ours_that_ran_nothing_is_removed() {
     account.session("stepped", &probe("stepped"), "INSERT INTO steps (idx) VALUES (0);");
     account.session("generated", &probe("generated"), "INSERT INTO gen_metadata (idx) VALUES (0);");
     account.session("copied", &probe("another"), "");
-    account.session("lookalike", &metadata("mixdog-probe-2", "Mixdog model catalog probe, edited", "lookalike"), "");
+    account.session("lookalike", &metadata("mixdog-probe-2", "Coy model catalog probe, edited", "lookalike"), "");
     for (id, record) in [("named", "a.json"), ("completed", "a.4.completed"), ("claimed", "a.1.claimed")] {
         account.probe(id);
         std::fs::write(account.dir.join("mixdog-sessions").join(record), format!(r#"{{"conversation_id":"{id}","model":"m"}}"#)).unwrap();
     }
     account.probe("garbage");
-    std::fs::write(database(&account.dir, "garbage", ""), b"mixdog-probe Mixdog model catalog probe garbage").unwrap();
+    std::fs::write(database(&account.dir, "garbage", ""), b"mixdog-probe Coy model catalog probe garbage").unwrap();
     // The user's own Antigravity, and what is beside our runtime folder.
     let foreign = [Account::new(root.path().join(".gemini")), Account::new(data.join("acp-agents").join("homes").join("antigravity"))];
     for account in &foreign {

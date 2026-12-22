@@ -127,7 +127,7 @@ fn figure_metric(metric: &Value) -> Result<Value, String> {
 
 /// `safeTableName`.
 fn safe_table_name(value: &Value) -> String {
-    let written = if truthy(value) { value_to_string(value) } else { "MixdogTable".to_owned() };
+    let written = if truthy(value) { value_to_string(value) } else { "CoyTable".to_owned() };
     let normalized: String = written.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
     let leading = if LEADING_NAME.is_match(&normalized) { normalized } else { format!("T{normalized}") };
     leading.chars().take(240).collect()
@@ -1304,6 +1304,6 @@ mod tests {
     fn a_name_for_a_table_is_a_safe_identifier() {
         assert_eq!(safe_table_name(&json!("월 데이터")), "T");
         assert_eq!(safe_table_name(&json!("9 lives!")), "T9lives");
-        assert_eq!(safe_table_name(&json!("")), "MixdogTable");
+        assert_eq!(safe_table_name(&json!("")), "CoyTable");
     }
 }

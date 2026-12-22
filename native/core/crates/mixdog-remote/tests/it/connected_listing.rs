@@ -100,7 +100,7 @@ async fn a_read_before_open_is_followed_by_a_ready_publication_without_another_r
     open.send(()).unwrap();
     let request = mixdog_rt::time::timeout(WAIT, asked.recv()).await.expect("the open leg must list without a second read").expect("relay ended");
     assert_eq!(runtime.section_value().info["connected"], json!(false), "only a successful listing makes the QR ready");
-    let paired = json!({ "id": "0123456789abcdef0123456789abcdef", "name": "Pixel 9 · Mixdog App", "browser": "Mixdog App", "createdAt": 5, "online": true });
+    let paired = json!({ "id": "0123456789abcdef0123456789abcdef", "name": "Pixel 9 · Coy App", "browser": "Coy App", "createdAt": 5, "online": true });
     answer.send(json!({ "type": "clients-list", "requestId": request["requestId"], "clients": [paired] })).unwrap();
     mixdog_rt::time::timeout(WAIT, async {
         loop {

@@ -849,7 +849,7 @@ impl AgentImageGen {
 pub(crate) fn image_only_preset(preset: &AgentPreset) -> Result<AgentPreset, AcpImageError> {
     if matches!(preset.own_tools_off, Some(OwnToolsOff::AgentFile(_))) {
         return Err(AcpImageError::not_installed(format!(
-            "ACP provider \"{}\" cannot enforce image-only tool isolation without Mixdog tool handover",
+            "ACP provider \"{}\" cannot enforce image-only tool isolation without Coy tool handover",
             preset.provider
         )));
     }
@@ -1104,7 +1104,7 @@ fn refuse_incoming_item(session: &AgentSession, item: Incoming) {
             session.answer(id, Err(not_offered(&method)));
         }
         Incoming::Tool(ask) => {
-            ask.refuse("Mixdog tools are unavailable in image-generation-only sessions.");
+            ask.refuse("Coy tools are unavailable in image-generation-only sessions.");
         }
         _ => {}
     }
@@ -1269,7 +1269,7 @@ async fn run_image_turn(
                 }
             }
             Incoming::Tool(ask) => {
-                ask.refuse("Mixdog tools are unavailable in image-generation-only sessions.");
+                ask.refuse("Coy tools are unavailable in image-generation-only sessions.");
             }
             Incoming::Response { id, result } if id == prompt_id => {
                 guard.state_mut().prompt_id = None;

@@ -67,7 +67,7 @@ fn require_trust() -> Result<(), String> {
         return Ok(());
     }
     prompt_trust();
-    Err("accessibility_permission_required: allow Mixdog under System Settings > Privacy & Security > Accessibility, then retry".into())
+    Err("accessibility_permission_required: allow Coy under System Settings > Privacy & Security > Accessibility, then retry".into())
 }
 
 fn window_pid(handle: Wid) -> Result<i32, String> {

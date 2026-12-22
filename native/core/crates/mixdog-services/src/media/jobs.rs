@@ -531,7 +531,7 @@ impl MediaJobs {
                 record.expected_count.or_else(|| record.options.get("count").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok())).unwrap_or(1).max(1);
             let run = match &journal {
                 Ok(runs) => runs.get(&record.id).cloned().map(|run| run.map_err(|unreadable| unreadable.why)),
-                Err(error) => Some(Err(format!("Mixdog's record of charged Dreamina runs could not be read ({error})"))),
+                Err(error) => Some(Err(format!("Coy's record of charged Dreamina runs could not be read ({error})"))),
             };
             // A batch saved in part counts as saved only once none of its runs is open; a run that cannot be read
             // may be one still open.
@@ -572,7 +572,7 @@ impl MediaJobs {
                 }
                 // Neither resumed nor taken for a run never charged: the job and its record stay for the next start.
                 Err(why) => {
-                    let message = format!("Mixdog cannot collect this charged Dreamina run: {why}. It is kept and tried again at the next start.");
+                    let message = format!("Coy cannot collect this charged Dreamina run: {why}. It is kept and tried again at the next start.");
                     snapshot["status"] = json!("failed");
                     snapshot["error"] = json!(mixdog_js::slice_utf16(&message, dreamina::MAX_ERROR_CHARS));
                     snapshot["errorCode"] = json!("MEDIA_STORAGE_ERROR");
@@ -733,7 +733,7 @@ impl MediaJobs {
             // Written before the payer was kept: an unpinned job of an account pool cannot know whom it was for.
             None if restored.is_some() && account.is_empty() && !accounts::media_lane_account_provider(text("lane")).is_empty() => {
                 return Err(MediaFailure::new(
-                    "This job waited for its provider's limit when Mixdog closed, and the account it was started with was not recorded, so it was not sent to another one. Start it again.",
+                    "This job waited for its provider's limit when Coy closed, and the account it was started with was not recorded, so it was not sent to another one. Start it again.",
                     "MEDIA_LANE_UNAUTHENTICATED",
                 ));
             }

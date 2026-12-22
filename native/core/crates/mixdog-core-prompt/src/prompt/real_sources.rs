@@ -771,7 +771,7 @@ impl PromptSources for RealSources<'_> {
 
     fn agent_mode_identity_line(&self, agent: &str) -> String {
         if agent == "lead" {
-            return format!("You are {}, the user's assistant in Mixdog.", self.mixy_name());
+            return format!("You are {}, the user's assistant in Coy.", self.mixy_name());
         }
         if !valid_agent_id(agent) {
             return String::new();

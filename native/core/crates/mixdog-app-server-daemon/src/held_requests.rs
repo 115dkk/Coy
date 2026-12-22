@@ -492,7 +492,7 @@ mod tests {
             action_kind: None,
             reason: Some("posts".into()),
             payload: json!({
-                "name": "github", "kind": "outbound", "reason": "This sends or posts outside Mixdog",
+                "name": "github", "kind": "outbound", "reason": "This sends or posts outside Coy",
                 "args": {"body": "ARG-SENTINEL"},
                 "outbound": {"target": "o/r#4", "account": "github.com", "payload": "ARG-SENTINEL", "category": "comment", "editable": ["body"]},
                 "remember": ["once", "agent"],

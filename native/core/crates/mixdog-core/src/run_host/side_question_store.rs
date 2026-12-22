@@ -570,7 +570,7 @@ pub trait NextMainRequest: Send + Sync {
 }
 
 /// What `/btw` answers on a session whose turns an agent outside the loop runs.
-pub const SIDE_QUESTION_OUTSIDE_AGENT: &str = "/btw is not available on this model: an ACP agent keeps the conversation in its own session, and the protocol gives Mixdog no copy of it to ask a side question on without the question joining the conversation. Ask it as a message instead.";
+pub const SIDE_QUESTION_OUTSIDE_AGENT: &str = "/btw is not available on this model: an ACP agent keeps the conversation in its own session, and the protocol gives Coy no copy of it to ask a side question on without the question joining the conversation. Ask it as a message instead.";
 
 pub(crate) struct ForkScope {
     name: String,

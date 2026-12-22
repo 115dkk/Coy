@@ -23,7 +23,7 @@ pub const MANIFEST_FILES: [&str; 3] = [".codex-plugin/plugin.json", "plugin.json
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PluginFormat {
     Codex,
-    Mixdog,
+    Mixdog, // brand-keep: the format of a plugin.json
     Claude,
     None,
 }

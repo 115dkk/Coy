@@ -30,7 +30,7 @@ use super::ephemeral::TempDirGuard;
 use super::ephemeral::is_linked;
 
 pub(super) const PROBE_AGENT_NAME: &str = "mixdog-probe";
-pub(super) const PROBE_AGENT_DESCRIPTION: &str = "Mixdog model catalog probe";
+pub(super) const PROBE_AGENT_DESCRIPTION: &str = "Coy model catalog probe";
 
 /// Stands in an account's runtime folder while no probe's files are left there.
 pub(super) const SWEPT_MARK: &str = "mixdog-probes-swept";

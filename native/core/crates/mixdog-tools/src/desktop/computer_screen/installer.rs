@@ -57,7 +57,7 @@ const SECURE_DESKTOP_DELEGATION_UNAVAILABLE_EXIT: i32 = 22;
 /// and approving the prompt: the bound for waiting on a modal OS dialog the user must answer (5 minutes).
 pub(super) const DEFAULT_REPORT_AFTER_MS: u64 = 5 * 60_000;
 
-const IMAGE_REFUSED_DETAIL: &str = "the helper image was refused: not a signed, unrevoked Mixdog release build";
+const IMAGE_REFUSED_DETAIL: &str = "the helper image was refused: not a signed, unrevoked Coy release build";
 const REVOCATION_UNKNOWN_DETAIL: &str = "could not check certificate revocation (offline?)";
 const ANOTHER_INSTALL_DETAIL: &str = "another install is already running";
 const AWAITING_PROMPT: &str = "an administrator (UAC) prompt is already open on the PC: answer it there; no new prompt is shown until it is answered";

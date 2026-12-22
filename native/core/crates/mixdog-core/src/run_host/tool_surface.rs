@@ -1073,14 +1073,14 @@ mod tests {
             ],
         });
         let extra = [
-            json!({ "name": "web_fetch", "title": "Mixdog Web Fetch", "trigger": "Page or docs body from a known URL.", "description": "Whole.", "inputSchema": schema }),
+            json!({ "name": "web_fetch", "title": "Coy Web Fetch", "trigger": "Page or docs body from a known URL.", "description": "Whole.", "inputSchema": schema }),
             json!({ "name": "recall", "title": "Recall", "trigger": "Prior sessions.", "description": "Whole.", "inputSchema": schema }),
         ];
         surface.apply(&mut session, "lead", &extra, &ApplyOptions { provider: None, model: None, disallowed: Vec::new() });
         let catalog = session["deferredToolCatalog"].as_array().expect("catalog");
         let entry = |name: &str| catalog.iter().find(|tool| tool["name"] == name).cloned().expect("entry");
         let fetch = entry("web_fetch");
-        assert_eq!((&fetch["trigger"], &fetch["title"]), (&json!("Page or docs body from a known URL."), &json!("Mixdog Web Fetch")));
+        assert_eq!((&fetch["trigger"], &fetch["title"]), (&json!("Page or docs body from a known URL."), &json!("Coy Web Fetch")));
         assert_eq!(fetch["description"], "Fetch the page or docs body of known URLs.", "the stored definition stays the session's");
         let recall = entry("recall");
         assert_eq!((&recall["trigger"], &recall["title"]), (&json!("Prior sessions."), &json!("Stored")));

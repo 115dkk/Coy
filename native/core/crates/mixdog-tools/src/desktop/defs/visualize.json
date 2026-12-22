@@ -1,6 +1,6 @@
 {
   "name": "visualize",
-  "title": "Mixdog Visualize",
+  "title": "Coy Visualize",
   "description": "Show files, inline diagrams/charts/HTML/Markdown, or a web URL in the desktop side panel. File tabs reload on edits (don't re-open within a turn; re-open once after a later turn's edits). open: targets or content (max 512 KiB; mermaid/svg/markdown static, chart=ECharts JSON, html runs scripts); off-screen HTML opens report load/layout issues. Save finished deliverables as files (targets); content is for previews. Required input: annotate/capture/check/inspect need tab; act needs tab+steps; export needs tab+format(png|pdf)+output(.<format>); capture output must end in .png. annotate: HTML only, never edits the file. export: single HTML renders whole off screen (PDF: HTML only; PNG has a pixel cap). check: runtime/layout issues. inspect: off-screen DOM landmarks, interactive elements, and layout findings. act: synthetic DOM events in a fresh off-screen page (15 s total). Any tab result includes page problems when present—fix and re-check before done. External network is blocked in HTML tabs unless the user allows it.",
   "annotations": {},
   "inputSchema": {

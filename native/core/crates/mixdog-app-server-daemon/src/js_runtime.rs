@@ -307,16 +307,16 @@ mod tests {
     }
     #[test]
     fn desktop_layout_reaches_the_app_binary_and_the_archive() {
-        let (root, exe) = install(r#"{"program":"../app/Mixdog","packageRoot":"../runtime.asar/node_modules/mixdog","electron":true}"#);
+        let (root, exe) = install(r#"{"program":"../app/Coy","packageRoot":"../runtime.asar/node_modules/mixdog","electron":true}"#);
         std::fs::create_dir_all(root.path().join("app")).unwrap();
-        std::fs::write(root.path().join("app/Mixdog"), "").unwrap();
+        std::fs::write(root.path().join("app/Coy"), "").unwrap();
         // Inside an archive only the archive file can be checked.
         assert!(matches!(resolve(&exe, None), Err(JsRuntimeError::MissingPackage { .. })));
         std::fs::write(root.path().join("runtime.asar"), "").unwrap();
         let (js, ort) = resolve_install(&exe, None).unwrap();
         assert_eq!(ort, None);
         assert!(js.electron);
-        assert!(js.program.ends_with("app/Mixdog") || js.program.ends_with("app\\Mixdog"));
+        assert!(js.program.ends_with("app/Coy") || js.program.ends_with("app\\Coy"));
         assert!(js.package_root.ends_with("node_modules/mixdog") || js.package_root.ends_with("node_modules\\mixdog"));
     }
     #[test]

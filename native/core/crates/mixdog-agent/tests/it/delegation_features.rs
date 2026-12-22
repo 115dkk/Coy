@@ -1726,10 +1726,10 @@ async fn session_closed_turn_failure_notes_that_worker_session_stays_open() {
     let (rig, row) = spawned(spawn_scenario(json!([{ "throw": { "message": "The agent's session was closed." } }])), host(), args("t"), false).await;
     let err = row.error.as_deref().unwrap_or_default();
     assert!(err.contains("The agent's session was closed."), "{err}");
-    assert!(err.contains("Mixdog session and tag stay open"), "{err}");
+    assert!(err.contains("Coy session and tag stay open"), "{err}");
     let notices = told(&rig);
     assert_eq!(notices.len(), 1, "{notices:?}");
-    assert!(notices[0].contains("Mixdog session and tag stay open"), "{}", notices[0]);
+    assert!(notices[0].contains("Coy session and tag stay open"), "{}", notices[0]);
 }
 
 /// Finding 5: an owner's own close suppresses header-only cancel notifications when the run

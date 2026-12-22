@@ -416,7 +416,7 @@ fn tool_defs(service: &str) -> Value {
         _ => json!([
             {
                 "name": "search_files",
-                "description": "List or search Drive files Mixdog can see (ones it created or you opened with it).",
+                "description": "List or search Drive files Coy can see (ones it created or you opened with it).",
                 "inputSchema": {
                     "type": "object",
                     "properties": {

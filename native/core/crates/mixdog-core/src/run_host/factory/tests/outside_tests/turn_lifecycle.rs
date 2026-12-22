@@ -24,7 +24,7 @@ async fn a_turn_on_an_outside_agents_route_is_begun_as_the_loops_and_handed_to_t
     // The call's two approval entry points went where the composition sends a run's approvals, as a call of the loop's do.
     assert_eq!(*lock(&world.asked.0), [id.as_str(), id.as_str()]);
     assert!(lock(&agent.unrun).is_empty() && lock(&agent.loop_turns).is_empty());
-    assert!(lock(&world.ledger.0).is_empty(), "no provider of Mixdog's answered the turn");
+    assert!(lock(&world.ledger.0).is_empty(), "no provider of Coy's answered the turn");
 }
 
 /// A sub-agent's turn on an outside agent's route has the route its header names, as the agents panel reads it, from

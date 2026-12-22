@@ -112,7 +112,7 @@ impl ProcessTable for FakeTable {
 }
 
 pub(crate) fn record() -> BarrierRecord {
-    BarrierRecord { version: "1.4.6".into(), update_text: "Update Mixdog to continue".into() }
+    BarrierRecord { version: "1.4.6".into(), update_text: "Update Coy to continue".into() }
 }
 
 pub(crate) struct TempData {
@@ -268,7 +268,7 @@ fn own_pid_is_never_a_prior_owner() {
 
 #[test]
 fn barrier_record_text_pid_defers_to_discovery() {
-    let barrier_record = r#"{"kind":"mixdog-daemon","pid":"Update Mixdog to continue","protocol":2,"version":"1.4.6"}"#;
+    let barrier_record = r#"{"kind":"mixdog-daemon","pid":"Update Coy to continue","protocol":2,"version":"1.4.6"}"#;
     let discovery = format!(r#"{{"pid":{P},"endpoints":{{"session":{{"port":9100,"token":"t"}}}}}}"#);
     let table = FakeTable::default().run(P, 1).listen(P, 9100);
     assert_eq!(owner(Some(barrier_record), Some(&discovery), &table), Some(Verdict::WaitExit { process: info(P, 1), proven: true }));

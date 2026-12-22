@@ -24,9 +24,9 @@ use super::IsolationReason;
 fn git(cwd: &Path, args: &[&str]) -> String {
     let out = crate::git_launch::std_command()
         .current_dir(cwd)
-        .env("GIT_AUTHOR_NAME", "Mixdog Test")
+        .env("GIT_AUTHOR_NAME", "Coy Test")
         .env("GIT_AUTHOR_EMAIL", "test@mixdog.local")
-        .env("GIT_COMMITTER_NAME", "Mixdog Test")
+        .env("GIT_COMMITTER_NAME", "Coy Test")
         .env("GIT_COMMITTER_EMAIL", "test@mixdog.local")
         .args(args)
         .output()
@@ -43,7 +43,7 @@ fn git(cwd: &Path, args: &[&str]) -> String {
 
 fn init_repo(dir: &Path) {
     crate::golden_tests::copy_tree(&crate::golden_tests::empty_repo_template().join("repo"), dir);
-    append_config(dir, "[user]\n\tname = Mixdog Test\n\temail = test@mixdog.local\n");
+    append_config(dir, "[user]\n\tname = Coy Test\n\temail = test@mixdog.local\n");
 }
 
 /// Project files that `python -m` run in `project` finds before the installed modules: a `venv` without the bundled pip and a

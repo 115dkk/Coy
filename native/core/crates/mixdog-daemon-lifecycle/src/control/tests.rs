@@ -22,7 +22,7 @@ use crate::lifecycle::testing::Fixture;
 use crate::lifecycle::testing::fixture;
 use crate::lifecycle::tokio_post;
 
-const TEXT: &str = "Update Mixdog.";
+const TEXT: &str = "Update Coy.";
 
 fn start(fx: &Fixture) -> (ControlServer, String) {
     let token = new_token();

@@ -17,7 +17,7 @@ struct Domains {
 
 impl Domains {
     fn new(devices: &Arc<Devices>) -> Arc<Self> {
-        Arc::new(Self { terms: Mutex::new(vec!["Mixdog".into()]), devices: devices.clone() })
+        Arc::new(Self { terms: Mutex::new(vec!["Coy".into()]), devices: devices.clone() })
     }
 
     fn voice(&self) -> Value {
@@ -41,7 +41,7 @@ impl DomainCalls for Domains {
                 let listed = json!({
                     "info": { "relayBrowserUrl": "credential-canary" },
                     "clients": [
-                        { "id": "phone1", "name": "Galaxy · Mixdog App", "alias": "My phone" },
+                        { "id": "phone1", "name": "Galaxy · Coy App", "alias": "My phone" },
                         { "id": "laptop", "name": "Laptop · Chrome" },
                         { "id": "gone", "name": "Old laptop", "pendingRemoval": true },
                     ],
@@ -123,7 +123,7 @@ async fn the_dictation_vocabulary_is_replaced_answers_before_and_after_and_reads
     let saved = settings_call(&service, &json!({ "action": "set_dictation_vocabulary", "vocabulary": ["Kubernetes", "  ", "김서연"] })).await.unwrap();
     assert_eq!((saved["saved"].clone(), saved["scope"].clone()), (json!(true), json!("installation")));
     assert_eq!(saved["appliesTo"], applies_to("set_dictation_vocabulary"));
-    assert_eq!(saved["previous"]["vocabulary"]["terms"], json!(["Mixdog"]));
+    assert_eq!(saved["previous"]["vocabulary"]["terms"], json!(["Coy"]));
     assert_eq!(saved["vocabulary"]["terms"], json!(["Kubernetes", "김서연"]));
     let features = settings_call(&service, &json!({ "action": "status", "domain": "features" })).await.unwrap();
     assert_eq!(features["voice"]["vocabulary"], saved["vocabulary"], "status reads back the saved list");

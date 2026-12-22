@@ -35,9 +35,9 @@ const FORWARDING_KEYS: [&str; 13] = [
 ];
 /// Lines that would open another block, or are written by Mixdog itself.
 const SKIPPED_KEYS: [&str; 7] = ["host", "match", "include", "userknownhostsfile", "globalknownhostsfile", "updatehostkeys", "stricthostkeychecking"];
-const GENERATED_HEADER: &str = "# Written by Mixdog from what ssh resolves for this server; forwards are left out.";
+const GENERATED_HEADER: &str = "# Written by Coy from what ssh resolves for this server; forwards are left out.";
 /// The header of a config that is the user's own, as it was read, behind Mixdog's known_hosts settings.
-const SNAPSHOT_HEADER: &str = "# Written by Mixdog for one connection: the user's ssh config as it was read, behind Mixdog's known_hosts settings.";
+const SNAPSHOT_HEADER: &str = "# Written by Coy for one connection: the user's ssh config as it was read, behind Coy's known_hosts settings.";
 /// Values that are file names: quoted when they hold spaces, which some ssh builds print bare.
 const PATH_KEYS: [&str; 7] = ["identityfile", "certificatefile", "controlpath", "identityagent", "revokedhostkeys", "pkcs11provider", "securitykeyprovider"];
 

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Mixdog protocol 2 client library: handshake, typed calls, reconnect ladder, op reconciliation, blobs, feed store and DesktopSessionState fold.",
+  "description": "Coy protocol 2 client library: handshake, typed calls, reconnect ladder, op reconciliation, blobs, feed store and DesktopSessionState fold.",
   "types": "./src/index.ts",
   "exports": {
     ".": {

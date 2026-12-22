@@ -36,7 +36,7 @@ use super::computer_ocr;
 const PIXELS: &str = "host/computer/pixels";
 const DISPLAYS: &str = "host/computer/displays";
 /// `client.mjs` `BRIDGE_UNAVAILABLE_MESSAGE`: what the model reads when no desktop serves the computer host.
-const UNAVAILABLE_MESSAGE: &str = "computer use is unavailable; open the Mixdog desktop app and enable Computer Use in settings";
+const UNAVAILABLE_MESSAGE: &str = "computer use is unavailable; open the Coy desktop app and enable Computer Use in settings";
 /// JSON-RPC's "method not found": a desktop older than `host/computer/pixels`.
 const METHOD_NOT_FOUND: i64 = -32601;
 /// How far a capture's shape may differ from the rectangle it shows (`frameQualityIssue`).

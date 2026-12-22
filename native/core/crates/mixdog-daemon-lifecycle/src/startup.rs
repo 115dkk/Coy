@@ -187,8 +187,9 @@ async fn on_lane<L: LaneToken, R: Send + 'static>(
 #[allow(clippy::disallowed_methods, reason = "startup probe under L on the maintenance or durability lane")]
 pub fn require_finished_import(data: &std::path::Path) -> Result<(), String> {
     let dir = data.join("import/mixdog");
-    let exists = |name: &str| dir.join(name).try_exists().map_err(|e| format!("checking the Mixdog import: {e}"));
+    let exists = |name: &str| dir.join(name).try_exists().map_err(|e| format!("checking the Mixdog import: {e}")); // brand-keep
     if exists("plan.json")? && !exists("done.json")? {
+        // brand-keep-next-line: the program it imports from
         return Err("unfinished Mixdog import: run `coyd import-mixdog` to resume, or `coyd import-mixdog --abandon` before the first move".into());
     }
     Ok(())

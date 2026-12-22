@@ -280,7 +280,7 @@ pub fn word_document_stream(encrypted: bool) -> Entry {
 
 /// A "Current User" stream holding a CurrentUserAtom ([MS-PPT] 2.3.2) with this headerToken.
 pub fn current_user_stream(header_token: u32) -> Entry {
-    let name = b"Mixdog";
+    let name = b"Mixdog"; // brand-keep: any user name
     let mut atom = vec![0u8; 28 + name.len() + 4];
     put_u16(&mut atom, 2, 0x0ff6);
     let length = atom.len();

@@ -142,7 +142,7 @@ pub fn native_web_search_messages(args: &Value) -> Vec<Value> {
     // `args.prompt || ''`, passed on as it is.
     let prompt = truthy(get(args, "prompt")).cloned().unwrap_or_else(|| json!(""));
     let system = [
-        "You are Mixdog native web search.",
+        "You are Coy native web search.",
         "Use the hosted web_search tool for current or external facts.",
         "Answer concisely, cite source URLs, and do not request local tools or file edits.",
     ]

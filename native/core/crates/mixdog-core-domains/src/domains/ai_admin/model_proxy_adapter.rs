@@ -321,7 +321,7 @@ fn lost() -> p::ProviderError {
 fn pin_not_kept() -> p::ProviderError {
     let mut error = p::ProviderError::new(p::ErrorKind::QuotaExhausted, p::DeliveryState::NotSent);
     error.code = Some("provider_accounts_exhausted".into());
-    error.message = "The PC that runs this provider cannot send through a pinned account. Update Mixdog on that PC, or set the route's account to Auto.".into();
+    error.message = "The PC that runs this provider cannot send through a pinned account. Update Coy on that PC, or set the route's account to Auto.".into();
     error.quota_limit_scope = Some(p::QuotaLimitScope::Account);
     error.quota_hold = Some(p::QuotaHold::PinMissing);
     error

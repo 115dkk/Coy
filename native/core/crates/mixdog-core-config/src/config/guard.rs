@@ -295,7 +295,7 @@ impl Guard {
             return Err(ConfigError::UserData {
                 code: Some("EUSERDATARECOVERY"),
                 message: format!(
-                    "[config] mixdog-config.json is missing but this data dir ({}) was initialized by an older Mixdog build and no backup verified to belong to it was found; refusing to write a fresh config over a recoverable state. Restore mixdog-config.json from a backup under {}, or delete the legacy marker(s) to start fresh: {markers}",
+                    "[config] mixdog-config.json is missing but this data dir ({}) was initialized by an older Coy build and no backup verified to belong to it was found; refusing to write a fresh config over a recoverable state. Restore mixdog-config.json from a backup under {}, or delete the legacy marker(s) to start fresh: {markers}",
                     dir.display(),
                     roots.join(" or ")
                 ),

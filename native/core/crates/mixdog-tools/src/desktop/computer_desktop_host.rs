@@ -80,7 +80,7 @@ const MAX_REQUEST_BYTES: usize = 256 * 1024;
 const MAX_TEXT_CHARS: usize = 1_000_000;
 const MAX_IMAGE_CHARS: usize = 24 * 1024 * 1024;
 /// `BRIDGE_UNAVAILABLE_MESSAGE` of the client.
-const BRIDGE_UNAVAILABLE_MESSAGE: &str = "computer use is unavailable; open the Mixdog desktop app and enable Computer Use in settings";
+const BRIDGE_UNAVAILABLE_MESSAGE: &str = "computer use is unavailable; open the Coy desktop app and enable Computer Use in settings";
 /// The host commands `computerActionHas(name, 'replaySafe')` names: a call that ends without a reply may be asked again.
 const REPLAY_SAFE: [&str; 11] =
     ["list_windows", "clipboard_read", "wait", "list_apps", "list_installed_apps", "list_history", "capture", "zoom", "verify", "diagnose", "wait_for_user"];
@@ -1159,7 +1159,7 @@ mod tests {
         let (code, message) = failure(backend(&host).run(capture(), CancellationToken::new()).await.unwrap_err());
         assert_eq!(
             (code.as_str(), message.as_str()),
-            (REPORTED_CODE, "Error: computer use is unavailable; open the Mixdog desktop app and enable Computer Use in settings")
+            (REPORTED_CODE, "Error: computer use is unavailable; open the Coy desktop app and enable Computer Use in settings")
         );
         // Another JSON-RPC error is the host's own failure text.
         let host = FakeHost::new(vec![Answer::Rpc(-32000, "capture_failed: no display")]);

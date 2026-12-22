@@ -370,7 +370,7 @@ impl ProviderAdapter for DevinAdapter {
         let model = request.model.trim();
         if model.is_empty() {
             let mut error = ProviderError::new(ErrorKind::InvalidRequest, DeliveryState::NotSent);
-            error.message = "Devin requires a model id. Pick a Devin model in Mixdog.".to_owned();
+            error.message = "Devin requires a model id. Pick a Devin model in Coy.".to_owned();
             return Err(error);
         }
         let token = self.token.session_token().await?;

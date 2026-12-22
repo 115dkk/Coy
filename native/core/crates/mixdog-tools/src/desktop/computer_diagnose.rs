@@ -14,8 +14,8 @@ use super::computer_gnome;
 use super::computer_linux;
 
 /// `ACCESSIBILITY_GUIDANCE` and `SCREEN_RECORDING_GUIDANCE` (`shared/permissions.ts`).
-const ACCESSIBILITY_GUIDANCE: &str = "macOS Accessibility is not granted to Mixdog; allow Mixdog in System Settings > Privacy & Security > Accessibility";
-const SCREEN_RECORDING_GUIDANCE: &str = "macOS Screen Recording is not granted to Mixdog; allow Mixdog in System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen Mixdog (a grant made while Mixdog runs applies only after it restarts)";
+const ACCESSIBILITY_GUIDANCE: &str = "macOS Accessibility is not granted to Coy; allow Coy in System Settings > Privacy & Security > Accessibility";
+const SCREEN_RECORDING_GUIDANCE: &str = "macOS Screen Recording is not granted to Coy; allow Coy in System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen Coy (a grant made while Coy runs applies only after it restarts)";
 
 /// `accessibilityBlocked` and `screenCaptureBlocked` (`MACOS_GRANT_REQUIRED`): a grant the system says is still to be given.
 fn grant_required(permissions: &Value, key: &str) -> bool {

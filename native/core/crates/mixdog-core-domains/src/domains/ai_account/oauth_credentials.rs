@@ -14,7 +14,7 @@ use super::oauth_status::normalize_expires_at_ms;
 use super::oauth_status::number;
 use super::oauth_status::truthy;
 
-const SOURCE_OWN: &str = "Mixdog token store";
+const SOURCE_OWN: &str = "Coy token store";
 const MIMO_DEFAULT_BASE_URL: &str = "https://api.xiaomimimo.com/v1";
 const OPENAI_AUTH_CLAIM: &str = "https://api.openai.com/auth";
 const OPENAI_PROFILE_CLAIM: &str = "https://api.openai.com/profile";

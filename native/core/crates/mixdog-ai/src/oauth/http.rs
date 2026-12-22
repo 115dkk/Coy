@@ -58,7 +58,7 @@ pub async fn call_under(
 }
 
 /// The hint Node's sign-in pages add to a request that got no answer (`OAUTH_NETWORK_HINT`).
-pub const NETWORK_HINT: &str = "Check your proxy/VPN: Mixdog uses the system proxy, or HTTPS_PROXY.";
+pub const NETWORK_HINT: &str = "Check your proxy/VPN: Coy uses the system proxy, or HTTPS_PROXY.";
 
 /// `oauthNetworkCause` (`oauth-token-utils.mjs:246`): the transport cause of a request that got no answer, as a code
 /// ("timed out" for a timer). The typed fault names the codes it can; any other reads as Node's generic "network error".

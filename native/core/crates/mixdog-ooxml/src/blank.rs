@@ -78,7 +78,7 @@ fn stamp() -> String {
 fn core_properties(title: &str) -> String {
     let stamp = stamp();
     document(&format!(
-        "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:dcmitype=\"http://purl.org/dc/dcmitype/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><dc:title>{}</dc:title><dc:creator>Mixdog</dc:creator><cp:lastModifiedBy>Mixdog</cp:lastModifiedBy><dcterms:created xsi:type=\"dcterms:W3CDTF\">{stamp}</dcterms:created><dcterms:modified xsi:type=\"dcterms:W3CDTF\">{stamp}</dcterms:modified></cp:coreProperties>",
+        "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:dcmitype=\"http://purl.org/dc/dcmitype/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><dc:title>{}</dc:title><dc:creator>Coy</dc:creator><cp:lastModifiedBy>Coy</cp:lastModifiedBy><dcterms:created xsi:type=\"dcterms:W3CDTF\">{stamp}</dcterms:created><dcterms:modified xsi:type=\"dcterms:W3CDTF\">{stamp}</dcterms:modified></cp:coreProperties>",
         xml_encode(title)
     ))
 }
@@ -272,8 +272,8 @@ fn presentation_theme() -> String {
     .iter()
     .map(|(slot, value)| format!("<a:{slot}>{value}</a:{slot}>"))
     .collect();
-    let open = format!("<a:theme xmlns:a=\"{DRAWING_MAIN_NS}\" name=\"Mixdog\">");
-    let colour_scheme = format!("<a:clrScheme name=\"Mixdog\">{colours}</a:clrScheme>");
+    let open = format!("<a:theme xmlns:a=\"{DRAWING_MAIN_NS}\" name=\"Coy\">");
+    let colour_scheme = format!("<a:clrScheme name=\"Coy\">{colours}</a:clrScheme>");
     let fills = [
         theme_fill(""),
         theme_fill("<a:lumMod val=\"110000\"/><a:satMod val=\"105000\"/><a:tint val=\"67000\"/>"),
@@ -289,11 +289,11 @@ fn presentation_theme() -> String {
             open.as_str(),
             "<a:themeElements>",
             colour_scheme.as_str(),
-            "<a:fontScheme name=\"Mixdog\">",
+            "<a:fontScheme name=\"Coy\">",
             "<a:majorFont><a:latin typeface=\"Calibri Light\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:majorFont>",
             "<a:minorFont><a:latin typeface=\"Calibri\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:minorFont>",
             "</a:fontScheme>",
-            "<a:fmtScheme name=\"Mixdog\">",
+            "<a:fmtScheme name=\"Coy\">",
             "<a:fillStyleLst>",
             fills.as_str(),
             "</a:fillStyleLst>",

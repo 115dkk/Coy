@@ -196,8 +196,8 @@ fn comment_entry_xml(id: u64, op: &Value, text: &str, stamp: &str) -> String {
     format!(
         "<w:comment w:id=\"{id}\" w:author=\"{}\" w:date=\"{stamp}\" w:initials=\"{}\">\
 <w:p xmlns:w14=\"{WORD_2010_NS}\" w14:paraId=\"{}\"><w:r>{}</w:r></w:p></w:comment>",
-        xml_encode(if author.is_empty() { "Mixdog" } else { &author }),
-        xml_encode(if initials.is_empty() { "MD" } else { &initials }),
+        xml_encode(if author.is_empty() { "Coy" } else { &author }),
+        xml_encode(if initials.is_empty() { "C" } else { &initials }),
         comment_paragraph_id(id),
         word_text_element(text, false)
     )

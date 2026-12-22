@@ -292,7 +292,7 @@ impl Protocol {
     pub async fn register(&self, discovery: &Discovery, redirect_uri: &str, scope: Option<&str>) -> Result<Value, TokenError> {
         let endpoint = discovery.registration_endpoint().ok_or(TokenError::Failed)?;
         let mut metadata = json!({
-            "client_name": "Mixdog",
+            "client_name": "Coy",
             "redirect_uris": [redirect_uri],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],

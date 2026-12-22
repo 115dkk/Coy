@@ -786,7 +786,7 @@ fn same_session_continuation_prompt(withheld: Vec<crate::turn::WithheldToolResul
     for result in withheld {
         let error = if result.is_error { ", error" } else { "" };
         let heading = format!(
-            "# Completed tool result ({}{error})\nThis tool call already finished before Mixdog attempted mid-turn compaction; its result was withheld instead of delivered directly. Use this result without re-running the call.",
+            "# Completed tool result ({}{error})\nThis tool call already finished before Coy attempted mid-turn compaction; its result was withheld instead of delivered directly. Use this result without re-running the call.",
             result.tool_name
         );
         blocks.push(json!({ "type": "text", "text": heading }));
@@ -803,7 +803,7 @@ fn same_session_continuation_prompt(withheld: Vec<crate::turn::WithheldToolResul
 fn failed_compaction_continuation_prompt(withheld: Vec<crate::turn::WithheldToolResult>) -> Vec<Value> {
     same_session_continuation_prompt(
         withheld,
-        "[mixdog-runtime] Mixdog could not compact the session context mid-turn. Continue the in-progress turn in this session without repeating already-completed work.",
+        "[mixdog-runtime] Coy could not compact the session context mid-turn. Continue the in-progress turn in this session without repeating already-completed work.",
     )
 }
 
@@ -1130,11 +1130,10 @@ async fn serve_with_refusal(
                         );
                         let reason = mixdog_core_session::session::failure_record::classify_notice_reason(&why);
                         let text = match mixdog_core_session::session::failure_record::notice_reason_english(reason) {
-                            Some(short) => format!(
-                                "Mixdog could not summarize the conversation mid-turn for {} ({short}); continuing in the current session.",
-                                preset.label
-                            ),
-                            None => format!("Mixdog could not summarize the conversation mid-turn for {}; continuing in the current session.", preset.label),
+                            Some(short) => {
+                                format!("Coy could not summarize the conversation mid-turn for {} ({short}); continuing in the current session.", preset.label)
+                            }
+                            None => format!("Coy could not summarize the conversation mid-turn for {}; continuing in the current session.", preset.label),
                         };
                         let payload = mixdog_agent::env::NoticePayload::new("acp-mid-turn-summary-failed")
                             .param("agent", preset.label.as_str())
@@ -1154,9 +1153,9 @@ async fn serve_with_refusal(
                         let reason = mixdog_core_session::session::failure_record::classify_notice_reason(&why);
                         let text = match mixdog_core_session::session::failure_record::notice_reason_english(reason) {
                             Some(short) => {
-                                format!("Mixdog could not summarize the conversation after {} overflowed its context ({short}).", preset.label)
+                                format!("Coy could not summarize the conversation after {} overflowed its context ({short}).", preset.label)
                             }
-                            None => format!("Mixdog could not summarize the conversation after {} overflowed its context.", preset.label),
+                            None => format!("Coy could not summarize the conversation after {} overflowed its context.", preset.label),
                         };
                         let payload = mixdog_agent::env::NoticePayload::new("acp-overflow-summary-failed")
                             .param("agent", preset.label.as_str())
@@ -1257,10 +1256,7 @@ async fn serve_with_refusal(
             let payload = mixdog_agent::env::NoticePayload::new("acp-tools-unconnected").param("agent", preset.label.as_str());
             let _ = surface
                 .coded_notice(
-                    format!(
-                        "{} did not take Mixdog's tools: it never connected to the session's tool server, and works with its own tools only.",
-                        preset.label
-                    ),
+                    format!("{} did not take Coy's tools: it never connected to the session's tool server, and works with its own tools only.", preset.label),
                     true,
                     payload,
                 )
@@ -1552,10 +1548,10 @@ async fn begin(
                     let reason = mixdog_core_session::session::failure_record::classify_notice_reason(&why);
                     let text = match mixdog_core_session::session::failure_record::notice_reason_english(reason) {
                         Some(short) => format!(
-                            "Mixdog could not summarize the conversation before the turn for {} ({short}); continuing in the current session.",
+                            "Coy could not summarize the conversation before the turn for {} ({short}); continuing in the current session.",
                             preset.label
                         ),
-                        None => format!("Mixdog could not summarize the conversation before the turn for {}; continuing in the current session.", preset.label),
+                        None => format!("Coy could not summarize the conversation before the turn for {}; continuing in the current session.", preset.label),
                     };
                     let payload = mixdog_agent::env::NoticePayload::new("acp-pre-turn-summary-failed")
                         .param("agent", preset.label.as_str())

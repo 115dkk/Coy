@@ -303,7 +303,7 @@ pub(super) fn add_pivot_table(book: &Com, op: &Value) -> Result<Value> {
         text_of(op, "name")
     } else {
         let count = int_of_com(&destination_sheet.call_member("PivotTables", &[])?.member("Count")?)?;
-        format!("MixdogPivot{}", count + 1)
+        format!("CoyPivot{}", count + 1)
     };
     let pivot = cache.call_member("CreatePivotTable", &[destination, com_text(name)])?;
     for (key, orientation) in [("rows", 1), ("columns", 2)] {

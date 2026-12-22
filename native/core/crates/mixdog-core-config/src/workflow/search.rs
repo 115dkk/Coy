@@ -40,7 +40,7 @@ async fn resolve_explicit(agent: &Doc, entry: &Value, host: &dyn WorkflowHost) -
     let provider = clean(entry.get("provider"));
     let model = clean(entry.get("model"));
     if !is_web_search_capable_provider(&provider) {
-        return Err(format!("provider \"{provider}\" does not support Mixdog native web search"));
+        return Err(format!("provider \"{provider}\" does not support Coy native web search"));
     }
     if host.agent_provider(&provider) {
         host.ensure_agent_provider_ready(&provider).await?;

@@ -1382,7 +1382,7 @@ impl AcpClient {
                 },
                 "clientInfo": {
                     "name": "mixdog",
-                    "title": "Mixdog",
+                    "title": "Coy",
                     "version": mixdog_rt::app_version(),
                 },
             }),

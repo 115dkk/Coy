@@ -3735,8 +3735,8 @@ impl Default for AgyHostPool {
 }
 
 pub const PROMPT_TEXT_LIMIT: usize = 150_000;
-const LOAD_NOTICE: &str = "Mixdog runtime: any \"server restart\" notice from Antigravity applies only to Antigravity's own process, \
-    not to Mixdog subagents or background tasks. Trust Mixdog task status and failure notifications instead of restarting or redirecting work \
+const LOAD_NOTICE: &str = "Coy runtime: any \"server restart\" notice from Antigravity applies only to Antigravity's own process, \
+    not to Coy subagents or background tasks. Trust Coy task status and failure notifications instead of restarting or redirecting work \
     from that notice alone.";
 
 fn prepend_load_notice(blocks: &mut Vec<AcpContentBlock>) {

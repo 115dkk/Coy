@@ -57,7 +57,7 @@ use super::installer::SecureDesktopInstaller;
 use super::router::BoxFuture;
 
 /// A latched decline's answer to a later request.
-pub(super) const DECLINED_ON_PC: &str = "the helper install was refused on the PC; restart Mixdog on the PC before asking again";
+pub(super) const DECLINED_ON_PC: &str = "the helper install was refused on the PC; restart Coy on the PC before asking again";
 
 /// Challenges the helper keeps open: one issued every 2 s, each kept through an age of 6 s inclusive, so at
 /// most floor(6 / 2) + 1 = 4, issued at 0, 2, 4 and 6 s. Older ones the helper has dropped.

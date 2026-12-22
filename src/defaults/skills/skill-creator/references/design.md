@@ -33,9 +33,9 @@ to use tools, never redefines their arguments or permissions.
         value: office
   ```
 
-- `metadata.requires`: a Mixdog built-in feature the skill cannot work without.
+- `metadata.requires`: a Coy built-in feature the skill cannot work without.
 
-Other fields have no effect in Mixdog.
+Other fields have no effect in Coy.
 
 ## Listing line
 

@@ -22,7 +22,7 @@ pub(super) fn price_timeout() -> MediaFailure {
 
 pub(in crate::media) fn already_submitted() -> MediaFailure {
     MediaFailure::new(
-        "Dreamina already started and charged this generation, so canceling stopped only Mixdog's waiting in this session, not the run. The next start of Mixdog collects the result; until then it stays on your Dreamina canvas.",
+        "Dreamina already started and charged this generation, so canceling stopped only Coy's waiting in this session, not the run. The next start of Coy collects the result; until then it stays on your Dreamina canvas.",
         MEDIA_ALREADY_SUBMITTED,
     )
 }
@@ -127,7 +127,7 @@ pub(super) fn left_on_canvas(sub: &DreaminaSubmission, left: &[CutoutSubmission]
         })
         .collect();
     let canvas = if sub.canvas_url.is_empty() { String::new() } else { format!("{}; ", redact_cli_text(&sub.canvas_url)) };
-    format!("A removal Dreamina may still finish stays on your Dreamina canvas ({canvas}{}); Mixdog does not collect it.", nodes.join("; "))
+    format!("A removal Dreamina may still finish stays on your Dreamina canvas ({canvas}{}); Coy does not collect it.", nodes.join("; "))
 }
 
 /// `said` and then `notice`, within [`MAX_ERROR_CHARS`] by cutting only `said`: the notice is never the part cut.
@@ -142,7 +142,7 @@ pub(super) fn ending_with(said: String, notice: &str) -> String {
 
 /// A transparent picture whose cutout was not collected: the job saves nothing of it yet, and says so.
 pub(super) fn uncut(sub: &DreaminaSubmission, failure: &MediaFailure) -> MediaFailure {
-    let message = format!("Dreamina made the picture, but Mixdog has not collected its cutout, so nothing of it is saved yet: {}", failure.message);
+    let message = format!("Dreamina made the picture, but Coy has not collected its cutout, so nothing of it is saved yet: {}", failure.message);
     MediaFailure::new(append_submission_location(sub, message), MEDIA_ALREADY_SUBMITTED)
 }
 
@@ -152,7 +152,7 @@ pub(super) fn post_submit_failure(sub: &DreaminaSubmission, failure: MediaFailur
 
 pub(in crate::media) fn already_submitted_at(sub: &DreaminaSubmission) -> MediaFailure {
     let message = format!(
-        "Dreamina already started and charged this generation, so canceling stopped only Mixdog's waiting in this session, not the run. The next start of Mixdog collects the result; until then find it on {}.",
+        "Dreamina already started and charged this generation, so canceling stopped only Coy's waiting in this session, not the run. The next start of Coy collects the result; until then find it on {}.",
         submission_location(sub)
     );
     MediaFailure::new(mixdog_js::slice_utf16(&message, MAX_ERROR_CHARS), MEDIA_ALREADY_SUBMITTED)
@@ -172,10 +172,10 @@ pub(super) fn unfinished_in_retention(unanswered: Option<String>) -> MediaFailur
     let days = RUN_RETENTION.as_secs() / 86_400;
     let message = match unanswered {
         None => format!(
-            "Dreamina charged this generation and had not finished it after {days} days, as long as it keeps a run to collect, so Mixdog stopped following it. Each later start of Mixdog asks Dreamina about it once and collects it if it is done."
+            "Dreamina charged this generation and had not finished it after {days} days, as long as it keeps a run to collect, so Coy stopped following it. Each later start of Coy asks Dreamina about it once and collects it if it is done."
         ),
         Some(why) => format!(
-            "Dreamina charged this generation and did not answer the last question about it after {days} days, as long as it keeps a run to collect ({why}), so Mixdog stopped following it. Each later start of Mixdog asks Dreamina about it once and collects it if it is done."
+            "Dreamina charged this generation and did not answer the last question about it after {days} days, as long as it keeps a run to collect ({why}), so Coy stopped following it. Each later start of Coy asks Dreamina about it once and collects it if it is done."
         ),
     };
     MediaFailure::new(bound_message(message), MEDIA_ALREADY_SUBMITTED)
@@ -185,7 +185,7 @@ pub(super) fn unfinished_in_retention(unanswered: Option<String>) -> MediaFailur
 /// it is not sent again and its records stay.
 pub(super) fn unknown_to_dreamina() -> MediaFailure {
     MediaFailure::new(
-        "Dreamina holds no record of this generation and says it could be submitted again: the request may never have reached it, or its record expired. Mixdog does not send it again; check your Dreamina canvas and credits to see whether it ran and was charged. Each later start of Mixdog asks Dreamina about it once more.",
+        "Dreamina holds no record of this generation and says it could be submitted again: the request may never have reached it, or its record expired. Coy does not send it again; check your Dreamina canvas and credits to see whether it ran and was charged. Each later start of Coy asks Dreamina about it once more.",
         MEDIA_ALREADY_SUBMITTED,
     )
 }

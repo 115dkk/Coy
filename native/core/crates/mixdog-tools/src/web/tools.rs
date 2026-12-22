@@ -846,7 +846,7 @@ macro_rules! web_tool {
 web_tool!(
     WebSearchTool,
     "web_search",
-    "Mixdog Web Search",
+    "Coy Web Search",
     Some("Unfamiliar names, products, models, recent or external facts; search before answering from memory."),
     "Search the web for recent, external, or unfamiliar facts. When used, end with source URLs as links.",
     json!({
@@ -895,7 +895,7 @@ web_tool!(
 web_tool!(
     WebFetchTool,
     "web_fetch",
-    "Mixdog Web Fetch",
+    "Coy Web Fetch",
     Some("Page or docs body from a known URL; not discovery (web_search)."),
     "Fetch known URLs (binaries saved to session; >10 MiB cut); discovery: web_search. Non-loopback private or sign-in-only URLs fail; use gh in shell or a connected MCP server.",
     fetch_schema(
@@ -909,7 +909,7 @@ web_tool!(
 web_tool!(
     LocalFetchTool,
     "local_fetch",
-    "Mixdog Loopback Fetch",
+    "Coy Loopback Fetch",
     None,
     "Runtime-only loopback HTTP(S) fetch target.",
     fetch_schema("Loopback URL or up to 8 (rejected if over)."),
@@ -921,7 +921,7 @@ web_tool!(
 web_tool!(
     ImageFetchTool,
     "image_fetch",
-    "Mixdog Image Fetch",
+    "Coy Image Fetch",
     None,
     "Runtime-only bounded public image fetch target.",
     fetch_schema("Public image URL or up to 8 (rejected if over)."),

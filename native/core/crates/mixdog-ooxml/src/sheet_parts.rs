@@ -114,7 +114,7 @@ fn ensure_worksheet_comments(zip: &mut Package, sheet: &Sheet, worksheet_xml: &s
         comments_part = free_part(zip, "xl/comments", ".xml");
         zip.set(
             &comments_part,
-            format!("{XML_HEADER}<comments xmlns=\"{SPREADSHEET_MAIN}\"><authors><author>Mixdog</author></authors><commentList></commentList></comments>"),
+            format!("{XML_HEADER}<comments xmlns=\"{SPREADSHEET_MAIN}\"><authors><author>Coy</author></authors><commentList></commentList></comments>"),
         );
         ensure_content_type_override(zip, &format!("/{comments_part}"), SHEET_COMMENTS_CONTENT_TYPE);
         add_package_relationship(zip, &relationships, &format!("{OFFICE_RELATIONSHIP_BASE}/comments"), &posix::relative(&directory, &comments_part), "");
@@ -143,7 +143,7 @@ pub struct NoteRequest<'a> {
 impl<'a> NoteRequest<'a> {
     /// A note by the default author that replaces what the cell has.
     pub fn new(cell: &'a str, text: &'a str) -> Self {
-        Self { cell, text, author: "Mixdog", append: false }
+        Self { cell, text, author: "Coy", append: false }
     }
 }
 
@@ -257,7 +257,7 @@ mod tests {
         let second = write_worksheet_note(&mut zip, &sheet, &first.worksheet, &append).unwrap();
         assert!(second.changed);
         let comments = zip.text("xl/comments1.xml");
-        assert!(comments.contains("<authors><author>Mixdog</author><author>Ann</author></authors>"));
+        assert!(comments.contains("<authors><author>Coy</author><author>Ann</author></authors>"));
         assert!(comments.contains(&format!(
             "<comment ref=\"B2\" authorId=\"1\"><text><r><t xml:space=\"preserve\">{}\nsecond</t></r></text></comment>",
             xml_encode(DOLLARS)

@@ -347,7 +347,7 @@ async fn self_compaction_during_armed_rollover_does_not_cancel_or_recompact() {
 
         let text = completed_text(&end);
         assert!(text.contains("session=sess-1") && text.contains("self-compacted-inflight"), "expected same-session completion: {text}");
-        assert_eq!(mid_compacts.load(Ordering::SeqCst), 0, "external self-compaction is authoritative; Mixdog must not compact");
+        assert_eq!(mid_compacts.load(Ordering::SeqCst), 0, "external self-compaction is authoritative; Coy must not compact");
         assert_eq!(world.logged("session/cancel"), 0, "armed rollover must not cancel tool call on stale usage: {:?}", world.log());
         assert_eq!(world.logged("start acp"), 1, "must stay on the original ACP session: {:?}", world.log());
         let log = world.log();
@@ -373,7 +373,7 @@ async fn self_compaction_during_armed_rollover_does_not_cancel_or_recompact() {
         let end = world.ask(&surface, "selfcompactarmed 264000 29890 1048576 fast", turns).await;
         let text = completed_text(&end);
         assert!(text.contains("session=sess-1") && text.contains("self-compacted-fast"), "expected same-session completion: {text}");
-        assert_eq!(mid_compacts.load(Ordering::SeqCst), 0, "external self-compaction must suppress Mixdog compaction");
+        assert_eq!(mid_compacts.load(Ordering::SeqCst), 0, "external self-compaction must suppress Coy compaction");
         assert_eq!(world.logged("session/cancel"), 0, "fast observed tool must not be cancelled on stale usage: {:?}", world.log());
         assert_eq!(world.logged("start acp"), 1, "must stay on the original ACP session: {:?}", world.log());
         let log = world.log();
@@ -409,7 +409,7 @@ async fn below_trigger_usage_during_cancel_withdraws_rollover_and_continues_in_s
     assert!(text.contains("session=sess-1"), "withdrawn rollover must continue in the same session: {text}");
     assert!(text.contains("withheld-slow"), "withheld tool result must be carried into same-session continuation: {text}");
     assert!(text.contains("already below the compaction trigger"), "continuation note must reflect withdrawn rollover: {text}");
-    assert_eq!(mid_compacts.load(Ordering::SeqCst), 0, "withdrawn rollover must not run Mixdog compaction");
+    assert_eq!(mid_compacts.load(Ordering::SeqCst), 0, "withdrawn rollover must not run Coy compaction");
     assert_eq!(world.logged("start acp"), 1, "withdrawn rollover must not open a fresh session: {:?}", world.log());
     assert!(!surface.events().iter().any(|e| matches!(e, Event::Compact(CompactStatus::Compacted))), "no Compacted event emitted");
 }
@@ -1086,7 +1086,7 @@ async fn acp_compaction_guard_tells_model_once_in_continuing_session_and_skips_o
         .await;
         let text = completed_text(&end);
         assert!(text.contains("session=sess-1"), "failed compaction must continue in the same session: {text}");
-        assert!(text.contains("Mixdog could not compact the session context mid-turn"), "expected same-session continuation prompt: {text}");
+        assert!(text.contains("Coy could not compact the session context mid-turn"), "expected same-session continuation prompt: {text}");
         assert_eq!(text.matches(COMPACTION_LIMIT_MODEL_NOTICE).count(), 1, "same-session continuation must carry the model instruction once: {text}");
         assert_eq!(guard.take_model_notice(), None, "one-shot model instruction must be consumed once delivered");
     }

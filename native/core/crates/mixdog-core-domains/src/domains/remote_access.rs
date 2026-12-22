@@ -260,7 +260,7 @@ mod tests {
     async fn paired_state_returns_only_the_notification_roster() {
         let dir = tempfile::tempdir().unwrap();
         let active = json!({
-            "id": "phone", "name": "Phone", "platform": "Android", "browser": "Mixdog App",
+            "id": "phone", "name": "Phone", "platform": "Android", "browser": "Coy App",
             "alias": "Pocket", "createdAt": 100, "lastSeenAt": 200, "online": true,
             "extra": { "token": "test-private-field" }
         });
@@ -288,7 +288,7 @@ mod tests {
                     json!({
                         "settings": { "name": "Desk" },
                         "clients": [{
-                            "id": "phone", "name": "Phone", "platform": "Android", "browser": "Mixdog App",
+                            "id": "phone", "name": "Phone", "platform": "Android", "browser": "Coy App",
                             "alias": "Pocket", "createdAt": 100, "online": true
                         }],
                         "pushRegistered": ["phone"],

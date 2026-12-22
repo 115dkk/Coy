@@ -90,7 +90,7 @@ pub mod pages {
     pub const DEVIN: CallbackPages = CallbackPages { name: "Devin", failure_summary: "Devin could not complete the token exchange.", style: Style::Devin };
     pub const ANTIGRAVITY: CallbackPages = CallbackPages {
         name: "Antigravity",
-        failure_summary: "Antigravity sign-in was not completed. Return to Mixdog for the error details and any account verification link.",
+        failure_summary: "Antigravity sign-in was not completed. Return to Coy for the error details and any account verification link.",
         style: Style::Antigravity,
     };
 }

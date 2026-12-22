@@ -516,7 +516,7 @@ fn an_idle_drift_past_the_jitter_band_is_outside_by_its_excess_and_unattributed_
     assert_points(split(&wide), (100.0, 0.0, 0.0));
     assert_points(split(&narrow), (97.49, 0.47, 2.04));
     let next = narrow.window.intervals.iter().find(|i| i.from_ms == 1795492602541.0).unwrap();
-    assert!((next.points - (94.16 - 86.12)).abs() < 1e-9, "Mixdog's next rise counts from the drift: {next:?}");
+    assert!((next.points - (94.16 - 86.12)).abs() < 1e-9, "Coy's next rise counts from the drift: {next:?}");
 }
 
 #[test]

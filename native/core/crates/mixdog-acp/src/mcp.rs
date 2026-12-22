@@ -154,19 +154,19 @@ const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 pub const STEP_LIST_TOOL: &str = "todo";
 
 /// The paragraph that follows Mixdog's own prompt in the agent's system prompt when it is handed the session's tools.
-pub const PREFERENCE: &str = "# Mixdog tools\nThis session runs inside Mixdog, which hands you its own tools through the MCP server `mixdog`. \
-Prefer those tools over your built-in ones wherever one of them does the job: their calls follow the user's Mixdog permissions and hooks, \
-and the user sees and reviews them in Mixdog. Use a built-in tool only for work no Mixdog tool covers.";
+pub const PREFERENCE: &str = "# Coy tools\nThis session runs inside Coy, which hands you its own tools through the MCP server `mixdog`. \
+Prefer those tools over your built-in ones wherever one of them does the job: their calls follow the user's Coy permissions and hooks, \
+and the user sees and reviews them in Coy. Use a built-in tool only for work no Coy tool covers.";
 
 /// [`PREFERENCE`], with how to make a step's calls: the agent's CLI runs the calls of one model step one after another,
 /// each behind a safety check, so a step's items go into one call of a tool that takes them as an array; it shows about
 /// 10 KB of one MCP call's result and cuts the middle out of a longer one.
 pub fn preference() -> String {
     format!(
-        "{PREFERENCE}\nYour CLI runs the Mixdog calls of a step one after another, each behind its own safety check. Where a Mixdog tool \
+        "{PREFERENCE}\nYour CLI runs the Coy calls of a step one after another, each behind its own safety check. Where a Coy tool \
 takes several items as an array (files or ranges for `read`, patterns or paths for `grep` and `glob`, queries for `web_search`, and so \
 on), give it all the items the step needs in one call instead of one call per item, and make the step's other calls that do not need \
-each other's results together in that step. Your CLI shows you about 10 KB of one Mixdog call's result and cuts the middle out of a \
+each other's results together in that step. Your CLI shows you about 10 KB of one Coy call's result and cuts the middle out of a \
 longer one: where a result comes back cut, get the part you need with narrower calls, such as a line range of the file, a narrower \
 search or one file's diff."
     )
@@ -238,8 +238,8 @@ pub(crate) fn delivery_tag(queued_ids: &[mixdog_core_api::ids::QueuedId]) -> Opt
 /// session's background task `task`, as it goes on with a command its `shell` tool moved to the background.
 pub fn kept(tool: &str, task: &str) -> String {
     format!(
-        "background task\ntask_id: {task}\ntool: {tool}\nstatus: running\nThis call has not ended within the time the agent waits for a Mixdog \
-call: Mixdog goes on with it and keeps its result, which is delivered to you automatically when it ends. Do not make the call again, and do not cancel it for taking long: it may be waiting on the user (an approval, an answer). \
+        "background task\ntask_id: {task}\ntool: {tool}\nstatus: running\nThis call has not ended within the time the agent waits for a Coy \
+call: Coy goes on with it and keeps its result, which is delivered to you automatically when it ends. Do not make the call again, and do not cancel it for taking long: it may be waiting on the user (an approval, an answer). \
 Never poll or wait for it: when no other work remains, say what is still running and end the turn; its result starts your next turn."
     )
 }
@@ -247,7 +247,7 @@ Never poll or wait for it: when no other work remains, say what is still running
 /// The answer to a call the agent makes again while Mixdog still goes on with the same call as background task `task`.
 pub fn kept_again(tool: &str, task: &str) -> String {
     format!(
-        "The same call of `{tool}` is still running as Mixdog background task `{task}`: it was not run again. Its result is delivered to you \
+        "The same call of `{tool}` is still running as Coy background task `{task}`: it was not run again. Its result is delivered to you \
 automatically when it ends and starts your next turn; when no other work remains, say what is still running and end the turn."
     )
 }
@@ -267,7 +267,7 @@ End your turn now and wait: the user's answer will be delivered to you automatic
 /// still waiting for the user's answer on background task `task`.
 pub fn kept_again_user_input(tool: &str, task: &str) -> String {
     format!(
-        "The same `{tool}` prompt is still open waiting for the user as Mixdog background task `{task}`: it was not asked again. \
+        "The same `{tool}` prompt is still open waiting for the user as Coy background task `{task}`: it was not asked again. \
 No response yet is NOT approval or dismissal. Do not assume an answer, do not proceed with a recommended option or further work, do not call more tools, and do not cancel this task. \
 End your turn now and wait: the user's answer will be delivered to you automatically when they respond or dismiss the prompt."
     )
@@ -484,7 +484,7 @@ impl Served {
                 Ok(json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false } },
-                    "serverInfo": { "name": SERVER_NAME, "title": "Mixdog", "version": mixdog_rt::app_version() },
+                    "serverInfo": { "name": SERVER_NAME, "title": "Coy", "version": mixdog_rt::app_version() },
                 }))
             }
             "ping" => Ok(json!({})),

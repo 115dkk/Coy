@@ -17,7 +17,7 @@ use crate::providers::connect::pb::Writer;
 
 const MAX_TOOL_TEXT_BYTES: usize = 512 * 1024;
 const MAX_TOOL_MEDIA_BYTES: usize = 16 * 1024 * 1024;
-const TRUNCATED_NOTICE: &str = "\n\n[Mixdog truncated this Cursor tool result to stay within the wire limit.]";
+const TRUNCATED_NOTICE: &str = "\n\n[Coy truncated this Cursor tool result to stay within the wire limit.]";
 const UNCLEAN_READ: &str = "This read result is not a complete contiguous source window. Use the mixdog MCP read tool with file_path, offset and limit; do not treat display markers as file content.";
 
 /// What a tool returned, as the run is told it.

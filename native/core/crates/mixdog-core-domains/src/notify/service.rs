@@ -30,7 +30,7 @@ const UNSUPPORTED: &str = "This computer does not support notifications.";
 const SHOW: Method = Method("host/notification/show");
 const NO_RELAY: &str = "This PC is not connected to the relay, so paired devices cannot be reached.";
 const NOT_PAIRED: &str = "That device is not paired with this PC.";
-const NO_WINDOW: &str = "The Mixdog window on this PC did not answer.";
+const NO_WINDOW: &str = "The Coy window on this PC did not answer.";
 
 /// Who is listening right now: the attached hosts, the paired devices and their preferences.
 #[async_trait]
@@ -252,8 +252,8 @@ mod tests {
             assert!(push.0.lock().unwrap().is_empty());
             if message.is_none() {
                 let sent = host.sent.lock().unwrap();
-                assert_eq!(sent[0]["body"], "Notifications from Mixdog appear like this.");
-                assert_eq!(sent[0]["title"], "Mixdog");
+                assert_eq!(sent[0]["body"], "Notifications from Coy appear like this.");
+                assert_eq!(sent[0]["title"], "Coy");
             }
         }
     }

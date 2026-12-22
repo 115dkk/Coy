@@ -236,7 +236,7 @@ fn session_commands_report_their_outcomes() {
     }
     assert_eq!(names(&fake), ["newSession", "clear", "resume", "inheritSession", "inheritSession"]);
     let messages = fake.messages();
-    for expected in ["Resumed abc", "forked 4 messages into s9", "Schedules and webhooks are managed in the Mixdog desktop app", "unknown command: /bogus"] {
+    for expected in ["Resumed abc", "forked 4 messages into s9", "Schedules and webhooks are managed in the Coy desktop app", "unknown command: /bogus"] {
         assert!(messages.iter().any(|message| message == expected), "{expected}");
     }
     assert!(fake.log.contains(&json!(["doctor"])));

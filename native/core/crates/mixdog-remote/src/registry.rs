@@ -11,7 +11,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use mixdog_js::slice_utf16;
 
 /// The `browser` a second PC's Mixdog desktop window reports in its pairing claim.
-pub const MIXDOG_DESKTOP_CLIENT_BROWSER: &str = "Mixdog Desktop";
+pub const MIXDOG_DESKTOP_CLIENT_BROWSER: &str = "Coy Desktop";
 
 /// What Node stamps for a connection with no device name: `connectionDevice()`,
 /// `(await client?.deviceName?.()) || 'Web app'` (main/remote-session-methods.ts:42).

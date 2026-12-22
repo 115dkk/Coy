@@ -58,14 +58,14 @@ New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 Copy-Item -LiteralPath $exe -Destination (Join-Path $OutputDirectory 'mixdog-secure-desktop.exe')
 
 @"
-Mixdog secure-desktop bridge
+Coy secure-desktop bridge
 
-A Windows service and session helper that let the Mixdog desktop app see and
+A Windows service and session helper that let the Coy desktop app see and
 operate the current input desktop, including the secure desktop (UAC consent and
 the lock / sign-in screen), over a local secret-gated named pipe. Part of the
 remote-desktop feature; off by default, installed only on explicit user opt-in.
 
-Licence: Apache-2.0, the same licence as Mixdog (see LICENSE and LICENSES/
+Licence: Apache-2.0, the same licence as Coy (see LICENSE and LICENSES/
 Apache-2.0.txt at the repository root). Built from in-repo source at:
 native/mixdog-secure-desktop/
 

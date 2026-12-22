@@ -209,7 +209,7 @@ pub fn add_worksheet_pivot_table<P: ReadProof>(
         .into_iter()
         .find(|entry| entry.name == destination_name)
         .ok_or_else(|| format!("add_pivot_table destination sheet \"{destination_name}\" was not found"))?;
-    let pivot_name = if truthy(op.get("name")) { js_text(op.get("name")) } else { format!("MixdogPivot{}", zip.files_matching(&PIVOT_TABLE_PART).len() + 1) };
+    let pivot_name = if truthy(op.get("name")) { js_text(op.get("name")) } else { format!("CoyPivot{}", zip.files_matching(&PIVOT_TABLE_PART).len() + 1) };
     let axes: Vec<usize> = names.rows.iter().chain(&names.columns).map(|name| field_index(name)).collect::<Result<_, _>>()?;
     let value_fields: Vec<usize> = names.values.iter().map(|name| field_index(name)).collect::<Result<_, _>>()?;
     let column_field = match names.columns.first() {

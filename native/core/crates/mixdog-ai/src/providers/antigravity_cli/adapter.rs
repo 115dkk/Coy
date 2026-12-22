@@ -1427,7 +1427,7 @@ impl ProviderAdapter for AntigravityCliAdapter {
 
     async fn attempt(&self, request: Arc<ModelRequest>) -> Result<Box<dyn ModelStream>, ProviderError> {
         if request.model.trim().is_empty() {
-            return Err(invalid_request("Antigravity CLI requires a model id. Pick a model in Mixdog."));
+            return Err(invalid_request("Antigravity CLI requires a model id. Pick a model in Coy."));
         }
         let prepared = self.prepare_account().await?;
         let current_exe = std::env::current_exe()

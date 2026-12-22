@@ -81,7 +81,7 @@ mod tests {
     use super::*;
 
     fn legacy() -> Legacy {
-        Legacy { pid: 42, version: "1.4.6".into(), instance_id: "inst-1".into(), build: "dev".into(), update_text: "Update Mixdog.".into() }
+        Legacy { pid: 42, version: "1.4.6".into(), instance_id: "inst-1".into(), build: "dev".into(), update_text: "Update Coy.".into() }
     }
 
     #[test]
@@ -100,7 +100,7 @@ mod tests {
             json,
             serde_json::json!({
                 "status": "ok", "pid": 42, "protocol": 1, "revision": 2147483647,
-                "version": "1.4.6", "instanceId": "inst-1", "build": "dev", "packageVersion": "1.4.6 \u{2014} Update Mixdog.",
+                "version": "1.4.6", "instanceId": "inst-1", "build": "dev", "packageVersion": "1.4.6 \u{2014} Update Coy.",
                 "clients": 0, "busy": 0
             })
         );
@@ -112,7 +112,7 @@ mod tests {
         let response = legacy().refuse();
         assert_eq!(response.status, 426);
         let json: serde_json::Value = serde_json::from_str(&response.body).unwrap();
-        assert_eq!(json["error"], "Update Mixdog.");
+        assert_eq!(json["error"], "Update Coy.");
         assert_eq!(json["code"], "clientOutdated");
     }
 }

@@ -236,7 +236,7 @@ impl Heartbeat {
         mixdog_rt::node_stderr!("mixdog heartbeat: Maintainer gate off after {count} {why} in a row, until a restart or a Maintainer model change");
         let who = if self.agent_id == MIXY_AGENT_ID { "Mixy" } else { "this bot" };
         let text = format!(
-            "Heartbeat: the Maintainer model gave {count} {why} in a row, so heartbeat checks no longer ask it until Mixdog restarts or its model changes. Only failing routines wake {who} meanwhile."
+            "Heartbeat: the Maintainer model gave {count} {why} in a row, so heartbeat checks no longer ask it until Coy restarts or its model changes. Only failing routines wake {who} meanwhile."
         );
         let mut payload = json!({
             "text": text,

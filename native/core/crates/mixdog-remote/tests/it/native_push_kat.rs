@@ -16,7 +16,7 @@ fn mx_equals_the_node_vector() {
     let ephemeral = p256::SecretKey::from_slice(&URL_SAFE_NO_PAD.decode(EPHEMERAL).unwrap()).unwrap();
     let iv: [u8; 12] = URL_SAFE_NO_PAD.decode(IV).unwrap().try_into().unwrap();
     let content = NativePushContent {
-        title: "Mixdog".into(),
+        title: "Mixdog".into(), // brand-keep: what the recorded vector encrypts
         body: "Build finished: 42 tests passed".into(),
         session_id: "session-1".into(),
         reason: Reason::ApprovalPending,

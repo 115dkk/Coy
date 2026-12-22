@@ -302,7 +302,7 @@ async fn mixdogs_ssh_files_are_the_generic_config_of_the_machine_once_prepared()
     let spawner: Arc<dyn SshSpawner> = Arc::new(FakeSpawner { started: Mutex::new(Vec::new()), child: Mutex::new(None) });
     let folder = tempfile::tempdir().expect("a folder");
     let parts = mixdog_ssh_files(data_env(spawner, folder.path())).await;
-    let generic = parts.env.config_files.generic().expect("Mixdog's own config is named");
+    let generic = parts.env.config_files.generic().expect("Coy's own config is named");
     assert_eq!(generic, folder.path().join("ssh").join("config"));
     assert_eq!(parts.configs.generic(), Some(generic));
 }

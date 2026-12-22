@@ -730,7 +730,7 @@ pub fn revision_attributes_at(id: u64, author: &str, now_ms: f64) -> String {
     let date = local_fields_in(Tz::UTC, now_ms).map_or_else(String::new, |fields| {
         format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", fields.year, fields.month, fields.day, fields.hour, fields.minute, fields.second)
     });
-    format!("w:id=\"{id}\" w:author=\"{}\" w:date=\"{date}\"", xml_encode(if author.is_empty() { "Mixdog" } else { author }))
+    format!("w:id=\"{id}\" w:author=\"{}\" w:date=\"{date}\"", xml_encode(if author.is_empty() { "Coy" } else { author }))
 }
 
 /// `revisionAttributes(id, author)` now.
@@ -1075,7 +1075,7 @@ mod tests {
     fn revision_dates_are_utc_whatever_the_local_zone() {
         // 2023-11-14T22:13:20Z is 07:13:20 on the 15th in Seoul; the date still says the UTC instant.
         let seoul = mixdog_js::time::with_local_zone(Tz::Asia__Seoul, || revision_attributes_at(4, "", 1_700_000_000_000.0));
-        assert_eq!(seoul, "w:id=\"4\" w:author=\"Mixdog\" w:date=\"2023-11-14T22:13:20Z\"");
+        assert_eq!(seoul, "w:id=\"4\" w:author=\"Coy\" w:date=\"2023-11-14T22:13:20Z\"");
         let utc = mixdog_js::time::with_local_zone(Tz::UTC, || revision_attributes_at(5, "A & B", 1_700_000_000_999.0));
         assert_eq!(utc, "w:id=\"5\" w:author=\"A &amp; B\" w:date=\"2023-11-14T22:13:20Z\"");
     }

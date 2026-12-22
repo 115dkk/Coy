@@ -27,7 +27,7 @@ const SHOW: Method = Method("host/notification/show");
 const TURN_FAILED_PUSH_TEXT: &str = "The turn stopped with an error.";
 /// The body of a question's push.
 const QUESTION_PUSH_TEXT: &str = "에이전트가 질문했습니다";
-const DEFAULT_TITLE: &str = "Mixdog";
+const DEFAULT_TITLE: &str = "Coy";
 
 /// Browser cards have a separate session-mark feed and must never enter actionable push production.
 pub fn notification_card(req: &PendingServerRequest) -> Option<Value> {

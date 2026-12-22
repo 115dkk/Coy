@@ -191,7 +191,7 @@ fn locale_label(args: &SearchArgs) -> Option<String> {
 
 pub(super) fn build_prompt(args: &SearchArgs, today: chrono::NaiveDate) -> String {
     let mut lines = vec![
-        "Perform a concise web research task for Mixdog web search.".to_string(),
+        "Perform a concise web research task for Coy web search.".to_string(),
         format!("Current date: {}", today.format("%Y-%m-%d")),
         String::new(),
         format!("Query: {}", args.query),

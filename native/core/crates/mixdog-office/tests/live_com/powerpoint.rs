@@ -87,7 +87,7 @@ fn persistent_powerpoint_sessions_create_save_and_read_unicode_content() {
             { "op": "set_transition", "slide": 1, "effect": "fade", "duration": 1, "advanceOnTime": false },
             { "op": "add_animation", "slide": 1, "shape": 2, "effect": "fade", "trigger": "afterprevious", "duration": 0.5 },
             { "op": "set_shape", "slide": 1, "shape": 2, "properties": { "fillTransparency": 0.1, "marginLeft": 8, "marginRight": 8, "paragraphSpacing": 3 } },
-            { "op": "add_comment", "slide": 1, "text": "차트와 전환 검토", "author": "Mixdog", "initials": "MD" },
+            { "op": "add_comment", "slide": 1, "text": "차트와 전환 검토", "author": "Coy", "initials": "MD" },
             { "op": "align_shapes", "slide": 1, "shapes": [2, 3], "align": "top" },
             { "op": "set_hyperlink", "slide": 1, "shape": 2, "address": "https://mix.dog" },
             { "op": "z_order", "slide": 1, "shape": 2, "command": "front" },
@@ -104,7 +104,7 @@ fn persistent_powerpoint_sessions_create_save_and_read_unicode_content() {
                 "height": 120
             },
             { "op": "set_notes", "slide": 1, "text": "Owner {{owner}}" },
-            { "op": "fill_template", "tokens": { "title": "실제 템플릿", "owner": "Mixdog" }, "strict": true }
+            { "op": "fill_template", "tokens": { "title": "실제 템플릿", "owner": "Coy" }, "strict": true }
         ]
     }));
     let isolation = &batch["backgroundIsolation"];
@@ -118,7 +118,7 @@ fn persistent_powerpoint_sessions_create_save_and_read_unicode_content() {
     let document = &snapshot["document"];
     assert!(mentions(document, "한글-日本語-中文"));
     assert!(mentions(document, "실제 템플릿"));
-    assert_eq!(document["slides"][0]["notes"], "Owner Mixdog");
+    assert_eq!(document["slides"][0]["notes"], "Owner Coy");
     // replace_text scoped to a slide reaches its speaker notes, as the portable writer's does.
     let scoped =
         live.call(json!({ "action": "batch", "session": session, "operations": [{ "op": "replace_text", "slide": 1, "find": "Owner", "replace": "Lead" }] }));
@@ -134,7 +134,7 @@ fn persistent_powerpoint_sessions_create_save_and_read_unicode_content() {
     let after_failure = live.call(json!({ "action": "snapshot", "session": session }));
     assert!(!mentions(&after_failure["document"], "되돌려질 문구"));
     assert!(mentions(&after_failure["document"], "실제 템플릿"));
-    assert_eq!(after_failure["document"]["slides"][0]["notes"], "Lead Mixdog");
+    assert_eq!(after_failure["document"]["slides"][0]["notes"], "Lead Coy");
     assert!(number(&document["layoutCount"]) > 0.0);
     let slide = &document["slides"][0];
     let textbox = shape_with_text(slide, "실제 템플릿");

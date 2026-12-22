@@ -1078,10 +1078,10 @@ mod tests {
     #[test]
     fn browser_env_parses_through_shlex_for_windows_paths_with_spaces_and_backslashes() {
         for (path, sep) in [
-            (r"C:\Program Files\Mixdog App\resources\coyd.exe", ';'),
+            (r"C:\Program Files\Coy App\resources\coyd.exe", ';'),
             (r"C:\Users\O'Brien\My Apps\coyd.exe", ';'),
             (r"C:\dir with  spaces\a\b\coyd.exe", ';'),
-            ("/Applications/Mixdog App.app/Contents/MacOS/coyd", ':'),
+            ("/Applications/Coy App.app/Contents/MacOS/coyd", ':'),
             ("/home/o'brien/bin/coyd", ':'),
         ] {
             let value = browser_env_for(Path::new(path), sep).expect("expressible path");
@@ -1104,7 +1104,7 @@ mod tests {
         let forbidden_shells = ["cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "sh", "bash"];
 
         // Expressible path uses Mixdog's own helper subcommand.
-        let ok = browser_env_or_fallback(Ok(Path::new(r"C:\Program Files\Mixdog\coyd.exe")), ';', true, Some(r"C:\Windows"));
+        let ok = browser_env_or_fallback(Ok(Path::new(r"C:\Program Files\Coy\coyd.exe")), ';', true, Some(r"C:\Windows"));
         assert!(ok.uses_helper);
         assert_eq!(ok.fallback_reason, None);
         assert!(uses_browser_helper(&ok.value));

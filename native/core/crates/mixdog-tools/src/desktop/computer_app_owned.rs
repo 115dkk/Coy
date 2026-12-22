@@ -460,7 +460,7 @@ mod tests {
                 WINDOWS_METHOD => {
                     self.reads.fetch_add(1, Ordering::SeqCst);
                     Ok(json!({ "windows": [
-                        { "windowId": "hwnd:0xAB", "kind": "main", "title": "Mixdog", "bounds": { "x": 100, "y": 50, "width": 800, "height": 600 }, "scaleFactor": 1.5, "displayId": "0", "focused": true },
+                        { "windowId": "hwnd:0xAB", "kind": "main", "title": "Coy", "bounds": { "x": 100, "y": 50, "width": 800, "height": 600 }, "scaleFactor": 1.5, "displayId": "0", "focused": true },
                         { "windowId": "", "kind": "aux", "title": "", "bounds": { "x": 0, "y": 0, "width": 1, "height": 1 }, "scaleFactor": 1, "displayId": "0", "focused": false },
                     ] }))
                 }
@@ -494,7 +494,7 @@ mod tests {
         let step = object(json!({ "action": "type", "text": "héllo", "delivery": "background" }));
         assert!(windows.window("HWND:0xab").is_some());
         let (window, op) = windows.route(&step, "hwnd:0xab").expect("routed");
-        assert_eq!(window.title, "Mixdog");
+        assert_eq!(window.title, "Coy");
         assert_eq!(op, AppInputOp::Type { text: "héllo".into(), point: None });
         assert!(windows.route(&step, "hwnd:0x10").is_none());
         // Foreground delivery and a ref step are the helper's, as `canUseAppOwnedInput` left them.

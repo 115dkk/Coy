@@ -42,7 +42,7 @@ const NO_SURFACE: &str = "setup: this change is made by a Desktop app window sho
 const NOT_CLAIMED: &str =
     "setup: no Desktop window showing this conversation claimed the request (open the conversation in the Desktop app); nothing was changed";
 /// The same two for a request any Desktop window answers.
-const NO_DESKTOP: &str = "setup: no Mixdog Desktop app window is open for this core; this is read by the Desktop app, so open it and ask again";
+const NO_DESKTOP: &str = "setup: no Coy Desktop app window is open for this core; this is read by the Desktop app, so open it and ask again";
 const NOT_ANSWERED: &str = "setup: no Desktop app window answered the request; ask again";
 
 /// Where a desktop request is shown. A change is shown by its conversation: `notify` is

@@ -591,7 +591,7 @@ mod tests {
                     "metadataText": caption, "originalRef": "5".repeat(64), "originalMediaType": "image/jpeg",
                 } },
             },
-            "transcriptMeta": { "device": "SM-F966N · Mixdog App" },
+            "transcriptMeta": { "device": "SM-F966N · Coy App" },
             "typed": true,
         });
         let from_composer = json!({

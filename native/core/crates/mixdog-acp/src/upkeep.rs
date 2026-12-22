@@ -2599,7 +2599,7 @@ mod tests {
             ("nothing kept", HashMap::new(), HashMap::new(), HashMap::new(), false),
             ("a window a turn reported", HashMap::new(), window, HashMap::new(), true),
             ("a refusal a turn met", refusal, HashMap::new(), HashMap::new(), true),
-            ("a sign-in through Mixdog", HashMap::new(), HashMap::new(), sign_in, true),
+            ("a sign-in through Coy", HashMap::new(), HashMap::new(), sign_in, true),
         ];
         for (case, refused, windows, files, used) in cases {
             let agents = Agents::new(AgentsParts {

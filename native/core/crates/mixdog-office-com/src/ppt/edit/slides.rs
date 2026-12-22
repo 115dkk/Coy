@@ -330,8 +330,8 @@ pub(crate) fn add_comment(presentation: &Com, op: &Value) -> Result<Value> {
     let slide = slide_of(presentation, op)?;
     let left = if present(&prop(op, "left")) { single(&prop(op, "left"))? } else { 20.0 };
     let top = if present(&prop(op, "top")) { single(&prop(op, "top"))? } else { 20.0 };
-    let author = if truthy(&prop(op, "author")) { text_of(&prop(op, "author")) } else { "Mixdog".to_owned() };
-    let initials = if truthy(&prop(op, "initials")) { text_of(&prop(op, "initials")) } else { "MD".to_owned() };
+    let author = if truthy(&prop(op, "author")) { text_of(&prop(op, "author")) } else { "Coy".to_owned() };
+    let initials = if truthy(&prop(op, "initials")) { text_of(&prop(op, "initials")) } else { "C".to_owned() };
     let comment = slide.member("Comments")?.call_member("Add", &[r4(left), r4(top), bstr(&author), bstr(&initials), bstr(&text_of(&prop(op, "text")))])?;
     Ok(record(vec![
         ("op", Value::string("add_comment")),

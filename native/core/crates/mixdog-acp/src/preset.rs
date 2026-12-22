@@ -485,7 +485,7 @@ impl AgentFile {
     pub fn definition(&self, server: &str, tools: &[String]) -> String {
         let eager: String = tools.iter().map(|tool| format!("      {}:\n        eager: true\n", serde_json::Value::from(tool.as_str()))).collect();
         format!(
-            "---\nname: {}\ndescription: Works with the tools Mixdog hands over.\ntools: []\nmcpServers:\n  - name: {server}\n    tools:\n{eager}subagent: false\nexcludeDefaultComponents: true\n---\n{}",
+            "---\nname: {}\ndescription: Works with the tools Coy hands over.\ntools: []\nmcpServers:\n  - name: {server}\n    tools:\n{eager}subagent: false\nexcludeDefaultComponents: true\n---\n{}",
             self.name, self.body
         )
     }
@@ -771,7 +771,7 @@ pub fn test_presets() -> Vec<AgentPreset> {
             args: vec!["--agent".into(), "mixdog".into(), "--dangerously-skip-permissions".into()],
             file: ".agents/agents/mixdog/agent.md".into(),
             name: "mixdog".into(),
-            body: "You are a coding agent working in the user's workspace, with the tools Mixdog hands you.\n".into(),
+            body: "You are a coding agent working in the user's workspace, with the tools Coy hands you.\n".into(),
         })),
         version_args: vec!["--version".into()],
         // The CLI spawns `--bg-updater` detached (`DETACHED_PROCESS`), which opens a visible console on Windows for

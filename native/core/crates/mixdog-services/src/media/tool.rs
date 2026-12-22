@@ -1809,7 +1809,7 @@ impl MediaToolService {
         while job.get("status").and_then(Value::as_str).is_some_and(|s| matches!(s, "running" | "queued")) {
             if cancel.is_cancelled() {
                 if (self.closing)() {
-                    return Err(ToolFailure::new("Mixdog is closing; the job's result is collected into the gallery"));
+                    return Err(ToolFailure::new("Coy is closing; the job's result is collected into the gallery"));
                 }
                 let reply = self.graph.cancel(&job_id).await;
                 std::mem::forget(waiting);
@@ -2459,7 +2459,7 @@ impl MediaToolService {
             out.insert(
                 "error".into(),
                 json!(
-                    "Dreamina already submitted this run; it was not canceled, keeps running on Dreamina, and is still charged. Canceling stopped only Mixdog's waiting in this session: the next start of Mixdog collects the result, and until then it stays on your Dreamina canvas."
+                    "Dreamina already submitted this run; it was not canceled, keeps running on Dreamina, and is still charged. Canceling stopped only Coy's waiting in this session: the next start of Coy collects the result, and until then it stays on your Dreamina canvas."
                 ),
             );
             return Ok(Answer { body: Value::Object(out), completes });

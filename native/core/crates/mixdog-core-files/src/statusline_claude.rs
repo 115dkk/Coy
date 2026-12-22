@@ -605,7 +605,7 @@ mod tests {
         let world = world();
         let route = read_claude_code_current_route(&world, &sources());
         assert_eq!((route.source.as_deref(), route.requested_model.as_deref(), route.fast), (Some("default"), Some("opus"), Some(false)));
-        assert!(is_mixdog_model_selection(&json!(" Mixdog/x")));
+        assert!(is_mixdog_model_selection(&json!(" Mixdog/x"))); // brand-keep: the prefix in any case
         assert!(is_mixdog_model_selection(&json!({ "requestedModel": "mixdog/y", "model": "claude" })));
         assert!(!is_mixdog_model_selection(&json!({ "model": "claude" })));
     }

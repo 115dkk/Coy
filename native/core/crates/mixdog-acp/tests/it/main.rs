@@ -1010,7 +1010,7 @@ impl World {
                     let installed = json!({ "version": version, "cmd": fake, "args": ["acp", "--from-manifest"], "sha256": "" });
                     let folder = dir.path().join("acp-agents").join("bin").join(&preset.id);
                     let build = folder.join(version);
-                    #[allow(clippy::disallowed_methods, reason = "a test installs the fake as Mixdog keeps a registry agent's build")]
+                    #[allow(clippy::disallowed_methods, reason = "a test installs the fake as Coy keeps a registry agent's build")]
                     {
                         std::fs::create_dir_all(&build)
                             .and_then(|()| std::fs::write(folder.join("installed.json"), installed.to_string()))
@@ -2083,7 +2083,7 @@ fn builds_of(world: &World) -> std::path::PathBuf {
     world.dir.path().join("acp-agents").join("bin").join("antigravity")
 }
 
-#[allow(clippy::disallowed_methods, reason = "a test reads what Mixdog keeps")]
+#[allow(clippy::disallowed_methods, reason = "a test reads what Coy keeps")]
 fn read_json(path: &std::path::Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))).expect("JSON")
 }

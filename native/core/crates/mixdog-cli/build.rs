@@ -43,9 +43,9 @@ fn stamp_identity() {
     println!("cargo:rerun-if-changed=assets/mixdog.ico");
     let mut resource = winresource::WindowsResource::new();
     resource
-        .set("ProductName", "Mixdog")
-        .set("CompanyName", "Mixdog")
-        .set("FileDescription", "Mixdog")
+        .set("ProductName", "Coy")
+        .set("CompanyName", "Coy")
+        .set("FileDescription", "Coy")
         .set("OriginalFilename", "coyd.exe")
         .set("LegalCopyright", "Copyright (C) Mixdog")
         .set_icon("assets/mixdog.ico");

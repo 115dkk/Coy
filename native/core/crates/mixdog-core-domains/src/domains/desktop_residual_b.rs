@@ -711,11 +711,11 @@ const UINPUT_DEVICE: &str = "/dev/uinput";
 const RULE_FILE: &str = "70-coy-uinput.rules";
 // Linux uinput device rules and module loading configuration.
 const RULE_LINES: [&str; 3] = [
-    "# Mixdog Computer Use: grant the active local seat user access to /dev/uinput",
+    "# Coy Computer Use: grant the active local seat user access to /dev/uinput",
     "# (uaccess ACL; no group membership or re-login needed).",
     "KERNEL==\"uinput\", SUBSYSTEM==\"misc\", TAG+=\"uaccess\", OPTIONS+=\"static_node=uinput\"",
 ];
-const MODULES_LINES: [&str; 2] = ["# Mixdog Computer Use: load the uinput module at boot.", "uinput"];
+const MODULES_LINES: [&str; 2] = ["# Coy Computer Use: load the uinput module at boot.", "uinput"];
 /// Bounded wait for udev to apply the ACL after the repair script exits.
 const RECHECK_ATTEMPTS: usize = 12;
 const RECHECK_INTERVAL_MS: u64 = 250;

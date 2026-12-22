@@ -26,7 +26,7 @@ async fn the_shipped_model_installs_and_embeds_a_probe_string() {
         .await
         .expect("the model installs");
     let embedder = Embedder::load(config).await.expect("the installed model loads");
-    let vector = embedder.embed("Mixdog embedding runtime warmup verification", InputType::Document).await.expect("embeds");
+    let vector = embedder.embed("Coy embedding runtime warmup verification", InputType::Document).await.expect("embeds");
     assert_eq!(Some(vector.len()), config::known_dims(config::DEFAULT_MODEL_ID), "the model's dimensions");
     assert!(vector.iter().all(|value| value.is_finite()) && vector.iter().any(|value| *value != 0.0), "a real vector");
 }

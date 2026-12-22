@@ -78,7 +78,7 @@ const SITES: &[Site] = &[
         "grokCodeExchange",
         &[30000],
         &["The operation was aborted due to timeout"],
-        Some("Grok OAuth token exchange request failed (timed out). Check your proxy/VPN: Mixdog uses the system proxy, or HTTPS_PROXY."),
+        Some("Grok OAuth token exchange request failed (timed out). Check your proxy/VPN: Coy uses the system proxy, or HTTPS_PROXY."),
         &[],
     ),
     (
@@ -104,7 +104,7 @@ const SITES: &[Site] = &[
         &[30000],
         &["The operation was aborted due to timeout"],
         Some(
-            "DEVIN_OAUTH_TOKEN_EXCHANGE_FAILED: Devin token exchange request failed (timed out). Check your proxy/VPN: Mixdog uses the system proxy, or HTTPS_PROXY.",
+            "DEVIN_OAUTH_TOKEN_EXCHANGE_FAILED: Devin token exchange request failed (timed out). Check your proxy/VPN: Coy uses the system proxy, or HTTPS_PROXY.",
         ),
         &[],
     ),
@@ -147,14 +147,14 @@ const SITES: &[Site] = &[
         "openaiCodeExchange",
         &[30000, 30000],
         &["The operation was aborted due to timeout"],
-        Some("OpenAI OAuth token exchange request failed (timed out). Check your proxy/VPN: Mixdog uses the system proxy, or HTTPS_PROXY."),
+        Some("OpenAI OAuth token exchange request failed (timed out). Check your proxy/VPN: Coy uses the system proxy, or HTTPS_PROXY."),
         &[],
     ),
     (
         "openaiCodeExchangeManual",
         &[30000, 30000],
         &["The operation was aborted due to timeout"],
-        Some("OpenAI OAuth token exchange request failed (timed out). Check your proxy/VPN: Mixdog uses the system proxy, or HTTPS_PROXY."),
+        Some("OpenAI OAuth token exchange request failed (timed out). Check your proxy/VPN: Coy uses the system proxy, or HTTPS_PROXY."),
         &[],
     ),
     ("opencodeGoUsage", &[6500], &["This operation was aborted"], Some("This operation was aborted"), &[]),
@@ -174,7 +174,7 @@ const SITES: &[Site] = &[
         "anthropicCodeExchange",
         &[300000, 30000],
         &["The operation was aborted due to timeout"],
-        Some("Anthropic OAuth token exchange request failed (timed out). Check your proxy/VPN: Mixdog uses the system proxy, or HTTPS_PROXY."),
+        Some("Anthropic OAuth token exchange request failed (timed out). Check your proxy/VPN: Coy uses the system proxy, or HTTPS_PROXY."),
         &[],
     ),
     (

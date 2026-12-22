@@ -14,7 +14,7 @@ dependencies:
 
 # Computer Use
 
-Operates the local desktop through the Mixdog app's loopback bridge via the
+Operates the local desktop through the Coy app's loopback bridge via the
 `computer` tool. Observe before touching, keep input within the observed
 target, and leave windows where they were. The tool description and input
 schema own every field; when this file and the schema disagree, the schema
@@ -30,15 +30,15 @@ wins.
   work GUI-only; only the steps that tool cannot do move to the screen.
 - The user's own Chrome/Edge/Firefox window that they are viewing or hand over,
   including its page content, uses `computer` without a trial Browser Use call;
-  keep that window and its login session. Web work Mixdog performs on its own
+  keep that window and its login session. Web work Coy performs on its own
   goes to Browser Use, sign-in included, even when the user names a browser.
-- Mixdog browser pages → Browser Use (`browser`). An unfinished page action
+- Coy browser pages → Browser Use (`browser`). An unfinished page action
   stays on that route for recovery or user handoff; never move it to
   `computer` or another browser on your own.
 - On either route, permission denials, CAPTCHA/2FA (authenticator, SMS,
   passkey), identity checks, and user stops are not fallback signals: report
   or hand off (Human-only input below), never bypass them. A "check your e-mail" step of a sign-up or
-  sign-in Mixdog started is not one: finish it from a connected mailbox (see
+  sign-in Coy started is not one: finish it from a connected mailbox (see
   Sign-in and secrets below; the browser-use skill's E-mail verification for
   Browser Use pages).
 - Use the screen when a UI itself is the subject: checking a desktop app's GUI
@@ -131,7 +131,7 @@ wins.
   again: say once in chat what is blocked. With nobody present (agent,
   schedule or webhook run), report "needs user" and stop; no card nobody
   answers.
-- Mixdog settles and re-observes after every `act`; delivery alone does not
+- Coy settles and re-observes after every `act`; delivery alone does not
   verify the goal. `ok:false` can mean input completed but observation failed:
   recover the observation, not the completed input. Use returned evidence
   before requesting another read; add no settle loop of your own.
@@ -224,7 +224,7 @@ keys and app approvals are the user's step (`handoff_user` kind `takeover`,
 aimed at that step alone). Never type a password or such a code with
 `type`/`set_value`, even one shown on screen.
 
-An e-mailed one-time code is the exception when Mixdog started the sign-up or
+An e-mailed one-time code is the exception when Coy started the sign-up or
 sign-in and a connected mailbox tool can read it (for example deferred
 `mcp__gmail__*`; load its schema with `load_tool`). Do not hand it to the user:
 search the site's domain (`from:<domain> newer_than:1d`), read the newest mail

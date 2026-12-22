@@ -1,6 +1,6 @@
 ---
 name: image
-description: Make or edit an image through the media tool (Mixdog Media Studio).
+description: Make or edit an image through the media tool (Coy Media Studio).
 when_to_use: 'Generate or edit still images and assets; not video clips.'
 metadata:
   requires: media

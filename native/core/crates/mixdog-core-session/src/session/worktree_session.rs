@@ -152,7 +152,7 @@ impl Inner {
     /// holds it: the session's own lane, with the same guards as the desktop's removal.
     pub(super) async fn remove_path(self: &Arc<Self>, path: &str, force: bool, caller: &str, cancel: &CancellationToken) -> Result<JsonValue, ScmFailure> {
         let entry = self.ops.worktree_by_path(path, cancel).await?.ok_or_else(|| {
-            plain(format!("worktree remove: {path} is not a Mixdog-managed worktree; unmanaged worktrees are not removed through the worktree tool"))
+            plain(format!("worktree remove: {path} is not a Coy-managed worktree; unmanaged worktrees are not removed through the worktree tool"))
         })?;
         if entry.extra.get("kind").and_then(JsonValue::as_str) == Some("snapshot") {
             let removed = self.ops.wt.remove_snapshot_for(&entry.id, force, Some(caller), cancel).await?;

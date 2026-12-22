@@ -232,7 +232,8 @@ fn inspect_shape(
         Ok(())
     })();
     // Named motif shapes are deliberate decoration (ghosted numerals, halos): never held to the legibility rules.
-    let is_motif = shape.member("Name").is_ok_and(|name| string_of(&name).starts_with("Mixdog Motif"));
+    let named = |name: &str| name.starts_with("Coy Motif") || name.starts_with("Mixdog Motif"); // brand-keep: a document from Mixdog
+    let is_motif = shape.member("Name").is_ok_and(|name| named(&string_of(&name)));
     let chains = read_chains(shape);
     let frame = Frame::read(shape)?;
     let _ = (|| -> Result<()> {

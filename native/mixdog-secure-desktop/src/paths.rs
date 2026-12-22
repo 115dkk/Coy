@@ -7,7 +7,7 @@ use std::path::PathBuf;
 pub const SERVICE_NAME: &str = "CoySecureDesktop";
 
 /// The service display name shown in services.msc.
-pub const SERVICE_DISPLAY_NAME: &str = "Mixdog Secure Desktop Bridge";
+pub const SERVICE_DISPLAY_NAME: &str = "Coy Secure Desktop Bridge";
 
 /// Fixed app-facing pipe name.
 pub const PIPE_NAME: &str = r"\\.\pipe\coy-secure-desktop";

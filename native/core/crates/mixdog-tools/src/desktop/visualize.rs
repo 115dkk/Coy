@@ -38,7 +38,7 @@ const ACT_STEP_KINDS: [&str; 6] = ["click", "type", "key", "scroll", "wait", "ev
 const MAX_ACT_STEPS: usize = 25;
 const INLINE_KINDS: [&str; 5] = ["mermaid", "svg", "chart", "html", "markdown"];
 const MAX_INLINE_BYTES: usize = 512 * 1024;
-const UNAVAILABLE: &str = "visualize is unavailable; the Mixdog desktop app must be running";
+const UNAVAILABLE: &str = "visualize is unavailable; the Coy desktop app must be running";
 
 fn version_ok(input: &Map<String, Value>) -> bool {
     match input.get("version") {

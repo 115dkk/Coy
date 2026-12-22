@@ -67,7 +67,7 @@ async fn an_agent_that_never_connects_to_the_sessions_tool_server_is_told_of_onc
     world.ask(&surface, "whoami", Turns::default()).await;
     assert_eq!(
         surface.notices(),
-        ["Antigravity did not take Mixdog's tools: it never connected to the session's tool server, and works with its own tools only."]
+        ["Antigravity did not take Coy's tools: it never connected to the session's tool server, and works with its own tools only."]
     );
     let next = Surface::default();
     let input = json!({ "role": "user", "content": "whoami" });
@@ -109,7 +109,7 @@ async fn unconnected_tools_notice_follows_unmarked_reply_with_and_without_defer_
     let events = surface.events();
     let reply_pos = events.iter().position(|e| matches!(e, Event::Commit(item) if item.role.as_deref() == Some("assistant"))).expect("assistant reply commit");
     let notice_pos =
-        events.iter().position(|e| matches!(e, Event::Notice(text) if text.contains("did not take Mixdog's tools"))).expect("unconnected tools notice");
+        events.iter().position(|e| matches!(e, Event::Notice(text) if text.contains("did not take Coy's tools"))).expect("unconnected tools notice");
     assert!(reply_pos < notice_pos, "unconnected notice must follow the assistant reply: {events:?}");
     assert!(surface.0.final_commits.lock().unwrap().is_empty(), "reply followed by unconnected notice must not be marked turnFinal");
 
@@ -121,7 +121,7 @@ async fn unconnected_tools_notice_follows_unmarked_reply_with_and_without_defer_
     let first_reply =
         first_events.iter().position(|e| matches!(e, Event::Commit(item) if item.role.as_deref() == Some("assistant"))).expect("first assistant reply");
     let first_notice =
-        first_events.iter().position(|e| matches!(e, Event::Notice(text) if text.contains("did not take Mixdog's tools"))).expect("first unconnected notice");
+        first_events.iter().position(|e| matches!(e, Event::Notice(text) if text.contains("did not take Coy's tools"))).expect("first unconnected notice");
     assert!(first_reply < first_notice, "direct serve unconnected notice must follow the assistant reply: {first_events:?}");
     assert!(first.0.final_commits.lock().unwrap().is_empty(), "direct serve reply followed by notice must not be marked turnFinal");
 

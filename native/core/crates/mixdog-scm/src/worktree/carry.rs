@@ -54,7 +54,7 @@ const CHECK_ATTR_CHUNK: usize = 200;
 const INTENT_TO_ADD_FLAG: u64 = 0x2000_0000;
 /// Recovery commits are Mixdog's own, independent of the user's identity config.
 pub(crate) const COMMIT_ENV: [(&str, &str); 4] =
-    [("GIT_AUTHOR_NAME", "Mixdog"), ("GIT_AUTHOR_EMAIL", "mixdog@localhost"), ("GIT_COMMITTER_NAME", "Mixdog"), ("GIT_COMMITTER_EMAIL", "mixdog@localhost")];
+    [("GIT_AUTHOR_NAME", "Coy"), ("GIT_AUTHOR_EMAIL", "coy@localhost"), ("GIT_COMMITTER_NAME", "Coy"), ("GIT_COMMITTER_EMAIL", "coy@localhost")];
 
 pub(crate) fn identity_path(project_subdir: &str) -> String {
     if project_subdir.is_empty() { IDENTITY_PATH.to_owned() } else { format!("{project_subdir}/{IDENTITY_PATH}") }

@@ -41,12 +41,12 @@ const POWERSHELL_UTF8_PREFIX =
   '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=New-Object System.Text.UTF8Encoding $false;';
 
 test('a built-in script under the sidecar maps back into the archive that holds the package (Windows)', () => {
-  const packageRoot = 'C:\\Program Files\\Mixdog\\resources\\runtime.asar\\node_modules\\mixdog';
+  const packageRoot = 'C:\\Program Files\\Coy\\resources\\runtime.asar\\node_modules\\mixdog';
   const options = { packageRoot, platform: 'win32', cwd: 'C:\\Work', realpath: identity };
-  const expected = `C:\\Program Files\\Mixdog\\resources\\runtime.asar\\node_modules\\mixdog\\${SCRIPT.replaceAll('/', '\\')}`;
+  const expected = `C:\\Program Files\\Coy\\resources\\runtime.asar\\node_modules\\mixdog\\${SCRIPT.replaceAll('/', '\\')}`;
   assert.equal(
     canonicalSkillScriptPath(
-      `C:/Program Files/Mixdog/resources/runtime.asar.unpacked/node_modules/mixdog/${SCRIPT}`,
+      `C:/Program Files/Coy/resources/runtime.asar.unpacked/node_modules/mixdog/${SCRIPT}`,
       options
     ),
     expected
@@ -69,17 +69,17 @@ test('a built-in script under the sidecar maps back into the archive that holds 
 });
 
 test('a built-in script under the sidecar maps back into the archive (POSIX)', () => {
-  const packageRoot = '/Applications/Mixdog.app/Contents/Resources/runtime.asar/node_modules/mixdog';
+  const packageRoot = '/Applications/Coy.app/Contents/Resources/runtime.asar/node_modules/mixdog';
   const options = { packageRoot, platform: 'darwin', cwd: '/work', realpath: identity };
   assert.equal(
     canonicalSkillScriptPath(
-      `/Applications/Mixdog.app/Contents/Resources/runtime.asar.unpacked/node_modules/mixdog/${SCRIPT}`,
+      `/Applications/Coy.app/Contents/Resources/runtime.asar.unpacked/node_modules/mixdog/${SCRIPT}`,
       options
     ),
     `${packageRoot}/${SCRIPT}`
   );
   // POSIX paths are case-sensitive: a different case is a different file.
-  const other = `/applications/Mixdog.app/Contents/Resources/runtime.asar.unpacked/node_modules/mixdog/${SCRIPT}`;
+  const other = `/applications/Coy.app/Contents/Resources/runtime.asar.unpacked/node_modules/mixdog/${SCRIPT}`;
   assert.equal(canonicalSkillScriptPath(other, options), other);
 });
 
@@ -115,16 +115,16 @@ test('source trees and npm installs keep the real script path', () => {
 
 test('the runtime is Electron only when this process is Electron', () => {
   const electron = skillScriptRuntime({
-    execPath: 'C:\\Mixdog\\Mixdog.exe',
+    execPath: 'C:\\Coy\\Coy.exe',
     versions: { node: '24.0.0', electron: '41.0.0' },
-    packageRoot: 'C:\\Mixdog\\resources\\runtime.asar\\node_modules\\mixdog',
+    packageRoot: 'C:\\Coy\\resources\\runtime.asar\\node_modules\\mixdog',
     platform: 'win32',
   });
   assert.equal(electron.electron, true);
-  assert.equal(electron.interpreter, 'C:\\Mixdog\\Mixdog.exe');
+  assert.equal(electron.interpreter, 'C:\\Coy\\Coy.exe');
   assert.equal(
     electron.entry,
-    'C:\\Mixdog\\resources\\runtime.asar\\node_modules\\mixdog\\src\\skill-script-entry.mjs'
+    'C:\\Coy\\resources\\runtime.asar\\node_modules\\mixdog\\src\\skill-script-entry.mjs'
   );
   const node = skillScriptRuntime({
     execPath: '/usr/bin/node',
@@ -138,7 +138,7 @@ test('the runtime is Electron only when this process is Electron', () => {
 
 test('the Windows launcher sets node mode for its own child and forwards every argument and the exit code', () => {
   const text = renderWindowsSkillLauncher({
-    interpreter: 'C:\\A&B 100%!\\Mixdog.exe',
+    interpreter: 'C:\\A&B 100%!\\Coy.exe',
     entry: "C:\\it's\\entry.mjs",
     electron: true,
   });
@@ -146,7 +146,7 @@ test('the Windows launcher sets node mode for its own child and forwards every a
   assert.equal(lines[0], '@echo off');
   assert.ok(lines.includes('setlocal EnableExtensions DisableDelayedExpansion'));
   assert.ok(lines.includes('set "ELECTRON_RUN_AS_NODE=1"'));
-  assert.ok(lines.includes(`"C:\\A&B 100%%!\\Mixdog.exe" "C:\\it's\\entry.mjs" %*`));
+  assert.ok(lines.includes(`"C:\\A&B 100%%!\\Coy.exe" "C:\\it's\\entry.mjs" %*`));
   assert.ok(lines.includes('exit /b %COY_SKILL_EXIT%'));
   assert.doesNotMatch(text, /chcp/);
   assert.doesNotMatch(text, /TOKEN|SECRET|COY_HOME|COY_DATA_DIR/);
@@ -168,7 +168,7 @@ test('the POSIX launcher is a sh script that execs with "$@"', () => {
   });
   assert.deepEqual(text.split('\n'), [
     '#!/bin/sh',
-    '# Mixdog skill-script launcher, generated for one installation. Do not edit.',
+    '# Coy skill-script launcher, generated for one installation. Do not edit.',
     'ELECTRON_RUN_AS_NODE=1',
     'export ELECTRON_RUN_AS_NODE',
     `exec '/opt/Mix dog/it'\\''s/mixdog' '/opt/한글 & 100%!/src/skill-script-entry.mjs' "$@"`,
