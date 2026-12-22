@@ -1739,6 +1739,10 @@ impl DomainService for InstructionsService {
             "instructions/getHarnessMeta" => self.get_harness_meta(&req).await?,
             "instructions/saveHarnessMeta" => self.save_harness_meta(&req).await?,
             "instructions/resetHarnessCategory" => self.reset_harness_category(&req).await?,
+            "instructions/listPromptLayers" => self.list_prompt_layers(&req).await?,
+            "instructions/matchPromptLayer" => Self::match_prompt_layer(&req)?,
+            "instructions/savePromptLayer" => self.save_prompt_layer(&req).await?,
+            "instructions/deletePromptLayer" => self.delete_prompt_layer(&req).await?,
             "instructions/saveModelRule" => self.save_model_rule(&req).await?,
             "instructions/deleteModelRule" => self.delete_model_rule(&req).await?,
             "instructions/saveProjectInstruction" => self.save_project_instruction(&req).await?,
@@ -1763,6 +1767,10 @@ impl DomainService for InstructionsService {
             "instructions/getHarnessMeta",
             "instructions/saveHarnessMeta",
             "instructions/resetHarnessCategory",
+            "instructions/listPromptLayers",
+            "instructions/matchPromptLayer",
+            "instructions/savePromptLayer",
+            "instructions/deletePromptLayer",
             "instructions/saveModelRule",
             "instructions/deleteModelRule",
             "instructions/saveProjectInstruction",
@@ -1780,6 +1788,7 @@ impl DomainService for InstructionsService {
     }
 }
 
+mod prompt_layers;
 pub mod setup_actions;
 
 #[cfg(test)]

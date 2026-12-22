@@ -18,6 +18,7 @@ use mixdog_core_base::support::testing::scopes;
 use mixdog_core_base::support::testing::value;
 use mixdog_core_base::support::testing::with_op;
 
+mod prompt_layers;
 mod setup_actions;
 
 struct Modes(Mutex<String>);
@@ -79,7 +80,7 @@ struct Rig {
 
 impl Rig {
     async fn call(&mut self, method: &'static str, params: Value) -> Result<Value, CoreError> {
-        let mutating = !method.contains("list") && !method.contains("get") && !method.contains("preview");
+        let mutating = !method.contains("list") && !method.contains("get") && !method.contains("preview") && method != "instructions/matchPromptLayer";
         let (params, op) = if mutating {
             self.next_op += 1;
             (with_op(params, self.next_op), Some(self.next_op))

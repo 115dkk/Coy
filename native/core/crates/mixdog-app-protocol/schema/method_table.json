@@ -3557,6 +3557,94 @@
       }
     },
     {
+      "class": "C1",
+      "method": "instructions/listPromptLayers",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "InstructionsListPromptLayersParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "instructions/savePromptLayer",
+      "mutation": {
+        "domain": "instructions",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "instructions",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "InstructionsSavePromptLayerParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "instructions/deletePromptLayer",
+      "mutation": {
+        "domain": "instructions",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "instructions",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "InstructionsDeletePromptLayerParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C1",
+      "method": "instructions/matchPromptLayer",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "InstructionsMatchPromptLayerParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
       "class": "C2",
       "method": "instructions/saveSystemRule",
       "mutation": {

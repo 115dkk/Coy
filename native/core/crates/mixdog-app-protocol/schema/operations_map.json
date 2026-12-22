@@ -4692,6 +4692,38 @@
     },
     {
       "list": "actions",
+      "name": "listPromptLayers",
+      "target": {
+        "kind": "method",
+        "target": "instructions/listPromptLayers"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "savePromptLayer",
+      "target": {
+        "kind": "method",
+        "target": "instructions/savePromptLayer"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "deletePromptLayer",
+      "target": {
+        "kind": "method",
+        "target": "instructions/deletePromptLayer"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "matchPromptLayer",
+      "target": {
+        "kind": "method",
+        "target": "instructions/matchPromptLayer"
+      }
+    },
+    {
+      "list": "actions",
       "name": "saveSystemRule",
       "target": {
         "kind": "method",

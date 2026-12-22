@@ -1468,6 +1468,42 @@ crate::client_request_definitions! {
         mutation: op(Instructions),
         origins: [Local, Ssh, Relay],
     },
+    /// List the prompt layers in prompt order.
+    InstructionsListPromptLayers => "instructions/listPromptLayers" {
+        params: InstructionsListPromptLayersParams,
+        result: JsonValue,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Create, edit or rename a prompt layer.
+    InstructionsSavePromptLayer => "instructions/savePromptLayer" {
+        params: InstructionsSavePromptLayerParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Instructions),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Delete a prompt layer.
+    InstructionsDeletePromptLayer => "instructions/deletePromptLayer" {
+        params: InstructionsDeletePromptLayerParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Instructions),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Test layer selectors against candidate routes.
+    InstructionsMatchPromptLayer => "instructions/matchPromptLayer" {
+        params: InstructionsMatchPromptLayerParams,
+        result: JsonValue,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
     /// Session configure action `saveSystemRule`: creates or edits a user's own system rule.
     InstructionsSaveSystemRule => "instructions/saveSystemRule" {
         params: InstructionsSaveSystemRuleParams,

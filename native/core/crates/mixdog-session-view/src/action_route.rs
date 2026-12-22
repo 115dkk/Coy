@@ -262,6 +262,22 @@ mod tests {
     }
 
     #[test]
+    fn prompt_layer_actions_keep_revisions_and_scope_only_thread_aware_requests() {
+        let candidates = json!([{ "provider": "custom", "model": "o3" }]);
+        let input = json!({ "id": "짧게", "enabled": true, "body": "Brief." });
+        for (action, args, expected) in [
+            ("listPromptLayers", vec![], json!({ "threadId": "t1" })),
+            ("savePromptLayer", vec![input.clone()], json!({ "threadId": "t1", "input": input })),
+            ("deletePromptLayer", vec![json!("짧게"), json!("rev")], json!({ "threadId": "t1", "id": "짧게", "expectedRevision": "rev" })),
+            ("matchPromptLayer", vec![candidates.clone(), json!(["gpt"])], json!({ "candidates": candidates, "families": ["gpt"] })),
+        ] {
+            let resolved = resolve_action(action, &args, &BOUND).unwrap();
+            assert_eq!(resolved.method, format!("instructions/{action}"));
+            assert_eq!(resolved.params, expected);
+        }
+    }
+
+    #[test]
     fn clear_project_undo_snapshots_takes_confirmation_args_in_declared_order() {
         let r = resolve_action("clearProjectUndoSnapshots", &[json!("/work/proj"), json!("/work/proj"), json!(26291)], &BOUND).unwrap();
         assert_eq!(r.method, "project/clearProjectUndoSnapshots");

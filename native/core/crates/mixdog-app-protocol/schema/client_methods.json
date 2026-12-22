@@ -7228,6 +7228,35 @@
       ],
       "type": "object"
     },
+    "InstructionsDeletePromptLayerParams": {
+      "additionalProperties": false,
+      "description": "Params of `instructions/deletePromptLayer`.",
+      "properties": {
+        "expectedRevision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "opId"
+      ],
+      "type": "object"
+    },
     "InstructionsDeleteSystemRuleParams": {
       "additionalProperties": false,
       "description": "Params of `instructions/deleteSystemRule`.",
@@ -7423,6 +7452,62 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "InstructionsListPromptLayersParams": {
+      "additionalProperties": false,
+      "description": "Params of `instructions/listPromptLayers`.",
+      "properties": {
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "InstructionsMatchPromptLayerParams": {
+      "additionalProperties": false,
+      "description": "Params of `instructions/matchPromptLayer`.",
+      "properties": {
+        "candidates": {
+          "items": {
+            "$ref": "#/definitions/InstructionsPromptLayerCandidate"
+          },
+          "type": "array"
+        },
+        "families": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "models": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "providers": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "candidates"
+      ],
       "type": "object"
     },
     "InstructionsModelRuleInput": {
@@ -7622,6 +7707,83 @@
       ],
       "type": "object"
     },
+    "InstructionsPromptLayerCandidate": {
+      "additionalProperties": false,
+      "description": "A route to test against a layer's selectors.",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "provider"
+      ],
+      "type": "object"
+    },
+    "InstructionsPromptLayerInput": {
+      "additionalProperties": false,
+      "description": "The editable fields of one prompt layer.",
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "expectedRevision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "families": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "models": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "previousId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "providers": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "body",
+        "enabled",
+        "id"
+      ],
+      "type": "object"
+    },
     "InstructionsResetHarnessCategoryParams": {
       "additionalProperties": false,
       "description": "Params of `instructions/resetHarnessCategory`.",
@@ -7744,6 +7906,29 @@
       "properties": {
         "input": {
           "$ref": "#/definitions/InstructionsProjectInstructionInput"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "input",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "InstructionsSavePromptLayerParams": {
+      "additionalProperties": false,
+      "description": "Params of `instructions/savePromptLayer`.",
+      "properties": {
+        "input": {
+          "$ref": "#/definitions/InstructionsPromptLayerInput"
         },
         "opId": {
           "type": "string"
@@ -28325,6 +28510,12 @@
       },
       "result": true
     },
+    "instructions/deletePromptLayer": {
+      "params": {
+        "$ref": "#/definitions/InstructionsDeletePromptLayerParams"
+      },
+      "result": true
+    },
     "instructions/deleteSystemRule": {
       "params": {
         "$ref": "#/definitions/InstructionsDeleteSystemRuleParams"
@@ -28352,6 +28543,18 @@
     "instructions/listInstructionFiles": {
       "params": {
         "$ref": "#/definitions/InstructionsListInstructionFilesParams"
+      },
+      "result": true
+    },
+    "instructions/listPromptLayers": {
+      "params": {
+        "$ref": "#/definitions/InstructionsListPromptLayersParams"
+      },
+      "result": true
+    },
+    "instructions/matchPromptLayer": {
+      "params": {
+        "$ref": "#/definitions/InstructionsMatchPromptLayerParams"
       },
       "result": true
     },
@@ -28402,6 +28605,12 @@
     "instructions/saveProjectInstruction": {
       "params": {
         "$ref": "#/definitions/InstructionsSaveProjectInstructionParams"
+      },
+      "result": true
+    },
+    "instructions/savePromptLayer": {
+      "params": {
+        "$ref": "#/definitions/InstructionsSavePromptLayerParams"
       },
       "result": true
     },
