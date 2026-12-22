@@ -60,3 +60,26 @@ test('a name right after an escaped newline, as in JSON strings, is still a name
   assert.equal(read('fixture.json'), '{"log": "started\\nCOY_GRAPH_BIN=1\\n.coy/x\\tcoyd"}\n');
   assert.equal(run('--check').status, 0);
 });
+
+test('the name people read is Coy, and a comment may speak of Mixdog', (t) => {
+  const comments = '// Mixdog did this too\n  /* Mixdog */\n   * Mixdog\n';
+  const { run, read } = fixture(t, {
+    'src/a.rs': `${comments}say("Mixdog을 다시 시작하세요. Mixdog로 돌아가세요."); // as Mixdog\n*name = "\\nMixdog's";\n`,
+    'src/rules/a.md': '# Mixdog setup\nMixdog keeps it.\n',
+    'run.sh': '# Mixdog\necho Mixdog\n',
+    'src/names.rs': '"MixdogTable" "MixdogPivot1" PluginFormat::Mixdog MixdogTables "Mixdog-Window" "X-Mixdog-Gmail-Account" "Copyright (C) Mixdog"\n',
+    'README.md': 'Coy comes from Mixdog.\n', 'native/core/crates/mixdog-import/src/a.rs': '"Quit Mixdog"\n',
+  });
+  assert.equal(run('--check').status, 1);
+  assert.equal(run('--write').status, 0);
+  assert.equal(read('src/a.rs'), `${comments}say("Coy를 다시 시작하세요. Coy로 돌아가세요."); // as Coy\n*name = "\\nCoy's";\n`);
+  assert.equal(read('src/rules/a.md'), '# Coy setup\nCoy keeps it.\n');
+  assert.equal(read('run.sh'), '# Mixdog\necho Coy\n');
+  assert.equal(
+    read('src/names.rs'),
+    '"CoyTable" "CoyPivot1" PluginFormat::Mixdog MixdogTables "Mixdog-Window" "X-Mixdog-Gmail-Account" "Copyright (C) Mixdog"\n'
+  );
+  assert.equal(read('README.md'), 'Coy comes from Mixdog.\n');
+  assert.equal(read('native/core/crates/mixdog-import/src/a.rs'), '"Quit Mixdog"\n');
+  assert.equal(run('--check').status, 0);
+});
