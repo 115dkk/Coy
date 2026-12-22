@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use coy_presentation::{Activity, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, NullReducer, PresentationModel, Queued, Route, Row};
+use coy_presentation::{Activity, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, NullReducer, PresentationModel, Queued, Route, Row, Tone};
 use mixdog_app_server_client::{
     ClientError, ConnectOptions, Json, ProtocolClient, Target, connect,
     engine::Client,
@@ -145,6 +145,41 @@ async fn an_edit_shows_the_file_and_not_its_arguments() {
         _ => panic!("tool"),
     };
     assert_eq!((summary("edit").as_str(), summary("read").as_str()), ("a.rs", "a.rs \u{b7} lines 10-29"));
+}
+
+#[tokio::test]
+async fn a_notice_and_a_failed_turn_say_what_happened() {
+    let mut peer = Peer::open().await;
+    let kind = |kind: &str, status: u32| json!({"kind":kind,"code":"","status":status,"retryAfterMs":null,"resetAt":null,"providerName":"p"});
+    let end = |id: &str, more: Json| {
+        let mut end = json!({"type":"turnEnd","id":id,"status":"failed","elapsedMs":4,"meta":{"at":1_797_922_592_507_i64}});
+        end.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        end
+    };
+    peer.snapshot(json!([
+        {"type":"statusRow","id":"notice","kind":"notice","meta":{"ext":{"text":"Opus unavailable","tone":"warn","code":"route-switched","params":{"from":"Opus","count":3}}}},
+        {"type":"statusRow","id":"empty","kind":"notice","meta":{"ext":{"tone":"warn"}}},
+        end("auth", json!({"detail":"Provider authentication failed.","errorDetails":"401 Incorrect API key provided.","errorKind":kind("auth", 401)})),
+        end("busy", json!({"detail":"Provider is busy at capacity.","errorDetails":"529 overloaded","errorKind":kind("overloaded", 529)})),
+        end("unknown", json!({"detail":"No first response within 30s.","errorDetails":"No first response within 30s."})),
+        end("silent", json!({})),
+        end("stopped", json!({"status":"cancelled","detail":"Stopped."})),
+    ]))
+    .await;
+    let row = |id: &str| peer.model.row("t", id).unwrap();
+    let Row::Notice { notice, .. } = row("notice").as_ref().clone() else { panic!("notice") };
+    assert_eq!((notice.tone, notice.text.as_str(), notice.code.as_deref()), (Tone::Warning, "Opus unavailable", Some("route-switched")));
+    assert_eq!(notice.params.into_iter().collect::<Vec<_>>(), [("from".to_owned(), "Opus".to_owned())]);
+    assert!(matches!(row("empty").as_ref(), Row::StatusRow { .. }));
+    let failure = |id: &str| match row(id).as_ref() {
+        Row::TurnEnd { failure, .. } => failure.as_deref().map(|it| (it.summary.clone(), it.recovery.clone(), it.details.clone())),
+        _ => panic!("turn end"),
+    };
+    let said = |summary: &str, recovery: &str, details: &str| Some((summary.to_owned(), recovery.to_owned(), details.to_owned()));
+    assert_eq!(failure("auth"), said("Provider authentication failed.", "Check your sign-in or API key, then try again.", "401 Incorrect API key provided."));
+    assert_eq!(failure("busy"), said("The provider is busy right now.", "Try again in a moment, or switch to another model.", ""));
+    assert_eq!(failure("unknown"), said("No first response within 30s.", "", ""));
+    assert_eq!((failure("silent"), failure("stopped")), (None, None));
 }
 
 #[tokio::test]

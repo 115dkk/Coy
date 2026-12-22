@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
 use mixdog_app_server_client::Json;
 use mixdog_protocol::{CompactionStatus, ItemMeta, ItemStatus, MaybeBlob, RoomLine, ThreadItem, TurnEndChanges, TurnEndStatus, UserRowDetails};
 use mixdog_view_model::card_model::{card_input::CardOptions, derive_tool_card_model};
+use mixdog_view_model::errors::error_presentation::describe_error;
 use mixdog_view_model::tool_primitives::display_tool_path;
 use serde::Deserialize;
 use serde_json::json;
@@ -86,6 +88,76 @@ impl SessionChange {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tone {
+    #[default]
+    Info,
+    Warning,
+    Error,
+}
+
+/// What the core tells the person in the transcript: a provider's error, a route that was left, a check that failed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Notice {
+    pub tone: Tone,
+    /// It in English, as the terminal shows it.
+    pub text: String,
+    /// What it is about and the names in it, when a client can word it itself.
+    pub code: Option<String>,
+    pub params: BTreeMap<String, String>,
+}
+
+impl Notice {
+    /// From a `notice` row; `None` for one that says nothing.
+    fn read(meta: &ItemMeta) -> Option<Self> {
+        let text = |key: &str| meta.ext.get(key).and_then(Json::as_str).map(str::trim).filter(|text| !text.is_empty());
+        let tone = match text("tone") {
+            Some("error") => Tone::Error,
+            Some("warn" | "warning") => Tone::Warning,
+            _ => Tone::Info,
+        };
+        let params = meta.ext.get("params").and_then(Json::as_object).into_iter().flatten();
+        let params = params.filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned()))).collect();
+        Some(Notice { tone, text: text("text")?.to_owned(), code: text("code").map(str::to_owned), params })
+    }
+}
+
+/// Why a turn failed, in the words of the model that the terminal shows failures by (`describeError`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Failure {
+    /// What happened.
+    pub summary: String,
+    /// What the person can do; empty when nothing is known of it. A template for the values in `params`, when it has any.
+    pub recovery: String,
+    pub params: BTreeMap<String, String>,
+    /// What the provider said, when it says more.
+    pub details: String,
+}
+
+impl Failure {
+    /// From the reason, the raw error and the kind that a failed turn's end carries. `at`: when it failed, for a time that is
+    /// named only when it was another day.
+    fn read(reason: Option<&str>, details: Option<&str>, kind: Option<Json>, at: Option<i64>) -> Option<Self> {
+        let filled = |text: Option<&str>| text.map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
+        let (reason, details) = (filled(reason), filled(details));
+        let message = details.clone().or_else(|| reason.clone())?;
+        let mut error = json!({ "message": message });
+        if let Some(kind) = kind {
+            error["errorKind"] = kind;
+        }
+        let known = describe_error(Some(&error), at.map(|at| at as f64));
+        let params = known.params.as_ref().and_then(Json::as_object).into_iter().flatten();
+        let params = params.filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned()))).collect();
+        // Of a failure that the model does not know, the core's own sentence says more.
+        let (summary, recovery) = match reason.filter(|_| known.kind == "unknown") {
+            Some(reason) => (reason, String::new()),
+            None => (known.summary, if known.recovery_template.is_empty() { known.recovery } else { known.recovery_template }),
+        };
+        let details = details.filter(|details| *details != summary && known.show_details).unwrap_or_default();
+        Some(Failure { summary, recovery, params, details })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
     UserMessage {
@@ -128,11 +200,16 @@ pub enum Row {
         /// How many tool cards the turn showed, by the core's own count: it also holds those a history page has not loaded.
         /// `None` when the stored end does not say.
         tool_count: Option<u64>,
+        failure: Option<Box<Failure>>,
     },
     StatusRow {
         meta: RowMeta,
         kind: String,
         change: Option<SessionChange>,
+    },
+    Notice {
+        meta: RowMeta,
+        notice: Notice,
     },
     RoomRow {
         meta: RowMeta,
@@ -170,6 +247,7 @@ impl Row {
             | Self::ToolCall { meta, .. }
             | Self::TurnEnd { meta, .. }
             | Self::StatusRow { meta, .. }
+            | Self::Notice { meta, .. }
             | Self::RoomRow { meta, .. }
             | Self::AgentJob { meta, .. } => meta,
         }
@@ -231,14 +309,20 @@ impl Row {
                 }
                 Self::ToolCall { meta: common(meta), name, card, verdict: None }
             }
-            ThreadItem::TurnEnd { meta, status, elapsed_ms, checkpoint_id, changes, .. } => {
+            ThreadItem::TurnEnd { meta, status, elapsed_ms, checkpoint_id, changes, detail, error_details, error_kind, .. } => {
+                let failed = (status == TurnEndStatus::Failed)
+                    .then(|| Failure::read(detail.as_deref(), error_details.as_deref(), error_kind.map(Json::Object), meta.at));
+                let failure = failed.flatten().map(Box::new);
                 let tool_count = meta.ext.get("toolCount").and_then(Json::as_u64);
-                Self::TurnEnd { meta: common(meta), status, elapsed_ms, checkpoint_id, changes, tool_count }
+                Self::TurnEnd { meta: common(meta), status, elapsed_ms, checkpoint_id, changes, tool_count, failure }
             }
-            ThreadItem::StatusRow { meta, kind, .. } => {
-                let change = SessionChange::read(&meta);
-                Self::StatusRow { meta: common(meta), kind, change }
-            }
+            ThreadItem::StatusRow { meta, kind, .. } => match Notice::read(&meta).filter(|_| kind == "notice") {
+                Some(notice) => Self::Notice { meta: common(meta), notice },
+                None => {
+                    let change = SessionChange::read(&meta);
+                    Self::StatusRow { meta: common(meta), kind, change }
+                }
+            },
             ThreadItem::RoomRow { meta, room, text, .. } => Self::RoomRow { meta: common(meta), room, text: inline(text).unwrap_or_default() },
             ThreadItem::AgentJob { meta, tag, task_id, .. } => Self::AgentJob { meta: common(meta), tag, task_id },
         })

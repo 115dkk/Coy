@@ -13,6 +13,7 @@ pub mod connection;
 pub mod import_gate;
 pub mod import_view;
 pub mod model_picker;
+pub mod notices;
 pub mod onboarding;
 pub mod prefs;
 pub mod project;

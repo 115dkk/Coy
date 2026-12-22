@@ -1,0 +1,253 @@
+//! The core's notices in the interface language (session-notice.ts). A coded notice has a phrase in the catalogs, with the names
+//! it carries; any other is shown as the core wrote it.
+
+use std::collections::BTreeMap;
+
+use coy_i18n::{Arg, Strings};
+use coy_presentation::{Failure, Notice};
+
+/// A code, what must stand in the notice's names, and the phrase.
+type Phrase = (&'static str, &'static [(&'static str, &'static str)], &'static str);
+
+/// Phrases by code. The first one holds whose conditions are met and whose names are all known, so that the particular ones
+/// stand before the general.
+const PHRASES: [Phrase; 67] = [
+    (
+        "acp-images-not-sent",
+        &[("reason", "unsupported"), ("count", "1")],
+        "1 image in this message was not sent to {{agent}} because it does not support images.",
+    ),
+    ("acp-images-not-sent", &[("reason", "unsupported")], "{{count}} images in this message were not sent to {{agent}} because it does not support images."),
+    ("acp-images-not-sent", &[("count", "1")], "1 image in this message could not be read and was not sent to {{agent}}."),
+    ("acp-images-not-sent", &[], "{{count}} images in this message could not be read and were not sent to {{agent}}."),
+    ("acp-files-not-sent", &[], "Could not send attachment(s) to {{agent}} because they could not be read: {{files}}."),
+    ("acp-mid-turn-summary-failed", &[], "Could not summarize the conversation mid-turn for {{agent}} ({{reason}}); continuing in the current session."),
+    ("acp-mid-turn-summary-failed", &[], "Could not summarize the conversation mid-turn for {{agent}}; continuing in the current session."),
+    ("acp-overflow-summary-failed", &[], "Could not summarize the conversation after {{agent}} ran out of context ({{reason}})."),
+    ("acp-overflow-summary-failed", &[], "Could not summarize the conversation after {{agent}} ran out of context."),
+    ("acp-session-reopened-summarized", &[], "{{agent}} could not reopen its earlier session, so the conversation above was summarized for the new one."),
+    ("acp-call-refused", &[], "{{agent}} was not allowed to run \"{{call}}\" in this session."),
+    ("acp-call-no-approver", &[], "{{agent}} was not allowed to run \"{{call}}\" because nobody in this session can approve it."),
+    ("acp-tools-excluded", &[("count", "1")], "Excluded 1 incompatible tool from {{agent}}: {{tools}}."),
+    ("acp-tools-excluded", &[], "Excluded {{count}} incompatible tools from {{agent}}: {{tools}}."),
+    ("acp-stopped-early", &[("reason", "max_tokens")], "{{agent}} stopped early because it reached its output token limit."),
+    ("acp-stopped-early", &[("reason", "max_turn_requests")], "{{agent}} stopped early because it reached its model request limit for one turn."),
+    ("acp-stopped-early", &[], "{{agent}} stopped early."),
+    ("quota-turn-unresumable", &[], "This turn cannot be resumed automatically. Send a new message to continue."),
+    ("compact-nothing-to-compact", &[], "Nothing to compact."),
+    ("compact-already-scheduled", &[], "Compaction is already scheduled for the end of this turn."),
+    ("compact-scheduled", &[], "Compaction scheduled: it will run when the current turn finishes."),
+    (
+        "compaction-limit-reached",
+        &[("reason", "no_progress")],
+        "Automatic compaction repeated {{limit}} times without an edit or reply and is off for the rest of this turn.",
+    ),
+    ("goal-resume-failed", &[], "Could not resume the goal ({{reason}})."),
+    ("goal-resume-failed", &[], "Could not resume the goal."),
+    ("allow-not-saved", &[], "Allowed this once. The setting could not be saved."),
+    ("safety-refusal", &[], "The model refused to respond (safety refusal) — retry or rephrase your prompt."),
+    ("stop-hook-cannot-continue", &[], "A stop hook asked to continue, but the turn cannot continue."),
+    ("stop-hook-limit-reached", &[], "Stop hook continuation limit ({{limit}}) reached; ending turn."),
+    ("stop-hook-no-reason", &[], "A {{event}} hook blocked the stop without a reason and was ignored."),
+    ("stop-hook-unattended", &[], "A {{event}} hook blocked the stop of an unattended session and was ignored."),
+    (
+        "tool-schema-excluded",
+        &[],
+        "Tool \"{{name}}\" was excluded from this session's requests because its input schema is invalid at {{pointer}}. Fix the tool's schema or disable the tool.",
+    ),
+    ("provider-model-substituted", &[], "{{from}} is no longer offered — continuing on {{to}}."),
+    ("provider-model-redirected", &[], "{{from}} is now served by Google as {{to}} (redirect effective {{date}}; billed at {{to}} rates)."),
+    ("provider-images-not-sent", &[("count", "1")], "1 image in this message was not sent to {{model}} because it does not support images."),
+    ("provider-images-not-sent", &[], "{{count}} images in this message were not sent to {{model}} because it does not support images."),
+    ("route-switched", &[], "{{from}} {{reason}} — switched to {{to}}."),
+    ("route-recovered", &[], "{{to}} is available again — switched back from {{from}}."),
+    ("mcp-sign-in-started", &[], "MCP sign-in started for {{name}}."),
+    ("mcp-signed-out", &[], "Signed out of MCP server {{name}}."),
+    ("acp-agent-off", &[], "ACP agents are turned off in Settings."),
+    ("acp-agent-not-installed", &[], "{{agent}} is not installed: \"{{command}}\" was not found. Install it in Settings."),
+    ("acp-agent-version-too-old", &[], "{{agent}} {{version}} is too old; {{minVersion}} or later is needed. Update it in Settings."),
+    ("acp-agent-signed-out", &[], "{{agent}} is signed out. Sign in to it in Settings."),
+    ("acp-agent-version-unknown", &[], "{{agent}}'s version could not be read."),
+    ("acp-agent-unsupported", &[], "{{agent}} ({{provider}}) does not run on this computer."),
+    ("acp-agent-start-failed", &[], "{{agent}} did not start."),
+    ("acp-agent-waiting", &[], "{{agent}} is not ready yet."),
+    ("acp-agent-no-models", &[], "{{agent}} is signed in, but it reported no models to run."),
+    ("acp-session-closed-starting", &[], "The session was closed while {{agent}} was starting."),
+    ("acp-agent-checking", &[], "{{agent}} is still being checked."),
+    ("acp-agent-fault", &[], "{{agent}} encountered an error."),
+    ("acp-session-closed", &[], "The {{agent}} session closed unexpectedly."),
+    ("acp-nothing-sendable", &[], "Nothing in this message could be sent to {{agent}}."),
+    ("acp-summary-failed", &[], "Could not summarize the conversation for {{agent}} ({{reason}})."),
+    ("acp-summary-failed", &[], "Could not summarize the conversation for {{agent}}."),
+    ("acp-save-failed", &[("subject", "dispatch_intent"), ("cause", "closed")], "The continuation prompt could not be saved because the session closed."),
+    ("acp-save-failed", &[("subject", "dispatch_intent"), ("cause", "cancelled")], "The continuation prompt was cancelled before it could be saved."),
+    ("acp-save-failed", &[("subject", "dispatch_intent")], "The continuation prompt could not be saved."),
+    ("acp-save-failed", &[("cause", "closed")], "The reply could not be saved because the session closed."),
+    ("acp-save-failed", &[("cause", "cancelled")], "The reply was cancelled before it could be saved."),
+    ("acp-save-failed", &[], "The reply could not be saved."),
+    ("acp-model-unsupported", &[], "{{agent}} ({{provider}}) does not run \"{{model}}\". Choose it under {{runnerAgent}} ({{runnerProvider}})."),
+    ("acp-model-unsupported", &[], "{{agent}} ({{provider}}) does not run \"{{model}}\"."),
+    ("acp-model-unsupported", &[], "{{agent}} ({{provider}}) does not run its default model. Choose it under {{runnerAgent}} ({{runnerProvider}})."),
+    ("acp-model-unsupported", &[], "{{agent}} ({{provider}}) does not run its default model."),
+    ("acp-no-working-folder", &[], "The session has no working folder to start the agent in."),
+    ("acp-prompt-rebuild-failed", &[], "Could not rebuild the session prompt after summarizing the conversation."),
+];
+
+/// Why a route was left (`localizedRouteReason`).
+fn route_reason(reason: &str) -> &'static str {
+    match reason {
+        "quota_exhausted" => "usage limit reached",
+        "entitlement" => "not included in the plan",
+        "billing" => "out of credits",
+        "rate_limited" => "rate-limited",
+        "auth" => "sign-in failed",
+        "auth_required" => "sign-in required",
+        "permission" => "access denied",
+        "invalid_request" => "model not available",
+        "context_overflow" => "context too long",
+        _ => "unavailable",
+    }
+}
+
+/// Why something else failed (`localizedNoticeReason`).
+fn failure_reason(reason: &str) -> Option<&'static str> {
+    Some(match reason {
+        "timeout" => "timed out",
+        "aborted" => "cancelled",
+        "auth" => "sign-in expired",
+        "rate_limited" => "rate-limited",
+        "quota_exhausted" => "usage limit reached",
+        "billing" => "out of credits",
+        "entitlement" => "not included in the plan",
+        "permission" => "access denied",
+        "overloaded" => "provider busy",
+        "context_overflow" => "context too long",
+        "request_too_large" => "request too large",
+        "policy" => "blocked by safety policy",
+        "transient" => "connection or server error",
+        _ => return None,
+    })
+}
+
+/// The names of a notice, `reason` in the interface language; the ones the core may leave out have their usual values.
+fn names(strings: &Strings, code: &str, params: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut names = params.clone();
+    let usual = |name: &str, value: &str, names: &mut BTreeMap<String, String>| {
+        names.entry(name.to_owned()).or_insert_with(|| value.to_owned());
+    };
+    let limit = params.get("count").cloned().unwrap_or_else(|| if code == "stop-hook-limit-reached" { "1" } else { "3" }.to_owned());
+    usual("limit", &limit, &mut names);
+    usual("count", "1", &mut names);
+    usual("event", "Stop", &mut names);
+    usual("pointer", "/", &mut names);
+    let reason = names.remove("reason").unwrap_or_default();
+    let reason = if code == "route-switched" { Some(route_reason(&reason)) } else { failure_reason(&reason) };
+    names.extend(reason.map(|reason| ("reason".to_owned(), strings.t(reason).into_owned())));
+    names
+}
+
+/// The names in a phrase: `{{agent}}`.
+fn asked(phrase: &str) -> impl Iterator<Item = &str> {
+    phrase.split("{{").skip(1).filter_map(|rest| Some(rest.split_once("}}")?.0.trim()))
+}
+
+pub fn text(strings: &Strings, notice: &Notice) -> String {
+    let phrase = || {
+        let code = notice.code.as_deref()?;
+        let names = names(strings, code, &notice.params);
+        let given = |(name, value): &(&str, &str)| notice.params.get(*name).map_or(*name == "count" && *value == "1", |given| given == value);
+        let (.., phrase) = PHRASES.iter().find(|(of, when, phrase)| {
+            *of == code && when.iter().all(given) && asked(phrase).all(|name| names.get(name).is_some_and(|value| !value.is_empty()))
+        })?;
+        let args: Vec<_> = names.iter().map(|(name, value)| (name.as_str(), Arg::Str(value))).collect();
+        Some(strings.t_with(phrase, &args))
+    };
+    phrase().unwrap_or_else(|| notice.text.clone())
+}
+
+/// Why a turn failed: what happened and what to do about it, in the interface language.
+pub fn failure(strings: &Strings, failure: &Failure) -> String {
+    // The catalogs have some of these sentences without their full stop.
+    let known = strings.t(&failure.summary);
+    let bare = failure.summary.trim_end_matches('.');
+    let summary = if known == failure.summary { strings.t_with("{{sentence}}.", &[("sentence", Arg::Str(&strings.t(bare)))]) } else { known.into_owned() };
+    let recovery = match failure.recovery.as_str() {
+        "Try again in {{wait}}." => "The provider asked to wait {{wait}} before retrying.",
+        recovery => recovery,
+    };
+    let args: Vec<_> = failure.params.iter().map(|(name, value)| (name.as_str(), Arg::Str(value))).collect();
+    if recovery.is_empty() { summary } else { format!("{summary} {}", strings.t_with(recovery, &args)) }
+}
+
+/// The session went on with another model by itself, which the transcript marks as it marks a switch by the person.
+pub fn is_route_change(notice: &Notice) -> bool {
+    matches!(notice.code.as_deref(), Some("route-switched" | "route-recovered"))
+}
+
+#[cfg(test)]
+mod tests {
+    use coy_i18n::{Locale, Strings};
+    use coy_presentation::{Failure, Notice};
+
+    use super::{PHRASES, failure, failure_reason, route_reason, text};
+
+    fn notice(code: &str, params: &[(&str, &str)]) -> Notice {
+        let params = params.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
+        Notice { text: "in English".into(), code: Some(code.into()), params, ..Notice::default() }
+    }
+
+    #[test]
+    fn a_coded_notice_is_worded_by_the_catalog() {
+        let en = Strings::new(Locale::En);
+        let switched = notice("route-switched", &[("from", "Opus"), ("to", "GPT"), ("reason", "quota_exhausted")]);
+        assert_eq!(text(&en, &switched), "Opus usage limit reached — switched to GPT.");
+        assert_eq!(text(&Strings::new(Locale::Ko), &switched), "Opus (사용 한도 도달) — GPT로 전환했습니다.");
+        assert_eq!(text(&en, &notice("goal-resume-failed", &[("reason", "timeout")])), "Could not resume the goal (timed out).");
+        assert_eq!(text(&en, &notice("goal-resume-failed", &[("reason", "new_reason")])), "Could not resume the goal.");
+        assert_eq!(text(&en, &notice("stop-hook-limit-reached", &[])), "Stop hook continuation limit (1) reached; ending turn.");
+    }
+
+    #[test]
+    fn the_particular_phrase_comes_before_the_general() {
+        let en = Strings::new(Locale::En);
+        let images = |params: &[(&str, &str)]| text(&en, &notice("provider-images-not-sent", params));
+        assert!(images(&[("model", "M")]).starts_with("1 image in"));
+        assert!(images(&[("model", "M"), ("count", "3")]).starts_with("3 images in"));
+        let unsupported = [("agent", "A"), ("provider", "P"), ("model", "M"), ("runnerAgent", "B"), ("runnerProvider", "Q")];
+        assert_eq!(text(&en, &notice("acp-model-unsupported", &unsupported)), "A (P) does not run \"M\". Choose it under B (Q).");
+        assert_eq!(text(&en, &notice("acp-model-unsupported", &unsupported[..2])), "A (P) does not run its default model.");
+    }
+
+    #[test]
+    fn a_notice_without_a_known_code_or_without_its_names_is_shown_as_it_came() {
+        let ko = Strings::new(Locale::Ko);
+        for notice in [notice("new-code", &[]), notice("route-switched", &[("from", "Opus")]), Notice { code: None, ..notice("", &[]) }] {
+            assert_eq!(text(&ko, &notice), "in English");
+        }
+    }
+
+    #[test]
+    fn a_failure_says_what_happened_and_what_to_do() {
+        let ko = Strings::new(Locale::Ko);
+        let said = |summary: &str, recovery: &str, params: &[(&str, &str)]| {
+            let params = params.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
+            failure(&ko, &Failure { summary: summary.into(), recovery: recovery.into(), params, details: String::new() })
+        };
+        let auth = said("Provider authentication failed.", "Check your sign-in or API key, then try again.", &[]);
+        assert_eq!(auth, "프로바이더 인증에 실패했습니다. 로그인 상태나 API 키를 확인하고 다시 시도해 주세요.");
+        assert!(said("The provider is temporarily limiting requests.", "Try again in {{wait}}.", &[("wait", "30s")]).contains("30s"));
+        assert_eq!(said("No first response within 30s.", "", &[]), "No first response within 30s.");
+    }
+
+    #[test]
+    fn every_phrase_and_reason_is_in_the_catalogs() {
+        let ko = Strings::new(Locale::Ko);
+        let reasons =
+            ["quota_exhausted", "entitlement", "billing", "rate_limited", "auth", "auth_required", "permission", "invalid_request", "context_overflow", "?"];
+        let failures = ["timeout", "aborted", "auth", "overloaded", "request_too_large", "policy", "transient"];
+        let reasons = reasons.map(route_reason).into_iter().chain(failures.into_iter().filter_map(failure_reason));
+        for phrase in PHRASES.iter().map(|(.., phrase)| *phrase).chain(reasons) {
+            assert_ne!(ko.t(phrase), phrase);
+        }
+    }
+}

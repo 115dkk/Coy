@@ -6,6 +6,7 @@ use coy_i18n::{Arg, Strings};
 use coy_presentation::{Row, SessionChange, ToolCard};
 use mixdog_protocol::{CompactionStatus, ItemStatus, TurnEndStatus};
 
+use crate::notices;
 use crate::strings::elapsed;
 
 /// How a row is drawn.
@@ -23,6 +24,8 @@ pub enum Shape {
     Divider,
     /// The end of a turn: its status and how long it ran.
     TurnEnd,
+    /// What the core tells the person, in the colour of its weight.
+    Notice,
     /// Sub-agent activity, status, room and job rows: one quiet line.
     Line,
 }
@@ -34,6 +37,8 @@ pub fn shape(row: &Row) -> Shape {
         Row::Reasoning { .. } => Shape::Reasoning,
         Row::ToolCall { .. } => Shape::Tool,
         Row::ContextCompaction { .. } | Row::StatusRow { change: Some(_), .. } => Shape::Divider,
+        Row::Notice { notice, .. } if notices::is_route_change(notice) => Shape::Divider,
+        Row::Notice { .. } => Shape::Notice,
         Row::TurnEnd { .. } => Shape::TurnEnd,
         Row::SubAgentActivity { .. } | Row::StatusRow { .. } | Row::RoomRow { .. } | Row::AgentJob { .. } => Shape::Line,
     }
@@ -141,6 +146,7 @@ pub fn divider_text(strings: &Strings, row: &Row) -> String {
     let (meta, status) = match row {
         Row::ContextCompaction { meta, status, .. } => (meta, status),
         Row::StatusRow { change: Some(change), .. } => return change_text(strings, change),
+        Row::Notice { notice, .. } => return notices::text(strings, notice),
         _ => return String::new(),
     };
     if let Some(label) = meta.label.as_deref().filter(|label| !label.trim().is_empty()) {
@@ -272,7 +278,8 @@ mod tests {
     fn every_row_kind_has_its_shape() {
         let reasoning = Row::Reasoning { meta: meta(None), summary: vec![], content: vec![] };
         assert_eq!(shape(&reasoning), Shape::Reasoning);
-        let turn = Row::TurnEnd { meta: meta(None), status: TurnEndStatus::Done, elapsed_ms: 0, checkpoint_id: None, changes: None, tool_count: None };
+        let turn =
+            Row::TurnEnd { meta: meta(None), status: TurnEndStatus::Done, elapsed_ms: 0, checkpoint_id: None, changes: None, tool_count: None, failure: None };
         assert_eq!(shape(&turn), Shape::TurnEnd);
         let status = |change| Row::StatusRow { meta: meta(None), kind: "statusdone".into(), change };
         assert_eq!(shape(&status(None)), Shape::Line);
@@ -327,7 +334,7 @@ mod tests {
         let tool =
             |turn: &str| Arc::new(Row::ToolCall { meta: of(turn), name: "shell".into(), card: Box::new(card("completed", false, "", "x")), verdict: None });
         let end = |turn: &str, tool_count| {
-            Arc::new(Row::TurnEnd { meta: of(turn), status: TurnEndStatus::Done, elapsed_ms: 1, checkpoint_id: None, changes: None, tool_count })
+            Arc::new(Row::TurnEnd { meta: of(turn), status: TurnEndStatus::Done, elapsed_ms: 1, checkpoint_id: None, changes: None, tool_count, failure: None })
         };
         let rows = [
             say("a", "first"),
