@@ -7,6 +7,7 @@ pub mod account;
 pub mod approval;
 pub mod assets;
 pub mod auto_mode;
+pub mod awake;
 pub mod bridge;
 pub mod composer;
 pub mod connection;

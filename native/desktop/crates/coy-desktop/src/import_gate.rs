@@ -176,6 +176,8 @@ pub struct DesktopPrefs {
     pub mixdog_import_declined: bool,
     /// The first-run wizard step to resume at, or zero when none.
     pub onboarding_step: usize,
+    /// Whether the computer may go to sleep by itself while a session works.
+    pub sleep_while_working: bool,
     /// Keys this version does not know, kept across saves.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,

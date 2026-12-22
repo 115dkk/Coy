@@ -43,6 +43,11 @@ impl SessionIndex {
         }
     }
 
+    /// Whether any session works now, an agent's own among them.
+    pub fn working(&self) -> bool {
+        self.threads.values().any(|thread| marks(thread, None, &[]).working)
+    }
+
     /// What the panel lists: top-level sessions that are not archived, the most recent activity first.
     pub fn listed(&self) -> Vec<&ThreadSummary> {
         let mut listed: Vec<&ThreadSummary> = self

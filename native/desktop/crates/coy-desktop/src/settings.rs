@@ -2,12 +2,14 @@
 //! area. The categories are Providers, Coy's own Auto mode, Notifications, Appearance and About; Mixdog's others come later and
 //! are not shown.
 
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::ProtocolClient;
 
 use crate::auto_mode::AutoModePanel;
+use crate::awake;
 use crate::connection::Core;
 use crate::font_settings::FontsPanel;
 use crate::fonts;
@@ -23,6 +25,7 @@ use crate::widgets;
 /// A category of the settings list, with Mixdog's label and Lucide icon (`CATEGORY_ICONS`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Category {
+    General,
     Providers,
     AutoMode,
     Notifications,
@@ -31,10 +34,11 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 5] = [Category::Providers, Category::AutoMode, Category::Notifications, Category::Appearance, Category::About];
+    pub const ALL: [Category; 6] = [Category::General, Category::Providers, Category::AutoMode, Category::Notifications, Category::Appearance, Category::About];
 
     pub fn label(self) -> &'static str {
         match self {
+            Category::General => "General",
             Category::Providers => "Providers",
             Category::AutoMode => "Auto mode",
             Category::Notifications => "Notifications",
@@ -45,6 +49,7 @@ impl Category {
 
     fn icon(self) -> gpui_kit::assets::IconName {
         match self {
+            Category::General => gpui_kit::assets::IconName::SlidersHorizontal,
             Category::Providers => gpui_kit::assets::IconName::Cable,
             Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
             Category::Notifications => gpui_kit::assets::IconName::Bell,
@@ -197,6 +202,17 @@ impl SettingsView {
     }
 }
 
+/// What holds for the whole program.
+fn general(app: &AppTheme, cx: &mut Context<SettingsView>) -> AnyElement {
+    let switch = Switch::new("keep-awake").checked(!Prefs::get(cx).sleep_while_working).on_click(cx.listener(|_, on: &bool, _, cx| {
+        Prefs::update(cx, |prefs| prefs.sleep_while_working = !on);
+        cx.notify();
+    }));
+    let (title, help) = awake::SETTING;
+    // The page title already says General: the row sits on its card alone.
+    widgets::card(vec![widgets::setting(t(cx, title), Some(t(cx, help)), switch, true, app)], app).into_any_element()
+}
+
 /// The program's name as people read it (`mixdog_brand::PRODUCT_NAME`); never translated.
 fn mixdog_rt_name() -> SharedString {
     SharedString::new_static("Coy")
@@ -263,6 +279,7 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let body: AnyElement = match self.category {
+            Category::General => general(&app, cx),
             Category::Providers => self.providers.clone().into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
             Category::Notifications => self.notifications.clone().into_any_element(),
@@ -309,7 +326,7 @@ mod tests {
 
     #[test]
     fn the_categories_stand_in_mixdogs_order_with_coys_own_after_the_providers() {
-        assert_eq!(Category::ALL.map(Category::label), ["Providers", "Auto mode", "Notifications", "Appearance", "About"]);
+        assert_eq!(Category::ALL.map(Category::label), ["General", "Providers", "Auto mode", "Notifications", "Appearance", "About"]);
         assert_eq!(APPEARANCES.map(|(appearance, _)| appearance), [Appearance::System, Appearance::Dark, Appearance::Light]);
     }
 }

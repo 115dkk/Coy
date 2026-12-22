@@ -19,6 +19,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::approval::{self, PlateIcon};
 use crate::auto_mode;
+use crate::awake::{Awake, Work};
 use crate::bridge;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
@@ -105,6 +106,7 @@ pub struct Shell {
     mode: coy_theme::Mode,
     /// The window is the one the person works in.
     in_front: bool,
+    awake: Awake,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -173,8 +175,15 @@ impl Shell {
             notice: None,
             mode,
             in_front: window.is_window_active(),
+            awake: Awake::default(),
             _tasks: Vec::new(),
-            _subscriptions: vec![appearance, front, cx.observe_self(Self::tell_screen)],
+            _subscriptions: vec![
+                appearance,
+                front,
+                cx.observe_self(Self::tell_screen),
+                cx.observe_self(Self::keep_awake),
+                cx.observe_global::<crate::prefs::Prefs>(Self::keep_awake),
+            ],
         };
         shell.new_task(window, cx);
         match import_gate_of(cx) {
@@ -274,12 +283,16 @@ impl Shell {
                     Some(_) => false,
                     None => true,
                 };
-                if !accounts && !onboarding && !config {
+                let commands = matches!(&change, None | Some(StoreChange::Section { section: SectionName::HostShellJobs, .. }));
+                if !accounts && !onboarding && !config && !commands {
                     continue;
                 }
                 let updated = this.update_in(cx, |shell, window, cx| {
                     if accounts {
                         shell.sections_changed(cx);
+                    }
+                    if commands {
+                        shell.keep_awake(cx);
                     }
                     if onboarding {
                         shell.check_onboarding(window, cx);
@@ -438,6 +451,16 @@ impl Shell {
                 cx.dismiss_system_notification(thread).detach();
             }
         }
+    }
+
+    /// Has the computer stay awake while the core works. A core that cannot be heard cannot say that its work ended.
+    fn keep_awake(&mut self, cx: &mut Context<Self>) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
+        let work = match self.core.as_ref().filter(|_| self.state.status == LinkStatus::Ready && !Prefs::get(cx).sleep_while_working) {
+            Some(core) => Work::of(self.sessions.working(), core.section(SectionName::HostShellJobs, None).as_ref(), now),
+            None => Work::None,
+        };
+        self.awake.set(work, now, cx);
     }
 
     /// The bridge's foreground half: each wakeup drains what is queued, merges it, and updates the entities it names.
