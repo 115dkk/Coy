@@ -36,3 +36,7 @@ ADR 0001 moves the desktop to GPUI 0.3 and GPUI Kit 1.0, so none of Mixdog's ren
 ## Amended: the presentation model (2026-12-21)
 
 Decision 6 started the presentation model from `mixdog-session-view`. ADR 0017 builds it on the client library instead, through a thread observer, because session-view projects and clones one whole JSON value per frame.
+
+## Amended: Coy's own strings (2026-12-22)
+
+`assets/i18n/locales` holds Mixdog's catalogs and follows upstream. The strings of the screens only Coy has are in `assets/i18n/coy`, in the same eleven languages, and a string that both have is Mixdog's. A test in `coy-i18n` reads the app's sources and fails on a string that a language lacks: 21 strings, most of the import's, had been shown in English until then.

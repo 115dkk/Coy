@@ -6,11 +6,25 @@ use crate::Locale;
 pub(crate) type Catalog = HashMap<String, String>;
 
 pub(crate) fn catalog(locale: Locale) -> &'static Catalog {
+    // `locales/` holds Mixdog's catalogs and follows upstream; `coy/` holds the strings of the screens only Coy has.
+    macro_rules! catalog_file {
+        ($folder:literal, $tag:literal) => {
+            serde_json::from_str::<Catalog>(include_str!(concat!("../../../assets/i18n/", $folder, "/", $tag, ".json"))).expect(concat!(
+                "invalid catalog: ",
+                $folder,
+                "/",
+                $tag
+            ))
+        };
+    }
     // Each expansion has its own static. A switch back to a previous language reuses it.
     macro_rules! translated {
         ($tag:literal) => {{
             static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
-                serde_json::from_str(include_str!(concat!("../../../assets/i18n/locales/", $tag, ".json"))).expect(concat!("invalid catalog: ", $tag))
+                let mut catalog = catalog_file!("coy", $tag);
+                // A string both have is Mixdog's: its translation is the one the other screens show.
+                catalog.extend(catalog_file!("locales", $tag));
+                catalog
             });
             &CATALOG
         }};

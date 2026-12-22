@@ -16,7 +16,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::approval::{self, PlateIcon};
 use crate::bridge;
 use crate::composer::{Composer, ComposerEvent, RouteLabel};
-use crate::connection::{Attachment, Core, Link, LinkEvent, LinkState, LinkStatus};
+use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
 use crate::prefs::Prefs;
@@ -117,13 +117,13 @@ impl Shell {
         };
         shell.new_task(window, cx);
         match import_gate_of(cx) {
-            Gate::Start => shell.start_link(window, cx),
+            Gate::Start => shell.start_link(Begin::Connect, window, cx),
             gate => {
                 let view = cx.new(|_| ImportView::new(gate));
                 let answered = cx.subscribe_in(&view, window, |this, _, event: &ImportEvent, window, cx| match event {
                     ImportEvent::Start => {
                         this.gate = None;
-                        this.start_link(window, cx);
+                        this.start_link(Begin::Connect, window, cx);
                         cx.notify();
                     }
                 });
@@ -135,9 +135,9 @@ impl Shell {
         shell
     }
 
-    /// The batch 1 start path: find or start the core, connect, attach the model. Retry runs it again.
-    fn start_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match Link::start() {
+    /// The start path: find or start the core, connect, attach the model.
+    fn start_link(&mut self, begin: Begin, window: &mut Window, cx: &mut Context<Self>) {
+        match Link::start(begin) {
             Ok((link, events)) => {
                 self.link = Some(link);
                 self.link_tasks.push(Self::follow_link(events, self.state.generation(), window, cx));
@@ -150,10 +150,10 @@ impl Shell {
         self.sync_composers(cx);
     }
 
-    /// Connection lost's Retry: the old link, its client, model and tasks go; the tabs keep their sessions and open
-    /// them again once the new link attaches.
-    fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.state.retry().is_none() {
+    /// The banner's button: the old link, its client, model and tasks go; the tabs keep their sessions and open them
+    /// again once the new link attaches.
+    fn restart_link(&mut self, begin: Begin, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.begin(begin).is_none() {
             return;
         }
         self.link_tasks.clear();
@@ -170,7 +170,7 @@ impl Shell {
         if let Some(settings) = &self.settings {
             settings.update(cx, |settings, cx| settings.set_core(None, cx));
         }
-        self.start_link(window, cx);
+        self.start_link(begin, window, cx);
         cx.notify();
     }
 
@@ -380,7 +380,9 @@ impl Shell {
             LinkStatus::Ready => None,
             LinkStatus::Connecting => Some(t(cx, "Connecting…")),
             LinkStatus::Reconnecting { .. } => Some(t(cx, "Reconnecting…")),
-            LinkStatus::Closed { .. } | LinkStatus::Exited { .. } => Some(t(cx, "Not connected")),
+            LinkStatus::Closed { .. } | LinkStatus::Exited { .. } | LinkStatus::OtherVersion { .. } | LinkStatus::Replacing { .. } => {
+                Some(t(cx, "Not connected"))
+            }
         }
     }
 
@@ -851,7 +853,7 @@ impl Shell {
     }
 
     /// The core link's state (ConnectionStatusBanner.tsx `CoreLinkStatus`): hidden while ready; Connection lost says
-    /// why and offers Reconnect, which runs the start path again.
+    /// why and offers Reconnect, which runs the start path again. A core of another version can be stopped from here.
     fn banner(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let (spinning, title, detail) = match &self.state.status {
             LinkStatus::Ready => return self.notice.clone().map(|notice| banner_pill(app, false, notice, None, None)),
@@ -864,26 +866,46 @@ impl Shell {
             LinkStatus::Exited { exit } => {
                 (false, t(cx, "Connection lost"), Some(t_with(cx, "The core stopped: {{reason}}", &[("reason", coy_i18n::Arg::Str(exit))])))
             }
+            LinkStatus::OtherVersion { app: ours, core } => {
+                let versions = [("app", coy_i18n::Arg::Str(ours)), ("core", coy_i18n::Arg::Str(core))];
+                (
+                    false,
+                    t(cx, "Another version of Coy is running"),
+                    Some(t_with(
+                        cx,
+                        "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.",
+                        &versions,
+                    )),
+                )
+            }
+            LinkStatus::Replacing { running } => (
+                true,
+                t(cx, "Waiting for the other version to finish its work and stop…"),
+                (*running > 0).then(|| t_with(cx, "{{count}} tasks", &[("count", coy_i18n::Arg::Int(*running as i64))])),
+            ),
         };
-        let retry = self.state.can_retry().then(|| {
+        // The first that is offered: a core of another version is stopped, not only asked again.
+        let actions = [(Begin::Replace, "Stop and connect"), (Begin::Keep, "Cancel"), (Begin::Connect, "Reconnect")];
+        let action = actions.into_iter().find(|(begin, _)| self.state.offers(*begin)).map(|(begin, label)| {
             div()
-                .id("banner-retry")
+                .id("banner-action")
                 .h(px(28.))
                 .flex_none()
                 .px(px(11.))
                 .flex()
                 .items_center()
                 .rounded(app.radius_md)
-                .bg(app.accent_bg)
-                .text_color(app.accent_fg)
                 .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
-                .hover(|style| style.bg(app.accent_bg_hover))
-                .child(t(cx, "Reconnect"))
-                .on_click(cx.listener(|this, _, window, cx| this.retry(window, cx)))
+                .map(|button| match begin {
+                    Begin::Keep => button.border_1().border_color(app.border_muted).text_color(app.text).hover(|style| style.bg(app.hover)),
+                    Begin::Replace | Begin::Connect => button.bg(app.accent_bg).text_color(app.accent_fg).hover(|style| style.bg(app.accent_bg_hover)),
+                })
+                .child(t(cx, label))
+                .on_click(cx.listener(move |this, _, window, cx| this.restart_link(begin, window, cx)))
                 .into_any_element()
         });
-        Some(banner_pill(app, spinning, title, detail, retry))
+        Some(banner_pill(app, spinning, title, detail, action))
     }
 
     fn approval_card(&self, approval: &Approval, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
