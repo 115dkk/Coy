@@ -24,7 +24,7 @@ own lineup.
 - Maintainer: the cheapest fast model at the lowest effort; it also decides
   turns in group rooms.
 - Explore: a fast model at low effort that searches code for the Lead in
-  separate parallel sessions. In Mixdog's measurements the smallest budget
+  separate parallel sessions. In Coy's measurements the smallest budget
   models missed about half the key locations, so leave Explore off when the
   user has nothing above that tier.
 - Never print ids or file names.

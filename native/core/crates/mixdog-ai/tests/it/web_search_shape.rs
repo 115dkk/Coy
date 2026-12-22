@@ -225,7 +225,7 @@ fn the_tool_types_a_route_tries_follow_its_family_unless_the_route_or_the_enviro
 
 #[test]
 fn the_search_prompt_is_the_fixed_system_message_and_the_callers_prompt_as_it_is() {
-    let system = "You are Mixdog native web search.\nUse the hosted web_search tool for current or external facts.\nAnswer concisely, cite source URLs, and do not request local tools or file edits.";
+    let system = "You are Coy native web search.\nUse the hosted web_search tool for current or external facts.\nAnswer concisely, cite source URLs, and do not request local tools or file edits.";
     let rows: [(&str, Value); 6] = [
         (r#"{}"#, parsed(r#""""#)),
         (r#"{"prompt":"hi"}"#, parsed(r#""hi""#)),

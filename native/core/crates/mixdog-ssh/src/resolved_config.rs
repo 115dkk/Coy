@@ -35,9 +35,16 @@ const FORWARDING_KEYS: [&str; 13] = [
 ];
 /// Lines that would open another block, or are written by Mixdog itself.
 const SKIPPED_KEYS: [&str; 7] = ["host", "match", "include", "userknownhostsfile", "globalknownhostsfile", "updatehostkeys", "stricthostkeychecking"];
-const GENERATED_HEADER: &str = "# Written by Mixdog from what ssh resolves for this server; forwards are left out.";
+const GENERATED_HEADER: &str = "# Written by Coy from what ssh resolves for this server; forwards are left out.";
 /// The header of a config that is the user's own, as it was read, behind Mixdog's known_hosts settings.
-const SNAPSHOT_HEADER: &str = "# Written by Mixdog for one connection: the user's ssh config as it was read, behind Mixdog's known_hosts settings.";
+const SNAPSHOT_HEADER: &str = "# Written by Coy for one connection: the user's ssh config as it was read, behind Coy's known_hosts settings.";
+/// Both, and as Coy's builds before 0.1.0-pre.4 began them.
+const OUR_HEADERS: [&str; 4] = [
+    GENERATED_HEADER,
+    SNAPSHOT_HEADER,
+    "# Written by Mixdog from what ssh resolves for this server;", // brand-keep
+    "# Written by Mixdog for one connection:",                     // brand-keep
+];
 /// Values that are file names: quoted when they hold spaces, which some ssh builds print bare.
 const PATH_KEYS: [&str; 7] = ["identityfile", "certificatefile", "controlpath", "identityagent", "revokedhostkeys", "pkcs11provider", "securitykeyprovider"];
 
@@ -192,7 +199,7 @@ pub(crate) fn purge_unselected_target_configs(dir: &Path) -> std::io::Result<()>
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let generated_name = name.starts_with("t-") && (name.ends_with(".conf") || name.ends_with(".cand"));
-        let ours = |bytes: &[u8]| bytes.starts_with(GENERATED_HEADER.as_bytes()) || bytes.starts_with(SNAPSHOT_HEADER.as_bytes());
+        let ours = |bytes: &[u8]| OUR_HEADERS.iter().any(|header| bytes.starts_with(header.as_bytes()));
         if generated_name && mixdog_fsio::read(&Unlaned, entry.path()).is_ok_and(|bytes| ours(&bytes)) {
             mixdog_fsio::remove_file(&Unlaned, entry.path())?;
         }

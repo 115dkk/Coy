@@ -66,7 +66,7 @@ fn excel_inserting_a_row_moves_the_formula_references_below_it() {
             { "op": "merge_cells", "sheet": "Sheet1", "range": "H1:I1" },
             { "op": "unmerge_cells", "sheet": "Sheet1", "range": "H1:I1" },
             { "op": "define_name", "name": "MixdogInput", "refersTo": "Sheet1!$B$1" },
-            { "op": "set_hyperlink", "sheet": "Sheet1", "cell": "J1", "address": "https://mix.dog", "text": "Mixdog" }
+            { "op": "set_hyperlink", "sheet": "Sheet1", "cell": "J1", "address": "https://mix.dog", "text": "Coy" }
         ]
     }));
     let shifted = live.call(json!({ "action": "get", "session": session, "target": "/sheet[Sheet1]/cell[G3]" }));
@@ -115,7 +115,7 @@ fn excel_a_snapshot_over_the_size_asked_for_comes_back_in_pages_not_as_a_text_pr
             { "op": "set_cell", "sheet": "Sheet1", "cell": "A1", "value": "하이하이하이" },
             { "op": "set_cell", "sheet": "Sheet1", "cell": "B1", "value": 21 },
             { "op": "set_formula", "sheet": "Sheet1", "cell": "G2", "formula": "=B1*2" },
-            { "op": "set_hyperlink", "sheet": "Sheet1", "cell": "J1", "address": "https://mix.dog", "text": "Mixdog" },
+            { "op": "set_hyperlink", "sheet": "Sheet1", "cell": "J1", "address": "https://mix.dog", "text": "Coy" },
             { "op": "set_cell", "sheet": "Sheet1", "cell": "B1501", "value": 99 }
         ]),
     );

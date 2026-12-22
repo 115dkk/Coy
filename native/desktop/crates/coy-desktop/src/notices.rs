@@ -11,7 +11,7 @@ type Phrase = (&'static str, &'static [(&'static str, &'static str)], &'static s
 
 /// Phrases by code. The first one holds whose conditions are met and whose names are all known, so that the particular ones
 /// stand before the general.
-const PHRASES: [Phrase; 67] = [
+const PHRASES: [Phrase; 68] = [
     (
         "acp-images-not-sent",
         &[("reason", "unsupported"), ("count", "1")],
@@ -25,6 +25,7 @@ const PHRASES: [Phrase; 67] = [
     ("acp-mid-turn-summary-failed", &[], "Could not summarize the conversation mid-turn for {{agent}}; continuing in the current session."),
     ("acp-overflow-summary-failed", &[], "Could not summarize the conversation after {{agent}} ran out of context ({{reason}})."),
     ("acp-overflow-summary-failed", &[], "Could not summarize the conversation after {{agent}} ran out of context."),
+    ("acp-tools-unconnected", &[], "{{agent}} did not connect to Coy's tool server, so it is working with its own tools only."),
     ("acp-session-reopened-summarized", &[], "{{agent}} could not reopen its earlier session, so the conversation above was summarized for the new one."),
     ("acp-call-refused", &[], "{{agent}} was not allowed to run \"{{call}}\" in this session."),
     ("acp-call-no-approver", &[], "{{agent}} was not allowed to run \"{{call}}\" because nobody in this session can approve it."),

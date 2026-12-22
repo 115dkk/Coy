@@ -470,8 +470,8 @@ mod tests {
     /// English; or the lead sentence took room from the user's vocabulary.
     #[test]
     fn a_known_language_leads_the_hint_with_a_sentence_in_that_language() {
-        let ko = build_prompt_hint(&PromptContext::default(), &lines(&["김서연", "Mixdog"]), Some("ko")).expect("hint");
-        assert_eq!(ko, "네, 오후 3시까지 PR 2개를 리뷰하고 작업을 이어서 진행할게요. Mixdog, 김서연.");
+        let ko = build_prompt_hint(&PromptContext::default(), &lines(&["김서연", "Coy"]), Some("ko")).expect("hint");
+        assert_eq!(ko, "네, 오후 3시까지 PR 2개를 리뷰하고 작업을 이어서 진행할게요. Coy, 김서연.");
         assert_eq!(build_prompt_hint(&PromptContext::default(), &lines(&["Kubernetes"]), Some("auto")).as_deref(), Some("Kubernetes."));
         assert_eq!(build_prompt_hint(&PromptContext::default(), &lines(&["Kubernetes"]), Some("sv")).as_deref(), Some("Kubernetes."));
 
@@ -517,7 +517,7 @@ mod tests {
     #[test]
     fn vocabulary_alone_makes_a_hint_with_the_top_term_last() {
         assert_eq!(build_prompt_hint(&PromptContext::default(), &lines(&["Kubernetes"]), None).as_deref(), Some("Kubernetes."));
-        assert_eq!(build_prompt_hint(&PromptContext::default(), &lines(&["김서연", "Mixdog"]), None).as_deref(), Some("Mixdog, 김서연."));
+        assert_eq!(build_prompt_hint(&PromptContext::default(), &lines(&["김서연", "Coy"]), None).as_deref(), Some("Coy, 김서연."));
     }
 
     /// Defect caught: an oversized vocabulary is cut mid-term, keeps lower lines over higher ones, or overruns the hint budget.
@@ -562,9 +562,9 @@ mod tests {
     /// Defect caught: blank lines or repeated terms spend the hint budget or show as unused terms.
     #[test]
     fn duplicate_and_blank_vocabulary_lines_are_ignored() {
-        let entered = lines(&["", "Kubernetes", "  ", "kubernetes", " Mixdog ", "Kubernetes"]);
-        assert_eq!(fit_vocabulary(&entered), VocabularyFit { used: lines(&["Kubernetes", "Mixdog"]), dropped: vec![] });
-        assert_eq!(build_prompt_hint(&PromptContext::default(), &entered, None).as_deref(), Some("Mixdog, Kubernetes."));
+        let entered = lines(&["", "Kubernetes", "  ", "kubernetes", " Coy ", "Kubernetes"]);
+        assert_eq!(fit_vocabulary(&entered), VocabularyFit { used: lines(&["Kubernetes", "Coy"]), dropped: vec![] });
+        assert_eq!(build_prompt_hint(&PromptContext::default(), &entered, None).as_deref(), Some("Coy, Kubernetes."));
 
         let mut over: Vec<String> = (0..20).map(|i| format!("vocab-{i:04}")).collect();
         over.push("VOCAB-0019".into());

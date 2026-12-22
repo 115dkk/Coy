@@ -346,7 +346,7 @@ fn provider_description(id: &str, group: &str) -> &'static str {
         "gemini" => "Gemini API billing",
         "xai" => "xAI API billing",
         "stepfun" => "StepFun API billing",
-        "mixdog-local" => "Mixdog Local Provider",
+        "mixdog-local" => "Coy Local Provider",
         _ if group == "local" => "Local provider",
         _ if group == "oauth" => "Subscription quota",
         _ => "API billing",

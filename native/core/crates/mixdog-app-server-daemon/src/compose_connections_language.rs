@@ -72,7 +72,7 @@ impl NotifyTexts for CatalogTexts {
     }
 
     fn lost_reconnecting(&self) -> String {
-        self.0.translate("Mixdog is reconnecting automatically.")
+        self.0.translate("Coy is reconnecting automatically.")
     }
 
     fn lost_stopped(&self) -> String {
@@ -108,7 +108,7 @@ mod tests {
         "Enter the 6-digit code shown on your PC.",
         "File",
         "Image",
-        "Mixdog is reconnecting automatically.",
+        "Coy is reconnecting automatically.",
         "Open the server window to reconnect.",
         "Reconnected to {{name}}",
         "The code is wrong or has expired.",

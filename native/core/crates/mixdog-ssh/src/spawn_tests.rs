@@ -254,7 +254,7 @@ fn prepare_an_attempts_ssh_of_its_target_runs_with_the_config_it_reviewed_whatev
     let generated = prepare_spawn(&env, "ssh", &strings(&EXEC), Some(&reviewed(Some("/data/ssh/reviewed.conf"))));
     assert_eq!(generated.args[..2], strings(&["-F", "/data/ssh/reviewed.conf"])[..]);
     let none = prepare_spawn(&env, "ssh", &strings(&EXEC), Some(&reviewed(None)));
-    assert_eq!(none.args, strings(&EXEC), "reviewed where Mixdog has no ssh folder: the user's own files, as reviewed");
+    assert_eq!(none.args, strings(&EXEC), "reviewed where Coy has no ssh folder: the user's own files, as reviewed");
     let mut other = strings(&EXEC);
     *other.last_mut().expect("a destination") = "root@other".to_owned();
     assert_eq!(
@@ -423,22 +423,22 @@ fn windows_env(vars: &[(&str, &str)], tools: Tools) -> SshEnv {
 async fn private_dir_plain_path_rules() {
     assert!(is_plain_path("C:\\ProgramData") && !is_plain_path("C:\\Program Files") && !is_plain_path("C:\\Users\\김철수") && !is_plain_path(""));
     let shared = [("ProgramData", "C:\\ProgramData"), ("PUBLIC", "C:\\Users\\Public")];
-    let none = || Tools(Box::new(|_, _| output(0, "C:\\Users\\김철수\\AppData\\Roaming\\Mixdog\r\n")));
+    let none = || Tools(Box::new(|_, _| output(0, "C:\\Users\\김철수\\AppData\\Roaming\\Coy\r\n")));
     let plain = windows_env(&[shared[0], shared[1], ("USERNAME", "jae")], no_tools());
-    let jae = Path::new("C:\\Users\\jae\\AppData\\Roaming\\Mixdog");
-    assert_eq!(resolve_plain_dir_with(&plain, jae, "askpass", |_| {}).await, PathBuf::from("C:\\Users\\jae\\AppData\\Roaming\\Mixdog\\askpass"));
+    let jae = Path::new("C:\\Users\\jae\\AppData\\Roaming\\Coy");
+    assert_eq!(resolve_plain_dir_with(&plain, jae, "askpass", |_| {}).await, PathBuf::from("C:\\Users\\jae\\AppData\\Roaming\\Coy\\askpass"));
     let korean = Path::new("C:\\Users\\김철수\\AppData\\Local\\Temp\\mixdog-plain-test");
     let short = windows_env(
         &[shared[0], shared[1], ("USERNAME", "jae")],
         Tools(Box::new(|command, args| {
             assert_eq!(command, "powershell.exe");
             assert!(args.last().unwrap().contains("GetFolder('C:\\Users\\김철수"));
-            output(0, "C:\\Users\\KIMCHE~1\\AppData\\Roaming\\Mixdog\r\n")
+            output(0, "C:\\Users\\KIMCHE~1\\AppData\\Roaming\\Coy\r\n")
         })),
     );
     let created = Mutex::new(Vec::new());
     let got = resolve_plain_dir_with(&short, korean, "askpass", |folder| created.lock().unwrap().push(folder.to_owned())).await;
-    assert_eq!(got, PathBuf::from("C:\\Users\\KIMCHE~1\\AppData\\Roaming\\Mixdog\\askpass"));
+    assert_eq!(got, PathBuf::from("C:\\Users\\KIMCHE~1\\AppData\\Roaming\\Coy\\askpass"));
     assert_eq!(created.lock().unwrap().as_slice(), [korean.to_owned()], "the folder exists before its short name is asked");
     // No 8.3 names on the volume: a folder of its own under ProgramData, then Public.
     let no_short = windows_env(&[shared[0], shared[1], ("USERNAME", "Kim Cheol")], none());
@@ -454,8 +454,8 @@ async fn private_dir_plain_path_rules() {
     // Other platforms use the path as it is.
     let linux = plain_env(Platform::Linux, &[], None);
     assert_eq!(
-        resolve_plain_dir_with(&linux, Path::new("/home/김철수/.config/Mixdog"), "askpass", |_| {}).await,
-        PathBuf::from("/home/김철수/.config/Mixdog/askpass")
+        resolve_plain_dir_with(&linux, Path::new("/home/김철수/.config/Coy"), "askpass", |_| {}).await,
+        PathBuf::from("/home/김철수/.config/Coy/askpass")
     );
 }
 

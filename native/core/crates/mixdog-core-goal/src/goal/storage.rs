@@ -182,7 +182,7 @@ fn refuse_newer(path: &Path) -> GoalResult<()> {
         Some(version) => Err(GoalError::coded(
             "EGOALNEWERVERSION",
             format!(
-                "Goal record {} was written by a newer build (version {} > {GOAL_FILE_VERSION}); update Mixdog to change this Goal",
+                "Goal record {} was written by a newer build (version {} > {GOAL_FILE_VERSION}); update Coy to change this Goal",
                 path.display(),
                 mixdog_js::number_to_string(version)
             ),

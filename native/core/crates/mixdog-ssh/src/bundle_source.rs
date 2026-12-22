@@ -210,7 +210,7 @@ impl ReleaseFetch {
         RemoteBootstrapError::new(
             BootstrapCode::LocalPayload,
             format!(
-                "The Mixdog server runtime for {} could not be downloaded from {}: {reason}. Nothing on the server was changed.{refused} \
+                "The Coy server runtime for {} could not be downloaded from {}: {reason}. Nothing on the server was changed.{refused} \
                  To install it without the download, get {} from {} on a computer that can, put it in {}, and connect again.",
                 payload.key,
                 self.url(),

@@ -255,7 +255,7 @@ fn word_batch_start(log: &mut Log) {
     log.get(3, "Saved", b(true));
     log.get(3, "Application", obj(1));
     log.get(1, "UndoRecord", obj(5));
-    log.call(5, "StartCustomRecord", vec![s("Mixdog Office transaction")], empty());
+    log.call(5, "StartCustomRecord", vec![s("Coy Office transaction")], empty());
 }
 
 fn live_batch(path: &str, operations: Json, extra: Json) -> Value {
@@ -290,7 +290,7 @@ fn a_workbook_is_restored_from_its_checkpoint_sheet_by_sheet_with_alerts_put_bac
     log.end_of_enumeration(20);
     log.get(3, "Worksheets", obj(20));
     log.call(20, "Add", vec![], obj(23));
-    log.put(23, "Name", s("__MixdogRestoref4c30000"));
+    log.put(23, "Name", s("__CoyRestoref4c30000"));
     log.call(21, "Delete", vec![], empty());
     log.call(22, "Delete", vec![], empty());
     log.get(11, "Worksheets", obj(30));

@@ -561,7 +561,7 @@ mod tests {
     /// Defect caught: prompt hint or verbose_json omitted from /inference multipart request, or carry_initial_prompt leaked back in.
     #[test]
     fn multipart_carries_format_language_prompt_and_file() {
-        let body = multipart_body("B", "a.wav", b"RIFF", Some("ko"), Some("TypeScript, Mixdog."));
+        let body = multipart_body("B", "a.wav", b"RIFF", Some("ko"), Some("TypeScript, Coy."));
         let text = String::from_utf8(body).unwrap();
         assert!(text.contains("name=\"response_format\"\r\n\r\nverbose_json\r\n"));
         for (name, value) in
@@ -570,7 +570,7 @@ mod tests {
             assert!(text.contains(&format!("name=\"{name}\"\r\n\r\n{value}\r\n")), "{name} missing");
         }
         assert!(text.contains("name=\"language\"\r\n\r\nko\r\n"));
-        assert!(text.ends_with("name=\"prompt\"\r\n\r\nTypeScript, Mixdog.\r\n--B--\r\n"));
+        assert!(text.ends_with("name=\"prompt\"\r\n\r\nTypeScript, Coy.\r\n--B--\r\n"));
         assert!(!text.contains("carry_initial_prompt"));
         assert!(text.starts_with("--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFF\r\n--B\r\n"));
         let bare = String::from_utf8(multipart_body("B", "a.wav", b"", None, Some("   "))).unwrap();

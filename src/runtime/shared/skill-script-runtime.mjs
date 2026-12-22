@@ -98,7 +98,7 @@ export const SKILL_LAUNCHER_COMMAND = 'mixdog-skill-node';
 export function renderPosixSkillLauncher({ interpreter, entry, electron }) {
   return `${[
     '#!/bin/sh',
-    '# Mixdog skill-script launcher, generated for one installation. Do not edit.',
+    '# Coy skill-script launcher, generated for one installation. Do not edit.',
     ...(electron ? ['ELECTRON_RUN_AS_NODE=1', 'export ELECTRON_RUN_AS_NODE'] : []),
     `exec ${posixQuote(interpreter)} ${posixQuote(entry)} "$@"`,
   ].join('\n')}\n`;
@@ -112,7 +112,7 @@ export function renderWindowsSkillLauncher({ interpreter, entry, electron }) {
   const unicode = /\P{ASCII}/u.test(`${interpreter}${entry}`);
   return `${[
     '@echo off',
-    'rem Mixdog skill-script launcher, generated for one installation. Do not edit.',
+    'rem Coy skill-script launcher, generated for one installation. Do not edit.',
     'setlocal EnableExtensions DisableDelayedExpansion',
     ...(unicode
       ? ['for /f "tokens=2 delims=:." %%C in (\'chcp\') do set "COY_SKILL_CP=%%C"', 'chcp 65001 >nul']

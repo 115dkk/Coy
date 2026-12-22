@@ -248,7 +248,7 @@ impl Diagnostics {
         let last = input.lines.unwrap_or(100);
         let ssh = if input.ssh_version.is_empty() { "unknown" } else { input.ssh_version };
         let mut parts = vec![
-            "Mixdog SSH diagnostics".to_owned(),
+            "Coy SSH diagnostics".to_owned(),
             format!("App: {}", input.app_version),
             format!("OS: {}", input.os),
             format!("ssh: {ssh}"),

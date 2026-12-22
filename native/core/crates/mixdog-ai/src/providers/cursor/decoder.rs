@@ -101,8 +101,8 @@ static THROTTLE_CUE: LazyLock<regex::Regex> =
 pub const QUIET: std::time::Duration = std::time::Duration::from_secs(1);
 const RESULT_GONE: &str = "The result of this call is no longer held. Run the call again if it is still needed.";
 const GREP_NEEDS_PATTERN: &str = "A search needs a pattern. To list the files a glob matches, use the mixdog MCP glob tool with {\"pattern\":\"<glob>\"}.";
-const UNAVAILABLE: &str = "Tool not available in this environment. Use a Mixdog tool instead.";
-const REJECT_REASON: &str = "This Cursor-side interaction is unavailable. Use the Mixdog tools instead.";
+const UNAVAILABLE: &str = "Tool not available in this environment. Use a Coy tool instead.";
+const REJECT_REASON: &str = "This Cursor-side interaction is unavailable. Use the Coy tools instead.";
 const BACKGROUND_SHELL_REASON: &str = "Cursor background shell is not supported. Use the mixdog MCP shell tool with {\"command\":\"...\"}; if it returns task_id, use the mixdog task tool with {\"action\":\"wait\",\"task_id\":\"<returned id>\"}. Use load_tool {\"names\":\"task\"} if task is not loaded.";
 const BRIDGE_NAME_MAX_CHARS: usize = 256;
 const BRIDGE_META_TOOLS: [&str; 3] = ["load_tool", "call_tool", "tool_search"];
@@ -2312,7 +2312,7 @@ impl CursorDecoder {
             self.unavailable(exec, K::Empty { field: 9 }, "", ExecEcho::default());
         } else {
             // A throw ends the exec's stream on this side too: the close follows it.
-            self.push_side_effect(exec_throw(exec.id, "Unsupported Cursor native exec. Use a Mixdog tool instead."));
+            self.push_side_effect(exec_throw(exec.id, "Unsupported Cursor native exec. Use a Coy tool instead."));
             self.push_side_effect(exec_stream_close(exec.id));
         }
     }

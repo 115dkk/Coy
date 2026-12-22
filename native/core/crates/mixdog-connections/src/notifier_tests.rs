@@ -315,7 +315,7 @@ fn a_room_and_a_bot_home_shape_the_conversation() {
     let scheduled = row_with("s", "Nightly", false, json!({ "sourceType": "schedule" }));
     assert_eq!(conversation_of(&scheduled).origin, Origin::Schedule);
     let plain = row("p", "", false);
-    assert_eq!(notification_title_of(&plain), "Mixdog");
+    assert_eq!(notification_title_of(&plain), "Coy");
 }
 
 #[tokio::test(start_paused = true)]

@@ -64,7 +64,7 @@ test('Noto font catalog is well-formed and unique', () => {
 test('user font directory is absolute and unknown fonts report their install target', () => {
   const dir = getUserFontDirectory();
   assert.ok(isAbsolute(dir));
-  const status = isFontInstalled({ fileName: 'Mixdog-NotInstalled-Probe.ttf' });
+  const status = isFontInstalled({ fileName: 'Coy-NotInstalled-Probe.ttf' });
   assert.equal(status.installed, false);
   assert.ok(status.path.startsWith(dir));
 });
@@ -93,7 +93,7 @@ test('prepareOfficeFonts rejects downloads whose size or sha256 differ, writing 
   const def = (id, file) => ({
     id,
     family: id,
-    fileName: `Mixdog-Probe-${id}.ttf`,
+    fileName: `Coy-Probe-${id}.ttf`,
     registryName: id,
     url: `https://example.invalid/${file}`,
     bytes: good.length,
@@ -122,7 +122,7 @@ test('prepareOfficeFonts absorbs download failures per font instead of throwing'
     {
       id: 'probe-a',
       family: 'Probe A',
-      fileName: 'Mixdog-Probe-A.ttf',
+      fileName: 'Coy-Probe-A.ttf',
       registryName: 'Probe A',
       url: 'https://example.invalid/a.ttf',
       bytes: 1,
@@ -130,7 +130,7 @@ test('prepareOfficeFonts absorbs download failures per font instead of throwing'
     {
       id: 'probe-b',
       family: 'Probe B',
-      fileName: 'Mixdog-Probe-B.ttf',
+      fileName: 'Coy-Probe-B.ttf',
       registryName: 'Probe B',
       url: 'https://example.invalid/b.ttf',
       bytes: 1,

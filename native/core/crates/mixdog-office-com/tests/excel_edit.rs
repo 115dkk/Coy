@@ -897,7 +897,7 @@ fn a_pivot_field_that_is_not_there_names_the_fields_that_are() {
         book.run(r#"{"op":"add_pivot_table","source":"A1:B9","destination":"D1","rows":["Zone"]}"#),
         Err("Pivot field 'Zone' not found; available fields: Region, Sales".to_owned())
     );
-    assert!(lines_with(&book.log(), "CreatePivotTable(").iter().any(|line| line.ends_with(", \"MixdogPivot1\")")), "{:?}", book.log());
+    assert!(lines_with(&book.log(), "CreatePivotTable(").iter().any(|line| line.ends_with(", \"CoyPivot1\")")), "{:?}", book.log());
 }
 
 #[test]

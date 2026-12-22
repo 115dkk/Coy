@@ -398,7 +398,7 @@ mod tests {
         let error = not_found.install(Box::pin(async {})).await.unwrap_err();
         assert_eq!(
             (error.code.as_str(), error.message.as_str()),
-            ("executable_not_found", "LibreOffice installed, but the executable was not found yet. Restart Mixdog Desktop to pick it up.")
+            ("executable_not_found", "LibreOffice installed, but the executable was not found yet. Restart Coy Desktop to pick it up.")
         );
         let linux = soffice(Platform::Other, &["soffice"], scripted(|_, _| RunOutput { code: -1, stdout: String::new(), stderr: String::new() }));
         let error = linux.install(Box::pin(async {})).await.unwrap_err();
@@ -560,7 +560,7 @@ impl Soffice {
         if status["installed"] != json!(true) {
             return Err(CodedError::new(
                 "executable_not_found",
-                "LibreOffice installed, but the executable was not found yet. Restart Mixdog Desktop to pick it up.",
+                "LibreOffice installed, but the executable was not found yet. Restart Coy Desktop to pick it up.",
             ));
         }
         // The Noto faces LibreOffice renders with come in alongside it; a missing or offline provisioner never fails the

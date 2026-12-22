@@ -70,7 +70,7 @@
   "remove_path_unmanaged": {
     "error": {
       "code": null,
-      "message": "worktree remove: <REPO>/nowhere is not a Mixdog-managed worktree; unmanaged worktrees are not removed through the worktree tool",
+      "message": "worktree remove: <REPO>/nowhere is not a Coy-managed worktree; unmanaged worktrees are not removed through the worktree tool",
       "details": null
     }
   },

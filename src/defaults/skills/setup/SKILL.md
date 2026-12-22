@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Inspect or change persisted Mixdog settings through the built-in setup tool.
+description: Inspect or change persisted Coy settings through the built-in setup tool.
 when_to_use: 'Settings, not code/local installs: routes, workflows, harness, MCP, plugins, skills, style, profile.'
 dependencies:
   tools:
@@ -8,7 +8,7 @@ dependencies:
       value: setup
 ---
 
-# Mixdog setup
+# Coy setup
 
 Match the request to one settings domain, inspect current state, use the
 supported `setup` action, and read its result as the change receipt.
@@ -18,7 +18,7 @@ supported `setup` action, and read its result as the change receipt.
 
 ## Non-negotiable boundaries
 
-- Use the `setup` tool for persisted Mixdog configuration. Never edit
+- Use the `setup` tool for persisted Coy configuration. Never edit
   `mixdog-config.json`, `harness.json`, harness override files under
   `data_dir/{rules,output-styles,orchestration,projects}`, or other internal
   stores directly; if `setup` exposes no action, guide the user (or `open` the

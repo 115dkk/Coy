@@ -238,7 +238,7 @@ fn a_document_changed_by_another_program_during_a_transaction_blocks_commit_and_
         assert_eq!(blocked["transaction"], transaction);
         assert_eq!(
             blocked["message"],
-            "The document changed outside Mixdog after the last transaction operation. Commit and rollback are blocked to avoid overwriting user edits."
+            "The document changed outside Coy after the last transaction operation. Commit and rollback are blocked to avoid overwriting user edits."
         );
         assert_ne!(blocked["expectedFingerprint"], blocked["actualFingerprint"]);
         assert!(blocked["actualFingerprint"].is_string());

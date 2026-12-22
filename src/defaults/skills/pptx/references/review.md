@@ -46,7 +46,7 @@ reader questions, and persisted page images. Do not include the script, author's
 preferred candidate, rationale, self-scores, or prior critique.
 
 When available and approved, use a fresh read-only model session. The bundled
-`scripts/review-deck.mjs` uses Mixdog's pristine headless execution boundary:
+`scripts/review-deck.mjs` uses Coy's pristine headless execution boundary:
 no prior conversation or Memory, no delegation, and the standard read-only tool
 policy. Provider and model must be explicit; it uses the existing sign-in, never
 asks to paste credentials. This is context separation, not an OS filesystem

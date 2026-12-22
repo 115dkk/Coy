@@ -936,7 +936,7 @@ async fn an_upscale_reworks_the_image_under_the_credit_limit_and_leaves_nothing_
     assert!(!cli.steps().iter().any(|step| step == "node quote" || step == "node confirm"), "an edit is bounded by its ceiling alone");
 
     edit_image(&dreamina, EDIT_CUTOUT, json!({}), " ").await.unwrap();
-    assert_eq!(value_of(&cli.last_of("node create"), "--title"), "Mixdog Studio", "a work without a prompt takes the canvas's name");
+    assert_eq!(value_of(&cli.last_of("node create"), "--title"), "Coy Studio", "a work without a prompt takes the canvas's name");
     let cutout = cli.call_of("node cutout");
     assert!(cutout.contains(&"--credit-ceiling=100".to_owned()) && !cutout.iter().any(|arg| arg.starts_with("--resolution")), "{cutout:?}");
 }
@@ -4744,7 +4744,7 @@ async fn a_setting_the_installed_cli_does_not_declare_is_not_offered() {
     let dreamina = stationary(unknown, dir.path(), mixdog_rt::testing::tokens().durability_io);
     dreamina.set(&json!({ "connected": true })).await.unwrap();
     let failure = dreamina.models().await.unwrap_err();
-    assert_eq!(failure.message.as_deref(), Some("The installed Dreamina CLI has no `model ls` or `model list` that Mixdog can read; update Mixdog."));
+    assert_eq!(failure.message.as_deref(), Some("The installed Dreamina CLI has no `model ls` or `model list` that Coy can read; update Coy."));
 }
 
 /// Only an image upscale takes a plain mode and a detail strength: a video upscale asked for either is refused with
@@ -6166,7 +6166,7 @@ async fn a_five_picture_handover_states_each_reason_once_and_keeps_its_canvas_no
     assert!(warning.contains("pictures 1, 2, 3, 4 and 5 of 5"), "{warning}");
     assert_eq!(warning.matches("holds no record").count(), 1, "a shared reason is said once: {warning}");
     assert!(
-        warning.contains("stays on your Dreamina canvas") && warning.contains("node_output") && warning.ends_with("Mixdog does not collect it."),
+        warning.contains("stays on your Dreamina canvas") && warning.contains("node_output") && warning.ends_with("Coy does not collect it."),
         "the canvas notice is never the part cut: {warning}"
     );
 }

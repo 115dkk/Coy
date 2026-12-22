@@ -535,7 +535,7 @@ impl AcpSearchBackend for AgentWebSearch {
 pub(crate) fn search_only_preset(preset: &AgentPreset) -> Result<AgentPreset, AcpSearchError> {
     if matches!(preset.own_tools_off, Some(OwnToolsOff::AgentFile(_))) {
         return Err(AcpSearchError::unavailable(format!(
-            "ACP provider \"{}\" cannot enforce search-only tool isolation without Mixdog tool handover",
+            "ACP provider \"{}\" cannot enforce search-only tool isolation without Coy tool handover",
             preset.provider
         )));
     }
@@ -609,7 +609,7 @@ fn refuse_incoming_item(session: &AgentSession, item: Incoming) {
             session.answer(id, Err(not_offered(&method)));
         }
         Incoming::Tool(ask) => {
-            ask.refuse("Mixdog tools are unavailable in web-search-only sessions.");
+            ask.refuse("Coy tools are unavailable in web-search-only sessions.");
         }
         _ => {}
     }
@@ -774,7 +774,7 @@ async fn run_search_turn(session: &Arc<AgentSession>, quirks: &Quirks, request: 
                 }
             }
             Incoming::Tool(ask) => {
-                ask.refuse("Mixdog tools are unavailable in web-search-only sessions.");
+                ask.refuse("Coy tools are unavailable in web-search-only sessions.");
             }
             Incoming::Response { id, result } if id == prompt_id => {
                 guard.state_mut().prompt_id = None;

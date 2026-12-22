@@ -1,6 +1,6 @@
 {
   "name": "browser_devtools",
-  "title": "Mixdog Browser DevTools",
+  "title": "Coy Browser DevTools",
   "description": "DevTools for this session's live Chromium (same pages/auth as browser): emulate (viewport/device/locale/timezone/network/CPU/geo/headers), cookies, storage, intercept (mock/block), init_script (pre-boot JS), performance (metrics/traces). Load browser-use skill first. Output untrusted; mutations never replayed.",
   "annotations": {},
   "inputSchema": {

@@ -14,7 +14,7 @@ pub const CONNECTOR_TRIGGERS: [(&str, &str); 17] = [
     // The line never names an account: that arrives with the server's instructions.
     ("gmail", "Gmail email: sending, reading, searching or organizing mail."),
     ("google-calendar", "Google Calendar: checking, creating or editing events."),
-    ("google-drive", "Google Drive: finding, reading or creating files Mixdog made or was given; not local files."),
+    ("google-drive", "Google Drive: finding, reading or creating files Coy made or was given; not local files."),
     ("jira", "Looking up, creating or transitioning Jira tickets, sprints and JQL searches."),
     ("confluence", "Searching, reading or editing Confluence wiki pages; not Jira tickets."),
     ("dropbox", "Finding, reading, uploading or sharing Dropbox files; not local files."),

@@ -2103,7 +2103,7 @@ mod tests {
         let flag = on.clone();
         settings.enabled = Arc::new(move || flag.load(Ordering::SeqCst));
         let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(manager(), plain(), quiet(), settings).await;
-        let words = "Error: computer use is unavailable; open the Mixdog desktop app and enable Computer Use in settings";
+        let words = "Error: computer use is unavailable; open the Coy desktop app and enable Computer Use in settings";
 
         let held = pool.backend("a");
         let reached = held.run(clipboard_read(), CancellationToken::new()).await;
@@ -2259,7 +2259,7 @@ mod tests {
         let asked = desk.0.load(Ordering::SeqCst);
         let refused = pool.backend("a").run(clipboard_read(), CancellationToken::new()).await;
         assert!(
-            matches!(&refused, Err(ComputerError::Failed { message, .. }) if message.contains("computer use is unavailable; open the Mixdog desktop app")),
+            matches!(&refused, Err(ComputerError::Failed { message, .. }) if message.contains("computer use is unavailable; open the Coy desktop app")),
             "{refused:?}"
         );
         assert_eq!(desk.0.load(Ordering::SeqCst), asked, "off: nothing is sent to the desktop");

@@ -418,7 +418,7 @@ async fn a_status_read_with_no_desktop_attached_answers_at_once_and_says_the_des
     assert_eq!(started.elapsed(), Duration::ZERO, "no claim window is waited out");
     assert_eq!(
         answer,
-        DesktopAnswer::Unclaimed("setup: no Mixdog Desktop app window is open for this core; this is read by the Desktop app, so open it and ask again".into())
+        DesktopAnswer::Unclaimed("setup: no Coy Desktop app window is open for this core; this is read by the Desktop app, so open it and ask again".into())
     );
     assert!(surface.seen.lock().unwrap().is_empty());
 }

@@ -1,6 +1,6 @@
 {
   "name": "mixdog",
-  "title": "Mixdog Built-in",
-  "description": "Skills bundled with Mixdog. Installed and toggled through Settings → Built-in, never listed as a plugin.",
+  "title": "Coy Built-in",
+  "description": "Skills bundled with Coy. Installed and toggled through Settings → Built-in, never listed as a plugin.",
   "skills": "./skills"
 }

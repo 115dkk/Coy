@@ -13,7 +13,7 @@ use super::engine::{NotificationEngine, PushRequest, PushSchedule};
 use super::service::{AudienceSource, PushSink};
 
 /// The title of every held-request push (`title: 'Mixdog'`).
-pub const HELD_PUSH_TITLE: &str = "Mixdog";
+pub const HELD_PUSH_TITLE: &str = "Coy";
 /// `String(agentName || 'Mixy').slice(0, 60)`: the name clip, in UTF-16 units.
 const NAME_UNITS: usize = 60;
 const DEFAULT_NAME: &str = "Mixy";
@@ -211,7 +211,7 @@ mod tests {
         run_tasks().await;
         let sent = rig.relay.sent.lock().unwrap().clone();
         assert_eq!(sent.len(), 1);
-        assert_eq!((sent[0].title.as_str(), sent[0].body.as_str()), ("Mixdog", "ann가 승인을 기다립니다"));
+        assert_eq!((sent[0].title.as_str(), sent[0].body.as_str()), ("Coy", "ann가 승인을 기다립니다"));
         assert_eq!(sent[0].approval, Some(PushApproval { id: "held_1".into(), allow_once: false }));
     }
 

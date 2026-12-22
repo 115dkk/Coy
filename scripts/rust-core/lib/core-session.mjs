@@ -41,7 +41,7 @@ export function isolatedEnv(paths, extra = {}, parent = process.env) {
     COY_DATA_DIR: paths.dataDir,
     COY_HOME: paths.mixdogHome,
     COY_CONFIG_DIR: paths.mixdogHome,
-    COY_DESKTOP_USER_DATA: join(paths.appData, 'Mixdog'),
+    COY_DESKTOP_USER_DATA: join(paths.appData, 'Coy'),
     COY_RUNTIME_ROOT: paths.runtimeRoot,
     COY_SKIP_USER_DATA_BACKUP: '1',
     HOME: paths.home,

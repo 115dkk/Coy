@@ -1,7 +1,7 @@
 ---
 name: setup-guide
-description: Guide a new user through first setup and explain Mixdog concepts.
-when_to_use: 'Mixy''s first chat; how to start, what to do first, what a Mixdog term means; not one named setting.'
+description: Guide a new user through first setup and explain Coy concepts.
+when_to_use: 'Mixy''s first chat; how to start, what to do first, what a Coy term means; not one named setting.'
 dependencies:
   tools:
     - type: tool
@@ -10,8 +10,8 @@ dependencies:
 
 # Setup guide
 
-Walk a new user through Mixdog's first setup one step at a time, and explain
-Mixdog's concepts in plain words. Changes go through the `setup` tool, never
+Walk a new user through Coy's first setup one step at a time, and explain
+Coy's concepts in plain words. Changes go through the `setup` tool, never
 through file edits. One named setting the user already chose belongs to `setup`.
 
 ## Style

@@ -172,7 +172,7 @@ workflow` before changing the corresponding domain.
   `status agents` gives the same for bot chats and sub-agents. A recovered
   primary can return automatically; `reset_route_fallback` restarts the
   chain from the session's primary on its next turn.
-- Session actions on another session need the Mixdog app or daemon to host
+- Session actions on another session need the Coy app or daemon to host
   it; a bot's thread reaches only its own bot's sessions. `continue_in_model`
   does not resend the stopped turn: the user resumes it there.
 - A workflow switch reaches a running conversation as a reminder on its next
@@ -196,7 +196,7 @@ key's source.
   subscription login opens in this PC's browser; an API key is stored on the
   server, in an owner-only private file where it has no keychain, as on
   Linux). No setup action exists for this. Changing the model login restarts
-  the server's Mixdog and stops its running sessions, so say so before the
+  the server's Coy and stops its running sessions, so say so before the
   user confirms. The login key file (Advanced options of the connect dialog,
   or the server's settings) is also UI-only; it applies to every connection
   to that server. The connect dialog refuses a different key or folder for a
@@ -209,7 +209,7 @@ key's source.
   Their model list (Nano-GPT included) loads there with up to a 60 s wait; the
   user can skip it and type model ids by hand.
 - Local Provider is installed and enabled as a Built-in. Its endpoint is
-  Mixdog-managed and is never configured by the user.
+  Coy-managed and is never configured by the user.
   Use the `local-provider` skill for hardware checks, model selection, downloads,
   and recovery. Its narrow status domain exposes installed models and progress;
   the detail dialog lists installed models rather than the download catalog.
@@ -535,7 +535,7 @@ markers are read with `status desktop`.
   cleanup criterion; setting a positive value where it was `0`, or lowering a
   positive one, makes cleanup remove more, and `deleteBranch:true` also lets
   cleanup delete a removed worktree's branch (default `false`: the branch
-  stays): confirm with the user first. Even then only a branch Mixdog created
+  stays): confirm with the user first. Even then only a branch Coy created
   goes, once git considers it merged (into the merge target or the branch's
   upstream); its commits stay reachable, and any other branch stays.
   Commits a removal would drop are kept under `refs/coy/recovered/`, which

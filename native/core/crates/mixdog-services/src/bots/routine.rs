@@ -114,7 +114,7 @@ pub fn routine_relay_header(kind: RoutineKind, name: &str, executor: &str, proje
 /// The first line of a heartbeat turn: a system check-in, never the user, granting no approval.
 pub fn heartbeat_trigger_header(now: DateTime<Utc>, tz: Tz) -> String {
     assemble(
-        format!("{HEADER_PREFIX} Heartbeat: a system check-in from Mixdog, not a message from the user; it grants no approval."),
+        format!("{HEADER_PREFIX} Heartbeat: a system check-in from Coy, not a message from the user; it grants no approval."),
         now,
         tz,
         &[

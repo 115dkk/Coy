@@ -47,7 +47,7 @@ impl SetupWorld for Fake {
         true
     }
     fn oauth_describe(&self, id: &str) -> Value {
-        let detail = if id == "anthropic-oauth" { "Mixdog OAuth credentials" } else { "Mixdog token store" };
+        let detail = if id == "anthropic-oauth" { "Coy OAuth credentials" } else { "Coy token store" };
         json!({ "authenticated": false, "usable": false, "refreshable": false, "reauthRequired": false, "status": "Not Set", "detail": detail })
     }
     fn vertex_adc(&self, _: Option<&str>) -> Option<Value> {
@@ -165,13 +165,13 @@ fn oauth_rows_carry_the_describe_of_their_provider_and_stay_off_until_enabled() 
     assert_eq!(
         rows[0],
         json!({
-            "id": "openai-oauth", "name": "OpenAI OAuth", "desc": "Mixdog OAuth credentials", "group": "oauth", "type": "oauth", "enabled": false,
-            "authenticated": false, "status": "Not Set", "detail": "Mixdog token store", "expiresAt": null, "plan": null, "usable": false,
+            "id": "openai-oauth", "name": "OpenAI OAuth", "desc": "Coy OAuth credentials", "group": "oauth", "type": "oauth", "enabled": false,
+            "authenticated": false, "status": "Not Set", "detail": "Coy token store", "expiresAt": null, "plan": null, "usable": false,
             "refreshable": false, "reauthRequired": false
         })
     );
     assert_eq!(rows[1]["id"], "anthropic-oauth");
-    assert_eq!(rows[1]["detail"], "Mixdog OAuth credentials");
+    assert_eq!(rows[1]["detail"], "Coy OAuth credentials");
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn a_local_status_that_cannot_be_read_shows_the_local_provider_as_not_installed(
     assert_eq!(
         snapshot["local"],
         json!([{
-            "id": "mixdog-local", "name": "Local Provider", "desc": "Models managed on this PC by Mixdog", "group": "local", "type": "local",
+            "id": "mixdog-local", "name": "Local Provider", "desc": "Models managed on this PC by Coy", "group": "local", "type": "local",
             "enabled": false, "detected": false, "authenticated": false, "usable": false, "status": "Not Installed",
             "detail": "Install a recommended model from Built-in"
         }])

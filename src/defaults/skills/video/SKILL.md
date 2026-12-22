@@ -1,6 +1,6 @@
 ---
 name: video
-description: Make a short video clip through the media tool (Mixdog Media Studio).
+description: Make a short video clip through the media tool (Coy Media Studio).
 when_to_use: 'Generate or extend video, or animate stills; not still-image generation or editing.'
 metadata:
   requires: media

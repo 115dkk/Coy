@@ -183,7 +183,7 @@ pub fn route_ready_error_text(message: String) -> String {
         Some(provider) => {
             let name = provider_display_name(&provider);
             let shown = if name == provider { format!("\"{provider}\"") } else { name };
-            format!("{shown} isn't supported in this version of Mixdog. Choose another provider.")
+            format!("{shown} isn't supported in this version of Coy. Choose another provider.")
         }
         None => message,
     }
@@ -1256,9 +1256,9 @@ mod tests {
     #[test]
     fn a_provider_this_core_does_not_offer_is_named_in_a_sentence() {
         let raw = "[provider] Failed to init \"acp-antigravity\": unknown enabled provider: acp-antigravity".to_owned();
-        assert_eq!(route_ready_error_text(raw), "Antigravity isn't supported in this version of Mixdog. Choose another provider.");
+        assert_eq!(route_ready_error_text(raw), "Antigravity isn't supported in this version of Coy. Choose another provider.");
         let unknown = "[provider] Failed to init \"custom-unknown\": unknown enabled provider: custom-unknown".to_owned();
-        assert_eq!(route_ready_error_text(unknown), "\"custom-unknown\" isn't supported in this version of Mixdog. Choose another provider.");
+        assert_eq!(route_ready_error_text(unknown), "\"custom-unknown\" isn't supported in this version of Coy. Choose another provider.");
         assert_eq!(route_ready_error_text("the token store is locked".into()), "the token store is locked");
     }
 

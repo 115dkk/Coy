@@ -113,19 +113,20 @@ async fn only_a_probe_of_ours_that_ran_nothing_is_removed() {
     let account = runtime(&data);
     let probe = |id: &str| metadata(PROBE_AGENT_NAME, PROBE_AGENT_DESCRIPTION, id);
     account.probe("probe");
+    account.session("earlier", &metadata(PROBE_AGENT_NAME, "Mixdog model catalog probe", "earlier"), ""); // brand-keep: an earlier build's
     let bridge = metadata("mixdog-bridge", "Host-provided system prompt and tools.", "real");
     account.session("real", &bridge, "INSERT INTO steps (idx) VALUES (0); INSERT INTO gen_metadata (idx) VALUES (0);");
     account.session("empty-bridge", &bridge, "");
     account.session("stepped", &probe("stepped"), "INSERT INTO steps (idx) VALUES (0);");
     account.session("generated", &probe("generated"), "INSERT INTO gen_metadata (idx) VALUES (0);");
     account.session("copied", &probe("another"), "");
-    account.session("lookalike", &metadata("mixdog-probe-2", "Mixdog model catalog probe, edited", "lookalike"), "");
+    account.session("lookalike", &metadata("mixdog-probe-2", "Coy model catalog probe, edited", "lookalike"), "");
     for (id, record) in [("named", "a.json"), ("completed", "a.4.completed"), ("claimed", "a.1.claimed")] {
         account.probe(id);
         std::fs::write(account.dir.join("mixdog-sessions").join(record), format!(r#"{{"conversation_id":"{id}","model":"m"}}"#)).unwrap();
     }
     account.probe("garbage");
-    std::fs::write(database(&account.dir, "garbage", ""), b"mixdog-probe Mixdog model catalog probe garbage").unwrap();
+    std::fs::write(database(&account.dir, "garbage", ""), b"mixdog-probe Coy model catalog probe garbage").unwrap();
     // The user's own Antigravity, and what is beside our runtime folder.
     let foreign = [Account::new(root.path().join(".gemini")), Account::new(data.join("acp-agents").join("homes").join("antigravity"))];
     for account in &foreign {
@@ -134,8 +135,8 @@ async fn only_a_probe_of_ours_that_ran_nothing_is_removed() {
 
     let later = SystemTime::now() + HOURS;
     let (sweep, live) = (leftovers(&data), CancellationToken::new());
-    assert_eq!(sweep.reap_at(later, &live).await, 1);
-    assert_eq!(account.left("probe"), 0);
+    assert_eq!(sweep.reap_at(later, &live).await, 2);
+    assert_eq!((account.left("probe"), account.left("earlier")), (0, 0));
     for id in ["real", "empty-bridge", "stepped", "generated", "copied", "lookalike", "named", "completed", "claimed", "garbage"] {
         assert_eq!(account.left(id), WHOLE, "{id}");
     }

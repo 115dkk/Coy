@@ -581,7 +581,7 @@ async fn a_folder_postgres_cannot_be_handed_is_refused_with_what_to_do() {
     assert!(matches!(refused, MemoryError::UnsupportedPath(_)), "{}", refused.message());
     let told = refused.message();
     assert!(told.contains(runtime_dir.to_str().unwrap()) && told.contains("set COY_DATA_DIR") && told.contains("empty memory"), "{told}");
-    assert!(told.ends_with("then restart Mixdog."), "{told}");
+    assert!(told.ends_with("then restart Coy."), "{told}");
     assert!(!profile.exists(), "nothing was made");
     assert_eq!(unusable_path(&dir.path().join(held), false), None, "a profile is never in a shell command");
 

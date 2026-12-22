@@ -3,7 +3,7 @@ name = "mixdog-secure-desktop"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.87"
-description = "Secure-desktop (UAC/lock screen) capture and input bridge for the Mixdog remote-desktop feature"
+description = "Secure-desktop (UAC/lock screen) capture and input bridge for the Coy remote-desktop feature"
 license = "Apache-2.0"
 publish = false
 

@@ -1068,7 +1068,7 @@ fn set_failure_actions(service: &ScHandle) -> Result<(), String> {
 }
 
 const APPS_ENTRY_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\CoySecureDesktop";
-const APPS_ENTRY_DISPLAY_NAME: &str = "Mixdog 원격 접근";
+const APPS_ENTRY_DISPLAY_NAME: &str = "Coy 원격 접근";
 const FROM_APPS_ARG: &str = "--from-apps";
 
 /// A registry value of the Apps & Features entry.
@@ -1084,7 +1084,7 @@ fn apps_entry_values(bin_exe: &str, version: &str) -> Vec<(&'static str, EntryVa
     vec![
         ("DisplayName", EntryValue::Text(APPS_ENTRY_DISPLAY_NAME.into())),
         ("DisplayVersion", EntryValue::Text(version.into())),
-        ("Publisher", EntryValue::Text("Mixdog".into())),
+        ("Publisher", EntryValue::Text("Coy".into())),
         ("DisplayIcon", EntryValue::Text(format!("\"{bin_exe}\""))),
         ("UninstallString", EntryValue::Text(format!("\"{bin_exe}\" uninstall {FROM_APPS_ARG}"))),
         ("NoModify", EntryValue::Number(1)),
@@ -2400,7 +2400,7 @@ mod tests {
         assert_eq!(value("DisplayVersion"), Some(EntryValue::Text("1.2.3".into())));
         assert_eq!(value("NoModify"), Some(EntryValue::Number(1)));
         assert_eq!(value("NoRepair"), Some(EntryValue::Number(1)));
-        assert_eq!(value("DisplayName"), Some(EntryValue::Text("Mixdog 원격 접근".into())));
+        assert_eq!(value("DisplayName"), Some(EntryValue::Text("Coy 원격 접근".into())));
         // The key an earlier install wrote (under the old display name) is the
         // same key, so an update rewrites it and uninstall still finds it.
         assert_eq!(APPS_ENTRY_KEY, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\CoySecureDesktop");

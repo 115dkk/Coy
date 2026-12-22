@@ -61,12 +61,14 @@ static SAFE_FONT_KEYS: LazyLock<HashSet<String>> = LazyLock::new(|| SAFE_FONT_FA
 static WEIGHT_SUFFIX: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"\s+(?:semilight|light|semibold|medium|black|thin|extrabold|display)$", "u"));
 
 const TYPOGRAPHY_ROLES: [&str; 3] = ["display", "body", "data"];
-/// Motif shapes are named so structural review can tell deliberate decoration from content that must stay legible.
-const MOTIF_SHAPE_PREFIX: &str = "Mixdog Motif";
+/// Motif shapes are named so structural review can tell deliberate decoration from content that must stay legible. A document
+/// may come from Mixdog, which names its own.
+const MOTIF_SHAPE_PREFIXES: [&str; 2] = ["Coy Motif", "Mixdog Motif"]; // brand-keep
 
 /// `isMotifShape`.
 pub fn is_motif_shape(shape: &Value) -> bool {
-    text(prop(shape, "name")).starts_with(MOTIF_SHAPE_PREFIX)
+    let name = text(prop(shape, "name"));
+    MOTIF_SHAPE_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
 }
 
 /// `isPictureShape`: Microsoft Office reports the integer MsoShapeType 13, the portable backend the element name.
@@ -635,7 +637,8 @@ mod tests {
 
     #[test]
     fn shapes_are_read_by_name_and_type() {
-        assert!(is_motif_shape(&json!({ "name": "Mixdog Motif 1" })));
+        assert!(is_motif_shape(&json!({ "name": "Coy Motif 1" })));
+        assert!(is_motif_shape(&json!({ "name": "Mixdog Motif 1" }))); // brand-keep
         assert!(!is_motif_shape(&json!({})));
         assert!(is_picture_shape(&json!({ "type": 13 })));
         assert!(is_picture_shape(&json!({ "type": "13" })));

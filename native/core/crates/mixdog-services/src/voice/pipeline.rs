@@ -1335,10 +1335,10 @@ pub(crate) mod tests {
         let audio = dir.path().join("a.ogg");
         std::fs::write(&audio, b"audio").unwrap();
 
-        let (p, _, engine) = pipeline(dir.path(), json!({}), FakeTools::default(), FakeEngine { text: "TypeScript, Mixdog.".into(), ..Default::default() });
-        let out = p.transcribe_with_prompt(&audio, None, Some("TypeScript, Mixdog."), &CancellationToken::new()).await.unwrap();
-        assert_eq!(out.as_deref(), Some("TypeScript, Mixdog."));
-        assert_eq!(engine.last_prompt.lock().unwrap().as_deref(), Some("TypeScript, Mixdog."));
+        let (p, _, engine) = pipeline(dir.path(), json!({}), FakeTools::default(), FakeEngine { text: "TypeScript, Coy.".into(), ..Default::default() });
+        let out = p.transcribe_with_prompt(&audio, None, Some("TypeScript, Coy."), &CancellationToken::new()).await.unwrap();
+        assert_eq!(out.as_deref(), Some("TypeScript, Coy."));
+        assert_eq!(engine.last_prompt.lock().unwrap().as_deref(), Some("TypeScript, Coy."));
 
         // A real short take that passed the engine's segment gate must not be deleted by text alone.
         let (p, _, _) = pipeline(dir.path(), json!({}), FakeTools::default(), FakeEngine { text: "감사합니다.".into(), ..Default::default() });

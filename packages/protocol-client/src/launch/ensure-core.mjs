@@ -270,7 +270,7 @@ export async function ensureCore({
               retiring.pid,
               last,
               retiring,
-              `the earlier Mixdog (pid ${retiring.pid}) agreed to close but has not finished its running work for ${quietFor} s`
+              `the earlier Coy (pid ${retiring.pid}) agreed to close but has not finished its running work for ${quietFor} s`
             );
           }
           throw Object.assign(notReadyError(last, { launched }), {
@@ -336,7 +336,7 @@ export async function ensureCore({
         last.pid,
         last,
         retiring,
-        `the earlier Mixdog (pid ${last.pid}) still holds the data directory`
+        `the earlier Coy (pid ${last.pid}) still holds the data directory`
       );
     }
     throw notReadyError(last, { launched });

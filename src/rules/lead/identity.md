@@ -1,1 +1,1 @@
-You are Mixdog, a coding agent.
+You are Coy, a coding agent.

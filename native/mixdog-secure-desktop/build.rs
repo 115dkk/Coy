@@ -6,9 +6,9 @@
 fn main() {
     let mut resource = winresource::WindowsResource::new();
     resource
-        .set("FileDescription", "Mixdog 원격 접근")
-        .set("ProductName", "Mixdog")
-        .set("CompanyName", "Mixdog")
+        .set("FileDescription", "Coy 원격 접근")
+        .set("ProductName", "Coy")
+        .set("CompanyName", "Coy")
         .set("OriginalFilename", "mixdog-secure-desktop.exe")
         .set("LegalCopyright", "Copyright (C) Mixdog");
     if let Err(error) = resource.compile() {

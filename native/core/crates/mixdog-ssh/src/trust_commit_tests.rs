@@ -282,7 +282,7 @@ fn an_entry_of_the_users_holding_the_confirmed_key_added_after_the_review_is_not
 
     fs::write(&files.user, "").expect("written");
     let unmarked = "box.example ssh-ed25519 KA\n";
-    fs::write(&files.own, unmarked).expect("an unmarked line with that key in Mixdog's own file, added after the review");
+    fs::write(&files.own, unmarked).expect("an unmarked line with that key in Coy's own file, added after the review");
     assert_eq!(files.commit(&shown, &claim), Err(StateError::EvidenceChanged));
     assert_eq!(files.own_text(), unmarked);
 }

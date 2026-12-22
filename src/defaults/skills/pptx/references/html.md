@@ -52,7 +52,7 @@ So the CSS techniques that make a page — a gradient field, a diagonal band, an
 
 ```html
 <div class="chart" style="position:absolute;left:860px;top:360px;width:964px;height:140px"
-  data-chart='{"type":"bar","labels":["Mixdog","Codex CLI"],"values":[18.5,34.3],
+  data-chart='{"type":"bar","labels":["Coy","Codex CLI"],"values":[18.5,34.3],
                "colors":["<accent>","<muted>"],"max":40,"format":"0.0\"k\"","labelColor":"<ink>","size":11}'></div>
 ```
 

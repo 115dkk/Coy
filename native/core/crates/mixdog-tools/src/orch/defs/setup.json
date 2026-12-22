@@ -1,7 +1,7 @@
 {
   "name": "setup",
   "title": "Setup",
-  "description": "Read or change Mixdog settings. Load the setup skill first (local-provider for local models). Secrets are never accepted.",
+  "description": "Read or change Coy settings. Load the setup skill first (local-provider for local models). Secrets are never accepted.",
   "annotations": {
     "title": "Setup",
     "readOnlyHint": false,

@@ -32,7 +32,7 @@ pub const IMAGE_OMITTED_UNSUPPORTED: &str = "[image omitted: this agent takes no
 
 const IMAGE_OMITTED_UNREADABLE: &str = "[image omitted: image content could not be read]";
 const IMAGE_OMITTED_REMOTE_URL: &str = "[image omitted: remote image URL was not passed to the agent]";
-const NON_IMAGE_KEPT_PLACEHOLDER: &str = "[content kept in Mixdog and not passed to the agent]";
+const NON_IMAGE_KEPT_PLACEHOLDER: &str = "[content kept in Coy and not passed to the agent]";
 const MIN_OFFLOADABLE_TEXT_BYTES: usize = 2_000;
 
 fn detail_recovery_hint(tool_name: &str) -> &'static str {

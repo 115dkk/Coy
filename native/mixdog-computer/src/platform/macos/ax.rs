@@ -373,7 +373,7 @@ impl Accessibility for MacAccessibility {
             return Ok(());
         }
         prompt_trust();
-        Err("accessibility_permission_required: allow Mixdog under System Settings > Privacy & Security > Accessibility, then retry".into())
+        Err("accessibility_permission_required: allow Coy under System Settings > Privacy & Security > Accessibility, then retry".into())
     }
 
     fn snapshot(&self, window: &WindowInfo, _include_noninteractive: bool, limit: usize) -> Result<Vec<Node>, String> {

@@ -697,7 +697,7 @@ impl Harness {
         let mut phone = self.relay.pair_phone(&self.identity, id, credential).await;
         phone.send(
             &json!({ "id": 0, "method": "initialize", "params": {
-                "clientInfo": { "name": "mixdog-phone", "title": "Mixdog Phone", "version": mixdog_rt::app_version(), "kind": "phone" }, "capabilities": {},
+                "clientInfo": { "name": "mixdog-phone", "title": "Coy Phone", "version": mixdog_rt::app_version(), "kind": "phone" }, "capabilities": {},
             } })
             .to_string(),
         );
@@ -708,7 +708,7 @@ impl Harness {
         let connection = opened.last().expect("the core opened a connection").connection;
         // The reply names the phone as its prompts are stamped: the paired device, not the title its client stated.
         let paired = self.registry.describe(connection.0).expect("the paired phone is described").device;
-        assert_ne!(paired, "Mixdog Phone");
+        assert_ne!(paired, "Coy Phone");
         assert_eq!(initialized["result"]["connection"]["device"], json!(paired));
         (phone, connection)
     }
@@ -1012,7 +1012,7 @@ fn a_local_client_is_recorded_by_what_it_states_and_a_relay_or_claimed_phone_is_
     register_local(&registry, ConnectionId(1), Origin::Local, "Mixdog Desktop", ConnectionKind::Desktop);
     register_local(&registry, ConnectionId(2), Origin::Ssh, "mixdog-cli", ConnectionKind::Cli);
     register_local(&registry, ConnectionId(3), Origin::Local, "liar", ConnectionKind::Phone);
-    register_local(&registry, ConnectionId(4), Origin::Relay, "Mixdog Phone", ConnectionKind::Phone);
+    register_local(&registry, ConnectionId(4), Origin::Relay, "Coy Phone", ConnectionKind::Phone);
     let kind = |connection| registry.describe(connection).map(|described| (described.device, described.kind));
     assert_eq!(kind(1), Some(("Mixdog Desktop".to_owned(), LinkKind::Local(LocalKind::Desktop))));
     assert_eq!(kind(2), Some(("mixdog-cli".to_owned(), LinkKind::Local(LocalKind::Cli))));

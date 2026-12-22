@@ -23,13 +23,13 @@ async fn mid_turn_compaction_rolls_over_to_fresh_session_before_next_tool_round(
         TurnEnd::Completed { text, tool_calls, .. } => (text.as_str(), *tool_calls),
         other => panic!("expected TurnEnd::Completed after mid-turn rollover, got {other:?}"),
     };
-    assert_eq!(mid_compacts.load(Ordering::SeqCst), 1, "Mixdog mid-turn compaction must fire once");
+    assert_eq!(mid_compacts.load(Ordering::SeqCst), 1, "Coy mid-turn compaction must fire once");
     assert_eq!(tool_calls, 2, "accumulated tool_calls across old (read) + fresh (read) sessions");
     assert!(text.contains("session=sess-1"), "fresh session on retired-and-restarted server must answer continuation: {text}");
     assert!(text.contains("resumed=false"), "rollover must open a fresh session, not resume: {text}");
     assert_eq!(world.logged("start acp"), 2, "rollover on !closes server must retire old server instead of leaking its harness: {:?}", world.log());
     assert!(text.contains("append=RULES"), "fresh session must receive session-start rules: {text}");
-    assert!(text.contains("MIXDOG_MID_TURN_SUMMARY"), "fresh session lead must carry Mixdog's summary: {text}");
+    assert!(text.contains("MIXDOG_MID_TURN_SUMMARY"), "fresh session lead must carry Coy's summary: {text}");
 
     let ran_tools: Vec<String> = tools.ran.lock().unwrap().iter().map(|(_, name, _)| name.clone()).collect();
     assert_eq!(ran_tools, vec!["read".to_owned(), "read".to_owned()], "round-2 shell tool on old session must never run");
@@ -43,7 +43,7 @@ async fn mid_turn_compaction_rolls_over_to_fresh_session_before_next_tool_round(
     assert!(events.iter().any(|e| matches!(e, Event::Compact(CompactStatus::Compacted))), "Compacted event emitted: {events:?}");
     assert!(
         !format!("{text} {events:?}").contains("cancelled by the client"),
-        "the agent's answer to Mixdog's own cancel is no part of the turn: {text} {events:?}"
+        "the agent's answer to Coy's own cancel is no part of the turn: {text} {events:?}"
     );
     let recorded_sessions: Vec<String> = events
         .iter()
@@ -422,7 +422,7 @@ async fn mid_turn_compaction_waits_for_in_flight_tool_to_commit_before_rolling_o
     assert_eq!(mid_compacts.load(Ordering::SeqCst), 1, "mid-turn compaction fires once after in-flight tool commits");
     assert!(text.contains("resumed=false"), "fresh session continued turn: {text}");
     assert_eq!(world.logged("start acp"), 2, "rollover retires old !closes server: {:?}", world.log());
-    assert!(text.contains("INFLIGHT_SUMMARY"), "fresh session received Mixdog summary: {text}");
+    assert!(text.contains("INFLIGHT_SUMMARY"), "fresh session received Coy summary: {text}");
 
     let ran_tools: Vec<String> = tools.ran.lock().unwrap().iter().map(|(_, name, _)| name.clone()).collect();
     assert_eq!(ran_tools, vec![SLOW.to_owned()], "in-flight slow tool ran to completion");
@@ -506,7 +506,7 @@ async fn high_usage_at_turn_end_does_not_roll_over_mid_turn_and_compacts_before_
     let text2 = completed_text(&end2);
     assert_eq!(world.logged("start acp"), 2, "pre-turn compaction retires old !closes server: {:?}", world.log());
     assert!(text2.contains("resumed=false"), "pre-turn compaction must not resume bloated sess-1: {text2}");
-    assert!(text2.contains("PRE_TURN_MIXDOG_SUMMARY"), "fresh session must receive Mixdog pre-turn summary: {text2}");
+    assert!(text2.contains("PRE_TURN_MIXDOG_SUMMARY"), "fresh session must receive Coy pre-turn summary: {text2}");
     assert!(
         surface2.events().iter().any(|e| matches!(e, Event::Compact(CompactStatus::Compacted))),
         "pre-turn Compacted event emitted: {:?}",
@@ -713,7 +713,7 @@ async fn mid_turn_compaction_waits_for_open_agent_tool_call_before_rolling_over(
     assert_eq!(mid_compacts.load(Ordering::SeqCst), 1, "mid-turn compaction must fire once after open agent call finishes");
     assert!(text.contains("resumed=false"), "fresh session continued turn: {text}");
     assert_eq!(world.logged("start acp"), 2, "rollover retires old !closes server: {:?}", world.log());
-    assert!(text.contains("OPEN_AGENT_SUMMARY"), "fresh session received Mixdog summary: {text}");
+    assert!(text.contains("OPEN_AGENT_SUMMARY"), "fresh session received Coy summary: {text}");
 
     let tool_results: Vec<String> = surface
         .events()
@@ -728,10 +728,10 @@ async fn mid_turn_compaction_waits_for_open_agent_tool_call_before_rolling_over(
         "open agent call must commit its real result before rollover: {tool_results:?}"
     );
     let ran_tools: Vec<String> = tools.ran.lock().unwrap().iter().map(|(_, name, _)| name.clone()).collect();
-    assert_eq!(ran_tools, vec!["read".to_owned()], "Mixdog tool requested while agent call is open must run normally");
+    assert_eq!(ran_tools, vec!["read".to_owned()], "Coy tool requested while agent call is open must run normally");
 
     let log = world.log();
-    assert!(log.iter().any(|line| line == "open-agent-mixdog-ok"), "Mixdog tool must be answered while agent call is open: {log:?}");
+    assert!(log.iter().any(|line| line == "open-agent-mixdog-ok"), "Coy tool must be answered while agent call is open: {log:?}");
     let done_idx = log.iter().position(|line| line == "open-agent-a1-completed").expect("a1 completed logged");
     let cancel_idx = log.iter().position(|line| line == "session/cancel").expect("session/cancel logged");
     assert!(done_idx < cancel_idx, "session/cancel ({cancel_idx}) must wait until a1 completes ({done_idx}): {log:?}");
@@ -751,7 +751,7 @@ async fn mid_turn_compaction_records_in_progress_agent_tool_call_started_after_u
     assert_eq!(mid_compacts.load(Ordering::SeqCst), 1, "mid-turn compaction fires once after late in-progress call finishes");
     assert!(text.contains("resumed=false"), "fresh session continued turn: {text}");
     assert_eq!(world.logged("start acp"), 2, "rollover retires old !closes server: {:?}", world.log());
-    assert!(text.contains("LATE_AGENT_SUMMARY"), "fresh session received Mixdog summary: {text}");
+    assert!(text.contains("LATE_AGENT_SUMMARY"), "fresh session received Coy summary: {text}");
 
     let commits: Vec<Value> = surface
         .events()
@@ -819,7 +819,7 @@ async fn mid_turn_compaction_cancel_ending_in_agent_error_leaves_old_session_beh
     assert!(matches!(end, TurnEnd::Failed { .. }), "the agent's error fails the turn: {end:?}");
     assert_eq!(mid_compacts.load(Ordering::SeqCst), 0, "no rollover without the cancel's answer");
     let log = world.log();
-    assert!(log.iter().any(|line| line == "cancel-error-refused"), "the Mixdog tool is refused as compacted after session/cancel: {log:?}");
+    assert!(log.iter().any(|line| line == "cancel-error-refused"), "the Coy tool is refused as compacted after session/cancel: {log:?}");
     assert!(world.agents.running(&thread()).is_none(), "the left-behind session's process ended");
 
     let stored = surface.events().into_iter().fold(None, |stored, event| match event {
@@ -881,12 +881,12 @@ async fn mid_turn_compaction_waits_for_call_kept_running_from_earlier_turn() {
     assert_eq!(world.logged("start acp"), 2, "rollover retires old !closes server: {:?}", world.log());
 
     let log = world.log();
-    assert!(log.iter().any(|line| line == "kept-mixdog-ok"), "the Mixdog tool runs while the kept call is open: {log:?}");
+    assert!(log.iter().any(|line| line == "kept-mixdog-ok"), "the Coy tool runs while the kept call is open: {log:?}");
     let done_idx = log.iter().position(|line| line == "kept-call-completed").unwrap_or_else(|| panic!("kept call must complete: {log:?}"));
     let cancel_idx = log.iter().position(|line| line == "session/cancel").unwrap_or_else(|| panic!("missing session/cancel in log: {log:?}"));
     assert!(done_idx < cancel_idx, "session/cancel ({cancel_idx}) must wait for the kept call ({done_idx}): {log:?}");
     let ran_tools: Vec<String> = tools.ran.lock().unwrap().iter().map(|(_, name, _)| name.clone()).collect();
-    assert_eq!(ran_tools, vec!["read".to_owned()], "the Mixdog tool ran");
+    assert_eq!(ran_tools, vec!["read".to_owned()], "the Coy tool ran");
 }
 
 /// Defect caught: while a background call kept from an earlier turn holds `is_quiet()` false for the whole turn,
@@ -1192,7 +1192,7 @@ async fn mid_turn_compaction_does_not_freeze_when_in_flight_call_issues_child_pe
     assert_eq!(world.logged("start acp"), 2, "rollover retires old !closes server: {:?}", world.log());
 
     let log = world.log();
-    assert!(log.iter().any(|line| line == "subagent-read-ok"), "Mixdog child tool must be answered normally while a1 is open: {log:?}");
+    assert!(log.iter().any(|line| line == "subagent-read-ok"), "Coy child tool must be answered normally while a1 is open: {log:?}");
     let done_idx = log.iter().position(|line| line == "parent-a1-completed").expect("parent a1 completed logged");
     let cancel_idx = log.iter().position(|line| line == "session/cancel").expect("session/cancel logged");
     assert!(done_idx < cancel_idx, "session/cancel ({cancel_idx}) must wait for parent a1 ({done_idx}): {log:?}");
@@ -1207,7 +1207,7 @@ async fn mid_turn_compaction_does_not_freeze_when_in_flight_call_issues_child_pe
         "parent a1 keeps its real result: {tool_rows:?}"
     );
     let ran_tools: Vec<String> = tools.ran.lock().unwrap().iter().map(|(_, name, _)| name.clone()).collect();
-    assert_eq!(ran_tools, vec!["read".to_owned()], "Mixdog child tool ran normally while a1 was open");
+    assert_eq!(ran_tools, vec!["read".to_owned()], "Coy child tool ran normally while a1 was open");
 }
 
 /// Review 3 P1 #3: forwarded text, thought, plan, child call completion, and multiple `usage_update`s never demote an

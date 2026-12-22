@@ -99,7 +99,7 @@ fn render(success: bool, body_ko: &str, body_en: &str, reason: Option<&str>) -> 
     // Node tests `reason` for truthiness: an empty reason shows no block.
     let reason_block =
         reason.filter(|r| !r.is_empty()).map(|r| format!("<div class=\"reason\"><span>사유 / Reason</span>{}</div>", escape_html(r))).unwrap_or_default();
-    let document_title = escape_html(&format!("{title_ko} / {title_en} · Mixdog"));
+    let document_title = escape_html(&format!("{title_ko} / {title_en} · Coy"));
     let style = STYLE.replace("@@HEADING@@", if success { "var(--ok)" } else { "var(--bad)" });
     format!(
         "<!doctype html>\n<html lang=\"ko\">\n<head>\n  <meta charset=\"utf-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n  <meta name=\"color-scheme\" content=\"dark light\" />\n  <title>{document_title}</title>\n  <style>\n{style}\n  </style>\n</head>\n<body>\n  <main>\n    <div class=\"logo\">{LOGO_SVG}</div>\n    {sections}\n    {reason_block}\n  </main>\n</body>\n</html>"
@@ -110,13 +110,13 @@ fn render(success: bool, body_ko: &str, body_en: &str, reason: Option<&str>) -> 
 pub fn success_html(provider: &str) -> String {
     render(
         true,
-        &format!("{provider} 로그인이 완료되었습니다. 이 탭을 닫고 Mixdog로 돌아가 주세요."),
-        &format!("You are signed in to {provider}. You can close this tab and return to Mixdog."),
+        &format!("{provider} 로그인이 완료되었습니다. 이 탭을 닫고 Coy로 돌아가 주세요."),
+        &format!("You are signed in to {provider}. You can close this tab and return to Coy."),
         None,
     )
 }
 
 /// `oauthErrorHtml(reason)`.
 pub fn error_html(reason: &str) -> String {
-    render(false, "Mixdog로 돌아가 다시 시도해 주세요.", "Return to Mixdog and try again.", Some(reason))
+    render(false, "Coy로 돌아가 다시 시도해 주세요.", "Return to Coy and try again.", Some(reason))
 }

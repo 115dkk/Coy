@@ -712,10 +712,10 @@ fn report_bridge(id: &str, state: BridgeState) -> Option<Verdict> {
         BridgeState::Off if browser => verdict(Level::NotApplicable, [phrase("browser use is off")]),
         BridgeState::Off => verdict(Level::NotApplicable, [phrase("computer use is off")]),
         BridgeState::Absent if browser => {
-            with_hint(Level::Absent, [phrase("browser use is on but no desktop app serves its bridge")], phrase("open the Mixdog desktop app"))
+            with_hint(Level::Absent, [phrase("browser use is on but no desktop app serves its bridge")], phrase("open the Coy desktop app"))
         }
         BridgeState::Absent => {
-            with_hint(Level::Absent, [phrase("computer use is on but no desktop app or helper can serve it")], phrase("open the Mixdog desktop app"))
+            with_hint(Level::Absent, [phrase("computer use is on but no desktop app or helper can serve it")], phrase("open the Coy desktop app"))
         }
     }
 }

@@ -412,7 +412,7 @@ pub fn add_textbox_or_shape(zip: &mut Package, slides: &[SlideRef], op: &Value) 
         _ => json!([{ "text": text_or_empty(op.get("text")) }]),
     };
     let supplied = js_trim(&text_if_truthy(op.get("name"))).to_owned();
-    let name = if supplied.is_empty() { format!("Mixdog {} {}", if text_box { "TextBox" } else { "Shape" }, num(id)) } else { supplied };
+    let name = if supplied.is_empty() { format!("Coy {} {}", if text_box { "TextBox" } else { "Shape" }, num(id)) } else { supplied };
     let property = |key: &str| properties.get(key);
     let default_left = json!(72);
     let default_width = json!(360);
@@ -1374,7 +1374,7 @@ mod tests {
         let answer = add_textbox_or_shape(&mut zip, &slides, &json!({ "op": "add_textbox", "slide": 1, "text": "Hi", "fillColor": "#000000" })).expect("added");
         assert_eq!(answer, json!({ "op": "add_textbox", "changed": true, "shapeId": 2 }));
         let xml = zip.text(SLIDE);
-        assert!(xml.contains("name=\"Mixdog TextBox 2\"") && xml.contains("FFFFFF"));
+        assert!(xml.contains("name=\"Coy TextBox 2\"") && xml.contains("FFFFFF"));
         let refused = add_textbox_or_shape(&mut zip, &slides, &json!({ "op": "add_shape", "slide": 1, "shapeType": "blob" }));
         assert!(refused.is_err_and(|message| message.starts_with("Unsupported shapeType: blob. Use one of: rectangle, rect, ")));
     }

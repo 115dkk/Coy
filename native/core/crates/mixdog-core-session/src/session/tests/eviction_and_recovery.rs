@@ -445,7 +445,7 @@ async fn a_worker_idle_evict_unloads_session_state_without_releasing_agent_proce
     eventually_on!(&[&handle.cell.stepped, directory.left()], || directory.handle(&thread).is_none().then_some(())).await;
 
     let steps = lock(&rig.deletes.0).clone();
-    assert!(steps.contains(&format!("unloadMcpScope:{thread}")), "worker unloaded its Mixdog runtime: {steps:?}");
+    assert!(steps.contains(&format!("unloadMcpScope:{thread}")), "worker unloaded its Coy runtime: {steps:?}");
     assert!(!steps.contains(&format!("releaseAgentProcess:{thread}")), "idle unload must not release the ACP agent process: {steps:?}");
     assert!(!steps.contains(&format!("releaseIdleAgentProcess:{thread}")), "idle unload must not let go of the ACP agent process: {steps:?}");
     assert!(steps.contains(&format!("agentProcessUnloaded:{thread}")), "the ACP agent is told the worker unloaded: {steps:?}");

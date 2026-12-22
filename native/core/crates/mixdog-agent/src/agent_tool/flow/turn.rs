@@ -52,7 +52,7 @@ fn session_closed_note(message: &str) -> Option<String> {
     let lowered = message.to_lowercase();
     if lowered.contains("session was closed") || lowered.contains("session closed") {
         return Some(
-            "The worker's Mixdog session and tag stay open with prior context kept (send to continue, or close to end it); pending background work may still wake it."
+            "The worker's Coy session and tag stay open with prior context kept (send to continue, or close to end it); pending background work may still wake it."
                 .to_owned(),
         );
     }

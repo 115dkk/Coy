@@ -35,7 +35,7 @@ pub const MAX_TEXT_CHARS: usize = 250_000;
 const VISUALIZE_TIMED_OUT: &str = "visualize bridge timed out";
 const VISUALIZE_CONNECTION_LOST: &str = "the desktop host connection was lost during the visualize command; it may not have completed";
 const BROWSER_CONNECTION_LOST: &str = "browser bridge connection failed after command dispatch; the action may have executed and was not replayed";
-pub const BROWSER_UNAVAILABLE: &str = "browser use is unavailable; open the Mixdog desktop app and enable Browser Use";
+pub const BROWSER_UNAVAILABLE: &str = "browser use is unavailable; open the Coy desktop app and enable Browser Use";
 
 /// Why a host command produced no result.
 #[derive(Clone, PartialEq, Debug)]
@@ -441,7 +441,7 @@ mod tests {
         let thread = ThreadId::from("t1");
         let live = CancellationToken::new();
         let lost = ChannelHostCommands::new(Arc::new(Closing("claimantClosed"))).visualize(&thread, "/w", "open", json!({}), &live).await.unwrap_err();
-        let text = command_error("visualize is unavailable; the Mixdog desktop app must be running", lost).message_for_model;
+        let text = command_error("visualize is unavailable; the Coy desktop app must be running", lost).message_for_model;
         assert!(text.starts_with("Error: the desktop host connection was lost"), "{text}");
         let none = ChannelHostCommands::new(Arc::new(Closing("noClaimant"))).visualize(&thread, "/w", "open", json!({}), &live).await;
         assert_eq!(none, Err(HostCommandError::NoHost));

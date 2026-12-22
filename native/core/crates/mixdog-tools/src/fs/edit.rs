@@ -484,7 +484,7 @@ impl Tool for EditTool {
             return Err(invalid(
                 "edits",
                 "off",
-                "Error: edit by lines is off (setting agent.lineEdit.enabled; a change applies once Mixdog restarts); change the file with old_string/new_string",
+                "Error: edit by lines is off (setting agent.lineEdit.enabled; a change applies once Coy restarts); change the file with old_string/new_string",
             ));
         }
         if let Some(op) = op_arg(&args)? {

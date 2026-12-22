@@ -1462,7 +1462,8 @@ fn start_failure_detail(said: &str, refused: &str, written: &[u8]) -> String {
 }
 
 /// What follows a path when only the user can change it: the remedies the memory pane names too.
-const MOVE_THE_FOLDER: &str = "Rename the folder, or set COY_DATA_DIR to a folder elsewhere (Mixdog then starts with empty memory; your memories stay in the old folder), then restart Mixdog.";
+const MOVE_THE_FOLDER: &str =
+    "Rename the folder, or set COY_DATA_DIR to a folder elsewhere (Coy then starts with empty memory; your memories stay in the old folder), then restart Coy.";
 
 /// The shell PostgreSQL's tools start its server through.
 const SHELL: &str = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };
@@ -1477,7 +1478,7 @@ const SHELL: &str = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };
 fn unusable_path(path: &Path, runtime: bool) -> Option<String> {
     let Some(text) = path.to_str() else {
         return Some(format!(
-            "Memory's database (PostgreSQL) can't use the folder {} because its name isn't valid Unicode, and Mixdog hands PostgreSQL's tools their paths as text. {MOVE_THE_FOLDER}",
+            "Memory's database (PostgreSQL) can't use the folder {} because its name isn't valid Unicode, and Coy hands PostgreSQL's tools their paths as text. {MOVE_THE_FOLDER}",
             path.display()
         ));
     };

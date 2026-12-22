@@ -420,7 +420,7 @@ impl ItemDriver for SessionDriver {
     fn stage(&self, cx: &ItemContext<'_>, item: &ManifestItem) -> Result<Staged> {
         match item.contract {
             Contract::Retain if item.kind == ItemKind::SetAside => {
-                return Ok(Staged::Quarantine { code: QuarantineCode::CarriedSetAside, detail: "set aside by Mixdog before the update; never loaded".into() });
+                return Ok(Staged::Quarantine { code: QuarantineCode::CarriedSetAside, detail: "set aside by Coy before the update; never loaded".into() });
             }
             Contract::Retain => {
                 return Ok(Staged::Quarantine { code: QuarantineCode::ParseError, detail: "a shared session file does not parse".into() });

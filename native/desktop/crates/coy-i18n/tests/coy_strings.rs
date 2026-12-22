@@ -84,7 +84,8 @@ fn every_string_the_app_shows_is_translated() {
     sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../coy-desktop/src"), &mut files);
     let mut shown: BTreeMap<String, String> = BTreeMap::new();
     for file in &files {
-        let source = fs::read_to_string(file).unwrap();
+        // A checkout on Windows ends its lines with CRLF.
+        let source = fs::read_to_string(file).unwrap().replace("\r\n", "\n");
         let product = source.split("#[cfg(test)]\nmod ").next().unwrap();
         for key in keys(product) {
             shown.entry(key).or_insert_with(|| file.file_name().unwrap().to_string_lossy().into_owned());

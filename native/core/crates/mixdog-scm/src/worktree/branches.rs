@@ -545,7 +545,7 @@ impl Worktrees {
                 && (r.state == "ready" || (r.state == "deleting" && r.extra.get("deleting").and_then(|d| d.get("safeOnly")) == Some(&Value::Bool(true))))
         }) else {
             // Node's `worktreeError` with its own text and no details (branch-management.mjs).
-            return Err(errors::coded_text(errors::WORKTREE_PATH_UNSAFE, "Only an unused Mixdog-managed worktree can be removed."));
+            return Err(errors::coded_text(errors::WORKTREE_PATH_UNSAFE, "Only an unused Coy-managed worktree can be removed."));
         };
         let mut users: Vec<String> = Vec::new();
         for id in record.owner_session_id.iter().chain(record.shared_session_ids.iter()) {

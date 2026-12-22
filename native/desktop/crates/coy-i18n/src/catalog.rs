@@ -5,8 +5,19 @@ use crate::Locale;
 
 pub(crate) type Catalog = HashMap<String, String>;
 
+/// A string of Mixdog's catalogs, key or translation, for Coy, which it calls Mixdog. In Korean what follows a name depends on
+/// its last sound.
+fn renamed(text: String) -> String {
+    const NAMES: [(&str, &str); 5] = [("Mixdog을", "Coy를"), ("Mixdog은", "Coy는"), ("Mixdog이면", "Coy이면"), ("Mixdog이", "Coy가"), ("Mixdog", "Coy")];
+    if !text.contains("Mixdog") {
+        return text;
+    }
+    NAMES.iter().fold(text, |text, (from, to)| text.replace(from, to))
+}
+
 pub(crate) fn catalog(locale: Locale) -> &'static Catalog {
-    // `locales/` holds Mixdog's catalogs and follows upstream; `coy/` holds the strings of the screens only Coy has.
+    // `locales/` holds Mixdog's catalogs and follows upstream; `coy/` holds the strings of the screens only Coy has, which name
+    // Mixdog where they mean it.
     macro_rules! catalog_file {
         ($folder:literal, $tag:literal) => {
             serde_json::from_str::<Catalog>(include_str!(concat!("../../../assets/i18n/", $folder, "/", $tag, ".json"))).expect(concat!(
@@ -23,7 +34,7 @@ pub(crate) fn catalog(locale: Locale) -> &'static Catalog {
             static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
                 let mut catalog = catalog_file!("coy", $tag);
                 // A string both have is Mixdog's: its translation is the one the other screens show.
-                catalog.extend(catalog_file!("locales", $tag));
+                catalog.extend(catalog_file!("locales", $tag).into_iter().map(|(key, text)| (renamed(key), renamed(text))));
                 catalog
             });
             &CATALOG
@@ -109,3 +120,19 @@ pub(crate) static ENGLISH: LazyLock<Catalog> = LazyLock::new(|| {
     }
     english
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upstreams_strings_name_the_program_they_are_shown_in() {
+        assert_eq!(
+            renamed("Mixdog이 아니면 계속하고, Mixdog이면 Mixdog을 종료하세요. Mixdog은".into()),
+            "Coy가 아니면 계속하고, Coy이면 Coy를 종료하세요. Coy는"
+        );
+        assert_eq!(catalog(Locale::Ko)["Notifications from Coy appear like this."], "Coy 알림은 이렇게 표시됩니다.");
+        // Coy's own strings mean the other program.
+        assert!(catalog(Locale::Ko)["An import from Mixdog is not finished"].contains("Mixdog"));
+    }
+}

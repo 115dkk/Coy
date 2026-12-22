@@ -18,12 +18,14 @@ use mixdog_protocol::{ThreadSummary, ToolApprovalDecision};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::approval::{self, PlateIcon};
+use crate::auto_mode;
 use crate::bridge;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
-use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus};
+use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
 use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
+use crate::notifications::{self, Shown};
 use crate::prefs::Prefs;
 use crate::project;
 use crate::provider_model::ProviderPage;
@@ -100,6 +102,8 @@ pub struct Shell {
     /// The last failure of a request this window made, shown under the banner until the next one succeeds.
     notice: Option<SharedString>,
     mode: coy_theme::Mode,
+    /// The window is the one the person works in.
+    in_front: bool,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -134,6 +138,14 @@ impl Shell {
                 theme::apply(mode, cx);
             }
         });
+        let front = cx.observe_window_activation(window, |this, window, cx| {
+            this.in_front = window.is_window_active();
+            cx.notify();
+        });
+        let (this, handle) = (cx.weak_entity(), window.window_handle());
+        cx.on_system_notification_response(move |response, cx| {
+            let _ = handle.update(cx, |_, window, cx| this.update(cx, |shell, cx| shell.answer_notification(&response.tag, window, cx)));
+        });
         let project = project::started_in();
         let mut shell = Shell {
             link: None,
@@ -159,8 +171,9 @@ impl Shell {
             stopping: HashSet::new(),
             notice: None,
             mode,
+            in_front: window.is_window_active(),
             _tasks: Vec::new(),
-            _subscriptions: vec![appearance],
+            _subscriptions: vec![appearance, front, cx.observe_self(Self::tell_screen)],
         };
         shell.new_task(window, cx);
         match import_gate_of(cx) {
@@ -184,7 +197,7 @@ impl Shell {
 
     /// The start path: find or start the core, connect, attach the model.
     fn start_link(&mut self, begin: Begin, window: &mut Window, cx: &mut Context<Self>) {
-        match Link::start(begin) {
+        match Link::start(begin, cx.global::<I18n>().0.locale().tag()) {
             Ok((link, events)) => {
                 self.link = Some(link);
                 self.link_tasks.push(Self::follow_link(events, self.state.generation(), window, cx));
@@ -252,12 +265,15 @@ impl Shell {
                     Some(_) => false,
                     None => true,
                 };
-                let auto_mode = match &change {
-                    Some(StoreChange::Section { section: SectionName::Config, key }) => key.as_deref() == Some("autoMode"),
+                // What a page of Settings shows of the configuration.
+                let config = match &change {
+                    Some(StoreChange::Section { section: SectionName::Config, key }) => {
+                        key.as_deref().is_some_and(|key| [auto_mode::SECTION, notifications::SECTION].contains(&key))
+                    }
                     Some(_) => false,
                     None => true,
                 };
-                if !accounts && !onboarding && !auto_mode {
+                if !accounts && !onboarding && !config {
                     continue;
                 }
                 let updated = this.update_in(cx, |shell, window, cx| {
@@ -267,8 +283,8 @@ impl Shell {
                     if onboarding {
                         shell.check_onboarding(window, cx);
                     }
-                    if let Some(settings) = shell.settings.as_ref().filter(|_| auto_mode) {
-                        settings.update(cx, |settings, cx| settings.auto_mode_changed(window, cx));
+                    if let Some(settings) = shell.settings.as_ref().filter(|_| config) {
+                        settings.update(cx, |settings, cx| settings.config_changed(window, cx));
                     }
                 });
                 if updated.is_err() {
@@ -371,6 +387,11 @@ impl Shell {
                     self.open_thread(thread, cx);
                 }
             }
+            LinkEvent::App(notification) if notification.method == SHOW_NOTIFICATION => {
+                if let Some(shown) = notification.params.as_ref().and_then(Shown::read) {
+                    self.show_notification(shown, window, cx);
+                }
+            }
             LinkEvent::App(notification) => {
                 if self.sessions.apply(&notification) {
                     cx.notify();
@@ -379,6 +400,43 @@ impl Shell {
             LinkEvent::Relist => self.relist(cx),
         }
         cx.notify();
+    }
+
+    /// What the core tells goes to the person through the system, a session's newest in the place of its last, and marks the
+    /// window's button in the taskbar. The core words a test, which is of no session, in English.
+    fn show_notification(&self, mut shown: Shown, window: &Window, cx: &mut Context<Self>) {
+        if shown.thread.is_empty() {
+            shown.body = t(cx, &shown.body).to_string();
+        }
+        cx.show_system_notification(SystemNotification { tag: shown.thread.into(), title: shown.title.into(), body: shown.body.into(), actions: Vec::new() });
+        if self.core.as_ref().is_some_and(|core| notifications::preferences(core).taskbar_flash) {
+            window.request_attention();
+        }
+    }
+
+    /// The person clicked a notification: its session comes to the front.
+    fn answer_notification(&mut self, thread: &str, window: &mut Window, cx: &mut Context<Self>) {
+        window.activate_window();
+        if self.sessions.get(thread).is_some() {
+            self.page = Page::Sessions;
+            self.show_session(thread.to_owned(), window, cx);
+        }
+    }
+
+    /// The session the person is looking at: the open one, while the window is in front and shows it.
+    fn on_screen(&self) -> Option<&String> {
+        let shown = self.in_front && self.page == Page::Sessions && self.gate.is_none() && self.wizard.is_none();
+        self.tabs.get(self.active).filter(|_| shown)?.thread_id.as_ref()
+    }
+
+    /// Tells the core which session that is. A notification of it has been seen.
+    fn tell_screen(&mut self, cx: &mut Context<Self>) {
+        let on_screen: Vec<String> = self.on_screen().cloned().into_iter().collect();
+        if self.core.as_ref().is_some_and(|core| core.look_at(&on_screen)) {
+            for thread in &on_screen {
+                cx.dismiss_system_notification(thread).detach();
+            }
+        }
     }
 
     /// The bridge's foreground half: each wakeup drains what is queued, merges it, and updates the entities it names.

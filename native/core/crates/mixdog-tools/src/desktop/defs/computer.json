@@ -1,6 +1,6 @@
 {
   "name": "computer",
-  "title": "Mixdog Computer Use",
+  "title": "Coy Computer Use",
   "description": "Operate local desktop apps (Windows/macOS/Linux), OS dialogs, and user-viewed or handed-over browser tabs (go straight here for those). Otherwise use only when no built-in, mcp__* (incl. deferred), shell/CLI, or browser tool covers the step; never to bypass a refused browser action. Load computer-use skill first. At most one computer call per turn (other tools may run alongside). Chain same-window steps in one act. Window actions need one exact target (window_id, or app matching one window); zoom inherits target from frame_id. Input needs a fresh capture or prior result; use only refs/marks/frames from that window's latest observation (refs 5 min, frames/marks 60 s; invalidated by UI mutation; post-action observation replaces prior state). Never guess IDs. Read-only, safe to repeat: list, diagnose, capture, verify, wait_for_user; others can alter the desktop.",
   "annotations": {},
   "inputSchema": {

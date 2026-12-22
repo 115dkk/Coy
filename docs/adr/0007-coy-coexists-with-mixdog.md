@@ -47,3 +47,13 @@ The first step, the update source and the other upstream sources, is in. What it
 ## Amended: the import (2026-12-21)
 
 Decision 3 said the import would be a new step of the mixdog-migrate framework. That framework upgrades a folder in place and disposes of its sources, finishes once per folder and has a frozen manifest format, so the import is a step of its own instead: `coyd import-mixdog` copies a quiet Mixdog folder into an empty Coy folder with its own journal (ADR 0016).
+
+## Amended: the name that people read (2026-12-22)
+
+What the second step left in the text people read names Coy now. A sign-in used to end with "return to Mixdog", and the model was told "You are Mixdog".
+
+- **The same table.** Three rules in `scripts/brand/identities.json` map the word in every string, rule file and tool definition, and CI's `--check` keeps it from coming back with a merge. They leave lines that are only a comment alone, because a comment may speak of the program Coy comes from, and they do not run over the import, the documentation, the desktop's own sources and generated files. A line that means Mixdog elsewhere is marked `brand-keep`.
+- **The desktop's catalogs** stay as upstream wrote them, so that a merge does not conflict in eleven files. `coy-i18n` renames them when it loads them, with the endings Korean needs. The strings only Coy has are not renamed: they name Mixdog where they mean it.
+- **Documents.** Authors, themes, tables and shapes that Coy writes into a document carry Coy's name.
+- **A text that is read back is looked up under both names.** Earlier builds of Coy, and Mixdog, wrote the old one: the files of Antigravity's model probes, the ssh configs left by an earlier process, the list templates of a Word document and the decorations of a presentation. The tests do not show such a place, because the table maps their expectations too. Whoever adds a rule reads its changes for a name that something compares.
+- **Still Mixdog's:** `Copyright (C) Mixdog` in the properties of the programs, and the identifiers other programs send or receive: the MCP server name `mixdog` and the tool prefix made of it, the client names (`mixdog` over ACP, `Mixdog App`, `Mixdog Desktop`), HTTP headers, provider ids, `mixdog-config.json` and the crate names.

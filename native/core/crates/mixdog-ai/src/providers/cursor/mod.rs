@@ -278,7 +278,7 @@ fn with_failure_hint(mut error: ProviderError) -> ProviderError {
     let hint = if error.kind == ErrorKind::Auth || error.code.as_deref() == Some("unauthenticated") {
         auth::REAUTH_GUIDANCE
     } else if is_protocol_drift(&error) {
-        "Cursor may have changed its wire protocol; update Mixdog or set COY_CURSOR_CLIENT_VERSION if this persists."
+        "Cursor may have changed its wire protocol; update Coy or set COY_CURSOR_CLIENT_VERSION if this persists."
     } else {
         return error;
     };

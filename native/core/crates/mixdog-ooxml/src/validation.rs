@@ -663,7 +663,7 @@ fn package_provenance_issues(validation: &Value) -> Vec<Value> {
         issues.push(warning(
             "embedded_object_present",
             format!("/{}", js_text(Some(embedded))),
-            "Embedded object is preserved but never activated by Mixdog.".to_owned(),
+            "Embedded object is preserved but never activated by Coy.".to_owned(),
         ));
     }
     for relationship in list(validation.get("externalRelationships")) {

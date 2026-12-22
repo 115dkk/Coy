@@ -410,7 +410,7 @@ impl Scm {
         if status["installed"] != true {
             return Err(ScmFailure::refused(
                 "INSTALL_NOT_VISIBLE",
-                "GitHub CLI installed, but the executable was not found yet. Restart Mixdog Desktop to pick it up.",
+                "GitHub CLI installed, but the executable was not found yet. Restart Coy Desktop to pick it up.",
             ));
         }
         Ok(status)
@@ -426,10 +426,7 @@ impl Scm {
         self.install_with_package_manager(cancel, "Git", "https://git-scm.com", "Git.Git", &["install", "git"]).await?;
         let status = self.git_cli_status(cancel, true).await?;
         if status["installed"] != true {
-            return Err(ScmFailure::refused(
-                "INSTALL_NOT_VISIBLE",
-                "Git installed, but the executable was not found yet. Restart Mixdog Desktop to pick it up.",
-            ));
+            return Err(ScmFailure::refused("INSTALL_NOT_VISIBLE", "Git installed, but the executable was not found yet. Restart Coy Desktop to pick it up."));
         }
         Ok(status)
     }

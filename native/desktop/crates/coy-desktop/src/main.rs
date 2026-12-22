@@ -52,6 +52,8 @@ fn main() {
         gpui_kit::init(cx);
         strings::install(locale, cx);
         working_mark::init(cx);
+        // Windows shows the notifications of a program that it knows by an id and a name (ADR 0007, desktop identifiers).
+        cx.set_app_identity("io.github._115dkk.coy.desktop", "Coy");
         cx.set_global(coy_desktop::prefs::Prefs::load());
         theme::apply(coy_theme::Mode::Dark, cx);
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);

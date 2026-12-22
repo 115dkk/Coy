@@ -242,7 +242,7 @@ impl SessionWorktrees for LocalSessions {
             SessionOp::RemovePath { path, force } => {
                 self.worktrees.remove_by_path(Path::new(&path), force, Some(caller), cancel).await.map_err(|failure| match failure {
                     ScmFailure::Coded { code: "WORKTREE_PATH_UNSAFE", .. } => ScmFailure::git(format!(
-                        "worktree remove: {path} is not a Mixdog-managed worktree; unmanaged worktrees are not removed through the worktree tool"
+                        "worktree remove: {path} is not a Coy-managed worktree; unmanaged worktrees are not removed through the worktree tool"
                     )),
                     other => other,
                 })
@@ -426,7 +426,7 @@ async fn a_worker_lists_and_snapshots_but_changes_nothing_else() {
     let remove = run(&rig, "worker", &rig.ws, json!({"action": "remove", "path": snap["path"]})).await;
     assert_eq!(remove, "error: worktree remove belongs to the Lead session; delegated workers cannot create, change or remove worktrees");
     let unmanaged = run(&rig, "lead", &rig.ws, json!({"action": "remove", "path": "../nowhere"})).await;
-    assert!(unmanaged.contains("is not a Mixdog-managed worktree"), "{unmanaged}");
+    assert!(unmanaged.contains("is not a Coy-managed worktree"), "{unmanaged}");
 }
 
 #[tokio::test]

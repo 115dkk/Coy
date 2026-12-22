@@ -186,7 +186,7 @@ impl Reply<'_> {
             }
         };
         let Some(calls) = self.context.calls.clone() else {
-            let outcome = crate::mcp::unrun(&id, "This turn runs no Mixdog tools.");
+            let outcome = crate::mcp::unrun(&id, "This turn runs no Coy tools.");
             let stored = self.commit_result(rows::tool_message(new_item_id(), &outcome.message)).await;
             let budget_name = budget_tool_name(&ask.name, &ask.arguments);
             let answer =

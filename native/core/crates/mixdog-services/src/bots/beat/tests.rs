@@ -593,7 +593,7 @@ async fn three_unusable_replies_trip_the_breaker_with_one_notice_until_the_model
     assert_eq!(
         notices[0].1,
         json!({
-            "text": "Heartbeat: the Maintainer model gave 3 unusable replies in a row, so heartbeat checks no longer ask it until Mixdog restarts or its model changes. Only failing routines wake Mixy meanwhile.",
+            "text": "Heartbeat: the Maintainer model gave 3 unusable replies in a row, so heartbeat checks no longer ask it until Coy restarts or its model changes. Only failing routines wake Mixy meanwhile.",
             "tone": "warn",
             "code": "heartbeat-breaker-tripped",
             "params": { "kind": "parse", "count": "3" },
@@ -620,7 +620,7 @@ async fn five_provider_failures_trip_it_and_a_failing_routine_still_wakes_mixy()
     assert_eq!(notices.len(), 1);
     assert_eq!(
         notices[0].1["text"],
-        "Heartbeat: the Maintainer model gave 5 failed calls in a row, so heartbeat checks no longer ask it until Mixdog restarts or its model changes. Only failing routines wake Mixy meanwhile."
+        "Heartbeat: the Maintainer model gave 5 failed calls in a row, so heartbeat checks no longer ask it until Coy restarts or its model changes. Only failing routines wake Mixy meanwhile."
     );
     assert_eq!(notices[0].1["code"], "heartbeat-breaker-tripped");
     assert_eq!(notices[0].1["params"], json!({ "kind": "provider", "count": "5" }));

@@ -91,7 +91,7 @@ fn the_process_and_file_helpers_answer_for_this_process() {
     assert_eq!(platform.process_start_ticks(0x7FFF_FFF0), 0);
     assert!(!platform.process_ids_by_name("explorer").is_empty());
     assert!(platform.installed("Scripting.FileSystemObject"));
-    assert!(!platform.installed("Mixdog.NoSuchProgram"));
+    assert!(!platform.installed("Coy.NoSuchProgram"));
     assert!(!platform.installed(""));
     let guid = platform.new_guid_n();
     assert_eq!(guid.len(), 32);

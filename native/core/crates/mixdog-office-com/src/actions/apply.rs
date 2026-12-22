@@ -23,7 +23,7 @@ use crate::ps::pipeline_items;
 use crate::state::ChartExcel;
 
 /// The undo record of a live Word batch.
-const WORD_RECORD_NAME: &str = "Mixdog Office transaction";
+const WORD_RECORD_NAME: &str = "Coy Office transaction";
 
 /// What the caller asks of a batch.
 pub struct Batch<'a> {

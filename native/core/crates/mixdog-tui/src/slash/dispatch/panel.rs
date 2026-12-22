@@ -39,7 +39,7 @@ fn panel(host: &mut dyn SlashHost, command: &str, title: &str, opener: Opener) -
 }
 
 fn desktop_only_notice(host: &mut dyn SlashHost) -> bool {
-    host.push_notice("Schedules and webhooks are managed in the Mixdog desktop app", Tone::Info);
+    host.push_notice("Schedules and webhooks are managed in the Coy desktop app", Tone::Info);
     true
 }
 

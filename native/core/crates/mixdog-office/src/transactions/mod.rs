@@ -474,7 +474,7 @@ pub async fn assert_transaction_unchanged<P: WriteProof, H: ComHost>(
             "expectedFingerprint": transaction.expected_fingerprint,
             "actualFingerprint": current.fingerprint,
             "externalDiff": diff(&transaction.current_document, &current.document),
-            "message": "The document changed outside Mixdog after the last transaction operation. Commit and rollback are blocked to avoid overwriting user edits.",
+            "message": "The document changed outside Coy after the last transaction operation. Commit and rollback are blocked to avoid overwriting user edits.",
         }))));
     }
     Ok(Some(current))

@@ -30,9 +30,9 @@ pub(super) fn api_provider_ids() -> impl Iterator<Item = &'static str> {
 
 /// `OAUTH_PROVIDERS`: id, name and description, in the order the setup lists them.
 const OAUTH_PROVIDERS: [(&str, &str, &str); 11] = [
-    ("openai-oauth", "OpenAI OAuth", "Mixdog OAuth credentials"),
-    ("anthropic-oauth", "Anthropic OAuth", "Mixdog OAuth credentials"),
-    ("grok-oauth", "Grok OAuth", "Mixdog OAuth credentials (Grok Build)"),
+    ("openai-oauth", "OpenAI OAuth", "Coy OAuth credentials"),
+    ("anthropic-oauth", "Anthropic OAuth", "Coy OAuth credentials"),
+    ("grok-oauth", "Grok OAuth", "Coy OAuth credentials (Grok Build)"),
     ("muse-code-oauth", "Muse Code", "Sign in with your Meta account (Muse Code subscription)"),
     ("command-code-oauth", "Command Code", "Sign in with your Command Code account"),
     ("opencode-go-oauth", "OpenCode Go OAuth", "Sign in with your OpenCode account (OpenCode Go subscription)"),
@@ -427,7 +427,7 @@ fn local_provider_setup(world: &dyn SetupWorld, config: &Value, detect_local: bo
     json!({
         "id": "mixdog-local",
         "name": "Local Provider",
-        "desc": "Models managed on this PC by Mixdog",
+        "desc": "Models managed on this PC by Coy",
         "group": "local",
         "type": "local",
         "enabled": enabled,

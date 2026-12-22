@@ -29,9 +29,9 @@ fn only_the_ten_providers_are_described_and_each_with_nothing_stored_is_not_set(
         let row = describe_oauth(provider, None, NOW).unwrap();
         assert_eq!(summary(&row), ("Not Set".to_owned(), false, false, false, false), "{provider}");
     }
-    assert_eq!(describe_oauth("anthropic-oauth", None, NOW).unwrap()["detail"], "Mixdog OAuth credentials");
-    assert_eq!(describe_oauth("cursor-oauth", None, NOW).unwrap()["detail"], "Mixdog token store or CURSOR_ACCESS_TOKEN");
-    assert_eq!(describe_oauth("openai-oauth", None, NOW).unwrap()["detail"], "Mixdog token store");
+    assert_eq!(describe_oauth("anthropic-oauth", None, NOW).unwrap()["detail"], "Coy OAuth credentials");
+    assert_eq!(describe_oauth("cursor-oauth", None, NOW).unwrap()["detail"], "Coy token store or CURSOR_ACCESS_TOKEN");
+    assert_eq!(describe_oauth("openai-oauth", None, NOW).unwrap()["detail"], "Coy token store");
     assert_eq!(describe_oauth("openai-oauth", Some(&Value::Null), NOW).unwrap()["status"], "Not Set");
     assert_eq!(described("openai-oauth", json!({ "refresh_token": "r" }))["status"], "Not Set", "no access token, no sign-in");
 }
@@ -72,7 +72,7 @@ fn key_style_providers_are_valid_with_a_key_and_never_expire() {
     assert_eq!(summary(&muse), ("Valid".to_owned(), true, true, false, false));
     assert_eq!((muse["expiresAt"].clone(), muse["email"].clone()), (json!(0), json!("m@x.io")));
     assert_eq!(describe_oauth("muse-code-oauth", Some(&json!({})), NOW).unwrap()["status"], "Not Set");
-    assert_eq!(described("command-code-oauth", json!({ "userId": "u1", "userName": "Ada" }))["detail"], "Mixdog token store; API key");
+    assert_eq!(described("command-code-oauth", json!({ "userId": "u1", "userName": "Ada" }))["detail"], "Coy token store; API key");
     assert_eq!(described("mimo-oauth", json!({ "uid": "u9" }))["identityId"], "u9");
 }
 

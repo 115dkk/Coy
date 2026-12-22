@@ -38,7 +38,7 @@ impl InstallPayload {
     pub fn resolve(manifest: &ServerManifest, platform: ServerPlatform) -> Result<Self, RemoteBootstrapError> {
         let key = platform.key();
         let local = |message: String| RemoteBootstrapError::new(BootstrapCode::LocalPayload, message);
-        let entry = manifest.binaries.get(&key).ok_or_else(|| local(format!("This desktop ships no Mixdog server runtime for {key}.")))?;
+        let entry = manifest.binaries.get(&key).ok_or_else(|| local(format!("This desktop ships no Coy server runtime for {key}.")))?;
         if entry.target != platform.target() {
             return Err(local(format!("The server runtime manifest names a runtime built for {} for {key}.", entry.target)));
         }

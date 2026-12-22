@@ -127,6 +127,26 @@ pub fn row(title: impl Into<SharedString>, pills: Vec<AnyElement>, meta: Option<
         .child(h_flex().flex_none().gap(px(8.)).justify_end().children(actions))
 }
 
+/// A setting (`.mixdog-settings__row`): its title with a line of help on the left, its control on the right.
+pub fn setting(title: SharedString, help: Option<SharedString>, control: impl IntoElement, last: bool, app: &AppTheme) -> AnyElement {
+    h_flex()
+        .w_full()
+        .py(px(14.))
+        .gap(px(24.))
+        .justify_between()
+        .when(!last, |row| row.border_b_1().border_color(app.border_muted))
+        .child(
+            v_flex()
+                .min_w_0()
+                .flex_1()
+                .gap(px(4.))
+                .child(div().text_size(app.font_ui).line_height(app.line_ui).font_weight(FontWeight::MEDIUM).text_color(app.text).child(title))
+                .children(help.map(|help| muted(help, app))),
+        )
+        .child(div().flex_none().child(control))
+        .into_any_element()
+}
+
 /// A text field on the page's plate (`.settings-form-controls input`).
 pub fn field(state: &Entity<InputState>, app: &AppTheme) -> Div {
     div()

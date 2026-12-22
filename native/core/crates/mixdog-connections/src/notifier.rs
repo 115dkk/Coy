@@ -559,9 +559,9 @@ fn conversation_of(row: &SessionSummaryLite) -> Conversation {
 /// A session's notification title: a room's own name, else its title.
 fn notification_title_of(row: &SessionSummaryLite) -> String {
     let room = row.summary.agent_room.as_ref().and_then(|room| room.get("name")).and_then(Value::as_str).unwrap_or_default();
-    let text = [room, &row.title, &row.preview].into_iter().find(|text| !text.is_empty()).unwrap_or("Mixdog");
+    let text = [room, &row.title, &row.preview].into_iter().find(|text| !text.is_empty()).unwrap_or("Coy");
     let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if one_line.is_empty() { "Mixdog".to_owned() } else { clip(&one_line, SESSION_TITLE_CHARS) }
+    if one_line.is_empty() { "Coy".to_owned() } else { clip(&one_line, SESSION_TITLE_CHARS) }
 }
 
 enum Wake {

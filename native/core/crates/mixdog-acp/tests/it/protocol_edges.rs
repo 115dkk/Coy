@@ -990,7 +990,7 @@ async fn idle_unloaded_worker_reuses_open_acp_session_without_reopen_and_closes_
         let opens_after_first = world.logged("session/new");
         let resumes_after_first = world.logged("session/resume");
         let loads_after_first = world.logged("session/load");
-        assert!(world.agents.running(&thread()).is_some(), "shared={shared}: ACP session stays open while Mixdog state is unloaded");
+        assert!(world.agents.running(&thread()).is_some(), "shared={shared}: ACP session stays open while Coy state is unloaded");
 
         // Next turn after Mixdog idle-unloaded and reloaded the worker's header (carrying `stored = sess-1`).
         let surface2 = Surface::default();

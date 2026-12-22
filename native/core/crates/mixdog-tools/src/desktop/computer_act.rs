@@ -404,7 +404,7 @@ mod tests {
     /// own window: it is no window the step opened, so the sequence goes on with its target.
     #[tokio::test]
     async fn the_cursor_overlay_a_step_brings_up_is_not_a_successor() {
-        let main = json!({ "id": "hwnd:0x2", "pid": 5, "title": "Mixdog" });
+        let main = json!({ "id": "hwnd:0x2", "pid": 5, "title": "Coy" });
         let overlay = json!({ "id": "hwnd:0xAB", "pid": 5, "title": "" });
         let reply = json!({ "step_result": { "text": "ok", "action": "click" }, "windows_before": [main], "windows_after": [main, overlay] });
         let manager = helper(|_| None);
@@ -748,7 +748,7 @@ Elements: total=0", "window_id": "hwnd:0x2", "total_elements": 0, "elements": []
     #[tokio::test]
     async fn a_key_step_into_the_desktops_own_window_goes_through_its_renderer() {
         let desk = Arc::new(Desk::default());
-        let own = json!({"windows": [{"windowId": "hwnd:0x777", "kind": "main", "title": "Mixdog", "bounds": {"x": 0, "y": 0, "width": 800, "height": 600}, "scaleFactor": 1.0, "displayId": "1", "focused": true}]});
+        let own = json!({"windows": [{"windowId": "hwnd:0x777", "kind": "main", "title": "Coy", "bounds": {"x": 0, "y": 0, "width": 800, "height": 600}, "scaleFactor": 1.0, "displayId": "1", "focused": true}]});
         // The list is the process's, read again only when it is stale: wait out a read another test made.
         for _ in 0..30 {
             APP_OWNED.refresh_with(|| async { Ok(own.clone()) }).await;

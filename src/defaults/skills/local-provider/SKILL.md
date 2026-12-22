@@ -1,6 +1,6 @@
 ---
 name: local-provider
-description: Find, install, inspect, repair, or remove Mixdog-managed local GGUF models.
+description: Find, install, inspect, repair, or remove Coy-managed local GGUF models.
 when_to_use: 'Local/offline GGUF or Hugging Face models, GPU fit, or stalled downloads; not hosted providers.'
 dependencies:
   tools:
@@ -10,10 +10,10 @@ dependencies:
 
 # Local Provider
 
-Manage the runtime and model weights through Mixdog's installer, not shell
+Manage the runtime and model weights through Coy's installer, not shell
 downloads or direct configuration edits. Search on demand rather than
 preinstalling models or maintaining a hand-picked small-model list. This skill
-is available before Local Provider is installed or enabled. Mixdog source
+is available before Local Provider is installed or enabled. Coy source
 changes, app deployment and app restarts are outside it.
 
 ## Inspect and choose
@@ -54,7 +54,7 @@ changes, app deployment and app restarts are outside it.
 
 ## Tool support
 
-Mixdog agent conversations send tools, so a usable model must handle tool
+Coy agent conversations send tools, so a usable model must handle tool
 calls. A chat-only model (chat template without tool-call support) can chat in
 other apps, yet fails here with "does not support the requested tool
 interface" once its capabilities report no tool support. While support is
@@ -62,7 +62,7 @@ unknown, requests proceed and only a real response shows whether it works.
 
 - Prefer instruct GGUF builds whose model card or chat template documents tool
   or function calling. Say before installing that a model without it cannot be
-  used for Mixdog conversations.
+  used for Coy conversations.
 - GGUF inspection cannot prove tool support; model metadata or, after
   installation, the loaded server's capability report does.
   `supportsFunctionCalling: false` means chat-only: say it cannot be used here

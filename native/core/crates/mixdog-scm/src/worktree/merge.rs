@@ -85,9 +85,9 @@ mod tests {
     fn git(cwd: &Path, args: &[&str]) -> String {
         let out = crate::git_launch::std_command()
             .current_dir(cwd)
-            .env("GIT_AUTHOR_NAME", "Mixdog Test")
+            .env("GIT_AUTHOR_NAME", "Coy Test")
             .env("GIT_AUTHOR_EMAIL", "test@mixdog.local")
-            .env("GIT_COMMITTER_NAME", "Mixdog Test")
+            .env("GIT_COMMITTER_NAME", "Coy Test")
             .env("GIT_COMMITTER_EMAIL", "test@mixdog.local")
             .args(["-c", "commit.gpgsign=false"])
             .args(args)
@@ -116,7 +116,7 @@ mod tests {
         let data = tmp.path().join("data");
         copy_tree(&empty_repo_template().join("repo"), &repo);
         // The merge under test commits through the product, which takes the identity from the repository.
-        append_config(&repo, "[user]\n\tname = Mixdog Test\n\temail = test@mixdog.local\n");
+        append_config(&repo, "[user]\n\tname = Coy Test\n\temail = test@mixdog.local\n");
         std::fs::write(repo.join("a.txt"), "base\n").unwrap();
         git(&repo, &["add", "."]);
         git(&repo, &["commit", "-m", "base"]);

@@ -79,7 +79,7 @@ fn ready_worker(program: &Path) -> (std::process::Child, mpsc::Receiver<std::io:
 fn without_a_mixdogd_beside_it_an_exec_or_a_helper_is_refused_and_none_elsewhere_runs() {
     let sandbox = Sandbox::new();
     let install = scratch("handoff-install-");
-    let program = install.place(&terminal(), &exe("Mixdog"));
+    let program = install.place(&terminal(), &exe("Coy"));
     // Were it run, this `coyd` would answer its version with nothing, a refusal other than the one asserted.
     let elsewhere = scratch("handoff-elsewhere-");
     let other = elsewhere.place(&terminal(), &exe("coyd"));

@@ -376,6 +376,6 @@ fn a_claim_in_the_gap_before_a_reclaim_keeps_the_dead_holder_and_frees_the_guard
 #[test]
 fn the_barrier_and_the_owner_record_are_the_bytes_an_old_daemon_reads_as_update_mixdog() {
     assert_eq!(barrier_bytes("fixture-instance"), b"4294967296 0 mixdog-barrier-v1:fixture-instance\n".to_vec());
-    assert_eq!(record().to_bytes(), b"{\"kind\":\"mixdog-daemon\",\"pid\":\"Update Mixdog to continue\",\"protocol\":2,\"version\":\"1.4.6\"}\n".to_vec());
+    assert_eq!(record().to_bytes(), b"{\"kind\":\"mixdog-daemon\",\"pid\":\"Update Coy to continue\",\"protocol\":2,\"version\":\"1.4.6\"}\n".to_vec());
     assert_eq!(ClaimLock::parse(barrier_bytes("fixture-instance")), ClaimLock::Barrier);
 }

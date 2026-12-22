@@ -1,5 +1,6 @@
 //! The Settings page (SettingsView.tsx, 17-settings.css, settings.css): Mixdog's category list and panel, in the main
-//! area. The categories are Providers, Coy's own Auto mode, Appearance and About; Mixdog's others come later and are not shown.
+//! area. The categories are Providers, Coy's own Auto mode, Notifications, Appearance and About; Mixdog's others come later and
+//! are not shown.
 
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -10,6 +11,7 @@ use crate::auto_mode::AutoModePanel;
 use crate::connection::Core;
 use crate::import_gate::Appearance;
 use crate::model_picker::{Models, Names, PickerEvent};
+use crate::notifications::NotificationsPanel;
 use crate::prefs::Prefs;
 use crate::providers::{PanelMode, ProvidersPanel};
 use crate::strings::t;
@@ -21,17 +23,19 @@ use crate::widgets;
 pub enum Category {
     Providers,
     AutoMode,
+    Notifications,
     Appearance,
     About,
 }
 
 impl Category {
-    pub const ALL: [Category; 4] = [Category::Providers, Category::AutoMode, Category::Appearance, Category::About];
+    pub const ALL: [Category; 5] = [Category::Providers, Category::AutoMode, Category::Notifications, Category::Appearance, Category::About];
 
     pub fn label(self) -> &'static str {
         match self {
             Category::Providers => "Providers",
             Category::AutoMode => "Auto mode",
+            Category::Notifications => "Notifications",
             Category::Appearance => "Appearance",
             Category::About => "About",
         }
@@ -41,6 +45,7 @@ impl Category {
         match self {
             Category::Providers => gpui_kit::assets::IconName::Cable,
             Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
+            Category::Notifications => gpui_kit::assets::IconName::Bell,
             Category::Appearance => gpui_kit::assets::IconName::Palette,
             Category::About => gpui_kit::assets::IconName::Heart,
         }
@@ -56,6 +61,7 @@ pub struct SettingsView {
     providers: Entity<ProvidersPanel>,
     /// Made when it is first shown.
     auto_mode: Option<Entity<AutoModePanel>>,
+    notifications: Entity<NotificationsPanel>,
     /// What the panels' model pickers list.
     models: (Models, Names),
 }
@@ -66,7 +72,8 @@ impl EventEmitter<PickerEvent> for SettingsView {}
 impl SettingsView {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
         let providers = cx.new(|cx| ProvidersPanel::new(PanelMode::Settings, core.clone(), cx));
-        SettingsView { category: Category::Providers, core, providers, auto_mode: None, models: Default::default() }
+        let notifications = cx.new(|cx| NotificationsPanel::new(core.clone(), cx));
+        SettingsView { category: Category::Providers, core, providers, auto_mode: None, notifications, models: Default::default() }
     }
 
     pub fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
@@ -74,6 +81,7 @@ impl SettingsView {
         if let Some(panel) = &self.auto_mode {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
         }
+        self.notifications.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         self.providers.update(cx, |panel, cx| panel.set_core(core, cx));
         cx.notify();
     }
@@ -82,11 +90,12 @@ impl SettingsView {
         self.providers.update(cx, |panel, cx| panel.sections_changed(cx));
     }
 
-    /// The core's `autoMode` section changed.
-    pub fn auto_mode_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// A section of the core's configuration changed that a page shows.
+    pub fn config_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(panel) = &self.auto_mode {
             panel.update(cx, |panel, cx| panel.section_changed(window, cx));
         }
+        self.notifications.update(cx, |panel, cx| panel.section_changed(cx));
     }
 
     pub fn set_models(&mut self, models: Models, names: Names, cx: &mut Context<Self>) {
@@ -252,6 +261,7 @@ impl Render for SettingsView {
         let body: AnyElement = match self.category {
             Category::Providers => self.providers.clone().into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
+            Category::Notifications => self.notifications.clone().into_any_element(),
             Category::Appearance => v_flex()
                 .gap(px(16.))
                 .child(div().text_size(app.font_body).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(t(cx, "Choose an appearance")))
@@ -294,7 +304,7 @@ mod tests {
 
     #[test]
     fn the_categories_stand_in_mixdogs_order_with_coys_own_after_the_providers() {
-        assert_eq!(Category::ALL.map(Category::label), ["Providers", "Auto mode", "Appearance", "About"]);
+        assert_eq!(Category::ALL.map(Category::label), ["Providers", "Auto mode", "Notifications", "Appearance", "About"]);
         assert_eq!(APPEARANCES.map(|(appearance, _)| appearance), [Appearance::System, Appearance::Dark, Appearance::Light]);
     }
 }

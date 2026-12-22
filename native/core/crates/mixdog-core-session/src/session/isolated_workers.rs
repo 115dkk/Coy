@@ -321,9 +321,9 @@ mod tests {
         use std::process::Stdio;
         let mut child = mixdog_scm::git_launch::std_command()
             .current_dir(cwd)
-            .env("GIT_AUTHOR_NAME", "Mixdog Test")
+            .env("GIT_AUTHOR_NAME", "Coy Test")
             .env("GIT_AUTHOR_EMAIL", "test@mixdog.local")
-            .env("GIT_COMMITTER_NAME", "Mixdog Test")
+            .env("GIT_COMMITTER_NAME", "Coy Test")
             .env("GIT_COMMITTER_EMAIL", "test@mixdog.local")
             .args(args)
             .stdin(Stdio::piped())
@@ -342,7 +342,7 @@ mod tests {
         copy_empty_repo(dir);
         std::fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").expect("set HEAD");
         let mut cfg = std::fs::OpenOptions::new().append(true).open(dir.join(".git/config")).expect("open .git/config");
-        std::io::Write::write_all(&mut cfg, b"\n[user]\n\tname = Mixdog Test\n\temail = test@mixdog.local\n[core]\n\tautocrlf = false\n")
+        std::io::Write::write_all(&mut cfg, b"\n[user]\n\tname = Coy Test\n\temail = test@mixdog.local\n[core]\n\tautocrlf = false\n")
             .expect("write .git/config");
     }
 
@@ -924,7 +924,7 @@ mod tests {
             ("120000", "existing_link", "base.txt"),
             ("120000", "to_regular", "base.txt"),
         ];
-        let mut commit = "commit refs/heads/main\ncommitter Mixdog Test <test@mixdog.local> 1700000000 +0000\ndata 4\nbase\n".to_owned();
+        let mut commit = "commit refs/heads/main\ncommitter Coy Test <test@mixdog.local> 1700000000 +0000\ndata 4\nbase\n".to_owned();
         for (mode, path, content) in files {
             commit.push_str(&format!("M {mode} inline {path}\ndata {}\n{content}\n", content.len()));
         }

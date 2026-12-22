@@ -1158,6 +1158,6 @@ mod search_semantics {
     fn the_search_request_states_the_current_date() {
         let args = SearchArgs { query: "q".into(), listed: false, site: None, locale: None, context_size: String::new(), max_results: 5 };
         let prompt = build_prompt(&args, chrono::NaiveDate::from_ymd_opt(2026, 12, 19).unwrap());
-        assert!(prompt.starts_with("Perform a concise web research task for Mixdog web search.\nCurrent date: 2026-12-19\n\nQuery: q\n"), "{prompt}");
+        assert!(prompt.starts_with("Perform a concise web research task for Coy web search.\nCurrent date: 2026-12-19\n\nQuery: q\n"), "{prompt}");
     }
 }

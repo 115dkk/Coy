@@ -195,7 +195,7 @@ impl Compositor {
 
     pub fn supported(&self) -> Result<(), String> {
         if *self == Compositor::None {
-            return Err("wayland_window_control_unavailable: this compositor offers no window control to other programs; on GNOME the Mixdog Windows extension must be enabled and loaded (sign out and in once after it is installed)".into());
+            return Err("wayland_window_control_unavailable: this compositor offers no window control to other programs; on GNOME the Coy Windows extension must be enabled and loaded (sign out and in once after it is installed)".into());
         }
         Ok(())
     }

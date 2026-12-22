@@ -163,9 +163,16 @@ async fn opening_the_ssh_state_at_start_up_removes_every_generated_config_and_no
     let folder = tempfile::tempdir().unwrap();
     let dir = folder.path().join("ssh");
     std::fs::create_dir_all(&dir).unwrap();
-    let header = "# Written by Mixdog from what ssh resolves for this server; forwards are left out.\nHost x\n";
+    let header = "# Written by Coy from what ssh resolves for this server; forwards are left out.\nHost x\n";
     let generated = ["t-0123456789ab.conf", "t-v2-abc.conf", "t-v2-abc-0123456789abcdef.conf", "t-v2-abc.0123456789abcdef.cand"];
-    for name in generated {
+    // Builds before 0.1.0-pre.4 wrote Mixdog's name.
+    let headers = [
+        header,
+        "# Written by Mixdog from what ssh resolves for this server; forwards are left out.\n", // brand-keep
+        "# Written by Mixdog for one connection: the user's ssh config as it was read.\n",      // brand-keep
+        header,
+    ];
+    for (name, header) in generated.into_iter().zip(headers) {
         std::fs::write(dir.join(name), header).unwrap();
     }
     std::fs::write(dir.join("t-aaaaaaaaaaaa.conf"), "someone else's file").unwrap();
@@ -440,7 +447,7 @@ fn openssh_reads_the_annotated_pins_and_the_generated_blocks() {
         "{resolved}"
     );
     let first_file = resolved.lines().find(|line| line.starts_with("userknownhostsfile ")).unwrap();
-    assert!(first_file.trim_start_matches("userknownhostsfile ").starts_with(&own.replace('\\', "/")), "Mixdog's file is read first: {first_file}");
+    assert!(first_file.trim_start_matches("userknownhostsfile ").starts_with(&own.replace('\\', "/")), "Coy's file is read first: {first_file}");
 
     let host = |name: &str| crate::host_key::ResolvedHost {
         hostname: name.to_owned(),

@@ -1502,7 +1502,7 @@ async fn jobs_dreamina_and_a_saved_asset_read_back_what_a_rerun_needs() {
     assert_eq!((jobs["total"].clone(), jobs["jobs"][0]["job"].clone(), jobs["jobs"][0]["progress"].clone()), (json!(1), json!("j7"), json!(40)));
     assert!(jobs["jobs"][0]["prompt"].as_str().unwrap().len() < long.len());
     assert_eq!(failed(&r, json!({"action": "dreamina"})).await["error"], "Dreamina is not available on this host.");
-    let unreadable = "Mixdog cannot collect these charged runs: the record of job j3's charged Dreamina run could not be read.";
+    let unreadable = "Coy cannot collect these charged runs: the record of job j3's charged Dreamina run could not be read.";
     *r.graph.dreamina.lock().unwrap() = Some(json!({"installed": true, "signedIn": true, "connected": true, "account": {"name": "J", "credits": "58734"},
         "creditLimit": 300, "signIn": {"url": "https://example.test/device"}, "update": null,
         "recovering": [{"job": "j3", "location": "your Dreamina canvas"}], "recoveryError": unreadable}));

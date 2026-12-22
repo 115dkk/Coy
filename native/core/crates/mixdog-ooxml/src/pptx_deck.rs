@@ -150,7 +150,7 @@ pub fn handle_add_comment_or_delete_comment(zip: &mut Package, slides: &[SlideRe
         Some(value) => value_to_string(value),
         None => default.to_owned(),
     };
-    let author_id = ensure_comment_author(zip, &or_default("author", "Mixdog"), &or_default("initials", "MD"));
+    let author_id = ensure_comment_author(zip, &or_default("author", "Coy"), &or_default("initials", "C"));
     let part = ensure_slide_comments(zip, slide);
     let xml = zip.text(&part);
     let highest =

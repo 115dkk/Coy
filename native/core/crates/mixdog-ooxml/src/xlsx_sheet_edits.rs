@@ -736,7 +736,7 @@ pub fn add_worksheet_note(zip: &mut Package, sheet: &Sheet, xml: &str, op: &Op) 
         return Err(format!("{} requires {}", op_name(op), if provenance { "source" } else { "text" }));
     }
     let cell = js_text(op.get("cell"));
-    let author = if truthy(op.get("author")) { js_text(op.get("author")) } else { "Mixdog".to_owned() };
+    let author = if truthy(op.get("author")) { js_text(op.get("author")) } else { "Coy".to_owned() };
     let written = write_worksheet_note(zip, sheet, xml, &NoteRequest { cell: &cell, text: &text, author: &author, append: provenance })?;
     zip.set(&sheet.path, written.worksheet);
     let mut result = Map::new();

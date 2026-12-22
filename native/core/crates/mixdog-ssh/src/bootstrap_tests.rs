@@ -216,7 +216,7 @@ impl ServerPayloads for FakePayloads {
         let archive = self
             .bundles
             .get(&key)
-            .ok_or_else(|| RemoteBootstrapError::from_wire("local-payload", format!("This desktop ships no Mixdog server runtime for {key}."), None))?;
+            .ok_or_else(|| RemoteBootstrapError::from_wire("local-payload", format!("This desktop ships no Coy server runtime for {key}."), None))?;
         let (sha256, bundle_sha256) = self.digests(&key);
         Ok(ServerBinary { sha256, bundle_sha256, archive: ServerArchive::Held(archive.clone()) })
     }
@@ -373,8 +373,8 @@ fn parse_result_and_error() {
     assert_eq!((draining.healthy, draining.core_current), (false, false));
     assert_eq!(parse_remote_report("COY_RESULT {\"gcRemoved\":[\"a\",1]}\n").unwrap().gc_removed, ["a", "1"]);
 
-    let outdated = bootstrap_error(parse_remote_report("COY_ERROR client-outdated This Mixdog is older than the server.\n").map_err(ConnectError::from));
-    assert_eq!((outdated.code.as_str(), outdated.message.as_str()), ("client-outdated", "This Mixdog is older than the server."));
+    let outdated = bootstrap_error(parse_remote_report("COY_ERROR client-outdated This Coy is older than the server.\n").map_err(ConnectError::from));
+    assert_eq!((outdated.code.as_str(), outdated.message.as_str()), ("client-outdated", "This Coy is older than the server."));
     assert!(outdated.is_terminal());
     let drain = json!({ "drainId": "d1", "confirmToken": "tok",
         "running": [{ "kind": "turn", "threadId": "t1", "turnId": null, "title": "fix the build" }] });
@@ -440,7 +440,7 @@ async fn upload_only_when_missing() {
     // A build removed between the probe and the ensure is uploaded by a second ensure.
     let (env, ssh) = world(vec![
         result(older()),
-        error_reply("install-missing", "The Mixdog runtime is not installed on the server and must be uploaded.", None),
+        error_reply("install-missing", "The Coy runtime is not installed on the server and must be uploaded.", None),
         result(json!({ "started": true })),
     ]);
     run_bootstrap(&env, &AttemptContext::default(), "removed-between", None, &release, &Phases::default()).await.unwrap();
@@ -473,7 +473,7 @@ async fn the_attempt_writes_what_it_found_and_did_into_the_servers_log() {
 
 #[tokio::test]
 async fn an_older_desktop_is_refused_by_the_server_and_nothing_is_retried() {
-    let words = "This Mixdog (1.4.6) is older than the one on the server (1.5.0). Update Mixdog on this PC.";
+    let words = "This Coy (1.4.6) is older than the one on the server (1.5.0). Update Coy on this PC.";
     let (env, ssh) = world(vec![result(empty()), error_reply("client-outdated", words, None)]);
     let outcome = run_bootstrap(&env, &AttemptContext::default(), "older-client", None, &all_platforms(), &Phases::default()).await;
     let error = outcome.unwrap_err();
@@ -487,7 +487,7 @@ async fn an_older_desktop_is_refused_by_the_server_and_nothing_is_retried() {
 async fn a_confirmation_sends_exactly_the_token_of_the_listing_the_user_saw_once() {
     let drain = json!({ "drainId": "d1", "confirmToken": "tok-1",
         "running": [{ "kind": "turn", "threadId": "t1", "turnId": "u1", "title": "fix the build" }] });
-    let busy = error_reply("daemon-busy-other-version", "The Mixdog core (1.4.5) is running 1 turn on the server.", Some(drain));
+    let busy = error_reply("daemon-busy-other-version", "The Coy core (1.4.5) is running 1 turn on the server.", Some(drain));
     let (env, ssh) =
         world(vec![result(older()), busy, result(older()), result(json!({ "started": true })), result(older()), result(json!({ "started": true }))]);
     let release = all_platforms();
@@ -968,12 +968,11 @@ fn strict_checking_a_key_never_seen_is_a_plain_failure_a_changed_one_still_block
 
 #[test]
 fn a_daemon_outside_proxy_mode_yields_its_pid_other_codes_stay_generic() {
-    let running =
-        coded("daemon-not-proxy", "A Mixdog daemon (pid 1667) is already running on the server without desktop model proxy mode; stop it (kill 1667).");
+    let running = coded("daemon-not-proxy", "A Coy daemon (pid 1667) is already running on the server without desktop model proxy mode; stop it (kill 1667).");
     assert_eq!(view(&running), SshFailureKind::DaemonRunning { pid: 1667 });
     assert_eq!(
-        view(&coded("daemon-not-proxy", "A Mixdog daemon is already running.")),
-        SshFailureKind::Failed { message: "A Mixdog daemon is already running.".to_owned() }
+        view(&coded("daemon-not-proxy", "A Coy daemon is already running.")),
+        SshFailureKind::Failed { message: "A Coy daemon is already running.".to_owned() }
     );
     assert_eq!(view(&coded("upload", "Cannot write /x on the server.")), SshFailureKind::Failed { message: "Cannot write /x on the server.".to_owned() });
 }

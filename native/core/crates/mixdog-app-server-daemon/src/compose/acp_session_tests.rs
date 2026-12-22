@@ -465,7 +465,7 @@ fn a_route_pick_held_for_the_turn_that_leaves_the_agent_runs_the_turn_on_the_rou
             let mut world = World::open(&dir).await;
             world.agent_turn().await;
             // The Maintainer's title request is no request of the agent's turn.
-            assert!(turn_requests(&world.provider_requests).is_empty(), "an agent's turn sends the Mixdog provider nothing");
+            assert!(turn_requests(&world.provider_requests).is_empty(), "an agent's turn sends the Coy provider nothing");
 
             // The pick is held for the next turn: the session's header is the agent's until that turn starts.
             world.desktop.route(&world.thread, PROVIDER, MODEL).await;
@@ -475,7 +475,7 @@ fn a_route_pick_held_for_the_turn_that_leaves_the_agent_runs_the_turn_on_the_rou
             world.desktop.ask(&world.thread, "over to the provider").await;
 
             let requests = world.provider_requests.clone();
-            until("the Mixdog provider's request", || turn_requests(&requests).iter().any(|line| line.starts_with("POST")).then_some(())).await;
+            until("the Coy provider's request", || turn_requests(&requests).iter().any(|line| line.starts_with("POST")).then_some(())).await;
             assert_eq!(world.header().get("provider").and_then(Value::as_str), Some(PROVIDER));
             assert!(world.core.real.acp_agents.running(&world.thread()).is_none(), "the agent's process outlived the session's move off its route");
             world.shutdown.run().await;
@@ -512,7 +512,7 @@ fn a_worker_whose_saved_route_is_an_agents_model_runs_its_turn_in_the_agent() {
             };
             world.desktop.ask(&world.thread, &prompt).await;
             let items = world.desktop.until_shown(&world.thread, "model=m2").await;
-            assert!(turn_requests(&world.provider_requests).is_empty(), "a turn was sent to the Mixdog provider: {items}");
+            assert!(turn_requests(&world.provider_requests).is_empty(), "a turn was sent to the Coy provider: {items}");
             world.shutdown.run().await;
         },
     );
@@ -533,7 +533,7 @@ fn a_session_on_an_agents_route_is_titled_through_the_maintainers_route() {
 
             let requests = world.provider_requests.clone();
             until("the title request", || requests.lock().unwrap().iter().any(|sent| sent.title).then_some(())).await;
-            assert!(turn_requests(&requests).is_empty(), "the agent's turn was sent to the Mixdog provider: {:?}", requests.lock().unwrap());
+            assert!(turn_requests(&requests).is_empty(), "the agent's turn was sent to the Coy provider: {:?}", requests.lock().unwrap());
             let failed = world.logged(&format!("[mixdog] llm-title failed id={} stage=first", world.thread)).await;
             assert_eq!(world.logged(&format!("[mixdog] llm-title start id={} stage=first", world.thread)).await.len(), 1);
 

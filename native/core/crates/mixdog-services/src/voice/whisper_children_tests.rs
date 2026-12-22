@@ -72,7 +72,7 @@ async fn one_transcription_converts_the_audio_starts_the_server_and_posts_the_wa
     let (pipeline, server, manager) =
         pipeline(dir.path(), json!({"enabled": true, "language": "ko", "transcription": {"threadCount": 3, "maxDurationSec": 600}}));
     let text = pipeline
-        .transcribe_with_prompt(&dir.path().join("in").join("clip.ogg"), Some("att-1"), Some("Mixdog, TypeScript."), &CancellationToken::new())
+        .transcribe_with_prompt(&dir.path().join("in").join("clip.ogg"), Some("att-1"), Some("Coy, TypeScript."), &CancellationToken::new())
         .await
         .unwrap();
     assert_eq!(text.as_deref(), Some("hello world"));
@@ -117,7 +117,7 @@ async fn one_transcription_converts_the_audio_starts_the_server_and_posts_the_wa
             ("logprob_thold", Some("-1.0")),
             ("no_speech_thold", Some("0.6")),
             ("language", Some("ko")),
-            ("prompt", Some("Mixdog, TypeScript."))
+            ("prompt", Some("Coy, TypeScript."))
         ]
     );
 

@@ -424,7 +424,7 @@ fn copied_text_replaces_the_servers_user_and_host_with_server_short_names_only_n
     });
     assert!(
         report.starts_with(
-            "Mixdog SSH diagnostics\nApp: 1.2.3\nOS: win32 10.0 (x64)\nssh: OpenSSH_9.9\nConfig:\n  HostName <server>\n  User <server>\n  Port 2202\nLog (last 100 lines):\n"
+            "Coy SSH diagnostics\nApp: 1.2.3\nOS: win32 10.0 (x64)\nssh: OpenSSH_9.9\nConfig:\n  HostName <server>\n  User <server>\n  Port 2202\nLog (last 100 lines):\n"
         ),
         "{report}"
     );

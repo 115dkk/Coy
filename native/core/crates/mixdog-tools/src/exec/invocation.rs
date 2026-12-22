@@ -123,7 +123,7 @@ pub fn render_powershell_skill_function(rt: &SkillRuntime) -> String {
 
 /// The sh launcher: Electron node mode is set only inside it, for the one child it execs.
 pub fn render_posix_skill_launcher(rt: &SkillRuntime) -> String {
-    let mut lines = vec!["#!/bin/sh".to_owned(), "# Mixdog skill-script launcher, generated for one installation. Do not edit.".to_owned()];
+    let mut lines = vec!["#!/bin/sh".to_owned(), "# Coy skill-script launcher, generated for one installation. Do not edit.".to_owned()];
     if rt.electron {
         lines.push("ELECTRON_RUN_AS_NODE=1".to_owned());
         lines.push("export ELECTRON_RUN_AS_NODE".to_owned());
@@ -139,7 +139,7 @@ pub fn render_windows_skill_launcher(rt: &SkillRuntime) -> String {
     let unicode = !format!("{}{}", rt.interpreter, rt.entry).is_ascii();
     let mut lines = vec![
         "@echo off".to_owned(),
-        "rem Mixdog skill-script launcher, generated for one installation. Do not edit.".to_owned(),
+        "rem Coy skill-script launcher, generated for one installation. Do not edit.".to_owned(),
         "setlocal EnableExtensions DisableDelayedExpansion".to_owned(),
     ];
     if unicode {
@@ -431,11 +431,11 @@ mod tests {
         let rt = runtime(&darwin_electron());
         assert_eq!(
             render_posix_skill_launcher(&rt),
-            "#!/bin/sh\n# Mixdog skill-script launcher, generated for one installation. Do not edit.\nELECTRON_RUN_AS_NODE=1\nexport ELECTRON_RUN_AS_NODE\nexec '/Applications/M.app/Contents/MacOS/M' '/a b/entry.mjs' \"$@\"\n"
+            "#!/bin/sh\n# Coy skill-script launcher, generated for one installation. Do not edit.\nELECTRON_RUN_AS_NODE=1\nexport ELECTRON_RUN_AS_NODE\nexec '/Applications/M.app/Contents/MacOS/M' '/a b/entry.mjs' \"$@\"\n"
         );
         assert_eq!(
             render_windows_skill_launcher(&rt),
-            "@echo off\r\nrem Mixdog skill-script launcher, generated for one installation. Do not edit.\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\nset \"ELECTRON_RUN_AS_NODE=1\"\r\n\"/Applications/M.app/Contents/MacOS/M\" \"/a b/entry.mjs\" %*\r\nset \"COY_SKILL_EXIT=%ERRORLEVEL%\"\r\nexit /b %COY_SKILL_EXIT%\r\n"
+            "@echo off\r\nrem Coy skill-script launcher, generated for one installation. Do not edit.\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\nset \"ELECTRON_RUN_AS_NODE=1\"\r\n\"/Applications/M.app/Contents/MacOS/M\" \"/a b/entry.mjs\" %*\r\nset \"COY_SKILL_EXIT=%ERRORLEVEL%\"\r\nexit /b %COY_SKILL_EXIT%\r\n"
         );
         assert_eq!(
             render_powershell_skill_function(&rt),

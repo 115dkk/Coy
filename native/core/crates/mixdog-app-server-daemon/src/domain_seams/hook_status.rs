@@ -246,7 +246,7 @@ fn status_note(config: &HookConfig, configured: &[String], rule_count: usize) ->
         "Hooks are disabled by disableAllHooks.".to_owned()
     } else if config.standard {
         let events = if configured.is_empty() { "(none)".to_owned() } else { configured.join(", ") };
-        format!("Standard Mixdog hooks active for events: {events}.")
+        format!("Standard Coy hooks active for events: {events}.")
     } else if rule_count > 0 {
         "Legacy before-tool hook rules are active. Rules may allow, deny, or modify tool arguments.".to_owned()
     } else {

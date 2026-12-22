@@ -12,10 +12,12 @@ use crate::com::Obj;
 use crate::com::Result;
 use crate::ps::text;
 
-/// `[string]$existing.Name -eq $name` over the document's list templates: the template already added, if any.
+/// `[string]$existing.Name -eq $name` over the document's list templates: the template already added, if any. Mixdog, and
+/// Coy's builds before 0.1.0-pre.4, added the same one under Mixdog's name.
 fn find_template(document: &Obj, name: &str) -> Result<Option<Com>> {
+    let earlier = name.replacen("Coy", "Mixdog", 1); // brand-keep
     for existing in super::items_of(&document.get("ListTemplates")?)? {
-        let named = existing.member("Name").map(|value| same(&super::string(&value), name));
+        let named = existing.member("Name").map(|value| super::string(&value)).map(|given| same(&given, name) || same(&given, &earlier));
         if named.unwrap_or(false) {
             return Ok(Some(existing));
         }
@@ -37,10 +39,10 @@ fn set_level_positions(entry: &Com, level: i32) -> Result<()> {
 
 /// `Get-WordBulletTemplate`: the same marks, face and hanging indent the portable numbering part writes.
 pub(super) fn bullet_template(document: &Obj) -> Result<Com> {
-    if let Some(existing) = find_template(document, "MixdogBullet")? {
+    if let Some(existing) = find_template(document, "CoyBullet")? {
         return Ok(existing);
     }
-    let template = add_template(document, "MixdogBullet")?;
+    let template = add_template(document, "CoyBullet")?;
     let marks = ["\u{2022}", "\u{25E6}", "\u{25AA}"];
     for level in 1..=3 {
         let entry = item(&template.member("ListLevels")?, level)?;
@@ -72,12 +74,12 @@ fn numbered_template(document: &Obj, name: &str, levels: [(&str, i32); 3]) -> Re
 
 /// `Get-WordNumberTemplate`: 1. / a. / i. (wdListNumberStyleArabic, LowercaseLetter, LowercaseRoman).
 pub(super) fn number_template(document: &Obj) -> Result<Com> {
-    numbered_template(document, "MixdogNumber", [("%1.", 0), ("%2.", 4), ("%3.", 2)])
+    numbered_template(document, "CoyNumber", [("%1.", 0), ("%2.", 4), ("%3.", 2)])
 }
 
 /// `Get-WordKoreanNumberTemplate`: 1. / 가. / 1) (Word's Ganada style, 24).
 pub(super) fn korean_number_template(document: &Obj) -> Result<Com> {
-    numbered_template(document, "MixdogNumberKo", [("%1.", 0), ("%2.", 24), ("%3)", 0)])
+    numbered_template(document, "CoyNumberKo", [("%1.", 0), ("%2.", 24), ("%3)", 0)])
 }
 
 /// `Invoke-WordListInStyle`: Word's own "Use Normal style for bulleted or numbered lists" keeps a named style on the item;

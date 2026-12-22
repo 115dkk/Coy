@@ -673,7 +673,7 @@ impl Soffice {
             Err(Cancelled) => return Err(ConvertError::Aborted("LibreOffice conversion was cancelled".to_owned())),
             Ok(None) => {
                 return Err(ConvertError::Failed(format!(
-                    "{} is a legacy binary file, not an Office package, and converting it needs LibreOffice. Install the Office feature in Mixdog settings (it installs LibreOffice), or open it in Microsoft Office and save it as {}.",
+                    "{} is a legacy binary file, not an Office package, and converting it needs LibreOffice. Install the Office feature in Coy settings (it installs LibreOffice), or open it in Microsoft Office and save it as {}.",
                     path.display(),
                     output.display()
                 )));

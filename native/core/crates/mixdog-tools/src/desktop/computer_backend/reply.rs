@@ -24,7 +24,7 @@ pub(crate) const REPORTED_CODE: &str = "computer_reported";
 const MAX_TEXT_CHARS: usize = 1_000_000;
 const MAX_IMAGE_CHARS: usize = 24 * 1024 * 1024;
 /// `client.mjs` `BRIDGE_UNAVAILABLE_MESSAGE`.
-const BRIDGE_UNAVAILABLE_MESSAGE: &str = "computer use is unavailable; open the Mixdog desktop app and enable Computer Use in settings";
+const BRIDGE_UNAVAILABLE_MESSAGE: &str = "computer use is unavailable; open the Coy desktop app and enable Computer Use in settings";
 
 /// A helper's `{"ok":false}` reply: its error text, and the `result` it carried (a capture's `capture_cleanup`, the codes of a
 /// refusal), which the reply's readers keep.

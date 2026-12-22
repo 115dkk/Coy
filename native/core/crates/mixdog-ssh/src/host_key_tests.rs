@@ -946,7 +946,7 @@ async fn mixdog_keeps_its_own_known_hosts_new_pins_land_there_and_the_config_lis
     let own = normalized(configured.known_hosts_file());
     let config = normalized(configured.config_file());
     let body = text(configured.config_file());
-    assert!(body.starts_with(&format!("# Written by Mixdog; rewritten on every start.\nHost *\n  UpdateHostKeys no\n  StrictHostKeyChecking yes\n  UserKnownHostsFile \"{own}\" ~/.ssh/known_hosts ~/.ssh/known_hosts2\n")), "{body}");
+    assert!(body.starts_with(&format!("# Written by Coy; rewritten on every start.\nHost *\n  UpdateHostKeys no\n  StrictHostKeyChecking yes\n  UserKnownHostsFile \"{own}\" ~/.ssh/known_hosts ~/.ssh/known_hosts2\n")), "{body}");
     assert!(body.contains("\nInclude \"") && body.ends_with(".ssh/config\"\n") && !config.is_empty());
     // A custom file the user's config names for a server is kept in the list, once.
     let custom = normalized(&env.home.join("work").join("hosts"));

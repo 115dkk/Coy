@@ -5093,6 +5093,167 @@
       "id": "app-user-model-id",
       "pattern": "io\\.mixdog\\.desktop",
       "to": "io.github._115dkk.coy.desktop"
+    },
+    {
+      "id": "git-author",
+      "pattern": "mixdog@localhost",
+      "to": "coy@localhost"
+    },
+    {
+      "id": "product-name-object",
+      "pattern": "(?:(?<![A-Za-z0-9_])|(?<=\\\\[nrt]))Mixdog\uc744",
+      "to": "Coy를",
+      "comments": false,
+      "exclude": [
+        {
+          "glob": "native/core/crates/mixdog-import/**",
+          "why": "it imports Mixdog's data"
+        },
+        {
+          "glob": "native/desktop/**",
+          "why": "Coy's own screens name Mixdog where they mean it, and coy-i18n maps upstream's catalogs"
+        },
+        {
+          "glob": "native/**/*.md",
+          "why": "documentation"
+        },
+        {
+          "glob": "packages/**/*.md",
+          "why": "documentation"
+        },
+        {
+          "glob": "*.md",
+          "why": "documentation"
+        },
+        {
+          "glob": "**/LICENSE",
+          "why": "attribution"
+        },
+        {
+          "glob": "design/**",
+          "why": "upstream's promotional material"
+        },
+        {
+          "glob": ".github/**",
+          "why": "developer text"
+        },
+        {
+          "glob": "scripts/ci/**",
+          "why": "developer text"
+        },
+        {
+          "glob": "native/core/crates/mixdog-app-protocol/schema/**",
+          "why": "generated, its descriptions from comments"
+        },
+        {
+          "glob": "packages/protocol/**",
+          "why": "generated, its descriptions from comments"
+        }
+      ]
+    },
+    {
+      "id": "product-name-in-documents",
+      "pattern": "Mixdog(?=(?:Table|Pivot|Bullet|Number)(?![a-z])|Restore)",
+      "to": "Coy",
+      "comments": false,
+      "exclude": [
+        {
+          "glob": "native/core/crates/mixdog-import/**",
+          "why": "it imports Mixdog's data"
+        },
+        {
+          "glob": "native/desktop/**",
+          "why": "Coy's own screens name Mixdog where they mean it, and coy-i18n maps upstream's catalogs"
+        },
+        {
+          "glob": "native/**/*.md",
+          "why": "documentation"
+        },
+        {
+          "glob": "packages/**/*.md",
+          "why": "documentation"
+        },
+        {
+          "glob": "*.md",
+          "why": "documentation"
+        },
+        {
+          "glob": "**/LICENSE",
+          "why": "attribution"
+        },
+        {
+          "glob": "design/**",
+          "why": "upstream's promotional material"
+        },
+        {
+          "glob": ".github/**",
+          "why": "developer text"
+        },
+        {
+          "glob": "scripts/ci/**",
+          "why": "developer text"
+        },
+        {
+          "glob": "native/core/crates/mixdog-app-protocol/schema/**",
+          "why": "generated, its descriptions from comments"
+        },
+        {
+          "glob": "packages/protocol/**",
+          "why": "generated, its descriptions from comments"
+        }
+      ]
+    },
+    {
+      "id": "product-name",
+      "pattern": "(?:(?<![A-Za-z0-9_])|(?<=\\\\[nrt]))(?<!X-|Copyright \\(C\\) |::)Mixdog(?![A-Za-z0-9_]|-(?:Relay|Window|Voice)|\\.(?:internalConsole|requestRefused)| (?:App|Desktop)\\\\?\")",
+      "to": "Coy",
+      "comments": false,
+      "exclude": [
+        {
+          "glob": "native/core/crates/mixdog-import/**",
+          "why": "it imports Mixdog's data"
+        },
+        {
+          "glob": "native/desktop/**",
+          "why": "Coy's own screens name Mixdog where they mean it, and coy-i18n maps upstream's catalogs"
+        },
+        {
+          "glob": "native/**/*.md",
+          "why": "documentation"
+        },
+        {
+          "glob": "packages/**/*.md",
+          "why": "documentation"
+        },
+        {
+          "glob": "*.md",
+          "why": "documentation"
+        },
+        {
+          "glob": "**/LICENSE",
+          "why": "attribution"
+        },
+        {
+          "glob": "design/**",
+          "why": "upstream's promotional material"
+        },
+        {
+          "glob": ".github/**",
+          "why": "developer text"
+        },
+        {
+          "glob": "scripts/ci/**",
+          "why": "developer text"
+        },
+        {
+          "glob": "native/core/crates/mixdog-app-protocol/schema/**",
+          "why": "generated, its descriptions from comments"
+        },
+        {
+          "glob": "packages/protocol/**",
+          "why": "generated, its descriptions from comments"
+        }
+      ]
     }
   ]
 }

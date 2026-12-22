@@ -355,7 +355,7 @@ impl TaskNotifier for OwnerNotices {
 // ---- invocation plan ----
 
 fn skill_runtime() -> SkillRuntime {
-    SkillRuntime { platform: "win32".into(), interpreter: "C:\\Mixdog\\Mixdog.exe".into(), entry: "C:\\Mixdog\\entry.mjs".into(), electron: true }
+    SkillRuntime { platform: "win32".into(), interpreter: "C:\\Coy\\Coy.exe".into(), entry: "C:\\Coy\\entry.mjs".into(), electron: true }
 }
 
 /// A shell source like the daemon's: the default is probed when first needed, kept, and dropped by

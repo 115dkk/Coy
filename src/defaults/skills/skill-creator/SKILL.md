@@ -1,6 +1,6 @@
 ---
 name: skill-creator
-description: Create, audit, repair, or simplify your Mixdog skills and their SKILL.md.
+description: Create, audit, repair, or simplify your Coy skills and their SKILL.md.
 when_to_use: 'Create, audit, repair, or edit skills, including activation failures; not ordinary feature work.'
 dependencies:
   tools:
@@ -12,7 +12,7 @@ dependencies:
 
 # Skill Creator
 
-Manages the skills a user keeps in Mixdog: turning a recurring workflow into a
+Manages the skills a user keeps in Coy: turning a recurring workflow into a
 skill, repairing one that misfires, and keeping the whole set small and tidy.
 A skill earns its place by changing results — decisions, procedure, recovery
 and a way to prove completion — not by narrating what the model or a tool
@@ -35,7 +35,7 @@ already owns the outcome, extend it instead.
 
 - The user's skills: `<mixdog-data>/skills/<name>/SKILL.md`, available in
   every project.
-- Enabled plugins and Mixdog's built-ins are read in place. A user skill with
+- Enabled plugins and Coy's built-ins are read in place. A user skill with
   the same name replaces them and stops following their updates, so pick a new
   name unless replacing is the point.
 - The folder name equals the frontmatter `name`.

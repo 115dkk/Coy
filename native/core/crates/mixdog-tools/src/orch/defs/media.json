@@ -1,6 +1,6 @@
 {
   "name": "media",
-  "title": "Mixdog Media Studio",
+  "title": "Coy Media Studio",
   "description": "Make, edit, manage image/video/audio on signed-in Media Studio lanes; results join the gallery. Load image/video skill first. generate waits unless wait:false; a long one goes on in the background (running is no failure) and its result arrives on its own: never poll.",
   "annotations": {},
   "inputSchema": {

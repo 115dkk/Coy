@@ -73,7 +73,7 @@ const ARTIFACT_SIGNING_MARKER_EKU: &str = "1.3.6.1.4.1.311.97.1.0";
 
 /// The refusal for a build that carries no pin.
 pub const NO_PIN: &str = "this helper build has no release signer pin (a local or development build); \
-only a signed Mixdog release can install the secure-desktop service";
+only a signed Coy release can install the secure-desktop service";
 
 /// The signer identity a release must carry.
 #[derive(Debug, Clone, PartialEq, Eq)]

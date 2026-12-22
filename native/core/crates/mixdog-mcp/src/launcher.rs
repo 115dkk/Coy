@@ -73,7 +73,7 @@ use mixdog_core_api::domain::command::{batch_quote, posix_quote, ps_quote};
 /// sh launcher text. Node mode for Electron is set only inside the launcher, for the one child
 /// it execs; every argument and the exit code pass through.
 pub fn render_posix(runtime: &SkillRuntime) -> String {
-    let mut lines = vec!["#!/bin/sh".to_owned(), "# Mixdog skill-script launcher, generated for one installation. Do not edit.".to_owned()];
+    let mut lines = vec!["#!/bin/sh".to_owned(), "# Coy skill-script launcher, generated for one installation. Do not edit.".to_owned()];
     if runtime.electron {
         lines.push("ELECTRON_RUN_AS_NODE=1".to_owned());
         lines.push("export ELECTRON_RUN_AS_NODE".to_owned());
@@ -89,7 +89,7 @@ pub fn render_windows(runtime: &SkillRuntime) -> String {
     let unicode = !(runtime.interpreter.is_ascii() && runtime.entry.is_ascii());
     let mut lines: Vec<String> = vec![
         "@echo off".to_owned(),
-        "rem Mixdog skill-script launcher, generated for one installation. Do not edit.".to_owned(),
+        "rem Coy skill-script launcher, generated for one installation. Do not edit.".to_owned(),
         "setlocal EnableExtensions DisableDelayedExpansion".to_owned(),
     ];
     if unicode {
@@ -232,9 +232,9 @@ mod tests {
     #[test]
     fn windows_launcher_switches_code_page_only_for_non_ascii() {
         let mut r = runtime(false);
-        r.interpreter = "C:\\Program Files\\Mixdog\\coyd.exe".to_owned();
+        r.interpreter = "C:\\Program Files\\Coy\\coyd.exe".to_owned();
         let ascii = render_windows(&r);
-        assert!(!ascii.contains("chcp") && ascii.contains("\"C:\\Program Files\\Mixdog\\coyd.exe\" \"skill-run\" %*"));
+        assert!(!ascii.contains("chcp") && ascii.contains("\"C:\\Program Files\\Coy\\coyd.exe\" \"skill-run\" %*"));
         r.interpreter = "C:\\앱\\coyd.exe".to_owned();
         let text = render_windows(&r);
         assert!(text.contains("chcp 65001") && text.ends_with("exit /b %COY_SKILL_EXIT%\r\n"));

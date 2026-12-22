@@ -317,7 +317,7 @@ impl fmt::Display for GateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(error) => write!(f, "prior-owner verdict failed: {error}"),
-            Self::ClaimLockUnusable => f.write_str("daemon-owner.json.claim.lock is not a file Mixdog can replace"),
+            Self::ClaimLockUnusable => f.write_str("daemon-owner.json.claim.lock is not a file Coy can replace"),
             Self::ExitUnwatchable { process, .. } => write!(f, "prior owner pid {} is running, but this user cannot wait for its exit", process.identity.pid),
         }
     }

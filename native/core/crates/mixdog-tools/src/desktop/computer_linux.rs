@@ -35,9 +35,9 @@ pub const INPUT_GROUP_SECURITY_NOTE: &str = "Security note: membership of the in
 pub const GNOME_EXTENSION_UUID: &str = mixdog_brand::GNOME_UUID;
 /// The oldest helper interface this app can use (2 added Screenshot and StopRequested, 3 the in-shell indicator).
 pub const MIN_WINDOW_HELPER_VERSION: u32 = 3;
-const WINDOW_HELPER_RELOGIN_HINT: &str = "wayland_window_control_unavailable: the Mixdog Windows GNOME extension is installed and enabled but GNOME Shell has not loaded it yet; the user must sign out and sign in again once";
-const WINDOW_HELPER_ENABLE_HINT: &str = "wayland_window_control_unavailable: the Mixdog Windows GNOME extension is not enabled; it could not be enabled automatically (run gnome-extensions enable coy-windows@115dkk.github.io)";
-const WINDOW_CONTROL_UNSUPPORTED_HINT: &str = "wayland_window_control_unavailable: this desktop offers no window control to other programs (supported: GNOME with the Mixdog Windows extension, sway, Hyprland, or an X11 session); screen, pointer, keyboard and clipboard still work";
+const WINDOW_HELPER_RELOGIN_HINT: &str = "wayland_window_control_unavailable: the Coy Windows GNOME extension is installed and enabled but GNOME Shell has not loaded it yet; the user must sign out and sign in again once";
+const WINDOW_HELPER_ENABLE_HINT: &str = "wayland_window_control_unavailable: the Coy Windows GNOME extension is not enabled; it could not be enabled automatically (run gnome-extensions enable coy-windows@115dkk.github.io)";
+const WINDOW_CONTROL_UNSUPPORTED_HINT: &str = "wayland_window_control_unavailable: this desktop offers no window control to other programs (supported: GNOME with the Coy Windows extension, sway, Hyprland, or an X11 session); screen, pointer, keyboard and clipboard still work";
 const ACCESSIBILITY_HINT: &str = "accessibility_unavailable: the AT-SPI bus is not running; install at-spi2-core";
 const TESSERACT_HINT: &str = "ocr_unavailable: install Tesseract (for example `sudo apt install tesseract-ocr tesseract-ocr-kor`) to read text from pixels";
 const CLIPBOARD_HINT: &str = "clipboard_unavailable: install wl-clipboard (`wl-copy`/`wl-paste`) for clipboard access on Wayland";

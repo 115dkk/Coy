@@ -1207,10 +1207,10 @@ mod tests {
     fn bundled_rules_split_lead_agents_and_bot_mode() {
         let plugin_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src");
         let identity = build_lead_role_content(&LiveFiles, &plugin_root, None, true, LeadPart::Identity, SessionClass::Lead);
-        assert_eq!(identity, "You are Mixdog, a coding agent.");
+        assert_eq!(identity, "You are Coy, a coding agent.");
         let common = build_lead_role_content(&LiveFiles, &plugin_root, None, true, LeadPart::Common, SessionClass::Lead);
         assert!(common.contains("Before your first tool call on a user request"), "{common}");
-        assert!(!common.contains("You are Mixdog, a coding agent."));
+        assert!(!common.contains("You are Coy, a coding agent."));
         assert!(!common.contains("Brief in English"), "delegation moved to the agents rule");
 
         let shared = |omit: &[&str], bot_mode: bool| {
@@ -1291,9 +1291,9 @@ mod tests {
         std::fs::create_dir_all(plugin.join("rules/agent")).unwrap();
         std::fs::create_dir_all(data.join("rules/lead")).unwrap();
         std::fs::create_dir_all(data.join("rules/agent")).unwrap();
-        std::fs::write(plugin.join("rules/lead/identity.md"), "You are Mixdog.\n").unwrap();
+        std::fs::write(plugin.join("rules/lead/identity.md"), "You are Coy.\n").unwrap();
         std::fs::write(plugin.join("rules/agent/EXPLORER.md"), "Explore read-only.\n").unwrap();
-        assert_eq!(build_lead_role_content(&LiveFiles, &plugin, Some(&data), true, LeadPart::Identity, SessionClass::Lead), "You are Mixdog.");
+        assert_eq!(build_lead_role_content(&LiveFiles, &plugin, Some(&data), true, LeadPart::Identity, SessionClass::Lead), "You are Coy.");
         assert_eq!(build_explorer_prompt_template(&LiveFiles, &plugin, Some(&data)), "Explore read-only.");
         assert_eq!(builtin_agent_user_text(&LiveFiles, &data, MAINTAINER_REL, MAINTAINER_PERSONA_REL), (String::new(), String::new()));
 
@@ -1301,14 +1301,14 @@ mod tests {
         std::fs::write(data.join("rules/agent/EXPLORER_PERSONA.md"), "Terse.\n").unwrap();
         std::fs::write(data.join("rules/agent/MAINTAINER.md"), "Flag billing errors.\n").unwrap();
         let identity = build_lead_role_content(&LiveFiles, &plugin, Some(&data), true, LeadPart::Identity, SessionClass::Lead);
-        assert!(identity.starts_with("You are Mixdog.\n\n## Persona\n"), "{identity}");
+        assert!(identity.starts_with("You are Coy.\n\n## Persona\n"), "{identity}");
         assert!(identity.ends_with("Warm and brief."), "{identity}");
         let explorer = build_explorer_prompt_template(&LiveFiles, &plugin, Some(&data));
         assert!(explorer.starts_with("Explore read-only.\n\n## Persona\n") && explorer.ends_with("Terse."), "{explorer}");
         assert_eq!(builtin_agent_user_text(&LiveFiles, &data, MAINTAINER_REL, MAINTAINER_PERSONA_REL), ("Flag billing errors.".to_owned(), String::new()));
 
         std::fs::write(data.join("harness.json"), r#"{"disabledBlocks":["role/lead-persona"]}"#).unwrap();
-        assert_eq!(build_lead_role_content(&LiveFiles, &plugin, Some(&data), true, LeadPart::Identity, SessionClass::Lead), "You are Mixdog.");
+        assert_eq!(build_lead_role_content(&LiveFiles, &plugin, Some(&data), true, LeadPart::Identity, SessionClass::Lead), "You are Coy.");
     }
 
     /// A seeded Lead session's header: its four system messages and the language it records.

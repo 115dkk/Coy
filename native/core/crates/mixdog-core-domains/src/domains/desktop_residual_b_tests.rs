@@ -649,7 +649,7 @@ impl InputAccessProbe for FakeMachine {
 #[test]
 fn the_privileged_script_holds_constants_only() {
     let script = install_script();
-    assert!(script.starts_with("set -e\nprintf '%s\\n' '# Mixdog Computer Use: grant"));
+    assert!(script.starts_with("set -e\nprintf '%s\\n' '# Coy Computer Use: grant"));
     assert!(script.contains("> /etc/udev/rules.d/70-coy-uinput.rules\n"));
     assert!(script.contains("'uinput' > /etc/modules-load.d/coy-uinput.conf\n"));
     assert!(script.ends_with("udevadm settle --timeout=5"));

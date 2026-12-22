@@ -59,7 +59,7 @@ if (Get-Command PSConsoleHostReadLine -CommandType Function -ErrorAction Silentl
 "##;
 
 /// bash adds PROMPT_COMMAND and PS0 hooks; PS0 needs bash 4.4, so older bash gets no markers.
-const BASH_SCRIPT: &str = r##"# Mixdog terminal integration (bash)
+const BASH_SCRIPT: &str = r##"# Coy terminal integration (bash)
 if [ -z "$__mixdog_bash" ]; then
   __mixdog_bash=1
   if [ -n "$__mixdog_bash_boot" ]; then
@@ -85,7 +85,7 @@ fi
 
 fn zsh_forward(file: &str) -> String {
     format!(
-        r##"# Mixdog terminal integration (zsh)
+        r##"# Coy terminal integration (zsh)
 COY_ZDOTDIR=$ZDOTDIR
 ZDOTDIR=${{COY_USER_ZDOTDIR:-$HOME}}
 [[ -r $ZDOTDIR/{file} ]] && source $ZDOTDIR/{file}
@@ -96,7 +96,7 @@ ZDOTDIR=$COY_ZDOTDIR
     )
 }
 
-const ZSH_RC: &str = r##"# Mixdog terminal integration (zsh)
+const ZSH_RC: &str = r##"# Coy terminal integration (zsh)
 ZDOTDIR=${COY_USER_ZDOTDIR:-$HOME}
 [[ -r $ZDOTDIR/.zshrc ]] && source $ZDOTDIR/.zshrc
 if [[ -n $COY_ZDOTDIR_UNSET && $ZDOTDIR == ${COY_USER_ZDOTDIR:-$HOME} ]]; then unset ZDOTDIR; fi

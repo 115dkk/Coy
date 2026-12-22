@@ -433,7 +433,7 @@ fn notify_enrollment(session: u32) {
     if session == NO_ACTIVE_SESSION {
         return;
     }
-    let mut title = wide("Mixdog 원격 접근");
+    let mut title = wide("Coy 원격 접근");
     let mut message = wide("새 휴대폰이 이 PC의 원격 접근 권한에 등록되었습니다.");
     let mut response = MESSAGEBOX_RESULT::default();
     let result = unsafe {
