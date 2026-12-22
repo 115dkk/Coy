@@ -67,6 +67,7 @@
   "Start Mixdog, let its update finish, quit it, then try again.": "Hãy mở Mixdog và đợi ứng dụng cập nhật xong. Sau đó, thoát Mixdog rồi thử lại.",
   "Start and quit Mixdog once so it finishes rewriting its sessions, then try again.": "Hãy mở Mixdog và đợi ứng dụng ghi lại xong các phiên. Sau đó, thoát Mixdog rồi thử lại.",
   "Start and quit Mixdog once, then try again.": "Hãy mở rồi thoát Mixdog một lần, sau đó thử lại.",
+  "The agent keeps only a summary of the conversation so far. You can still read all of it.": "Agent chỉ giữ lại bản tóm tắt của cuộc trò chuyện đến lúc này. Bạn vẫn có thể đọc lại toàn bộ.",
   "The core stopped: {{reason}}": "Chương trình chạy nền đã dừng: {{reason}}",
   "The import can no longer be abandoned": "Không thể từ bỏ lần nhập này nữa",
   "The import could not start": "Không thể bắt đầu nhập dữ liệu",

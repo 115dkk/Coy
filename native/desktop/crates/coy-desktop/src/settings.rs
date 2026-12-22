@@ -2,17 +2,16 @@
 //! area. The categories are Providers, Coy's own Auto mode, Notifications, Appearance and About; Mixdog's others come later and
 //! are not shown.
 
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::ProtocolClient;
 
 use crate::auto_mode::AutoModePanel;
-use crate::awake;
 use crate::connection::Core;
 use crate::font_settings::FontsPanel;
 use crate::fonts;
+use crate::general::GeneralPanel;
 use crate::import_gate::Appearance;
 use crate::model_picker::{Models, Names, PickerEvent};
 use crate::notifications::NotificationsPanel;
@@ -65,6 +64,8 @@ pub const APPEARANCES: [(Appearance, &str); 3] = [(Appearance::System, "System")
 pub struct SettingsView {
     category: Category,
     core: Option<Core>,
+    /// Made when it is first shown.
+    general: Option<Entity<GeneralPanel>>,
     providers: Entity<ProvidersPanel>,
     /// Made when it is first shown.
     auto_mode: Option<Entity<AutoModePanel>>,
@@ -82,13 +83,16 @@ impl SettingsView {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
         let providers = cx.new(|cx| ProvidersPanel::new(PanelMode::Settings, core.clone(), cx));
         let notifications = cx.new(|cx| NotificationsPanel::new(core.clone(), cx));
-        SettingsView { category: Category::Providers, core, providers, auto_mode: None, notifications, fonts: None, models: Default::default() }
+        SettingsView { category: Category::Providers, core, general: None, providers, auto_mode: None, notifications, fonts: None, models: Default::default() }
     }
 
     pub fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
         self.core = core.clone();
         if let Some(panel) = &self.auto_mode {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
+        }
+        if let Some(panel) = &self.general {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         }
         self.notifications.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         self.providers.update(cx, |panel, cx| panel.set_core(core, cx));
@@ -202,17 +206,6 @@ impl SettingsView {
     }
 }
 
-/// What holds for the whole program.
-fn general(app: &AppTheme, cx: &mut Context<SettingsView>) -> AnyElement {
-    let switch = Switch::new("keep-awake").checked(!Prefs::get(cx).sleep_while_working).on_click(cx.listener(|_, on: &bool, _, cx| {
-        Prefs::update(cx, |prefs| prefs.sleep_while_working = !on);
-        cx.notify();
-    }));
-    let (title, help) = awake::SETTING;
-    // The page title already says General: the row sits on its card alone.
-    widgets::card(vec![widgets::setting(t(cx, title), Some(t(cx, help)), switch, true, app)], app).into_any_element()
-}
-
 /// The program's name as people read it (`mixdog_brand::PRODUCT_NAME`); never translated.
 fn mixdog_rt_name() -> SharedString {
     SharedString::new_static("Coy")
@@ -279,7 +272,10 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let body: AnyElement = match self.category {
-            Category::General => general(&app, cx),
+            Category::General => {
+                let core = self.core.clone();
+                self.general.get_or_insert_with(|| cx.new(|cx| GeneralPanel::new(core, cx))).clone().into_any_element()
+            }
             Category::Providers => self.providers.clone().into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
             Category::Notifications => self.notifications.clone().into_any_element(),

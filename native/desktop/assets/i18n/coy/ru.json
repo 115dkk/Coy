@@ -67,6 +67,7 @@
   "Start Mixdog, let its update finish, quit it, then try again.": "Запустите Mixdog и дождитесь окончания обновления. Затем завершите работу Mixdog и попробуйте ещё раз.",
   "Start and quit Mixdog once so it finishes rewriting its sessions, then try again.": "Запустите Mixdog и дождитесь окончания перезаписи сессий. Затем завершите работу Mixdog и попробуйте ещё раз.",
   "Start and quit Mixdog once, then try again.": "Запустите Mixdog и завершите его работу, затем попробуйте ещё раз.",
+  "The agent keeps only a summary of the conversation so far. You can still read all of it.": "Агент запомнит только краткое содержание разговора до этого момента. Весь разговор по-прежнему можно прочитать.",
   "The core stopped: {{reason}}": "Ядро остановилось: {{reason}}",
   "The import can no longer be abandoned": "От импорта больше нельзя отказаться",
   "The import could not start": "Не удалось начать импорт",

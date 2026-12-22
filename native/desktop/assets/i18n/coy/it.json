@@ -67,6 +67,7 @@
   "Start Mixdog, let its update finish, quit it, then try again.": "Avvia Mixdog e attendi che l’aggiornamento finisca. Poi esci dall’app e riprova.",
   "Start and quit Mixdog once so it finishes rewriting its sessions, then try again.": "Avvia Mixdog e attendi che finisca di riscrivere le sessioni. Poi esci dall’app e riprova.",
   "Start and quit Mixdog once, then try again.": "Avvia Mixdog ed esci dall’app, quindi riprova.",
+  "The agent keeps only a summary of the conversation so far. You can still read all of it.": "L’agente conserva solo un riassunto della conversazione fin qui. Puoi comunque rileggerla per intero.",
   "The core stopped: {{reason}}": "Il nucleo si è arrestato: {{reason}}",
   "The import can no longer be abandoned": "Non è più possibile abbandonare l’importazione",
   "The import could not start": "Impossibile avviare l’importazione",

@@ -67,6 +67,7 @@
   "Start Mixdog, let its update finish, quit it, then try again.": "请启动 Mixdog，等待更新完成。然后退出 Mixdog，再试一次。",
   "Start and quit Mixdog once so it finishes rewriting its sessions, then try again.": "请启动 Mixdog，等待会话数据重写完成。然后退出 Mixdog，再试一次。",
   "Start and quit Mixdog once, then try again.": "请先启动再退出 Mixdog，然后再试一次。",
+  "The agent keeps only a summary of the conversation so far. You can still read all of it.": "代理只保留到目前为止对话的摘要。你仍可查看完整对话。",
   "The core stopped: {{reason}}": "核心已停止运行：{{reason}}",
   "The import can no longer be abandoned": "现在已无法放弃导入",
   "The import could not start": "无法开始导入",

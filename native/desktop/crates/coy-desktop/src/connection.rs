@@ -529,6 +529,20 @@ impl Core {
         attachments::from_data_url(answer["dataUrl"].as_str()?)
     }
 
+    /// `thread/compact/start`: puts a summary in place of what was said so far. While a turn runs, the core does it at its end.
+    pub async fn compact(client: Arc<Client>, thread_id: String) -> Result<(), ClientError> {
+        client.call_raw("thread/compact/start", json!({ "threadId": thread_id }), CallOptions::default()).await.map(drop)
+    }
+
+    /// The compaction settings, after those that `changed` names were set.
+    pub async fn compaction_settings(client: Arc<Client>, changed: Option<Value>) -> Result<Value, ClientError> {
+        let (method, params) = match changed {
+            Some(input) => ("config/setCompactionSettings", json!({ "input": input })),
+            None => ("config/getCompactionSettings", json!({})),
+        };
+        client.call_raw(method, params, CallOptions::default()).await
+    }
+
     /// `config/value/write`: one section of the core's configuration, whole.
     pub async fn write_config(client: Arc<Client>, section: &'static str, value: Value) -> Result<(), ClientError> {
         client.call_raw("config/value/write", json!({ "path": section, "value": value }), CallOptions::default()).await.map(drop)

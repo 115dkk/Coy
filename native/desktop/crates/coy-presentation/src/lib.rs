@@ -29,7 +29,7 @@ pub use diff::{DiffFile, DiffScope};
 use rows::Transcript;
 pub use rows::{AutoVerdict, Failure, Notice, Row, RowMeta, SessionChange, Tone, ToolCard};
 use sessions::Pending;
-pub use sessions::{Activity, Approval, ApprovalKind, Choice, Lane, Question, Queued, Route};
+pub use sessions::{Activity, Approval, ApprovalKind, Choice, ContextUse, Lane, Question, Queued, Route};
 
 /// The observer owns the rows; the client need only remember each feed's position.
 pub struct NullReducer;
@@ -50,6 +50,7 @@ struct State {
     routes: HashMap<String, Route>,
     activities: HashMap<String, Activity>,
     queues: HashMap<String, Vec<Queued>>,
+    contexts: HashMap<String, ContextUse>,
     pending: Pending,
 }
 
@@ -62,6 +63,18 @@ impl State {
         match activity {
             Some(activity) => self.activities.insert(thread_id.into(), activity),
             None => self.activities.remove(thread_id),
+        };
+        true
+    }
+
+    /// Whether how full the thread's context is has changed.
+    fn set_context(&mut self, thread_id: &str, context: Option<ContextUse>) -> bool {
+        if self.contexts.get(thread_id) == context.as_ref() {
+            return false;
+        }
+        match context {
+            Some(context) => self.contexts.insert(thread_id.into(), context),
+            None => self.contexts.remove(thread_id),
         };
         true
     }
@@ -120,6 +133,11 @@ impl PresentationModel {
     /// The prompts that wait for the running turn of an open thread; a change of them comes as `lanes_changed`.
     pub fn queued(&self, thread_id: &str) -> Vec<Queued> {
         self.state.lock().unwrap().queues.get(thread_id).cloned().unwrap_or_default()
+    }
+
+    /// How full the context of an open thread is; a change of it comes as `lanes_changed`.
+    pub fn context(&self, thread_id: &str) -> Option<ContextUse> {
+        self.state.lock().unwrap().contexts.get(thread_id).copied()
     }
 
     fn client(&self) -> Result<Arc<dyn ProtocolClient>, ClientError> {
@@ -334,6 +352,7 @@ impl ThreadObserver for PresentationModel {
         }
         change.lanes_changed |= state.set_activity(thread_id, Activity::read(&params["state"]["runtime"]));
         change.lanes_changed |= state.set_queue(thread_id, Queued::read(&params["state"]["queued"]));
+        change.lanes_changed |= state.set_context(thread_id, ContextUse::read(&params["state"]["context"]));
         if let Ok(summary) = ThreadSummary::deserialize(&params["thread"]) {
             let lane = Lane::from(summary);
             change.lanes_changed |= state.lanes.get(thread_id) != Some(&lane);
@@ -358,6 +377,9 @@ impl ThreadObserver for PresentationModel {
         }
         if method == "thread/runtime/updated" {
             change.lanes_changed |= state.set_activity(thread_id, Activity::read(&p["value"]));
+        }
+        if method == "thread/context/updated" {
+            change.lanes_changed |= state.set_context(thread_id, ContextUse::read(&p["value"]));
         }
         if method == "thread/queue/changed" {
             change.lanes_changed |= state.set_queue(thread_id, Queued::read(&p["queued"]));
@@ -394,6 +416,7 @@ impl ThreadObserver for PresentationModel {
         state.routes.remove(thread_id);
         state.activities.remove(thread_id);
         state.queues.remove(thread_id);
+        state.contexts.remove(thread_id);
         if let Some(thread) = state.threads.remove(thread_id) {
             change.removed.extend(thread.0.into_keys());
         }

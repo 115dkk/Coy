@@ -592,6 +592,7 @@ impl Shell {
         }
         for tab in &self.tabs {
             let queued = tab.thread_id.as_ref().zip(model.as_ref()).map(|(thread, model)| model.queued(thread)).unwrap_or_default();
+            let context = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.context(thread));
             let running = tab.thread_id.as_ref().and_then(|thread| {
                 let lane = lanes.iter().find(|lane| lane.thread_id == *thread);
                 Some(Running { activity: model.as_ref()?.activity(thread)?, waits_for: lane.and_then(Wait::of), stopping: self.stopping.contains(thread) })
@@ -623,6 +624,7 @@ impl Shell {
                 });
                 composer.set_running(running, cx);
                 composer.set_queued(queued, cx);
+                composer.set_context(context, cx);
             });
         }
     }
@@ -646,6 +648,11 @@ impl Shell {
                 }
             }
             ComposerEvent::PickFolder => this.pick_folder(cx),
+            ComposerEvent::Compact => {
+                if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
+                    this.change_session(|client| Core::compact(client, thread), cx);
+                }
+            }
         });
         self._subscriptions.push(subscription);
         let owner = composer.downgrade();

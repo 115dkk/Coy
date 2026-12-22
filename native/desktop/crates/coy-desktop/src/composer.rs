@@ -5,16 +5,20 @@
 //! dropped on the conversation or picked with the plus button.
 
 use coy_i18n::{Arg, Strings};
-use coy_presentation::{Activity, Lane, Queued};
+use coy_presentation::{Activity, ContextUse, Lane, Queued};
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{InputEvent, Paste, Textarea, TextareaState};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::attachments::{self, Attachment, Content, Prompt, Refusal, Taken};
+use crate::fonts;
 use crate::model_picker::ModelPicker;
 use crate::strings::{self, I18n, elapsed, t};
 use crate::theme::AppTheme;
+use crate::widgets::{self, Look};
 use crate::working_mark::WorkingMark;
 
 /// What an Enter press in the composer does.
@@ -129,6 +133,8 @@ pub enum ComposerEvent {
     /// Take a queued prompt back into the field, by its id.
     Unqueue(String),
     PickFolder,
+    /// Put a summary in place of what was said so far.
+    Compact,
 }
 
 pub struct Composer {
@@ -141,6 +147,9 @@ pub struct Composer {
     picker: Entity<ModelPicker>,
     running: Option<Running>,
     queued: Vec<Queued>,
+    /// How full the session's context is.
+    context: Option<ContextUse>,
+    context_open: bool,
     attachments: Vec<Attachment>,
     /// Why the last thing that was to be attached is not.
     refusal: Option<SharedString>,
@@ -171,6 +180,8 @@ impl Composer {
             picker,
             running: None,
             queued: Vec::new(),
+            context: None,
+            context_open: false,
             attachments: Vec::new(),
             refusal: None,
             _subscription: subscription,
@@ -353,6 +364,13 @@ impl Composer {
         }
     }
 
+    pub fn set_context(&mut self, context: Option<ContextUse>, cx: &mut Context<Self>) {
+        if self.context != context {
+            self.context = context;
+            cx.notify();
+        }
+    }
+
     pub fn set_queued(&mut self, queued: Vec<Queued>, cx: &mut Context<Self>) {
         if self.queued != queued {
             self.queued = queued;
@@ -393,6 +411,59 @@ impl Composer {
                 )
         });
         rows.collect()
+    }
+
+    /// How full the context is, as a bar and a figure. It opens the tokens and the button that compacts: to compact loses what
+    /// was said for a summary of it, so it takes two presses.
+    fn context_button(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let context = self.context?;
+        let percent = context.percent();
+        let ink = if percent >= NEARLY_FULL { app.warning } else { app.text_muted };
+        let bar = |width: Pixels, height: Pixels| {
+            let filled = relative(percent.min(100) as f32 / 100.);
+            div().w(width).h(height).flex_none().rounded_full().overflow_hidden().bg(app.border_muted).child(div().h_full().w(filled).rounded_full().bg(ink))
+        };
+        let label = strings::t_with(cx, "Context {{value0}}% used", &[("value0", Arg::Int(percent))]);
+        let trigger = Button::new("context")
+            .ghost()
+            .h(px(28.))
+            .px(px(8.))
+            .tooltip(label)
+            .child(h_flex().gap(px(6.)).text_size(app.font_meta).text_color(ink).child(bar(px(24.), px(4.))).child(format!("{percent}%")));
+        let popover = Popover::new("context-popover").anchor(Anchor::BottomRight).open(self.context_open).trigger(trigger).on_open_change(cx.listener(
+            |this, open: &bool, _, cx| {
+                this.context_open = *open;
+                cx.notify();
+            },
+        ));
+        if !self.context_open {
+            return Some(popover);
+        }
+        let tokens = format!("{} / {}", short_tokens(context.used), short_tokens(context.window));
+        let enabled = self.blocked.is_none();
+        let compact = widgets::action("compact", t(cx, "Compact context"), Look::Plain, enabled, app).when(enabled, |button| {
+            button.on_click(cx.listener(|this, _, _, cx| {
+                this.context_open = false;
+                cx.emit(ComposerEvent::Compact);
+                cx.notify();
+            }))
+        });
+        let line = h_flex().w_full().justify_between().gap(px(24.)).text_size(app.font_ui).line_height(app.line_ui);
+        Some(
+            popover.child(
+                v_flex()
+                    .w(px(260.))
+                    .p(px(4.))
+                    .gap(px(10.))
+                    .child(
+                        line.child(div().font_weight(fonts::LABEL).text_color(app.text).child(t(cx, "Context usage")))
+                            .child(div().text_color(app.text_muted).child(tokens)),
+                    )
+                    .child(bar(px(252.), px(6.)))
+                    .child(widgets::muted(t(cx, "The agent keeps only a summary of the conversation so far. You can still read all of it."), app))
+                    .child(h_flex().w_full().justify_end().child(compact)),
+            ),
+        )
     }
 
     /// What is attached: a picture as itself, a document by its name, each with a button that takes it off.
@@ -546,7 +617,17 @@ impl Render for Composer {
                             .line_height(app.line_body),
                     ),
             )
-            .child(h_flex().w_full().h(px(44.)).px(px(8.)).gap(px(4.)).child(attach).child(h_flex().min_w_0().flex_1().child(self.picker.clone())).child(send));
+            .child(
+                h_flex()
+                    .w_full()
+                    .h(px(44.))
+                    .px(px(8.))
+                    .gap(px(4.))
+                    .child(attach)
+                    .child(h_flex().min_w_0().flex_1().child(self.picker.clone()))
+                    .children(self.context_button(&app, cx))
+                    .child(send),
+            );
         let queue = self.queue(&app, cx);
         let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(self.project_chip(&app, cx).flex_none());
         let escape = cx.listener(|this, event: &KeyDownEvent, _, cx| {
@@ -564,6 +645,19 @@ impl Render for Composer {
             }),
         )
     }
+}
+
+/// From this share on, the figure warns.
+const NEARLY_FULL: i64 = 80;
+
+/// 842, 12.3k, 1.2M: one decimal, none where it would be zero.
+fn short_tokens(tokens: i64) -> String {
+    let (value, unit) = match tokens {
+        ..1_000 => return tokens.to_string(),
+        1_000..999_950 => (tokens as f64 / 1e3, "k"),
+        _ => (tokens as f64 / 1e6, "M"),
+    };
+    format!("{value:.1}").trim_end_matches(".0").to_owned() + unit
 }
 
 fn picture_of(attachment: &Attachment) -> Option<ImageSource> {
@@ -598,7 +692,24 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use coy_presentation::Activity;
 
-    use super::{EnterOutcome, RouteLabel, Running, Wait, on_enter};
+    use super::{EnterOutcome, RouteLabel, Running, Wait, on_enter, short_tokens};
+
+    #[test]
+    fn tokens_are_short_and_the_context_button_is_in_the_catalogs() {
+        let short = [(842, "842"), (1_000, "1k"), (12_345, "12.3k"), (999_949, "999.9k"), (999_950, "1M"), (1_250_000, "1.2M")];
+        for (tokens, text) in short {
+            assert_eq!(short_tokens(tokens), text);
+        }
+        let ko = Strings::new(Locale::Ko);
+        for text in [
+            "Context usage",
+            "Compact context",
+            "The agent keeps only a summary of the conversation so far. You can still read all of it.",
+            "Context {{value0}}% used",
+        ] {
+            assert_ne!(ko.t(text), text);
+        }
+    }
 
     #[test]
     fn the_status_says_what_the_turn_does_and_for_how_long() {

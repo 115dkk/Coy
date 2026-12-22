@@ -1,0 +1,108 @@
+//! Settings, General: what holds for the whole program. Whether the computer stays awake while Coy works on it, and whether
+//! the core compacts a conversation by itself. To compact is to put a summary in place of what was said, so a person who
+//! wants to choose the moment switches it off and compacts from the composer's context button.
+
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{Disableable, v_flex};
+use gpui_kit::*;
+use serde_json::{Value, json};
+
+use crate::account::error_text;
+use crate::awake;
+use crate::connection::Core;
+use crate::prefs::Prefs;
+use crate::strings::t;
+use crate::theme::AppTheme;
+use crate::widgets;
+
+/// The switches of the core's compaction settings: the field, the title and what it does. Both are on when they were never set.
+const COMPACTION: [(&str, &str, &str); 2] = [
+    ("auto", "Auto-compact", "Compact automatically as the active context reaches its limit."),
+    ("onModelChange", "Auto-compact on model change", "Compacts before switching models if usage remains."),
+];
+
+pub struct GeneralPanel {
+    core: Option<Core>,
+    /// `config/getCompactionSettings`; `None` until it was read.
+    compaction: Option<Value>,
+    error: Option<SharedString>,
+}
+
+impl GeneralPanel {
+    pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
+        let mut panel = GeneralPanel { core: None, compaction: None, error: None };
+        panel.set_core(core, cx);
+        panel
+    }
+
+    pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
+        self.core = core;
+        self.compaction = None;
+        self.compaction(None, cx);
+    }
+
+    /// Reads the compaction settings, or writes those that `changed` names. The answer is what holds then.
+    fn compaction(&mut self, changed: Option<Value>, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return cx.notify() };
+        let asked = core.spawn(Core::compaction_settings(core.client.clone(), changed));
+        self.error = None;
+        cx.spawn(async move |this, cx| {
+            let answer = asked.await;
+            let _ = this.update(cx, |panel, cx| {
+                match answer {
+                    Some(Ok(settings)) => panel.compaction = Some(settings),
+                    Some(Err(error)) => {
+                        log::warn!("the compaction settings: {error}");
+                        panel.error = Some(error_text(&error).into());
+                    }
+                    None => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}
+
+impl Render for GeneralPanel {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = AppTheme::global(cx).clone();
+        let awake = Switch::new("keep-awake").checked(!Prefs::get(cx).sleep_while_working).on_click(cx.listener(|_, on: &bool, _, cx| {
+            Prefs::update(cx, |prefs| prefs.sleep_while_working = !on);
+            cx.notify();
+        }));
+        let (title, help) = awake::SETTING;
+        let awake = widgets::setting(t(cx, title), Some(t(cx, help)), awake, true, &app);
+        let compaction = COMPACTION.iter().enumerate().map(|(at, (field, title, help))| {
+            let on = self.compaction.as_ref().map(|settings| settings[*field] != false);
+            let switch = Switch::new(*field)
+                .checked(on.unwrap_or_default())
+                .disabled(on.is_none())
+                .on_click(cx.listener(move |this, on: &bool, _, cx| this.compaction(Some(json!({ *field: on })), cx)));
+            widgets::setting(t(cx, title), Some(t(cx, help)), switch, at + 1 == COMPACTION.len(), &app)
+        });
+        let compaction = compaction.collect();
+        v_flex()
+            .w_full()
+            .gap(px(24.))
+            .children(self.error.clone().map(|detail| widgets::error_notice(detail, None, &app)))
+            .child(widgets::card(vec![awake], &app))
+            .child(widgets::group(t(cx, "Compaction"), None, compaction, &app))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use coy_i18n::{Locale, Strings};
+
+    use super::COMPACTION;
+
+    #[test]
+    fn the_switches_are_named_in_the_catalogs() {
+        let ko = Strings::new(Locale::Ko);
+        for text in COMPACTION.iter().flat_map(|(_, title, help)| [*title, *help]).chain(["Compaction"]) {
+            assert_ne!(ko.t(text), text);
+        }
+    }
+}
