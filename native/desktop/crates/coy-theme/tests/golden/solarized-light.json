@@ -211,7 +211,7 @@
     "--mx-motion-fast": {"css":"85ms","kind":"raw","value":"85ms"},
     "--mx-motion-ink": {"css":"85ms ease-out","kind":"raw","value":"85ms ease-out"},
     "--mx-motion-slow": {"css":"180ms","kind":"raw","value":"180ms"},
-    "--mx-motion-spin": {"css":"spin 900ms linear infinite","kind":"raw","value":"spin 900ms linear infinite"},
+    "--mx-motion-spin": {"css":"spin calc(22s / 24) steps(22, end) infinite","kind":"raw","value":"spin calc(22s / 24) steps(22, end) infinite"},
     "--mx-on-media": {"css":"#fff","kind":"color","value":[1,1,1,1]},
     "--mx-op-dim": {"css":"0.55","kind":"number","value":0.55},
     "--mx-op-disabled": {"css":"0.6","kind":"number","value":0.6},

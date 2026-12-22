@@ -58,7 +58,9 @@ The checks that pull-request CI runs on a core change and that a narrower local 
   `native/core/crates/mixdog-relay` and `.github/workflows`, and list what the merge adds
   (`git diff --cached --name-status --diff-filter=A`): a new file arrives without a conflict.
 - Generate the generated files again instead of resolving them: the lockfiles (`cargo metadata --offline`), the workspace
-  hack (`cargo hakari generate`) and the crate notices (`node scripts/rust-crates-notice.mjs`, each `--set`).
+  hack (`cargo hakari generate`), the crate notices (`node scripts/rust-crates-notice.mjs`, each `--set`) and, when
+  `native/desktop/assets/theme` changed, the theme's records (`node crates/coy-theme/tools/golden.mjs` in `native/desktop`).
+- Run the tests of `native/desktop` too (`cargo test --locked --workspace`): its catalogs and its theme come from upstream.
 - Run `node scripts/brand/apply.mjs --write`. A merged test that still looks for upstream's name can pass without testing
   anything.
 - Upstream fixes its own workflows too. Read those changes for a cause Coy's `ci.yml` shares, and port them by hand.
