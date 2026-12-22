@@ -581,16 +581,15 @@ jobs:
             xvfb_pid=$!
             read -r -t 15 display_num <"$tmp/display"
             export DISPLAY=":$display_num"
-            openbox &
+            mkfifo "$tmp/wm"
+            exec 4<>"$tmp/wm"
+            # Openbox runs --startup only once it serves requests. Its _NET_SUPPORTING_WM_CHECK stands on the root window
+            # earlier, and a window mapped in between stays unmanaged for as long as the display is quiet (24 of 24 tries).
+            openbox --startup "sh -c \"echo started >$tmp/wm\"" &
             openbox_pid=$!
-            wm_ready=0
-            # Every root property is watched: xprop drops a named one whose atom the window manager has not made yet.
-            while IFS= read -r line; do
-              case "$line" in
-                _NET_SUPPORTING_WM_CHECK*"window id #"*) wm_ready=1; break ;;
-              esac
-            done < <(timeout 15 xprop -root -spy)
-            test "$wm_ready" -eq 1
+            read -r -t 15 -u 4 wm_state || { echo "::error::openbox did not finish starting within 15 s" >&2; exit 1; }
+            exec 4<&-
+            test "$wm_state" = started
             kill -0 "$openbox_pid"
             dbus-send --session --print-reply --dest=org.a11y.Bus /org/a11y/bus org.freedesktop.DBus.Properties.Set string:org.a11y.Status string:IsEnabled variant:boolean:true >/dev/null
             dbus-send --session --print-reply --dest=org.a11y.Bus /org/a11y/bus org.a11y.Bus.GetAddress >/dev/null
