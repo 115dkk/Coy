@@ -34,6 +34,15 @@ async fn the_hand_edit_reaches_the_core() {
     let config = core.real.config.clone();
     let mut changes = config.changes();
     let watch_passes = config.watch_passes();
+    // The start records the agents it finds once the composition has returned. The write reads the file and puts another in its
+    // place: an edit between the two is lost.
+    mixdog_rt::time::timeout(Duration::from_secs(30), async {
+        while config.get("agents.greeted").is_none() {
+            changes.changed().await.expect("the config outlives the wait");
+        }
+    })
+    .await
+    .expect("the start recorded its agents");
     // The hand edit, made after the composition returned: what the file holds (startup normally writes it first) plus one key,
     // saved in place as an editor saves it.
     let file = crate::compose_flip::config_file(&data);
