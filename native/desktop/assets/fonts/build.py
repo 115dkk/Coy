@@ -110,9 +110,6 @@ def main():
             (f"CoyMono-{style}.ttf", coy_mono(folders.jetbrains, folders.sarasa, style)),
             (f"SarasaMonoK-{style}.ttf", sarasa_mono(folders.sarasa, style)),
         ):
-            # Korean stands on two cells, so not every character has one width, which is what this flag promises. DirectWrite
-            # takes it at its word.
-            font["post"].isFixedPitch = 0
             # The same sources give the same bytes.
             font["head"].modified = font["head"].created
             font.recalcTimestamp = False
