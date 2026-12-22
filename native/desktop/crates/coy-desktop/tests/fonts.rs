@@ -31,10 +31,12 @@ fn laid_out(font: &Font, text: &str, cx: &App) -> (f32, Arc<LineLayout>) {
     (f32::from(line.width), line)
 }
 
-/// The width of `text` in `font`, and the fonts its glyphs come from.
+/// The width of `text` in `font`, and the fonts its glyphs come from. (DirectWrite starts a new run at each script.)
 fn drawn(font: &Font, text: &str, cx: &App) -> (f32, Vec<FontId>) {
     let (width, line) = laid_out(font, text, cx);
-    (width, line.runs.iter().map(|run| run.font_id).collect())
+    let mut fonts: Vec<_> = line.runs.iter().map(|run| run.font_id).collect();
+    fonts.dedup();
+    (width, fonts)
 }
 
 fn weighted(family: &str, weight: FontWeight) -> Font {
