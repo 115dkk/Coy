@@ -28,6 +28,8 @@ strip = "symbols"
 [patch.crates-io]
 zed-xim-parser = { path = "vendor/zed-xim-parser" }
 gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
+# On Windows a font the app embeds may stand in for the characters another font lacks; see vendor/README.md.
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
 # Match the core's collation and regular expression behaviour in the path dependencies.
 regress = { path = "../core/vendor/regress" }
 icu_collator = { path = "../core/vendor/icu_collator" }
