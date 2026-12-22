@@ -1,6 +1,5 @@
 //! The Settings page (SettingsView.tsx, 17-settings.css, settings.css): Mixdog's category list and panel, in the main
-//! area. The categories are Providers, Coy's own Auto mode, Notifications, Appearance and About; Mixdog's others come later and
-//! are not shown.
+//! area. Model instructions and Auto mode are Coy's own; those of Mixdog's that are missing come later and are not shown.
 
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -13,12 +12,14 @@ use crate::font_settings::FontsPanel;
 use crate::fonts;
 use crate::general::GeneralPanel;
 use crate::import_gate::Appearance;
+use crate::layers::LayersPanel;
 use crate::model_picker::{Models, Names, PickerEvent};
 use crate::notifications::NotificationsPanel;
 use crate::prefs::Prefs;
 use crate::providers::{PanelMode, ProvidersPanel};
 use crate::strings::t;
 use crate::theme::{self, AppTheme};
+use crate::usage::UsagePanel;
 use crate::widgets;
 
 /// A category of the settings list, with Mixdog's label and Lucide icon (`CATEGORY_ICONS`).
@@ -26,6 +27,8 @@ use crate::widgets;
 pub enum Category {
     General,
     Providers,
+    Usage,
+    Layers,
     AutoMode,
     Notifications,
     Appearance,
@@ -33,12 +36,23 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 6] = [Category::General, Category::Providers, Category::AutoMode, Category::Notifications, Category::Appearance, Category::About];
+    pub const ALL: [Category; 8] = [
+        Category::General,
+        Category::Providers,
+        Category::Usage,
+        Category::Layers,
+        Category::AutoMode,
+        Category::Notifications,
+        Category::Appearance,
+        Category::About,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Category::General => "General",
             Category::Providers => "Providers",
+            Category::Usage => "Usage",
+            Category::Layers => "Model instructions",
             Category::AutoMode => "Auto mode",
             Category::Notifications => "Notifications",
             Category::Appearance => "Appearance",
@@ -50,6 +64,8 @@ impl Category {
         match self {
             Category::General => gpui_kit::assets::IconName::SlidersHorizontal,
             Category::Providers => gpui_kit::assets::IconName::Cable,
+            Category::Usage => gpui_kit::assets::IconName::Gauge,
+            Category::Layers => gpui_kit::assets::IconName::ScrollText,
             Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
             Category::Notifications => gpui_kit::assets::IconName::Bell,
             Category::Appearance => gpui_kit::assets::IconName::Palette,
@@ -68,6 +84,10 @@ pub struct SettingsView {
     general: Option<Entity<GeneralPanel>>,
     providers: Entity<ProvidersPanel>,
     /// Made when it is first shown.
+    usage: Option<Entity<UsagePanel>>,
+    /// Made when it is first shown.
+    layers: Option<Entity<LayersPanel>>,
+    /// Made when it is first shown.
     auto_mode: Option<Entity<AutoModePanel>>,
     notifications: Entity<NotificationsPanel>,
     /// Made when the Appearance page is first shown.
@@ -83,7 +103,18 @@ impl SettingsView {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
         let providers = cx.new(|cx| ProvidersPanel::new(PanelMode::Settings, core.clone(), cx));
         let notifications = cx.new(|cx| NotificationsPanel::new(core.clone(), cx));
-        SettingsView { category: Category::Providers, core, general: None, providers, auto_mode: None, notifications, fonts: None, models: Default::default() }
+        SettingsView {
+            category: Category::Providers,
+            core,
+            general: None,
+            providers,
+            usage: None,
+            layers: None,
+            auto_mode: None,
+            notifications,
+            fonts: None,
+            models: Default::default(),
+        }
     }
 
     pub fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
@@ -92,6 +123,12 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
         }
         if let Some(panel) = &self.general {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
+        }
+        if let Some(panel) = &self.layers {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
+        }
+        if let Some(panel) = &self.usage {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         }
         self.notifications.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
@@ -113,9 +150,34 @@ impl SettingsView {
 
     pub fn set_models(&mut self, models: Models, names: Names, cx: &mut Context<Self>) {
         self.models = (models.clone(), names.clone());
+        if let Some(panel) = &self.layers {
+            panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
+        }
         if let Some(panel) = &self.auto_mode {
             panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
         }
+    }
+
+    /// A panel asks for the models, or for the providers' page.
+    fn follow<P: EventEmitter<PickerEvent> + 'static>(panel: &Entity<P>, cx: &mut Context<Self>) {
+        cx.subscribe(panel, |this, _, event: &PickerEvent, cx| match event {
+            PickerEvent::Providers => this.show(Category::Providers, cx),
+            PickerEvent::Opened => cx.emit(PickerEvent::Opened),
+            PickerEvent::Picked(_) | PickerEvent::Default(_) => {}
+        })
+        .detach();
+    }
+
+    fn layers(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<LayersPanel> {
+        if let Some(panel) = &self.layers {
+            return panel.clone();
+        }
+        let core = self.core.clone();
+        let panel = cx.new(|cx| LayersPanel::new(core, window, cx));
+        Self::follow(&panel, cx);
+        let (models, names) = self.models.clone();
+        panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
+        self.layers.insert(panel).clone()
     }
 
     fn auto_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<AutoModePanel> {
@@ -124,12 +186,7 @@ impl SettingsView {
         }
         let core = self.core.clone();
         let panel = cx.new(|cx| AutoModePanel::new(core, window, cx));
-        cx.subscribe(&panel, |this, _, event: &PickerEvent, cx| match event {
-            PickerEvent::Providers => this.show(Category::Providers, cx),
-            PickerEvent::Opened => cx.emit(PickerEvent::Opened),
-            PickerEvent::Picked(_) | PickerEvent::Default(_) => {}
-        })
-        .detach();
+        Self::follow(&panel, cx);
         let (models, names) = self.models.clone();
         panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
         self.auto_mode.insert(panel).clone()
@@ -137,6 +194,13 @@ impl SettingsView {
 
     pub fn show(&mut self, category: Category, cx: &mut Context<Self>) {
         self.category = category;
+        // They are files, which another program may have changed.
+        if let (Category::Layers, Some(panel)) = (category, &self.layers) {
+            panel.update(cx, |panel, cx| panel.read(cx));
+        }
+        if let (Category::Usage, Some(panel)) = (category, &self.usage) {
+            panel.update(cx, |panel, cx| panel.ask(false, cx));
+        }
         cx.notify();
     }
 
@@ -277,6 +341,11 @@ impl Render for SettingsView {
                 self.general.get_or_insert_with(|| cx.new(|cx| GeneralPanel::new(core, cx))).clone().into_any_element()
             }
             Category::Providers => self.providers.clone().into_any_element(),
+            Category::Usage => {
+                let core = self.core.clone();
+                self.usage.get_or_insert_with(|| cx.new(|cx| UsagePanel::new(core, cx))).clone().into_any_element()
+            }
+            Category::Layers => self.layers(window, cx).into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
             Category::Notifications => self.notifications.clone().into_any_element(),
             Category::Appearance => v_flex()
@@ -322,7 +391,10 @@ mod tests {
 
     #[test]
     fn the_categories_stand_in_mixdogs_order_with_coys_own_after_the_providers() {
-        assert_eq!(Category::ALL.map(Category::label), ["General", "Providers", "Auto mode", "Notifications", "Appearance", "About"]);
+        assert_eq!(
+            Category::ALL.map(Category::label),
+            ["General", "Providers", "Usage", "Model instructions", "Auto mode", "Notifications", "Appearance", "About"]
+        );
         assert_eq!(APPEARANCES.map(|(appearance, _)| appearance), [Appearance::System, Appearance::Dark, Appearance::Light]);
     }
 }

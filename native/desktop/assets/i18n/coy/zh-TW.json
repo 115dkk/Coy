@@ -10,8 +10,9 @@
   "Block the call": "封鎖呼叫",
   "Block unless I asked": "除非我要求，否則封鎖",
   "Bring over your Mixdog sessions and settings": "從 Mixdog 匯入工作階段和設定",
-  "Check tool calls": "檢查工具呼叫",
+  "Checking model and rules": "檢查模型和規則",
   "Choose a model: without one every check fails.": "請選擇模型，否則每次檢查都會失敗。",
+  "Choose none for every family.": "如果未選擇任何系列，指令會套用至所有系列。",
   "Coy already has data": "Coy 已有資料",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "您可以將 Mixdog 的資料複製到 Coy，Mixdog 的資料夾不會變更。",
   "Coy cannot start until it is finished. Finish it, or abandon it if no files have moved yet.": "必須先完成匯入才能啟動 Coy。如果還沒移動任何檔案，也可以放棄匯入。",
@@ -43,10 +44,12 @@
   "Mixdog's folder was not found": "找不到 Mixdog 的資料夾",
   "Mixdog's memory server is still running": "Mixdog 的記憶伺服器仍在執行中",
   "Mixdog's status could not be read": "無法讀取 Mixdog 的狀態",
+  "Model families": "模型系列",
   "Model that checks": "負責檢查的模型",
   "Not brought over, unknown to this Coy: {{items}}": "這個版本的 Coy 無法辨識下列項目，因此未匯入：{{items}}",
   "Not now starts Coy without your Mixdog data. Once Coy has data of its own, it cannot be brought over.": "選擇「稍後」會直接啟動 Coy，不匯入 Mixdog 的資料。只要 Coy 有了自己的資料，就無法再從 Mixdog 匯入資料。",
   "Nothing was copied. Coy starts without it.": "未複製任何資料。Coy 會直接啟動，不匯入該資料夾中的資料。",
+  "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.": "每行輸入一個模型 ID。星號 * 代表任意字串，例如 claude-opus-*。留空即可將指令套用至所有模型。",
   "One rule a line, in your own words. A call that no rule covers goes on.": "用自己的話寫下規則，每行一條。如果沒有適用的規則，呼叫就會照常執行。",
   "Paused until you turn them on: {{items}}": "下列項目已暫停，需手動開啟：{{items}}",
   "Provider sign-ins do not move: sign in again under Settings → Providers. Keep Mixdog closed until the import ends.": "提供者的登入狀態不會保留。請在「設定 → 提供者」中重新登入。匯入完成前，請勿啟動 Mixdog。",
@@ -86,5 +89,7 @@
   "Waiting for the other version to finish its work and stop…": "正在等候另一個版本完成工作並結束執行…",
   "What it should know": "模型需要知道的事",
   "When a check fails": "檢查失敗時",
-  "Your Mixdog data is already in Coy": "Coy 已有您的 Mixdog 資料"
+  "Your Mixdog data is already in Coy": "Coy 已有您的 Mixdog 資料",
+  "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy 會把你在這裡輸入的指令加在預設指令之後，一併傳給模型。變更會在新對話中立即生效。已開啟的對話則會在壓縮對話或切換模型時套用變更。",
+  "{{days}}d": "{{days}} 天"
 }

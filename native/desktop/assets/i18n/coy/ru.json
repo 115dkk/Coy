@@ -10,8 +10,9 @@
   "Block the call": "Заблокировать вызов",
   "Block unless I asked": "Блокировать без моей просьбы",
   "Bring over your Mixdog sessions and settings": "Импорт сессий и настроек из Mixdog",
-  "Check tool calls": "Проверять вызовы инструментов",
+  "Checking model and rules": "Модель для проверки и правила",
   "Choose a model: without one every check fails.": "Выберите модель. Без неё каждая проверка будет завершаться ошибкой.",
+  "Choose none for every family.": "Если не выбрать ни одного семейства, инструкции будут действовать для всех семейств.",
   "Coy already has data": "В Coy уже есть данные",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "Можно скопировать данные из Mixdog в Coy. Папка Mixdog останется без изменений.",
   "Coy cannot start until it is finished. Finish it, or abandon it if no files have moved yet.": "Чтобы запустить Coy, завершите импорт. Если ещё не перемещено ни одного файла, от импорта можно отказаться.",
@@ -43,10 +44,12 @@
   "Mixdog's folder was not found": "Папка Mixdog не найдена",
   "Mixdog's memory server is still running": "Сервер памяти Mixdog всё ещё работает",
   "Mixdog's status could not be read": "Не удалось определить состояние Mixdog",
+  "Model families": "Семейства моделей",
   "Model that checks": "Модель для проверки",
   "Not brought over, unknown to this Coy: {{items}}": "Не импортированы элементы, которые эта версия Coy не распознаёт: {{items}}",
   "Not now starts Coy without your Mixdog data. Once Coy has data of its own, it cannot be brought over.": "Если выбрать «Не сейчас», Coy запустится без данных Mixdog. Когда в Coy появятся собственные данные, импортировать данные из Mixdog уже не получится.",
   "Nothing was copied. Coy starts without it.": "Ничего не скопировано. Coy запустится без данных из этой папки.",
+  "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.": "Введите по одному ID модели в каждой строке. Звёздочка * обозначает любую последовательность символов, как в claude-opus-*. Оставьте поле пустым, чтобы применить инструкции ко всем моделям.",
   "One rule a line, in your own words. A call that no rule covers goes on.": "Опишите правила своими словами, по одному в каждой строке. Если к вызову не подходит ни одно правило, он выполняется как обычно.",
   "Paused until you turn them on: {{items}}": "Приостановлены, пока вы их не включите: {{items}}",
   "Provider sign-ins do not move: sign in again under Settings → Providers. Keep Mixdog closed until the import ends.": "Вход в аккаунты провайдеров не сохраняется. Войдите снова в разделе «Настройки» → «Провайдеры». Не запускайте Mixdog до завершения импорта.",
@@ -86,5 +89,7 @@
   "Waiting for the other version to finish its work and stop…": "Ждём, пока другая версия выполнит текущие задачи и завершит работу…",
   "What it should know": "Что нужно знать модели",
   "When a check fails": "Если проверка не удалась",
-  "Your Mixdog data is already in Coy": "Ваши данные из Mixdog уже есть в Coy"
+  "Your Mixdog data is already in Coy": "Ваши данные из Mixdog уже есть в Coy",
+  "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy добавляет ваши инструкции для модели после стандартных. В новых беседах изменения действуют сразу. В открытой беседе они вступают в силу при сжатии беседы или смене модели.",
+  "{{days}}d": "{{days}} дн."
 }

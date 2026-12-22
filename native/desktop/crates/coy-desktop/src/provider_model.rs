@@ -137,7 +137,8 @@ impl KeychainIssue {
     }
 }
 
-fn provider_label(id: &str, row: &Value) -> String {
+/// The provider as a person reads it: the name of a row the core lists it in.
+pub fn provider_label(id: &str, row: &Value) -> String {
     text(&row["name"]).or_else(|| text(&row["label"])).unwrap_or(id).to_owned()
 }
 

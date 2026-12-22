@@ -135,6 +135,11 @@ pub fn pasted(picture_bytes: Vec<u8>, name: SharedString) -> Result<Attachment, 
     picture(name, picture_bytes)
 }
 
+/// A text off the clipboard with `\n` alone at the ends of its lines: Windows writes `\r\n`.
+pub fn one_line_end(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 fn chars(text: &str) -> usize {
     text.encode_utf16().count()
 }
@@ -145,7 +150,7 @@ pub fn long_text(text: &str) -> Option<Attachment> {
     if chars(text) <= FIELD_CHARS {
         return None;
     }
-    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let text = one_line_end(text);
     let name = format!("Pasted text · {} lines", lines(&text)).into();
     Some(Attachment { name, content: Content::Text(text.into()) })
 }
@@ -338,6 +343,13 @@ impl Thumbnails {
     }
 }
 
+/// Whether the system shows a file of this name and does not run it: a session may hold a script that was attached as text.
+pub fn only_shown(path: &Path) -> bool {
+    let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let shown = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "txt", "md", "log", "csv", "json"];
+    shown.contains(&extension.as_str()) || document_mime(&format!("a.{extension}")).is_some()
+}
+
 /// A path as it is written into a prompt: in quotes when it has a space.
 pub fn written(path: &Path) -> String {
     let path = path.display().to_string();
@@ -427,6 +439,7 @@ mod tests {
     #[test]
     fn a_long_text_goes_beside_the_prompt_and_comes_back() {
         assert!(long_text(&"가".repeat(FIELD_CHARS)).is_none(), "the field takes it");
+        assert_eq!(one_line_end("a\r\nb\rc\n"), "a\nb\nc\n");
         let log = "a line of a log\r\n".repeat(100);
         let pasted = long_text(&log).unwrap();
         assert_eq!(pasted.name, "Pasted text · 100 lines");
@@ -453,6 +466,16 @@ mod tests {
         let named = [Refusal::Empty, Refusal::Unreadable, Refusal::Picture, Refusal::Document].map(|refusal| refusal(name.clone()));
         for refusal in named.into_iter().chain([Refusal::Pictures, Refusal::Documents, Refusal::Texts, Refusal::TooMany]) {
             assert_ne!(refusal.text(&ko), refusal.text(&Strings::new(Locale::En)));
+        }
+    }
+
+    #[test]
+    fn what_the_system_would_run_is_not_opened() {
+        for name in ["shot.PNG", "a.pdf", "table.xlsx", "Pasted text · 20 lines.txt"] {
+            assert!(only_shown(Path::new(name)), "{name}");
+        }
+        for name in ["run.bat", "a.js", "a.desktop", "a.sh", "a.html", "a.txt.exe", "noextension", ""] {
+            assert!(!only_shown(Path::new(name)), "{name}");
         }
     }
 

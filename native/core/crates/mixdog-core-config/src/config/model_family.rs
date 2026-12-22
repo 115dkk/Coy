@@ -17,6 +17,11 @@ const FAMILIES: &[(&str, &[&str])] = &[
     ("llama", &["llama", "codellama"]),
 ];
 
+/// Family names in the order shown in the layer editor.
+pub fn families() -> impl Iterator<Item = &'static str> {
+    FAMILIES.iter().map(|(name, _)| *name)
+}
+
 /// The family `model` belongs to, `None` for an id no family names (a custom route's own model, say). Case-insensitive,
 /// read from the id's last `/` segment (`openrouter/anthropic/claude-sonnet-4-5`); a vendor or region prefix written
 /// before the family with `.` or `:` is passed over (Bedrock's `us.anthropic.claude-opus-5-5`).

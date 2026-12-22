@@ -8925,6 +8925,54 @@
     "case": "session action deleteProjectInstruction"
   },
   {
+    "client": "coy",
+    "method": "instructions/listPromptLayers",
+    "params": {},
+    "source": "native/core/crates/mixdog-session-view/src/action_tables.rs:listPromptLayers",
+    "case": "session action listPromptLayers"
+  },
+  {
+    "client": "coy",
+    "method": "instructions/savePromptLayer",
+    "params": {
+      "input": {
+        "id": "짧게 답하기",
+        "enabled": true,
+        "body": "Short answers."
+      },
+      "opId": "0190f3c2-7a31-7c00-8000-000000000501"
+    },
+    "source": "native/core/crates/mixdog-session-view/src/action_tables.rs:savePromptLayer",
+    "case": "session action savePromptLayer"
+  },
+  {
+    "client": "coy",
+    "method": "instructions/deletePromptLayer",
+    "params": {
+      "id": "짧게 답하기",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000502"
+    },
+    "source": "native/core/crates/mixdog-session-view/src/action_tables.rs:deletePromptLayer",
+    "case": "session action deletePromptLayer"
+  },
+  {
+    "client": "coy",
+    "method": "instructions/matchPromptLayer",
+    "params": {
+      "families": [
+        "gpt"
+      ],
+      "candidates": [
+        {
+          "provider": "openai",
+          "model": "o3"
+        }
+      ]
+    },
+    "source": "native/core/crates/mixdog-session-view/src/action_tables.rs:matchPromptLayer",
+    "case": "session action matchPromptLayer"
+  },
+  {
     "client": "protocol-client",
     "method": "instructions/saveSystemRule",
     "params": {

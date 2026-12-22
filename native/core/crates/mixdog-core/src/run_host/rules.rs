@@ -17,6 +17,9 @@ use mixdog_core_config::config::harness::project_instruction_path;
 use mixdog_core_config::config::harness::project_instruction_slug;
 use mixdog_core_config::config::harness::user_system_rule_path;
 use mixdog_core_config::config::hidden_agents::hidden_agents;
+pub use mixdog_core_config::config::prompt_layers::prompt_layer_dir;
+pub(super) use mixdog_core_config::config::prompt_layers::{KEY_VALUE, QUOTE_EDGES, split_lines, strip_frontmatter};
+use mixdog_core_config::config::prompt_layers::{LayerKeys, parse_route_frontmatter, route_rules_apply, unclosed_frontmatter};
 use mixdog_core_domains::domains::instructions::SharedRuleCondition;
 use mixdog_core_domains::domains::instructions::decode_file;
 use mixdog_core_domains::domains::instructions::shared_rule_body;
@@ -33,20 +36,15 @@ use mixdog_tools::policy::surface::SessionClass;
 use serde_json::Value;
 use serde_json::json;
 
-use super::model_family::model_family;
 use super::route_surface::is_agent_owner;
 use super::tool_pool::model_surface::workflow_disallows_agent_tool;
 use super::tool_surface::unused_model_edit_tool_name;
 use super::workflow_surface::denials::extend_with_harness_disabled;
-static FRONTMATTER: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)", ""));
-static FRONTMATTER_STRIP: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)", ""));
-static LINE_BREAK: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"\r?\n", ""));
+
 static TOOL_MARKER: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"^[ \t]*<!--[ \t]*tools:[ \t]*([^>]*?)[ \t]*-->[ \t]*$", ""));
 static FIRST_NON_SPACE: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"\S", ""));
 static TRAILING_BLANKS: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"[ \t]+\n", "g"));
 static BLANK_RUNS: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"\n{3,}", "g"));
-pub(super) static KEY_VALUE: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"^([A-Za-z0-9_-]+):\s*(.*?)\s*$", ""));
-pub(super) static QUOTE_EDGES: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r#"^['"]|['"]$"#, "g"));
 /// `readOptional`: the trimmed file, `""` when it cannot be read.
 pub(super) fn read_optional(files: &dyn PromptFiles, path: &Path) -> String {
     files.read(path).map(|bytes| js_trim(&String::from_utf8_lossy(&bytes)).to_owned()).unwrap_or_default()
@@ -155,18 +153,6 @@ fn layer_names(files: &dyn PromptFiles, dir: &Path) -> Vec<String> {
     names
 }
 
-/// Whether `markdown` opens a frontmatter block (`---` alone on its first line) that never closes. Such a layer is
-/// skipped: read as plain text, its keys would not count and it would reach every model.
-fn unclosed_frontmatter(markdown: &str) -> bool {
-    split_lines(markdown).first().is_some_and(|line| line.trim_end() == "---") && FRONTMATTER.captures(markdown).is_none()
-}
-
-/// The folder of a user's prompt layers (ADR 0011): `<data>/prompt-layers`, whose `.md` files [`build_base_rules`] adds
-/// to BP1. Not `<data>/prompts`: schedules keep their prompt files there.
-pub fn prompt_layer_dir(data_dir: &Path) -> PathBuf {
-    data_dir.join("prompt-layers")
-}
-
 /// Reads, through `files`, `harness.json` and the shipped/user role files a session asks for.
 pub fn read_role_rule_files(files: &dyn PromptFiles, plugin_root: &Path, data_dir: &Path, owner_is_agent: bool, mixy_bot: bool) {
     files.read(&harness_meta_path(data_dir));
@@ -202,26 +188,6 @@ pub fn build_explorer_prompt_template(files: &dyn PromptFiles, plugin_root: &Pat
     let persona = builtin_persona(files, plugin_root, data_dir, EXPLORER_PERSONA_REL);
     if template.is_empty() || persona.is_empty() { template } else { format!("{template}\n\n{persona}") }
 }
-/// `stripFrontmatter`.
-pub(super) fn strip_frontmatter(markdown: &str) -> String {
-    let stripped = match FRONTMATTER_STRIP.find(markdown) {
-        Some(range) => &markdown[range.end..],
-        None => markdown,
-    };
-    js_trim(stripped).to_owned()
-}
-
-pub(super) fn split_lines(text: &str) -> Vec<&str> {
-    let mut lines = Vec::new();
-    let mut from = 0;
-    for range in LINE_BREAK.find_iter(text) {
-        lines.push(&text[from..range.start]);
-        from = range.end;
-    }
-    lines.push(&text[from..]);
-    lines
-}
-
 /// `markerTools`: the tools a `<!-- tools: … -->` line names, `None` for any other line.
 fn marker_tools(line: &str) -> Option<Vec<String>> {
     let caps = TOOL_MARKER.captures(line)?;
@@ -478,72 +444,6 @@ pub fn build_shared_tool_content(
     flush(&mut shipped_run, &mut parts);
     parts.join("\n\n")
 }
-/// `parseRouteFrontmatter`: lower-cased keys to raw values.
-fn parse_route_frontmatter(markdown: &str) -> Vec<(String, String)> {
-    let Some(caps) = FRONTMATTER.captures(markdown) else { return Vec::new() };
-    let block = caps.get(1).unwrap_or_default();
-    split_lines(block)
-        .into_iter()
-        .filter_map(|line| {
-            let kv = KEY_VALUE.captures(line)?;
-            Some((kv.get(1)?.to_lowercase(), kv.get(2).unwrap_or_default().to_owned()))
-        })
-        .collect()
-}
-
-/// `routeList`.
-fn route_list(value: Option<&str>) -> Vec<String> {
-    value
-        .unwrap_or_default()
-        .split(',')
-        .map(|item| {
-            let item = js_trim(item);
-            QUOTE_EDGES.replace_all_with(item, |_| String::new()).to_lowercase()
-        })
-        .filter(|s| !s.is_empty())
-        .collect()
-}
-
-/// `routePatternMatches`: `*` is any run of characters, the rest is literal.
-fn route_pattern_matches(pattern: &str, value: &str) -> bool {
-    let parts: Vec<&str> = pattern.split('*').collect();
-    let (first, last) = (parts[0], parts[parts.len() - 1]);
-    if parts.len() == 1 {
-        return pattern == value;
-    }
-    let Some(mut rest) = value.strip_prefix(first) else { return false };
-    let Some(tail_free) = rest.len().checked_sub(last.len()).filter(|_| rest.ends_with(last)) else { return false };
-    rest = &rest[..tail_free];
-    for part in &parts[1..parts.len() - 1] {
-        match rest.find(part) {
-            Some(at) => rest = &rest[at + part.len()..],
-            None => return false,
-        }
-    }
-    true
-}
-
-/// The raw value of a frontmatter key; the last of a repeated key.
-fn frontmatter_field<'a>(meta: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    meta.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
-}
-
-/// Whether the route meets a `providers:` list (the lower-cased provider id) and a `models:` list (a pattern over the
-/// model id or its last `/` segment); an empty list is met by any route.
-fn route_matches(providers: &[String], models: &[String], provider: &str, model: &str) -> bool {
-    let provider_id = js_trim(provider).to_lowercase();
-    let model_id = js_trim(model).to_lowercase();
-    let leaf = model_id.rsplit('/').next().unwrap_or_default();
-    if !providers.is_empty() && !providers.contains(&provider_id) {
-        return false;
-    }
-    models.is_empty() || models.iter().any(|p| route_pattern_matches(p, &model_id) || route_pattern_matches(p, leaf))
-}
-
-fn route_rules_apply(meta: &[(String, String)], provider: &str, model: &str) -> bool {
-    route_matches(&route_list(frontmatter_field(meta, "providers")), &route_list(frontmatter_field(meta, "models")), provider, model)
-}
-
 /// `buildRouteRulesContent`: the `rules/routes/*.md` files bound to this provider and model.
 pub fn build_route_rules_content(
     files: &dyn PromptFiles,
@@ -567,77 +467,6 @@ pub fn build_route_rules_content(
         }
     }
     omit_tool_routes(&parts.join("\n"), omit_tools, allow_tools, false)
-}
-
-/// What a prompt layer's frontmatter asks of the route: `families:`, `models:` and `providers:`. `None` is a key the
-/// layer does not give. A key given with no items matches no route, so a list the reader could not take (or wrote
-/// empty) never widens a layer to every model.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct LayerKeys {
-    families: Option<Vec<String>>,
-    models: Option<Vec<String>>,
-    providers: Option<Vec<String>>,
-}
-
-/// Each key of a layer's frontmatter with its items, in order: the comma-separated items on the key's own line,
-/// bracketed or not (`[claude, gpt]`), or, when that line holds nothing, the YAML block list on the lines after it
-/// (`- claude`). Blank and `#` comment lines inside a block list are passed over; any other line ends it.
-fn layer_lists(markdown: &str) -> Vec<(String, Vec<String>)> {
-    let Some(caps) = FRONTMATTER.captures(markdown) else { return Vec::new() };
-    let mut lists: Vec<(String, Vec<String>)> = Vec::new();
-    let mut block_open = false;
-    for line in split_lines(caps.get(1).unwrap_or_default()) {
-        if let Some(kv) = KEY_VALUE.captures(line) {
-            let value = kv.get(2).unwrap_or_default();
-            block_open = value.is_empty();
-            let inline = value.strip_prefix('[').and_then(|v| v.strip_suffix(']')).unwrap_or(value);
-            lists.push((kv.get(1).unwrap_or_default().to_lowercase(), route_list(Some(inline))));
-        } else if block_open {
-            let item = js_trim(line);
-            match item.strip_prefix('-') {
-                Some(rest) => {
-                    if let Some((_, items)) = lists.last_mut() {
-                        items.extend(route_list(Some(rest)));
-                    }
-                }
-                None if item.is_empty() || item.starts_with('#') => {}
-                None => block_open = false,
-            }
-        }
-    }
-    lists
-}
-
-impl LayerKeys {
-    /// The keys `markdown`'s frontmatter gives; the last of a repeated key.
-    fn read(markdown: &str) -> Self {
-        let lists = layer_lists(markdown);
-        let list = |key: &str| lists.iter().rev().find(|(k, _)| k == key).map(|(_, items)| items.clone());
-        Self { families: list("families"), models: list("models"), providers: list("providers") }
-    }
-
-    /// Every key the layer gives is met: `families` by the model's family, `models` and `providers` as a route rule's.
-    fn apply(&self, provider: &str, model: &str) -> bool {
-        let keys = [&self.families, &self.models, &self.providers];
-        if keys.iter().any(|key| key.as_ref().is_some_and(Vec::is_empty)) {
-            return false;
-        }
-        let none = Vec::new();
-        route_matches(self.providers.as_ref().unwrap_or(&none), self.models.as_ref().unwrap_or(&none), provider, model)
-            && self.families.as_ref().is_none_or(|families| model_family(model).is_some_and(|family| families.iter().any(|f| f == family)))
-    }
-
-    /// Where the layer goes in BP1: the layers that give neither `families` nor `models`, then the family layers, then
-    /// the model layers, so the more specific text comes last.
-    fn rank(&self) -> u8 {
-        if self.models.is_some() {
-            2
-        } else if self.families.is_some() {
-            1
-        } else {
-            0
-        }
-    }
 }
 
 /// A prompt layer as BP1 carries it: its file name and its body.
@@ -1496,65 +1325,74 @@ mod tests {
         assert_eq!(names, ["10-everyone.md", "50-on-anthropic.md", "20-claude.md", "60-sonnet.md"]);
     }
 
-    fn keys(frontmatter: &str) -> LayerKeys {
-        LayerKeys::read(&format!("---\n{frontmatter}\n---\nBody."))
-    }
+    #[tokio::test]
+    async fn saved_layers_and_the_match_request_agree_with_the_live_prompt() {
+        use async_trait::async_trait;
+        use mixdog_core_base::support::testing::{request, scopes, value, with_op};
+        use mixdog_core_config::tool_modules::ToolModulesError;
+        use mixdog_core_domains::domains::instructions::{
+            HarnessPreview, HarnessPreviewRequest, InstructionFilesMode, InstructionPaths, InstructionsChanged, InstructionsService,
+        };
+        use std::sync::Arc;
 
-    fn items(names: &[&str]) -> Option<Vec<String>> {
-        Some(names.iter().map(|name| (*name).to_owned()).collect())
-    }
-
-    /// A key takes one line of comma-separated items, bracketed or not, quoted or not; the examples of
-    /// `docs/prompt-layers.md` among them.
-    #[test]
-    fn a_layer_key_reads_a_bracketed_or_a_bare_list() {
-        for written in ["families: [claude]", "families: claude", "families: [ 'claude' ]", "Families: \"claude\""] {
-            assert_eq!(keys(written).families, items(&["claude"]), "{written}");
+        struct Hooks;
+        #[async_trait]
+        impl InstructionsChanged for Hooks {
+            async fn changed(&self) {}
         }
-        assert_eq!(keys("families: [claude, gpt]").families, items(&["claude", "gpt"]));
-        for written in ["models: [claude-opus-*]", "models: claude-opus-*"] {
-            let opus = keys(written);
-            assert_eq!(opus.models, items(&["claude-opus-*"]), "{written}");
-            assert!(opus.apply("anthropic", "claude-opus-5-5") && opus.apply("openrouter", "anthropic/claude-opus-4-1"), "{written}");
-            assert!(!opus.apply("anthropic", "claude-sonnet-4-5"), "{written}");
-        }
-        let claude = keys("families: [claude]");
-        assert!(claude.apply("bedrock", "us.anthropic.claude-opus-5-5") && !claude.apply("openai", "gpt-5"));
-        assert!(!keys("models: [claude-opus-*]").apply("bedrock", "us.anthropic.claude-opus-5-5"));
-        assert!(keys("models: [*claude-opus-*]").apply("bedrock", "us.anthropic.claude-opus-5-5"), "a vendor prefix needs a leading `*`");
-        let gpt_on_openai = keys("families: [gpt]\nproviders: [openai]");
-        assert!(gpt_on_openai.apply("openai", "o3") && !gpt_on_openai.apply("azure", "o3"));
-        let all_three = keys("families: claude\nmodels: claude-opus-*\nproviders: anthropic");
-        assert!(all_three.apply("anthropic", "claude-opus-5-5"));
-        assert!(!all_three.apply("bedrock", "claude-opus-5-5") && !all_three.apply("anthropic", "claude-sonnet-4-5"));
-    }
-
-    /// A key whose line holds nothing takes the YAML block list under it; blank and comment lines inside the list are
-    /// passed over, and the next key ends it.
-    #[test]
-    fn a_layer_key_reads_a_yaml_block_list() {
-        assert_eq!(keys("families:\n  - claude").families, items(&["claude"]));
-        let both = keys("families:\n  - claude\n\n  # and GPT\n  - 'gpt'\nmodels:\n- claude-opus-*\n- gpt-5");
-        assert_eq!(both.families, items(&["claude", "gpt"]));
-        assert_eq!(both.models, items(&["claude-opus-*", "gpt-5"]));
-        assert!(both.apply("anthropic", "claude-opus-5-5") && both.apply("openai", "gpt-5") && !both.apply("openai", "gpt-4.1"));
-        assert!(!keys("families:\n  - claude").apply("openai", "gpt-5"), "a Claude layer written as a block list stays off GPT");
-    }
-
-    /// A key given with no items, on its line or under it, matches no model: a list the reader could not take never widens
-    /// a layer to every model. The group follows the keys the layer gives, whatever they hold.
-    #[test]
-    fn a_layer_key_given_with_no_items_matches_no_model() {
-        for written in ["families:", "families: []", "models: []", "providers:\n  # none yet", "families: claude\nmodels:"] {
-            let empty = keys(written);
-            for (provider, model) in [("anthropic", "claude-opus-5-5"), ("openai", "gpt-5"), ("my-route", "acme-coder-7b")] {
-                assert!(!empty.apply(provider, model), "{written} applied to {model}");
+        #[async_trait]
+        impl InstructionFilesMode for Hooks {
+            async fn current(&self) -> Value {
+                Value::Null
+            }
+            async fn set(&self, _: &str) -> Result<Value, ToolModulesError> {
+                Ok(Value::Null)
             }
         }
-        assert_eq!(keys("models: []").rank(), 2);
-        assert_eq!(keys("families:").rank(), 1);
-        assert_eq!(keys("providers: anthropic").rank(), 0);
-        assert_eq!(LayerKeys::read("No frontmatter."), LayerKeys::default());
+        #[async_trait]
+        impl HarnessPreview for Hooks {
+            async fn preview(&self, _: HarnessPreviewRequest) -> Result<Value, String> {
+                Ok(Value::Null)
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let paths = InstructionPaths {
+            data_dir: dir.into(),
+            shipped_rules: dir.join("rules"),
+            shipped_orchestration: dir.join("orchestration"),
+            shipped_output_styles: dir.join("styles"),
+        };
+        let service = InstructionsService::new(
+            paths,
+            Arc::new(Hooks),
+            Arc::new(Hooks),
+            Arc::new(Hooks),
+            scopes(dir, "instructions").await,
+            &mixdog_rt::testing::tokens(),
+        );
+        let mut selectors = json!({"families":["claude"],"models":["Claude-Opus-*"],"providers":["custom"]});
+        let mut input = selectors.clone();
+        input["id"] = json!("example");
+        input["enabled"] = json!(true);
+        input["body"] = json!("# Notes\nBe brief.");
+        let save = |input: &Value, op| value(&*service, request("instructions/savePromptLayer", with_op(json!({"input":input}), op), Some(op)));
+        let saved = save(&input, 1).await.unwrap();
+        let routes = [("custom", "anthropic/claude-opus-4"), ("other", "claude-opus-4"), ("custom", "claude-sonnet-4"), ("custom", "gpt-5")];
+        selectors["candidates"] = json!(routes.map(|(provider, model)| json!({"provider":provider,"model":model})));
+        let result = value(&*service, request("instructions/matchPromptLayer", selectors, None)).await.unwrap();
+        assert_eq!(result["matches"], json!([true, false, false, false]));
+        for (i, (provider, model)) in routes.into_iter().enumerate() {
+            let applied = applied_prompt_layers(&LiveFiles, dir, provider, model, &[], None);
+            assert_eq!(result["matches"][i], !applied.is_empty());
+            if let Some(layer) = applied.first() {
+                assert_eq!(layer.body, "# Notes\nBe brief.");
+            }
+        }
+        input["enabled"] = json!(false);
+        input["expectedRevision"] = saved["revision"].clone();
+        save(&input, 2).await.unwrap();
+        assert!(applied_prompt_layers(&LiveFiles, dir, "custom", "claude-opus-4", &[], None).is_empty());
     }
 
     /// A layer that opens a frontmatter block and never closes it, and a file that is not a regular file, are not layers.

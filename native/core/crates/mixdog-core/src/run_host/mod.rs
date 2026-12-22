@@ -16,7 +16,7 @@ pub mod manual_compaction;
 pub mod mcp_fold;
 #[cfg(test)]
 mod mixy_readers_tests;
-pub mod model_family;
+pub use mixdog_core_config::config::model_family;
 pub mod prewarm;
 #[cfg(test)]
 mod process_tests;

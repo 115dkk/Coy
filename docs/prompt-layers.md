@@ -1,8 +1,9 @@
 # Prompt layers
 
 Prompt layers add your own text to the model's base rules, for a model family
-(Claude, GPT, Gemini, ...) or for one model. They are plain Markdown files;
-until the desktop settings screen can edit them, you manage them as files.
+(Claude, GPT, Gemini, ...) or for one model. Write them in the desktop app
+under Settings, Model instructions. They are plain Markdown files, so you can
+also edit them with any editor; the page shows what the files say.
 See [ADR 0011](adr/0011-user-prompt-layers-per-family-and-model.md).
 
 ## Where the files go
@@ -48,6 +49,9 @@ A layer applies when every key it gives matches. A layer without these keys
 applies to every model. Mistakes fail closed: a key that is present but lists
 nothing (`models: []`, or `families:` with no list under it) matches no model,
 and a layer whose frontmatter has no closing `---` is skipped.
+
+`enabled: false` switches a layer off and keeps its text; the switch on the
+settings page writes it. Any other value than `true` counts as off.
 
 ## Order
 

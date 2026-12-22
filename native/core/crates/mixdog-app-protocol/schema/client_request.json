@@ -5396,6 +5396,23 @@
           "type": "object"
         },
         {
+          "description": "The open sign-in hand-overs by session id: `{id, opened, refusedProvider?, tabGone?}`; `{}` once none is open.",
+          "properties": {
+            "key": {
+              "enum": [
+                "loginTakeover"
+              ],
+              "type": "string"
+            },
+            "value": true
+          },
+          "required": [
+            "key",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
           "properties": {
             "key": {
               "enum": [
@@ -5841,6 +5858,35 @@
       ],
       "type": "object"
     },
+    "InstructionsDeletePromptLayerParams": {
+      "additionalProperties": false,
+      "description": "Params of `instructions/deletePromptLayer`.",
+      "properties": {
+        "expectedRevision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "opId"
+      ],
+      "type": "object"
+    },
     "InstructionsDeleteSystemRuleParams": {
       "additionalProperties": false,
       "description": "Params of `instructions/deleteSystemRule`.",
@@ -6038,6 +6084,62 @@
       },
       "type": "object"
     },
+    "InstructionsListPromptLayersParams": {
+      "additionalProperties": false,
+      "description": "Params of `instructions/listPromptLayers`.",
+      "properties": {
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "InstructionsMatchPromptLayerParams": {
+      "additionalProperties": false,
+      "description": "Params of `instructions/matchPromptLayer`.",
+      "properties": {
+        "candidates": {
+          "items": {
+            "$ref": "#/definitions/InstructionsPromptLayerCandidate"
+          },
+          "type": "array"
+        },
+        "families": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "models": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "providers": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "candidates"
+      ],
+      "type": "object"
+    },
     "InstructionsModelRuleInput": {
       "additionalProperties": false,
       "description": "Input payload for `instructions/saveModelRule`.",
@@ -6200,6 +6302,83 @@
       ],
       "type": "object"
     },
+    "InstructionsPromptLayerCandidate": {
+      "additionalProperties": false,
+      "description": "A route to test against a layer's selectors.",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "provider"
+      ],
+      "type": "object"
+    },
+    "InstructionsPromptLayerInput": {
+      "additionalProperties": false,
+      "description": "The editable fields of one prompt layer.",
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "expectedRevision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "families": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "models": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "previousId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "providers": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "body",
+        "enabled",
+        "id"
+      ],
+      "type": "object"
+    },
     "InstructionsResetHarnessCategoryParams": {
       "additionalProperties": false,
       "description": "Params of `instructions/resetHarnessCategory`.",
@@ -6322,6 +6501,29 @@
       "properties": {
         "input": {
           "$ref": "#/definitions/InstructionsProjectInstructionInput"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "input",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "InstructionsSavePromptLayerParams": {
+      "additionalProperties": false,
+      "description": "Params of `instructions/savePromptLayer`.",
+      "properties": {
+        "input": {
+          "$ref": "#/definitions/InstructionsPromptLayerInput"
         },
         "opId": {
           "type": "string"
@@ -19508,6 +19710,98 @@
         },
         "params": {
           "$ref": "#/definitions/InstructionsDeleteModelRuleParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "List the prompt layers in prompt order.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "instructions/listPromptLayers"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/InstructionsListPromptLayersParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Create, edit or rename a prompt layer.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "instructions/savePromptLayer"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/InstructionsSavePromptLayerParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Delete a prompt layer.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "instructions/deletePromptLayer"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/InstructionsDeletePromptLayerParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Test layer selectors against candidate routes.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "instructions/matchPromptLayer"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/InstructionsMatchPromptLayerParams"
         }
       },
       "required": [

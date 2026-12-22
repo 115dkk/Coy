@@ -18,7 +18,7 @@ use mixdog_protocol::{ThreadSummary, ToolApprovalDecision};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::approval::{self, PlateIcon};
-use crate::attachments::{Prompt, Taken, Thumbnails};
+use crate::attachments::{self, Prompt, Taken, Thumbnails};
 use crate::auto_mode;
 use crate::awake::{Awake, Work};
 use crate::bridge;
@@ -37,7 +37,7 @@ use crate::sessions::{self, SessionIndex};
 use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
 use crate::theme::{self, AppTheme};
-use crate::transcript::{COLUMN, TranscriptView};
+use crate::transcript::{COLUMN, OpenAttachment, TranscriptView};
 use crate::wizard::{WizardEvent, WizardView};
 use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
@@ -397,7 +397,7 @@ impl Shell {
                 // Tabs that kept a session across Retry get their transcript back and open their threads again.
                 for tab in &mut self.tabs {
                     if let Some(thread) = tab.thread_id.clone().filter(|_| tab.transcript.is_none()) {
-                        tab.transcript = Some(cx.new(|cx| TranscriptView::new(thread, &core.model, cx)));
+                        tab.transcript = Some(Self::make_transcript(thread, &core, cx));
                     }
                 }
                 for thread in self.tabs.iter().filter_map(|tab| tab.thread_id.clone()).collect::<Vec<_>>() {
@@ -675,10 +675,39 @@ impl Shell {
             }
         }));
         let transcript = match (&thread_id, &self.core) {
-            (Some(thread), Some(core)) => Some(cx.new(|cx| TranscriptView::new(thread.clone(), &core.model, cx))),
+            (Some(thread), Some(core)) => Some(Self::make_transcript(thread.clone(), core, cx)),
             _ => None,
         };
         Tab { thread_id, transcript, composer, route: None, starting: false, opened: false }
+    }
+
+    fn make_transcript(thread: String, core: &Core, cx: &mut Context<Self>) -> Entity<TranscriptView> {
+        let transcript = cx.new(|cx| TranscriptView::new(thread, &core.model, cx));
+        cx.subscribe(&transcript, |this, transcript, OpenAttachment(id), cx| {
+            let thread = transcript.read(cx).thread_id().to_owned();
+            this.open_attachment(thread, id.clone(), cx);
+        })
+        .detach();
+        transcript
+    }
+
+    /// Shows an attachment of a message in the program that the system opens such a file with, or in its folder when that
+    /// program would run it.
+    fn open_attachment(&mut self, thread: String, attachment: String, cx: &mut Context<Self>) {
+        let Some(core) = &self.core else { return };
+        let writing = core.spawn(Core::attachment_file(core.client.clone(), thread, attachment));
+        cx.spawn(async move |this, cx| {
+            let file = writing.await;
+            let _ = this.update(cx, |shell, cx| {
+                match &file {
+                    Some(Ok(path)) if attachments::only_shown(path) => cx.open_with_system(path),
+                    Some(Ok(path)) => cx.reveal_path(path),
+                    _ => {}
+                }
+                shell.report(file.map(|file| file.map(drop)), cx);
+            });
+        })
+        .detach();
     }
 
     /// Opens a new task tab (the tab strip's `+` and the panel's New task).
@@ -962,7 +991,7 @@ impl Shell {
         };
         let thread = summary.id.0.clone();
         self.sessions.upsert(summary);
-        let transcript = cx.new(|cx| TranscriptView::new(thread.clone(), &core.model, cx));
+        let transcript = Self::make_transcript(thread.clone(), &core, cx);
         let tab = &mut self.tabs[index];
         tab.thread_id = Some(thread.clone());
         tab.transcript = Some(transcript);

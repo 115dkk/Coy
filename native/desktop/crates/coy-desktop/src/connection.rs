@@ -528,6 +528,12 @@ impl Core {
         attachments::from_data_url(answer["dataUrl"].as_str()?)
     }
 
+    /// `desktop/attachment/stage`: an attachment of the thread as a file under its own name, for the program that opens such files.
+    pub async fn attachment_file(client: Arc<Client>, thread_id: String, attachment: String) -> Result<std::path::PathBuf, ClientError> {
+        let answer = client.call_raw("desktop/attachment/stage", json!({ "sessionId": thread_id, "attachmentId": attachment }), CallOptions::default()).await?;
+        Ok(answer["path"].as_str().unwrap_or_default().into())
+    }
+
     /// `thread/compact/start`: puts a summary in place of what was said so far. While a turn runs, the core does it at its end.
     pub async fn compact(client: Arc<Client>, thread_id: String) -> Result<(), ClientError> {
         client.call_raw("thread/compact/start", json!({ "threadId": thread_id }), CallOptions::default()).await.map(drop)
@@ -545,6 +551,30 @@ impl Core {
     /// `config/value/write`: one section of the core's configuration, whole.
     pub async fn write_config(client: Arc<Client>, section: &'static str, value: Value) -> Result<(), ClientError> {
         client.call_raw("config/value/write", json!({ "path": section, "value": value }), CallOptions::default()).await.map(drop)
+    }
+
+    /// `usage/getUsageDashboard`: what the providers report of their limits. `anew`: whatever the core remembers of them.
+    pub async fn usage(client: Arc<Client>, anew: bool) -> Result<Value, ClientError> {
+        client.call_raw("usage/getUsageDashboard", json!({ "options": { "refresh": anew } }), CallOptions::default()).await
+    }
+
+    /// `instructions/listPromptLayers`: the person's own instruction texts, in the order a prompt takes them.
+    pub async fn prompt_layers(client: Arc<Client>) -> Result<Value, ClientError> {
+        client.call_raw("instructions/listPromptLayers", json!({}), CallOptions::default()).await
+    }
+
+    pub async fn save_prompt_layer(client: Arc<Client>, input: Value) -> Result<(), ClientError> {
+        client.call_raw("instructions/savePromptLayer", json!({ "input": input }), CallOptions::default()).await.map(drop)
+    }
+
+    pub async fn delete_prompt_layer(client: Arc<Client>, id: String, revision: Value) -> Result<(), ClientError> {
+        client.call_raw("instructions/deletePromptLayer", json!({ "id": id, "expectedRevision": revision }), CallOptions::default()).await.map(drop)
+    }
+
+    /// `instructions/matchPromptLayer`: for each of the `candidates` in the question, whether its text is for it.
+    pub async fn match_prompt_layer(client: Arc<Client>, question: Value) -> Result<Vec<bool>, ClientError> {
+        let answer = client.call_raw("instructions/matchPromptLayer", question, CallOptions::default()).await?;
+        Ok(answer["matches"].as_array().into_iter().flatten().map(|matches| *matches == true).collect())
     }
 
     /// This PC's notification settings: those that `changed` names, the others stay.

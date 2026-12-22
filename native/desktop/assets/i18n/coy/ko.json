@@ -10,8 +10,9 @@
   "Block the call": "호출 차단",
   "Block unless I asked": "요청하지 않았으면 차단",
   "Bring over your Mixdog sessions and settings": "Mixdog 세션과 설정 가져오기",
-  "Check tool calls": "도구 호출 검사",
+  "Checking model and rules": "검사 모델과 규칙",
   "Choose a model: without one every check fails.": "모델을 선택하세요. 모델을 선택하지 않으면 모든 검사가 실패합니다.",
+  "Choose none for every family.": "아무것도 선택하지 않으면 모든 계열에 지침이 적용됩니다.",
   "Coy already has data": "Coy에 이미 데이터가 있습니다",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "Mixdog 데이터를 Coy에 복사할 수 있습니다. Mixdog 폴더는 그대로 유지됩니다.",
   "Coy cannot start until it is finished. Finish it, or abandon it if no files have moved yet.": "Coy를 시작하려면 가져오기를 마쳐 주세요. 아직 파일을 하나도 옮기지 않았다면 가져오기를 중단할 수도 있습니다.",
@@ -43,10 +44,12 @@
   "Mixdog's folder was not found": "Mixdog 폴더를 찾지 못했습니다",
   "Mixdog's memory server is still running": "Mixdog의 메모리 서버가 아직 실행 중입니다",
   "Mixdog's status could not be read": "Mixdog의 상태를 확인하지 못했습니다",
+  "Model families": "모델 계열",
   "Model that checks": "검사를 맡을 모델",
   "Not brought over, unknown to this Coy: {{items}}": "이 버전의 Coy가 인식하지 못해 가져오지 않은 항목: {{items}}",
   "Not now starts Coy without your Mixdog data. Once Coy has data of its own, it cannot be brought over.": "'지금 안 함'을 선택하면 Mixdog 데이터 없이 Coy가 시작됩니다. Coy에 데이터가 생기면 더 이상 Mixdog 데이터를 가져올 수 없습니다.",
   "Nothing was copied. Coy starts without it.": "복사된 데이터는 없습니다. 데이터를 가져오지 않고 Coy가 시작됩니다.",
+  "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.": "모델 ID를 한 줄에 하나씩 입력하세요. *는 아무 문자열이나 대신합니다(예: claude-opus-*). 비워 두면 모든 모델에 지침이 적용됩니다.",
   "One rule a line, in your own words. A call that no rule covers goes on.": "규칙을 한 줄에 하나씩 자유롭게 적으세요. 어느 규칙에도 해당하지 않는 호출은 그대로 실행합니다.",
   "Paused until you turn them on: {{items}}": "직접 켜기 전까지 꺼 둔 항목: {{items}}",
   "Provider sign-ins do not move: sign in again under Settings → Providers. Keep Mixdog closed until the import ends.": "프로바이더 로그인 정보는 가져오지 않습니다. 설정 → 프로바이더에서 다시 로그인해 주세요. 가져오기가 끝날 때까지 Mixdog을 실행하지 마세요.",
@@ -86,5 +89,7 @@
   "Waiting for the other version to finish its work and stop…": "다른 버전이 하던 작업을 마치고 종료되기를 기다리는 중…",
   "What it should know": "모델에 알려 둘 정보",
   "When a check fails": "검사 실패 시",
-  "Your Mixdog data is already in Coy": "Mixdog 데이터가 이미 Coy에 있습니다"
+  "Your Mixdog data is already in Coy": "Mixdog 데이터가 이미 Coy에 있습니다",
+  "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "여기에 작성한 지침을 Coy의 기본 지침 뒤에 붙여 모델에 전달합니다. 변경 사항은 새 대화에 바로 적용됩니다. 열려 있는 대화에는 대화를 압축하거나 모델을 바꿀 때 적용됩니다.",
+  "{{days}}d": "{{days}}일"
 }
