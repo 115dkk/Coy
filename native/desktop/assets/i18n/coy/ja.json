@@ -67,6 +67,7 @@
   "Start Mixdog, let its update finish, quit it, then try again.": "Mixdog を起動し、更新が終わったら終了してください。その後、もう一度試してください。",
   "Start and quit Mixdog once so it finishes rewriting its sessions, then try again.": "Mixdog を起動し、セッションの書き換えが終わったら終了してください。その後、もう一度試してください。",
   "Start and quit Mixdog once, then try again.": "Mixdog を一度起動して終了してから、もう一度試してください。",
+  "The agent keeps only a summary of the conversation so far. You can still read all of it.": "エージェントはこれまでの会話を要約としてだけ覚えています。会話の内容は画面にそのまま残ります。",
   "The core stopped: {{reason}}": "コアが停止しました: {{reason}}",
   "The import can no longer be abandoned": "インポートはもう放棄できません",
   "The import could not start": "インポートを開始できませんでした",

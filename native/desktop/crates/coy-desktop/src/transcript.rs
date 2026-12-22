@@ -14,8 +14,11 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use mixdog_protocol::item::{AttachmentKind, MessageAttachment};
 
+use crate::attachments::{self, Thumbnails};
 use crate::bridge::{Mirror, RowOp, ThreadDelta};
+use crate::composer;
 use crate::fonts::{self, CodeText};
 use crate::notices;
 use crate::rows::{self, Shape, ToolState, TurnFoot};
@@ -198,22 +201,35 @@ impl RowView {
         cx.notify();
     }
 
-    fn user(&self, app: &AppTheme, text: &str) -> AnyElement {
-        h_flex()
+    /// The person's message: what was attached, then the text, if there is any.
+    fn user(&self, app: &AppTheme, text: &str, attached: &[MessageAttachment], cx: &mut Context<Self>) -> AnyElement {
+        let text = if attached.is_empty() { text.to_owned() } else { attachments::shown(text) };
+        let tiles: Vec<_> = attached
+            .iter()
+            .map(|it| {
+                let picture = (it.kind == AttachmentKind::Image).then(|| Thumbnails::get(&it.attachment_ref, cx)).flatten();
+                composer::tile(&attachments::label(&it.name, &cx.global::<I18n>().0), picture.map(ImageSource::from), px(96.), app)
+            })
+            .collect();
+        v_flex()
             .w_full()
-            .justify_end()
-            .child(
-                div()
-                    .max_w(relative(0.82))
-                    .px(px(16.))
-                    .py(px(9.))
-                    .rounded(app.radius_sheet)
-                    .bg(app.user_bubble)
-                    .text_color(app.text)
-                    .text_size(app.font_reply)
-                    .line_height(app.line_prose)
-                    .child(text.to_owned()),
-            )
+            .items_end()
+            .gap(px(8.))
+            .when(!tiles.is_empty(), |message| message.child(h_flex().max_w(relative(0.82)).flex_wrap().items_end().justify_end().gap(px(8.)).children(tiles)))
+            .when(!text.trim().is_empty(), |message| {
+                message.child(
+                    div()
+                        .max_w(relative(0.82))
+                        .px(px(16.))
+                        .py(px(9.))
+                        .rounded(app.radius_sheet)
+                        .bg(app.user_bubble)
+                        .text_color(app.text)
+                        .text_size(app.font_reply)
+                        .line_height(app.line_prose)
+                        .child(text),
+                )
+            })
             .into_any_element()
     }
 
@@ -494,7 +510,7 @@ impl Render for RowView {
         let row = self.row.clone();
         match rows::shape(&row) {
             Shape::User => match row.as_ref() {
-                Row::UserMessage { text, .. } => self.user(&app, text),
+                Row::UserMessage { text, details, .. } => self.user(&app, text, &details.attachments, cx),
                 _ => div().into_any_element(),
             },
             Shape::Agent => self.agent(&app, cx),

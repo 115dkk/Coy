@@ -6614,6 +6614,8 @@ impl Window {
             PlatformInput::KeyDown(_) => InputModality::Keyboard,
             PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
             PlatformInput::Touch(_) => InputModality::Touch,
+            // Coy: files are dragged with the mouse. Left as it was, a drop after a key press found nothing hovered and was lost.
+            PlatformInput::FileDrop(_) => InputModality::Mouse,
             _ => self.last_input_modality,
         };
         if self.last_input_modality != old_modality {

@@ -62,7 +62,13 @@ pub struct Activity {
 
 impl Activity {
     pub(crate) fn read(runtime: &Json) -> Option<Self> {
-        let spinner = runtime["spinner"].as_object().filter(|_| runtime["busy"] == true)?;
+        // A compaction the person asked for is no turn: the core tells of it as a command.
+        let spinner = match &runtime["commandStatus"] {
+            command if runtime["busy"] != true && command["active"] == true => command,
+            _ if runtime["busy"] == true => &runtime["spinner"],
+            _ => return None,
+        };
+        let spinner = spinner.as_object()?;
         let number = |key: &str| spinner.get(key).and_then(Json::as_i64).filter(|n| *n > 0);
         let text = |key: &str| spinner.get(key).and_then(Json::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
         Some(Self {
@@ -77,6 +83,29 @@ impl Activity {
     /// How long the turn has worked at `now_ms`; a wait on the person does not count.
     pub fn worked_ms(&self, now_ms: i64) -> u64 {
         u64::try_from(self.paused_since.unwrap_or(now_ms) - self.since).unwrap_or(0)
+    }
+}
+
+/// How full the context of an open thread is (its snapshot's `state.context`, then `thread/context/updated`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextUse {
+    /// Tokens, as the provider last counted them, else as the core estimates them.
+    pub used: i64,
+    pub window: i64,
+}
+
+impl ContextUse {
+    /// `None` before the first reply, and where the model's window is not known.
+    pub(crate) fn read(context: &Json) -> Option<Self> {
+        let first = |values: [&Json; 2]| values.into_iter().find_map(|value| value.as_i64().filter(|n| *n > 0));
+        let stats = &context["stats"];
+        let used = first([&stats["currentContextTokens"], &stats["currentEstimatedContextTokens"]])?;
+        Some(Self { used, window: first([&context["displayContextWindow"], &context["contextWindow"]])? })
+    }
+
+    /// Of a hundred, rounded; anything used is at least one.
+    pub fn percent(&self) -> i64 {
+        ((self.used * 100 + self.window / 2) / self.window).max(1)
     }
 }
 

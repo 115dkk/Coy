@@ -1,18 +1,25 @@
 //! The composer (Composer.tsx, ComposerFooter.tsx, 15-composer.css): the project chip and what the running turn is doing
 //! above, the Kit textarea with input-method composition, and the model picker and send button below. Enter sends and
 //! Shift+Enter starts a new line, as in Mixdog. While a turn runs, the button stops it for as long as nothing is typed, and Escape
-//! always does. While the connection is down it takes no input and says why.
+//! always does. While the connection is down it takes no input and says why. Pictures and documents go with the prompt: pasted,
+//! dropped on the conversation or picked with the plus button.
 
-use coy_i18n::Strings;
-use coy_presentation::{Activity, Lane, Queued};
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use coy_i18n::{Arg, Strings};
+use coy_presentation::{Activity, ContextUse, Lane, Queued};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::attachments::{self, Attachment, Content, Prompt, Refusal, Taken};
+use crate::commands::{self, Command};
+use crate::fonts;
 use crate::model_picker::ModelPicker;
-use crate::strings::{I18n, elapsed, t};
+use crate::strings::{self, I18n, elapsed, t};
 use crate::theme::AppTheme;
+use crate::widgets::{self, Look};
 use crate::working_mark::WorkingMark;
 
 /// What an Enter press in the composer does.
@@ -26,13 +33,14 @@ pub enum EnterOutcome {
 }
 
 /// Enter sends what was typed; Shift+Enter is a new line; Ctrl+Enter (the secondary Enter) sends too. An Enter while
-/// the input method still composes a syllable belongs to the input method, and a field with only spaces sends nothing.
-pub fn on_enter(shift: bool, secondary: bool, composing: bool, text: &str, can_send: bool) -> EnterOutcome {
+/// the input method still composes a syllable belongs to the input method, and a field with only spaces sends nothing unless
+/// something is attached.
+pub fn on_enter(shift: bool, secondary: bool, composing: bool, text: &str, attached: bool, can_send: bool) -> EnterOutcome {
     if composing || (shift && !secondary) || !can_send {
         return EnterOutcome::Keep;
     }
     let prompt = text.trim();
-    if prompt.is_empty() { EnterOutcome::Keep } else { EnterOutcome::Send(prompt.to_owned()) }
+    if prompt.is_empty() && !attached { EnterOutcome::Keep } else { EnterOutcome::Send(prompt.to_owned()) }
 }
 
 /// What the open session's turn is doing.
@@ -120,12 +128,16 @@ impl RouteLabel {
 }
 
 pub enum ComposerEvent {
-    Send(String),
+    Send(Prompt),
     /// Stop the running turn.
     Stop,
     /// Take a queued prompt back into the field, by its id.
     Unqueue(String),
     PickFolder,
+    /// Put a summary in place of what was said so far.
+    Compact,
+    NewTask,
+    Settings,
 }
 
 pub struct Composer {
@@ -138,6 +150,16 @@ pub struct Composer {
     picker: Entity<ModelPicker>,
     running: Option<Running>,
     queued: Vec<Queued>,
+    /// How full the session's context is.
+    context: Option<ContextUse>,
+    context_open: bool,
+    /// The marked line of the list of commands; `None` once Escape has put the list away, until the text changes.
+    marked: Option<usize>,
+    attachments: Vec<Attachment>,
+    /// Why the last command did not run, until the text changes.
+    not_run: Option<SharedString>,
+    /// Why the last thing that was to be attached is not.
+    refusal: Option<SharedString>,
     _subscription: Subscription,
 }
 
@@ -148,16 +170,35 @@ impl Composer {
         let placeholder = t(cx, "Ask anything…");
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).placeholder(placeholder));
         let subscription = cx.subscribe_in(&input, window, |this, state, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::Change) {
+                (this.marked, this.not_run) = (Some(0), None);
+                cx.notify();
+            }
             if let InputEvent::PressEnter { secondary, shift } = event {
                 let composing = state.update(cx, |state, cx| state.marked_text_range(window, cx)).is_some();
                 let text = state.read(cx).value().to_string();
-                if let EnterOutcome::Send(prompt) = on_enter(*shift, *secondary, composing, &text, this.blocked.is_none()) {
+                if let EnterOutcome::Send(prompt) = on_enter(*shift, *secondary, composing, &text, !this.attachments.is_empty(), this.blocked.is_none()) {
                     this.send(prompt, window, cx);
                 }
             }
         });
         let picker = cx.new(|cx| ModelPicker::new(window, cx));
-        Composer { input, blocked: None, draft, folder: None, picker, running: None, queued: Vec::new(), _subscription: subscription }
+        Composer {
+            input,
+            blocked: None,
+            draft,
+            folder: None,
+            picker,
+            running: None,
+            queued: Vec::new(),
+            context: None,
+            context_open: false,
+            marked: Some(0),
+            attachments: Vec::new(),
+            not_run: None,
+            refusal: None,
+            _subscription: subscription,
+        }
     }
 
     /// Stops the running turn, once.
@@ -168,27 +209,202 @@ impl Composer {
     }
 
     /// Sends the prompt. A new task needs a model first: without one the prompt stays, and the models are shown.
-    fn send(&mut self, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn send(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.attachments.is_empty() {
+            let command = self.marked.and_then(|at| self.commands(cx).get(at).map(|entry| Ok(entry.command))).or_else(|| commands::parse(&text));
+            match command {
+                Some(Ok(command)) => return self.run(command, window, cx),
+                Some(Err(name)) => {
+                    self.not_run = Some(strings::t_with(cx, "Unknown command: /{{name}}", &[("name", Arg::Str(&name))]));
+                    return cx.notify();
+                }
+                None => {}
+            }
+        }
         if self.draft && !self.picker.read(cx).has_route() {
             self.picker.update(cx, |picker, cx| picker.open_models(true, window, cx));
             return;
         }
         self.input.update(cx, |state, cx| state.set_value("", window, cx));
-        cx.emit(ComposerEvent::Send(prompt));
+        self.refusal = None;
+        cx.emit(ComposerEvent::Send(Prompt { text, attachments: std::mem::take(&mut self.attachments) }));
+    }
+
+    /// The commands that what is typed may become.
+    fn commands(&self, cx: &App) -> Vec<&'static commands::Entry> {
+        if self.attachments.is_empty() && self.marked.is_some() { commands::matching(&self.input.read(cx).value()) } else { Vec::new() }
+    }
+
+    fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        self.refusal = None;
+        if command == Command::Compact && self.draft {
+            self.not_run = Some(t(cx, "Start the task with a message before running this command."));
+            return cx.notify();
+        }
+        self.set_text(String::new(), window, cx);
+        match command {
+            Command::Compact => cx.emit(ComposerEvent::Compact),
+            Command::NewTask => cx.emit(ComposerEvent::NewTask),
+            Command::Settings => cx.emit(ComposerEvent::Settings),
+            Command::Model => self.picker.update(cx, |picker, cx| picker.open_models(true, window, cx)),
+            Command::Effort => self.picker.update(cx, |picker, cx| picker.open_efforts(true, cx)),
+        }
+        cx.notify();
+    }
+
+    /// Moves the mark in the list of commands, around its ends. Without a list the key is the field's.
+    fn mark(&mut self, step: isize, cx: &mut Context<Self>) {
+        let count = self.commands(cx).len() as isize;
+        if let Some(at) = self.marked.filter(|_| count > 0) {
+            cx.stop_propagation();
+            self.marked = Some((at as isize + step).rem_euclid(count) as usize);
+            cx.notify();
+        }
+    }
+
+    /// The commands, over the field: the marked one runs on Enter, any on a click.
+    fn command_list(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
+        let commands = self.commands(cx);
+        if commands.is_empty() {
+            return None;
+        }
+        let rows = commands.into_iter().enumerate().map(|(at, entry)| {
+            h_flex()
+                .id(entry.name)
+                .w_full()
+                .h(px(32.))
+                .px(px(10.))
+                .gap(px(12.))
+                .rounded(app.radius_md)
+                .cursor_pointer()
+                .text_size(app.font_ui)
+                .when(Some(at) == self.marked, |row| row.bg(app.pressed))
+                .hover(|style| style.bg(app.hover))
+                .child(div().w(px(88.)).flex_none().text_color(app.text).font_weight(fonts::LABEL).child(format!("/{}", entry.name)))
+                .child(div().min_w_0().truncate().text_color(app.text_muted).child(t(cx, entry.about)))
+                .on_click(cx.listener(move |this, _, window, cx| this.run(entry.command, window, cx)))
+        });
+        let rows: Vec<_> = rows.collect();
+        Some(v_flex().w_full().p(px(6.)).mb(px(8.)).rounded(app.radius_lg).border_1().border_color(app.border_muted).bg(app.composer_surface).children(rows))
     }
 
     fn send_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().to_string();
-        if let EnterOutcome::Send(prompt) = on_enter(false, false, false, &text, self.blocked.is_none()) {
+        if let EnterOutcome::Send(prompt) = on_enter(false, false, false, &text, !self.attachments.is_empty(), self.blocked.is_none()) {
             self.send(prompt, window, cx);
         }
     }
 
     /// Puts a prompt that was not taken, or that a stop handed back, into the field, unless something has been typed since.
-    pub fn take_back(&mut self, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn take_back(&mut self, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
         if !prompt.is_empty() && self.is_empty(cx) {
-            self.set_text(prompt, window, cx);
+            self.set_text(prompt.text, window, cx);
+            self.attachments = prompt.attachments;
+            cx.notify();
         }
+    }
+
+    /// Reads files away from the thread that draws, then attaches them or writes their paths into the text.
+    pub fn take_files(&mut self, paths: Vec<std::path::PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.blocked.is_some() || paths.is_empty() {
+            return;
+        }
+        let reading = cx.background_spawn(async move { paths.iter().map(|path| attachments::read(path)).collect::<Vec<_>>() });
+        cx.spawn_in(window, async move |this, cx| {
+            let taken = reading.await;
+            let _ = this.update_in(cx, |composer, window, cx| composer.put(taken, window, cx));
+        })
+        .detach();
+    }
+
+    /// Adds what was read; what does not go says why.
+    pub fn put(&mut self, taken: Vec<Result<Taken, Refusal>>, window: &mut Window, cx: &mut Context<Self>) {
+        self.refusal = None;
+        let mut paths = Vec::new();
+        for taken in taken {
+            let refused = match taken {
+                Ok(Taken::Attached(attachment)) => match attachments::admit(&self.attachments, &attachment) {
+                    Ok(()) => {
+                        self.attachments.push(attachment);
+                        None
+                    }
+                    Err(refusal) => Some(refusal),
+                },
+                Ok(Taken::Path(path)) => {
+                    paths.push(attachments::written(&path));
+                    None
+                }
+                Err(refusal) => Some(refusal),
+            };
+            if let Some(refusal) = refused {
+                self.refusal = Some(refusal.text(&cx.global::<I18n>().0).into());
+            }
+        }
+        if !paths.is_empty() {
+            self.input.update(cx, |state, cx| {
+                let before = &state.value()[..state.cursor()];
+                let gap = if before.is_empty() || before.ends_with(char::is_whitespace) { "" } else { " " };
+                state.insert(format!("{gap}{} ", paths.join(" ")), window, cx);
+            });
+        }
+        self.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Files, a picture and a long text on the clipboard are attached. Other text is the field's own to paste, also where a program
+    /// put a picture of it beside it.
+    fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = cx.read_from_clipboard().filter(|_| self.blocked.is_none()) else { return };
+        let (mut files, mut picture, mut text) = (Vec::new(), None, false);
+        for entry in item.entries() {
+            match entry {
+                ClipboardEntry::ExternalPaths(paths) => files.extend(paths.paths().iter().cloned()),
+                ClipboardEntry::Image(image) => picture = Some(image.bytes.clone()),
+                ClipboardEntry::String(string) => text |= !string.text().trim().is_empty(),
+            }
+        }
+        if !files.is_empty() {
+            cx.stop_propagation();
+            self.take_files(files, window, cx);
+        } else if let Some(long) = item.text().as_deref().and_then(attachments::long_text) {
+            cx.stop_propagation();
+            self.put(vec![Ok(Taken::Attached(long))], window, cx);
+        } else if let Some(bytes) = picture.filter(|_| !text) {
+            cx.stop_propagation();
+            let name = t(cx, "Pasted image");
+            let reading = cx.background_spawn(async move { attachments::pasted(bytes, name).map(Taken::Attached) });
+            cx.spawn_in(window, async move |this, cx| {
+                let taken = reading.await;
+                let _ = this.update_in(cx, |composer, window, cx| composer.put(vec![taken], window, cx));
+            })
+            .detach();
+        }
+    }
+
+    fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let options = PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some(t(cx, "Attach files")) };
+        let picked = cx.prompt_for_paths(options);
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = picked.await {
+                let _ = this.update_in(cx, |composer, window, cx| composer.take_files(paths, window, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Puts a pasted text into the field after all.
+    fn edit_text(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = self.attachments[index].editable() {
+            self.detach(index, cx);
+            self.input.update(cx, |state, cx| state.insert(text.to_string(), window, cx));
+            self.focus(window, cx);
+        }
+    }
+
+    fn detach(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.attachments.remove(index);
+        self.refusal = None;
+        cx.notify();
     }
 
     pub fn text(&self, cx: &App) -> String {
@@ -199,9 +415,9 @@ impl Composer {
         self.input.update(cx, |state, cx| state.set_value(text, window, cx));
     }
 
-    /// Nothing typed.
+    /// Nothing typed and nothing attached.
     pub fn is_empty(&self, cx: &App) -> bool {
-        self.input.read(cx).value().trim().is_empty()
+        self.attachments.is_empty() && self.input.read(cx).value().trim().is_empty()
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -238,6 +454,13 @@ impl Composer {
     pub fn set_running(&mut self, running: Option<Running>, cx: &mut Context<Self>) {
         if self.running != running {
             self.running = running;
+            cx.notify();
+        }
+    }
+
+    pub fn set_context(&mut self, context: Option<ContextUse>, cx: &mut Context<Self>) {
+        if self.context != context {
+            self.context = context;
             cx.notify();
         }
     }
@@ -282,6 +505,91 @@ impl Composer {
                 )
         });
         rows.collect()
+    }
+
+    /// How full the context is, as a bar and a figure. It opens the tokens and the button that compacts: to compact loses what
+    /// was said for a summary of it, so it takes two presses.
+    fn context_button(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let context = self.context?;
+        let percent = context.percent();
+        let ink = if percent >= NEARLY_FULL { app.warning } else { app.text_muted };
+        let bar = |width: Pixels, height: Pixels| {
+            let filled = relative(percent.min(100) as f32 / 100.);
+            div().w(width).h(height).flex_none().rounded_full().overflow_hidden().bg(app.border_muted).child(div().h_full().w(filled).rounded_full().bg(ink))
+        };
+        let label = strings::t_with(cx, "Context {{value0}}% used", &[("value0", Arg::Int(percent))]);
+        let trigger = Button::new("context")
+            .ghost()
+            .h(px(28.))
+            .px(px(8.))
+            .tooltip(label)
+            .child(h_flex().gap(px(6.)).text_size(app.font_meta).text_color(ink).child(bar(px(24.), px(4.))).child(format!("{percent}%")));
+        let popover = Popover::new("context-popover").anchor(Anchor::BottomRight).open(self.context_open).trigger(trigger).on_open_change(cx.listener(
+            |this, open: &bool, _, cx| {
+                this.context_open = *open;
+                cx.notify();
+            },
+        ));
+        if !self.context_open {
+            return Some(popover);
+        }
+        let tokens = format!("{} / {}", short_tokens(context.used), short_tokens(context.window));
+        let enabled = self.blocked.is_none();
+        let compact = widgets::action("compact", t(cx, "Compact context"), Look::Plain, enabled, app).when(enabled, |button| {
+            button.on_click(cx.listener(|this, _, _, cx| {
+                this.context_open = false;
+                cx.emit(ComposerEvent::Compact);
+                cx.notify();
+            }))
+        });
+        let line = h_flex().w_full().justify_between().gap(px(24.)).text_size(app.font_ui).line_height(app.line_ui);
+        Some(
+            popover.child(
+                v_flex()
+                    .w(px(260.))
+                    .p(px(4.))
+                    .gap(px(10.))
+                    .child(
+                        line.child(div().font_weight(fonts::LABEL).text_color(app.text).child(t(cx, "Context usage")))
+                            .child(div().text_color(app.text_muted).child(tokens)),
+                    )
+                    .child(bar(px(252.), px(6.)))
+                    .child(widgets::muted(t(cx, "The agent keeps only a summary of the conversation so far. You can still read all of it."), app))
+                    .child(h_flex().w_full().justify_end().child(compact)),
+            ),
+        )
+    }
+
+    /// What is attached: a picture as itself, a document by its name, each with a button that takes it off.
+    fn attached(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
+        let tiles = self.attachments.iter().enumerate().map(|(index, attachment)| {
+            let name = attachments::label(&attachment.name, &cx.global::<I18n>().0);
+            let label = strings::t_with(cx, "Remove {{name}}", &[("name", Arg::Str(&name))]);
+            let edit = attachment.editable().is_some().then(|| t(cx, "Edit pasted text"));
+            let remove = div()
+                .id(("detach", index))
+                .absolute()
+                .top(px(-6.))
+                .right(px(-6.))
+                .size(px(20.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(app.text)
+                .cursor_pointer()
+                .child(Icon::new(IconName::Close).size(px(12.)).text_color(app.sheet))
+                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx))
+                .on_click(cx.listener(move |this, _, _, cx| this.detach(index, cx)));
+            let tile = div().id(("attachment", index)).child(tile(&name, picture_of(attachment), px(56.), app)).when_some(edit, |tile, edit| {
+                tile.cursor_pointer()
+                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(edit.clone()).build(window, cx))
+                    .on_click(cx.listener(move |this, _, window, cx| this.edit_text(index, window, cx)))
+            });
+            div().relative().flex_none().child(tile).child(remove)
+        });
+        let tiles: Vec<_> = tiles.collect();
+        (!tiles.is_empty()).then(|| h_flex().w_full().flex_wrap().gap(px(10.)).px(px(16.)).pt(px(14.)).children(tiles))
     }
 
     /// What the running turn is doing, beside the project chip. The mark's steps draw the time anew; a turn that waits for the
@@ -331,9 +639,9 @@ impl Composer {
 impl Render for Composer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
-        let text = self.input.read(cx).value();
-        let can_send = self.blocked.is_none() && !text.trim().is_empty();
-        let stops = self.running.as_ref().filter(|_| self.blocked.is_none() && text.trim().is_empty());
+        let nothing = self.is_empty(cx);
+        let can_send = self.blocked.is_none() && !nothing;
+        let stops = self.running.as_ref().filter(|_| self.blocked.is_none() && nothing);
         let can_stop = stops.is_some_and(|running| !running.stopping);
         let (mark, label) = if stops.is_some() {
             (div().size(px(10.)).rounded(px(2.)).bg(app.sheet).into_any_element(), t(cx, "Stop"))
@@ -363,6 +671,20 @@ impl Render for Composer {
                 }
             })
             .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx));
+        let (label, enabled) = (t(cx, "Attach files"), self.blocked.is_none());
+        let attach = div()
+            .id("attach")
+            .size(px(28.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(app.radius_md)
+            .child(Icon::new(IconName::Plus).size(px(16.)).text_color(app.icon_muted))
+            .when(enabled, |button| {
+                button.cursor_pointer().hover(|style| style.bg(app.hover)).on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
+            })
+            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx));
         let card = v_flex()
             .w_full()
             .rounded(app.radius_sheet)
@@ -376,33 +698,107 @@ impl Render for Composer {
                 spread_radius: px(-4.),
                 inset: false,
             }])
+            .children(self.attached(&app, cx))
             .child(
-                div().w_full().px(px(16.)).pt(px(10.)).pb(px(2.)).min_h(px(44.)).text_size(app.font_reply).line_height(app.line_body).child(
-                    Textarea::new(&self.input)
-                        .appearance(false)
-                        .bordered(false)
-                        .disabled(self.blocked.is_some())
-                        .text_size(app.font_reply)
-                        .line_height(app.line_body),
-                ),
+                div()
+                    .w_full()
+                    .capture_action(cx.listener(Self::paste))
+                    .capture_action(cx.listener(|this, _: &MoveUp, _, cx| this.mark(-1, cx)))
+                    .capture_action(cx.listener(|this, _: &MoveDown, _, cx| this.mark(1, cx)))
+                    .px(px(16.))
+                    .pt(px(10.))
+                    .pb(px(2.))
+                    .min_h(px(44.))
+                    .text_size(app.font_reply)
+                    .line_height(app.line_body)
+                    .child(
+                        Textarea::new(&self.input)
+                            .appearance(false)
+                            .bordered(false)
+                            .disabled(self.blocked.is_some())
+                            .text_size(app.font_reply)
+                            .line_height(app.line_body),
+                    ),
             )
-            .child(h_flex().w_full().h(px(44.)).px(px(8.)).justify_between().child(div().min_w_0().child(self.picker.clone())).child(send));
+            .child(
+                h_flex()
+                    .w_full()
+                    .h(px(44.))
+                    .px(px(8.))
+                    .gap(px(4.))
+                    .child(attach)
+                    .child(h_flex().min_w_0().flex_1().child(self.picker.clone()))
+                    .children(self.context_button(&app, cx))
+                    .child(send),
+            );
         let queue = self.queue(&app, cx);
+        let commands = self.command_list(&app, cx);
         let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(self.project_chip(&app, cx).flex_none());
         let escape = cx.listener(|this, event: &KeyDownEvent, _, cx| {
-            if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+            if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() {
+                return;
+            }
+            // The list of commands goes first: whoever puts it away does not mean the turn.
+            if this.commands(cx).is_empty() {
                 this.stop(cx);
+            } else {
+                this.marked = None;
+                cx.notify();
             }
         });
-        v_flex().w_full().on_key_down(escape).child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.))))).children(queue).child(card).child(
-            h_flex()
-                .min_h(px(12.))
-                .px(px(16.))
-                .py(px(6.))
-                .text_size(app.font_meta)
-                .text_color(app.text_muted)
-                .when_some(self.blocked.clone(), |line, reason| line.child(reason)),
-        )
+        v_flex()
+            .w_full()
+            .on_key_down(escape)
+            .child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.)))))
+            .children(queue)
+            .children(commands)
+            .child(card)
+            .child(h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
+                match (&self.blocked, self.not_run.as_ref().or(self.refusal.as_ref())) {
+                    (Some(reason), _) => line.child(reason.clone()),
+                    (None, Some(refusal)) => line.text_color(app.danger).child(refusal.clone()),
+                    (None, None) => line,
+                }
+            }))
+    }
+}
+
+/// From this share on, the figure warns.
+const NEARLY_FULL: i64 = 80;
+
+/// 842, 12.3k, 1.2M: one decimal, none where it would be zero.
+fn short_tokens(tokens: i64) -> String {
+    let (value, unit) = match tokens {
+        ..1_000 => return tokens.to_string(),
+        1_000..999_950 => (tokens as f64 / 1e3, "k"),
+        _ => (tokens as f64 / 1e6, "M"),
+    };
+    format!("{value:.1}").trim_end_matches(".0").to_owned() + unit
+}
+
+fn picture_of(attachment: &Attachment) -> Option<ImageSource> {
+    if let Content::Picture(picture) = &attachment.content { Some(picture.clone().into()) } else { None }
+}
+
+/// An attachment as the composer and the transcript show it: its picture in a square of `side`, or its name beside a mark.
+pub fn tile(name: &SharedString, picture: Option<ImageSource>, side: Pixels, app: &AppTheme) -> AnyElement {
+    let frame = h_flex().flex_none().overflow_hidden().rounded(app.radius_lg).border_1().border_color(app.border_muted).bg(app.pressed);
+    match picture {
+        Some(picture) => {
+            // A picture is not cut by the frame's corners: it has its own, inside the border.
+            let inner = (app.radius_lg - px(1.)).max(px(0.));
+            frame.size(side).child(img(picture).size_full().rounded(inner).object_fit(ObjectFit::Cover)).into_any_element()
+        }
+        None => frame
+            .h(side.min(px(56.)))
+            .max_w(px(240.))
+            .gap(px(8.))
+            .px(px(12.))
+            .text_size(app.font_meta)
+            .text_color(app.text)
+            .child(Icon::new(IconName::File).size(px(16.)).flex_none().text_color(app.icon_muted))
+            .child(div().min_w_0().truncate().child(name.clone()))
+            .into_any_element(),
     }
 }
 
@@ -412,7 +808,24 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use coy_presentation::Activity;
 
-    use super::{EnterOutcome, RouteLabel, Running, Wait, on_enter};
+    use super::{EnterOutcome, RouteLabel, Running, Wait, on_enter, short_tokens};
+
+    #[test]
+    fn tokens_are_short_and_the_context_button_is_in_the_catalogs() {
+        let short = [(842, "842"), (1_000, "1k"), (12_345, "12.3k"), (999_949, "999.9k"), (999_950, "1M"), (1_250_000, "1.2M")];
+        for (tokens, text) in short {
+            assert_eq!(short_tokens(tokens), text);
+        }
+        let ko = Strings::new(Locale::Ko);
+        for text in [
+            "Context usage",
+            "Compact context",
+            "The agent keeps only a summary of the conversation so far. You can still read all of it.",
+            "Context {{value0}}% used",
+        ] {
+            assert_ne!(ko.t(text), text);
+        }
+    }
 
     #[test]
     fn the_status_says_what_the_turn_does_and_for_how_long() {
@@ -441,18 +854,19 @@ mod tests {
 
     #[test]
     fn enter_sends_and_shift_enter_is_a_new_line() {
-        assert_eq!(on_enter(false, false, false, "  make the build  ", true), EnterOutcome::Send("make the build".into()));
-        assert_eq!(on_enter(true, false, false, "line one", true), EnterOutcome::Keep);
-        assert_eq!(on_enter(true, true, false, "ctrl-shift-enter sends", true), EnterOutcome::Send("ctrl-shift-enter sends".into()));
-        assert_eq!(on_enter(false, true, false, "ctrl-enter sends", true), EnterOutcome::Send("ctrl-enter sends".into()));
+        assert_eq!(on_enter(false, false, false, "  make the build  ", false, true), EnterOutcome::Send("make the build".into()));
+        assert_eq!(on_enter(true, false, false, "line one", false, true), EnterOutcome::Keep);
+        assert_eq!(on_enter(true, true, false, "ctrl-shift-enter sends", false, true), EnterOutcome::Send("ctrl-shift-enter sends".into()));
+        assert_eq!(on_enter(false, true, false, "ctrl-enter sends", false, true), EnterOutcome::Send("ctrl-enter sends".into()));
     }
 
     #[test]
     fn enter_never_sends_while_composing_when_empty_or_disconnected() {
-        assert_eq!(on_enter(false, false, true, "안녕하세", true), EnterOutcome::Keep, "the input method owns an Enter while it composes");
-        assert_eq!(on_enter(false, false, false, " \n\t", true), EnterOutcome::Keep);
-        assert_eq!(on_enter(false, false, false, "hello", false), EnterOutcome::Keep);
-        assert_eq!(on_enter(false, false, false, "줄 하나\n줄 둘", true), EnterOutcome::Send("줄 하나\n줄 둘".into()));
+        assert_eq!(on_enter(false, false, true, "안녕하세", false, true), EnterOutcome::Keep, "the input method owns an Enter while it composes");
+        assert_eq!(on_enter(false, false, false, " \n\t", false, true), EnterOutcome::Keep);
+        assert_eq!(on_enter(false, false, false, " ", true, true), EnterOutcome::Send(String::new()), "a picture needs no words");
+        assert_eq!(on_enter(false, false, false, "hello", false, false), EnterOutcome::Keep);
+        assert_eq!(on_enter(false, false, false, "줄 하나\n줄 둘", false, true), EnterOutcome::Send("줄 하나\n줄 둘".into()));
     }
 
     #[test]

@@ -11,6 +11,7 @@ use crate::auto_mode::AutoModePanel;
 use crate::connection::Core;
 use crate::font_settings::FontsPanel;
 use crate::fonts;
+use crate::general::GeneralPanel;
 use crate::import_gate::Appearance;
 use crate::model_picker::{Models, Names, PickerEvent};
 use crate::notifications::NotificationsPanel;
@@ -23,6 +24,7 @@ use crate::widgets;
 /// A category of the settings list, with Mixdog's label and Lucide icon (`CATEGORY_ICONS`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Category {
+    General,
     Providers,
     AutoMode,
     Notifications,
@@ -31,10 +33,11 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 5] = [Category::Providers, Category::AutoMode, Category::Notifications, Category::Appearance, Category::About];
+    pub const ALL: [Category; 6] = [Category::General, Category::Providers, Category::AutoMode, Category::Notifications, Category::Appearance, Category::About];
 
     pub fn label(self) -> &'static str {
         match self {
+            Category::General => "General",
             Category::Providers => "Providers",
             Category::AutoMode => "Auto mode",
             Category::Notifications => "Notifications",
@@ -45,6 +48,7 @@ impl Category {
 
     fn icon(self) -> gpui_kit::assets::IconName {
         match self {
+            Category::General => gpui_kit::assets::IconName::SlidersHorizontal,
             Category::Providers => gpui_kit::assets::IconName::Cable,
             Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
             Category::Notifications => gpui_kit::assets::IconName::Bell,
@@ -60,6 +64,8 @@ pub const APPEARANCES: [(Appearance, &str); 3] = [(Appearance::System, "System")
 pub struct SettingsView {
     category: Category,
     core: Option<Core>,
+    /// Made when it is first shown.
+    general: Option<Entity<GeneralPanel>>,
     providers: Entity<ProvidersPanel>,
     /// Made when it is first shown.
     auto_mode: Option<Entity<AutoModePanel>>,
@@ -77,13 +83,16 @@ impl SettingsView {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
         let providers = cx.new(|cx| ProvidersPanel::new(PanelMode::Settings, core.clone(), cx));
         let notifications = cx.new(|cx| NotificationsPanel::new(core.clone(), cx));
-        SettingsView { category: Category::Providers, core, providers, auto_mode: None, notifications, fonts: None, models: Default::default() }
+        SettingsView { category: Category::Providers, core, general: None, providers, auto_mode: None, notifications, fonts: None, models: Default::default() }
     }
 
     pub fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
         self.core = core.clone();
         if let Some(panel) = &self.auto_mode {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
+        }
+        if let Some(panel) = &self.general {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         }
         self.notifications.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         self.providers.update(cx, |panel, cx| panel.set_core(core, cx));
@@ -263,6 +272,10 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let body: AnyElement = match self.category {
+            Category::General => {
+                let core = self.core.clone();
+                self.general.get_or_insert_with(|| cx.new(|cx| GeneralPanel::new(core, cx))).clone().into_any_element()
+            }
             Category::Providers => self.providers.clone().into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
             Category::Notifications => self.notifications.clone().into_any_element(),
@@ -309,7 +322,7 @@ mod tests {
 
     #[test]
     fn the_categories_stand_in_mixdogs_order_with_coys_own_after_the_providers() {
-        assert_eq!(Category::ALL.map(Category::label), ["Providers", "Auto mode", "Notifications", "Appearance", "About"]);
+        assert_eq!(Category::ALL.map(Category::label), ["General", "Providers", "Auto mode", "Notifications", "Appearance", "About"]);
         assert_eq!(APPEARANCES.map(|(appearance, _)| appearance), [Appearance::System, Appearance::Dark, Appearance::Light]);
     }
 }

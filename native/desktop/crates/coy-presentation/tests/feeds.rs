@@ -480,3 +480,29 @@ async fn the_prompts_that_wait_follow_the_queue() {
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.queued("t"), []);
 }
+
+#[tokio::test]
+async fn an_open_session_says_how_full_its_context_is_and_that_it_is_compacted() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([])).await;
+    let context = |counted: Json| {
+        let stats = json!({"currentContextTokens":counted,"currentEstimatedContextTokens":13_502});
+        json!({"threadId":"t","value":{"displayContextWindow":128_000,"contextWindow":null,"stats":stats}})
+    };
+    assert_eq!(peer.model.context("t"), None, "nothing was said yet");
+    peer.send("t", 2, "thread/context/updated", context(Json::Null));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.context("t").map(|it| (it.used, it.window, it.percent())), Some((13_502, 128_000, 11)));
+    peer.send("t", 3, "thread/context/updated", context(json!(64_000)));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.context("t").map(|it| it.percent()), Some(50), "the provider's own count comes first");
+
+    // The person's own compaction is no turn, and it is shown like the one inside a turn.
+    let runtime = |status: Json| json!({"threadId":"t","value":{"busy":false,"spinner":null,"commandBusy":true,"commandStatus":status}});
+    peer.send("t", 4, "thread/runtime/updated", runtime(json!({"active":true,"mode":"compacting","verb":"Compacting conversation","startedAt":7})));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.activity("t").map(|it| (it.mode, it.since)), Some(("compacting".to_owned(), 7)));
+    peer.send("t", 5, "thread/runtime/updated", runtime(Json::Null));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.activity("t"), None);
+}

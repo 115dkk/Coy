@@ -1286,11 +1286,13 @@ dependencies = [
 name = "coy-desktop"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "coy-i18n",
  "coy-presentation",
  "coy-theme",
  "gpui-kit",
+ "image",
  "indexmap",
  "log",
  "mixdog-app-protocol",

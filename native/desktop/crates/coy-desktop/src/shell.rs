@@ -18,7 +18,9 @@ use mixdog_protocol::{ThreadSummary, ToolApprovalDecision};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::approval::{self, PlateIcon};
+use crate::attachments::{Prompt, Taken, Thumbnails};
 use crate::auto_mode;
+use crate::awake::{Awake, Work};
 use crate::bridge;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
@@ -105,6 +107,7 @@ pub struct Shell {
     mode: coy_theme::Mode,
     /// The window is the one the person works in.
     in_front: bool,
+    awake: Awake,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -173,8 +176,15 @@ impl Shell {
             notice: None,
             mode,
             in_front: window.is_window_active(),
+            awake: Awake::default(),
             _tasks: Vec::new(),
-            _subscriptions: vec![appearance, front, cx.observe_self(Self::tell_screen)],
+            _subscriptions: vec![
+                appearance,
+                front,
+                cx.observe_self(Self::tell_screen),
+                cx.observe_self(Self::keep_awake),
+                cx.observe_global::<crate::prefs::Prefs>(Self::keep_awake),
+            ],
         };
         shell.new_task(window, cx);
         match import_gate_of(cx) {
@@ -220,6 +230,7 @@ impl Shell {
         self.link_tasks.clear();
         self.link = None;
         self.core = None;
+        Thumbnails::set_core(None, cx);
         for tab in &mut self.tabs {
             tab.transcript = None;
             tab.opened = false;
@@ -274,12 +285,16 @@ impl Shell {
                     Some(_) => false,
                     None => true,
                 };
-                if !accounts && !onboarding && !config {
+                let commands = matches!(&change, None | Some(StoreChange::Section { section: SectionName::HostShellJobs, .. }));
+                if !accounts && !onboarding && !config && !commands {
                     continue;
                 }
                 let updated = this.update_in(cx, |shell, window, cx| {
                     if accounts {
                         shell.sections_changed(cx);
+                    }
+                    if commands {
+                        shell.keep_awake(cx);
                     }
                     if onboarding {
                         shell.check_onboarding(window, cx);
@@ -368,6 +383,7 @@ impl Shell {
             }
             LinkEvent::Attached(Attachment { core, changes }) => {
                 self.core = Some(core.clone());
+                Thumbnails::set_core(Some(core.clone()), cx);
                 self.link_tasks.push(Self::follow_changes(changes, window, cx));
                 self.link_tasks.push(Self::follow_sections(&core, window, cx));
                 if let Some(settings) = &self.settings {
@@ -438,6 +454,16 @@ impl Shell {
                 cx.dismiss_system_notification(thread).detach();
             }
         }
+    }
+
+    /// Has the computer stay awake while the core works. A core that cannot be heard cannot say that its work ended.
+    fn keep_awake(&mut self, cx: &mut Context<Self>) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
+        let work = match self.core.as_ref().filter(|_| self.state.status == LinkStatus::Ready && !Prefs::get(cx).sleep_while_working) {
+            Some(core) => Work::of(self.sessions.working(), core.section(SectionName::HostShellJobs, None).as_ref(), now),
+            None => Work::None,
+        };
+        self.awake.set(work, now, cx);
     }
 
     /// The bridge's foreground half: each wakeup drains what is queued, merges it, and updates the entities it names.
@@ -566,6 +592,7 @@ impl Shell {
         }
         for tab in &self.tabs {
             let queued = tab.thread_id.as_ref().zip(model.as_ref()).map(|(thread, model)| model.queued(thread)).unwrap_or_default();
+            let context = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.context(thread));
             let running = tab.thread_id.as_ref().and_then(|thread| {
                 let lane = lanes.iter().find(|lane| lane.thread_id == *thread);
                 Some(Running { activity: model.as_ref()?.activity(thread)?, waits_for: lane.and_then(Wait::of), stopping: self.stopping.contains(thread) })
@@ -597,6 +624,7 @@ impl Shell {
                 });
                 composer.set_running(running, cx);
                 composer.set_queued(queued, cx);
+                composer.set_context(context, cx);
             });
         }
     }
@@ -620,6 +648,13 @@ impl Shell {
                 }
             }
             ComposerEvent::PickFolder => this.pick_folder(cx),
+            ComposerEvent::NewTask => this.new_task(window, cx),
+            ComposerEvent::Settings => this.show_page(Page::Settings, cx),
+            ComposerEvent::Compact => {
+                if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
+                    this.change_session(|client| Core::compact(client, thread), cx);
+                }
+            }
         });
         self._subscriptions.push(subscription);
         let owner = composer.downgrade();
@@ -727,7 +762,7 @@ impl Shell {
         match result {
             Some(Err(error)) => {
                 log::warn!("request failed: {error}");
-                self.notice = Some(SharedString::from(error.to_string()));
+                self.notice = Some(SharedString::from(crate::account::error_text(&error)));
             }
             _ => self.notice = None,
         }
@@ -735,16 +770,17 @@ impl Shell {
     }
 
     /// The composer's prompt: a turn in an open session, or a new thread in the project folder and then its turn.
-    fn send(&mut self, index: usize, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn send(&mut self, index: usize, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
         let Some(tab) = self.tabs.get_mut(index) else { return };
         let composer = tab.composer.clone();
         if let Some(thread) = tab.thread_id.clone() {
             // What is typed while the agent waits for an answer is the answer.
-            if prompt.encode_utf16().count() <= LONGEST_ANSWER
+            if prompt.attachments.is_empty()
+                && prompt.text.encode_utf16().count() <= LONGEST_ANSWER
                 && let Some((approval, card)) = self.open_question(&thread)
             {
-                let decision = question::replied(&prompt, card.read(cx).given());
+                let decision = question::replied(&prompt.text, card.read(cx).given());
                 self.answer(&approval, decision, Some((composer, prompt)), window, cx);
                 return;
             }
@@ -771,7 +807,7 @@ impl Shell {
     }
 
     /// The core has answered a prompt: one that it did not take goes back to the composer it came from.
-    fn sent(&mut self, composer: &Entity<Composer>, result: Option<Result<(), ClientError>>, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn sent(&mut self, composer: &Entity<Composer>, result: Option<Result<(), ClientError>>, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(result, Some(Ok(()))) {
             composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         }
@@ -892,12 +928,12 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let result = taking.await;
             let _ = this.update_in(cx, |shell, window, cx| {
-                if let Some(Ok(text)) = &result {
+                if let Some(Ok(prompt)) = &result {
                     composer.update(cx, |composer, cx| {
                         // What was typed while the core answered comes after the text it gave back.
                         let since = composer.text(cx).strip_prefix(typed.as_str()).unwrap_or_default().to_owned();
-                        composer.set_text(format!("{text}{since}"), window, cx);
-                        composer.focus(window, cx);
+                        composer.set_text(format!("{}{since}", prompt.text), window, cx);
+                        composer.put(prompt.attachments.iter().cloned().map(|it| Ok(Taken::Attached(it))).collect(), window, cx);
                     });
                 }
                 shell.report(result.map(|result| result.map(drop)), cx);
@@ -910,7 +946,7 @@ impl Shell {
         &mut self,
         composer: Entity<Composer>,
         started: Option<Result<ThreadSummary, ClientError>>,
-        prompt: String,
+        prompt: Prompt,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -974,7 +1010,7 @@ impl Shell {
         &mut self,
         approval: &Approval,
         decision: ToolApprovalDecision,
-        typed: Option<(Entity<Composer>, String)>,
+        typed: Option<(Entity<Composer>, Prompt)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1475,11 +1511,16 @@ impl Shell {
         });
         let transcript = tab.transcript.clone().filter(|view| !view.read(cx).is_empty());
         let empty_line = t(cx, "Start a fresh chat");
+        let composer = tab.composer.clone();
         v_flex()
             .flex_1()
             .min_h_0()
             .w_full()
             .relative()
+            .drag_over::<ExternalPaths>(|style, _, _, cx| style.bg(AppTheme::global(cx).hover))
+            .on_drop(move |files: &ExternalPaths, window, cx| {
+                composer.update(cx, |composer, cx| composer.take_files(files.paths().to_vec(), window, cx));
+            })
             .child(match transcript {
                 Some(view) => div().flex_1().min_h_0().w_full().child(view).into_any_element(),
                 None => v_flex()

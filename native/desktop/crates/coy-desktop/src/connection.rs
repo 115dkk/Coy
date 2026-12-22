@@ -26,6 +26,8 @@ use serde_json::{Value, json};
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::{broadcast::error::RecvError, mpsc, oneshot, watch};
 
+use crate::attachments::{self, Prompt};
+
 /// The core's message to show a notification, and its question whether this desktop can.
 pub const SHOW_NOTIFICATION: &str = "host/notification/show";
 const NOTIFICATION_STATUS: &str = "host/notification/status";
@@ -495,28 +497,49 @@ impl Core {
         serde_json::from_value(answer["thread"].clone()).map_err(|error| ClientError::ProtocolViolation(format!("thread/start: {error}")))
     }
 
-    /// `turn/start` with one typed prompt.
-    pub async fn start_turn(client: Arc<Client>, thread_id: String, prompt: String) -> Result<(), ClientError> {
+    /// `turn/start` with one prompt.
+    pub async fn start_turn(client: Arc<Client>, thread_id: String, prompt: Prompt) -> Result<(), ClientError> {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_default();
-        let params = json!({
-            "threadId": thread_id,
-            "input": { "prompt": prompt, "options": { "displayText": prompt, "submittedAt": now, "clientSubmissionId": format!("coy-desktop-{now}") } },
-        });
+        let (content, mut options) = prompt.input();
+        options.insert("displayText".into(), prompt.words().into());
+        options.insert("submittedAt".into(), now.into());
+        options.insert("clientSubmissionId".into(), format!("coy-desktop-{now}").into());
+        let params = json!({ "threadId": thread_id, "input": { "prompt": content, "options": options } });
         client.call_raw("turn/start", params, CallOptions::default()).await.map(|_| ())
     }
 
     /// `turn/interrupt`: stops the thread's running turn. What it has done stays. A prompt that nothing has come of yet leaves
-    /// the transcript and is handed back when `hand_back` says that there is room for it; the answer is its text, else empty.
-    pub async fn stop_turn(client: Arc<Client>, thread_id: String, hand_back: bool) -> Result<String, ClientError> {
+    /// the transcript and is handed back when `hand_back` says that there is room for it, else the answer is empty.
+    pub async fn stop_turn(client: Arc<Client>, thread_id: String, hand_back: bool) -> Result<Prompt, ClientError> {
         let answer = client.call_raw("turn/interrupt", json!({ "threadId": thread_id, "restorePrompt": hand_back }), CallOptions::default()).await?;
-        Ok(answer["restoreText"].as_str().unwrap_or_default().to_owned())
+        Ok(attachments::returned(&answer, "restoreText"))
     }
 
     /// `thread/queue/delete`: takes a queued prompt back. The answer is its text with what the composer holds after it.
-    pub async fn unqueue(client: Arc<Client>, thread_id: String, queued_id: String, typed: String) -> Result<String, ClientError> {
+    pub async fn unqueue(client: Arc<Client>, thread_id: String, queued_id: String, typed: String) -> Result<Prompt, ClientError> {
         let params = json!({ "threadId": thread_id, "queuedId": queued_id, "restore": true, "currentText": typed });
         let answer = client.call_raw("thread/queue/delete", params, CallOptions::default()).await?;
-        Ok(answer["text"].as_str().unwrap_or_default().to_owned())
+        Ok(attachments::returned(&answer, "text"))
+    }
+
+    /// `desktop/attachment/thumbnail`: a small copy of a picture in the store; `None` when there is none to show.
+    pub async fn thumbnail(client: Arc<Client>, reference: String) -> Option<Arc<gpui_kit::Image>> {
+        let answer = client.call_raw("desktop/attachment/thumbnail", json!({ "attachmentRef": reference }), CallOptions::default()).await.ok()?;
+        attachments::from_data_url(answer["dataUrl"].as_str()?)
+    }
+
+    /// `thread/compact/start`: puts a summary in place of what was said so far. While a turn runs, the core does it at its end.
+    pub async fn compact(client: Arc<Client>, thread_id: String) -> Result<(), ClientError> {
+        client.call_raw("thread/compact/start", json!({ "threadId": thread_id }), CallOptions::default()).await.map(drop)
+    }
+
+    /// The compaction settings, after those that `changed` names were set.
+    pub async fn compaction_settings(client: Arc<Client>, changed: Option<Value>) -> Result<Value, ClientError> {
+        let (method, params) = match changed {
+            Some(input) => ("config/setCompactionSettings", json!({ "input": input })),
+            None => ("config/getCompactionSettings", json!({})),
+        };
+        client.call_raw(method, params, CallOptions::default()).await
     }
 
     /// `config/value/write`: one section of the core's configuration, whole.
@@ -654,8 +677,9 @@ mod tests {
                         let line = head.lines().next().unwrap().trim_end_matches(" HTTP/1.1");
                         asked.lock().unwrap().push(format!("{line} {}", String::from_utf8(body).unwrap()).trim_end().to_owned());
                         let reply = reply.to_string();
-                        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len()).unwrap();
+                        // Before the answer: whoever has read the last one finds the core gone.
                         left.fetch_sub(1, SeqCst);
+                        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len()).unwrap();
                     }
                 }
             });
