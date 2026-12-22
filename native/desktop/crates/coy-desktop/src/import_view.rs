@@ -10,6 +10,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 use tokio::sync::mpsc;
 
+use crate::fonts;
 use crate::import_gate::{self, Gate, ImportMode, ImportOutcome, ImportReport};
 use crate::prefs::Prefs;
 use crate::strings::{t, t_with};
@@ -272,9 +273,7 @@ impl Render for ImportView {
                 .bg(app.popup_bg)
                 .text_size(app.font_ui)
                 .line_height(app.line_ui)
-                .child(
-                    div().text_size(app.font_page_title).line_height(app.line_page_title).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(title),
-                )
+                .child(div().text_size(app.font_page_title).line_height(app.line_page_title).font_weight(fonts::TITLE).text_color(app.text).child(title))
                 .child(v_flex().w_full().gap(px(10.)).children(body))
                 .child(h_flex().w_full().pt(px(8.)).gap(px(8.)).justify_end().children(buttons)),
         )

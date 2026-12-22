@@ -22,6 +22,7 @@ use crate::auto_mode;
 use crate::bridge;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
+use crate::fonts::{self, CodeText};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
 use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
@@ -1183,7 +1184,7 @@ impl Shell {
                             .min_w_0()
                             .truncate()
                             .text_size(app.font_panel_title)
-                            .font_weight(FontWeight::MEDIUM)
+                            .font_weight(fonts::LABEL)
                             .text_color(app.text)
                             .child(t(cx, "Sessions")),
                     )
@@ -1243,7 +1244,7 @@ impl Shell {
                         .when(!active, |plate| plate.group_hover(group.clone(), |style| style.bg(app.hover))),
                 )
                 .child(Icon::new(gpui_kit::assets::IconName::MessageSquare).size(px(15.)).flex_none())
-                .child(div().min_w_0().truncate().when(active, |label| label.font_weight(FontWeight::MEDIUM)).child(title))
+                .child(div().min_w_0().truncate().when(active, |label| label.font_weight(fonts::LABEL)).child(title))
                 .child(
                     div()
                         .id(("tab-close", index))
@@ -1339,7 +1340,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .rounded(app.radius_md)
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(fonts::LABEL)
                 .cursor_pointer()
                 .map(|button| match begin {
                     Begin::Keep => button.border_1().border_color(app.border_muted).text_color(app.text).hover(|style| style.bg(app.hover)),
@@ -1368,7 +1369,7 @@ impl Shell {
                 .items_center()
                 .rounded(px(8.))
                 .text_size(app.font_meta)
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(fonts::LABEL)
                 .map(|button| {
                     if choice.primary {
                         button.bg(app.accent_bg).text_color(app.accent_fg).hover(|style| style.bg(app.accent_bg_hover))
@@ -1401,7 +1402,7 @@ impl Shell {
             .text_size(app.font_ui)
             .line_height(app.line_ui)
             .text_color(app.text)
-            .child(div().text_size(app.font_body).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).child(approval::title(&strings, approval)))
+            .child(div().text_size(app.font_body).line_height(px(22.)).font_weight(fonts::TITLE).child(approval::title(&strings, approval)))
             .child(div().text_color(app.text_muted).child(approval::text(&strings, approval)))
             // The auto-mode verdict's place: its rule and reason, once the core sends one (ADR 0017, decision 6).
             .when_some(verdict, |card, verdict| {
@@ -1431,7 +1432,7 @@ impl Shell {
                                     .px(px(10.))
                                     .text_size(app.font_meta)
                                     .child(icon.size(px(14.)).text_color(app.icon_muted).flex_none())
-                                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(plate.title))
+                                    .child(div().flex_none().font_weight(fonts::LABEL).child(plate.title))
                                     .when_some(plate.address, |head, address| head.child(div().min_w_0().truncate().text_color(app.text_muted).child(address))),
                             )
                         })
@@ -1443,7 +1444,7 @@ impl Shell {
                                     .py(px(6.))
                                     .border_t_1()
                                     .border_color(app.border_muted)
-                                    .font_family(gpui_kit::component::ActiveTheme::theme(&**cx).mono_font_family.clone())
+                                    .code_font(cx)
                                     .text_size(app.font_code)
                                     .child(preview),
                             )
@@ -1537,7 +1538,7 @@ fn banner_pill(app: &AppTheme, spinning: bool, title: SharedString, detail: Opti
             v_flex()
                 .min_w_0()
                 .flex_1()
-                .child(div().font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(title))
+                .child(div().font_weight(fonts::TITLE).text_color(app.text).child(title))
                 .when_some(detail, |copy, detail| copy.child(div().text_color(app.text_muted).child(detail))),
         )
         .children(action)

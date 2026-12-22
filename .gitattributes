@@ -28,4 +28,6 @@ native/core/** text=auto eol=lf
 *.jpg binary
 *.gif binary
 *.ico binary
+*.ttf binary
+*.otf binary
 *.node binary

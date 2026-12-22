@@ -56,6 +56,7 @@
   "Quit the Coy program that is running, then try again.": "Beenden Sie die laufende Instanz von Coy und versuchen Sie es erneut.",
   "Ready to bring over": "Bereit zum Import",
   "Schedules, webhooks and bots, paused until you turn them on": "Zeitpläne, Webhooks und Bots (bleiben pausiert, bis Sie sie aktivieren)",
+  "Search fonts": "Schriftarten suchen",
   "Sessions and the files they use": "Sitzungen und die darin verwendeten Dateien",
   "Sessions can only be brought over into a Coy that has none; histories cannot be merged. Coy starts with the data it has.": "Sitzungen lassen sich nur importieren, wenn in Coy noch keine vorhanden sind. Die Sitzungsverläufe lassen sich nicht zusammenführen. Coy startet mit den vorhandenen Daten.",
   "Sessions this Coy cannot read, left out: {{items}}": "Übersprungene Sitzungen, die diese Version von Coy nicht lesen kann: {{items}}",

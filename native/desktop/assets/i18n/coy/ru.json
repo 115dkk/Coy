@@ -56,6 +56,7 @@
   "Quit the Coy program that is running, then try again.": "Завершите работу запущенного экземпляра Coy и попробуйте ещё раз.",
   "Ready to bring over": "Всё готово к импорту",
   "Schedules, webhooks and bots, paused until you turn them on": "Расписания, вебхуки и боты (приостановлены, пока вы их не включите)",
+  "Search fonts": "Поиск шрифтов",
   "Sessions and the files they use": "Сессии и файлы, которые в них используются",
   "Sessions can only be brought over into a Coy that has none; histories cannot be merged. Coy starts with the data it has.": "Импортировать сессии можно, только если в Coy ещё нет сессий. Объединить истории сессий нельзя. Coy запустится с имеющимися данными.",
   "Sessions this Coy cannot read, left out: {{items}}": "Пропущены сессии, которые эта версия Coy не может прочитать: {{items}}",

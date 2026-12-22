@@ -11,6 +11,7 @@ use gpui_kit::*;
 use mixdog_protocol::{QuestionAnswer, ToolApprovalDecision};
 use serde_json::json;
 
+use crate::fonts;
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
@@ -276,14 +277,7 @@ impl Render for QuestionCard {
             .child(
                 h_flex()
                     .gap(px(8.))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(app.font_body)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(question.header.clone().unwrap_or_default()),
-                    )
+                    .child(div().min_w_0().truncate().text_size(app.font_body).font_weight(fonts::TITLE).child(question.header.clone().unwrap_or_default()))
                     .children(about.into_iter().map(|word| div().flex_none().text_size(app.font_meta).text_color(app.text_muted).child(word)))
                     .child(div().flex_1())
                     .child(

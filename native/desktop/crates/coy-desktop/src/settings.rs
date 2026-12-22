@@ -9,6 +9,8 @@ use mixdog_app_server_client::ProtocolClient;
 
 use crate::auto_mode::AutoModePanel;
 use crate::connection::Core;
+use crate::font_settings::FontsPanel;
+use crate::fonts;
 use crate::import_gate::Appearance;
 use crate::model_picker::{Models, Names, PickerEvent};
 use crate::notifications::NotificationsPanel;
@@ -62,6 +64,8 @@ pub struct SettingsView {
     /// Made when it is first shown.
     auto_mode: Option<Entity<AutoModePanel>>,
     notifications: Entity<NotificationsPanel>,
+    /// Made when the Appearance page is first shown.
+    fonts: Option<Entity<FontsPanel>>,
     /// What the panels' model pickers list.
     models: (Models, Names),
 }
@@ -73,7 +77,7 @@ impl SettingsView {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
         let providers = cx.new(|cx| ProvidersPanel::new(PanelMode::Settings, core.clone(), cx));
         let notifications = cx.new(|cx| NotificationsPanel::new(core.clone(), cx));
-        SettingsView { category: Category::Providers, core, providers, auto_mode: None, notifications, models: Default::default() }
+        SettingsView { category: Category::Providers, core, providers, auto_mode: None, notifications, fonts: None, models: Default::default() }
     }
 
     pub fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
@@ -140,7 +144,7 @@ impl SettingsView {
                 .rounded(app.radius_lg)
                 .cursor_pointer()
                 .text_size(app.font_body)
-                .when(active, |row| row.bg(app.pressed).text_color(app.text).font_weight(FontWeight::MEDIUM))
+                .when(active, |row| row.bg(app.pressed).text_color(app.text).font_weight(fonts::LABEL))
                 .when(!active, |row| row.text_color(app.text_soft).hover(|style| style.bg(app.hover).text_color(app.text)))
                 .child(Icon::new(category.icon()).size(px(16.)).text_color(if active { app.icon } else { app.text_soft }))
                 .child(t(cx, category.label()))
@@ -246,7 +250,7 @@ pub fn appearance_tiles(app: &AppTheme, cx: &mut App) -> Div {
             .when(selected, |tile| tile.bg(app.pressed))
             .when(!selected, |tile| tile.hover(|style| style.bg(app.hover)))
             .child(thumb)
-            .child(div().text_size(app.font_ui).text_color(app.text).when(selected, |label| label.font_weight(FontWeight::MEDIUM)).child(t(cx, label)))
+            .child(div().text_size(app.font_ui).text_color(app.text).when(selected, |label| label.font_weight(fonts::LABEL)).child(t(cx, label)))
             .on_click(move |_, window, cx| {
                 Prefs::update(cx, |prefs| prefs.appearance = appearance);
                 theme::apply(theme::mode_for(appearance, window.appearance()), cx);
@@ -264,8 +268,9 @@ impl Render for SettingsView {
             Category::Notifications => self.notifications.clone().into_any_element(),
             Category::Appearance => v_flex()
                 .gap(px(16.))
-                .child(div().text_size(app.font_body).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(t(cx, "Choose an appearance")))
+                .child(div().text_size(app.font_body).font_weight(fonts::TITLE).text_color(app.text).child(t(cx, "Choose an appearance")))
                 .child(self.appearance(&app, cx))
+                .child(div().pt(px(16.)).child(self.fonts.get_or_insert_with(|| cx.new(|cx| FontsPanel::new(window, cx))).clone()))
                 .into_any_element(),
             Category::About => self.about(&app, cx),
         };
@@ -280,7 +285,7 @@ impl Render for SettingsView {
                         div()
                             .text_size(app.font_page_title)
                             .line_height(app.line_page_title)
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(fonts::TITLE)
                             .text_color(app.text)
                             .child(t(cx, self.category.label())),
                     ),

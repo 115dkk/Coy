@@ -6,6 +6,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::fonts;
 use crate::provider_model::{Notice, Status, Tone};
 use crate::strings::{I18n, t};
 use crate::theme::AppTheme;
@@ -81,7 +82,7 @@ pub fn group(title: impl Into<SharedString>, header_action: Option<AnyElement>, 
             h_flex()
                 .w_full()
                 .justify_between()
-                .child(div().text_size(app.font_body).line_height(app.line_ui).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(title.into()))
+                .child(div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(title.into()))
                 .children(header_action),
         )
         .child(card(rows, app))
@@ -114,7 +115,7 @@ pub fn row(title: impl Into<SharedString>, pills: Vec<AnyElement>, meta: Option<
                                 .flex_none()
                                 .text_size(app.font_ui)
                                 .line_height(app.line_ui)
-                                .font_weight(FontWeight::MEDIUM)
+                                .font_weight(fonts::LABEL)
                                 .text_color(app.text)
                                 .child(title.into()),
                         )
@@ -140,7 +141,7 @@ pub fn setting(title: SharedString, help: Option<SharedString>, control: impl In
                 .min_w_0()
                 .flex_1()
                 .gap(px(4.))
-                .child(div().text_size(app.font_ui).line_height(app.line_ui).font_weight(FontWeight::MEDIUM).text_color(app.text).child(title))
+                .child(div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(title))
                 .children(help.map(|help| muted(help, app))),
         )
         .child(div().flex_none().child(control))

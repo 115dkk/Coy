@@ -56,6 +56,7 @@
   "Quit the Coy program that is running, then try again.": "請結束正在執行的 Coy 後再試一次。",
   "Ready to bring over": "已準備好匯入",
   "Schedules, webhooks and bots, paused until you turn them on": "排程、Webhook 和機器人（暫停執行，需手動開啟）",
+  "Search fonts": "搜尋字型",
   "Sessions and the files they use": "工作階段及其使用的檔案",
   "Sessions can only be brought over into a Coy that has none; histories cannot be merged. Coy starts with the data it has.": "只有在 Coy 中沒有工作階段時才能匯入工作階段。工作階段的歷史紀錄無法合併。Coy 會使用現有資料啟動。",
   "Sessions this Coy cannot read, left out: {{items}}": "已略過這個版本的 Coy 無法讀取的工作階段：{{items}}",

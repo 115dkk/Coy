@@ -6,10 +6,11 @@
 //! inks, the brand ink, the status hues) are the app's own global, [`AppTheme`]. Mixdog's `accent` ink
 //! (`--mx-text-accent`) is [`AppTheme::accent_ink`] and never the Kit's `accent`, which is a hover wash.
 //!
-//! Scale 1 and a 1px hairline throughout; the system UI and monospace fonts until the desktop embeds Mixdog's two.
+//! A 1px hairline throughout; the fonts and the two text sizes are the person's ([`crate::fonts`]).
 
 use coy_theme::{Mode, TokenSet, Value};
 
+use crate::fonts::Fonts;
 use crate::import_gate::Appearance;
 use gpui_kit::component::{Theme, ThemeColor, ThemeMode};
 use gpui_kit::{App, Global, Hsla, Pixels, Rgba, WindowAppearance, px};
@@ -213,8 +214,7 @@ kit_colors! {
     cyan_light: "color-mix(in srgb, var(--mx-chart-teal) 16%, var(--mx-bg-deep))",
 }
 
-/// Lays the tokens on the Kit's theme: every `ThemeColor` field, the two radii, and the font sizes the Kit takes. The
-/// font families stay the Kit's system ones.
+/// Lays the tokens on the Kit's theme: every `ThemeColor` field, the two radii, and the font sizes the Kit takes.
 pub fn apply_to_kit(tokens: &TokenSet, theme: &mut Theme) {
     assign_colors(&mut theme.colors, tokens);
     theme.mode = kit_mode(tokens.mode());
@@ -425,12 +425,17 @@ impl AppTheme {
     }
 }
 
-/// Applies `mode` to the Kit and the app: the Kit's own theme for the mode first (its highlight theme and fonts), then
-/// the token mapping over it in a second update, since loading a mode replaces the colours.
+/// Applies `mode` and the fonts in use to the Kit and the app: the Kit's own theme for the mode first (its highlight
+/// theme), then the token mapping over it in a second update, since loading a mode replaces the colours.
 pub fn apply(mode: Mode, cx: &mut App) {
-    let tokens = TokenSet::build(mode, None);
+    let fonts = Fonts::global(cx).clone();
+    let tokens = TokenSet::build_with(mode, None, fonts.scales());
     Theme::change(kit_mode(mode), None, cx);
-    Theme::update(cx, |theme| apply_to_kit(&tokens, theme));
+    Theme::update(cx, |theme| {
+        apply_to_kit(&tokens, theme);
+        theme.font_family = fonts.interface;
+        theme.mono_font_family = fonts.code;
+    });
     cx.set_global(AppTheme::from_tokens(&tokens));
     cx.refresh_windows();
 }

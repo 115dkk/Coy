@@ -56,6 +56,7 @@
   "Quit the Coy program that is running, then try again.": "Hãy thoát ứng dụng Coy đang chạy rồi thử lại.",
   "Ready to bring over": "Sẵn sàng nhập dữ liệu",
   "Schedules, webhooks and bots, paused until you turn them on": "Lịch, webhook và bot (tạm dừng cho đến khi bạn bật lại)",
+  "Search fonts": "Tìm phông chữ",
   "Sessions and the files they use": "Các phiên và những tệp được dùng trong từng phiên",
   "Sessions can only be brought over into a Coy that has none; histories cannot be merged. Coy starts with the data it has.": "Bạn chỉ có thể nhập phiên khi Coy chưa có phiên nào vì không thể gộp lịch sử phiên. Coy sẽ khởi động với dữ liệu hiện có.",
   "Sessions this Coy cannot read, left out: {{items}}": "Đã bỏ qua các phiên mà phiên bản Coy này không đọc được: {{items}}",

@@ -162,11 +162,17 @@ impl TokenSet {
     /// The tokens in `mode`, under `theme` when one is on. A single-appearance theme brings its own mode, as Mixdog
     /// switched the app to it.
     pub fn build(mode: Mode, theme: Option<&ThemeFile>) -> TokenSet {
+        TokenSet::build_with(mode, theme, &[])
+    }
+
+    /// The same with `own` declared on the root element itself, over everything else, as Mixdog set a person's text sizes
+    /// (`--mx-ui-scale`, `--mx-code-scale`).
+    pub fn build_with(mode: Mode, theme: Option<&ThemeFile>, own: &[(&str, String)]) -> TokenSet {
         let resolved = theme.map(|theme| theme.resolve(mode));
         let mode = resolved.as_ref().map_or(mode, |resolved| resolved.mode);
         // A theme's declarations sit on `:root[data-mixdog-user-theme][data-mixdog-theme]` and, for the tokens a skin
         // would own, the same with `:not([data-mixdog-skin])`, which outranks it.
-        let painted: Vec<Painted> = resolved
+        let mut painted: Vec<Painted> = resolved
             .as_ref()
             .map(|resolved| {
                 let specificity = |owner| if owner == Owner::Skin { 4 } else { 3 };
@@ -177,6 +183,7 @@ impl TokenSet {
                     .collect()
             })
             .unwrap_or_default();
+        painted.extend(own.iter().map(|(name, value)| Painted { specificity: 5, name: (*name).to_owned(), value: value.clone() }));
         let evaluated = Sheet::tokens().cascade(mode, &painted).evaluate();
         TokenSet {
             mode,
@@ -290,6 +297,20 @@ mod tests {
         assert_eq!(dark.raw("--mx-font-prose").map(|stack| stack.starts_with(" \"Pretendard Variable\"")), Some(true));
         assert_eq!(dark.root_font_size(), 14.0);
         assert!(dark.adjustments().is_empty());
+    }
+
+    #[test]
+    fn a_persons_sizes_scale_the_type_ramp_and_nothing_else() {
+        let own = [("--mx-ui-scale", "1.2".to_owned()), ("--mx-code-scale", "2".to_owned())];
+        let (plain, scaled) = (TokenSet::build(Mode::Dark, None), TokenSet::build_with(Mode::Dark, None, &own));
+        let near = |name: &str, expected: f32| assert!((scaled.length(name).unwrap() - expected).abs() < 0.01, "{name}: {:?}", scaled.get(name));
+        near("--mx-font-ui", 16.8);
+        near("--mx-line-prose", 31.2);
+        near("--mx-font-code", 31.2);
+        assert!((scaled.root_font_size() - 16.8).abs() < 0.01);
+        for same in ["--titlebar-height", "--mx-radius-lg", "--mx-text"] {
+            assert_eq!(scaled.get(same), plain.get(same), "{same}");
+        }
     }
 
     #[test]

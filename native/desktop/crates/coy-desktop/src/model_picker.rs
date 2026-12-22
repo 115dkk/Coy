@@ -16,6 +16,7 @@ use gpui_kit::*;
 use serde_json::{Value, json};
 
 use crate::composer::RouteLabel;
+use crate::fonts;
 use crate::strings::t;
 use crate::theme::AppTheme;
 use crate::working_mark::WorkingMark;
@@ -503,7 +504,7 @@ impl ModelPicker {
             .min_w_0()
             .gap(px(6.))
             .when_some(provider.filter(|_| model.is_some()), |line, provider| line.child(div().flex_none().text_color(app.text_muted).child(provider)))
-            .child(div().min_w_0().truncate().text_color(app.text).font_weight(FontWeight::SEMIBOLD).child(match model {
+            .child(div().min_w_0().truncate().text_color(app.text).font_weight(fonts::TITLE).child(match model {
                 Some(model) => SharedString::from(model),
                 None => t(cx, "Select model"),
             }));

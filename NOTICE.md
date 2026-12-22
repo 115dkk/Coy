@@ -35,6 +35,8 @@ Full license texts live in `LICENSES/`:
   `liberation-fonts-*`, `skia-*`, `highlight.js-*`, `cli-highlight-*`,
   `marked-*`, `v8-*`, `fdlibm-*`, `icu-*`, `formulajs-*`, `jstat-*`, `bessel-*`,
   `unicode-script-*`), plus `freetype-FTL.txt` and `libjpeg-IJG.txt`.
+- `LICENSES/desktop-fonts-OFL-1.1.txt` — the notices and the licence of the
+  fonts in the desktop program (SIL Open Font License section below).
 - Tidy engine license texts listed in the Tidy engines section below.
 
 ## MIT
@@ -452,6 +454,26 @@ the object code in a physical product give access to the source. The full text
 is `LICENSES/liberation-fonts-GPL-2.0-with-exception.txt` (as shipped with
 pdf.js's `standard_fonts/LICENSE_LIBERATION`). The fonts are data files kept
 separate from Mixdog's code, which stays under Apache-2.0.
+
+## SIL Open Font License 1.1
+
+The desktop program embeds the fonts in `native/desktop/assets/fonts/`. The
+notices of all three and the licence are in
+`LICENSES/desktop-fonts-OFL-1.1.txt`.
+
+- **Pretendard** 1.3.9 (Medium, SemiBold, Bold) — Copyright (c) 2021, Kil
+  Hyung-jin, with Reserved Font Name Pretendard;
+  <https://github.com/orioncactus/pretendard>. The files are unmodified.
+- **JetBrains Mono** 2.304 — Copyright 2020 The JetBrains Mono Project Authors;
+  <https://github.com/JetBrains/JetBrainsMono>. Part of Coy Mono.
+- **Sarasa Mono K** 1.0.44 — Copyright (c) 2015-2025, Renzhi Li, with portions of
+  the Inter Project Authors, Adobe (Reserved Font Name 'Source') and Google;
+  <https://github.com/be5invis/Sarasa-Gothic>. Without its Chinese characters,
+  and part of Coy Mono.
+
+**Coy Mono** is a modified version of JetBrains Mono: the Korean and the other
+wide characters it lacks come from Sarasa Mono K, scaled by 1.1 and set on two
+cells.
 
 ## Tidy engines
 

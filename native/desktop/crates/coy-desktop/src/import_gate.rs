@@ -10,6 +10,8 @@ use std::thread;
 
 use serde::{Deserialize, Serialize};
 
+use crate::fonts::FontPrefs;
+
 /// Mixdog's home folder under the user's home, the import's default source.
 pub const MIXDOG_HOME_FOLDER: &str = ".mixdog"; // brand-keep: Mixdog's home, read only by the import
 /// Coy's home folder under the user's home (`mixdog_brand::DATA_FOLDER`).
@@ -168,6 +170,8 @@ pub enum Appearance {
 pub struct DesktopPrefs {
     /// Which theme to use.
     pub appearance: Appearance,
+    /// The fonts and their sizes.
+    pub fonts: FontPrefs,
     /// Whether the user chose Not now and should not see the offer again.
     pub mixdog_import_declined: bool,
     /// The first-run wizard step to resume at, or zero when none.

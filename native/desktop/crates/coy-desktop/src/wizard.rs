@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::account;
 use crate::connection::Core;
+use crate::fonts;
 use crate::onboarding::{self, Advance, Profile, STEPS, Step, Wizard};
 use crate::prefs::Prefs;
 use crate::providers::{PanelMode, ProvidersPanel};
@@ -307,7 +308,7 @@ impl WizardView {
             None => t(cx, greeting),
         };
         let avatar = div().size(px(44.)).flex_none().rounded_full().flex().items_center().justify_center().map(|avatar| match onboarding::initial(&title) {
-            Some(letter) => avatar.bg(app.accent_bg).text_color(app.accent_fg).text_size(app.font_body).font_weight(FontWeight::SEMIBOLD).child(letter),
+            Some(letter) => avatar.bg(app.accent_bg).text_color(app.accent_fg).text_size(app.font_body).font_weight(fonts::TITLE).child(letter),
             None => avatar.bg(app.hover).text_color(app.icon_muted).child(Icon::new(gpui_kit::assets::IconName::UserRound).size(px(20.))),
         });
         let label = |key: &str, hint: &str, cx: &mut Context<Self>| {
@@ -315,7 +316,7 @@ impl WizardView {
                 .flex_1()
                 .min_w_0()
                 .gap(px(2.))
-                .child(div().text_size(app.font_ui).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(t(cx, key)))
+                .child(div().text_size(app.font_ui).font_weight(fonts::TITLE).text_color(app.text).child(t(cx, key)))
                 .child(div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(t(cx, hint)))
         };
         let row = |left: Div, control: AnyElement| h_flex().w_full().gap(px(24.)).py(px(12.)).child(left).child(div().w(px(260.)).flex_none().child(control));
@@ -346,7 +347,7 @@ impl WizardView {
                     .gap(px(14.))
                     .pb(px(8.))
                     .child(avatar)
-                    .child(div().text_size(app.font_body).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(greeting)),
+                    .child(div().text_size(app.font_body).font_weight(fonts::TITLE).text_color(app.text).child(greeting)),
             )
             .child(row(title_label, field(&self.title, app).into_any_element()))
             .child(row(level_label, level_select))
@@ -399,48 +400,45 @@ impl Render for WizardView {
                 action("wizard-next", label, Look::Primary, !busy && !loading, &app).on_click(cx.listener(|this, _, window, cx| this.next(window, cx)))
             });
         let _ = window;
-        let card = v_flex()
-            .w(px(980.))
-            .max_w(relative(0.94))
-            .min_h(px(540.))
-            .max_h(px(720.))
-            .px(px(34.))
-            .pt(px(26.))
-            .pb(px(22.))
-            .rounded(app.radius_sheet)
-            .border_1()
-            .border_color(app.border)
-            .bg(app.popup_bg)
-            .shadow(vec![
-                BoxShadow { color: hsla(0., 0., 0., 0.28), offset: point(px(0.), px(12.)), blur_radius: px(28.), spread_radius: px(0.), inset: false },
-                BoxShadow { color: hsla(0., 0., 0., 0.16), offset: point(px(0.), px(2.)), blur_radius: px(6.), spread_radius: px(0.), inset: false },
-            ])
-            .text_size(app.font_ui)
-            .line_height(app.line_ui)
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_none()
-                    .items_start()
-                    .justify_between()
-                    .gap(px(24.))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div().text_size(px(29.)).line_height(px(33.)).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(t(cx, step.title())),
-                            )
-                            .child(div().mt(px(10.)).max_w(px(640.)).text_color(app.text_muted).child(t(cx, step.subtitle()))),
-                    )
-                    .child(self.progress(&app, cx)),
-            )
-            .child(
-                div().id("wizard-body").flex_1().min_h_0().mt(px(16.)).overflow_y_scroll().child(
+        let card =
+            v_flex()
+                .w(px(980.))
+                .max_w(relative(0.94))
+                .min_h(px(540.))
+                .max_h(px(720.))
+                .px(px(34.))
+                .pt(px(26.))
+                .pb(px(22.))
+                .rounded(app.radius_sheet)
+                .border_1()
+                .border_color(app.border)
+                .bg(app.popup_bg)
+                .shadow(vec![
+                    BoxShadow { color: hsla(0., 0., 0., 0.28), offset: point(px(0.), px(12.)), blur_radius: px(28.), spread_radius: px(0.), inset: false },
+                    BoxShadow { color: hsla(0., 0., 0., 0.16), offset: point(px(0.), px(2.)), blur_radius: px(6.), spread_radius: px(0.), inset: false },
+                ])
+                .text_size(app.font_ui)
+                .line_height(app.line_ui)
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_none()
+                        .items_start()
+                        .justify_between()
+                        .gap(px(24.))
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().text_size(px(29.)).line_height(px(33.)).font_weight(fonts::TITLE).text_color(app.text).child(t(cx, step.title())))
+                                .child(div().mt(px(10.)).max_w(px(640.)).text_color(app.text_muted).child(t(cx, step.subtitle()))),
+                        )
+                        .child(self.progress(&app, cx)),
+                )
+                .child(div().id("wizard-body").flex_1().min_h_0().mt(px(16.)).overflow_y_scroll().child(
                     v_flex().w_full().gap(px(20.)).child(body).children(self.error.clone().map(|(summary, detail)| error_notice(summary, detail, &app))),
-                ),
-            )
-            .child(footer);
+                ))
+                .child(footer);
         div().absolute().inset_0().flex().items_center().justify_center().bg(app.scrim).child(card)
     }
 }
