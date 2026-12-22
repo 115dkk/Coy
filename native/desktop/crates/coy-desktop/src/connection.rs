@@ -32,8 +32,8 @@ use crate::attachments::{self, Prompt};
 pub const SHOW_NOTIFICATION: &str = "host/notification/show";
 const NOTIFICATION_STATUS: &str = "host/notification/status";
 
-/// How many sessions the side panel reads at start (the newest first).
-const LIST_LIMIT: usize = 200;
+/// How many sessions the side panel knows, archived ones and those of sub-agents among them (the newest first).
+const LIST_LIMIT: usize = 5000;
 
 /// What the connection banner shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -468,7 +468,7 @@ impl Core {
 
     /// The newest sessions first, at most [`LIST_LIMIT`] (`thread/list` pages).
     pub async fn list_threads(client: Arc<Client>) -> Result<Vec<ThreadSummary>, ClientError> {
-        let mut params = json!({ "limit": 100 });
+        let mut params = json!({ "limit": 500 });
         let mut threads = Vec::new();
         loop {
             let page: ThreadListResponse = client.call_typed("thread/list", &params, CallOptions::default()).await?;
@@ -598,6 +598,12 @@ impl Core {
     /// `thread/name/set`: a session has the name that the person gave it, and no generated one replaces it.
     pub async fn rename(client: Arc<Client>, thread_id: String, title: String) -> Result<(), ClientError> {
         client.call_raw("thread/name/set", json!({ "threadId": thread_id, "title": title }), CallOptions::default()).await.map(drop)
+    }
+
+    /// `thread/archive` and `thread/unarchive`: a session goes to the archive with its sub-agent sessions, or comes back from it.
+    pub async fn archive(client: Arc<Client>, thread_id: String, archived: bool) -> Result<(), ClientError> {
+        let method = if archived { "thread/archive" } else { "thread/unarchive" };
+        client.call_raw(method, json!({ "threadId": thread_id }), CallOptions::default()).await.map(drop)
     }
 
     /// `thread/delete`: a session goes with its transcript.

@@ -18,8 +18,9 @@ pub const BOT_HANDOFF_LIMIT_MIN: i64 = 1;
 pub const BOT_HANDOFF_LIMIT_MAX: i64 = 20;
 pub const SESSION_AUTO_ARCHIVE_DAY_CHOICES: &[i64] = &[0, 1, 7, 14, 30, 90];
 pub const SESSION_AUTO_DELETE_DAY_CHOICES: &[i64] = &[0, 7, 30, 90];
-pub const SESSION_AUTO_ARCHIVE_DAYS_DEFAULT: i64 = 7;
-pub const SESSION_AUTO_DELETE_DAYS_DEFAULT: i64 = 30;
+/// Neither step runs until the person sets it (ADR 0020). Mixdog archives after 7 days and deletes 30 days later.
+pub const SESSION_AUTO_ARCHIVE_DAYS_DEFAULT: i64 = 0;
+pub const SESSION_AUTO_DELETE_DAYS_DEFAULT: i64 = 0;
 pub const SESSION_AUTO_DELETE_CHECKPOINTS_DEFAULT: bool = true;
 
 #[derive(Clone, Copy)]

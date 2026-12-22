@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use gpui_kit::{AssetSource, Result, SharedString};
 
-gpui_kit::assets::icon_assets!(pub ExtraIcons, [ArrowLeftRight, MessageSquare, MessageCircleQuestionMark, FoldVertical, Gauge, Plug, Cable, Palette, Heart, UserRound, Pencil, ScrollText, ShieldCheck, SlidersHorizontal, Sunrise]);
+gpui_kit::assets::icon_assets!(pub ExtraIcons, [Archive, ArchiveRestore, ArrowLeftRight, MessageSquare, MessageCircleQuestionMark, FoldVertical, Gauge, Plug, Cable, Palette, Heart, UserRound, Pencil, ScrollText, ShieldCheck, SlidersHorizontal, Sunrise]);
 
 /// The Kit's assets with [`ExtraIcons`] in front.
 pub struct CoyAssets;
@@ -42,8 +42,11 @@ mod tests {
         };
         assert_eq!(path("MessageCircleQuestionMark"), IconName::MessageCircleQuestionMark.path());
         let mut named = 0;
-        for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
-            let source = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+        let files = [src.to_owned(), format!("{src}/shell")].into_iter().flat_map(|folder| std::fs::read_dir(folder).unwrap());
+        for file in files.map(|entry| entry.unwrap().path()).filter(|file| file.is_file()) {
+            // `Lucide` is the name of the same icons where the Kit's own are in use too.
+            let source = std::fs::read_to_string(file).unwrap().replace("Lucide::", "assets::IconName::");
             for rest in source.split("assets::IconName::").skip(1) {
                 let name: String = rest.chars().take_while(char::is_ascii_alphanumeric).collect();
                 if name.is_empty() {
