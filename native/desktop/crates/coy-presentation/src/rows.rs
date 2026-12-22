@@ -29,6 +29,16 @@ pub struct ToolCard {
     pub terminal_status: String,
     pub pending: bool,
     pub aggregate: bool,
+    /// Only a pending card can advance between feed updates.
+    #[serde(skip)]
+    pub running_since: Option<i64>,
+}
+
+impl ToolCard {
+    pub fn running_elapsed(&self, now_ms: i64) -> Option<String> {
+        let ms = now_ms.saturating_sub(self.running_since?);
+        (ms >= 1000).then(|| mixdog_view_model::display::time_format::format_elapsed(ms as f64))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,7 +165,21 @@ impl Row {
                     fields["completedCount"] = json!(group.completed_count);
                     fields["count"] = json!(run.count.map_or(group.call_ids.len(), |n| n as usize));
                 }
-                let card = serde_json::from_value(derive_tool_card_model(&fields, &CardOptions::default())).ok()?;
+                // The shared model substitutes now for a missing end, even on a finished card. Give it
+                // only paired times; the view advances pending cards between feed notifications.
+                if run.completed_at.is_none_or(|end| end == 0) {
+                    fields["startedAt"] = Json::Null;
+                }
+                if run.aggregate.is_none() && (run.completed_at.is_some() || meta.status.is_some_and(|status| status != ItemStatus::InProgress)) {
+                    fields["completedCount"] = json!(run.count.unwrap_or(1));
+                }
+                let model = derive_tool_card_model(&fields, &CardOptions::default());
+                let mut card = Box::new(ToolCard::deserialize(&model).ok()?);
+                if card.pending {
+                    card.running_since = run.started_at.filter(|start| *start > 0);
+                } else if card.aggregate {
+                    card.detail_line = mixdog_view_model::card_model::prefix_elapsed(&card.detail_line, model["elapsed"].as_str().unwrap_or_default());
+                }
                 Self::ToolCall { meta: common(meta), name, card, verdict: None }
             }
             ThreadItem::TurnEnd { meta, status, elapsed_ms, checkpoint_id, changes, .. } => {

@@ -100,6 +100,38 @@ fn agent(id: &str, text: &str) -> Json {
 }
 
 #[tokio::test]
+async fn a_finished_shell_card_never_counts_from_an_unpaired_start() {
+    let mut peer = Peer::open().await;
+    let shell = |id: &str, run: Json| json!({"type":"toolCall","id":id,"name":"bash","input":{"command":"ls"},"run":run});
+    peer.snapshot(json!([
+        shell("finished", json!({"startedAt":1000, "completedAt":6000, "result":"a.txt"})),
+        shell("legacy", json!({"startedAt":1000, "result":"a.txt"})),
+        shell("untimed", json!({"result":"a.txt"})),
+        shell("active", json!({"startedAt":1000, "completedCount":0})),
+        shell("batch", json!({"startedAt":1000, "completedAt":6000, "aggregate":{"callIds":["a","b"], "completedCount":2}})),
+        shell("partial", json!({"startedAt":1000, "aggregate":{"callIds":["a","b"], "completedCount":1}})),
+        {"type":"toolCall", "id":"stopped", "name":"bash", "input":{}, "meta":{"status":"interrupted"}, "run":{"startedAt":1000}},
+        shell("empty", json!({"startedAt":1000, "completedAt":6000})),
+    ]))
+    .await;
+    let card = |id: &str| {
+        let row = peer.model.row("t", id).expect("card");
+        let Row::ToolCall { card, .. } = row.as_ref() else { panic!("tool") };
+        card.clone()
+    };
+    assert!(card("finished").detail_line.ends_with("5s"));
+    assert_eq!(card("legacy"), card("untimed"));
+    assert!(!card("legacy").pending);
+    assert_eq!(card("finished").running_elapsed(900_000), None);
+    assert_eq!(card("active").running_elapsed(3000).as_deref(), Some("2s"));
+    assert_eq!(card("active").running_elapsed(4000).as_deref(), Some("3s"));
+    assert!(card("batch").detail_line.ends_with("5s"));
+    assert_eq!(card("partial").running_elapsed(4000).as_deref(), Some("3s"));
+    assert!(!card("stopped").pending);
+    assert!(!card("empty").pending);
+}
+
+#[tokio::test]
 async fn snapshots_streaming_completion_and_history_reset_share_unchanged_rows() {
     let mut peer = Peer::open().await;
     let tool = json!({"type":"toolCall","id":"c","name":"bash","input":{"command":"ls"},"run":{"result":"[exit code: 0]\nx"}});

@@ -965,6 +965,10 @@ fn overlay<T: Clone>(slot: &mut Option<T>, value: &Option<T>) {
 /// The display projection of history rows and queue entries (P §5.3). Runs on cpu-interactive
 /// for live records and for the window of an open, so both paths show the same item.
 pub trait Transcript: Send + Sync + 'static {
+    /// Persist a live tool card's fallback time in transcripts that store such marks. Never called
+    /// for old messages being inherited, recovered or read back.
+    fn stamp_tool_time(&self, _message: &mut Value, _at: i64) {}
+
     /// The items a history row shows, in order (today's per-message rows: an assistant reply,
     /// its tool calls, its turn end, its status rows); empty for a row without one. Ids are
     /// stable per record, so a reopened thread shows the same items.

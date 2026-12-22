@@ -191,6 +191,7 @@ mod tests {
             terminal_status: status.into(),
             pending,
             aggregate: false,
+            running_since: None,
         }
     }
 
