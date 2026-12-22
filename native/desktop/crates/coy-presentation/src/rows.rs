@@ -4,6 +4,7 @@ use indexmap::IndexMap;
 use mixdog_app_server_client::Json;
 use mixdog_protocol::{CompactionStatus, ItemMeta, ItemStatus, MaybeBlob, RoomLine, ThreadItem, TurnEndChanges, TurnEndStatus, UserRowDetails};
 use mixdog_view_model::card_model::{card_input::CardOptions, derive_tool_card_model};
+use mixdog_view_model::tool_primitives::display_tool_path;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -152,6 +153,12 @@ fn inline(text: MaybeBlob<String>) -> Option<String> {
     }
 }
 
+/// The file that an edit names. The model lists the arguments of an edit as they came (`file_path=a.txt`).
+fn edited_file(tool: &str, input: &Json) -> Option<String> {
+    let path = ["file_path", "path"].iter().find_map(|key| input[*key].as_str()).filter(|path| !path.trim().is_empty())?;
+    matches!(tool, "edit" | "write").then(|| display_tool_path(path))
+}
+
 impl Row {
     pub fn meta(&self) -> &RowMeta {
         match self {
@@ -190,6 +197,7 @@ impl Row {
             ThreadItem::ToolCall { meta, name, input, output, run, .. } => {
                 let mut fields = json!(run);
                 fields["name"] = json!(name);
+                let edited = edited_file(&name, &input);
                 fields["args"] = input;
                 if run.result.is_none()
                     && let Some(MaybeBlob::Inline(output)) = output
@@ -213,6 +221,9 @@ impl Row {
                 }
                 let model = derive_tool_card_model(&fields, &CardOptions::default());
                 let mut card = Box::new(ToolCard::deserialize(&model).ok()?);
+                if let Some(file) = edited {
+                    card.summary_text = file;
+                }
                 if card.pending {
                     card.running_since = run.started_at.filter(|start| *start > 0);
                 } else if card.aggregate {

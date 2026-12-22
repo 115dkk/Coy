@@ -132,6 +132,22 @@ async fn a_finished_shell_card_never_counts_from_an_unpaired_start() {
 }
 
 #[tokio::test]
+async fn an_edit_shows_the_file_and_not_its_arguments() {
+    let mut peer = Peer::open().await;
+    let call = |id: &str, name: &str, input: Json| json!({"type":"toolCall","id":id,"name":name,"input":input,"run":{"result":"x"}});
+    peer.snapshot(json!([
+        call("edit", "edit", json!({"file_path":"src/a.rs", "old_string":"a", "new_string":"b", "replace_all":true})),
+        call("read", "read", json!({"path":"src/a.rs", "offset":10, "limit":20})),
+    ]))
+    .await;
+    let summary = |id: &str| match peer.model.row("t", id).as_deref() {
+        Some(Row::ToolCall { card, .. }) => card.summary_text.clone(),
+        _ => panic!("tool"),
+    };
+    assert_eq!((summary("edit").as_str(), summary("read").as_str()), ("a.rs", "a.rs \u{b7} lines 10-29"));
+}
+
+#[tokio::test]
 async fn snapshots_streaming_completion_and_history_reset_share_unchanged_rows() {
     let mut peer = Peer::open().await;
     let tool = json!({"type":"toolCall","id":"c","name":"bash","input":{"command":"ls"},"run":{"result":"[exit code: 0]\nx"}});
