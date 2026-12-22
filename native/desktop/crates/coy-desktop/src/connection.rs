@@ -528,6 +528,12 @@ impl Core {
         attachments::from_data_url(answer["dataUrl"].as_str()?)
     }
 
+    /// `desktop/attachment/stage`: an attachment of the thread as a file under its own name, for the program that opens such files.
+    pub async fn attachment_file(client: Arc<Client>, thread_id: String, attachment: String) -> Result<std::path::PathBuf, ClientError> {
+        let answer = client.call_raw("desktop/attachment/stage", json!({ "sessionId": thread_id, "attachmentId": attachment }), CallOptions::default()).await?;
+        Ok(answer["path"].as_str().unwrap_or_default().into())
+    }
+
     /// `thread/compact/start`: puts a summary in place of what was said so far. While a turn runs, the core does it at its end.
     pub async fn compact(client: Arc<Client>, thread_id: String) -> Result<(), ClientError> {
         client.call_raw("thread/compact/start", json!({ "threadId": thread_id }), CallOptions::default()).await.map(drop)

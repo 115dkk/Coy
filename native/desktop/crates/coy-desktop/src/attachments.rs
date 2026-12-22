@@ -338,6 +338,13 @@ impl Thumbnails {
     }
 }
 
+/// Whether the system shows a file of this name and does not run it: a session may hold a script that was attached as text.
+pub fn only_shown(path: &Path) -> bool {
+    let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let shown = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "txt", "md", "log", "csv", "json"];
+    shown.contains(&extension.as_str()) || document_mime(&format!("a.{extension}")).is_some()
+}
+
 /// A path as it is written into a prompt: in quotes when it has a space.
 pub fn written(path: &Path) -> String {
     let path = path.display().to_string();
@@ -453,6 +460,16 @@ mod tests {
         let named = [Refusal::Empty, Refusal::Unreadable, Refusal::Picture, Refusal::Document].map(|refusal| refusal(name.clone()));
         for refusal in named.into_iter().chain([Refusal::Pictures, Refusal::Documents, Refusal::Texts, Refusal::TooMany]) {
             assert_ne!(refusal.text(&ko), refusal.text(&Strings::new(Locale::En)));
+        }
+    }
+
+    #[test]
+    fn what_the_system_would_run_is_not_opened() {
+        for name in ["shot.PNG", "a.pdf", "table.xlsx", "Pasted text · 20 lines.txt"] {
+            assert!(only_shown(Path::new(name)), "{name}");
+        }
+        for name in ["run.bat", "a.js", "a.desktop", "a.sh", "a.html", "a.txt.exe", "noextension", ""] {
+            assert!(!only_shown(Path::new(name)), "{name}");
         }
     }
 

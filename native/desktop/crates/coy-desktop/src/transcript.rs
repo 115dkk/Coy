@@ -116,6 +116,11 @@ impl TranscriptView {
     }
 }
 
+/// An attachment of a message was clicked: its id.
+pub struct OpenAttachment(pub String);
+
+impl EventEmitter<OpenAttachment> for TranscriptView {}
+
 impl Render for TranscriptView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
@@ -206,9 +211,20 @@ impl RowView {
         let text = if attached.is_empty() { text.to_owned() } else { attachments::shown(text) };
         let tiles: Vec<_> = attached
             .iter()
-            .map(|it| {
+            .enumerate()
+            .map(|(at, it)| {
                 let picture = (it.kind == AttachmentKind::Image).then(|| Thumbnails::get(&it.attachment_ref, cx)).flatten();
-                composer::tile(&attachments::label(&it.name, &cx.global::<I18n>().0), picture.map(ImageSource::from), px(96.), app)
+                let id = it.id.clone();
+                let name = attachments::label(&it.name, &cx.global::<I18n>().0);
+                let hint = t(cx, "Open");
+                div()
+                    .id(("attachment", at))
+                    .cursor_pointer()
+                    .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let _ = this.transcript.update(cx, |_, cx| cx.emit(OpenAttachment(id.clone())));
+                    }))
+                    .child(composer::tile(&name, picture.map(ImageSource::from), px(96.), app))
             })
             .collect();
         v_flex()
