@@ -69,7 +69,8 @@ fn identity(folder: &str, windows: bool) -> String {
 }
 
 fn same(one: &str, other: &str) -> bool {
-    identity(one, cfg!(windows)) == identity(other, cfg!(windows))
+    // The list asks this of every session each time it is drawn, and nearly always they are written alike.
+    one == other || identity(one, cfg!(windows)) == identity(other, cfg!(windows))
 }
 
 /// The folder the app was started in, when it is one to work in, as a terminal's is.

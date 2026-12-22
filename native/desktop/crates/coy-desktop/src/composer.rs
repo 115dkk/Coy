@@ -738,7 +738,7 @@ impl Render for Composer {
         let queue = self.queue(&app, cx);
         let commands = self.command_list(&app, cx);
         let chip = project::chip(&cx.entity(), self.place.as_ref(), &self.recent, self.draft, &app, cx);
-        let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(div().flex_none().child(chip));
+        let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(div().min_w_0().child(chip));
         let escape = cx.listener(|this, event: &KeyDownEvent, _, cx| {
             if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() {
                 return;
