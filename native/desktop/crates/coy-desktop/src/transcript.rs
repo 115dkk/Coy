@@ -2,7 +2,9 @@
 //! in GPUI Kit's message scroller (measured rows, tail-follow at the bottom, a jump-to-latest control above it). Each
 //! row is an entity of its own, so a streamed delta re-renders that row alone.
 
+use std::cell::Cell;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,6 +41,8 @@ pub struct TranscriptView {
     mirror: Mirror,
     rows: Vec<Entity<RowView>>,
     scroller: Entity<MessageScrollerState>,
+    /// The width and the size of the text that the rows were last laid out for.
+    laid_out: Rc<Cell<Option<(Pixels, Pixels)>>>,
     /// The Daybreak program that the session's model has and does not ask for.
     daybreak: Option<&'static str>,
 }
@@ -51,7 +55,7 @@ impl TranscriptView {
         let rows: Vec<_> = mirror.rows().iter().map(|row| cx.new(|cx| RowView::new(row.clone(), transcript.clone(), cx))).collect();
         let count = rows.len();
         let scroller = cx.new(|cx| MessageScrollerState::new(count, cx));
-        let view = TranscriptView { thread_id, mirror, rows, scroller, daybreak: None };
+        let view = TranscriptView { thread_id, mirror, rows, scroller, laid_out: Rc::default(), daybreak: None };
         view.settle_ends(0..count, cx);
         view
     }
@@ -123,6 +127,21 @@ impl TranscriptView {
         }
     }
 
+    /// Keeps the place that is read where it is when the rows are about to get other heights, from another width or another
+    /// size of the text: the share of the top row that has gone by stays the same. The list by itself keeps the pixels, which
+    /// are another passage then. Drawn before the rows, so that it runs before they are laid out; at the end of the
+    /// conversation the list stays there anyway.
+    fn keep_place(&self, cx: &App) -> impl IntoElement {
+        let (laid_out, scroller, text) = (self.laid_out.clone(), self.scroller.clone(), AppTheme::global(cx).font_reply);
+        let measure = move |bounds: Bounds<Pixels>, _: &mut Window, cx: &mut App| {
+            let now = (bounds.size.width, text);
+            if laid_out.replace(Some(now)).is_some_and(|before| before != now) {
+                scroller.update(cx, |scroller, cx| scroller.remeasure(cx));
+            }
+        };
+        canvas(measure, |_, _, _, _| {}).absolute().size_full()
+    }
+
     /// The reply of the turn that the row `end` ends.
     fn reply(&self, end: &str) -> Option<String> {
         let rows = self.mirror.rows();
@@ -146,7 +165,7 @@ impl Render for TranscriptView {
         let app = AppTheme::global(cx).clone();
         let rows = self.rows.clone();
         let shapes: Vec<Shape> = self.mirror.rows().iter().map(|row| rows::shape(row)).collect();
-        MessageScroller::new(SharedString::from(format!("transcript-{}", self.thread_id)), self.scroller.clone(), move |index, _, _| {
+        let list = MessageScroller::new(SharedString::from(format!("transcript-{}", self.thread_id)), self.scroller.clone(), move |index, _, _| {
             let gap = rows::gap_before(index.checked_sub(1).and_then(|previous| shapes.get(previous).copied()), shapes[index]);
             div().w_full().flex().justify_center().pt(px(gap)).child(div().w_full().max_w(px(COLUMN)).px(px(TEXT_INSET)).child(rows[index].clone()))
         })
@@ -154,7 +173,8 @@ impl Render for TranscriptView {
         .with_list_style(StyleRefinement::default().pt(px(0.)).pb(px(24.)))
         .with_jump_button_label(t(cx, "Jump to latest"))
         .with_bottom_fade(app.sheet)
-        .size_full()
+        .size_full();
+        div().relative().size_full().child(self.keep_place(cx)).child(list)
     }
 }
 
