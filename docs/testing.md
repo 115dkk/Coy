@@ -187,7 +187,11 @@ pull request may skip a job its change did not select and must pass every job it
   own crate's tests compile selects that crate and the crates that read the file, not the crates above it: a file of a
   `tests/`, `benches/` or `examples/` target, or a module whose declaration stands under a plain `#[cfg(test)]`. Anything
   the script cannot prove (a declaration behind another `cfg`, one made through `#[path]`, a file the product includes)
-  counts as product.
+  counts as product. An input outside the crates that `INPUT_READERS` (`core-inputs.mjs`) names, such as `src/`, the protocol
+  packages or `package.json`, selects the crates listed for it, with their dependents where a build reads it. A test that
+  starts a program of another package is in `TEST_PROGRAMS` with that package, which a selection of the test's crate then
+  builds too. `scripts/ci/input-readers.mjs` fails the wiring test when a crate reads such an input, or a test looks for such
+  a program, and is not listed.
 - **Format.** `rustfmt` runs inside `changes`, before any job fans out.
 - **Rust core.** `core-build-linux` compiles the selection's tests once (`cargo nextest archive`, the workspace crates through
   the parallel front end of `scripts/ci/rustc-threads.rs`) and `core-tests-linux` runs the archive in legs

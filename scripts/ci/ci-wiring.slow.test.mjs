@@ -10,6 +10,7 @@ import { PROTOCOL_CLIENT_TEST_PATH, discoverTestFiles, parseArgs, selectTestFile
 import { fileURLToPath } from 'node:url';
 import { buildScriptReads, inputProblems, isCoreInput, outsideReads } from './core-inputs.mjs';
 import { DEV_BUILD, readWorkspace, selectCore, storeInputs } from './core-select.mjs';
+import { programProblems, readerProblems } from './input-readers.mjs';
 import { familyOfKey } from './prune-predecessor-cache.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
@@ -717,6 +718,103 @@ test('the core inputs cover every path outside native/core that a tracked core s
     isCoreInput('src/runtime/agent/x.json') &&
       isCoreInput('native/core/Cargo.lock') &&
       !isCoreInput('apps/sample/src/x.ts')
+  );
+});
+
+test('every crate that reads an input INPUT_READERS names is listed for it', () => {
+  assert.deepEqual(readerProblems(sourcePaths(), read), []);
+  const dir = (name) => `native/core/crates/${name}`;
+  const sources = {
+    'src/data/a.json': '',
+    'src/run.mjs': "import { b } from '../lib/b.mjs';\n",
+    'lib/b.mjs': '',
+    ...Object.fromEntries(
+      ['embeds', 'tests-it', 'starts', 'shares', 'walks'].map((name) => [
+        `${dir(name)}/Cargo.toml`,
+        `[package]\nname = "${name}"\n`,
+      ])
+    ),
+    [`${dir('embeds')}/src/lib.rs`]: 'const A: &str = include_str!("../../../../../src/data/a.json");\n',
+    [`${dir('tests-it')}/src/lib.rs`]:
+      '#[cfg(test)]\nmod tests {\n    const A: &str = include_str!("../../../../../src/data/a.json");\n}\n',
+    [`${dir('starts')}/tests/it.rs`]:
+      'fn m() { std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/run.mjs"); }\n',
+    // compiles a test source of another crate, which reads the file from there
+    [`${dir('shares')}/tests/it.rs`]: '#[path = "../../starts/tests/it.rs"]\nmod it;\n',
+    [`${dir('walks')}/tests/it.rs`]:
+      'fn w() { std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/data"); }\n',
+  };
+  const problems = (entries) => readerProblems(Object.keys(sources), (path) => sources[path], entries).sort();
+  const complete = [
+    { inputs: /^src\/data\//, product: ['embeds'], tests: ['tests-it', 'walks'] },
+    { inputs: /^lib\//, tests: ['shares', 'starts'] },
+  ];
+  assert.deepEqual(problems(complete), []);
+  assert.deepEqual(
+    problems([
+      { inputs: /^src\/data\//, tests: ['embeds'] },
+      { inputs: /^lib\//, tests: ['walks'] },
+    ]),
+    [
+      'INPUT_READERS /^lib\\// lists walks, which reads none of it: remove it',
+      `${dir('embeds')}/src/lib.rs: the build of embeds reads src/data/a.json: list it as a product reader`,
+      `${dir('starts')}/tests/it.rs: shares reads lib/b.mjs: list it as a reader`,
+      `${dir('starts')}/tests/it.rs: starts reads lib/b.mjs: list it as a reader`,
+      `${dir('tests-it')}/src/lib.rs: tests-it reads src/data/a.json: list it as a reader`,
+      `${dir('walks')}/tests/it.rs: walks reads src/data/a.json: list it as a reader`,
+    ]
+  );
+});
+
+test('every test that starts a program of another package is listed with it, and every lane builds the package list of the selection', () => {
+  assert.deepEqual(programProblems(sourcePaths(), read), []);
+  for (const job of ['core-build-linux', 'core-tests-windows']) {
+    const builds = stepsOf(gate.jobs[job]).filter((step) =>
+      /cargo nextest (archive|list) --manifest-path/.test(step.run ?? '')
+    );
+    assert.ok(builds.length, `${job}: its build`);
+    for (const step of builds) {
+      assert.equal(step.env.ARCHIVE_ARGS, '${{ needs.changes.outputs.core_build_args }}', job);
+      assert.match(step.run, /--tests \$ARCHIVE_ARGS/, job);
+    }
+  }
+  const dir = (name) => `native/core/crates/${name}`;
+  const manifest = (name, more = '') => `[package]\nname = "${name}"\n${more}`;
+  const beside = (name) =>
+    `fn p() { let exe = std::env::current_exe().unwrap(); exe.parent().and_then(Path::parent).unwrap().join("${name}"); }\n`;
+  const sources = {
+    [`${dir('server')}/Cargo.toml`]: manifest('server', '[[bin]]\nname = "serverd"\n[[test]]\nname = "it"\n'),
+    [`${dir('server')}/tests/it.rs`]: 'fn own() { bin_exe!("serverd"); }\n',
+    [`${dir('bare')}/Cargo.toml`]: manifest('bare'),
+    [`${dir('bare')}/src/main.rs`]: 'fn main() {}\n',
+    [`${dir('ui')}/Cargo.toml`]: manifest('ui'),
+    [`${dir('ui')}/tests/it.rs`]: beside('serverd.exe'),
+    [`${dir('ui')}/src/lib.rs`]: '#[cfg(test)]\nmod tests {\n    fn s() { Command::new("bare"); }\n}\n',
+    [`${dir('ui')}/src/find.rs`]: beside('serverd'),
+    [`${dir('any')}/Cargo.toml`]: manifest('any'),
+    [`${dir('any')}/tests/it.rs`]: beside('unnamed'),
+  };
+  const source = (path) => {
+    assert.ok(path in sources, path);
+    return sources[path];
+  };
+  const problems = (listed) => programProblems(Object.keys(sources), source, listed).sort();
+  assert.deepEqual(problems({}), [
+    `${dir('any')}/tests/it.rs looks for a program beside the test: list it in TEST_PROGRAMS with the packages that build it`,
+    `${dir('ui')}/src/lib.rs looks for a program of bare: list it in TEST_PROGRAMS with the packages that build it`,
+    `${dir('ui')}/tests/it.rs looks for a program of server: list it in TEST_PROGRAMS with the packages that build it`,
+  ]);
+  assert.deepEqual(
+    problems({
+      [`${dir('any')}/tests/it.rs`]: { packages: [] },
+      [`${dir('ui')}/src/lib.rs`]: { packages: ['bare'] },
+      [`${dir('ui')}/tests/it.rs`]: { packages: [] },
+      [`${dir('server')}/tests/it.rs`]: { packages: [] },
+    }),
+    [
+      `TEST_PROGRAMS names ${dir('server')}/tests/it.rs, which looks for no program: remove it`,
+      `TEST_PROGRAMS ${dir('ui')}/src/lib.rs: bare has no [[test]], so no build of it holds its program`,
+    ]
   );
 });
 

@@ -667,6 +667,17 @@ enum DrainInput {
     WhileExit,
 }
 
+/// When a session's timers are next of use, the soonest first ([`Coordinator::timer`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Timer {
+    /// Something is timed that may be due at any moment: a tick every `MAX_ACK_DELAY_MS`.
+    Often,
+    /// Nothing is due before this time of the host's clock.
+    At(u64),
+    /// Nothing until an event brings something to time.
+    Never,
+}
+
 pub struct Coordinator<C: StreamChannel, H: Host> {
     session_id: String,
     channel: C,
@@ -738,6 +749,8 @@ pub struct Coordinator<C: StreamChannel, H: Host> {
     draining: bool,
     drain_again: bool,
     next_ticket: u64,
+    /// Who waits for the phone to have acknowledged a record, as (its sequence, their ticket) ([`Self::delivered`]).
+    awaited: Vec<(u64, u64)>,
 }
 
 /// The records of one message to send, or why it cannot be sent: [`prepare`] with the send's errors.
@@ -829,6 +842,7 @@ impl<C: StreamChannel, H: Host> Coordinator<C, H> {
             draining: false,
             drain_again: false,
             next_ticket: 0,
+            awaited: Vec::new(),
         }
     }
 
@@ -1260,10 +1274,34 @@ impl<C: StreamChannel, H: Host> Coordinator<C, H> {
         self.relay_parked
     }
 
-    /// Whether [`Self::tick`] has nothing to time until [`Self::relay_attached`]: the session is kept with no large message
-    /// assembling, and none can begin without a carrier.
-    pub fn timers_idle(&self) -> bool {
-        self.relay_parked && !self.assembler.assembling()
+    /// When [`Self::tick`] next has something to do, as the session stands now. A kept session has nothing to time but a large
+    /// message assembling, and none can begin without a carrier.
+    pub fn timer(&mut self) -> Timer {
+        if self.closed {
+            return Timer::Never;
+        }
+        if self.assembler.assembling() {
+            return Timer::Often;
+        }
+        if self.relay_parked {
+            return Timer::Never;
+        }
+        // An ack, a repair, a probe, a re-send after a carrier change, a stall while records are outstanding.
+        if self.receiver.timing() || self.sender.stats().retained_records > 0 || !self.queue.is_empty() || self.held.is_some() || self.offer_first {
+            return Timer::Often;
+        }
+        let ping_due = |carrier: &str| self.last_ping_at.get(carrier).map(|last| last + PING_MS);
+        let Some(mut due) = ping_due(RELAY_ID) else { return Timer::Often };
+        match &self.direct {
+            Some(direct) if direct.open => {
+                let Some(ping) = ping_due(&direct.id()) else { return Timer::Often };
+                due = due.min(ping).min(direct.monitor.silent_at());
+            }
+            Some(direct) => due = due.min(direct.started_at + NEGOTIATION_TIMEOUT_MS),
+            None if !self.direct_unfit && !self.suspended && self.host.peer_host_attached() => due = due.min(self.next_attempt_at),
+            None => {}
+        }
+        if due <= self.host.now() { Timer::Often } else { Timer::At(due) }
     }
 
     fn signal_ref(&self, direct: &Direct) -> SignalRef {
@@ -1742,6 +1780,14 @@ impl<C: StreamChannel, H: Host> Coordinator<C, H> {
             let through = self.sender.stats().acked_through;
             self.call_ids.retain(|sequence, _| *sequence > through);
             self.relay_writers.retain(|sequence, _| *sequence > through);
+            let Self { awaited, host, .. } = self;
+            awaited.retain(|(sequence, ticket)| {
+                let waits = *sequence > through;
+                if !waits {
+                    host.send_settled(*ticket, Ok(Some(0)));
+                }
+                waits
+            });
         }
         self.note_outstanding(at);
         self.wake();
@@ -2274,6 +2320,21 @@ impl<C: StreamChannel, H: Host> Coordinator<C, H> {
         Sent::Queued(ticket)
     }
 
+    /// A wait for the phone to have acknowledged everything in the stream now, whichever carrier took it: settled once it has, or
+    /// with the session's end. What is sent later is not waited for.
+    pub fn delivered(&mut self) -> Sent {
+        if self.closed {
+            return self.ended_send();
+        }
+        let last = self.sender.next_sequence() - 1;
+        if self.sender.stats().acked_through >= last {
+            return Sent::Settled(Ok(Some(0)));
+        }
+        self.next_ticket += 1;
+        self.awaited.push((last, self.next_ticket));
+        Sent::Queued(self.next_ticket)
+    }
+
     fn ended_send(&self) -> Sent {
         Sent::Settled(Err(SendError::Ended(self.ended.as_ref().map_or(EndReason::SessionEnded, |ended| ended.reason))))
     }
@@ -2437,6 +2498,9 @@ impl<C: StreamChannel, H: Host> Coordinator<C, H> {
         self.ended = Some(ended.clone());
         for item in std::mem::take(&mut self.queue) {
             self.host.send_settled(item.ticket, Err(SendError::Ended(end_reason)));
+        }
+        for (_, ticket) in std::mem::take(&mut self.awaited) {
+            self.host.send_settled(ticket, Err(SendError::Ended(end_reason)));
         }
         // Every media pump stops; nothing more is sent.
         if let Some(media) = self.media.as_mut() {

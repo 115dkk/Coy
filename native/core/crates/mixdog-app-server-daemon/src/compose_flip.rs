@@ -284,12 +284,12 @@ struct PoolTap {
     input: Arc<std::sync::OnceLock<crate::domain_seams::notify_producer::NotifierInput>>,
 }
 
-impl mixdog_core_api::state::StatePublisher for PoolTap {
-    fn publish(&self, section: mixdog_protocol::SectionName, key: Option<String>, change: mixdog_core_api::state::SectionChange) {
+impl PoolTap {
+    fn tell(&self, section: mixdog_protocol::SectionName, change: &mixdog_core_api::state::SectionChange) {
         if section == mixdog_protocol::SectionName::AgentPool
             && let Some(input) = self.input.get().cloned()
         {
-            match &change {
+            match change {
                 mixdog_core_api::state::SectionChange::Set(bytes) => {
                     if let Ok(rows) = serde_json::from_slice::<Vec<serde_json::Value>>(bytes) {
                         input.agent_pool(rows);
@@ -306,7 +306,18 @@ impl mixdog_core_api::state::StatePublisher for PoolTap {
                 mixdog_core_api::state::SectionChange::Removed => {}
             }
         }
+    }
+}
+
+impl mixdog_core_api::state::StatePublisher for PoolTap {
+    fn publish(&self, section: mixdog_protocol::SectionName, key: Option<String>, change: mixdog_core_api::state::SectionChange) {
+        self.tell(section, &change);
         self.inner.publish(section, key, change);
+    }
+
+    fn publish_rows(&self, section: mixdog_protocol::SectionName, key: Option<String>, value: bytes::Bytes, rows: mixdog_core_api::state::RowsChange) {
+        self.tell(section, &mixdog_core_api::state::SectionChange::Set(value.clone()));
+        self.inner.publish_rows(section, key, value, rows);
     }
 }
 
@@ -2501,6 +2512,14 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         state.publisher.clone(),
         provider_sync.applied.clone(),
     );
+    b.catalog.on_revalidated({
+        let feed = Arc::downgrade(&model_catalog);
+        move || {
+            if let Some(feed) = feed.upgrade() {
+                feed.revalidated();
+            }
+        }
+    });
     let web_search_models = Arc::new(mixdog_core_domains::domains::ai_admin::web_search_models::WebSearchModelsService::new(
         b.catalog.clone(),
         config.clone(),
@@ -3487,6 +3506,11 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
                     let thread = mixdog_core_api::ids::ThreadId::from(session);
                     async move { callers.user_attends(&thread).await }
                 }
+            })
+            // A confirmed stop cancels the running work before the stop's own steps request the close.
+            .with_closing({
+                let (closing, lifecycle) = (close_requested.clone(), late_lifecycle.clone());
+                move || closing.is_cancelled() || lifecycle.cancels().is_aborting()
             }),
         ),
         tidy: Arc::new(mixdog_services::tidy::front::TidyToolService(mixdog_services::tidy::tool::TidyTool::new(
@@ -4336,7 +4360,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             let late_live_workspace = late_live_workspace.clone();
             let late_draft_settings = late_draft_settings.clone();
             let (reuses, side_store, late_live_rooms, session_ext_host) = (reuses.clone(), side_store.clone(), late_live_rooms.clone(), b.ext_host.clone());
-            let office_startup = crate::office_startup::OfficeStartup::new(handoff_hub.clone(), b.ext_host.clone(), b.data_dir.to_string_lossy().into_owned());
+            let office_startup =
+                crate::office_startup::OfficeStartup::new(handoff_hub.clone(), b.ext_host.clone(), b.tokens.maintenance_io, b.data_dir.clone());
             let mcp_glue = mcp.glue.clone();
             // The sessions' lifecycle hooks (`SessionStart`, `UserPromptSubmit`, `Stop`, `StopFailure`, `SessionEnd`, `CwdChanged`) over the one bus; a moved folder reconciles the session's MCP scope.
             let lifecycle: Arc<dyn mixdog_core_session::session::lifecycle_hooks::LifecycleHooks> =
@@ -4660,12 +4685,17 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let live_slot = mixdog_services::bots::delivery::env::LiveSlot::new();
     live_slot.set(Some(live_surface.clone()));
     let scheduler_clock: Arc<dyn mixdog_services::scheduler::Clock> = Arc::new(mixdog_services::scheduler::SystemClock);
+    // The report follows of this process; the watch store ends the follow of every watch a write removes.
+    let live_watches = Arc::new(mixdog_services::task_reports::host::LiveWatches::default());
     let routine_queue = Arc::new(mixdog_services::bots::delivery::queue::RoutineResultQueue::new(
         mixdog_services::bots::state_json::StateJson::new(b.data_dir.join("routine-results.json"), b.tokens.durability_io),
         mixdog_services::bots::delivery::queue::HOME_QUEUE_LIMIT,
         mixdog_services::bots::delivery::queue::QUEUE_CAPS,
         scheduler_clock.clone(),
-        mixdog_core_session::session::delegated_host::HostHandoffs::new(delegated.clone()),
+        Arc::new(mixdog_services::task_reports::host::WatchEnds {
+            handoffs: mixdog_core_session::session::delegated_host::HostHandoffs::new(delegated.clone()),
+            live: live_watches.clone(),
+        }),
     ));
     // Node's `agentRoomHost()` registry: the delivery asks it on every relay, and it refuses with Node's text while no host is registered. The rooms stack below
     // registers its `MemberRelay` once the rooms are recovered, and `Real::runtime_stop_steps` unregisters it (the desktop service's dispose in Node).
@@ -5866,7 +5896,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // there; the watches an earlier process left are re-attached at start. The same `BotWork` the list overlay reads; the `session` tool's send reports through it.
     {
         let pending_queue = pending_rows(&directory, clock.clone()).queue;
-        let report_host = mixdog_services::task_reports::host::TaskReportHost::new(
+        let report_host = mixdog_services::task_reports::host::TaskReportHost::with_live(
             Arc::new(home_delivery.clone()),
             Arc::new(mixdog_core::run_host::task_report_store::DirectoryReportSessions {
                 directory: directory.clone(),
@@ -5886,6 +5916,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             }),
             bot_work.clone(),
             Arc::new(mixdog_services::bots::delivery::env::SleepRetry),
+            live_watches,
         );
         let process_token = uuid::Uuid::now_v7().to_string();
         let tasks = mixdog_services::task_reports::send::TaskSends::new(
@@ -6334,6 +6365,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         )),
     ));
     let _ = live_view_slot.set(Arc::downgrade(&live_view));
+    live_view.follow_presence(built_remote.registry.clone());
     browser_input.bind(Arc::new(crate::live_view::LiveInputGate(Arc::downgrade(&live_view))));
     visualize_panes
         .bind_push(Arc::new(crate::domain_seams::remote::VisualizeNotifications { notifier: b.notifier.clone(), registry: built_remote.registry.clone() }));

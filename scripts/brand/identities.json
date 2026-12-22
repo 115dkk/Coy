@@ -2933,6 +2933,13 @@
         "native/core/crates/mixdog-core-domains/src/domains/desktop_residual_b_tests.rs:730"
       ]
     },
+    "MIXDOG_PROGRAM_FOLDER_CHILD": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-daemon-lifecycle/src/program_folder.rs:384"
+      ]
+    },
     "MIXDOG_PROJECT_DIR": {
       "class": "setting",
       "to": "COY_PROJECT_DIR",
