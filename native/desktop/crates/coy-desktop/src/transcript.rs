@@ -2,20 +2,24 @@
 //! in GPUI Kit's message scroller (measured rows, tail-follow at the bottom, a jump-to-latest control above it). Each
 //! row is an entity of its own, so a streamed delta re-renders that row alone.
 
+use std::ops::Range;
 use std::sync::Arc;
+use std::time::Duration;
 
 use coy_presentation::{PresentationModel, Row};
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::text::{TextView, TextViewState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::bridge::{Mirror, RowOp, ThreadDelta};
-use crate::rows::{self, Shape, ToolState};
-use crate::strings::{I18n, t};
+use crate::rows::{self, Shape, ToolState, TurnFoot};
+use crate::strings::{self, I18n, t};
 use crate::theme::AppTheme;
+use crate::working_mark::WorkingMark;
 
 /// The reading column: 768px of text plus the pane and text insets on each side (12-transcript.css `--pane-column`).
 pub const COLUMN: f32 = 768.0 + 2.0 * (24.0 + 16.0);
@@ -33,10 +37,13 @@ impl TranscriptView {
     pub fn new(thread_id: String, model: &PresentationModel, cx: &mut Context<Self>) -> Self {
         let mut mirror = Mirror::default();
         mirror.reorder(model.rows(&thread_id));
-        let rows: Vec<_> = mirror.rows().iter().map(|row| cx.new(|cx| RowView::new(row.clone(), cx))).collect();
+        let transcript = cx.weak_entity();
+        let rows: Vec<_> = mirror.rows().iter().map(|row| cx.new(|cx| RowView::new(row.clone(), transcript.clone(), cx))).collect();
         let count = rows.len();
         let scroller = cx.new(|cx| MessageScrollerState::new(count, cx));
-        TranscriptView { thread_id, mirror, rows, scroller }
+        let view = TranscriptView { thread_id, mirror, rows, scroller };
+        view.settle_ends(0..count, cx);
+        view
     }
 
     pub fn thread_id(&self) -> &str {
@@ -51,10 +58,12 @@ impl TranscriptView {
     /// changed in place.
     pub fn apply(&mut self, model: &PresentationModel, delta: &ThreadDelta, cx: &mut Context<Self>) {
         let ops = self.mirror.apply(model, &self.thread_id, delta);
-        for op in ops {
-            match op {
+        let transcript = cx.weak_entity();
+        for op in &ops {
+            match *op {
                 RowOp::Splice { at, remove, insert } => {
-                    let fresh: Vec<_> = self.mirror.rows()[at..at + insert].iter().map(|row| cx.new(|cx| RowView::new(row.clone(), cx))).collect();
+                    let fresh: Vec<_> =
+                        self.mirror.rows()[at..at + insert].iter().map(|row| cx.new(|cx| RowView::new(row.clone(), transcript.clone(), cx))).collect();
                     self.rows.splice(at..at + remove, fresh);
                     self.scroller.update(cx, |scroller, cx| {
                         if !scroller.splice(at..at + remove, insert, cx) {
@@ -71,7 +80,33 @@ impl TranscriptView {
                 }
             }
         }
+        for op in ops {
+            self.settle_ends(
+                match op {
+                    RowOp::Splice { at, insert, .. } => at..at + insert,
+                    RowOp::Update(at) => at..at + 1,
+                },
+                cx,
+            );
+        }
         cx.notify();
+    }
+
+    /// Gives the turn ends that a change of rows reaches what their turn did: those among the changed rows, and the end of
+    /// the turn the last of them is part of.
+    fn settle_ends(&self, changed: Range<usize>, cx: &mut Context<Self>) {
+        let rows = self.mirror.rows();
+        let foot = |at| Some((at, rows::turn_foot(rows, at)?));
+        let after = (changed.end..rows.len()).find_map(foot);
+        for (at, foot) in changed.filter_map(foot).chain(after) {
+            self.rows[at].update(cx, |view, cx| view.set_foot(foot, cx));
+        }
+    }
+
+    /// The reply of the turn that the row `end` ends.
+    fn reply(&self, end: &str) -> Option<String> {
+        let rows = self.mirror.rows();
+        Some(rows::turn_reply(rows, rows.iter().position(|row| row.id() == end)?))
     }
 }
 
@@ -95,13 +130,17 @@ impl Render for TranscriptView {
 /// One transcript row.
 pub struct RowView {
     row: Arc<Row>,
+    transcript: WeakEntity<TranscriptView>,
     open: bool,
     markdown: Option<Entity<TextViewState>>,
     tool_tick: Option<Task<()>>,
+    foot: TurnFoot,
+    /// Runs while the copy button shows that it has copied.
+    copied: Option<Task<()>>,
 }
 
 impl RowView {
-    pub fn new(row: Arc<Row>, cx: &mut Context<Self>) -> Self {
+    pub fn new(row: Arc<Row>, transcript: WeakEntity<TranscriptView>, cx: &mut Context<Self>) -> Self {
         let markdown = match row.as_ref() {
             Row::AgentMessage { text, .. } => Some(cx.new(|cx| TextViewState::markdown(text, cx))),
             Row::Reasoning { .. } => {
@@ -111,7 +150,27 @@ impl RowView {
             _ => None,
         };
         let open = rows::starts_open(&row);
-        RowView { row, open, markdown, tool_tick: None }
+        RowView { row, transcript, open, markdown, tool_tick: None, foot: TurnFoot::default(), copied: None }
+    }
+
+    fn set_foot(&mut self, foot: TurnFoot, cx: &mut Context<Self>) {
+        if self.foot != foot {
+            self.foot = foot;
+            cx.notify();
+        }
+    }
+
+    fn copy_reply(&mut self, cx: &mut Context<Self>) {
+        let Ok(Some(reply)) = self.transcript.read_with(cx, |transcript, _| transcript.reply(self.row.id())) else { return };
+        cx.write_to_clipboard(ClipboardItem::new_string(reply));
+        self.copied = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let _ = this.update(cx, |view, cx| {
+                view.copied = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     /// A newer value of the same row: Markdown that extends the last text is appended, not parsed again.
@@ -211,7 +270,7 @@ impl RowView {
             // Only a rendered running row schedules its next refresh. Replacing the row drops the task.
             self.tool_tick.get_or_insert_with(|| {
                 cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
                     let _ = this.update(cx, |view, cx| {
                         view.tool_tick = None;
                         cx.notify();
@@ -226,7 +285,7 @@ impl RowView {
         let has_body = rows::tool_has_body(card);
         let open = self.open && has_body;
         let mark = match state {
-            ToolState::Running => Spinner::new().color(app.status_running).with_size(gpui_kit::component::Size::Small).into_any_element(),
+            ToolState::Running => WorkingMark::new(app.status_running).into_any_element(),
             ToolState::Failed => Icon::new(IconName::CircleX).size(px(14.)).text_color(app.danger).into_any_element(),
             ToolState::Done => Icon::new(IconName::Check).size(px(14.)).text_color(app.text_muted).into_any_element(),
         };
@@ -300,17 +359,37 @@ impl RowView {
             .into_any_element()
     }
 
-    fn turn_end(&self, app: &AppTheme, cx: &App) -> AnyElement {
-        let Row::TurnEnd { status, elapsed_ms, .. } = self.row.as_ref() else { return div().into_any_element() };
+    /// The turn's status, when it ended and the copy of its reply (`.response-footer`).
+    fn turn_end(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let Row::TurnEnd { meta, status, elapsed_ms, .. } = self.row.as_ref() else { return div().into_any_element() };
         let strings = cx.global::<I18n>().0;
-        let stopped = rows::turn_end_stopped(*status);
+        let words = rows::turn_end_text(&strings, *status, *elapsed_ms, self.foot.worked);
+        let ended = meta.at.and_then(|at| strings::local_time(&strings, at)).map(|ended| {
+            let dot = words.is_some().then(|| div().px(px(4.)).child("\u{b7}"));
+            h_flex()
+                .text_size(app.font_micro)
+                .text_color(app.text_time)
+                .children(dot)
+                .child(div().id("ended").child(ended.time).tooltip(move |window, cx| Tooltip::new(ended.full.clone()).build(window, cx)))
+        });
+        let copy = self.foot.replied.then(|| {
+            let (icon, label) = if self.copied.is_some() { (IconName::Check, t(cx, "Copied")) } else { (IconName::Copy, t(cx, "Copy response")) };
+            Button::new("copy-response")
+                .ghost()
+                .with_size(px(24.))
+                .icon(Icon::new(icon).size(px(14.)).text_color(app.icon_muted))
+                .tooltip(label.clone())
+                .accessibility_label(label)
+                .on_click(cx.listener(|this, _, _, cx| this.copy_reply(cx)))
+        });
         h_flex()
             .min_h(px(24.))
-            .gap(px(7.))
+            .gap(px(6.))
             .text_size(app.font_meta)
             .text_color(app.text_muted)
-            .when(stopped, |line| line.child(Icon::new(IconName::Close).size(px(14.)).text_color(app.text_muted)))
-            .child(rows::turn_end_text(&strings, *status, *elapsed_ms))
+            .when(rows::turn_end_stopped(*status), |line| line.child(Icon::new(IconName::Close).size(px(14.)).text_color(app.text_muted)))
+            .child(h_flex().children(words).children(ended))
+            .children(copy)
             .into_any_element()
     }
 

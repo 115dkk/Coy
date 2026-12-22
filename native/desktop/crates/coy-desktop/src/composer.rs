@@ -1,14 +1,18 @@
-//! The composer (Composer.tsx, ComposerFooter.tsx, 15-composer.css): the project chip above, the Kit textarea with
-//! input-method composition, and the route and send button below. Enter sends and Shift+Enter starts a new line, as in
-//! Mixdog; while the connection is down it takes no input and says why.
+//! The composer (Composer.tsx, ComposerFooter.tsx, 15-composer.css): the project chip and what the running turn is doing
+//! above, the Kit textarea with input-method composition, and the route and send button below. Enter sends and Shift+Enter
+//! starts a new line, as in Mixdog. While a turn runs, the button stops it for as long as nothing is typed, and Escape
+//! always does. While the connection is down it takes no input and says why.
 
+use coy_i18n::Strings;
+use coy_presentation::{Activity, Lane, Queued};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::strings::t;
+use crate::strings::{I18n, elapsed, t};
 use crate::theme::AppTheme;
+use crate::working_mark::WorkingMark;
 
 /// What an Enter press in the composer does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,6 +32,65 @@ pub fn on_enter(shift: bool, secondary: bool, composing: bool, text: &str, can_s
     }
     let prompt = text.trim();
     if prompt.is_empty() { EnterOutcome::Keep } else { EnterOutcome::Send(prompt.to_owned()) }
+}
+
+/// What the open session's turn is doing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Running {
+    pub activity: Activity,
+    /// The turn waits for the person, and for what.
+    pub waits_for: Option<Wait>,
+    /// It was told to stop and has not ended yet.
+    pub stopping: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wait {
+    Approval,
+    Answer,
+}
+
+impl Wait {
+    pub fn of(lane: &Lane) -> Option<Wait> {
+        if lane.awaiting_question { Some(Wait::Answer) } else { lane.awaiting_approval.then_some(Wait::Approval) }
+    }
+}
+
+impl Running {
+    /// The catalog's words for it (activity-verbs.ts, `RETRY_STATUS` among them).
+    fn phrase(&self) -> &'static str {
+        if self.stopping {
+            return "Stopping…";
+        }
+        match self.waits_for {
+            Some(Wait::Approval) => return "Waiting for approval",
+            Some(Wait::Answer) => return "Waiting for your answer",
+            None => {}
+        }
+        match (self.activity.mode.as_str(), self.activity.retry.as_deref()) {
+            ("reconnecting", Some("rate_limited")) => "Waiting on the provider’s request limit…",
+            ("reconnecting", Some("overloaded")) => "Provider overloaded…",
+            ("reconnecting", Some("server_error")) => "Provider server error…",
+            ("reconnecting", Some("auth")) => "Provider rejected the sign-in…",
+            ("reconnecting", Some("policy")) => "Safety filter refused the reply…",
+            ("reconnecting", Some("first_response_timeout")) => "No response from the provider yet…",
+            ("reconnecting", Some("stalled")) => "Provider stopped sending data…",
+            ("reconnecting", Some(_)) => "Reconnecting…",
+            ("compacting", _) => "Compacting conversation",
+            ("tool-use" | "responding", _) if !self.activity.quiet => "Working",
+            _ if self.activity.quiet => "Still thinking",
+            _ => "Thinking",
+        }
+    }
+
+    /// The status line: what it does, and for how long it has worked.
+    pub fn line(&self, strings: &Strings, now_ms: i64) -> String {
+        let phrase = strings.t(self.phrase());
+        match elapsed(strings, self.activity.worked_ms(now_ms)) {
+            time if time.is_empty() => phrase.into_owned(),
+            time => format!("{phrase} \u{b7} {time}"),
+        }
+    }
 }
 
 /// The route a turn runs on, as the footer shows it: the model, then its effort.
@@ -73,6 +136,10 @@ impl RouteLabel {
 
 pub enum ComposerEvent {
     Send(String),
+    /// Stop the running turn.
+    Stop,
+    /// Take a queued prompt back into the field, by its id.
+    Unqueue(String),
     PickFolder,
 }
 
@@ -84,6 +151,8 @@ pub struct Composer {
     draft: bool,
     folder: Option<String>,
     route: Option<RouteLabel>,
+    running: Option<Running>,
+    queued: Vec<Queued>,
     _subscription: Subscription,
 }
 
@@ -102,7 +171,14 @@ impl Composer {
                 }
             }
         });
-        Composer { input, blocked: None, draft, folder: None, route: None, _subscription: subscription }
+        Composer { input, blocked: None, draft, folder: None, route: None, running: None, queued: Vec::new(), _subscription: subscription }
+    }
+
+    /// Stops the running turn, once.
+    fn stop(&mut self, cx: &mut Context<Self>) {
+        if self.blocked.is_none() && self.running.as_ref().is_some_and(|running| !running.stopping) {
+            cx.emit(ComposerEvent::Stop);
+        }
     }
 
     fn send(&mut self, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -115,6 +191,21 @@ impl Composer {
         if let EnterOutcome::Send(prompt) = on_enter(false, false, false, &text, self.blocked.is_none()) {
             self.send(prompt, window, cx);
         }
+    }
+
+    /// Puts a prompt that a stop handed back into the field, unless something has been typed since.
+    pub fn take_back(&mut self, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+        if !prompt.is_empty() && self.is_empty(cx) {
+            self.set_text(prompt, window, cx);
+        }
+    }
+
+    pub fn text(&self, cx: &App) -> String {
+        self.input.read(cx).value().to_string()
+    }
+
+    pub fn set_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |state, cx| state.set_value(text, window, cx));
     }
 
     /// Nothing typed.
@@ -154,7 +245,69 @@ impl Composer {
         }
     }
 
-    fn project_chip(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn set_running(&mut self, running: Option<Running>, cx: &mut Context<Self>) {
+        if self.running != running {
+            self.running = running;
+            cx.notify();
+        }
+    }
+
+    pub fn set_queued(&mut self, queued: Vec<Queued>, cx: &mut Context<Self>) {
+        if self.queued != queued {
+            self.queued = queued;
+            cx.notify();
+        }
+    }
+
+    /// The prompts that wait for the running turn, a line each, above the field they can be taken back into.
+    fn queue(&self, app: &AppTheme, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let (title, edit) = (t(cx, "Queued"), t(cx, "Edit"));
+        let rows = self.queued.iter().enumerate().map(|(index, queued)| {
+            let (id, edit) = (queued.id.clone(), edit.clone());
+            let line = queued.text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().trim().to_owned();
+            h_flex()
+                .id(("queued", index))
+                .w_full()
+                .h(px(28.))
+                .gap(px(8.))
+                .pl(px(8.))
+                .text_size(app.font_meta)
+                .text_color(app.text_muted)
+                .child(div().flex_none().child(title.clone()))
+                .child(div().min_w_0().flex_1().truncate().text_color(app.text_soft).child(line))
+                .child(
+                    div()
+                        .id("unqueue")
+                        .size(px(24.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(app.radius_md)
+                        .cursor_pointer()
+                        .hover(|style| style.bg(app.hover))
+                        .child(Icon::new(gpui_kit::assets::IconName::Pencil).size(px(14.)).text_color(app.icon_muted))
+                        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(edit.clone()).build(window, cx))
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ComposerEvent::Unqueue(id.clone())))),
+                )
+        });
+        rows.collect()
+    }
+
+    /// What the running turn is doing, beside the project chip. The mark's steps draw the time anew; a turn that waits for the
+    /// person stands still.
+    fn status(&self, app: &AppTheme, cx: &App) -> Option<Div> {
+        let running = self.running.as_ref().filter(|_| self.blocked.is_none())?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let line = running.line(&cx.global::<I18n>().0, i64::try_from(now.as_millis()).unwrap_or(i64::MAX));
+        let mark = match running.waits_for {
+            Some(_) if !running.stopping => Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element(),
+            _ => WorkingMark::new(app.status_running).with_size(Size::XSmall).into_any_element(),
+        };
+        Some(h_flex().min_w_0().gap(px(6.)).text_size(app.font_meta).text_color(app.text_muted).child(mark).child(div().min_w_0().truncate().child(line)))
+    }
+
+    fn project_chip(&self, app: &AppTheme, cx: &mut Context<Self>) -> Stateful<Div> {
         let name = self
             .folder
             .as_deref()
@@ -205,6 +358,13 @@ impl Render for Composer {
         let app = AppTheme::global(cx).clone();
         let text = self.input.read(cx).value();
         let can_send = self.blocked.is_none() && !text.trim().is_empty();
+        let stops = self.running.as_ref().filter(|_| self.blocked.is_none() && text.trim().is_empty());
+        let can_stop = stops.is_some_and(|running| !running.stopping);
+        let (mark, label) = if stops.is_some() {
+            (div().size(px(10.)).rounded(px(2.)).bg(app.sheet).into_any_element(), t(cx, "Stop"))
+        } else {
+            (Icon::new(IconName::ArrowUp).size(px(16.)).text_color(app.sheet).into_any_element(), t(cx, "Send"))
+        };
         let send = div()
             .id("send")
             .size(px(28.))
@@ -213,18 +373,21 @@ impl Render for Composer {
             .justify_center()
             .rounded_full()
             .bg(app.text)
-            .child(Icon::new(IconName::ArrowUp).size(px(16.)).text_color(app.sheet))
+            .child(mark)
             .map(|button| {
-                if can_send {
-                    button.cursor_pointer().hover(|style| style.opacity(0.8)).on_click(cx.listener(|this, _, window, cx| this.send_typed(window, cx)))
+                if can_send || can_stop {
+                    button.cursor_pointer().hover(|style| style.opacity(0.8)).on_click(cx.listener(move |this, _, window, cx| {
+                        if can_stop {
+                            this.stop(cx);
+                        } else {
+                            this.send_typed(window, cx);
+                        }
+                    }))
                 } else {
                     button.opacity(0.6)
                 }
             })
-            .tooltip({
-                let label = t(cx, "Send");
-                move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
-            });
+            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx));
         let card = v_flex()
             .w_full()
             .rounded(app.radius_sheet)
@@ -249,7 +412,14 @@ impl Render for Composer {
                 ),
             )
             .child(h_flex().w_full().h(px(44.)).px(px(8.)).justify_between().child(h_flex().min_w_0().children(self.route_label(&app, cx))).child(send));
-        v_flex().w_full().child(h_flex().h(px(46.)).items_center().child(self.project_chip(&app, cx))).child(card).child(
+        let queue = self.queue(&app, cx);
+        let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(self.project_chip(&app, cx).flex_none());
+        let escape = cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+                this.stop(cx);
+            }
+        });
+        v_flex().w_full().on_key_down(escape).child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.))))).children(queue).child(card).child(
             h_flex()
                 .min_h(px(12.))
                 .px(px(16.))
@@ -264,7 +434,35 @@ impl Render for Composer {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: the Kit's glob brings GPUI's own `test` attribute, which would shadow Rust's.
-    use super::{EnterOutcome, RouteLabel, on_enter};
+    use coy_i18n::{Locale, Strings};
+    use coy_presentation::Activity;
+
+    use super::{EnterOutcome, RouteLabel, Running, Wait, on_enter};
+
+    #[test]
+    fn the_status_says_what_the_turn_does_and_for_how_long() {
+        let activity = Activity { mode: "requesting".into(), since: 10_000, paused_since: None, quiet: false, retry: None };
+        let running = |activity: Activity| Running { activity, waits_for: None, stopping: false };
+        let line = |running: &Running| running.line(&Strings::new(Locale::En), 75_000);
+        let with = |change: fn(&mut Activity)| {
+            let mut changed = activity.clone();
+            change(&mut changed);
+            line(&running(changed))
+        };
+        assert_eq!(running(activity.clone()).line(&Strings::new(Locale::En), 10_900), "Thinking", "no time under a second");
+        assert_eq!(with(|_| {}), "Thinking · 1m 05s");
+        assert_eq!(with(|a| a.mode = "tool-use".into()), "Working · 1m 05s");
+        assert_eq!(with(|a| (a.mode, a.quiet) = ("responding".into(), true)), "Still thinking · 1m 05s");
+        assert_eq!(with(|a| a.mode = "compacting".into()), "Compacting conversation · 1m 05s");
+        assert_eq!(with(|a| a.mode = "reconnecting".into()), "Thinking · 1m 05s", "the first retry is no news");
+        assert_eq!(with(|a| (a.mode, a.retry) = ("reconnecting".into(), Some("overloaded".into()))), "Provider overloaded… · 1m 05s");
+        assert_eq!(with(|a| (a.mode, a.retry) = ("reconnecting".into(), Some("other".into()))), "Reconnecting… · 1m 05s");
+        // A wait on the person stops the time, and a stop is said before anything else.
+        let waiting = Running { activity: Activity { paused_since: Some(22_000), ..activity }, waits_for: Some(Wait::Approval), stopping: false };
+        assert_eq!(line(&waiting), "Waiting for approval · 12s");
+        assert_eq!(line(&Running { waits_for: Some(Wait::Answer), ..waiting.clone() }), "Waiting for your answer · 12s");
+        assert_eq!(line(&Running { stopping: true, ..waiting }), "Stopping… · 12s");
+    }
 
     #[test]
     fn enter_sends_and_shift_enter_is_a_new_line() {

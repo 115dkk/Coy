@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use gpui_kit::{AssetSource, Result, SharedString};
 
-gpui_kit::assets::icon_assets!(pub ExtraIcons, [MessageSquare, MessageCircleQuestionMark, FoldVertical, Plug, Cable, Palette, Heart, UserRound]);
+gpui_kit::assets::icon_assets!(pub ExtraIcons, [MessageSquare, MessageCircleQuestionMark, FoldVertical, Plug, Cable, Palette, Heart, UserRound, Pencil]);
 
 /// The Kit's assets with [`ExtraIcons`] in front.
 pub struct CoyAssets;
@@ -33,22 +33,27 @@ mod tests {
 
     use super::*;
 
+    /// An icon that is not carried draws nothing, and says so only in the log.
     #[test]
-    fn the_extra_icons_load_and_the_kit_ones_still_do() {
-        for icon in [
-            IconName::MessageSquare,
-            IconName::MessageCircleQuestionMark,
-            IconName::FoldVertical,
-            IconName::Plug,
-            IconName::Cable,
-            IconName::Palette,
-            IconName::Heart,
-            IconName::UserRound,
-            IconName::Settings,
-            IconName::ArrowUp,
-        ] {
-            let path = icon.path();
-            assert!(CoyAssets.load(&path).unwrap().is_some_and(|bytes| !bytes.is_empty()), "{path}");
+    fn every_icon_the_screens_name_is_carried() {
+        let path = |name: &str| {
+            let kebab: String = name.chars().flat_map(|c| c.is_uppercase().then_some('-').into_iter().chain(c.to_lowercase())).collect();
+            format!("icons/{}.svg", kebab.trim_start_matches('-'))
+        };
+        assert_eq!(path("MessageCircleQuestionMark"), IconName::MessageCircleQuestionMark.path());
+        let mut named = 0;
+        for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+            let source = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            for rest in source.split("assets::IconName::").skip(1) {
+                let name: String = rest.chars().take_while(char::is_ascii_alphanumeric).collect();
+                if name.is_empty() {
+                    continue;
+                }
+                named += 1;
+                assert!(CoyAssets.load(&path(&name)).unwrap().is_some_and(|bytes| !bytes.is_empty()), "{name}: add it to ExtraIcons");
+            }
         }
+        assert!(named > 5, "{named} icons found");
+        assert!(CoyAssets.load(&IconName::Settings.path()).unwrap().is_some(), "the Kit's own icons still load");
     }
 }

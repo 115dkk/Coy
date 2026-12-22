@@ -441,6 +441,20 @@ impl Core {
         client.call_raw("turn/start", params, CallOptions::default()).await.map(|_| ())
     }
 
+    /// `turn/interrupt`: stops the thread's running turn. What it has done stays. A prompt that nothing has come of yet leaves
+    /// the transcript and is handed back when `hand_back` says that there is room for it; the answer is its text, else empty.
+    pub async fn stop_turn(client: Arc<Client>, thread_id: String, hand_back: bool) -> Result<String, ClientError> {
+        let answer = client.call_raw("turn/interrupt", json!({ "threadId": thread_id, "restorePrompt": hand_back }), CallOptions::default()).await?;
+        Ok(answer["restoreText"].as_str().unwrap_or_default().to_owned())
+    }
+
+    /// `thread/queue/delete`: takes a queued prompt back. The answer is its text with what the composer holds after it.
+    pub async fn unqueue(client: Arc<Client>, thread_id: String, queued_id: String, typed: String) -> Result<String, ClientError> {
+        let params = json!({ "threadId": thread_id, "queuedId": queued_id, "restore": true, "currentText": typed });
+        let answer = client.call_raw("thread/queue/delete", params, CallOptions::default()).await?;
+        Ok(answer["text"].as_str().unwrap_or_default().to_owned())
+    }
+
     /// The route a new task starts on: the Lead's home route (`agent/getLeadHomeRoute`). The core has no read of a
     /// draft's route before its thread exists, and this is the route `thread/start` gives a new thread.
     pub async fn default_route_value(client: Arc<Client>) -> Option<Value> {

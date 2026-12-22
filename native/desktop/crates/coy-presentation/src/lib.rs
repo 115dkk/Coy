@@ -29,7 +29,7 @@ pub use diff::{DiffFile, DiffScope};
 use rows::Transcript;
 pub use rows::{AutoVerdict, Row, RowMeta, ToolCard};
 use sessions::Pending;
-pub use sessions::{Approval, ApprovalKind, Choice, Lane, Question, Route};
+pub use sessions::{Activity, Approval, ApprovalKind, Choice, Lane, Question, Queued, Route};
 
 /// The observer owns the rows; the client need only remember each feed's position.
 pub struct NullReducer;
@@ -48,7 +48,32 @@ struct State {
     threads: HashMap<String, Transcript>,
     lanes: IndexMap<String, Lane>,
     routes: HashMap<String, Route>,
+    activities: HashMap<String, Activity>,
+    queues: HashMap<String, Vec<Queued>>,
     pending: Pending,
+}
+
+impl State {
+    /// Whether what the thread's turn does has changed.
+    fn set_activity(&mut self, thread_id: &str, activity: Option<Activity>) -> bool {
+        if self.activities.get(thread_id) == activity.as_ref() {
+            return false;
+        }
+        match activity {
+            Some(activity) => self.activities.insert(thread_id.into(), activity),
+            None => self.activities.remove(thread_id),
+        };
+        true
+    }
+
+    /// Whether what waits in the thread has changed.
+    fn set_queue(&mut self, thread_id: &str, queue: Vec<Queued>) -> bool {
+        if self.queues.get(thread_id).map_or(&[][..], Vec::as_slice) == queue {
+            return false;
+        }
+        self.queues.insert(thread_id.into(), queue);
+        true
+    }
 }
 
 /// The client owns its observer, so its observer must not own the client. Never call the client under `state`:
@@ -85,6 +110,16 @@ impl PresentationModel {
     /// The route of an open thread; a change of it comes as `lanes_changed`.
     pub fn route(&self, thread_id: &str) -> Option<Route> {
         self.state.lock().unwrap().routes.get(thread_id).cloned()
+    }
+
+    /// What the running turn of an open thread is doing, `None` while none runs; a change of it comes as `lanes_changed`.
+    pub fn activity(&self, thread_id: &str) -> Option<Activity> {
+        self.state.lock().unwrap().activities.get(thread_id).cloned()
+    }
+
+    /// The prompts that wait for the running turn of an open thread; a change of them comes as `lanes_changed`.
+    pub fn queued(&self, thread_id: &str) -> Vec<Queued> {
+        self.state.lock().unwrap().queues.get(thread_id).cloned().unwrap_or_default()
     }
 
     fn client(&self) -> Result<Arc<dyn ProtocolClient>, ClientError> {
@@ -297,6 +332,8 @@ impl ThreadObserver for PresentationModel {
                 None => state.routes.remove(thread_id),
             };
         }
+        change.lanes_changed |= state.set_activity(thread_id, Activity::read(&params["state"]["runtime"]));
+        change.lanes_changed |= state.set_queue(thread_id, Queued::read(&params["state"]["queued"]));
         if let Ok(summary) = ThreadSummary::deserialize(&params["thread"]) {
             let lane = Lane::from(summary);
             change.lanes_changed |= state.lanes.get(thread_id) != Some(&lane);
@@ -318,6 +355,12 @@ impl ThreadObserver for PresentationModel {
         {
             state.routes.insert(thread_id.into(), route);
             change.lanes_changed = true;
+        }
+        if method == "thread/runtime/updated" {
+            change.lanes_changed |= state.set_activity(thread_id, Activity::read(&p["value"]));
+        }
+        if method == "thread/queue/changed" {
+            change.lanes_changed |= state.set_queue(thread_id, Queued::read(&p["queued"]));
         }
         if let Some(lane) = state.lanes.get_mut(thread_id) {
             match method {
@@ -349,6 +392,8 @@ impl ThreadObserver for PresentationModel {
         let mut change = ChangeSet::thread(thread_id);
         change.lanes_changed = state.lanes.shift_remove(thread_id).is_some();
         state.routes.remove(thread_id);
+        state.activities.remove(thread_id);
+        state.queues.remove(thread_id);
         if let Some(thread) = state.threads.remove(thread_id) {
             change.removed.extend(thread.0.into_keys());
         }

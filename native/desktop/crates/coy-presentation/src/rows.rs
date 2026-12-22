@@ -90,6 +90,9 @@ pub enum Row {
         elapsed_ms: u64,
         checkpoint_id: Option<String>,
         changes: Option<TurnEndChanges>,
+        /// How many tool cards the turn showed, by the core's own count: it also holds those a history page has not loaded.
+        /// `None` when the stored end does not say.
+        tool_count: Option<u64>,
     },
     StatusRow {
         meta: RowMeta,
@@ -183,7 +186,8 @@ impl Row {
                 Self::ToolCall { meta: common(meta), name, card, verdict: None }
             }
             ThreadItem::TurnEnd { meta, status, elapsed_ms, checkpoint_id, changes, .. } => {
-                Self::TurnEnd { meta: common(meta), status, elapsed_ms, checkpoint_id, changes }
+                let tool_count = meta.ext.get("toolCount").and_then(Json::as_u64);
+                Self::TurnEnd { meta: common(meta), status, elapsed_ms, checkpoint_id, changes, tool_count }
             }
             ThreadItem::StatusRow { meta, kind, .. } => Self::StatusRow { meta: common(meta), kind },
             ThreadItem::RoomRow { meta, room, text, .. } => Self::RoomRow { meta: common(meta), room, text: inline(text).unwrap_or_default() },

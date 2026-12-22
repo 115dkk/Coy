@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 
 use coy_presentation::Approval;
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -15,7 +14,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::approval::{self, PlateIcon};
 use crate::bridge;
-use crate::composer::{Composer, ComposerEvent, RouteLabel};
+use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
@@ -26,6 +25,7 @@ use crate::strings::{I18n, t, t_with};
 use crate::theme::{self, AppTheme};
 use crate::transcript::{COLUMN, TranscriptView};
 use crate::wizard::{WizardEvent, WizardView};
+use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
@@ -75,6 +75,8 @@ pub struct Shell {
     default_route: Option<RouteLabel>,
     /// Approvals answered here and not yet resolved by the core.
     answering: HashSet<String>,
+    /// Sessions whose turn was told to stop and has not ended yet.
+    stopping: HashSet<String>,
     /// The last failure of a request this window made, shown under the banner until the next one succeeds.
     notice: Option<SharedString>,
     mode: coy_theme::Mode,
@@ -110,6 +112,7 @@ impl Shell {
             project,
             default_route: None,
             answering: HashSet::new(),
+            stopping: HashSet::new(),
             notice: None,
             mode,
             _tasks: Vec::new(),
@@ -390,7 +393,14 @@ impl Shell {
     fn sync_composers(&mut self, cx: &mut Context<Self>) {
         let blocked = self.blocked_reason(cx);
         let model = self.core.as_ref().map(|core| core.model.clone());
+        let lanes = model.as_ref().map(|model| model.lanes()).unwrap_or_default();
+        self.stopping.retain(|thread| model.as_ref().is_some_and(|model| model.activity(thread).is_some()));
         for tab in &self.tabs {
+            let queued = tab.thread_id.as_ref().zip(model.as_ref()).map(|(thread, model)| model.queued(thread)).unwrap_or_default();
+            let running = tab.thread_id.as_ref().and_then(|thread| {
+                let lane = lanes.iter().find(|lane| lane.thread_id == *thread);
+                Some(Running { activity: model.as_ref()?.activity(thread)?, waits_for: lane.and_then(Wait::of), stopping: self.stopping.contains(thread) })
+            });
             let (folder, route) = match &tab.thread_id {
                 Some(thread) => {
                     let route = model.as_ref().and_then(|model| model.route(thread)).map(|route| RouteLabel {
@@ -412,6 +422,8 @@ impl Shell {
                 composer.set_draft(draft, cx);
                 composer.set_folder(folder, cx);
                 composer.set_route(route, cx);
+                composer.set_running(running, cx);
+                composer.set_queued(queued, cx);
             });
         }
     }
@@ -422,6 +434,16 @@ impl Shell {
             ComposerEvent::Send(prompt) => {
                 if let Some(index) = this.tabs.iter().position(|tab| &tab.composer == composer) {
                     this.send(index, prompt.clone(), window, cx);
+                }
+            }
+            ComposerEvent::Stop => {
+                if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
+                    this.stop(thread, composer.clone(), window, cx);
+                }
+            }
+            ComposerEvent::Unqueue(id) => {
+                if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
+                    this.unqueue(thread, id.clone(), composer.clone(), window, cx);
                 }
             }
             ComposerEvent::PickFolder => this.pick_folder(cx),
@@ -545,6 +567,52 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let started = starting.await;
             let _ = this.update(cx, |shell, cx| shell.thread_started(composer, started, prompt, cx));
+        })
+        .detach();
+    }
+
+    /// Stops the session's running turn. The status says so until the turn has ended, and a prompt that nothing has come of yet
+    /// goes back into the empty composer.
+    fn stop(&mut self, thread: String, composer: Entity<Composer>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        let stopping = core.spawn(Core::stop_turn(core.client.clone(), thread.clone(), composer.read(cx).is_empty(cx)));
+        self.stopping.insert(thread.clone());
+        self.sync_composers(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let result = stopping.await;
+            let _ = this.update_in(cx, |shell, window, cx| {
+                match &result {
+                    Some(Ok(prompt)) => composer.update(cx, |composer, cx| composer.take_back(prompt.clone(), window, cx)),
+                    Some(Err(_)) => {
+                        shell.stopping.remove(&thread);
+                        shell.sync_composers(cx);
+                    }
+                    None => {}
+                }
+                shell.report(result.map(|result| result.map(drop)), cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Takes a queued prompt back into the composer it was sent from.
+    fn unqueue(&mut self, thread: String, queued: String, composer: Entity<Composer>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        let typed = composer.read(cx).text(cx);
+        let taking = core.spawn(Core::unqueue(core.client.clone(), thread, queued, typed.clone()));
+        cx.spawn_in(window, async move |this, cx| {
+            let result = taking.await;
+            let _ = this.update_in(cx, |shell, window, cx| {
+                if let Some(Ok(text)) = &result {
+                    composer.update(cx, |composer, cx| {
+                        // What was typed while the core answered comes after the text it gave back.
+                        let since = composer.text(cx).strip_prefix(typed.as_str()).unwrap_or_default().to_owned();
+                        composer.set_text(format!("{text}{since}"), window, cx);
+                        composer.focus(window, cx);
+                    });
+                }
+                shell.report(result.map(|result| result.map(drop)), cx);
+            });
         })
         .detach();
     }
@@ -697,7 +765,7 @@ impl Shell {
             } else if marks.approval {
                 Some(Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element())
             } else if marks.working {
-                Some(Spinner::new().color(app.status_running).with_size(gpui_kit::component::Size::XSmall).into_any_element())
+                Some(WorkingMark::new(app.status_running).with_size(gpui_kit::component::Size::XSmall).into_any_element())
             } else {
                 None
             };
@@ -1081,7 +1149,7 @@ fn banner_pill(app: &AppTheme, spinning: bool, title: SharedString, detail: Opti
         .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.24), offset: point(px(0.), px(8.)), blur_radius: px(20.), spread_radius: px(0.), inset: false }])
         .text_size(app.font_meta)
         .child(if spinning {
-            Spinner::new().color(app.status_running).with_size(gpui_kit::component::Size::Small).into_any_element()
+            WorkingMark::new(app.status_running).into_any_element()
         } else {
             Icon::new(IconName::TriangleAlert).size(px(14.)).text_color(app.warning).into_any_element()
         })

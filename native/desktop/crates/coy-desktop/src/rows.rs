@@ -1,5 +1,7 @@
 //! What each transcript row shows, decided without a window: its shape, its words and the room above it.
 
+use std::sync::Arc;
+
 use coy_i18n::{Arg, Strings};
 use coy_presentation::{Row, ToolCard};
 use mixdog_protocol::{CompactionStatus, ItemStatus, TurnEndStatus};
@@ -82,16 +84,51 @@ pub fn reasoning_text(row: &Row) -> String {
     parts.join("\n\n")
 }
 
-/// A turn end's words: how long it worked, or that it was cancelled or failed.
-pub fn turn_end_text(strings: &Strings, status: TurnEndStatus, elapsed_ms: u64) -> String {
+/// The rows of the turn that ends at `end`, from its end back to that of the turn before it.
+fn turn_rows(rows: &[Arc<Row>], end: usize) -> impl DoubleEndedIterator<Item = &Row> {
+    let turn = rows[end].meta().turn_id.as_deref();
+    let first = rows[..end].iter().rposition(|row| matches!(row.as_ref(), Row::TurnEnd { .. })).map_or(0, |previous| previous + 1);
+    // A core that ended without closing its turn leaves that turn's rows here too: they name it.
+    rows[first..end].iter().map(Arc::as_ref).filter(move |row| turn.is_none() || row.meta().turn_id.is_none() || row.meta().turn_id.as_deref() == turn)
+}
+
+/// What the line at a turn's end needs of the rows above it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TurnFoot {
+    /// The turn used tools or changed files.
+    pub worked: bool,
+    /// The turn has a reply to copy.
+    pub replied: bool,
+}
+
+/// The foot of the turn that ends at `end`; `None` for any other row.
+pub fn turn_foot(rows: &[Arc<Row>], end: usize) -> Option<TurnFoot> {
+    let Row::TurnEnd { tool_count, changes, .. } = rows[end].as_ref() else { return None };
+    let used_tools = tool_count.map_or_else(|| turn_rows(rows, end).any(|row| matches!(row, Row::ToolCall { .. })), |count| count > 0);
+    let worked = used_tools || changes.as_ref().is_some_and(|changes| !changes.files.is_empty());
+    Some(TurnFoot { worked, replied: !turn_reply(rows, end).is_empty() })
+}
+
+/// What the turn that ends at `end` replied, as the model wrote it.
+pub fn turn_reply(rows: &[Arc<Row>], end: usize) -> String {
+    let replies = turn_rows(rows, end).filter_map(|row| match row {
+        Row::AgentMessage { text, .. } if !text.trim().is_empty() => Some(text.trim()),
+        _ => None,
+    });
+    replies.collect::<Vec<_>>().join("\n\n")
+}
+
+/// A turn end's words: how long it worked, or that it was cancelled or failed. A finished turn that only replied has none.
+pub fn turn_end_text(strings: &Strings, status: TurnEndStatus, elapsed_ms: u64, worked: bool) -> Option<String> {
     let time = elapsed(strings, elapsed_ms);
-    match status {
+    Some(match status {
+        TurnEndStatus::Done if !worked => return None,
         TurnEndStatus::Done if time.is_empty() => strings.t("Complete").into_owned(),
         TurnEndStatus::Done => strings.t_with("Worked for {{elapsed}}", &[("elapsed", Arg::Str(&time))]),
         TurnEndStatus::Cancelled if time.is_empty() => strings.t("Cancelled").into_owned(),
         TurnEndStatus::Cancelled => strings.t_with("Cancelled after {{elapsed}}", &[("elapsed", Arg::Str(&time))]),
         TurnEndStatus::Failed => strings.t("Failed").into_owned(),
-    }
+    })
 }
 
 /// Whether a turn end reads as a stop (cancelled or failed), which Mixdog marks with a cross.
@@ -199,7 +236,7 @@ mod tests {
     fn every_row_kind_has_its_shape() {
         let reasoning = Row::Reasoning { meta: meta(None), summary: vec![], content: vec![] };
         assert_eq!(shape(&reasoning), Shape::Reasoning);
-        let turn = Row::TurnEnd { meta: meta(None), status: TurnEndStatus::Done, elapsed_ms: 0, checkpoint_id: None, changes: None };
+        let turn = Row::TurnEnd { meta: meta(None), status: TurnEndStatus::Done, elapsed_ms: 0, checkpoint_id: None, changes: None, tool_count: None };
         assert_eq!(shape(&turn), Shape::TurnEnd);
         let status = Row::StatusRow { meta: meta(None), kind: "model-switch".into() };
         assert_eq!(shape(&status), Shape::Line);
@@ -235,12 +272,50 @@ mod tests {
     #[test]
     fn turn_ends_name_their_status_and_time() {
         let en = Strings::new(Locale::En);
-        assert_eq!(turn_end_text(&en, TurnEndStatus::Done, 6_700), "Worked for 6s");
-        assert_eq!(turn_end_text(&en, TurnEndStatus::Done, 300), "Complete");
-        assert_eq!(turn_end_text(&en, TurnEndStatus::Cancelled, 65_000), "Cancelled after 1m 05s");
-        assert_eq!(turn_end_text(&en, TurnEndStatus::Failed, 9_000), "Failed");
+        let text = |strings: &Strings, status, ms, worked| turn_end_text(strings, status, ms, worked).unwrap_or_default();
+        assert_eq!(text(&en, TurnEndStatus::Done, 6_700, true), "Worked for 6s");
+        assert_eq!(text(&en, TurnEndStatus::Done, 300, true), "Complete");
+        assert_eq!(text(&en, TurnEndStatus::Done, 6_700, false), "", "a turn that only replied");
+        assert_eq!(text(&en, TurnEndStatus::Cancelled, 65_000, false), "Cancelled after 1m 05s");
+        assert_eq!(text(&en, TurnEndStatus::Failed, 9_000, false), "Failed");
         assert!(turn_end_stopped(TurnEndStatus::Failed) && !turn_end_stopped(TurnEndStatus::Done));
-        assert_eq!(turn_end_text(&Strings::new(Locale::Ko), TurnEndStatus::Done, 6_700), "6초 동안 작업함");
+        assert_eq!(text(&Strings::new(Locale::Ko), TurnEndStatus::Done, 6_700, true), "6초 동안 작업함");
+    }
+
+    /// A turn's own rows: those of another turn between them, whose end never came, are not its.
+    #[test]
+    fn a_turns_end_knows_its_own_replies_and_whether_it_worked() {
+        let of = |turn: &str| RowMeta { turn_id: Some(turn.into()), ..meta(None) };
+        let say = |turn: &str, text: &str| Arc::new(Row::AgentMessage { meta: of(turn), text: text.into() });
+        let tool =
+            |turn: &str| Arc::new(Row::ToolCall { meta: of(turn), name: "shell".into(), card: Box::new(card("completed", false, "", "x")), verdict: None });
+        let end = |turn: &str, tool_count| {
+            Arc::new(Row::TurnEnd { meta: of(turn), status: TurnEndStatus::Done, elapsed_ms: 1, checkpoint_id: None, changes: None, tool_count })
+        };
+        let rows = [
+            say("a", "first"),
+            tool("a"),
+            end("a", None),
+            say("lost", "cut off"),
+            tool("lost"),
+            say("b", "one\n"),
+            say("b", " "),
+            say("b", "two"),
+            end("b", None),
+        ];
+        let foot = |rows: &[Arc<Row>], end| turn_foot(rows, end).map(|foot| (foot.worked, foot.replied));
+        assert_eq!((turn_reply(&rows, 2), foot(&rows, 2)), ("first".into(), Some((true, true))));
+        assert_eq!((turn_reply(&rows, 8), foot(&rows, 8)), ("one\n\ntwo".into(), Some((false, true))));
+        assert_eq!(foot(&rows, 0), None, "a reply is no end");
+        // The core's count holds the calls of a page that is not loaded, and none when a card came from elsewhere.
+        assert_eq!(foot(&[end("a", Some(3))], 0), Some((true, false)));
+        assert_eq!(foot(&[tool("a"), end("a", Some(0))], 1), Some((false, false)));
+        let mut changed = end("a", Some(0));
+        if let Some(Row::TurnEnd { changes, .. }) = Arc::get_mut(&mut changed) {
+            let files = serde_json::json!({ "files": [{ "path": "a.rs", "status": "M", "additions": 1, "deletions": 0 }] });
+            *changes = Some(serde_json::from_value(files).unwrap());
+        }
+        assert_eq!(foot(&[changed], 0), Some((true, false)), "changed files are work");
     }
 
     #[test]
