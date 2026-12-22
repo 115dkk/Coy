@@ -778,7 +778,17 @@ mod tests {
 
     /// A memory ingest whose rewrites wait for `release`: the writer is held inside a redaction
     /// while lines and marks queue behind it.
-    struct HeldIngest(tokio::sync::Semaphore);
+    struct HeldIngest {
+        /// Told when a rewrite begins to wait.
+        entered: tokio::sync::Notify,
+        release: tokio::sync::Semaphore,
+    }
+
+    impl HeldIngest {
+        fn new() -> Arc<Self> {
+            Arc::new(Self { entered: tokio::sync::Notify::new(), release: tokio::sync::Semaphore::new(0) })
+        }
+    }
 
     const SESSION: &str = "sess_marks";
 
@@ -824,7 +834,8 @@ mod tests {
         }
 
         async fn rewrite_transcript(&self, path: &Path, rewrite: mixdog_services::memory::transcript::LineRewrite) -> std::io::Result<bool> {
-            drop(self.0.acquire().await);
+            self.entered.notify_one();
+            drop(self.release.acquire().await);
             let done = mixdog_services::memory::transcript::rewrite_lines_file(mixdog_rt::testing::tokens().maintenance_io, path, rewrite).await?;
             Ok(done.is_some())
         }
@@ -901,16 +912,17 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_mark_while_a_write_is_queued_reaches_the_queued_line() {
         let r = rig();
-        let held = Arc::new(HeldIngest(tokio::sync::Semaphore::new(0)));
+        let held = HeldIngest::new();
         r.files.attach_ingest(held.clone());
         let turn = r.files.turn(SESSION, &r.header, &[]).unwrap();
         turn.user(&json!("first a1b2c3"));
         turn.flushed().await;
         // The writer enters the rewrite of the first mark and waits there.
         mark(&r.sensitive, "a1b2c3");
+        held.entered.notified().await;
         turn.final_text("then z9y8x7");
         mark(&r.sensitive, "z9y8x7");
-        held.0.add_permits(16);
+        held.release.add_permits(16);
         turn.flushed().await;
         assert_eq!(texts(&r.path), ["first [redacted]", "then [redacted]"]);
     }
@@ -920,12 +932,13 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_deleted_sessions_writer_never_recreates_its_transcript() {
         let r = rig();
-        let held = Arc::new(HeldIngest(tokio::sync::Semaphore::new(0)));
+        let held = HeldIngest::new();
         r.files.attach_ingest(held.clone());
         let turn = r.files.turn(SESSION, &r.header, &[]).unwrap();
         turn.user(&json!("one 4711"));
         turn.flushed().await;
         mark(&r.sensitive, "4711");
+        held.entered.notified().await;
         turn.final_text("queued behind the held write");
         let purge = tokio::spawn({
             let files = r.files.clone();
@@ -933,7 +946,7 @@ mod tests {
         });
         tokio::task::yield_now().await;
         assert!(!purge.is_finished(), "the delete waits for the running write");
-        held.0.add_permits(16);
+        held.release.add_permits(16);
         let paths = purge.await.unwrap();
         assert_eq!(paths, [r.path.clone()]);
         std::fs::remove_file(&r.path).unwrap();
@@ -1036,17 +1049,18 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn queued_backfills_hold_their_common_conversation_once() {
         let r = rig();
-        let held = Arc::new(HeldIngest(tokio::sync::Semaphore::new(0)));
+        let held = HeldIngest::new();
         r.files.attach_ingest(held.clone());
         let first = r.files.turn(SESSION, &r.header, &[]).unwrap();
         // The writer enters the redaction of this mark and waits there; the later turns' backfills queue behind it.
         mark(&r.sensitive, "a1b2c3");
+        held.entered.notified().await;
         let conversation: Vec<Value> =
             (0..110).map(|at| json!({ "role": if at % 2 == 0 { "user" } else { "assistant" }, "content": format!("row {at}") })).collect();
         let second = r.files.turn(SESSION, &r.header, &conversation[..100]).unwrap();
         let third = r.files.turn(SESSION, &r.header, &conversation).unwrap();
         assert_eq!(r.files.history_rows_queued(), 110, "the queued backfills hold the conversation once");
-        held.0.add_permits(16);
+        held.release.add_permits(16);
         third.flushed().await;
         assert_eq!(
             texts(&r.path),
