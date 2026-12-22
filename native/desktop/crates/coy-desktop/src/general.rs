@@ -1,6 +1,7 @@
-//! Settings, General: what holds for the whole program. Whether the computer stays awake while Coy works on it, and whether
-//! the core compacts a conversation by itself. To compact is to put a summary in place of what was said, so a person who
-//! wants to choose the moment switches it off and compacts from the composer's context button.
+//! Settings, General: what holds for the whole program. Whether the computer stays awake while Coy works on it, whether dots
+//! beside a conversation stand for the person's messages, and whether the core compacts a conversation by itself. To compact is
+//! to put a summary in place of what was said, so a person who wants to choose the moment switches it off and compacts from the
+//! composer's context button.
 
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, v_flex};
@@ -11,6 +12,7 @@ use crate::account::error_text;
 use crate::awake;
 use crate::connection::Core;
 use crate::prefs::Prefs;
+use crate::prompt_rail;
 use crate::strings::t;
 use crate::theme::AppTheme;
 use crate::widgets;
@@ -74,6 +76,12 @@ impl Render for GeneralPanel {
         }));
         let (title, help) = awake::SETTING;
         let awake = widgets::setting(t(cx, title), Some(t(cx, help)), awake, true, &app);
+        let rail = Switch::new("message-list").checked(!Prefs::get(cx).hide_message_rail).on_click(cx.listener(|_, on: &bool, _, cx| {
+            Prefs::update(cx, |prefs| prefs.hide_message_rail = !on);
+            cx.notify();
+        }));
+        let (title, help) = prompt_rail::SETTING;
+        let rail = widgets::setting(t(cx, title), Some(t(cx, help)), rail, true, &app);
         let compaction = COMPACTION.iter().enumerate().map(|(at, (field, title, help))| {
             let on = self.compaction.as_ref().map(|settings| settings[*field] != false);
             let switch = Switch::new(*field)
@@ -88,6 +96,7 @@ impl Render for GeneralPanel {
             .gap(px(24.))
             .children(self.error.clone().map(|detail| widgets::error_notice(detail, None, &app)))
             .child(widgets::card(vec![awake], &app))
+            .child(widgets::group(t(cx, "Conversation"), None, vec![rail], &app))
             .child(widgets::group(t(cx, "Compaction"), None, compaction, &app))
     }
 }
@@ -101,7 +110,7 @@ mod tests {
     #[test]
     fn the_switches_are_named_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
-        for text in COMPACTION.iter().flat_map(|(_, title, help)| [*title, *help]).chain(["Compaction"]) {
+        for text in COMPACTION.iter().flat_map(|(_, title, help)| [*title, *help]).chain(["Compaction", "Conversation"]) {
             assert_ne!(ko.t(text), text);
         }
     }

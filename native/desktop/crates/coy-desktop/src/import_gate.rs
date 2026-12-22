@@ -178,6 +178,9 @@ pub struct DesktopPrefs {
     pub onboarding_step: usize,
     /// Whether the computer may go to sleep by itself while a session works.
     pub sleep_while_working: bool,
+    /// Whether a conversation goes without the dots that stand for the person's messages. Written only when it does.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hide_message_rail: bool,
     /// Keys this version does not know, kept across saves.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -727,6 +730,20 @@ mod tests {
         assert_eq!(saved["appearance"], "light");
         assert_eq!(saved["mixdogImportDeclined"], true);
         assert_eq!(saved["onboardingStep"], 3);
+    }
+
+    #[test]
+    fn the_message_rail_is_there_unless_the_file_says_otherwise() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("desktop.json");
+        let saved = |prefs: &DesktopPrefs| {
+            prefs.save(&path).unwrap();
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap()
+        };
+        assert_eq!(saved(&DesktopPrefs::default()).get("hideMessageRail"), None);
+        assert!(!DesktopPrefs::load(&path).hide_message_rail);
+        assert_eq!(saved(&DesktopPrefs { hide_message_rail: true, ..Default::default() })["hideMessageRail"], true);
+        assert!(DesktopPrefs::load(&path).hide_message_rail);
     }
 
     #[test]
