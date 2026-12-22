@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
 
@@ -12,12 +12,16 @@ import { buildScriptReads, inputProblems, isCoreInput, outsideReads } from './co
 import { DEV_BUILD, readWorkspace, selectCore, storeInputs } from './core-select.mjs';
 import { programProblems, readerProblems } from './input-readers.mjs';
 import { familyOfKey } from './prune-predecessor-cache.mjs';
+import { ships } from './release-plan.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
 const gateText = read('.github/workflows/ci.yml');
 const gate = parse(gateText);
 const release = parse(read('.github/workflows/release.yml'));
+// `cargo metadata` runs on the toolchain a runner brings: rustup would install the pinned one, and two test files that made it do
+// so at once would break each other's.
+process.env.RUSTUP_TOOLCHAIN ??= 'stable';
 const bashPath = () =>
   process.platform === 'win32' ? `${process.env.ProgramFiles || 'C:/Program Files'}/Git/bin/bash.exe` : 'bash';
 const needsOf = (job) => [job.needs ?? []].flat();
@@ -51,7 +55,6 @@ const selectAll = (names = []) => {
 // Each Postgres nextest profile the selector hands out, with the workspace crate whose selection brings it.
 let pgProfileList;
 const pgProfiles = () => {
-  process.env.RUSTUP_TOOLCHAIN ??= 'stable';
   pgProfileList ??= readWorkspace({ root: fileURLToPath(ROOT) }).flatMap(({ name }) =>
     JSON.parse(selectAll([name]).core_pg_matrix).include.map(({ profile }) => ({ profile, name }))
   );
@@ -1036,4 +1039,45 @@ test('ci.yml: SPAWN_CORE_CRATES matches native/mixdog-spawn core path-dependency
     .filter((name) => name !== 'mixdog-spawn')
     .sort();
   assert.deepEqual(listed, actual);
+});
+
+test('every crate the released programs link makes a release due', () => {
+  const root = fileURLToPath(ROOT);
+  for (const [job, workspace] of [
+    ['build', 'native/core'],
+    ['desktop', 'native/desktop'],
+  ]) {
+    const steps = release.jobs[job].steps.map(({ run = '' }) => run).join('\n');
+    const args = ['metadata', '--locked', '--no-deps', '--format-version', '1'];
+    const metadata = execFileSync('cargo', args, { cwd: join(root, workspace), encoding: 'utf8', maxBuffer: 1 << 28 });
+    const crates = new Map(JSON.parse(metadata).packages.map((crate) => [crate.name, crate]));
+    const linked = new Set();
+    const sources = new Set();
+    const link = (name) => {
+      if (linked.has(name)) return;
+      linked.add(name);
+      for (const { name: needed, kind, optional, path } of crates.get(name).dependencies) {
+        // The test helpers are a dependency only of the feature that tests turn on.
+        if (!path || kind === 'dev' || (optional && needed === 'mixdog-testkit')) continue;
+        if (crates.has(needed)) link(needed);
+        else {
+          // A package outside the workspace may build the library of another folder (mixdog-secure-desktop).
+          const manifest = readFileSync(join(path, 'Cargo.toml'), 'utf8');
+          sources.add(join(path, /^\[lib\]\n(?:(?!\[).*\n)*?path = "(.+)"$/m.exec(manifest)?.[1] ?? 'src/lib.rs'));
+        }
+      }
+    };
+    const programs = [...steps.matchAll(/ -p ([a-z-]+)/g)].map(([, name]) => name).filter((name) => crates.has(name));
+    assert.ok(programs.length > 2, `the programs that ${job} builds: ${programs}`);
+    programs.forEach(link);
+    assert.ok(linked.size > programs.length);
+    for (const name of linked) {
+      const built = programs.includes(name) ? ['bin', 'lib', 'custom-build'] : ['lib', 'proc-macro', 'custom-build'];
+      for (const { kind, src_path } of crates.get(name).targets) if (built.includes(kind[0])) sources.add(src_path);
+    }
+    for (const source of sources) {
+      const path = relative(root, source).split(sep).join('/');
+      assert.ok(ships(path), path);
+    }
+  }
 });

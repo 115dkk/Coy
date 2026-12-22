@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, relative, sep } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
@@ -382,47 +382,6 @@ test('what an archive holds, and what decides it, makes a release due; tests, to
     'native/core/crates/mixdog-testkit/src/lib.rs',
   ])
     assert.ok(!ships(path), path);
-});
-
-test('every crate the released programs link makes a release due', () => {
-  const root = fileURLToPath(ROOT);
-  for (const [job, workspace] of [
-    ['build', 'native/core'],
-    ['desktop', 'native/desktop'],
-  ]) {
-    const steps = release.jobs[job].steps.map(({ run = '' }) => run).join('\n');
-    const args = ['metadata', '--locked', '--no-deps', '--format-version', '1'];
-    const metadata = execFileSync('cargo', args, { cwd: join(root, workspace), encoding: 'utf8', maxBuffer: 1 << 28 });
-    const crates = new Map(JSON.parse(metadata).packages.map((crate) => [crate.name, crate]));
-    const linked = new Set();
-    const sources = new Set();
-    const link = (name) => {
-      if (linked.has(name)) return;
-      linked.add(name);
-      for (const { name: needed, kind, optional, path } of crates.get(name).dependencies) {
-        // The test helpers are a dependency only of the feature that tests turn on.
-        if (!path || kind === 'dev' || (optional && needed === 'mixdog-testkit')) continue;
-        if (crates.has(needed)) link(needed);
-        else {
-          // A package outside the workspace may build the library of another folder (mixdog-secure-desktop).
-          const manifest = readFileSync(join(path, 'Cargo.toml'), 'utf8');
-          sources.add(join(path, /^\[lib\]\n(?:(?!\[).*\n)*?path = "(.+)"$/m.exec(manifest)?.[1] ?? 'src/lib.rs'));
-        }
-      }
-    };
-    const programs = [...steps.matchAll(/ -p ([a-z-]+)/g)].map(([, name]) => name).filter((name) => crates.has(name));
-    assert.ok(programs.length > 2, `the programs that ${job} builds: ${programs}`);
-    programs.forEach(link);
-    assert.ok(linked.size > programs.length);
-    for (const name of linked) {
-      const built = programs.includes(name) ? ['bin', 'lib', 'custom-build'] : ['lib', 'proc-macro', 'custom-build'];
-      for (const { kind, src_path } of crates.get(name).targets) if (built.includes(kind[0])) sources.add(src_path);
-    }
-    for (const source of sources) {
-      const path = relative(root, source).split(sep).join('/');
-      assert.ok(ships(path), path);
-    }
-  }
 });
 
 test('every file beyond the crates that the core is built from makes a release due', () => {
