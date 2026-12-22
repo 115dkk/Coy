@@ -1,4 +1,5 @@
-//! The Sessions panel: the sessions, or the archived ones, newest first, and what can be done with each.
+//! The Sessions panel: the sessions, or the archived ones, newest first, and what can be done with each, here and on the tab of
+//! an open one.
 
 use super::*;
 use crate::sessions;
@@ -16,14 +17,14 @@ struct Offer {
     enabled: bool,
 }
 
-/// A session row's menu: `offers`, and below them to delete it.
+/// A session's menu: `offers`, and below them to delete it.
 fn session_menu(
     shell: WeakEntity<Shell>,
     thread: String,
     title: SharedString,
     offers: Vec<Offer>,
     delete: SharedString,
-) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu {
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, _, _| {
         let item = |label: &SharedString, act: Act| {
             let (shell, thread, title) = (shell.clone(), thread.clone(), title.clone());
@@ -34,6 +35,15 @@ fn session_menu(
         let menu = offers.iter().fold(menu, |menu, offer| menu.item(item(&offer.label, offer.act).disabled(!offer.enabled)));
         menu.separator().item(item(&delete, Shell::delete_session).danger())
     }
+}
+
+/// What can be done with a session that is not archived.
+fn offers(working: bool, cx: &App) -> Vec<Offer> {
+    vec![
+        Offer { label: t(cx, "Rename…"), act: Shell::rename_session, enabled: true },
+        // An archived session's turn would go on where nobody sees it.
+        Offer { label: t(cx, "Archive"), act: Shell::archive_session, enabled: !working },
+    ]
 }
 
 /// A 28px button of the panel's title band.
@@ -107,17 +117,29 @@ impl Shell {
         let lanes = model.as_ref().map(|model| model.lanes()).unwrap_or_default();
         let approvals = model.as_ref().map(|model| model.approvals()).unwrap_or_default();
         let listed = self.panel_sessions();
+        // While all of them work in one place, its name on every line would tell nothing.
+        let named = project::differ(listed.iter().copied());
         let shown = listed.get(range.start..range.end.min(listed.len())).unwrap_or_default();
         shown
             .iter()
             .map(|summary| {
                 let lane = lanes.iter().find(|lane| lane.thread_id == summary.id.as_str());
-                self.session_line(summary, lane, sessions::marks(summary, lane, &approvals), app, cx).into_any_element()
+                let project = project::folder_of(summary).filter(|_| named).map(project::name);
+                self.session_line(summary, project, lane, sessions::marks(summary, lane, &approvals), app, cx).into_any_element()
             })
             .collect()
     }
 
-    fn session_line(&self, summary: &ThreadSummary, lane: Option<&Lane>, marks: sessions::Marks, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
+    /// A session with the name of its `project`, when that is to be told.
+    fn session_line(
+        &self,
+        summary: &ThreadSummary,
+        project: Option<String>,
+        lane: Option<&Lane>,
+        marks: sessions::Marks,
+        app: &AppTheme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let id = summary.id.0.clone();
         let selected = self.active_thread() == Some(id.as_str());
         let title = lane.map(|lane| lane.title.clone()).filter(|title| !title.trim().is_empty()).unwrap_or_else(|| summary.title.clone());
@@ -131,15 +153,9 @@ impl Shell {
         } else {
             None
         };
-        let offers = if self.in_archive {
-            vec![Offer { label: t(cx, "Restore"), act: Self::restore_session, enabled: true }]
-        } else {
-            vec![
-                Offer { label: t(cx, "Rename…"), act: Self::rename_session, enabled: true },
-                // An archived session's turn would go on where nobody sees it.
-                Offer { label: t(cx, "Archive"), act: Self::archive_session, enabled: !marks.working },
-            ]
-        };
+        let offers =
+            if self.in_archive { vec![Offer { label: t(cx, "Restore"), act: Self::restore_session, enabled: true }] } else { offers(marks.working, cx) };
+        let place = project::folder_of(summary).map_or_else(|| t(cx, "No project"), |folder| SharedString::from(folder.to_owned()));
         let restore = self.in_archive.then(|| {
             let (thread, title) = (id.clone(), title.clone());
             band_button("restore", Lucide::ArchiveRestore, t(cx, "Restore"), app).on_click(cx.listener(move |this, _, window, cx| {
@@ -158,16 +174,55 @@ impl Shell {
             .text_size(app.font_ui)
             .text_color(if selected { app.row_title_active } else { app.row_title })
             .when(selected, |row| row.bg(app.row_selected))
-            .when(!selected, |row| row.hover(|style| style.bg(app.row_hover).text_color(app.row_title_active)))
+            // The open one has this too: a line without it forgets to look whether the pointer has left, and stays bright.
+            .hover(|style| style.bg(if selected { app.row_selected } else { app.row_hover }).text_color(app.row_title_active))
             .child(div().min_w_0().flex_1().truncate().child(title.clone()))
+            .children(project.map(|project| div().max_w(px(88.)).flex_none().truncate().text_size(app.font_meta).text_color(app.text_muted).child(project)))
             .children(status)
             .children(restore)
+            // The whole of what the line cuts off.
+            .when(self.pressed.as_ref() != Some(&id), |row| {
+                let title = title.clone();
+                row.tooltip(move |window, cx| {
+                    let (title, place) = (title.clone(), place.clone());
+                    Tooltip::element(move |_, cx| {
+                        let app = AppTheme::global(cx);
+                        v_flex().max_w(px(360.)).child(title.clone()).child(div().text_size(app.font_meta).text_color(app.text_muted).child(place.clone()))
+                    })
+                    .build(window, cx)
+                })
+            })
+            .on_any_mouse_down(cx.listener({
+                let id = id.clone();
+                move |this, _, _, cx| {
+                    this.pressed = Some(id.clone());
+                    cx.notify();
+                }
+            }))
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if !hovered && this.pressed.take().is_some() {
+                    cx.notify();
+                }
+            }))
             .on_click(cx.listener({
                 let id = id.clone();
                 move |this, _, window, cx| this.show_session(id.clone(), window, cx)
             }))
             .context_menu(session_menu(cx.entity().downgrade(), id, title, offers, t(cx, "Delete…")));
         div().h(px(LINE)).w_full().child(row)
+    }
+
+    /// The menu of an open session's tab: what its line in the list offers.
+    pub(super) fn tab_menu(
+        &self,
+        thread: &str,
+        title: SharedString,
+        cx: &Context<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        let lanes = self.core.as_ref().map(|core| core.model.lanes()).unwrap_or_default();
+        let lane = lanes.iter().find(|lane| lane.thread_id == thread);
+        let working = self.sessions.get(thread).is_some_and(|summary| sessions::marks(summary, lane, &[]).working);
+        session_menu(cx.entity().downgrade(), thread.to_owned(), title, offers(working, cx), t(cx, "Delete…"))
     }
 
     fn archive_session(&mut self, thread: String, _: SharedString, _: &mut Window, cx: &mut Context<Self>) {
@@ -198,7 +253,7 @@ impl Shell {
     }
 
     /// Asks for a session's name. A blank one changes nothing.
-    fn rename_session(&mut self, thread: String, title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn rename_session(&mut self, thread: String, title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         let name = cx.new(|cx| InputState::new(window, cx).default_value(title));
         name.update(cx, |name, cx| {
             name.select_all(window, cx);

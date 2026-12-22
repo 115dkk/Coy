@@ -90,8 +90,12 @@ pub struct Shell {
     sessions: SessionIndex,
     /// The Sessions panel lists the archived ones.
     in_archive: bool,
+    /// The session on whose line or tab a mouse button was pressed, until the pointer leaves it: a tooltip would lie over its menu.
+    pressed: Option<String>,
     tabs: Vec<Tab>,
     active: usize,
+    /// The tab that was clicked last: a second click counts for it alone, not for one that has moved under the pointer.
+    clicked: Option<String>,
     /// Where the next new task works (the project chip): where the last one did, or what was picked since.
     place: Option<Place>,
     /// The folders of sessions that are no longer there.
@@ -155,8 +159,10 @@ impl Shell {
             wizard_done: false,
             sessions: SessionIndex::default(),
             in_archive: false,
+            pressed: None,
             tabs: Vec::new(),
             active: 0,
+            clicked: None,
             place,
             gone: HashSet::new(),
             default_route: None,
@@ -811,6 +817,7 @@ impl Shell {
             return;
         }
         let tab = self.tabs.remove(index);
+        self.clicked = None;
         if let (true, Some(thread), Some(core)) = (unsubscribe, tab.thread_id, self.core.clone()) {
             let model = core.model.clone();
             let closing = core.spawn(async move { model.close(&thread).await });
@@ -1193,6 +1200,23 @@ impl Shell {
             )
     }
 
+    /// Shows the tab; two quick clicks on a session's ask for its name.
+    fn click_tab(&mut self, index: usize, clicks: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(index) else { return };
+        let (thread, composer) = (tab.thread_id.clone(), tab.composer.clone());
+        let again = clicks == 2 && self.clicked == thread;
+        self.active = index;
+        self.clicked = thread.clone();
+        match thread.filter(|_| again) {
+            Some(thread) => {
+                let title = self.title_of(&thread, cx);
+                self.rename_session(thread, title, window, cx);
+            }
+            None => composer.update(cx, |composer, cx| composer.focus(window, cx)),
+        }
+        cx.notify();
+    }
+
     fn tab_strip(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = self.tabs.iter().enumerate().map(|(index, tab)| {
             let active = index == self.active;
@@ -1200,6 +1224,9 @@ impl Shell {
                 Some(thread) => self.title_of(thread, cx),
                 None => t(cx, "New task"),
             };
+            let menu = tab.thread_id.as_ref().map(|thread| self.tab_menu(thread, title.clone(), cx));
+            let thread = tab.thread_id.clone();
+            let pressed = thread.is_some() && self.pressed == thread;
             let close = t(cx, "Close tab");
             let group = SharedString::from(format!("tab-{index}"));
             h_flex()
@@ -1240,17 +1267,26 @@ impl Shell {
                         .when(!active, |button| button.invisible().group_hover(group.clone(), |style| style.visible()))
                         .hover(|style| style.bg(app.hover).text_color(app.text))
                         .child(Icon::new(IconName::Close).size(px(12.)))
-                        .tooltip(move |window, cx| Tooltip::new(close.clone()).build(window, cx))
+                        .when(!pressed, |button| button.tooltip(move |window, cx| Tooltip::new(close.clone()).build(window, cx)))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.close_tab(index, window, cx);
                         })),
                 )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.active = index;
-                    this.tabs[index].composer.update(cx, |composer, cx| composer.focus(window, cx));
+                .on_any_mouse_down(cx.listener(move |this, _, _, cx| {
+                    this.pressed = thread.clone();
                     cx.notify();
                 }))
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    if !hovered && this.pressed.take().is_some() {
+                        cx.notify();
+                    }
+                }))
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.click_tab(index, event.click_count(), window, cx)))
+                .map(|tab| match menu {
+                    Some(menu) => tab.context_menu(menu).into_any_element(),
+                    None => tab.into_any_element(),
+                })
         });
         let new_task = t(cx, "New task");
         // The strip has no closing hairline: the selected tab's plate carries the selection (04-workspace-tabs.css).
