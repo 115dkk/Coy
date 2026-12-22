@@ -115,15 +115,18 @@ impl Route {
     }
 }
 
+/// A question of `ask_user`, in the words of the tool's own arguments.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Question {
     pub question: String,
     pub header: Option<String>,
     #[serde(default)]
     pub options: Vec<Choice>,
+    /// Several options may be picked.
     #[serde(default)]
     pub multi_select: bool,
+    /// The option the agent would take, by its place.
+    pub recommended: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -180,6 +183,7 @@ impl Approval {
                             header: None,
                             options: vec![],
                             multi_select: false,
+                            recommended: None,
                         })
                     })
                     .collect();

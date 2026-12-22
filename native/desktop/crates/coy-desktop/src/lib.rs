@@ -17,6 +17,7 @@ pub mod prefs;
 pub mod project;
 pub mod provider_model;
 pub mod providers;
+pub mod question;
 pub mod rows;
 pub mod sessions;
 pub mod settings;

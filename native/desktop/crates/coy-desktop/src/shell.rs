@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use coy_i18n::Arg;
-use coy_presentation::Approval;
+use coy_presentation::{Approval, ApprovalKind};
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
@@ -14,7 +14,7 @@ use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, WindowExt, h_flex, 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::{ClientError, engine::Client};
-use mixdog_protocol::ThreadSummary;
+use mixdog_protocol::{ThreadSummary, ToolApprovalDecision};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::approval::{self, PlateIcon};
@@ -27,6 +27,7 @@ use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
 use crate::prefs::Prefs;
 use crate::project;
 use crate::provider_model::ProviderPage;
+use crate::question::{self, LONGEST_ANSWER, QuestionCard};
 use crate::sessions::{self, SessionIndex};
 use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
@@ -92,6 +93,8 @@ pub struct Shell {
     picked: HashMap<String, RoutePick>,
     /// Approvals answered here and not yet resolved by the core.
     answering: HashSet<String>,
+    /// The cards of the pending questions, by their requests: each keeps what was picked in it.
+    questions: HashMap<String, Entity<QuestionCard>>,
     /// Sessions whose turn was told to stop and has not ended yet.
     stopping: HashSet<String>,
     /// The last failure of a request this window made, shown under the banner until the next one succeeds.
@@ -152,6 +155,7 @@ impl Shell {
             provider_names: Names::default(),
             picked: HashMap::new(),
             answering: HashSet::new(),
+            questions: HashMap::new(),
             stopping: HashSet::new(),
             notice: None,
             mode,
@@ -397,8 +401,13 @@ impl Shell {
             }
         }
         if batch.approvals {
-            let pending: HashSet<String> = core.model.approvals().iter().map(request_key).collect();
+            let approvals = core.model.approvals();
+            let pending: HashSet<String> = approvals.iter().map(request_key).collect();
             self.answering.retain(|id| pending.contains(id));
+            self.questions.retain(|id, _| pending.contains(id));
+            for approval in approvals {
+                self.ask(approval, window, cx);
+            }
         }
         if batch.lanes || batch.approvals {
             self.sync_composers(cx);
@@ -435,12 +444,46 @@ impl Shell {
         }
     }
 
-    /// Hands every composer what it shows: whether it may send, its folder and its route.
+    /// Makes the card of a request that asks questions, unless it has one.
+    fn ask(&mut self, approval: Approval, window: &mut Window, cx: &mut Context<Self>) {
+        let ApprovalKind::Question(questions) = &approval.kind else { return };
+        let key = request_key(&approval);
+        if questions.is_empty() || self.questions.contains_key(&key) {
+            return;
+        }
+        let card = cx.new(|cx| QuestionCard::new(questions.clone(), window, cx));
+        cx.subscribe_in(&card, window, move |this, _, decision: &ToolApprovalDecision, window, cx| {
+            this.answer(&approval, decision.clone(), None, window, cx);
+        })
+        .detach();
+        self.questions.insert(key, card);
+    }
+
+    /// The question that the session waits for, with its card, when this window can answer it.
+    fn open_question(&self, thread: &str) -> Option<(Approval, &Entity<QuestionCard>)> {
+        let approvals = self.core.as_ref()?.model.approvals();
+        let approval = approvals.into_iter().find(|approval| approval.thread_id() == thread && self.may_answer(approval))?;
+        let card = self.questions.get(&request_key(&approval))?;
+        Some((approval, card))
+    }
+
+    fn may_answer(&self, approval: &Approval) -> bool {
+        approval.can_answer && !self.answering.contains(&request_key(approval)) && self.state.status == LinkStatus::Ready
+    }
+
+    /// Hands every composer what it shows: whether it may send, its folder and its route; and the cards, whether they take an
+    /// answer.
     fn sync_composers(&mut self, cx: &mut Context<Self>) {
         let blocked = self.blocked_reason(cx);
         let model = self.core.as_ref().map(|core| core.model.clone());
         let lanes = model.as_ref().map(|model| model.lanes()).unwrap_or_default();
         self.stopping.retain(|thread| model.as_ref().is_some_and(|model| model.activity(thread).is_some()));
+        for approval in model.as_ref().map(|model| model.approvals()).unwrap_or_default() {
+            if let Some(card) = self.questions.get(&request_key(&approval)) {
+                let open = self.may_answer(&approval);
+                card.update(cx, |card, cx| card.set_open(open, cx));
+            }
+        }
         for tab in &self.tabs {
             let queued = tab.thread_id.as_ref().zip(model.as_ref()).map(|(thread, model)| model.queued(thread)).unwrap_or_default();
             let running = tab.thread_id.as_ref().and_then(|thread| {
@@ -617,6 +660,14 @@ impl Shell {
         let Some(tab) = self.tabs.get_mut(index) else { return };
         let composer = tab.composer.clone();
         if let Some(thread) = tab.thread_id.clone() {
+            // What is typed while the agent waits for an answer is the answer.
+            if prompt.encode_utf16().count() <= LONGEST_ANSWER
+                && let Some((approval, card)) = self.open_question(&thread)
+            {
+                let decision = question::replied(&prompt, card.read(cx).given());
+                self.answer(&approval, decision, Some((composer, prompt)), window, cx);
+                return;
+            }
             let turn = core.spawn(Core::start_turn(core.client.clone(), thread, prompt.clone()));
             cx.spawn_in(window, async move |this, cx| {
                 let result = turn.await;
@@ -838,23 +889,36 @@ impl Shell {
         .detach();
     }
 
-    fn answer(&mut self, approval: &Approval, decision: mixdog_protocol::ToolApprovalDecision, cx: &mut Context<Self>) {
+    /// Answers a request. What was `typed` for it in a composer goes back there when the core did not take the answer.
+    fn answer(
+        &mut self,
+        approval: &Approval,
+        decision: ToolApprovalDecision,
+        typed: Option<(Entity<Composer>, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(core) = self.core.clone() else { return };
         self.answering.insert(request_key(approval));
         let model = core.model.clone();
         let id = approval.id.clone();
         let answering = core.spawn(async move { model.answer(&id, decision).await });
         let key = request_key(approval);
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let result = answering.await;
-            let _ = this.update(cx, |shell, cx| {
+            let _ = this.update_in(cx, |shell, window, cx| {
                 if matches!(result, Some(Err(_))) {
                     shell.answering.remove(&key);
+                    if let Some((composer, text)) = typed {
+                        composer.update(cx, |composer, cx| composer.take_back(text, window, cx));
+                    }
                 }
+                shell.sync_composers(cx);
                 shell.report(result, cx);
             });
         })
         .detach();
+        self.sync_composers(cx);
         cx.notify();
     }
 
@@ -1211,8 +1275,7 @@ impl Shell {
 
     fn approval_card(&self, approval: &Approval, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
         let strings = cx.global::<I18n>().0;
-        let answering = self.answering.contains(&request_key(approval));
-        let can_answer = approval.can_answer && !answering && self.state.status == LinkStatus::Ready;
+        let can_answer = self.may_answer(approval);
         let plate = approval::plate(&strings, approval);
         let verdict = self.verdict_of(approval);
         let buttons = approval::choices(&strings, approval).into_iter().enumerate().map(|(index, choice)| {
@@ -1236,7 +1299,7 @@ impl Shell {
                 })
                 .map(|button| {
                     if can_answer {
-                        button.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.answer(&approval, decision.clone(), cx)))
+                        button.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| this.answer(&approval, decision.clone(), None, window, cx)))
                     } else {
                         button.opacity(0.6)
                     }
@@ -1356,7 +1419,12 @@ impl Shell {
                         .w_full()
                         .max_w(px(COLUMN))
                         .px(px(24.))
-                        .when_some(approval, |dock, approval| dock.child(div().pt(px(8.)).child(self.approval_card(&approval, app, cx))))
+                        .when_some(approval, |dock, approval| {
+                            dock.child(div().pt(px(8.)).child(match self.questions.get(&request_key(&approval)) {
+                                Some(card) => card.clone().into_any_element(),
+                                None => self.approval_card(&approval, app, cx).into_any_element(),
+                            }))
+                        })
                         .child(tab.composer.clone()),
                 ),
             )
