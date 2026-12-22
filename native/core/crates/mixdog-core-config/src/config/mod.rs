@@ -155,6 +155,8 @@ pub const PUBLISHED_SUBTREES: &[&str] = &[
     "notifications",
     // The quota auto-resume switch (`getQuotaAutoResume`; written with `config/value/write`, `desktop-services.md` A2/D1).
     "quotaAutoResume",
+    // Coy: auto mode's switch, judge and rules (ADR 0013), for the app's Settings page. It holds no credential.
+    auto_mode::SECTION,
 ];
 
 #[derive(Debug)]
