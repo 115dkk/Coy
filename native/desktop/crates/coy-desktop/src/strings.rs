@@ -65,7 +65,8 @@ pub fn elapsed(strings: &Strings, ms: u64) -> String {
         .iter()
         .enumerate()
         .map(|(index, (count, key, name))| {
-            let value = if index > 0 { format!("{count:02}") } else { count.to_string() };
+            // Minutes and seconds keep two digits, as on a clock; the hours after a number of days do not.
+            let value = if index > 0 && *name != "hours" { format!("{count:02}") } else { count.to_string() };
             strings.t_with(key, &[(name, Arg::Str(&value))])
         })
         .collect::<Vec<_>>()
@@ -137,8 +138,8 @@ mod tests {
         assert_eq!(elapsed(&en, 65_000), "1m 05s");
         assert_eq!(elapsed(&en, 120_000), "2m");
         assert_eq!(elapsed(&en, 3_600_000 + 3_000), "1h 00m 03s");
-        assert_eq!(elapsed(&en, 76 * 3_600_000), "3d 04h");
+        assert_eq!(elapsed(&en, 76 * 3_600_000), "3d 4h");
         let ko = Strings::new(Locale::Ko);
-        assert_eq!((elapsed(&ko, 65_000), elapsed(&ko, 76 * 3_600_000)), ("1분 05초".into(), "3일 04시간".into()));
+        assert_eq!((elapsed(&ko, 65_000), elapsed(&ko, 76 * 3_600_000)), ("1분 05초".into(), "3일 4시간".into()));
     }
 }

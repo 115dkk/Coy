@@ -314,7 +314,7 @@ mod tests {
         assert_eq!(mode.judge().map(|judge| (judge.model, judge.effort)), Some(("m".into(), Some("high".into()))));
         assert_eq!((mode.rules("allow"), mode.rules("softDeny")), (vec!["build"], vec![]));
 
-        let pick = RoutePick { provider: "q".into(), model: "n".into(), effort: None };
+        let pick = RoutePick { provider: "q".into(), model: "n".into(), effort: None, parameters: None };
         let next = mode.with(&["enabled"], json!(false)).with_judge(&pick).with(&["rules", "softDeny"], json!(["post"]));
         assert_eq!(
             next.0,

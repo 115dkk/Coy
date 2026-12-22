@@ -135,6 +135,8 @@ pub struct Failure {
     pub params: BTreeMap<String, String>,
     /// What the provider said, when it says more.
     pub details: String,
+    /// The account's limit is spent: its usage says when it starts anew, and whether credits may go on.
+    pub limit_spent: bool,
 }
 
 impl Failure {
@@ -157,7 +159,7 @@ impl Failure {
             None => (known.summary, if known.recovery_template.is_empty() { known.recovery } else { known.recovery_template }),
         };
         let details = details.filter(|details| *details != summary && known.show_details).unwrap_or_default();
-        Some(Failure { summary, recovery, params, details })
+        Some(Failure { summary, recovery, params, details, limit_spent: known.kind == "quota" })
     }
 }
 

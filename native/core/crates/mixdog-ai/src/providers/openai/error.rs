@@ -14,6 +14,7 @@ use mixdog_core_api::domain::provider::ProviderError;
 use mixdog_core_api::domain::provider::TransportFault;
 use serde_json::Value;
 
+use crate::retry::classify::access_program_kind;
 use crate::retry::classify::kind_from_status;
 
 const MESSAGE_LIMIT: usize = 200;
@@ -124,12 +125,30 @@ pub(crate) fn access_denial(code: &str) -> bool {
         "invalid_workspace_selected"
             | "codex_workspace_access_denied"
             | "access_program_not_enabled"
+            | "daybreak_red_strong_session_required"
             | "request_authorization_denied"
             | "runtime_assertion_invalid"
             | "runtime_instance_paused"
             | "runtime_instance_revoked"
             | "invalid_agent_instance_assertion"
     )
+}
+
+pub(super) fn program_refusal(error: &ProviderError) -> bool {
+    error.code.as_deref().and_then(access_program_kind).is_some()
+}
+
+fn program_code(error: &Value) -> Option<(String, ErrorKind)> {
+    ["code", "type", "error"].into_iter().filter_map(|key| lowered(error.get(key))).find_map(|code| access_program_kind(&code).map(|kind| (code, kind)))
+}
+
+fn program_message(code: &str, error: &Value) -> String {
+    let fallback = match code {
+        "daybreak_red_strong_session_required" => "Sign in again with a passkey or SSO, then try again.",
+        "access_program_not_enabled" => "The requested access program is not enabled.",
+        _ => "The requested access program cannot be used with this model.",
+    };
+    error.get("message").and_then(Value::as_str).filter(|m| !m.trim().is_empty()).unwrap_or(fallback).to_owned()
 }
 
 /// Codex may return the denial in the upgrade headers alone. Never carry the decoded message into the trace.
@@ -221,6 +240,21 @@ pub(super) struct Failure<'a> {
 }
 
 pub(super) fn classify(failure: &Failure<'_>) -> ProviderError {
+    let program = failure
+        .error
+        .into_iter()
+        .chain(failure.envelope)
+        .flat_map(|v| [v.get("detail"), Some(v)])
+        .flatten()
+        .find_map(|value| program_code(value).map(|code| (code, value)));
+    if let Some(((code, kind), value)) = program {
+        let mut err = ProviderError::new(kind, failure.delivery);
+        err.status = failure.status.or_else(|| typed_status(&[value])).or_else(|| failure.envelope.and_then(|v| typed_status(&[v])));
+        err.message = program_message(&code, value);
+        err.code = Some(code);
+        err.should_retry = Some(false);
+        return err;
+    }
     let code = lowered(failure.error.and_then(|e| e.get("code")))
         .or_else(|| lowered(failure.error.and_then(|e| e.get("type"))))
         .or_else(|| lowered(failure.envelope.and_then(|e| e.get("error"))));
@@ -264,6 +298,13 @@ pub(super) fn classify(failure: &Failure<'_>) -> ProviderError {
 pub(super) fn classify_http(response: &ErrorResponse, now_ms: u64) -> ProviderError {
     let text = String::from_utf8_lossy(&response.body);
     let json: Option<Value> = serde_json::from_str(&text).ok();
+    let header_error = header(&response.headers, "x-error-json").and_then(|encoded| {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+        let value: Value = serde_json::from_slice(&bytes).ok()?;
+        let error = value.get("error").or_else(|| value.get("detail")).unwrap_or(&value);
+        program_code(error).map(|_| error.clone())
+    });
     let envelope = json.as_ref().filter(|v| v.is_object());
     let error = envelope.map(|v| match v.get("error") {
         Some(e) if e.is_object() => e,
@@ -273,7 +314,7 @@ pub(super) fn classify_http(response: &ErrorResponse, now_ms: u64) -> ProviderEr
         status: response.status,
         headers: &response.headers,
         error,
-        envelope,
+        envelope: header_error.as_ref().or(envelope),
         wire_event: false,
         message_fallback: &text,
         delivery: DeliveryState::Accepted,
@@ -285,6 +326,9 @@ pub(super) fn classify_http(response: &ErrorResponse, now_ms: u64) -> ProviderEr
 /// WebSocket upgrade) under `label`, with the typed wire error's user copy in place of the server's own text
 /// (`applyErrorContract`). `classified` is the response's classification (its code and reset time).
 pub(super) fn http_response_message(label: &str, response: &ErrorResponse, classified: &ProviderError, now_ms: u64) -> String {
+    if program_refusal(classified) {
+        return format!("{label} {}: {}", response.status.unwrap_or(0), classified.message);
+    }
     let text = String::from_utf8_lossy(&response.body);
     let json: Option<Value> = serde_json::from_str(&text).ok();
     let error = json.as_ref().and_then(|j| match j.get("error") {

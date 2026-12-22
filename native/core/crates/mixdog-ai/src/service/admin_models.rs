@@ -508,9 +508,26 @@ impl HydrationFacts for CatalogRowFacts<'_> {
     }
 }
 
-pub fn daybreak_option() -> Value {
-    json!({ "id": "daybreak", "label": "Daybreak Blue", "kind": "boolean",
-        "options": [{ "value": "off", "label": "Off" }, { "value": "on", "label": "On" }] })
+fn daybreak_option(row: &Value) -> Option<Value> {
+    use crate::providers::openai::daybreak::{BLUE, RED};
+
+    let programs = row.get("accessPrograms")?.as_array()?;
+    let blue = programs.iter().any(|p| p == BLUE);
+    let red = programs.iter().any(|p| p == RED);
+    let (label, kind) = match (blue, red) {
+        (true, false) => ("Daybreak Blue", "boolean"),
+        (false, true) => ("Daybreak Red", "enum"),
+        (true, true) => ("Daybreak", "enum"),
+        (false, false) => return None,
+    };
+    let mut options = vec![json!({ "value": "off", "label": "Off" })];
+    if blue {
+        options.push(json!({ "value": "on", "label": if red { "Blue" } else { "On" } }));
+    }
+    if red {
+        options.push(json!({ "value": "red", "label": "Red" }));
+    }
+    Some(json!({ "id": "daybreak", "label": label, "kind": kind, "options": options }))
 }
 
 pub fn openrouter_sort_option() -> Value {
@@ -524,15 +541,13 @@ fn ultrafast_speed_option() -> Value {
         "options": [{ "value": "priority", "label": "Fast" }, { "value": "ultrafast", "label": "Ultrafast" }] })
 }
 
-fn daybreak_blue_supported(row: &Value) -> bool {
-    row.get("accessPrograms").and_then(Value::as_array).is_some_and(|a| a.iter().any(|p| p == "daybreak_blue"))
-}
-
 /// The row's `modelParameterOptions` with the options this provider adds, an added option replacing a listed one of the same id.
 fn with_added_parameter_options(row: &Value, provider: &str, fast_capable: bool, facts: &dyn HydrationFacts) -> Option<Value> {
     let mut added = Vec::new();
-    if provider == "openai-oauth" && daybreak_blue_supported(row) {
-        added.push(daybreak_option());
+    if provider == "openai-oauth"
+        && let Some(option) = daybreak_option(row)
+    {
+        added.push(option);
     }
     if fast_capable && facts.ultrafast_capable(provider, row) {
         added.push(ultrafast_speed_option());
@@ -540,11 +555,12 @@ fn with_added_parameter_options(row: &Value, provider: &str, fast_capable: bool,
     if provider == "openrouter" {
         added.push(openrouter_sort_option());
     }
-    if added.is_empty() {
+    let existing = row.get("modelParameterOptions").and_then(Value::as_array);
+    let stale = |o: &Value| provider == "openai-oauth" && o["id"] == "daybreak";
+    if added.is_empty() && !existing.is_some_and(|options| options.iter().any(stale)) {
         return row.get("modelParameterOptions").cloned();
     }
-    let existing = row.get("modelParameterOptions").and_then(Value::as_array).cloned().unwrap_or_default();
-    let mut all: Vec<Value> = existing.into_iter().filter(|o| !added.iter().any(|a| a.get("id") == o.get("id") && o.get("id").is_some())).collect();
+    let mut all: Vec<Value> = existing.into_iter().flatten().filter(|o| !stale(o) && !added.iter().any(|a| a["id"] == o["id"])).cloned().collect();
     all.extend(added);
     Some(Value::Array(all))
 }

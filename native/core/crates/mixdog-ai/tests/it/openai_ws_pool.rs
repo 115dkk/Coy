@@ -704,7 +704,7 @@ async fn the_pinned_modes_do_not_fall_back() {
 
 // The unknown-model refresh over the whole stream outcome (`openai-oauth.mjs:317-326`)
 
-/// A roster that counts its refreshes and offers `access_programs` once it has been read again: a request encoded from
+/// A roster that counts its refreshes and lists an access program once it has been read again: a request encoded from
 /// the refreshed roster differs from one encoded before it.
 #[derive(Default)]
 struct Roster {
@@ -719,7 +719,7 @@ impl Roster {
 
 impl ModelFactsSource for Roster {
     fn facts(&self, _model: &str) -> ModelFacts {
-        ModelFacts { access_programs: (self.refreshes() > 0).then(|| serde_json::json!(["cyber-fresh"])), ..ModelFacts::default() }
+        ModelFacts { access_programs: Some(if self.refreshes() > 0 { vec!["daybreak_blue".to_owned()] } else { Vec::new() }), ..ModelFacts::default() }
     }
 
     fn refresh<'a>(&'a self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
@@ -746,7 +746,9 @@ fn retired_after(output: &[&str]) -> Dialed {
 }
 
 async fn answer_text(adapter: &OpenAiAdapter) -> Result<String, ProviderError> {
-    let mut stream = adapter.attempt(request(vec![say(Role::User, "hi")])).await?;
+    let mut request = request(vec![say(Role::User, "hi")]);
+    Arc::make_mut(&mut request).options.model_parameters = Some(serde_json::json!({ "daybreak": "on" }));
+    let mut stream = adapter.attempt(request).await?;
     let mut text = String::new();
     while let Some(event) = stream.next().await {
         if let StreamEvent::TextDelta(delta) = event? {
@@ -769,7 +771,7 @@ async fn a_model_not_found_inside_an_opened_stream_refreshes_the_roster_and_rese
     let sent = frames(&dial);
     assert_eq!(sent.len(), 2);
     assert!(sent[0].get("access_programs").is_none(), "the first request came from the old roster");
-    assert_eq!(sent[1]["access_programs"], serde_json::json!(["cyber-fresh"]), "the resend is encoded anew from the refreshed roster");
+    assert_eq!(sent[1]["access_programs"], serde_json::json!({ "cyber": "daybreak_blue" }), "the resend is encoded anew from the refreshed roster");
 }
 
 /// `request` with `identity` as the send's identity, so its boundaries can be read.

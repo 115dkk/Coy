@@ -7,6 +7,7 @@ pub mod client_meta;
 pub mod codec;
 pub mod config;
 pub mod continuation;
+pub mod daybreak;
 pub mod decoder;
 pub mod delta;
 pub mod device_login;

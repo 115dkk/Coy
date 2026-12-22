@@ -37,7 +37,7 @@ use crate::sessions::{self, SessionIndex};
 use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
 use crate::theme::{self, AppTheme};
-use crate::transcript::{COLUMN, OpenAttachment, TranscriptView};
+use crate::transcript::{COLUMN, TranscriptEvent, TranscriptView};
 use crate::wizard::{WizardEvent, WizardView};
 use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
@@ -603,6 +603,7 @@ impl Shell {
                         provider: route.provider,
                         model: route.model.unwrap_or_default(),
                         effort: route.effort,
+                        parameters: Some(route.parameters),
                     });
                     (
                         self.sessions.get(thread).and_then(|summary| summary.project_path.clone().or_else(|| Some(summary.cwd.clone()))),
@@ -667,12 +668,7 @@ impl Shell {
                 }
             }
             PickerEvent::Default(route) => this.make_default(route.clone(), cx),
-            PickerEvent::Providers => {
-                this.show_page(Page::Settings, cx);
-                if let Some(settings) = &this.settings {
-                    settings.update(cx, |settings, cx| settings.show(Category::Providers, cx));
-                }
-            }
+            PickerEvent::Providers => this.show_settings(Category::Providers, cx),
         }));
         let transcript = match (&thread_id, &self.core) {
             (Some(thread), Some(core)) => Some(Self::make_transcript(thread.clone(), core, cx)),
@@ -683,12 +679,22 @@ impl Shell {
 
     fn make_transcript(thread: String, core: &Core, cx: &mut Context<Self>) -> Entity<TranscriptView> {
         let transcript = cx.new(|cx| TranscriptView::new(thread, &core.model, cx));
-        cx.subscribe(&transcript, |this, transcript, OpenAttachment(id), cx| {
-            let thread = transcript.read(cx).thread_id().to_owned();
-            this.open_attachment(thread, id.clone(), cx);
+        cx.subscribe(&transcript, |this, transcript, event: &TranscriptEvent, cx| match event {
+            TranscriptEvent::OpenAttachment(id) => {
+                let thread = transcript.read(cx).thread_id().to_owned();
+                this.open_attachment(thread, id.clone(), cx);
+            }
+            TranscriptEvent::ShowUsage => this.show_settings(Category::Usage, cx),
         })
         .detach();
         transcript
+    }
+
+    fn show_settings(&mut self, category: Category, cx: &mut Context<Self>) {
+        self.show_page(Page::Settings, cx);
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.show(category, cx));
+        }
     }
 
     /// Shows an attachment of a message in the program that the system opens such a file with, or in its folder when that

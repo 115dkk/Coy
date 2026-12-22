@@ -185,6 +185,8 @@ async fn a_notice_and_a_failed_turn_say_what_happened() {
         end("auth", json!({"detail":"Provider authentication failed.","errorDetails":"401 Incorrect API key provided.","errorKind":kind("auth", 401)})),
         end("busy", json!({"detail":"Provider is busy at capacity.","errorDetails":"529 overloaded","errorKind":kind("overloaded", 529)})),
         end("unknown", json!({"detail":"No first response within 30s.","errorDetails":"No first response within 30s."})),
+        end("spent", json!({"detail":"Provider quota/rate limit hit.","errorDetails":"No applicable account has quota for this model.",
+            "errorKind":{"kind":"quota_exhausted","code":"","status":0,"retryAfterMs":null,"resetAt":1_798_321_984_000_i64,"providerName":"OpenAI OAuth"}})),
         end("silent", json!({})),
         end("stopped", json!({"status":"cancelled","detail":"Stopped."})),
     ]))
@@ -203,6 +205,8 @@ async fn a_notice_and_a_failed_turn_say_what_happened() {
     assert_eq!(failure("busy"), said("The provider is busy right now.", "Try again in a moment, or switch to another model.", ""));
     assert_eq!(failure("unknown"), said("No first response within 30s.", "", ""));
     assert_eq!((failure("silent"), failure("stopped")), (None, None));
+    let spent = |id: &str| matches!(row(id).as_ref(), Row::TurnEnd { failure: Some(failure), .. } if failure.limit_spent);
+    assert_eq!(["spent", "auth", "busy", "unknown"].map(spent), [true, false, false, false]);
 }
 
 #[tokio::test]
@@ -415,10 +419,13 @@ async fn the_route_follows_the_snapshot_and_its_updates() {
     let route = json!({"sessionProvider":"p","sessionModel":"m","provider":"p","model":"m","effort":"high","turnEffort":null});
     peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":{"route":route},"items":[]}));
     assert!(peer.change().await.lanes_changed);
-    assert_eq!(peer.model.route("t"), Some(Route { provider: Some("p".into()), model: Some("m".into()), effort: Some("high".into()) }));
+    assert_eq!(
+        peer.model.route("t"),
+        Some(Route { provider: Some("p".into()), model: Some("m".into()), effort: Some("high".into()), parameters: Default::default() })
+    );
     peer.send("t", 2, "thread/route/updated", json!({"threadId":"t","value":{"sessionProvider":"p","sessionModel":"m2","model":"m2","effort":null}}));
     assert!(peer.change().await.lanes_changed);
-    assert_eq!(peer.model.route("t"), Some(Route { provider: Some("p".into()), model: Some("m2".into()), effort: None }));
+    assert_eq!(peer.model.route("t"), Some(Route { provider: Some("p".into()), model: Some("m2".into()), effort: None, parameters: Default::default() }));
     let (closed, _) = tokio::join!(peer.model.close("t"), reply(&peer.conn, "thread/unsubscribe", json!({})));
     closed.unwrap();
     assert!(peer.change().await.lanes_changed);

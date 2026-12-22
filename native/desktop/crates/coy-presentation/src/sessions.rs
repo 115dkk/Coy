@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use indexmap::IndexMap;
 use mixdog_app_protocol::v2::approval::{ApprovalEnvelope, ToolApprovalKind};
 use mixdog_app_protocol::v2::thread::ThreadRoute;
@@ -130,6 +132,8 @@ pub struct Route {
     pub provider: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// What was chosen for the model beside its effort (`modelParameters`).
+    pub parameters: BTreeMap<String, String>,
 }
 
 impl Route {
@@ -139,6 +143,7 @@ impl Route {
             provider: route.provider.or(route.session_provider).filter(|s| !s.is_empty()),
             model: route.model.or(route.session_model).filter(|s| !s.is_empty()),
             effort: route.effort.filter(|s| !s.is_empty()),
+            parameters: route.model_parameters.unwrap_or_default(),
         };
         (route != Self::default()).then_some(route)
     }

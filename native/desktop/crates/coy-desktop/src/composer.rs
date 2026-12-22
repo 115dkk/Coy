@@ -16,7 +16,7 @@ use gpui_kit::*;
 use crate::attachments::{self, Attachment, Content, Prompt, Refusal, Taken};
 use crate::commands::{self, Command};
 use crate::fonts;
-use crate::model_picker::ModelPicker;
+use crate::model_picker::{ModelPicker, Parameters, parameters};
 use crate::strings::{self, I18n, elapsed, t};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
@@ -108,13 +108,15 @@ pub struct RouteLabel {
     pub provider: Option<String>,
     pub model: String,
     pub effort: Option<String>,
+    /// `None` when the route does not say: then those last chosen for the model hold.
+    pub parameters: Option<Parameters>,
 }
 
 impl RouteLabel {
-    /// From a route value (`agent/getLeadHomeRoute`, a `ModelSelection`): `provider`, `model`, `effort`.
+    /// From a route value (`agent/getLeadHomeRoute`, a `ModelSelection`): `provider`, `model`, `effort`, `modelParameters`.
     pub fn from_value(value: &serde_json::Value) -> Option<RouteLabel> {
         let text = |key: &str| value[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-        Some(RouteLabel { provider: text("provider"), model: text("model")?, effort: text("effort") })
+        Some(RouteLabel { provider: text("provider"), model: text("model")?, effort: text("effort"), parameters: parameters(&value["modelParameters"]) })
     }
 
     /// The provider as a person reads it: a custom provider's id is not a name.
@@ -231,13 +233,22 @@ impl Composer {
 
     /// The commands that what is typed may become.
     fn commands(&self, cx: &App) -> Vec<&'static commands::Entry> {
-        if self.attachments.is_empty() && self.marked.is_some() { commands::matching(&self.input.read(cx).value()) } else { Vec::new() }
+        if !self.attachments.is_empty() || self.marked.is_none() {
+            return Vec::new();
+        }
+        let mut commands = commands::matching(&self.input.read(cx).value());
+        commands.retain(|entry| entry.command != Command::Daybreak || self.picker.read(cx).offers_daybreak());
+        commands
     }
 
     fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         self.refusal = None;
         if command == Command::Compact && self.draft {
             self.not_run = Some(t(cx, "Start the task with a message before running this command."));
+            return cx.notify();
+        }
+        if command == Command::Daybreak && !self.picker.read(cx).offers_daybreak() {
+            self.not_run = Some(t(cx, "Daybreak is not available for this model and account."));
             return cx.notify();
         }
         self.set_text(String::new(), window, cx);
@@ -247,6 +258,7 @@ impl Composer {
             Command::Settings => cx.emit(ComposerEvent::Settings),
             Command::Model => self.picker.update(cx, |picker, cx| picker.open_models(true, window, cx)),
             Command::Effort => self.picker.update(cx, |picker, cx| picker.open_efforts(true, cx)),
+            Command::Daybreak => self.picker.update(cx, |picker, cx| picker.switch_daybreak(cx)),
         }
         cx.notify();
     }

@@ -325,6 +325,11 @@ pub fn present_error_text(error: &ErrorView, options: &PresentOptions) -> String
         _ => {}
     }
     let max = options.max.unwrap_or(240.0);
+    if let Some(kind) = crate::retry::classify::access_program_kind(&error.code)
+        && let Some(reason) = refusal_reason(&safe_error_details(&error.message))
+    {
+        return if kind == ErrorKind::Permission { format!("Access denied by the provider: {reason}") } else { reason };
+    }
     if re!(
         r"^(?:\S[^:]{0,40} quota/rate limit hit: |Provider usage limit reached|Out of credits or at spend limit|Not included in your plan|Access denied by the provider|Provider is rate-limited|Every model in the fallback chain failed|Fallback chain stopped before)"
     )

@@ -20,9 +20,9 @@ pub use mixdog_view_model::display::provider_display_name::provider_display_name
 use crate::pickers::common::{PanelItem, PickerHost};
 use crate::slash::notices::truthy;
 
-/// The provider whose route can carry the Daybreak Blue access program (`DAYBREAK_PROVIDER`).
+/// The provider whose route can carry a Daybreak access program (`DAYBREAK_PROVIDER`).
 const DAYBREAK_PROVIDER: &str = "openai-oauth";
-/// The model parameter that turns Daybreak Blue on (`DAYBREAK_PARAMETER_ID`).
+/// The model parameter that selects a Daybreak program (`DAYBREAK_PARAMETER_ID`).
 pub const DAYBREAK_PARAMETER_ID: &str = "daybreak";
 /// OpenRouter's routing parameter (`OPENROUTER_SORT_PARAMETER`).
 pub const OPENROUTER_SORT_PARAMETER: &str = "providerSort";
@@ -446,18 +446,19 @@ fn model_record_display_name(model: &Value) -> String {
     display_model_name(&field_text(model, "id"), &display_or_name(model))
 }
 
-/// `daybreakBlueOn(modelParameters)`.
-pub fn daybreak_blue_on(parameters: Option<&Value>) -> bool {
-    let value = parameters.and_then(|parameters| parameters.get(DAYBREAK_PARAMETER_ID)).filter(|value| !value.is_null());
-    js_to_lowercase(js_trim(&value.map(value_to_string).unwrap_or_default())) == "on"
-}
-
-/// The route's model name; Daybreak Blue reads as part of the model ("GPT-6 Sol Blue"), ahead of effort.
+/// The program follows the model name, before effort and speed.
 fn route_model_display_name(route: &Value) -> String {
     let name = display_model_name(&field_text(route, "model"), &field_text(route, "modelDisplay"));
-    let blue =
-        if field_text(route, "provider") == DAYBREAK_PROVIDER && daybreak_blue_on(route.get("modelParameters")) { "Blue".to_owned() } else { String::new() };
-    join_present([name, blue], " ")
+    if field_text(route, "provider") != DAYBREAK_PROVIDER {
+        return name;
+    }
+    let choice = route.get("modelParameters").and_then(|p| p.get(DAYBREAK_PARAMETER_ID)).and_then(Value::as_str).unwrap_or_default();
+    let suffix = match js_trim(choice).to_ascii_lowercase().as_str() {
+        "on" => "Blue",
+        "red" => "Red",
+        _ => return name,
+    };
+    join_present([name, suffix.to_owned()], " ")
 }
 
 /// The configured speed tier: Ultrafast when the fast route asks for it.
@@ -572,4 +573,33 @@ pub fn route_from_model(model: &Value, effort: Option<&str>) -> Value {
         route["effort"] = json!(effort);
     }
     route
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::selection::RouteSelection;
+    use super::*;
+
+    #[test]
+    fn daybreak_cycles_the_offered_programs_and_names_the_selected_one() {
+        for choices in [vec!["off", "on", "red"], vec!["off", "red"], vec!["off", "on"]] {
+            let options: Vec<_> = choices.iter().map(|value| json!({"value":value})).collect();
+            let model = json!({"id":"sample", "provider":"openai-oauth", "modelParameterOptions":[{"id":"daybreak", "options":options}]});
+            let mut selection = RouteSelection::new(vec![model.clone()], Default::default(), None);
+            for choice in choices.iter().skip(1).chain(choices.first()) {
+                assert!(selection.cycle_thinking(&model));
+                let params = selection.model_parameters_for(&model);
+                assert_eq!(params["daybreak"], *choice);
+                let route = json!({"provider":"openai-oauth", "model":"sample", "modelDisplay":"Sample", "modelParameters":params});
+                assert_eq!(
+                    route_model_label(&route),
+                    match *choice {
+                        "on" => "Sample Blue",
+                        "red" => "Sample Red",
+                        _ => "Sample",
+                    }
+                );
+            }
+        }
+    }
 }

@@ -1,14 +1,17 @@
-//! The composer's model and effort pickers (ComposerFooter.tsx, model-controls.tsx): the models of the connected providers as
-//! `model/list` gives them, by provider and with a filter, and the efforts of the model in use. A pick is the open session's,
-//! or the one new task's; the box under the list makes it what new tasks start on.
+//! The composer's model and effort pickers (ComposerFooter.tsx, model-controls.tsx): the connected providers as `model/list`
+//! gives them, the models of the one that is chosen, a filter over all of them, and the efforts of the model in use. Beside
+//! them is the switch for Daybreak where the model has it. A pick is the open session's, or the one new task's; the box under
+//! the list makes it what new tasks start on.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::rc::Rc;
 
+use coy_i18n::Arg;
+use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputState, MoveDown, MoveUp};
+use gpui_kit::component::input::{Input, InputEvent, InputState, MoveDown, MoveLeft, MoveRight, MoveUp};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Disableable, Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -17,9 +20,32 @@ use serde_json::{Value, json};
 
 use crate::composer::RouteLabel;
 use crate::fonts;
-use crate::strings::t;
+use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
 use crate::working_mark::WorkingMark;
+
+/// What is chosen for a model beside its effort, by the parameter's id.
+pub type Parameters = BTreeMap<String, String>;
+
+/// A `modelParameters` value; `None` when there is none.
+pub fn parameters(value: &Value) -> Option<Parameters> {
+    let entries = value.as_object()?.iter();
+    Some(entries.filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned()))).collect())
+}
+
+/// The parameter that has every request ask OpenAI for an access program. The core offers it on the models for which the
+/// signed-in account has one.
+const DAYBREAK: &str = "daybreak";
+const DAYBREAK_OFF: &str = "off";
+
+/// The access program that a value of [`DAYBREAK`] asks for, by OpenAI's name.
+fn daybreak_name(value: &str) -> Option<&'static str> {
+    match value {
+        "on" => Some("Daybreak Blue"),
+        "red" => Some("Daybreak Red"),
+        _ => None,
+    }
+}
 
 /// A model a task can run on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,6 +58,10 @@ pub struct ModelChoice {
     pub efforts: Vec<String>,
     /// The effort it starts on: the one last chosen for it, else the core's own for the model.
     pub effort: Option<String>,
+    /// What was last chosen for it beside the effort.
+    pub parameters: Parameters,
+    /// The values of [`DAYBREAK`] that turn it on.
+    pub daybreak: Vec<String>,
 }
 
 impl ModelChoice {
@@ -45,6 +75,8 @@ impl ModelChoice {
         let offered = |key: &str| text(key).filter(|effort| efforts.contains(effort));
         let effort = offered("savedEffort").or_else(|| offered("resolvedEffort")).or_else(|| offered("defaultEffort"));
         let (provider, id) = (text("provider")?, text("id")?);
+        let daybreak = row["modelParameterOptions"].as_array().into_iter().flatten().filter(|parameter| parameter["id"] == DAYBREAK);
+        let daybreak = daybreak.flat_map(|parameter| parameter["options"].as_array().into_iter().flatten());
         Some(ModelChoice {
             provider_name: text("providerName"),
             name: text("display").or_else(|| text("name")).unwrap_or_else(|| id.clone()),
@@ -52,6 +84,8 @@ impl ModelChoice {
             id,
             efforts,
             effort,
+            parameters: parameters(&row["savedModelParameters"]).unwrap_or_default(),
+            daybreak: daybreak.filter_map(|option| option["value"].as_str()).filter(|value| daybreak_name(value).is_some()).map(str::to_owned).collect(),
         })
     }
 
@@ -71,22 +105,25 @@ pub struct RoutePick {
     pub provider: String,
     pub model: String,
     pub effort: Option<String>,
+    /// `None` leaves them to the core, which takes those last chosen for the model.
+    pub parameters: Option<Parameters>,
 }
 
 impl RoutePick {
-    /// `model`, on the effort in use when it offers that one, else on its own.
+    /// `model`, on the effort in use when it offers that one, else on its own, with the parameters last chosen for it.
     pub fn of(model: &ModelChoice, in_use: Option<&str>) -> RoutePick {
         let kept = in_use.filter(|effort| model.efforts.iter().any(|offered| offered == effort)).map(str::to_owned);
-        RoutePick { provider: model.provider.clone(), model: model.id.clone(), effort: kept.or_else(|| model.effort.clone()) }
+        let effort = kept.or_else(|| model.effort.clone());
+        RoutePick { provider: model.provider.clone(), model: model.id.clone(), effort, parameters: Some(model.parameters.clone()) }
     }
 
     /// The route in use, for a call that has to name it; `None` while its provider is not known.
     pub fn in_use(route: &RouteLabel) -> Option<RoutePick> {
-        Some(RoutePick { provider: route.provider.clone()?, model: route.model.clone(), effort: route.effort.clone() })
+        Some(RoutePick { provider: route.provider.clone()?, model: route.model.clone(), effort: route.effort.clone(), parameters: route.parameters.clone() })
     }
 
     pub fn label(&self) -> RouteLabel {
-        RouteLabel { provider: Some(self.provider.clone()), model: self.model.clone(), effort: self.effort.clone() }
+        RouteLabel { provider: Some(self.provider.clone()), model: self.model.clone(), effort: self.effort.clone(), parameters: self.parameters.clone() }
     }
 
     /// The core's `ModelSelection`.
@@ -94,6 +131,10 @@ impl RoutePick {
         let mut route = json!({ "provider": self.provider, "model": self.model });
         if let Some(effort) = &self.effort {
             route["effort"] = json!(effort);
+        }
+        // An empty set too: without one the core would take those that another session chose for the model.
+        if let Some(parameters) = &self.parameters {
+            route["modelParameters"] = json!(parameters);
         }
         route
     }
@@ -114,9 +155,33 @@ fn provider_name(model: &ModelChoice, names: &HashMap<String, String>) -> String
     names.get(&model.provider).or(model.provider_name.as_ref()).unwrap_or(&model.provider).clone()
 }
 
-/// The models that hold every word of `filter`, under their providers in the order the core lists them.
-fn lines(models: &[ModelChoice], names: &HashMap<String, String>, filter: &str) -> Vec<Line> {
+/// A provider that has models.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Card {
+    id: String,
+    name: String,
+    models: usize,
+}
+
+/// The providers, in the order the core lists them.
+fn cards(models: &[ModelChoice], names: &HashMap<String, String>) -> Vec<Card> {
+    let mut cards: Vec<Card> = Vec::new();
+    for model in models {
+        match cards.iter_mut().find(|card| card.id == model.provider) {
+            Some(card) => card.models += 1,
+            None => cards.push(Card { id: model.provider.clone(), name: provider_name(model, names), models: 1 }),
+        }
+    }
+    cards
+}
+
+/// The models of `provider`; while something is typed, those of every provider that hold each word of it, under their
+/// providers' names.
+fn lines(models: &[ModelChoice], names: &HashMap<String, String>, provider: Option<&str>, filter: &str) -> Vec<Line> {
     let words: Vec<String> = filter.to_lowercase().split_whitespace().map(str::to_owned).collect();
+    if words.is_empty() {
+        return (0..models.len()).filter(|at| Some(models[*at].provider.as_str()) == provider).map(Line::Model).collect();
+    }
     let mut groups: Vec<(&str, Vec<Line>)> = Vec::new();
     for (at, model) in models.iter().enumerate() {
         let provider = provider_name(model, names);
@@ -205,6 +270,15 @@ pub enum PickerEvent {
 }
 
 const LINE: f32 = 30.0;
+/// The lines a list shows at once.
+const SHOWN: usize = 11;
+
+/// The list that the arrow keys move in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Column {
+    Providers,
+    Models,
+}
 
 pub struct ModelPicker {
     models: Models,
@@ -215,12 +289,18 @@ pub struct ModelPicker {
     /// The connection takes a pick.
     enabled: bool,
     filter: Entity<InputState>,
+    cards: Vec<Card>,
+    /// The provider whose models are listed.
+    provider: Option<String>,
+    column: Column,
     lines: Vec<Line>,
     /// The line Enter picks.
     marked: Option<usize>,
     list: UniformListScrollHandle,
+    card_list: ScrollHandle,
     models_open: bool,
     efforts_open: bool,
+    daybreak_open: bool,
     /// In the composer, whose lists open upwards and offer to make a route the default for new tasks.
     in_composer: bool,
     _subscription: Subscription,
@@ -234,7 +314,7 @@ impl ModelPicker {
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let subscription = cx.subscribe_in(&filter, window, |this, _, event: &InputEvent, _, cx| match event {
             InputEvent::Change => this.refilter(cx),
-            InputEvent::PressEnter { .. } => this.pick_marked(cx),
+            InputEvent::PressEnter { .. } => this.enter(cx),
             _ => {}
         });
         ModelPicker {
@@ -244,11 +324,16 @@ impl ModelPicker {
             default: None,
             enabled: false,
             filter,
+            cards: Vec::new(),
+            provider: None,
+            column: Column::Models,
             lines: Vec::new(),
             marked: None,
             list: UniformListScrollHandle::new(),
+            card_list: ScrollHandle::new(),
             models_open: false,
             efforts_open: false,
+            daybreak_open: false,
             in_composer: true,
             _subscription: subscription,
         }
@@ -281,6 +366,7 @@ impl ModelPicker {
             self.enabled = enabled;
             self.models_open &= enabled;
             self.efforts_open &= enabled;
+            self.daybreak_open &= enabled;
             cx.notify();
         }
     }
@@ -289,6 +375,10 @@ impl ModelPicker {
         if self.models != models || self.names != names {
             let marked = self.marked.and_then(|at| self.model_at(at)).cloned();
             (self.models, self.names) = (models, names);
+            self.cards = cards(&self.models.known, &self.names);
+            if !self.cards.iter().any(|card| self.provider.as_ref() == Some(&card.id)) {
+                self.start_on_provider();
+            }
             self.refilter(cx);
             // A list that grows under the person's hand keeps the line they are on.
             let kept =
@@ -312,10 +402,36 @@ impl ModelPicker {
         cx.notify();
     }
 
-    /// Lists what the filter leaves, on the model in use, or on the first one while something is typed.
+    /// Has the list begin with the provider in use, or with the only one. Otherwise a provider is to be chosen first.
+    fn start_on_provider(&mut self) {
+        let in_use = self.route.as_ref().and_then(|route| route.provider.as_ref());
+        let card = self.cards.iter().find(|card| self.cards.len() == 1 || in_use == Some(&card.id));
+        self.provider = card.map(|card| card.id.clone());
+        self.column = if self.provider.is_some() { Column::Models } else { Column::Providers };
+    }
+
+    fn typed(&self, cx: &App) -> bool {
+        !self.filter.read(cx).value().trim().is_empty()
+    }
+
+    /// Whether the arrow keys are among the providers.
+    fn among_providers(&self, cx: &App) -> bool {
+        self.column == Column::Providers && self.cards.len() > 1 && !self.typed(cx)
+    }
+
+    /// Lists the models of `provider`.
+    fn show_provider(&mut self, at: usize, column: Column, cx: &mut Context<Self>) {
+        let Some(card) = self.cards.get(at) else { return };
+        self.provider = Some(card.id.clone());
+        self.column = column;
+        self.card_list.scroll_to_item(at);
+        self.refilter(cx);
+    }
+
+    /// Lists the models of the provider, on the one in use; or what the filter leaves, on its first line.
     fn refilter(&mut self, cx: &mut Context<Self>) {
         let filter = self.filter.read(cx).value().to_string();
-        self.lines = lines(&self.models.known, &self.names, &filter);
+        self.lines = lines(&self.models.known, &self.names, self.provider.as_deref(), &filter);
         let in_use = self.route.as_ref().filter(|_| filter.trim().is_empty());
         let in_use = in_use.and_then(|route| (0..self.lines.len()).find(|at| self.model_at(*at).is_some_and(|model| model.is(route))));
         self.marked = in_use.or_else(|| step(&self.lines, None, true));
@@ -335,6 +451,10 @@ impl ModelPicker {
         self.models_open = open && self.enabled;
         if self.models_open {
             self.filter.update(cx, |filter, cx| filter.set_value("", window, cx));
+            self.start_on_provider();
+            if let Some(at) = self.cards.iter().position(|card| self.provider.as_ref() == Some(&card.id)) {
+                self.card_list.scroll_to_item(at);
+            }
             self.refilter(cx);
             cx.emit(PickerEvent::Opened);
         }
@@ -349,9 +469,40 @@ impl ModelPicker {
         cx.notify();
     }
 
-    fn pick_marked(&mut self, cx: &mut Context<Self>) {
-        if let Some(line) = self.marked {
+    /// Enter goes from a provider to its models, and takes the marked one of them.
+    fn enter(&mut self, cx: &mut Context<Self>) {
+        if self.among_providers(cx) {
+            if self.provider.is_some() {
+                self.column = Column::Models;
+                cx.notify();
+            }
+        } else if let Some(line) = self.marked {
             self.pick_line(line, cx);
+        }
+    }
+
+    /// The arrow up or down: another provider, or another model.
+    fn step(&mut self, down: bool, cx: &mut Context<Self>) {
+        if self.among_providers(cx) {
+            let last = self.cards.len() - 1;
+            let at = match self.cards.iter().position(|card| self.provider.as_ref() == Some(&card.id)) {
+                None => 0,
+                Some(at) if down => (at + 1).min(last),
+                Some(at) => at.saturating_sub(1),
+            };
+            self.show_provider(at, Column::Providers, cx);
+        } else if let Some(line) = step(&self.lines, self.marked, down) {
+            self.mark(line, cx);
+        }
+        cx.stop_propagation();
+    }
+
+    /// The arrow left or right goes between the providers and the models, unless there is a text for it to move in.
+    fn turn(&mut self, column: Column, cx: &mut Context<Self>) {
+        if self.cards.len() > 1 && self.provider.is_some() && !self.typed(cx) {
+            self.column = column;
+            cx.stop_propagation();
+            cx.notify();
         }
     }
 
@@ -370,13 +521,61 @@ impl ModelPicker {
         self.efforts_open = false;
         let same = self.route.as_ref().is_some_and(|route| route.effort.as_deref() == Some(effort));
         if let Some(model) = self.in_use().filter(|_| !same) {
-            let pick = RoutePick { effort: Some(effort.to_owned()), ..RoutePick::of(model, None) };
+            let pick = RoutePick { effort: Some(effort.to_owned()), parameters: self.parameters(), ..RoutePick::of(model, None) };
             cx.emit(PickerEvent::Picked(pick));
         }
         cx.notify();
     }
 
+    /// The parameters of the route in use, as far as they are known.
+    fn parameters(&self) -> Option<Parameters> {
+        let named = self.route.as_ref().and_then(|route| route.parameters.clone());
+        named.or_else(|| Some(self.in_use()?.parameters.clone()))
+    }
+
+    /// Whether the model in use can ask for Daybreak.
+    pub fn offers_daybreak(&self) -> bool {
+        self.in_use().is_some_and(|model| !model.daybreak.is_empty())
+    }
+
+    /// The value of [`DAYBREAK`] in use, `None` while it is off.
+    fn daybreak_in_use(&self) -> Option<String> {
+        let chosen = self.parameters()?.remove(DAYBREAK)?;
+        self.in_use()?.daybreak.contains(&chosen).then_some(chosen)
+    }
+
+    /// Turns Daybreak on or off; where the account has both programs, shows them.
+    pub fn switch_daybreak(&mut self, cx: &mut Context<Self>) {
+        let Some(offered) = self.in_use().map(|model| model.daybreak.clone()).filter(|_| self.enabled) else { return };
+        match offered.as_slice() {
+            [] => {}
+            [only] => {
+                let value = if self.daybreak_in_use().is_some() { DAYBREAK_OFF } else { only };
+                self.set_daybreak(value, cx);
+            }
+            _ => {
+                self.daybreak_open = true;
+                cx.notify();
+            }
+        }
+    }
+
+    fn set_daybreak(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.daybreak_open = false;
+        if let Some(route) = self.route.as_ref().and_then(RoutePick::in_use) {
+            let mut parameters = self.parameters().unwrap_or_default();
+            parameters.insert(DAYBREAK.to_owned(), value.to_owned());
+            cx.emit(PickerEvent::Picked(RoutePick { parameters: Some(parameters), ..route }));
+        }
+        cx.notify();
+    }
+
     fn row(&self, id: impl Into<ElementId>, words: SharedString, chosen: bool, marked: bool, app: &AppTheme) -> Stateful<Div> {
+        self.row_with(id, words, None, chosen, marked, app)
+    }
+
+    /// A line of a list, with `more` about it before the mark of the chosen one.
+    fn row_with(&self, id: impl Into<ElementId>, words: SharedString, more: Option<Div>, chosen: bool, marked: bool, app: &AppTheme) -> Stateful<Div> {
         h_flex()
             .id(id)
             .w_full()
@@ -390,6 +589,7 @@ impl ModelPicker {
             .when(marked, |row| row.bg(app.hover))
             .hover(|style| style.bg(app.hover))
             .child(div().min_w_0().flex_1().truncate().child(words))
+            .children(more)
             .when(chosen, |row| row.child(Icon::new(IconName::Check).size(px(14.)).flex_none().text_color(app.text_muted)))
     }
 
@@ -437,48 +637,83 @@ impl ModelPicker {
             Line::Model(_) => {
                 let model = self.model_at(at)?;
                 let chosen = self.route.as_ref().is_some_and(|route| model.is(route));
-                let row = self.row(("model", at), SharedString::from(model.name.clone()), chosen, self.marked == Some(at), app);
+                let marked = self.marked == Some(at) && !self.among_providers(cx);
+                let daybreak = (!model.daybreak.is_empty()).then(|| div().flex_none().text_size(app.font_micro).text_color(app.text_muted).child("Daybreak"));
+                let row = self.row_with(("model", at), SharedString::from(model.name.clone()), daybreak, chosen, marked, app);
                 Some(row.on_click(cx.listener(move |this, _, _, cx| this.pick_line(at, cx))).into_any_element())
             }
         });
         rows.collect()
     }
 
+    /// The providers, one of which has its models beside them.
+    fn provider_list(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
+        let among = self.among_providers(cx);
+        let in_use = self.route.as_ref().and_then(|route| route.provider.as_ref());
+        let cards = self.cards.iter().enumerate().map(|(at, card)| {
+            let shown = self.provider.as_ref() == Some(&card.id);
+            let count = t_with(cx, "Models: {{total}}", &[("total", Arg::Int(card.models as i64))]);
+            let words = v_flex()
+                .min_w_0()
+                .flex_1()
+                .child(
+                    div().w_full().truncate().text_size(app.font_ui).line_height(app.line_ui).text_color(app.text).child(SharedString::from(card.name.clone())),
+                )
+                .child(div().text_size(app.font_micro).line_height(app.line_meta).text_color(app.text_muted).child(count));
+            h_flex()
+                .id(("provider", at))
+                .w_full()
+                .flex_none()
+                .px(px(10.))
+                .py(px(6.))
+                .gap(px(8.))
+                .rounded(app.radius_md)
+                .border_1()
+                .border_color(if shown && among { app.accent_bg } else { app.border_muted })
+                .cursor_pointer()
+                .when(shown, |row| row.bg(app.pressed))
+                .hover(|style| style.bg(app.hover))
+                .child(words)
+                .when(in_use == Some(&card.id), |row| row.child(Icon::new(IconName::Check).size(px(14.)).flex_none().text_color(app.text_muted)))
+                .child(Icon::new(IconName::ChevronRight).size(px(12.)).flex_none().text_color(app.icon_muted))
+                .on_click(cx.listener(move |this, _, _, cx| this.show_provider(at, Column::Models, cx)))
+        });
+        v_flex().id("providers").w(px(208.)).h_full().flex_none().gap(px(4.)).overflow_y_scroll().track_scroll(&self.card_list).children(cards)
+    }
+
     fn model_list(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let known = !self.models.known.is_empty();
+        let (typed, several) = (self.typed(cx), self.cards.len() > 1);
         let list = (!self.lines.is_empty()).then(|| {
             let theme = app.clone();
             uniform_list("models", self.lines.len(), cx.processor(move |this, range, _, cx| this.model_lines(range, &theme, cx)))
                 .track_scroll(&self.list)
-                .h(px(self.lines.len().min(11) as f32 * LINE))
+                .h(px(if several { SHOWN } else { self.lines.len().min(SHOWN) } as f32 * LINE))
         });
-        let step_to = |down: bool| {
-            move |this: &mut Self, cx: &mut Context<Self>| {
-                if let Some(line) = step(&this.lines, this.marked, down) {
-                    this.mark(line, cx);
-                }
-                cx.stop_propagation();
-            }
-        };
-        let (down, up) = (step_to(true), step_to(false));
+        let empty = list.is_none().then(|| self.note(if typed { "No matching models." } else { "Pick provider" }, app, cx));
+        let models = v_flex().min_w_0().flex_1().children(list).children(empty);
+        let body = h_flex().items_start().gap(px(8.)).when(several, |body| body.h(px(SHOWN as f32 * LINE)));
+        let body = body.when(several && !typed, |body| body.child(self.provider_list(app, cx))).child(models);
         v_flex()
-            .w(px(320.))
+            .w(px(if several { 520. } else { 320. }))
             .gap(px(6.))
             // Before the filter field, for which the arrows are its own.
-            .capture_action(cx.listener(move |this, _: &MoveDown, _, cx| down(this, cx)))
-            .capture_action(cx.listener(move |this, _: &MoveUp, _, cx| up(this, cx)))
+            .capture_action(cx.listener(|this, _: &MoveDown, _, cx| this.step(true, cx)))
+            .capture_action(cx.listener(|this, _: &MoveUp, _, cx| this.step(false, cx)))
+            .capture_action(cx.listener(|this, _: &MoveLeft, _, cx| this.turn(Column::Providers, cx)))
+            .capture_action(cx.listener(|this, _: &MoveRight, _, cx| this.turn(Column::Models, cx)))
             .child(Input::new(&self.filter).small().prefix(Icon::new(IconName::Search).size(px(14.)).text_color(app.icon_muted)))
-            .when(!known, |body| body.child(self.none_known(app, cx)))
-            .when(known && list.is_none(), |body| body.child(self.note("No matching models.", app, cx)))
-            .children(list)
+            .child(if known { body.into_any_element() } else { self.none_known(app, cx) })
             .when(known && self.models.reading, |body| body.child(self.note("Updating model catalog…", app, cx)))
             .children(self.default_box(app, cx))
     }
 
     /// Whether new tasks start on the route in use, and the way to have them do so.
     fn default_box(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
-        let pick = RoutePick::in_use(self.route.as_ref().filter(|_| self.in_composer)?)?;
-        let is_default = self.route == self.default;
+        let pick = RoutePick { parameters: self.parameters(), ..RoutePick::in_use(self.route.as_ref().filter(|_| self.in_composer)?)? };
+        // Parameters that the default does not name are those last chosen for its model, which are the ones in use.
+        let default = self.default.clone().map(|route| RouteLabel { parameters: route.parameters.or_else(|| self.parameters()), ..route });
+        let is_default = default == Some(pick.label());
         let take = cx.listener(move |_, _: &bool, _, cx| cx.emit(PickerEvent::Default(pick.clone())));
         let default = Checkbox::new("new-task-default").small().label(t(cx, "New task default")).checked(is_default).disabled(is_default).on_change(take);
         Some(div().px(px(8.)).pt(px(8.)).border_t_1().border_color(app.border_muted).text_size(app.font_ui).child(default))
@@ -546,11 +781,51 @@ impl ModelPicker {
     }
 }
 
+impl ModelPicker {
+    /// The switch for Daybreak, in the composer, on a model that has it. Where the account has one program a click turns it on or
+    /// off, else there is a list.
+    fn daybreak_button(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let offered = self.in_use().filter(|_| self.in_composer)?.daybreak.clone();
+        let in_use = self.daybreak_in_use();
+        let ink = if in_use.is_some() { app.accent_ink } else { app.text_muted };
+        let words = h_flex()
+            .gap(px(6.))
+            .text_size(app.font_ui)
+            .text_color(ink)
+            .child(Icon::new(AssetIcon::Sunrise).size(px(14.)).flex_none().text_color(ink))
+            .child(in_use.as_deref().and_then(daybreak_name).unwrap_or("Daybreak"))
+            .when(offered.len() > 1, |words| words.child(Icon::new(IconName::ChevronDown).size(px(12.)).flex_none().text_color(app.icon_muted)));
+        let tooltip = t(cx, "Broader access for defensive cybersecurity work");
+        let button = Button::new("daybreak").ghost().h(px(28.)).px(px(8.)).disabled(!self.enabled).child(words).tooltip(tooltip);
+        match offered.len() {
+            0 => None,
+            1 => Some(button.on_click(cx.listener(|this, _, _, cx| this.switch_daybreak(cx))).into_any_element()),
+            _ => {
+                let popover = Popover::new("daybreak-popover")
+                    .anchor(self.anchor())
+                    .open(self.daybreak_open)
+                    .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                        this.daybreak_open = *open && this.enabled;
+                        cx.notify();
+                    }))
+                    .trigger(button);
+                let rows = [DAYBREAK_OFF.to_owned()].into_iter().chain(offered).enumerate().map(|(at, value)| {
+                    let chosen = in_use.as_deref().unwrap_or(DAYBREAK_OFF) == value;
+                    let word = daybreak_name(&value).map_or_else(|| t(cx, "Off"), SharedString::from);
+                    self.row(("daybreak", at), word, chosen, false, app).on_click(cx.listener(move |this, _, _, cx| this.set_daybreak(&value, cx)))
+                });
+                let rows: Vec<_> = rows.collect();
+                Some(popover.when(self.daybreak_open, |popover| popover.child(v_flex().min_w(px(180.)).children(rows))).into_any_element())
+            }
+        }
+    }
+}
+
 impl Render for ModelPicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let model = self.model_button(&app, cx).into_any_element();
-        h_flex().min_w_0().child(model).children(self.effort_button(&app, cx))
+        h_flex().min_w_0().child(model).children(self.effort_button(&app, cx)).children(self.daybreak_button(&app, cx))
     }
 }
 
@@ -560,7 +835,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{Line, ModelChoice, Models, RouteLabel, RoutePick, effort_key, lines, step};
+    use super::{Line, ModelChoice, Models, Parameters, RouteLabel, RoutePick, cards, effort_key, lines, step};
 
     fn models() -> Vec<ModelChoice> {
         let efforts = json!([{ "value": "low" }, { "value": "high" }, { "value": "max" }]);
@@ -580,7 +855,7 @@ mod tests {
             Line::Provider(name) => format!("[{name}]"),
             Line::Model(at) => models[at].name.clone(),
         };
-        lines(models, &names, filter).into_iter().map(word).collect()
+        lines(models, &names, Some("anthropic"), filter).into_iter().map(word).collect()
     }
 
     #[test]
@@ -595,9 +870,17 @@ mod tests {
     }
 
     #[test]
-    fn the_models_stand_under_their_providers_and_the_filter_takes_every_word() {
+    fn a_provider_has_its_models_and_the_filter_takes_every_word_of_all_of_them() {
         let models = models();
-        assert_eq!(words(&models, " "), ["[Anthropic]", "Claude Opus", "claude-haiku", "[OpenAI API]", "GPT-6", "[custom-1]", "local"]);
+        let names = HashMap::from([("openai".to_owned(), "OpenAI API".to_owned())]);
+        let providers = cards(&models, &names);
+        assert_eq!(
+            providers.iter().map(|card| (card.id.as_str(), card.name.as_str(), card.models)).collect::<Vec<_>>(),
+            [("anthropic", "Anthropic", 2), ("openai", "OpenAI API", 1), ("custom-1", "custom-1", 1)]
+        );
+        assert_eq!(words(&models, " "), ["Claude Opus", "claude-haiku"]);
+        assert!(lines(&models, &names, None, "").is_empty(), "a provider is chosen first");
+        assert_eq!(words(&models, "a"), ["[Anthropic]", "Claude Opus", "claude-haiku", "[OpenAI API]", "GPT-6", "[custom-1]", "local"]);
         assert_eq!(words(&models, "anthropic OPUS"), ["[Anthropic]", "Claude Opus"]);
         assert_eq!(words(&models, "api"), ["[OpenAI API]", "GPT-6"]);
         assert!(words(&models, "opus gpt").is_empty());
@@ -605,7 +888,7 @@ mod tests {
 
     #[test]
     fn the_arrows_move_over_the_models_alone() {
-        let lines = lines(&models(), &HashMap::new(), "");
+        let lines = lines(&models(), &HashMap::new(), None, "a");
         assert_eq!(step(&lines, None, true), Some(1));
         assert_eq!(step(&lines, Some(2), true), Some(4), "past the next provider's name");
         assert_eq!(step(&lines, Some(4), false), Some(2));
@@ -619,12 +902,32 @@ mod tests {
         assert_eq!(RoutePick::of(&models[0], Some("low")).effort.as_deref(), Some("low"));
         assert_eq!(RoutePick::of(&models[0], Some("minimal")).effort.as_deref(), Some("high"));
         let none = RoutePick::of(&models[2], Some("high"));
-        assert_eq!(none.value(), json!({ "provider": "anthropic", "model": "claude-haiku" }));
+        assert_eq!(none.value(), json!({ "provider": "anthropic", "model": "claude-haiku", "modelParameters": {} }));
         let pick = RoutePick::of(&models[1], None);
-        assert_eq!(pick.value(), json!({ "provider": "openai", "model": "gpt-6", "effort": "max" }));
+        assert_eq!(pick.value(), json!({ "provider": "openai", "model": "gpt-6", "effort": "max", "modelParameters": {} }));
         assert!(models[1].is(&pick.label()) && !models[0].is(&pick.label()));
         assert_eq!(RoutePick::in_use(&pick.label()), Some(pick));
-        assert_eq!(RoutePick::in_use(&RouteLabel { provider: None, model: "m".into(), effort: None }), None);
+        assert_eq!(RoutePick::in_use(&RouteLabel { model: "m".into(), ..RouteLabel::default() }), None);
+    }
+
+    #[test]
+    fn daybreak_is_offered_as_the_core_lists_it_and_goes_with_the_pick() {
+        let row = |values: &[&str], saved: serde_json::Value| {
+            let options: Vec<_> = values.iter().map(|value| json!({ "value": value, "label": value })).collect();
+            json!([{ "provider": "openai-oauth", "id": "gpt-6", "savedModelParameters": saved,
+                "modelParameterOptions": [{ "id": "verbosity", "options": [{ "value": "on" }] }, { "id": "daybreak", "options": options }] }])
+        };
+        let read = |values: &[&str], saved| ModelChoice::list(&row(values, saved)).remove(0);
+        assert_eq!(read(&["off", "on"], json!({})).daybreak, ["on"]);
+        assert_eq!(read(&["off", "on", "red", "later"], json!({})).daybreak, ["on", "red"], "a program without a name is left out");
+        assert!(models().iter().all(|model| model.daybreak.is_empty()));
+
+        let model = read(&["off", "on"], json!({ "daybreak": "on", "verbosity": "low", "odd": 1 }));
+        let pick = RoutePick::of(&model, None);
+        assert_eq!(pick.parameters, Some(Parameters::from([("daybreak".into(), "on".into()), ("verbosity".into(), "low".into())])));
+        assert_eq!(pick.value()["modelParameters"], json!({ "daybreak": "on", "verbosity": "low" }));
+        assert_eq!(RouteLabel::from_value(&pick.value()), Some(pick.label()), "the core's answer is read back");
+        assert_eq!(RoutePick { parameters: None, ..pick }.value().get("modelParameters"), None, "what is not known is not cleared");
     }
 
     #[test]

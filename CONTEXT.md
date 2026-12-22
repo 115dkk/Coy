@@ -76,6 +76,10 @@ _Avoid_: prompt layer (a layer adds text and never replaces a shipped rule)
 **Meter**:
 The per-turn status the model sees under the lean profile: context size, tokens and cached share, cost and elapsed time.
 
+**Daybreak**:
+OpenAI's access programs for security work, Blue and Red. A request on the ChatGPT sign-in names one; OpenAI's model list says, for the signed-in account, which models take which. Coy keeps the choice per model as the `daybreak` model parameter (`off`, `on` for Blue, `red`), and offers it only where the list has it. The list grants nothing: OpenAI decides on each request.
+_Avoid_: cyber mode, security mode.
+
 ### Auto mode
 
 **Auto mode**:

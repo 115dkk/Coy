@@ -128,10 +128,21 @@ pub fn wording_kind_scoped(kind: ErrorKind, text: &str, scope: Option<QuotaScope
     }
 }
 
+pub(crate) fn access_program_kind(code: &str) -> Option<ErrorKind> {
+    match code {
+        "access_program_not_enabled" | "daybreak_red_strong_session_required" => Some(ErrorKind::Permission),
+        "invalid_access_program" | "unsupported_access_program" => Some(ErrorKind::InvalidRequest),
+        _ => None,
+    }
+}
+
 /// The vocabulary of PW §3.3 (`CODE_KINDS`), matched case-insensitively.
 pub fn kind_from_code(code: &str) -> Option<ErrorKind> {
     let code = code.trim().to_ascii_lowercase();
     let code = code.as_str();
+    if let Some(kind) = access_program_kind(code) {
+        return Some(kind);
+    }
     if code.ends_with("_policy_violation") {
         return Some(ErrorKind::Policy);
     }

@@ -67,8 +67,8 @@ pub struct ModelFacts {
     pub codex_fast_tier: bool,
     pub codex_ultrafast_tier: bool,
     pub prompt_cache: PromptCacheLifetime,
-    /// Codex route only: the catalog's `access_programs` value for the model.
-    pub access_programs: Option<Value>,
+    /// The cached Codex row's cyber programs; `None` when the row or list is absent.
+    pub access_programs: Option<Vec<String>>,
     /// Public API only: the model is known to take persistent reasoning (its catalog row, or its documentation, names it).
     pub persistent_reasoning: bool,
 }

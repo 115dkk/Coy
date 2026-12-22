@@ -188,8 +188,8 @@ async fn the_codex_list_asks_the_models_endpoint_for_the_clients_version_and_rea
     // The newest of each family is the latest one: 5.6 over 5.1, and a family's only model is its own latest.
     let latest: Vec<bool> = records.iter().map(|r| r.picker.latest).collect();
     assert_eq!(latest, [true, false, true, true]);
-    // A row the catalog hides, and one that exists only as another program's variant, are hidden; a validated 1M model is raised to it.
-    assert!(records[2].hidden && records[3].hidden);
+    assert!(records[2].hidden);
+    assert!(!records[3].hidden);
     assert_eq!((records[2].context_window, records[2].max_context_window, records[2].max_output_tokens), (Some(500000), Some(1_000_000), Some(32768)));
 }
 
@@ -350,4 +350,19 @@ async fn codex_listing_reports_disabled_lookups_when_env_flag_is_set() {
     assert!(err.message.contains("COY_CODEX_VERSION"), "{err:?}");
     assert!(!err.message.contains("network"), "{err:?}");
     assert!(endpoint.seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn only_a_visible_standard_row_can_replace_a_program_variant() {
+    for (visibility, hidden) in [("list", true), ("hide", false)] {
+        let rows = json!({"models": [
+            {"id":"one", "available_access_programs":{"cyber":["daybreak_red"]}},
+            {"id":"two", "available_access_programs":{"cyber":["daybreak_blue"]}},
+            {"id":"three", "visibility":"hide", "available_access_programs":{"cyber":["daybreak_blue"]}},
+            {"id":"four", "visibility":visibility, "available_access_programs":{"cyber":["standard", "daybreak_red"]}}
+        ]});
+        let (models, _) = listing(true, 200, serde_json::to_vec(&rows).unwrap());
+        let records = models.list_models().await.unwrap();
+        assert_eq!(records.iter().map(|r| r.hidden).collect::<Vec<_>>(), [hidden, false, true, !hidden]);
+    }
 }
