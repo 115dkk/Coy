@@ -11,6 +11,7 @@
   "Block unless I asked": "依頼していなければブロック",
   "Bring over your Mixdog sessions and settings": "Mixdog のセッションと設定をインポート",
   "Checking model and rules": "チェック用のモデルとルール",
+  "Choose a folder…": "フォルダーを選択…",
   "Choose a model: without one every check fails.": "モデルを選択してください。選択しないと、すべてのチェックが失敗します。",
   "Choose none for every family.": "何も選択しないと、すべてのモデルファミリーに指示が適用されます。",
   "Coy already has data": "Coy にすでにデータがあります",

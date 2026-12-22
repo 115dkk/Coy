@@ -4,6 +4,8 @@
 //! always does. While the connection is down it takes no input and says why. Pictures and documents go with the prompt: pasted,
 //! dropped on the conversation or picked with the plus button.
 
+use std::rc::Rc;
+
 use coy_i18n::{Arg, Strings};
 use coy_presentation::{Activity, ContextUse, Lane, Queued};
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -17,6 +19,7 @@ use crate::attachments::{self, Attachment, Content, Prompt, Refusal, Taken};
 use crate::commands::{self, Command};
 use crate::fonts;
 use crate::model_picker::{ModelPicker, Parameters, parameters};
+use crate::project::{self, Place};
 use crate::strings::{self, I18n, elapsed, t};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
@@ -135,7 +138,10 @@ pub enum ComposerEvent {
     Stop,
     /// Take a queued prompt back into the field, by its id.
     Unqueue(String),
+    /// The system's dialog shall ask for the new task's folder.
     PickFolder,
+    /// The new task shall work here.
+    Place(Place),
     /// Put a summary in place of what was said so far.
     Compact,
     NewTask,
@@ -146,9 +152,12 @@ pub struct Composer {
     input: Entity<TextareaState>,
     /// Why it takes no input (the connection is down), or `None` when it does.
     blocked: Option<SharedString>,
-    /// A new task's composer: the project chip picks the folder.
+    /// A new task's composer: the project chip changes where the task works.
     draft: bool,
-    folder: Option<String>,
+    /// Where the task works; `None` while that is not known.
+    place: Option<Place>,
+    /// The projects last worked in.
+    recent: Rc<Vec<String>>,
     picker: Entity<ModelPicker>,
     running: Option<Running>,
     queued: Vec<Queued>,
@@ -188,7 +197,8 @@ impl Composer {
             input,
             blocked: None,
             draft,
-            folder: None,
+            place: None,
+            recent: Rc::default(),
             picker,
             running: None,
             queued: Vec::new(),
@@ -467,9 +477,10 @@ impl Composer {
         }
     }
 
-    pub fn set_folder(&mut self, folder: Option<String>, cx: &mut Context<Self>) {
-        if self.folder != folder {
-            self.folder = folder;
+    /// Where the task works, and the projects that a new one is offered.
+    pub fn set_place(&mut self, place: Option<Place>, recent: Rc<Vec<String>>, cx: &mut Context<Self>) {
+        if self.place != place || self.recent != recent {
+            (self.place, self.recent) = (place, recent);
             cx.notify();
         }
     }
@@ -627,36 +638,6 @@ impl Composer {
         };
         Some(h_flex().min_w_0().gap(px(6.)).text_size(app.font_meta).text_color(app.text_muted).child(mark).child(div().min_w_0().truncate().child(line)))
     }
-
-    fn project_chip(&self, app: &AppTheme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let name = self
-            .folder
-            .as_deref()
-            .and_then(|folder| std::path::Path::new(folder).file_name().map(|name| name.to_string_lossy().into_owned()))
-            .map(SharedString::from)
-            .unwrap_or_else(|| t(cx, "Project"));
-        let draft = self.draft;
-        h_flex()
-            .id("project-chip")
-            .h(px(28.))
-            .gap(px(4.))
-            .pl(px(8.))
-            .pr(px(8.))
-            .rounded(app.radius_md)
-            .text_color(app.text)
-            .text_size(app.font_ui)
-            .child(Icon::new(IconName::Folder).size(px(14.)).text_color(app.icon_muted))
-            .child(div().child(name))
-            .when(draft, |chip| {
-                chip.child(Icon::new(IconName::ChevronDown).size(px(14.)).text_color(app.text))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(app.hover))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(ComposerEvent::PickFolder)))
-            })
-            .when_some(self.folder.clone().filter(|_| draft), |chip, folder| {
-                chip.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(folder.clone()).build(window, cx))
-            })
-    }
 }
 
 impl Render for Composer {
@@ -756,7 +737,8 @@ impl Render for Composer {
             );
         let queue = self.queue(&app, cx);
         let commands = self.command_list(&app, cx);
-        let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(self.project_chip(&app, cx).flex_none());
+        let chip = project::chip(&cx.entity(), self.place.as_ref(), &self.recent, self.draft, &app, cx);
+        let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(div().flex_none().child(chip));
         let escape = cx.listener(|this, event: &KeyDownEvent, _, cx| {
             if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() {
                 return;
