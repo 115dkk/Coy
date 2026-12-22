@@ -56,6 +56,7 @@
   "Quit the Coy program that is running, then try again.": "実行中の Coy を終了してから、もう一度試してください。",
   "Ready to bring over": "インポートの準備ができました",
   "Schedules, webhooks and bots, paused until you turn them on": "スケジュール、Webhook、ボット（手動でオンにするまで一時停止）",
+  "Search fonts": "フォントを検索",
   "Sessions and the files they use": "セッションと各セッションで使用するファイル",
   "Sessions can only be brought over into a Coy that has none; histories cannot be merged. Coy starts with the data it has.": "履歴は統合できないため、セッションをインポートできるのは Coy にセッションがない場合だけです。Coy は既存のデータで起動します。",
   "Sessions this Coy cannot read, left out: {{items}}": "このバージョンの Coy で読み取れないため除外したセッション: {{items}}",

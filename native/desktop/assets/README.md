@@ -23,5 +23,6 @@ reference sources and checked against the presets.
 
 The rest of the renderer is in the history: `git show 6a784b8c:apps/desktop/<path>` (the commit before the removal),
 including the Seti file-type icon font and the Simple Icons brand marks that the screen survey
-(`docs/research/2026-12-20-screen-reuse.md`) lists as further assets. The two bundled fonts, Pretendard Variable and
-JetBrains Mono, came from npm packages and are fetched from their own releases when the desktop embeds them.
+(`docs/research/2026-12-20-screen-reuse.md`) lists as further assets.
+
+`fonts/` is Coy's own: the fonts in the program, which [its README](fonts/README.md) names.

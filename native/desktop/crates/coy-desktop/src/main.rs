@@ -4,7 +4,7 @@
 
 use coy_desktop::assets::CoyAssets;
 use coy_desktop::shell::Shell;
-use coy_desktop::{strings, theme, working_mark};
+use coy_desktop::{fonts, strings, theme, working_mark};
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
@@ -55,6 +55,7 @@ fn main() {
         // Windows shows the notifications of a program that it knows by an id and a name (ADR 0007, desktop identifiers).
         cx.set_app_identity("io.github._115dkk.coy.desktop", "Coy");
         cx.set_global(coy_desktop::prefs::Prefs::load());
+        fonts::install(cx);
         theme::apply(coy_theme::Mode::Dark, cx);
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         let base = TitleBar::window_options();

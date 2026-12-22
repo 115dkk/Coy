@@ -25,6 +25,11 @@ impl Prefs {
         Prefs { path, value }
     }
 
+    /// `value` without a file: nothing is written.
+    pub fn for_this_run(value: DesktopPrefs) -> Prefs {
+        Prefs { path: None, value }
+    }
+
     pub fn get(cx: &App) -> &DesktopPrefs {
         &cx.global::<Prefs>().value
     }

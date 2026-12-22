@@ -56,6 +56,7 @@
   "Quit the Coy program that is running, then try again.": "실행 중인 Coy를 종료한 뒤 다시 시도해 주세요.",
   "Ready to bring over": "가져오기 준비 완료",
   "Schedules, webhooks and bots, paused until you turn them on": "스케줄, 웹훅, 봇(직접 켜기 전까지 일시 중지)",
+  "Search fonts": "글꼴 검색",
   "Sessions and the files they use": "세션과 각 세션에서 사용하는 파일",
   "Sessions can only be brought over into a Coy that has none; histories cannot be merged. Coy starts with the data it has.": "Coy에 세션이 없을 때만 세션을 가져올 수 있습니다. 세션 기록은 합칠 수 없습니다. Coy는 기존 데이터로 시작합니다.",
   "Sessions this Coy cannot read, left out: {{items}}": "이 버전의 Coy가 읽을 수 없어 제외한 세션: {{items}}",

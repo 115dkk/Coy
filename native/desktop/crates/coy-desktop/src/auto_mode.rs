@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::composer::RouteLabel;
 use crate::connection::Core;
+use crate::fonts;
 use crate::model_picker::{ModelPicker, Models, Names, PickerEvent, RoutePick};
 use crate::strings::t;
 use crate::theme::AppTheme;
@@ -199,7 +200,7 @@ impl AutoModePanel {
             .child(
                 v_flex()
                     .gap(px(4.))
-                    .child(div().text_size(app.font_ui).line_height(app.line_ui).font_weight(FontWeight::MEDIUM).text_color(app.text).child(t(cx, title)))
+                    .child(div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(t(cx, title)))
                     .child(widgets::muted(t(cx, help), app)),
             )
             .child(div().w_full().px(px(10.)).py(px(6.)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(
@@ -266,7 +267,7 @@ impl Render for AutoModePanel {
                                         div()
                                             .text_size(app.font_body)
                                             .line_height(app.line_ui)
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .font_weight(fonts::TITLE)
                                             .text_color(app.text)
                                             .child(t(cx, "Rules")),
                                     )

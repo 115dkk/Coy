@@ -6,7 +6,7 @@ use mixdog_app_server_client::Json;
 use mixdog_protocol::{CompactionStatus, ItemMeta, ItemStatus, MaybeBlob, RoomLine, ThreadItem, TurnEndChanges, TurnEndStatus, UserRowDetails};
 use mixdog_view_model::card_model::{card_input::CardOptions, derive_tool_card_model};
 use mixdog_view_model::errors::error_presentation::describe_error;
-use mixdog_view_model::tool_primitives::display_tool_path;
+use mixdog_view_model::tool_primitives::{display_tool_path, normalize_tool_name};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -26,6 +26,9 @@ pub struct AutoVerdict {
 pub struct ToolCard {
     pub label_text: String,
     pub summary_text: String,
+    /// The summary is words for a reader (a question, a search, what a command is for), not a path or a command.
+    #[serde(skip)]
+    pub summary_is_prose: bool,
     pub header_failure_text: String,
     pub detail_line: String,
     pub displayed_result_body_text: String,
@@ -230,6 +233,19 @@ fn inline(text: MaybeBlob<String>) -> Option<String> {
     }
 }
 
+/// Whether the model's summary of these arguments is words for a reader.
+fn summary_is_prose(tool: &str, input: &Json) -> bool {
+    let tool = normalize_tool_name(tool);
+    match tool.as_str() {
+        "ask_user" | "explore" | "goal" => true,
+        "search_query" | "image_query" | "web_search" | "web_search_call" => true,
+        "memory" | "remember" | "save_memory" | "update_memory" | "recall_memory" | "recall" | "search_memories" => true,
+        // The model shows a command's description in its place when there is one.
+        "shell" | "bash" | "bash_session" | "shell_command" => input["description"].as_str().is_some_and(|text| !text.trim().is_empty()),
+        _ => false,
+    }
+}
+
 /// The file that an edit names. The model lists the arguments of an edit as they came (`file_path=a.txt`).
 fn edited_file(tool: &str, input: &Json) -> Option<String> {
     let path = ["file_path", "path"].iter().find_map(|key| input[*key].as_str()).filter(|path| !path.trim().is_empty())?;
@@ -276,6 +292,7 @@ impl Row {
                 let mut fields = json!(run);
                 fields["name"] = json!(name);
                 let edited = edited_file(&name, &input);
+                let prose = summary_is_prose(&name, &input);
                 fields["args"] = input;
                 if run.result.is_none()
                     && let Some(MaybeBlob::Inline(output)) = output
@@ -299,6 +316,7 @@ impl Row {
                 }
                 let model = derive_tool_card_model(&fields, &CardOptions::default());
                 let mut card = Box::new(ToolCard::deserialize(&model).ok()?);
+                card.summary_is_prose = prose;
                 if let Some(file) = edited {
                     card.summary_text = file;
                 }

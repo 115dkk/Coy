@@ -1,13 +1,18 @@
 # Patched upstream crates
 
 Each folder is the crates.io release named below with a Coy change marked `// Coy:` in the source. `Cargo.toml` of the
-desktop workspace applies them with `[patch.crates-io]`. Drop a copy (and its patch entry) once the upstream release that
-GPUI pins carries the fix.
+desktop workspace applies them with `[patch.crates-io]`, and `native/core/vendor/audit-bases.lock` lists that release for the
+dependency audit, which passes over a patched copy. Drop a copy (and both entries) once the upstream release that GPUI pins
+carries the fix.
 
-| Folder                | Release                     | Licence    | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| --------------------- | --------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `zed-xim-parser`      | `zed-xim-parser` 0.3.0      | MIT        | `ErrorCode::read` reads an error code the XIM protocol does not define as `BadSomething` instead of failing the read.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `gpui_platform_linux` | `gpui_platform_linux` 0.3.0 | Apache-2.0 | The X11 client sends no `SetIcValues` before the server has answered `CreateIc`, and it keeps its input method connection when the server answers a request with `XIM_ERROR`. A click that committed the preedit drops the input method's repeat of it, and a reset goes out at once (see "Clicking another field" below). The Wayland client recreates the keyboard, the text input and the pointer only when their seat capability appears or disappears, and it commits a syllable still composing to a window that loses keyboard focus (see "Wayland" below). |
+| Folder                  | Release                       | Licence    | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------- | ----------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `zed-xim-parser`        | `zed-xim-parser` 0.3.0        | MIT        | `ErrorCode::read` reads an error code the XIM protocol does not define as `BadSomething` instead of failing the read.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `gpui`                  | `gpui` 0.3.0                  | Apache-2.0 | A line of Korean ends between words (see "Korean at the end of a line" below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `gpui_platform_linux`   | `gpui_platform_linux` 0.3.0   | Apache-2.0 | The X11 client sends no `SetIcValues` before the server has answered `CreateIc`, and it keeps its input method connection when the server answers a request with `XIM_ERROR`. A click that committed the preedit drops the input method's repeat of it, and a reset goes out at once (see "Clicking another field" below). The Wayland client recreates the keyboard, the text input and the pointer only when their seat capability appears or disappears, and it commits a syllable still composing to a window that loses keyboard focus (see "Wayland" below). |
+| `gpui_platform_windows` | `gpui_platform_windows` 0.3.0 | Apache-2.0 | A fallback font family is looked for among the fonts the app loaded, then among the system's (see "Fonts the app loaded" below). Emphasis in a font without italics is slanted (see "Emphasis" below).                                                                                                                                                                                                                                                                                                                                                             |
+| `gpui_renderer_wgpu`    | `gpui_renderer_wgpu` 0.3.0    | Apache-2.0 | The text engine on Linux: emphasis in a font without italics is slanted (see "Emphasis" below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `unicode-linebreak`     | `unicode-linebreak` 0.1.5     | Apache-2.0 | The same rule, for the paragraphs and editors that the Kit wraps itself (see "Korean at the end of a line" below).                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ## Why
 
@@ -53,6 +58,38 @@ preedit, and commits that preedit itself first.
   in the same field (upstream kept it: 세요 안녕하) and a click on a checkbox (upstream: 안녕하세요). The fix that
   remains is a D-Bus client for fcitx5 and IBus, which gives the client the preedit in every mode. Until then the spike
   readme tells over-the-spot users that the syllable moves.
+
+## Fonts the app loaded
+
+`Font::fallbacks` names the families that stand in for the characters a font lacks. On Linux GPUI finds them among all the
+fonts it knows. On Windows `generate_font_fallbacks` asks the system's font collection alone, so a family the app loaded with
+`add_fonts` is passed over without a word, and Korean in a font without Korean comes from Malgun Gothic. A person who
+picks such a font in Settings is promised the built-in one for the rest (docs/adr/0019). The change looks in the app's
+collection first and hands DirectWrite the collection it found the family in. `crates/coy-desktop/tests/fonts.rs` measures it
+in the system's own text engine.
+
+## Korean at the end of a line
+
+Unicode's line breaking algorithm treats a Korean syllable like a Chinese character: a line may end after any of them. It
+leaves the other custom, ending a line at a space, to tailoring, and GPUI has no setting for it. A reply in Korean broke
+inside its words (`멈추지 않` / `습니다`), which is hard to read. Both crates that decide where a line may end now look
+Korean letters up as Latin ones, as `word-break: keep-all` does in CSS:
+
+- `LineWrapper::break_indices` in `gpui`, which wraps plain text.
+- `break_property` in `unicode-linebreak`, which the Kit asks about a paragraph with code or a link in it and about a line
+  in an editor. With the first change alone the Kit moved the break back into the word.
+
+A particle stays with the word it follows, a word longer than the line still breaks inside, and Chinese and Japanese break
+as before. `a_line_of_korean_ends_between_words` and `the_kits_line_breaker_keeps_korean_words_whole` in
+`crates/coy-desktop/tests/fonts.rs` hold the rule.
+
+## Emphasis
+
+The built-in fonts have no italics. GPUI asks for a slanted face, gets the upright one and draws it as it is, so
+`*emphasis*` in a reply looked like the text around it. Browsers slant the upright face in that case, and so do both
+patches: on Linux (`gpui_renderer_wgpu`) a second font with the same face is drawn through a skew of 14 degrees, on
+Windows (`gpui_platform_windows`) DirectWrite is asked for the face with `DWRITE_FONT_SIMULATIONS_OBLIQUE`. A font with
+italics of its own keeps them. `emphasis_is_slanted` in the same test file measures it.
 
 ## Wayland
 

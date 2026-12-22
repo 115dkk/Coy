@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use crate::account::{self, SignIn, SignInPhase, SignInTarget};
 use crate::connection::Core;
+use crate::fonts::{self, CodeText};
 use crate::provider_model::{
     self, AccountPool, ApiProvider, CredentialNote, CustomDraft, OAuthProvider, Protocol, ProviderPage, TestOutcome, Tone, flow_failure,
 };
@@ -276,9 +277,10 @@ impl ProvidersPanel {
         let with_accounts: Vec<&OAuthProvider> =
             page.oauth.iter().filter(|provider| self.pools.get(&provider.id).is_some_and(|pool| !pool.accounts.is_empty())).collect();
         let without: Vec<&OAuthProvider> = page.oauth.iter().filter(|provider| !with_accounts.iter().any(|with| with.id == provider.id)).collect();
-        let mut column = v_flex().w_full().gap(px(16.)).child(
-            div().text_size(app.font_body).line_height(app.line_ui).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(t(cx, "OAuth providers")),
-        );
+        let mut column = v_flex()
+            .w_full()
+            .gap(px(16.))
+            .child(div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(t(cx, "OAuth providers")));
         for provider in with_accounts {
             let pool = self.pools[&provider.id].clone();
             column = column.child(self.account_card(provider, &pool, app, cx));
@@ -326,7 +328,7 @@ impl ProvidersPanel {
             .gap(px(8.))
             .border_b_1()
             .border_color(app.border_muted)
-            .child(div().text_size(app.font_ui).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(provider.name.clone()))
+            .child(div().text_size(app.font_ui).font_weight(fonts::TITLE).text_color(app.text).child(provider.name.clone()))
             .child(muted(t_with(cx, "{{count}} accounts", &[("count", coy_i18n::Arg::Int(count))]), app))
             .child(div().flex_1())
             .child(self.add_account_button(&provider.id, &provider.name, SignInTarget::AddAccount, app, cx));
@@ -587,7 +589,7 @@ fn section_heading(title: SharedString, app: &AppTheme) -> Div {
     h_flex()
         .w_full()
         .gap(px(10.))
-        .child(div().flex_none().text_size(app.font_micro).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(title.to_uppercase()))
+        .child(div().flex_none().text_size(app.font_micro).font_weight(fonts::TITLE).text_color(app.text).child(title.to_uppercase()))
         .child(div().flex_1().h(px(1.)).bg(app.border))
 }
 
@@ -610,7 +612,7 @@ fn wizard_row(name: &str, state: Div, actions: Vec<AnyElement>, app: &AppTheme) 
                 .flex_1()
                 .min_w(px(150.))
                 .gap(px(5.))
-                .child(div().text_size(app.font_ui).font_weight(FontWeight::SEMIBOLD).text_color(app.text).child(name.to_owned()))
+                .child(div().text_size(app.font_ui).font_weight(fonts::TITLE).text_color(app.text).child(name.to_owned()))
                 .child(state),
         )
         .child(h_flex().flex_none().gap(px(10.)).children(actions))
@@ -774,7 +776,7 @@ impl Render for SignInView {
                             v_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().truncate().font_weight(FontWeight::MEDIUM).text_color(app.text).child(host))
+                                .child(div().truncate().font_weight(fonts::LABEL).text_color(app.text).child(host))
                                 .child(div().text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "Sign in in the browser"))),
                         )
                         .child(action("sign-in-open", t(cx, "Open again"), Look::Plain, true, &app).on_click(move |_, _, cx| cx.open_url(&open)))
@@ -795,8 +797,8 @@ impl Render for SignInView {
                             .border_1()
                             .border_color(app.border)
                             .text_size(app.font_body)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .font_family(gpui_kit::component::ActiveTheme::theme(&**cx).mono_font_family.clone())
+                            .font_weight(fonts::TITLE)
+                            .code_font(cx)
                             .child(code.to_owned()),
                     ),
                 );
@@ -806,7 +808,7 @@ impl Render for SignInView {
                 body = body.child(
                     v_flex()
                         .gap(px(6.))
-                        .child(div().font_weight(FontWeight::MEDIUM).text_color(app.text).child(t(cx, title)))
+                        .child(div().font_weight(fonts::LABEL).text_color(app.text).child(t(cx, title)))
                         .child(
                             h_flex().gap(px(8.)).child(div().flex_1().child(field(&self.paste, &app))).child(
                                 action("sign-in-complete", t(cx, "Complete"), Look::Primary, !self.sign_in.pasted, &app)
@@ -1067,7 +1069,7 @@ impl Render for CustomProviderView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let busy = self.working != Working::Idle;
-        let label = |text: SharedString| div().text_size(app.font_meta).font_weight(FontWeight::MEDIUM).text_color(app.text).child(text);
+        let label = |text: SharedString| div().text_size(app.font_meta).font_weight(fonts::LABEL).text_color(app.text).child(text);
         let protocols = h_flex().gap(px(4.)).p(px(2.)).rounded(app.radius_md).bg(app.hover).children(Protocol::ALL.map(|protocol| {
             let selected = protocol == self.protocol;
             div()
@@ -1079,7 +1081,7 @@ impl Render for CustomProviderView {
                 .rounded(app.radius_sm)
                 .text_size(app.font_meta)
                 .cursor_pointer()
-                .when(selected, |button| button.bg(app.bg_base).text_color(app.text).font_weight(FontWeight::MEDIUM))
+                .when(selected, |button| button.bg(app.bg_base).text_color(app.text).font_weight(fonts::LABEL))
                 .when(!selected, |button| button.text_color(app.text_muted).hover(|style| style.text_color(app.text)))
                 .child(protocol.label())
                 .on_click(cx.listener(move |this, _, _, cx| {

@@ -148,6 +148,29 @@ async fn an_edit_shows_the_file_and_not_its_arguments() {
 }
 
 #[tokio::test]
+async fn a_summary_says_whether_it_is_words_for_a_reader() {
+    let mut peer = Peer::open().await;
+    let call = |id: &str, name: &str, input: Json| json!({"type":"toolCall","id":id,"name":name,"input":input,"run":{"result":"x"}});
+    peer.snapshot(json!([
+        call("question", "ask_user", json!({"questions":[{"header":"어느 쪽으로 할까요?","question":"q"}]})),
+        call("search", "web_search", json!({"query":"gpui line breaking"})),
+        call("described", "shell", json!({"command":"cargo test", "description":"Run the tests"})),
+        call("command", "shell", json!({"command":"cargo test"})),
+        call("read", "read", json!({"path":"src/a.rs"})),
+    ]))
+    .await;
+    let summary = |id: &str| match peer.model.row("t", id).as_deref() {
+        Some(Row::ToolCall { card, .. }) => (card.summary_text.clone(), card.summary_is_prose),
+        _ => panic!("tool"),
+    };
+    assert_eq!(summary("question"), ("어느 쪽으로 할까요?".to_owned(), true));
+    assert!(summary("search").1);
+    assert_eq!(summary("described"), ("Run the tests".to_owned(), true));
+    assert_eq!(summary("command"), ("cargo test".to_owned(), false));
+    assert_eq!(summary("read"), ("a.rs".to_owned(), false));
+}
+
+#[tokio::test]
 async fn a_notice_and_a_failed_turn_say_what_happened() {
     let mut peer = Peer::open().await;
     let kind = |kind: &str, status: u32| json!({"kind":kind,"code":"","status":status,"retryAfterMs":null,"resetAt":null,"providerName":"p"});

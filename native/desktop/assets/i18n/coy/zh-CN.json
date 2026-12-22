@@ -56,6 +56,7 @@
   "Quit the Coy program that is running, then try again.": "请退出正在运行的 Coy 后再试一次。",
   "Ready to bring over": "已准备好导入",
   "Schedules, webhooks and bots, paused until you turn them on": "计划、Webhook 和机器人（暂停运行，需手动开启）",
+  "Search fonts": "搜索字体",
   "Sessions and the files they use": "会话及其使用的文件",
   "Sessions can only be brought over into a Coy that has none; histories cannot be merged. Coy starts with the data it has.": "只有 Coy 中没有会话时才能导入会话。会话历史记录无法合并。Coy 将使用现有数据启动。",
   "Sessions this Coy cannot read, left out: {{items}}": "已跳过当前版本的 Coy 无法读取的会话：{{items}}",

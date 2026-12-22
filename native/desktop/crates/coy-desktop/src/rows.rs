@@ -264,6 +264,7 @@ mod tests {
         ToolCard {
             label_text: "Ran 1 command".into(),
             summary_text: "ls".into(),
+            summary_is_prose: false,
             header_failure_text: failure.into(),
             detail_line: "Exit 0".into(),
             displayed_result_body_text: body.into(),

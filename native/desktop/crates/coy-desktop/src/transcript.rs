@@ -9,13 +9,14 @@ use std::time::Duration;
 use coy_presentation::{PresentationModel, Row, Tone};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
-use gpui_kit::component::text::{TextView, TextViewState};
+use gpui_kit::component::text::{TextView, TextViewState, TextViewStyle};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::bridge::{Mirror, RowOp, ThreadDelta};
+use crate::fonts::{self, CodeText};
 use crate::notices;
 use crate::rows::{self, Shape, ToolState, TurnFoot};
 use crate::strings::{self, I18n, t};
@@ -216,15 +217,9 @@ impl RowView {
             .into_any_element()
     }
 
-    fn agent(&self, app: &AppTheme) -> AnyElement {
+    fn agent(&self, app: &AppTheme, cx: &App) -> AnyElement {
         let Some(markdown) = &self.markdown else { return div().into_any_element() };
-        div()
-            .w_full()
-            .text_color(app.text)
-            .text_size(app.font_reply)
-            .line_height(app.line_prose)
-            .child(TextView::new(markdown).selectable(true))
-            .into_any_element()
+        div().w_full().text_color(app.text).text_size(app.font_reply).line_height(app.line_prose).child(markdown_text(markdown, cx)).into_any_element()
     }
 
     fn reasoning(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -244,7 +239,7 @@ impl RowView {
                     .text_size(app.font_ui)
                     .text_color(app.text_muted)
                     .hover(|style| style.text_color(app.text))
-                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(title))
+                    .child(div().flex_none().font_weight(fonts::LABEL).child(title))
                     .when_some(summary.filter(|_| !open), |line, summary| line.child(div().min_w_0().truncate().text_color(app.text_muted).child(summary)))
                     .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)).flex_none())
                     .on_click(cx.listener(|this, _, _, cx| this.toggle(cx))),
@@ -259,7 +254,7 @@ impl RowView {
                         .text_size(app.font_ui)
                         .line_height(app.line_body)
                         .text_color(app.text_muted)
-                        .children(self.markdown.as_ref().map(|markdown| TextView::new(markdown).selectable(true))),
+                        .children(self.markdown.as_ref().map(|markdown| markdown_text(markdown, cx))),
                 )
             })
             .into_any_element()
@@ -305,7 +300,15 @@ impl RowView {
             .line_height(app.line_ui)
             .child(Icon::new(IconName::SquareTerminal).size(px(14.)).text_color(app.icon_muted).flex_none())
             .child(div().flex_none().text_color(app.text_muted).child(tool_words::header(&strings, &card.label_text)))
-            .child(div().min_w_0().flex_1().truncate().text_color(app.text_soft).font_family(cx.theme_mono()).child(card.summary_text.clone()))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .text_color(app.text_soft)
+                    .map(|line| if card.summary_is_prose { line } else { line.code_font(cx) })
+                    .child(card.summary_text.clone()),
+            )
             .when_some(outcome, |line, outcome| {
                 // A failure's first line is the part that gives way (up to 60% of the row), so the command stays readable.
                 line.child(
@@ -343,7 +346,7 @@ impl RowView {
                         .text_color(app.code_ink)
                         .text_size(app.font_code)
                         .line_height(app.line_ui)
-                        .font_family(cx.theme_mono())
+                        .code_font(cx)
                         .child(card.displayed_result_body_text.clone()),
                 )
             })
@@ -478,15 +481,11 @@ impl RowView {
     }
 }
 
-/// The mono family the Kit resolved for this system.
-trait MonoFont {
-    fn theme_mono(&self) -> SharedString;
-}
-
-impl<T> MonoFont for Context<'_, T> {
-    fn theme_mono(&self) -> SharedString {
-        gpui_kit::component::ActiveTheme::theme(&**self).mono_font_family.clone()
-    }
+/// The Markdown of a reply, its code in the code font.
+fn markdown_text(markdown: &Entity<TextViewState>, cx: &App) -> TextView {
+    let mut code = StyleRefinement::default();
+    fonts::code_style(&mut code, cx);
+    TextView::new(markdown).selectable(true).inline_code_style(code.clone()).style(TextViewStyle::default().code_block(code))
 }
 
 impl Render for RowView {
@@ -498,7 +497,7 @@ impl Render for RowView {
                 Row::UserMessage { text, .. } => self.user(&app, text),
                 _ => div().into_any_element(),
             },
-            Shape::Agent => self.agent(&app),
+            Shape::Agent => self.agent(&app, cx),
             Shape::Reasoning => self.reasoning(&app, cx),
             Shape::Tool => self.tool(&app, cx),
             Shape::TurnEnd => self.turn_end(&app, cx),

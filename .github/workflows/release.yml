@@ -484,7 +484,7 @@ jobs:
           cp native/desktop/bundle-readme.txt "dist/$dir/README.txt"
           cp LICENSE NOTICE.md "dist/$dir/"
           cp LICENSES/rust-crates-desktop-NOTICE.txt "dist/$dir/licenses/rust-crates-NOTICE.txt"
-          cp LICENSES/MIT.txt LICENSES/Apache-2.0.txt "dist/$dir/licenses/"
+          cp LICENSES/MIT.txt LICENSES/Apache-2.0.txt LICENSES/desktop-fonts-OFL-1.1.txt "dist/$dir/licenses/"
           find "dist/$dir" -maxdepth 2 | sort
       - name: Start the packed app against its core
         env:
