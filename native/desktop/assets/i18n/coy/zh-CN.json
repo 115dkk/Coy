@@ -50,6 +50,7 @@
   "Not brought over, unknown to this Coy: {{items}}": "当前版本的 Coy 无法识别以下项目，因此未导入：{{items}}",
   "Not now starts Coy without your Mixdog data. Once Coy has data of its own, it cannot be brought over.": "选择“暂不”将直接启动 Coy，不导入 Mixdog 的数据。一旦 Coy 有了自己的数据，就无法再从 Mixdog 导入数据。",
   "Nothing was copied. Coy starts without it.": "未复制任何数据。Coy 将直接启动，不导入该文件夹中的数据。",
+  "Once a limit is reached, requests go on with your credits. Left: {{left}}": "达到限额后，请求会继续使用您的积分。剩余：{{left}}",
   "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.": "每行输入一个模型 ID。星号 * 代表任意字符串，例如 claude-opus-*。留空则将指令应用于所有模型。",
   "One rule a line, in your own words. A call that no rule covers goes on.": "用自己的话写下规则，每行一条。如果没有适用的规则，调用就会照常执行。",
   "Paused until you turn them on: {{items}}": "以下项目已暂停，需手动开启：{{items}}",

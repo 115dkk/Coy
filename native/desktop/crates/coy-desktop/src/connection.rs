@@ -558,6 +558,12 @@ impl Core {
         client.call_raw("usage/getUsageDashboard", json!({ "options": { "refresh": anew } }), CallOptions::default()).await
     }
 
+    /// `account/updateProviderAccounts`: whether requests go on with the account's credits once a limit is reached.
+    pub async fn use_credits(client: Arc<Client>, provider: String, on: bool) -> Result<(), ClientError> {
+        let params = json!({ "providerId": provider, "change": { "useCredits": on } });
+        client.call_raw("account/updateProviderAccounts", params, CallOptions::default()).await.map(drop)
+    }
+
     /// `instructions/listPromptLayers`: the person's own instruction texts, in the order a prompt takes them.
     pub async fn prompt_layers(client: Arc<Client>) -> Result<Value, ClientError> {
         client.call_raw("instructions/listPromptLayers", json!({}), CallOptions::default()).await

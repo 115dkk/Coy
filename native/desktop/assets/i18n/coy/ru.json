@@ -50,6 +50,7 @@
   "Not brought over, unknown to this Coy: {{items}}": "Не импортированы элементы, которые эта версия Coy не распознаёт: {{items}}",
   "Not now starts Coy without your Mixdog data. Once Coy has data of its own, it cannot be brought over.": "Если выбрать «Не сейчас», Coy запустится без данных Mixdog. Когда в Coy появятся собственные данные, импортировать данные из Mixdog уже не получится.",
   "Nothing was copied. Coy starts without it.": "Ничего не скопировано. Coy запустится без данных из этой папки.",
+  "Once a limit is reached, requests go on with your credits. Left: {{left}}": "Когда лимит исчерпан, запросы продолжаются за счёт ваших кредитов. Осталось: {{left}}",
   "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.": "Введите по одному ID модели в каждой строке. Звёздочка * обозначает любую последовательность символов, как в claude-opus-*. Оставьте поле пустым, чтобы применить инструкции ко всем моделям.",
   "One rule a line, in your own words. A call that no rule covers goes on.": "Опишите правила своими словами, по одному в каждой строке. Если к вызову не подходит ни одно правило, он выполняется как обычно.",
   "Paused until you turn them on: {{items}}": "Приостановлены, пока вы их не включите: {{items}}",

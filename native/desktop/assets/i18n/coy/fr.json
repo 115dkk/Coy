@@ -50,6 +50,7 @@
   "Not brought over, unknown to this Coy: {{items}}": "Éléments non importés car cette version de Coy ne les reconnaît pas : {{items}}",
   "Not now starts Coy without your Mixdog data. Once Coy has data of its own, it cannot be brought over.": "Si vous choisissez « Pas maintenant », Coy démarrera sans vos données Mixdog. Dès que Coy aura ses propres données, vous ne pourrez plus importer celles de Mixdog.",
   "Nothing was copied. Coy starts without it.": "Aucune donnée n’a été copiée. Coy démarrera sans les données de ce dossier.",
+  "Once a limit is reached, requests go on with your credits. Left: {{left}}": "Une fois une limite atteinte, les requêtes continuent avec vos crédits. Restants : {{left}}",
   "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.": "Saisissez un ID de modèle par ligne. L’astérisque * remplace n’importe quelle suite de caractères, comme dans claude-opus-*. Laissez ce champ vide pour appliquer les instructions à tous les modèles.",
   "One rule a line, in your own words. A call that no rule covers goes on.": "Écrivez les règles avec vos propres mots, une par ligne. Si aucune règle ne s’applique à un appel, il s’exécute comme d’habitude.",
   "Paused until you turn them on: {{items}}": "Éléments en pause jusqu’à ce que vous les activiez : {{items}}",

@@ -50,6 +50,7 @@
   "Not brought over, unknown to this Coy: {{items}}": "這個版本的 Coy 無法辨識下列項目，因此未匯入：{{items}}",
   "Not now starts Coy without your Mixdog data. Once Coy has data of its own, it cannot be brought over.": "選擇「稍後」會直接啟動 Coy，不匯入 Mixdog 的資料。只要 Coy 有了自己的資料，就無法再從 Mixdog 匯入資料。",
   "Nothing was copied. Coy starts without it.": "未複製任何資料。Coy 會直接啟動，不匯入該資料夾中的資料。",
+  "Once a limit is reached, requests go on with your credits. Left: {{left}}": "達到限額後，請求會繼續使用您的點數。剩餘：{{left}}",
   "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.": "每行輸入一個模型 ID。星號 * 代表任意字串，例如 claude-opus-*。留空即可將指令套用至所有模型。",
   "One rule a line, in your own words. A call that no rule covers goes on.": "用自己的話寫下規則，每行一條。如果沒有適用的規則，呼叫就會照常執行。",
   "Paused until you turn them on: {{items}}": "下列項目已暫停，需手動開啟：{{items}}",

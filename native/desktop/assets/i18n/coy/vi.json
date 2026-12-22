@@ -50,6 +50,7 @@
   "Not brought over, unknown to this Coy: {{items}}": "Các mục không được nhập vì phiên bản Coy này không nhận diện được: {{items}}",
   "Not now starts Coy without your Mixdog data. Once Coy has data of its own, it cannot be brought over.": "Nếu chọn “Để sau”, Coy sẽ khởi động mà không nhập dữ liệu từ Mixdog. Khi Coy đã có dữ liệu riêng, bạn sẽ không thể nhập dữ liệu từ Mixdog nữa.",
   "Nothing was copied. Coy starts without it.": "Chưa có dữ liệu nào được sao chép. Coy sẽ khởi động mà không nhập dữ liệu từ thư mục này.",
+  "Once a limit is reached, requests go on with your credits. Left: {{left}}": "Khi đạt giới hạn, các yêu cầu tiếp tục bằng tín dụng của bạn. Còn lại: {{left}}",
   "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.": "Nhập mỗi dòng một ID mô hình. Dấu * đại diện cho chuỗi ký tự bất kỳ, như trong claude-opus-*. Để trống ô này để áp dụng chỉ dẫn cho tất cả mô hình.",
   "One rule a line, in your own words. A call that no rule covers goes on.": "Viết các quy tắc theo cách của bạn, mỗi dòng một quy tắc. Nếu không có quy tắc nào áp dụng cho một lần gọi, lần gọi đó vẫn được thực hiện như bình thường.",
   "Paused until you turn them on: {{items}}": "Các mục tạm dừng cho đến khi bạn bật lại: {{items}}",

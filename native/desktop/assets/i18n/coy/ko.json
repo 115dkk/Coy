@@ -50,6 +50,7 @@
   "Not brought over, unknown to this Coy: {{items}}": "이 버전의 Coy가 인식하지 못해 가져오지 않은 항목: {{items}}",
   "Not now starts Coy without your Mixdog data. Once Coy has data of its own, it cannot be brought over.": "'지금 안 함'을 선택하면 Mixdog 데이터 없이 Coy가 시작됩니다. Coy에 데이터가 생기면 더 이상 Mixdog 데이터를 가져올 수 없습니다.",
   "Nothing was copied. Coy starts without it.": "복사된 데이터는 없습니다. 데이터를 가져오지 않고 Coy가 시작됩니다.",
+  "Once a limit is reached, requests go on with your credits. Left: {{left}}": "한도를 다 쓰면 크레딧으로 계속 요청합니다. 남은 크레딧: {{left}}",
   "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.": "모델 ID를 한 줄에 하나씩 입력하세요. *는 아무 문자열이나 대신합니다(예: claude-opus-*). 비워 두면 모든 모델에 지침이 적용됩니다.",
   "One rule a line, in your own words. A call that no rule covers goes on.": "규칙을 한 줄에 하나씩 자유롭게 적으세요. 어느 규칙에도 해당하지 않는 호출은 그대로 실행합니다.",
   "Paused until you turn them on: {{items}}": "직접 켜기 전까지 꺼 둔 항목: {{items}}",

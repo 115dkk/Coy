@@ -50,6 +50,7 @@
   "Not brought over, unknown to this Coy: {{items}}": "このバージョンの Coy が認識できず、インポートしなかった項目: {{items}}",
   "Not now starts Coy without your Mixdog data. Once Coy has data of its own, it cannot be brought over.": "「今はしない」を選ぶと、Mixdog のデータをインポートせずに Coy が起動します。Coy にデータが保存されると、Mixdog のデータはインポートできなくなります。",
   "Nothing was copied. Coy starts without it.": "データは何もコピーされていません。インポートせずに Coy が起動します。",
+  "Once a limit is reached, requests go on with your credits. Left: {{left}}": "上限に達すると、クレジットでリクエストを続けます。残り: {{left}}",
   "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.": "モデル ID を1行に1つずつ入力してください。claude-opus-* のように、* は任意の文字列を表します。空欄にすると、すべてのモデルに指示が適用されます。",
   "One rule a line, in your own words. A call that no rule covers goes on.": "ルールは自分の言葉で1行に1つずつ書いてください。どのルールにも当てはまらない呼び出しは、そのまま実行します。",
   "Paused until you turn them on: {{items}}": "手動でオンにするまで一時停止中の項目: {{items}}",
