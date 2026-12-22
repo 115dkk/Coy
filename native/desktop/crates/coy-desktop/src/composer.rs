@@ -171,8 +171,7 @@ impl Composer {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).placeholder(placeholder));
         let subscription = cx.subscribe_in(&input, window, |this, state, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::Change) {
-                (this.marked, this.not_run) = (Some(0), None);
-                cx.notify();
+                this.text_changed(cx);
             }
             if let InputEvent::PressEnter { secondary, shift } = event {
                 let composing = state.update(cx, |state, cx| state.marked_text_range(window, cx)).is_some();
@@ -351,33 +350,45 @@ impl Composer {
         cx.notify();
     }
 
-    /// Files, a picture and a long text on the clipboard are attached. Other text is the field's own to paste, also where a program
-    /// put a picture of it beside it.
+    fn text_changed(&mut self, cx: &mut Context<Self>) {
+        (self.marked, self.not_run) = (Some(0), None);
+        cx.notify();
+    }
+
+    /// Files, a picture and a long text on the clipboard are attached. Other text goes into the field, also where a program put a
+    /// picture of it beside it: not by the field's own paste, which scrolls by the height from before it and leaves the cursor
+    /// out of view.
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         let Some(item) = cx.read_from_clipboard().filter(|_| self.blocked.is_none()) else { return };
-        let (mut files, mut picture, mut text) = (Vec::new(), None, false);
+        cx.stop_propagation();
+        let (mut files, mut picture) = (Vec::new(), None);
         for entry in item.entries() {
             match entry {
                 ClipboardEntry::ExternalPaths(paths) => files.extend(paths.paths().iter().cloned()),
                 ClipboardEntry::Image(image) => picture = Some(image.bytes.clone()),
-                ClipboardEntry::String(string) => text |= !string.text().trim().is_empty(),
+                ClipboardEntry::String(_) => {}
             }
         }
-        if !files.is_empty() {
-            cx.stop_propagation();
-            self.take_files(files, window, cx);
-        } else if let Some(long) = item.text().as_deref().and_then(attachments::long_text) {
-            cx.stop_propagation();
-            self.put(vec![Ok(Taken::Attached(long))], window, cx);
-        } else if let Some(bytes) = picture.filter(|_| !text) {
-            cx.stop_propagation();
-            let name = t(cx, "Pasted image");
-            let reading = cx.background_spawn(async move { attachments::pasted(bytes, name).map(Taken::Attached) });
-            cx.spawn_in(window, async move |this, cx| {
-                let taken = reading.await;
-                let _ = this.update_in(cx, |composer, window, cx| composer.put(vec![taken], window, cx));
-            })
-            .detach();
+        let text = item.text().filter(|text| !text.trim().is_empty());
+        match (text, picture) {
+            _ if !files.is_empty() => self.take_files(files, window, cx),
+            (Some(text), _) => match attachments::long_text(&text) {
+                Some(long) => self.put(vec![Ok(Taken::Attached(long))], window, cx),
+                None => {
+                    self.input.update(cx, |input, cx| input.replace(text, window, cx));
+                    self.text_changed(cx);
+                }
+            },
+            (None, Some(bytes)) => {
+                let name = t(cx, "Pasted image");
+                let reading = cx.background_spawn(async move { attachments::pasted(bytes, name).map(Taken::Attached) });
+                cx.spawn_in(window, async move |this, cx| {
+                    let taken = reading.await;
+                    let _ = this.update_in(cx, |composer, window, cx| composer.put(vec![taken], window, cx));
+                })
+                .detach();
+            }
+            (None, None) => {}
         }
     }
 
