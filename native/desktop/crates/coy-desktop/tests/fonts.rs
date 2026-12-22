@@ -2,6 +2,7 @@
 //! never as an error.
 
 use std::borrow::Cow;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use coy_desktop::fonts::{self, FontPrefs, Fonts};
@@ -115,11 +116,16 @@ fn the_fonts() {
         fonts::install(cx);
         theme::apply(coy_theme::Mode::Dark, cx);
         cx.text_system().add_fonts(vec![Cow::Borrowed(LATIN)]).unwrap();
-        the_code_font_is_one_font_with_korean_on_two_cells(cx);
-        the_interface_font_has_each_weight_the_app_names(cx);
-        signs_are_joined_only_where_they_may_be(cx);
-        a_chosen_font_takes_the_korean_it_lacks_from_the_built_in_one(cx);
-        a_choice_reaches_the_theme_and_a_font_that_is_gone_does_not(cx);
+        // All of them run, since one engine may fail several and only CI has the other one.
+        let parts: [fn(&mut App); 5] = [
+            |cx| the_code_font_is_one_font_with_korean_on_two_cells(cx),
+            |cx| the_interface_font_has_each_weight_the_app_names(cx),
+            |cx| signs_are_joined_only_where_they_may_be(cx),
+            |cx| a_chosen_font_takes_the_korean_it_lacks_from_the_built_in_one(cx),
+            a_choice_reaches_the_theme_and_a_font_that_is_gone_does_not,
+        ];
+        let failed = parts.iter().filter(|part| catch_unwind(AssertUnwindSafe(|| part(cx))).is_err()).count();
+        assert_eq!(failed, 0, "parts that failed; each says why above");
         // The loop has yet to start, and starts anew what was stopped before it.
         cx.spawn(async |cx| cx.update(|cx| cx.quit())).detach();
     });
@@ -155,4 +161,71 @@ fn emphasis_is_slanted() {
             assert!(slanted > upright + 5, "{family} {letter}: {upright} upright, {slanted} slanted");
         }
     }
+}
+
+/// What the system's engine makes of the Korean in the code fonts, as they are and with one property changed at a time.
+/// Written past the test harness, which keeps what a passing test prints to itself.
+#[test]
+fn facts_about_wide_letters() {
+    use std::io::Write;
+    type Change = (&'static str, fn(&mut Vec<u8>));
+    fn table(file: &[u8], tag: &[u8; 4]) -> Option<(usize, usize)> {
+        let word = |at: usize| u32::from_be_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+        let count = usize::from(u16::from_be_bytes([file[4], file[5]]));
+        (0..count).map(|ix| 12 + 16 * ix).find(|&at| &file[at..at + 4] == tag).map(|at| (at, word(at + 8)))
+    }
+    fn set(file: &mut [u8], tag: &[u8; 4], offset: usize, value: &[u8]) {
+        let (_, start) = table(file, tag).unwrap();
+        file[start + offset..start + offset + value.len()].copy_from_slice(value);
+    }
+    fn hide(file: &mut [u8], tags: &[(&[u8; 4], &[u8; 4])]) {
+        for (tag, other) in tags {
+            if let Some((at, _)) = table(file, tag) {
+                file[at..at + 4].copy_from_slice(*other);
+            }
+        }
+    }
+    let changes: [Change; 8] = [
+        ("as it is", |_| ()),
+        ("isFixedPitch 1", |file| set(file, b"post", 12, &[0, 0, 0, 1])),
+        ("isFixedPitch 0", |file| set(file, b"post", 12, &[0; 4])),
+        ("isFixedPitch 1, panose proportion 0", |file| {
+            set(file, b"post", 12, &[0, 0, 0, 1]);
+            set(file, b"OS/2", 35, &[0]);
+        }),
+        ("isFixedPitch 0, panose proportion 9", |file| {
+            set(file, b"post", 12, &[0; 4]);
+            set(file, b"OS/2", 35, &[9]);
+        }),
+        ("isFixedPitch 0, panose proportion 0", |file| {
+            set(file, b"post", 12, &[0; 4]);
+            set(file, b"OS/2", 35, &[0]);
+        }),
+        ("no GSUB, no GPOS", |file| hide(file, &[(b"GSUB", b"GSUC"), (b"GPOS", b"GPOT")])),
+        ("no hints", |file| hide(file, &[(b"cvt ", b"cvtz"), (b"fpgm", b"fpgn"), (b"prep", b"preq")])),
+    ];
+    let mut out = String::new();
+    for family in [fonts::CODE, fonts::SARASA] {
+        for (what, change) in &changes {
+            let engine = platform::current_platform(true).text_system();
+            let files = fonts::built_in().into_iter().map(|file| {
+                let mut file = file.into_owned();
+                if table(&file, b"glyf").is_some() {
+                    change(&mut file);
+                }
+                Cow::Owned(file)
+            });
+            engine.add_fonts(files.collect()).unwrap();
+            let font_id = engine.font_id(&font(SharedString::from(family.to_owned()))).unwrap();
+            let of = |text: &str| {
+                let line = engine.layout_line(text, px(SIZE), &[FontRun { len: text.len(), font_id }]);
+                let glyphs: Vec<_> = line.runs.iter().flat_map(|run| run.glyphs.iter().map(|glyph| (run.font_id.0, glyph.id.0))).collect();
+                format!("{} {glyphs:?}", f32::from(line.width))
+            };
+            let glyph = engine.glyph_for_char(font_id, '가');
+            let advance = glyph.map(|glyph| engine.advance(font_id, glyph).unwrap().width);
+            out += &format!("{family}, {what}: font {}, 가 {glyph:?} design {advance:?}, line {}; a {}; 가a {}\n", font_id.0, of("가"), of("a"), of("가a"));
+        }
+    }
+    std::io::stderr().write_all(format!("\nFACTS\n{out}END OF FACTS\n").as_bytes()).unwrap();
 }
