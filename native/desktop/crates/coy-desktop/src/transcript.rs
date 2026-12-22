@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
-use coy_presentation::{PresentationModel, Row};
+use coy_presentation::{PresentationModel, Row, Tone};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::{TextView, TextViewState};
@@ -16,9 +16,11 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::bridge::{Mirror, RowOp, ThreadDelta};
+use crate::notices;
 use crate::rows::{self, Shape, ToolState, TurnFoot};
 use crate::strings::{self, I18n, t};
 use crate::theme::AppTheme;
+use crate::tool_words;
 use crate::working_mark::WorkingMark;
 
 /// The reading column: 768px of text plus the pane and text insets on each side (12-transcript.css `--pane-column`).
@@ -265,6 +267,7 @@ impl RowView {
 
     fn tool(&mut self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let Row::ToolCall { card, verdict, .. } = self.row.as_ref() else { return div().into_any_element() };
+        let strings = cx.global::<I18n>().0;
         let state = rows::tool_state(card);
         let outcome = if card.running_since.is_some() {
             // Only a rendered running row schedules its next refresh. Replacing the row drops the task.
@@ -280,13 +283,14 @@ impl RowView {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
             card.running_elapsed(now.as_millis() as i64)
         } else {
-            rows::tool_outcome(card).filter(|_| state != ToolState::Running).map(str::to_owned)
+            rows::tool_outcome(card).filter(|_| state != ToolState::Running).map(|text| tool_words::outcome(&strings, text))
         };
         let has_body = rows::tool_has_body(card);
         let open = self.open && has_body;
         let mark = match state {
             ToolState::Running => WorkingMark::new(app.status_running).into_any_element(),
             ToolState::Failed => Icon::new(IconName::CircleX).size(px(14.)).text_color(app.danger).into_any_element(),
+            ToolState::Warned => Icon::new(IconName::TriangleAlert).size(px(14.)).text_color(app.warning).into_any_element(),
             ToolState::Done => Icon::new(IconName::Check).size(px(14.)).text_color(app.text_muted).into_any_element(),
         };
         let header = h_flex()
@@ -300,7 +304,7 @@ impl RowView {
             .text_size(app.font_code)
             .line_height(app.line_ui)
             .child(Icon::new(IconName::SquareTerminal).size(px(14.)).text_color(app.icon_muted).flex_none())
-            .child(div().flex_none().text_color(app.text_muted).child(card.label_text.clone()))
+            .child(div().flex_none().text_color(app.text_muted).child(tool_words::header(&strings, &card.label_text)))
             .child(div().min_w_0().flex_1().truncate().text_color(app.text_soft).font_family(cx.theme_mono()).child(card.summary_text.clone()))
             .when_some(outcome, |line, outcome| {
                 // A failure's first line is the part that gives way (up to 60% of the row), so the command stays readable.
@@ -361,7 +365,7 @@ impl RowView {
 
     /// The turn's status, when it ended and the copy of its reply (`.response-footer`).
     fn turn_end(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
-        let Row::TurnEnd { meta, status, elapsed_ms, .. } = self.row.as_ref() else { return div().into_any_element() };
+        let Row::TurnEnd { meta, status, elapsed_ms, failure, .. } = self.row.as_ref() else { return div().into_any_element() };
         let strings = cx.global::<I18n>().0;
         let words = rows::turn_end_text(&strings, *status, *elapsed_ms, self.foot.worked);
         let ended = meta.at.and_then(|at| strings::local_time(&strings, at)).map(|ended| {
@@ -382,14 +386,35 @@ impl RowView {
                 .accessibility_label(label)
                 .on_click(cx.listener(|this, _, _, cx| this.copy_reply(cx)))
         });
-        h_flex()
+        let foot = h_flex()
             .min_h(px(24.))
             .gap(px(6.))
             .text_size(app.font_meta)
             .text_color(app.text_muted)
             .when(rows::turn_end_stopped(*status), |line| line.child(Icon::new(IconName::Close).size(px(14.)).text_color(app.text_muted)))
             .child(h_flex().children(words).children(ended))
-            .children(copy)
+            .children(copy);
+        let Some(failure) = failure else { return foot.into_any_element() };
+        let details = Some(failure.details.trim()).filter(|details| !details.is_empty());
+        v_flex()
+            .w_full()
+            .gap(px(4.))
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_start()
+                    .gap(px(8.))
+                    .text_size(app.font_ui)
+                    .line_height(app.line_ui)
+                    .child(div().h(app.line_ui).flex().items_center().flex_none().child(Icon::new(IconName::CircleX).size(px(14.)).text_color(app.danger)))
+                    .child(v_flex().min_w_0().flex_1().gap(px(2.)).child(div().text_color(app.text).child(notices::failure(&strings, failure))).children(
+                        details.map(|details| {
+                            let shown = details.chars().take(600).collect::<String>();
+                            div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(shown)
+                        }),
+                    )),
+            )
+            .child(foot)
             .into_any_element()
     }
 
@@ -410,6 +435,32 @@ impl RowView {
             .child(Icon::new(icon).size(px(16.)).flex_none().text_color(app.icon_muted))
             .child(rows::divider_text(&strings, &self.row))
             .child(rule())
+            .into_any_element()
+    }
+
+    fn notice(&self, app: &AppTheme, cx: &App) -> AnyElement {
+        let Row::Notice { meta, notice } = self.row.as_ref() else { return div().into_any_element() };
+        let text = notices::text(&cx.global::<I18n>().0, notice);
+        let (icon, ink) = match notice.tone {
+            Tone::Error => (IconName::CircleX, app.danger),
+            Tone::Warning => (IconName::TriangleAlert, app.warning),
+            Tone::Info => (IconName::Info, app.icon_muted),
+        };
+        let detail = meta.detail.clone().filter(|detail| !detail.trim().is_empty() && *detail != text);
+        h_flex()
+            .w_full()
+            .items_start()
+            .gap(px(8.))
+            .text_size(app.font_ui)
+            .line_height(app.line_ui)
+            .child(div().h(app.line_ui).flex().items_center().flex_none().child(Icon::new(icon).size(px(14.)).text_color(ink)))
+            .child(
+                v_flex()
+                    .min_w_0()
+                    .flex_1()
+                    .child(div().text_color(if notice.tone == Tone::Info { app.text_muted } else { app.text_soft }).child(text))
+                    .when_some(detail, |copy, detail| copy.child(div().text_size(app.font_meta).text_color(app.text_muted).child(detail))),
+            )
             .into_any_element()
     }
 
@@ -452,6 +503,7 @@ impl Render for RowView {
             Shape::Tool => self.tool(&app, cx),
             Shape::TurnEnd => self.turn_end(&app, cx),
             Shape::Divider => self.divider(&app, cx),
+            Shape::Notice => self.notice(&app, cx),
             Shape::Line => self.line(&app),
         }
     }

@@ -86,9 +86,10 @@ fn auto_mode_round_trips_as_one_section() {
     let dir = tempfile::tempdir().unwrap();
     let section = json!({"enabled":true,"judge":{"provider":"p","model":"m","effort":"high","timeoutMs":1234},"onJudgeFailure":"block",
         "rules":{"environment":["test"],"allow":["build"],"softDeny":["post"],"hardDeny":["delete"]}});
-    let (config, _) = open(&dir, None);
+    let (config, publisher) = open(&dir, None);
     config.write("autoMode", section.clone(), replace()).unwrap();
     assert_eq!(on_disk(&dir)["autoMode"], section);
+    assert_eq!(published(&publisher), ["autoMode"], "the app's Settings page reads it");
     let (reloaded, _) = open(&dir, None);
     let settings = auto_mode::settings(&reloaded.full());
     assert!(settings.enabled);

@@ -5,8 +5,11 @@ use std::time::Duration;
 use mixdog_tools::policy::{AutoModeRules, AutoModeSettings, JudgeFailurePolicy};
 use serde_json::Value;
 
+/// The section's top-level key.
+pub const SECTION: &str = "autoMode";
+
 pub fn settings(doc: &super::Doc) -> AutoModeSettings {
-    let Some(section) = doc.get("autoMode") else { return AutoModeSettings::default() };
+    let Some(section) = doc.get(SECTION) else { return AutoModeSettings::default() };
     let judge = &section["judge"];
     let name = |key: &str| judge[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
     let list = |key: &str| {

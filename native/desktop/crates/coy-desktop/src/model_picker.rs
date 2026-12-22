@@ -220,6 +220,8 @@ pub struct ModelPicker {
     list: UniformListScrollHandle,
     models_open: bool,
     efforts_open: bool,
+    /// In the composer, whose lists open upwards and offer to make a route the default for new tasks.
+    in_composer: bool,
     _subscription: Subscription,
 }
 
@@ -246,8 +248,18 @@ impl ModelPicker {
             list: UniformListScrollHandle::new(),
             models_open: false,
             efforts_open: false,
+            in_composer: true,
             _subscription: subscription,
         }
+    }
+
+    /// A picker on a settings page: the lists open below it, and a pick is that setting's alone.
+    pub fn for_settings(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        ModelPicker { in_composer: false, ..Self::new(window, cx) }
+    }
+
+    fn anchor(&self) -> Anchor {
+        if self.in_composer { Anchor::BottomLeft } else { Anchor::TopRight }
     }
 
     /// The route in use, and the one new tasks start on.
@@ -464,7 +476,7 @@ impl ModelPicker {
 
     /// Whether new tasks start on the route in use, and the way to have them do so.
     fn default_box(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
-        let pick = RoutePick::in_use(self.route.as_ref()?)?;
+        let pick = RoutePick::in_use(self.route.as_ref().filter(|_| self.in_composer)?)?;
         let is_default = self.route == self.default;
         let take = cx.listener(move |_, _: &bool, _, cx| cx.emit(PickerEvent::Default(pick.clone())));
         let default = Checkbox::new("new-task-default").small().label(t(cx, "New task default")).checked(is_default).disabled(is_default).on_change(take);
@@ -496,7 +508,7 @@ impl ModelPicker {
                 None => t(cx, "Select model"),
             }));
         Popover::new("model-popover")
-            .anchor(Anchor::BottomLeft)
+            .anchor(self.anchor())
             .track_focus(&self.filter.focus_handle(cx))
             .open(self.models_open)
             .on_open_change(cx.listener(|this, open: &bool, window, cx| this.open_models(*open, window, cx)))
@@ -514,7 +526,7 @@ impl ModelPicker {
         }
         let word = in_use.as_deref().map_or_else(|| t(cx, "Effort"), |effort| effort_word(effort, cx));
         let popover = Popover::new("effort-popover")
-            .anchor(Anchor::BottomLeft)
+            .anchor(self.anchor())
             .open(self.efforts_open)
             .on_open_change(cx.listener(|this, open: &bool, _, cx| this.open_efforts(*open, cx)))
             .trigger(self.trigger("pick-effort", div().text_color(app.text_muted).child(word), app));
