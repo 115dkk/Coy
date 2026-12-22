@@ -232,7 +232,7 @@ mod tests {
         let ko = Strings::new(Locale::Ko);
         let said = |summary: &str, recovery: &str, params: &[(&str, &str)]| {
             let params = params.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
-            failure(&ko, &Failure { summary: summary.into(), recovery: recovery.into(), params, details: String::new() })
+            failure(&ko, &Failure { summary: summary.into(), recovery: recovery.into(), params, ..Failure::default() })
         };
         let auth = said("Provider authentication failed.", "Check your sign-in or API key, then try again.", &[]);
         assert_eq!(auth, "프로바이더 인증에 실패했습니다. 로그인 상태나 API 키를 확인하고 다시 시도해 주세요.");

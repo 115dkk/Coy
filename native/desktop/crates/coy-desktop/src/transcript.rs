@@ -25,6 +25,7 @@ use crate::rows::{self, Shape, ToolState, TurnFoot};
 use crate::strings::{self, I18n, t};
 use crate::theme::AppTheme;
 use crate::tool_words;
+use crate::widgets::{Look, action};
 use crate::working_mark::WorkingMark;
 
 /// The reading column: 768px of text plus the pane and text insets on each side (12-transcript.css `--pane-column`).
@@ -116,10 +117,14 @@ impl TranscriptView {
     }
 }
 
-/// An attachment of a message was clicked: its id.
-pub struct OpenAttachment(pub String);
+pub enum TranscriptEvent {
+    /// An attachment of a message was clicked: its id.
+    OpenAttachment(String),
+    /// How much of the account's limits is used is asked for, where a turn failed because one is spent.
+    ShowUsage,
+}
 
-impl EventEmitter<OpenAttachment> for TranscriptView {}
+impl EventEmitter<TranscriptEvent> for TranscriptView {}
 
 impl Render for TranscriptView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -222,7 +227,7 @@ impl RowView {
                     .cursor_pointer()
                     .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let _ = this.transcript.update(cx, |_, cx| cx.emit(OpenAttachment(id.clone())));
+                        let _ = this.transcript.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenAttachment(id.clone())));
                     }))
                     .child(composer::tile(&name, picture.map(ImageSource::from), px(96.), app))
             })
@@ -431,6 +436,11 @@ impl RowView {
             .children(copy);
         let Some(failure) = failure else { return foot.into_any_element() };
         let details = Some(failure.details.trim()).filter(|details| !details.is_empty());
+        let usage = failure.limit_spent.then(|| {
+            action("show-usage", t(cx, "Open usage"), Look::Plain, true, app).on_click(cx.listener(|this, _, _, cx| {
+                let _ = this.transcript.update(cx, |_, cx| cx.emit(TranscriptEvent::ShowUsage));
+            }))
+        });
         v_flex()
             .w_full()
             .gap(px(4.))
@@ -447,7 +457,8 @@ impl RowView {
                             let shown = details.chars().take(600).collect::<String>();
                             div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(shown)
                         }),
-                    )),
+                    ))
+                    .children(usage),
             )
             .child(foot)
             .into_any_element()
