@@ -9,6 +9,7 @@ pub enum Command {
     NewTask,
     Model,
     Effort,
+    Daybreak,
     Settings,
 }
 
@@ -20,10 +21,11 @@ pub struct Entry {
 }
 
 /// The first match is the one marked, so what cannot be taken back is not at the top.
-pub const ALL: [Entry; 5] = [
+pub const ALL: [Entry; 6] = [
     Entry { command: Command::NewTask, name: "new", aliases: &["clear"], about: "Start a fresh chat" },
     Entry { command: Command::Model, name: "model", aliases: &[], about: "Switch model for subsequent turns" },
     Entry { command: Command::Effort, name: "effort", aliases: &[], about: "Set reasoning effort for the current model" },
+    Entry { command: Command::Daybreak, name: "daybreak", aliases: &[], about: "Broader access for defensive cybersecurity work" },
     Entry { command: Command::Compact, name: "compact", aliases: &[], about: "Compact older conversation context" },
     Entry { command: Command::Settings, name: "settings", aliases: &["setting", "config"], about: "Open settings" },
 ];
@@ -80,7 +82,11 @@ mod tests {
     #[test]
     fn the_list_is_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
-        for text in ALL.iter().map(|entry| entry.about).chain(["Unknown command: /{{name}}", "Start the task with a message before running this command."]) {
+        for text in ALL.iter().map(|entry| entry.about).chain([
+            "Unknown command: /{{name}}",
+            "Start the task with a message before running this command.",
+            "Daybreak is not available for this model and account.",
+        ]) {
             assert_ne!(ko.t(text), text);
         }
     }

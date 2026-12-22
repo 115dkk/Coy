@@ -22,6 +22,7 @@
   "Coy starts without your Mixdog data.": "Coy запустится без ваших данных из Mixdog.",
   "Coy's and Mixdog's folders must be separate; neither may contain the other.": "Для Coy и Mixdog нужны отдельные папки. Ни одна из них не должна находиться внутри другой.",
   "Coy's own update did not finish": "Обновление Coy не завершено",
+  "Daybreak is not available for this model and account.": "Daybreak недоступен для этой модели и этого аккаунта.",
   "Facts about your machines, repositories and services.": "Сведения о ваших компьютерах, репозиториях и сервисах.",
   "Files have already moved into Coy. Finish the import instead.": "Часть файлов уже перемещена в Coy. Завершите импорт.",
   "Finish import": "Завершить импорт",

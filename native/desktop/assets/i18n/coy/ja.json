@@ -22,6 +22,7 @@
   "Coy starts without your Mixdog data.": "Mixdog のデータをインポートせずに Coy が起動します。",
   "Coy's and Mixdog's folders must be separate; neither may contain the other.": "Coy と Mixdog には別々のフォルダーが必要です。一方のフォルダーをもう一方の中に置くことはできません。",
   "Coy's own update did not finish": "Coy の更新が完了していません",
+  "Daybreak is not available for this model and account.": "このモデルとアカウントでは Daybreak を使用できません。",
   "Facts about your machines, repositories and services.": "使用しているマシン、リポジトリ、サービスに関する情報です。",
   "Files have already moved into Coy. Finish the import instead.": "すでに一部のファイルを Coy に移動しました。インポートを完了してください。",
   "Finish import": "インポートを完了",

@@ -415,10 +415,13 @@ async fn the_route_follows_the_snapshot_and_its_updates() {
     let route = json!({"sessionProvider":"p","sessionModel":"m","provider":"p","model":"m","effort":"high","turnEffort":null});
     peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":{"route":route},"items":[]}));
     assert!(peer.change().await.lanes_changed);
-    assert_eq!(peer.model.route("t"), Some(Route { provider: Some("p".into()), model: Some("m".into()), effort: Some("high".into()) }));
+    assert_eq!(
+        peer.model.route("t"),
+        Some(Route { provider: Some("p".into()), model: Some("m".into()), effort: Some("high".into()), parameters: Default::default() })
+    );
     peer.send("t", 2, "thread/route/updated", json!({"threadId":"t","value":{"sessionProvider":"p","sessionModel":"m2","model":"m2","effort":null}}));
     assert!(peer.change().await.lanes_changed);
-    assert_eq!(peer.model.route("t"), Some(Route { provider: Some("p".into()), model: Some("m2".into()), effort: None }));
+    assert_eq!(peer.model.route("t"), Some(Route { provider: Some("p".into()), model: Some("m2".into()), effort: None, parameters: Default::default() }));
     let (closed, _) = tokio::join!(peer.model.close("t"), reply(&peer.conn, "thread/unsubscribe", json!({})));
     closed.unwrap();
     assert!(peer.change().await.lanes_changed);

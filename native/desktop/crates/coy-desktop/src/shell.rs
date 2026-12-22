@@ -603,6 +603,7 @@ impl Shell {
                         provider: route.provider,
                         model: route.model.unwrap_or_default(),
                         effort: route.effort,
+                        parameters: Some(route.parameters),
                     });
                     (
                         self.sessions.get(thread).and_then(|summary| summary.project_path.clone().or_else(|| Some(summary.cwd.clone()))),
