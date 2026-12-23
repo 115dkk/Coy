@@ -84,7 +84,8 @@ export class AppPhone {
 
   async answered(answer) {
     await this.emulator.see(drawn(answer));
-    await this.emulator.see(/동안 작업함|^완료$/);
+    // The end of a turn that only answered: the time stands under it.
+    await this.emulator.see(/^(오전|오후) \d+:\d+$/);
     await this.emulator.picture('answered');
     this.said = [answer];
   }
