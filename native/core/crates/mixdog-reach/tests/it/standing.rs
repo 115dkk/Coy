@@ -36,7 +36,13 @@ async fn the_state_is_what_a_client_reads() {
     let state = bench.state(|state| state.listener.state == Listening::Listening).await;
     let listed = json!({ "id": phone.id, "name": "내 휴대폰", "model": "SM-F966N", "pairedAt": 5, "connected": false });
     let listener = json!({ "state": "listening", "addresses": [format!("192.168.0.7:{}", bench.port)] });
-    assert_eq!(serde_json::to_value(&state).unwrap(), json!({ "enabled": true, "port": bench.port, "listener": listener, "phones": [listed] }));
+    let mut expected = json!({ "enabled": true, "port": bench.port, "listener": listener, "phones": [listed] });
+    #[cfg(not(windows))]
+    assert_eq!(state.listener.firewall, None);
+    if let Some(firewall) = state.listener.firewall {
+        expected["listener"]["firewall"] = json!(firewall);
+    }
+    assert_eq!(serde_json::to_value(&state).unwrap(), expected);
 
     bench.around.addresses.lock().unwrap().push("10.8.0.2".parse().unwrap());
     bench.gateway.network_changed();

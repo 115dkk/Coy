@@ -7053,6 +7053,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "windows",
  "windows-sys 0.61.2",
 ]
 

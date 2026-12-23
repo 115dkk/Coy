@@ -39,6 +39,8 @@ pub struct OwnedCommand {
     cwd: Option<PathBuf>,
     bare: bool,
     memory: Option<Memory>,
+    #[cfg(windows)]
+    desktop: Option<String>,
 }
 
 /// The most memory a child may take. An allocation past it fails, which ends a program that does not expect it.
@@ -54,7 +56,23 @@ pub struct Memory {
 
 impl OwnedCommand {
     pub fn new(program: impl Into<PathBuf>) -> Self {
-        Self { program: program.into(), args: Vec::new(), env: Vec::new(), cwd: None, bare: false, memory: None }
+        Self {
+            program: program.into(),
+            args: Vec::new(),
+            env: Vec::new(),
+            cwd: None,
+            bare: false,
+            memory: None,
+            #[cfg(windows)]
+            desktop: None,
+        }
+    }
+
+    /// Starts a windowed child on this desktop of the interactive window station, without inheriting a desktop handle.
+    #[cfg(windows)]
+    pub fn desktop(mut self, name: &str) -> Self {
+        self.desktop = Some(format!(r"WinSta0\{name}"));
+        self
     }
 
     /// The child gets nothing of this process: no variable but those named here ([`PARENT_ENV`] among them) and the one Windows
@@ -443,6 +461,7 @@ mod sys {
         let process = winspawn::spawn_observed(
             containment.job(),
             winspawn::Join::AtCreation,
+            command.desktop.as_deref(),
             &winspawn::Spawn {
                 program,
                 command_line: &line,
