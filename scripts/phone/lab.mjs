@@ -7,12 +7,13 @@
 //   3. A command waits for leave. The phone gives it, and the command runs once.
 //   4. The core stops and starts again: the phone finds it and has the conversation.
 //   5. The PC throws the phone out: it is out at once and does not get in again.
+//   6. The core is killed while the pairing screen is up: the person has their own desktop back.
 // The phone is the software phone, or the app in an Android emulator, which loses the network and is thrown out of the memory on
 // the way too.
 // Usage: node scripts/phone/lab.mjs (--bundle <folder> | --coyd <program> --desktop <coy-desktop>) --evidence <folder>
 //          (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device>)
-//   The emulator is the one of the SDK in ANDROID_HOME. Linux needs Xvfb, openbox, xdotool, ImageMagick, zbarimg and tesseract;
-//   Windows PowerShell 7, tesseract, and Python with zxing-cpp and Pillow.
+//   The emulator is the one of the SDK in ANDROID_HOME. The PC's screen is read by lib/read-screen.py with the Python of
+//   COY_LAB_PYTHON. Linux needs Xvfb, openbox, xdotool and ImageMagick besides, Windows PowerShell 7.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import {
@@ -180,14 +181,9 @@ async function lab(options) {
     assert.equal((await reach()).listener.state, 'off', 'nobody can reach a core whose owner has not asked for it');
     await core.call('reach/write', { port: await freePort() });
     await core.call('reach/pairing/start', { look: { theme: 'dark', locale: 'ko', reducedMotion: true } });
-    // The card has to be on the screen before the key is pressed, and it takes no key in its first moment.
-    await delay(4000);
-    const [own, stage] = [
-      process.platform === 'win32' ? 'a desktop of its own' : 'the desktop',
-      await screen.desktop(),
-    ];
-    say(`   the pairing screen is on ${own} (${stage})`);
-    if (process.platform === 'win32') assert.notEqual(stage, 'Default', 'it is apart from every other program');
+    say(`   the pairing screen is up (${await until('the pairing screen', () => screen.covered())})`);
+    // The card takes no key in its first moment.
+    await delay(2000);
     await screen.picture('announced');
     await screen.press('Return');
     const seen = await until('the code on the screen', async () => {
@@ -206,7 +202,7 @@ async function lab(options) {
     await delay(1000);
     await screen.picture('paired');
     await screen.press('Return');
-    await until('the way back to the own desktop', async () => (await screen.desktop()) === 'Default');
+    await until('the way back to the own desktop', async () => !(await screen.covered()));
     const state = await until('the phone in the list', async () => {
       const now = await reach();
       return now.phones.length && now;
@@ -234,6 +230,18 @@ async function lab(options) {
     assert.deepEqual(removed.phones, []);
     say(`   ${await phone.refused()}`);
     assert.equal(model.asked.length, 3, 'the model was asked once for each step');
+
+    say('6. the core is killed under the pairing screen');
+    await core.call('reach/pairing/start', { look: { theme: 'light', locale: 'ko', reducedMotion: true } });
+    await until('the pairing screen', () => screen.covered());
+    await delay(1000);
+    await screen.picture('before-the-kill');
+    process.kill(core.discovery.pid, 'SIGKILL');
+    const { client } = core;
+    core = undefined;
+    await client.close();
+    await until('the own desktop after the core was killed', async () => !(await screen.covered()), 15_000);
+    await screen.picture('after-the-kill');
   } catch (error) {
     failure = error;
     // The screen may be what failed.

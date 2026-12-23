@@ -7,6 +7,8 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
+const READER = fileURLToPath(new URL('read-screen.py', import.meta.url));
+
 class PcScreen {
   constructor(evidence) {
     this.evidence = evidence;
@@ -21,24 +23,29 @@ class PcScreen {
   }
 
   read(program, args) {
-    return execFileSync(program, args, { env: this.env, maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] })
+    return execFileSync(program, args, { env: this.env, maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'inherit'] })
       .toString()
       .trim();
   }
 
-  /** What a camera sees that is held at the square on the right of the card, where the QR code is first and then the digits. */
+  /** What a camera sees that is held at the square on the right of the card: the QR code, and later the digits. */
   square(picture) {
-    const file = picture.replace(/\.png$/, '-square.png');
-    this.cut(picture, file, { width: 400, height: 300, x: 20, y: -163 });
-    return file;
+    return picture.replace(/\.png$/, '-square.png');
   }
 
-  /** The six digits on the picture, or nothing. The reader gets the square alone: in a whole screen, mostly empty, it finds no text. */
+  look(what, picture) {
+    const python = process.env.COY_LAB_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
+    return this.read(python, [READER, what, picture, this.square(picture)]);
+  }
+
+  /** The words of the QR code on the picture, or nothing. */
+  code(picture) {
+    return this.look('code', picture);
+  }
+
+  /** The six digits on the picture, or nothing. */
   digits(picture) {
-    return this.read('tesseract', [this.square(picture), '-', '--psm', '6', '-l', 'eng'])
-      .split(/\r?\n/)
-      .map((line) => line.replace(/\s/g, ''))
-      .find((line) => /^\d{6}$/.test(line));
+    return this.look('digits', picture);
   }
 }
 
@@ -75,9 +82,14 @@ export class X11Screen extends PcScreen {
     return { DISPLAY: this.env.DISPLAY };
   }
 
-  /** X11 has one desktop for everybody. */
-  async desktop() {
-    return 'Default';
+  /** Whether the pairing screen is up, and where. X11 has one desktop for everybody: it is a window over all others there. */
+  async covered() {
+    try {
+      const window = this.read('xdotool', ['search', '--onlyvisible', '--class', 'coy.desktop']).split('\n').at(-1);
+      return window && `window ${window}`;
+    } catch {
+      return '';
+    }
   }
 
   async picture(name) {
@@ -91,21 +103,6 @@ export class X11Screen extends PcScreen {
       this.read('xdotool', ['key', key]);
       await delay(150);
     }
-  }
-
-  /** The words of the QR code on the picture, or nothing. */
-  code(picture) {
-    try {
-      return this.read('zbarimg', ['--quiet', '--raw', '-Sdisable', '-Sqrcode.enable', picture]);
-    } catch {
-      return '';
-    }
-  }
-
-  /** Cuts out a part of the picture, `x` and `y` from its middle. */
-  cut(picture, to, { width, height, x, y }) {
-    const at = [x + width / 2, y + height / 2].map((n) => (n < 0 ? n : `+${n}`)).join('');
-    this.read('convert', [picture, '-gravity', 'center', '-crop', `${width}x${height}${at}`, '+repage', to]);
   }
 
   async close() {
@@ -140,9 +137,10 @@ export class WindowsScreen extends PcScreen {
     return this.answer('ok');
   }
 
-  /** The name of the desktop that has the input: `Default` for the person's own. */
-  desktop() {
-    return this.ask('desktop');
+  /** Whether the pairing screen is up, and where: on a desktop of its own, apart from every other program. */
+  async covered() {
+    const desktop = await this.ask('desktop');
+    return desktop !== 'Default' && `desktop ${desktop}`;
   }
 
   async picture(name) {
@@ -156,19 +154,6 @@ export class WindowsScreen extends PcScreen {
       await this.ask(`press ${key}`);
       await delay(150);
     }
-  }
-
-  code(picture) {
-    const read =
-      'import sys, zxingcpp\nfrom PIL import Image\nprint(*(c.text for c in zxingcpp.read_barcodes(Image.open(sys.argv[1]))))';
-    return this.read('python', ['-c', read, picture]);
-  }
-
-  cut(picture, to, { width, height, x, y }) {
-    const cut =
-      'import sys\nfrom PIL import Image\nfile, to, w, h, x, y = sys.argv[1], sys.argv[2], *map(int, sys.argv[3:])\n' +
-      'image = Image.open(file)\nx, y = x + image.width // 2, y + image.height // 2\nimage.crop((x, y, x + w, y + h)).save(to)';
-    this.read('python', ['-c', cut, picture, to, ...[width, height, x, y].map(String)]);
   }
 
   async close() {

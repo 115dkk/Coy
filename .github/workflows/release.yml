@@ -58,6 +58,10 @@ on:
       - scripts/check-archive-egress.mjs
       - scripts/check-desktop-bundle.mjs
       - scripts/rust-core/lib/core-session.mjs
+      - scripts/phone/lab.mjs
+      - scripts/phone/lib/**
+      - .github/actions/phone-lab-eyes/**
+      - native/core/crates/mixdog-reach*/**
       - native/desktop/**
 
 permissions:
@@ -515,8 +519,100 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 14 }}
 
+  # The way from a phone to the packed bundle on Windows (scripts/phone/lab.mjs), where the pairing screen has a desktop of its own
+  # that no other program sees or types into: only Windows itself can show that the person gets there and always comes back. The
+  # phone is the software phone; the app meets the core in ci.yml's phone-lab.
+  phone-lab-phone:
+    name: software phone (win32-x64)
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - name: Put the Rust homes on drive D
+        run: |
+          printf 'CARGO_HOME=D:\\.cargo\nRUSTUP_HOME=D:\\.rustup\n' >> "$GITHUB_ENV"
+          printf 'D:\\.cargo\\bin\n' >> "$GITHUB_PATH"
+      - name: Read the repository Rust toolchain
+        id: rust-pin
+        run: echo "version=$(sed -n 's/^channel = "\([^" ]*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: ${{ steps.rust-pin.outputs.version }}
+      - name: Build the software phone and the lab's process helper
+        run: |
+          (cd native/phone && cargo build --locked -p coy-soft-phone)
+          cargo build --release --locked --manifest-path scripts/rust-core/tree-helper/Cargo.toml
+          mkdir -p "$RUNNER_TEMP/lab"
+          cp native/phone/target/debug/coy-soft-phone.exe scripts/rust-core/tree-helper/target/release/treerun.exe "$RUNNER_TEMP/lab/"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: phone-lab-phone-win32-x64
+          path: ${{ runner.temp }}/lab
+          if-no-files-found: error
+          retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 3 }}
+
+  phone-lab:
+    name: phone-lab (win32-x64)
+    needs: [plan, bundle, phone-lab-phone]
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - uses: ./.github/actions/phone-lab-eyes
+      - name: Install the package the lab reads the core with
+        run: |
+          node scripts/ci/lock-subset.mjs ci-node-subset ws
+          for attempt in 1 2 3; do
+            npm ci --prefix ci-node-subset --ignore-scripts --prefer-offline --no-audit --no-fund && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "npm ci failed (attempt ${attempt}/3)" >&2
+            sleep $((attempt * 10))
+          done
+          cp -R ci-node-subset/node_modules node_modules
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: phone-lab-phone-win32-x64
+          path: lab
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: pre-release-bundle-win32-x64
+          path: packed
+      - name: Pair a phone with the packed bundle, and use it
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          mkdir -p scripts/rust-core/tree-helper/target/release
+          mv lab/treerun.exe scripts/rust-core/tree-helper/target/release/
+          pwsh -NoLogo -NoProfile -Command "Expand-Archive -Path 'packed/coy-$VERSION-win32-x64.zip' -DestinationPath bundle"
+          node scripts/phone/lab.mjs --bundle "bundle/coy-$VERSION-win32-x64" --phone lab/coy-soft-phone.exe --evidence "$RUNNER_TEMP/evidence"
+      - name: Keep what was seen
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: phone-lab-evidence-win32-x64
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+          retention-days: 14
+
   publish:
-    needs: [plan, main_gate, gate, build, desktop, bundle]
+    needs: [plan, main_gate, gate, build, desktop, bundle, phone-lab]
     # One of the two gates is always skipped, and a skipped need would skip this job without a status function. A pull request's
     # plan is the pull request's own code, so what it says is not enough here.
     if: >-
@@ -527,6 +623,7 @@ jobs:
       && needs.build.result == 'success'
       && needs.desktop.result == 'success'
       && needs.bundle.result == 'success'
+      && needs.phone-lab.result == 'success'
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     permissions:

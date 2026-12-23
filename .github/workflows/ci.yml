@@ -1176,13 +1176,14 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
-      - name: Install what the PC's screen needs, and what reads it
+      - name: Install what the PC's screen needs
         run: |
           for attempt in 1 2 3; do
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-x11-0 libfreetype6 mesa-vulkan-drivers xvfb openbox xdotool x11-utils imagemagick zbar-tools tesseract-ocr tesseract-ocr-eng && break
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-x11-0 libfreetype6 mesa-vulkan-drivers xvfb openbox xdotool imagemagick python3-venv && break
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep $((attempt * 10))
           done
+      - uses: ./.github/actions/phone-lab-eyes
       - name: Install the package the lab reads the core with, and build its process helper
         run: |
           rm -rf ci-node-subset node_modules
