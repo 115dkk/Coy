@@ -61,6 +61,7 @@ export class Emulator {
   async start({ minutes = 8 } = {}) {
     const log = createWriteStream(join(this.evidence, 'emulator.txt'));
     const args = ['-avd', this.device, '-port', '5554', '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot'];
+    args.push('-cores', '4', '-memory', '4096');
     args.push('-gpu', 'swiftshader_indirect', '-camera-back', `imagefile:${this.camera}`, '-camera-front', 'none');
     this.child = spawn(join(this.sdk, 'emulator', 'emulator'), args, {
       detached: true,
@@ -80,6 +81,9 @@ export class Emulator {
       throw new Error(`the emulator had not started after ${minutes} minutes`);
     };
     await Promise.race([booted(), gone]);
+    // A phone that has just started on a slow machine is busy for a while, and says of its own parts that they do not respond.
+    await this.shell('settings', 'put', 'global', 'hide_error_dialogs', '1');
+    await this.shell('am', 'wait-for-broadcast-idle').catch(() => {});
     // Nothing moves for its own sake, so that what is read stands still.
     for (const scale of ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'])
       await this.shell('settings', 'put', 'global', scale, '0');
