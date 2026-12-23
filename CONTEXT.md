@@ -104,6 +104,32 @@ The user's four lists for the Judge: environment, allow, soft deny and hard deny
 **Judge failure policy**:
 The user's choice of what a call does when the Judge cannot answer (refusal, timeout, network error, spent quota, unparsable answer): pass, the default, or block.
 
+### Ultracode
+
+**Ultracode**:
+The technique in which the head writes a script once and the core runs it, so that loops, fan-out and checks are code. It is a switch of a session, and only a coding session's head has it.
+_Avoid_: workflow (in Mixdog that word means the head's rules of work), swarm (an orchestration mode)
+
+**Head**:
+The model a person talks to in a coding session (Mixdog's Lead), in contrast to the sub-agents that work for it.
+_Avoid_: main agent, orchestrator
+
+**Run**:
+One script at work, with its agents, its folder and its result. It is background work of the session that started it. A turn of a session is not a run in this sense.
+_Avoid_: job, workflow
+
+**Journal**:
+The agents' answers of a run in the order the script heard them. A run that starts again takes the answers of the calls that ask the same, up to the first that does not.
+_Avoid_: cache, transcript
+
+**Plain worker**:
+The agent a script gets when it names none. It works although the user's agent `worker` is turned off.
+_Avoid_: default agent
+
+**Directive**:
+A text of the person's for the head while ultracode is on, for every model or for chosen ones.
+_Avoid_: rule (a rule list belongs to auto mode), prompt layer (a layer is always there)
+
 ### Remote
 
 **Reach**:
