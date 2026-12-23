@@ -36,9 +36,10 @@ public static class InputDesktop
     {
         T done = default(T);
         Exception failure = null;
+        IntPtr desktop = IntPtr.Zero;
         var thread = new Thread(() =>
         {
-            IntPtr desktop = OpenInputDesktop(0, false, ReadWriteAndSwitch);
+            desktop = OpenInputDesktop(0, false, ReadWriteAndSwitch);
             try
             {
                 if (desktop == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "OpenInputDesktop");
@@ -49,6 +50,8 @@ public static class InputDesktop
         });
         thread.Start();
         thread.Join();
+        // Windows keeps a desktop for as long as anybody holds it, and what becomes of one that nobody holds is what the lab asks.
+        if (desktop != IntPtr.Zero && !CloseDesktop(desktop)) throw new Win32Exception(Marshal.GetLastWin32Error(), "CloseDesktop");
         if (failure != null) throw new Exception(failure.Message, failure);
         return done;
     }
