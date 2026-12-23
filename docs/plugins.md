@@ -2,7 +2,17 @@
 
 A marketplace lists plugins and tells Coy where to find each one. Adding the marketplace alone does not install its plugins. Installing a plugin enables it. Only install plugins you trust: their hooks can run commands with your permissions, read the conversation, change tool input or refuse a tool call. MCP servers can run programs or contact other computers.
 
-This describes the core API. It does not require a particular desktop or phone interface.
+## In the desktop app
+
+Open Settings › Skills and plugins › Plugins.
+
+- **Add** takes a GitHub `owner/repo`, a Git address or a folder, and finds out whether it is a plugin or a marketplace. A marketplace with several plugins opens with a search field, and each plugin has its own Install.
+- **Update automatically** is a switch per marketplace, off at first. Coy then looks once a day, while no task runs. **Check for updates** looks now, and a plugin with a newer version gets a button Update.
+- When an update brings a hook or an MCP server that was not there before, the plugin says so until you press OK or turn it off.
+- If Claude Code on this computer has marketplaces or plugins that Coy does not, the page offers to bring them over. Claude Code stays as it is.
+- A plugin's commands stand behind `/` in the message field, and its agents on the page Agents.
+
+The rest of this page has the rules, and the methods of the core for other clients.
 
 ## Add a plugin or browse a marketplace
 
