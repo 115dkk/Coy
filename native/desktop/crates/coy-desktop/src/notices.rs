@@ -11,7 +11,7 @@ type Phrase = (&'static str, &'static [(&'static str, &'static str)], &'static s
 
 /// Phrases by code. The first one holds whose conditions are met and whose names are all known, so that the particular ones
 /// stand before the general.
-const PHRASES: [Phrase; 68] = [
+const PHRASES: [Phrase; 70] = [
     (
         "acp-images-not-sent",
         &[("reason", "unsupported"), ("count", "1")],
@@ -45,6 +45,8 @@ const PHRASES: [Phrase; 68] = [
     ),
     ("goal-resume-failed", &[], "Could not resume the goal ({{reason}})."),
     ("goal-resume-failed", &[], "Could not resume the goal."),
+    ("auto-mode-first-judge-failed", &[], "The first judge gave no verdict on {{tool}}, so the second one decides. {{cause}}"),
+    ("auto-mode-judge-failed", &[], "The judge gave no verdict on {{tool}}, so the usual approvals apply. {{cause}}"),
     ("allow-not-saved", &[], "Allowed this once. The setting could not be saved."),
     ("safety-refusal", &[], "The model refused to respond (safety refusal) — retry or rephrase your prompt."),
     ("stop-hook-cannot-continue", &[], "A stop hook asked to continue, but the turn cannot continue."),
@@ -144,6 +146,11 @@ fn names(strings: &Strings, code: &str, params: &BTreeMap<String, String>) -> BT
     let reason = names.remove("reason").unwrap_or_default();
     let reason = if code == "route-switched" { Some(route_reason(&reason)) } else { failure_reason(&reason) };
     names.extend(reason.map(|reason| ("reason".to_owned(), strings.t(reason).into_owned())));
+    if let Some(cause) = names.get_mut("cause").filter(|_| code.starts_with("auto-mode-"))
+        && let Some(words) = crate::verdict::failure(cause)
+    {
+        *cause = strings.t(words).into_owned();
+    }
     names
 }
 
@@ -205,6 +212,8 @@ mod tests {
         assert_eq!(text(&Strings::new(Locale::Ko), &switched), "Opus (사용 한도 도달) — GPT로 전환했습니다.");
         assert_eq!(text(&en, &notice("goal-resume-failed", &[("reason", "timeout")])), "Could not resume the goal (timed out).");
         assert_eq!(text(&en, &notice("goal-resume-failed", &[("reason", "new_reason")])), "Could not resume the goal.");
+        let judge = notice("auto-mode-first-judge-failed", &[("tool", "shell"), ("cause", "timeout")]);
+        assert_eq!(text(&en, &judge), "The first judge gave no verdict on shell, so the second one decides. It did not answer in time.");
         assert_eq!(text(&en, &notice("stop-hook-limit-reached", &[])), "Stop hook continuation limit (1) reached; ending turn.");
     }
 

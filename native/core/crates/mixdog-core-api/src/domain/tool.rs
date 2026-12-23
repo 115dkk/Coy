@@ -632,6 +632,8 @@ pub enum ToolErrorCode {
         rule: String,
     },
     DeniedByHook,
+    /// Auto mode did not let the call run (ADR 0021).
+    DeniedByAutoMode(Box<mixdog_protocol::AutoModeVerdict>),
     Stale {
         expected: String,
         actual: String,

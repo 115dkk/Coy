@@ -481,6 +481,11 @@ fn tool_meta(message: &Value) -> Option<Value> {
     if let Some(owner) = meta.get("ownerSessionId").and_then(Value::as_str).filter(|id| owner_session_id(id)) {
         out["ownerSessionId"] = json!(owner);
     }
+    if code == mixdog_protocol::AUTO_MODE_META
+        && let Some(verdict) = meta.get("verdict").filter(|verdict| verdict.is_object())
+    {
+        out["verdict"] = verdict.clone();
+    }
     Some(out)
 }
 

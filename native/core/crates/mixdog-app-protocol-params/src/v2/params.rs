@@ -43,6 +43,12 @@ pub struct ModelListParams {
     pub with_catalog_state: Option<bool>,
 }
 
+/// Params of `autoMode/models`: none, which may be left out.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct AutoModeModelsParams {}
+
 /// Params of `feedback/upload`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]

@@ -1,8 +1,5 @@
 //! The approval card's content (ApprovalCard.tsx, approval-card-model.ts), decided without a window: its title, the
 //! plate naming what the request touches, and the choices the request offers as `ToolApprovalDecision`s.
-//!
-//! The auto-mode verdict is not in the protocol yet (ADR 0017, decision 6): the card (`Shell::approval_card`) reads it
-//! from the tool call's row and shows it when there is one, which today is never.
 
 use coy_i18n::{Arg, Strings};
 use coy_presentation::{Approval, ApprovalKind};

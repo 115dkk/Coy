@@ -823,6 +823,21 @@ mod tests {
         assert_eq!((meta.code.as_str(), meta.owner_session_id.as_deref()), ("visualize_owner", Some("sess_lead1x")));
     }
 
+    /// Why auto mode denied a call is on its card, from a stored result as from a live one.
+    #[test]
+    fn a_denied_calls_verdict_reaches_its_card() {
+        let mut state = SessionState::new(16);
+        commit(&mut state, "a1", call("s1", "shell", json!({ "command": "git push" })));
+        let mut row = result("s1", "Error: tool \"shell\" denied by auto mode.");
+        let verdict = json!({ "decision": "hardDeny", "rule": "no pushes", "reason": "[Publishing] pushes to main", "details": "It pushes." });
+        row["toolMeta"] = json!({ "code": "auto-mode", "verdict": verdict });
+        commit(&mut state, "t1", row);
+        let [card] = state.window.make_contiguous() else { panic!("one card") };
+        let ThreadItem::ToolCall { run, .. } = &*card.item else { panic!("a tool card") };
+        let read = run.tool_meta.as_ref().and_then(|meta| meta.verdict.as_ref()).expect("the verdict rides the run");
+        assert_eq!(serde_json::to_value(read).unwrap(), verdict);
+    }
+
     #[test]
     fn turn_end_normalizes_display_name_quota_model_once_for_core_and_clients() {
         let ctx = Ctx { turn: Some("t1"), message: None, counts_prompt: false, source: None };

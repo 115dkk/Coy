@@ -330,6 +330,9 @@ impl RowView {
             });
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
             card.running_elapsed(now.as_millis() as i64)
+        } else if verdict.is_some() {
+            // The band under the header says the rest; the text of the denial is the agent's.
+            Some(strings.t("Blocked").into_owned())
         } else {
             rows::tool_outcome(card).filter(|_| state != ToolState::Running).map(|text| tool_words::outcome(&strings, text))
         };
@@ -403,19 +406,7 @@ impl RowView {
                         .child(card.displayed_result_body_text.clone()),
                 )
             })
-            // The auto-mode verdict has its place under the header; the core sends none yet (ADR 0017, decision 6).
-            .when_some(verdict.as_ref(), |frame, verdict| {
-                frame.child(
-                    div()
-                        .px(px(12.))
-                        .py(px(6.))
-                        .border_t_1()
-                        .border_color(app.border_muted)
-                        .text_size(app.font_meta)
-                        .text_color(app.text_muted)
-                        .child(verdict.reason.clone()),
-                )
-            })
+            .children(verdict.as_ref().map(|verdict| crate::verdict::band(verdict, app, cx)))
             .into_any_element()
     }
 

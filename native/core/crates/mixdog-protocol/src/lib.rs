@@ -4,6 +4,7 @@
 //! config paths. Wire field names are camelCase.
 
 pub mod approval;
+pub mod auto_mode;
 pub mod blob;
 pub mod config;
 pub mod ids;

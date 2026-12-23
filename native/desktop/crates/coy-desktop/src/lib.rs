@@ -38,6 +38,7 @@ pub mod theme;
 pub mod tool_words;
 pub mod transcript;
 pub mod usage;
+pub mod verdict;
 pub mod widgets;
 pub mod wizard;
 pub mod working_mark;

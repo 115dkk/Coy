@@ -2880,6 +2880,20 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         new_id: Arc::new(mixdog_ai::registry::accounting::random_uuid),
         account_of: mixdog_services::media::ledger_account_of(b.data_dir.clone(), Vec::new(), selected_accounts.clone()),
     });
+    // The models that answer yes or no with a probability: auto mode's first judge asks them, `autoMode/models` lists them. Nothing is contacted here.
+    let decisions: Arc<dyn mixdog_services::decisions::Decisions> =
+        Arc::new(mixdog_services::decisions::DecisionClient::new(mixdog_services::decisions::DecisionParts {
+            http: json_post.clone(),
+            keys: media_keys.clone(), // the registry's own `ApiKeyStore`
+            config: {
+                let config = config.clone();
+                Arc::new(move || config.agent())
+            },
+            sink: usage_sink.clone(),
+            pricing: Arc::new(mixdog_ai::catalog::CatalogPricing(b.catalog.clone())),
+            now_ms: now_ms.clone(),
+            new_id: Arc::new(mixdog_ai::registry::accounting::random_uuid),
+        }));
 
     // The one `ProviderAdmin`: the account services (`AccountActions::over`, the account domain) and `DomainSeams.provider_roster` hold this same
     // `Arc` (`impl ProviderRoster for ProviderAdmin`, wp-ai-admin-4). `new` takes `refresh`, `registry` and `config` (all built above) plus:
@@ -3407,7 +3421,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let contacts = Arc::new(mixdog_core_agents::agents::ContactIds::new(mcp.agents.clone()));
     let thread_state = Arc::new(LateThreads(late.clone()));
     let late_requests = Arc::new(crate::late_session::LateRequests::default());
-    let policy = crate::compose_core::with_auto_mode(policy, config_snapshot.clone(), provider_facts.clone(), late.clone());
+    let policy = crate::compose_core::with_auto_mode(policy, config_snapshot.clone(), provider_facts.clone(), decisions.clone(), late.clone());
     let (dispatch_policy, dispatch_connectors) = (policy.clone(), connectors.clone()); // both move into the turn path parts
     // The project registry is the `projects` rows of the core state, the one the workspace's `project/*` methods write: the code-graph trust and the `session` tool's
     // project listing read it too. A profile that came from Node brings its `projects.json` into the rows once, here, before anything reads them.
@@ -5265,6 +5279,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |elapsed| elapsed.as_millis() as f64),
         b.tokens.interactive_io,
     )))?; // `statusline/read`: the footer's route status and limits (the one `GatewayUsage` the route spend is shared with)
+    builder.register(Arc::new(mixdog_services::decisions::DecisionService::new(decisions.clone())))?; // `autoMode/models`: the same client the judge asks
     builder.register(Arc::new(mixdog_tools::orch::status::ToolsService::new(tool_surface.clone())))?; // `tools/*`
     let scm_service = mixdog_scm::service::ScmService::new(
         scm.clone(),

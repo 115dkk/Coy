@@ -509,8 +509,9 @@ pub struct ToolAggregate {
     pub completed_count: u32,
 }
 
-/// A result's side channel: a stable code, the missing capability names and, for a
-/// `visualize` call run for another session's work, that owner session.
+/// A result's side channel: a stable code, the missing capability names, for a
+/// `visualize` call run for another session's work that owner session, and for a
+/// call that auto mode denied its verdict.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -521,6 +522,44 @@ pub struct ToolMeta {
     pub missing: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_session_id: Option<String>,
+    /// Code `auto-mode`: why auto mode did not let the call run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<Box<AutoModeVerdict>>,
+}
+
+/// The [`ToolMeta::code`] of a call that auto mode denied.
+pub const AUTO_MODE_META: &str = "auto-mode";
+
+/// Why auto mode did not let a call run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum AutoModeDecision {
+    /// Blocked until the user asks for the action.
+    SoftDeny,
+    /// Blocked whatever the conversation says.
+    HardDeny,
+    /// The judge gave no verdict, and the user has such calls blocked.
+    Unavailable,
+}
+
+/// A call that auto mode did not let run, as the judge explained it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct AutoModeVerdict {
+    pub decision: AutoModeDecision,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    /// The main reason, in a few words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<String>,
+    /// Why there is no verdict (`unavailable`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
 }
 
 /// The facts of a tool row shared by every tool-backed item variant

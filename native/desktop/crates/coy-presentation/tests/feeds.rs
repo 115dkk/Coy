@@ -215,6 +215,23 @@ async fn a_notice_and_a_failed_turn_say_what_happened() {
 }
 
 #[tokio::test]
+async fn a_call_that_auto_mode_denied_carries_its_verdict() {
+    let mut peer = Peer::open().await;
+    let verdict = json!({ "decision": "softDeny", "rule": "no pushes", "reason": "[Publishing] pushes to main" });
+    let denied = json!({"type":"toolCall","id":"d","name":"shell","input":{"command":"git push"},
+        "run":{"result":"Error: denied","isError":true,"toolMeta":{"code":"auto-mode","missing":[],"verdict":verdict}}});
+    let other = json!({"type":"toolCall","id":"o","name":"shell","input":{"command":"ls"},"run":{"result":"x","toolMeta":{"code":"other","missing":[]}}});
+    peer.snapshot(json!([denied, other])).await;
+    let of = |id: &str| match peer.model.row("t", id).unwrap().as_ref() {
+        Row::ToolCall { verdict, .. } => verdict.clone(),
+        _ => panic!("a tool row"),
+    };
+    let read = of("d").expect("the verdict");
+    assert_eq!((read.decision, read.reason.as_deref()), (mixdog_protocol::AutoModeDecision::SoftDeny, Some("[Publishing] pushes to main")));
+    assert_eq!(of("o"), None);
+}
+
+#[tokio::test]
 async fn snapshots_streaming_completion_and_history_reset_share_unchanged_rows() {
     let mut peer = Peer::open().await;
     let tool = json!({"type":"toolCall","id":"c","name":"bash","input":{"command":"ls"},"run":{"result":"[exit code: 0]\nx"}});

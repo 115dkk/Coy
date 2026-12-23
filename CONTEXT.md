@@ -90,6 +90,14 @@ _Avoid_: YOLO mode, autopilot
 The one-shot model call, with its own provider, model and effort, that reads one tool call, the latest user messages and the rule lists, and answers allow, soft deny or hard deny.
 _Avoid_: classifier, reviewer, effort judge (removed by ADR 0012)
 
+**First judge**:
+With two judges, the one that answers a single yes/no question about a call: a no lets it run, a yes hands it to the Judge, then called the second judge. It never answers an approval card.
+_Avoid_: pre-filter, screener, gate
+
+**Decision model**:
+A model that answers a yes/no question with a probability and writes no text (Jev and its variants, OpenAI's Decisions API, Google's Gemini Decisions API). It can be the First judge and nothing else.
+_Avoid_: classifier model, Jev (one of them)
+
 **Rule lists**:
 The user's four lists for the Judge: environment, allow, soft deny and hard deny. All start empty.
 

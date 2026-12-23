@@ -7,9 +7,9 @@
 //! judge has a configurable failure policy; a call cancelled while it waits
 //! returns `Cancelled`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use mixdog_core_api::domain::approval::ActionKind;
@@ -31,7 +31,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::action::GrantKey;
 use super::action::kind_name;
-use super::auto_mode::{Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, JudgeFailurePolicy, workspace_edit};
+use super::auto_mode::{Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, JudgeFailurePolicy, JudgeNotice, workspace_edit};
 use super::card::CardEnricher;
 use super::card::apply_edited_args;
 use super::gate::AskPlan;
@@ -181,6 +181,8 @@ type PolicyObserver = dyn Fn(&mut GateVerdict) + Send + Sync;
 pub struct ToolPolicy {
     judge: Option<Arc<dyn Judge>>,
     judge_context: Option<Arc<dyn JudgeContext>>,
+    /// The threads that were told why the first judge does not answer, and the cause they were told.
+    first_judge_told: Mutex<HashMap<ThreadId, &'static str>>,
     hook: Option<Arc<dyn PreToolHook>>,
     store: Arc<dyn GrantStore>,
     connectors: Arc<dyn ConnectorPermissions>,
@@ -190,6 +192,9 @@ pub struct ToolPolicy {
     #[cfg(feature = "policy-observer")]
     observer: Option<Arc<PolicyObserver>>,
 }
+
+/// How many threads [`ToolPolicy::first_judge_failed`] remembers before it starts over.
+const FIRST_JUDGE_TOLD_THREADS: usize = 256;
 
 fn denied(name: &str, code: ToolErrorCode, detail: &str) -> ToolError {
     ToolError::new(code, format!("Error: tool \"{name}\" denied{detail}"))
@@ -272,6 +277,7 @@ impl ToolPolicy {
             hook: None,
             judge: None,
             judge_context: None,
+            first_judge_told: Mutex::default(),
             store,
             connectors,
             enricher: None,
@@ -452,35 +458,85 @@ impl ToolPolicy {
             }
         }
         let settings = &rq.settings.auto_mode;
+        let call = JudgeCall { thread_id: rq.thread_id, tool: name, args, cwd: rq.cwd, recent_user_text: &[] };
+        // Read once, within the time of the judge that needs it first.
+        let mut recent = None;
+        // A call that a person would be asked about goes straight to the judge that can answer for them.
+        if let Some(first) = settings.first.as_ref().filter(|_| kind.is_none()) {
+            let screening = async {
+                let judge = self.judge.as_ref().ok_or(JudgeFailure::NotConfigured)?;
+                let recent_user_text = self.recent_user_text(rq.thread_id, &mut recent).await;
+                judge.screen(JudgeCall { recent_user_text, ..call }, first, settings).await
+            };
+            match mixdog_rt::time::timeout(first.timeout, screening).await.unwrap_or(Err(JudgeFailure::Timeout)) {
+                Ok(answer) => {
+                    self.first_judge_answered(rq.thread_id);
+                    if first.passes(answer) {
+                        return Ok(false);
+                    }
+                }
+                Err(failure) => self.first_judge_failed(rq.thread_id, name, &failure).await,
+            }
+        }
         let judgment = async {
             let judge = self.judge.as_ref().ok_or(JudgeFailure::NotConfigured)?;
-            let recent = match &self.judge_context {
-                Some(ctx) => ctx.recent_user_text(rq.thread_id).await,
-                None => Vec::new(),
-            };
-            let call = JudgeCall { thread_id: rq.thread_id, tool: name, args, cwd: rq.cwd, recent_user_text: &recent };
-            judge.judge(call, settings).await
+            let recent_user_text = self.recent_user_text(rq.thread_id, &mut recent).await;
+            judge.judge(JudgeCall { recent_user_text, ..call }, settings).await
         };
         let decision = mixdog_rt::time::timeout(settings.timeout, judgment).await.unwrap_or(Err(JudgeFailure::Timeout));
-        let (rule, reason, next) = match decision {
+        let (denial, hard) = match decision {
             Ok(JudgeDecision::Allow { .. }) => return Ok(true),
-            Ok(JudgeDecision::SoftDeny { rule, reason }) => (rule, reason, "You may ask the user for explicit permission."),
-            Ok(JudgeDecision::HardDeny { rule, reason }) => (rule, reason, "You must not retry this action."),
+            Ok(JudgeDecision::SoftDeny(denial)) => (denial, false),
+            Ok(JudgeDecision::HardDeny(denial)) => (denial, true),
             Err(failure) => {
-                let allow = settings.on_failure == JudgeFailurePolicy::Allow;
-                let action = if allow { "the usual approvals apply" } else { "the call was blocked" };
-                let notice = format!("Auto mode could not judge {name} ({}); {action}.", failure.cause());
-                if let Some(ctx) = &self.judge_context {
-                    ctx.notice(rq.thread_id, notice.clone()).await;
+                let cause = failure.cause();
+                // A blocked call says it by itself: its result carries the verdict.
+                if settings.on_failure == JudgeFailurePolicy::Block {
+                    let why = format!(": Auto mode could not judge {name} ({cause}); the call was blocked.");
+                    return Err(denied(name, ToolErrorCode::DeniedByAutoMode(Box::new(failure.verdict())), &why));
                 }
-                return if allow {
-                    Ok(false)
-                } else {
-                    Err(denied(name, ToolErrorCode::DeniedByPolicy { rule: "auto-mode-unavailable".into() }, &format!(": {notice}")))
-                };
+                if let Some(ctx) = &self.judge_context {
+                    let text = format!("Auto mode could not judge {name} ({cause}); the usual approvals apply.");
+                    ctx.notice(rq.thread_id, JudgeNotice { code: "auto-mode-judge-failed", tool: name.to_owned(), cause, text }).await;
+                }
+                return Ok(false);
             }
         };
-        Err(denied(name, ToolErrorCode::DeniedByPolicy { rule: "auto-mode".into() }, &format!(" by auto mode rule `{rule}`: {reason}. {next}")))
+        let text = denial.text(name, hard);
+        Err(ToolError::new(ToolErrorCode::DeniedByAutoMode(Box::new(denial.verdict(hard))), text))
+    }
+
+    async fn recent_user_text<'a>(&self, thread: &ThreadId, read: &'a mut Option<Vec<String>>) -> &'a [String] {
+        if read.is_none() {
+            *read = Some(match &self.judge_context {
+                Some(ctx) => ctx.recent_user_text(thread).await,
+                None => Vec::new(),
+            });
+        }
+        read.as_deref().unwrap_or_default()
+    }
+
+    /// The second judge decides in the first one's place, so nothing is let through. The person is told once until the first
+    /// judge answers again or fails in another way: every call of a session would say it otherwise.
+    async fn first_judge_failed(&self, thread: &ThreadId, name: &str, failure: &JudgeFailure) {
+        let cause = failure.cause();
+        {
+            let mut told = self.first_judge_told.lock().unwrap_or_else(PoisonError::into_inner);
+            if told.len() >= FIRST_JUDGE_TOLD_THREADS && !told.contains_key(thread) {
+                told.clear();
+            }
+            if told.insert(thread.clone(), cause) == Some(cause) {
+                return;
+            }
+        }
+        if let Some(ctx) = &self.judge_context {
+            let text = format!("Auto mode's first judge did not answer for {name} ({cause}); the second judge decides.");
+            ctx.notice(thread, JudgeNotice { code: "auto-mode-first-judge-failed", tool: name.to_owned(), cause, text }).await;
+        }
+    }
+
+    fn first_judge_answered(&self, thread: &ThreadId) {
+        self.first_judge_told.lock().unwrap_or_else(PoisonError::into_inner).remove(thread);
     }
 
     /// The session's own tool policy, which refuses before any hook or approval; `Ok` is the tool the call resolves to.
@@ -779,6 +835,7 @@ mod tests {
     use mixdog_protocol::ConnectionKind;
     use mixdog_protocol::ToolApprovalDecision;
 
+    use super::super::auto_mode::{Denial, FirstJudge, Screening};
     use super::super::grants::MemoryGrantStore;
     use super::super::grants::PermissionMode;
     use super::super::run_policy::RunKind;
@@ -981,6 +1038,7 @@ mod tests {
     }
 
     struct FakeJudge {
+        screening: Result<Screening, JudgeFailure>,
         result: Result<JudgeDecision, JudgeFailure>,
         calls: Mutex<Vec<String>>,
         notices: Mutex<Vec<String>>,
@@ -988,6 +1046,12 @@ mod tests {
 
     #[async_trait]
     impl Judge for FakeJudge {
+        async fn screen(&self, call: JudgeCall<'_>, _: &FirstJudge, _: &super::super::AutoModeSettings) -> Result<Screening, JudgeFailure> {
+            assert_eq!(call.recent_user_text, ["my request"]);
+            self.calls.lock().unwrap().push(format!("first {}", call.tool));
+            self.screening.clone()
+        }
+
         async fn judge(&self, call: JudgeCall<'_>, _: &super::super::AutoModeSettings) -> Result<JudgeDecision, JudgeFailure> {
             assert_eq!(call.recent_user_text, ["my request"]);
             self.calls.lock().unwrap().push(call.tool.to_owned());
@@ -1004,8 +1068,8 @@ mod tests {
         async fn recent_user_text(&self, _: &ThreadId) -> Vec<String> {
             vec!["my request".into()]
         }
-        async fn notice(&self, _: &ThreadId, text: String) {
-            self.notices.lock().unwrap().push(text);
+        async fn notice(&self, _: &ThreadId, notice: JudgeNotice) {
+            self.notices.lock().unwrap().push(notice.text);
         }
     }
 
@@ -1013,7 +1077,7 @@ mod tests {
         let settings = Arc::make_mut(&mut h.settings.auto_mode);
         settings.enabled = true;
         settings.model = Some("test".into());
-        let judge = Arc::new(FakeJudge { result, calls: Mutex::default(), notices: Mutex::default() });
+        let judge = Arc::new(FakeJudge { screening: Ok(Screening::Words { flagged: true }), result, calls: Mutex::default(), notices: Mutex::default() });
         let policy = h.policy(None).with_judge(judge.clone()).with_judge_context(judge.clone());
         (judge, policy)
     }
@@ -1022,20 +1086,123 @@ mod tests {
         JudgeDecision::Allow { rule: None, reason: "uncovered".into() }
     }
 
+    fn denial() -> Denial {
+        Denial {
+            rule: Some("external posts".into()),
+            reason: Some("[Publishing] public comment".into()),
+            details: Some("It posts to a public tracker.".into()),
+        }
+    }
+
+    /// Two judges, the first of which answers `screening`, over a tool that asks nobody.
+    fn judged_twice(h: &mut Harness, screening: Result<Screening, JudgeFailure>, result: Result<JudgeDecision, JudgeFailure>) -> (Arc<FakeJudge>, ToolPolicy) {
+        let settings = Arc::make_mut(&mut h.settings.auto_mode);
+        settings.enabled = true;
+        settings.first = Some(FirstJudge { pass_up_to_percent: 20, ..FirstJudge::default() });
+        let judge = Arc::new(FakeJudge { screening, result, calls: Mutex::default(), notices: Mutex::default() });
+        let policy = h.policy(None).with_judge(judge.clone()).with_judge_context(judge.clone());
+        (judge, policy)
+    }
+
+    #[tokio::test]
+    async fn only_what_the_first_judge_flags_reaches_the_second() {
+        for (answer, passes) in [
+            (Screening::Words { flagged: false }, true),
+            (Screening::Words { flagged: true }, false),
+            (Screening::Probability(0.0), true),
+            (Screening::Probability(0.2), true),
+            (Screening::Probability(0.2001), false),
+            (Screening::Probability(1.0), false),
+            // No probability at all lets nothing through.
+            (Screening::Probability(-0.1), false),
+            (Screening::Probability(f64::NAN), false),
+        ] {
+            let mut h = Harness::new(Tools::default().with("action", None));
+            let (judge, policy) = judged_twice(&mut h, Ok(answer), Ok(JudgeDecision::HardDeny(denial())));
+            let result = h.run(&policy, &bot(), "action", json!({})).await;
+            assert_eq!(result.is_ok(), passes, "{answer:?}");
+            let calls: &[&str] = if passes { &["first action"] } else { &["first action", "action"] };
+            assert_eq!(*judge.calls.lock().unwrap(), calls, "{answer:?}");
+            assert!(judge.notices.lock().unwrap().is_empty());
+        }
+    }
+
+    /// The bounds of the setting: at 0 only a certain no passes, at 100 every answer does.
+    #[test]
+    fn the_pass_probability_holds_at_its_ends() {
+        let first = |percent| FirstJudge { pass_up_to_percent: percent, ..FirstJudge::default() };
+        assert!(first(0).passes(Screening::Probability(0.0)) && !first(0).passes(Screening::Probability(0.001)));
+        assert!(first(100).passes(Screening::Probability(1.0)) && first(255).passes(Screening::Probability(1.0)));
+        assert!(!first(255).passes(Screening::Probability(1.1)));
+    }
+
+    #[tokio::test]
+    async fn a_first_judge_that_fails_lets_nothing_through_and_says_so_once() {
+        let mut h = Harness::new(Tools::default().with("action", None));
+        let (judge, policy) = judged_twice(&mut h, Err(JudgeFailure::Timeout), Ok(JudgeDecision::HardDeny(denial())));
+        for _ in 0..3 {
+            let error = h.run(&policy, &bot(), "action", json!({})).await.unwrap_err();
+            assert_eq!(error.code, ToolErrorCode::DeniedByAutoMode(Box::new(denial().verdict(true))));
+        }
+        assert_eq!(*judge.notices.lock().unwrap(), ["Auto mode's first judge did not answer for action (timeout); the second judge decides."]);
+        assert_eq!(judge.calls.lock().unwrap().len(), 6);
+        // Its failure is not the judge's: `onJudgeFailure` is about the second one, which answered.
+        Arc::make_mut(&mut h.settings.auto_mode).on_failure = JudgeFailurePolicy::Allow;
+        assert!(h.run(&policy, &bot(), "action", json!({})).await.is_err());
+    }
+
+    /// The first judge has its own time, so a slow one leaves the second all of its own.
+    #[tokio::test]
+    async fn a_stalled_first_judge_leaves_the_second_its_time() {
+        struct Slow(Arc<FakeJudge>);
+        #[async_trait]
+        impl Judge for Slow {
+            async fn screen(&self, _: JudgeCall<'_>, _: &FirstJudge, _: &super::super::AutoModeSettings) -> Result<Screening, JudgeFailure> {
+                std::future::pending().await
+            }
+            async fn judge(&self, call: JudgeCall<'_>, settings: &super::super::AutoModeSettings) -> Result<JudgeDecision, JudgeFailure> {
+                self.0.judge(call, settings).await
+            }
+        }
+        let mut h = Harness::new(Tools::default().with("action", None));
+        let (judge, policy) = judged_twice(&mut h, Ok(Screening::Words { flagged: true }), Ok(JudgeDecision::HardDeny(denial())));
+        let policy = policy.with_judge(Arc::new(Slow(judge.clone())));
+        Arc::make_mut(&mut h.settings.auto_mode).first.as_mut().unwrap().timeout = std::time::Duration::from_millis(10);
+        assert!(h.run(&policy, &bot(), "action", json!({})).await.unwrap_err().message_for_model.contains("external posts"));
+        assert_eq!(*judge.calls.lock().unwrap(), ["action"]);
+    }
+
+    /// A bot's post would ask a person. Only the judge that weighs the rules one by one answers in their place.
+    #[tokio::test]
+    async fn a_call_that_asks_a_person_goes_straight_to_the_second_judge() {
+        let mut h = Harness::new(github());
+        let (judge, policy) = judged_twice(&mut h, Ok(Screening::Words { flagged: false }), Ok(allowed()));
+        h.run(&policy, &bot(), "github", comment_args()).await.unwrap();
+        assert_eq!(*judge.calls.lock().unwrap(), ["github"]);
+        assert_eq!(h.store.audit()[0].decision, "auto-mode");
+    }
+
+    /// The judge may leave out what it was asked to write; Coy's own words stand all the same.
+    #[test]
+    fn a_denial_without_words_still_says_what_to_do_next() {
+        for (hard, next) in [(false, "may ask the user"), (true, "must not retry")] {
+            let text = Denial::default().text("shell", hard);
+            assert!(text.starts_with("Error: tool \"shell\" denied by auto mode.\n\n") && text.contains(next), "{text}");
+        }
+    }
+
     #[tokio::test]
     async fn auto_mode_answers_only_this_ask_or_returns_the_rule_and_reason() {
-        for (decision, instruction) in [
-            (allowed(), None),
-            (JudgeDecision::SoftDeny { rule: "external posts".into(), reason: "public comment".into() }, Some("may ask the user")),
-            (JudgeDecision::HardDeny { rule: "external posts".into(), reason: "public comment".into() }, Some("must not retry")),
-        ] {
+        for (decision, instruction) in
+            [(allowed(), None), (JudgeDecision::SoftDeny(denial()), Some("may ask the user")), (JudgeDecision::HardDeny(denial()), Some("must not retry"))]
+        {
             let mut h = Harness::new(github());
             let (judge, policy) = judged(&mut h, Ok(decision));
             let result = h.run(&policy, &bot(), "github", comment_args()).await;
             if let Some(instruction) = instruction {
                 let err = result.unwrap_err();
-                assert_eq!(err.code, ToolErrorCode::DeniedByPolicy { rule: "auto-mode".into() });
-                for text in [instruction, "external posts", "public comment"] {
+                assert_eq!(err.code, ToolErrorCode::DeniedByAutoMode(Box::new(denial().verdict(instruction == "must not retry"))));
+                for text in [instruction, "Rule: external posts", "Reason: [Publishing] public comment", "Details: It posts to a public tracker."] {
                     assert!(err.message_for_model.contains(text));
                 }
             } else {
@@ -1074,6 +1241,10 @@ mod tests {
 
     #[async_trait]
     impl Judge for Never {
+        async fn screen(&self, _: JudgeCall<'_>, _: &FirstJudge, _: &super::super::AutoModeSettings) -> Result<Screening, JudgeFailure> {
+            std::future::pending().await
+        }
+
         async fn judge(&self, _: JudgeCall<'_>, _: &super::super::AutoModeSettings) -> Result<JudgeDecision, JudgeFailure> {
             std::future::pending().await
         }
@@ -1087,7 +1258,7 @@ mod tests {
         async fn recent_user_text(&self, _: &ThreadId) -> Vec<String> {
             std::future::pending().await
         }
-        async fn notice(&self, _: &ThreadId, _: String) {}
+        async fn notice(&self, _: &ThreadId, _: JudgeNotice) {}
     }
 
     #[tokio::test]
@@ -1125,14 +1296,15 @@ mod tests {
                 h.answer(decided(true, None));
                 let result = h.run(&policy, &bot(), "github", comment_args()).await;
                 if action == JudgeFailurePolicy::Block {
-                    assert_eq!(result.unwrap_err().code, ToolErrorCode::DeniedByPolicy { rule: "auto-mode-unavailable".into() });
+                    assert_eq!(result.unwrap_err().code, ToolErrorCode::DeniedByAutoMode(Box::new(failure.verdict())));
                 } else {
                     result.unwrap();
                 }
                 let allow = action == JudgeFailurePolicy::Allow;
                 assert_eq!(h.asks().len(), usize::from(allow));
-                let outcome = if allow { "the usual approvals apply" } else { "the call was blocked" };
-                assert_eq!(*judge.notices.lock().unwrap(), [format!("Auto mode could not judge github ({}); {outcome}.", failure.cause())]);
+                let said = format!("Auto mode could not judge github ({}); the usual approvals apply.", failure.cause());
+                let expected: &[String] = if allow { &[said] } else { &[] };
+                assert_eq!(*judge.notices.lock().unwrap(), expected, "a blocked call says it in its own result");
             }
         }
     }

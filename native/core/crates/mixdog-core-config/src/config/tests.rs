@@ -82,6 +82,40 @@ fn auto_mode_preserves_block_and_valid_fields_beside_malformed_values() {
 }
 
 #[test]
+fn auto_mode_has_a_first_judge_only_with_two_stages() {
+    use mixdog_tools::policy::FirstJudge;
+    let read = |section: Value| {
+        let mut doc = Doc::new();
+        doc.insert("autoMode".into(), section);
+        auto_mode::settings(&doc)
+    };
+    let first = json!({"provider":" p ","model":"m","effort":"low","timeoutMs":1500,"answer":"Probability","criteria":" Is it risky? ","passUpToPercent":35});
+    for stages in [json!(1), json!("2"), json!(3), Value::Null] {
+        assert_eq!(read(json!({"stages":stages,"firstJudge":first})).first, None, "{stages}");
+    }
+    let settings = read(json!({"stages":2,"firstJudge":first,"judge":{"denialAnswer":" In Korean. "}}));
+    assert_eq!(settings.denial_answer.as_deref(), Some("In Korean."));
+    assert_eq!(
+        settings.first,
+        Some(FirstJudge {
+            route: Some(("p".into(), "m".into())),
+            effort: Some("low".into()),
+            timeout: std::time::Duration::from_millis(1500),
+            probability: true,
+            criteria: Some("Is it risky?".into()),
+            pass_up_to_percent: 35,
+        })
+    );
+    // Whatever is missing or no value of its kind is the default, and half a route is the judge's.
+    for broken in
+        [Value::Null, json!({"model":"m","effort":7,"timeoutMs":0,"answer":true,"criteria":"  ","passUpToPercent":101}), json!({"passUpToPercent":-1})]
+    {
+        assert_eq!(read(json!({"stages":2,"firstJudge":broken})).first, Some(FirstJudge::default()), "{broken}");
+    }
+    assert_eq!(FirstJudge::default().pass_up_to_percent, mixdog_protocol::auto_mode::PASS_UP_TO_PERCENT);
+}
+
+#[test]
 fn auto_mode_round_trips_as_one_section() {
     let dir = tempfile::tempdir().unwrap();
     let section = json!({"enabled":true,"judge":{"provider":"p","model":"m","effort":"high","timeoutMs":1234},"onJudgeFailure":"block",

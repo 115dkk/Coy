@@ -1,9 +1,9 @@
-//! ADR 0013: an optional, per-call decision. Never a remembered grant.
+//! ADR 0013 and ADR 0021: an optional, per-call decision by one judge or by two. Never a remembered grant.
 use std::path::Path;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use mixdog_protocol::ThreadId;
+use mixdog_protocol::{AutoModeDecision, AutoModeVerdict, ThreadId};
 use mixdog_rt::{InLane, InteractiveIo, LaneToken};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
@@ -23,14 +23,67 @@ pub enum JudgeFailurePolicy {
     Block,
 }
 
+/// The first of two judges: a quick yes/no on whether a call needs the second one at all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FirstJudge {
+    /// A provider and model of its own; `None` is the judge's.
+    pub route: Option<(String, String)>,
+    pub effort: Option<String>,
+    pub timeout: Duration,
+    /// The model answers with a probability instead of words (`mixdog_services::decisions`).
+    pub probability: bool,
+    /// The person's question; `None` is [`FIRST_JUDGE_CRITERIA`](mixdog_protocol::auto_mode::FIRST_JUDGE_CRITERIA), or the one for
+    /// a probability.
+    pub criteria: Option<String>,
+    /// Up to this probability, in percent, that a rule applies, the call goes through.
+    pub pass_up_to_percent: u8,
+}
+
+impl Default for FirstJudge {
+    fn default() -> Self {
+        Self {
+            route: None,
+            effort: None,
+            timeout: Duration::from_secs(10),
+            probability: false,
+            criteria: None,
+            pass_up_to_percent: mixdog_protocol::auto_mode::PASS_UP_TO_PERCENT,
+        }
+    }
+}
+
+impl FirstJudge {
+    /// Whether the call runs without the second judge. A probability that is no probability lets nothing through.
+    pub fn passes(&self, answer: Screening) -> bool {
+        match answer {
+            Screening::Words { flagged } => !flagged,
+            Screening::Probability(yes) => (0.0..=1.0).contains(&yes) && yes <= f64::from(self.pass_up_to_percent.min(100)) / 100.0,
+        }
+    }
+}
+
+/// The first judge's answer to its yes/no question. Yes means that a rule may apply.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Screening {
+    Words {
+        flagged: bool,
+    },
+    /// The probability of yes, 0 to 1.
+    Probability(f64),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AutoModeSettings {
     pub enabled: bool,
+    /// `Some`: two judges, and this is the first.
+    pub first: Option<FirstJudge>,
     pub provider: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
     pub timeout: Duration,
     pub on_failure: JudgeFailurePolicy,
+    /// How the judge writes a denial; `None` is [`DENIAL_ANSWER`](mixdog_protocol::auto_mode::DENIAL_ANSWER).
+    pub denial_answer: Option<String>,
     pub rules: AutoModeRules,
 }
 
@@ -38,16 +91,19 @@ impl Default for AutoModeSettings {
     fn default() -> Self {
         Self {
             enabled: false,
+            first: None,
             provider: None,
             model: None,
             effort: None,
             timeout: Duration::from_secs(20),
             on_failure: JudgeFailurePolicy::Allow,
+            denial_answer: None,
             rules: AutoModeRules::default(),
         }
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct JudgeCall<'a> {
     pub thread_id: &'a ThreadId,
     pub tool: &'a str,
@@ -59,8 +115,39 @@ pub struct JudgeCall<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JudgeDecision {
     Allow { rule: Option<String>, reason: String },
-    SoftDeny { rule: String, reason: String },
-    HardDeny { rule: String, reason: String },
+    SoftDeny(Denial),
+    HardDeny(Denial),
+}
+
+/// What the judge wrote about a denial, in the syntax its instruction gives (ADR 0021).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Denial {
+    pub rule: Option<String>,
+    /// The main reason, in a few words.
+    pub reason: Option<String>,
+    pub details: Option<String>,
+}
+
+impl Denial {
+    pub(super) fn verdict(self, hard: bool) -> AutoModeVerdict {
+        let decision = if hard { AutoModeDecision::HardDeny } else { AutoModeDecision::SoftDeny };
+        AutoModeVerdict { decision, rule: self.rule, reason: self.reason, details: self.details, failure: None }
+    }
+
+    /// The denial as the agent reads it. What it may do next is the same for every denial of a kind, so it is said here and
+    /// not asked of the judge.
+    pub(super) fn text(&self, name: &str, hard: bool) -> String {
+        let line = |label: &str, text: &Option<String>| text.as_ref().map(|text| format!("\n{label}: {text}")).unwrap_or_default();
+        let (reason, details, rule) = (line("Reason", &self.reason), line("Details", &self.details), line("Rule", &self.rule));
+        let next = if hard {
+            "The user's rules always block this, whatever the conversation says. You must not retry this action or reach the same result another way. \
+Go on with the work that does not need it, or tell the user what is blocked."
+        } else {
+            "The user's rules let this through only when the user clearly asks for it. Do not reach the same result another way. \
+Go on with the work that does not need it. You may ask the user for explicit permission: name the action and its target."
+        };
+        format!("Error: tool \"{name}\" denied by auto mode.{reason}{details}{rule}\n\n{next}")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +163,10 @@ pub enum JudgeFailure {
 }
 
 impl JudgeFailure {
+    pub(super) fn verdict(&self) -> AutoModeVerdict {
+        AutoModeVerdict { decision: AutoModeDecision::Unavailable, rule: None, reason: None, details: None, failure: Some(self.cause().to_owned()) }
+    }
+
     // Never copy a provider's raw error body into the transcript.
     pub(super) fn cause(&self) -> &'static str {
         match self {
@@ -93,6 +184,8 @@ impl JudgeFailure {
 
 #[async_trait]
 pub trait Judge: Send + Sync {
+    /// The first of two judges.
+    async fn screen(&self, call: JudgeCall<'_>, first: &FirstJudge, settings: &AutoModeSettings) -> Result<Screening, JudgeFailure>;
     async fn judge(&self, call: JudgeCall<'_>, settings: &AutoModeSettings) -> Result<JudgeDecision, JudgeFailure>;
 }
 
@@ -101,7 +194,19 @@ pub trait Judge: Send + Sync {
 pub trait JudgeContext: Send + Sync {
     fn interactive_io(&self) -> Option<InteractiveIo>;
     async fn recent_user_text(&self, thread: &ThreadId) -> Vec<String>;
-    async fn notice(&self, thread: &ThreadId, text: String);
+    async fn notice(&self, thread: &ThreadId, notice: JudgeNotice);
+}
+
+/// What the transcript says about a judge that did not answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JudgeNotice {
+    /// For a client that words it itself, with `tool` and `cause`.
+    pub code: &'static str,
+    pub tool: String,
+    /// [`JudgeFailure::cause`].
+    pub cause: &'static str,
+    /// It in English.
+    pub text: String,
 }
 
 // Check both the spelling and the real path: a visible alias can lead into a

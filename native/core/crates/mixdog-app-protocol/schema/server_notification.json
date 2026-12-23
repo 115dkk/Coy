@@ -242,6 +242,70 @@
       ],
       "type": "object"
     },
+    "AutoModeDecision": {
+      "description": "Why auto mode did not let a call run.",
+      "oneOf": [
+        {
+          "description": "Blocked until the user asks for the action.",
+          "enum": [
+            "softDeny"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Blocked whatever the conversation says.",
+          "enum": [
+            "hardDeny"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The judge gave no verdict, and the user has such calls blocked.",
+          "enum": [
+            "unavailable"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "AutoModeVerdict": {
+      "description": "A call that auto mode did not let run, as the judge explained it.",
+      "properties": {
+        "decision": {
+          "$ref": "#/definitions/AutoModeDecision"
+        },
+        "details": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failure": {
+          "description": "Why there is no verdict (`unavailable`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "The main reason, in a few words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "decision"
+      ],
+      "type": "object"
+    },
     "BlobDescriptor": {
       "additionalProperties": false,
       "description": "Server-produced and embedded in store records, which parse it strictly.",
@@ -6936,7 +7000,7 @@
       "type": "object"
     },
     "ToolMeta": {
-      "description": "A result's side channel: a stable code, the missing capability names and, for a `visualize` call run for another session's work, that owner session.",
+      "description": "A result's side channel: a stable code, the missing capability names, for a `visualize` call run for another session's work that owner session, and for a call that auto mode denied its verdict.",
       "properties": {
         "code": {
           "type": "string"
@@ -6953,6 +7017,17 @@
             "string",
             "null"
           ]
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AutoModeVerdict"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Code `auto-mode`: why auto mode did not let the call run."
         }
       },
       "required": [

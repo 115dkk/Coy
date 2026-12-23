@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use indexmap::IndexMap;
 use mixdog_app_server_client::Json;
-use mixdog_protocol::{CompactionStatus, ItemMeta, ItemStatus, MaybeBlob, RoomLine, ThreadItem, TurnEndChanges, TurnEndStatus, UserRowDetails};
+use mixdog_protocol::{
+    AutoModeVerdict, CompactionStatus, ItemMeta, ItemStatus, MaybeBlob, RoomLine, ThreadItem, TurnEndChanges, TurnEndStatus, UserRowDetails,
+};
 use mixdog_view_model::card_model::{card_input::CardOptions, derive_tool_card_model};
 use mixdog_view_model::errors::error_presentation::describe_error;
 use mixdog_view_model::tool_primitives::{display_tool_path, normalize_tool_name};
@@ -11,14 +13,6 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::ChangeSet;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AutoVerdict {
-    pub rule: String,
-    pub decision: String,
-    pub reason: String,
-    pub judge_failure: Option<String>,
-}
 
 /// Display fields shared by ordinary and aggregate cards.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -206,8 +200,8 @@ pub enum Row {
         meta: RowMeta,
         name: String,
         card: Box<ToolCard>,
-        /// Always `None`: the core does not yet send a structured verdict (ADR 0017, decision 6).
-        verdict: Option<AutoVerdict>,
+        /// Why auto mode did not let the call run (ADR 0017, decision 6).
+        verdict: Option<Box<AutoModeVerdict>>,
     },
     TurnEnd {
         meta: RowMeta,
@@ -340,7 +334,8 @@ impl Row {
                 } else if card.aggregate {
                     card.detail_line = mixdog_view_model::card_model::prefix_elapsed(&card.detail_line, model["elapsed"].as_str().unwrap_or_default());
                 }
-                Self::ToolCall { meta: common(meta), name, card, verdict: None }
+                let verdict = run.tool_meta.and_then(|meta| meta.verdict);
+                Self::ToolCall { meta: common(meta), name, card, verdict }
             }
             ThreadItem::TurnEnd { meta, status, elapsed_ms, checkpoint_id, changes, detail, error_details, error_kind, .. } => {
                 let failed = (status == TurnEndStatus::Failed)

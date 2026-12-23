@@ -16,6 +16,8 @@ use mixdog_core_api::domain::provider::ToolCall;
 use mixdog_core_api::domain::provider::Usage;
 use mixdog_core_api::domain::retry::RetryDecider;
 use mixdog_core_api::domain::retry::RetryReason;
+use mixdog_core_api::domain::tool::ToolError;
+use mixdog_core_api::domain::tool::ToolErrorCode;
 use mixdog_core_api::domain::tool::ToolOutput;
 use mixdog_protocol::ApprovalResolution;
 use mixdog_protocol::JsonValue;
@@ -1142,7 +1144,22 @@ pub enum GateDecision {
     Rewrite(GateCall),
     /// The model-visible denial text.
     Deny(String),
+    /// Auto mode's denial, with the verdict the transcript shows.
+    AutoModeDeny(Box<Refusal>),
     Ask(Box<GateAsk>),
+}
+
+/// Why a call does not run: the model-visible text and, when auto mode denied it, its verdict.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Refusal {
+    pub text: String,
+    pub verdict: Option<Box<mixdog_protocol::AutoModeVerdict>>,
+}
+
+impl From<String> for Refusal {
+    fn from(text: String) -> Self {
+        Self { text, verdict: None }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -1601,6 +1618,9 @@ impl PolicyGate {
             )
             .await;
         match authorized {
+            Err(ToolError { code: ToolErrorCode::DeniedByAutoMode(verdict), message_for_model: text, .. }) => {
+                GateDecision::AutoModeDeny(Box::new(Refusal { text, verdict: Some(verdict) }))
+            }
             Err(error) => GateDecision::Deny(error.message_for_model),
             Ok((authorized, connector_account)) => {
                 if authorized.allow_not_saved {

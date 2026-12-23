@@ -1200,6 +1200,11 @@
       ],
       "type": "object"
     },
+    "AutoModeModelsParams": {
+      "additionalProperties": false,
+      "description": "Params of `autoMode/models`: none, which may be left out.",
+      "type": "object"
+    },
     "BlobPutParams": {
       "description": "One upload chunk; raw chunk ≤ `limits.maxBlobPutChunkBytes`. The blob is complete when the bytes received hash to `digest`.",
       "properties": {
@@ -16220,6 +16225,35 @@
         "id",
         "method",
         "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "The decision models of the connected providers (`DecisionModels`: `models` and the providers that `failed`), which `model/list` leaves out: they answer yes or no with a probability and can only be auto mode's first judge. Asks the providers, so a client calls it when a person looks for one. For the Settings page of this machine, never a phone.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "autoMode/models"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AutoModeModelsParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "method"
       ],
       "type": "object"
     },

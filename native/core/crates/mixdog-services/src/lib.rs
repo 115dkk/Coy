@@ -6,6 +6,7 @@ compile_error!(
 pub mod bots;
 pub mod channels;
 pub mod connectors;
+pub mod decisions;
 pub mod import;
 pub(crate) mod lane;
 pub mod local_provider;

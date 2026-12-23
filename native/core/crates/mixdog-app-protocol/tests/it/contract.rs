@@ -1152,6 +1152,21 @@ fn project_undo_snapshots_wire_contract() {
     ));
 }
 
+/// `autoMode/models` asks the providers with this machine's keys: only a client on this machine may call it. It has no params,
+/// left out or empty.
+#[test]
+fn decision_models_are_listed_for_a_local_client_without_params() {
+    use mixdog_app_protocol::common::Origin;
+    let row = CLIENT_METHODS.iter().find(|row| row.method == "autoMode/models").unwrap();
+    assert_eq!(row.origins, [Origin::Local]);
+    let decode = |params: Option<Value>| {
+        let request = JsonRpcRequest { id: RequestId::Integer(1), method: "autoMode/models".into(), params, trace: None, lone_surrogates: Vec::new() };
+        ClientRequest::from_jsonrpc(request)
+    };
+    assert!(decode(None).is_ok() && decode(Some(json!({}))).is_ok());
+    assert!(decode(Some(json!({"provider": "openrouter"}))).is_err());
+}
+
 /// §14.1: the generated JSON Schema and TS equal the checked-in goldens.
 /// Run `npm run protocol:codegen` from the repo root to rewrite them.
 #[test]
