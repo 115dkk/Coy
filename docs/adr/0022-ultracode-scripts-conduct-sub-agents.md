@@ -21,7 +21,7 @@ The owner's requirements:
 5. **`agent()` starts an ordinary sub-agent** with its own session, model, effort and, if asked, worktree. A `schema` makes the answer data: the agent is told to end with one JSON value, the core checks it against the schema, and tells the agent what was wrong for a bounded number of times. An agent that fails or is stopped answers `null`, so a script keeps what the others found.
 6. **It is on when the person says so.** A switch beside the composer turns it on for a session, the word "ultracode" (or "울트라코드") in a message does the same, and a setting makes it the default for new tasks. While it is off, neither the tool nor the texts are in the request.
 7. **The texts sit in the head's block of the system prompt,** beside the orchestration mode, in the part providers cache. When ultracode is turned on in the middle of a conversation, the head is told once with a reminder that carries the same texts, and the prompt takes them in at the next cold point, as every other changed setting.
-8. **Bounds:** a run has at most 8 agents at work at once and 1,000 in all; both can be lowered in the settings. `budget` reads the tokens the run spent and a limit the head or the person gave; past the limit `agent()` throws.
+8. **Bounds:** a run has 8 agents at work at once and at most 1,000 in all. The settings can lower both, and raise the first to 16. `budget` reads the tokens the run spent and a limit the head or the person gave; past the limit `agent()` throws.
 
 ## Considered
 

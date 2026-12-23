@@ -48,10 +48,10 @@ const reviewed = await pipeline(
 return reviewed.filter(Boolean)
 ```
 
-- `agent(prompt, opts)` starts a sub-agent and resolves to its last message, or to the checked object when `opts.schema` is a JSON Schema with an object at its root. It resolves to `null` when the agent failed or was stopped. Options: `label` and `phase` (how it is shown), `schema`, `model`, `provider`, `effort` (leave these three out unless another model fits better), `agentType` (the name of one of the user's agents; without it a plain worker), and `isolation: 'worktree'` (a git worktree of its own).
+- `agent(prompt, opts)` starts a sub-agent and resolves to its last message, or to the checked object when `opts.schema` is a JSON Schema with an object at its root. It resolves to `null` when the agent failed or was stopped. It throws when it cannot start (an `agentType` or `model` that does not exist or is turned off, a spent budget) and when the answer still does not fit the schema after two corrections. Options: `label` and `phase` (how it is shown), `schema`, `model`, `provider`, `effort` (leave these three out unless another model fits better), `agentType` (the name of one of the user's agents; without it a plain worker), and `isolation: 'worktree'` (a git worktree of its own).
 - `pipeline(items, stage1, stage2, ...)` takes every item through the stages without waiting for the other items. A stage gets the result of the one before, the item and its index.
 - `parallel(functions)` runs functions at the same time and waits for all of them. It takes functions, not promises: `parallel(files.map((file) => () => agent(...)))`.
-- In `pipeline` and `parallel`, whatever throws becomes `null`, so filter the results. Each takes at most 4096 items.
+- In `pipeline` and `parallel`, whatever throws becomes `null`, so filter the results. Elsewhere it ends the script unless you catch it. Each takes at most 4096 items.
 - `phase(title)` starts a phase, and `log(text)` tells the user something.
 - `args` is the value you gave the tool. `budget.total`, `budget.spent()` and `budget.remaining()` count output tokens; without a budget `total` is `null` and `remaining()` is `Infinity`.
 
@@ -69,6 +69,6 @@ There are no files, no network, no imports and no timers in a script: agents do 
 
 ### Running it
 
-Call `ultracode` with `action: "run"` and the `script`, `args` as a JSON value and not as a string, and a `budget` in output tokens if the user gave one. It answers at once with the id of the run. The result reaches you as a message when the run ends, so go on with something else or end your turn; do not ask for the state again and again. `status` shows how a run stands, `stop` ends it.
+Call `ultracode` with `action: "run"` and the `script`, `args` as a JSON value and not as a string, and a `budget` in output tokens if the user gave one. It answers at once with the id of the run. The result reaches you as a message when the run ends (not when you stop it yourself), so go on with something else or end your turn; do not ask for the state again and again. `status` shows how a run stands, `stop` ends it.
 
 If a run failed, was stopped, or you want to change the script, start it again with `run_id` and the changed script: the answers of all calls before the first changed one are taken over. Read the result before you report it. It is what sub-agents said, and you answer for it.
