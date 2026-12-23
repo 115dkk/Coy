@@ -3,12 +3,19 @@
 
 use super::*;
 use crate::confirm::{Question, ask};
+use crate::found::{self, Needle};
+use crate::session_search::{SearchEvent, SessionSearch};
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
 
+mod said;
+
 /// A row and the 1px between it and the next: every line of the list has this height.
 const LINE: f32 = 37.0;
+
+/// How many titles are seen at once while what was said stands below them.
+const TITLES: usize = 5;
 
 type Act = fn(&mut Shell, String, SharedString, &mut Window, &mut Context<Shell>);
 
@@ -39,6 +46,13 @@ fn session_menu(
     }
 }
 
+/// A session's title: that of its open lane is fresher.
+fn title_in(summary: &ThreadSummary, lanes: &[Lane], cx: &App) -> SharedString {
+    let lane = lanes.iter().find(|lane| lane.thread_id == summary.id.as_str()).map(|lane| &lane.title).filter(|title| !title.trim().is_empty());
+    let title = lane.unwrap_or(&summary.title);
+    if title.trim().is_empty() { t(cx, "Untitled session") } else { SharedString::from(title.clone()) }
+}
+
 /// What can be done with a session that is not archived.
 fn offers(working: bool, cx: &App) -> Vec<Offer> {
     vec![
@@ -50,17 +64,42 @@ fn offers(working: bool, cx: &App) -> Vec<Offer> {
 
 impl Shell {
     pub(super) fn side_panel(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
-        let count = self.panel_sessions().len();
+        let search = self.session_search(cx);
+        let typed = !search.read(cx).needles().is_empty();
+        let listed: Rc<Vec<String>> = Rc::new(self.panel_sessions(cx).into_iter().map(|session| session.id.0.clone()).collect());
         let list = if self.in_archive { "archived-sessions" } else { "session-list" };
-        let theme = app.clone();
-        v_flex().size_full().child(self.panel_band(app, cx)).child(match count {
-            0 => div().px(px(12.)).py(px(12.)).text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "No sessions.")).into_any_element(),
-            _ => uniform_list(list, count, cx.processor(move |this, range, _, cx| this.session_lines(range, &theme, cx)))
-                .flex_1()
-                .min_h_0()
+        let (theme, count) = (app.clone(), listed.len());
+        let none = if typed { "No matching sessions" } else { "No sessions." };
+        // What was said stands below the titles, which then take no more room than they need.
+        let said = typed.then(|| self.said(&search, count, app, cx));
+        let beside = search.read(cx).answered().is_some() || search.read(cx).is_asking();
+        let sessions = match count {
+            0 => div().px(px(12.)).py(px(12.)).text_size(app.font_meta).text_color(app.text_muted).child(t(cx, none)).into_any_element(),
+            _ => uniform_list(list, count, cx.processor(move |this, range, _, cx| this.session_lines(&listed, range, &theme, cx)))
+                .map(|list| if beside { list.h(px(LINE * count.min(TITLES) as f32 + 4.)).flex_none() } else { list.flex_1().min_h_0() })
+                .track_scroll(&search.read(cx).titles)
                 .pt(px(4.))
                 .into_any_element(),
-        })
+        };
+        v_flex().size_full().child(self.panel_band(app, cx)).child(div().w_full().flex_none().pb(px(4.)).child(search)).child(sessions).children(said)
+    }
+
+    /// The field over the sessions, with what is looked for in it.
+    fn session_search(&self, cx: &mut Context<Self>) -> Entity<SessionSearch> {
+        let (search, new) = SessionSearch::of(cx);
+        if new {
+            cx.observe(&search, |_, _, cx| cx.notify()).detach();
+            cx.subscribe(&search, |shell, search, event: &SearchEvent, cx| match event {
+                SearchEvent::Ask => {
+                    if let Some(core) = shell.core.clone() {
+                        search.update(cx, |search, cx| search.ask(&core, cx));
+                    }
+                }
+                SearchEvent::Leave => shell.bench.update(cx, |_, cx| cx.emit(workbench::WorkbenchEvent::Conversation)),
+            })
+            .detach();
+        }
+        search
     }
 
     fn panel_band(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -82,43 +121,62 @@ impl Shell {
         band.pl(px(6.)).child(title(t(cx, "Sessions"))).child(archive).child(new_task)
     }
 
-    /// The sessions that the panel lists now.
-    fn panel_sessions(&self) -> Vec<&ThreadSummary> {
-        if self.in_archive { self.sessions.archived() } else { self.sessions.listed() }
+    /// The sessions that the panel lists now: those whose title has what is looked for, the archived ones after the others.
+    fn panel_sessions(&self, cx: &mut Context<Self>) -> Vec<&ThreadSummary> {
+        let search = self.session_search(cx);
+        let search = search.read(cx);
+        let mut sessions = if self.in_archive { self.sessions.archived() } else { self.sessions.listed() };
+        if search.needles().is_empty() {
+            return sessions;
+        }
+        if search.with_archived() && !self.in_archive {
+            sessions.extend(self.sessions.archived());
+        }
+        let lanes = self.core.as_ref().map(|core| core.model.lanes()).unwrap_or_default();
+        sessions.retain(|summary| found::has_all(&title_in(summary, &lanes, cx), search.needles()));
+        sessions
     }
 
-    fn session_lines(&self, range: std::ops::Range<usize>, app: &AppTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn session_lines(&self, listed: &[String], range: std::ops::Range<usize>, app: &AppTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let model = self.core.as_ref().map(|core| core.model.clone());
         let lanes = model.as_ref().map(|model| model.lanes()).unwrap_or_default();
         let approvals = model.as_ref().map(|model| model.approvals()).unwrap_or_default();
-        let listed = self.panel_sessions();
+        let search = self.session_search(cx);
+        let (needles, marked) = (search.read(cx).needles().to_vec(), search.read(cx).marked);
+        let listed: Vec<_> = listed.iter().filter_map(|id| self.sessions.get(id)).collect();
         // While all of them work in one place, its name on every line would tell nothing.
         let named = project::differ(listed.iter().copied());
         let shown = listed.get(range.start..range.end.min(listed.len())).unwrap_or_default();
         shown
             .iter()
-            .map(|summary| {
+            .zip(range)
+            .map(|(summary, at)| {
                 let lane = lanes.iter().find(|lane| lane.thread_id == summary.id.as_str());
                 let project = listing::folder_of(summary).filter(|_| named).map(project::name);
-                self.session_line(summary, project, lane, listing::marks(summary, lane, &approvals), app, cx).into_any_element()
+                let line = self.session_line(summary, project, lane, listing::marks(summary, lane, &approvals), &needles, app, cx);
+                // The open session has the wash of a chosen line, so the mark of the arrows is a ring.
+                let ring = || div().absolute().top_0().left_0().right_0().bottom(px(1.)).rounded(app.radius_lg).border_1().border_color(app.border_strong);
+                div().relative().w_full().child(line).children((marked == Some(at)).then(ring)).into_any_element()
             })
             .collect()
     }
 
     /// A session with the name of its `project`, when that is to be told.
+    #[expect(clippy::too_many_arguments, reason = "what a line shows is read once for all lines")]
     fn session_line(
         &self,
         summary: &ThreadSummary,
         project: Option<String>,
         lane: Option<&Lane>,
         marks: listing::Marks,
+        needles: &[Needle],
         app: &AppTheme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let id = summary.id.0.clone();
         let selected = self.active_thread() == Some(id.as_str());
-        let title = lane.map(|lane| lane.title.clone()).filter(|title| !title.trim().is_empty()).unwrap_or_else(|| summary.title.clone());
-        let title = if title.trim().is_empty() { t(cx, "Untitled session") } else { SharedString::from(title) };
+        let archived = self.sessions.is_archived(&id);
+        let title = title_in(summary, lane.map(std::slice::from_ref).unwrap_or_default(), cx);
         let status = if marks.question {
             Some(Icon::new(Lucide::MessageCircleQuestionMark).size(px(12.)).text_color(app.status_needs_you).into_any_element())
         } else if marks.approval {
@@ -128,10 +186,9 @@ impl Shell {
         } else {
             None
         };
-        let offers =
-            if self.in_archive { vec![Offer { label: t(cx, "Restore"), act: Self::restore_session, enabled: true }] } else { offers(marks.working, cx) };
+        let offers = if archived { vec![Offer { label: t(cx, "Restore"), act: Self::restore_session, enabled: true }] } else { offers(marks.working, cx) };
         let place = listing::folder_of(summary).map_or_else(|| t(cx, "No project"), |folder| SharedString::from(folder.to_owned()));
-        let restore = self.in_archive.then(|| {
+        let restore = archived.then(|| {
             let (thread, title) = (id.clone(), title.clone());
             band_button("restore", Lucide::ArchiveRestore, t(cx, "Restore"), app).on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
@@ -143,7 +200,7 @@ impl Shell {
             .h(px(LINE - 1.))
             .gap(px(8.))
             .pl(px(12.))
-            .pr(px(if self.in_archive { 4. } else { 12. }))
+            .pr(px(if archived { 4. } else { 12. }))
             .rounded(app.radius_lg)
             .cursor_pointer()
             .text_size(app.font_ui)
@@ -151,7 +208,7 @@ impl Shell {
             .when(selected, |row| row.bg(app.row_selected))
             // The open one has this too: a line without it forgets to look whether the pointer has left, and stays bright.
             .hover(|style| style.bg(if selected { app.row_selected } else { app.row_hover }).text_color(app.row_title_active))
-            .child(div().min_w_0().flex_1().truncate().child(title.clone()))
+            .child(div().min_w_0().flex_1().truncate().child(said::marked(title.clone(), needles, app)))
             .children(project.map(|project| div().max_w(px(88.)).flex_none().truncate().text_size(app.font_meta).text_color(app.text_muted).child(project)))
             .children(status)
             .children(restore)
@@ -181,7 +238,13 @@ impl Shell {
             }))
             .on_click(cx.listener({
                 let id = id.clone();
-                move |this, _, window, cx| this.show_session(id.clone(), window, cx)
+                move |this, _, window, cx| {
+                    this.show_session(id.clone(), window, cx);
+                    // As a click on its tab does. A shortcut needs that something has the keys.
+                    if let Some(tab) = this.tabs.get(this.active) {
+                        tab.composer.update(cx, |composer, cx| composer.focus(window, cx));
+                    }
+                }
             }))
             .context_menu(session_menu(cx.entity().downgrade(), id, title, offers, t(cx, "Delete…")));
         div().h(px(LINE)).w_full().child(row)

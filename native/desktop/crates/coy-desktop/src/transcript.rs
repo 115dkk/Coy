@@ -38,9 +38,12 @@ use crate::working_mark::WorkingMark;
 
 mod agent_card;
 mod changes_card;
+mod find;
 mod message_buttons;
 mod run_card;
 
+pub use find::Goal;
+use find::Part;
 pub use run_card::stop_button;
 
 /// The reading column: 768px of text plus the pane and text insets on each side (12-transcript.css `--pane-column`).
@@ -73,6 +76,7 @@ pub struct TranscriptView {
     reached: bool,
     /// The run whose card is to be shown once it is loaded.
     wanted_run: Option<String>,
+    finding: find::Finding,
 }
 
 impl TranscriptView {
@@ -91,10 +95,24 @@ impl TranscriptView {
             }
         })
         .detach();
-        let (laid_out, stopping) = (Rc::default(), HashSet::new());
-        let view =
-            TranscriptView { thread_id, mirror, rows, scroller, rail, laid_out, daybreak: None, locked: None, stopping, reached: true, wanted_run: None };
+        let (laid_out, stopping, finding) = (Rc::default(), HashSet::new(), find::Finding::default());
+        let view = TranscriptView {
+            thread_id,
+            mirror,
+            rows,
+            scroller,
+            rail,
+            laid_out,
+            daybreak: None,
+            locked: None,
+            stopping,
+            reached: true,
+            wanted_run: None,
+            finding,
+        };
         view.settle_ends(0..count, cx);
+        // What was loaded before is here at once.
+        cx.spawn(async move |this, cx| this.update(cx, |view: &mut TranscriptView, cx| view.go_to_goal(cx))).detach();
         view
     }
 
@@ -187,6 +205,7 @@ impl TranscriptView {
             );
         }
         self.show_wanted_run(cx);
+        self.rows_changed(cx);
         cx.notify();
     }
 
@@ -217,9 +236,6 @@ impl TranscriptView {
         };
         canvas(measure, |_, _, _, _| {}).absolute().size_full()
     }
-
-    /// Ctrl+F in the conversation: its bar to find with goes here.
-    pub fn find(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
 
     /// The reply of the turn that the row `end` ends.
     fn reply(&self, end: &str) -> Option<String> {
@@ -259,8 +275,13 @@ impl Render for TranscriptView {
         let rows = self.rows.clone();
         let shapes: Vec<Shape> = self.mirror.rows().iter().map(|row| rows::shape(row)).collect();
         let drawn = self.rail.read(cx).drawn();
+        let laid_out = self.finding.laid_out.clone();
+        laid_out.borrow_mut().clear();
+        let lead = self.lead();
         let list = MessageScroller::new(SharedString::from(format!("transcript-{}", self.thread_id)), self.scroller.clone(), move |index, _, _| {
+            laid_out.borrow_mut().insert(index);
             let gap = rows::gap_before(index.checked_sub(1).and_then(|previous| shapes.get(previous).copied()), shapes[index]);
+            let gap = if index == 0 { gap + lead } else { gap };
             let row = div().w_full().max_w(px(COLUMN)).px(px(TEXT_INSET)).child(rows[index].clone());
             let row = div().w_full().flex().justify_center().pt(px(gap)).child(row);
             if shapes[index] != Shape::User {
@@ -287,6 +308,7 @@ impl Render for TranscriptView {
             .child(self.keep_place(cx))
             .child(list)
             .child(self.rail.clone())
+            .children(self.find_bar().map(|bar| div().absolute().top(px(6.)).right(px(14.)).max_w(relative(0.95)).child(bar)))
     }
 }
 
@@ -308,6 +330,7 @@ pub struct RowView {
     told: Option<Told>,
     /// What is opened in the card of a run.
     opened: Box<run_card::Opened>,
+    marks: find::Marks,
 }
 
 /// The Markdown a row shows, now or once it is opened.
@@ -342,6 +365,7 @@ impl RowView {
             buttons: cx.focus_handle(),
             told: None,
             opened: Box::default(),
+            marks: find::Marks::default(),
         }
     }
 
@@ -430,7 +454,7 @@ impl RowView {
                     .text_color(app.text)
                     .text_size(app.font_reply)
                     .line_height(app.line_prose)
-                    .child(text);
+                    .child(self.marks.text(Part::Words, text, app));
                 message.child(self.landed(bubble, app, cx))
             });
         v_flex().group(message_buttons::GROUP).w_full().items_end().child(message).child(buttons).into_any_element()
@@ -534,10 +558,11 @@ impl RowView {
                 div()
                     .min_w_0()
                     .flex_1()
-                    .truncate()
+                    // What was found in it may stand where the line is cut off.
+                    .when(!self.marks.shows(Part::Summary), |line| line.truncate())
                     .text_color(app.text_soft)
                     .map(|line| if card.summary_is_prose || tool_words::does_several(name) { line } else { line.code_font(cx) })
-                    .child(tool_words::summary(&strings, name, &card.summary_text)),
+                    .child(self.marks.text(Part::Summary, tool_words::summary(&strings, name, &card.summary_text), app)),
             )
             .children(outcome.map(|outcome| outcome_line(outcome, state, app)))
             .children(state_mark(state, app).map(|mark| div().flex_none().child(mark)))
@@ -562,7 +587,7 @@ impl RowView {
                         .text_size(app.font_code)
                         .line_height(app.line_ui)
                         .code_font(cx)
-                        .child(card.displayed_result_body_text.clone()),
+                        .child(self.marks.text(Part::Body, card.displayed_result_body_text.clone(), app)),
                 )
             })
             .children(verdict.as_ref().map(|verdict| crate::verdict::band(verdict, app, cx)))
@@ -679,7 +704,11 @@ impl RowView {
                 v_flex()
                     .min_w_0()
                     .flex_1()
-                    .child(div().text_color(if notice.tone == Tone::Info { app.text_muted } else { app.text_soft }).child(text))
+                    .child(div().text_color(if notice.tone == Tone::Info { app.text_muted } else { app.text_soft }).child(self.marks.text(
+                        Part::Words,
+                        text,
+                        app,
+                    )))
                     .when_some(detail, |copy, detail| copy.child(div().text_size(app.font_meta).text_color(app.text_muted).child(detail))),
             )
             .into_any_element()
@@ -747,7 +776,7 @@ impl Render for RowView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let row = self.row.clone();
-        match rows::shape(&row) {
+        let shown = match rows::shape(&row) {
             Shape::User => match row.as_ref() {
                 Row::UserMessage { text, details, .. } => {
                     let focused = self.buttons.contains_focused(window, cx);
@@ -762,6 +791,10 @@ impl Render for RowView {
             Shape::Divider => self.divider(&app, cx),
             Shape::Notice => self.notice(&app, cx),
             Shape::Line => self.line(&app),
+        };
+        match self.reach() {
+            Some(reach) => div().relative().w_full().child(shown).child(reach).into_any_element(),
+            None => shown,
         }
     }
 }
