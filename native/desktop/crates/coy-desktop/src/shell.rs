@@ -728,7 +728,8 @@ impl Shell {
         cx.notify();
     }
 
-    fn blocked_reason(&self, cx: &App) -> Option<SharedString> {
+    /// Why nothing can be asked of the core now.
+    pub fn blocked_reason(&self, cx: &App) -> Option<SharedString> {
         match &self.state.status {
             LinkStatus::Ready => None,
             LinkStatus::Connecting => Some(t(cx, "Connecting…")),

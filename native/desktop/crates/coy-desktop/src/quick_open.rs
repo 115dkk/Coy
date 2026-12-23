@@ -174,13 +174,15 @@ pub struct QuickOpen {
     note: Option<Note>,
     /// The lines answer what was typed before.
     waits: bool,
+    /// Why there is no connection. The window says it as well, but under this dialog.
+    away: Option<SharedString>,
     marked: usize,
     /// The person has moved the mark: it stays on its line when others come.
     moved: bool,
     /// Enter was pressed while the lines still answered what was typed before; `true` with Ctrl.
     owed: Option<bool>,
     scroll: ScrollHandle,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl QuickOpen {
@@ -212,6 +214,23 @@ impl QuickOpen {
             }
         });
         let found = cx.observe_in(&files, window, |this, _, window, cx| this.refresh(window, cx));
+        let link = cx.observe_in(shell, window, |this, shell, window, cx| {
+            let away = shell.read(cx).blocked_reason(cx);
+            if this.away != away {
+                this.away = away;
+                // The connection may be another one, and the sessions others.
+                let (core, sessions) = (shell.read(cx).core(), shell.read(cx).sessions_to_open(cx));
+                this.sessions = sessions;
+                if let Some(folder) = this.folder.clone() {
+                    let thread = folder.thread().map(str::to_owned);
+                    if this.files.update(cx, |files, _| files.set_work(core.as_ref(), thread.as_ref(), Some(folder.path()))) {
+                        this.queried = None;
+                    }
+                }
+                this.refresh(window, cx);
+            }
+        });
+        let away = shell.read(cx).blocked_reason(cx);
         QuickOpen {
             shell: shell.downgrade(),
             folder,
@@ -223,11 +242,12 @@ impl QuickOpen {
             lines: Vec::new(),
             note: None,
             waits: false,
+            away,
             marked: 0,
             moved: false,
             owed: None,
             scroll: ScrollHandle::new(),
-            _subscriptions: [typing, found],
+            _subscriptions: [typing, found, link],
         }
     }
 
@@ -360,12 +380,12 @@ impl QuickOpen {
         let shown = workbench::shown_document(cx);
         let words = match (&shown, &spot) {
             (Some(DocumentKey::File { .. }), Some(_)) => None,
-            (Some(DocumentKey::File { .. }), None) => Some("Type a line number."),
+            (Some(DocumentKey::File { .. }), None) => Some("Type the number of a line."),
             _ => Some("Open a file first to go to one of its lines."),
         };
         self.note = words.map(|words| Note { words: t(cx, words), working: false });
         let (Some(DocumentKey::File { path }), Some(spot)) = (shown, spot) else { return Vec::new() };
-        let name = t_with(cx, "Go to line {{line}}", &[("line", Arg::Str(&spot.line.to_string()))]);
+        let name = t_with(cx, "To line {{line}}", &[("line", Arg::Str(&spot.line.to_string()))]);
         let icon = Some(Icon::from(IconName::File));
         vec![Line { choice: Choice::Line(spot), heading: None, icon, name, faint: 0..0, marks: Vec::new(), end: Some(path.name().to_owned().into()) }]
     }
@@ -500,6 +520,11 @@ impl Render for QuickOpen {
         let list =
             v_flex().id("quick-list").role(Role::ListBox).aria_label(t(cx, "Search results")).w_full().p(px(4.)).max_h(px(room.clamp(3. * LINE, SEEN * LINE)));
         let hint = t(cx, "Enter opens, Ctrl+Enter opens beside and keeps this list.");
+        let away = self.away.clone().map(|words| {
+            let mark = Icon::new(IconName::TriangleAlert).size(px(14.)).flex_none().text_color(app.warning);
+            let line = h_flex().w_full().flex_none().gap(px(8.)).px(px(14.)).py(px(7.)).bg(app.warning_wash).text_size(app.font_meta);
+            line.line_height(app.line_meta).text_color(app.text).child(mark).child(div().min_w_0().child(words))
+        });
         let files = matches!(asked(self.field.read(cx).text()), Asked::File { .. }) && !self.lines.is_empty();
         v_flex()
             .w_full()
@@ -515,6 +540,7 @@ impl Render for QuickOpen {
                     .child(Icon::new(IconName::Search).size(px(16.)).flex_none().text_color(app.icon_muted))
                     .child(self.field.clone()),
             )
+            .children(away)
             .child(list.overflow_y_scroll().track_scroll(&self.scroll).children(rows))
             .children(files.then(|| {
                 let foot = div().px(px(14.)).py(px(7.)).flex_none().border_t_1().border_color(app.border_muted);
