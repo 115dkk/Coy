@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.core.view.children
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -44,6 +45,7 @@ import dev.dkk115.coy.ui.settings.Licence
 import dev.dkk115.coy.ui.settings.LicenceScreen
 import dev.dkk115.coy.ui.settings.SettingsActions
 import dev.dkk115.coy.ui.settings.SettingsScreen
+import dev.dkk115.coy.ui.settings.read
 import dev.dkk115.coy.ui.task.Folders
 import dev.dkk115.coy.ui.task.NewTaskActions
 import dev.dkk115.coy.ui.task.NewTaskSheet
@@ -172,6 +174,11 @@ class Pictures(private val name: String, private val held: Held) {
             SettingsScreen(lines, Look(), locked, lockable, "0.1.0", SettingsActions())
         }
 
+        private fun licence(which: Licence): Screen = { _, _ ->
+            val resources = LocalResources.current
+            LicenceScreen(which.title, remember { which.read(resources) }, {})
+        }
+
         private fun computer(asks: Boolean = false, facts: Shown.() -> ComputerFacts): Screen = { shown, _ ->
             val state = remember { shown.facts() }
             ComputerScreen(state, remember { TextFieldState(state.name) }, ComputerActions(), asks = asks)
@@ -256,8 +263,9 @@ class Pictures(private val name: String, private val held: Held) {
                 "computer-removed" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected, mustPair = true) },
                 "computer-removing" to computer(asks = true) { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
                 "about" to { _, _ -> AboutScreen("0.1.0", {}, {}) },
-                "licence" to { _, _ -> LicenceScreen(Licence.Parts, {}) },
-                "licence-mozilla" to { _, _ -> LicenceScreen(Licence.Mozilla, {}) },
+                "licence" to licence(Licence.Parts),
+                "licence-crates" to licence(Licence.Crates),
+                "licence-mozilla" to licence(Licence.Mozilla),
                 "locked" to { _, _ -> LockScreen({}) },
                 "welcome" to { _, _ -> WelcomeScreen({}) },
                 "welcome-damaged" to { _, _ -> WelcomeScreen({}, trouble = BookTrouble.Damaged) },

@@ -43,7 +43,7 @@ import dev.dkk115.coy.ui.parts.CoyMark
 import dev.dkk115.coy.ui.parts.UprightHairline
 import dev.dkk115.coy.ui.settings.AboutScreen
 import dev.dkk115.coy.ui.settings.ComputerRoute
-import dev.dkk115.coy.ui.settings.LicenceScreen
+import dev.dkk115.coy.ui.settings.LicenceRoute
 import dev.dkk115.coy.ui.settings.SettingsRoute
 import dev.dkk115.coy.ui.settings.versionWords
 import dev.dkk115.coy.ui.theme.Coy
@@ -192,7 +192,7 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, onNewTask: () -> Uni
                     }
 
                     is Place.License -> {
-                        LicenceScreen(place.which, places::back)
+                        LicenceRoute(place.which, places::back)
                     }
                 }
             }

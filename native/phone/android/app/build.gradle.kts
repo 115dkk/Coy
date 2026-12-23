@@ -98,8 +98,9 @@ val files =
         val folder = repository.dir("native/desktop/assets/fonts")
         val names = listOf("Pretendard-Medium.otf", "Pretendard-SemiBold.otf", "Pretendard-Bold.otf", "CoyMono-Regular.ttf")
         fonts.from(names.map(folder::file))
-        texts.from("../NOTICE.md")
-        texts.from(listOf("Apache-2.0", "stylua-MPL-2.0", "desktop-fonts-OFL-1.1").map { repository.file("LICENSES/$it.txt") })
+        texts.from("../NOTICE.md", "../licenses/MIT.txt")
+        val licences = listOf("Apache-2.0", "MPL-2.0", "desktop-fonts-OFL-1.1", "rust-crates-phone-NOTICE")
+        texts.from(licences.map { repository.file("LICENSES/$it.txt") })
     }
 
 android {
