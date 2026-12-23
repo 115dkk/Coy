@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::confirm::{Question, ask};
-use crate::sessions;
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
@@ -127,8 +126,8 @@ impl Shell {
             .iter()
             .map(|summary| {
                 let lane = lanes.iter().find(|lane| lane.thread_id == summary.id.as_str());
-                let project = project::folder_of(summary).filter(|_| named).map(project::name);
-                self.session_line(summary, project, lane, sessions::marks(summary, lane, &approvals), app, cx).into_any_element()
+                let project = listing::folder_of(summary).filter(|_| named).map(project::name);
+                self.session_line(summary, project, lane, listing::marks(summary, lane, &approvals), app, cx).into_any_element()
             })
             .collect()
     }
@@ -139,7 +138,7 @@ impl Shell {
         summary: &ThreadSummary,
         project: Option<String>,
         lane: Option<&Lane>,
-        marks: sessions::Marks,
+        marks: listing::Marks,
         app: &AppTheme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -158,7 +157,7 @@ impl Shell {
         };
         let offers =
             if self.in_archive { vec![Offer { label: t(cx, "Restore"), act: Self::restore_session, enabled: true }] } else { offers(marks.working, cx) };
-        let place = project::folder_of(summary).map_or_else(|| t(cx, "No project"), |folder| SharedString::from(folder.to_owned()));
+        let place = listing::folder_of(summary).map_or_else(|| t(cx, "No project"), |folder| SharedString::from(folder.to_owned()));
         let restore = self.in_archive.then(|| {
             let (thread, title) = (id.clone(), title.clone());
             band_button("restore", Lucide::ArchiveRestore, t(cx, "Restore"), app).on_click(cx.listener(move |this, _, window, cx| {
@@ -224,7 +223,7 @@ impl Shell {
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let lanes = self.core.as_ref().map(|core| core.model.lanes()).unwrap_or_default();
         let lane = lanes.iter().find(|lane| lane.thread_id == thread);
-        let working = self.sessions.get(thread).is_some_and(|summary| sessions::marks(summary, lane, &[]).working);
+        let working = self.sessions.get(thread).is_some_and(|summary| listing::marks(summary, lane, &[]).working);
         session_menu(cx.entity().downgrade(), thread.to_owned(), title, offers(working, cx), t(cx, "Delete…"))
     }
 

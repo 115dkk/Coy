@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use coy_i18n::Arg;
+use coy_presentation::mirror::{Mirror, RowOp, ThreadDelta};
 use coy_presentation::{PresentationModel, Remedy, Row, Tone};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
@@ -22,7 +23,6 @@ use gpui_kit::*;
 use mixdog_protocol::item::{AttachmentKind, MessageAttachment};
 
 use crate::attachments::{self, Thumbnails};
-use crate::bridge::{Mirror, RowOp, ThreadDelta};
 use crate::composer;
 use crate::copy_button::{self, CopyButton};
 use crate::fonts::{self, CodeText};

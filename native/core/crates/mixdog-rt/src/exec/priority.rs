@@ -4,7 +4,8 @@
 //! - Linux: per-thread `setpriority` with nice 0 for above-normal and normal, +10 for below-normal, never below the floor: the
 //!   nice of the process's thread-group leader, read once at boot, so a host launched below normal stays there. A thread starts
 //!   at its creator's nice, and without privilege it cannot take a lower one, so every thread that takes a priority is started
-//!   by one creator thread holding the highest of them ([`start_thread`]), whichever thread asked for it.
+//!   by one creator thread holding the highest of them ([`start_thread`]), whichever thread asked for it. Android runs the same
+//!   kernel; the phone builds this crate for its timers and starts none of these threads.
 //! - macOS: QoS `user-interactive` / `default` / `utility`.
 
 use std::io;
@@ -18,8 +19,8 @@ pub enum Priority {
     BelowNormal,
 }
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-compile_error!("mixdog-rt supports Windows, Linux and macOS only");
+#[cfg(not(any(windows, target_os = "linux", target_os = "android", target_os = "macos")))]
+compile_error!("mixdog-rt supports Windows, Linux, Android and macOS only");
 
 /// Reads the floor and starts the creator, once per process (Linux); nothing elsewhere. A failure is the answer of every later
 /// call.
@@ -91,9 +92,13 @@ mod imp {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod imp {
     use super::Priority;
+    #[cfg(target_os = "android")]
+    use libc::__errno as errno_slot;
+    #[cfg(target_os = "linux")]
+    use libc::__errno_location as errno_slot;
     use std::io;
     use std::sync::Arc;
     use std::sync::Mutex;
@@ -201,10 +206,10 @@ mod imp {
     }
 
     pub(super) fn current_nice(who: libc::id_t) -> io::Result<libc::c_int> {
-        // SAFETY: `__errno_location` returns the calling thread's errno slot on Linux; clearing
+        // SAFETY: `errno_slot` returns the calling thread's errno slot; clearing
         // it before `getpriority` distinguishes a legitimate nice value of -1 from an error.
         let nice = unsafe {
-            *libc::__errno_location() = 0;
+            *errno_slot() = 0;
             libc::getpriority(libc::PRIO_PROCESS, who)
         };
         if nice == -1 {

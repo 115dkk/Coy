@@ -1,7 +1,7 @@
 //! Mock transport for the conformance suite: a scripted peer behind the `Connector` seam.
 
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, PoisonError,
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
@@ -10,18 +10,30 @@ use tokio::sync::mpsc;
 
 use crate::api::*;
 
-/// A receiver one waiter at a time reads from. The receiver is taken out for the wait, so no lock is held across it.
+/// A receiver one waiter at a time reads from. The receiver is taken out for the wait, so no lock is held across it, and is back
+/// after a wait that was given up.
 struct Inbox<T>(Mutex<Option<mpsc::UnboundedReceiver<T>>>);
+
+struct Taken<'a, T> {
+    inbox: &'a Inbox<T>,
+    rx: Option<mpsc::UnboundedReceiver<T>>,
+}
+
+impl<T> Drop for Taken<'_, T> {
+    fn drop(&mut self) {
+        *self.inbox.0.lock().unwrap_or_else(PoisonError::into_inner) = self.rx.take();
+    }
+}
 
 impl<T> Inbox<T> {
     fn new(rx: mpsc::UnboundedReceiver<T>) -> Self {
         Self(Mutex::new(Some(rx)))
     }
     async fn recv(&self) -> Option<T> {
-        let mut rx = self.0.lock().unwrap().take().expect("one waiter at a time");
-        let item = rx.recv().await;
-        *self.0.lock().unwrap() = Some(rx);
-        item
+        let rx = self.0.lock().unwrap().take();
+        assert!(rx.is_some(), "one waiter at a time");
+        let mut taken = Taken { inbox: self, rx };
+        taken.rx.as_mut()?.recv().await
     }
 }
 

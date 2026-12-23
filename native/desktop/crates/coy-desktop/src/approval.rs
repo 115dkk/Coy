@@ -3,7 +3,7 @@
 
 use coy_i18n::{Arg, Strings};
 use coy_presentation::{Approval, ApprovalKind};
-use mixdog_protocol::{ApprovalRemember, ToolApprovalDecision};
+use mixdog_protocol::ToolApprovalDecision;
 use serde_json::{Value, json};
 
 /// The mark at the head of the plate.
@@ -33,8 +33,6 @@ pub struct Choice {
 const COMMAND_TOOLS: [&str; 5] = ["shell", "bash", "powershell", "exec", "run_command"];
 const EDIT_TOOLS: [&str; 6] = ["edit", "write", "multi_edit", "apply_patch", "patch", "notebook_edit"];
 const NETWORK_TOOLS: [&str; 4] = ["web_fetch", "web_search", "fetch", "http"];
-/// The lasting choice the card offers first (`LASTING_ORDER`).
-const LASTING_ORDER: [ApprovalRemember; 3] = [ApprovalRemember::Always, ApprovalRemember::Agent, ApprovalRemember::Session];
 
 fn tool_name(approval: &Approval) -> Option<&str> {
     match &approval.kind {
@@ -102,9 +100,8 @@ pub fn choices(strings: &Strings, approval: &Approval) -> Vec<Choice> {
     if !matches!(approval.kind, ApprovalKind::Tool { .. }) {
         return vec![deny];
     }
-    let lasting = LASTING_ORDER.into_iter().find(|scope| approval.remember.contains(scope));
     let mut buttons = vec![deny];
-    if let Some(scope) = lasting {
+    if let Some(scope) = approval.lasting() {
         buttons.push(Choice {
             label: strings.t("Always allow").into_owned(),
             primary: false,
