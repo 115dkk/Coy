@@ -221,9 +221,11 @@ private fun Entries(home: Home, actions: HomeActions, chosen: SessionRef?, troub
         val (strange, over) = home.computers.filter { it.isOver() }.partition { it.link == Link.Ended(End.KeyGone) }
         if (strange.isNotEmpty()) {
             item("key") {
+                // One may have been connected again since, and then it is not all of them.
+                val all = strange.size == home.computers.size
                 Notice(
-                    text(R.string.key_gone),
-                    text(R.string.key_gone_why),
+                    text(if (all) R.string.key_gone else R.string.must_connect_anew),
+                    listOfNotNull(strange.joinToString { it.name }.takeIf { !all }, text(R.string.key_gone_why)).joinToString("\n"),
                     moving().then(noted),
                     text(R.string.connect_computer),
                     actions.connect,

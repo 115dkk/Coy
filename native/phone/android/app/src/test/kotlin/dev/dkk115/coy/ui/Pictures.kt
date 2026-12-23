@@ -230,6 +230,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "home-removed" to home { ended(Closing.Removed) },
                 "home-old-app" to home { ended(Closing.Contract(1u, 2u, 3u, "2.0.0")) },
                 "home-key-gone" to home { keyGone() },
+                "home-key-gone-one" to home { keyGone(pc = false) },
                 "home-hindered" to noted { hindered() },
                 "home-hindered-for-good" to noted(networkRefused = true) { hindered() },
                 "home-damaged" to noted(BookTrouble.Damaged) { calm() },

@@ -29,7 +29,8 @@ class StayTest {
         pairing: Boolean = false,
         always: Boolean = false,
         inSight: Boolean = false,
-    ) = stayFor(computers.toList(), outgoing, pairing, always, inSight, now)
+        deciding: Boolean = false,
+    ) = stayFor(computers.toList(), outgoing, deciding, pairing, always, inSight, now)
 
     private fun message(state: Outgoing.State) = Outgoing("1", "pc", "a", null, false, "Go", 0, state, name = "n")
 
@@ -41,6 +42,7 @@ class StayTest {
         assertNull("one that waits for a computer that is away may wait for days", stay(computer(), outgoing = listOf(message(Outgoing.State.Waiting))))
         val gone = computer(link = Link.Reconnecting(9), lastThere = 0)
         assertNull("nor does one hold it for ever of which nobody knows whether it arrived", stay(gone, outgoing = listOf(message(Outgoing.State.Unsure))))
+        assertNotNull("an answer waits for the connection", stay(gone, deciding = true))
         assertNotNull("the person is at the computer with the digits", stay(pairing = true))
     }
 

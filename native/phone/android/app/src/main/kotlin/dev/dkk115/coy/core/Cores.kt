@@ -96,6 +96,12 @@ class Cores(
     /** What has become of the decisions made here, for as long as the requests are there. */
     val fates: StateFlow<Map<RequestRef, Fate>> = decided.asStateFlow()
 
+    /** When the decisions that are still on their way were made. */
+    private val decidedAt = ConcurrentHashMap<RequestRef, Long>()
+
+    /** Whether a decision of the last [ms] has not arrived yet. */
+    fun isDeciding(ms: Long): Boolean = decided.value.any { (ref, fate) -> fate is Fate.Going && now() - (decidedAt[ref] ?: 0) < ms }
+
     /** Told of a message that comes back because another device stopped its turn before anything came of it. Set it before [add]. */
     var onGivenBack: (SessionRef, String) -> Unit = { _, _ -> }
 
@@ -452,6 +458,7 @@ class Cores(
             if (mine) all + (ref to Fate.Going(decision)) else all
         }
         if (!mine) return false
+        decidedAt[ref] = now()
         scope.launch {
             val fate =
                 try {
@@ -465,6 +472,7 @@ class Cores(
                 } catch (_: RefusedException) {
                     Fate.Failed
                 }
+            decidedAt -= ref
             val asked = shown.value.any { computer -> computer.requests.any { it.ref == ref } }
             // Once the request is gone from the list nobody asks what became of it.
             decided.update { all -> if (asked) all + (ref to fate) else all - ref }

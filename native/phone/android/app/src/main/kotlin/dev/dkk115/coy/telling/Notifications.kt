@@ -64,9 +64,12 @@ class Notifications(
 
     private fun Note.drawn(quietly: Boolean): Notification {
         val bare = bare(this)
-        if (veiled()) return bare.setOnlyAlertOnce(quietly).build()
+        if (veiled()) return bare.setVisibility(Notification.VISIBILITY_PUBLIC).setOnlyAlertOnce(quietly).build()
         val from = listOfNotNull(session.takeIf { this is Note.Asks && it.isNotEmpty() }, computer).joinToString(CoreText.AND)
-        val whole = bare(this).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(bare.build()).setOnlyAlertOnce(quietly)
+        // The words are taken away when the phone is locked ([veiled]), but not by an app that was ended by then. So with a lock on the app a
+        // locked phone does not show them in any case.
+        val seen = if (locked()) Notification.VISIBILITY_SECRET else Notification.VISIBILITY_PRIVATE
+        val whole = bare(this).setVisibility(seen).setPublicVersion(bare.build()).setOnlyAlertOnce(quietly)
         if (from.isNotEmpty()) whole.setSubText(from)
         when (this) {
             is Note.Asks -> whole.asks(this)
@@ -101,7 +104,8 @@ class Notifications(
         val request = note.request
         val fate = note.fate
         if (fate != null && fate != Fate.Failed) {
-            says(resources.text(fate.said()), request.words())
+            val words = listOfNotNull(resources.text(R.string.decision_waits).takeIf { fate is Fate.Going }, request.words().ifEmpty { null })
+            says(resources.text(fate.said()), words.joinToString("\n"))
             if (fate !is Fate.Going) setTimeoutAfter(SAID_MS)
             return
         }
@@ -138,12 +142,15 @@ class Notifications(
     }
 
     private fun Fate.said(): Int = when (this) {
-        is Fate.Going, is Fate.Taken -> if (decision() is Decision.Deny) R.string.denied else R.string.allowed
+        // Nothing is allowed before the computer has heard of it.
+        is Fate.Going -> R.string.sending
+
+        is Fate.Taken -> if (decision is Decision.Deny) R.string.denied else R.string.allowed
+
         Fate.TooLate -> R.string.request_over
+
         Fate.Failed -> R.string.decision_failed
     }
-
-    private fun Fate.decision() = (this as? Fate.Going)?.decision ?: (this as? Fate.Taken)?.decision
 
     /**
      * Whether the person reads all of what they would allow in the smallest form of the notification, the one that comes down over another app:

@@ -320,10 +320,10 @@ class Shown(private val korean: Boolean) {
         return homeNow()
     }
 
-    /** The key by which two computers knew the phone is lost. */
-    fun keyGone(): Home {
+    /** The key by which two computers knew the phone is lost. [pc]: neither of them has been connected again since. */
+    fun keyGone(pc: Boolean = true): Home {
         several()
-        for (core in listOf(pc, laptop)) core.away(1, LinkProblem.Signer(PhoneKey.GONE))
+        for (core in listOfNotNull(this.pc.takeIf { pc }, laptop)) core.away(1, LinkProblem.Signer(PhoneKey.GONE))
         return homeNow()
     }
 
