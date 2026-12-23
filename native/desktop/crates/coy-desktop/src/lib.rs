@@ -20,6 +20,7 @@ pub mod idle;
 pub mod import_gate;
 pub mod import_view;
 pub mod layers;
+pub mod mcp;
 pub mod model_picker;
 pub mod notices;
 pub mod notifications;
