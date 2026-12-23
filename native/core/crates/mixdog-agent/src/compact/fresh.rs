@@ -41,6 +41,8 @@ use crate::recovery::RoundEnd;
 use crate::repair::sanitize_tool_pairs;
 
 pub const SUMMARY_PREFIX: &str = "A previous model worked on this task and produced the compacted handoff summary below. Build on the work already done and avoid duplicating it. The summary covers the session; retained requests and execution records follow it. Actual tool outcomes take precedence over plans or older claims in the summary.";
+/// What an agent reads ahead of a conversation it is handed as it stands.
+pub const CONVERSATION_PREFIX: &str = "Another model led this session until now. The conversation follows whole and in order, with the results of its tools. Go on from it, and do not repeat work that is done.";
 pub const LATEST_TURN_EXCEEDS_CONTEXT: &str = "LATEST_TURN_EXCEEDS_CONTEXT";
 /// Lead of the summary header line naming the dump of the transcript the summary replaced.
 pub const TRANSCRIPT_POINTER_LEAD: &str = "Full transcript before this compaction:";
@@ -82,6 +84,7 @@ const ACTIVE_TURN_CONTINUATION_TAIL: [&str; 2] = ["</active-turn-continuation>",
 pub struct Handoff {
     body: HandoffBody,
     reminder: Option<String>,
+    whole: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -92,11 +95,21 @@ enum HandoffBody {
 
 impl Handoff {
     pub fn from_messages(messages: Vec<AgentMessage>) -> Self {
-        Self { body: HandoffBody::Messages(messages), reminder: None }
+        Self { body: HandoffBody::Messages(messages), reminder: None, whole: false }
+    }
+
+    /// The conversation itself, no summary of it: nobody asked for one (Auto-compact is off).
+    pub fn whole(messages: Vec<AgentMessage>) -> Self {
+        Self { whole: true, ..Self::from_messages(messages) }
+    }
+
+    /// Whether this is the conversation itself.
+    pub fn is_whole(&self) -> bool {
+        self.whole
     }
 
     pub fn from_text(text: impl Into<String>) -> Self {
-        Self { body: HandoffBody::Text(text.into()), reminder: None }
+        Self { body: HandoffBody::Text(text.into()), reminder: None, whole: false }
     }
 
     pub fn with_reminder(mut self, reminder: String) -> Self {
@@ -125,8 +138,11 @@ impl Handoff {
         }
     }
 
-    /// Renders the full handoff lead with [`SUMMARY_PREFIX`] applied once.
+    /// Renders the full handoff lead with [`SUMMARY_PREFIX`] applied once ([`CONVERSATION_PREFIX`] for a whole conversation).
     pub fn render_lead(&self, archive_accessible: bool) -> String {
+        if self.whole {
+            return format!("{CONVERSATION_PREFIX}\n\n{}", self.render_body(archive_accessible));
+        }
         handoff_lead(&self.render_body(archive_accessible))
     }
 }

@@ -670,6 +670,28 @@ async fn proactive_mixdog_rollover_precedes_external_checkpoint() {
     }
 }
 
+/// Auto-compact off: the agent reads the conversation itself ahead of the message, without the words that announce a summary,
+/// and one whose context is full ends the turn with that instead of starting again on a summary nobody asked for.
+#[tokio::test]
+async fn without_auto_compact_an_agent_reads_the_conversation_and_a_full_context_makes_no_summary() {
+    use mixdog_agent::compact::fresh::{CONVERSATION_PREFIX, Handoff, SUMMARY_PREFIX};
+    let whole = || Handoff::whole(vec![mixdog_agent::message::AgentMessage::user("write the parser")]);
+
+    let world = World::new(&[]);
+    let surface = Surface::default();
+    let end = world.ask(&surface, "whoami", Turns { handoff: Some(whole()), ..Turns::default() }).await;
+    let lead = completed_text(&end).split_once(" lead=").expect("the lead").1;
+    assert!(lead.starts_with(CONVERSATION_PREFIX) && lead.contains("write the parser") && !lead.contains(SUMMARY_PREFIX), "{end:?}");
+    assert!(surface.notices().is_empty(), "nothing was lost, so nothing is told: {:?}", surface.notices());
+
+    let world = World::official(&[]);
+    let mid_compacts = Arc::new(AtomicUsize::new(0));
+    let turns = Turns { handoff: Some(whole()), mid_turn_compacts: Some(mid_compacts.clone()), ..Turns::default() };
+    let end = world.ask(&Surface::default(), "contextoverflow", turns).await;
+    assert!(matches!(end, TurnEnd::ContextOverflow { .. }), "{end:?}");
+    assert_eq!(mid_compacts.load(Ordering::SeqCst), 0, "no summary was made");
+}
+
 #[tokio::test]
 async fn context_overflow_rolls_over_once_and_fails_on_repeat() {
     // 1. A context-length error triggers one Mixdog compaction and rolls over to a fresh session that completes.

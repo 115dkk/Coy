@@ -27,6 +27,11 @@ pub struct History {
     pub(super) compacted_at: Option<f64>,
     pub(super) budget_tokens: u64,
     pub(super) compact_settings: Option<mixdog_agent::boundary::CompactSettings>,
+    /// Auto-compact is off: nobody asked for a summary, and moving a session onto an agent asks for none
+    /// (`mixdog_core_session::session::auto_compact`).
+    pub(super) keeps_whole: bool,
+    /// The context window the session's header states, which a conversation handed over whole has to fit.
+    pub(super) window: Option<u64>,
     pub(super) is_continuation: bool,
     pub(super) clock: Arc<dyn Clock>,
     /// The session's reading of the agent's context and the trigger it reached, when it reached it.
@@ -99,6 +104,13 @@ pub(super) fn header_window_policy(
     }
     mixdog_agent::boundary::CompactPolicy::resolve(&settings).filter(|policy| policy.boundary_tokens > 0)
 }
+
+pub(super) fn header_context_window(header: &mixdog_store::schema::record::Header) -> Option<u64> {
+    header_positive_u64(header, "contextWindow")
+}
+
+/// How many bytes of a conversation's text make a token, for the refusal of one the agent cannot take.
+const CHARS_PER_TOKEN: u64 = 4;
 
 impl History {
     /// A row produced by a model or tool in an earlier turn, excluding synthetic context acks.
@@ -213,6 +225,9 @@ impl History {
         if !self.holds_conversation() {
             return Ok(None);
         }
+        if self.keeps_whole {
+            return self.whole().map(Some);
+        }
         if self.is_continuation {
             let live = self.splice_turn_input(&self.rows);
             return self.compact_live_rows(&live, self.budget_tokens).await;
@@ -223,7 +238,33 @@ impl History {
 
     /// Whether [`Self::hand_over`] has a summary to make: a conversation with no earlier summary standing for it.
     pub fn hand_over_summarizes(&self) -> bool {
-        self.rows_error.is_none() && self.standing().is_none() && self.holds_conversation()
+        self.rows_error.is_none() && self.standing().is_none() && self.holds_conversation() && !self.keeps_whole
+    }
+
+    /// Whether nobody may summarise this conversation unasked (`auto_compact`).
+    pub fn keeps_history(&self) -> bool {
+        self.keeps_whole
+    }
+
+    /// The conversation as it stands, for an agent whose session starts without it. The session keeps its context: nothing
+    /// is stored. The turn's own input is asked beside it, so it is left out here; in a continuation it is part of what is told.
+    fn whole(&self) -> Result<mixdog_agent::compact::fresh::Handoff, String> {
+        let rows = self.effective_rows();
+        let told = rows
+            .iter()
+            .filter(|(item, row)| row.get("role").and_then(Value::as_str) != Some("system") && (self.is_continuation || *item != self.input.0))
+            .map(|(_, row)| message_of(row).map_err(|error| format!("the conversation holds a row this build cannot read: {error}")))
+            .collect::<Result<Vec<_>, _>>()?;
+        let handoff = mixdog_agent::compact::fresh::Handoff::whole(told);
+        // Said before the agent refuses it, in words the person can act on: a retry would meet the same refusal.
+        let needs = handoff.render_lead(true).len() as u64 / CHARS_PER_TOKEN;
+        match self.window {
+            Some(window) if needs >= window => Err(format!(
+                "it needs about {needs} tokens, the model takes {window}, and {}. Compact the conversation first (the Compact button or /compact)",
+                mixdog_core_session::session::auto_compact::AUTO_COMPACT_OFF
+            )),
+            _ => Ok(handoff),
+        }
     }
 
     /// Whether the session holds a standing stored summary that has not yet received any post-compaction reply,
