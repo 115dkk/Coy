@@ -5,7 +5,7 @@
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable, Icon, IconName, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::ClientError;
@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use coy_i18n::{Arg, Strings};
 
 use crate::account::error_text;
+use crate::confirm::{Question, ask};
 use crate::connection::Core;
 use crate::fonts;
 use crate::model_picker::{ModelPicker, Models, Names, PickerEvent};
@@ -386,22 +387,11 @@ impl LayersPanel {
     }
 
     fn confirm_delete(&mut self, layer: Layer, window: &mut Window, cx: &mut Context<Self>) {
-        let question = t_with(cx, "Delete {{name}} permanently? This cannot be undone.", &[("name", Arg::Str(&layer.id))]);
-        let (title, cancel) = (t(cx, "Delete"), t(cx, "Cancel"));
+        let about = t_with(cx, "Delete {{name}} permanently? This cannot be undone.", &[("name", Arg::Str(&layer.id))]);
+        let delete = t(cx, "Delete");
         let panel = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (panel, layer) = (panel.clone(), layer.clone());
-            alert
-                .confirm()
-                .title(title.clone())
-                .description(question.clone())
-                .ok_text(title.clone())
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(cancel.clone())
-                .on_ok(move |_, _, cx| {
-                    let _ = panel.update(cx, |panel, cx| panel.delete(&layer, cx));
-                    true
-                })
+        ask(Question { title: delete.clone(), about, confirm: delete, look: ButtonVariant::Danger }, window, cx, move |_, cx| {
+            let _ = panel.update(cx, |panel, cx| panel.delete(&layer, cx));
         });
     }
 

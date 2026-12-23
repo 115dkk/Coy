@@ -112,17 +112,35 @@ impl ContextUse {
 }
 
 /// A prompt sent while a turn runs, waiting for its own (the snapshot's `state.queued`, then `thread/queue/changed`).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Queued {
+    /// The name its sender gave it, else the queue's own. The core knows it by either, and gives it back under this one.
     pub id: String,
-    #[serde(default)]
     pub text: String,
 }
 
 impl Queued {
     pub(crate) fn read(list: &Json) -> Vec<Self> {
-        list.as_array().into_iter().flatten().filter_map(|entry| Self::deserialize(entry).ok()).collect()
+        let text = |entry: &Json, key: &str| entry[key].as_str().filter(|text| !text.is_empty()).map(str::to_owned);
+        let read =
+            |entry: &Json| Some(Self { id: text(entry, "clientSubmissionId").or_else(|| text(entry, "id"))?, text: text(entry, "text").unwrap_or_default() });
+        list.as_array().into_iter().flatten().filter_map(read).collect()
     }
+}
+
+/// A prompt that the core gives back to whoever sent it: another device stopped its turn before anything came of it, or it
+/// waited in the queue and cannot go to the model (the snapshot's `state.promptRestore`, then `thread/promptRestore`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct HandedBack {
+    /// The hand-back's own name: a snapshot repeats the thread's last one under it.
+    pub id: String,
+    /// The names its senders gave the prompts, or the queue's own.
+    pub ids: Vec<String>,
+    /// The words of all of them, without what was attached.
+    #[serde(default)]
+    pub text: String,
+    /// The device it is for, by the title its client gave itself.
+    pub device: String,
 }
 
 /// The route an open thread runs on (its snapshot's `state.route`, then `thread/route/updated`): the selected provider

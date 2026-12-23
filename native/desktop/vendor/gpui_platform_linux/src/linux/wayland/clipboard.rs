@@ -10,13 +10,15 @@ use strum::IntoEnumIterator;
 use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
 
-use crate::linux::platform::{PIPE_READ_TIMEOUT, read_fd_with_timeout};
+use crate::linux::platform::{PIPE_READ_TIMEOUT, copied_files, read_fd_with_timeout};
 use gpui::{ClipboardEntry, ClipboardItem, Image, ImageFormat, hash};
 
 /// Text mime types that we'll offer to other programs.
 pub(crate) const TEXT_MIME_TYPES: [&str; 3] =
     ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 pub(crate) const FILE_LIST_MIME_TYPE: &str = "text/uri-list";
+/// Coy: the list as GNOME's file manager and those that follow it name it.
+const COPIED_FILES_MIME_TYPE: &str = "x-special/gnome-copied-files";
 
 /// Text mime types that we'll accept from other programs.
 pub(crate) const ALLOWED_TEXT_MIME_TYPES: [&str; 2] = ["text/plain;charset=utf-8", "UTF8_STRING"];
@@ -93,6 +95,14 @@ impl<T: ReceiveData> DataOffer<T> {
                 None
             }
         }
+    }
+
+    /// Coy: the files that a file manager copied.
+    fn read_files(&self, connection: &Connection) -> Option<ClipboardItem> {
+        let mime_type = [FILE_LIST_MIME_TYPE, COPIED_FILES_MIME_TYPE]
+            .into_iter()
+            .find(|mime_type| self.has_mime_type(mime_type))?;
+        copied_files(&self.read_bytes(connection, mime_type)?)
     }
 
     fn read_text(&self, connection: &Connection) -> Option<ClipboardItem> {
@@ -200,8 +210,10 @@ impl Clipboard {
             return self.contents.clone();
         }
 
+        // Coy: files first, since most file managers put their paths beside them as text.
         let item = offer
-            .read_text(&self.connection)
+            .read_files(&self.connection)
+            .or_else(|| offer.read_text(&self.connection))
             .or_else(|| offer.read_image(&self.connection))?;
 
         self.cached_read = Some(item.clone());

@@ -16,7 +16,7 @@ use mixdog_app_server_client::ctl::{CtlClient, CtlError, StopMode, StopReason};
 use mixdog_app_server_client::discovery::DiscoveryError;
 use mixdog_app_server_client::{
     CallOptions, ClientError, ClientEvent, ClientInfo, ConnectOptions, ConnectionStatus, InitializeCapabilities, ProtocolClient, ProtocolClientExt,
-    RpcNotification, ServerRequest, ServerRequestAnswer, Target, connect, engine::Client, ws::WsConnector,
+    ReplyAddress, RpcNotification, ServerRequest, ServerRequestAnswer, Target, connect, engine::Client, ws::WsConnector,
 };
 use mixdog_launch::crash_capture::exit_record::describe_exit;
 use mixdog_launch::crash_capture::spawn_capture::SpawnCapture;
@@ -27,6 +27,7 @@ use tokio::runtime::{Handle, Runtime};
 use tokio::sync::{broadcast::error::RecvError, mpsc, oneshot, watch};
 
 use crate::attachments::{self, Prompt};
+use crate::idle;
 
 /// The core's message to show a notification, and its question whether this desktop can.
 pub const SHOW_NOTIFICATION: &str = "host/notification/show";
@@ -187,11 +188,14 @@ impl Link {
     }
 }
 
+/// What the core calls this device: it takes a client's title for that.
+pub const DEVICE: &str = "Coy";
+
 /// What this program says of itself at `initialize`: the desktop, at the release version the core's gate compares.
 pub fn client_info() -> ClientInfo {
     ClientInfo {
         name: "coy-desktop".to_owned(),
-        title: Some("Coy".to_owned()),
+        title: Some(DEVICE.to_owned()),
         version: mixdog_rt::app_version().to_owned(),
         kind: ConnectionKind::Desktop,
         build: None,
@@ -219,6 +223,15 @@ async fn take_host_role(client: Arc<Client>, language: &'static str) {
             log::warn!("{method} failed, so this window shows no notifications: {error}");
             return;
         }
+    }
+}
+
+/// Says that this PC shows notifications, and for how long nobody has used it: the core archives and deletes old sessions, where
+/// the person chose that, only at a computer at rest (ADR 0020). It is answered also where the system does not tell the time.
+async fn answer_status(client: Arc<Client>, address: ReplyAddress) {
+    let status = json!({ "supported": true, "idleSeconds": idle::seconds().await });
+    if let Err(error) = client.respond(address, ServerRequestAnswer::Result(status)).await {
+        log::debug!("{NOTIFICATION_STATUS} was not answered: {error}");
     }
 }
 
@@ -309,11 +322,8 @@ async fn run(begin: Begin, language: &'static str, events: mpsc::UnboundedSender
             }
             Ok(ClientEvent::Notification(notification)) => send(LinkEvent::App(notification)),
             Ok(ClientEvent::ServerRequest(ServerRequest::HostNotificationStatus { .. }, address)) => {
-                // How long the person has been away matters to paired phones alone, which Coy has none of.
-                let status = ServerRequestAnswer::Result(json!({ "supported": true, "idleSeconds": null }));
-                if let Err(error) = client.respond(address, status).await {
-                    log::debug!("{NOTIFICATION_STATUS} was not answered: {error}");
-                }
+                // Beside this loop, which the system's answer must not hold up.
+                tokio::spawn(answer_status(client.clone(), address));
             }
             Err(RecvError::Lagged(_)) => {
                 send(LinkEvent::Status(LinkStatus::from(&client.status())));
@@ -497,27 +507,29 @@ impl Core {
         serde_json::from_value(answer["thread"].clone()).map_err(|error| ClientError::ProtocolViolation(format!("thread/start: {error}")))
     }
 
-    /// `turn/start` with one prompt.
-    pub async fn start_turn(client: Arc<Client>, thread_id: String, prompt: Prompt) -> Result<(), ClientError> {
+    /// `turn/start` with one prompt, under the name it is known by here ([`crate::outbox::Outbox::send`]).
+    pub async fn start_turn(client: Arc<Client>, thread_id: String, name: String, prompt: Prompt) -> Result<(), ClientError> {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_default();
         let (content, mut options) = prompt.input();
         options.insert("displayText".into(), prompt.words().into());
         options.insert("submittedAt".into(), now.into());
-        options.insert("clientSubmissionId".into(), format!("coy-desktop-{now}").into());
+        options.insert("clientSubmissionId".into(), name.into());
         let params = json!({ "threadId": thread_id, "input": { "prompt": content, "options": options } });
         client.call_raw("turn/start", params, CallOptions::default()).await.map(|_| ())
     }
 
     /// `turn/interrupt`: stops the thread's running turn. What it has done stays. A prompt that nothing has come of yet leaves
-    /// the transcript and is handed back when `hand_back` says that there is room for it, else the answer is empty.
-    pub async fn stop_turn(client: Arc<Client>, thread_id: String, hand_back: bool) -> Result<Prompt, ClientError> {
-        let answer = client.call_raw("turn/interrupt", json!({ "threadId": thread_id, "restorePrompt": hand_back }), CallOptions::default()).await?;
-        Ok(attachments::returned(&answer, "restoreText"))
+    /// the transcript and is handed back, with the names it went under. Else the answer is empty, also when another device sent the
+    /// prompt: that one gets it back.
+    pub async fn stop_turn(client: Arc<Client>, thread_id: String) -> Result<(Prompt, Vec<String>), ClientError> {
+        let answer = client.call_raw("turn/interrupt", json!({ "threadId": thread_id, "restorePrompt": true }), CallOptions::default()).await?;
+        let names = answer["restoredSubmissionIds"].as_array().into_iter().flatten().filter_map(|name| Some(name.as_str()?.to_owned())).collect();
+        Ok((attachments::returned(&answer, "restoreText"), names))
     }
 
-    /// `thread/queue/delete`: takes a queued prompt back. The answer is its text with what the composer holds after it.
-    pub async fn unqueue(client: Arc<Client>, thread_id: String, queued_id: String, typed: String) -> Result<Prompt, ClientError> {
-        let params = json!({ "threadId": thread_id, "queuedId": queued_id, "restore": true, "currentText": typed });
+    /// `thread/queue/delete`: takes a queued prompt back. The answer is empty when it has left the queue already.
+    pub async fn unqueue(client: Arc<Client>, thread_id: String, queued_id: String) -> Result<Prompt, ClientError> {
+        let params = json!({ "threadId": thread_id, "queuedId": queued_id, "restore": true });
         let answer = client.call_raw("thread/queue/delete", params, CallOptions::default()).await?;
         Ok(attachments::returned(&answer, "text"))
     }
@@ -661,8 +673,8 @@ mod tests {
         (call["method"].as_str().unwrap().to_owned(), call["params"].clone())
     }
 
-    #[tokio::test]
-    async fn the_desktop_shows_the_cores_notifications_and_says_what_is_on_screen() {
+    /// A client that has greeted its core, the core's end of the line, and what the client said of itself.
+    async fn connected() -> (Arc<Client>, MockConn, Value) {
         let known: Value = serde_json::from_str(include_str!("../../../../../packages/protocol-client/conformance/options.json")).unwrap();
         mixdog_rt::set_app_version("2.0.0-test");
         let net = Arc::new(MockNetwork::default());
@@ -672,10 +684,24 @@ mod tests {
         let mut welcome = known["initializeResult"].clone();
         welcome["serverInstanceId"] = json!("core");
         let (_, hello) = answered(&conn, welcome).await;
-        assert_eq!(hello["capabilities"]["host"]["notifications"], true);
         assert_eq!(sent(&conn).await["method"], "initialized");
-        let client = Arc::new(connecting.await.unwrap().unwrap());
+        (Arc::new(connecting.await.unwrap().unwrap()), conn, hello)
+    }
 
+    #[tokio::test]
+    async fn a_stopped_prompt_is_asked_back_whatever_was_typed_since() {
+        let (client, conn, _) = connected().await;
+        let stopping = tokio::spawn(Core::stop_turn(client, "sess_a".to_owned()));
+        let (stop, params) = answered(&conn, json!({ "restoreText": "first", "restoredSubmissionIds": ["one"] })).await;
+        assert_eq!((stop.as_str(), params), ("turn/interrupt", json!({ "threadId": "sess_a", "restorePrompt": true })));
+        let (prompt, names) = stopping.await.unwrap().unwrap();
+        assert_eq!((prompt.text.as_str(), names), ("first", vec!["one".to_owned()]));
+    }
+
+    #[tokio::test]
+    async fn the_desktop_shows_the_cores_notifications_and_says_what_is_on_screen() {
+        let (client, conn, hello) = connected().await;
+        assert_eq!(hello["capabilities"]["host"]["notifications"], true);
         let taking = tokio::spawn(take_host_role(client.clone(), "ko"));
         let (claim, params) = answered(&conn, json!({})).await;
         assert_eq!((claim.as_str(), &params["serves"]), ("host/claim", &json!([SHOW_NOTIFICATION, NOTIFICATION_STATUS])));
@@ -686,6 +712,19 @@ mod tests {
         tell_screen(&client, vec!["sess_a".to_owned()]).await;
         let told = sent(&conn).await;
         assert_eq!((told["method"].as_str(), &told["params"]), (Some("ui/screenSessions/changed"), &json!({ "sessionIds": ["sess_a"] })));
+
+        // Without an answer the core would take this PC for one that shows no notifications.
+        let mut events = client.events();
+        conn.server_send(&json!({ "id": 7, "method": NOTIFICATION_STATUS, "params": {} }));
+        while let Ok(event) = events.recv().await {
+            if let ClientEvent::ServerRequest(ServerRequest::HostNotificationStatus { .. }, address) = event {
+                answer_status(client.clone(), address).await;
+                break;
+            }
+        }
+        let status = sent(&conn).await;
+        assert_eq!((&status["id"], &status["result"]["supported"]), (&json!(7), &json!(true)));
+        assert!(status["result"].as_object().unwrap()["idleSeconds"].as_f64().is_none_or(|idle| idle >= 0.));
     }
 
     /// A core that runs until its control listener has given `replies`, one a request.

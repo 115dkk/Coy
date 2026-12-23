@@ -4297,6 +4297,13 @@
         "scripts/lib/run-node-tests.mjs:182"
       ]
     },
+    "MIXDOG_TEST_FULL_DISK_LOG": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-cli/src/log_filter.rs:178"
+      ]
+    },
     "MIXDOG_TEST_INPUT_JOB_ROLE": {
       "class": "test",
       "to": null,

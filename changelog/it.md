@@ -43,7 +43,7 @@ Questa versione ti consente di accedere ai siti web all’interno dell’app men
 - Il selettore dell’host nella barra del titolo di macOS restava dietro ai pulsanti della finestra (#677).
 - I telefoni pieghevoli aperti restavano nel layout da telefono e perdevano la barra laterale salvata (#670).
 - Comparivano notifiche duplicate quando un’attività completava una richiesta proveniente da un’altra sessione (#675).
-- Un messaggio inviato mentre Mixdog stava lavorando a volte riceveva risposta solo nel ragionamento nascosto.
+- I messaggi di avanzamento scritti tra una chiamata di strumento e l’altra su Claude Opus 5.5 e 5.6, così come le risposte ai messaggi inviati mentre Mixdog stava lavorando, restavano nascosti anziché comparire nella conversazione. Ora sono visibili durante il turno, al termine, quando si riapre la chat e quando si copia una risposta.
 - Gli agenti esterni (ACP) si bloccavano su un messaggio inviato a fine turno e chiudevano le schede degli strumenti senza salvarle (#670).
 - I comandi `gh` che commentano, revisionano, uniscono o eliminano su GitHub aggiravano i controlli di approvazione, anche se racchiusi tra virgolette o sequenze di escape (#670).
 - Il salvataggio e la ricerca dei ricordi scadevano mentre il modello di memoria locale era occupato.
@@ -60,7 +60,7 @@ Questa versione ti consente di accedere ai siti web all’interno dell’app men
 - «In attesa di agenti» contava i messaggi successivi come agenti aggiuntivi o rimaneva dopo un riavvio. Risolti anche il ritorno a capo delle etichette di stato degli agenti e il lampeggiamento della barra di scorrimento del selettore modelli.
 - Antigravity riempiva il disco con un nuovo file di sessione a ogni lettura dell’elenco modelli; i file residui vengono rimossi in background (#682).
 - I modelli standard come GPT-6-Luna e GPT-6.1-Terra mancavano dall’elenco modelli di OpenAI API una volta rilasciate le rispettive versioni Healthcare (#683).
-- Il processo in background si arrestava interrompendo tutte le attività in corso quando il disco era pieno.
+- Il processo in background si arrestava interrompendo tutte le attività in corso quando il disco era pieno. Se lo spazio si esaurisce durante il salvataggio, un file aperto nell’editor o una visualizzazione in corso di ripristino mantiene il contenuto precedente anziché danneggiarsi.
 - La finestra «Ripristino necessario» compariva mentre l’app funzionava normalmente quando una pagina in Visualizza era lenta.
 - I pulsanti Annulla e Invia ora sotto i messaggi in attesa non erano allineati. Risolto anche lo scatto della barra laterale del telefono in chiusura.
 - Chiusa una falla che poteva consentire la lettura delle password salvate da un percorso esterno all’app.
@@ -76,6 +76,14 @@ Questa versione ti consente di accedere ai siti web all’interno dell’app men
 - All’avvio di una nuova chat un agente poteva non conoscere i file modificati nel repository.
 - Nell’app per iPhone, toccare una notifica non apriva la relativa chat e i suoi pulsanti Consenti e Nega non facevano nulla.
 - La compattazione automatica si disattivava durante attività lunghe di lettura e ricerca senza modifiche ai file.
+- In Utilizzo, il valore stimato dell’1 % di un piano e il totale convertito da esso potevano risultare troppo bassi dopo un singolo piccolo passaggio; ora entrambi si basano sull’uso dell’intero periodo.
+- `mixdog exec` terminava con la risposta precedente anziché attendere il completamento di un comando in background; la risposta successiva viene ora restituita come risposta finale.
+- I percorsi Windows nelle risposte (come `C:\Users\me\.config`) perdevano barre rovesciate o non si aprivano al clic, incluse le cartelle con spazi.
+- Per sicurezza, gli indirizzi di cartelle condivise (come `\\server\share`) nelle risposte non vengono più contattati automaticamente; si aprono solo quando ci fai clic sopra.
+- Con uno stile chiaro su tema scuro, link, codice, stato e conteggio delle righe modificate erano difficili da leggere. Ora sono leggibili anche le etichette «Nuovo» e di versione sulle anteprime.
+- Gli avvisi di attenzione ed errore non avevano uno sfondo sopra l’immagine dello stile. Con il tema chiaro, l’immagine dello stile compare ora anche su Windows 10, versioni meno recenti di Windows 11, macOS e Linux.
+- La dettatura vocale nell’app Android non taglia più la fine della registrazione. Ora la registrazione inizia nell’istante in cui il dito tocca il pulsante, così la prima parola viene tagliata meno; la musica si mette in pausa durante la registrazione e, se arriva una chiamata o esci dall’app, quanto detto fino a quel momento viene comunque trascritto.
+- In una finestra stretta o sul telefono, l’elenco dei comandi in esecuzione sopra il campo del messaggio mandava a capo i comandi lunghi su due righe facendo sovrapporre gli elementi vicini; ora ogni comando occupa una sola riga.
 
 ## v1.5.8 - 2026-12-20
 

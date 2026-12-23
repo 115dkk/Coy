@@ -4,6 +4,8 @@
 //! always does. While the connection is down it takes no input and says why. Pictures and documents go with the prompt: pasted,
 //! dropped on the conversation or picked with the plus button.
 
+use std::rc::Rc;
+
 use coy_i18n::{Arg, Strings};
 use coy_presentation::{Activity, ContextUse, Lane, Queued};
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -17,6 +19,7 @@ use crate::attachments::{self, Attachment, Content, Prompt, Refusal, Taken};
 use crate::commands::{self, Command};
 use crate::fonts;
 use crate::model_picker::{ModelPicker, Parameters, parameters};
+use crate::project::{self, Place};
 use crate::strings::{self, I18n, elapsed, t};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
@@ -135,7 +138,10 @@ pub enum ComposerEvent {
     Stop,
     /// Take a queued prompt back into the field, by its id.
     Unqueue(String),
+    /// The system's dialog shall ask for the new task's folder.
     PickFolder,
+    /// The new task shall work here.
+    Place(Place),
     /// Put a summary in place of what was said so far.
     Compact,
     NewTask,
@@ -146,11 +152,16 @@ pub struct Composer {
     input: Entity<TextareaState>,
     /// Why it takes no input (the connection is down), or `None` when it does.
     blocked: Option<SharedString>,
-    /// A new task's composer: the project chip picks the folder.
+    /// A new task's composer: the project chip changes where the task works.
     draft: bool,
-    folder: Option<String>,
+    /// Where the task works; `None` while that is not known.
+    place: Option<Place>,
+    /// The projects last worked in.
+    recent: Rc<Vec<String>>,
     picker: Entity<ModelPicker>,
     running: Option<Running>,
+    /// The task is still being started for its first prompt.
+    starting: bool,
     queued: Vec<Queued>,
     /// How full the session's context is.
     context: Option<ContextUse>,
@@ -158,11 +169,13 @@ pub struct Composer {
     /// The marked line of the list of commands; `None` once Escape has put the list away, until the text changes.
     marked: Option<usize>,
     attachments: Vec<Attachment>,
+    /// Prompts to put back once the syllable that is being composed is done.
+    coming_back: Vec<Prompt>,
     /// Why the last command did not run, until the text changes.
     not_run: Option<SharedString>,
     /// Why the last thing that was to be attached is not.
     refusal: Option<SharedString>,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<ComposerEvent> for Composer {}
@@ -173,6 +186,7 @@ impl Composer {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).submit_on_enter(true).placeholder(placeholder));
         let subscription = cx.subscribe_in(&input, window, |this, state, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::Change) {
+                this.put_back(window, cx);
                 this.text_changed(cx);
             }
             if let InputEvent::PressEnter { secondary, shift } = event {
@@ -183,22 +197,27 @@ impl Composer {
                 }
             }
         });
+        // A composition that is cancelled is no change to the Kit: it only draws the field anew.
+        let drawn = cx.observe_in(&input, window, |this, _, window, cx| this.put_back_soon(window, cx));
         let picker = cx.new(|cx| ModelPicker::new(window, cx));
         Composer {
             input,
             blocked: None,
             draft,
-            folder: None,
+            place: None,
+            recent: Rc::default(),
             picker,
             running: None,
+            starting: false,
             queued: Vec::new(),
             context: None,
             context_open: false,
             marked: Some(0),
             attachments: Vec::new(),
+            coming_back: Vec::new(),
             not_run: None,
             refusal: None,
-            _subscription: subscription,
+            _subscriptions: [subscription, drawn],
         }
     }
 
@@ -226,9 +245,14 @@ impl Composer {
             self.picker.update(cx, |picker, cx| picker.open_models(true, window, cx));
             return;
         }
+        if let Some(refusal) = attachments::excess(&self.attachments) {
+            self.refusal = Some(refusal.text(&cx.global::<I18n>().0).into());
+            return cx.notify();
+        }
         self.input.update(cx, |state, cx| state.set_value("", window, cx));
         self.refusal = None;
         cx.emit(ComposerEvent::Send(Prompt { text, attachments: std::mem::take(&mut self.attachments) }));
+        self.put_back(window, cx);
     }
 
     /// The commands that what is typed may become.
@@ -306,13 +330,45 @@ impl Composer {
         }
     }
 
-    /// Puts a prompt that was not taken, or that a stop handed back, into the field, unless something has been typed since.
+    /// Puts a prompt that was not taken, or that the core gives back, into the field, above what has been typed since.
     pub fn take_back(&mut self, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
-        if !prompt.is_empty() && self.is_empty(cx) {
-            self.set_text(prompt.text, window, cx);
-            self.attachments = prompt.attachments;
-            cx.notify();
+        if !prompt.is_empty() {
+            self.coming_back.push(prompt);
+            self.put_back(window, cx);
         }
+    }
+
+    /// Not while a syllable is composed: the input method would write it once more behind the new text.
+    fn put_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.coming_back.is_empty() || self.input.update(cx, |state, cx| state.marked_text_range(window, cx)).is_some() {
+            return;
+        }
+        let here = Prompt { text: self.text(cx), attachments: std::mem::take(&mut self.attachments) };
+        let typed = !here.text.is_empty();
+        let back = std::mem::take(&mut self.coming_back).into_iter().rev().fold(here, |later, prompt| prompt.before(later));
+        self.attachments = back.attachments;
+        self.refusal = attachments::excess(&self.attachments).map(|refusal| refusal.text(&cx.global::<I18n>().0).into());
+        self.input.update(cx, |state, cx| {
+            // Two edits that undo takes back, unlike `set_value`; the second leaves the cursor at the end and in view.
+            if typed {
+                state.replace_all("", window, cx);
+            }
+            state.insert(back.text, window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Puts the prompts back that a composition held up, once nothing is composed any more. An input method may take away what it
+    /// composed just before it writes it, and the prompt shall stand above that: it waits a moment for it.
+    fn put_back_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.coming_back.is_empty() {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
+            let _ = this.update_in(cx, |composer, window, cx| composer.put_back(window, cx));
+        })
+        .detach();
     }
 
     /// Reads files away from the thread that draws, then attaches them or writes their paths into the text.
@@ -328,30 +384,23 @@ impl Composer {
         .detach();
     }
 
-    /// Adds what was read; what does not go says why.
+    /// Adds what was read; what does not go says why. The paths of many files are a long text like any other.
     pub fn put(&mut self, taken: Vec<Result<Taken, Refusal>>, window: &mut Window, cx: &mut Context<Self>) {
-        self.refusal = None;
-        let mut paths = Vec::new();
+        let (mut paths, mut refused) = (Vec::new(), None);
         for taken in taken {
-            let refused = match taken {
-                Ok(Taken::Attached(attachment)) => match attachments::admit(&self.attachments, &attachment) {
-                    Ok(()) => {
-                        self.attachments.push(attachment);
-                        None
-                    }
-                    Err(refusal) => Some(refusal),
-                },
-                Ok(Taken::Path(path)) => {
-                    paths.push(attachments::written(&path));
-                    None
-                }
-                Err(refusal) => Some(refusal),
-            };
-            if let Some(refusal) = refused {
-                self.refusal = Some(refusal.text(&cx.global::<I18n>().0).into());
+            match taken {
+                Ok(Taken::Attached(attachment)) => refused = self.attach(attachment).err().or(refused),
+                Ok(Taken::Path(path)) => paths.push(path),
+                Err(refusal) => refused = Some(refusal),
             }
         }
+        if let Some(long) = attachments::long_text(&attachments::lines_of(&paths)) {
+            refused = self.attach(long).err().or(refused);
+            paths.clear();
+        }
+        self.refusal = refused.map(|refusal| refusal.text(&cx.global::<I18n>().0).into());
         if !paths.is_empty() {
+            let paths: Vec<_> = paths.iter().map(|path| attachments::written(path)).collect();
             self.input.update(cx, |state, cx| {
                 let before = &state.value()[..state.cursor()];
                 let gap = if before.is_empty() || before.ends_with(char::is_whitespace) { "" } else { " " };
@@ -360,6 +409,12 @@ impl Composer {
         }
         self.focus(window, cx);
         cx.notify();
+    }
+
+    fn attach(&mut self, attachment: Attachment) -> Result<(), Refusal> {
+        attachments::admit(&self.attachments, &attachment)?;
+        self.attachments.push(attachment);
+        Ok(())
     }
 
     fn text_changed(&mut self, cx: &mut Context<Self>) {
@@ -438,9 +493,9 @@ impl Composer {
         self.input.update(cx, |state, cx| state.set_value(text, window, cx));
     }
 
-    /// Nothing typed and nothing attached.
+    /// Nothing typed, nothing attached and nothing on its way back.
     pub fn is_empty(&self, cx: &App) -> bool {
-        self.attachments.is_empty() && self.input.read(cx).value().trim().is_empty()
+        self.attachments.is_empty() && self.coming_back.is_empty() && self.input.read(cx).value().trim().is_empty()
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -467,9 +522,10 @@ impl Composer {
         }
     }
 
-    pub fn set_folder(&mut self, folder: Option<String>, cx: &mut Context<Self>) {
-        if self.folder != folder {
-            self.folder = folder;
+    /// Where the task works, and the projects that a new one is offered.
+    pub fn set_place(&mut self, place: Option<Place>, recent: Rc<Vec<String>>, cx: &mut Context<Self>) {
+        if self.place != place || self.recent != recent {
+            (self.place, self.recent) = (place, recent);
             cx.notify();
         }
     }
@@ -477,6 +533,14 @@ impl Composer {
     pub fn set_running(&mut self, running: Option<Running>, cx: &mut Context<Self>) {
         if self.running != running {
             self.running = running;
+            cx.notify();
+        }
+    }
+
+    /// Whether the task that the first prompt went to is still being started. A folder on a slow disk can hold that up for long.
+    pub fn set_starting(&mut self, starting: bool, cx: &mut Context<Self>) {
+        if self.starting != starting {
+            self.starting = starting;
             cx.notify();
         }
     }
@@ -615,47 +679,22 @@ impl Composer {
         (!tiles.is_empty()).then(|| h_flex().w_full().flex_wrap().gap(px(10.)).px(px(16.)).pt(px(14.)).children(tiles))
     }
 
-    /// What the running turn is doing, beside the project chip. The mark's steps draw the time anew; a turn that waits for the
-    /// person stands still.
+    /// What the running turn is doing, or that the task is being started, beside the project chip. The mark's steps draw the time
+    /// anew; a turn that waits for the person stands still.
     fn status(&self, app: &AppTheme, cx: &App) -> Option<Div> {
-        let running = self.running.as_ref().filter(|_| self.blocked.is_none())?;
+        let running = self.running.as_ref();
+        if self.blocked.is_some() || (running.is_none() && !self.starting) {
+            return None;
+        }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let line = running.line(&cx.global::<I18n>().0, i64::try_from(now.as_millis()).unwrap_or(i64::MAX));
-        let mark = match running.waits_for {
-            Some(_) if !running.stopping => Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element(),
-            _ => WorkingMark::new(app.status_running).with_size(Size::XSmall).into_any_element(),
+        let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
+        let line = running.map_or_else(|| t(cx, "Starting session"), |running| running.line(&cx.global::<I18n>().0, now).into());
+        let mark = if running.is_some_and(|running| running.waits_for.is_some() && !running.stopping) {
+            Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element()
+        } else {
+            WorkingMark::new(app.status_running).with_size(Size::XSmall).into_any_element()
         };
         Some(h_flex().min_w_0().gap(px(6.)).text_size(app.font_meta).text_color(app.text_muted).child(mark).child(div().min_w_0().truncate().child(line)))
-    }
-
-    fn project_chip(&self, app: &AppTheme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let name = self
-            .folder
-            .as_deref()
-            .and_then(|folder| std::path::Path::new(folder).file_name().map(|name| name.to_string_lossy().into_owned()))
-            .map(SharedString::from)
-            .unwrap_or_else(|| t(cx, "Project"));
-        let draft = self.draft;
-        h_flex()
-            .id("project-chip")
-            .h(px(28.))
-            .gap(px(4.))
-            .pl(px(8.))
-            .pr(px(8.))
-            .rounded(app.radius_md)
-            .text_color(app.text)
-            .text_size(app.font_ui)
-            .child(Icon::new(IconName::Folder).size(px(14.)).text_color(app.icon_muted))
-            .child(div().child(name))
-            .when(draft, |chip| {
-                chip.child(Icon::new(IconName::ChevronDown).size(px(14.)).text_color(app.text))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(app.hover))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(ComposerEvent::PickFolder)))
-            })
-            .when_some(self.folder.clone().filter(|_| draft), |chip, folder| {
-                chip.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(folder.clone()).build(window, cx))
-            })
     }
 }
 
@@ -756,7 +795,8 @@ impl Render for Composer {
             );
         let queue = self.queue(&app, cx);
         let commands = self.command_list(&app, cx);
-        let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(self.project_chip(&app, cx).flex_none());
+        let chip = project::chip(&cx.entity(), self.place.as_ref(), &self.recent, self.draft, &app, cx);
+        let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(div().min_w_0().child(chip));
         let escape = cx.listener(|this, event: &KeyDownEvent, _, cx| {
             if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() {
                 return;

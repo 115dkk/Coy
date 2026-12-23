@@ -13,6 +13,7 @@ use crate::fonts;
 use crate::general::GeneralPanel;
 use crate::import_gate::Appearance;
 use crate::layers::LayersPanel;
+use crate::mcp::McpPanel;
 use crate::model_picker::{Models, Names, PickerEvent};
 use crate::notifications::NotificationsPanel;
 use crate::prefs::Prefs;
@@ -30,18 +31,20 @@ pub enum Category {
     Usage,
     Layers,
     AutoMode,
+    Mcp,
     Notifications,
     Appearance,
     About,
 }
 
 impl Category {
-    pub const ALL: [Category; 8] = [
+    pub const ALL: [Category; 9] = [
         Category::General,
         Category::Providers,
         Category::Usage,
         Category::Layers,
         Category::AutoMode,
+        Category::Mcp,
         Category::Notifications,
         Category::Appearance,
         Category::About,
@@ -54,6 +57,7 @@ impl Category {
             Category::Usage => "Usage",
             Category::Layers => "Model instructions",
             Category::AutoMode => "Auto mode",
+            Category::Mcp => "MCP",
             Category::Notifications => "Notifications",
             Category::Appearance => "Appearance",
             Category::About => "About",
@@ -67,6 +71,7 @@ impl Category {
             Category::Usage => gpui_kit::assets::IconName::Gauge,
             Category::Layers => gpui_kit::assets::IconName::ScrollText,
             Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
+            Category::Mcp => gpui_kit::assets::IconName::Plug,
             Category::Notifications => gpui_kit::assets::IconName::Bell,
             Category::Appearance => gpui_kit::assets::IconName::Palette,
             Category::About => gpui_kit::assets::IconName::Heart,
@@ -89,6 +94,8 @@ pub struct SettingsView {
     layers: Option<Entity<LayersPanel>>,
     /// Made when it is first shown.
     auto_mode: Option<Entity<AutoModePanel>>,
+    /// Made when it is first shown.
+    mcp: Option<Entity<McpPanel>>,
     notifications: Entity<NotificationsPanel>,
     /// Made when the Appearance page is first shown.
     fonts: Option<Entity<FontsPanel>>,
@@ -111,6 +118,7 @@ impl SettingsView {
             usage: None,
             layers: None,
             auto_mode: None,
+            mcp: None,
             notifications,
             fonts: None,
             models: Default::default(),
@@ -131,6 +139,9 @@ impl SettingsView {
         if let Some(panel) = &self.usage {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         }
+        if let Some(panel) = &self.mcp {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
+        }
         self.notifications.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         self.providers.update(cx, |panel, cx| panel.set_core(core, cx));
         cx.notify();
@@ -144,6 +155,9 @@ impl SettingsView {
     pub fn config_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(panel) = &self.auto_mode {
             panel.update(cx, |panel, cx| panel.section_changed(window, cx));
+        }
+        if let Some(panel) = &self.general {
+            panel.update(cx, |panel, cx| panel.section_changed(cx));
         }
         self.notifications.update(cx, |panel, cx| panel.section_changed(cx));
     }
@@ -347,6 +361,10 @@ impl Render for SettingsView {
             }
             Category::Layers => self.layers(window, cx).into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
+            Category::Mcp => {
+                let core = self.core.clone();
+                self.mcp.get_or_insert_with(|| cx.new(|_| McpPanel::new(core))).clone().into_any_element()
+            }
             Category::Notifications => self.notifications.clone().into_any_element(),
             Category::Appearance => v_flex()
                 .gap(px(16.))
@@ -393,7 +411,7 @@ mod tests {
     fn the_categories_stand_in_mixdogs_order_with_coys_own_after_the_providers() {
         assert_eq!(
             Category::ALL.map(Category::label),
-            ["General", "Providers", "Usage", "Model instructions", "Auto mode", "Notifications", "Appearance", "About"]
+            ["General", "Providers", "Usage", "Model instructions", "Auto mode", "MCP", "Notifications", "Appearance", "About"]
         );
         assert_eq!(APPEARANCES.map(|(appearance, _)| appearance), [Appearance::System, Appearance::Dark, Appearance::Light]);
     }

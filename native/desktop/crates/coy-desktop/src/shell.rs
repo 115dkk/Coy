@@ -2,7 +2,9 @@
 //! Sessions panel (`shell/session_panel.rs`), and the main panel with its tab strip, the connection banner, the transcript and the composer dock.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use coy_i18n::Arg;
 use coy_presentation::{Approval, ApprovalKind, Lane};
@@ -18,21 +20,23 @@ use mixdog_protocol::{ThreadSummary, ToolApprovalDecision};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::approval::{self, PlateIcon};
-use crate::attachments::{self, Prompt, Taken, Thumbnails};
+use crate::attachments::{self, Prompt, Thumbnails};
 use crate::auto_mode;
 use crate::awake::{Awake, Work};
 use crate::bridge;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
-use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
+use crate::connection::{Attachment, Begin, Core, DEVICE, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
 use crate::fonts::{self, CodeText};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
 use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
 use crate::notifications::{self, Shown};
+use crate::outbox::Outbox;
 use crate::prefs::Prefs;
-use crate::project;
+use crate::project::{self, Chosen, Folders, Place, Start};
 use crate::provider_model::ProviderPage;
 use crate::question::{self, LONGEST_ANSWER, QuestionCard};
+use crate::retention;
 use crate::sessions::SessionIndex;
 use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
@@ -55,12 +59,30 @@ struct Tab {
     thread_id: Option<String>,
     transcript: Option<Entity<TranscriptView>>,
     composer: Entity<Composer>,
+    /// Where a new task works.
+    place: Chosen,
     /// The route picked for a new task; without one it starts on the default route.
     route: Option<RoutePick>,
-    /// A first prompt on its way: the thread is being started.
-    starting: bool,
+    /// The first prompt of a new task, from when it is sent until the core has taken it.
+    first: Option<First>,
     /// The model has had this tab's thread as a lane: a lane that goes later (archived, deleted, lost) takes the tab.
     opened: bool,
+}
+
+/// A first prompt on its way.
+enum First {
+    /// It waits until it is known where the task works.
+    Waits(Prompt),
+    /// The thread is being started, and the prompt sent to it.
+    Goes,
+}
+
+/// Whether the core's sessions are known: they say where the last task worked.
+#[derive(PartialEq, Eq)]
+enum Listing {
+    Reading,
+    Read,
+    Failed,
 }
 
 /// What the main area shows: the sessions with their tabs, or Settings.
@@ -85,12 +107,19 @@ pub struct Shell {
     /// The wizard finished or was skipped in this run: a section read before the core's push does not reopen it.
     wizard_done: bool,
     sessions: SessionIndex,
+    listing: Listing,
     /// The Sessions panel lists the archived ones.
     in_archive: bool,
+    /// The session on whose line or tab a mouse button was pressed, until the pointer leaves it: a tooltip would lie over its menu.
+    pressed: Option<String>,
     tabs: Vec<Tab>,
     active: usize,
-    /// The folder a new task starts in (the project chip). Without one the core gives the task a folder of its own.
-    project: Option<String>,
+    /// The tab that was clicked last: a second click counts for it alone, not for one that has moved under the pointer.
+    clicked: Option<String>,
+    /// Where the next new task works (the project chip): where the last one did, or what was picked since.
+    place: Option<Place>,
+    /// What the folders of the sessions and the new tasks have said of themselves.
+    folders: Folders,
     /// The route a new task starts on (the Lead's home route).
     default_route: Option<RouteLabel>,
     /// What the composers' pickers list, and the read of it: at the start, when other providers are connected, and when a list
@@ -108,6 +137,7 @@ pub struct Shell {
     questions: HashMap<String, Entity<QuestionCard>>,
     /// Sessions whose turn was told to stop and has not ended yet.
     stopping: HashSet<String>,
+    outbox: Outbox,
     /// The last failure of a request this window made, shown under the banner until the next one succeeds.
     notice: Option<SharedString>,
     mode: coy_theme::Mode,
@@ -137,7 +167,7 @@ impl Shell {
         cx.on_system_notification_response(move |response, cx| {
             let _ = handle.update(cx, |_, window, cx| this.update(cx, |shell, cx| shell.answer_notification(&response.tag, window, cx)));
         });
-        let project = project::started_in();
+        let place = project::started_in();
         let mut shell = Shell {
             link: None,
             link_tasks: Vec::new(),
@@ -149,10 +179,14 @@ impl Shell {
             wizard: None,
             wizard_done: false,
             sessions: SessionIndex::default(),
+            listing: Listing::Reading,
             in_archive: false,
+            pressed: None,
             tabs: Vec::new(),
             active: 0,
-            project,
+            clicked: None,
+            place,
+            folders: Folders::default(),
             default_route: None,
             models: Models::default(),
             reading_models: None,
@@ -162,6 +196,7 @@ impl Shell {
             answering: HashSet::new(),
             questions: HashMap::new(),
             stopping: HashSet::new(),
+            outbox: Outbox::default(),
             notice: None,
             mode,
             in_front: window.is_window_active(),
@@ -223,7 +258,9 @@ impl Shell {
         for tab in &mut self.tabs {
             tab.transcript = None;
             tab.opened = false;
-            tab.starting = false;
+            if let Some(First::Waits(prompt)) = tab.first.take() {
+                tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+            }
         }
         self.answering.clear();
         self.notice = None;
@@ -269,7 +306,7 @@ impl Shell {
                 // What a page of Settings shows of the configuration.
                 let config = match &change {
                     Some(StoreChange::Section { section: SectionName::Config, key }) => {
-                        key.as_deref().is_some_and(|key| [auto_mode::SECTION, notifications::SECTION].contains(&key))
+                        key.as_deref().is_some_and(|key| [auto_mode::SECTION, notifications::SECTION, retention::SECTION].contains(&key))
                     }
                     Some(_) => false,
                     None => true,
@@ -384,7 +421,7 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.set_core(Some(core), window, cx));
                 }
                 self.check_onboarding(window, cx);
-                self.relist(cx);
+                self.relist(window, cx);
                 self.read_providers();
                 self.read_default_route(cx);
                 // The composer shows what the model in use offers.
@@ -392,7 +429,7 @@ impl Shell {
                 // Tabs that kept a session across Retry get their transcript back and open their threads again.
                 for tab in &mut self.tabs {
                     if let Some(thread) = tab.thread_id.clone().filter(|_| tab.transcript.is_none()) {
-                        tab.transcript = Some(Self::make_transcript(thread, &core, cx));
+                        tab.transcript = Some(Self::make_transcript(thread, &core, window, cx));
                     }
                 }
                 for thread in self.tabs.iter().filter_map(|tab| tab.thread_id.clone()).collect::<Vec<_>>() {
@@ -409,7 +446,7 @@ impl Shell {
                     cx.notify();
                 }
             }
-            LinkEvent::Relist => self.relist(cx),
+            LinkEvent::Relist => self.relist(window, cx),
         }
         cx.notify();
     }
@@ -496,6 +533,20 @@ impl Shell {
             for index in retired.into_iter().rev() {
                 self.remove_tab(index, false, window, cx);
             }
+            for tab in &self.tabs {
+                for offer in tab.thread_id.as_ref().map(|thread| core.model.take_handed_back(thread)).unwrap_or_default() {
+                    // Every snapshot repeats it, also to the next run of the app, which does not know what this one sent or asked for.
+                    if offer.device == DEVICE {
+                        if Prefs::get(cx).prompts_back.contains(&offer.id) {
+                            continue;
+                        }
+                        Prefs::update(cx, |prefs| prefs.note_prompt_back(offer.id.clone()));
+                    }
+                    if let Some(prompt) = self.outbox.offered(&offer) {
+                        tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+                    }
+                }
+            }
         }
         if batch.approvals {
             let approvals = core.model.approvals();
@@ -512,22 +563,118 @@ impl Shell {
         }
     }
 
-    fn relist(&mut self, cx: &mut Context<Self>) {
+    fn relist(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
+        if self.listing == Listing::Failed {
+            self.listing = Listing::Reading;
+        }
         let listing = core.spawn(Core::list_threads(core.client.clone()));
-        cx.spawn(async move |this, cx| {
-            if let Some(Ok(threads)) = listing.await {
-                let _ = this.update(cx, |shell, cx| {
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(listed) = listing.await else { return };
+            let _ = this.update_in(cx, |shell, window, cx| match listed {
+                Ok(threads) => {
                     shell.sessions.replace(threads);
-                    if shell.project.is_none() {
-                        shell.project = project::last_used(shell.sessions.listed());
-                    }
-                    shell.sync_composers(cx);
-                    cx.notify();
-                });
-            }
+                    shell.listing = Listing::Read;
+                    shell.check_folders(window, cx);
+                }
+                Err(error) if shell.listing == Listing::Reading => {
+                    shell.listing = Listing::Failed;
+                    shell.stop_waiting(error, window, cx);
+                }
+                Err(error) => log::warn!("thread/list: {error}"),
+            });
         })
         .detach();
+    }
+
+    /// Without the sessions nothing says where a new task works: the first prompts that wait for it go back to their fields.
+    fn stop_waiting(&mut self, error: ClientError, window: &mut Window, cx: &mut Context<Self>) {
+        let mut waited = false;
+        for tab in self.tabs.iter_mut().filter(|tab| tab.place.place.is_none()) {
+            if let Some(First::Waits(prompt)) = tab.first.take() {
+                waited = true;
+                tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+            }
+        }
+        if waited {
+            self.report(Some(Err(error)), cx);
+        } else {
+            log::warn!("thread/list: {error}");
+        }
+    }
+
+    /// Looks whether the folders are still there that the sessions and the new tasks work in.
+    fn check_folders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let new = self.tabs.iter().filter(|tab| tab.thread_id.is_none()).filter_map(|tab| tab.place.place.as_ref()).chain(&self.place);
+        let folders = new.filter_map(Place::folder).chain(project::folders(self.sessions.listed())).map(str::to_owned).collect();
+        self.ask_folders(folders, window, cx);
+    }
+
+    /// Asks folders whether they are there, and goes on with each answer, and once more when those that have not answered are not
+    /// waited for any longer.
+    fn ask_folders(&mut self, folders: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let asked = self.folders.ask(folders, Instant::now());
+        if !asked.is_empty() {
+            let mut answers = project::look(asked);
+            cx.spawn_in(window, async move |this, cx| {
+                while let Some(answer) = answers.recv().await {
+                    let more = std::iter::from_fn(|| answers.try_recv().ok());
+                    let answers: Vec<_> = std::iter::once(answer).chain(more).collect();
+                    let updated = this.update_in(cx, |shell, window, cx| {
+                        for (folder, there) in answers {
+                            shell.folders.answer(&folder, there);
+                        }
+                        shell.settle_places(window, cx);
+                    });
+                    if updated.is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(project::PATIENCE).await;
+                let _ = this.update_in(cx, |shell, window, cx| shell.settle_places(window, cx));
+            })
+            .detach();
+        }
+        self.settle_places(window, cx);
+    }
+
+    /// Goes on with what is known of the folders: where the next task works, unless the person has said it, where the new tasks do
+    /// that go by it, and the first prompts that wait for it. One that was sent for a folder that is gone goes back to its field:
+    /// the person has not seen where it would go instead.
+    fn settle_places(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        if self.place.as_ref().and_then(Place::folder).is_some_and(|folder| self.folders.gone(folder)) {
+            self.place = None;
+        }
+        if self.place.is_none() && self.listing == Listing::Read {
+            self.place = project::last_used(self.sessions.listed(), &self.folders, now);
+        }
+        let mut ready = Vec::new();
+        for (index, tab) in self.tabs.iter_mut().enumerate().filter(|(_, tab)| tab.thread_id.is_none()) {
+            if let Start::Gone(folder) = tab.place.start(&self.folders, now)
+                && let Some(First::Waits(prompt)) = tab.first.take_if(|first| matches!(first, First::Waits(_)))
+            {
+                let name = project::name(&folder);
+                self.notice = Some(t_with(
+                    cx,
+                    "The folder “{{name}}” is gone, so the task was not started. Choose where it works, then send the message again.",
+                    &[("name", Arg::Str(&name))],
+                ));
+                tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+            }
+            tab.place.follow(self.place.as_ref(), &self.folders);
+            if matches!(tab.first, Some(First::Waits(_))) && tab.place.start(&self.folders, now) == Start::Go {
+                ready.push(index);
+            }
+        }
+        for index in ready {
+            self.start_task(index, window, cx);
+        }
+        self.sync_composers(cx);
+        cx.notify();
     }
 
     fn blocked_reason(&self, cx: &App) -> Option<SharedString> {
@@ -568,7 +715,7 @@ impl Shell {
         approval.can_answer && !self.answering.contains(&request_key(approval)) && self.state.status == LinkStatus::Ready
     }
 
-    /// Hands every composer what it shows: whether it may send, its folder and its route; and the cards, whether they take an
+    /// Hands every composer what it shows: whether it may send, its place and its route; and the cards, whether they take an
     /// answer.
     fn sync_composers(&mut self, cx: &mut Context<Self>) {
         let blocked = self.blocked_reason(cx);
@@ -585,6 +732,9 @@ impl Shell {
                 card.update(cx, |card, cx| card.set_open(open, cx));
             }
         }
+        // Only a new task's composer offers them.
+        let drafts = self.tabs.iter().any(|tab| tab.thread_id.is_none());
+        let recent = Rc::new(if drafts { project::recent(self.sessions.listed(), &self.folders) } else { Vec::new() });
         for tab in &self.tabs {
             let queued = tab.thread_id.as_ref().zip(model.as_ref()).map(|(thread, model)| model.queued(thread)).unwrap_or_default();
             let context = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.context(thread));
@@ -592,7 +742,7 @@ impl Shell {
                 let lane = lanes.iter().find(|lane| lane.thread_id == *thread);
                 Some(Running { activity: model.as_ref()?.activity(thread)?, waits_for: lane.and_then(Wait::of), stopping: self.stopping.contains(thread) })
             });
-            let (folder, route) = match &tab.thread_id {
+            let (place, route) = match &tab.thread_id {
                 Some(thread) => {
                     let route = model.as_ref().and_then(|model| model.route(thread)).map(|route| RouteLabel {
                         provider: route.provider,
@@ -600,25 +750,23 @@ impl Shell {
                         effort: route.effort,
                         parameters: Some(route.parameters),
                     });
-                    (
-                        self.sessions.get(thread).and_then(|summary| summary.project_path.clone().or_else(|| Some(summary.cwd.clone()))),
-                        self.picked.get(thread).map(RoutePick::label).or(route).filter(|r| !r.model.is_empty()),
-                    )
+                    (self.sessions.get(thread).map(Place::of), self.picked.get(thread).map(RoutePick::label).or(route).filter(|r| !r.model.is_empty()))
                 }
-                None => (self.project.clone(), tab.route.as_ref().map(RoutePick::label).or_else(|| self.default_route.clone())),
+                None => (tab.place.place.clone(), tab.route.as_ref().map(RoutePick::label).or_else(|| self.default_route.clone())),
             };
             let (default, models, names) = (self.default_route.clone(), self.models.clone(), self.provider_names.clone());
-            let draft = tab.thread_id.is_none();
+            let (draft, starting) = (tab.thread_id.is_none(), tab.first.is_some());
             let blocked = blocked.clone();
             tab.composer.update(cx, |composer, cx| {
                 composer.set_blocked(blocked, cx);
                 composer.set_draft(draft, cx);
-                composer.set_folder(folder, cx);
+                composer.set_place(place, recent.clone(), cx);
                 composer.picker().update(cx, |picker, cx| {
                     picker.set_routes(route, default, cx);
                     picker.set_models(models, names, cx);
                 });
                 composer.set_running(running, cx);
+                composer.set_starting(starting, cx);
                 composer.set_queued(queued, cx);
                 composer.set_context(context, cx);
             });
@@ -647,7 +795,8 @@ impl Shell {
                     this.unqueue(thread, id.clone(), composer.clone(), window, cx);
                 }
             }
-            ComposerEvent::PickFolder => this.pick_folder(cx),
+            ComposerEvent::PickFolder => this.pick_folder(composer.clone(), window, cx),
+            ComposerEvent::Place(place) => this.set_place(composer, place.clone(), window, cx),
             ComposerEvent::NewTask => this.new_task(window, cx),
             ComposerEvent::Settings => this.show_page(Page::Settings, cx),
             ComposerEvent::Compact => {
@@ -670,22 +819,23 @@ impl Shell {
             PickerEvent::Providers => this.show_settings(Category::Providers, cx),
         }));
         let transcript = match (&thread_id, &self.core) {
-            (Some(thread), Some(core)) => Some(Self::make_transcript(thread.clone(), core, cx)),
+            (Some(thread), Some(core)) => Some(Self::make_transcript(thread.clone(), core, window, cx)),
             _ => None,
         };
-        Tab { thread_id, transcript, composer, route: None, starting: false, opened: false }
+        Tab { thread_id, transcript, composer, place: Chosen::default(self.place.clone()), route: None, first: None, opened: false }
     }
 
-    fn make_transcript(thread: String, core: &Core, cx: &mut Context<Self>) -> Entity<TranscriptView> {
+    fn make_transcript(thread: String, core: &Core, window: &Window, cx: &mut Context<Self>) -> Entity<TranscriptView> {
         let transcript = cx.new(|cx| TranscriptView::new(thread, &core.model, cx));
-        cx.subscribe(&transcript, |this, transcript, event: &TranscriptEvent, cx| match event {
+        cx.subscribe_in(&transcript, window, |this, transcript, event: &TranscriptEvent, window, cx| match event {
+            TranscriptEvent::OpenSession(session) => this.show_agents_session(session.clone(), window, cx),
             TranscriptEvent::OpenAttachment(id) => {
                 let thread = transcript.read(cx).thread_id().to_owned();
                 this.open_attachment(thread, id.clone(), cx);
             }
             TranscriptEvent::ShowUsage => this.show_settings(Category::Usage, cx),
             TranscriptEvent::Daybreak => {
-                if let Some(tab) = this.tabs.iter().find(|tab| tab.transcript.as_ref() == Some(&transcript)) {
+                if let Some(tab) = this.tabs.iter().find(|tab| tab.transcript.as_ref() == Some(transcript)) {
                     let picker = tab.composer.read(cx).picker().clone();
                     picker.update(cx, |picker, cx| picker.switch_daybreak(cx));
                 }
@@ -727,6 +877,10 @@ impl Shell {
         tab.composer.update(cx, |composer, cx| composer.focus(window, cx));
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
+        // Before the sessions are read there is nothing to look for, and no place to be learned from them.
+        if self.listing == Listing::Read {
+            self.check_folders(window, cx);
+        }
         self.sync_composers(cx);
         cx.notify();
     }
@@ -740,7 +894,7 @@ impl Shell {
             self.active = index;
         } else {
             // An untouched new task's tab gives its place to the session.
-            let reuse = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none() && !tab.starting && tab.composer.read(cx).is_empty(cx));
+            let reuse = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none() && tab.first.is_none() && tab.composer.read(cx).is_empty(cx));
             let tab = self.make_tab(Some(thread.clone()), window, cx);
             if reuse {
                 self.tabs[self.active] = tab;
@@ -752,6 +906,36 @@ impl Shell {
         }
         self.sync_composers(cx);
         cx.notify();
+    }
+
+    /// Shows the session that a sub-agent works in. No list has it, and the core may have removed it since: it gets a tab once it
+    /// is known to be there.
+    fn show_agents_session(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.iter().any(|tab| tab.thread_id.as_ref() == Some(&thread)) {
+            return self.show_session(thread, window, cx);
+        }
+        let Some(core) = self.core.clone() else { return };
+        let (model, session) = (core.model.clone(), thread.clone());
+        let opening = core.spawn(async move { model.open(&session).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = opening.await;
+            let _ = this.update_in(cx, |shell, window, cx| match result {
+                Some(Err(error)) if error.reason().as_deref() == Some("threadNotFound") => {
+                    shell.notice = Some(t(cx, "The session is no longer available."));
+                    cx.notify();
+                }
+                // A second click may have been faster.
+                Some(Ok(())) if shell.tabs.iter().all(|tab| tab.thread_id.as_ref() != Some(&thread)) => {
+                    let tab = shell.make_tab(Some(thread), window, cx);
+                    shell.tabs.push(Tab { opened: true, ..tab });
+                    shell.active = shell.tabs.len() - 1;
+                    shell.sync_composers(cx);
+                    shell.report(Some(Ok(())), cx);
+                }
+                result => shell.report(result, cx),
+            });
+        })
+        .detach();
     }
 
     fn open_thread(&mut self, thread: String, cx: &mut Context<Self>) {
@@ -783,6 +967,7 @@ impl Shell {
             return;
         }
         let tab = self.tabs.remove(index);
+        self.clicked = None;
         if let (true, Some(thread), Some(core)) = (unsubscribe, tab.thread_id, self.core.clone()) {
             let model = core.model.clone();
             let closing = core.spawn(async move { model.close(&thread).await });
@@ -812,11 +997,13 @@ impl Shell {
         cx.notify();
     }
 
-    /// The composer's prompt: a turn in an open session, or a new thread in the project folder and then its turn.
+    /// The composer's prompt: a turn in an open session, or a new thread in the task's place and then its turn.
     fn send(&mut self, index: usize, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(core) = self.core.clone() else { return };
         let Some(tab) = self.tabs.get_mut(index) else { return };
         let composer = tab.composer.clone();
+        let Some(core) = self.core.clone() else {
+            return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+        };
         if let Some(thread) = tab.thread_id.clone() {
             // What is typed while the agent waits for an answer is the answer.
             if prompt.attachments.is_empty()
@@ -827,19 +1014,38 @@ impl Shell {
                 self.answer(&approval, decision, Some((composer, prompt)), window, cx);
                 return;
             }
-            let turn = core.spawn(Core::start_turn(core.client.clone(), thread, prompt.clone()));
+            let name = self.outbox.send(prompt.clone());
+            let turn = core.spawn(Core::start_turn(core.client.clone(), thread, name.clone(), prompt.clone()));
             cx.spawn_in(window, async move |this, cx| {
                 let result = turn.await;
-                let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, prompt, window, cx));
+                let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, Some(name), prompt, window, cx));
             })
             .detach();
             return;
         }
-        if tab.starting {
-            return;
+        // The task has no session to send it to yet.
+        if tab.first.is_some() {
+            return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         }
-        tab.starting = true;
-        let folder = self.project.clone();
+        tab.first = Some(First::Waits(prompt));
+        // It may have gone since it was last looked at.
+        let folder = tab.place.place.as_ref().and_then(Place::folder).map(str::to_owned);
+        if tab.place.place.is_none() && self.listing == Listing::Failed {
+            self.relist(window, cx);
+        }
+        self.ask_folders(folder.into_iter().collect(), window, cx);
+    }
+
+    /// Starts the new task of a tab with the first prompt that waits in it.
+    fn start_task(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = &mut self.tabs[index];
+        let Some(First::Waits(prompt)) = tab.first.take() else { return };
+        let composer = tab.composer.clone();
+        let Some(core) = self.core.clone() else {
+            return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+        };
+        tab.first = Some(First::Goes);
+        let folder = tab.place.place.as_ref().and_then(Place::folder).map(str::to_owned);
         let route = tab.route.as_ref().map(RoutePick::value);
         let starting = core.spawn(Core::start_thread(core.client.clone(), folder, route));
         cx.spawn_in(window, async move |this, cx| {
@@ -849,11 +1055,26 @@ impl Shell {
         .detach();
     }
 
-    /// The core has answered a prompt: one that it did not take goes back to the composer it came from.
-    fn sent(&mut self, composer: &Entity<Composer>, result: Option<Result<(), ClientError>>, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(result, Some(Ok(()))) {
+    /// The core has answered a prompt: one that it did not take goes back to the composer it came from. `name` is the one it went
+    /// under, if it went at all.
+    fn sent(
+        &mut self,
+        composer: &Entity<Composer>,
+        result: Option<Result<(), ClientError>>,
+        name: Option<String>,
+        prompt: Prompt,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(result, Some(Ok(())))
+            && let Some(prompt) = self.outbox.answered(&Vec::from_iter(name), prompt)
+        {
             composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         }
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| &tab.composer == composer) {
+            tab.first = None;
+        }
+        self.sync_composers(cx);
         self.report(result, cx);
     }
 
@@ -940,17 +1161,21 @@ impl Shell {
     }
 
     /// Stops the session's running turn. The status says so until the turn has ended, and a prompt that nothing has come of yet
-    /// goes back into the empty composer.
+    /// goes back into the composer, above what has been typed since.
     fn stop(&mut self, thread: String, composer: Entity<Composer>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
-        let stopping = core.spawn(Core::stop_turn(core.client.clone(), thread.clone(), composer.read(cx).is_empty(cx)));
+        let stopping = core.spawn(Core::stop_turn(core.client.clone(), thread.clone()));
         self.stopping.insert(thread.clone());
         self.sync_composers(cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = stopping.await;
             let _ = this.update_in(cx, |shell, window, cx| {
                 match &result {
-                    Some(Ok(prompt)) => composer.update(cx, |composer, cx| composer.take_back(prompt.clone(), window, cx)),
+                    Some(Ok((prompt, names))) => {
+                        if let Some(prompt) = shell.outbox.answered(names, prompt.clone()) {
+                            shell.give_back(&composer, prompt, window, cx);
+                        }
+                    }
                     Some(Err(_)) => {
                         shell.stopping.remove(&thread);
                         shell.sync_composers(cx);
@@ -963,21 +1188,29 @@ impl Shell {
         .detach();
     }
 
+    /// Puts a prompt that the person asked back into its composer, to be changed there.
+    fn give_back(&self, composer: &Entity<Composer>, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.page == Page::Sessions && self.tabs.get(self.active).is_some_and(|tab| &tab.composer == composer);
+        composer.update(cx, |composer, cx| {
+            if shown && !prompt.is_empty() {
+                composer.focus(window, cx);
+            }
+            composer.take_back(prompt, window, cx);
+        });
+    }
+
     /// Takes a queued prompt back into the composer it was sent from.
     fn unqueue(&mut self, thread: String, queued: String, composer: Entity<Composer>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
-        let typed = composer.read(cx).text(cx);
-        let taking = core.spawn(Core::unqueue(core.client.clone(), thread, queued, typed.clone()));
+        let sent = self.outbox.take(&queued);
+        let taking = core.spawn(Core::unqueue(core.client.clone(), thread, queued.clone()));
         cx.spawn_in(window, async move |this, cx| {
             let result = taking.await;
             let _ = this.update_in(cx, |shell, window, cx| {
-                if let Some(Ok(prompt)) = &result {
-                    composer.update(cx, |composer, cx| {
-                        // What was typed while the core answered comes after the text it gave back.
-                        let since = composer.text(cx).strip_prefix(typed.as_str()).unwrap_or_default().to_owned();
-                        composer.set_text(format!("{}{since}", prompt.text), window, cx);
-                        composer.put(prompt.attachments.iter().cloned().map(|it| Ok(Taken::Attached(it))).collect(), window, cx);
-                    });
+                match &result {
+                    Some(Ok(prompt)) if !prompt.is_empty() => shell.give_back(&composer, sent.unwrap_or_else(|| prompt.clone()), window, cx),
+                    // It has gone to the model, or the core did not hear of it.
+                    _ => shell.outbox.keep(&queued, sent),
                 }
                 shell.report(result.map(|result| result.map(drop)), cx);
             });
@@ -993,47 +1226,48 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(core) = self.core.clone() else { return };
         let Some(index) = self.tabs.iter().position(|tab| tab.composer == composer) else { return };
-        self.tabs[index].starting = false;
+        let Some(core) = self.core.clone() else { return self.sent(&composer, None, None, prompt, window, cx) };
         let summary = match started {
             Some(Ok(summary)) => summary,
             other => {
-                self.sent(&composer, other.map(|result| result.map(drop)), prompt, window, cx);
+                self.sent(&composer, other.map(|result| result.map(drop)), None, prompt, window, cx);
                 return;
             }
         };
         let thread = summary.id.0.clone();
         self.sessions.upsert(summary);
-        let transcript = Self::make_transcript(thread.clone(), &core, cx);
+        let transcript = Self::make_transcript(thread.clone(), &core, window, cx);
         let tab = &mut self.tabs[index];
         tab.thread_id = Some(thread.clone());
         tab.transcript = Some(transcript);
         let model = core.model.clone();
         let client = core.client.clone();
         let first = prompt.clone();
+        let name = self.outbox.send(prompt.clone());
+        let named = name.clone();
         let opening = core.spawn(async move {
             model.open(&thread).await?;
-            Core::start_turn(client, thread, first).await
+            Core::start_turn(client, thread, named, first).await
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = opening.await;
-            let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, prompt, window, cx));
+            let _ = this.update_in(cx, |shell, window, cx| shell.sent(&composer, result, Some(name), prompt, window, cx));
         })
         .detach();
         self.sync_composers(cx);
         cx.notify();
     }
 
-    fn pick_folder(&mut self, cx: &mut Context<Self>) {
+    /// Asks for the folder that the composer's new task works in.
+    fn pick_folder(&mut self, composer: Entity<Composer>, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let picked = paths.await;
-            let _ = this.update(cx, |shell, cx| match picked {
+            let _ = this.update_in(cx, |shell, window, cx| match picked {
                 Ok(Ok(Some(paths))) => {
                     if let Some(folder) = paths.first() {
-                        shell.project = Some(folder.display().to_string());
-                        shell.sync_composers(cx);
+                        shell.set_place(&composer, Place::Folder(folder.display().to_string()), window, cx);
                     }
                 }
                 // A Linux session without a file dialog (xdg-desktop-portal).
@@ -1046,6 +1280,19 @@ impl Shell {
             });
         })
         .detach();
+    }
+
+    /// Has the composer's new task, and those begun after it, work in `place`. One that is open beside it keeps what it says. A
+    /// folder that is gone is this task's alone: its first prompt comes back and the person is told.
+    fn set_place(&mut self, composer: &Entity<Composer>, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.iter_mut().find(|tab| &tab.composer == composer && tab.thread_id.is_none()) else { return };
+        tab.place = Chosen::by_hand(place.clone());
+        let folder = place.folder().map(str::to_owned);
+        self.place = Some(place);
+        // It may have asked for this.
+        self.notice = None;
+        composer.update(cx, |composer, cx| composer.focus(window, cx));
+        self.ask_folders(folder.into_iter().collect(), window, cx);
     }
 
     /// Answers a request. What was `typed` for it in a composer goes back there when the core did not take the answer.
@@ -1156,6 +1403,23 @@ impl Shell {
             )
     }
 
+    /// Shows the tab; two quick clicks on a session's ask for its name.
+    fn click_tab(&mut self, index: usize, clicks: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(index) else { return };
+        let (thread, composer) = (tab.thread_id.clone(), tab.composer.clone());
+        let again = clicks == 2 && self.clicked == thread;
+        self.active = index;
+        self.clicked = thread.clone();
+        match thread.filter(|_| again) {
+            Some(thread) => {
+                let title = self.title_of(&thread, cx);
+                self.rename_session(thread, title, window, cx);
+            }
+            None => composer.update(cx, |composer, cx| composer.focus(window, cx)),
+        }
+        cx.notify();
+    }
+
     fn tab_strip(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = self.tabs.iter().enumerate().map(|(index, tab)| {
             let active = index == self.active;
@@ -1163,6 +1427,9 @@ impl Shell {
                 Some(thread) => self.title_of(thread, cx),
                 None => t(cx, "New task"),
             };
+            let menu = tab.thread_id.as_ref().map(|thread| self.tab_menu(thread, title.clone(), cx));
+            let thread = tab.thread_id.clone();
+            let pressed = thread.is_some() && self.pressed == thread;
             let close = t(cx, "Close tab");
             let group = SharedString::from(format!("tab-{index}"));
             h_flex()
@@ -1203,17 +1470,26 @@ impl Shell {
                         .when(!active, |button| button.invisible().group_hover(group.clone(), |style| style.visible()))
                         .hover(|style| style.bg(app.hover).text_color(app.text))
                         .child(Icon::new(IconName::Close).size(px(12.)))
-                        .tooltip(move |window, cx| Tooltip::new(close.clone()).build(window, cx))
+                        .when(!pressed, |button| button.tooltip(move |window, cx| Tooltip::new(close.clone()).build(window, cx)))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.close_tab(index, window, cx);
                         })),
                 )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.active = index;
-                    this.tabs[index].composer.update(cx, |composer, cx| composer.focus(window, cx));
+                .on_any_mouse_down(cx.listener(move |this, _, _, cx| {
+                    this.pressed = thread.clone();
                     cx.notify();
                 }))
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    if !hovered && this.pressed.take().is_some() {
+                        cx.notify();
+                    }
+                }))
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.click_tab(index, event.click_count(), window, cx)))
+                .map(|tab| match menu {
+                    Some(menu) => tab.context_menu(menu).into_any_element(),
+                    None => tab.into_any_element(),
+                })
         });
         let new_task = t(cx, "New task");
         // The strip has no closing hairline: the selected tab's plate carries the selection (04-workspace-tabs.css).

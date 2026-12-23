@@ -1300,12 +1300,16 @@ dependencies = [
  "mixdog-launch",
  "mixdog-protocol",
  "mixdog-rt",
+ "mixdog-view-model",
  "serde",
  "serde_json",
  "sys-locale",
  "tempfile",
  "tokio",
  "unicode-linebreak",
+ "windows-sys 0.61.2",
+ "x11rb",
+ "zbus 5.19.0",
 ]
 
 [[package]]
@@ -1337,6 +1341,7 @@ dependencies = [
  "indexmap",
  "mixdog-app-protocol",
  "mixdog-app-server-client",
+ "mixdog-js",
  "mixdog-protocol",
  "mixdog-view-model",
  "serde",

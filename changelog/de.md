@@ -43,7 +43,7 @@ Diese Version ermöglicht es, sich während der Arbeit eines Agenten direkt in d
 - In der macOS-Titelleiste lag die Host-Auswahl hinter den Fensterschaltflächen (#677).
 - Aufgeklappte Faltgeräte blieben im Smartphone-Layout und verloren die gespeicherte Seitenleiste (#670).
 - Wenn eine Aufgabe eine Anfrage aus einer anderen Sitzung abschloss, erschienen doppelte Benachrichtigungen (#675).
-- Eine während laufender Arbeit von Mixdog gesendete Nachricht wurde manchmal nur im verborgenen Denkschritt beantwortet.
+- Fortschrittsmeldungen zwischen Tool-Aufrufen bei Claude Opus 5.5 und 5.6 sowie Antworten auf Nachrichten, die während laufender Arbeit von Mixdog gesendet wurden, blieben verborgen, statt im Chat zu erscheinen. Sie sind jetzt während des Durchgangs, danach, beim erneuten Öffnen des Chats und beim Kopieren einer Antwort sichtbar bzw. enthalten.
 - Externe (ACP-)Agenten blieben bei einer am Ende eines Durchgangs gesendeten Nachricht hängen und schlossen Tool-Karten, ohne sie zu speichern (#670).
 - `gh`-Befehle, die auf GitHub kommentieren, prüfen, zusammenführen oder löschen, umgingen die Freigabeprüfung – auch wenn sie in Anführungszeichen oder Escape-Sequenzen verpackt waren (#670).
 - Das Speichern und Durchsuchen von Erinnerungen lief in eine Zeitüberschreitung, während das lokale Speichermodell ausgelastet war.
@@ -60,7 +60,7 @@ Diese Version ermöglicht es, sich während der Arbeit eines Agenten direkt in d
 - „Wartet auf Agenten“ zählte Folgeanfragen als zusätzliche Agenten oder blieb nach einem Neustart stehen. Außerdem wurden umbrochene Agenten-Statusbeschriftungen und eine flackernde Bildlaufleiste in der Modellauswahl behoben.
 - Antigravity füllte den Datenträger bei jedem Auslesen der Modellliste mit einer neuen Sitzungsdatei; übrig gebliebene Dateien werden im Hintergrund bereinigt (#682).
 - Reguläre Modelle wie GPT-6-Luna und GPT-6.1-Terra fehlten in der Modellliste der OpenAI API, sobald ihre Healthcare-Versionen veröffentlicht wurden (#683).
-- Wenn der Datenträger voll war, beendete sich der Hintergrundprozess und unterbrach alle laufenden Aufgaben.
+- Wenn der Datenträger voll war, beendete sich der Hintergrundprozess und unterbrach alle laufenden Aufgaben. Geht beim Speichern der Speicherplatz aus, behalten im Editor geöffnete Dateien und wiederhergestellte Visualisierungen ihren bisherigen Inhalt, statt beschädigt zu werden.
 - Das Fenster „Wiederherstellung erforderlich“ erschien trotz laufender App, wenn eine Seite in „Visualisieren“ langsam war.
 - Die Schaltflächen „Abbrechen“ und „Jetzt senden“ unter wartenden Nachrichten waren falsch ausgerichtet. Außerdem ruckelte die Seitenleiste auf Smartphones beim Schließen.
 - Eine Lücke wurde geschlossen, über die gespeicherte Passwörter von außerhalb der App ausgelesen werden konnten.
@@ -76,6 +76,14 @@ Diese Version ermöglicht es, sich während der Arbeit eines Agenten direkt in d
 - Beim Start eines neuen Chats kannte ein Agent geänderte Dateien im Repository unter Umständen nicht.
 - In der iPhone-App öffnete das Tippen auf eine Benachrichtigung nicht den zugehörigen Chat, und die Schaltflächen „Zulassen“ und „Ablehnen“ blieben ohne Wirkung.
 - Bei langen Aufgaben, die nur lesen und suchen, ohne Dateien zu bearbeiten, schaltete sich die automatische Komprimierung selbst ab.
+- Im Bereich „Nutzung“ wurden der geschätzte Geldwert für 1 % eines Tarifs und die daraus umgerechnete Gesamtsumme nach einem einzelnen kleinen Nutzungsschritt viel zu niedrig angesetzt; beide Werte beruhen jetzt auf der Nutzung des gesamten Zeitraums.
+- `mixdog exec` endete mit der früheren Antwort, statt auf den Abschluss eines Hintergrundbefehls zu warten; die anschließende Antwort wird jetzt als endgültiges Ergebnis ausgegeben.
+- Windows-Pfade in Antworten (wie `C:\Users\me\.config`) verloren Backslashes oder ließen sich per Klick nicht öffnen, auch bei Ordnern mit Leerzeichen.
+- Freigabe-Adressen (wie `\\server\share`) in Antworten werden aus Sicherheitsgründen nicht mehr automatisch kontaktiert, sondern erst beim Anklicken geöffnet.
+- Bei einem hellen Skin auf dunklem Design waren Links, Code, Status und geänderte Zeilenzahlen schwer lesbar. Auch die „Neu“- und Versions-Labels auf Vorschauen sind jetzt gut lesbar.
+- Warn- und Fehlermeldungen hatten über Skin-Bildern keinen Hintergrund. Im hellen Design erscheint das Skin-Bild jetzt auch unter Windows 10, älterem Windows 11, macOS und Linux.
+- Bei der Spracheingabe in der Android-App wird das Ende einer Aufnahme nicht mehr abgeschnitten. Die Aufnahme startet jetzt in dem Moment, in dem Ihr Finger die Schaltfläche berührt, sodass das erste Wort seltener abgeschnitten wird; Musik pausiert während der Aufnahme, und bei einem Anruf oder beim Verlassen der App wird das bisher Gesagte weiterhin transkribiert.
+- In einem schmalen Fenster oder auf dem Smartphone wurden lange laufende Befehle über dem Eingabefeld auf zwei Zeilen umgebrochen, sodass benachbarte Einträge ineinanderliefen; jeder Befehl nimmt jetzt eine Zeile ein.
 
 ## v1.5.8 - 2026-12-20
 
