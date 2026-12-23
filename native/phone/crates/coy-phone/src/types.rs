@@ -192,9 +192,24 @@ impl From<core::Run> for Run {
     }
 }
 
+/// Keep the UUID on disk with the message before sending. Reuse it only for a retry.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Message {
+    pub name: String,
+    pub text: String,
+}
+
+impl From<Message> for core::Message {
+    fn from(message: Message) -> Self {
+        Self { name: message.name, text: message.text }
+    }
+}
+
 /// The first message and the settings chosen for a new conversation.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct NewTask {
+    /// The saved UUID of the first message. Repeating it is safe.
+    pub name: String,
     pub folder: Option<String>,
     pub text: String,
     pub ultracode: Option<bool>,
@@ -316,8 +331,8 @@ pub enum PhoneFailure {
     /// This phone does not connect any more.
     #[error("the connection is closed")]
     Closed,
-    /// Nobody can tell whether the core has the message. When it does, the conversation has a row of this name.
-    #[error("it is not known whether the core has the message")]
+    /// The outcome of an operation is unknown. Named messages and tasks retry instead.
+    #[error("it is not known whether the operation took effect")]
     Unknown { name: String },
     /// Something else came first: the request is decided or over.
     #[error("nothing is asked here any more")]

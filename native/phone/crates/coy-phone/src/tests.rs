@@ -129,7 +129,7 @@ async fn the_observer_hears_of_everything_on_one_thread_and_of_the_end_last() {
     phone.disconnect().await.unwrap();
     until(&told, "the end", |update| *update == PhoneUpdate::Link { state: LinkState::Closed { why: Closing::ByApp } });
     assert_eq!(told.recv_timeout(WAIT), Err(RecvTimeoutError::Disconnected), "nothing comes after it");
-    assert_eq!(phone.send("a".into(), "late".into()).await, Err(PhoneFailure::Closed));
+    assert_eq!(phone.send("a".into(), Message { name: mixdog_app_server_client::engine::new_op_id(), text: "late".into() }).await, Err(PhoneFailure::Closed));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -137,7 +137,10 @@ async fn an_observer_that_throws_ends_the_connection() {
     let (phone, told) = phone(&Arc::default(), 1);
     assert!(told.recv_timeout(WAIT).is_ok());
     assert_eq!(told.recv_timeout(WAIT), Err(RecvTimeoutError::Disconnected), "it is told nothing more");
-    assert_eq!(tokio::time::timeout(WAIT, phone.send("a".into(), "hello".into())).await, Ok(Err(PhoneFailure::Closed)));
+    assert_eq!(
+        tokio::time::timeout(WAIT, phone.send("a".into(), Message { name: mixdog_app_server_client::engine::new_op_id(), text: "hello".into() })).await,
+        Ok(Err(PhoneFailure::Closed))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

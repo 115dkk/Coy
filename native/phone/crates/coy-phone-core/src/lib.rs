@@ -17,7 +17,7 @@ mod requests;
 mod sessions;
 mod updates;
 
-pub use connection::{Connection, ConnectionOptions, CoreRef, NewTask, Project};
+pub use connection::{Connection, ConnectionOptions, CoreRef, Message, NewTask, Project};
 pub use coy_presentation as presentation;
 pub use coy_presentation::{Activity, ContextUse, Question, Queued, Route, Row, RunState};
 pub use error::PhoneError;

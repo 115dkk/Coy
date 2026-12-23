@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use coy_phone_core::{
-    Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, CoreRef, Edit, LinkState, NewTask, PhoneError, QuestionAnswer, RequestKind,
-    Row, Target, TransportHalves, Update, Updates,
+    Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, CoreRef, Edit, LinkState, Message, NewTask, PhoneError, QuestionAnswer,
+    RequestKind, Row, Target, TransportHalves, Update, Updates,
 };
 use mixdog_app_server_client::mock::{MockConn, MockNetwork};
 use serde_json::{Value, json};
@@ -22,6 +22,11 @@ const WAIT: Duration = Duration::from_secs(10);
 
 async fn soon<T>(what: &str, future: impl Future<Output = T>) -> T {
     timeout(WAIT, future).await.unwrap_or_else(|_| panic!("{what} did not come"))
+}
+
+const NAME: &str = "4f0e4504-17a9-4e89-9f76-79415a3554cc";
+fn message(text: &str) -> Message {
+    Message { name: NAME.into(), text: text.into() }
 }
 
 fn summary(id: &str, at: i64, more: Value) -> Value {
@@ -291,7 +296,7 @@ async fn a_core_of_another_version_ends_it_and_says_both() {
     let over = LinkState::Closed(Closed::OtherVersion { core: "3.0.0".into(), app: "2.0.0-test".into() });
     app.until("the end", |app| app.link.as_ref() == Some(&over)).await;
     assert!(!soon("the end of the updates", app.take()).await);
-    assert_eq!(phone.send("a", "hello").await, Err(PhoneError::Closed));
+    assert_eq!(phone.send("a", message("hello")).await, Err(PhoneError::Closed));
 }
 
 #[tokio::test]
@@ -299,7 +304,7 @@ async fn closing_ends_what_waits_and_the_updates() {
     let (_net, phone, mut app, mut core) = online().await;
     let sending = {
         let phone = phone.clone();
-        tokio::spawn(async move { phone.send("a", "hello").await })
+        tokio::spawn(async move { phone.send("a", message("hello")).await })
     };
     core.asked("turn/start").await;
     soon("closing", phone.close()).await;
@@ -341,7 +346,7 @@ async fn what_is_closed_while_it_connects_stays_closed() {
     })
     .await;
     assert_eq!(connection.link(), LinkState::Closed(Closed::ByApp));
-    assert_eq!(soon("the refusal", connection.send("a", "late")).await, Err(PhoneError::Closed));
+    assert_eq!(soon("the refusal", connection.send("a", message("late"))).await, Err(PhoneError::Closed));
 }
 
 #[tokio::test]
@@ -520,15 +525,16 @@ async fn a_turn_goes_on_over_a_new_connection_without_a_lost_or_a_doubled_row() 
 }
 
 #[tokio::test]
-async fn a_message_that_was_lost_goes_again_and_one_nobody_knows_of_does_not() {
+async fn one_submission_survives_a_lost_operation_an_unknown_outcome_and_a_restart() {
     let (net, phone, _app, mut core) = online().await;
     let send = || {
         let phone = phone.clone();
-        tokio::spawn(async move { phone.send("a", "go on").await })
+        tokio::spawn(async move { phone.send("a", message("go on")).await })
     };
     let sending = send();
     let first = core.asked("turn/start").await;
     let name = first["params"]["input"]["options"]["clientSubmissionId"].as_str().unwrap().to_owned();
+    assert_eq!(name, NAME);
     assert_eq!((&first["params"]["threadId"], &first["params"]["input"]["prompt"]), (&json!("a"), &json!("go on")));
     core.conn.server_close(1006, "gone");
 
@@ -540,17 +546,35 @@ async fn a_message_that_was_lost_goes_again_and_one_nobody_knows_of_does_not() {
     let second = core.asked("turn/start").await;
     assert_ne!(second["params"]["opId"], first["params"]["opId"], "the first operation never runs");
     assert_eq!(second["params"]["input"], first["params"]["input"], "it is the same message");
-    core.answer(&second, json!({ "kind": "started", "turnId": "t" }));
-    assert_eq!(soon("the message", sending).await.unwrap(), Ok(name));
-
-    let sending = send();
-    let call = core.asked("turn/start").await;
+    // Like the session actor, keep the first receipt by submission, not by operation.
+    let mut turns = Vec::new();
+    let mut receipts = std::collections::HashMap::new();
+    let mut accept = |call: &Value| {
+        let id = call["params"]["input"]["options"]["clientSubmissionId"].as_str().unwrap().to_owned();
+        receipts
+            .entry(id.clone())
+            .or_insert_with(|| {
+                turns.push(id);
+                json!({"kind":"started","turnId":turns.len().to_string()})
+            })
+            .clone()
+    };
+    accept(&second);
     core.conn.server_close(1006, "gone");
     let mut core = Core::greet(&net).await;
     let status = core.asked("op/status").await;
     core.refuse(&status, json!({ "reason": "invalidParams", "path": "opIds", "expected": "operations of this connection" }));
-    let name = call["params"]["input"]["options"]["clientSubmissionId"].as_str().unwrap().to_owned();
-    assert_eq!(soon("the message", sending).await.unwrap(), Err(PhoneError::Unknown { name }), "it could run twice");
+    let retry = core.asked("turn/start").await;
+    assert_ne!(retry["params"]["opId"], second["params"]["opId"]);
+    core.answer(&retry, accept(&retry));
+    assert_eq!(soon("the message", sending).await.unwrap(), Ok(name));
+    phone.close().await;
+    let (_net, restarted, _app, mut core) = online().await;
+    let again = tokio::spawn(async move { restarted.send("a", message("go on")).await });
+    let call = core.asked("turn/start").await;
+    core.answer(&call, accept(&call));
+    assert_eq!(again.await.unwrap(), Ok(NAME.into()));
+    assert_eq!(turns, [NAME]);
 }
 
 #[tokio::test]
@@ -558,7 +582,9 @@ async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_i
     let (net, phone, mut app, mut core) = online().await;
     let starting = {
         let phone = phone.clone();
-        tokio::spawn(async move { phone.start_task(NewTask { ultracode: Some(true), folder: Some("/w/app".into()), text: "Fix it".into() }).await })
+        tokio::spawn(async move {
+            phone.start_task(NewTask { name: NAME.into(), ultracode: Some(true), folder: Some("/w/app".into()), text: "Fix it".into() }).await
+        })
     };
     let route = core.asked("agent/getLeadHomeRoute").await;
     let chosen = json!({ "provider": "a", "model": "b", "effort": "high" });
@@ -567,6 +593,7 @@ async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_i
     assert_eq!(first["params"]["draft"]["route"], chosen);
     let params = &first["params"];
     assert_eq!((&params["kind"], &params["projectPath"], &params["draft"]["projectPath"]), (&json!("task"), &json!("/w/app"), &json!("/w/app")));
+    assert_eq!(params["initialInput"]["options"]["clientSubmissionId"], NAME);
     assert_eq!(params["draft"]["ultracode"], true);
     assert_eq!(params["initialInput"]["prompt"], "Fix it");
     core.conn.server_close(1006, "gone");
@@ -582,7 +609,7 @@ async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_i
 
     let starting = {
         let phone = phone.clone();
-        tokio::spawn(async move { phone.start_task(NewTask { ultracode: None, folder: None, text: "Think".into() }).await })
+        tokio::spawn(async move { phone.start_task(NewTask { name: NAME.into(), ultracode: None, folder: None, text: "Think".into() }).await })
     };
     let route = core.asked("agent/getLeadHomeRoute").await;
     core.refuse(&route, json!({ "reason": "forbidden" }));
@@ -690,7 +717,7 @@ async fn a_message_comes_back_once_to_the_phone_that_sent_it() {
     let (_net, phone, mut app, mut core) = reading().await;
     let send = |text: &'static str| {
         let phone = phone.clone();
-        tokio::spawn(async move { phone.send("a", text).await })
+        tokio::spawn(async move { phone.send("a", Message { name: mixdog_app_server_client::engine::new_op_id(), ..message(text) }).await })
     };
     let mut names = Vec::new();
     for text in ["first", "second"] {

@@ -246,7 +246,7 @@ async fn a_new_turn_kind_does_not_lose_the_message() {
         if root == "result thread/start" {
             let starting = tokio::spawn({
                 let phone = phone.clone();
-                async move { phone.start_task(NewTask { ultracode: None, folder: None, text: "go".into() }).await }
+                async move { phone.start_task(NewTask { name: NAME.into(), ultracode: None, folder: None, text: "go".into() }).await }
             });
             let route = core.asked("agent/getLeadHomeRoute").await;
             core.refuse(&route, json!({"reason":"unknown"}));
@@ -258,7 +258,7 @@ async fn a_new_turn_kind_does_not_lose_the_message() {
             assert_eq!(root, "result turn/start");
             let sending = tokio::spawn({
                 let phone = phone.clone();
-                async move { phone.send("a", "go").await }
+                async move { phone.send("a", message("go")).await }
             });
             let call = core.asked("turn/start").await;
             core.answer(&call, case.value);
@@ -375,7 +375,7 @@ async fn closed_places() {
             "result thread/start" => {
                 let starting = tokio::spawn({
                     let phone = phone.clone();
-                    async move { phone.start_task(NewTask { ultracode: None, folder: None, text: "go".into() }).await }
+                    async move { phone.start_task(NewTask { name: NAME.into(), ultracode: None, folder: None, text: "go".into() }).await }
                 });
                 let route = core.asked("agent/getLeadHomeRoute").await;
                 core.answer(&route, Value::Null);
@@ -386,7 +386,7 @@ async fn closed_places() {
             "result op/status" => {
                 let sending = tokio::spawn({
                     let phone = phone.clone();
-                    async move { phone.send("a", "go").await }
+                    async move { phone.send("a", message("go")).await }
                 });
                 core.asked("turn/start").await;
                 core.conn.server_close(1006, "gone");
@@ -394,7 +394,10 @@ async fn closed_places() {
                 let call = next.asked("op/status").await;
                 value["ops"][0]["opId"] = call["params"]["opIds"][0].clone();
                 next.answer(&call, value);
-                assert!(matches!(soon("outcome", sending).await.unwrap(), Err(PhoneError::Unknown { .. })));
+                let retry = next.asked("turn/start").await;
+                assert_eq!(retry["params"]["input"]["options"]["clientSubmissionId"], NAME);
+                next.answer(&retry, json!({"kind":"started","turnId":"t"}));
+                assert_eq!(soon("outcome", sending).await.unwrap(), Ok(NAME.into()));
             }
             _ => panic!("classify {root}: {}", case.site),
         }

@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
+uuid = "1"
 futures = { version = "0.3", default-features = false, features = ["std"] }
 coy-presentation.workspace = true
 mixdog-app-protocol.workspace = true

@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use coy_presentation::{HandedBack, NullReducer, PresentationModel};
 use mixdog_app_protocol::v2::thread::ThreadListResponse;
-use mixdog_app_server_client::engine::{Client, ladder_delay, new_op_id};
+use mixdog_app_server_client::engine::{Client, ladder_delay};
 use mixdog_app_server_client::{
     CallOptions, ClientError, ClientEvent, ClientInfo, Clock, ConnectOptions, ConnectionStatus, Connector, DEFAULT_LADDER, InitializeCapabilities, Json,
     ProtocolClient, ProtocolClientExt, ReplyAddress, ServerRequest, ServerRequestAnswer, Target, connect, options::SystemClock,
@@ -187,9 +187,19 @@ pub struct Project {
     hidden: bool,
 }
 
+/// Save this UUID and message together before sending. Repeating the same message under the same name is safe,
+/// even after the app exits: the core keeps the first acceptance, whether queued or started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub name: String,
+    pub text: String,
+}
+
 /// What a new task starts with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewTask {
+    /// The saved UUID of the first message. Use it again only for the same task.
+    pub name: String,
     /// The folder on the core to work in; `None` for a task of no project.
     pub folder: Option<String>,
     /// None leaves the switch at the core's setting for new tasks.
@@ -300,18 +310,15 @@ impl Connection {
 
     /// Sends a message to a session and answers the name it went under, once the core has it. Its row has that name
     /// ([`Row::UserMessage`], `sent_as`), and so has its place among those that wait while a turn runs. It goes over a new connection
-    /// when this one ends, once and not twice.
-    pub async fn send(&self, session: &str, text: &str) -> Result<String, PhoneError> {
-        let name = self.inner.remember();
-        let params = json!({ "threadId": session, "input": input(&name, text) });
+    /// when this one ends. Even if the outcome is unknown, the same name joins the first submission.
+    pub async fn send(&self, session: &str, message: Message) -> Result<String, PhoneError> {
+        let name = self.inner.remember(message.name)?;
+        let params = json!({ "threadId": session, "input": input(&name, &message.text) });
         let client = self.inner.client().await?;
         loop {
             return match client.call_raw("turn/start", params.clone(), CallOptions::default()).await {
                 Ok(_) => Ok(name),
-                // It was lost with its connection, and the core has it on record that it never runs under that operation. So it
-                // may go again, under another.
-                Err(ClientError::OpNotApplied(_)) => continue,
-                Err(ClientError::OpOutcomeUnknown { .. }) => Err(PhoneError::Unknown { name }),
+                Err(ClientError::OpNotApplied(_) | ClientError::OpOutcomeUnknown { .. }) => continue,
                 Err(error) => Err(error.into()),
             };
         }
@@ -372,7 +379,7 @@ impl Connection {
     /// Starts a task with its first message, on the model that new tasks start on at the core. The task and its message are one
     /// request: either both are there afterwards or neither, and there is one of them however often the connection ends.
     pub async fn start_task(&self, task: NewTask) -> Result<Session, PhoneError> {
-        let name = self.inner.remember();
+        let name = self.inner.remember(task.name)?;
         let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {}, "initialInput": input(&name, &task.text) });
         if let Some(on) = task.ultracode {
             params["draft"]["ultracode"] = json!(on);
@@ -658,15 +665,21 @@ impl Inner {
         }
     }
 
-    /// A name for a message that is about to go.
-    fn remember(&self) -> String {
-        let name = format!("coy-phone-{}", new_op_id());
+    /// A retry must not give the person a second copy of a prompt already handed back.
+    fn remember(&self, name: String) -> Result<String, PhoneError> {
+        if uuid::Uuid::try_parse(&name).is_err() {
+            return Err(PhoneError::Refused { code: Some("invalidName".into()), message: "A message name must be a UUID.".into() });
+        }
         let mut sent = lock(&self.sent);
+        if sent.iter().any(|known| known.name == name) {
+            return Ok(name);
+        }
+
         if sent.len() == REMEMBERED {
             sent.remove(0);
         }
         sent.push(Sent { name: name.clone(), back: false });
-        name
+        Ok(name)
     }
 
     /// Whether a message of these names comes back now: it does once, though the core tells of it more than once. One that was not sent

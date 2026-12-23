@@ -13,7 +13,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use coy_phone_core::{
-    Answer, Connection, ConnectionOptions, CoreRef, Edit, LinkState, NewTask, PhoneError, Question, QuestionAnswer, Request, RequestKind, Row, Update, Updates,
+    Answer, Connection, ConnectionOptions, CoreRef, Edit, LinkState, Message, NewTask, PhoneError, Question, QuestionAnswer, Request, RequestKind, Row, Update,
+    Updates,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -35,14 +36,15 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
 
 What is asked meanwhile is answered on stdin, a line for each: allow, always, or deny with a reason;
 for a question its options by number, or words of your own.
+--submission <uuid>: the saved name for say or new. A retry uses the same one.
 --store: the folder for hosts and the software key (default .coy-soft-phone in your home folder).
 --core: the discovery file of the core, the one of this machine's core when it is not named.";
 
 enum Command {
     List,
     Show(String),
-    Say(String, String),
-    New(Option<String>, String, Option<bool>),
+    Say(String, Message),
+    New(NewTask),
     Switch(String, bool),
     StopRun(String, String),
     Stop(String),
@@ -83,6 +85,7 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
         Some(value) => Some(switch(&value)?),
         None => None,
     };
+    let submission = option("--submission").unwrap_or_else(mixdog_app_server_client::engine::new_op_id);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let action = match args[..] {
         ["hosts"] if host.is_none() && core.is_none() && name.is_none() => Action::Hosts,
@@ -91,8 +94,10 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
         _ => Action::Use(match args[..] {
             ["list"] => Command::List,
             ["show", session] => Command::Show(session.into()),
-            ["say", session, text] => Command::Say(session.into(), text.into()),
-            ["new", folder, text] => Command::New(Some(folder.to_owned()).filter(|folder| folder != "-"), text.into(), ultracode),
+            ["say", session, text] => Command::Say(session.into(), Message { name: submission, text: text.into() }),
+            ["new", folder, text] => {
+                Command::New(NewTask { name: submission, folder: Some(folder.to_owned()).filter(|folder| folder != "-"), text: text.into(), ultracode })
+            }
             ["ultracode", session, on] => Command::Switch(session.into(), switch(on)?),
             ["stop-run", session, run] => Command::StopRun(session.into(), run.into()),
             ["stop", session] => Command::Stop(session.into()),
@@ -185,11 +190,11 @@ impl Screen {
                 self.printer.all(&self.rows);
                 Ok(())
             }
-            Command::Say(session, text) => {
+            Command::Say(session, message) => {
                 self.open(&session).await?;
                 self.printer.skip(&self.rows);
                 let (phone, to) = (self.phone.clone(), session.clone());
-                let name = self.meanwhile(&session, async move { phone.send(&to, &text).await }).await?;
+                let name = self.meanwhile(&session, async move { phone.send(&to, message).await }).await?;
                 self.turn(&session, &name).await
             }
             Command::Stop(session) => {
@@ -205,9 +210,9 @@ impl Screen {
                 self.phone.refresh_runs(&session).await?;
                 self.phone.stop_run(&session, &run).await
             }
-            Command::New(folder, text, ultracode) => {
+            Command::New(task) => {
                 let phone = self.phone.clone();
-                let session = self.meanwhile("", async move { phone.start_task(NewTask { folder, text, ultracode }).await }).await?;
+                let session = self.meanwhile("", async move { phone.start_task(task).await }).await?;
                 eprintln!("session {}", session.id);
                 self.open(&session.id).await?;
                 self.turn(&session.id, "").await
