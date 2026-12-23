@@ -173,10 +173,11 @@ kit_colors! {
     scrollbar: "var(--mx-item-surface)",
     scrollbar_thumb: "var(--mx-scrollbar-thumb)",
     scrollbar_thumb_hover: "var(--mx-scrollbar-thumb-hover)",
-    // Controls: meters for tracks and fills, the white thumb, the raised plate for skeletons.
-    switch: "var(--mx-meter-track)",
+    // Controls: meters for fills, the white thumb, the raised plate for skeletons. Mixdog drew a ring around a switch that is off;
+    // the Kit draws none, so its track, and a slider's, is dark enough to be seen on a card.
+    switch: "color-mix(in srgb, var(--mx-text) 48%, transparent)",
     switch_thumb: "var(--mx-grey-50)",
-    slider_bar: "var(--mx-meter-track)",
+    slider_bar: "color-mix(in srgb, var(--mx-text) 48%, transparent)",
     slider_thumb: "var(--mx-grey-50)",
     progress_bar: "var(--mx-meter-fill)",
     skeleton: "var(--mx-bg-layer-1)",
@@ -444,6 +445,8 @@ pub fn apply(mode: Mode, cx: &mut App) {
 mod tests {
     use std::collections::BTreeSet;
 
+    use coy_theme::color::{Hex, Rgba, blend, contrast_ratio};
+
     use super::*;
 
     /// The Kit's field names, from its own serialisation (the struct is `#[non_exhaustive]`).
@@ -497,6 +500,27 @@ mod tests {
         assert_eq!(colors.accent, color(&tokens, "var(--mx-hover)").unwrap());
         assert_ne!(colors.accent, color(&tokens, "var(--mx-text-accent)").unwrap());
         assert_eq!(AppTheme::from_tokens(&tokens).accent_ink, color(&tokens, "var(--mx-text-accent)").unwrap());
+    }
+
+    #[test]
+    fn a_switch_that_is_off_is_seen_on_a_card_and_its_thumb_on_it() {
+        for mode in [Mode::Dark, Mode::Light] {
+            let tokens = TokenSet::build(mode, None);
+            let field = |name: &str| KIT_COLORS.iter().find(|(field, _)| *field == name).unwrap().1;
+            let ink = |css: &str| match tokens.evaluate(css) {
+                Some(Value::Color(color)) => color,
+                other => panic!("{css} is {other:?}"),
+            };
+            let page = ink("var(--mx-bg-base)").to_hex();
+            let on = |color: Rgba, under: Hex| blend(Rgba { a: 1.0, ..color }.to_hex(), under, color.a.into());
+            let card = on(ink("var(--mx-bg-layer-1)"), page);
+            for track in ["switch", "slider_bar"] {
+                let track = on(ink(field(track)), card);
+                assert!(contrast_ratio(track, card) >= 2.9, "{} {}", mode.name(), contrast_ratio(track, card));
+            }
+            let track = on(ink(field("switch")), card);
+            assert!(contrast_ratio(ink(field("switch_thumb")).to_hex(), track) >= 2.9, "{}", mode.name());
+        }
     }
 
     #[test]
