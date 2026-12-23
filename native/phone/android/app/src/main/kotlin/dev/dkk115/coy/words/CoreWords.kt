@@ -116,6 +116,7 @@ internal val OF_TOOL: Map<String, Int> =
         "session" to R.string.core_session_management,
         "setup" to R.string.core_setup,
         "todo" to R.string.core_plan_updates,
+        "ultracode" to R.string.core_ultracode,
         "visualize" to R.string.core_visualize,
         "worktree" to R.string.core_worktree_management,
     )

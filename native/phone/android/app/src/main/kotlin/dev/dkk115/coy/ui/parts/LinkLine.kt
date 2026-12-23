@@ -46,7 +46,7 @@ fun Resources.linkWords(computer: Computer, now: Long): LinkWords? {
     fun trying(tries: Int, trouble: Trouble?, words: Int): LinkWords = when {
         trouble == Trouble.NoNetwork -> LinkWords(text(R.string.no_network) + last)
         trouble == Trouble.Key -> LinkWords(text(R.string.phone_key), text(R.string.phone_key_why))
-        tries >= TRIES_ENOUGH -> LinkWords(text(R.string.unreachable, name) + last, text(R.string.unreachable_why))
+        tries >= TRIES_ENOUGH -> LinkWords(text(R.string.connection_failed, name) + last, text(R.string.unreachable_why))
         else -> LinkWords(text(words), trying = true)
     }
     return when (val link = computer.link) {

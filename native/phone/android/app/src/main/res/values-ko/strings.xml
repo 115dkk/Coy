@@ -365,6 +365,7 @@
     <string name="core_try_again_in_a_moment">잠시 후 다시 시도해 주세요.</string>
     <string name="core_try_again_in_a_moment_or_switch_to_another">잠시 후 다시 시도하거나 다른 모델로 전환해 주세요.</string>
     <string name="core_try_again_in_wait">%1$s 후에 다시 시도해 주세요.</string>
+    <string name="core_ultracode">울트라코드</string>
     <string name="core_unarchive_session">세션 보관 해제</string>
     <string name="core_upgrade_your_plan_or_choose_another_model_or_provider">플랜을 업그레이드하거나 다른 모델 또는 프로바이더를 선택해 주세요.</string>
     <string name="core_usage_limit_reached">사용 한도 도달</string>
@@ -439,7 +440,7 @@
     <string name="request_answerable_until">%1$s까지 답할 수 있습니다</string>
     <string name="request_over">이미 처리된 요청입니다</string>
     <string name="request_over_why">다른 기기에서 먼저 답했거나 시간이 지났습니다.</string>
-    <string name="request_whole">크게 보기</string>
+    <string name="request_whole">전체 보기</string>
     <string name="run_command">커맨드 실행</string>
     <string name="seconds_short">%1$s초</string>
     <string name="send">보내기</string>
@@ -477,7 +478,6 @@
     <string name="turn_cancelled_after">%1$s 후 작업 취소됨</string>
     <string name="turn_complete">완료</string>
     <string name="turn_worked">%1$s 동안 작업함</string>
-    <string name="unreachable">%1$s에 닿지 않습니다</string>
     <string name="unreachable_why">컴퓨터가 켜져 있고 같은 네트워크에 있는지 확인하세요.</string>
     <string name="use_of_computer">화면, 마우스, 키보드 사용</string>
     <string name="waiting_answer">답변 대기 중</string>

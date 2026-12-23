@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,7 +51,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -100,6 +103,7 @@ import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.text
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import dev.dkk115.coy.ui.parts.Column as ReadingColumn
 
 /** A conversation with all that stands around it. */
@@ -425,10 +429,21 @@ private fun AskPanel(ask: Ask, talk: Talk, actions: TalkActions) {
     val request = ask.request
     val asks = request.asks
     val highest = LocalWindowInfo.current.containerDpSize.height * 0.36f
+    val target = (asks as? Asks.Leave)?.target
+    var uncut by remember(target) { mutableStateOf(if (target == null) true else null) }
+    // The panel scrolls when it has no room for all of it: then the lines may be whole, and some of them below the edge.
+    var room by remember { mutableIntStateOf(0) }
+    var ends by remember(target) { mutableIntStateOf(0) }
+    val above = 12.dp
     Card(Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT).calmTaps(), padding = 0.dp) {
         Pressable({ actions.request(request.ref) }, Modifier.fillMaxWidth(), says = text(R.string.request_whole)) {
             Column(
-                Modifier.heightIn(max = highest).verticalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
+                Modifier
+                    .heightIn(max = highest)
+                    .onSizeChanged {
+                        room = it.height
+                    }.verticalScroll(rememberScrollState())
+                    .padding(start = 14.dp, end = 14.dp, top = above, bottom = 10.dp),
                 Arrangement.spacedBy(8.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -438,9 +453,28 @@ private fun AskPanel(ask: Ask, talk: Talk, actions: TalkActions) {
                     Glyph(Icons.Right, size = 18.dp, tint = colors.muted)
                 }
                 when (asks) {
-                    is Asks.Leave -> asks.target?.let { Target(it, lines = 4) }
-                    is Asks.Questions -> Text(asks.questions[0].text, style = Type.entry)
-                    is Asks.AtTheComputer -> Text(asks.about(), style = Type.entry)
+                    is Asks.Leave -> {
+                        asks.target?.let {
+                            Target(
+                                it,
+                                lines = 4,
+                                Modifier.onPlaced { place ->
+                                    ends =
+                                        (place.positionInParent().y + place.size.height).roundToInt()
+                                },
+                            ) { whole ->
+                                uncut = whole
+                            }
+                        }
+                    }
+
+                    is Asks.Questions -> {
+                        Text(asks.questions[0].text, style = Type.entry)
+                    }
+
+                    is Asks.AtTheComputer -> {
+                        Text(asks.about(), style = Type.entry)
+                    }
                 }
                 request.reason
                     ?.takeIf {
@@ -452,6 +486,7 @@ private fun AskPanel(ask: Ask, talk: Talk, actions: TalkActions) {
             request,
             ask.fate,
             talk.computer,
+            uncut?.let { it && ends + with(LocalDensity.current) { above.roundToPx() } <= room },
             { actions.decide(request.ref, it) },
             { actions.request(request.ref) },
             Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 10.dp),

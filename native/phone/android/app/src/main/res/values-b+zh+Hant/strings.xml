@@ -365,6 +365,7 @@
     <string name="core_try_again_in_a_moment">請稍後再試一次。</string>
     <string name="core_try_again_in_a_moment_or_switch_to_another">請稍後再試，或切換到其他模型。</string>
     <string name="core_try_again_in_wait">請在 %1$s 後再試。</string>
+    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">取消封存工作階段</string>
     <string name="core_upgrade_your_plan_or_choose_another_model_or_provider">請升級方案，或選擇其他模型或提供者。</string>
     <string name="core_usage_limit_reached">已達使用上限</string>
@@ -477,7 +478,6 @@
     <string name="turn_cancelled_after">%1$s 後取消</string>
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
-    <string name="unreachable">無法連上 %1$s</string>
     <string name="unreachable_why">請確認電腦已開機，並和手機連上同一個網路。</string>
     <string name="use_of_computer">使用螢幕、滑鼠和鍵盤</string>
     <string name="waiting_answer">等待回答</string>

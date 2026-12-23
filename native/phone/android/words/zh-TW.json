@@ -85,7 +85,6 @@
   "text_size": "文字大小",
   "text_size_sample": "對話中的文字會以這個大小顯示。你可以依照手機設定的文字大小再做調整。",
   "to_end": "跳至底部",
-  "unreachable": "無法連上 {{computer}}",
   "unreachable_why": "請確認電腦已開機，並和手機連上同一個網路。",
   "use_of_computer": "使用螢幕、滑鼠和鍵盤",
   "waiting_for_you": "等你回覆",

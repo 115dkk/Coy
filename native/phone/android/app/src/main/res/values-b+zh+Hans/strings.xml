@@ -365,6 +365,7 @@
     <string name="core_try_again_in_a_moment">请稍后重试。</string>
     <string name="core_try_again_in_a_moment_or_switch_to_another">请稍后重试，或切换到其他模型。</string>
     <string name="core_try_again_in_wait">请在 %1$s 后重试。</string>
+    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">取消归档会话</string>
     <string name="core_upgrade_your_plan_or_choose_another_model_or_provider">请升级套餐，或选择其他模型或提供商。</string>
     <string name="core_usage_limit_reached">已达使用上限</string>
@@ -477,7 +478,6 @@
     <string name="turn_cancelled_after">%1$s 后取消</string>
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
-    <string name="unreachable">无法连上 %1$s</string>
     <string name="unreachable_why">请确认电脑已开机，并且和手机连在同一个网络上。</string>
     <string name="use_of_computer">使用屏幕、鼠标和键盘</string>
     <string name="waiting_answer">等待回答</string>

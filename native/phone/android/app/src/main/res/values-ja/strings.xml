@@ -365,6 +365,7 @@
     <string name="core_try_again_in_a_moment">しばらくしてからもう一度お試しください。</string>
     <string name="core_try_again_in_a_moment_or_switch_to_another">しばらくしてからもう一度お試しいただくか、別のモデルに切り替えてください。</string>
     <string name="core_try_again_in_wait">%1$s後にもう一度お試しください。</string>
+    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">セッションのアーカイブを解除</string>
     <string name="core_upgrade_your_plan_or_choose_another_model_or_provider">プランをアップグレードするか、別のモデルまたはプロバイダーを選択してください。</string>
     <string name="core_usage_limit_reached">利用上限に到達</string>
@@ -477,7 +478,6 @@
     <string name="turn_cancelled_after">%1$s 後にキャンセル</string>
     <string name="turn_complete">完了</string>
     <string name="turn_worked">%1$s 作業しました</string>
-    <string name="unreachable">%1$s と通信できません</string>
     <string name="unreachable_why">コンピューターの電源が入っていて、スマートフォンと同じネットワークに接続されているか確認してください。</string>
     <string name="use_of_computer">画面、マウス、キーボードの使用</string>
     <string name="waiting_answer">回答を待っています</string>

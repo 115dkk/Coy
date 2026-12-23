@@ -421,6 +421,7 @@
     <string name="core_try_again_in_a_moment">Riprova tra un momento.</string>
     <string name="core_try_again_in_a_moment_or_switch_to_another">Riprova tra un momento o passa a un altro modello.</string>
     <string name="core_try_again_in_wait">Riprova tra %1$s.</string>
+    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">Disarchivia sessione</string>
     <string name="core_upgrade_your_plan_or_choose_another_model_or_provider">Passa a un piano superiore oppure scegli un altro modello o provider.</string>
     <string name="core_usage_limit_reached">limite di utilizzo raggiunto</string>
@@ -547,7 +548,6 @@
     <string name="turn_cancelled_after">Annullato dopo %1$s</string>
     <string name="turn_complete">Completa</string>
     <string name="turn_worked">Ha lavorato per %1$s</string>
-    <string name="unreachable">%1$s non raggiungibile</string>
     <string name="unreachable_why">Verifica che il computer sia acceso e connesso alla stessa rete del telefono.</string>
     <string name="use_of_computer">Uso di schermo, mouse e tastiera</string>
     <string name="waiting_answer">In attesa della tua risposta</string>

@@ -30,7 +30,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -217,6 +220,8 @@ private fun AskCard(ask: Ask, home: Home, actions: HomeActions, modifier: Modifi
     val computer = home.computer(request.session.computer)
     val now = rememberNow(everyMs = 30_000)
     val whole = { actions.request(request.ref) }
+    val target = (asks as? Asks.Leave)?.target
+    var legible by remember(target) { mutableStateOf(if (target == null) true else null) }
     Card(modifier.widthIn(max = LIST).padding(horizontal = 12.dp).padding(bottom = 8.dp), padding = 0.dp) {
         Pressable(whole, Modifier.fillMaxWidth(), says = text(R.string.details)) {
             Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp), Arrangement.spacedBy(9.dp)) {
@@ -226,7 +231,7 @@ private fun AskCard(ask: Ask, home: Home, actions: HomeActions, modifier: Modifi
                     Text(remember(now, resources) { resources.ago(request.askedAt, now) }, color = colors.muted, style = Type.meta)
                 }
                 when (asks) {
-                    is Asks.Leave -> asks.target?.let { Target(it, lines = 2) }
+                    is Asks.Leave -> asks.target?.let { Target(it, lines = 2) { whole -> legible = whole } }
                     is Asks.Questions -> Text(asks.questions[0].text, style = Type.entry, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     is Asks.AtTheComputer -> Text(asks.about(), style = Type.entry, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -242,6 +247,7 @@ private fun AskCard(ask: Ask, home: Home, actions: HomeActions, modifier: Modifi
             request,
             ask.fate,
             computer,
+            legible,
             { actions.decide(request.ref, it) },
             whole,
             Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp),

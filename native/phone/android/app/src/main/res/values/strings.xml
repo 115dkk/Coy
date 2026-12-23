@@ -393,6 +393,7 @@
     <string name="core_try_again_in_a_moment">Try again in a moment.</string>
     <string name="core_try_again_in_a_moment_or_switch_to_another">Try again in a moment, or switch to another model.</string>
     <string name="core_try_again_in_wait">Try again in %1$s.</string>
+    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">Unarchive session</string>
     <string name="core_upgrade_your_plan_or_choose_another_model_or_provider">Upgrade your plan, or choose another model or provider.</string>
     <string name="core_usage_limit_reached">usage limit reached</string>
@@ -512,7 +513,6 @@
     <string name="turn_cancelled_after">Cancelled after %1$s</string>
     <string name="turn_complete">Complete</string>
     <string name="turn_worked">Worked for %1$s</string>
-    <string name="unreachable">%1$s can’t be reached</string>
     <string name="unreachable_why">Check that the computer is on and in the same network.</string>
     <string name="use_of_computer">Use of the screen, mouse and keyboard</string>
     <string name="waiting_answer">Waiting for your answer</string>

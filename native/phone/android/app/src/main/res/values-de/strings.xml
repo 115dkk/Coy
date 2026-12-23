@@ -393,6 +393,7 @@
     <string name="core_try_again_in_a_moment">Versuchen Sie es gleich noch einmal.</string>
     <string name="core_try_again_in_a_moment_or_switch_to_another">Versuchen Sie es gleich noch einmal oder wechseln Sie zu einem anderen Modell.</string>
     <string name="core_try_again_in_wait">Versuchen Sie es in %1$s erneut.</string>
+    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">Sitzung dearchivieren</string>
     <string name="core_upgrade_your_plan_or_choose_another_model_or_provider">Wechseln Sie zu einem höheren Tarif oder wählen Sie ein anderes Modell oder einen anderen Anbieter.</string>
     <string name="core_usage_limit_reached">Nutzungslimit erreicht</string>
@@ -512,7 +513,6 @@
     <string name="turn_cancelled_after">Nach %1$s abgebrochen</string>
     <string name="turn_complete">Abschließen</string>
     <string name="turn_worked">Gearbeitet für %1$s</string>
-    <string name="unreachable">%1$s nicht erreichbar</string>
     <string name="unreachable_why">Prüfen Sie, ob der Computer eingeschaltet und im selben Netzwerk wie das Smartphone ist.</string>
     <string name="use_of_computer">Bildschirm, Maus und Tastatur verwenden</string>
     <string name="waiting_answer">Warten auf Ihre Antwort</string>

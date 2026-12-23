@@ -99,7 +99,6 @@
   "text_size": "Tamaño del texto",
   "text_size_sample": "Así se ven las conversaciones. Este ajuste se suma al tamaño del texto del teléfono.",
   "to_end": "Ir al final",
-  "unreachable": "{{computer}} no responde",
   "unreachable_why": "Comprueba que el equipo esté encendido y conectado a la misma red que el teléfono.",
   "use_of_computer": "Uso de la pantalla, el ratón y el teclado",
   "waiting_for_you": "Esperando tu respuesta",

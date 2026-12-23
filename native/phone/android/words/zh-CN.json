@@ -85,7 +85,6 @@
   "text_size": "文字大小",
   "text_size_sample": "对话中的文字会以这个大小显示。你可以在手机设定的字号基础上进一步调整。",
   "to_end": "跳到底部",
-  "unreachable": "无法连上 {{computer}}",
   "unreachable_why": "请确认电脑已开机，并且和手机连在同一个网络上。",
   "use_of_computer": "使用屏幕、鼠标和键盘",
   "waiting_for_you": "等你回复",

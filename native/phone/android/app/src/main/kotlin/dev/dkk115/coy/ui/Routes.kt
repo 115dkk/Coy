@@ -212,7 +212,11 @@ internal fun NewTaskRoute(app: CoyApp, onClose: () -> Unit, onStarted: (String) 
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     var folder by rememberSaveable { mutableStateOf<String?>(null) }
     val open = computers.filter { it.link !is Link.Ended }
-    val computer = open.find { it.id == chosen } ?: open.find { it.there } ?: open.firstOrNull() ?: return onClose()
+    val computer = open.find { it.id == chosen } ?: open.find { it.there } ?: open.firstOrNull()
+    if (computer == null) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
     var folders by remember(computer.id) { mutableStateOf<Folders>(Folders.Reading) }
     val scope = rememberCoroutineScope()
     val read = {

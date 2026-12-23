@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,20 +74,44 @@ fun Asks.answeredByTap(): Boolean = this is Asks.Questions && questions.size == 
 @ReadOnlyComposable
 fun Asks.AtTheComputer.about(): String = if (what == "computer") text(R.string.use_of_computer) else what
 
-/** The command, the file or the address that a request is about. */
+/** The command, the file or the address that a request is about. [onLaidOut] is told whether all of it can be read. */
 @Composable
-fun Target(target: String, lines: Int, modifier: Modifier = Modifier) {
+fun Target(target: String, lines: Int, modifier: Modifier = Modifier, onLaidOut: (whole: Boolean) -> Unit = {}) {
+    val shown = remember(target) { withoutDisguise(target) }
     Box(modifier.fillMaxWidth().clip(InnerShape).background(Coy.colors.layer1).padding(horizontal = 12.dp, vertical = 9.dp)) {
-        Text(target, style = Type.code, maxLines = lines, overflow = TextOverflow.Ellipsis)
+        Text(shown, style = Type.code, maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { onLaidOut(!it.hasVisualOverflow) })
     }
 }
 
 /**
- * The part of a request that takes the person's decision, and what has become of it. [small]: on a card, where the buttons are quiet since
- * there can be several cards.
+ * A command as it is, with the characters named that nobody sees: some turn the direction of what follows them, and it would read as another
+ * command than the one that runs.
+ */
+internal fun withoutDisguise(text: String): String = buildString {
+    text.codePoints().forEach { character ->
+        val hidden = Character.getType(character).toByte() in HIDDEN && character != '\n'.code && character != '\t'.code
+        if (hidden) append("\\u{%x}".format(character)) else appendCodePoint(character)
+    }
+}
+
+private val HIDDEN = setOf(Character.CONTROL, Character.FORMAT, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR)
+
+/**
+ * The part of a card that takes the person's decision on a request, and what has become of it.
+ *
+ * [legible]: whether what it would do can be read from its beginning to its end right here, as the layout says; null until it has said so.
+ * Nobody allows here what is cut: then the page that shows all of it stands in the place of the allowance.
  */
 @Composable
-fun Deciding(request: Request, fate: Fate?, computer: Computer?, onDecide: (Decision) -> Unit, onWhole: () -> Unit, modifier: Modifier = Modifier) {
+fun Deciding(
+    request: Request,
+    fate: Fate?,
+    computer: Computer?,
+    legible: Boolean?,
+    onDecide: (Decision) -> Unit,
+    onWhole: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val touch = LocalHapticFeedback.current
     val decide = { decision: Decision ->
         touch.performHapticFeedback(if (decision is Decision.Deny) HapticFeedbackType.Reject else HapticFeedbackType.Confirm)
@@ -102,7 +127,11 @@ fun Deciding(request: Request, fate: Fate?, computer: Computer?, onDecide: (Deci
             is Asks.Leave -> {
                 Choices {
                     Act(text(R.string.deny), { decide(Decision.Deny()) })
-                    Act(text(R.string.allow), { decide(Decision.Allow) }, look = Look.Tinted)
+                    if (legible == false) {
+                        Act(text(R.string.request_whole), onWhole, look = Look.Tinted)
+                    } else {
+                        Act(text(R.string.allow), { if (legible == true) decide(Decision.Allow) }, look = Look.Tinted)
+                    }
                 }
             }
 
