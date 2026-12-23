@@ -29,6 +29,7 @@ pub mod folder;
 pub mod fs;
 pub mod keys;
 mod layout;
+pub mod links;
 mod makers;
 mod pane;
 mod prefs;

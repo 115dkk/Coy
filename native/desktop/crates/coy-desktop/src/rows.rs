@@ -267,6 +267,7 @@ mod tests {
             aggregate: false,
             running_since: None,
             job: None,
+            file: None,
             run: None,
         }
     }
