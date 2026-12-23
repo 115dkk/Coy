@@ -187,7 +187,8 @@ function connectorFor(WebSocket, doc, mainWindowId) {
 
 async function connectTo(doc, clientName, mainWindowId) {
   const { WebSocket, client: lib } = await loadLibraries();
-  const version = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version;
+  // A core refuses another version than its own. A packed one has the version of its release, which package.json does not name.
+  const version = doc.core?.version ?? JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version;
   return lib.connect({
     target: { id: 'local' },
     connector: connectorFor(WebSocket, doc, mainWindowId),
