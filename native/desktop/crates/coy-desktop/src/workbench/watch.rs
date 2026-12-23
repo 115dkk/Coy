@@ -208,7 +208,14 @@ impl Files {
                 let heard = this.update(cx, |this, cx| {
                     let change = match paths {
                         Some(paths) => Change::Files(Rc::new(paths.iter().map(|path| FilePath::new(&this.folder, path)).collect())),
-                        None => Change::Anything,
+                        None => {
+                            // The core does not say when a repository goes with its folder.
+                            let repository = cx.global::<Watches>().repositories.get(&this.folder.id()).and_then(WeakEntity::upgrade);
+                            if let Some(following) = repository.as_ref().and_then(|repository| repository.read(cx).following.as_ref()) {
+                                following.again();
+                            }
+                            Change::Anything
+                        }
                     };
                     cx.emit(change);
                 });
@@ -355,6 +362,10 @@ async fn follow_repository(client: Arc<Client>, folder: String, mut asked: mpsc:
     loop {
         if std::mem::take(&mut make) {
             let read = status(&client, &folder).await;
+            if matches!(&read, Ok(status) if watch.as_ref().is_some_and(|root| *root != status.root)) {
+                // It is gone, or another one is there now.
+                close(&client, watch.take().map(|root| ("git/unwatch", json!({ "cwd": folder }), format!("git:{root}")))).await;
+            }
             if let Ok(status) = &read
                 && status.repository
                 && watch.is_none()
@@ -371,7 +382,11 @@ async fn follow_repository(client: Arc<Client>, folder: String, mut asked: mpsc:
         }
         tokio::select! {
             question = asked.recv() => match question {
-                Some(()) => make = watch.is_none(),
+                // One question for all that were asked meanwhile.
+                Some(()) => {
+                    while asked.try_recv().is_ok() {}
+                    make = true;
+                }
                 None => break,
             },
             event = events.recv() => match event {
@@ -468,6 +483,24 @@ mod tests {
     /// The method and the params of the next call, which is answered as a subscription.
     async fn subscribed(conn: &mixdog_app_server_client::mock::MockConn) -> (String, Value) {
         answered(conn, json!({ "subscription": { "id": "s", "mode": "snapshot", "epoch": "e", "startSeq": 1, "liveSeq": 1 } })).await
+    }
+
+    #[tokio::test]
+    async fn a_repository_that_is_gone_is_told_when_somebody_asks_again() {
+        let (client, conn, _) = connected().await;
+        let (again, asked) = mpsc::unbounded_channel();
+        let (tell, mut told) = mpsc::unbounded_channel();
+        tokio::spawn(follow_repository(client, "/w/demo/sub".to_owned(), asked, tell));
+        let is = |repository: bool, root: &str| json!({ "repository": repository, "root": root, "files": [] });
+        assert_eq!(answered(&conn, is(true, "/w/demo")).await, ("git/status".to_owned(), json!({ "cwd": "/w/demo/sub" })));
+        assert_eq!(subscribed(&conn).await.0, "git/watch");
+        assert_eq!(subscribed(&conn).await, ("feed/subscribe".to_owned(), json!({ "feedId": "git:/w/demo" })), "named by the root");
+        assert!(told.recv().await.unwrap().unwrap().0.repository);
+        again.send(()).unwrap();
+        assert_eq!(answered(&conn, is(false, "")).await.0, "git/status");
+        assert_eq!(answered(&conn, json!({})).await.0, "feed/unsubscribe");
+        assert_eq!(answered(&conn, json!({})).await.0, "git/unwatch");
+        assert!(!told.recv().await.unwrap().unwrap().0.repository);
     }
 
     #[tokio::test]

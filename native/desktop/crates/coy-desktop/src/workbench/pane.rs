@@ -6,7 +6,7 @@
 //! dock.
 
 use std::cell::Cell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -91,6 +91,10 @@ pub(super) struct Pane {
     pub(super) wide: bool,
     /// It is drawn.
     on_screen: bool,
+    /// The tab on which a mouse button was pressed, until the pointer leaves it: a tooltip would lie over its menu.
+    pressed: Option<PanelId>,
+    /// The group that each page was in when it was last looked at: one that is in another was dragged there.
+    stood: HashMap<PanelId, NodeId>,
     /// The conversation is not beside it, so its own strip has the button that goes back there.
     pub(super) alone: bool,
     _changes: Subscription,
@@ -109,7 +113,7 @@ impl Pane {
                 this.settle(window, cx);
             }
         });
-        Pane { folder, core, area, pages: Vec::new(), open: false, wide: false, on_screen: false, alone: false, _changes }
+        Pane { folder, core, area, pages: Vec::new(), open: false, wide: false, on_screen: false, pressed: None, stood: HashMap::new(), alone: false, _changes }
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -192,6 +196,8 @@ impl Pane {
         let groups = self.groups(cx);
         let id = id_of(page);
         let last = self.pages.first().and_then(|last| groups.iter().position(|group| group.panels.contains(&id_of(last))));
+        // From here on the pane has it, so the preview that goes is never its last document.
+        self.used(page);
         self.area.update(cx, |area, cx| area.add_panel(page.clone(), DockPlacement::Center, None, window, cx));
         let Some(at) = last else { return };
         if beside {
@@ -201,7 +207,9 @@ impl Pane {
             };
             return self.area.update(cx, |area, cx| area.move_panel(id, target, window, cx));
         }
-        let preview = self.pages.iter().find(|page| !page.read(cx).kept).cloned().filter(|_| !page.read(cx).kept);
+        // One that has something unsaved stays, whether it has said so or not.
+        let replaced = |other: &Entity<Page>| other != page && !other.read(cx).kept && !other.read(cx).document.unsaved(cx);
+        let preview = self.pages.iter().find(|other| replaced(other)).cloned().filter(|_| !page.read(cx).kept);
         let preview_at =
             preview.as_ref().and_then(|preview| groups.iter().find_map(|group| Some((group.node, group.panels.iter().position(|id| *id == id_of(preview))?))));
         let (node, ix) = preview_at.unwrap_or((groups[at].node, groups[at].active + 1));
@@ -301,6 +309,17 @@ impl Pane {
                     told.push((page.document.clone(), shown));
                 }
             });
+        }
+        let stands: HashMap<PanelId, NodeId> = groups.iter().flat_map(|group| group.panels.iter().map(|page| (*page, group.node))).collect();
+        let before = std::mem::replace(&mut self.stood, stands);
+        let dragged = |page: &&Entity<Page>| {
+            let id = id_of(page);
+            before.get(&id).is_some_and(|node| self.stood.get(&id) != Some(node)) && is_shown(&groups, id)
+        };
+        // The person goes on with the one that they have dragged.
+        if let Some(page) = self.pages.iter().find(dragged).cloned() {
+            self.used(&page);
+            keys_of(&page, cx).focus(window, cx);
         }
         // The one that a person has just clicked is the one that is used.
         let last = self.pages.first().is_none_or(|page| is_shown(&groups, id_of(page)));
@@ -492,11 +511,13 @@ impl Pane {
         self.alone.then(|| super::pane_button(true, app, cx).into_any_element())
     }
 
-    /// What stands at the right end of the strip at the top right.
+    /// What stands at the right end of the strip at the top right. In a narrow window it is as wide as it gets.
     fn end(&self, app: &AppTheme, cx: &App) -> Vec<AnyElement> {
         let (icon, label) = if self.wide { (IconName::Minimize, "Restore the width") } else { (IconName::Maximize, "Widen the work pane") };
-        let widen = band_button("widen-pane", icon, t(cx, label), app).on_click(|_, window, cx| super::widen_pane(window, cx));
-        std::iter::once(widen.into_any_element()).chain(self.back(app, cx)).collect()
+        let label = super::with_keys(t(cx, label), "Widen the work pane");
+        let widen = band_button("widen-pane", icon, label, app).on_click(|_, window, cx| super::widen_pane(window, cx));
+        let widen = (self.wide || !self.alone).then(|| widen.into_any_element());
+        widen.into_iter().chain(self.back(app, cx)).collect()
     }
 }
 
@@ -628,9 +649,28 @@ impl TabStrip {
             .child(icon.size(px(15.)).flex_none())
             .child(div().min_w_0().truncate().when(active, |label| label.font_weight(fonts::LABEL)).when(!kept, |label| label.italic()).child(title.clone()))
             .child(end)
-            .tooltip({
+            .when(!self.pane.read_with(cx, |pane, _| pane.pressed == Some(id_of(&page))).unwrap_or_default(), |tab| {
                 let words = tooltip.unwrap_or_else(|| title.clone());
-                move |window, cx| Tooltip::new(words.clone()).build(window, cx)
+                tab.tooltip(move |window, cx| Tooltip::new(words.clone()).build(window, cx))
+            })
+            .on_any_mouse_down({
+                let (pane, id) = (pane.clone(), id_of(&page));
+                move |_, _, cx| {
+                    let _ = pane.update(cx, |pane, cx| {
+                        pane.pressed = Some(id);
+                        pane.redraw(cx);
+                    });
+                }
+            })
+            .on_hover({
+                let pane = pane.clone();
+                move |hovered, _, cx| {
+                    let _ = pane.update(cx, |pane, cx| {
+                        if !hovered && pane.pressed.take().is_some() {
+                            pane.redraw(cx);
+                        }
+                    });
+                }
             })
             .on_click({
                 let (pane, page) = (pane.clone(), page.clone());
