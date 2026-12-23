@@ -250,7 +250,7 @@ async fn ask(
                     reason = session.lost() => return Err(reason),
                     () = mixdog_rt::time::sleep_until(ceiling), if between_turns => {
                         sink.err(&format!(
-                            "mixdog: {} still running after {} minutes; cancelling it and exiting\n",
+                            "coy: {} still running after {} minutes; cancelling it and exiting\n",
                             still_running(state.background.as_ref().unwrap_or(&Value::Null)),
                             BACKGROUND_CEILING.as_secs() / 60
                         ));

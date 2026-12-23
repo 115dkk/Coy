@@ -539,7 +539,7 @@ async fn a_message_completed_again_with_its_record_is_printed_once_in_its_place(
 /// A follow-up turn that fails or is interrupted fails the run: the earlier answer is not passed off as its result.
 #[tokio::test]
 async fn a_follow_up_turn_that_does_not_complete_fails_the_run() {
-    for (status, error, reason) in [("failed", Some("boom"), "mixdog: boom\n"), ("interrupted", None, "mixdog: the turn was interrupted\n")] {
+    for (status, error, reason) in [("failed", Some("boom"), "coy: boom\n"), ("interrupted", None, "coy: the turn was interrupted\n")] {
         let dir = tempfile::tempdir().unwrap();
         let turn = [open_loop(), assistant("started"), completed(), turn_started(), turn_loop(None), turn_done(status, error, None, None)];
         let launcher = FakeLauncher::new("sess_follow_up_failure", vec![Turn::Paced(turn.into_iter().map(Paced::Send).collect())]);
