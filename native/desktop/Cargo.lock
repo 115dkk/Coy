@@ -4794,6 +4794,8 @@ dependencies = [
  "displaydoc",
  "either",
  "errno",
+ "event-listener",
+ "event-listener-strategy",
  "fastrand",
  "flate2",
  "foldhash",
@@ -4826,11 +4828,14 @@ dependencies = [
  "nom 7.1.3",
  "num",
  "num-bigint",
+ "num-integer",
  "num-rational",
  "num-traits",
  "objc2-core-foundation",
  "once_cell",
  "percent-encoding",
+ "phf 0.14.0",
+ "phf_shared 0.14.0",
  "potential_utf",
  "rand_core 0.6.4",
  "rcgen",
@@ -4840,6 +4845,7 @@ dependencies = [
  "regress",
  "reqwest",
  "rusqlite",
+ "rustc-hash 2.1.5",
  "rustix",
  "rustls",
  "scopeguard",
@@ -4855,6 +4861,8 @@ dependencies = [
  "syn 2.0.119",
  "syn 3.0.10",
  "time",
+ "time-core",
+ "time-macros",
  "tinystr",
  "tokio",
  "tokio-rustls",
@@ -4880,6 +4888,7 @@ dependencies = [
  "windows-numerics 0.3.1",
  "windows-result 0.4.1",
  "windows-strings 0.5.1",
+ "windows-sys 0.101.0",
  "windows-sys 0.61.2",
  "winnow 1.0.5",
  "writeable",
@@ -5223,6 +5232,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "91df4bbde75afed763b708b7eee1e8e7651e02d97f6d5dd763e89367e957b23b"
 dependencies = [
  "hermit-abi",
+ "libc",
+]
+
+[[package]]
+name = "num_threads"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cabcc654086861f9e1bc5115258de62ef92c79b20f4615a1b0cc57c4e82027d4"
+dependencies = [
  "libc",
 ]
 
@@ -7622,7 +7640,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdb87b95ec50ddfa440816d227a17b2ccbdda963a316a727fda0fc4334f7d134"
 dependencies = [
  "deranged",
+ "libc",
  "num-conv",
+ "num_threads",
  "powerfmt",
  "serde_core",
  "time-core",

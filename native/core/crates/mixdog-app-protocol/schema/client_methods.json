@@ -11031,6 +11031,13 @@
             "null"
           ]
         },
+        "ultracode": {
+          "description": "The task's ultracode switch; absent takes the setting for new tasks.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "workflowId": {
           "type": [
             "string",
@@ -22277,6 +22284,29 @@
       ],
       "type": "object"
     },
+    "ThreadSetUltracodeParams": {
+      "additionalProperties": false,
+      "description": "Params of `thread/setUltracode`.",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "on",
+        "opId"
+      ],
+      "type": "object"
+    },
     "ThreadSetWorkflowParams": {
       "additionalProperties": false,
       "description": "Params of `thread/setWorkflow`.",
@@ -22575,6 +22605,13 @@
           ]
         },
         "todo": true,
+        "ultracode": {
+          "description": "The session's ultracode switch (`thread/ultracode/updated`); absent for a session that cannot have ultracode.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "undoScope": {
           "description": "What an undo preview's token covers on the thread, as one opaque value (`thread/undoScope/updated`): a preview taken under another value is stale.",
           "type": [
@@ -22799,6 +22836,7 @@
           ]
         },
         "parentThreadId": {
+          "description": "The session that conducts this one: set for a sub-agent's (`agentSession`).",
           "type": [
             "string",
             "null"
@@ -22881,6 +22919,13 @@
         },
         "title": {
           "type": "string"
+        },
+        "ultracodeRunId": {
+          "description": "The ultracode run of the parent's whose agent this one is (`ultracode/read`).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "updatedAt": {
           "format": "int64",
@@ -23431,7 +23476,7 @@
       "type": "object"
     },
     "ToolMeta": {
-      "description": "A result's side channel: a stable code, the missing capability names, for a `visualize` call run for another session's work that owner session, and for a call that auto mode denied its verdict.",
+      "description": "A result's side channel: a stable code, the missing capability names, for a `visualize` call run for another session's work that owner session, for a call that auto mode denied its verdict, and for an `ultracode` call its run.",
       "properties": {
         "code": {
           "type": "string"
@@ -23444,6 +23489,13 @@
           "type": "array"
         },
         "ownerSessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runId": {
+          "description": "Code `ultracode`: the run the call is about.",
           "type": [
             "string",
             "null"
@@ -24836,6 +24888,328 @@
       },
       "required": [
         "scope"
+      ],
+      "type": "object"
+    },
+    "UltracodeAgent": {
+      "properties": {
+        "endedAt": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Why it has no answer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "index": {
+          "description": "Its place among the calls of the run, from 0.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "label": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sessionId": {
+          "description": "The sub-agent session it works in, which reads like any other.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "startedAt": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/definitions/UltracodeAgentState"
+        }
+      },
+      "required": [
+        "index",
+        "label",
+        "state"
+      ],
+      "type": "object"
+    },
+    "UltracodeAgentState": {
+      "oneOf": [
+        {
+          "enum": [
+            "running",
+            "done",
+            "failed",
+            "stopped"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Asked for; as many work as may at once.",
+          "enum": [
+            "queued"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Its answer was taken from the run this one started again from. No agent works for it.",
+          "enum": [
+            "kept"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "UltracodeCounts": {
+      "description": "How many agents of the run stand where. `failed` counts those that were stopped too.",
+      "properties": {
+        "done": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "failed": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "kept": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "queued": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "running": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "done",
+        "failed",
+        "kept",
+        "queued",
+        "running"
+      ],
+      "type": "object"
+    },
+    "UltracodeListParams": {
+      "additionalProperties": false,
+      "description": "Params of `ultracode/list`.",
+      "properties": {
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "UltracodeListResponse": {
+      "properties": {
+        "runs": {
+          "description": "Oldest first.",
+          "items": {
+            "$ref": "#/definitions/UltracodeRun"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "runs"
+      ],
+      "type": "object"
+    },
+    "UltracodePhase": {
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/definitions/UltracodeAgent"
+          },
+          "type": "array"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "Empty for the agents that belong to none.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agents",
+        "title"
+      ],
+      "type": "object"
+    },
+    "UltracodeReadParams": {
+      "additionalProperties": false,
+      "description": "Params of `ultracode/read`.",
+      "properties": {
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "type": "object"
+    },
+    "UltracodeReadResponse": {
+      "properties": {
+        "log": {
+          "description": "All lines.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "run": {
+          "$ref": "#/definitions/UltracodeRun"
+        },
+        "script": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "log",
+        "run",
+        "script",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "UltracodeRun": {
+      "properties": {
+        "agents": {
+          "$ref": "#/definitions/UltracodeCounts"
+        },
+        "budget": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "endedAt": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Also the id of its background task, and what `toolMeta.runId` of the call that started it names.",
+          "type": "string"
+        },
+        "log": {
+          "description": "The last 50 lines.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "outputTokens": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "phases": {
+          "items": {
+            "$ref": "#/definitions/UltracodePhase"
+          },
+          "type": "array"
+        },
+        "result": {
+          "description": "The start of the result as JSON, at most 4,000 characters.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "startedAt": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/definitions/UltracodeRunState"
+        }
+      },
+      "required": [
+        "agents",
+        "description",
+        "id",
+        "log",
+        "name",
+        "outputTokens",
+        "phases",
+        "startedAt",
+        "state"
+      ],
+      "type": "object"
+    },
+    "UltracodeRunState": {
+      "enum": [
+        "running",
+        "done",
+        "failed",
+        "stopped"
+      ],
+      "type": "string"
+    },
+    "UltracodeStopParams": {
+      "additionalProperties": false,
+      "description": "Params of `ultracode/stop`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opId",
+        "runId"
       ],
       "type": "object"
     },
@@ -30351,6 +30725,12 @@
       },
       "result": true
     },
+    "thread/setUltracode": {
+      "params": {
+        "$ref": "#/definitions/ThreadSetUltracodeParams"
+      },
+      "result": true
+    },
     "thread/setWorkflow": {
       "params": {
         "$ref": "#/definitions/ThreadSetWorkflowParams"
@@ -30631,6 +31011,30 @@
       },
       "result": {
         "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "ultracode/list": {
+      "params": {
+        "$ref": "#/definitions/UltracodeListParams"
+      },
+      "result": {
+        "$ref": "#/definitions/UltracodeListResponse"
+      }
+    },
+    "ultracode/read": {
+      "params": {
+        "$ref": "#/definitions/UltracodeReadParams"
+      },
+      "result": {
+        "$ref": "#/definitions/UltracodeReadResponse"
+      }
+    },
+    "ultracode/stop": {
+      "params": {
+        "$ref": "#/definitions/UltracodeStopParams"
+      },
+      "result": {
+        "$ref": "#/definitions/UltracodeRun"
       }
     },
     "update/checkForUpdate": {

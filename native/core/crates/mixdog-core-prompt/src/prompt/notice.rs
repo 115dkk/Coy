@@ -21,21 +21,28 @@ use serde_json::json;
 
 use super::settings::SECTIONS;
 use super::settings::Sections;
+use super::settings::ULTRACODE;
 use super::settings::hash_of;
 use super::settings::prompt_settings_record;
+use super::settings::revision_of;
 use super::settings::skill_names;
 
-const LABELS: [(&str, &str); 7] = [
+const LABELS: [(&str, &str); 8] = [
     ("meta", "Profile Preferences and Output Style"),
     ("workflow", "Workflow"),
     ("orchestration", "Orchestration Mode"),
+    (ULTRACODE, "Ultracode"),
     ("skills", "Skills"),
     ("instructionFiles", "Instruction Files"),
     ("coreMemory", "Core Memory"),
     ("language", "Language"),
 ];
 
-/// `NOTICE_MAX_BYTES`, `DIFF_MAX_BYTES`, `STYLE_BODY_MAX_BYTES`, `INSTRUCTION_LIST_MAX_BYTES`.
+const ULTRACODE_OFF: &str = "# Ultracode\nUltracode is off now: the `ultracode` tool is not available any more, and its guide and directives no longer apply. \
+A run that is going goes on.";
+
+/// `NOTICE_MAX_BYTES`, `DIFF_MAX_BYTES`, `STYLE_BODY_MAX_BYTES`, `INSTRUCTION_LIST_MAX_BYTES`. The ultracode section comes on top of
+/// the first ([`pack_items`]).
 pub const NOTICE_MAX_BYTES: usize = 4096;
 pub const DIFF_MAX_BYTES: usize = 2048;
 const STYLE_BODY_MAX_BYTES: usize = 1536;
@@ -54,6 +61,8 @@ pub struct OwnedSections {
     pub workflow_name: Option<String>,
     pub orchestration: String,
     pub orchestration_mode: String,
+    /// The `# Ultracode` section (ADR 0022); empty while it is off.
+    pub ultracode: String,
     pub skills: String,
     pub instruction_files: String,
     pub core_memory: String,
@@ -71,6 +80,7 @@ impl OwnedSections {
             workflow_id: &self.workflow_id,
             orchestration: &self.orchestration,
             orchestration_mode: &self.orchestration_mode,
+            ultracode: &self.ultracode,
             skills: &self.skills,
             instruction_files: &self.instruction_files,
             core_memory: &self.core_memory,
@@ -216,11 +226,15 @@ fn line_diff(before: &str, after: &str, max: usize) -> String {
     out.join("\n")
 }
 
-/// A section a record predates counts as unchanged.
+/// A section a record predates counts as unchanged, but for the one that a record names only while the prompt has it.
 fn changed_keys(from: &Value, to: &Value) -> Vec<String> {
+    let held = |record: &Value, key: &str| record["hashes"].get(key).filter(|hash| !hash.is_null()).cloned();
     SECTIONS
         .iter()
-        .filter(|key| from["hashes"].get(**key).is_some_and(|was| was != &Value::Null) && from["hashes"][**key] != to["hashes"][**key])
+        .filter(|key| {
+            let was = held(from, key);
+            (was.is_some() || **key == ULTRACODE) && was != held(to, key)
+        })
         .map(|key| (*key).to_owned())
         .collect()
 }
@@ -468,6 +482,10 @@ fn notice_items(keys: &[String], sections: &OwnedSections, told: &Map<String, Va
             "meta" => add_meta_items(&mut items, sections, told),
             "workflow" => add_workflow_item(&mut items, sections, told),
             "orchestration" => add_orchestration_item(&mut items, sections, told),
+            ULTRACODE => {
+                let text = if sections.ultracode.is_empty() { ULTRACODE_OFF } else { &sections.ultracode };
+                add(&mut items, key, text.to_owned(), None, None);
+            }
             "skills" => {
                 let full = skills_section(told, sections);
                 let was = told_skills(told);
@@ -559,14 +577,15 @@ fn cost(text: &str) -> i64 {
 
 /// Which form each item that fits the notice budget takes, in the order chosen. Every item first takes its minimal
 /// form, smallest first; the budget left upgrades items to their compact form and then their full text, smallest first.
-/// An item that does not fit even minimal is left out.
+/// An item that does not fit even minimal is left out. Ultracode's is always whole and costs the others nothing: a model that is
+/// told half a syntax writes scripts that do not run.
 fn pack_items(items: &[Item], compact_only: bool) -> Vec<(usize, Tier)> {
     let reserve = cost("99 more changes; see the setup tool.");
     let max = NOTICE_MAX_BYTES as i64;
     let mut used = (NOTICE_OPEN.len() + NOTICE_CLOSE.len()) as i64;
-    let mut order: Vec<usize> = (0..items.len()).collect();
+    let (whole, mut order): (Vec<usize>, Vec<usize>) = (0..items.len()).partition(|index| items[*index].key == ULTRACODE);
     order.sort_by_key(|index| items[*index].minimal.len());
-    let mut chosen: Vec<(usize, Tier)> = Vec::new();
+    let mut chosen: Vec<(usize, Tier)> = whole.into_iter().map(|index| (index, Tier::Full)).collect();
     for index in order {
         if used + cost(&items[index].minimal) + reserve > max {
             continue;
@@ -704,7 +723,7 @@ fn adopt_presented(session: &mut Header, next: &Value) -> Option<Value> {
     }
     let mut presented = session["promptSettings"].clone();
     for key in SECTIONS {
-        if presented["hashes"].get(key).is_none() {
+        if key != ULTRACODE && presented["hashes"].get(key).is_none() {
             presented["hashes"][key] = next["hashes"][key].clone();
         }
     }
@@ -737,10 +756,6 @@ fn texts_fields(key: &str) -> &'static [&'static str] {
     }
 }
 
-fn revision_of(hashes: &Map<String, Value>) -> String {
-    hash_of(&SECTIONS.iter().map(|key| hashes.get(*key).and_then(Value::as_str).unwrap_or_default().to_owned()).collect::<Vec<_>>().join("|"))
-}
-
 fn told_after(session: &Header, notice: &Value) -> Value {
     let Some(emitted) = notice.get("emitted").and_then(Value::as_array) else { return notice["record"].clone() };
     let base = session
@@ -752,7 +767,10 @@ fn told_after(session: &Header, notice: &Value) -> Value {
     let mut texts = texts_of(base);
     let record_texts = texts_of(&notice["record"]);
     for key in emitted.iter().filter_map(Value::as_str) {
-        hashes.insert(key.to_owned(), notice["record"]["hashes"][key].clone());
+        match notice["record"]["hashes"].get(key) {
+            Some(hash) => hashes.insert(key.to_owned(), hash.clone()),
+            None => hashes.shift_remove(key),
+        };
         for field in texts_fields(key) {
             match record_texts.get(*field) {
                 Some(value) => {

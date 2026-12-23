@@ -28,6 +28,7 @@ use mixdog_app_protocol::v2::thread::ThreadValueParams;
 use mixdog_app_protocol::v2::thread::TurnInput;
 use mixdog_app_protocol::v2::thread::TurnNotificationParams;
 use mixdog_app_protocol::v2::thread::TurnStartParams;
+use mixdog_app_protocol::v2::ultracode::UltracodeRunUpdatedParams;
 use mixdog_core_api::CoreError;
 use mixdog_core_api::Feed;
 use mixdog_core_api::Reply;
@@ -54,6 +55,9 @@ use mixdog_protocol::TurnStatus;
 use mixdog_rt::CancellationToken;
 use mixdog_rt::LaneToken;
 use mixdog_rt::TaskClass;
+use mixdog_store::agent_mode::ULTRACODE;
+use mixdog_store::agent_mode::can_ultracode;
+use mixdog_store::agent_mode::ultracode_on;
 use mixdog_store::schema::blob::Slot;
 use mixdog_store::schema::bounded::Digest;
 use mixdog_store::schema::bounded::Json;
@@ -2172,6 +2176,8 @@ pub(crate) struct SessionActor {
     stops: super::stop::StopBook,
     /// A queue drain waited for [`Self::drain_gated`]: the pump runs it once starts are free.
     drain_held: bool,
+    /// A read of the agent status was asked for and has not begun ([`Self::read_agent_status`]).
+    status_asked: Arc<std::sync::atomic::AtomicBool>,
     /// Open-time `refresh_resumed_tools` gate holding resumed queue drains until the refreshed tool surface lands.
     resumed_tools: Option<Arc<super::handle::ResumedToolsGate>>,
     /// A delete closed the thread (`Ctl::Delete`): no run starts again.
@@ -2638,6 +2644,7 @@ impl SessionActor {
             pending_work: None,
             stops: Default::default(),
             drain_held: false,
+            status_asked: Arc::default(),
             resumed_tools: None,
             deleting: false,
             tombstoned: false,

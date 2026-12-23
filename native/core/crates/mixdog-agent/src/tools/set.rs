@@ -226,6 +226,7 @@ fn operation_reads(name: &str, args: &JsonValue) -> bool {
         "agent" => !mixdog_tools::orch::agent::agent_call_mutates(args),
         "todo" => !mixdog_tools::state::todo::todo_call_mutates(args),
         "task" => !mixdog_tools::exec::task_call_mutates(args),
+        "ultracode" => !mixdog_tools::orch::ultracode::ultracode_call_mutates(args),
         "browser" => !mixdog_tools::desktop::browser::browser_call_mutates(args),
         "memory" => !mixdog_tools::orch::service::memory_call_mutates(args),
         "tidy" => !mixdog_tools::orch::service::tidy_call_mutates(args),

@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use mixdog_agent::agent_tool::board::{CancelNotice, JobBoard};
+use mixdog_agent::agent_tool::board::{CancelNotice, JobBoard, JobKind};
 use mixdog_agent::agent_tool::flow::worker_turns::WorkerTurns;
 use mixdog_agent::agent_tool::scope::Scope;
 use mixdog_core_api::ThreadHandle;
@@ -57,8 +57,9 @@ pub struct UndoWorkController {
     provenance: Arc<dyn WorkProvenance>,
     directory: Arc<SessionDirectory>,
     board: JobBoard,
-    /// The session's background tool calls (calls moved to the background on new user input), when they are kept apart.
-    calls: Option<JobBoard>,
+    /// The tables of the background work that is kept apart from the agent tasks: tool calls that went on in the background,
+    /// ultracode runs and their agents.
+    others: Vec<JobBoard>,
     shells: Arc<ShellControl>,
     turns: Option<Arc<SessionTurns>>,
     worker_turns: Option<WorkerTurns>,
@@ -79,7 +80,7 @@ impl UndoWorkController {
             provenance,
             directory,
             board,
-            calls: None,
+            others: Vec::new(),
             shells,
             turns: None,
             worker_turns: None,
@@ -104,17 +105,14 @@ impl UndoWorkController {
         self
     }
 
-    pub fn with_tool_calls(mut self, calls: JobBoard) -> Self {
-        self.calls = Some(calls);
+    pub fn with_boards(mut self, others: impl IntoIterator<Item = JobBoard>) -> Self {
+        self.others.extend(others);
         self
     }
 
-    /// The board that runs `task_id`: the background tool calls' when it holds the task, else the agent tasks'.
+    /// The board that runs `task_id`: the one that holds the task, else the agent tasks'.
     fn board_of(&self, task_id: &str) -> &JobBoard {
-        match &self.calls {
-            Some(calls) if calls.get(task_id, &Scope::default()).is_some() => calls,
-            _ => &self.board,
-        }
+        self.others.iter().find(|board| board.get(task_id, &Scope::default()).is_some()).unwrap_or(&self.board)
     }
 
     pub fn with_barrier_timeout(mut self, timeout: Duration) -> Self {
@@ -246,6 +244,17 @@ impl UndoWorkController {
                 }
                 Err(error) => Some(error.to_string()),
             };
+
+            // A script goes on with whatever is left of its agents and asks for the next ones, so an ultracode run is told to stop
+            // before any of them. It is waited for in its turn, after them.
+            if suppression_error.is_none() {
+                for rec in &pending {
+                    let board = self.board_of(&rec.task_id);
+                    if board.kind() == JobKind::Run {
+                        board.cancel(&rec.task_id, UNDO_CANCEL_REASON, CancelNotice::Never);
+                    }
+                }
+            }
 
             let sorted = sort_descendants_first(&pending);
             for rec in sorted {

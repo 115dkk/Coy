@@ -9,6 +9,7 @@ use crate::v2::browser_engine::*;
 use crate::v2::connections::*;
 use crate::v2::desktop_residual::*;
 use crate::v2::params::*;
+use crate::v2::ultracode::*;
 
 crate::client_request_definitions! {
     /// Handshake and version gate (P §4.4).
@@ -102,6 +103,33 @@ crate::client_request_definitions! {
         class: C1,
         mutation: none,
         origins: [Local],
+    },
+    /// The ultracode runs of a session, those that ended included.
+    UltracodeList => "ultracode/list" {
+        params: UltracodeListParams,
+        result: UltracodeListResponse,
+        scope: thread(thread_id),
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// One run with its script and its whole log.
+    UltracodeRead => "ultracode/read" {
+        params: UltracodeReadParams,
+        result: UltracodeReadResponse,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Stops a run and its agents. The head is told. A run that has ended stays as it is.
+    UltracodeStop => "ultracode/stop" {
+        params: UltracodeStopParams,
+        result: UltracodeRun,
+        scope: none,
+        class: C2,
+        mutation: op(Thread),
+        origins: [Local, Ssh, Relay],
     },
     /// Today's `submitFeedback`.
     FeedbackUpload => "feedback/upload" {
@@ -687,6 +715,15 @@ crate::client_request_definitions! {
     /// Today's session configure action `setToolMode`.
     ThreadSetToolMode => "thread/setToolMode" {
         params: ThreadSetToolModeParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Thread),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Turns ultracode on or off for a session: its head may then run scripts that conduct sub-agents (ADR 0022).
+    ThreadSetUltracode => "thread/setUltracode" {
+        params: ThreadSetUltracodeParams,
         result: JsonValue,
         scope: thread_or_none(thread_id),
         class: C2,

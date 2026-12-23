@@ -117,7 +117,7 @@ const NAMED: [(&str, &str, &str, &str); 49] = [
 ];
 
 /// What a tool's calls are called when the kind of work has no words of its own: the call's summary says which it was.
-const OF_TOOL: [(&str, &str); 14] = [
+const OF_TOOL: [(&str, &str); 15] = [
     ("call_tool", "Call tool"),
     ("cwd", "Session management"),
     ("github", "GitHub"),
@@ -130,6 +130,7 @@ const OF_TOOL: [(&str, &str); 14] = [
     ("session", "Session management"),
     ("setup", "Setup"),
     ("todo", "Plan updates"),
+    ("ultracode", "Ultracode"),
     ("visualize", "Visualize"),
     ("worktree", "Worktree management"),
 ];
@@ -139,6 +140,10 @@ fn plain(tool: &str) -> String {
     let tool = tool.strip_prefix("functions.").unwrap_or(tool);
     let tool = tool.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")).map_or(tool, |(_, tool)| tool);
     tool.to_lowercase().replace('-', "_")
+}
+
+pub fn is_ultracode(tool: &str) -> bool {
+    plain(tool) == "ultracode"
 }
 
 /// `noun`, in its singular or its plural.

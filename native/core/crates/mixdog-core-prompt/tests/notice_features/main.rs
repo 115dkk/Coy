@@ -225,3 +225,43 @@ fn a_turn_carries_the_notice_after_its_text_and_an_accepted_turn_acknowledges_it
     assert!(change.set.contains_key("promptSettingsTold"));
     assert!(acknowledge_change(&session, revision + 1).is_none());
 }
+
+/// Ultracode turned on in the middle of a conversation (ADR 0022): the whole section is told once, however long it is, beside
+/// what else changed; the prompt takes it in later; off is told too.
+#[test]
+fn ultracode_is_told_whole_once_and_its_end_too() {
+    let on = |text: &str| OwnedSections { ultracode: format!("# Ultracode\n{text}"), ..base() };
+    let long = on(&"a guide ".repeat(2 * NOTICE_MAX_BYTES / 8));
+    let mut session = session_presenting(&base());
+    let both = OwnedSections { skills: "- tidy: x\n- docx: y".into(), ..long.clone() };
+    assert_eq!(stage(&mut session, &both), ["ultracode", "skills"]);
+    let (revision, content) = snapshot_pending(&session).unwrap();
+    assert_eq!(content, notice_of(&format!("{}\n\n# Skills\nAdded: docx", long.ultracode)));
+    assert!(acknowledge_pending(&mut session, revision));
+    assert_eq!(stage(&mut session, &both), ["ultracode", "skills"], "a later fold still presents them");
+    assert!(snapshot_pending(&session).is_none(), "it is not told again");
+
+    // The person edits a directive, or the model changes: the section as it is now, whole.
+    let edited = on("another");
+    stage(&mut session, &OwnedSections { skills: both.skills.clone(), ..edited.clone() });
+    let (revision, content) = snapshot_pending(&session).unwrap();
+    assert_eq!(content, notice_of("# Ultracode\nanother"));
+    acknowledge_pending(&mut session, revision);
+
+    // Off again, before the prompt took it in: what the model was told has to be withdrawn.
+    assert_eq!(stage(&mut session, &both_without(&both)), ["skills"], "the prompt never had it");
+    let (revision, content) = snapshot_pending(&session).unwrap();
+    assert!(content.starts_with(&format!("{OPEN}\n\n# Ultracode\nUltracode is off now")), "{content}");
+    acknowledge_pending(&mut session, revision);
+    stage(&mut session, &both_without(&both));
+    assert!(snapshot_pending(&session).is_none());
+
+    // Off after the prompt took it in.
+    note_presented(&mut session, &long);
+    assert_eq!(stage(&mut session, &base()), ["ultracode"]);
+    assert!(snapshot_pending(&session).unwrap().1.contains("Ultracode is off now"));
+}
+
+fn both_without(sections: &OwnedSections) -> OwnedSections {
+    OwnedSections { ultracode: String::new(), ..sections.clone() }
+}

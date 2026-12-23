@@ -510,8 +510,8 @@ pub struct ToolAggregate {
 }
 
 /// A result's side channel: a stable code, the missing capability names, for a
-/// `visualize` call run for another session's work that owner session, and for a
-/// call that auto mode denied its verdict.
+/// `visualize` call run for another session's work that owner session, for a call
+/// that auto mode denied its verdict, and for an `ultracode` call its run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -525,6 +525,9 @@ pub struct ToolMeta {
     /// Code `auto-mode`: why auto mode did not let the call run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verdict: Option<Box<AutoModeVerdict>>,
+    /// Code `ultracode`: the run the call is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
 }
 
 /// The [`ToolMeta::code`] of a call that auto mode denied.

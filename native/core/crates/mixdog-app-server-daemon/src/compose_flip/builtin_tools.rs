@@ -24,6 +24,7 @@ pub(super) struct BuiltinToolInputs<'a> {
     pub late_workspaces: &'a Arc<crate::late_session::LateWorkspaces>,
     pub job_board: &'a mixdog_agent::agent_tool::board::JobBoard,
     pub call_board: &'a mixdog_agent::agent_tool::board::JobBoard,
+    pub run_board: &'a mixdog_agent::agent_tool::board::JobBoard,
     pub routes: &'a Arc<mixdog_core_session::session::route_cell::SessionRoutes>,
     pub provider_facts: &'a Arc<dyn mixdog_core_domains::domains::ai_admin::chain::RouteFacts>,
     pub broker: &'a Arc<mixdog_ai::broker::ModelBroker>,
@@ -49,6 +50,7 @@ pub(super) fn push_builtin_tools(
         late_workspaces,
         job_board,
         call_board,
+        run_board,
         routes,
         provider_facts,
         broker,
@@ -77,9 +79,12 @@ pub(super) fn push_builtin_tools(
         sessions: late_workspaces.clone(), // bound right after `SessionWorkspaces` is built; in `verify_bound`
     }))));
     // `task` also lists, reads, waits for and cancels the agent tasks (the job board's rows), as Node's did, and the tool calls
-    // that went on in the background.
+    // that went on in the background and the ultracode runs.
     tool_pool.push(Arc::new(
-        mixdog_tools::exec::TaskTool::new(b.exec.clone()).with_agent_tasks(Arc::new(job_board.clone())).with_agent_tasks(Arc::new(call_board.clone())),
+        mixdog_tools::exec::TaskTool::new(b.exec.clone())
+            .with_agent_tasks(Arc::new(job_board.clone()))
+            .with_agent_tasks(Arc::new(call_board.clone()))
+            .with_agent_tasks(Arc::new(run_board.clone())),
     ));
     tool_pool.push(Arc::new(mixdog_tools::fs::GrepTool::new().with_state(read_state.clone())));
     tool_pool.push(Arc::new(mixdog_tools::fs::GlobTool::new()));

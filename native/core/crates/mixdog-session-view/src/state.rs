@@ -82,6 +82,7 @@ pub const PROJECTED_FIELDS: &[&str] = &[
     "promptRestore",
     "providerAccountChange",
     "remoteEnabled",
+    "ultracode",
     "setupUiRequest",
     // the snapshot and the feed's own notifications
     "desktopSessionTitle",

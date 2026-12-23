@@ -47,7 +47,7 @@ mod tests {
 
     #[test]
     fn the_hints_the_sandbox_reads_are_the_definitions_own() {
-        let defs: [&'static str; 22] = [
+        let defs: [&'static str; 23] = [
             include_str!("defs/memory.json"),
             include_str!("defs/recall.json"),
             include_str!("defs/agent.json"),
@@ -60,6 +60,7 @@ mod tests {
             include_str!("defs/setup.json"),
             include_str!("defs/Skill.json"),
             include_str!("defs/tidy.json"),
+            include_str!("defs/ultracode.json"),
             include_str!("../state/defs/ask_user.json"),
             include_str!("../state/defs/goal.json"),
             include_str!("../state/defs/handoff_user.json"),
@@ -77,7 +78,7 @@ mod tests {
             // `agentHidden` and `readOnlyHint` from here.
             let (hidden, read_only) = match spec.name.as_str() {
                 "load_tool" | "ask_user" | "handoff_user" => (Some(true), Some(true)),
-                "call_tool" | "session" | "goal" | "react" | "setup" => (Some(true), Some(false)),
+                "call_tool" | "session" | "goal" | "react" | "setup" | "ultracode" => (Some(true), Some(false)),
                 "Skill" => (Some(false), Some(true)),
                 "todo" | "agent" => (Some(false), Some(false)),
                 "explore" | "recall" => (None, Some(true)),

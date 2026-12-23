@@ -533,6 +533,11 @@ impl AgentRuntime {
         self
     }
 
+    pub(super) fn with_copies(mut self, copies: super::isolation::CopyGate) -> Self {
+        self.copy_gate = copies;
+        self
+    }
+
     fn spawn_result(job: Job) -> AgentReply {
         AgentReply::Task { view: job.view, diagnostics: false }
     }
@@ -545,7 +550,7 @@ impl AgentRuntime {
         }
     }
 
-    async fn run(&self, args: &Value, caller: &Caller, cancel: &CancellationToken) -> Result<AgentReply, String> {
+    pub(super) async fn run(&self, args: &Value, caller: &Caller, cancel: &CancellationToken) -> Result<AgentReply, String> {
         // A tool call reads every legacy tombstone with its owner.
         self.deps.registry.resolve_tombstone_owners().await;
         let raw_action = clean(args.get("action"));

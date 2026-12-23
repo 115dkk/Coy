@@ -23,13 +23,17 @@ const LIMIT: std::time::Duration = std::time::Duration::from_secs(180);
 
 /// The `session` tool's answer (its text, or its error's message) to `input` from `thread` on `surface`.
 async fn session(core: &ComposedCore, thread: &str, surface: SurfaceKind, cwd: &Path, input: Value) -> Result<String, String> {
-    let tool = core.real.tool_pool.iter().find(|candidate| candidate.spec().name == "session").expect("the composed core has the session tool");
+    call_tool(core, "session", thread, surface, cwd, input).await
+}
+
+async fn call_tool(core: &ComposedCore, name: &str, thread: &str, surface: SurfaceKind, cwd: &Path, input: Value) -> Result<String, String> {
+    let tool = core.real.tool_pool.iter().find(|candidate| candidate.spec().name == name).expect("the composed core has the tool");
     let tokens = mixdog_rt::testing::tokens();
     let ctx = ToolContext {
         call_id: mixdog_protocol::ToolCallId::from("call-1"),
         thread_id: ThreadId::from(thread),
         turn_id: mixdog_protocol::TurnId::from("t"),
-        tool: "session".into(),
+        tool: name.into(),
         cwd: mixdog_core_api::domain::common::AbsPath::new(cwd.to_owned()).unwrap(),
         surface,
         cancel: mixdog_rt::CancellationToken::new(),
@@ -188,6 +192,75 @@ fn the_session_tool_requests_a_worktree_through_the_workspace_service() {
         let left: Vec<String> =
             core.real.directory.loaded_ids().into_iter().map(|id| id.as_str().to_owned()).filter(|id| id != "lead" && id != "worker").collect();
         assert!(left.is_empty(), "the dropped task session is no longer hosted: {left:?}");
+        stop(&core).await;
+    });
+}
+
+/// Ultracode in the composed core: a task whose draft turns it on is given the tool and its section, another is not; the tool runs
+/// a script, a client reads how it ended, and the deletion of the session takes the run with it.
+#[test]
+#[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+fn a_task_with_ultracode_on_runs_a_script() {
+    crate::compose_test_support::in_child(module_path!(), "a_task_with_ultracode_on_runs_a_script", runtime(), |dir| async move {
+        let (core, first, _second) = composed_with_two_threads_in(dir.clone(), true).await;
+        let mut started = Vec::new();
+        for (op, on) in [("op-off", false), ("op-on", true)] {
+            let params = json!({ "opId": op, "kind": "task", "projectPath": first.to_string_lossy(), "draft": { "ultracode": on } });
+            let request = CoreRequest { method: Method("thread/start"), params, op: Some(op.into()), ctx: CallContext::internal("test") };
+            let reply = stage(op, mixdog_core_api::ThreadDirectory::request(&*core.real.directory, request)).await.expect("thread/start");
+            let mixdog_core_api::Reply::Subscribe(started_thread) = reply else { panic!("thread/start subscribes") };
+            let id = started_thread.result["thread"]["id"].as_str().expect("an id").to_owned();
+            let stored = header(&core, &id).await;
+            let tools: Vec<&str> = stored["tools"].as_array().into_iter().flatten().filter_map(|tool| tool["name"].as_str()).collect();
+            assert_eq!(tools.contains(&"ultracode"), on, "{tools:?}");
+            assert_eq!(Value::Object(stored.clone()).to_string().contains("# Ultracode\\n"), on, "the section");
+            started.push(id);
+        }
+        let head = &started[1];
+        let script = "export const meta = { name: 'sum', description: 'Adds one' }\nreturn args.n + 1";
+        let input = json!({ "action": "run", "script": script, "args": { "n": 41 } });
+        let answer = stage("the run", call_tool(&core, "ultracode", head, SurfaceKind::Lead, &first, input)).await.expect("started");
+        assert!(answer.starts_with("Started run ultra_"), "{answer}");
+        // The plain worker is a session on the head's route, though the user's agents are all turned off; no provider answers it here.
+        let script = "export const meta = { name: 'ask', description: 'Asks one' }\nreturn agent('hello')";
+        let input = json!({ "action": "run", "script": script });
+        stage("the run with an agent", call_tool(&core, "ultracode", head, SurfaceKind::Lead, &first, input)).await.expect("started");
+        let list = async || {
+            let service = core.domain_for("ultracode/list").expect("a service handles ultracode/list");
+            let request = CoreRequest { method: Method("ultracode/list"), params: json!({ "threadId": head }), op: None, ctx: CallContext::internal("test") };
+            let Ok(mixdog_core_api::Reply::Value(listed)) = service.call(request).await else { panic!("a list") };
+            listed["runs"].clone()
+        };
+        let ended = async {
+            loop {
+                let runs = list().await;
+                if runs.as_array().is_some_and(|runs| runs.iter().all(|run| run["state"] != "running")) {
+                    return runs;
+                }
+                mixdog_rt::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        };
+        let runs = stage("the end", mixdog_rt::time::timeout(LIMIT, ended)).await.expect("the run ends");
+        assert_eq!((&runs[0]["state"], &runs[0]["result"]), (&json!("done"), &json!("42")));
+        assert_eq!((&runs[1]["state"], &runs[1]["result"]), (&json!("done"), &json!("null")), "{runs}");
+        let agent = &runs[1]["phases"][0]["agents"][0];
+        let worker = header(&core, agent["sessionId"].as_str().expect("its session")).await;
+        let route = |header: &serde_json::Map<String, Value>| (header["provider"].clone(), header["model"].clone());
+        assert_eq!((&worker["agent"], route(&worker)), (&json!("worker"), route(&header(&core, head).await)), "{agent}");
+
+        let delete = CoreRequest {
+            method: Method("thread/delete"),
+            params: json!({ "threadId": head, "opId": "op-delete" }),
+            op: Some("op-delete".into()),
+            ctx: CallContext::internal("test"),
+        };
+        stage("the deletion", mixdog_core_api::ThreadDirectory::request(&*core.real.directory, delete)).await.expect("thread/delete");
+        let gone = async {
+            while list().await != json!([]) {
+                mixdog_rt::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        };
+        stage("the run's folder goes", mixdog_rt::time::timeout(LIMIT, gone)).await.expect("nothing of the run is left");
         stop(&core).await;
     });
 }

@@ -382,3 +382,31 @@ async fn a_slow_write_does_not_tell_the_owner_again_when_it_took_the_entry() {
     assert!(owner.queue.lock().unwrap().is_empty(), "no second entry for the owner to take");
     assert_eq!(owner.queued.load(Ordering::SeqCst), 1);
 }
+
+/// An agent of an ultracode run that its process ended under is owed to nobody: its run is what stopped, and says so itself.
+#[tokio::test]
+async fn an_agent_of_a_run_owes_no_restart_notice() {
+    struct AllDead;
+    impl restart::ProcessProbe for AllDead {
+        fn alive(&self, _: u64) -> bool {
+            false
+        }
+    }
+    let rig = Rig::new();
+    let running = |id: &str, task: &str| {
+        worker_row(
+            id,
+            id,
+            json!({ "status": "running", "stage": "streaming", "task_id": task, "runtimePid": PID + 1, "createdAt": at(NOW), "updatedAt": at(NOW) }),
+        )
+    };
+    let conducted = format!("{}1", mixdog_agent::agent_tool::board::JobKind::RunAgent.id_prefix());
+    rig.store.write("s-own", Some(running("s-own", "task_agent_1")));
+    rig.store.write("s-run", Some(running("s-run", &conducted)));
+    let registry = rig.registry();
+    let live = restart::Liveness { probe: &AllDead, own_pid: PID, running: &|_| false, reap: &Hour, now_ms: NOW };
+    assert!(registry.recover_stale_worker_rows(true, &live).await.unwrap());
+    let pending: Vec<String> = registry.pending_restart_failures().await.unwrap().into_iter().map(|(id, _)| id).collect();
+    assert_eq!(pending, ["s-own"]);
+    assert_eq!(rig.store.map("s-run").unwrap()["status"], "idle");
+}

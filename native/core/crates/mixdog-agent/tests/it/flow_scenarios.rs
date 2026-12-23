@@ -856,6 +856,8 @@ pub(crate) fn rig(scenario: &Value, host: Option<&Value>) -> Rig {
         default_cwd: "/default".into(),
         mcp_scope_id: None,
         isolation: None,
+        copies: Default::default(),
+        run: None,
     });
     let (spawn, send, runtime) = (assembled.spawn, assembled.send, assembled.runtime);
     Rig { shared, spawn, send, runtime }
@@ -2022,6 +2024,8 @@ async fn isolated_worker_multiturn_tag_reuse_and_kept_copy_continuation_through_
         default_cwd: "/work".into(),
         mcp_scope_id: None,
         isolation: Some(Arc::new(StatefulIsolation(state.clone()))),
+        copies: Default::default(),
+        run: None,
     });
 
     let lead = Caller { scope: Scope { caller_session_id: Some("lead".into()), host_pid: Some(4242) }, cwd: "/work".into(), ..Caller::default() };
@@ -2532,6 +2536,8 @@ async fn same_tag_respawn_and_integrate_serialize_admission_and_reservation() {
         default_cwd: "/work".into(),
         mcp_scope_id: None,
         isolation: Some(Arc::new(RaceIsolation(state.clone()))),
+        copies: Default::default(),
+        run: None,
     });
 
     let runtime = assembled.runtime;

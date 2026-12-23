@@ -21,6 +21,7 @@ pub mod tool_call_ids;
 pub mod tool_modules;
 pub mod tool_units;
 pub mod tool_visibility;
+pub mod ultracode;
 
 pub use approval::*;
 pub use blob::*;

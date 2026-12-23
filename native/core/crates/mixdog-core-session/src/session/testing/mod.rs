@@ -2634,17 +2634,23 @@ impl mixdog_tools::state::todo::TodoStore for TestTodos {
     fn turn_started(&self, _: &ThreadId) {}
 }
 
-/// Whether a background task is running: every session waits on it while set.
+/// Whether a background task is running: every session waits on it while set. It is an agent's, or of the surface that was set.
 #[derive(Default)]
-pub struct TestWork(pub AtomicBool);
+pub struct TestWork(pub AtomicBool, pub Mutex<Option<&'static str>>);
+
+impl TestWork {
+    fn runs(&self, surface: &str) -> bool {
+        surface == lock(&self.1).unwrap_or("agent") && self.0.load(Ordering::SeqCst)
+    }
+}
 
 #[async_trait::async_trait]
 impl mixdog_core_run::run_host::guards::RunningWork for TestWork {
     async fn has_active(&self, _: &str, surface: &str, _: bool) -> bool {
-        surface == "agent" && self.0.load(Ordering::SeqCst)
+        self.runs(surface)
     }
     fn running(&self, _: &str, surface: &str, _: bool) -> Vec<mixdog_agent::agent_tool::flow::seams::RunningTask> {
-        let running = surface == "agent" && self.0.load(Ordering::SeqCst);
+        let running = self.runs(surface);
         running
             .then(|| mixdog_agent::agent_tool::flow::seams::RunningTask { task_id: "task_agent".into(), surface: surface.into(), label: "agent".into() })
             .into_iter()
@@ -3183,6 +3189,7 @@ impl Rig {
             new_tools: Arc::new(KeepHeader),
             surface: mixdog_core_base::surface::SurfaceGeneration::default(),
             new_route: Arc::new(NoRoute),
+            ultracode: Arc::new(|| mixdog_core_config::config::ultracode::Ultracode::read(&Value::Null)),
             draft_settings: Arc::new(NoDraftSettings),
             empty_surface: Arc::new(NoEmptySurface),
             task_workspace: Arc::new(FixedTaskWorkspace("/tasks")),

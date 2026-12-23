@@ -79,7 +79,7 @@ pub(super) struct World {
     pub(super) directory: Arc<SessionDirectory>,
     threads: Arc<dyn ThreadState>,
     pub(super) index: mixdog_store::sqlite::SqliteStore,
-    _rig: Rig,
+    pub(super) rig: Rig,
     pub(super) data: tempfile::TempDir,
 }
 
@@ -119,7 +119,7 @@ pub(super) async fn world_with_reap(
     let registry = Arc::new(AgentRegistry::new(workers, directory.clone(), reap, Arc::new(Held)));
     let live = Live(running.iter().map(|id| (*id).to_owned()).collect());
     let pool = Arc::new(AgentPool::new(Arc::new(RegistryPoolStore::new(registry.clone(), directory.clone())), Arc::new(live)));
-    World { pool, registry, directory, threads, index, _rig: rig, data }
+    World { pool, registry, directory, threads, index, rig, data }
 }
 
 fn worker_header(id: &str, tag: &str, status: &str) -> Map<String, Value> {

@@ -783,6 +783,7 @@ pub static INVENTORY: &[(InventoryList, &str, Target)] = &[
     (InventoryList::Actions, "setSystemShell", Target::Method("config/setSystemShell")),
     (InventoryList::Actions, "setTheme", Target::Method("config/setTheme")),
     (InventoryList::Actions, "setToolMode", Target::Method("thread/setToolMode")),
+    (InventoryList::Actions, "setUltracode", Target::Method("thread/setUltracode")),
     (InventoryList::Actions, "setWebSearchEnabled", Target::Method("config/setWebSearchEnabled")),
     (InventoryList::Actions, "setInstructionFiles", Target::Method("instructions/setInstructionFiles")),
     (InventoryList::Actions, "setWebhookConfig", Target::Method("channel/setWebhookConfig")),

@@ -354,6 +354,7 @@ impl SessionActor {
         tokio::spawn(async move {
             let working = work.has_active(thread.as_str(), "agent", false).await
                 || work.has_active(thread.as_str(), "tool", false).await
+                || work.has_active(thread.as_str(), "ultracode", false).await
                 || work.has_active(thread.as_str(), "shell", false).await;
             let _ = jobs.send(done(working));
         });

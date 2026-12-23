@@ -61,6 +61,7 @@ mod imp {
     use windows_sys::Win32::System::JobObjects::JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
     use windows_sys::Win32::System::JobObjects::JOB_OBJECT_LIMIT_BREAKAWAY_OK;
     use windows_sys::Win32::System::JobObjects::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    use windows_sys::Win32::System::JobObjects::JOB_OBJECT_LIMIT_PROCESS_MEMORY;
     use windows_sys::Win32::System::JobObjects::JOBOBJECT_ASSOCIATE_COMPLETION_PORT;
     use windows_sys::Win32::System::JobObjects::JOBOBJECT_BASIC_ACCOUNTING_INFORMATION;
     use windows_sys::Win32::System::JobObjects::JOBOBJECT_EXTENDED_LIMIT_INFORMATION;
@@ -237,6 +238,22 @@ mod imp {
             }
             let watch = associate_port(job);
             Ok(Self { job: RwLock::new(job), breakaway_ok, watch, terminating: Mutex::new(Vec::new()), unverified_kill: AtomicBool::new(false) })
+        }
+
+        /// No process of the job commits more than `bytes` of memory from now on: an allocation past it fails.
+        pub(crate) fn limit_memory(&self, bytes: usize) -> io::Result<()> {
+            let job = self.handle();
+            let size = std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            // SAFETY: the job's handle is open under the guard, and `limits` is of the size given.
+            let set = unsafe {
+                QueryInformationJobObject(*job, JobObjectExtendedLimitInformation, std::ptr::addr_of_mut!(limits).cast(), size, std::ptr::null_mut()) != 0 && {
+                    limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+                    limits.ProcessMemoryLimit = bytes;
+                    SetInformationJobObject(*job, JobObjectExtendedLimitInformation, std::ptr::addr_of!(limits).cast(), size) != 0
+                }
+            };
+            if set { Ok(()) } else { Err(io::Error::last_os_error()) }
         }
 
         fn handle(&self) -> RwLockReadGuard<'_, HANDLE> {

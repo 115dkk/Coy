@@ -35,6 +35,8 @@ use mixdog_rt::CancellationToken;
 use mixdog_rt::CpuInteractive;
 use mixdog_rt::InLane;
 use mixdog_rt::TaskClass;
+use mixdog_store::agent_mode::ULTRACODE;
+use mixdog_store::agent_mode::can_ultracode;
 use mixdog_store::schema::blob::Slot;
 use mixdog_store::schema::bounded::Text;
 use mixdog_store::schema::record::Base;

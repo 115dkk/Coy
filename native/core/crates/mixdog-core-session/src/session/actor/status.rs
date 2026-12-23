@@ -58,10 +58,19 @@ impl SessionActor {
     /// Reads the thread's agent status off the actor. `listener`: the read is the status
     /// listener's (`onAgentStatusChange`), which also schedules the Goal continuation; the
     /// load's first status pass (`runtimePulse`) only publishes.
+    ///
+    /// Every loaded thread hears every signal, and one agent at work makes many. So a listener's read that was asked for and has not
+    /// begun stands for all that ask until it does: it reads what they would have read.
     pub(super) fn read_agent_status(&self, listener: bool) {
+        if listener && self.status_asked.swap(true, SeqCst) {
+            return;
+        }
         let (jobs, status, thread) = (self.jobs_tx.downgrade(), self.deps.agent_status.clone(), self.id.clone());
+        let asked = self.status_asked.clone();
         tokio::spawn(async move {
-            if !listener {
+            if listener {
+                asked.store(false, SeqCst);
+            } else {
                 mixdog_rt::time::sleep(STATUS_SETTLE).await;
             }
             let Some(jobs) = jobs.upgrade() else { return };

@@ -18,8 +18,8 @@ use super::tool_pool::model_surface::workflow_disallows_agent_tool;
 use super::tool_surface::clean;
 use super::workflow_surface::denials::reaction_disabled;
 
-/// `FEATURE_GATED_TOOL_NAMES`: every tool a settings gate of `featureDisallowedToolsFor` can deny.
-pub const FEATURE_GATED_TOOL_NAMES: [&str; 15] = [
+/// `FEATURE_GATED_TOOL_NAMES`: every tool a settings gate of `featureDisallowedToolsFor`, or a session's own switch, can deny.
+pub const FEATURE_GATED_TOOL_NAMES: [&str; 16] = [
     "web_search",
     "web_fetch",
     "memory",
@@ -35,6 +35,7 @@ pub const FEATURE_GATED_TOOL_NAMES: [&str; 15] = [
     "visualize",
     "explore",
     "react",
+    "ultracode",
 ];
 
 /// What moved: the tools a gate opened and the ones it closed, among those the thread can show.
@@ -256,7 +257,10 @@ pub fn stage_tool_availability_with_harness(
         })
         .collect();
     merge_deferred_delta(session, &described, &removed, now);
-    session.insert("promptFoldPending".to_owned(), Value::Bool(true));
+    // A gate that closed for a tool the session never had changes nothing that was sent.
+    if !added.is_empty() || !removed.is_empty() {
+        session.insert("promptFoldPending".to_owned(), Value::Bool(true));
+    }
     session.insert("updatedAt".to_owned(), json!(now));
     Some(Moved { added, removed })
 }

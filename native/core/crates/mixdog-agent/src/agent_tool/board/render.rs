@@ -67,17 +67,23 @@ fn authored_agent_body(task: &Record) -> String {
 
 pub(super) fn has_cancel_output(kind: JobKind, task: &Record) -> bool {
     match kind {
-        JobKind::ToolCall => !body_of(task).is_empty(),
-        JobKind::Agent => !authored_agent_body(task).is_empty(),
+        JobKind::ToolCall | JobKind::Run => !body_of(task).is_empty(),
+        JobKind::Agent | JobKind::RunAgent => !authored_agent_body(task).is_empty(),
     }
 }
 
-/// `renderBackgroundTaskNotification` for the board's surface. A tool call's reads as that tool's call, with its result.
+/// `renderBackgroundTaskNotification` for the board's surface. A tool call's reads as that tool's call, with its result, and a
+/// run's as that of the script it runs.
 pub(super) fn notification_of(kind: JobKind, task: &Record) -> String {
-    if kind == JobKind::ToolCall {
+    let subject = match kind {
+        JobKind::ToolCall => Some(format!("Tool call \"{}\"", task.operation)),
+        JobKind::Run => Some(format!("Ultracode run \"{}\"", task.label.as_deref().unwrap_or(&task.task_id))),
+        JobKind::Agent | JobKind::RunAgent => None,
+    };
+    if let Some(subject) = subject {
         let error = task.error.as_deref().unwrap_or_default();
         let detail = if task.status == "cancelled" { error } else { "" };
-        return render_completion(&task.task_id, "", &task.status, &format!("Tool call \"{}\"", task.operation), &body_of(task), error, detail);
+        return render_completion(&task.task_id, "", &task.status, &subject, &body_of(task), error, detail);
     }
     // An agent's authored `content` is the notification's body; the renderer serves views only.
     let body = authored_agent_body(task);

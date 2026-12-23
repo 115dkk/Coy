@@ -282,7 +282,7 @@ async fn the_sessions_close_stops_the_background_call() {
     let r = rig();
     r.run_with_input().await;
     r.running_task();
-    // What the session's close does to its background tool calls (`ReleasesToolCalls`).
+    // What the session's close does to its background tool calls (`ReleasesWork`).
     r.calls.cancel_all(&CancelAll {
         reason: "the session was closed".to_owned(),
         scope: Scope { caller_session_id: Some("t".to_owned()), host_pid: None },

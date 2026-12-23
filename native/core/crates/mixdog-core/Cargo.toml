@@ -33,10 +33,12 @@ mixdog-rt = { workspace = true }
 mixdog-secrets = { workspace = true }
 mixdog-services = { workspace = true }
 mixdog-statefile = { workspace = true }
+mixdog-ultracode = { workspace = true }
 mixdog-store = { workspace = true }
 mixdog-tools = { workspace = true }
 mixdog-workspace = { workspace = true }
 rand = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
@@ -137,6 +139,7 @@ mixdog-browser-engine = { workspace = true, features = ["test-support"] }
 mixdog-imaging = { workspace = true, features = ["test-support"] }
 mixdog-image-egress = { workspace = true, features = ["test-support"] }
 mixdog-graph-host = { workspace = true, features = ["test-support"] }
+mixdog-ultracode = { workspace = true, features = ["test-support"] }
 
 [package.metadata.mixdog]
 # What a test build of this crate needs on it: cargo-gate passes them with --features, lib.rs refuses a lib test

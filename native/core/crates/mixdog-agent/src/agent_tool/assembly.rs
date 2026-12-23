@@ -23,13 +23,16 @@ use super::flow::turn::TurnRunner;
 use super::flow::worker_turns::TurnOwner;
 use super::flow::world::{SendWorld, SpawnAdmission, SpawnWorld};
 use super::host::{CallerScopes, Environment, Registry, Sessions, TerminalTrace};
+use super::isolation::CopyGate;
 use super::isolation::IsolationPort;
 use super::model_select::ModelCatalog;
+use super::run_agents::RunSpawns;
 use super::views::{JobViews, Workers};
 use crate::env::Clock;
 
 /// Everything the agent tool is wired to. Each field is one seam with its own production
 /// implementation (or, for the two worlds, its own adapter over the session runtime).
+#[derive(Clone)]
 pub struct AgentParts {
     /// The job table, built over the notifier that delivers its finished jobs
     /// (`JobBoard::new(clock, notifier, on_change)`).
@@ -65,6 +68,10 @@ pub struct AgentParts {
     pub mcp_scope_id: Option<String>,
     /// Isolated worker checkout and Lead-only single-patch integration engine.
     pub isolation: Option<Arc<dyn IsolationPort>>,
+    /// Who uses which isolated copy, one for every agent tool over the same copies.
+    pub copies: CopyGate,
+    /// Set for the agent tool of an ultracode run ([`super::run_agents`]).
+    pub run: Option<RunSpawns>,
 }
 
 /// The assembled agent tool and the parts other composers share.
@@ -111,6 +118,8 @@ pub fn assemble(parts: AgentParts) -> Assembled {
         default_cwd,
         mcp_scope_id,
         isolation,
+        copies,
+        run,
     } = parts;
     super::flow::seams::bind_call_starts(starts.clone());
     let early = Arc::new(EarlyNotice::new(owner_notify, clock.clone()));
@@ -134,7 +143,8 @@ pub fn assemble(parts: AgentParts) -> Assembled {
             default_cwd: default_cwd.clone(),
             mcp_scope_id,
         })
-        .with_isolation(isolation.clone()),
+        .with_isolation(isolation.clone())
+        .for_run(run),
     );
     let send = Arc::new(
         SendFlowImpl::new(SendFlowDeps {
@@ -164,7 +174,8 @@ pub fn assemble(parts: AgentParts) -> Assembled {
             scopes,
             errors,
         })
-        .with_isolation(isolation),
+        .with_isolation(isolation)
+        .with_copies(copies),
     );
     Assembled { runtime, spawn, send, board, views }
 }

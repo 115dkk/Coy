@@ -269,4 +269,6 @@ pub enum Section {
     /// A group room log's view while the room runs; `None` once the room has neither an
     /// exchange state nor handed-off questions.
     RoomView(Option<mixdog_app_protocol_params::v2::thread::ThreadRoomView>),
+    /// How an ultracode run of the thread stands (`ultracode/run/updated`): told and not kept, since `ultracode/list` holds the runs.
+    UltracodeRun(Box<mixdog_app_protocol_params::v2::ultracode::UltracodeRun>),
 }

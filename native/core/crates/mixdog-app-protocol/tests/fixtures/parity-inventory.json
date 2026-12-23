@@ -731,6 +731,7 @@
   "setSystemShell",
   "setTheme",
   "setToolMode",
+  "setUltracode",
   "setWebSearchEnabled",
   "setInstructionFiles",
   "setWebhookConfig",

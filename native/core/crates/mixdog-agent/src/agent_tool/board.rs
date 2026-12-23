@@ -6,7 +6,7 @@
 //! A row's completion is delivered once, as a `<task-notification>`, through
 //! [`TaskNotifier`] to the session that started the job. A `notifyOnCancel` row reports its
 //! cancellation after its run settles so the report can carry what the run produced; a run
-//! that never settles reports header-only after [`CANCEL_NOTIFY_GRACE`], armed on the core
+//! that never settles reports header-only after [`JobKind::cancel_grace`], armed on the core
 //! ticker.
 
 use std::future::Future;
@@ -55,7 +55,6 @@ type NameListener = Arc<dyn Fn(&str) + Send + Sync>;
 
 const TASK_TTL_MS: i64 = 30 * 60_000;
 const MAX_TASKS: usize = 300;
-const CANCEL_NOTIFY_GRACE: Duration = Duration::from_secs(10);
 
 /// What a board's rows are, which their ids, views and completions say.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -65,14 +64,19 @@ pub enum JobKind {
     /// Calls of Mixdog's tools that an agent outside the loop made and that went on in the background past the time it
     /// waits for a call: a row's operation is the tool it calls.
     ToolCall,
+    /// Ultracode runs: a row's label is the name of its script.
+    Run,
+    /// The agents of the runs. The run hears their ends and nobody else is told, so this table has no notifier.
+    RunAgent,
 }
 
 impl JobKind {
     /// The execution surface the rows are listed, read and delivered under.
     pub fn surface(self) -> &'static str {
         match self {
-            Self::Agent => "agent",
+            Self::Agent | Self::RunAgent => "agent",
             Self::ToolCall => "tool",
+            Self::Run => "ultracode",
         }
     }
 
@@ -81,6 +85,17 @@ impl JobKind {
         match self {
             Self::Agent => "task_agent_",
             Self::ToolCall => "task_call_",
+            Self::Run => "ultra_",
+            Self::RunAgent => "task_run_agent_",
+        }
+    }
+
+    /// How long the report of a cancelled row waits for what its run still has to say.
+    pub fn cancel_grace(self) -> Duration {
+        match self {
+            // The end of a run waits for its agents to stop, for their worktrees and its files, each for a bounded time.
+            Self::Run => Duration::from_secs(60),
+            Self::Agent | Self::ToolCall | Self::RunAgent => Duration::from_secs(10),
         }
     }
 }
@@ -531,6 +546,16 @@ impl JobBoard {
         Self::of(JobKind::ToolCall, clock, notifier, None)
     }
 
+    /// The table of the ultracode runs ([`JobKind::Run`]). `on_change` as in [`Self::new`].
+    pub fn of_runs(clock: Arc<dyn Clock>, notifier: Option<Arc<dyn TaskNotifier>>, on_change: Option<NameListener>) -> Self {
+        Self::of(JobKind::Run, clock, notifier, on_change)
+    }
+
+    /// The table of their agents ([`JobKind::RunAgent`]).
+    pub fn of_run_agents(clock: Arc<dyn Clock>) -> Self {
+        Self::of(JobKind::RunAgent, clock, None, None)
+    }
+
     fn of(kind: JobKind, clock: Arc<dyn Clock>, notifier: Option<Arc<dyn TaskNotifier>>, on_change: Option<NameListener>) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -547,6 +572,10 @@ impl JobBoard {
                 delivering: Mutex::new(Vec::new()),
             }),
         }
+    }
+
+    pub fn kind(&self) -> JobKind {
+        self.inner.kind
     }
 
     /// Attaches the durable launch provenance store for completion-wake suppression and terminal
@@ -570,6 +599,11 @@ impl JobBoard {
     /// (`!run_active`). Unlike `wait_terminal`, a cancellation stop receipt alone does not satisfy
     /// this barrier until the underlying worker run exits.
     pub async fn wait_settled(&self, task_id: &str) -> Option<JobSnapshot> {
+        self.watch_settled(task_id, |_| {}).await
+    }
+
+    /// [`Self::wait_settled`], showing `seen` the row now and at each change of the board until then.
+    pub async fn watch_settled(&self, task_id: &str, mut seen: impl FnMut(&JobSnapshot)) -> Option<JobSnapshot> {
         loop {
             let woken = self.inner.changed.notified();
             tokio::pin!(woken);
@@ -579,6 +613,7 @@ impl JobBoard {
                 let task = state.tasks.iter().find(|t| t.task_id == task_id)?;
                 (Self::snapshot(task), task.run_active)
             };
+            seen(&row);
             if is_terminal(&row.status) && !active {
                 return Some(row);
             }
@@ -1207,6 +1242,8 @@ impl JobBoard {
         if tag_changed {
             claim_tag(&mut state, task_id);
         }
+        drop(state);
+        self.inner.changed.notify_waiters();
     }
 
     /// Returns the task id of the newest job on `session_id` if that job ended in `failed`.
@@ -1542,7 +1579,7 @@ impl JobBoard {
                         task.cancel_state = Some(if notice == CancelNotice::PartialOnly { CancelState::PendingPartialOnly } else { CancelState::Pending });
                         let board = self.clone();
                         let id = task.task_id.clone();
-                        task.cancel_timer = Some(mixdog_rt::ticker().register(Instant::now() + CANCEL_NOTIFY_GRACE, move || {
+                        task.cancel_timer = Some(mixdog_rt::ticker().register(Instant::now() + self.inner.kind.cancel_grace(), move || {
                             board.deliver_cancelled(&id);
                         }));
                     }
@@ -1622,7 +1659,7 @@ fn render_task(kind: JobKind, task: &JobSnapshot, activity: Option<&ResponseActi
     match kind {
         JobKind::ToolCall => lines.push(format!("tool: {}", task.operation)),
         JobKind::Agent if !task.operation.is_empty() && task.operation != "agent" => lines.push(format!("operation: {}", task.operation)),
-        JobKind::Agent => {}
+        JobKind::Agent | JobKind::RunAgent | JobKind::Run => {}
     }
     if let Some(label) = task.label.as_deref().filter(|l| !l.is_empty()) {
         lines.push(format!("label: {label}"));

@@ -329,6 +329,8 @@ pub struct ModelPicker {
     daybreak_open: bool,
     /// In the composer, whose lists open upwards and offer to make a route the default for new tasks.
     in_composer: bool,
+    /// The composer has no room for more than the model's name and the pictures.
+    narrow: bool,
     /// What the button says while no model is chosen.
     unset: &'static str,
     _subscription: Subscription,
@@ -363,6 +365,7 @@ impl ModelPicker {
             efforts_open: false,
             daybreak_open: false,
             in_composer: true,
+            narrow: false,
             unset: "Select model",
             _subscription: subscription,
         }
@@ -401,6 +404,13 @@ impl ModelPicker {
             self.models_open &= enabled;
             self.efforts_open &= enabled;
             self.daybreak_open &= enabled;
+            cx.notify();
+        }
+    }
+
+    pub fn set_narrow(&mut self, narrow: bool, cx: &mut Context<Self>) {
+        if self.narrow != narrow {
+            self.narrow = narrow;
             cx.notify();
         }
     }
@@ -785,12 +795,16 @@ impl ModelPicker {
         let words = h_flex()
             .min_w_0()
             .gap(px(6.))
-            .when_some(provider.filter(|_| model.is_some()), |line, provider| line.child(div().flex_none().text_color(app.text_muted).child(provider)))
+            .when_some(provider.filter(|_| model.is_some() && !self.narrow), |line, provider| {
+                line.child(div().flex_none().text_color(app.text_muted).child(provider))
+            })
             .child(div().min_w_0().truncate().text_color(app.text).font_weight(fonts::TITLE).child(match model {
                 Some(model) => SharedString::from(model),
                 None => t(cx, self.unset),
             }));
+        // Where the row is too narrow, the model's name gives way and what stands beside it does not.
         Popover::new("model-popover")
+            .trigger_style(StyleRefinement::default().min_w_0())
             .anchor(self.anchor())
             .track_focus(&self.filter.focus_handle(cx))
             .open(self.models_open)
@@ -809,6 +823,7 @@ impl ModelPicker {
         }
         let word = in_use.as_deref().map_or_else(|| t(cx, "Effort"), |effort| effort_word(effort, cx));
         let popover = Popover::new("effort-popover")
+            .trigger_style(StyleRefinement::default().flex_none())
             .anchor(self.anchor())
             .open(self.efforts_open)
             .on_open_change(cx.listener(|this, open: &bool, _, cx| this.open_efforts(*open, cx)))
@@ -840,7 +855,7 @@ impl ModelPicker {
             .text_size(app.font_ui)
             .text_color(ink)
             .child(Icon::new(AssetIcon::Sunrise).size(px(14.)).flex_none().text_color(ink))
-            .child(in_use.as_deref().and_then(daybreak_name).unwrap_or("Daybreak"))
+            .when(!self.narrow, |words| words.child(in_use.as_deref().and_then(daybreak_name).unwrap_or("Daybreak")))
             .when(offered.len() > 1, |words| words.child(Icon::new(IconName::ChevronDown).size(px(12.)).flex_none().text_color(app.icon_muted)));
         let tooltip = t(cx, "Broader access for defensive cybersecurity work");
         let button = Button::new("daybreak").ghost().h(px(28.)).px(px(8.)).disabled(!self.enabled).child(words).tooltip(tooltip);
@@ -849,6 +864,7 @@ impl ModelPicker {
             1 => Some(button.on_click(cx.listener(|this, _, _, cx| this.switch_daybreak(cx))).into_any_element()),
             _ => {
                 let popover = Popover::new("daybreak-popover")
+                    .trigger_style(StyleRefinement::default().flex_none())
                     .anchor(self.anchor())
                     .open(self.daybreak_open)
                     .on_open_change(cx.listener(|this, open: &bool, _, cx| {

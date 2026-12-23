@@ -277,6 +277,20 @@ pub struct ThreadSetToolModeParams {
 
 has_op_id!(ThreadSetToolModeParams);
 
+/// Params of `thread/setUltracode`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct ThreadSetUltracodeParams {
+    pub op_id: OpId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
+    pub on: bool,
+}
+
+has_op_id!(ThreadSetUltracodeParams);
+
 /// Params of `thread/setWorkflow`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]

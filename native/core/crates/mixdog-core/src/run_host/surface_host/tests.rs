@@ -1359,6 +1359,98 @@ mod unloading {
         assert_eq!(kept, ["read", "load_tool"]);
     }
 
+    /// The gate a session's own switch is.
+    struct SwitchGate;
+
+    #[async_trait]
+    impl FeatureDenied for SwitchGate {
+        async fn denied(&self, session: Option<&Header>) -> Result<Vec<String>, String> {
+            Ok(self.snapshot(session).await?.combined())
+        }
+
+        async fn harness_disabled(&self, _: SessionClass) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+
+        async fn snapshot(&self, session: Option<&Header>) -> Result<GateSnapshot, String> {
+            let on = session.is_some_and(mixdog_store::agent_mode::ultracode_on);
+            Ok(GateSnapshot { feature_only: (!on).then(|| "ultracode".to_owned()).into_iter().collect(), ..GateSnapshot::default() })
+        }
+    }
+
+    /// Turning ultracode on or off is in the tools of the very next turn: an empty thread is sent the tool in full, a conversation
+    /// keeps its prefix and may load it from its catalog.
+    #[tokio::test]
+    async fn the_ultracode_switch_opens_and_closes_its_tool_at_the_next_turn_start() {
+        let pool = vec![stub_tool("read"), stub_tool("ultracode")];
+        let store = Arc::new(Store(Mutex::new(Header::new())));
+        let host = host_with_harness(store.clone(), RecordingPrompt::new(), Arc::new(SwitchGate), pool);
+        let turn_on = |on: bool| drop(store.0.lock().unwrap().insert("ultracode".into(), json!(on)));
+        let empty = ThreadId::from("t-empty");
+        let lead: Header = json!({ "toolMode": "lead", "callerDisallowedTools": [] }).as_object().cloned().unwrap();
+        let seeded = host.seed_imported(&empty, &lead).await.unwrap();
+        assert_eq!(header_tool_names(&seeded, "tools"), ["read"]);
+        *store.0.lock().unwrap() = seeded;
+        turn_on(true);
+        host.reconcile(&empty, false).await.unwrap();
+        assert_eq!(header_tool_names(&store.0.lock().unwrap(), "tools"), ["read", "ultracode"]);
+
+        let catalog = json!([{ "name": "read" }, { "name": "ultracode", "description": "Runs a script." }]);
+        *store.0.lock().unwrap() = compacted(json!({
+            "disallowedTools": ["ultracode"], "callerDisallowedTools": [], "tools": [{ "name": "read" }], "deferredToolCatalog": catalog,
+        }));
+        let talk = ThreadId::from("t-talk");
+        for on in [true, false] {
+            turn_on(on);
+            host.reconcile(&talk, true).await.unwrap();
+            let header = store.0.lock().unwrap().clone();
+            assert_eq!(header_tool_names(&header, "tools"), ["read"], "the prefix stands");
+            let refusal = mixdog_tools::policy::surface::SessionSurface::from_header(&header, Vec::new()).refusal("ultracode", None);
+            assert_eq!(refusal.is_none(), on, "{on}: {refusal:?}");
+        }
+    }
+
+    /// A conversation an older core wrote, taken up by one that has the tool: while the switch is off, everything a request is made
+    /// of stays as it was, and the next cold point has nothing to fold in. Turned on, the tool is there to be loaded.
+    #[tokio::test]
+    async fn a_conversation_from_before_ultracode_stays_as_it_was_until_the_switch_is_on() {
+        let old_pool = || vec![stub_tool("read"), stub_tool("load_tool"), stub_tool("agent"), stub_tool("worktree")];
+        let pool = || old_pool().into_iter().chain([stub_tool("ultracode")]).collect::<Vec<_>>();
+        let lead: Header = json!({ "id": "sess_old", "model": "m", "toolMode": "lead", "toolSpec": "full", "callerDisallowedTools": [], "promptIdentity": {} })
+            .as_object()
+            .cloned()
+            .unwrap();
+        let thread = ThreadId::from("sess_old");
+        let older = host_with_harness(Arc::new(Store(Mutex::new(Header::new()))), RecordingPrompt::new(), Arc::new(NoGates), old_pool());
+        let old = older.seed_imported(&thread, &lead).await.expect("the older core's surface");
+        assert!(header_tool_names(&old, "tools").contains(&"read".to_owned()));
+
+        let store = Arc::new(Store(Mutex::new(old.clone())));
+        let host = host_with_harness(store.clone(), RecordingPrompt::new(), Arc::new(SwitchGate), pool());
+        let resume = crate::run_host::resume_tools::ResumeTools {
+            pool: pool(),
+            mcp: Arc::new(NoMcp),
+            skills: Arc::new(NoSkills),
+            policy: Arc::new(crate::run_host::rules::ConfigRulesPolicy),
+        };
+        let surface = crate::run_host::tool_surface::ToolSurface { host: &Current, clock: &Now };
+        let prepared = resume.prepare_tools_with(&old, false).expect("its tools");
+        let change = crate::run_host::route_surface::resumed_change(&surface, host.as_ref(), &old, &old, Some(prepared), false, false).await.expect("resumed");
+        *store.0.lock().unwrap() = with_change(old.clone(), change);
+        host.reconcile(&thread, true).await.expect("the first turn");
+        let now = store.0.lock().unwrap().clone();
+        for key in ["tools", "deferredToolCatalog", "deferredLateToolCatalog", "deferredCallableTools", "pendingDeferredToolDelta", "promptFoldPending"] {
+            assert_eq!(now.get(key), old.get(key), "{key}");
+        }
+
+        store.0.lock().unwrap().insert("ultracode".into(), json!(true));
+        host.reconcile(&thread, true).await.expect("a turn with the switch on");
+        let on = store.0.lock().unwrap().clone();
+        assert_eq!(header_tool_names(&on, "tools"), header_tool_names(&old, "tools"), "the prefix stands");
+        assert_eq!(header_tool_names(&on, "deferredLateToolCatalog"), ["ultracode"]);
+        assert_eq!(on["pendingDeferredToolDelta"]["added"][0]["name"], "ultracode", "{:?}", on["pendingDeferredToolDelta"]);
+    }
+
     #[tokio::test]
     async fn warm_turn_harness_fold_preserves_independent_denials_and_retries_after_failure() {
         let schema = json!({ "type": "object", "properties": {} });

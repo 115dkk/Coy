@@ -7956,6 +7956,17 @@
     "case": "session action setToolMode"
   },
   {
+    "client": "coy",
+    "method": "thread/setUltracode",
+    "params": {
+      "threadId": "thread-1",
+      "on": true,
+      "opId": "0190f3c2-7a31-7c00-8000-000000000503"
+    },
+    "source": "native/core/crates/mixdog-session-view/src/action_tables.rs:setUltracode",
+    "case": "session action setUltracode"
+  },
+  {
     "client": "protocol-client",
     "method": "thread/setWorkflow",
     "params": {
@@ -8930,6 +8941,34 @@
     "params": {},
     "source": "native/core/crates/mixdog-services/src/decisions/service.rs:autoMode/models",
     "case": "no fields"
+  },
+  {
+    "client": "coy",
+    "method": "ultracode/list",
+    "params": {
+      "threadId": "thread-1"
+    },
+    "source": "native/core/crates/mixdog-core/src/run_host/ultracode/service.rs:ultracode/list",
+    "case": "a run of the session"
+  },
+  {
+    "client": "coy",
+    "method": "ultracode/read",
+    "params": {
+      "runId": "ultra_m1x2y3_1"
+    },
+    "source": "native/core/crates/mixdog-core/src/run_host/ultracode/service.rs:ultracode/read",
+    "case": "a run of the session"
+  },
+  {
+    "client": "coy",
+    "method": "ultracode/stop",
+    "params": {
+      "runId": "ultra_m1x2y3_1",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000504"
+    },
+    "source": "native/core/crates/mixdog-core/src/run_host/ultracode/service.rs:ultracode/stop",
+    "case": "a run of the session"
   },
   {
     "client": "coy",

@@ -180,7 +180,7 @@ fn ds_all_1_every_inventory_name_is_mapped_once() {
         (InventoryList::Operations, "operations", 174),
         (InventoryList::Services, "services", 61),
         (InventoryList::Remote, "remote", 193),
-        (InventoryList::Actions, "actions", 334),
+        (InventoryList::Actions, "actions", 335),
     ];
     let methods: HashSet<&str> = CLIENT_METHODS.iter().map(|s| s.method).collect();
     let notifications: HashSet<&str> = SERVER_NOTIFICATIONS.iter().map(|s| s.method).collect();
@@ -1165,6 +1165,16 @@ fn decision_models_are_listed_for_a_local_client_without_params() {
     };
     assert!(decode(None).is_ok() && decode(Some(json!({}))).is_ok());
     assert!(decode(Some(json!({"provider": "openrouter"}))).is_err());
+}
+
+/// A phone does with ultracode what the desktop does: the switch, and a run's list, script and stop.
+#[test]
+fn a_phone_may_turn_ultracode_and_read_and_stop_its_runs() {
+    use mixdog_app_protocol::common::Origin;
+    for method in ["thread/setUltracode", "ultracode/list", "ultracode/read", "ultracode/stop"] {
+        let row = CLIENT_METHODS.iter().find(|row| row.method == method).unwrap();
+        assert_eq!(row.origins, [Origin::Local, Origin::Ssh, Origin::Relay], "{method}");
+    }
 }
 
 /// §14.1: the generated JSON Schema and TS equal the checked-in goldens.
