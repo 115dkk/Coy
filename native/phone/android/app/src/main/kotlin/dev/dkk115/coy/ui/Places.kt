@@ -76,26 +76,26 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
         /** Kept as words, so that an app that was ended opens where it was left. */
         val Saver =
             listSaver<Places, List<String>>(
-                save = { places -> places.stack.map { it.words() } },
+                save = { places -> places.stack.map(::wordsOf) },
                 restore = { saved ->
                     val places = saved.mapNotNull(::place).ifEmpty { listOf(Place.Home) }
                     Places(mutableStateListOf<Place>().apply { addAll(places) })
                 },
             )
 
-        private fun Place.words(): List<String> = when (this) {
+        fun wordsOf(place: Place): List<String> = when (place) {
             Place.Home -> listOf("home")
             Place.Settings -> listOf("settings")
             Place.Pairing -> listOf("pairing")
-            is Place.AComputer -> listOf("computer", id)
+            is Place.AComputer -> listOf("computer", place.id)
             Place.About -> listOf("about")
-            is Place.License -> listOf("licence", which.name)
-            is Place.Talk -> listOf("talk", ref.computer, ref.session)
-            is Place.Starting -> listOf("starting", id)
-            is Place.Asked -> listOf("asked", ref.computer, ref.id)
+            is Place.License -> listOf("licence", place.which.name)
+            is Place.Talk -> listOf("talk", place.ref.computer, place.ref.session)
+            is Place.Starting -> listOf("starting", place.id)
+            is Place.Asked -> listOf("asked", place.ref.computer, place.ref.id)
         }
 
-        private fun place(words: List<String>): Place? = when (words.firstOrNull()) {
+        fun place(words: List<String>): Place? = when (words.firstOrNull()) {
             "home" -> Place.Home
             "settings" -> Place.Settings
             "pairing" -> Place.Pairing
@@ -112,3 +112,6 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
 
 @Composable
 fun rememberPlaces(): Places = rememberSaveable(saver = Places.Saver) { Places() }
+
+/** A place as words, to be kept or handed over. */
+fun Place.words(): List<String> = Places.wordsOf(this)

@@ -1,0 +1,204 @@
+package dev.dkk115.coy.telling
+
+import android.Manifest
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Intent
+import android.os.Looper
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ApplicationProvider
+import dev.dkk115.coy.MainActivity
+import dev.dkk115.coy.TestApp
+import dev.dkk115.coy.core.Answer
+import dev.dkk115.coy.core.FakeCore
+import dev.dkk115.coy.core.FakeCore.Companion.add
+import dev.dkk115.coy.core.FakeCore.Companion.cut
+import dev.dkk115.coy.core.FakeCore.Companion.session
+import dev.dkk115.coy.core.Paired
+import dev.dkk115.coy.core.PhoneFailure
+import dev.dkk115.coy.core.PhoneUpdate
+import dev.dkk115.coy.core.Request
+import dev.dkk115.coy.core.RequestKind
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.Duration
+
+/** The notifications as the phone gets them, from the app as it is. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [37], qualifiers = "en-rUS-w360dp-h640dp-xhdpi")
+class NotificationsTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    private val app get() = ApplicationProvider.getApplicationContext<TestApp>()
+    private val manager get() = app.getSystemService(NotificationManager::class.java)
+    private lateinit var core: FakeCore
+
+    private fun settle() = repeat(3) {
+        shadowOf(Looper.getMainLooper()).idle()
+        rule.waitForIdle()
+    }
+
+    private fun later(seconds: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds))
+
+    @Before
+    fun connect() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        rule.runOnUiThread {
+            app.book.paired["pc"] = Paired("pc", "a", "Office", 0)
+            app.computers.paired(app.book.paired.getValue("pc"))
+        }
+        settle()
+        core = app.book.cores.getValue("pc")
+        core.online()
+        core.sessions(add(0, session("a", "Release", working = true)))
+        settle()
+    }
+
+    private fun away() {
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        settle()
+    }
+
+    private fun asks(command: String) {
+        core.tell(PhoneUpdate.Requests(listOf(Request("r", "a", RequestKind.Tool("shell", command, null, null), "It makes the release.", "/w", 0, null))))
+        settle()
+    }
+
+    private fun hanging() = manager.activeNotifications.filter { it.tag != null }.map { it.notification }
+
+    private fun Notification.words() = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT)
+        .mapNotNull { extras.getCharSequence(it)?.toString() }
+        .joinToString("\n")
+
+    private fun Notification.buttons() = actions.orEmpty().map { it.title.toString() }
+
+    @Test
+    fun `a short command can be allowed there, and the notification says what became of it`() {
+        away()
+        asks("npm test")
+        val note = hanging().single()
+        assertTrue(note.words(), "npm test" in note.words() && "Release" in note.words())
+        assertEquals(listOf("Deny", "Allow"), note.buttons())
+        assertTrue("whoever finds the phone lying there allows nothing", note.actions[1].isAuthenticationRequired)
+        note.actions[1].actionIntent.send()
+        settle()
+        assertEquals(listOf("r" to Answer.Allow), core.answers)
+        assertTrue(hanging().single().words().startsWith("Allowed"))
+        assertTrue("and takes itself away", hanging().single().timeoutAfter > 0)
+    }
+
+    @Test
+    fun `a button after the request is over changes nothing and says so`() {
+        away()
+        asks("npm test")
+        core.onAnswer = { throw PhoneFailure.NotAsked() }
+        hanging().single().actions[1].actionIntent.send()
+        settle()
+        assertTrue(hanging().single().words(), "already settled" in hanging().single().words())
+        assertEquals(emptyList<String>(), hanging().single().buttons())
+    }
+
+    @Test
+    fun `what does not fit on its one line is opened and not allowed`() {
+        away()
+        for (long in listOf("git fetch && npm ci && npm test && rm -rf ~/work", "ls\nrm -rf ~/work")) {
+            asks(long)
+            assertEquals(long, listOf("View in full"), hanging().single().buttons())
+            assertTrue("all of it can be read when it is opened up", "rm -rf ~/work" in hanging().single().words())
+            core.tell(PhoneUpdate.Requests(emptyList()))
+            settle()
+            assertTrue("it was settled elsewhere", hanging().isEmpty())
+        }
+    }
+
+    @Test
+    fun `with a lock on the app nothing is allowed past it, and a locked phone tells no word`() {
+        rule.runOnUiThread { app.lock.set(true) }
+        away()
+        asks("npm test")
+        assertEquals(listOf("View in full"), hanging().single().buttons())
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceLocked(true)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        settle()
+        val words = hanging().single().words()
+        assertFalse(words, "npm" in words || "Release" in words || "Office" in words)
+        assertEquals(emptyList<String>(), hanging().single().buttons())
+        app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        settle()
+        assertTrue("npm test" in hanging().single().words())
+    }
+
+    @Test
+    fun `without one the locked phone gets a version without words, for whoever wants that`() {
+        away()
+        asks("npm test")
+        val note = hanging().single()
+        assertEquals(Notification.VISIBILITY_PRIVATE, note.visibility)
+        assertFalse("npm" in note.publicVersion.words())
+    }
+
+    @Test
+    fun `a tap leads to the request`() {
+        away()
+        asks("npm test")
+        val intent = shadowOf(hanging().single().contentIntent).savedIntent
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.activityRule.scenario.onActivity { it.startActivity(intent) }
+        rule.runOnUiThread { Robolectric.buildActivity(MainActivity::class.java, intent) }
+        rule.activityRule.scenario.onActivity { activity ->
+            MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java).apply { isAccessible = true }.invoke(activity, intent)
+        }
+        settle()
+        rule.onNodeWithText("Allow just once").assertIsDisplayed()
+        assertTrue("it is before their eyes now", hanging().isEmpty())
+    }
+
+    @Test
+    fun `the service holds while it works, and ends after that`() {
+        assertNull("the app is in sight", shadowOf(app).nextStartedService)
+        away()
+        assertEquals(StayService::class.java.name, shadowOf(app).nextStartedService?.component?.className)
+        val service = Robolectric.buildService(StayService::class.java).create().startCommand(0, 1)
+        settle()
+        assertNotNull(shadowOf(service.get()).lastForegroundNotification)
+        assertTrue(shadowOf(service.get()).lastForegroundNotification.words(), "Office" in shadowOf(service.get()).lastForegroundNotification.words())
+        assertFalse(shadowOf(service.get()).isStoppedBySelf)
+        core.sessions(cut(0, 1, session("a", "Release")))
+        settle()
+        assertFalse("the next task may begin right after", shadowOf(service.get()).isStoppedBySelf)
+        later(20)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        service.destroy()
+    }
+
+    @Test
+    fun `whoever wants to stay connected is after the phone has started`() {
+        core.sessions(cut(0, 1, session("a", "Release")))
+        settle()
+        away()
+        assertNull("nothing goes on", shadowOf(app).nextStartedService)
+        app.sendBroadcast(Intent(app, StartReceiver::class.java).setAction(Intent.ACTION_BOOT_COMPLETED))
+        settle()
+        assertNull("nobody asked for it", shadowOf(app).nextStartedService)
+        rule.runOnUiThread { app.keepConnected(true) }
+        assertNotNull(shadowOf(app).nextStartedService)
+        app.sendBroadcast(Intent(app, StartReceiver::class.java).setAction(Intent.ACTION_BOOT_COMPLETED))
+        settle()
+        assertNotNull(shadowOf(app).nextStartedService)
+    }
+}

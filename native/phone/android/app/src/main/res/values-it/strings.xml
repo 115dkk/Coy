@@ -32,6 +32,11 @@
     <string name="book_newer_why">L’elenco dei computer è stato salvato con una versione più recente dell’app. Questa versione non può leggerlo.</string>
     <string name="cancel">Annulla</string>
     <string name="change_cut">La modifica è troppo lunga per essere mostrata per intero. Vedi il resto sul computer.</string>
+    <string name="channel_ended">Attività completate</string>
+    <string name="channel_failed">Attività non riuscite</string>
+    <string name="channel_questions">Domande</string>
+    <string name="channel_requests">Richieste di autorizzazione</string>
+    <string name="channel_staying">Stato della connessione</string>
     <string name="close">Chiudi</string>
     <string name="compacted">Conversazione compattata</string>
     <string name="compacting">Compattazione della conversazione</string>
@@ -478,6 +483,8 @@
     </plurals>
     <string name="hours_short">%1$s h</string>
     <string name="just_now">Adesso</string>
+    <string name="keep_connected">Mantieni la connessione</string>
+    <string name="keep_connected_why">La connessione resta attiva anche quando non ci sono attività in corso. Così ricevi subito le nuove richieste, ma la batteria si scarica più in fretta.</string>
     <string name="key_gone">Tutti i computer sono stati scollegati</string>
     <string name="key_gone_why">La chiave di connessione non è più su questo telefono. Ricollega i tuoi computer. Le conversazioni e le attività sono ancora sui computer.</string>
     <string name="last_connected">Ultima connessione: %1$s</string>
@@ -510,7 +517,14 @@
     <string name="no_network">Il telefono non è connesso alla rete</string>
     <string name="no_project">Nessun progetto</string>
     <string name="not_now">Non ora</string>
+    <string name="note_ended">Attività completata</string>
+    <string name="note_failed">Attività non riuscita</string>
+    <string name="note_question">Una domanda attende la tua risposta</string>
+    <string name="note_request">Una richiesta attende la tua approvazione</string>
+    <string name="notifications">Notifiche</string>
     <string name="notify_allow">Attiva le notifiche</string>
+    <string name="notify_choose">Scegli quali notifiche ricevere</string>
+    <string name="notify_off">Le notifiche di Coy sono disattivate nelle impostazioni del telefono</string>
     <string name="notify_offer">Puoi ricevere una notifica quando un’attività termina o richiede il tuo intervento.</string>
     <string name="ok">OK</string>
     <string name="older_tasks">Mostra attività precedenti</string>
@@ -604,6 +618,23 @@
     <string name="start_unsure">Non è chiaro se l’attività sia partita</string>
     <string name="starting">Avvio in corso</string>
     <string name="starts_later">Avvio alla riconnessione</string>
+    <string name="staying_connected">Connessione a %1$s</string>
+    <string name="staying_pairing">Conferma i numeri sul computer per connetterti</string>
+    <plurals name="staying_several">
+        <item quantity="one">Connessione a %1$d computer</item>
+        <item quantity="many">Connessione a %1$d di computer</item>
+        <item quantity="other">Connessione a %1$d computer</item>
+    </plurals>
+    <plurals name="staying_waits">
+        <item quantity="one">%1$d richiesta in attesa</item>
+        <item quantity="many">%1$d di richieste in attesa</item>
+        <item quantity="other">%1$d richieste in attesa</item>
+    </plurals>
+    <plurals name="staying_working">
+        <item quantity="one">%1$d attività in corso</item>
+        <item quantity="many">%1$d di attività in corso</item>
+        <item quantity="other">%1$d attività in corso</item>
+    </plurals>
     <plurals name="steps">
         <item quantity="one">%1$d strumento usato</item>
         <item quantity="many">%1$d di strumenti usati</item>

@@ -17,6 +17,11 @@
   "book_damaged_why": "Tệp đã bị hỏng nên ứng dụng đã tạo danh sách mới. Hãy kết nối lại các máy tính của bạn.",
   "book_newer_why": "Danh sách máy tính được lưu bằng phiên bản ứng dụng mới hơn nên phiên bản này không đọc được.",
   "change_cut": "Thay đổi quá dài nên chỉ hiển thị một phần. Xem phần còn lại trên máy tính.",
+  "channel_ended": "Tác vụ đã hoàn tất",
+  "channel_failed": "Tác vụ không thành công",
+  "channel_questions": "Câu hỏi",
+  "channel_requests": "Yêu cầu cấp phép",
+  "channel_staying": "Trạng thái kết nối",
   "computer_choice": "Máy tính để làm việc",
   "computer_must_update": "Cập nhật Coy trên {{computer}}",
   "computer_must_update_why": "Ứng dụng này không thể kết nối với Coy {{version}}.",
@@ -47,6 +52,8 @@
   "hours_ago": {
     "other": "{{count}} giờ trước"
   },
+  "keep_connected": "Duy trì kết nối",
+  "keep_connected_why": "Ứng dụng vẫn giữ kết nối khi không có tác vụ nào đang chạy. Bạn sẽ nhận được yêu cầu mới ngay, nhưng điện thoại sẽ tốn pin hơn.",
   "key_gone": "Đã ngắt kết nối với tất cả máy tính",
   "key_gone_why": "Khóa kết nối không còn trên điện thoại này. Hãy kết nối lại các máy tính của bạn. Các cuộc trò chuyện và tác vụ vẫn còn trên máy tính.",
   "last_connected": "Kết nối lần cuối: {{ago}}",
@@ -69,7 +76,13 @@
   },
   "must_connect_anew": "Cần kết nối lại",
   "no_network": "Điện thoại chưa kết nối mạng",
+  "note_ended": "Tác vụ đã hoàn tất",
+  "note_failed": "Tác vụ không thành công",
+  "note_question": "Có câu hỏi đang chờ bạn trả lời",
+  "note_request": "Có yêu cầu đang chờ bạn cho phép",
   "notify_allow": "Bật thông báo",
+  "notify_choose": "Chọn thông báo muốn nhận",
+  "notify_off": "Thông báo của Coy đã bị tắt trong phần cài đặt của điện thoại",
   "notify_offer": "Bạn có thể nhận thông báo khi tác vụ kết thúc hoặc cần bạn xác nhận.",
   "older_tasks": "Xem các tác vụ trước",
   "opening": "Đang mở cuộc trò chuyện",
@@ -141,6 +154,17 @@
   "start_unsure": "Không thể xác nhận tác vụ đã bắt đầu hay chưa",
   "starting": "Đang bắt đầu",
   "starts_later": "Sẽ bắt đầu khi kết nối lại",
+  "staying_connected": "Đã kết nối với {{computer}}",
+  "staying_pairing": "Xác nhận số trên máy tính để kết nối",
+  "staying_several": {
+    "other": "Đã kết nối với {{count}} máy tính"
+  },
+  "staying_waits": {
+    "other": "{{count}} yêu cầu chờ bạn trả lời"
+  },
+  "staying_working": {
+    "other": "{{count}} tác vụ đang chạy"
+  },
   "steps": {
     "other": "Đã dùng {{count}} công cụ"
   },

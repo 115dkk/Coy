@@ -1,6 +1,9 @@
 package dev.dkk115.coy.ui.settings
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.text.input.TextFieldState
@@ -23,6 +26,7 @@ import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.ui.Place
 import dev.dkk115.coy.ui.Places
 import dev.dkk115.coy.ui.parts.linkWords
+import dev.dkk115.coy.ui.parts.rememberLeave
 import dev.dkk115.coy.ui.parts.rememberNow
 import dev.dkk115.coy.words.CoreText
 import dev.dkk115.coy.words.ago
@@ -42,9 +46,14 @@ internal fun SettingsRoute(app: CoyApp, places: Places) {
     val activity = LocalActivity.current
     val now = rememberNow(everyMs = 10_000)
     var lockable by remember { mutableStateOf(app.gate.there()) }
+    val manager = remember { context.getSystemService(NotificationManager::class.java) }
+    var noted by remember { mutableStateOf(manager.areNotificationsEnabled()) }
+    val notes = rememberLeave(Manifest.permission.POST_NOTIFICATIONS) { noted = manager.areNotificationsEnabled() }
+    val stays by app.keepsConnected.collectAsStateWithLifecycle()
     // The person may have been to the phone's settings for it.
     LifecycleResumeEffect(Unit) {
         lockable = app.gate.there()
+        noted = manager.areNotificationsEnabled()
         onPauseOrDispose {}
     }
     SettingsScreen(
@@ -55,6 +64,8 @@ internal fun SettingsRoute(app: CoyApp, places: Places) {
         locked,
         lockable,
         versionWords(),
+        noted,
+        stays,
         SettingsActions(
             back = places::back,
             computer = { places.go(Place.AComputer(it)) },
@@ -66,6 +77,14 @@ internal fun SettingsRoute(app: CoyApp, places: Places) {
                 if (activity != null) app.gate.ask(activity, why) { app.lock.set(on) }
             },
             phoneSettings = { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) },
+            notes = {
+                if (noted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || notes.given || notes.refusedForGood) {
+                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                } else {
+                    notes.ask()
+                }
+            },
+            stay = app::keepConnected,
             about = { places.go(Place.About) },
         ),
     )

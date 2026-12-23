@@ -1,5 +1,6 @@
 package dev.dkk115.coy
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -11,7 +12,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.dkk115.coy.telling.Notifications
 import dev.dkk115.coy.ui.CoyRoot
+import dev.dkk115.coy.ui.Places
 import dev.dkk115.coy.ui.theme.CoyTheme
 import dev.dkk115.coy.ui.theme.isDark
 
@@ -20,6 +23,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // One that is made anew has gone where its notification led already.
+        if (savedInstanceState == null) follow(intent)
         enableEdgeToEdge()
         setContent {
             val look by app.looks.state.collectAsStateWithLifecycle()
@@ -35,6 +40,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        follow(intent)
+    }
+
+    /** Goes to where a notification leads. */
+    private fun follow(intent: Intent) {
+        app.going.value = intent.getStringArrayExtra(Notifications.PLACE)?.let { Places.place(it.toList()) } ?: return
+    }
+
     /** The list of recent apps shows how an app was left. */
     private fun hideFromRecents(hide: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -47,16 +62,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        app.lock.back()
-        app.network.look()
-        app.cores.wake()
+        app.came()
     }
 
     override fun onStop() {
-        // From here on the system may end the app without another word.
-        app.drafts.keep()
-        app.computers.keep()
-        app.lock.left()
+        app.went()
         super.onStop()
     }
 }

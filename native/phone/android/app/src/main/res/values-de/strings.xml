@@ -32,6 +32,11 @@
     <string name="book_newer_why">Die Computerliste wurde mit einer neueren Version der App gespeichert. Diese Version kann sie nicht lesen.</string>
     <string name="cancel">Abbrechen</string>
     <string name="change_cut">Die Änderung ist zu lang, um sie ganz anzuzeigen. Den Rest sehen Sie am Computer.</string>
+    <string name="channel_ended">Abgeschlossene Aufgaben</string>
+    <string name="channel_failed">Fehlgeschlagene Aufgaben</string>
+    <string name="channel_questions">Fragen</string>
+    <string name="channel_requests">Anfragen zur Freigabe</string>
+    <string name="channel_staying">Verbindungsstatus</string>
     <string name="close">Schließen</string>
     <string name="compacted">Unterhaltung komprimiert</string>
     <string name="compacting">Unterhaltung wird komprimiert</string>
@@ -448,6 +453,8 @@
     </plurals>
     <string name="hours_short">%1$s Std.</string>
     <string name="just_now">Gerade eben</string>
+    <string name="keep_connected">Verbindung halten</string>
+    <string name="keep_connected_why">Auch wenn keine Aufgabe läuft, bleibt die Verbindung bestehen. So erhalten Sie neue Anfragen sofort. Das verbraucht mehr Akku.</string>
     <string name="key_gone">Alle Computer wurden getrennt</string>
     <string name="key_gone_why">Der Verbindungsschlüssel auf diesem Smartphone ist nicht mehr vorhanden. Verbinden Sie Ihre Computer erneut. Ihre Unterhaltungen und Aufgaben sind dort weiterhin verfügbar.</string>
     <string name="last_connected">Zuletzt verbunden: %1$s</string>
@@ -479,7 +486,14 @@
     <string name="no_network">Dieses Smartphone hat keine Netzwerkverbindung</string>
     <string name="no_project">Kein Projekt</string>
     <string name="not_now">Nicht jetzt</string>
+    <string name="note_ended">Aufgabe abgeschlossen</string>
+    <string name="note_failed">Aufgabe fehlgeschlagen</string>
+    <string name="note_question">Eine Frage wartet auf Ihre Antwort</string>
+    <string name="note_request">Eine Anfrage wartet auf Ihre Freigabe</string>
+    <string name="notifications">Benachrichtigungen</string>
     <string name="notify_allow">Benachrichtigungen einschalten</string>
+    <string name="notify_choose">Benachrichtigungen auswählen</string>
+    <string name="notify_off">In den Smartphone-Einstellungen sind Benachrichtigungen für Coy deaktiviert</string>
     <string name="notify_offer">Sie können sich benachrichtigen lassen, sobald eine Aufgabe endet oder Ihre Antwort benötigt wird.</string>
     <string name="ok">OK</string>
     <string name="older_tasks">Ältere Aufgaben</string>
@@ -570,6 +584,20 @@
     <string name="start_unsure">Es ist unklar, ob die Aufgabe gestartet wurde</string>
     <string name="starting">Wird gestartet</string>
     <string name="starts_later">Startet, sobald die Verbindung steht</string>
+    <string name="staying_connected">Mit %1$s verbunden</string>
+    <string name="staying_pairing">Bestätigen Sie zum Verbinden die Zahlen am Computer</string>
+    <plurals name="staying_several">
+        <item quantity="one">Mit %1$d Computer verbunden</item>
+        <item quantity="other">Mit %1$d Computern verbunden</item>
+    </plurals>
+    <plurals name="staying_waits">
+        <item quantity="one">%1$d offene Anfrage</item>
+        <item quantity="other">%1$d offene Anfragen</item>
+    </plurals>
+    <plurals name="staying_working">
+        <item quantity="one">%1$d Aufgabe läuft</item>
+        <item quantity="other">%1$d Aufgaben laufen</item>
+    </plurals>
     <plurals name="steps">
         <item quantity="one">%1$d Tool verwendet</item>
         <item quantity="other">%1$d Tools verwendet</item>

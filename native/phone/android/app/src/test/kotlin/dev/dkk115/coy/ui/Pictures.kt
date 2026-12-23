@@ -36,6 +36,7 @@ import dev.dkk115.coy.ui.pairing.Sight
 import dev.dkk115.coy.ui.parts.LinkWords
 import dev.dkk115.coy.ui.parts.LocalClock
 import dev.dkk115.coy.ui.request.RequestActions
+import dev.dkk115.coy.ui.request.RequestAwaited
 import dev.dkk115.coy.ui.request.RequestScreen
 import dev.dkk115.coy.ui.settings.AboutScreen
 import dev.dkk115.coy.ui.settings.ComputerActions
@@ -171,7 +172,7 @@ class Pictures(private val name: String, private val held: Held) {
                 remember {
                     shown.lines().let { if (several) it else it.take(1) }
                 }
-            SettingsScreen(lines, Look(), locked, lockable, "0.1.0", SettingsActions())
+            SettingsScreen(lines, Look(), locked, lockable, "0.1.0", notes = lockable, stays = locked, SettingsActions())
         }
 
         private fun licence(which: Licence): Screen = { _, _ ->
@@ -247,6 +248,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "request-questions" to request { requestQuestions() },
                 "request-computer" to request { requestAtTheComputer() },
                 "request-decided" to request { requestDecided() },
+                "request-awaited" to { shown, _ -> RequestAwaited(remember { shown.connecting().computers.first() }, {}) },
                 "request-over" to request(open = false) { requestCommand() },
                 "task-new" to task({ "" }, null) { several() },
                 "task-typed" to task({ task }, "/home/mina/work/shop-api") { busy() },

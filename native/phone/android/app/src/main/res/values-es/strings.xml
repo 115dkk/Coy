@@ -32,6 +32,11 @@
     <string name="book_newer_why">La lista de equipos se guardó con una versión más reciente de la app. Esta versión no puede leerla.</string>
     <string name="cancel">Cancelar</string>
     <string name="change_cut">El cambio es demasiado largo para mostrarlo completo. Consulta el resto en el equipo.</string>
+    <string name="channel_ended">Tareas finalizadas</string>
+    <string name="channel_failed">Tareas fallidas</string>
+    <string name="channel_questions">Preguntas</string>
+    <string name="channel_requests">Solicitudes de permiso</string>
+    <string name="channel_staying">Estado de la conexión</string>
     <string name="close">Cerrar</string>
     <string name="compacted">Conversación compactada</string>
     <string name="compacting">Compactando conversación</string>
@@ -478,6 +483,8 @@
     </plurals>
     <string name="hours_short">%1$s h</string>
     <string name="just_now">Ahora mismo</string>
+    <string name="keep_connected">Mantener la conexión</string>
+    <string name="keep_connected_why">La conexión se mantiene aunque no haya tareas en curso. Así recibes las solicitudes al instante, pero se consume más batería.</string>
     <string name="key_gone">Se desconectaron todos los equipos</string>
     <string name="key_gone_why">La clave de conexión ya no está en este teléfono. Vuelve a conectar tus equipos. Tus conversaciones y tareas siguen en ellos.</string>
     <string name="last_connected">Última conexión: %1$s</string>
@@ -510,7 +517,14 @@
     <string name="no_network">Este teléfono no tiene conexión a la red</string>
     <string name="no_project">Sin proyecto</string>
     <string name="not_now">Ahora no</string>
+    <string name="note_ended">Tarea finalizada</string>
+    <string name="note_failed">La tarea ha fallado</string>
+    <string name="note_question">Hay una pregunta pendiente de respuesta</string>
+    <string name="note_request">Hay una solicitud pendiente de aprobación</string>
+    <string name="notifications">Notificaciones</string>
     <string name="notify_allow">Activar notificaciones</string>
+    <string name="notify_choose">Elegir qué notificaciones recibir</string>
+    <string name="notify_off">Las notificaciones de Coy están desactivadas en los ajustes del teléfono</string>
     <string name="notify_offer">Puedes recibir avisos cuando una tarea termine o necesite tu intervención.</string>
     <string name="ok">OK</string>
     <string name="older_tasks">Ver tareas anteriores</string>
@@ -604,6 +618,23 @@
     <string name="start_unsure">No se sabe si se inició la tarea</string>
     <string name="starting">Iniciando</string>
     <string name="starts_later">Se iniciará cuando haya conexión</string>
+    <string name="staying_connected">Conexión con %1$s</string>
+    <string name="staying_pairing">Confirma los números en el equipo para conectarte</string>
+    <plurals name="staying_several">
+        <item quantity="one">Conexión con %1$d equipo</item>
+        <item quantity="many">Conexión con %1$d de equipos</item>
+        <item quantity="other">Conexión con %1$d equipos</item>
+    </plurals>
+    <plurals name="staying_waits">
+        <item quantity="one">%1$d solicitud pendiente</item>
+        <item quantity="many">%1$d de solicitudes pendientes</item>
+        <item quantity="other">%1$d solicitudes pendientes</item>
+    </plurals>
+    <plurals name="staying_working">
+        <item quantity="one">%1$d tarea en curso</item>
+        <item quantity="many">%1$d de tareas en curso</item>
+        <item quantity="other">%1$d tareas en curso</item>
+    </plurals>
     <plurals name="steps">
         <item quantity="one">Se usó %1$d herramienta</item>
         <item quantity="many">Se usaron %1$d de herramientas</item>

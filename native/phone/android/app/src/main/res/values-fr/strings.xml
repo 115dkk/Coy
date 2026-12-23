@@ -32,6 +32,11 @@
     <string name="book_newer_why">La liste des ordinateurs a été enregistrée avec une version plus récente de l’application. Cette version ne peut pas la lire.</string>
     <string name="cancel">Annuler</string>
     <string name="change_cut">La modification est trop longue pour être affichée en entier. Consultez la suite sur l’ordinateur.</string>
+    <string name="channel_ended">Tâches terminées</string>
+    <string name="channel_failed">Tâches en échec</string>
+    <string name="channel_questions">Questions</string>
+    <string name="channel_requests">Demandes d’autorisation</string>
+    <string name="channel_staying">État de la connexion</string>
     <string name="close">Fermer</string>
     <string name="compacted">Conversation compactée</string>
     <string name="compacting">Compactage de la conversation</string>
@@ -478,6 +483,8 @@
     </plurals>
     <string name="hours_short">%1$s h</string>
     <string name="just_now">À l’instant</string>
+    <string name="keep_connected">Maintenir la connexion</string>
+    <string name="keep_connected_why">La connexion reste active même si aucune tâche n’est en cours. Vous recevez ainsi les nouvelles demandes sans délai, mais la batterie se décharge plus vite.</string>
     <string name="key_gone">Tous les ordinateurs ont été déconnectés</string>
     <string name="key_gone_why">La clé de connexion n’est plus sur ce téléphone. Reconnectez vos ordinateurs. Vos conversations et vos tâches s’y trouvent toujours.</string>
     <string name="last_connected">Dernière connexion : %1$s</string>
@@ -510,7 +517,14 @@
     <string name="no_network">Ce téléphone n’est pas connecté au réseau</string>
     <string name="no_project">Aucun projet</string>
     <string name="not_now">Pas maintenant</string>
+    <string name="note_ended">Tâche terminée</string>
+    <string name="note_failed">Échec de la tâche</string>
+    <string name="note_question">Une question attend votre réponse</string>
+    <string name="note_request">Une demande attend votre accord</string>
+    <string name="notifications">Notifications</string>
     <string name="notify_allow">Activer les notifications</string>
+    <string name="notify_choose">Choisir les notifications à recevoir</string>
+    <string name="notify_off">Les notifications de Coy sont désactivées dans les paramètres du téléphone</string>
     <string name="notify_offer">Vous pouvez recevoir une notification quand une tâche se termine ou nécessite votre intervention.</string>
     <string name="ok">OK</string>
     <string name="older_tasks">Voir les tâches précédentes</string>
@@ -604,6 +618,23 @@
     <string name="start_unsure">Impossible de savoir si la tâche a démarré</string>
     <string name="starting">Démarrage</string>
     <string name="starts_later">Démarrage dès la reconnexion</string>
+    <string name="staying_connected">Connexion à %1$s</string>
+    <string name="staying_pairing">Confirmez les nombres sur l’ordinateur pour vous connecter</string>
+    <plurals name="staying_several">
+        <item quantity="one">Connexion à %1$d ordinateur</item>
+        <item quantity="many">Connexion à %1$d d’ordinateurs</item>
+        <item quantity="other">Connexion à %1$d ordinateurs</item>
+    </plurals>
+    <plurals name="staying_waits">
+        <item quantity="one">%1$d demande en attente</item>
+        <item quantity="many">%1$d de demandes en attente</item>
+        <item quantity="other">%1$d demandes en attente</item>
+    </plurals>
+    <plurals name="staying_working">
+        <item quantity="one">%1$d tâche en cours</item>
+        <item quantity="many">%1$d de tâches en cours</item>
+        <item quantity="other">%1$d tâches en cours</item>
+    </plurals>
     <plurals name="steps">
         <item quantity="one">%1$d outil utilisé</item>
         <item quantity="many">%1$d d’outils utilisés</item>

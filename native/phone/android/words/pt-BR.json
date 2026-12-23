@@ -17,6 +17,11 @@
   "book_damaged_why": "O arquivo estava danificado, então uma nova lista foi criada. Conecte seus computadores novamente.",
   "book_newer_why": "A lista de computadores foi salva por uma versão mais recente do app. Esta versão não consegue ler a lista.",
   "change_cut": "A alteração é longa demais para ser exibida por inteiro. Veja o restante no computador.",
+  "channel_ended": "Tarefas concluídas",
+  "channel_failed": "Tarefas que falharam",
+  "channel_questions": "Perguntas",
+  "channel_requests": "Solicitações de permissão",
+  "channel_staying": "Estado da conexão",
   "computer_choice": "Computador para trabalhar",
   "computer_must_update": "Atualize o Coy em {{computer}}",
   "computer_must_update_why": "Este app não consegue se conectar ao Coy {{version}}.",
@@ -51,6 +56,8 @@
     "many": "há {{count}} de horas",
     "other": "há {{count}} h"
   },
+  "keep_connected": "Manter a conexão",
+  "keep_connected_why": "A conexão fica ativa mesmo quando não há tarefas em andamento. Assim você recebe novas solicitações na hora, mas o celular consome mais bateria.",
   "key_gone": "Todos os computadores foram desconectados",
   "key_gone_why": "A chave de conexão não está mais neste celular. Conecte seus computadores novamente. Suas conversas e tarefas continuam nos computadores.",
   "last_connected": "Última conexão: {{ago}}",
@@ -75,7 +82,13 @@
   },
   "must_connect_anew": "É preciso conectar de novo",
   "no_network": "Este celular não está conectado à rede",
+  "note_ended": "Tarefa concluída",
+  "note_failed": "A tarefa falhou",
+  "note_question": "Uma pergunta aguarda sua resposta",
+  "note_request": "Uma solicitação aguarda sua aprovação",
   "notify_allow": "Ativar notificações",
+  "notify_choose": "Escolher quais notificações receber",
+  "notify_off": "As notificações do Coy estão desativadas nas configurações do celular",
   "notify_offer": "Você pode receber um aviso quando uma tarefa terminar ou precisar da sua atenção.",
   "older_tasks": "Ver tarefas anteriores",
   "opening": "Abrindo a conversa",
@@ -153,6 +166,23 @@
   "start_unsure": "Não dá para saber se a tarefa começou",
   "starting": "Iniciando",
   "starts_later": "Começa assim que a conexão voltar",
+  "staying_connected": "Conexão com {{computer}}",
+  "staying_pairing": "Confirme os números no computador para se conectar",
+  "staying_several": {
+    "one": "Conexão com {{count}} computador",
+    "many": "Conexão com {{count}} de computadores",
+    "other": "Conexão com {{count}} computadores"
+  },
+  "staying_waits": {
+    "one": "{{count}} solicitação pendente",
+    "many": "{{count}} de solicitações pendentes",
+    "other": "{{count}} solicitações pendentes"
+  },
+  "staying_working": {
+    "one": "{{count}} tarefa em andamento",
+    "many": "{{count}} de tarefas em andamento",
+    "other": "{{count}} tarefas em andamento"
+  },
   "steps": {
     "one": "{{count}} ferramenta usada",
     "many": "{{count}} de ferramentas usadas",

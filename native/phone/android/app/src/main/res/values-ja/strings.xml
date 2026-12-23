@@ -32,6 +32,11 @@
     <string name="book_newer_why">コンピューターの一覧は、このアプリより新しいバージョンで保存されたため読み込めません。</string>
     <string name="cancel">キャンセル</string>
     <string name="change_cut">変更が長いため、一部だけを表示しています。残りはコンピューターで確認してください。</string>
+    <string name="channel_ended">完了したタスク</string>
+    <string name="channel_failed">失敗したタスク</string>
+    <string name="channel_questions">質問</string>
+    <string name="channel_requests">許可のリクエスト</string>
+    <string name="channel_staying">接続状態</string>
     <string name="close">閉じる</string>
     <string name="compacted">会話を圧縮しました</string>
     <string name="compacting">会話を圧縮中</string>
@@ -418,6 +423,8 @@
     </plurals>
     <string name="hours_short">%1$s時間</string>
     <string name="just_now">たった今</string>
+    <string name="keep_connected">接続を維持</string>
+    <string name="keep_connected_why">実行中のタスクがなくても接続を維持し、新しいリクエストをすぐにお知らせします。バッテリーの消費量が増えます。</string>
     <string name="key_gone">すべてのコンピューターとの接続が解除されました</string>
     <string name="key_gone_why">このスマートフォンに保存されていた接続キーがなくなりました。コンピューターをもう一度接続してください。会話やタスクはコンピューターに残っています。</string>
     <string name="last_connected">最終接続：%1$s</string>
@@ -448,7 +455,14 @@
     <string name="no_network">スマートフォンがネットワークに接続されていません</string>
     <string name="no_project">プロジェクトなし</string>
     <string name="not_now">今はしない</string>
+    <string name="note_ended">タスクが完了しました</string>
+    <string name="note_failed">タスクが失敗しました</string>
+    <string name="note_question">回答待ちの質問があります</string>
+    <string name="note_request">許可待ちのリクエストがあります</string>
+    <string name="notifications">通知</string>
     <string name="notify_allow">通知をオンにする</string>
+    <string name="notify_choose">受け取る通知を選ぶ</string>
+    <string name="notify_off">スマートフォンの設定で Coy の通知がオフになっています</string>
     <string name="notify_offer">タスクが終了したときや、確認が必要なときに通知を受け取れます。</string>
     <string name="ok">OK</string>
     <string name="older_tasks">以前のタスクを表示</string>
@@ -536,6 +550,17 @@
     <string name="start_unsure">タスクが始まったか確認できません</string>
     <string name="starting">開始中</string>
     <string name="starts_later">接続時に開始します</string>
+    <string name="staying_connected">%1$s に接続済みです</string>
+    <string name="staying_pairing">コンピューターで数字を確認すると接続されます</string>
+    <plurals name="staying_several">
+        <item quantity="other">コンピューター%1$d台に接続済みです</item>
+    </plurals>
+    <plurals name="staying_waits">
+        <item quantity="other">回答待ちのリクエスト%1$d件</item>
+    </plurals>
+    <plurals name="staying_working">
+        <item quantity="other">タスク%1$d件を実行中</item>
+    </plurals>
     <plurals name="steps">
         <item quantity="other">ツールを%1$d個使用</item>
     </plurals>

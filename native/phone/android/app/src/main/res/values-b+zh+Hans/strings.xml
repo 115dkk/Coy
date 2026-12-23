@@ -32,6 +32,11 @@
     <string name="book_newer_why">电脑列表由较新版本的应用保存，当前版本无法读取。</string>
     <string name="cancel">取消</string>
     <string name="change_cut">更改内容过长，仅显示一部分。其余内容请在电脑上查看。</string>
+    <string name="channel_ended">已完成的任务</string>
+    <string name="channel_failed">失败的任务</string>
+    <string name="channel_questions">问题</string>
+    <string name="channel_requests">授权请求</string>
+    <string name="channel_staying">连接状态</string>
     <string name="close">关闭</string>
     <string name="compacted">对话已压缩</string>
     <string name="compacting">正在压缩对话</string>
@@ -418,6 +423,8 @@
     </plurals>
     <string name="hours_short">%1$s 小时</string>
     <string name="just_now">刚刚</string>
+    <string name="keep_connected">保持连接</string>
+    <string name="keep_connected_why">即使没有正在运行的任务，也会保持连接，让你立即收到新请求。这样会增加耗电量。</string>
     <string name="key_gone">已断开与所有电脑的连接</string>
     <string name="key_gone_why">此手机上保存的连接密钥已丢失。请重新连接电脑。对话和任务仍保留在电脑上。</string>
     <string name="last_connected">上次连接：%1$s</string>
@@ -448,7 +455,14 @@
     <string name="no_network">手机未连接到网络</string>
     <string name="no_project">无项目</string>
     <string name="not_now">暂不</string>
+    <string name="note_ended">任务已完成</string>
+    <string name="note_failed">任务失败</string>
+    <string name="note_question">有问题等你回答</string>
+    <string name="note_request">有请求等你批准</string>
+    <string name="notifications">通知</string>
     <string name="notify_allow">开启通知</string>
+    <string name="notify_choose">选择通知类型</string>
+    <string name="notify_off">手机设置中已关闭 Coy 的通知</string>
     <string name="notify_offer">任务结束或需要你确认时，你可以收到通知。</string>
     <string name="ok">好的</string>
     <string name="older_tasks">查看更早的任务</string>
@@ -536,6 +550,17 @@
     <string name="start_unsure">无法确认任务是否已开始</string>
     <string name="starting">正在启动</string>
     <string name="starts_later">连接后开始</string>
+    <string name="staying_connected">已连接到 %1$s</string>
+    <string name="staying_pairing">在电脑上确认数字即可连接</string>
+    <plurals name="staying_several">
+        <item quantity="other">已连接到 %1$d 台电脑</item>
+    </plurals>
+    <plurals name="staying_waits">
+        <item quantity="other">有 %1$d 个请求等你回复</item>
+    </plurals>
+    <plurals name="staying_working">
+        <item quantity="other">%1$d 个任务正在运行</item>
+    </plurals>
     <plurals name="steps">
         <item quantity="other">使用了 %1$d 个工具</item>
     </plurals>

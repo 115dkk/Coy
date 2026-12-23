@@ -63,10 +63,13 @@ data class SettingsActions(
     val look: (Look) -> Unit = {},
     val lock: (Boolean) -> Unit = {},
     val phoneSettings: () -> Unit = {},
+    /** Has the phone ask for notifications, or opens the page of its settings where they are turned on and chosen. */
+    val notes: () -> Unit = {},
+    val stay: (Boolean) -> Unit = {},
     val about: () -> Unit = {},
 )
 
-/** [lockable]: the phone has a lock of its own, which the app's needs. */
+/** [lockable]: the phone has a lock of its own, which the app's needs. [notes]: the phone lets the app show notifications. */
 @Composable
 fun SettingsScreen(
     computers: List<ComputerLine>,
@@ -74,6 +77,8 @@ fun SettingsScreen(
     locked: Boolean,
     lockable: Boolean,
     version: String,
+    notes: Boolean,
+    stays: Boolean,
     actions: SettingsActions,
     modifier: Modifier = Modifier,
 ) {
@@ -83,6 +88,18 @@ fun SettingsScreen(
             val add = @Composable { Line(text(R.string.add_computer), icon = Icons.Plus, tint = colors.accent, leads = false, onClick = actions.connect) }
             val each = computers.map { one -> @Composable { Line(one.name, under = one.state) { actions.computer(one.id) } } }
             Lines(*each.toTypedArray(), add)
+        }
+        Group(text(R.string.notifications)) {
+            Lines(
+                {
+                    Line(
+                        text(if (notes) R.string.notify_choose else R.string.notify_allow),
+                        under = text(R.string.notify_off).takeIf { !notes },
+                        onClick = actions.notes,
+                    )
+                },
+                { SwitchLine(text(R.string.keep_connected), text(R.string.keep_connected_why), stays, actions.stay) },
+            )
         }
         Group(text(R.string.appearance)) { Themes(look, actions.look) }
         Group(text(R.string.text_size)) { TextSize(look, actions.look) }

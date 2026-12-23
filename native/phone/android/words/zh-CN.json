@@ -17,6 +17,11 @@
   "book_damaged_why": "列表文件已损坏，已创建新列表。请重新连接电脑。",
   "book_newer_why": "电脑列表由较新版本的应用保存，当前版本无法读取。",
   "change_cut": "更改内容过长，仅显示一部分。其余内容请在电脑上查看。",
+  "channel_ended": "已完成的任务",
+  "channel_failed": "失败的任务",
+  "channel_questions": "问题",
+  "channel_requests": "授权请求",
+  "channel_staying": "连接状态",
   "computer_choice": "选择要使用的电脑",
   "computer_must_update": "请更新 {{computer}} 上的 Coy",
   "computer_must_update_why": "此应用无法连接到 Coy {{version}}。",
@@ -47,6 +52,8 @@
   "hours_ago": {
     "other": "{{count}} 小时前"
   },
+  "keep_connected": "保持连接",
+  "keep_connected_why": "即使没有正在运行的任务，也会保持连接，让你立即收到新请求。这样会增加耗电量。",
   "key_gone": "已断开与所有电脑的连接",
   "key_gone_why": "此手机上保存的连接密钥已丢失。请重新连接电脑。对话和任务仍保留在电脑上。",
   "last_connected": "上次连接：{{ago}}",
@@ -69,7 +76,13 @@
   },
   "must_connect_anew": "需要重新连接",
   "no_network": "手机未连接到网络",
+  "note_ended": "任务已完成",
+  "note_failed": "任务失败",
+  "note_question": "有问题等你回答",
+  "note_request": "有请求等你批准",
   "notify_allow": "开启通知",
+  "notify_choose": "选择通知类型",
+  "notify_off": "手机设置中已关闭 Coy 的通知",
   "notify_offer": "任务结束或需要你确认时，你可以收到通知。",
   "older_tasks": "查看更早的任务",
   "opening": "正在打开对话",
@@ -141,6 +154,17 @@
   "start_unsure": "无法确认任务是否已开始",
   "starting": "正在启动",
   "starts_later": "连接后开始",
+  "staying_connected": "已连接到 {{computer}}",
+  "staying_pairing": "在电脑上确认数字即可连接",
+  "staying_several": {
+    "other": "已连接到 {{count}} 台电脑"
+  },
+  "staying_waits": {
+    "other": "有 {{count}} 个请求等你回复"
+  },
+  "staying_working": {
+    "other": "{{count}} 个任务正在运行"
+  },
   "steps": {
     "other": "使用了 {{count}} 个工具"
   },

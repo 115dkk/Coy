@@ -32,6 +32,11 @@
     <string name="book_newer_why">Danh sách máy tính được lưu bằng phiên bản ứng dụng mới hơn nên phiên bản này không đọc được.</string>
     <string name="cancel">Hủy</string>
     <string name="change_cut">Thay đổi quá dài nên chỉ hiển thị một phần. Xem phần còn lại trên máy tính.</string>
+    <string name="channel_ended">Tác vụ đã hoàn tất</string>
+    <string name="channel_failed">Tác vụ không thành công</string>
+    <string name="channel_questions">Câu hỏi</string>
+    <string name="channel_requests">Yêu cầu cấp phép</string>
+    <string name="channel_staying">Trạng thái kết nối</string>
     <string name="close">Đóng</string>
     <string name="compacted">Đã nén cuộc trò chuyện</string>
     <string name="compacting">Đang nén cuộc trò chuyện</string>
@@ -418,6 +423,8 @@
     </plurals>
     <string name="hours_short">%1$s giờ</string>
     <string name="just_now">Vừa xong</string>
+    <string name="keep_connected">Duy trì kết nối</string>
+    <string name="keep_connected_why">Ứng dụng vẫn giữ kết nối khi không có tác vụ nào đang chạy. Bạn sẽ nhận được yêu cầu mới ngay, nhưng điện thoại sẽ tốn pin hơn.</string>
     <string name="key_gone">Đã ngắt kết nối với tất cả máy tính</string>
     <string name="key_gone_why">Khóa kết nối không còn trên điện thoại này. Hãy kết nối lại các máy tính của bạn. Các cuộc trò chuyện và tác vụ vẫn còn trên máy tính.</string>
     <string name="last_connected">Kết nối lần cuối: %1$s</string>
@@ -448,7 +455,14 @@
     <string name="no_network">Điện thoại chưa kết nối mạng</string>
     <string name="no_project">Không có dự án</string>
     <string name="not_now">Để sau</string>
+    <string name="note_ended">Tác vụ đã hoàn tất</string>
+    <string name="note_failed">Tác vụ không thành công</string>
+    <string name="note_question">Có câu hỏi đang chờ bạn trả lời</string>
+    <string name="note_request">Có yêu cầu đang chờ bạn cho phép</string>
+    <string name="notifications">Thông báo</string>
     <string name="notify_allow">Bật thông báo</string>
+    <string name="notify_choose">Chọn thông báo muốn nhận</string>
+    <string name="notify_off">Thông báo của Coy đã bị tắt trong phần cài đặt của điện thoại</string>
     <string name="notify_offer">Bạn có thể nhận thông báo khi tác vụ kết thúc hoặc cần bạn xác nhận.</string>
     <string name="ok">OK</string>
     <string name="older_tasks">Xem các tác vụ trước</string>
@@ -536,6 +550,17 @@
     <string name="start_unsure">Không thể xác nhận tác vụ đã bắt đầu hay chưa</string>
     <string name="starting">Đang bắt đầu</string>
     <string name="starts_later">Sẽ bắt đầu khi kết nối lại</string>
+    <string name="staying_connected">Đã kết nối với %1$s</string>
+    <string name="staying_pairing">Xác nhận số trên máy tính để kết nối</string>
+    <plurals name="staying_several">
+        <item quantity="other">Đã kết nối với %1$d máy tính</item>
+    </plurals>
+    <plurals name="staying_waits">
+        <item quantity="other">%1$d yêu cầu chờ bạn trả lời</item>
+    </plurals>
+    <plurals name="staying_working">
+        <item quantity="other">%1$d tác vụ đang chạy</item>
+    </plurals>
     <plurals name="steps">
         <item quantity="other">Đã dùng %1$d công cụ</item>
     </plurals>

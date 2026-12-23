@@ -32,6 +32,11 @@
     <string name="book_newer_why">Список компьютеров сохранён в более новой версии приложения. Эта версия не может его прочитать.</string>
     <string name="cancel">Отмена</string>
     <string name="change_cut">Изменение слишком большое, поэтому показана только часть. Остальное смотрите на компьютере.</string>
+    <string name="channel_ended">Завершённые задачи</string>
+    <string name="channel_failed">Задачи с ошибками</string>
+    <string name="channel_questions">Вопросы</string>
+    <string name="channel_requests">Запросы разрешений</string>
+    <string name="channel_staying">Состояние подключения</string>
     <string name="close">Закрыть</string>
     <string name="compacted">Беседа сжата</string>
     <string name="compacting">Сжатие беседы</string>
@@ -508,6 +513,8 @@
     </plurals>
     <string name="hours_short">%1$s ч</string>
     <string name="just_now">Только что</string>
+    <string name="keep_connected">Поддерживать подключение</string>
+    <string name="keep_connected_why">Связь сохраняется, даже когда нет активных задач. Новые запросы приходят сразу, но батарея разряжается быстрее.</string>
     <string name="key_gone">Все компьютеры отключены</string>
     <string name="key_gone_why">На телефоне больше нет ключа подключения. Подключите компьютеры заново. Все беседы и задачи остались на компьютерах.</string>
     <string name="last_connected">Последняя связь: %1$s</string>
@@ -541,7 +548,14 @@
     <string name="no_network">Телефон не подключён к сети</string>
     <string name="no_project">Без проекта</string>
     <string name="not_now">Не сейчас</string>
+    <string name="note_ended">Задача завершена</string>
+    <string name="note_failed">Не удалось выполнить задачу</string>
+    <string name="note_question">Вопрос ждёт вашего ответа</string>
+    <string name="note_request">Запрос ждёт вашего одобрения</string>
+    <string name="notifications">Уведомления</string>
     <string name="notify_allow">Включить уведомления</string>
+    <string name="notify_choose">Выбрать уведомления</string>
+    <string name="notify_off">Уведомления Coy отключены в настройках телефона</string>
     <string name="notify_offer">Вы можете получать уведомления, когда задача завершена или требуется ваш ответ.</string>
     <string name="ok">ОК</string>
     <string name="older_tasks">Более ранние задачи</string>
@@ -638,6 +652,26 @@
     <string name="start_unsure">Неизвестно, запущена ли задача</string>
     <string name="starting">Запуск</string>
     <string name="starts_later">Запустится при подключении</string>
+    <string name="staying_connected">Есть связь с «%1$s»</string>
+    <string name="staying_pairing">Для подключения подтвердите числа на компьютере</string>
+    <plurals name="staying_several">
+        <item quantity="one">Подключён %1$d компьютер</item>
+        <item quantity="few">Подключено %1$d компьютера</item>
+        <item quantity="many">Подключено %1$d компьютеров</item>
+        <item quantity="other">Подключено %1$d компьютера</item>
+    </plurals>
+    <plurals name="staying_waits">
+        <item quantity="one">Ждёт ответа %1$d запрос</item>
+        <item quantity="few">Ждут ответа %1$d запроса</item>
+        <item quantity="many">Ждут ответа %1$d запросов</item>
+        <item quantity="other">Ждёт ответа %1$d запроса</item>
+    </plurals>
+    <plurals name="staying_working">
+        <item quantity="one">Выполняется %1$d задача</item>
+        <item quantity="few">Выполняются %1$d задачи</item>
+        <item quantity="many">Выполняется %1$d задач</item>
+        <item quantity="other">Выполняется %1$d задачи</item>
+    </plurals>
     <plurals name="steps">
         <item quantity="one">Использован %1$d инструмент</item>
         <item quantity="few">Использовано %1$d инструмента</item>

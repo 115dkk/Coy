@@ -17,6 +17,11 @@
   "book_damaged_why": "The file was damaged, so the list starts anew. Connect your computers again.",
   "book_newer_why": "A newer version of this app saved the list of your computers, and this one can’t read it.",
   "change_cut": "The change is too long to be shown whole. See the rest on the computer.",
+  "channel_ended": "Finished tasks",
+  "channel_failed": "Failed tasks",
+  "channel_questions": "Questions",
+  "channel_requests": "Approval requests",
+  "channel_staying": "Connection",
   "computer_choice": "Computer to work on",
   "computer_must_update": "Update Coy on {{computer}}",
   "computer_must_update_why": "This app cannot connect to Coy {{version}}.",
@@ -49,6 +54,8 @@
     "one": "{{count}} hr ago",
     "other": "{{count}} hr ago"
   },
+  "keep_connected": "Stay connected",
+  "keep_connected_why": "Keeps the connection even when nothing is running, so that new requests reach you at once. Uses more battery.",
   "key_gone": "All computers have been disconnected",
   "key_gone_why": "The connection key stored on this phone is gone. Connect your computers again. Your conversations and tasks are still on them.",
   "last_connected": "Last connected {{ago}}",
@@ -72,7 +79,13 @@
   },
   "must_connect_anew": "Needs to be connected again",
   "no_network": "This phone has no network connection",
+  "note_ended": "Task finished",
+  "note_failed": "Task failed",
+  "note_question": "A question is waiting for your answer",
+  "note_request": "A request is waiting for your approval",
   "notify_allow": "Turn on notifications",
+  "notify_choose": "Choose what to be notified about",
+  "notify_off": "Notifications for Coy are off in the phone’s settings",
   "notify_offer": "You can be notified when a task finishes or waits for you.",
   "older_tasks": "Show older tasks",
   "opening": "Opening the conversation",
@@ -147,6 +160,20 @@
   "start_unsure": "It’s unclear whether the task started",
   "starting": "Starting",
   "starts_later": "Will start when connected",
+  "staying_connected": "Connected to {{computer}}",
+  "staying_pairing": "Confirm the numbers on the computer to connect",
+  "staying_several": {
+    "one": "Connected to {{count}} computer",
+    "other": "Connected to {{count}} computers"
+  },
+  "staying_waits": {
+    "one": "{{count}} request waiting for you",
+    "other": "{{count}} requests waiting for you"
+  },
+  "staying_working": {
+    "one": "{{count}} task running",
+    "other": "{{count}} tasks running"
+  },
   "steps": {
     "one": "Used {{count}} tool",
     "other": "Used {{count}} tools"

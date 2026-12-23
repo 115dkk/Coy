@@ -17,6 +17,11 @@
   "book_damaged_why": "El archivo estaba dañado y se creó una lista nueva. Vuelve a conectar tus equipos.",
   "book_newer_why": "La lista de equipos se guardó con una versión más reciente de la app. Esta versión no puede leerla.",
   "change_cut": "El cambio es demasiado largo para mostrarlo completo. Consulta el resto en el equipo.",
+  "channel_ended": "Tareas finalizadas",
+  "channel_failed": "Tareas fallidas",
+  "channel_questions": "Preguntas",
+  "channel_requests": "Solicitudes de permiso",
+  "channel_staying": "Estado de la conexión",
   "computer_choice": "Equipo en el que trabajar",
   "computer_must_update": "Actualiza Coy en {{computer}}",
   "computer_must_update_why": "Esta app no puede conectarse a Coy {{version}}.",
@@ -51,6 +56,8 @@
     "many": "hace {{count}} de horas",
     "other": "hace {{count}} h"
   },
+  "keep_connected": "Mantener la conexión",
+  "keep_connected_why": "La conexión se mantiene aunque no haya tareas en curso. Así recibes las solicitudes al instante, pero se consume más batería.",
   "key_gone": "Se desconectaron todos los equipos",
   "key_gone_why": "La clave de conexión ya no está en este teléfono. Vuelve a conectar tus equipos. Tus conversaciones y tareas siguen en ellos.",
   "last_connected": "Última conexión: {{ago}}",
@@ -75,7 +82,13 @@
   },
   "must_connect_anew": "Es necesario volver a conectarse",
   "no_network": "Este teléfono no tiene conexión a la red",
+  "note_ended": "Tarea finalizada",
+  "note_failed": "La tarea ha fallado",
+  "note_question": "Hay una pregunta pendiente de respuesta",
+  "note_request": "Hay una solicitud pendiente de aprobación",
   "notify_allow": "Activar notificaciones",
+  "notify_choose": "Elegir qué notificaciones recibir",
+  "notify_off": "Las notificaciones de Coy están desactivadas en los ajustes del teléfono",
   "notify_offer": "Puedes recibir avisos cuando una tarea termine o necesite tu intervención.",
   "older_tasks": "Ver tareas anteriores",
   "opening": "Abriendo la conversación",
@@ -153,6 +166,23 @@
   "start_unsure": "No se sabe si se inició la tarea",
   "starting": "Iniciando",
   "starts_later": "Se iniciará cuando haya conexión",
+  "staying_connected": "Conexión con {{computer}}",
+  "staying_pairing": "Confirma los números en el equipo para conectarte",
+  "staying_several": {
+    "one": "Conexión con {{count}} equipo",
+    "many": "Conexión con {{count}} de equipos",
+    "other": "Conexión con {{count}} equipos"
+  },
+  "staying_waits": {
+    "one": "{{count}} solicitud pendiente",
+    "many": "{{count}} de solicitudes pendientes",
+    "other": "{{count}} solicitudes pendientes"
+  },
+  "staying_working": {
+    "one": "{{count}} tarea en curso",
+    "many": "{{count}} de tareas en curso",
+    "other": "{{count}} tareas en curso"
+  },
   "steps": {
     "one": "Se usó {{count}} herramienta",
     "many": "Se usaron {{count}} de herramientas",

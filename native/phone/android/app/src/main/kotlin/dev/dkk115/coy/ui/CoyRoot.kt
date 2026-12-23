@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
@@ -38,6 +39,7 @@ import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.dev.DevDoor
 import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.telling.Looking
 import dev.dkk115.coy.ui.pairing.PairingRoute
 import dev.dkk115.coy.ui.parts.CoyMark
 import dev.dkk115.coy.ui.parts.UprightHairline
@@ -111,6 +113,17 @@ private fun Computing(app: CoyApp, places: Places) {
     var writing by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Coy.colors.sheet)) {
         val wide = maxWidth >= WIDE
+        val going by app.going.collectAsStateWithLifecycle()
+        LaunchedEffect(going) {
+            going?.let(places::goFromHome)
+            app.going.value = null
+        }
+        // Nobody is told by a notification what they have before their eyes.
+        val place = places.stack.last()
+        LifecycleStartEffect(place, wide) {
+            app.looking.value = Looking(place, list = wide || place == Place.Home)
+            onStopOrDispose { app.looking.value = null }
+        }
         if (wide) {
             Panes({ HomeRoute(app, places, wide = true, { writing = true }) }) { Way(app, places, wide = true, { writing = true }) }
         } else {

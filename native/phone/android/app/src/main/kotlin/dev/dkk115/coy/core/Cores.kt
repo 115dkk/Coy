@@ -443,9 +443,9 @@ class Cores(
 
     /**
      * Gives the person's decision on a request, once: false when there is one already that is on its way or has arrived. Whoever calls
-     * this twice in the same moment gets false the second time.
+     * this twice in the same moment gets false the second time. [heard] is told what became of it, also when the request is gone by then.
      */
-    fun decide(ref: RequestRef, decision: Decision): Boolean {
+    fun decide(ref: RequestRef, decision: Decision, heard: (Fate) -> Unit = {}): Boolean {
         var mine = false
         decided.update { all ->
             mine = all[ref].let { it == null || it == Fate.Failed }
@@ -468,6 +468,7 @@ class Cores(
             val asked = shown.value.any { computer -> computer.requests.any { it.ref == ref } }
             // Once the request is gone from the list nobody asks what became of it.
             decided.update { all -> if (asked) all + (ref to fate) else all - ref }
+            heard(fate)
         }
         return true
     }

@@ -17,6 +17,11 @@
   "book_damaged_why": "Le fichier était endommagé. Une nouvelle liste a été créée. Reconnectez vos ordinateurs.",
   "book_newer_why": "La liste des ordinateurs a été enregistrée avec une version plus récente de l’application. Cette version ne peut pas la lire.",
   "change_cut": "La modification est trop longue pour être affichée en entier. Consultez la suite sur l’ordinateur.",
+  "channel_ended": "Tâches terminées",
+  "channel_failed": "Tâches en échec",
+  "channel_questions": "Questions",
+  "channel_requests": "Demandes d’autorisation",
+  "channel_staying": "État de la connexion",
   "computer_choice": "Ordinateur à utiliser",
   "computer_must_update": "Mettez à jour Coy sur {{computer}}",
   "computer_must_update_why": "Cette application ne peut pas se connecter à Coy {{version}}.",
@@ -51,6 +56,8 @@
     "many": "il y a {{count}} d’heures",
     "other": "il y a {{count}} h"
   },
+  "keep_connected": "Maintenir la connexion",
+  "keep_connected_why": "La connexion reste active même si aucune tâche n’est en cours. Vous recevez ainsi les nouvelles demandes sans délai, mais la batterie se décharge plus vite.",
   "key_gone": "Tous les ordinateurs ont été déconnectés",
   "key_gone_why": "La clé de connexion n’est plus sur ce téléphone. Reconnectez vos ordinateurs. Vos conversations et vos tâches s’y trouvent toujours.",
   "last_connected": "Dernière connexion : {{ago}}",
@@ -75,7 +82,13 @@
   },
   "must_connect_anew": "Reconnexion nécessaire",
   "no_network": "Ce téléphone n’est pas connecté au réseau",
+  "note_ended": "Tâche terminée",
+  "note_failed": "Échec de la tâche",
+  "note_question": "Une question attend votre réponse",
+  "note_request": "Une demande attend votre accord",
   "notify_allow": "Activer les notifications",
+  "notify_choose": "Choisir les notifications à recevoir",
+  "notify_off": "Les notifications de Coy sont désactivées dans les paramètres du téléphone",
   "notify_offer": "Vous pouvez recevoir une notification quand une tâche se termine ou nécessite votre intervention.",
   "older_tasks": "Voir les tâches précédentes",
   "opening": "Ouverture de la conversation",
@@ -153,6 +166,23 @@
   "start_unsure": "Impossible de savoir si la tâche a démarré",
   "starting": "Démarrage",
   "starts_later": "Démarrage dès la reconnexion",
+  "staying_connected": "Connexion à {{computer}}",
+  "staying_pairing": "Confirmez les nombres sur l’ordinateur pour vous connecter",
+  "staying_several": {
+    "one": "Connexion à {{count}} ordinateur",
+    "many": "Connexion à {{count}} d’ordinateurs",
+    "other": "Connexion à {{count}} ordinateurs"
+  },
+  "staying_waits": {
+    "one": "{{count}} demande en attente",
+    "many": "{{count}} de demandes en attente",
+    "other": "{{count}} demandes en attente"
+  },
+  "staying_working": {
+    "one": "{{count}} tâche en cours",
+    "many": "{{count}} de tâches en cours",
+    "other": "{{count}} tâches en cours"
+  },
   "steps": {
     "one": "{{count}} outil utilisé",
     "many": "{{count}} d’outils utilisés",

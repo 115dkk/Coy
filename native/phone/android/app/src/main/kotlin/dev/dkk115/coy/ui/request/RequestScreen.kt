@@ -79,6 +79,7 @@ import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.TopBar
 import dev.dkk115.coy.ui.parts.TouchSize
+import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.about
 import dev.dkk115.coy.ui.parts.calmTaps
 import dev.dkk115.coy.ui.parts.name
@@ -173,6 +174,22 @@ fun RequestScreen(ask: Ask, open: Boolean, computer: Computer?, actions: Request
                     if (fate == Fate.Failed) Text(text(R.string.decision_failed), color = colors.danger, style = Type.body)
                     Decide(ask, computer, picks, actions)
                 }
+            }
+        }
+    }
+}
+
+/** The computer has not told yet what waits there. */
+@Composable
+fun RequestAwaited(computer: Computer, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxSize().background(Coy.colors.sheet).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        TopBar(computer.name, text(R.string.back), onBack, under = { LinkLine(computer, lines = 2) })
+        Hairline()
+        // Until it is there, the line under its name says what is waited for.
+        if (computer.there) {
+            Row(Modifier.fillMaxWidth().padding(top = 48.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                WorkingMark(color = Coy.colors.muted)
+                Text(text(R.string.loading), color = Coy.colors.muted, style = Type.body)
             }
         }
     }

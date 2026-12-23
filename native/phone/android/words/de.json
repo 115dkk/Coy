@@ -17,6 +17,11 @@
   "book_damaged_why": "Die Datei war beschädigt. Die Liste wurde neu angelegt. Verbinden Sie Ihre Computer erneut.",
   "book_newer_why": "Die Computerliste wurde mit einer neueren Version der App gespeichert. Diese Version kann sie nicht lesen.",
   "change_cut": "Die Änderung ist zu lang, um sie ganz anzuzeigen. Den Rest sehen Sie am Computer.",
+  "channel_ended": "Abgeschlossene Aufgaben",
+  "channel_failed": "Fehlgeschlagene Aufgaben",
+  "channel_questions": "Fragen",
+  "channel_requests": "Anfragen zur Freigabe",
+  "channel_staying": "Verbindungsstatus",
   "computer_choice": "Computer für die Aufgabe",
   "computer_must_update": "Coy auf {{computer}} aktualisieren",
   "computer_must_update_why": "Diese App kann keine Verbindung zu Coy {{version}} herstellen.",
@@ -49,6 +54,8 @@
     "one": "vor {{count}} Std.",
     "other": "vor {{count}} Std."
   },
+  "keep_connected": "Verbindung halten",
+  "keep_connected_why": "Auch wenn keine Aufgabe läuft, bleibt die Verbindung bestehen. So erhalten Sie neue Anfragen sofort. Das verbraucht mehr Akku.",
   "key_gone": "Alle Computer wurden getrennt",
   "key_gone_why": "Der Verbindungsschlüssel auf diesem Smartphone ist nicht mehr vorhanden. Verbinden Sie Ihre Computer erneut. Ihre Unterhaltungen und Aufgaben sind dort weiterhin verfügbar.",
   "last_connected": "Zuletzt verbunden: {{ago}}",
@@ -72,7 +79,13 @@
   },
   "must_connect_anew": "Erneute Verbindung nötig",
   "no_network": "Dieses Smartphone hat keine Netzwerkverbindung",
+  "note_ended": "Aufgabe abgeschlossen",
+  "note_failed": "Aufgabe fehlgeschlagen",
+  "note_question": "Eine Frage wartet auf Ihre Antwort",
+  "note_request": "Eine Anfrage wartet auf Ihre Freigabe",
   "notify_allow": "Benachrichtigungen einschalten",
+  "notify_choose": "Benachrichtigungen auswählen",
+  "notify_off": "In den Smartphone-Einstellungen sind Benachrichtigungen für Coy deaktiviert",
   "notify_offer": "Sie können sich benachrichtigen lassen, sobald eine Aufgabe endet oder Ihre Antwort benötigt wird.",
   "older_tasks": "Ältere Aufgaben",
   "opening": "Unterhaltung wird geöffnet",
@@ -147,6 +160,20 @@
   "start_unsure": "Es ist unklar, ob die Aufgabe gestartet wurde",
   "starting": "Wird gestartet",
   "starts_later": "Startet, sobald die Verbindung steht",
+  "staying_connected": "Mit {{computer}} verbunden",
+  "staying_pairing": "Bestätigen Sie zum Verbinden die Zahlen am Computer",
+  "staying_several": {
+    "one": "Mit {{count}} Computer verbunden",
+    "other": "Mit {{count}} Computern verbunden"
+  },
+  "staying_waits": {
+    "one": "{{count}} offene Anfrage",
+    "other": "{{count}} offene Anfragen"
+  },
+  "staying_working": {
+    "one": "{{count}} Aufgabe läuft",
+    "other": "{{count}} Aufgaben laufen"
+  },
   "steps": {
     "one": "{{count}} Tool verwendet",
     "other": "{{count}} Tools verwendet"

@@ -17,6 +17,11 @@
   "book_damaged_why": "Il file era danneggiato, quindi è stato creato un nuovo elenco. Ricollega i tuoi computer.",
   "book_newer_why": "L’elenco dei computer è stato salvato con una versione più recente dell’app. Questa versione non può leggerlo.",
   "change_cut": "La modifica è troppo lunga per essere mostrata per intero. Vedi il resto sul computer.",
+  "channel_ended": "Attività completate",
+  "channel_failed": "Attività non riuscite",
+  "channel_questions": "Domande",
+  "channel_requests": "Richieste di autorizzazione",
+  "channel_staying": "Stato della connessione",
   "computer_choice": "Computer su cui lavorare",
   "computer_must_update": "Aggiorna Coy su {{computer}}",
   "computer_must_update_why": "L’app non può connettersi a Coy {{version}}.",
@@ -51,6 +56,8 @@
     "many": "{{count}} di ore fa",
     "other": "{{count}} ore fa"
   },
+  "keep_connected": "Mantieni la connessione",
+  "keep_connected_why": "La connessione resta attiva anche quando non ci sono attività in corso. Così ricevi subito le nuove richieste, ma la batteria si scarica più in fretta.",
   "key_gone": "Tutti i computer sono stati scollegati",
   "key_gone_why": "La chiave di connessione non è più su questo telefono. Ricollega i tuoi computer. Le conversazioni e le attività sono ancora sui computer.",
   "last_connected": "Ultima connessione: {{ago}}",
@@ -75,7 +82,13 @@
   },
   "must_connect_anew": "Ricollega il computer",
   "no_network": "Il telefono non è connesso alla rete",
+  "note_ended": "Attività completata",
+  "note_failed": "Attività non riuscita",
+  "note_question": "Una domanda attende la tua risposta",
+  "note_request": "Una richiesta attende la tua approvazione",
   "notify_allow": "Attiva le notifiche",
+  "notify_choose": "Scegli quali notifiche ricevere",
+  "notify_off": "Le notifiche di Coy sono disattivate nelle impostazioni del telefono",
   "notify_offer": "Puoi ricevere una notifica quando un’attività termina o richiede il tuo intervento.",
   "older_tasks": "Mostra attività precedenti",
   "opening": "Apertura della conversazione",
@@ -153,6 +166,23 @@
   "start_unsure": "Non è chiaro se l’attività sia partita",
   "starting": "Avvio in corso",
   "starts_later": "Avvio alla riconnessione",
+  "staying_connected": "Connessione a {{computer}}",
+  "staying_pairing": "Conferma i numeri sul computer per connetterti",
+  "staying_several": {
+    "one": "Connessione a {{count}} computer",
+    "many": "Connessione a {{count}} di computer",
+    "other": "Connessione a {{count}} computer"
+  },
+  "staying_waits": {
+    "one": "{{count}} richiesta in attesa",
+    "many": "{{count}} di richieste in attesa",
+    "other": "{{count}} richieste in attesa"
+  },
+  "staying_working": {
+    "one": "{{count}} attività in corso",
+    "many": "{{count}} di attività in corso",
+    "other": "{{count}} attività in corso"
+  },
   "steps": {
     "one": "{{count}} strumento usato",
     "many": "{{count}} di strumenti usati",
