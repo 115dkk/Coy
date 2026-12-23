@@ -46,7 +46,7 @@ import dev.dkk115.coy.ui.theme.Type
 /** Every button is at least this high, whatever the text. */
 val TouchSize = 48.dp
 
-enum class Look { Filled, Tinted, Plain, Bare }
+enum class Look { Filled, Tinted, Plain, Bare, Danger }
 
 /** A button gives way a little under the finger. */
 @Composable
@@ -69,6 +69,7 @@ fun Act(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, look: 
             Look.Filled -> colors.fill to colors.onFill
             Look.Tinted -> colors.accentPlate to colors.accent
             Look.Plain -> colors.plate to colors.text
+            Look.Danger -> colors.dangerPlate to colors.danger
             Look.Bare -> Color.Transparent to colors.accent
         }
     Row(

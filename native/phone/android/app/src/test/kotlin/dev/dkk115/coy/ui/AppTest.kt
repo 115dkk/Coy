@@ -203,7 +203,7 @@ class AppTest {
         settle()
         rule.onNodeWithText("Go on 계속").assertIsDisplayed()
         rule.onNodeWithText("Sending").assertIsDisplayed()
-        tell { rows("a", rowsAt(2, 0, person("3", "Go on 계속", "coy-phone-1"))) }
+        tell { rows("a", rowsAt(2, 0, person("3", "Go on 계속", names.last()))) }
         until("its own row") { !shows("Sending") }
         assertEquals("it is shown once", 1, rule.onAllNodesWithText("Go on 계속").fetchSemanticsNodes().size)
     }

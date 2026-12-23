@@ -44,3 +44,13 @@ data class Span(val from: Int, val to: Int, val style: Style) {
         data class Link(val url: String) : Style
     }
 }
+
+/** The first sentence or two of an answer, without the marks of Markdown. */
+fun plainWords(markdown: String): String = markdown
+    .lineSequence()
+    .map { it.trim().trimStart('#', '>', '-', '*', ' ') }
+    .filter { it.isNotEmpty() && !it.startsWith("```") && !it.startsWith("|") }
+    .joinToString(" ")
+    .replace("**", "")
+    .replace("`", "")
+    .take(240)

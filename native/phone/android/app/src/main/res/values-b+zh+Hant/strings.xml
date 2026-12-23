@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Made by scripts/phone/strings.mjs from native/phone/android/words and the desktop's catalogs. Change those, not this. -->
 <resources>
+    <string name="about">關於</string>
+    <string name="add_computer">新增電腦</string>
     <string name="allow">允許</string>
     <string name="allow_agent">允許此代理</string>
     <string name="allow_agent_means">這個代理再提出同類請求時，系統會自動允許，不再詢問你。</string>
@@ -29,6 +31,12 @@
     <string name="book_damaged_why">清單檔案已損毀，因此已建立新清單。請重新連接電腦。</string>
     <string name="book_newer_why">電腦清單是由較新版本的應用程式儲存的，目前的版本無法讀取。</string>
     <string name="cancel">取消</string>
+    <string name="change_cut">變更內容過長，僅顯示一部分。其餘內容請在電腦上查看。</string>
+    <string name="channel_ended">已完成的任務</string>
+    <string name="channel_failed">失敗的任務</string>
+    <string name="channel_questions">問題</string>
+    <string name="channel_requests">授權請求</string>
+    <string name="channel_staying">連線狀態</string>
     <string name="close">關閉</string>
     <string name="compacted">對話已壓縮</string>
     <string name="compacting">正在壓縮對話</string>
@@ -40,8 +48,10 @@
     <plurals name="computers">
         <item quantity="other">%1$d 台電腦</item>
     </plurals>
+    <string name="computers_name">電腦</string>
     <string name="connect_again">重新連線</string>
     <string name="connect_computer">連接電腦</string>
+    <string name="connected">已連線</string>
     <string name="connecting">正在連線…</string>
     <string name="connection_failed">無法連線至 %1$s</string>
     <string name="connection_failed_why">請確認電腦上的 Coy 正在執行，然後重新連線。</string>
@@ -395,10 +405,12 @@
     <string name="dismiss">不回答，直接關閉</string>
     <string name="dismissed">已關閉，未回答</string>
     <string name="edit_files">編輯檔案</string>
+    <string name="enter_secret">輸入機密值</string>
     <string name="failed">失敗</string>
     <plurals name="files_changed">
         <item quantity="other">已變更 %1$d 個檔案</item>
     </plurals>
+    <string name="first_connected">首次連線</string>
     <string name="folder">資料夾</string>
     <string name="folder_choice">工作資料夾</string>
     <string name="folders_failed">無法載入專案清單</string>
@@ -411,28 +423,46 @@
     </plurals>
     <string name="hours_short">%1$s 小時</string>
     <string name="just_now">剛剛</string>
+    <string name="keep_connected">保持連線</string>
+    <string name="keep_connected_why">即使沒有執行中的任務，仍會保持連線，讓你立即收到新請求。這樣會比較耗電。</string>
     <string name="key_gone">已中斷與所有電腦的連線</string>
     <string name="key_gone_why">這支手機上儲存的連線金鑰已遺失。請重新連接電腦。對話和任務都還在電腦上。</string>
     <string name="last_connected">上次連線：%1$s</string>
+    <string name="last_there">上次連線</string>
     <string name="later_messages">本回合結束後送達</string>
+    <string name="licenses">授權條款</string>
     <string name="light">淺色</string>
     <string name="loading">正在載入</string>
     <string name="local_network">請允許存取區域網路</string>
     <string name="local_network_off">這個應用程式無權存取區域網路</string>
     <string name="local_network_settings">請在手機設定中授予 Coy「鄰近裝置」權限，否則這個應用程式無法連線至你的電腦。</string>
     <string name="local_network_why">這項權限只用於連線至同一個網路上的電腦。如果不允許，這個應用程式就無法連線至你的電腦。</string>
+    <string name="lock">應用程式鎖定</string>
+    <string name="lock_needs">請先設定手機的螢幕鎖定方式</string>
+    <string name="lock_turn_off">關閉應用程式鎖定</string>
+    <string name="lock_turn_on">開啟應用程式鎖定</string>
+    <string name="lock_why">開啟應用程式時，需使用指紋、臉部辨識或手機的螢幕解鎖方式驗證身分。離開應用程式 1 分鐘後，需再次驗證。最近使用的應用程式清單不會顯示內容，手機鎖定時也會隱藏通知內容。</string>
+    <string name="locked">Coy 已鎖定</string>
     <string name="message_hint">訊息</string>
     <plurals name="minutes_ago">
         <item quantity="other">%1$d 分鐘前</item>
     </plurals>
     <string name="minutes_short">%1$s 分鐘</string>
     <string name="must_connect_anew">需要重新連線</string>
+    <string name="name">名稱</string>
     <string name="network_request">網路請求</string>
     <string name="new_task">新增任務</string>
     <string name="no_network">手機未連上網路</string>
     <string name="no_project">無專案</string>
     <string name="not_now">稍後</string>
+    <string name="note_ended">任務已完成</string>
+    <string name="note_failed">任務失敗</string>
+    <string name="note_question">有問題等你回答</string>
+    <string name="note_request">有請求等你核准</string>
+    <string name="notifications">通知</string>
     <string name="notify_allow">開啟通知</string>
+    <string name="notify_choose">選擇通知類型</string>
+    <string name="notify_off">已在手機設定中關閉 Coy 的通知</string>
     <string name="notify_offer">任務結束或需要你確認時，你可以收到通知。</string>
     <string name="ok">確定</string>
     <string name="older_tasks">查看先前的任務</string>
@@ -489,11 +519,16 @@
     <string name="recent">最近</string>
     <string name="recommended">建議</string>
     <string name="reconnecting">重新連線中…</string>
+    <string name="remove">移除</string>
+    <string name="remove_computer">從這支手機移除</string>
+    <string name="remove_computer_ask">要移除這台電腦嗎？</string>
+    <string name="remove_computer_what">這會從這支手機刪除 %1$s 的連線資訊、對話清單和未送出的草稿。電腦不會收到通知。請在電腦上的 Coy 中開啟「設定」›「手機」，從清單中移除這支手機。</string>
     <string name="request_answerable_until">可在 %1$s 前回答</string>
     <string name="request_over">這項請求已處理</string>
     <string name="request_over_why">已在其他裝置上回答，或已超過回答期限。</string>
     <string name="request_whole">查看完整請求</string>
     <string name="run_command">執行指令</string>
+    <string name="save">儲存</string>
     <string name="seconds_short">%1$s 秒</string>
     <string name="send">傳送</string>
     <string name="send_again">重新傳送</string>
@@ -515,12 +550,24 @@
     <string name="start_unsure">無法確認任務是否已開始</string>
     <string name="starting">正在啟動</string>
     <string name="starts_later">連線後開始</string>
+    <string name="staying_connected">已連線至 %1$s</string>
+    <string name="staying_pairing">在電腦上確認數字即可連線</string>
+    <plurals name="staying_several">
+        <item quantity="other">已連線至 %1$d 台電腦</item>
+    </plurals>
+    <plurals name="staying_waits">
+        <item quantity="other">有 %1$d 項請求等你回覆</item>
+    </plurals>
+    <plurals name="staying_working">
+        <item quantity="other">%1$d 個任務執行中</item>
+    </plurals>
     <plurals name="steps">
         <item quantity="other">使用了 %1$d 個工具</item>
     </plurals>
     <string name="stop">停止</string>
     <string name="switched_to">已切換到 %1$s</string>
     <string name="system">系統</string>
+    <string name="takeover">需要你親自操作的步驟</string>
     <string name="text_size">文字大小</string>
     <string name="text_size_sample">對話中的文字會以這個大小顯示。你可以依照手機設定的文字大小再做調整。</string>
     <string name="thought">思考</string>
@@ -530,8 +577,11 @@
     <string name="turn_cancelled_after">%1$s 後取消</string>
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
+    <string name="unlock">解鎖</string>
     <string name="unreachable_why">請確認電腦已開機，並和手機連上同一個網路。</string>
     <string name="use_of_computer">使用螢幕、滑鼠和鍵盤</string>
+    <string name="version">版本</string>
+    <string name="version_there">Coy 版本</string>
     <string name="waiting_answer">等待回答</string>
     <string name="waiting_approval">等待核准</string>
     <string name="waiting_for_you">等你回覆</string>

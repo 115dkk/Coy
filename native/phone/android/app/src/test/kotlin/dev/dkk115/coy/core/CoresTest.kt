@@ -316,11 +316,12 @@ class CoresTest {
         runCurrent()
         core.online()
         assertTrue(cores.computers.value.single().there)
-        val sent = async { cores.send(a, "hello") }
+        val sent = async { cores.send(a, "n1", "hello") }
         runCurrent()
         assertFalse(sent.isCompleted)
         made.complete(Unit)
-        assertTrue(sent.await().isNotEmpty())
+        sent.await()
+        assertEquals("under the name that it was given", listOf("n1"), core.names)
     }
 
     @Test
@@ -329,7 +330,7 @@ class CoresTest {
         cores.add("home", "Home") { throw IllegalStateException("no key") }
         runCurrent()
         assertEquals(Link.Ended(End.Failed), cores.computers.value.single().link)
-        val refused = async { runCatching { cores.send(a, "hello") }.exceptionOrNull() }
+        val refused = async { runCatching { cores.send(a, "n1", "hello") }.exceptionOrNull() }
         assertEquals(Refusal.Closed, (refused.await() as RefusedException).why)
     }
 

@@ -34,6 +34,7 @@ import dev.dkk115.coy.ui.home.HomeActions
 import dev.dkk115.coy.ui.home.HomeScreen
 import dev.dkk115.coy.ui.parts.rememberLeave
 import dev.dkk115.coy.ui.request.RequestActions
+import dev.dkk115.coy.ui.request.RequestAwaited
 import dev.dkk115.coy.ui.request.RequestScreen
 import dev.dkk115.coy.ui.task.Folders
 import dev.dkk115.coy.ui.task.NewTaskActions
@@ -199,7 +200,12 @@ internal fun AskedRoute(app: CoyApp, places: Places, ref: RequestRef) {
     if (ask != null && ask != last) last = ask
     val shown = ask ?: last
     if (shown == null) {
-        LaunchedEffect(ref) { places.drop(Place.Asked(ref)) }
+        // A notification may lead here before the computer has told what waits there.
+        if (computer != null && computer.link !is Link.Ended && !(computer.there && computer.known)) {
+            RequestAwaited(computer, places::back)
+        } else {
+            LaunchedEffect(ref) { places.drop(Place.Asked(ref)) }
+        }
         return
     }
     val mine = shown.fate is Fate.Taken || (request == null && shown.fate is Fate.Going)

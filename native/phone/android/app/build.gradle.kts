@@ -49,22 +49,27 @@ abstract class CoreTask : DefaultTask() {
     }
 }
 
-/** The desktop's own font files, under the names that Android's resources may have. */
-abstract class FontsTask : DefaultTask() {
+/** Files of the repository as resources of the app, under the names that Android's resources may have: the desktop's fonts, the licences. */
+abstract class RepositoryTask : DefaultTask() {
     @get:Inject abstract val files: FileSystemOperations
 
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
     abstract val fonts: ConfigurableFileCollection
 
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val texts: ConfigurableFileCollection
+
     @get:OutputDirectory abstract val resources: DirectoryProperty
 
     @TaskAction
     fun copy() {
         files.sync {
-            from(fonts)
-            into(resources.dir("font"))
-            rename { it.lowercase().replace('-', '_') }
+            from(fonts) { into("font") }
+            from(texts) { into("raw") }
+            into(resources)
+            rename { it.lowercase().replace(Regex("[-.](?=.*[.])"), "_") }
         }
     }
 }
@@ -88,11 +93,14 @@ val core =
         }
     }
 
-val fonts =
-    tasks.register<FontsTask>("desktopFonts") {
+val files =
+    tasks.register<RepositoryTask>("repositoryFiles") {
         val folder = repository.dir("native/desktop/assets/fonts")
         val names = listOf("Pretendard-Medium.otf", "Pretendard-SemiBold.otf", "Pretendard-Bold.otf", "CoyMono-Regular.ttf")
         fonts.from(names.map(folder::file))
+        texts.from("../NOTICE.md", "../licenses/MIT.txt")
+        val licences = listOf("Apache-2.0", "MPL-2.0", "desktop-fonts-OFL-1.1", "rust-crates-phone-NOTICE")
+        texts.from(licences.map { repository.file("LICENSES/$it.txt") })
     }
 
 android {
@@ -160,13 +168,17 @@ android {
                 it.systemProperty("coy.picture", providers.gradleProperty("picture").getOrElse(""))
                 it.outputs.upToDateWhen { false }
             }
-            // Set by scripts/phone/app-with-core.mjs: a core that runs, and the library for this machine.
-            providers.gradleProperty("realCore").orNull?.let { core ->
-                it.systemProperty("coy.core", core)
+            // The library for this machine: `cargo build -p coy-phone --lib` in native/phone. The tests that need it are skipped without.
+            providers.gradleProperty("realLibrary").orNull?.let { library ->
+                it.systemProperty("jna.library.path", library)
                 // Android's cleaner of native memory lies on one of Java's own, which other code may not see here.
                 it.jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
-                it.systemProperty("jna.library.path", providers.gradleProperty("realLibrary").get())
                 it.outputs.upToDateWhen { false }
+            }
+            // Set by scripts/phone/app-with-core.mjs: a core that runs.
+            providers.gradleProperty("realCore").orNull?.let { core ->
+                it.systemProperty("coy.core", core)
+                providers.gradleProperty("realPairing").orNull?.let { folder -> it.systemProperty("coy.pairing", folder) }
             }
         }
     }
@@ -183,7 +195,7 @@ androidComponents {
     onVariants { variant ->
         variant.sources.jniLibs?.addGeneratedSourceDirectory(core, CoreTask::libraries)
         variant.sources.kotlin?.addGeneratedSourceDirectory(core, CoreTask::kotlin)
-        variant.sources.res?.addGeneratedSourceDirectory(fonts, FontsTask::resources)
+        variant.sources.res?.addGeneratedSourceDirectory(files, RepositoryTask::resources)
     }
 }
 

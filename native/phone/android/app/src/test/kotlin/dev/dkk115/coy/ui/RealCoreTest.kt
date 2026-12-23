@@ -1,5 +1,6 @@
 package dev.dkk115.coy.ui
 
+import android.Manifest
 import android.os.Looper
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
@@ -15,13 +16,16 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.MainActivity
+import dev.dkk115.coy.core.LocalNetwork
+import dev.dkk115.coy.core.Pairing
 import dev.dkk115.coy.core.Ways
 import dev.dkk115.coy.core.phoneSettings
+import dev.dkk115.coy.model.End
+import dev.dkk115.coy.model.Link
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,8 +49,8 @@ class RealCoreTest {
     private val app get() = ApplicationProvider.getApplicationContext<CoyApp>()
     private var taken = 0
 
-    @Before
-    fun connect() {
+    private fun overLoopback() {
+        assumeTrue("the core is one to be paired", System.getProperty("coy.pairing") == null)
         val (port, token, version) = System.getProperty("coy.core").orEmpty().split(' ').also { assumeTrue("no core runs", it.size == 3) }
         rule.runOnUiThread { app.cores.add("pc", "회사 PC", way = Ways.loopback("pc", "회사 PC", port.toInt(), token, version, phoneSettings(app, version))) }
     }
@@ -77,8 +81,55 @@ class RealCoreTest {
         System.getProperty("coy.pictures")?.let { captureScreenRoboImage(File(it, "real-${++taken}-$name.png").path) }
     }
 
+    /** Where the script and this test meet: the code, the digits, the verdict and the end lie there as files. */
+    private val meeting by lazy { File(System.getProperty("coy.pairing").orEmpty()) }
+
+    private fun word(name: String) = File(meeting, name).takeIf { it.exists() }?.readText()?.trim().orEmpty()
+
+    private fun pair() {
+        assumeTrue("no core to be paired with", System.getProperty("coy.pairing") != null)
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA, LocalNetwork.PERMISSION, Manifest.permission.POST_NOTIFICATIONS)
+        rule.runOnUiThread { app.network.look() }
+        settle()
+        rule.onNodeWithText("컴퓨터 연결").performClick()
+        settle()
+        until("the code") { word("invitation").isNotEmpty() }
+        rule.runOnUiThread { app.pairer.read(word("invitation")) }
+        until("the digits") { app.pairer.state.value is Pairing.Comparing && word("digits").isNotEmpty() }
+        picture("digits")
+        assertEquals("both show the same", word("digits"), (app.pairer.state.value as Pairing.Comparing).code)
+        File(meeting, "verdict").writeText("matches")
+        until("the connection") { app.pairer.state.value is Pairing.Done }
+        picture("paired")
+        rule.onNodeWithText("시작하기").performClick()
+        settle()
+    }
+
+    @Test
+    fun `a computer is paired, worked with, and throws the phone out`() {
+        pair()
+        converse()
+        File(meeting, "remove").writeText("now")
+        until("the end") { app.cores.computers.value.single().link == Link.Ended(End.Removed) }
+        assertTrue("the conversation says so", shows("이 휴대폰을 제거했습니다"))
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        picture("removed")
+        assertTrue("and the list has the way back", shows("컴퓨터 연결"))
+        rule.runOnUiThread { app.computers.remove(app.cores.computers.value.single().id) }
+        until("the first page") { shows("컴퓨터의 Coy를 휴대폰에서") }
+    }
+
     @Test
     fun `a task is started, allowed, answered and gone on with`() {
+        overLoopback()
+        converse()
+        rule.runOnUiThread { app.cores.remove("pc") }
+        settle()
+        assertTrue(app.cores.computers.value.isEmpty())
+    }
+
+    private fun converse() {
         until("the computer") { app.cores.computers.value.single().run { there && known } }
         picture("home")
         rule.onNodeWithContentDescription("새 작업").performClick()
@@ -104,9 +155,5 @@ class RealCoreTest {
         until("nothing left to be sent") { app.outbox.all.value.isEmpty() }
         assertEquals("the message is there once", 1, rule.onAllNodesWithText("고맙습니다. 이어서 해 주세요.").fetchSemanticsNodes().size)
         picture("gone-on")
-
-        rule.runOnUiThread { app.cores.remove("pc") }
-        settle()
-        assertTrue(app.cores.computers.value.isEmpty())
     }
 }

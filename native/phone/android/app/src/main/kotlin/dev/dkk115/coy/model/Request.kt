@@ -17,13 +17,30 @@ data class Request(
 
 sealed interface Asks {
     /** [target] is what the tool would do: the command, the file. [lasting]: how long an allowance can hold beyond this once. */
-    data class Leave(val tool: String, val target: String?, val lasting: Lasting?) : Asks
+    data class Leave(val tool: String, val target: String?, val lasting: Lasting?, val change: Change? = null) : Asks
 
     data class Questions(val questions: List<Question>) : Asks
 
     /** It can be allowed at the computer alone, and refused from here. */
-    data class AtTheComputer(val what: String) : Asks
+    data class AtTheComputer(val what: Handing, val word: String = "") : Asks
 }
+
+/** What only somebody at the computer can do. [Other] has a word of the core's. */
+enum class Handing { Secret, Takeover, Other }
+
+/** What an edit would do to a file, or to several. [cut]: there is more of it than is told. */
+data class Change(val path: String, val parts: List<ChangedPart>, val cut: Boolean) {
+    val added: Int = parts.sumOf { part -> part.lines.count { it.kind == LineKind.Added } }
+    val removed: Int = parts.sumOf { part -> part.lines.count { it.kind == LineKind.Removed } }
+}
+
+/** [numbered]: the numbers of the lines are those in the file. */
+data class ChangedPart(val path: String, val numbered: Boolean, val lines: List<ChangedLine>)
+
+/** [number]: where it stands once the change is made, or stood before when it goes. */
+data class ChangedLine(val kind: LineKind, val number: Int?, val text: String)
+
+enum class LineKind { Same, Added, Removed }
 
 enum class Lasting { Session, Agent, Always }
 

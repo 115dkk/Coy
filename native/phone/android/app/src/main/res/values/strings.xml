@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Made by scripts/phone/strings.mjs from native/phone/android/words and the desktop's catalogs. Change those, not this. -->
 <resources>
+    <string name="about">About</string>
+    <string name="add_computer">Add a computer</string>
     <string name="allow">Allow</string>
     <string name="allow_agent">Allow for this agent</string>
     <string name="allow_agent_means">When this agent asks for the same kind of thing, it is allowed without asking you.</string>
@@ -29,6 +31,12 @@
     <string name="book_damaged_why">The file was damaged, so the list starts anew. Connect your computers again.</string>
     <string name="book_newer_why">A newer version of this app saved the list of your computers, and this one can’t read it.</string>
     <string name="cancel">Cancel</string>
+    <string name="change_cut">The change is too long to be shown whole. See the rest on the computer.</string>
+    <string name="channel_ended">Finished tasks</string>
+    <string name="channel_failed">Failed tasks</string>
+    <string name="channel_questions">Questions</string>
+    <string name="channel_requests">Approval requests</string>
+    <string name="channel_staying">Connection</string>
     <string name="close">Close</string>
     <string name="compacted">Conversation compacted</string>
     <string name="compacting">Compacting conversation</string>
@@ -41,8 +49,10 @@
         <item quantity="one">%1$d computer</item>
         <item quantity="other">%1$d computers</item>
     </plurals>
+    <string name="computers_name">Computers</string>
     <string name="connect_again">Connect again</string>
     <string name="connect_computer">Connect a computer</string>
+    <string name="connected">Connected</string>
     <string name="connecting">Connecting…</string>
     <string name="connection_failed">Can’t connect to %1$s</string>
     <string name="connection_failed_why">Check that Coy is running on the computer, then connect again.</string>
@@ -423,11 +433,13 @@
     <string name="dismiss">Close without answering</string>
     <string name="dismissed">Closed without an answer</string>
     <string name="edit_files">Edit files</string>
+    <string name="enter_secret">Enter a secret</string>
     <string name="failed">Failed</string>
     <plurals name="files_changed">
         <item quantity="one">%1$d file changed</item>
         <item quantity="other">%1$d files changed</item>
     </plurals>
+    <string name="first_connected">First connected</string>
     <string name="folder">Folder</string>
     <string name="folder_choice">Folder to work in</string>
     <string name="folders_failed">The projects could not be loaded</string>
@@ -441,16 +453,26 @@
     </plurals>
     <string name="hours_short">%1$sh</string>
     <string name="just_now">Just now</string>
+    <string name="keep_connected">Stay connected</string>
+    <string name="keep_connected_why">Keeps the connection even when nothing is running, so that new requests reach you at once. Uses more battery.</string>
     <string name="key_gone">All computers have been disconnected</string>
     <string name="key_gone_why">The connection key stored on this phone is gone. Connect your computers again. Your conversations and tasks are still on them.</string>
     <string name="last_connected">Last connected %1$s</string>
+    <string name="last_there">Last connected</string>
     <string name="later_messages">Delivered next</string>
+    <string name="licenses">Licenses</string>
     <string name="light">Light</string>
     <string name="loading">Loading</string>
     <string name="local_network">Allow access to the local network</string>
     <string name="local_network_off">This app may not use the local network</string>
     <string name="local_network_settings">Allow “Nearby devices” for Coy in your phone’s settings. Without it, this app can’t reach your computers.</string>
     <string name="local_network_why">It is used only to connect to your computers on the same network. Without it, this app can’t reach them.</string>
+    <string name="lock">App lock</string>
+    <string name="lock_needs">Set up a screen lock on the phone first</string>
+    <string name="lock_turn_off">Turn off app lock</string>
+    <string name="lock_turn_on">Turn on app lock</string>
+    <string name="lock_why">Opening the app takes your fingerprint, your face or the phone’s screen lock, again after one minute away. What the app shows is hidden from the list of recent apps and, while the phone is locked, from notifications.</string>
+    <string name="locked">Coy is locked</string>
     <string name="message_hint">Message</string>
     <plurals name="minutes_ago">
         <item quantity="one">%1$d min ago</item>
@@ -458,12 +480,20 @@
     </plurals>
     <string name="minutes_short">%1$sm</string>
     <string name="must_connect_anew">Needs to be connected again</string>
+    <string name="name">Name</string>
     <string name="network_request">Network request</string>
     <string name="new_task">New task</string>
     <string name="no_network">This phone has no network connection</string>
     <string name="no_project">No project</string>
     <string name="not_now">Not now</string>
+    <string name="note_ended">Task finished</string>
+    <string name="note_failed">Task failed</string>
+    <string name="note_question">A question is waiting for your answer</string>
+    <string name="note_request">A request is waiting for your approval</string>
+    <string name="notifications">Notifications</string>
     <string name="notify_allow">Turn on notifications</string>
+    <string name="notify_choose">Choose what to be notified about</string>
+    <string name="notify_off">Notifications for Coy are off in the phone’s settings</string>
     <string name="notify_offer">You can be notified when a task finishes or waits for you.</string>
     <string name="ok">OK</string>
     <string name="older_tasks">Show older tasks</string>
@@ -522,11 +552,16 @@
     <string name="recent">Recent</string>
     <string name="recommended">Recommended</string>
     <string name="reconnecting">Reconnecting…</string>
+    <string name="remove">Remove</string>
+    <string name="remove_computer">Remove from this phone</string>
+    <string name="remove_computer_ask">Remove this computer?</string>
+    <string name="remove_computer_what">This deletes the connection to %1$s, its list of conversations and your unsent drafts from this phone. The computer is not told: remove this phone there too, in Coy under Settings › Phone.</string>
     <string name="request_answerable_until">Can be answered until %1$s</string>
     <string name="request_over">This request is already settled</string>
     <string name="request_over_why">It was answered on another device, or its time ran out.</string>
     <string name="request_whole">View in full</string>
     <string name="run_command">Run a command</string>
+    <string name="save">Save</string>
     <string name="seconds_short">%1$ss</string>
     <string name="send">Send</string>
     <string name="send_again">Send again</string>
@@ -549,6 +584,20 @@
     <string name="start_unsure">It’s unclear whether the task started</string>
     <string name="starting">Starting</string>
     <string name="starts_later">Will start when connected</string>
+    <string name="staying_connected">Connected to %1$s</string>
+    <string name="staying_pairing">Confirm the numbers on the computer to connect</string>
+    <plurals name="staying_several">
+        <item quantity="one">Connected to %1$d computer</item>
+        <item quantity="other">Connected to %1$d computers</item>
+    </plurals>
+    <plurals name="staying_waits">
+        <item quantity="one">%1$d request waiting for you</item>
+        <item quantity="other">%1$d requests waiting for you</item>
+    </plurals>
+    <plurals name="staying_working">
+        <item quantity="one">%1$d task running</item>
+        <item quantity="other">%1$d tasks running</item>
+    </plurals>
     <plurals name="steps">
         <item quantity="one">Used %1$d tool</item>
         <item quantity="other">Used %1$d tools</item>
@@ -556,6 +605,7 @@
     <string name="stop">Stop</string>
     <string name="switched_to">Switched to %1$s</string>
     <string name="system">System</string>
+    <string name="takeover">A step that you have to do yourself</string>
     <string name="text_size">Text size</string>
     <string name="text_size_sample">Conversations are shown at this size, on top of the text size set for the phone.</string>
     <string name="thought">Thought</string>
@@ -565,8 +615,11 @@
     <string name="turn_cancelled_after">Cancelled after %1$s</string>
     <string name="turn_complete">Complete</string>
     <string name="turn_worked">Worked for %1$s</string>
+    <string name="unlock">Unlock</string>
     <string name="unreachable_why">Check that the computer is on and in the same network.</string>
     <string name="use_of_computer">Use of the screen, mouse and keyboard</string>
+    <string name="version">Version</string>
+    <string name="version_there">Coy version</string>
     <string name="waiting_answer">Waiting for your answer</string>
     <string name="waiting_approval">Waiting for approval</string>
     <string name="waiting_for_you">Waiting for you</string>
