@@ -122,6 +122,7 @@
   "The core stopped: {{reason}}": "核心已停止執行：{{reason}}",
   "The first judge gave no verdict on {{tool}}, so the second one decides. {{cause}}": "第一評判未能判定 {{tool}} 呼叫，改由第二評判決定。{{cause}}",
   "The first judge lets plain calls through. Only what it flags goes to the second judge, who decides.": "第一評判放行一般呼叫，只有被其標記的呼叫才交給第二評判判定。",
+  "The folder “{{name}}” is gone, so the task was not started. Choose where it works, then send the message again.": "資料夾「{{name}}」已不存在，因此任務沒有開始。請選擇任務的工作位置，然後重新傳送訊息。",
   "The import can no longer be abandoned": "現在已無法放棄匯入",
   "The import could not start": "無法開始匯入",
   "The import failed": "匯入失敗",

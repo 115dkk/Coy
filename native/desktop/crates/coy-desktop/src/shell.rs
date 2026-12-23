@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use coy_i18n::Arg;
 use coy_presentation::{Approval, ApprovalKind, Lane};
@@ -24,7 +25,7 @@ use crate::auto_mode;
 use crate::awake::{Awake, Work};
 use crate::bridge;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
-use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
+use crate::connection::{Attachment, Begin, Core, DEVICE, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
 use crate::fonts::{self, CodeText};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
@@ -32,7 +33,7 @@ use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
 use crate::notifications::{self, Shown};
 use crate::outbox::Outbox;
 use crate::prefs::Prefs;
-use crate::project::{self, Place};
+use crate::project::{self, Chosen, Folders, Place, Start};
 use crate::provider_model::ProviderPage;
 use crate::question::{self, LONGEST_ANSWER, QuestionCard};
 use crate::retention;
@@ -58,14 +59,30 @@ struct Tab {
     thread_id: Option<String>,
     transcript: Option<Entity<TranscriptView>>,
     composer: Entity<Composer>,
-    /// Where a new task works; `None` until the sessions say where the last one did.
-    place: Option<Place>,
+    /// Where a new task works.
+    place: Chosen,
     /// The route picked for a new task; without one it starts on the default route.
     route: Option<RoutePick>,
-    /// A first prompt on its way: the thread is being started.
-    starting: bool,
+    /// The first prompt of a new task, from when it is sent until the task has a session.
+    first: Option<First>,
     /// The model has had this tab's thread as a lane: a lane that goes later (archived, deleted, lost) takes the tab.
     opened: bool,
+}
+
+/// A first prompt on its way.
+enum First {
+    /// It waits until it is known where the task works.
+    Waits(Prompt),
+    /// The thread is being started.
+    Goes,
+}
+
+/// Whether the core's sessions are known: they say where the last task worked.
+#[derive(PartialEq, Eq)]
+enum Listing {
+    Reading,
+    Read,
+    Failed,
 }
 
 /// What the main area shows: the sessions with their tabs, or Settings.
@@ -90,6 +107,7 @@ pub struct Shell {
     /// The wizard finished or was skipped in this run: a section read before the core's push does not reopen it.
     wizard_done: bool,
     sessions: SessionIndex,
+    listing: Listing,
     /// The Sessions panel lists the archived ones.
     in_archive: bool,
     /// The session on whose line or tab a mouse button was pressed, until the pointer leaves it: a tooltip would lie over its menu.
@@ -100,8 +118,8 @@ pub struct Shell {
     clicked: Option<String>,
     /// Where the next new task works (the project chip): where the last one did, or what was picked since.
     place: Option<Place>,
-    /// The folders of sessions that are no longer there.
-    gone: HashSet<String>,
+    /// What the folders of the sessions and the new tasks have said of themselves.
+    folders: Folders,
     /// The route a new task starts on (the Lead's home route).
     default_route: Option<RouteLabel>,
     /// What the composers' pickers list, and the read of it: at the start, when other providers are connected, and when a list
@@ -161,13 +179,14 @@ impl Shell {
             wizard: None,
             wizard_done: false,
             sessions: SessionIndex::default(),
+            listing: Listing::Reading,
             in_archive: false,
             pressed: None,
             tabs: Vec::new(),
             active: 0,
             clicked: None,
             place,
-            gone: HashSet::new(),
+            folders: Folders::default(),
             default_route: None,
             models: Models::default(),
             reading_models: None,
@@ -239,7 +258,9 @@ impl Shell {
         for tab in &mut self.tabs {
             tab.transcript = None;
             tab.opened = false;
-            tab.starting = false;
+            if let Some(First::Waits(prompt)) = tab.first.take() {
+                tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+            }
         }
         self.answering.clear();
         self.notice = None;
@@ -400,7 +421,7 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.set_core(Some(core), window, cx));
                 }
                 self.check_onboarding(window, cx);
-                self.relist(cx);
+                self.relist(window, cx);
                 self.read_providers();
                 self.read_default_route(cx);
                 // The composer shows what the model in use offers.
@@ -425,7 +446,7 @@ impl Shell {
                     cx.notify();
                 }
             }
-            LinkEvent::Relist => self.relist(cx),
+            LinkEvent::Relist => self.relist(window, cx),
         }
         cx.notify();
     }
@@ -514,6 +535,13 @@ impl Shell {
             }
             for tab in &self.tabs {
                 for offer in tab.thread_id.as_ref().map(|thread| core.model.take_handed_back(thread)).unwrap_or_default() {
+                    // Every snapshot repeats it, also to the next run of the app, which does not know what this one sent or asked for.
+                    if offer.device == DEVICE {
+                        if Prefs::get(cx).prompts_back.contains(&offer.id) {
+                            continue;
+                        }
+                        Prefs::update(cx, |prefs| prefs.note_prompt_back(offer.id.clone()));
+                    }
                     if let Some(prompt) = self.outbox.offered(&offer) {
                         tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
                     }
@@ -535,39 +563,118 @@ impl Shell {
         }
     }
 
-    fn relist(&mut self, cx: &mut Context<Self>) {
+    fn relist(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
+        if self.listing == Listing::Failed {
+            self.listing = Listing::Reading;
+        }
         let listing = core.spawn(Core::list_threads(core.client.clone()));
-        cx.spawn(async move |this, cx| {
-            if let Some(Ok(threads)) = listing.await {
-                let _ = this.update(cx, |shell, cx| {
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(listed) = listing.await else { return };
+            let _ = this.update_in(cx, |shell, window, cx| match listed {
+                Ok(threads) => {
                     shell.sessions.replace(threads);
-                    shell.check_folders(cx);
-                    shell.sync_composers(cx);
-                    cx.notify();
-                });
-            }
+                    shell.listing = Listing::Read;
+                    shell.check_folders(window, cx);
+                }
+                Err(error) if shell.listing == Listing::Reading => {
+                    shell.listing = Listing::Failed;
+                    shell.stop_waiting(error, window, cx);
+                }
+                Err(error) => log::warn!("thread/list: {error}"),
+            });
         })
         .detach();
     }
 
-    /// Looks which of the sessions' folders are gone, and then says where a new task works unless the person has. A folder on a
-    /// network can take long to answer, so the window does not wait for it.
-    fn check_folders(&mut self, cx: &mut Context<Self>) {
-        let folders: Vec<String> = project::folders(self.sessions.listed()).map(str::to_owned).collect();
-        let looking = cx.background_spawn(async move { project::gone(folders) });
-        cx.spawn(async move |this, cx| {
-            let gone = looking.await;
-            let _ = this.update(cx, |shell, cx| {
-                shell.gone = gone;
-                let place = shell.place.get_or_insert_with(|| project::last_used(shell.sessions.listed(), &shell.gone));
-                for tab in &mut shell.tabs {
-                    tab.place.get_or_insert_with(|| place.clone());
+    /// Without the sessions nothing says where a new task works: the first prompts that wait for it go back to their fields.
+    fn stop_waiting(&mut self, error: ClientError, window: &mut Window, cx: &mut Context<Self>) {
+        let mut waited = false;
+        for tab in self.tabs.iter_mut().filter(|tab| tab.place.place.is_none()) {
+            if let Some(First::Waits(prompt)) = tab.first.take() {
+                waited = true;
+                tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+            }
+        }
+        if waited {
+            self.report(Some(Err(error)), cx);
+        } else {
+            log::warn!("thread/list: {error}");
+        }
+    }
+
+    /// Looks whether the folders are still there that the sessions and the new tasks work in.
+    fn check_folders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let new = self.tabs.iter().filter(|tab| tab.thread_id.is_none()).filter_map(|tab| tab.place.place.as_ref()).chain(&self.place);
+        let folders = new.filter_map(Place::folder).chain(project::folders(self.sessions.listed())).map(str::to_owned).collect();
+        self.ask_folders(folders, window, cx);
+    }
+
+    /// Asks folders whether they are there, and goes on with each answer, and once more when those that have not answered are not
+    /// waited for any longer.
+    fn ask_folders(&mut self, folders: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let asked = self.folders.ask(folders, Instant::now());
+        if !asked.is_empty() {
+            let mut answers = project::look(asked);
+            cx.spawn_in(window, async move |this, cx| {
+                while let Some(answer) = answers.recv().await {
+                    let more = std::iter::from_fn(|| answers.try_recv().ok());
+                    let answers: Vec<_> = std::iter::once(answer).chain(more).collect();
+                    let updated = this.update_in(cx, |shell, window, cx| {
+                        for (folder, there) in answers {
+                            shell.folders.answer(&folder, there);
+                        }
+                        shell.settle_places(window, cx);
+                    });
+                    if updated.is_err() {
+                        break;
+                    }
                 }
-                shell.sync_composers(cx);
-            });
-        })
-        .detach();
+            })
+            .detach();
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(project::PATIENCE).await;
+                let _ = this.update_in(cx, |shell, window, cx| shell.settle_places(window, cx));
+            })
+            .detach();
+        }
+        self.settle_places(window, cx);
+    }
+
+    /// Goes on with what is known of the folders: where the next task works, unless the person has said it, where the new tasks do
+    /// that go by it, and the first prompts that wait for it. One that was sent for a folder that is gone goes back to its field:
+    /// the person has not seen where it would go instead.
+    fn settle_places(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        if self.place.as_ref().and_then(Place::folder).is_some_and(|folder| self.folders.gone(folder)) {
+            self.place = None;
+        }
+        if self.place.is_none() && self.listing == Listing::Read {
+            self.place = project::last_used(self.sessions.listed(), &self.folders, now);
+        }
+        let mut ready = Vec::new();
+        for (index, tab) in self.tabs.iter_mut().enumerate().filter(|(_, tab)| tab.thread_id.is_none()) {
+            if let Start::Gone(folder) = tab.place.start(&self.folders, now)
+                && let Some(First::Waits(prompt)) = tab.first.take_if(|first| matches!(first, First::Waits(_)))
+            {
+                let name = project::name(&folder);
+                self.notice = Some(t_with(
+                    cx,
+                    "The folder “{{name}}” is gone, so the task was not started. Choose where it works, then send the message again.",
+                    &[("name", Arg::Str(&name))],
+                ));
+                tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+            }
+            tab.place.follow(self.place.as_ref(), &self.folders);
+            if matches!(tab.first, Some(First::Waits(_))) && tab.place.start(&self.folders, now) == Start::Go {
+                ready.push(index);
+            }
+        }
+        for index in ready {
+            self.start_task(index, window, cx);
+        }
+        self.sync_composers(cx);
+        cx.notify();
     }
 
     fn blocked_reason(&self, cx: &App) -> Option<SharedString> {
@@ -627,7 +734,7 @@ impl Shell {
         }
         // Only a new task's composer offers them.
         let drafts = self.tabs.iter().any(|tab| tab.thread_id.is_none());
-        let recent = Rc::new(if drafts { project::recent(self.sessions.listed(), &self.gone) } else { Vec::new() });
+        let recent = Rc::new(if drafts { project::recent(self.sessions.listed(), &self.folders) } else { Vec::new() });
         for tab in &self.tabs {
             let queued = tab.thread_id.as_ref().zip(model.as_ref()).map(|(thread, model)| model.queued(thread)).unwrap_or_default();
             let context = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.context(thread));
@@ -645,7 +752,7 @@ impl Shell {
                     });
                     (self.sessions.get(thread).map(Place::of), self.picked.get(thread).map(RoutePick::label).or(route).filter(|r| !r.model.is_empty()))
                 }
-                None => (tab.place.clone(), tab.route.as_ref().map(RoutePick::label).or_else(|| self.default_route.clone())),
+                None => (tab.place.place.clone(), tab.route.as_ref().map(RoutePick::label).or_else(|| self.default_route.clone())),
             };
             let (default, models, names) = (self.default_route.clone(), self.models.clone(), self.provider_names.clone());
             let draft = tab.thread_id.is_none();
@@ -714,7 +821,7 @@ impl Shell {
             (Some(thread), Some(core)) => Some(Self::make_transcript(thread.clone(), core, window, cx)),
             _ => None,
         };
-        Tab { thread_id, transcript, composer, place: self.place.clone(), route: None, starting: false, opened: false }
+        Tab { thread_id, transcript, composer, place: Chosen::default(self.place.clone()), route: None, first: None, opened: false }
     }
 
     fn make_transcript(thread: String, core: &Core, window: &Window, cx: &mut Context<Self>) -> Entity<TranscriptView> {
@@ -770,8 +877,8 @@ impl Shell {
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
         // Before the sessions are read there is nothing to look for, and no place to be learned from them.
-        if self.place.is_some() {
-            self.check_folders(cx);
+        if self.listing == Listing::Read {
+            self.check_folders(window, cx);
         }
         self.sync_composers(cx);
         cx.notify();
@@ -786,7 +893,7 @@ impl Shell {
             self.active = index;
         } else {
             // An untouched new task's tab gives its place to the session.
-            let reuse = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none() && !tab.starting && tab.composer.read(cx).is_empty(cx));
+            let reuse = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none() && tab.first.is_none() && tab.composer.read(cx).is_empty(cx));
             let tab = self.make_tab(Some(thread.clone()), window, cx);
             if reuse {
                 self.tabs[self.active] = tab;
@@ -916,11 +1023,28 @@ impl Shell {
             return;
         }
         // The task has no session to send it to yet.
-        if tab.starting {
+        if tab.first.is_some() {
             return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         }
-        tab.starting = true;
-        let folder = tab.place.as_ref().and_then(Place::folder).map(str::to_owned);
+        tab.first = Some(First::Waits(prompt));
+        // It may have gone since it was last looked at.
+        let folder = tab.place.place.as_ref().and_then(Place::folder).map(str::to_owned);
+        if tab.place.place.is_none() && self.listing == Listing::Failed {
+            self.relist(window, cx);
+        }
+        self.ask_folders(folder.into_iter().collect(), window, cx);
+    }
+
+    /// Starts the new task of a tab with the first prompt that waits in it.
+    fn start_task(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = &mut self.tabs[index];
+        let Some(First::Waits(prompt)) = tab.first.take() else { return };
+        let composer = tab.composer.clone();
+        let Some(core) = self.core.clone() else {
+            return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+        };
+        tab.first = Some(First::Goes);
+        let folder = tab.place.place.as_ref().and_then(Place::folder).map(str::to_owned);
         let route = tab.route.as_ref().map(RoutePick::value);
         let starting = core.spawn(Core::start_thread(core.client.clone(), folder, route));
         cx.spawn_in(window, async move |this, cx| {
@@ -1032,10 +1156,10 @@ impl Shell {
     }
 
     /// Stops the session's running turn. The status says so until the turn has ended, and a prompt that nothing has come of yet
-    /// goes back into the composer when that is empty now.
+    /// goes back into the composer, above what has been typed since.
     fn stop(&mut self, thread: String, composer: Entity<Composer>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
-        let stopping = core.spawn(Core::stop_turn(core.client.clone(), thread.clone(), composer.read(cx).is_empty(cx)));
+        let stopping = core.spawn(Core::stop_turn(core.client.clone(), thread.clone()));
         self.stopping.insert(thread.clone());
         self.sync_composers(cx);
         cx.spawn_in(window, async move |this, cx| {
@@ -1098,7 +1222,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(index) = self.tabs.iter().position(|tab| tab.composer == composer) else { return };
-        self.tabs[index].starting = false;
+        self.tabs[index].first = None;
         let Some(core) = self.core.clone() else { return self.sent(&composer, None, None, prompt, window, cx) };
         let summary = match started {
             Some(Ok(summary)) => summary,
@@ -1154,13 +1278,17 @@ impl Shell {
         .detach();
     }
 
-    /// Has the composer's new task, and those begun after it, work in `place`. One that is open beside it keeps what it says.
+    /// Has the composer's new task, and those begun after it, work in `place`. One that is open beside it keeps what it says. A
+    /// folder that is gone is this task's alone: its first prompt comes back and the person is told.
     fn set_place(&mut self, composer: &Entity<Composer>, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.iter_mut().find(|tab| &tab.composer == composer && tab.thread_id.is_none()) else { return };
-        tab.place = Some(place.clone());
+        tab.place = Chosen::by_hand(place.clone());
+        let folder = place.folder().map(str::to_owned);
         self.place = Some(place);
+        // It may have asked for this.
+        self.notice = None;
         composer.update(cx, |composer, cx| composer.focus(window, cx));
-        self.sync_composers(cx);
+        self.ask_folders(folder.into_iter().collect(), window, cx);
     }
 
     /// Answers a request. What was `typed` for it in a composer goes back there when the core did not take the answer.

@@ -122,6 +122,7 @@
   "The core stopped: {{reason}}": "核心已停止运行：{{reason}}",
   "The first judge gave no verdict on {{tool}}, so the second one decides. {{cause}}": "第一评判未能判定 {{tool}} 调用，改由第二评判决定。{{cause}}",
   "The first judge lets plain calls through. Only what it flags goes to the second judge, who decides.": "第一评判放行普通调用，只有被其标记的调用才交给第二评判判定。",
+  "The folder “{{name}}” is gone, so the task was not started. Choose where it works, then send the message again.": "文件夹“{{name}}”已不存在，因此任务没有开始。请选择任务的工作位置，然后重新发送消息。",
   "The import can no longer be abandoned": "现在已无法放弃导入",
   "The import could not start": "无法开始导入",
   "The import failed": "导入失败",
