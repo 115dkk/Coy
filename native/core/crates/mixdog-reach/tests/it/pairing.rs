@@ -30,6 +30,7 @@ use mixdog_reach_wire::pairing::PhoneSide;
 use mixdog_reach_wire::pairing::RefusedReason;
 use mixdog_reach_wire::tls::Alpn;
 use serde_json::json;
+use tokio::io::AsyncWriteExt as _;
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
 use tokio_tungstenite::WebSocketStream;
@@ -331,6 +332,29 @@ async fn a_phone_that_floods_does_not_hold_the_person() {
     assert_eq!(next(&mut screen).await, ToScreen::Bye);
     screen.end();
     nothing_changed(&bench).await;
+}
+
+/// The first fragment and every continuation have a mask but no payload. No message ever ends.
+#[tokio::test]
+async fn empty_fragments_cannot_hold_up_a_press_or_keep_a_pairing_open() {
+    for press in [true, false] {
+        let mut bench = fresh(quick()).await;
+        let (_, mut screen) = start(&mut bench).await;
+        let invitation = code(&mut screen, FromScreen::Start).await;
+        let mut phone = Dialled::new(&bench, &invitation).await;
+        phone.reveal(&invitation).await;
+        compared(&mut screen).await;
+        let stream = phone.socket.get_mut();
+        stream.write_all(&[1, 128, 0, 0, 0, 0]).await.unwrap();
+        let fragments = [0, 128, 0, 0, 0, 0].repeat(12_000);
+        stream.write_all(&fragments).await.unwrap();
+        if press {
+            screen.press(FromScreen::Differs).await;
+        }
+        let ended = mixdog_rt::time::timeout(Duration::from_millis(500), next(&mut screen)).await.expect("the screen answers at once");
+        assert_eq!(ended, ToScreen::Ended(if press { Ended::Different } else { Ended::Left }));
+        assert!(bench.gateway.read().phones.is_empty());
+    }
 }
 
 /// A phone's WebSocket may ask now and then whether the host is there.

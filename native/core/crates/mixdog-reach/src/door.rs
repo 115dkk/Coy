@@ -18,6 +18,7 @@ use mixdog_reach_wire::rustls::server::Acceptor;
 use mixdog_reach_wire::rustls::server::ClientHello;
 use mixdog_reach_wire::tls;
 use mixdog_reach_wire::tls::Alpn;
+use tokio::io::AsyncReadExt as _;
 use tokio::net::TcpStream;
 use tokio_rustls::LazyConfigAcceptor;
 use tokio_rustls::server::TlsStream;
@@ -37,6 +38,11 @@ use crate::strangers::Progress;
 use crate::strangers::Stranger;
 
 pub(crate) type PhoneStream = TlsStream<Cut<TcpStream>>;
+type PairingStream = tokio::io::Join<tokio::io::Take<tokio::io::ReadHalf<PhoneStream>>, tokio::io::WriteHalf<PhoneStream>>;
+pub(crate) type PairingSocket = Box<WebSocketStream<PairingStream>>;
+
+// Empty fragments cost no payload and never complete a message. Count the upgrade and every frame header too.
+const PAIRING_BYTES: u64 = 64 * 1024;
 
 /// The configurations of this PC's key, one for each kind of connection. Neither takes what the other is for.
 pub(crate) struct Tls {
@@ -49,7 +55,7 @@ pub(crate) enum Entered {
     /// A phone whose key was known when the handshake asked.
     Phone { key: PublicKey, read: WsRead<PhoneStream>, write: WsWrite<PhoneStream> },
     /// Anybody who dialled for a pairing.
-    Pairing { key: PublicKey, socket: Box<WebSocketStream<PhoneStream>> },
+    Pairing { key: PublicKey, socket: PairingSocket },
 }
 
 /// Why a socket did not get in, for the log.
@@ -101,6 +107,8 @@ pub(crate) async fn enter(
         Alpn::Pairing => {
             let screen = Screen { core_version: None };
             let config = Some(bounded(MAX_MESSAGE_BYTES));
+            let (read, write) = tokio::io::split(stream);
+            let stream = tokio::io::join(read.take(PAIRING_BYTES), write);
             let socket = tokio_tungstenite::accept_hdr_async_with_config(stream, screen, config).await.map_err(Box::new)?;
             Ok(Entered::Pairing { key, socket: Box::new(socket) })
         }
