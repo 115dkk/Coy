@@ -738,7 +738,7 @@ fn terminal_ensure_starts_the_shell_at_the_requested_size() {
         let publisher: Arc<dyn StatePublisher> = Arc::new(MockStatePublisher::default());
         let service = TerminalService::new(manager, feeds, publisher, TerminalServiceConfig::default());
         let id = format!("term_initial_size_{}", std::process::id());
-        // An unknown or empty profile falls back to the OS default, which may be cmd: name a PowerShell that was found.
+        // An empty profile is the OS default, which may be cmd: name a PowerShell that was found.
         let profile = service
             .tabs
             .profiles()
