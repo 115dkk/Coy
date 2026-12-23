@@ -32,8 +32,6 @@ pub enum Pick {
     Place(Place),
     /// The system's dialog asks for a folder.
     Folder,
-    /// The folder of the session becomes a project of the core's, so that its files can be searched.
-    AddProject,
 }
 
 pub struct Line {
@@ -212,8 +210,7 @@ impl Palette {
 
     fn marked_at(&self, lines: &[Line]) -> Option<usize> {
         let there = self.marked.as_ref().and_then(|mark| lines.iter().position(|line| line.pick == mark.line));
-        // An Enter that sends a message with a mere "@" at its end must not make a project of the folder: the person steps to that line.
-        there.or_else(|| lines.iter().position(|line| line.pick != Pick::AddProject))
+        there.or_else(|| (!lines.is_empty()).then_some(0))
     }
 
     pub fn marked<'a>(&self, lines: &'a [Line]) -> Option<&'a Line> {
@@ -470,26 +467,6 @@ mod tests {
             palette.owe();
             assert_eq!(palette.settle(Some(&new)), taken, "what was stepped to, or nothing");
         }
-    }
-
-    #[test]
-    fn a_folder_becomes_a_project_only_when_the_person_steps_to_that_line() {
-        let add = || Line { pick: Pick::AddProject, ..lines(&["add"]).remove(0) };
-        let mut palette = Palette::default();
-        let alone = Listing { lines: vec![add()], ..Listing::default() };
-        palette.drawn(&alone);
-        assert!(palette.marked(&alone.lines).is_none(), "an Enter is the field's");
-        palette.owe();
-        assert_eq!(palette.settle(Some(&alone)), None);
-        for by in [1, -1] {
-            palette.unmark();
-            palette.step(by, &alone.lines);
-            assert_eq!(palette.marked(&alone.lines).unwrap().pick, Pick::AddProject);
-        }
-        palette.unmark();
-        let mut both = lines(&["a"]);
-        both.push(add());
-        assert_eq!(marked(&palette, &both), "a");
     }
 
     #[test]

@@ -438,12 +438,6 @@ impl Composer {
             Pick::Skill(name) => self.write_mention(format!("${name}"), window, cx),
             Pick::Place(place) => cx.emit(ComposerEvent::Place(place)),
             Pick::Folder => cx.emit(ComposerEvent::PickFolder),
-            // The list stays: the files come into it.
-            Pick::AddProject => {
-                self.palette.unmark();
-                self.mentions.update(cx, |mentions, cx| mentions.add_project(cx));
-                return self.focus(window, cx);
-            }
         }
         self.palette.put_away();
         self.focus(window, cx);
