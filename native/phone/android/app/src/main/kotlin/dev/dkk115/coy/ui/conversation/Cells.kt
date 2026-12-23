@@ -162,11 +162,13 @@ fun OutgoingBubble(one: Outgoing, onAgain: () -> Unit, onBack: () -> Unit, modif
                 Outgoing.State.Refused -> if (one.task) R.string.start_refused else R.string.send_refused
                 Outgoing.State.Unsure -> if (one.task) R.string.start_unsure else R.string.send_unsure
             } ?: return@Bubble
-        Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
-            when {
-                one.stuck -> Glyph(Icons.Alert, size = 15.dp, tint = colors.warning)
-                one.state == Outgoing.State.Waiting -> Glyph(Icons.Clock, size = 15.dp, tint = colors.muted)
-                else -> WorkingMark(size = 12.dp, color = colors.muted)
+        Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(5.dp)) {
+            BesideLine(Type.meta) {
+                when {
+                    one.stuck -> Glyph(Icons.Alert, size = 15.dp, tint = colors.warning)
+                    one.state == Outgoing.State.Waiting -> Glyph(Icons.Clock, size = 15.dp, tint = colors.muted)
+                    else -> WorkingMark(size = 12.dp, color = colors.muted)
+                }
             }
             Text(text(said), color = if (one.stuck) colors.warning else colors.muted, style = Type.meta)
         }
@@ -317,8 +319,12 @@ private fun StepLine(
     val colors = Coy.colors
     val large = largeText
     Pressable(onClick, modifier.fillMaxWidth(), shape = InnerShape, says = text(R.string.details)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Box(Modifier.widthIn(min = 18.dp), Alignment.Center) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 6.dp),
+            Arrangement.spacedBy(8.dp),
+            if (large) Alignment.Top else Alignment.CenterVertically,
+        ) {
+            BesideLine(Type.body, Modifier.widthIn(min = 18.dp)) {
                 if (running) WorkingMark(size = 15.dp, color = colors.muted) else Glyph(icon, size = 17.dp, tint = colors.muted)
             }
             // What it did keeps its place, and what it was about gives way.
@@ -345,7 +351,7 @@ private fun StepLine(
                 if (about.isNotEmpty()) second(Modifier.weight(1f, fill = false))
                 noted()
             }
-            if (end != null) end()
+            if (end != null) BesideLine(Type.body) { Row(verticalAlignment = Alignment.CenterVertically) { end() } }
         }
     }
 }

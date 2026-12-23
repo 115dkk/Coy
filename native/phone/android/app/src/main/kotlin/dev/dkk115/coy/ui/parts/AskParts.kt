@@ -158,21 +158,21 @@ fun FateLine(fate: Fate, there: Boolean, modifier: Modifier = Modifier, whole: B
             Fate.TooLate -> R.string.request_over
             Fate.Failed -> R.string.decision_failed
         }
-    Row(
-        modifier.heightIn(min = TouchSize).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        Arrangement.spacedBy(8.dp),
-        Alignment.CenterVertically,
-    ) {
-        when {
-            fate is Fate.Going && !there -> Glyph(Icons.Clock, size = 18.dp, tint = colors.muted)
-            fate is Fate.Going -> WorkingMark(size = 15.dp, color = colors.muted)
-            fate is Fate.Taken -> Glyph(Icons.Check, size = 18.dp, tint = colors.success)
-            else -> Glyph(Icons.Clock, size = 18.dp, tint = colors.muted)
-        }
-        Column {
-            Text(text(said), style = Type.button)
-            if (fate is Fate.Going && !there) Text(text(R.string.decision_waits), color = colors.muted, style = Type.meta)
-            if (fate == Fate.TooLate && whole) Text(text(R.string.request_over_why), color = colors.muted, style = Type.body)
+    Box(modifier.heightIn(min = TouchSize).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, Alignment.CenterStart) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BesideLine(Type.button) {
+                when {
+                    fate is Fate.Going && !there -> Glyph(Icons.Clock, size = 18.dp, tint = colors.muted)
+                    fate is Fate.Going -> WorkingMark(size = 15.dp, color = colors.muted)
+                    fate is Fate.Taken -> Glyph(Icons.Check, size = 18.dp, tint = colors.success)
+                    else -> Glyph(Icons.Clock, size = 18.dp, tint = colors.muted)
+                }
+            }
+            Column {
+                Text(text(said), style = Type.button)
+                if (fate is Fate.Going && !there) Text(text(R.string.decision_waits), color = colors.muted, style = Type.meta)
+                if (fate == Fate.TooLate && whole) Text(text(R.string.request_over_why), color = colors.muted, style = Type.body)
+            }
         }
     }
 }

@@ -26,7 +26,7 @@ fun Resources.elapsed(ms: Long): String {
     return parts.subList(first, last + 1).withIndex().joinToString(" ") { (place, part) ->
         // Minutes and seconds keep two digits, as on a clock.
         val digits = place > 0 && part.second != R.string.hours_short
-        text(part.second, if (digits) "%02d".format(part.first) else "${part.first}")
+        text(part.second, if (digits) "%02d".format(part.first) else "${part.first}").replace(' ', NO_BREAK)
     }
 }
 
@@ -35,8 +35,8 @@ fun Resources.ago(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): S
     val minutes = (now - at) / 60_000
     return when {
         minutes < 1 -> text(R.string.just_now)
-        minutes < 60 -> counted(R.plurals.minutes_ago, minutes.toInt())
-        minutes < 6 * 60 -> counted(R.plurals.hours_ago, (minutes / 60).toInt())
+        minutes < 60 -> counted(R.plurals.minutes_ago, minutes.toInt()).replace(' ', NO_BREAK)
+        minutes < 6 * 60 -> counted(R.plurals.hours_ago, (minutes / 60).toInt()).replace(' ', NO_BREAK)
         else -> moment(at, now, zone)
     }
 }

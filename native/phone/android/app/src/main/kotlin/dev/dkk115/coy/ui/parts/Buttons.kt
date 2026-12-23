@@ -118,10 +118,11 @@ fun IconAct(
 
 /**
  * Buttons that stand for the choices of one question: beside each other and equally wide while the words of each fit on a line, else one
- * under the other. So no word is cut at any size of the text, and the thumb finds them where they were.
+ * under the other. So no word is cut at any size of the text, and the thumb finds them where they were. Under each other the last comes
+ * first, since it is what most people want; [ranked] is false for choices that are only a row of equals.
  */
 @Composable
-fun Choices(modifier: Modifier = Modifier, gap: Dp = 8.dp, content: @Composable () -> Unit) {
+fun Choices(modifier: Modifier = Modifier, gap: Dp = 8.dp, ranked: Boolean = true, content: @Composable () -> Unit) {
     Layout(content, modifier) { measurables, constraints ->
         val space = gap.roundToPx()
         val width = constraints.maxWidth
@@ -133,8 +134,7 @@ fun Choices(modifier: Modifier = Modifier, gap: Dp = 8.dp, content: @Composable 
         val height = if (beside) placed.maxOfOrNull { it.height } ?: 0 else placed.sumOf { it.height } + space * (placed.size - 1).coerceAtLeast(0)
         layout(width, height) {
             var at = 0
-            // The last one is what most people want: under each other it comes first.
-            for (one in if (beside) placed else placed.asReversed()) {
+            for (one in if (beside || !ranked) placed else placed.asReversed()) {
                 if (beside) one.placeRelative(at, 0) else one.placeRelative(0, at)
                 at += (if (beside) one.width else one.height) + space
             }

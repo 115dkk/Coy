@@ -32,11 +32,13 @@ import dev.dkk115.coy.markdown.MarkdownText
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Row
 import dev.dkk115.coy.model.ToolState
+import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Edge
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.InnerShape
 import dev.dkk115.coy.ui.parts.WorkingMark
+import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.CoreText
@@ -105,10 +107,15 @@ fun StepDetail(row: Row, modifier: Modifier = Modifier) {
 @Composable
 private fun Head(running: Boolean, icon: ImageVector, what: String, outcome: String?) {
     val colors = Coy.colors
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        if (running) WorkingMark(size = 18.dp) else Glyph(icon, tint = colors.muted)
-        Text(what, Modifier.weight(1f).semantics { heading() }, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (outcome != null) Text(outcome, color = colors.muted, style = Type.meta)
+    val large = largeText
+    val ended = @Composable { if (outcome != null) Text(outcome, color = colors.muted, style = Type.meta) }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+        BesideLine(Type.title) { if (running) WorkingMark(size = 18.dp) else Glyph(icon, tint = colors.muted) }
+        Column(Modifier.weight(1f)) {
+            Text(what, Modifier.semantics { heading() }, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (large) ended()
+        }
+        if (!large) BesideLine(Type.title) { ended() }
     }
 }
 

@@ -102,7 +102,7 @@ private fun Themes(look: Look, onLook: (Look) -> Unit) {
     val colors = Coy.colors
     val names = listOf(Look.Theme.System to R.string.system, Look.Theme.Light to R.string.light, Look.Theme.Dark to R.string.dark)
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.plate).padding(4.dp)) {
-        Choices(gap = 4.dp) {
+        Choices(gap = 4.dp, ranked = false) {
             names.forEach { (theme, name) ->
                 val chosen = look.theme == theme
                 Box(

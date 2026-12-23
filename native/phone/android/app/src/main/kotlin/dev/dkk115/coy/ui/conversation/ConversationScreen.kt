@@ -347,6 +347,9 @@ private fun ToEnd(following: Following, modifier: Modifier) {
     }
 }
 
+/** As much wider than the text on a tablet as on a phone. */
+private val FOOT = ReadingColumn - 24.dp
+
 /** What stands below the conversation and never scrolls away: a request, what waits, and the field. */
 @Composable
 private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend: () -> Unit) {
@@ -373,7 +376,7 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
             field,
             text(R.string.message_hint),
             onSend,
-            Modifier.padding(top = 6.dp),
+            Modifier.padding(top = 6.dp).widthIn(max = FOOT),
             onStop = actions.stop.takeIf { talk.working && talk.computer?.there == true },
         )
     }
@@ -390,7 +393,7 @@ private fun WorkLine(talk: Talk) {
     val now = rememberNow()
     val words = doing?.let { core.doing(it, null, now) } ?: text(R.string.working)
     Row(
-        Modifier.widthIn(max = 700.dp).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 2.dp),
+        Modifier.widthIn(max = FOOT).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 2.dp),
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {
@@ -403,7 +406,7 @@ private fun WorkLine(talk: Talk) {
 @Composable
 private fun Later(waiting: List<Waiting>) {
     val colors = Coy.colors
-    Column(Modifier.widthIn(max = 700.dp).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp), Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.widthIn(max = FOOT).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp), Arrangement.spacedBy(4.dp)) {
         Text(text(R.string.later_messages), color = colors.muted, style = Type.label)
         waiting.take(3).forEach { one ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -422,7 +425,7 @@ private fun AskPanel(ask: Ask, talk: Talk, actions: TalkActions) {
     val request = ask.request
     val asks = request.asks
     val highest = LocalWindowInfo.current.containerDpSize.height * 0.36f
-    Card(Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = 700.dp).calmTaps(), padding = 0.dp) {
+    Card(Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT).calmTaps(), padding = 0.dp) {
         Pressable({ actions.request(request.ref) }, Modifier.fillMaxWidth(), says = text(R.string.request_whole)) {
             Column(
                 Modifier.heightIn(max = highest).verticalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
@@ -460,7 +463,7 @@ private fun AskPanel(ask: Ask, talk: Talk, actions: TalkActions) {
 @Composable
 private fun AskStrip(ask: Ask, onOpen: () -> Unit) {
     val colors = Coy.colors
-    Pressable(onOpen, Modifier.padding(top = 6.dp).widthIn(max = 700.dp).fillMaxWidth(), shape = InnerShape, plate = colors.warningPlate) {
+    Pressable(onOpen, Modifier.padding(top = 6.dp).widthIn(max = FOOT).fillMaxWidth(), shape = InnerShape, plate = colors.warningPlate) {
         Row(
             Modifier.heightIn(min = TouchSize).padding(horizontal = 14.dp).semantics { liveRegion = LiveRegionMode.Polite },
             Arrangement.spacedBy(8.dp),

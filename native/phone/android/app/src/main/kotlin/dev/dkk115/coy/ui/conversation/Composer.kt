@@ -54,7 +54,6 @@ fun Composer(field: TextFieldState, hint: String, onSend: () -> Unit, modifier: 
     val filled by remember(field) { derivedStateOf { field.text.isNotBlank() } }
     Row(
         modifier
-            .widthIn(max = 700.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(26.dp))
             .background(colors.composer)

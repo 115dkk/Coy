@@ -124,16 +124,17 @@ class WordsTest {
         val minute = 60_000L
         fun ago(minutes: Long) = ko.ago(now - minutes * minute, now, ZoneOffset.UTC)
         assertEquals("방금", ago(0))
-        assertEquals("3분 전", ago(3))
-        assertEquals("5시간 전", ago(5 * 60 + 10))
+        assertEquals("3분\u00a0전", ago(3))
+        assertEquals("5시간\u00a0전", ago(5 * 60 + 10))
         assertEquals("오전\u00a07:30", ago(7 * 60))
         assertEquals("어제", ago(20 * 60))
         assertEquals("12월 18일", ago(5 * 24 * 60))
         assertEquals("2025년 12월 18일", ko.moment(ZonedDateTime.of(2025, 12, 18, 1, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli(), now, ZoneOffset.UTC))
         assertEquals("1분 05초", ko.elapsed(65_000))
         assertEquals("3일 4시간", ko.elapsed(76 * 3_600_000L))
+        assertEquals("a number stays with its unit", "2\u00a0Min. 14\u00a0s", words("de-rDE").elapsed(134_000))
         assertEquals("", ko.elapsed(400))
-        assertEquals("4 min ago", words("en-rUS").ago(now - 4 * minute, now, ZoneOffset.UTC))
+        assertEquals("4\u00a0min\u00a0ago", words("en-rUS").ago(now - 4 * minute, now, ZoneOffset.UTC))
         assertEquals(
             "a language that the app does not have gets English words with English times",
             "Yesterday",

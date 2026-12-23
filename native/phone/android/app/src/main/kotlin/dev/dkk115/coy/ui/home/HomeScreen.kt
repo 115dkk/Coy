@@ -222,7 +222,7 @@ private fun AskCard(ask: Ask, home: Home, actions: HomeActions, modifier: Modifi
             Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp), Arrangement.spacedBy(9.dp)) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     Glyph(asks.icon, size = 18.dp, tint = colors.warning)
-                    Text(asks.name(), Modifier.weight(1f), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(asks.name(), Modifier.weight(1f), style = Type.label, maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis)
                     Text(remember(now, resources) { resources.ago(request.askedAt, now) }, color = colors.muted, style = Type.meta)
                 }
                 when (asks) {
