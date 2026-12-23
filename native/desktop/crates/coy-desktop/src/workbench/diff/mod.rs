@@ -229,6 +229,11 @@ impl DiffDocument {
         }
     }
 
+    /// Whether the lines between the changes can be had. The core gives nothing of a stash but the patch.
+    fn unfolds(&self) -> bool {
+        !matches!(self.of, DiffOf::Stash { .. })
+    }
+
     fn disk(&self) -> Option<Disk> {
         Some(Disk::new(self.core.clone()?, self.folder.clone()))
     }
@@ -668,6 +673,7 @@ impl Document for DiffDocument {
                 Some(about) if !about.subject.is_empty() => about.subject.clone().into(),
                 _ => hash.chars().take(7).collect::<String>().into(),
             },
+            DiffOf::Stash { stash } => stash.words().to_owned().into(),
             DiffOf::Turn { .. } => t(cx, "Turn changes"),
         }
     }
@@ -702,8 +708,8 @@ impl Document for DiffDocument {
             return;
         }
         let repository = watch::repository(&self.folder, cx);
-        // A commit stays as it is.
-        let follows = !matches!(self.of, DiffOf::Commit { .. });
+        // They stay as they are.
+        let follows = !matches!(self.of, DiffOf::Commit { .. } | DiffOf::Stash { .. });
         let files = follows.then(|| watch::files(&self.folder, cx));
         let mut hears = vec![cx.observe(&repository, move |this, _, cx| {
             if follows || matches!(this.told, Told::Reading) {

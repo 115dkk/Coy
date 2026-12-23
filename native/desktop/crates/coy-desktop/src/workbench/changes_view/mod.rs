@@ -351,7 +351,7 @@ impl ChangesView {
         self.marked = self.row_id(at);
         self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
         // As with a click, one looks at what one comes past.
-        if let Row::File(..) | Row::Commit(_) = self.rows[at] {
+        if let Row::File(..) | Row::Commit(_) | Row::Stash(_) = self.rows[at] {
             self.open_row(self.rows[at], false, window, cx);
         }
         cx.notify();
@@ -362,7 +362,6 @@ impl ChangesView {
         match self.rows[at] {
             Row::Group(group, _) => self.turn_group(group, cx),
             Row::More => self.read_log(true, cx),
-            Row::Stash(at) => self.apply_stash(at, window, cx),
             row => self.open_row(row, true, window, cx),
         }
     }
@@ -432,6 +431,7 @@ impl ChangesView {
         match row {
             Row::File(group, at) => self.file(at).map(|file| DiffOf::File { path: self.path_of(file, cx), staged: group == Group::Staged }),
             Row::Commit(at) => self.log.as_ref().and_then(|log| Some(DiffOf::Commit { hash: log.commits().get(at)?.hash.clone().into() })),
+            Row::Stash(at) => ThisStash::of(self.stashes.as_ref()?, at).map(|stash| DiffOf::Stash { stash }),
             _ => None,
         }
     }
@@ -517,6 +517,11 @@ impl ChangesView {
                 let about = "These changes are not committed, so the branch cannot be switched. They can be kept in a stash, including new files.";
                 self.ask_about(files, about, "Stash and switch", Act::Switch { branch, remote, stash: true }, window, cx);
             }
+            (Act::DeleteBranch { branch, force: false }, Refusal::Unmerged) => {
+                let title = t_with(cx, "Delete \"{{branch}}\" and its commits?", &[("branch", Arg::Str(&branch))]);
+                let about = Refusal::Unmerged.words(cx).0;
+                self.ask_first(title, about, "Delete anyway", Act::DeleteBranch { branch, force: true }, window, cx);
+            }
             (act, Refusal::WhoAreYou) => {
                 let fields = ["Name", "Email address"].map(|hint| {
                     let hint = t(cx, hint);
@@ -565,10 +570,13 @@ impl ChangesView {
     }
 
     fn ask_then(&mut self, title: &str, about: SharedString, way: &str, act: Act, window: &mut Window, cx: &mut Context<Self>) {
-        // These two cannot be taken back.
-        let look = if matches!(act, Act::Abort | Act::StashDrop(_)) { ButtonVariant::Danger } else { ButtonVariant::Primary };
+        self.ask_first(t(cx, title), about, way, act, window, cx);
+    }
+
+    fn ask_first(&mut self, title: SharedString, about: SharedString, way: &str, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+        let look = if act.loses() { ButtonVariant::Danger } else { ButtonVariant::Primary };
         let this = cx.weak_entity();
-        confirm::ask(Question { title: t(cx, title), about, confirm: t(cx, way), look }, window, cx, move |window, cx| {
+        confirm::ask(Question { title, about, confirm: t(cx, way), look }, window, cx, move |window, cx| {
             let _ = this.update(cx, |this, cx| this.act(act, window, cx));
         });
     }
@@ -1093,7 +1101,7 @@ impl ChangesView {
         match row {
             Row::Group(group, count) => self.group_row(line, group, count, app, cx),
             Row::File(group, file) => self.file_row(line, row, group, file, app, cx),
-            Row::Stash(stash) => self.stash_row(line, stash, app, cx),
+            Row::Stash(stash) => self.stash_row(line, row, stash, app, cx),
             Row::Commit(commit) => self.commit_row(line, row, commit, app, cx),
             Row::More => {
                 let words = if self.reading_log.is_some() { t(cx, "Loading…") } else { t(cx, "Show more") };
@@ -1306,20 +1314,50 @@ impl ChangesView {
         }
     }
 
-    fn stash_row(&self, line: Stateful<Div>, at: usize, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+    fn stash_row(&self, line: Stateful<Div>, row: Row, at: usize, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let Some(stash) = self.stashes.as_ref().and_then(|stashes| stashes.get(at)) else { return Empty.into_any_element() };
         let free = self.doing.is_none();
-        let apply = small_button(("apply", at), Lucide::ArchiveRestore, t(cx, "Apply the stash"), free, app)
-            .when(free, |button| button.on_click(cx.listener(move |this, _, window, cx| this.apply_stash(at, window, cx))));
-        let drop = small_button(("drop", at), IconName::Delete, t(cx, "Delete the stash…"), free, app)
-            .when(free, |button| button.on_click(cx.listener(move |this, _, window, cx| this.drop_stash(at, window, cx))));
+        let apply = small_button(("apply", at), Lucide::ArchiveRestore, t(cx, "Apply the stash"), free, app).when(free, |button| {
+            button.on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.apply_stash(at, window, cx);
+            }))
+        });
+        let drop = small_button(("drop", at), IconName::Delete, t(cx, "Delete the stash…"), free, app).when(free, |button| {
+            button.on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.drop_stash(at, window, cx);
+            }))
+        });
         let words = SharedString::from(stash.words().to_owned());
         let whole = words.clone();
         let name = div().id("words").flex_1().min_w_0().truncate().text_color(app.row_title).child(words);
+        let name = name.when(self.pressed != Some(row), |name| name.tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx)));
         line.pl(px(24.))
-            .child(name.tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx)))
+            .cursor_pointer()
+            .child(name)
             .child(h_flex().flex_none().child(apply).child(drop))
+            .on_click(self.opens(row, cx))
+            .context_menu(self.stash_menu(row, at, cx))
             .into_any_element()
+    }
+
+    fn stash_menu(&self, row: Row, at: usize, cx: &mut Context<Self>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        let (this, free, of) = (cx.weak_entity(), self.doing.is_none(), self.diff_of(row, cx));
+        move |menu, _, cx| {
+            let item = |label: &str, enabled: bool, act: Does| {
+                let this = this.clone();
+                PopupMenuItem::new(t(cx, label)).disabled(!enabled).on_click(move |_, window, cx| {
+                    let _ = this.update(cx, |this, cx| act(this, window, cx));
+                })
+            };
+            let of = of.clone();
+            let open: Does = Rc::new(move |this, window, cx| of.iter().for_each(|of| this.open_diff(of.clone(), true, window, cx)));
+            menu.item(item("Open changes", true, open))
+                .separator()
+                .item(item("Apply the stash", free, Rc::new(move |this, window, cx| this.apply_stash(at, window, cx))))
+                .item(item("Delete the stash…", free, Rc::new(move |this, window, cx| this.drop_stash(at, window, cx))))
+        }
     }
 
     fn commit_row(&self, line: Stateful<Div>, row: Row, at: usize, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -1403,10 +1441,6 @@ impl ChangesView {
 
     /// What there is in place of the list, and what can be done about it.
     fn instead(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let terminal = |cx: &mut Context<Self>| {
-            let button = widgets::button("terminal", t(cx, "Show the terminal"), Look::Plain, true, app);
-            button.on_click(|_, window, cx| super::show_terminal(window, cx)).into_any_element()
-        };
         let (words, button) = match &self.known {
             _ if self.core.is_none() => (t(cx, "Not connected"), None),
             Known::Status(_) => return None,
@@ -1415,10 +1449,14 @@ impl ChangesView {
                 let button = widgets::button("get-git", t(cx, "Get Git"), Look::Plain, true, app);
                 (Trouble::NoGit.words(cx), Some(button.on_click(|_, _, cx| cx.open_url("https://git-scm.com/downloads")).into_any_element()))
             }
-            Known::None => (t(cx, "This folder is not a Git repository. The command git init makes it one."), Some(terminal(cx))),
+            Known::None => {
+                let make = widgets::button("make-repository", t(cx, "Make a repository"), Look::Primary, self.doing.is_none(), app);
+                let make = make.on_click(cx.listener(|this, _, window, cx| this.act(Act::Init, window, cx)));
+                (t(cx, "This folder is not a Git repository. With one, Git keeps earlier versions of the files here."), Some(make.into_any_element()))
+            }
             Known::Failed(trouble) => (trouble.words(cx), None),
         };
-        Some(says(words, button, app).into_any_element())
+        Some(v_flex().w_full().child(says(words, button, app)).children(self.told(app, cx)).into_any_element())
     }
 }
 
@@ -1518,8 +1556,11 @@ mod tests {
             "Copy path",
             "Copy relative path",
             "Put into the message",
+            "Apply the stash",
+            "Delete the stash…",
             "Delete the stash?",
             "Delete",
+            "Delete anyway",
             "New branch from here…",
             "Revert the commit…",
             "Revert the commit?",

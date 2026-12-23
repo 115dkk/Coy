@@ -82,13 +82,17 @@ impl Stash {
     /// What the person wrote, or on which branch it was made when they wrote nothing. Git puts `On main: ` before the one and
     /// `WIP on main: 1a2b3c4 subject` for the other.
     pub fn words(&self) -> &str {
-        self.message.strip_prefix("On ").and_then(|rest| Some(rest.split_once(": ")?.1)).filter(|words| !words.trim().is_empty()).unwrap_or(&self.message)
+        words(&self.message)
     }
+}
+
+fn words(message: &str) -> &str {
+    message.strip_prefix("On ").and_then(|rest| Some(rest.split_once(": ")?.1)).filter(|words| !words.trim().is_empty()).unwrap_or(message)
 }
 
 /// One stash, however many are made after it. Git names them by their place, the newest first, so one that another program makes in the
 /// meantime takes the name of this one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ThisStash {
     /// The name that it had when it was looked at.
     pub name: String,
@@ -101,6 +105,10 @@ impl ThisStash {
     pub fn of(stashes: &[Stash], at: usize) -> Option<ThisStash> {
         let Stash { name, message } = stashes.get(at)?.clone();
         Some(ThisStash { name, message, older: stashes.len() - 1 - at })
+    }
+
+    pub fn words(&self) -> &str {
+        words(&self.message)
     }
 
     /// The same one with the name that it has in this list, when it is still in it.

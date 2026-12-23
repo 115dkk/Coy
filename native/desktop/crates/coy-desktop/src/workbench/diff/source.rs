@@ -12,6 +12,7 @@ use serde_json::json;
 
 use super::super::became::Became;
 use super::super::changes_view::git::literal;
+use super::super::changes_view::model::{Stash, ThisStash};
 use super::super::document::DiffOf;
 use super::super::folder::{FilePath, Folder};
 use super::super::fs::{ALL_LINES, Answer, CONTEXT, Content, Disk, GitFile, Patch, Trouble};
@@ -114,6 +115,7 @@ impl Source {
             }
             DiffOf::All { staged } => self.all(*staged).await,
             DiffOf::Commit { hash } => self.commit(hash).await,
+            DiffOf::Stash { stash } => self.stash(stash).await,
             DiffOf::Turn { thread, checkpoint } => self.turn(thread, checkpoint).await,
         }
     }
@@ -200,6 +202,21 @@ impl Source {
         let about: About = serde_json::from_value(shown).unwrap_or_default();
         let (changes, left_out) = named(files, self).await?;
         Ok(Reading { changes, about: Some(about), left_out, ..Reading::default() })
+    }
+
+    async fn stash(&self, stash: &ThisStash) -> Answer<Reading> {
+        let cwd = self.folder.path();
+        let stashes = self.disk.call("git/stashList", json!({ "cwd": cwd })).await?;
+        let Some(stash) = stash.found_in(&serde_json::from_value::<Vec<Stash>>(stashes).unwrap_or_default()) else {
+            return Ok(Reading { says: Some("This stash is no longer there. Look at the list again."), ..Reading::default() });
+        };
+        let patch = self.disk.call("git/stashDiff", json!({ "cwd": cwd, "ref": stash.name })).await?;
+        let mut sections = patch::sections(patch.as_str().unwrap_or_default());
+        let left_out = sections.len().saturating_sub(FILES);
+        sections.truncate(FILES);
+        // Below the last change there may be more, which nobody can show.
+        let changes = sections.into_iter().map(|section| Change { whole: true, ..of_section(section) }).collect();
+        Ok(Reading { changes, left_out, about: Some(About { subject: stash.words().to_owned(), ..About::default() }), ..Reading::default() })
     }
 
     async fn turn(&self, thread: &str, checkpoint: &str) -> Answer<Reading> {
@@ -401,6 +418,7 @@ pub async fn new_text(disk: &Disk, of: &DiffOf, name: &str, old_name: Option<&st
             }
         }
         DiffOf::Commit { hash } => committed(disk.committed(hash, name).await?),
+        DiffOf::Stash { .. } => Err(Trouble::Missing),
         // What a turn left may be another text by now. Then it does not fit, and the gap stays closed.
         _ => on_disk(disk.read(path).await?),
     }

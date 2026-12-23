@@ -95,6 +95,8 @@ pub enum Act {
     Sync,
     Continue,
     Abort,
+    /// Makes a repository of the folder.
+    Init,
     Stash(String),
     StashApply(ThisStash),
     StashDrop(ThisStash),
@@ -115,7 +117,11 @@ pub enum Act {
         from: String,
         to: String,
     },
-    DeleteBranch(String),
+    DeleteBranch {
+        branch: String,
+        /// Also one with commits that are in no other branch.
+        force: bool,
+    },
     Revert(String),
     CherryPick(String),
     /// Has Git overlook a new file from now on.
@@ -138,6 +144,11 @@ struct Step {
 }
 
 impl Act {
+    /// It cannot be taken back.
+    pub fn loses(&self) -> bool {
+        matches!(self, Act::Abort | Act::StashDrop(_) | Act::DeleteBranch { .. })
+    }
+
     /// What is said while it is done.
     pub fn doing(&self) -> &'static str {
         match self {
@@ -188,6 +199,7 @@ impl Act {
             Act::Sync => one("git/sync", json!({})),
             Act::Continue => one("git/continue", json!({})),
             Act::Abort => one("git/abortOperation", json!({})),
+            Act::Init => one("git/init", json!({})),
             Act::Stash(message) => one("git/stash", json!({ "message": message })),
             Act::StashApply(stash) => one("git/stashApply", json!({ "ref": stash.name })),
             Act::StashDrop(stash) => one("git/stashDrop", json!({ "ref": stash.name })),
@@ -208,7 +220,13 @@ impl Act {
                 stash.into_iter().chain([switch(input)]).chain(back).collect()
             }
             Act::RenameBranch { from, to } => one("git/renameBranch", json!({ "input": { "branch": from, "nextBranch": to } })),
-            Act::DeleteBranch(branch) => one("git/deleteBranch", json!({ "input": { "branch": branch } })),
+            Act::DeleteBranch { branch, force } => {
+                let mut input = json!({ "branch": branch });
+                if *force {
+                    input["force"] = json!(true);
+                }
+                one("git/deleteBranch", json!({ "input": input }))
+            }
             Act::Revert(hash) => one("git/revertCommit", json!({ "value": hash })),
             Act::CherryPick(hash) => one("git/cherryPickCommit", json!({ "value": hash })),
             Act::Ignore(path) => one("git/ignore", json!({ "path": path, "scope": "file" })),
@@ -360,7 +378,7 @@ impl Refusal {
         match self {
             Refusal::Dirty(_) => "The project folder has uncommitted changes. Commit or stash them before switching branches.",
             Refusal::Working => "Sessions or workers still use an affected folder. Finish or move them before continuing.",
-            Refusal::Unmerged => "This branch has commits that are in no other branch. Merge it first, or delete it in the terminal.",
+            Refusal::Unmerged => "This branch has commits that are in no other branch. They are lost when it is deleted.",
             Refusal::NoCommit => "There is no commit yet. Make the first one.",
             Refusal::NoRemote => "This repository has no remote. Add one in the terminal: git remote add origin <address>",
             Refusal::WhichRemote => "This repository has several remotes. Say in the terminal which one this branch belongs to: git push -u <remote> <branch>",
@@ -695,6 +713,14 @@ mod tests {
         ];
         assert_eq!(steps(act), expected);
         assert_eq!(steps(Act::Switch { branch: "origin/x".into(), remote: true, stash: false }).len(), 1);
+    }
+
+    #[test]
+    fn a_branch_goes_with_its_commits_only_when_that_was_said() {
+        let folder = Folder::new("/w", None);
+        let input = |force| Act::DeleteBranch { branch: "one".into(), force }.steps(&folder)[0].params["input"].clone();
+        assert_eq!([input(false), input(true)], [json!({ "branch": "one" }), json!({ "branch": "one", "force": true })]);
+        assert!(Act::DeleteBranch { branch: "one".into(), force: true }.loses() && !Act::Init.loses());
     }
 
     #[test]

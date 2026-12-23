@@ -332,13 +332,13 @@ impl BranchList {
         cx.emit(BranchEvent::Closed);
         cx.notify();
         let title = t_with(cx, "Delete local branch \"{{branch}}\"?", &[("branch", Arg::Str(&name))]);
-        let about = t(cx, "Git refuses if the branch has commits that are in no other branch.");
+        let about = t(cx, "If it has commits that are in no other branch, you are asked once more.");
         let this = cx.weak_entity();
         let question = Question { title, about, confirm: t(cx, "Delete"), look: ButtonVariant::Danger };
         // After the changes have the keys back, or they would take them from the question.
         window.defer(cx, move |window, cx| {
             confirm::ask(question, window, cx, move |_, cx| {
-                let _ = this.update(cx, |_, cx| cx.emit(BranchEvent::Do(Act::DeleteBranch(name))));
+                let _ = this.update(cx, |_, cx| cx.emit(BranchEvent::Do(Act::DeleteBranch { branch: name, force: false })));
             });
         });
     }

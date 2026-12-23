@@ -7,6 +7,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::*;
 
+use super::changes_view::model::ThisStash;
 use super::folder::FilePath;
 use crate::confirm::{Choice, Question};
 use crate::connection::Core;
@@ -40,6 +41,9 @@ pub enum DiffOf {
     },
     Commit {
         hash: SharedString,
+    },
+    Stash {
+        stash: ThisStash,
     },
     /// What a turn of a session changed in files, by the checkpoint that the turn's end names.
     Turn {

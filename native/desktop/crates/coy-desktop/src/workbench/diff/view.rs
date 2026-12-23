@@ -100,6 +100,9 @@ impl DiffDocument {
                 1 => t(cx, "1 unmodified line"),
                 count => t_with(cx, "{{count}} unmodified lines", &[("count", Arg::Int(count as i64))]),
             };
+            if !self.unfolds() {
+                return div().flex_none().px(px(6.)).child(words).into_any_element();
+            }
             let label = t(cx, "Show these lines");
             reachable(h_flex().id(of_part("gap", file, gap)), app)
                 .h(px(24.))
@@ -113,6 +116,7 @@ impl DiffDocument {
                 .child(words)
                 .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
                 .on_click(cx.listener(move |this, _, _, cx| this.open_gap(file, gap, cx)))
+                .into_any_element()
         });
         let scope = match self.read.changes.get(file).map(|change| &change.what) {
             Some(What::Lines(section)) => section.hunks.get(gap).map(|hunk| hunk.scope.clone()).filter(|scope| !scope.is_empty()),
@@ -306,14 +310,15 @@ impl DiffDocument {
         v_flex().w_full().flex_none().children(self.about(app, cx)).child(bar)
     }
 
-    /// Whose commit it is.
+    /// Whose commit it is, or which stash.
     fn about(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
         let about = self.read.about.as_ref()?;
         let line = [about.author.clone(), when(&about.authored_at, cx).map(|when| when.full).unwrap_or_default(), about.short_hash.clone()];
         let line = line.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
         let head = v_flex().px(px(18.)).pt(px(6.)).gap(px(2.));
         let subject = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(about.subject.clone());
-        Some(head.child(subject).child(div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(line)))
+        let line = (!line.is_empty()).then(|| div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(line));
+        Some(head.child(subject).children(line))
     }
 
     /// The button for the lines that are selected, where the pointer was let go.
