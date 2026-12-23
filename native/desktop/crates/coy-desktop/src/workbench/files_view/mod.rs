@@ -30,6 +30,8 @@ use tree::{Listing, Tree, Way};
 
 /// How long after a file was made or opened the tree still goes to it.
 const ARRIVES: Duration = Duration::from_secs(3);
+/// How long a folder waits for Git to say what it ignores in it.
+const PATIENCE: Duration = Duration::from_millis(300);
 /// How many marks are looked up before the interface has its turn again.
 const MARKS_AT_ONCE: usize = 500;
 
@@ -141,23 +143,53 @@ impl FilesView {
 
     /// Asks for what is in a folder.
     fn list(&mut self, folder: &FilePath, cx: &mut Context<Self>) {
+        self.read_folder(folder, true, cx);
+    }
+
+    /// Unless it is `anew`, Git is asked about the names alone that were not there before: when a rule changes, it is asked about all of them
+    /// (`ask_ignored`), and in a large folder in which a program writes that would keep the core busy.
+    fn read_folder(&mut self, folder: &FilePath, anew: bool, cx: &mut Context<Self>) {
         let Some(disk) = self.disk() else { return };
         let (list, of) = (disk.list(folder), folder.clone());
+        let known = self.told.get(folder).filter(|_| !anew).map(|told| told.entries.clone());
         let task = cx.spawn(async move |this, cx| {
             let told = match list.await {
-                // Before it is known what is ignored, all that a build made would be seen for a moment.
-                Ok(entries) => match disk.ignored(&of, names(&entries)).await {
-                    Err(trouble @ (Trouble::Unreachable | Trouble::Busy)) => Err(trouble),
-                    ignored => Ok(Told { entries: Arc::new(entries), ignored: Arc::new(ignored.unwrap_or_default()) }),
-                },
+                Ok(entries) => {
+                    let entries = Arc::new(entries);
+                    let (there, of_git) = (entries.clone(), of.clone());
+                    let mut asking = cx.background_spawn(async move {
+                        let asked = new_names(&there, known.as_deref());
+                        let ignored = disk.ignored(&of_git, asked.iter().cloned().collect()).await;
+                        (asked, ignored)
+                    });
+                    // Before it is known what is ignored, all that a build made would be seen for a moment. A large folder is not held back for it.
+                    let (asked, ignored) = tokio::select! {
+                        answer = &mut asking => answer,
+                        () = cx.background_executor().timer(PATIENCE) => {
+                            let _ = this.update(cx, |this, cx| {
+                                let ignored = this.told.get(&of).map(|told| told.ignored.clone()).unwrap_or_default();
+                                this.hear(of.clone(), Ok(Told { entries: entries.clone(), ignored }), cx);
+                            });
+                            asking.await
+                        }
+                    };
+                    match ignored {
+                        Err(trouble @ (Trouble::Unreachable | Trouble::Busy)) => Err(trouble),
+                        ignored => Ok((entries, asked, ignored.unwrap_or_default())),
+                    }
+                }
                 Err(trouble) => Err(trouble),
             };
             let _ = this.update(cx, |this, cx| {
                 this.reading.remove(&of);
                 let again = this.list_after.remove(&of);
+                let told = told.map(|(entries, asked, ignored)| {
+                    let ignored = Arc::new(merged(this.told.get(&of).map(|told| &*told.ignored), &asked, ignored));
+                    Told { entries, ignored }
+                });
                 this.hear(of.clone(), told, cx);
                 if again {
-                    this.list(&of, cx);
+                    this.read_folder(&of, false, cx);
                 }
             });
         });
@@ -171,7 +203,7 @@ impl FilesView {
         if self.reading.contains_key(folder) {
             self.list_after.insert(folder.clone());
         } else {
-            self.list(folder, cx);
+            self.read_folder(folder, false, cx);
         }
     }
 
@@ -312,32 +344,40 @@ impl FilesView {
         }));
     }
 
-    /// Asks once more what is ignored in the folders that can be seen. One question is under way at a time.
+    /// Asks once more what is ignored in the folders that can be seen. One question is under way at a time, and the next one waits for some
+    /// times as long as the last one took.
     fn ask_ignored(&mut self, cx: &mut Context<Self>) {
+        const RESTS: u32 = 4;
         if self.asking.is_some() {
             self.ask_after = true;
             return;
         }
         let Some(disk) = self.disk() else { return };
         let known = |folder: &FilePath| self.told.get(folder).map(|told| (folder.clone(), told.entries.clone()));
-        let asked: Vec<_> = self.tree.seen().filter(|folder| !self.reading.contains_key(folder)).filter_map(known).collect();
+        let asked: Vec<_> = self.tree.seen().filter_map(known).collect();
         if asked.is_empty() {
             return;
         }
         self.asking = Some(cx.spawn(async move |this, cx| {
-            let mut told = Vec::new();
-            for (folder, entries) in asked {
-                if let Ok(ignored) = disk.ignored(&folder, names(&entries)).await {
-                    told.push((folder, entries, ignored));
+            let began = Instant::now();
+            let asking = cx.background_spawn(async move {
+                let mut told = Vec::new();
+                for (folder, entries) in asked {
+                    let asked = new_names(&entries, None);
+                    if let Ok(ignored) = disk.ignored(&folder, asked.iter().cloned().collect()).await {
+                        told.push((folder, asked, ignored));
+                    }
                 }
-            }
+                told
+            });
+            let told = asking.await;
             let _ = this.update(cx, |this, cx| {
-                this.asking = None;
                 let mut other = Vec::new();
-                for (folder, entries, ignored) in told {
-                    // One that was listed since has its own answer.
-                    let known = this.told.get_mut(&folder).filter(|known| Arc::ptr_eq(&known.entries, &entries) && *known.ignored != ignored);
-                    if let Some(known) = known {
+                for (folder, asked, ignored) in told {
+                    let Some(known) = this.told.get_mut(&folder) else { continue };
+                    // It may have been listed since, and what came to be there meanwhile has its own answer.
+                    let ignored = merged(Some(&known.ignored), &asked, ignored);
+                    if *known.ignored != ignored {
                         known.ignored = Arc::new(ignored);
                         other.push(folder);
                     }
@@ -345,6 +385,10 @@ impl FilesView {
                 if !other.is_empty() {
                     this.sift(other, cx);
                 }
+            });
+            cx.background_executor().timer(began.elapsed() * RESTS).await;
+            let _ = this.update(cx, |this, cx| {
+                this.asking = None;
                 if std::mem::take(&mut this.ask_after) {
                     this.ask_ignored(cx);
                 }
@@ -399,8 +443,16 @@ impl FilesView {
     }
 }
 
-fn names(entries: &[Entry]) -> Vec<String> {
-    entries.iter().map(|entry| entry.name.clone()).filter(|name| name != ".git").collect()
+/// The names that Git is asked about: those that were not there before.
+fn new_names(entries: &[Entry], before: Option<&Vec<Entry>>) -> HashSet<String> {
+    let before: HashSet<&str> = before.into_iter().flatten().map(|entry| entry.name.as_str()).collect();
+    entries.iter().map(|entry| &entry.name).filter(|name| *name != ".git" && !before.contains(name.as_str())).cloned().collect()
+}
+
+/// What is ignored when Git has said it of the names `asked`. Of the others it stays as it was.
+fn merged(before: Option<&HashSet<String>>, asked: &HashSet<String>, mut ignored: HashSet<String>) -> HashSet<String> {
+    ignored.extend(before.into_iter().flatten().filter(|name| !asked.contains(*name)).cloned());
+    ignored
 }
 
 impl Focusable for FilesView {
@@ -438,5 +490,24 @@ impl SideView for FilesView {
             self.list_seen(cx);
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::prelude::v1::test;
+
+    use super::*;
+
+    #[test]
+    fn git_is_asked_about_what_is_new_and_the_rest_stays_as_it_was() {
+        let entries = |names: &[&str]| -> Vec<Entry> { names.iter().map(|name| Entry { name: (*name).into(), is_folder: false, is_link: false }).collect() };
+        let set = |names: &[&str]| -> HashSet<String> { names.iter().map(|name| (*name).to_owned()).collect() };
+        let before = entries(&[".git", "a.log", "b"]);
+        assert_eq!(new_names(&before, None), set(&["a.log", "b"]), "the folder of Git itself is nobody's file");
+        let asked = new_names(&entries(&["a.log", "b", "c.log"]), Some(&before));
+        assert_eq!(asked, set(&["c.log"]));
+        assert_eq!(merged(Some(&set(&["a.log"])), &asked, set(&["c.log"])), set(&["a.log", "c.log"]));
+        assert_eq!(merged(Some(&set(&["a.log"])), &set(&["a.log", "b"]), set(&["b"])), set(&["b"]), "a rule went, and another came");
     }
 }
