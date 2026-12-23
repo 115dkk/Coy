@@ -16,6 +16,9 @@ Coy's desktop showed the conversation and nothing of the work itself. Whoever wa
 6. **A terminal that has the focus keeps its keys.** Ctrl+W deletes a word there and Tab completes one. Coy keeps only Ctrl+Shift with anything, Ctrl+Tab, Ctrl+`` and the size of the text, which other terminals do not pass on either. This is one rule in the table of shortcuts (``keys.rs`) with a test, not a list of exceptions.
 7. **Files are read and written by the core** (`projectFs/*`, `fs/watch`, `git/*`), never by the desktop. A write carries the text it replaces, and the core refuses it when the file says something else by then. The same views can later show a folder of another computer.
 8. **What is not on the screen does not work.** A document or a view that is hidden ends its watches and timers and reads anew when it is shown. There is one watch in the core for each folder, whoever looks at it.
+9. **What somebody has typed and not saved outlives what happens to the file.** Git, a replacement in many files, another program and the file tree all change files that are open here. An open file without unsaved text follows them. One with unsaved text keeps it and says that the disk says something else. What works on many files at once (commit all, replace all) asks first whether to save, and leaves such files out otherwise. When a file is moved onto one with unsaved text, that text goes on in a tab without a file.
+10. **Coy's own mark in a project is not the person's change.** `.coy/project.id`, which the core writes to know a project again, counts as ignored everywhere (the tree, the search, the changes, "commit all") unless Git already tracks it.
+11. **The keys are always somewhere.** When what had them goes away, they go to the side view, the pane or the message field, whichever is next to it, because without a focus no shortcut of a view works.
 
 ## Consequences
 
