@@ -114,7 +114,8 @@ export class X11Screen extends PcScreen {
 export class WindowsScreen extends PcScreen {
   async open() {
     const script = fileURLToPath(new URL('windows-screen.ps1', import.meta.url));
-    this.child = spawn('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script], {
+    const flags = ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass'];
+    this.child = spawn('powershell', [...flags, '-File', script], {
       stdio: ['pipe', 'pipe', 'inherit'],
     });
     this.answers = createInterface({ input: this.child.stdout })[Symbol.asyncIterator]();
