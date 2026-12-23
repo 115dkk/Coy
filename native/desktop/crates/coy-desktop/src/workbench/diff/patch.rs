@@ -641,7 +641,9 @@ pub fn as_new(path: &str, text: &str) -> Section {
 pub fn between(path: &str, old: &str, new: &str, around: usize) -> Section {
     let [a, b] = ['a', 'b'].map(|side| on_disk(path, side));
     let head = format!("diff --git {a} {b}\n--- {a}{}\n+++ {b}{}\n", file_label(&a), file_label(&b));
-    let compared = similar::TextDiff::configure().timeout(std::time::Duration::from_secs(1)).diff_lines(old, new);
+    // By line feeds alone, as Git does it: to `similar` a carriage return ends a line too, wherever it stands.
+    let [was, is] = [old, new].map(|text| text.split_inclusive('\n').collect::<Vec<_>>());
+    let compared = similar::TextDiff::configure().timeout(std::time::Duration::from_secs(1)).diff_slices(&was, &is);
     let line = |change: similar::Change<&str>| {
         let kind = match change.tag() {
             similar::ChangeTag::Equal => Kind::Same,
@@ -868,8 +870,11 @@ mod tests {
     fn two_texts_are_compared_with_numbers_that_hold() {
         // A change that can stand in many places, as in a file of lines that are all the same.
         let mine = format!("first\n{}", "x\n".repeat(29));
-        let cases = [("x\nx y\n", mine.as_str()), ("a\n", "b"), ("", "a\nb\n"), ("a\nb", "a\nc\n"), ("a\nb\nc\nd\ne\nf\ng\nh\n", "a\nB\nc\nd\ne\nf\ng\nH\n")];
-        for (old, new) in cases {
+        let mut cases =
+            vec![("x\nx y\n", mine.as_str()), ("a\n", "b"), ("", "a\nb\n"), ("a\nb", "a\nc\n"), ("a\nb\nc\nd\ne\nf\ng\nh\n", "a\nB\nc\nd\ne\nf\ng\nH\n")];
+        // A carriage return alone ends no line, as in what a progress bar has written.
+        cases.extend([("one\rtwo\nthree\n", "one\rtwo\nfour\n"), ("a\r\nb\r\n", "a\nb\r\n"), ("a\r", "a\r\r\n")]);
+        for &(old, new) in &cases {
             let section = between("새 파일.txt", old, new, 2);
             assert_eq!(sections(&section.text()), std::slice::from_ref(&section), "it is read back as it was written");
             // Each line stands where its number says.
