@@ -8,6 +8,7 @@ use mixdog_app_server_client::ProtocolClient;
 
 use crate::auto_mode::AutoModePanel;
 use crate::connection::Core;
+use crate::extensions::ExtensionsPage;
 use crate::font_settings::FontsPanel;
 use crate::fonts;
 use crate::general::GeneralPanel;
@@ -32,19 +33,21 @@ pub enum Category {
     Layers,
     AutoMode,
     Mcp,
+    Extensions,
     Notifications,
     Appearance,
     About,
 }
 
 impl Category {
-    pub const ALL: [Category; 9] = [
+    pub const ALL: [Category; 10] = [
         Category::General,
         Category::Providers,
         Category::Usage,
         Category::Layers,
         Category::AutoMode,
         Category::Mcp,
+        Category::Extensions,
         Category::Notifications,
         Category::Appearance,
         Category::About,
@@ -58,6 +61,7 @@ impl Category {
             Category::Layers => "Model instructions",
             Category::AutoMode => "Auto mode",
             Category::Mcp => "MCP",
+            Category::Extensions => "Skills and plugins",
             Category::Notifications => "Notifications",
             Category::Appearance => "Appearance",
             Category::About => "About",
@@ -72,6 +76,7 @@ impl Category {
             Category::Layers => gpui_kit::assets::IconName::ScrollText,
             Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
             Category::Mcp => gpui_kit::assets::IconName::Plug,
+            Category::Extensions => gpui_kit::assets::IconName::Blocks,
             Category::Notifications => gpui_kit::assets::IconName::Bell,
             Category::Appearance => gpui_kit::assets::IconName::Palette,
             Category::About => gpui_kit::assets::IconName::Heart,
@@ -96,6 +101,10 @@ pub struct SettingsView {
     auto_mode: Option<Entity<AutoModePanel>>,
     /// Made when it is first shown.
     mcp: Option<Entity<McpPanel>>,
+    /// Made when it is first shown.
+    extensions: Option<Entity<ExtensionsPage>>,
+    /// Where the page stands.
+    scroll: ScrollHandle,
     notifications: Entity<NotificationsPanel>,
     /// Made when the Appearance page is first shown.
     fonts: Option<Entity<FontsPanel>>,
@@ -119,6 +128,8 @@ impl SettingsView {
             layers: None,
             auto_mode: None,
             mcp: None,
+            extensions: None,
+            scroll: ScrollHandle::new(),
             notifications,
             fonts: None,
             models: Default::default(),
@@ -141,6 +152,9 @@ impl SettingsView {
         }
         if let Some(panel) = &self.mcp {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
+        }
+        if let Some(page) = &self.extensions {
+            page.update(cx, |page, cx| page.set_core(core.clone(), cx));
         }
         self.notifications.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         self.providers.update(cx, |panel, cx| panel.set_core(core, cx));
@@ -207,6 +221,10 @@ impl SettingsView {
     }
 
     pub fn show(&mut self, category: Category, cx: &mut Context<Self>) {
+        // Another page begins at its top.
+        if self.category != category {
+            self.scroll.set_offset(Point::default());
+        }
         self.category = category;
         // They are files, which another program may have changed.
         if let (Category::Layers, Some(panel)) = (category, &self.layers) {
@@ -365,6 +383,10 @@ impl Render for SettingsView {
                 let core = self.core.clone();
                 self.mcp.get_or_insert_with(|| cx.new(|_| McpPanel::new(core))).clone().into_any_element()
             }
+            Category::Extensions => {
+                let (core, scroll) = (self.core.clone(), self.scroll.clone());
+                self.extensions.get_or_insert_with(|| cx.new(|cx| ExtensionsPage::new(core, scroll, window, cx))).clone().into_any_element()
+            }
             Category::Notifications => self.notifications.clone().into_any_element(),
             Category::Appearance => v_flex()
                 .gap(px(16.))
@@ -396,6 +418,7 @@ impl Render for SettingsView {
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
                         .child(v_flex().w_full().max_w(px(860.)).pt(px(8.)).px(px(40.)).pb(px(40.)).child(body)),
                 ),
         )
@@ -411,7 +434,7 @@ mod tests {
     fn the_categories_stand_in_mixdogs_order_with_coys_own_after_the_providers() {
         assert_eq!(
             Category::ALL.map(Category::label),
-            ["General", "Providers", "Usage", "Model instructions", "Auto mode", "MCP", "Notifications", "Appearance", "About"]
+            ["General", "Providers", "Usage", "Model instructions", "Auto mode", "MCP", "Skills and plugins", "Notifications", "Appearance", "About"]
         );
         assert_eq!(APPEARANCES.map(|(appearance, _)| appearance), [Appearance::System, Appearance::Dark, Appearance::Light]);
     }

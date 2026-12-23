@@ -3,7 +3,7 @@
 //! which is in use. The list switches them on and off and is searched as one types; a skill is opened to be read, and one of the
 //! person's own to be changed.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use coy_i18n::Arg;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
@@ -342,17 +342,18 @@ impl SkillsPanel {
         let Some(core) = self.lists.read(cx).core().cloned() else { return };
         let answer = core.spawn(extensions::call(core.client.clone(), "skills/skillContent", json!({ "name": key })));
         cx.spawn(async move |this, cx| {
-            let Some(answer) = answer.await else { return };
+            let answer = answer.await;
             let _ = this.update(cx, |panel, cx| {
                 let held = match answer {
-                    Ok(answer) => {
+                    Some(Ok(answer)) => {
                         let text = answer["content"].as_str().unwrap_or_default().trim_end().to_owned();
                         Ok((SharedString::from(&text), cx.new(|cx| TextViewState::markdown(&text, cx))))
                     }
-                    Err(error) => {
+                    Some(Err(error)) => {
                         log::warn!("reading a skill: {error}");
                         Err(SharedString::from(error_text(&error)))
                     }
+                    None => Err(t(cx, "Not connected")),
                 };
                 if let View::Reading(reading) = &mut panel.view {
                     reading.answered(asked, held);
@@ -365,7 +366,7 @@ impl SkillsPanel {
 
     /// Shows the form, with the skill `key` as `before` has it, or empty for a new one.
     fn write(&mut self, key: Option<String>, before: Draft, window: &mut Window, cx: &mut Context<Self>) {
-        let hint = t(cx, "Describe how to use this skill.");
+        let (hint, optional) = (t(cx, "Describe how to use this skill."), t(cx, "Optional"));
         let name = cx.new(|cx| InputState::new(window, cx).default_value(before.name.clone()).placeholder("release-notes"));
         let mut field = |value: &str, lines: (usize, usize), hint: SharedString| {
             cx.new(|cx| {
@@ -375,7 +376,7 @@ impl SkillsPanel {
                 state
             })
         };
-        let (description, trigger) = (field(&before.description, (1, 6), "".into()), field(&before.trigger, (1, 6), "".into()));
+        let (description, trigger) = (field(&before.description, (1, 6), "".into()), field(&before.trigger, (1, 6), optional));
         let text = field(&before.text, (10, 28), hint);
         fn watch<F: EventEmitter<InputEvent>>(field: &Entity<F>, enter: bool, window: &mut Window, cx: &mut Context<SkillsPanel>) -> Subscription {
             cx.subscribe_in(field, window, move |this, _, event: &InputEvent, window, cx| match event {
@@ -395,8 +396,7 @@ impl SkillsPanel {
     }
 
     fn edit(&mut self, skill: &Skill, text: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        let before =
-            Draft { name: skill.name.clone(), description: skill.description.clone(), trigger: skill.trigger.clone(), text: text.to_string() };
+        let before = Draft { name: skill.name.clone(), description: skill.description.clone(), trigger: skill.trigger.clone(), text: text.to_string() };
         self.write(Some(skill.key.clone()), before, window, cx);
     }
 
@@ -522,7 +522,7 @@ impl SkillsPanel {
             let waiting = if lists.core().is_some() { "Loading skills…" } else { "Not connected" };
             return widgets::card(vec![div().py(px(20.)).child(widgets::muted(t(cx, waiting), app)).into_any_element()], app).into_any_element();
         };
-        let plugins = lists.plugins.clone().unwrap_or_default();
+        let (plugins, connected) = (lists.plugins.clone().unwrap_or_default(), lists.core().is_some());
         let typed = self.filter.read(cx).value().trim().to_owned();
         let mut groups = Vec::new();
         for (source, places) in by_source(&skills) {
@@ -535,27 +535,26 @@ impl SkillsPanel {
             if rows.is_empty() {
                 rows.push(div().py(px(16.)).child(widgets::muted(t(cx, "No skills."), app)).into_any_element());
             }
-            groups.push(widgets::group(name, None, rows, app).gap(px(10.)));
+            let heading = match source {
+                Source::Plugin(_) => SharedString::from(format!("{} · {name}", t(cx, "Plugin"))),
+                _ => name,
+            };
+            groups.push(widgets::group(heading, None, rows, app).gap(px(10.)));
         }
         if groups.is_empty() {
             let none = div().py(px(20.)).child(widgets::muted(t(cx, "No matching skills."), app)).into_any_element();
             groups.push(widgets::card(vec![none], app));
         }
-        let connected = lists.core().is_some();
         let add = button("add-skill", t(cx, "Add skill"), Look::Primary, connected, app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.write(None, Draft::default(), window, cx))));
         let search = Input::new(&self.filter).cleanable(true).prefix(Icon::new(IconName::Search).size(px(14.)).text_color(app.icon_muted));
+        let search = search.appearance(false).bordered(false).h(px(30.)).text_size(app.font_ui);
+        let search = div().flex_1().min_w_0().h(px(32.)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(search);
         let about = t(cx, "A skill tells the agent how to do one kind of work. The agent reads it when a task calls for it.");
         v_flex()
             .w_full()
             .gap(px(24.))
-            .child(
-                v_flex()
-                    .w_full()
-                    .gap(px(12.))
-                    .child(widgets::muted(about, app))
-                    .child(h_flex().w_full().gap(px(12.)).child(div().flex_1().min_w_0().child(search)).child(add)),
-            )
+            .child(v_flex().w_full().gap(px(12.)).child(widgets::muted(about, app)).child(h_flex().w_full().gap(px(12.)).child(search).child(add)))
             .children(groups)
             .into_any_element()
     }
@@ -646,7 +645,8 @@ impl SkillsPanel {
             facts.push(fact(t(cx, "Required tools"), v_flex().gap(px(2.)).child(skill.tools.join(", ")).children(issues), app));
         }
         if skill.source != Source::Coy {
-            facts.push(fact(t(cx, "Folder"), folder_link("skill-folder", skill.file.clone(), app, cx), app));
+            let folder = skill.file.parent().unwrap_or(&skill.file);
+            facts.push(fact(t(cx, "Folder"), folder_link("skill-folder", folder, skill.file.clone(), app, cx), app));
         }
         let asked = self.lists.read(cx).on(&asked_key(&skill.key), skill.only_asked);
         let only_asked = Switch::new("only-asked").checked(asked).disabled(!idle).on_change({
@@ -696,7 +696,7 @@ impl SkillsPanel {
         let long = |text: &str| (!fits(text)).then(|| (t_with(cx, "At most {{max}} characters.", &[("max", Arg::Int(TEXT_LIMIT as i64))]), danger));
         let help = |key: &str| (t(cx, key), muted);
         let described = std::iter::once(help("One sentence on what this skill does. Shown in the skill list.")).chain(long(&draft.description)).collect();
-        let triggered = [help("Phrases and situations that should call this skill, and what it should leave to others."), help("Optional")];
+        let triggered = [help("Phrases and situations that should call this skill, and what it should leave to others.")];
         let triggered = triggered.into_iter().chain(long(&draft.trigger)).collect();
         let (description, trigger, text) = (t(cx, "Description"), t(cx, "Trigger"), t(cx, "Instructions"));
         let fields = vec![
@@ -723,17 +723,16 @@ pub fn back_button(back: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, 
     Button::new("back").ghost().size(px(28.)).icon(Icon::new(IconName::ChevronLeft).size(px(16.)).text_color(app.icon)).tooltip(t(cx, "Back")).on_click(back)
 }
 
-/// A path, and the way to it in the system's file manager.
-pub fn folder_link(id: &'static str, path: PathBuf, app: &AppTheme, cx: &App) -> Div {
-    let shown = SharedString::from(path.display().to_string());
+/// A folder, and the way to `reveals`, itself or a file in it, in the system's file manager.
+pub fn folder_link(id: &'static str, folder: &Path, reveals: PathBuf, app: &AppTheme, cx: &App) -> Div {
+    let shown = SharedString::from(folder.display().to_string());
     h_flex()
         .w_full()
-        .items_start()
         .flex_wrap()
         .gap_x(px(12.))
         .gap_y(px(6.))
         .child(div().max_w_full().text_size(app.font_code).code_font(cx).child(shown))
-        .child(button(id, t(cx, "Open folder"), Look::Plain, true, app).on_click(move |_, _, cx| cx.reveal_path(&path)))
+        .child(button(id, t(cx, "Open folder"), Look::Plain, true, app).on_click(move |_, _, cx| cx.reveal_path(&reveals)))
 }
 
 impl Render for SkillsPanel {
@@ -769,8 +768,9 @@ impl Render for SkillsPanel {
 #[cfg(test)]
 mod tests {
     use coy_i18n::{Locale, Strings};
+    use serde_json::{Value, json};
 
-    use super::*;
+    use super::{DESCRIPTIONS, Draft, Opened, Skill, Source, State, by_source, nameable, refusal};
 
     fn row(key: &str, more: Value) -> Value {
         let (source, name) = key.rsplit_once(':').unwrap();
@@ -795,7 +795,10 @@ mod tests {
         assert_eq!((hidden.source.clone(), hidden.state.clone()), (Source::Plugin("team-1a2b".into()), State::Hidden(Source::Own)));
         assert!(hidden.is_on() && !hidden.editable, "one that gives way to another is not switched off");
 
-        let off = skill("builtin:pdf", json!({ "state": "off", "offBy": "feature", "switchable": false, "toolDependencies": [{ "type": "tool", "value": "office" }] }));
+        let off = skill(
+            "builtin:pdf",
+            json!({ "state": "off", "offBy": "feature", "switchable": false, "toolDependencies": [{ "type": "tool", "value": "office" }] }),
+        );
         assert_eq!((off.source.clone(), off.state.clone(), off.is_on()), (Source::Coy, State::Off { for_feature: true }, false));
         assert_eq!((off.description.as_str(), off.tools.as_slice()), ("Read, create, and edit PDF documents.", ["office".to_owned()].as_slice()));
         let theirs = skill("global:pdf", json!({}));

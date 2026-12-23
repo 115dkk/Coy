@@ -246,7 +246,7 @@ impl ExtensionsPage {
         let lists = cx.new(|_| Extensions::new(core));
         ExtensionsPage {
             skills: cx.new(|cx| SkillsPanel::new(lists.clone(), scroll.clone(), window, cx)),
-            plugins: cx.new(|cx| PluginsPanel::new(lists.clone(), scroll.clone(), window, cx)),
+            plugins: cx.new(|cx| PluginsPanel::new(lists.clone(), scroll.clone(), cx)),
             _subscription: cx.observe(&lists, |_, _, cx| cx.notify()),
             lists,
             on_plugins: false,
@@ -383,7 +383,9 @@ pub fn text(row: &Value, key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use serde_json::json;
+
+    use super::{Turns, folder_name, projects};
 
     #[test]
     fn a_switch_waits_for_the_read_that_shows_it_in_whatever_order_the_answers_come() {
