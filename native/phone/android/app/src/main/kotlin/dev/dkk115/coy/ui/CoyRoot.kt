@@ -1,0 +1,153 @@
+package dev.dkk115.coy.ui
+
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.ui.NavDisplay
+import dev.dkk115.coy.BuildConfig
+import dev.dkk115.coy.CoyApp
+import dev.dkk115.coy.dev.DevDoor
+import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.ui.parts.CoyMark
+import dev.dkk115.coy.ui.parts.UprightHairline
+import dev.dkk115.coy.ui.settings.SettingsScreen
+import dev.dkk115.coy.ui.theme.Coy
+import dev.dkk115.coy.ui.theme.LocalMotion
+import dev.dkk115.coy.words.CoreText
+
+/** From this width on the list and a conversation stand beside each other. */
+private val WIDE = 840.dp
+private val LIST = 392.dp
+
+/** The whole app: the way through its screens, and what they show from the state that lives longer than they do. */
+@Composable
+fun CoyRoot(app: CoyApp, places: Places = rememberPlaces()) {
+    val computers by app.cores.computers.collectAsStateWithLifecycle()
+    if (computers.isEmpty()) {
+        WelcomeScreen(connect = null, Modifier.then(DevDoor.knock()))
+        return
+    }
+    val outgoing by app.outbox.all.collectAsStateWithLifecycle()
+    LaunchedEffect(outgoing) {
+        outgoing.filter { it.task && it.state == Outgoing.State.Arrived }.forEach { task ->
+            task.ref?.let { places.started(task.id, it) }
+            app.outbox.done(task.id)
+        }
+    }
+    var writing by rememberSaveable { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Coy.colors.sheet)) {
+        val wide = maxWidth >= WIDE
+        if (wide) {
+            Panes({ HomeRoute(app, places, wide = true, { writing = true }) }) { Way(app, places, wide = true, { writing = true }) }
+        } else {
+            Way(app, places, wide = false, { writing = true })
+        }
+    }
+    if (writing) {
+        NewTaskRoute(app, onClose = { writing = false }) { id ->
+            writing = false
+            places.goFromHome(Place.Starting(id))
+        }
+    }
+}
+
+/** The list of sessions, and beside it what is open. */
+@Composable
+internal fun Panes(list: @Composable () -> Unit, open: @Composable () -> Unit) {
+    Row(Modifier.fillMaxSize().background(Coy.colors.sheet)) {
+        Box(Modifier.width(LIST)) { list() }
+        UprightHairline(Modifier.fillMaxHeight())
+        Box(Modifier.weight(1f)) { open() }
+    }
+}
+
+@Composable
+private fun Way(app: CoyApp, places: Places, wide: Boolean, onNewTask: () -> Unit, modifier: Modifier = Modifier) {
+    val moves = LocalMotion.current
+    NavDisplay(
+        backStack = places.stack,
+        modifier = modifier,
+        onBack = places::back,
+        transitionSpec = { step(moves && !wide, forward = true) },
+        popTransitionSpec = { step(moves && !wide, forward = false) },
+        predictivePopTransitionSpec = { step(moves && !wide, forward = false) },
+        entryProvider = { place ->
+            NavEntry(place, contentKey = places.name(place)) {
+                when (place) {
+                    Place.Home -> {
+                        if (wide) Beside() else HomeRoute(app, places, wide = false, onNewTask)
+                    }
+
+                    is Place.Talk -> {
+                        TalkRoute(app, places, place.ref, back = !wide || places.stack.indexOf(place) > 1)
+                    }
+
+                    is Place.Starting -> {
+                        StartingRoute(app, places, place.id, onNewTask, back = !wide)
+                    }
+
+                    is Place.Asked -> {
+                        AskedRoute(app, places, place.ref)
+                    }
+
+                    Place.Settings -> {
+                        val look by app.looks.state.collectAsStateWithLifecycle()
+                        SettingsScreen(
+                            look,
+                            listOf(BuildConfig.VERSION_NAME, BuildConfig.BUILD_TYPE)
+                                .filter {
+                                    it != "release"
+                                }.joinToString(CoreText.AND),
+                            app.looks::set,
+                            places::back,
+                            version = DevDoor.knock(),
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+private val Out = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
+
+/** A screen that is gone to comes a little from the side that it lies on, and goes back there. */
+private fun step(moves: Boolean, forward: Boolean): ContentTransform {
+    if (!moves) return EnterTransition.None togetherWith ExitTransition.None
+    val side = if (forward) 1 else -1
+    val enter = slideInHorizontally(tween(260, easing = Out)) { it / 7 * side } + fadeIn(tween(200))
+    val exit = slideOutHorizontally(tween(220, easing = Out)) { -it / 9 * side } + fadeOut(tween(140))
+    return enter togetherWith exit
+}
+
+/** Nothing is open beside the list. */
+@Composable
+internal fun Beside() {
+    Box(Modifier.fillMaxSize().background(Coy.colors.sheet), Alignment.Center) { CoyMark(Modifier.size(52.dp), Coy.colors.borderStrong) }
+}
