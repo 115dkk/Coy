@@ -362,6 +362,7 @@ impl Runs {
             }
         };
         host.end().await;
+        self.find_worktrees(&live).await;
         let gave_up = lock(&host.refusals).gave_up.take();
         let thread = host.thread.clone();
         let (state, error) = match (&ended, gave_up) {
@@ -395,6 +396,22 @@ impl Runs {
         None
     }
 
+    /// Which agents left changes in worktrees of their own: a worktree without any went with its agent.
+    async fn find_worktrees(&self, live: &Live) {
+        let Some(isolation) = &self.0.parts.parts.isolation else { return };
+        let isolated = |agent: &record::Agent| agent.session_id.clone().filter(|_| agent.isolated).map(|session| (agent.index, session));
+        let isolated: Vec<(u32, String)> = live.with_quietly(|record| record.agents.iter().filter_map(isolated).collect());
+        for (index, session) in isolated {
+            if let Some(copy) = isolation.worker_for_session(&session, &CancellationToken::new()).await {
+                live.with(|record| {
+                    if let Some(agent) = record.agent(index) {
+                        agent.worktree = Some(copy.worktree_root);
+                    }
+                });
+            }
+        }
+    }
+
     /// Tells clients how the run stands and keeps it in its file, for as long as it is polled.
     async fn tell(&self, live: &Live) -> std::convert::Infallible {
         let mut tellings = 0;
@@ -406,7 +423,9 @@ impl Runs {
                 self.keep(&record, None).await;
             }
             tellings += 1;
-            mixdog_rt::time::sleep(TELL_EVERY).await;
+            // A telling has every agent in it, so a run of a thousand is told less often than one of ten.
+            let hundreds = u32::try_from(record.agents.len() / 100).unwrap_or(0);
+            mixdog_rt::time::sleep(TELL_EVERY * (1 + hundreds)).await;
         }
     }
 
@@ -464,6 +483,15 @@ impl Runs {
             .collect();
         if !failures.is_empty() {
             parts.push(format!("The first failures:\n{}", failures.join("\n")));
+        }
+        let left =
+            record.agents.iter().filter_map(|agent| Some(format!("- {}: sessionId {}, {}", agent.label, agent.session_id.as_ref()?, agent.worktree.as_ref()?)));
+        let left: Vec<String> = left.collect();
+        if !left.is_empty() {
+            parts.push(format!(
+                "Changes wait in worktrees of their own. Bring one in with the `agent` tool, `action: \"integrate\"` and its `sessionId`:\n{}",
+                left.join("\n")
+            ));
         }
         if record.state != State::Done {
             parts.push(format!("To go on, run it again with `run_id: \"{}\"`, with a changed `script` if that is what is needed.", record.id));

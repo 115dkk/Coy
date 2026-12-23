@@ -23,6 +23,9 @@ use mixdog_agent::agent_tool::flow::world::Delegation;
 use mixdog_agent::agent_tool::flow::world::SpawnAdmission;
 use mixdog_agent::agent_tool::flow::world::SpawnContext;
 use mixdog_agent::agent_tool::flow::world::SpawnWorld;
+use mixdog_agent::agent_tool::isolation::IsolatedWorkerInfo;
+use mixdog_agent::agent_tool::isolation::IsolationFailure;
+use mixdog_agent::agent_tool::isolation::IsolationPort;
 use mixdog_agent::agent_tool::views::WorkerFacts;
 use mixdog_agent::agent_tool::views::WorkerLive;
 use mixdog_agent::agent_tool::views::Workers;
@@ -60,6 +63,7 @@ use mixdog_protocol::TurnError;
 use mixdog_protocol::ultracode::AGENT_NOTE;
 use mixdog_store::work_provenance::WorkProvenanceStore;
 use mixdog_tools::exec::TaskNotifier;
+use mixdog_tools::orch::agent::IntegrateView;
 use mixdog_tools::orch::ultracode::UltracodeTool;
 use serde_json::json;
 
@@ -280,6 +284,45 @@ async fn bench(act: Act) -> Bench {
     bench_over(tempfile::tempdir().expect("a data folder"), act).await
 }
 
+/// Worktrees that are only noted down: an agent's stays when `changed` names its place among them.
+struct Copies {
+    changed: usize,
+    bound: Mutex<Vec<(String, String)>>,
+}
+
+#[async_trait]
+impl IsolationPort for Copies {
+    async fn create_worker(&self, cwd: &str, _: &str, _: &str, _: &CancellationToken) -> Result<IsolatedWorkerInfo, IsolationFailure> {
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        let worker_id = format!("copy-{}", MADE.fetch_add(1, SeqCst));
+        Ok(IsolatedWorkerInfo {
+            worktree_root: format!("/copies/{worker_id}"),
+            effective_cwd: cwd.to_owned(),
+            source_cwd: cwd.to_owned(),
+            build_dir: String::new(),
+            worker_session_id: None,
+            cleanup_on_failure: true,
+            worker_id,
+        })
+    }
+    async fn integrate(&self, _: &str, _: &str, _: Option<&str>, _: &CancellationToken) -> Result<IntegrateView, IsolationFailure> {
+        unreachable!("the head brings changes in, not the run")
+    }
+    async fn worker_for_cwd(&self, _: &str, _: &str, _: &CancellationToken) -> Option<IsolatedWorkerInfo> {
+        None
+    }
+    async fn worker_for_session(&self, session: &str, cancel: &CancellationToken) -> Option<IsolatedWorkerInfo> {
+        let worker =
+            lock(&self.bound).iter().enumerate().find(|(at, (_, bound))| *at == self.changed && bound == session).map(|(_, (worker, _))| worker.clone())?;
+        let info = self.create_worker("/", "", "", cancel).await.ok()?;
+        Some(IsolatedWorkerInfo { worktree_root: format!("/copies/{worker}"), ..info })
+    }
+    async fn bind_worker_session(&self, worker: &str, session: &str, _: &CancellationToken) -> Result<(), IsolationFailure> {
+        lock(&self.bound).push((worker.to_owned(), session.to_owned()));
+        Ok(())
+    }
+}
+
 async fn bench_over(data: tempfile::TempDir, act: Act) -> Bench {
     let world = world_with_reap(data, &[], Arc::new(Quiet), |store| store).await;
     let (directory, registry) = (world.directory.clone(), world.registry.clone());
@@ -358,7 +401,7 @@ async fn bench_over(data: tempfile::TempDir, act: Act) -> Bench {
         errors: Arc::new(PlainErrorText),
         default_cwd: cwd.clone(),
         mcp_scope_id: None,
-        isolation: None,
+        isolation: Some(Arc::new(Copies { changed: 1, bound: Mutex::default() })),
         copies: Default::default(),
         run: None,
     };
@@ -519,6 +562,19 @@ async fn a_wrong_answer_is_corrected_in_the_same_session() {
     let sessions: Vec<String> = lock(&bench.turns).iter().filter(|(session, _)| session != HEAD).map(|(session, _)| session.clone()).collect();
     assert_eq!(sessions.len(), 2);
     assert_eq!(sessions[0], sessions[1]);
+}
+
+/// The head is told where changes wait that no agent brought in, and how to bring them in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_worktrees_that_hold_changes_are_named_at_the_end() {
+    let bench = bench(acting(|_| says("ok"))).await;
+    let id = bench.run("for (const one of ['a', 'b']) await agent(one, { isolation: 'worktree' })\nreturn await agent('c')").await;
+    let (_, text) = bench.end_of(&id).await;
+    let record = bench.record(&id).await;
+    assert_eq!(record.agents.iter().map(|agent| agent.worktree.is_some()).collect::<Vec<_>>(), [false, true, false]);
+    let second = &record.agents[1];
+    let line = format!("- b: sessionId {}, {}", second.session_id.as_deref().expect("a session"), second.worktree.as_deref().expect("a worktree"));
+    assert!(text.contains("Changes wait in worktrees of their own.") && text.contains(&line), "{text}");
 }
 
 /// A call for something there is none of throws a sentence; one that starts and fails is `null`, and its cause is told.

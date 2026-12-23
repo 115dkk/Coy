@@ -61,14 +61,17 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl RunHost {
     async fn ask(&self, call: &AgentCall, args: Value) -> Result<AgentAnswer, AgentFailure> {
-        let (live, index) = (self.live.clone(), call.index);
+        let (live, index, mut known) = (self.live.clone(), call.index, (None, None));
         let seen = move |meta: &JobMeta| {
-            live.with(|record| {
-                if let Some(agent) = record.agent(index) {
-                    agent.session_id.clone_from(&meta.session_id);
-                    agent.model.clone_from(&meta.model);
-                }
-            });
+            let now = (meta.session_id.clone(), meta.model.clone());
+            if now != known {
+                known.clone_from(&now);
+                live.with(|record| {
+                    if let Some(agent) = record.agent(index) {
+                        (agent.session_id, agent.model) = now;
+                    }
+                });
+            }
         };
         let answer = self.agents.ask(args, seen).await;
         self.count_tokens(index);

@@ -43,6 +43,9 @@ pub struct Agent {
     /// It works, or worked, in a worktree of its own.
     #[serde(default)]
     pub isolated: bool,
+    /// Where that worktree lies, once the agent has ended and left changes in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
     #[serde(default)]
     pub output_tokens: u64,
 }
@@ -168,6 +171,7 @@ impl Record {
             ended_at: None,
             error: None,
             isolated: call.isolated,
+            worktree: None,
             output_tokens: 0,
         });
     }
