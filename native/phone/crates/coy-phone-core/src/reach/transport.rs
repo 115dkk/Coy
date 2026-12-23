@@ -5,29 +5,46 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures::{SinkExt, StreamExt, stream::SplitStream};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep_until, timeout};
-use tokio_tungstenite::tungstenite::{Message, protocol::CloseFrame};
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::protocol::frame::{
+    Frame,
+    coding::{Data, OpCode},
+};
+use tokio_tungstenite::tungstenite::{Bytes, Message, protocol::CloseFrame};
 
-use super::dial::Socket;
 use crate::{TransportClosed, TransportEvent, TransportHalves, TransportReader, TransportWriter};
 
 const QUIET: Duration = Duration::from_secs(20);
 const PATIENCE: Duration = Duration::from_secs(10);
 const PROBE: Duration = Duration::from_secs(3);
+const FRAGMENT: usize = 16 * 1024;
+const WRITE: Duration = Duration::from_secs(15);
 
-pub(super) fn halves(socket: Socket, network: watch::Receiver<()>, online: impl FnOnce() + Send + 'static) -> TransportHalves {
+pub(super) fn halves<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+    socket: WebSocketStream<S>,
+    network: watch::Receiver<()>,
+    online: impl FnOnce() + Send + 'static,
+) -> TransportHalves {
     let (mut sink, stream) = socket.split();
     let (queue, mut writes) = mpsc::channel::<Message>(256);
+    let (ping, mut pings) = watch::channel(());
     let (end, ended) = watch::channel(None);
     let (ready, greeted) = oneshot::channel();
     let now = Instant::now();
-    let writer = Writer { queue: queue.clone(), end: end.clone(), ready: Some((ready, Box::new(online))) };
-    let reader = Reader { stream, queue, network, ended, greeted, greeting: Some(now + QUIET), next: now + QUIET, probing: false, done: None };
-    tokio::spawn(async move {
-        while let Some(message) = writes.recv().await {
+    let (sent, progress) = watch::channel(now);
+    let writer = Writer { queue, end: end.clone(), ready: Some((ready, Box::new(online))) };
+    let writing = tokio::spawn(async move {
+        loop {
+            let message = tokio::select! {
+                biased;
+                Ok(()) = pings.changed() => Message::Ping(Default::default()),
+                message = writes.recv() => match message { Some(message) => message, None => break },
+            };
             let close = message.is_close();
-            if !matches!(timeout(PATIENCE, sink.send(message)).await, Ok(Ok(()))) {
+            if write(&mut sink, message, &mut pings, &sent).await.is_err() {
                 end.send_replace(Some(closed("write failed")));
                 break;
             }
@@ -36,7 +53,40 @@ pub(super) fn halves(socket: Socket, network: watch::Receiver<()>, online: impl 
             }
         }
     });
+    let reader =
+        Reader { stream, ping, network, ended, greeted, greeting: Some(now + QUIET), next: now + QUIET, probe: Probe::None, progress, writing, done: None };
     TransportHalves { writer: Box::new(writer), reader: Box::new(reader) }
+}
+
+async fn send(sink: &mut (impl futures::Sink<Message> + Unpin), message: Message, within: Duration) -> Result<(), TransportClosed> {
+    // send, not feed: only a flushed fragment buys another interval.
+    timeout(within, sink.send(message)).await.map_err(|_| TransportClosed)?.map_err(|_| TransportClosed)
+}
+
+async fn write(
+    sink: &mut (impl futures::Sink<Message> + Unpin),
+    message: Message,
+    pings: &mut watch::Receiver<()>,
+    sent: &watch::Sender<Instant>,
+) -> Result<(), TransportClosed> {
+    let Message::Text(text) = message else { return send(sink, message, PATIENCE).await };
+    let bytes: &Bytes = text.as_ref();
+    let mut start = 0;
+    loop {
+        let end = text.floor_char_boundary(start + FRAGMENT);
+        let opcode = if start == 0 { Data::Text } else { Data::Continue };
+        let fragment = Frame::message(bytes.slice(start..end), OpCode::Data(opcode), end == text.len());
+        send(sink, Message::Frame(fragment), WRITE).await?;
+        sent.send_replace(Instant::now());
+        if end == text.len() {
+            return Ok(());
+        }
+        // Only a control frame may cut in. A network change must not wait for the rest of the message.
+        if pings.borrow_and_update().has_changed() {
+            send(sink, Message::Ping(Default::default()), PATIENCE).await?;
+        }
+        start = end;
+    }
 }
 
 fn closed(reason: &str) -> TransportEvent {
@@ -73,26 +123,27 @@ impl TransportWriter for Writer {
     }
 }
 
-struct Reader {
-    stream: SplitStream<Socket>,
-    queue: mpsc::Sender<Message>,
+enum Probe {
+    None,
+    Idle,
+    Network,
+}
+
+struct Reader<S> {
+    stream: SplitStream<WebSocketStream<S>>,
+    ping: watch::Sender<()>,
     network: watch::Receiver<()>,
     ended: watch::Receiver<Option<TransportEvent>>,
     greeted: oneshot::Receiver<()>,
     greeting: Option<Instant>,
     next: Instant,
-    probing: bool,
+    probe: Probe,
+    progress: watch::Receiver<Instant>,
+    writing: tokio::task::JoinHandle<()>,
     done: Option<TransportEvent>,
 }
 
-impl Reader {
-    fn ping(&mut self, patience: Duration) -> bool {
-        let until = Instant::now() + patience;
-        self.next = if self.probing { self.next.min(until) } else { until };
-        self.probing = true;
-        self.queue.try_send(Message::Ping(Default::default())).is_ok()
-    }
-
+impl<S: AsyncRead + AsyncWrite + Unpin> Reader<S> {
     async fn read(&mut self) -> TransportEvent {
         loop {
             let by = self.greeting.map_or(self.next, |by| by.min(self.next));
@@ -105,14 +156,32 @@ impl Reader {
                 }
                 () = sleep_until(by) => {
                     if self.greeting.is_some_and(|by| Instant::now() >= by) { return closed("initialize timed out"); }
-                    if self.probing || !self.ping(PATIENCE) { return closed("no reply"); }
+                    // Check progress at the deadline rather than waking the reader for every fragment. Only the host
+                    // can answer a network probe, even if the kernel still has room in its send buffer.
+                    let last = *self.progress.borrow();
+                    if !matches!(self.probe, Probe::Network) && last + QUIET > Instant::now() {
+                        self.next = last + QUIET;
+                        self.probe = Probe::None;
+                    } else if matches!(self.probe, Probe::None) && self.ping.send(()).is_ok() {
+                        self.next = Instant::now() + PATIENCE;
+                        self.probe = Probe::Idle;
+                    } else {
+                        self.writing.abort();
+                        return closed("no reply");
+                    }
                 }
-                Ok(()) = self.network.changed() => {
-                    if !self.ping(PROBE) { return closed("cannot probe"); }
+                Ok(()) = self.network.changed(), if !matches!(self.probe, Probe::Network) => {
+                    let until = Instant::now() + PROBE;
+                    self.next = if matches!(self.probe, Probe::Idle) { self.next.min(until) } else { until };
+                    self.probe = Probe::Network;
+                    if self.ping.send(()).is_err() { return closed("cannot probe"); }
                 }
                 message = self.stream.next() => {
-                    self.probing = false;
-                    self.next = Instant::now() + QUIET;
+                    // A notification can arrive over the old network while our ping is still stuck behind a fragment.
+                    if !matches!(self.probe, Probe::Network) || matches!(message, Some(Ok(Message::Pong(_)))) {
+                        self.probe = Probe::None;
+                        self.next = Instant::now() + QUIET;
+                    }
                     match message {
                         Some(Ok(Message::Text(text))) => return TransportEvent::Frame(text.to_string()),
                         Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
@@ -126,7 +195,7 @@ impl Reader {
 }
 
 #[async_trait]
-impl TransportReader for Reader {
+impl<S: AsyncRead + AsyncWrite + Unpin + Send> TransportReader for Reader<S> {
     async fn recv(&mut self) -> TransportEvent {
         if let Some(done) = &self.done {
             return done.clone();
@@ -136,5 +205,75 @@ impl TransportReader for Reader {
             self.done = Some(event.clone());
         }
         event
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, DuplexStream, duplex};
+    use tokio::time::{advance, sleep};
+    use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    async fn connected() -> (watch::Sender<()>, TransportHalves, DuplexStream) {
+        let (phone, host) = duplex(1024);
+        let (network, changes) = watch::channel(());
+        let mut halves = halves(WebSocketStream::from_raw_socket(phone, Role::Client, None).await, changes, || {});
+        let mut socket = WebSocketStream::from_raw_socket(host, Role::Server, None).await;
+        halves.writer.send(r#"{"method":"initialized"}"#.into()).await.unwrap();
+        assert!(matches!(socket.next().await, Some(Ok(Message::Text(_)))));
+        (network, halves, socket.into_inner())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn twelve_kib_per_second_carries_one_whole_message_without_a_ping() {
+        let (_network, mut halves, mut host) = connected().await;
+        let read = tokio::spawn(async move { halves.reader.recv().await });
+        // Start just before the idle ping would be due. A character straddles the first 16 KiB.
+        advance(17 * SECOND).await;
+        let message = format!("{}ab", "€".repeat(200 * 1024 / 3));
+        assert_eq!(message.len(), 200 * 1024);
+        halves.writer.send(message.clone()).await.unwrap();
+        halves.writer.send("next".into()).await.unwrap();
+        let mut received = vec![0; 192 * 1024];
+        for chunk in received.chunks_mut(12 * 1024) {
+            sleep(SECOND).await;
+            host.read_exact(chunk).await.unwrap();
+        }
+        sleep(Duration::from_millis(667)).await;
+        let limits = WebSocketConfig::default().max_frame_size(Some(16 * 1024)).max_message_size(Some(256 * 1024));
+        let mut socket = WebSocketStream::from_partially_read(host, received, Role::Server, Some(limits)).await;
+        assert!(matches!(socket.next().await, Some(Ok(Message::Text(text))) if text.as_str() == message));
+        assert_eq!(socket.next().await.unwrap().unwrap(), Message::text("next"));
+        socket.send(Message::text("received")).await.unwrap();
+        assert_eq!(read.await.unwrap(), TransportEvent::Frame("received".into()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_network_probe_cuts_in_between_fragments_or_ends_a_stalled_write_in_three_seconds() {
+        for stalled in [true, false] {
+            let (network, mut halves, mut host) = connected().await;
+            let message = "a".repeat(200 * 1024);
+            halves.writer.send(message.clone()).await.unwrap();
+            let mut first = vec![0; 1024];
+            host.read_exact(&mut first).await.unwrap();
+            network.send_replace(());
+            let before = Instant::now();
+            let read = tokio::spawn(async move { halves.reader.recv().await });
+            advance(Duration::ZERO).await;
+            if stalled {
+                assert!(matches!(read.await.unwrap(), TransportEvent::Closed { .. }));
+                assert!((3 * SECOND..=3 * SECOND + Duration::from_millis(2)).contains(&before.elapsed()));
+            } else {
+                let mut socket = WebSocketStream::from_partially_read(host, first, Role::Server, None).await;
+                assert!(matches!(socket.next().await, Some(Ok(Message::Ping(_)))));
+                assert!(matches!(socket.next().await, Some(Ok(Message::Text(text))) if text.as_str() == message));
+                advance(4 * SECOND).await;
+                socket.send(Message::text("received")).await.unwrap();
+                assert_eq!(read.await.unwrap(), TransportEvent::Frame("received".into()));
+            }
+        }
     }
 }

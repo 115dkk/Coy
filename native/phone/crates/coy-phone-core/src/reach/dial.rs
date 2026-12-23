@@ -13,7 +13,7 @@ use mixdog_reach_wire::pairing::MAX_MESSAGE_BYTES;
 use mixdog_reach_wire::tls::{self, Alpn};
 use mixdog_reach_wire::{KeyDigest, PublicKey, Signer, rustls};
 use tokio::io::AsyncReadExt;
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::runtime::Handle;
 use tokio::time::{Instant, sleep_until, timeout};
 use tokio_rustls::{TlsConnector, client::TlsStream};
@@ -87,7 +87,10 @@ enum Failed {
 const UNREACHABLE: Failed = Failed::Dial(DialFailure::Unreachable);
 
 async fn dial(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, alpn: Alpn) -> Result<Opened, Failed> {
-    let tcp = TcpStream::connect(endpoint).await.map_err(|error| match error.kind() {
+    let socket = if endpoint.is_ipv4() { TcpSocket::new_v4() } else { TcpSocket::new_v6() }.map_err(|_| UNREACHABLE)?;
+    // A flushed fragment counts as progress. Don't let the kernel take a whole upload on a dead network.
+    socket.set_send_buffer_size(64 * 1024).map_err(|_| UNREACHABLE)?;
+    let tcp = socket.connect(endpoint).await.map_err(|error| match error.kind() {
         io::ErrorKind::NetworkDown | io::ErrorKind::NetworkUnreachable => Failed::Dial(DialFailure::NoNetwork),
         _ => UNREACHABLE,
     })?;

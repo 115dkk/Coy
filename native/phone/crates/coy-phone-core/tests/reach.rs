@@ -13,7 +13,7 @@ use mixdog_reach_wire::tls::{self, Alpn, ClientKeys};
 use mixdog_reach_wire::{Invitation, KeyDigest, PairingSecret, PublicKey, Signer, SignerError, SoftwareKey};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::time::{Instant, advance, pause, timeout};
 use tokio_rustls::{TlsAcceptor, server::TlsStream};
 use tokio_tungstenite::tungstenite::{
@@ -305,6 +305,26 @@ async fn silence_probes_after_twenty_seconds_and_a_network_change_probes_at_once
         assert!(before.elapsed() <= quiet + patience + Duration::from_millis(4));
         tokio::time::resume();
     }
+}
+
+#[tokio::test]
+async fn a_host_that_stops_reading_mid_upload_is_noticed_within_thirty_five_seconds() {
+    let mut host = Host::new().await;
+    // Keep loopback's receive window from swallowing the rest of the message on the host's behalf.
+    let listener = TcpSocket::new_v4().unwrap();
+    listener.set_recv_buffer_size(16 * 1024).unwrap();
+    listener.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    host.listener = listener.listen(1).unwrap();
+    let (_connector, mut halves, mut socket) = opened(&host).await;
+    halves.writer.send(r#"{"method":"initialized"}"#.into()).await.unwrap();
+    text(&mut socket).await;
+    halves.writer.send("a".repeat(256 * 1024)).await.unwrap();
+    socket.get_mut().read_exact(&mut [0; 32 * 1024]).await.unwrap();
+    pause();
+    let before = Instant::now();
+    let event = timeout(35 * SECOND, halves.reader.recv()).await.unwrap();
+    assert!(matches!(event, TransportEvent::Closed { reason, .. } if reason == "write failed"));
+    assert!(before.elapsed() <= 35 * SECOND);
 }
 
 struct Slow {
