@@ -166,6 +166,22 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn writing_the_phones_replaces_a_link_without_touching_its_target() {
+        let data = tempfile::tempdir().unwrap();
+        let file = file(data.path());
+        let target = data.path().join("other");
+        std::fs::write(&target, "leave this alone").unwrap();
+        std::fs::create_dir_all(file.path.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&target, &file.path).unwrap();
+        let phones = vec![phone("a")];
+        file.store(phones.clone(), false).await.unwrap();
+        assert!(std::fs::symlink_metadata(&file.path).unwrap().is_file());
+        assert_eq!(std::fs::read_to_string(target).unwrap(), "leave this alone");
+        assert_eq!(file.load().await, (phones, Standing::Good));
+    }
+
     /// Whatever is wrong with the file: nobody gets in, it says so, and it is not touched. The next pairing keeps it aside.
     #[tokio::test]
     async fn a_damaged_file_lets_nobody_in_and_is_kept() {
