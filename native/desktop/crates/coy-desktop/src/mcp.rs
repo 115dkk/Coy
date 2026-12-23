@@ -14,7 +14,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable, Icon, IconName, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::{CallOptions, ClientError, ConnectionStatus, ProtocolClient, engine::Client};
@@ -22,6 +22,7 @@ use mixdog_protocol::SectionName;
 use serde_json::{Map, Value, json};
 
 use crate::account::{SignInTarget, error_text};
+use crate::confirm::{Question, ask};
 use crate::connection::Core;
 use crate::fonts::{self, CodeText};
 use crate::provider_model::{Tone, failure_reason_summary};
@@ -694,22 +695,11 @@ impl McpPanel {
     }
 
     fn remove(&mut self, server: &Server, window: &mut Window, cx: &mut Context<Self>) {
-        let question = t_with(cx, "{{name}} will be removed.", &[("name", Arg::Str(&server.name))]);
-        let (title, ok, cancel) = (t(cx, "Remove MCP server?"), t(cx, "Remove"), t(cx, "Cancel"));
+        let about = t_with(cx, "{{name}} will be removed.", &[("name", Arg::Str(&server.name))]);
+        let question = Question { title: t(cx, "Remove MCP server?"), about, confirm: t(cx, "Remove"), look: ButtonVariant::Danger };
         let (panel, name) = (cx.entity().downgrade(), server.name.clone());
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (panel, name) = (panel.clone(), name.clone());
-            alert
-                .confirm()
-                .title(title.clone())
-                .description(question.clone())
-                .ok_text(ok.clone())
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(cancel.clone())
-                .on_ok(move |_, _, cx| {
-                    let _ = panel.update(cx, |panel, cx| panel.change(&name, None, "mcp/removeMcpServer", json!({ "name": name }), cx));
-                    true
-                })
+        ask(question, window, cx, move |_, cx| {
+            let _ = panel.update(cx, |panel, cx| panel.change(&name, None, "mcp/removeMcpServer", json!({ "name": name }), cx));
         });
     }
 
