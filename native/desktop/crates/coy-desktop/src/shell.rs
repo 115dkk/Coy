@@ -2,6 +2,7 @@
 //! Sessions panel (`shell/session_panel.rs`), and the main panel with its tab strip, the connection banner, the transcript and the composer dock.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use coy_i18n::Arg;
@@ -30,7 +31,7 @@ use crate::import_view::{ImportEvent, ImportView};
 use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
 use crate::notifications::{self, Shown};
 use crate::prefs::Prefs;
-use crate::project;
+use crate::project::{self, Place};
 use crate::provider_model::ProviderPage;
 use crate::question::{self, LONGEST_ANSWER, QuestionCard};
 use crate::sessions::SessionIndex;
@@ -55,6 +56,8 @@ struct Tab {
     thread_id: Option<String>,
     transcript: Option<Entity<TranscriptView>>,
     composer: Entity<Composer>,
+    /// Where a new task works; `None` until the sessions say where the last one did.
+    place: Option<Place>,
     /// The route picked for a new task; without one it starts on the default route.
     route: Option<RoutePick>,
     /// A first prompt on its way: the thread is being started.
@@ -87,10 +90,16 @@ pub struct Shell {
     sessions: SessionIndex,
     /// The Sessions panel lists the archived ones.
     in_archive: bool,
+    /// The session on whose line or tab a mouse button was pressed, until the pointer leaves it: a tooltip would lie over its menu.
+    pressed: Option<String>,
     tabs: Vec<Tab>,
     active: usize,
-    /// The folder a new task starts in (the project chip). Without one the core gives the task a folder of its own.
-    project: Option<String>,
+    /// The tab that was clicked last: a second click counts for it alone, not for one that has moved under the pointer.
+    clicked: Option<String>,
+    /// Where the next new task works (the project chip): where the last one did, or what was picked since.
+    place: Option<Place>,
+    /// The folders of sessions that are no longer there.
+    gone: HashSet<String>,
     /// The route a new task starts on (the Lead's home route).
     default_route: Option<RouteLabel>,
     /// What the composers' pickers list, and the read of it: at the start, when other providers are connected, and when a list
@@ -137,7 +146,7 @@ impl Shell {
         cx.on_system_notification_response(move |response, cx| {
             let _ = handle.update(cx, |_, window, cx| this.update(cx, |shell, cx| shell.answer_notification(&response.tag, window, cx)));
         });
-        let project = project::started_in();
+        let place = project::started_in();
         let mut shell = Shell {
             link: None,
             link_tasks: Vec::new(),
@@ -150,9 +159,12 @@ impl Shell {
             wizard_done: false,
             sessions: SessionIndex::default(),
             in_archive: false,
+            pressed: None,
             tabs: Vec::new(),
             active: 0,
-            project,
+            clicked: None,
+            place,
+            gone: HashSet::new(),
             default_route: None,
             models: Models::default(),
             reading_models: None,
@@ -519,13 +531,30 @@ impl Shell {
             if let Some(Ok(threads)) = listing.await {
                 let _ = this.update(cx, |shell, cx| {
                     shell.sessions.replace(threads);
-                    if shell.project.is_none() {
-                        shell.project = project::last_used(shell.sessions.listed());
-                    }
+                    shell.check_folders(cx);
                     shell.sync_composers(cx);
                     cx.notify();
                 });
             }
+        })
+        .detach();
+    }
+
+    /// Looks which of the sessions' folders are gone, and then says where a new task works unless the person has. A folder on a
+    /// network can take long to answer, so the window does not wait for it.
+    fn check_folders(&mut self, cx: &mut Context<Self>) {
+        let folders: Vec<String> = project::folders(self.sessions.listed()).map(str::to_owned).collect();
+        let looking = cx.background_spawn(async move { project::gone(folders) });
+        cx.spawn(async move |this, cx| {
+            let gone = looking.await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.gone = gone;
+                let place = shell.place.get_or_insert_with(|| project::last_used(shell.sessions.listed(), &shell.gone));
+                for tab in &mut shell.tabs {
+                    tab.place.get_or_insert_with(|| place.clone());
+                }
+                shell.sync_composers(cx);
+            });
         })
         .detach();
     }
@@ -568,7 +597,7 @@ impl Shell {
         approval.can_answer && !self.answering.contains(&request_key(approval)) && self.state.status == LinkStatus::Ready
     }
 
-    /// Hands every composer what it shows: whether it may send, its folder and its route; and the cards, whether they take an
+    /// Hands every composer what it shows: whether it may send, its place and its route; and the cards, whether they take an
     /// answer.
     fn sync_composers(&mut self, cx: &mut Context<Self>) {
         let blocked = self.blocked_reason(cx);
@@ -585,6 +614,9 @@ impl Shell {
                 card.update(cx, |card, cx| card.set_open(open, cx));
             }
         }
+        // Only a new task's composer offers them.
+        let drafts = self.tabs.iter().any(|tab| tab.thread_id.is_none());
+        let recent = Rc::new(if drafts { project::recent(self.sessions.listed(), &self.gone) } else { Vec::new() });
         for tab in &self.tabs {
             let queued = tab.thread_id.as_ref().zip(model.as_ref()).map(|(thread, model)| model.queued(thread)).unwrap_or_default();
             let context = tab.thread_id.as_ref().zip(model.as_ref()).and_then(|(thread, model)| model.context(thread));
@@ -592,7 +624,7 @@ impl Shell {
                 let lane = lanes.iter().find(|lane| lane.thread_id == *thread);
                 Some(Running { activity: model.as_ref()?.activity(thread)?, waits_for: lane.and_then(Wait::of), stopping: self.stopping.contains(thread) })
             });
-            let (folder, route) = match &tab.thread_id {
+            let (place, route) = match &tab.thread_id {
                 Some(thread) => {
                     let route = model.as_ref().and_then(|model| model.route(thread)).map(|route| RouteLabel {
                         provider: route.provider,
@@ -600,12 +632,9 @@ impl Shell {
                         effort: route.effort,
                         parameters: Some(route.parameters),
                     });
-                    (
-                        self.sessions.get(thread).and_then(|summary| summary.project_path.clone().or_else(|| Some(summary.cwd.clone()))),
-                        self.picked.get(thread).map(RoutePick::label).or(route).filter(|r| !r.model.is_empty()),
-                    )
+                    (self.sessions.get(thread).map(Place::of), self.picked.get(thread).map(RoutePick::label).or(route).filter(|r| !r.model.is_empty()))
                 }
-                None => (self.project.clone(), tab.route.as_ref().map(RoutePick::label).or_else(|| self.default_route.clone())),
+                None => (tab.place.clone(), tab.route.as_ref().map(RoutePick::label).or_else(|| self.default_route.clone())),
             };
             let (default, models, names) = (self.default_route.clone(), self.models.clone(), self.provider_names.clone());
             let draft = tab.thread_id.is_none();
@@ -613,7 +642,7 @@ impl Shell {
             tab.composer.update(cx, |composer, cx| {
                 composer.set_blocked(blocked, cx);
                 composer.set_draft(draft, cx);
-                composer.set_folder(folder, cx);
+                composer.set_place(place, recent.clone(), cx);
                 composer.picker().update(cx, |picker, cx| {
                     picker.set_routes(route, default, cx);
                     picker.set_models(models, names, cx);
@@ -647,7 +676,8 @@ impl Shell {
                     this.unqueue(thread, id.clone(), composer.clone(), window, cx);
                 }
             }
-            ComposerEvent::PickFolder => this.pick_folder(cx),
+            ComposerEvent::PickFolder => this.pick_folder(composer.clone(), window, cx),
+            ComposerEvent::Place(place) => this.set_place(composer, place.clone(), window, cx),
             ComposerEvent::NewTask => this.new_task(window, cx),
             ComposerEvent::Settings => this.show_page(Page::Settings, cx),
             ComposerEvent::Compact => {
@@ -673,7 +703,7 @@ impl Shell {
             (Some(thread), Some(core)) => Some(Self::make_transcript(thread.clone(), core, cx)),
             _ => None,
         };
-        Tab { thread_id, transcript, composer, route: None, starting: false, opened: false }
+        Tab { thread_id, transcript, composer, place: self.place.clone(), route: None, starting: false, opened: false }
     }
 
     fn make_transcript(thread: String, core: &Core, cx: &mut Context<Self>) -> Entity<TranscriptView> {
@@ -727,6 +757,10 @@ impl Shell {
         tab.composer.update(cx, |composer, cx| composer.focus(window, cx));
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
+        // Before the sessions are read there is nothing to look for, and no place to be learned from them.
+        if self.place.is_some() {
+            self.check_folders(cx);
+        }
         self.sync_composers(cx);
         cx.notify();
     }
@@ -783,6 +817,7 @@ impl Shell {
             return;
         }
         let tab = self.tabs.remove(index);
+        self.clicked = None;
         if let (true, Some(thread), Some(core)) = (unsubscribe, tab.thread_id, self.core.clone()) {
             let model = core.model.clone();
             let closing = core.spawn(async move { model.close(&thread).await });
@@ -812,7 +847,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// The composer's prompt: a turn in an open session, or a new thread in the project folder and then its turn.
+    /// The composer's prompt: a turn in an open session, or a new thread in the task's place and then its turn.
     fn send(&mut self, index: usize, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
         let Some(tab) = self.tabs.get_mut(index) else { return };
@@ -839,7 +874,7 @@ impl Shell {
             return;
         }
         tab.starting = true;
-        let folder = self.project.clone();
+        let folder = tab.place.as_ref().and_then(Place::folder).map(str::to_owned);
         let route = tab.route.as_ref().map(RoutePick::value);
         let starting = core.spawn(Core::start_thread(core.client.clone(), folder, route));
         cx.spawn_in(window, async move |this, cx| {
@@ -1025,15 +1060,15 @@ impl Shell {
         cx.notify();
     }
 
-    fn pick_folder(&mut self, cx: &mut Context<Self>) {
+    /// Asks for the folder that the composer's new task works in.
+    fn pick_folder(&mut self, composer: Entity<Composer>, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let picked = paths.await;
-            let _ = this.update(cx, |shell, cx| match picked {
+            let _ = this.update_in(cx, |shell, window, cx| match picked {
                 Ok(Ok(Some(paths))) => {
                     if let Some(folder) = paths.first() {
-                        shell.project = Some(folder.display().to_string());
-                        shell.sync_composers(cx);
+                        shell.set_place(&composer, Place::Folder(folder.display().to_string()), window, cx);
                     }
                 }
                 // A Linux session without a file dialog (xdg-desktop-portal).
@@ -1046,6 +1081,15 @@ impl Shell {
             });
         })
         .detach();
+    }
+
+    /// Has the composer's new task, and those begun after it, work in `place`. One that is open beside it keeps what it says.
+    fn set_place(&mut self, composer: &Entity<Composer>, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.iter_mut().find(|tab| &tab.composer == composer && tab.thread_id.is_none()) else { return };
+        tab.place = Some(place.clone());
+        self.place = Some(place);
+        composer.update(cx, |composer, cx| composer.focus(window, cx));
+        self.sync_composers(cx);
     }
 
     /// Answers a request. What was `typed` for it in a composer goes back there when the core did not take the answer.
@@ -1156,6 +1200,23 @@ impl Shell {
             )
     }
 
+    /// Shows the tab; two quick clicks on a session's ask for its name.
+    fn click_tab(&mut self, index: usize, clicks: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(index) else { return };
+        let (thread, composer) = (tab.thread_id.clone(), tab.composer.clone());
+        let again = clicks == 2 && self.clicked == thread;
+        self.active = index;
+        self.clicked = thread.clone();
+        match thread.filter(|_| again) {
+            Some(thread) => {
+                let title = self.title_of(&thread, cx);
+                self.rename_session(thread, title, window, cx);
+            }
+            None => composer.update(cx, |composer, cx| composer.focus(window, cx)),
+        }
+        cx.notify();
+    }
+
     fn tab_strip(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = self.tabs.iter().enumerate().map(|(index, tab)| {
             let active = index == self.active;
@@ -1163,6 +1224,9 @@ impl Shell {
                 Some(thread) => self.title_of(thread, cx),
                 None => t(cx, "New task"),
             };
+            let menu = tab.thread_id.as_ref().map(|thread| self.tab_menu(thread, title.clone(), cx));
+            let thread = tab.thread_id.clone();
+            let pressed = thread.is_some() && self.pressed == thread;
             let close = t(cx, "Close tab");
             let group = SharedString::from(format!("tab-{index}"));
             h_flex()
@@ -1203,17 +1267,26 @@ impl Shell {
                         .when(!active, |button| button.invisible().group_hover(group.clone(), |style| style.visible()))
                         .hover(|style| style.bg(app.hover).text_color(app.text))
                         .child(Icon::new(IconName::Close).size(px(12.)))
-                        .tooltip(move |window, cx| Tooltip::new(close.clone()).build(window, cx))
+                        .when(!pressed, |button| button.tooltip(move |window, cx| Tooltip::new(close.clone()).build(window, cx)))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.close_tab(index, window, cx);
                         })),
                 )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.active = index;
-                    this.tabs[index].composer.update(cx, |composer, cx| composer.focus(window, cx));
+                .on_any_mouse_down(cx.listener(move |this, _, _, cx| {
+                    this.pressed = thread.clone();
                     cx.notify();
                 }))
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    if !hovered && this.pressed.take().is_some() {
+                        cx.notify();
+                    }
+                }))
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.click_tab(index, event.click_count(), window, cx)))
+                .map(|tab| match menu {
+                    Some(menu) => tab.context_menu(menu).into_any_element(),
+                    None => tab.into_any_element(),
+                })
         });
         let new_task = t(cx, "New task");
         // The strip has no closing hairline: the selected tab's plate carries the selection (04-workspace-tabs.css).
