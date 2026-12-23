@@ -744,6 +744,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_undo_that_waits_for_the_person_is_named_by_its_operation_alone() {
+        let (client, conn, _) = connected().await;
+        let done = |outcome: Value| json!({ "outcome": outcome, "removedTurns": 1, "removedMessages": 2 });
+        for (go_on, method, outcome) in
+            [(true, "thread/undo", json!({ "kind": "committed" })), (false, "thread/undo/abandon", json!({ "kind": "abandoned", "reason": "userAbandoned" }))]
+        {
+            let settling = tokio::spawn(Core::settle_undo(client.clone(), "sess_a".into(), "op1".into(), go_on));
+            let (called, params) = answered(&conn, done(outcome)).await;
+            assert_eq!((called.as_str(), params), (method, json!({ "threadId": "sess_a", "opId": "op1" })));
+            assert!(settling.await.unwrap().is_ok());
+        }
+    }
+
+    #[tokio::test]
     async fn a_turns_files_that_changed_meanwhile_are_read_once_more_and_not_again() {
         let (client, conn, _) = connected().await;
         let files = |revision: i64| json!({ "status": "ready", "revision": revision, "canUndo": true, "canReapply": false, "files": [] });
