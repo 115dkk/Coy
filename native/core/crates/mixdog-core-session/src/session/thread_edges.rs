@@ -113,6 +113,12 @@ pub(super) fn roster_row(row: &serde_json::Map<String, Value>, title: &str, name
         || (agent_home && message_count > 0)
 }
 
+/// Whether a list row is a sub-agent's session.
+pub(super) fn is_sub_agent(row: &serde_json::Map<String, Value>) -> bool {
+    let word = |key: &str| row.get(key).and_then(Value::as_str).map(str::trim).unwrap_or_default();
+    word("visibility") == "agent-only" || (mixdog_store::agent_mode::is_agent_owner(row) && word("agent") != "lead")
+}
+
 pub(super) fn on_roster(
     mut thread: mixdog_protocol::ThreadSummary,
     row: &serde_json::Map<String, Value>,
@@ -140,7 +146,7 @@ pub(super) fn on_roster(
     }
     thread.provider = Some(word("provider")).filter(|s| !s.is_empty());
     thread.model = Some(word("model")).filter(|s| !s.is_empty());
-    thread.agent_session = (word("visibility") == "agent-only" || (mixdog_store::agent_mode::is_agent_owner(row) && word("agent") != "lead")).then_some(true);
+    thread.agent_session = is_sub_agent(row).then_some(true);
     thread.agent_home = Some(mixdog_store::agent_mode::agent_id_of_home_session(thread.id.as_str())).filter(|agent| !agent.is_empty());
     thread.created_at = number("createdAt").filter(|at| *at > 0.0).map(|at| at as i64);
     // The catalog's workspace record, its transition cut down to a state and the

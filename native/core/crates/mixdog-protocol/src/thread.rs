@@ -137,8 +137,12 @@ pub struct ThreadSummary {
     pub project_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<ThreadStatus>,
+    /// The session that conducts this one: set for a sub-agent's (`agentSession`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_thread_id: Option<ThreadId>,
+    /// The ultracode run of the parent's whose agent this one is (`ultracode/read`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ultracode_run_id: Option<String>,
     /// Inherit source (`inheritedFromSessionId` today).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_from_id: Option<ThreadId>,
