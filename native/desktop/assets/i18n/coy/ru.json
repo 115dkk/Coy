@@ -12,6 +12,7 @@
   "At 100% every call goes through and no rule is applied.": "При 100 % пропускаются все вызовы и ни одно правило не применяется.",
   "Auto mode": "Автоматический режим",
   "Auto mode did not run this": "Автоматический режим не выполнил этот вызов",
+  "Background task output": "Вывод фоновой задачи",
   "Block the call": "Заблокировать вызов",
   "Block unless I asked": "Блокировать без моей просьбы",
   "Bring over your Mixdog sessions and settings": "Импорт сессий и настроек из Mixdog",
@@ -34,6 +35,7 @@
   "Decision models such as Jev answer with nothing but a probability.": "Модели решений, такие как Jev, отвечают только вероятностью.",
   "Delete archived sessions automatically?": "Автоматически удалять архивные сессии?",
   "Delete their copies of changed files too": "Удалять также копии файлов, изменённых в этих сессиях",
+  "Ended with an error": "Завершено с ошибкой",
   "Facts about your machines, repositories and services.": "Сведения о ваших компьютерах, репозиториях и сервисах.",
   "Files have already moved into Coy. Finish the import instead.": "Часть файлов уже перемещена в Coy. Завершите импорт.",
   "Finish import": "Завершить импорт",
@@ -96,6 +98,7 @@
   "Quit Mixdog, then try again. If it is closed, check that Coy can read Mixdog's folder.": "Завершите работу Mixdog и попробуйте ещё раз. Если Mixdog уже закрыт, проверьте, может ли Coy читать содержимое папки Mixdog.",
   "Quit the Coy program that is running, then try again.": "Завершите работу запущенного экземпляра Coy и попробуйте ещё раз.",
   "Ready to bring over": "Всё готово к импорту",
+  "Reply from {{agent}}": "Ответ от {{agent}}",
   "Rule": "Правило",
   "Same as the second judge": "Как у второго судьи",
   "Saved values are not shown. Write ${NAME} to use an environment variable of this computer.": "Сохранённые значения не отображаются. Чтобы использовать переменную окружения этого компьютера, введите ${NAME}.",
@@ -135,6 +138,7 @@
   "These come over:": "Будут импортированы:",
   "These environment variables are not set: {{names}}": "Не заданы следующие переменные окружения: {{names}}",
   "This Mixdog is newer than Coy": "Версия Mixdog новее версии Coy",
+  "This agent is turned off.": "Этот агент отключён.",
   "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.": "Версия приложения: {{app}}, версия фонового ядра: {{core}}. Когда ядро выполнит текущие задачи и остановится, приложение сможет запустить своё ядро.",
   "This system does not tell Coy whether anybody is using the computer, so Coy archives and deletes nothing by itself.": "В этой системе Coy не может определить, пользуется ли кто-нибудь компьютером. Поэтому Coy не архивирует и не удаляет сессии автоматически.",
   "Try again. Mixdog's folder was not changed.": "Попробуйте ещё раз. Папка Mixdog не изменилась.",
@@ -152,5 +156,6 @@
   "Your Mixdog data is already in Coy": "Ваши данные из Mixdog уже есть в Coy",
   "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy добавляет ваши инструкции для модели после стандартных. В новых беседах изменения действуют сразу. В открытой беседе они вступают в силу при сжатии беседы или смене модели.",
   "Your rules always block this, even when you ask for it.": "Ваши правила всегда блокируют это, даже если вы об этом попросите.",
-  "{{days}}d": "{{days}} дн."
+  "{{days}}d": "{{days}} дн.",
+  "{{matches}} in {{files}}": "{{matches}} ({{files}})"
 }

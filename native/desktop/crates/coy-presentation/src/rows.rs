@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -8,14 +8,15 @@ use mixdog_protocol::{
 };
 use mixdog_view_model::card_model::{card_input::CardOptions, derive_tool_card_model};
 use mixdog_view_model::errors::error_presentation::describe_error;
-use mixdog_view_model::tool_primitives::{display_tool_path, normalize_tool_name};
+use mixdog_view_model::tool_primitives::{display_agent_name, display_tool_path, normalize_tool_name};
 use serde::Deserialize;
 use serde_json::json;
 
 use crate::ChangeSet;
+use crate::jobs::{Agent, Board, Job, JobState, Lives};
 
 /// Display fields shared by ordinary and aggregate cards.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolCard {
     pub label_text: String,
@@ -32,6 +33,9 @@ pub struct ToolCard {
     /// Only a pending card can advance between feed updates.
     #[serde(skip)]
     pub running_since: Option<i64>,
+    /// The work beside the turn that the call has started, or that the card reports on.
+    #[serde(skip)]
+    pub job: Option<Box<Job>>,
 }
 
 impl ToolCard {
@@ -144,7 +148,7 @@ pub struct Failure {
 impl Failure {
     /// From the reason, the raw error and the kind that a failed turn's end carries. `at`: when it failed, for a time that is
     /// named only when it was another day.
-    fn read(reason: Option<&str>, details: Option<&str>, kind: Option<Json>, at: Option<i64>) -> Option<Self> {
+    pub(crate) fn read(reason: Option<&str>, details: Option<&str>, kind: Option<Json>, at: Option<i64>) -> Option<Self> {
         let filled = |text: Option<&str>| text.map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
         let (reason, details) = (filled(reason), filled(details));
         let message = details.clone().or_else(|| reason.clone())?;
@@ -191,11 +195,6 @@ pub enum Row {
         summary: Option<String>,
         status: Option<CompactionStatus>,
     },
-    SubAgentActivity {
-        meta: RowMeta,
-        agent: String,
-        thread_id: Option<String>,
-    },
     ToolCall {
         meta: RowMeta,
         name: String,
@@ -227,11 +226,6 @@ pub enum Row {
         meta: RowMeta,
         room: Box<RoomLine>,
         text: String,
-    },
-    AgentJob {
-        meta: RowMeta,
-        tag: Option<String>,
-        task_id: Option<String>,
     },
 }
 
@@ -268,13 +262,11 @@ impl Row {
             | Self::AgentMessage { meta, .. }
             | Self::Reasoning { meta, .. }
             | Self::ContextCompaction { meta, .. }
-            | Self::SubAgentActivity { meta, .. }
             | Self::ToolCall { meta, .. }
             | Self::TurnEnd { meta, .. }
             | Self::StatusRow { meta, .. }
             | Self::Notice { meta, .. }
-            | Self::RoomRow { meta, .. }
-            | Self::AgentJob { meta, .. } => meta,
+            | Self::RoomRow { meta, .. } => meta,
         }
     }
 
@@ -282,7 +274,8 @@ impl Row {
         &self.meta().id
     }
 
-    fn decode(value: &Json) -> Option<Self> {
+    /// The row of an item, as the item alone has it: how work beside the turn stands, the thread's state says.
+    pub fn read(value: &Json) -> Option<Self> {
         let item = ThreadItem::deserialize(value).ok()?;
         let id = item.id().to_string();
         let common =
@@ -295,13 +288,19 @@ impl Row {
                 Self::ContextCompaction { meta: common(meta), summary: summary.and_then(inline), status }
             }
             ThreadItem::SubAgentActivity { meta, agent, thread_id, .. } => {
-                Self::SubAgentActivity { meta: common(meta), agent, thread_id: thread_id.map(|id| id.0) }
+                let agent = Agent { name: display_agent_name(&agent), session: thread_id.map(|id| id.0), ..Agent::default() };
+                Self::agent_call(common(meta), String::new(), agent)
+            }
+            ThreadItem::AgentJob { meta, tag, task_id, .. } => {
+                let agent = Agent { tag: tag.unwrap_or_default(), ..Agent::default() };
+                Self::agent_call(common(meta), task_id.unwrap_or_default(), agent)
             }
             ThreadItem::ToolCall { meta, name, input, output, run, .. } => {
                 let mut fields = json!(run);
                 fields["name"] = json!(name);
                 let edited = edited_file(&name, &input);
                 let prose = summary_is_prose(&name, &input);
+                let shown = Job::read(&name, &input, &run, &meta);
                 fields["args"] = input;
                 if run.result.is_none()
                     && let Some(MaybeBlob::Inline(output)) = output
@@ -335,6 +334,15 @@ impl Row {
                     card.detail_line = mixdog_view_model::card_model::prefix_elapsed(&card.detail_line, model["elapsed"].as_str().unwrap_or_default());
                 }
                 let verdict = run.tool_meta.and_then(|meta| meta.verdict);
+                if let Some(shown) = shown {
+                    if let Some(summary) = shown.summary {
+                        (card.summary_text, card.summary_is_prose) = (summary, true);
+                    }
+                    if let Some(body) = shown.body {
+                        card.displayed_result_body_text = body;
+                    }
+                    card.job = Some(Box::new(shown.job));
+                }
                 Self::ToolCall { meta: common(meta), name, card, verdict }
             }
             ThreadItem::TurnEnd { meta, status, elapsed_ms, checkpoint_id, changes, detail, error_details, error_kind, .. } => {
@@ -352,53 +360,102 @@ impl Row {
                 }
             },
             ThreadItem::RoomRow { meta, room, text, .. } => Self::RoomRow { meta: common(meta), room, text: inline(text).unwrap_or_default() },
-            ThreadItem::AgentJob { meta, tag, task_id, .. } => Self::AgentJob { meta: common(meta), tag, task_id },
         })
+    }
+
+    /// The card of an agent's work that the core tells of as an item of its own, not as the lead's call. None does today; the
+    /// protocol has two such items, and the terminal shows them as calls too.
+    fn agent_call(meta: RowMeta, id: String, agent: Agent) -> Self {
+        let state = match meta.status {
+            Some(ItemStatus::Completed) => JobState::Done,
+            Some(ItemStatus::Failed | ItemStatus::Declined) => JobState::Failed,
+            Some(ItemStatus::Interrupted) => JobState::Cancelled,
+            Some(ItemStatus::InProgress) | None => JobState::Running,
+        };
+        let job = Job { id, state: Some(state), started: meta.at, agent: Some(agent), ..Job::default() };
+        let said = [&meta.label, &meta.detail].into_iter().flatten().map(|text| text.trim()).filter(|text| !text.is_empty());
+        let summary_text = said.collect::<Vec<_>>().join(" \u{b7} ");
+        let card = ToolCard { summary_text, summary_is_prose: true, job: Some(Box::new(job)), ..ToolCard::default() };
+        Self::ToolCall { meta, name: "agent".into(), card: Box::new(card), verdict: None }
+    }
+
+    /// The work beside the turn that the row tells of.
+    pub fn job(&self) -> Option<&Job> {
+        match self {
+            Self::ToolCall { card, .. } => card.job.as_deref(),
+            _ => None,
+        }
     }
 }
 
 #[derive(Default)]
-pub(crate) struct Transcript(pub IndexMap<String, Arc<Row>>);
+pub(crate) struct Transcript {
+    rows: IndexMap<String, Arc<Row>>,
+    board: Board,
+}
 
 impl Transcript {
+    pub fn rows(&self) -> &IndexMap<String, Arc<Row>> {
+        &self.rows
+    }
+
+    pub fn into_rows(self) -> IndexMap<String, Arc<Row>> {
+        self.rows
+    }
+
     pub fn snapshot(&mut self, params: &Json, change: &mut ChangeSet) {
         change.reset = true;
         let mut next = IndexMap::new();
-        for row in params["items"].as_array().into_iter().flatten().filter_map(Row::decode) {
+        for row in params["items"].as_array().into_iter().flatten().filter_map(Row::read) {
             next.insert(row.id().to_owned(), Arc::new(row));
         }
-        for (id, row) in &mut next {
-            match self.0.get(id) {
+        let old = std::mem::replace(&mut self.rows, next);
+        self.board.read_agents(&params["state"]["agents"]);
+        self.board.read_commands(&params["state"]["shellJobs"]);
+        self.settle_jobs(true);
+        for (id, row) in &mut self.rows {
+            match old.get(id) {
                 None => change.inserted.push(id.clone()),
                 Some(old) if old == row => *row = old.clone(),
                 Some(_) => change.updated.push(id.clone()),
             }
         }
-        change.removed.extend(self.0.keys().filter(|id| !next.contains_key(*id)).cloned());
-        self.0 = next;
+        change.removed.extend(old.keys().filter(|id| !self.rows.contains_key(*id)).cloned());
     }
 
     pub fn apply(&mut self, method: &str, p: &Json, change: &mut ChangeSet) {
         match method {
             "item/started" | "item/completed" => {
-                let Some(row) = Row::decode(&p["item"]) else { return };
-                let id = row.id().to_owned();
-                if self.0.get(&id).is_some_and(|old| **old == row) {
-                    return;
+                let Some(row) = Row::read(&p["item"]) else { return };
+                let (id, has_job) = (row.id().to_owned(), row.job().is_some());
+                let old = self.rows.insert(id.clone(), Arc::new(row));
+                let told = if has_job { self.settle_jobs(false) } else { Vec::new() };
+                match old {
+                    None => change.inserted.push(id.clone()),
+                    Some(old) if old == self.rows[&id] => {
+                        self.rows.insert(id.clone(), old);
+                    }
+                    Some(_) => change.updated.push(id.clone()),
                 }
-                if self.0.insert(id.clone(), Arc::new(row)).is_some() {
-                    change.updated.push(id);
-                } else {
-                    change.inserted.push(id);
+                change.updated.extend(told.into_iter().filter(|other| *other != id));
+            }
+            "thread/agents/updated" => {
+                if self.board.read_agents(&p["value"]) {
+                    change.updated.extend(self.settle_jobs(false));
+                }
+            }
+            "thread/shellJobs/updated" => {
+                if self.board.read_commands(&p["value"]) {
+                    change.updated.extend(self.settle_jobs(false));
                 }
             }
             "thread/historyReset" => {
-                let keep = p["fromItemId"].as_str().and_then(|id| self.0.get_index_of(id)).map_or(0, |i| i + 1);
-                change.removed.extend(self.0.drain(keep..).map(|(id, _)| id));
+                let keep = p["fromItemId"].as_str().and_then(|id| self.rows.get_index_of(id)).map_or(0, |i| i + 1);
+                change.removed.extend(self.rows.drain(keep..).map(|(id, _)| id));
             }
             "item/agentMessage/delta" | "item/reasoning/textDelta" | "item/reasoning/summaryTextDelta" => {
                 let (Some(id), Some(delta)) = (p["itemId"].as_str(), p["delta"].as_str().filter(|s| !s.is_empty())) else { return };
-                let Some(row) = self.0.get_mut(id) else { return };
+                let Some(row) = self.rows.get_mut(id) else { return };
                 match (method, Arc::make_mut(row)) {
                     ("item/agentMessage/delta", Row::AgentMessage { text, .. }) => text.push_str(delta),
                     ("item/reasoning/textDelta", Row::Reasoning { content: parts, .. })
@@ -416,5 +473,72 @@ impl Transcript {
             }
             _ => {}
         }
+    }
+
+    /// Gives every card of work beside the turn what the others and the thread's state know of it, and names the rows it changed.
+    /// `anew`: the rows are as the core stored them, and what the state does not list ended with an earlier core.
+    fn settle_jobs(&mut self, anew: bool) -> Vec<String> {
+        let (mut begun, mut reported) = (HashMap::new(), HashMap::new());
+        let (mut lives, mut places) = (Lives::default(), HashMap::new());
+        for (id, card) in self.rows.iter().filter_map(|(id, row)| Some((id, card_of(row)?))) {
+            let Some(job) = &card.job else { continue };
+            if let Some(place) = lives.follow(job, &self.board) {
+                places.insert(id.clone(), place);
+            }
+            if !job.id.is_empty() {
+                if job.report { &mut reported } else { &mut begun }.insert(job.id.clone(), (Job::clone(job), card.summary_text.clone()));
+            }
+        }
+        lives.finish(&self.board);
+        let mut changed = Vec::new();
+        for (id, row) in &mut self.rows {
+            let Some(card) = card_of(row).filter(|card| card.job.is_some()) else { continue };
+            let mut card = card.clone();
+            let Some(job) = &mut card.job else { continue };
+            let (start, end, now) = (begun.get(&job.id), reported.get(&job.id), self.board.job(&job.id));
+            for known in [start.map(|it| &it.0), end.map(|it| &it.0), now].into_iter().flatten() {
+                job.learn(known);
+            }
+            // A report comes a little after the end that it tells of.
+            job.ended = now.and_then(|now| now.ended).or(job.ended);
+            // A call without an answer has no id yet, and is on its way.
+            if anew && now.is_none() && !job.id.is_empty() {
+                job.lose();
+            }
+            if let Some(agent) = &mut job.agent {
+                if job.report
+                    && let Some((Job { agent: Some(asked), .. }, _)) = start
+                {
+                    // The core names work that the lead gave no name.
+                    agent.tag.clone_from(&asked.tag);
+                }
+                let same = places.get(id).and_then(|place| lives.agent(place));
+                if let Some(same) = same {
+                    agent.learn_name(same);
+                }
+                if agent.session.is_none() || job.guessed {
+                    // Work that is listed without a session has none yet.
+                    agent.session = same.filter(|_| now.is_none()).and_then(|same| same.session.clone());
+                    job.guessed = agent.session.is_some();
+                }
+            } else if job.report && card.summary_text.is_empty() {
+                let command = self.board.command(&job.id).or(start.map(|it| it.1.as_str()));
+                card.summary_text = command.unwrap_or_default().to_owned();
+            }
+            if Some(&card) != card_of(row)
+                && let Row::ToolCall { card: shown, .. } = Arc::make_mut(row)
+            {
+                **shown = card;
+                changed.push(id.clone());
+            }
+        }
+        changed
+    }
+}
+
+fn card_of(row: &Row) -> Option<&ToolCard> {
+    match row {
+        Row::ToolCall { card, .. } => Some(card),
+        _ => None,
     }
 }

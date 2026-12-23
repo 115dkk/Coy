@@ -408,7 +408,7 @@ impl Shell {
                 // Tabs that kept a session across Retry get their transcript back and open their threads again.
                 for tab in &mut self.tabs {
                     if let Some(thread) = tab.thread_id.clone().filter(|_| tab.transcript.is_none()) {
-                        tab.transcript = Some(Self::make_transcript(thread, &core, cx));
+                        tab.transcript = Some(Self::make_transcript(thread, &core, window, cx));
                     }
                 }
                 for thread in self.tabs.iter().filter_map(|tab| tab.thread_id.clone()).collect::<Vec<_>>() {
@@ -711,22 +711,23 @@ impl Shell {
             PickerEvent::Providers => this.show_settings(Category::Providers, cx),
         }));
         let transcript = match (&thread_id, &self.core) {
-            (Some(thread), Some(core)) => Some(Self::make_transcript(thread.clone(), core, cx)),
+            (Some(thread), Some(core)) => Some(Self::make_transcript(thread.clone(), core, window, cx)),
             _ => None,
         };
         Tab { thread_id, transcript, composer, place: self.place.clone(), route: None, starting: false, opened: false }
     }
 
-    fn make_transcript(thread: String, core: &Core, cx: &mut Context<Self>) -> Entity<TranscriptView> {
+    fn make_transcript(thread: String, core: &Core, window: &Window, cx: &mut Context<Self>) -> Entity<TranscriptView> {
         let transcript = cx.new(|cx| TranscriptView::new(thread, &core.model, cx));
-        cx.subscribe(&transcript, |this, transcript, event: &TranscriptEvent, cx| match event {
+        cx.subscribe_in(&transcript, window, |this, transcript, event: &TranscriptEvent, window, cx| match event {
+            TranscriptEvent::OpenSession(session) => this.show_agents_session(session.clone(), window, cx),
             TranscriptEvent::OpenAttachment(id) => {
                 let thread = transcript.read(cx).thread_id().to_owned();
                 this.open_attachment(thread, id.clone(), cx);
             }
             TranscriptEvent::ShowUsage => this.show_settings(Category::Usage, cx),
             TranscriptEvent::Daybreak => {
-                if let Some(tab) = this.tabs.iter().find(|tab| tab.transcript.as_ref() == Some(&transcript)) {
+                if let Some(tab) = this.tabs.iter().find(|tab| tab.transcript.as_ref() == Some(transcript)) {
                     let picker = tab.composer.read(cx).picker().clone();
                     picker.update(cx, |picker, cx| picker.switch_daybreak(cx));
                 }
@@ -797,6 +798,36 @@ impl Shell {
         }
         self.sync_composers(cx);
         cx.notify();
+    }
+
+    /// Shows the session that a sub-agent works in. No list has it, and the core may have removed it since: it gets a tab once it
+    /// is known to be there.
+    fn show_agents_session(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.iter().any(|tab| tab.thread_id.as_ref() == Some(&thread)) {
+            return self.show_session(thread, window, cx);
+        }
+        let Some(core) = self.core.clone() else { return };
+        let (model, session) = (core.model.clone(), thread.clone());
+        let opening = core.spawn(async move { model.open(&session).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = opening.await;
+            let _ = this.update_in(cx, |shell, window, cx| match result {
+                Some(Err(error)) if error.reason().as_deref() == Some("threadNotFound") => {
+                    shell.notice = Some(t(cx, "The session is no longer available."));
+                    cx.notify();
+                }
+                // A second click may have been faster.
+                Some(Ok(())) if shell.tabs.iter().all(|tab| tab.thread_id.as_ref() != Some(&thread)) => {
+                    let tab = shell.make_tab(Some(thread), window, cx);
+                    shell.tabs.push(Tab { opened: true, ..tab });
+                    shell.active = shell.tabs.len() - 1;
+                    shell.sync_composers(cx);
+                    shell.report(Some(Ok(())), cx);
+                }
+                result => shell.report(result, cx),
+            });
+        })
+        .detach();
     }
 
     fn open_thread(&mut self, thread: String, cx: &mut Context<Self>) {
@@ -1078,7 +1109,7 @@ impl Shell {
         };
         let thread = summary.id.0.clone();
         self.sessions.upsert(summary);
-        let transcript = Self::make_transcript(thread.clone(), &core, cx);
+        let transcript = Self::make_transcript(thread.clone(), &core, window, cx);
         let tab = &mut self.tabs[index];
         tab.thread_id = Some(thread.clone());
         tab.transcript = Some(transcript);

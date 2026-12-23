@@ -12,6 +12,7 @@
   "At 100% every call goes through and no rule is applied.": "设为 100% 时，所有调用都会通过，不会应用任何规则。",
   "Auto mode": "自动模式",
   "Auto mode did not run this": "自动模式已阻止此调用",
+  "Background task output": "后台任务输出",
   "Block the call": "阻止调用",
   "Block unless I asked": "除非我要求，否则阻止",
   "Bring over your Mixdog sessions and settings": "从 Mixdog 导入会话和设置",
@@ -34,6 +35,7 @@
   "Decision models such as Jev answer with nothing but a probability.": "Jev 等判定专用模型只返回概率。",
   "Delete archived sessions automatically?": "要自动删除已归档的会话吗？",
   "Delete their copies of changed files too": "同时删除这些会话在修改文件前保存的副本",
+  "Ended with an error": "因错误而结束",
   "Facts about your machines, repositories and services.": "你使用的计算机、仓库和服务的相关信息。",
   "Files have already moved into Coy. Finish the import instead.": "已有文件移入 Coy。请完成导入。",
   "Finish import": "完成导入",
@@ -96,6 +98,7 @@
   "Quit Mixdog, then try again. If it is closed, check that Coy can read Mixdog's folder.": "请退出 Mixdog 后再试一次。如果已经退出，请检查 Coy 能否读取 Mixdog 的文件夹。",
   "Quit the Coy program that is running, then try again.": "请退出正在运行的 Coy 后再试一次。",
   "Ready to bring over": "已准备好导入",
+  "Reply from {{agent}}": "来自 {{agent}} 的回复",
   "Rule": "规则",
   "Same as the second judge": "与第二评判相同",
   "Saved values are not shown. Write ${NAME} to use an environment variable of this computer.": "已保存的值不会显示。要使用这台电脑上的环境变量，请输入 ${NAME}。",
@@ -135,6 +138,7 @@
   "These come over:": "将导入以下内容：",
   "These environment variables are not set: {{names}}": "以下环境变量尚未设置：{{names}}",
   "This Mixdog is newer than Coy": "Mixdog 的版本比 Coy 新",
+  "This agent is turned off.": "此代理已关闭。",
   "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.": "应用版本为 {{app}}，后台运行的核心版本为 {{core}}。等核心完成当前任务并退出后，应用就可以启动自己的核心。",
   "This system does not tell Coy whether anybody is using the computer, so Coy archives and deletes nothing by itself.": "在此系统上，Coy 无法判断是否有人在使用计算机，因此不会自动归档或删除会话。",
   "Try again. Mixdog's folder was not changed.": "请再试一次。Mixdog 的文件夹未被更改。",
@@ -152,5 +156,6 @@
   "Your Mixdog data is already in Coy": "你的 Mixdog 数据已在 Coy 中",
   "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy 会把你在这里输入的指令加在默认指令之后，一起发给模型。修改会在新对话中立即生效。对于已打开的对话，修改会在对话压缩或切换模型时生效。",
   "Your rules always block this, even when you ask for it.": "根据您的规则，即使您提出要求，此操作也始终会被阻止。",
-  "{{days}}d": "{{days}} 天"
+  "{{days}}d": "{{days}} 天",
+  "{{matches}} in {{files}}": "在 {{files}} 中找到 {{matches}}"
 }

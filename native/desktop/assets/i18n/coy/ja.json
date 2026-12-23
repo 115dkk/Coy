@@ -12,6 +12,7 @@
   "At 100% every call goes through and no rule is applied.": "100% にすると、すべての呼び出しが通過し、ルールは適用されません。",
   "Auto mode": "自動モード",
   "Auto mode did not run this": "自動モードがこの呼び出しをブロックしました",
+  "Background task output": "バックグラウンドタスクの出力",
   "Block the call": "呼び出しをブロック",
   "Block unless I asked": "依頼していなければブロック",
   "Bring over your Mixdog sessions and settings": "Mixdog のセッションと設定をインポート",
@@ -34,6 +35,7 @@
   "Decision models such as Jev answer with nothing but a probability.": "Jev などの判定専用モデルは、確率だけで答えます。",
   "Delete archived sessions automatically?": "アーカイブ済みのセッションを自動で削除しますか？",
   "Delete their copies of changed files too": "そのセッションで変更したファイルのコピーも削除",
+  "Ended with an error": "エラーで終了",
   "Facts about your machines, repositories and services.": "使用しているマシン、リポジトリ、サービスに関する情報です。",
   "Files have already moved into Coy. Finish the import instead.": "すでに一部のファイルを Coy に移動しました。インポートを完了してください。",
   "Finish import": "インポートを完了",
@@ -96,6 +98,7 @@
   "Quit Mixdog, then try again. If it is closed, check that Coy can read Mixdog's folder.": "Mixdog を終了してから、もう一度試してください。すでに終了している場合は、Coy が Mixdog のフォルダーを読み取れるか確認してください。",
   "Quit the Coy program that is running, then try again.": "実行中の Coy を終了してから、もう一度試してください。",
   "Ready to bring over": "インポートの準備ができました",
+  "Reply from {{agent}}": "{{agent}} からの応答",
   "Rule": "ルール",
   "Same as the second judge": "第2判定者と同じ",
   "Saved values are not shown. Write ${NAME} to use an environment variable of this computer.": "保存済みの値は表示されません。このコンピューターの環境変数を使うには、${NAME} と入力してください。",
@@ -135,6 +138,7 @@
   "These come over:": "次の項目をインポートします:",
   "These environment variables are not set: {{names}}": "次の環境変数が設定されていません：{{names}}",
   "This Mixdog is newer than Coy": "Mixdog のバージョンが Coy より新しいです",
+  "This agent is turned off.": "このエージェントは無効になっています。",
   "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.": "このアプリはバージョン {{app}}、バックグラウンドで実行中のコアは {{core}} です。コアが処理を終えて停止すると、このアプリ用のコアを起動できます。",
   "This system does not tell Coy whether anybody is using the computer, so Coy archives and deletes nothing by itself.": "このシステムでは、Coy はコンピューターが使用中かどうかを判別できません。そのため、セッションの自動アーカイブや自動削除は行いません。",
   "Try again. Mixdog's folder was not changed.": "もう一度試してください。Mixdog のフォルダーは変更されていません。",
@@ -152,5 +156,6 @@
   "Your Mixdog data is already in Coy": "Mixdog のデータはすでに Coy にあります",
   "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy は標準の指示に続けて、ここで入力した指示をモデルに送ります。新しい会話には変更がすぐに反映されます。進行中の会話では、会話の圧縮時またはモデルの切り替え時に反映されます。",
   "Your rules always block this, even when you ask for it.": "この操作は、依頼した場合でも常にブロックするルールになっています。",
-  "{{days}}d": "{{days}}日"
+  "{{days}}d": "{{days}}日",
+  "{{matches}} in {{files}}": "{{files}}で{{matches}}"
 }

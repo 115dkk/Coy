@@ -5,6 +5,7 @@
 
 mod changes;
 mod diff;
+mod jobs;
 mod rows;
 mod sessions;
 
@@ -26,6 +27,7 @@ use tokio::sync::broadcast::error::RecvError;
 
 pub use changes::{ChangeReceiver, ChangeSet};
 pub use diff::{DiffFile, DiffScope};
+pub use jobs::{Agent, Job, JobState};
 use rows::Transcript;
 pub use rows::{Failure, Notice, Remedy, Row, RowMeta, SessionChange, Tone, ToolCard};
 use sessions::Pending;
@@ -113,11 +115,11 @@ impl PresentationModel {
     }
 
     pub fn rows(&self, thread_id: &str) -> Vec<Arc<Row>> {
-        self.state.lock().unwrap().threads.get(thread_id).map(|t| t.0.values().cloned().collect()).unwrap_or_default()
+        self.state.lock().unwrap().threads.get(thread_id).map(|t| t.rows().values().cloned().collect()).unwrap_or_default()
     }
 
     pub fn row(&self, thread_id: &str, item_id: &str) -> Option<Arc<Row>> {
-        self.state.lock().unwrap().threads.get(thread_id)?.0.get(item_id).cloned()
+        self.state.lock().unwrap().threads.get(thread_id)?.rows().get(item_id).cloned()
     }
 
     pub fn lanes(&self) -> Vec<Lane> {
@@ -438,7 +440,7 @@ impl ThreadObserver for PresentationModel {
         state.contexts.remove(thread_id);
         state.handed_back.remove(thread_id);
         if let Some(thread) = state.threads.remove(thread_id) {
-            change.removed.extend(thread.0.into_keys());
+            change.removed.extend(thread.into_rows().into_keys());
         }
         if change.lanes_changed || !change.removed.is_empty() {
             self.changes.send(change);

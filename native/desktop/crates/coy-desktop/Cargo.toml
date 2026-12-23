@@ -46,6 +46,7 @@ zbus = { version = "5", default-features = false, features = ["async-io"] }
 windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [dev-dependencies]
+mixdog-view-model = { path = "../../../core/crates/mixdog-view-model" }
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "macros", "time"] }
 # The Kit wraps a paragraph with code in it by this crate: tests/fonts.rs holds the patched copy to the same rule as gpui's.

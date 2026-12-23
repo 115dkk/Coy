@@ -12,6 +12,7 @@
   "At 100% every call goes through and no rule is applied.": "Em 100%, todas as chamadas passam e nenhuma regra é aplicada.",
   "Auto mode": "Modo automático",
   "Auto mode did not run this": "O modo automático não executou isto",
+  "Background task output": "Saída da tarefa em segundo plano",
   "Block the call": "Bloquear a chamada",
   "Block unless I asked": "Bloquear se eu não pedir",
   "Bring over your Mixdog sessions and settings": "Importar suas sessões e configurações do Mixdog",
@@ -34,6 +35,7 @@
   "Decision models such as Jev answer with nothing but a probability.": "Modelos de decisão como o Jev respondem apenas com uma probabilidade.",
   "Delete archived sessions automatically?": "Excluir sessões arquivadas automaticamente?",
   "Delete their copies of changed files too": "Excluir também as cópias dos arquivos alterados nessas sessões",
+  "Ended with an error": "Encerrado com erro",
   "Facts about your machines, repositories and services.": "Informações sobre suas máquinas, repositórios e serviços.",
   "Files have already moved into Coy. Finish the import instead.": "Alguns arquivos já foram movidos para o Coy. Conclua a importação.",
   "Finish import": "Concluir importação",
@@ -96,6 +98,7 @@
   "Quit Mixdog, then try again. If it is closed, check that Coy can read Mixdog's folder.": "Saia do Mixdog e tente novamente. Se ele já estiver fechado, verifique se o Coy consegue ler a pasta do Mixdog.",
   "Quit the Coy program that is running, then try again.": "Saia da instância do Coy que está em execução e tente novamente.",
   "Ready to bring over": "Tudo pronto para importar",
+  "Reply from {{agent}}": "Resposta de {{agent}}",
   "Rule": "Regra",
   "Same as the second judge": "O mesmo do segundo juiz",
   "Saved values are not shown. Write ${NAME} to use an environment variable of this computer.": "Os valores salvos não são exibidos. Digite ${NAME} para usar uma variável de ambiente deste computador.",
@@ -135,6 +138,7 @@
   "These come over:": "Serão importados os seguintes itens:",
   "These environment variables are not set: {{names}}": "Estas variáveis de ambiente não estão definidas: {{names}}",
   "This Mixdog is newer than Coy": "A versão do Mixdog é mais recente que a do Coy",
+  "This agent is turned off.": "Este agente está desativado.",
   "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.": "O app está na versão {{app}} e o núcleo em segundo plano, na {{core}}. Quando o núcleo terminar o trabalho e parar, o app poderá iniciar o próprio núcleo.",
   "This system does not tell Coy whether anybody is using the computer, so Coy archives and deletes nothing by itself.": "Neste sistema, o Coy não consegue saber se alguém está usando o computador. Por isso, não arquiva nem exclui sessões automaticamente.",
   "Try again. Mixdog's folder was not changed.": "Tente novamente. A pasta do Mixdog não foi alterada.",
@@ -152,5 +156,6 @@
   "Your Mixdog data is already in Coy": "Seus dados do Mixdog já estão no Coy",
   "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "O Coy adiciona suas instruções para o modelo depois das instruções padrão. As alterações valem imediatamente para novas conversas. Em uma conversa aberta, elas passam a valer quando a conversa é compactada ou você troca de modelo.",
   "Your rules always block this, even when you ask for it.": "Suas regras sempre bloqueiam isto, mesmo que você peça.",
-  "{{days}}d": "{{days}} d"
+  "{{days}}d": "{{days}} d",
+  "{{matches}} in {{files}}": "{{matches}} em {{files}}"
 }

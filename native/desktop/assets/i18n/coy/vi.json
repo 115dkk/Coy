@@ -12,6 +12,7 @@
   "At 100% every call goes through and no rule is applied.": "Ở mức 100%, mọi lệnh gọi đều được cho qua và không quy tắc nào được áp dụng.",
   "Auto mode": "Chế độ tự động",
   "Auto mode did not run this": "Chế độ tự động đã không chạy lệnh gọi này",
+  "Background task output": "Đầu ra của tác vụ nền",
   "Block the call": "Chặn lần gọi",
   "Block unless I asked": "Chặn nếu tôi không yêu cầu",
   "Bring over your Mixdog sessions and settings": "Nhập các phiên và cài đặt từ Mixdog",
@@ -34,6 +35,7 @@
   "Decision models such as Jev answer with nothing but a probability.": "Các mô hình quyết định như Jev chỉ trả lời bằng xác suất.",
   "Delete archived sessions automatically?": "Tự động xóa các phiên đã lưu trữ?",
   "Delete their copies of changed files too": "Xóa cả bản sao của các tệp đã thay đổi trong những phiên này",
+  "Ended with an error": "Đã kết thúc với lỗi",
   "Facts about your machines, repositories and services.": "Thông tin về máy tính, kho lưu trữ và dịch vụ của bạn.",
   "Files have already moved into Coy. Finish the import instead.": "Một số tệp đã được chuyển sang Coy. Hãy hoàn tất việc nhập dữ liệu.",
   "Finish import": "Hoàn tất nhập dữ liệu",
@@ -96,6 +98,7 @@
   "Quit Mixdog, then try again. If it is closed, check that Coy can read Mixdog's folder.": "Hãy thoát Mixdog rồi thử lại. Nếu đã thoát, hãy kiểm tra xem Coy có đọc được thư mục của Mixdog không.",
   "Quit the Coy program that is running, then try again.": "Hãy thoát ứng dụng Coy đang chạy rồi thử lại.",
   "Ready to bring over": "Sẵn sàng nhập dữ liệu",
+  "Reply from {{agent}}": "Phản hồi từ {{agent}}",
   "Rule": "Quy tắc",
   "Same as the second judge": "Giống bộ phán xét thứ hai",
   "Saved values are not shown. Write ${NAME} to use an environment variable of this computer.": "Các giá trị đã lưu không hiển thị. Nhập ${NAME} để dùng biến môi trường trên máy này.",
@@ -135,6 +138,7 @@
   "These come over:": "Các mục sẽ được nhập:",
   "These environment variables are not set: {{names}}": "Các biến môi trường sau chưa được đặt: {{names}}",
   "This Mixdog is newer than Coy": "Phiên bản Mixdog mới hơn phiên bản Coy",
+  "This agent is turned off.": "Agent này đang tắt.",
   "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.": "Phiên bản ứng dụng: {{app}}. Phiên bản chương trình chạy nền: {{core}}. Khi chương trình này làm xong việc và dừng lại, ứng dụng có thể khởi động chương trình nền riêng.",
   "This system does not tell Coy whether anybody is using the computer, so Coy archives and deletes nothing by itself.": "Trên hệ thống này, Coy không biết có ai đang dùng máy tính hay không nên không tự động lưu trữ hay xóa phiên.",
   "Try again. Mixdog's folder was not changed.": "Hãy thử lại. Thư mục của Mixdog không thay đổi.",
@@ -152,5 +156,6 @@
   "Your Mixdog data is already in Coy": "Dữ liệu của bạn từ Mixdog đã có trong Coy",
   "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy thêm chỉ dẫn của bạn cho mô hình vào sau các chỉ dẫn mặc định. Mọi thay đổi đều có hiệu lực ngay trong cuộc trò chuyện mới. Với cuộc trò chuyện đang mở, thay đổi có hiệu lực khi cuộc trò chuyện được nén hoặc khi bạn đổi mô hình.",
   "Your rules always block this, even when you ask for it.": "Quy tắc của bạn luôn chặn việc này, kể cả khi bạn yêu cầu.",
-  "{{days}}d": "{{days}} ngày"
+  "{{days}}d": "{{days}} ngày",
+  "{{matches}} in {{files}}": "{{matches}} trong {{files}}"
 }
