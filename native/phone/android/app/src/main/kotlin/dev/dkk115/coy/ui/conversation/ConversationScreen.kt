@@ -1,0 +1,513 @@
+package dev.dkk115.coy.ui.conversation
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.dkk115.coy.R
+import dev.dkk115.coy.model.Ask
+import dev.dkk115.coy.model.Asks
+import dev.dkk115.coy.model.Cell
+import dev.dkk115.coy.model.Computer
+import dev.dkk115.coy.model.Conversation
+import dev.dkk115.coy.model.Decision
+import dev.dkk115.coy.model.Reading
+import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.model.Row
+import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Waiting
+import dev.dkk115.coy.model.folderName
+import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.ui.parts.Act
+import dev.dkk115.coy.ui.parts.BesideLine
+import dev.dkk115.coy.ui.parts.Card
+import dev.dkk115.coy.ui.parts.Deciding
+import dev.dkk115.coy.ui.parts.Edge
+import dev.dkk115.coy.ui.parts.Glyph
+import dev.dkk115.coy.ui.parts.Hairline
+import dev.dkk115.coy.ui.parts.Icons
+import dev.dkk115.coy.ui.parts.InnerShape
+import dev.dkk115.coy.ui.parts.LinkLine
+import dev.dkk115.coy.ui.parts.Pressable
+import dev.dkk115.coy.ui.parts.Target
+import dev.dkk115.coy.ui.parts.TopBar
+import dev.dkk115.coy.ui.parts.TouchSize
+import dev.dkk115.coy.ui.parts.WorkingMark
+import dev.dkk115.coy.ui.parts.about
+import dev.dkk115.coy.ui.parts.calmTaps
+import dev.dkk115.coy.ui.parts.icon
+import dev.dkk115.coy.ui.parts.name
+import dev.dkk115.coy.ui.parts.rememberNow
+import dev.dkk115.coy.ui.theme.Coy
+import dev.dkk115.coy.ui.theme.LocalMotion
+import dev.dkk115.coy.ui.theme.Type
+import dev.dkk115.coy.words.CoreText
+import dev.dkk115.coy.words.text
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import dev.dkk115.coy.ui.parts.Column as ReadingColumn
+
+/** A conversation with all that stands around it. */
+@Immutable
+data class Talk(
+    val title: String,
+    val computer: Computer?,
+    val folder: String?,
+    val several: Boolean,
+    val conversation: Conversation?,
+    val cells: List<Cell>,
+    /** What was sent and is not among the cells yet. */
+    val outgoing: List<Outgoing> = emptyList(),
+    /** What waits for the person in this session, the oldest first. */
+    val asks: List<Ask> = emptyList(),
+) {
+    val working: Boolean get() = conversation?.about?.working == true
+}
+
+@Immutable
+data class TalkActions(
+    /** Null when the list of sessions stands beside. */
+    val back: (() -> Unit)? = {},
+    val send: () -> Unit = {},
+    val stop: () -> Unit = {},
+    val decide: (RequestRef, Decision) -> Unit = { _, _ -> },
+    val request: (RequestRef) -> Unit = {},
+    val open: (SessionRef) -> Unit = {},
+    val again: (String) -> Unit = {},
+    val takeBack: (String) -> Unit = {},
+    val openAgain: () -> Unit = {},
+)
+
+/**
+ * Keeps the end of the conversation in sight for as long as the person is there. Whoever scrolls up reads: from then on nothing moves under
+ * their eyes, however much is written below.
+ */
+@Stable
+class Following(val list: LazyListState, follows: Boolean = true) {
+    var follows by mutableStateOf(follows)
+
+    /** Goes to the end in the same pass that lays the new text out, so that it does not appear below first and jump then. */
+    fun keep() {
+        val end = list.layoutInfo.totalItemsCount.coerceAtLeast(ends)
+        if (follows && end > 0) list.requestScrollToItem(end - 1)
+    }
+
+    /** How many entries the list is about to have. */
+    var ends = 0
+
+    companion object {
+        val Saver =
+            listSaver<Following, Any>(
+                save = { listOf(it.list.firstVisibleItemIndex, it.list.firstVisibleItemScrollOffset, it.follows) },
+                restore = { Following(LazyListState(it[0] as Int, it[1] as Int), it[2] as Boolean) },
+            )
+    }
+}
+
+@Composable
+fun rememberFollowing(key: Any?): Following = rememberSaveable(key, saver = Following.Saver) { Following(LazyListState()) }
+
+@Composable
+fun ConversationScreen(
+    talk: Talk,
+    /** Null while there is nobody to write to. */
+    field: TextFieldState?,
+    actions: TalkActions,
+    modifier: Modifier = Modifier,
+    following: Following = rememberFollowing(talk.conversation?.ref),
+) {
+    val colors = Coy.colors
+    var step by remember { mutableStateOf<Row?>(null) }
+    val send = {
+        following.follows = true
+        actions.send()
+    }
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(colors.sheet)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+    ) {
+        val place = listOfNotNull(talk.computer?.name?.takeIf { talk.several }, talk.folder?.let(::folderName)).joinToString(CoreText.AND)
+        TopBar(
+            talk.title,
+            text(R.string.back),
+            actions.back,
+            under = {
+                val computer = talk.computer
+                if (computer != null && !computer.there) {
+                    LinkLine(computer, lines = 2)
+                } else if (place.isNotEmpty()) {
+                    Text(place, color = colors.muted, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            },
+        )
+        Hairline()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val state = talk.conversation?.state
+            when {
+                talk.cells.isNotEmpty() || talk.outgoing.isNotEmpty() -> {
+                    Cells(talk, following, actions, onStep = { step = it })
+                }
+
+                state == Reading.Refused -> {
+                    Instead(text(R.string.conversation_refused), text(R.string.try_again), actions.openAgain)
+                }
+
+                state == Reading.Gone -> {
+                    Instead(text(R.string.conversation_gone))
+                }
+
+                state == Reading.Opening && talk.computer?.there == true -> {
+                    Row(Modifier.align(Alignment.TopCenter).padding(top = 48.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        WorkingMark(color = colors.muted)
+                        Text(text(R.string.opening), color = colors.muted, style = Type.body)
+                    }
+                }
+            }
+            ToEnd(following, Modifier.align(Alignment.BottomCenter))
+        }
+        if (field != null && (talk.conversation?.state != Reading.Gone || talk.cells.isEmpty())) {
+            Foot(talk, field, actions, send)
+        } else if (field != null) {
+            Text(
+                text(R.string.conversation_gone),
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).padding(20.dp),
+                color = colors.muted,
+                style = Type.body,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+    step?.let { opened ->
+        // What is open grows while it runs.
+        val now = remember(talk.cells, opened) { talk.cells.firstRow(opened.id) ?: opened }
+        StepSheet(now, onClose = { step = null })
+    }
+}
+
+private fun List<Cell>.firstRow(id: String): Row? = firstNotNullOfOrNull { cell ->
+    when (cell) {
+        is Cell.Steps -> cell.rows.find { it.id == id }
+        is Cell.Helper -> cell.row.takeIf { it.id == id }
+        else -> null
+    }
+}
+
+@Composable
+private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep: (Row) -> Unit) {
+    val list = following.list
+    val cells = talk.cells
+    following.ends = cells.size + talk.outgoing.size + 1
+    // Runs after the new cells were composed and before they are laid out.
+    WhenOther(remember(cells, talk.outgoing) { Any() }) { following.keep() }
+    LaunchedEffect(following) {
+        list.interactionSource.interactions.collect { if (it is DragInteraction.Start) following.follows = false }
+    }
+    LaunchedEffect(following) {
+        snapshotFlow { !list.isScrollInProgress && !list.canScrollForward && list.layoutInfo.totalItemsCount > 0 }.collect { atEnd ->
+            if (atEnd) {
+                following.follows =
+                    true
+            }
+        }
+    }
+    LazyColumn(
+        // The keyboard and a request take room from below: the end stays in sight then too.
+        Modifier.fillMaxSize().onSizeChanged { following.keep() },
+        list,
+        PaddingValues(top = 8.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        itemsIndexed(cells, key = { _, cell -> cell.key }, contentType = { _, cell -> cell::class }) { place, cell ->
+            val gap = remember(cells.getOrNull(place - 1), cell) { gapAbove(cells.getOrNull(place - 1), cell) }
+            CellView(cell, onStep, actions.open, Modifier.widthIn(max = ReadingColumn).padding(horizontal = Edge).padding(top = gap.dp))
+        }
+        itemsIndexed(talk.outgoing, key = { _, one -> "outgoing/${one.id}" }) { place, one ->
+            val gap = if (place == 0 && cells.lastOrNull() !is Cell.Bubble) 28 else 10
+            OutgoingBubble(
+                one,
+                { actions.again(one.id) },
+                { actions.takeBack(one.id) },
+                Modifier.widthIn(max = ReadingColumn).padding(horizontal = Edge).padding(top = gap.dp),
+            )
+        }
+        item("end") { Spacer(Modifier.size(1.dp)) }
+    }
+}
+
+/** Runs [effect] when [key] is another one than the last time, before the layout. */
+@Composable
+private fun WhenOther(key: Any, effect: () -> Unit) {
+    val done = remember { arrayOfNulls<Any>(1) }
+    SideEffect {
+        if (done[0] !== key) {
+            done[0] = key
+            effect()
+        }
+    }
+}
+
+@Composable
+private fun Instead(what: String, action: String? = null, onAction: () -> Unit = {}) {
+    Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        Text(what, color = Coy.colors.muted, style = Type.body, textAlign = TextAlign.Center)
+        if (action != null) Act(action, onAction)
+    }
+}
+
+/** The way back to the end, for whoever has read further up. */
+@Composable
+private fun ToEnd(following: Following, modifier: Modifier) {
+    val scope = rememberCoroutineScope()
+    val moves = LocalMotion.current
+    val shown = !following.follows && following.list.canScrollForward
+    val button = @Composable {
+        val colors = Coy.colors
+        Pressable(
+            {
+                scope.launch {
+                    val list = following.list
+                    val end = list.layoutInfo.totalItemsCount - 1
+                    // From far away it goes most of the way at once: nobody reads what flies past.
+                    if (end - list.firstVisibleItemIndex > 12) list.scrollToItem((end - 6).coerceAtLeast(0))
+                    if (moves) list.animateScrollToItem(end) else list.scrollToItem(end)
+                    following.follows = true
+                }
+            },
+            Modifier.padding(12.dp).shadow(6.dp, CircleShape).border(1.dp, colors.border, CircleShape),
+            shape = CircleShape,
+            plate = if (colors.dark) colors.layer2 else colors.base,
+        ) {
+            Row(Modifier.heightIn(min = TouchSize - 4.dp).padding(start = 14.dp, end = 18.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                Glyph(Icons.Down, size = 17.dp)
+                Text(text(R.string.to_end), style = Type.button)
+            }
+        }
+    }
+    if (moves) {
+        AnimatedVisibility(shown, modifier, fadeIn() + scaleIn(initialScale = 0.9f), fadeOut() + scaleOut(targetScale = 0.9f)) { button() }
+    } else if (shown) {
+        Box(modifier) { button() }
+    }
+}
+
+/** As much wider than the text on a tablet as on a phone. */
+private val FOOT = ReadingColumn - 24.dp
+
+/** What stands below the conversation and never scrolls away: a request, what waits, and the field. */
+@Composable
+private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend: () -> Unit) {
+    val colors = Coy.colors
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                colors.sheet,
+            ).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val ask = talk.asks.firstOrNull()
+        if (ask == null && talk.working) WorkLine(talk)
+        val waiting = talk.conversation?.about?.waiting.orEmpty()
+        if (waiting.isNotEmpty()) Later(waiting)
+        if (ask != null) {
+            if (typing) AskStrip(ask) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
+        }
+        Composer(
+            field,
+            text(R.string.message_hint),
+            onSend,
+            Modifier.padding(top = 6.dp).widthIn(max = FOOT),
+            onStop = actions.stop.takeIf { talk.working && talk.computer?.there == true },
+        )
+    }
+}
+
+/** What the agent does now, and for how long it has. */
+@Composable
+private fun WorkLine(talk: Talk) {
+    val resources = LocalResources.current
+    val core = remember(resources) { CoreText(resources) }
+    // At a computer that is away nobody knows what goes on: the top says since when.
+    if (talk.computer?.there != true) return
+    val doing = talk.conversation?.about?.doing
+    val now = rememberNow()
+    val words = doing?.let { core.doing(it, null, now) } ?: text(R.string.working)
+    Row(
+        Modifier.widthIn(max = FOOT).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 2.dp),
+        Arrangement.spacedBy(8.dp),
+        Alignment.CenterVertically,
+    ) {
+        WorkingMark(size = 14.dp)
+        Text(words, color = Coy.colors.muted, style = Type.meta)
+    }
+}
+
+/** The messages that the agent gets once the running turn is over. */
+@Composable
+private fun Later(waiting: List<Waiting>) {
+    val colors = Coy.colors
+    Column(Modifier.widthIn(max = FOOT).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp), Arrangement.spacedBy(4.dp)) {
+        Text(text(R.string.later_messages), color = colors.muted, style = Type.label)
+        waiting.take(3).forEach { one ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BesideLine(Type.body) { Glyph(Icons.Clock, size = 16.dp, tint = colors.muted) }
+                Text(one.text, Modifier.weight(1f), style = Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (waiting.size > 3) Text("+${waiting.size - 3}", color = colors.muted, style = Type.meta)
+    }
+}
+
+/** A request over the field. It takes at most half of the screen: the conversation says what it is about. */
+@Composable
+private fun AskPanel(ask: Ask, talk: Talk, actions: TalkActions) {
+    val colors = Coy.colors
+    val request = ask.request
+    val asks = request.asks
+    val highest = LocalWindowInfo.current.containerDpSize.height * 0.36f
+    val target = (asks as? Asks.Leave)?.target
+    var uncut by remember(target) { mutableStateOf(if (target == null) true else null) }
+    // The panel scrolls when it has no room for all of it: then the lines may be whole, and some of them below the edge.
+    var room by remember { mutableIntStateOf(0) }
+    var ends by remember(target) { mutableIntStateOf(0) }
+    val above = 12.dp
+    Card(Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT).calmTaps(), padding = 0.dp) {
+        Pressable({ actions.request(request.ref) }, Modifier.fillMaxWidth(), says = text(R.string.request_whole)) {
+            Column(
+                Modifier
+                    .heightIn(max = highest)
+                    .onSizeChanged {
+                        room = it.height
+                    }.verticalScroll(rememberScrollState())
+                    .padding(start = 14.dp, end = 14.dp, top = above, bottom = 10.dp),
+                Arrangement.spacedBy(8.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    Glyph(asks.icon, size = 18.dp, tint = colors.warning)
+                    Text(asks.name(), Modifier.weight(1f), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (talk.asks.size > 1) Text("1/${talk.asks.size}", color = colors.muted, style = Type.meta)
+                    Glyph(Icons.Right, size = 18.dp, tint = colors.muted)
+                }
+                when (asks) {
+                    is Asks.Leave -> {
+                        asks.target?.let {
+                            Target(
+                                it,
+                                lines = 4,
+                                Modifier.onPlaced { place ->
+                                    ends =
+                                        (place.positionInParent().y + place.size.height).roundToInt()
+                                },
+                                asks.change,
+                            ) { whole ->
+                                uncut = whole
+                            }
+                        }
+                    }
+
+                    is Asks.Questions -> {
+                        Text(asks.questions[0].text, style = Type.entry)
+                    }
+
+                    is Asks.AtTheComputer -> {
+                        Text(asks.about(), style = Type.entry)
+                    }
+                }
+                request.reason
+                    ?.takeIf {
+                        asks is Asks.Leave
+                    }?.let { Text(it, color = colors.muted, style = Type.body, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+        Deciding(
+            request,
+            ask.fate,
+            talk.computer,
+            uncut?.let { it && ends + with(LocalDensity.current) { above.roundToPx() } <= room },
+            { actions.decide(request.ref, it) },
+            { actions.request(request.ref) },
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 10.dp),
+        )
+    }
+}
+
+/** While the person types there is room for a line only. */
+@Composable
+private fun AskStrip(ask: Ask, onOpen: () -> Unit) {
+    val colors = Coy.colors
+    Pressable(onOpen, Modifier.padding(top = 6.dp).widthIn(max = FOOT).fillMaxWidth(), shape = InnerShape, plate = colors.warningPlate) {
+        Row(
+            Modifier.heightIn(min = TouchSize).padding(horizontal = 14.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            Arrangement.spacedBy(8.dp),
+            Alignment.CenterVertically,
+        ) {
+            Glyph(ask.request.asks.icon, size = 18.dp, tint = colors.warning)
+            Text(ask.request.asks.name(), Modifier.weight(1f), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Glyph(Icons.Right, size = 18.dp, tint = colors.muted)
+        }
+    }
+}

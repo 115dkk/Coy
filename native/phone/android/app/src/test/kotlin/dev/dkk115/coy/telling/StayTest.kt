@@ -1,0 +1,63 @@
+package dev.dkk115.coy.telling
+
+import dev.dkk115.coy.model.Computer
+import dev.dkk115.coy.model.End
+import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.Session
+import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.store.Outgoing
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class StayTest {
+    private val now = 100 * 60_000L
+
+    private fun computer(working: Boolean = false, link: Link = Link.Online("1"), lastThere: Long? = null) = Computer(
+        "pc",
+        "Office",
+        link,
+        lastThere,
+        listOf(Session(SessionRef("pc", "a"), "Release", "", null, 0, working, null)),
+        known = true,
+    )
+
+    private fun stay(
+        vararg computers: Computer,
+        outgoing: List<Outgoing> = emptyList(),
+        pairing: Boolean = false,
+        always: Boolean = false,
+        inSight: Boolean = false,
+        deciding: Boolean = false,
+    ) = stayFor(computers.toList(), outgoing, deciding, pairing, always, inSight, now)
+
+    private fun message(state: Outgoing.State) = Outgoing("1", "pc", "a", null, false, "Go", 0, state, name = "n")
+
+    @Test
+    fun `holds while something goes on, and not a moment longer`() {
+        assertEquals(1, stay(computer(working = true))?.working)
+        assertNull("nothing works and nothing waits", stay(computer()))
+        assertNotNull("a message is on its way", stay(computer(), outgoing = listOf(message(Outgoing.State.Going))))
+        assertNull("one that waits for a computer that is away may wait for days", stay(computer(), outgoing = listOf(message(Outgoing.State.Waiting))))
+        val gone = computer(link = Link.Reconnecting(9), lastThere = 0)
+        assertNull("nor does one hold it for ever of which nobody knows whether it arrived", stay(gone, outgoing = listOf(message(Outgoing.State.Unsure))))
+        assertNotNull("an answer waits for the connection", stay(gone, deciding = true))
+        assertNotNull("the person is at the computer with the digits", stay(pairing = true))
+    }
+
+    @Test
+    fun `needs no leave while the app is in sight`() {
+        assertNull(stay(computer(working = true), inSight = true))
+        assertNotNull("but whoever wants it always sees that it is on", stay(computer(), always = true, inSight = true))
+    }
+
+    @Test
+    fun `does not wait for ever for a computer that was switched off`() {
+        val lost = Link.Reconnecting(5)
+        assertNotNull(stay(computer(working = true, lost, lastThere = now - GIVE_UP_MS + 1)))
+        assertNull(stay(computer(working = true, lost, lastThere = now - GIVE_UP_MS)))
+        assertNotNull("unless that is what the person wants", stay(computer(working = true, lost, lastThere = 0), always = true))
+        assertNull("one that threw the phone out is no reason", stay(computer(working = true, Link.Ended(End.Removed)), always = true))
+    }
+}

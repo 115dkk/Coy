@@ -202,6 +202,124 @@
     },
     {
       "class": "C1",
+      "method": "reach/read",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "Option<ReachReadParams>",
+      "result": "ReachState",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "reach/write",
+      "mutation": {
+        "domain": "remoteAccess",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "remoteAccess",
+        "kind": "domain"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ReachWriteParams",
+      "result": "ReachState",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "reach/pairing/start",
+      "mutation": {
+        "domain": "remoteAccess",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "remoteAccess",
+        "kind": "domain"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ReachPairingStartParams",
+      "result": "ReachPairingStarted",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "reach/pairing/cancel",
+      "mutation": {
+        "domain": "remoteAccess",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "remoteAccess",
+        "kind": "domain"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ReachPairingCancelParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "reach/phone/rename",
+      "mutation": {
+        "domain": "remoteAccess",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "remoteAccess",
+        "kind": "domain"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ReachPhoneRenameParams",
+      "result": "ReachState",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "reach/phone/remove",
+      "mutation": {
+        "domain": "remoteAccess",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "remoteAccess",
+        "kind": "domain"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ReachPhoneRemoveParams",
+      "result": "ReachState",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C1",
       "method": "ultracode/list",
       "mutation": {
         "kind": "none"
@@ -2729,7 +2847,8 @@
       },
       "origins": [
         "local",
-        "ssh"
+        "ssh",
+        "relay"
       ],
       "params": "AgentGetLeadHomeRouteParams",
       "result": "JsonValue",
@@ -8011,6 +8130,190 @@
         "relay"
       ],
       "params": "PluginsReloadPluginsParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C1",
+      "method": "plugins/listMarketplaces",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsListMarketplacesParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C1",
+      "method": "plugins/listClaudePlugins",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsListClaudePluginsParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "plugins/addMarketplace",
+      "mutation": {
+        "domain": "plugins",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "plugins",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsAddMarketplaceParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "plugins/refreshMarketplaces",
+      "mutation": {
+        "domain": "plugins",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "plugins",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsRefreshMarketplacesParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "plugins/removeMarketplace",
+      "mutation": {
+        "domain": "plugins",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "plugins",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsRemoveMarketplaceParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "plugins/installMarketplacePlugin",
+      "mutation": {
+        "domain": "plugins",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "plugins",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsInstallMarketplacePluginParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "plugins/setAutoUpdate",
+      "mutation": {
+        "domain": "plugins",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "plugins",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsSetAutoUpdateParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "plugins/acknowledgePluginUpdate",
+      "mutation": {
+        "domain": "plugins",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "plugins",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsAcknowledgePluginUpdateParams",
       "result": "JsonValue",
       "scope": {
         "field": "threadId",
@@ -13606,6 +13909,16 @@
       "delivery": "thread",
       "method": "thread/roomView/updated",
       "params": "ThreadSectionParams<Option<ThreadRoomView>>"
+    },
+    {
+      "delivery": "connection",
+      "method": "reach/updated",
+      "params": "crate::v2::reach::ReachState"
+    },
+    {
+      "delivery": "connection",
+      "method": "reach/pairing/updated",
+      "params": "crate::v2::reach::PairingUpdate"
     },
     {
       "delivery": "connection",

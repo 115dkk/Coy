@@ -79,6 +79,8 @@ struct HostState {
 
 pub(crate) struct Connection {
     pub(crate) id: ConnectionId,
+    /// A phone's, through the gateway (`AppServer::open_gateway`).
+    pub(crate) gateway: bool,
     pub(crate) replay_principal: Option<Arc<str>>,
     pub(crate) replay_socket: u64,
     pub(crate) sink: Arc<dyn ConnectionSink>,
@@ -136,6 +138,7 @@ impl Connection {
         static NEXT_REPLAY_SOCKET: AtomicU64 = AtomicU64::new(1);
         Self {
             id,
+            gateway: false,
             replay_principal,
             replay_socket: NEXT_REPLAY_SOCKET.fetch_add(1, Ordering::Relaxed),
             sink,
@@ -298,6 +301,11 @@ impl Connection {
 
     pub(crate) fn subscription_count(&self) -> usize {
         lock(&self.subs).as_ref().map_or(0, HashMap::len)
+    }
+
+    /// A phone's connection that is closing: nothing of it starts any more.
+    pub(crate) fn is_shut_out(&self) -> bool {
+        self.gateway && self.cancel.is_cancelled()
     }
 
     /// Closes the connection's state: cancels its work, and hands back what must be released

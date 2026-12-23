@@ -11,7 +11,7 @@ use coy_i18n::Arg;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{InputEvent, InputState, NumberInput, TextareaState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable, Icon, IconName, Sizable, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::engine::Client;
@@ -690,29 +690,10 @@ impl UltracodePanel {
         let (typed, own) = (self.guide_typed(cx), guide(section).is_some());
         // A text that was typed and not saved is not folded away.
         let open = self.guide_open || typed;
-        let ring = app.border_strong;
-        let title = h_flex()
-            .id("guide-fold")
-            .px(px(4.))
-            .ml(px(-5.))
-            .gap(px(6.))
-            .h(px(24.))
-            .rounded(app.radius_md)
-            .border_1()
-            .border_color(transparent_black())
-            .tab_index(0)
-            .focus_visible(move |style| style.border_color(ring))
-            .cursor_pointer()
-            .text_size(app.font_body)
-            .line_height(app.line_ui)
-            .font_weight(fonts::TITLE)
-            .text_color(app.text)
-            .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)).text_color(app.icon_muted))
-            .child(t(cx, "Guide"))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.guide_open = !open;
-                cx.notify();
-            }));
+        let title = widgets::fold("guide-fold", t(cx, "Guide"), open, app).on_click(cx.listener(move |this, _, _, cx| {
+            this.guide_open = !open;
+            cx.notify();
+        }));
         let modified = own.then(|| widgets::pill(t(cx, "Modified"), Tone::Neutral, app));
         let help = t(cx, "Teaches the model how to write these scripts. Claude models know it already and do not get this text.");
         let buttons = typed.then(|| {

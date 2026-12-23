@@ -12,7 +12,7 @@ pub enum InventoryList {
     Services,
     /// The 193 phone methods.
     Remote,
-    /// The 314 session actions.
+    /// The 343 session actions.
     Actions,
 }
 
@@ -678,6 +678,14 @@ pub static INVENTORY: &[(InventoryList, &str, Target)] = &[
     (InventoryList::Actions, "recall", Target::Method("memory/recall")),
     (InventoryList::Actions, "reconnectMcp", Target::Method("mcp/reconnectMcp")),
     (InventoryList::Actions, "registerConversationImportFile", Target::Method("import/registerConversationImportFile")),
+    (InventoryList::Actions, "listMarketplaces", Target::Method("plugins/listMarketplaces")),
+    (InventoryList::Actions, "listClaudePlugins", Target::Method("plugins/listClaudePlugins")),
+    (InventoryList::Actions, "addMarketplace", Target::Method("plugins/addMarketplace")),
+    (InventoryList::Actions, "refreshMarketplaces", Target::Method("plugins/refreshMarketplaces")),
+    (InventoryList::Actions, "removeMarketplace", Target::Method("plugins/removeMarketplace")),
+    (InventoryList::Actions, "installMarketplacePlugin", Target::Method("plugins/installMarketplacePlugin")),
+    (InventoryList::Actions, "setPluginAutoUpdate", Target::Method("plugins/setAutoUpdate")),
+    (InventoryList::Actions, "acknowledgePluginUpdate", Target::Method("plugins/acknowledgePluginUpdate")),
     (InventoryList::Actions, "reloadPlugins", Target::Method("plugins/reloadPlugins")),
     (InventoryList::Actions, "reloadSkills", Target::Method("skills/reloadSkills")),
     (InventoryList::Actions, "rememberPromptHistory", Target::Method("thread/rememberPromptHistory")),

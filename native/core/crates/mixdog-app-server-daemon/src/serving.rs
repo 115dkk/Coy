@@ -97,6 +97,7 @@ pub struct Serving {
     core_port: Arc<LateCorePort>,
     runtime_root: PathBuf,
     _control: ControlServer,
+    _gateway: Arc<mixdog_reach::Gateway>,
 }
 
 impl Serving {
@@ -193,6 +194,7 @@ pub(crate) static TEST_LOCAL_GRACE: OnceLock<std::time::Duration> = OnceLock::ne
 struct LateCorePort {
     release: Arc<ReleaseSlot>,
     core: OnceLock<RuntimeCore>,
+    gateway: OnceLock<(tokio::runtime::Handle, std::sync::Weak<mixdog_reach::Gateway>)>,
 }
 
 impl LateCorePort {
@@ -205,10 +207,16 @@ impl LateCorePort {
 
 impl crate::lifecycle::CorePort for LateCorePort {
     fn drain_notice(&self, notice: &crate::lifecycle::DrainNotice) {
+        if let Some(gateway) = self.gateway.get().and_then(|(_, weak)| weak.upgrade()) {
+            gateway.draining(true);
+        }
         self.bound(|core| core.drain_notice(notice));
     }
 
     fn serving(&self) {
+        if let Some(gateway) = self.gateway.get().and_then(|(_, weak)| weak.upgrade()) {
+            gateway.draining(false);
+        }
         self.bound(|core| core.serving());
     }
 
@@ -242,6 +250,19 @@ impl crate::lifecycle::CorePort for LateCorePort {
 
     fn final_barriers(&self) {
         self.bound(|core| core.final_barriers());
+    }
+
+    fn stop_gateway(&self) {
+        // Data handles close before the hub. Stop the gateway before even the final barriers.
+        if let Some((runtime, weak)) = &self.gateway.get()
+            && let Some(gateway) = weak.upgrade()
+        {
+            runtime.block_on(async {
+                if mixdog_rt::time::timeout(std::time::Duration::from_secs(6), gateway.stop()).await.is_err() {
+                    tracing::warn!("stopping phone access took too long");
+                }
+            });
+        }
     }
 
     fn close_connections(&self) {
@@ -328,7 +349,7 @@ pub async fn begin(tokens: &LaneTokens, given: StartIn) -> Result<Booting, Servi
     };
     let publication = Arc::new(DiscoveryPublication::new(root.clone(), base, on_fatal));
     let discovery = publication.clone();
-    let core_port = Arc::new(LateCorePort { release: release.clone(), core: OnceLock::new() });
+    let core_port = Arc::new(LateCorePort { release: release.clone(), core: OnceLock::new(), gateway: OnceLock::new() });
     let lifecycle_config = LifecycleConfig { instance_id: instance_id.clone(), version: version.to_owned(), runtime_root: root.clone() };
     let ports = Ports { core: core_port.clone(), discovery: publication, exiter };
     #[cfg(not(test))]
@@ -386,6 +407,8 @@ pub async fn attach(booting: Booting, core: Arc<ComposedCore>, outgoing: Arc<mix
     // Before the listener accepts: the cells only `serve` can bind are bound (`compose` verified every other one).
     let cells: [&dyn mixdog_core::run_host::late::Bound; 3] = [&**core.local_dialer(), core.connection_owners(), &**core.late_lifecycle()];
     crate::compose::verify_bound(&cells).map_err(ServingError::Unbound)?;
+    let gateway = crate::reach::open(&core, &running, &lifecycle).await?;
+    core_port.gateway.set((tokio::runtime::Handle::current(), Arc::downgrade(&gateway))).map_err(|_| ServingError::Bound("gateway stop"))?;
     mixdog_rt::spawn("server.rpc", TaskClass::Control, async move { running.serve_transports(rpc, ssh_rpc).await });
     // The composed core answers admission from its own state, and the sessions wait out the lifecycle's hold on turn starts (LR §5.1),
     // from the hold it has now (a `ctl hold` while booting) on: one follower keeps both at the lifecycle's.
@@ -395,7 +418,7 @@ pub async fn attach(booting: Booting, core: Arc<ComposedCore>, outgoing: Arc<mix
     let runtime = core.remote().runtime.clone();
     core.on_stop("remote access", async move { runtime.close().await });
     crate::domain_seams::remote::start_remote(core.remote(), core.state_publisher().clone()).await;
-    Ok(Serving { lifecycle, sections, release, discovery, core_port, runtime_root, _control: control })
+    Ok(Serving { lifecycle, sections, release, discovery, core_port, runtime_root, _control: control, _gateway: gateway })
 }
 
 /// `begin`, then `attach`: the whole of serving for a caller whose core is composed already (the tests).

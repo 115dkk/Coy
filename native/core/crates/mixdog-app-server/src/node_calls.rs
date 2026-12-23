@@ -3,7 +3,7 @@
 //! each its own method. These are the methods the protocol table documents as "Today's session configure action" / "session read
 //! action" (`mixdog-app-protocol/src/methods.rs`), and the
 //! methods Node reached through an action the table names differently.
-const CONFIGURE_ACTIONS: [&str; 182] = [
+const CONFIGURE_ACTIONS: [&str; 188] = [
     "thread/rememberPromptHistory",
     "thread/restoreNewerTranscript",
     "thread/restoreOlderTranscript",
@@ -182,13 +182,19 @@ const CONFIGURE_ACTIONS: [&str; 182] = [
     "plugins/updatePlugin",
     "plugins/setPluginEnabled",
     "plugins/removePlugin",
+    "plugins/addMarketplace",
+    "plugins/refreshMarketplaces",
+    "plugins/removeMarketplace",
+    "plugins/installMarketplacePlugin",
+    "plugins/setAutoUpdate",
+    "plugins/acknowledgePluginUpdate",
     "plugins/reloadPlugins",
     "memory/memoryControl",
     "memory/recall",
     "diagnostics/runDoctor",
 ];
 
-const READ_ACTIONS: [&str; 96] = [
+const READ_ACTIONS: [&str; 98] = [
     "config/getSettingsSnapshot",
     "thread/contextStatus",
     "thread/getSessionUsage",
@@ -283,6 +289,8 @@ const READ_ACTIONS: [&str; 96] = [
     "skills/skillsStatus",
     "skills/skillContent",
     "skills/getDisabledSkills",
+    "plugins/listMarketplaces",
+    "plugins/listClaudePlugins",
     "plugins/pluginsStatus",
     "tools/toolsStatus",
 ];

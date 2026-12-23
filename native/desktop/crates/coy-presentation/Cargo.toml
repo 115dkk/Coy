@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22"
 mixdog-app-server-client = { path = "../../../core/crates/mixdog-app-server-client" }
 mixdog-js = { path = "../../../core/crates/mixdog-js" }
 mixdog-protocol = { path = "../../../core/crates/mixdog-protocol" }

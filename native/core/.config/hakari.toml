@@ -34,5 +34,25 @@ third-party = [{ name = "fancy-regex", path = "vendor/fancy-regex" }]
 
 # mixdog-askpass is the std-only SSH_ASKPASS helper binary (s2b-scaffold): it shares no dependency with the workspace,
 # so it does not take the workspace-hack (a -p build of it would otherwise compile the whole unified graph).
+#
+# The crates that the phone's core builds by path (native/phone) do not take it either: a path dependency brings the hack along, and
+# with it SQLite, reqwest, hyper and rcgen into a library for Android that uses none of them. All of them are left out, since one is
+# enough to bring it.
 [final-excludes]
-workspace-members = ["mixdog-askpass", "mixdog-browser-rules", "mixdog-js"]
+workspace-members = [
+  "mixdog-app-protocol",
+  "mixdog-app-protocol-host",
+  "mixdog-app-protocol-params",
+  "mixdog-app-server-client",
+  "mixdog-app-wire",
+  "mixdog-askpass",
+  "mixdog-brand",
+  "mixdog-browser-rules",
+  "mixdog-js",
+  "mixdog-protocol",
+  "mixdog-reach-wire",
+  "mixdog-rt",
+  "mixdog-termtext",
+  "mixdog-tui-style",
+  "mixdog-view-model",
+]

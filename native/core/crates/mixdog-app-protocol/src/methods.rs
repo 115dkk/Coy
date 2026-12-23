@@ -9,6 +9,7 @@ use crate::v2::browser_engine::*;
 use crate::v2::connections::*;
 use crate::v2::desktop_residual::*;
 use crate::v2::params::*;
+use crate::v2::reach::*;
 use crate::v2::ultracode::*;
 
 crate::client_request_definitions! {
@@ -102,6 +103,54 @@ crate::client_request_definitions! {
         scope: none,
         class: C1,
         mutation: none,
+        origins: [Local],
+    },
+    ReachRead => "reach/read" {
+        params: Option<ReachReadParams>,
+        result: ReachState,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local],
+    },
+    ReachWrite => "reach/write" {
+        params: ReachWriteParams,
+        result: ReachState,
+        scope: none,
+        class: C2,
+        mutation: op(RemoteAccess),
+        origins: [Local],
+    },
+    ReachPairingStart => "reach/pairing/start" {
+        params: ReachPairingStartParams,
+        result: ReachPairingStarted,
+        scope: none,
+        class: C2,
+        mutation: op(RemoteAccess),
+        origins: [Local],
+    },
+    ReachPairingCancel => "reach/pairing/cancel" {
+        params: ReachPairingCancelParams,
+        result: v2::feed::EmptyResult,
+        scope: none,
+        class: C2,
+        mutation: op(RemoteAccess),
+        origins: [Local],
+    },
+    ReachPhoneRename => "reach/phone/rename" {
+        params: ReachPhoneRenameParams,
+        result: ReachState,
+        scope: none,
+        class: C2,
+        mutation: op(RemoteAccess),
+        origins: [Local],
+    },
+    ReachPhoneRemove => "reach/phone/remove" {
+        params: ReachPhoneRemoveParams,
+        result: ReachState,
+        scope: none,
+        class: C2,
+        mutation: op(RemoteAccess),
         origins: [Local],
     },
     /// The ultracode runs of a session, those that ended included.
@@ -1153,7 +1202,7 @@ crate::client_request_definitions! {
         scope: none,
         class: C1,
         mutation: none,
-        origins: [Local, Ssh],
+        origins: [Local, Ssh, Relay],
     },
     /// Today's session read action `getLeadAppearance`.
     AgentGetLeadAppearance => "agent/getLeadAppearance" {
@@ -3220,6 +3269,78 @@ crate::client_request_definitions! {
     /// Today's session configure action `reloadPlugins`.
     PluginsReloadPlugins => "plugins/reloadPlugins" {
         params: PluginsReloadPluginsParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
+    /// List the added marketplaces and their plugin entries.
+    PluginsListMarketplaces => "plugins/listMarketplaces" {
+        params: PluginsListMarketplacesParams,
+        result: JsonValue,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Read the marketplaces and plugins installed in Claude Code.
+    PluginsListClaudePlugins => "plugins/listClaudePlugins" {
+        params: PluginsListClaudePluginsParams,
+        result: JsonValue,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Register a marketplace without installing a plugin.
+    PluginsAddMarketplace => "plugins/addMarketplace" {
+        params: PluginsAddMarketplaceParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Check one marketplace, or all of them, for changes.
+    PluginsRefreshMarketplaces => "plugins/refreshMarketplaces" {
+        params: PluginsRefreshMarketplacesParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Remove a marketplace, optionally uninstalling its plugins.
+    PluginsRemoveMarketplace => "plugins/removeMarketplace" {
+        params: PluginsRemoveMarketplaceParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Install the named plugin from a registered marketplace.
+    PluginsInstallMarketplacePlugin => "plugins/installMarketplacePlugin" {
+        params: PluginsInstallMarketplacePluginParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Switch automatic updates on or off for one marketplace or standalone plugin.
+    PluginsSetAutoUpdate => "plugins/setAutoUpdate" {
+        params: PluginsSetAutoUpdateParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Mark a plugin update notice as seen.
+    PluginsAcknowledgePluginUpdate => "plugins/acknowledgePluginUpdate" {
+        params: PluginsAcknowledgePluginUpdateParams,
         result: JsonValue,
         scope: thread_or_none(thread_id),
         class: C2,

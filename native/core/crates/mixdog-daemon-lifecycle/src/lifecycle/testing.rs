@@ -117,6 +117,9 @@ impl CorePort for Recorder {
     fn release_started(&self, reason: &str) {
         self.note(format!("release_started:{reason}"));
     }
+    fn stop_gateway(&self) {
+        self.note("stop_gateway");
+    }
     fn final_barriers(&self) {
         self.note("final_barriers");
     }

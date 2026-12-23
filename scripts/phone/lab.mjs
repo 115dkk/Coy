@@ -1,0 +1,289 @@
+#!/usr/bin/env node
+// The phone lab: a phone is paired with a `coyd` that runs, over the real pairing screen, and then used. The programs are the
+// ones a person has and know nothing of the lab; only the model is played. What a person would look at is read from the picture
+// of the screen (the QR code, the six digits), and what a person would press is pressed.
+//   1. The core opens the pairing screen, the phone reads the code from it, both show the same digits, and the phone is in.
+//   2. A task starts from the phone, and its answer grows there and is whole.
+//   3. A command waits for leave. The phone gives it, and the command runs once.
+//   4. The core stops and starts again: the phone finds it and has the conversation.
+//   5. The PC throws the phone out: it is out at once and does not get in again.
+//   6. The core is killed while the pairing screen is up: the person has their own desktop back.
+// The phone is the software phone, or the app in an Android emulator, which loses the network and is thrown out of the memory on
+// the way too.
+// Usage: node scripts/phone/lab.mjs (--bundle <folder> | --coyd <program> --desktop <coy-desktop>) --evidence <folder>
+//          (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device>)
+//   The emulator is the one of the SDK in ANDROID_HOME. The PC's screen is read by lib/read-screen.py with the Python of
+//   COY_LAB_PYTHON. Linux needs Xvfb, openbox, xdotool and ImageMagick besides, Windows PowerShell 7.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import {
+  copyFileSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { stageExecutable, startCore } from '../rust-core/lib/core-session.mjs';
+import { AppPhone } from './lib/app-phone.mjs';
+import { pcScreen } from './lib/pc-screen.mjs';
+import { SoftPhone } from './lib/soft-phone.mjs';
+import { HANG_MS, until } from './lib/until.mjs';
+
+const MODEL = 'scripted';
+const COUNT = '하나부터 여섯까지 세어 주세요';
+const BUILD = '빈 파일을 하나 만들어 주세요';
+const FIRST_HALF = '하나, 둘, 셋, ';
+const SECOND_HALF = '넷, 다섯, 여섯.';
+const BUILT = '파일을 **만들었습니다**.';
+
+const say = (text) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${text}`);
+
+/** The model. A reply to COUNT stops in its middle until `go()`; BUILD calls the shell. */
+async function playModel() {
+  let go;
+  const held = new Promise((done) => (go = done));
+  const asked = [];
+  const server = createHttpServer(async (request, response) => {
+    let body = '';
+    for await (const part of request) body += part;
+    if (request.method !== 'POST') {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      return response.end(JSON.stringify({ object: 'list', data: [{ id: MODEL, object: 'model' }] }));
+    }
+    const { messages, tools } = JSON.parse(body);
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    const event = (delta, finish_reason = null) =>
+      response.write(`data: ${JSON.stringify({ model: MODEL, choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+    const speak = (content) => event({ role: 'assistant', content });
+    const end = (reason) => {
+      event({}, reason);
+      response.end('data: [DONE]\n\n');
+    };
+    if (!tools?.length) {
+      speak('숫자 세기');
+      return end('stop');
+    }
+    const last = JSON.stringify(messages.filter(({ role }) => role === 'user').at(-1));
+    const answersTool = messages.at(-1).role === 'tool';
+    asked.push({ last, answersTool });
+    if (last.includes(COUNT)) {
+      speak(FIRST_HALF);
+      await held;
+      speak(SECOND_HALF);
+    } else if (last.includes(BUILD) && !answersTool) {
+      const call = { name: 'shell', arguments: JSON.stringify({ command: 'echo made >> made.txt' }) };
+      event({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: call }] });
+      return end('tool_calls');
+    } else speak(BUILT);
+    end('stop');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const close = () => {
+    server.closeAllConnections();
+    server.close();
+  };
+  return { baseURL: `http://127.0.0.1:${server.address().port}`, asked, go, close };
+}
+
+/** A hook that has the person asked before every command: the plain calls of a task ask nobody otherwise. */
+function askBeforeCommands({ dataDir }) {
+  const decision = {
+    hookEventName: 'PreToolUse',
+    permissionDecision: 'ask',
+    permissionDecisionReason: '파일을 만드는 명령입니다.',
+  };
+  const command = `echo '${JSON.stringify({ hookSpecificOutput: decision })}'`;
+  const hooks = { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command, shell: 'bash', timeout: 60 }] }] };
+  writeFileSync(join(dataDir, 'hooks.json'), JSON.stringify({ hooks }));
+}
+
+/** A port that nobody has now. */
+async function freePort() {
+  const server = createServer().listen(0, '0.0.0.0');
+  await once(server, 'listening');
+  const { port } = server.address();
+  server.close();
+  await once(server, 'close');
+  return port;
+}
+
+/** The bundle that a person unpacks: the desktop app, and the core in a folder beside it. */
+function bundleOf({ bundle, coyd, desktop }, root) {
+  if (bundle) return join(resolve(bundle), 'core', 'coyd');
+  const folder = join(root, 'bundle');
+  mkdirSync(folder);
+  const app = join(folder, 'coy-desktop');
+  try {
+    linkSync(resolve(desktop), app);
+  } catch {
+    copyFileSync(resolve(desktop), app);
+  }
+  return stageExecutable(join(folder, 'core'), resolve(coyd));
+}
+
+const phoneOf = ({ phone, app, operator, device }, evidence, folder) =>
+  phone
+    ? new SoftPhone(resolve(phone), folder)
+    : new AppPhone({
+        sdk: process.env.ANDROID_HOME,
+        app: resolve(app),
+        operator: resolve(operator),
+        device,
+        evidence,
+        folder,
+      });
+
+async function lab(options) {
+  const evidence = resolve(options.evidence);
+  mkdirSync(evidence, { recursive: true });
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'coy-phone-lab-')));
+  const model = await playModel();
+  const screen = await pcScreen(evidence).open();
+  const phone = phoneOf(options, evidence, root);
+  const staged = bundleOf(options, root);
+  let core;
+  let failure;
+  // The core starts the pairing screen itself, so it has to know the display.
+  const start = () =>
+    startCore({
+      staged,
+      root,
+      prepare: askBeforeCommands,
+      readyTimeoutMs: HANG_MS,
+      extraEnv: screen.programs,
+      clientName: 'lab',
+    });
+  try {
+    const before = await screen.picture('before');
+    await phone.open({ before });
+    core = await start();
+    const { id: provider } = await core.call('account/saveCustomProvider', {
+      input: { schemaVersion: 2, name: 'Scripted', protocol: 'openai-chat', baseURL: model.baseURL, auth: 'none' },
+    });
+    await core.call('config/completeOnboarding', { payload: {} });
+    await core.call('route/set', { route: { provider, model: MODEL, keepMainModel: false } });
+    const folder = join(root, 'project');
+    mkdirSync(folder);
+    await core.call('project/create', { path: folder });
+    const reach = () => core.call('reach/read', {});
+
+    say('1. pairing');
+    assert.equal((await reach()).listener.state, 'off', 'nobody can reach a core whose owner has not asked for it');
+    await core.call('reach/write', { port: await freePort() });
+    await core.call('reach/pairing/start', { look: { theme: 'dark', locale: 'ko', reducedMotion: true } });
+    say(`   the pairing screen is up (${await until('the pairing screen', () => screen.covered())})`);
+    // The card takes no key in its first moment.
+    await delay(2000);
+    await screen.picture('announced');
+    await screen.press('Return');
+    const seen = await until('the code on the screen', async () => {
+      const picture = await screen.picture('code');
+      const code = screen.code(picture);
+      return code && { code, picture: screen.square(picture) };
+    });
+    const onPhone = await phone.pair(seen);
+    const onScreen = await until('the digits on the screen', async () => screen.digits(await screen.picture('digits')));
+    assert.equal(onScreen, onPhone, 'the PC shows the digits of the phone');
+    // The buttons take no key in the first moment here either.
+    await delay(1000);
+    // Nothing has the focus at this step: the person goes to "They match" with the keys and presses it.
+    await screen.press('Tab', 'Tab', 'Tab', 'Return');
+    await phone.paired();
+    await delay(1000);
+    await screen.picture('paired');
+    await screen.press('Return');
+    await screen.back('the way back to the own desktop', before, 15_000);
+    const state = await until('the phone in the list', async () => {
+      const now = await reach();
+      return now.phones.length && now;
+    });
+    assert.deepEqual([state.enabled, state.phones.length, state.phones[0].name], [true, 1, phone.name]);
+    say(`   paired as ${state.phones[0].name}, both with ${onPhone}`);
+
+    say('2. a task from the phone');
+    await phone.start(folder, COUNT, FIRST_HALF);
+    await phone.meanwhile(() => model.go());
+    await phone.answered(FIRST_HALF + SECOND_HALF);
+
+    say('3. leave from the phone');
+    await phone.sayAndAllow(BUILD, BUILT);
+    assert.equal(readFileSync(join(folder, 'made.txt'), 'utf8').trim(), 'made', 'the command ran once');
+
+    say('4. the core stops and starts again');
+    // As the desktop app does it. The phone is still connected.
+    await core.stop({ reason: 'userStop' });
+    core = await start();
+    await phone.readsAll();
+
+    say('5. the phone is thrown out');
+    const [{ id }] = (await reach()).phones;
+    const removed = await core.call('reach/phone/remove', { id });
+    assert.deepEqual(removed.phones, []);
+    // The last step has nothing to do with the phone, and a lab on Windows takes an hour to come this far.
+    let unheard;
+    await phone.refused().then(
+      (why) => say(`   ${why}`),
+      (error) => {
+        unheard = error;
+        say(`   ${error.message}`);
+      }
+    );
+    assert.equal(model.asked.length, 3, 'the model was asked once for each step');
+
+    say('6. the core is killed under the pairing screen');
+    await core.call('reach/pairing/start', { look: { theme: 'light', locale: 'ko', reducedMotion: true } });
+    await until('the pairing screen', () => screen.covered());
+    await delay(1000);
+    await screen.picture('before-the-kill');
+    process.kill(core.discovery.pid, 'SIGKILL');
+    const { client } = core;
+    core = undefined;
+    await client.close();
+    await screen.back('the own desktop after the core was killed', before, 15_000);
+    if (unheard) throw unheard;
+  } catch (error) {
+    failure = error;
+    // The screen may be what failed.
+    await Promise.allSettled([screen.picture('failed'), phone.picture('failed')]);
+    if (core) writeFileSync(join(evidence, 'core.txt'), core.tail());
+    throw error;
+  } finally {
+    // A core that does not stop is a failure of its own, unless it only follows from the first one.
+    await core?.stop({ reason: 'userStop' }).catch((error) => {
+      if (!failure) throw error;
+    });
+    model.close();
+    await phone.close();
+    await screen.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const names = ['bundle', 'coyd', 'desktop', 'phone', 'app', 'operator', 'device', 'evidence'];
+  const { values } = parseArgs({ options: Object.fromEntries(names.map((name) => [name, { type: 'string' }])) });
+  const all = (...wanted) => wanted.every((name) => values[name]);
+  if (
+    !all('evidence') ||
+    !(all('bundle') || all('coyd', 'desktop')) ||
+    !(all('phone') || all('app', 'operator', 'device'))
+  ) {
+    console.error(
+      'usage: node scripts/phone/lab.mjs (--bundle <folder> | --coyd <program> --desktop <coy-desktop>) --evidence <folder> (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device>)'
+    );
+    process.exit(2);
+  }
+  await lab(values);
+  say('the phone was paired over the real screen, worked, found the core again, and was thrown out');
+}

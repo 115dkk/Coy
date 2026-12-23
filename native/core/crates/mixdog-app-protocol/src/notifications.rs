@@ -209,6 +209,8 @@ crate::notification_definitions! {
     /// Section `roomView`: a group room log's view while the room runs (`decorateRoomSnapshot`).
     ThreadRoomViewUpdated => "thread/roomView/updated" (ThreadSectionParams<Option<ThreadRoomView>>) @thread,
     // ---- connection-scoped
+    ReachUpdated => "reach/updated" (crate::v2::reach::ReachState) @connection,
+    ReachPairingUpdated => "reach/pairing/updated" (crate::v2::reach::PairingUpdate) @connection,
     Error => "error" (ErrorNotificationParams) @connection,
     ServerRequestResolved => "serverRequest/resolved" (ServerRequestResolvedParams) @connection,
     HostNotificationShow => "host/notification/show" (HostNotificationShowParams) @connection,

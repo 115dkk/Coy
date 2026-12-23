@@ -648,7 +648,7 @@ impl LeadSurfaceHost {
     fn honored_allowlist(&self, header: &Header) -> Option<Vec<String>> {
         let agent = header.get("promptIdentity").and_then(|identity| identity.get("agent")).and_then(Value::as_str).filter(|agent| !agent.is_empty());
         let honored = header.get("schemaAllowedTools").is_some_and(Value::is_array)
-            && (!is_agent_owner(&Value::Object(header.clone())) || (self.sources.hidden_agent)(agent));
+            && (!is_agent_owner(&Value::Object(header.clone())) || (self.sources.hidden_agent)(agent) || agent.is_some_and(|id| id.contains(':')));
         honored.then(|| strings(header.get("schemaAllowedTools")))
     }
 
@@ -1715,7 +1715,8 @@ impl NewThreadTools for LeadSurfaceHost {
         let model = clean(header.get("model"));
         let agent = clean(header.get("agent"));
         // `honoredSchemaAllowlist`: an agent-owned session honors one only for a hidden agent.
-        let honored = header.get("schemaAllowedTools").is_some_and(Value::is_array) && (s.hidden_agent)(Some(agent.as_str()).filter(|agent| !agent.is_empty()));
+        let honored = header.get("schemaAllowedTools").is_some_and(Value::is_array)
+            && (agent.contains(':') || (s.hidden_agent)(Some(agent.as_str()).filter(|agent| !agent.is_empty())));
         let allowed = honored.then(|| strings(header.get("schemaAllowedTools")));
         // `skills`: a session offered no tool (a tool-free hidden role) collects none (`schemaAllowedTools?.length === 0`).
         let skills_listed = if allowed.as_ref().is_some_and(Vec::is_empty) { false } else { s.skills.any_for(&cwd).await? };
@@ -1741,6 +1742,7 @@ impl NewThreadTools for LeadSurfaceHost {
         );
         let docs: Vec<Value> = resolved.iter().map(|tool| session_doc(&s.pool, tool)).collect();
         let mut seeded = header.clone();
+        let role = seeded.shift_remove("pluginRole").unwrap_or_else(|| json!(""));
         seeded.insert("toolSpec".to_owned(), spec);
         seeded.insert("tools".to_owned(), Value::Array(finalize_docs(docs, allowed.as_deref(), &denied, Some(&self.agent_defs))));
         seeded.insert("disallowedTools".to_owned(), json!(denied));
@@ -1749,7 +1751,7 @@ impl NewThreadTools for LeadSurfaceHost {
         stamp_tool_loading(&mut seeded, &snap.loading);
         seeded.insert(
             "promptIdentity".to_owned(),
-            json!({ "systemPrompt": "", "skipAgentRules": false, "profileSkip": {}, "agent": if agent.is_empty() { Value::Null } else { json!(agent) } }),
+            json!({ "systemPrompt": role, "skipAgentRules": false, "profileSkip": {}, "agent": if agent.is_empty() { Value::Null } else { json!(agent) } }),
         );
         Ok(seeded)
     }

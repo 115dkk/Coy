@@ -20,7 +20,7 @@ fn last_exit(dir: &std::path::Path) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(dir.join(LAST_EXIT_FILE)).unwrap()).unwrap()
 }
 
-const RELEASE_ORDER: [&str; 6] = ["final_barriers", "close_data_handles", "withdraw", "close_connections", "close_ext_host", "exit"];
+const RELEASE_ORDER: [&str; 7] = ["stop_gateway", "final_barriers", "close_data_handles", "withdraw", "close_connections", "close_ext_host", "exit"];
 
 fn release_events(events: &[String]) -> Vec<&str> {
     events.iter().map(String::as_str).filter(|e| RELEASE_ORDER.contains(e)).collect()
@@ -450,7 +450,8 @@ fn the_backstop_is_due_after_every_step_budget_and_records_the_exit_before_it_en
     const WAIT: Duration = Duration::from_secs(10);
     let budgets = ReleaseBudgets::default();
     // Each step may take its whole budget: the release waits on every one of them at least once.
-    let every_step = budgets.final_barriers
+    let every_step = budgets.stop_gateway
+        + budgets.final_barriers
         + budgets.close_data_handles
         + budgets.record_exit
         + budgets.withdraw_discovery
@@ -487,7 +488,7 @@ fn the_backstop_is_due_after_every_step_budget_and_records_the_exit_before_it_en
             lifecycle.request_stop(StopMode::Force, StopReason::UserStop, None).unwrap();
         }
         flush_entered.recv_timeout(WAIT).expect("flush started after the manager result was published");
-        assert_eq!(release_events(&recorder.events()), ["final_barriers", "close_data_handles"]);
+        assert_eq!(release_events(&recorder.events()), ["stop_gateway", "final_barriers", "close_data_handles"]);
         let armed = deadline.recv_timeout(WAIT).expect("the release armed its backstop");
         assert!(armed >= every_step, "the backstop ({armed:?}) is due before every step had its budget ({every_step:?})");
         expire_now.send(()).unwrap();
@@ -496,14 +497,14 @@ fn the_backstop_is_due_after_every_step_budget_and_records_the_exit_before_it_en
         let exit = record.expect("the exit was recorded before the process ended");
         assert_eq!(exit["reason"], reason);
         assert_eq!(exit["stuckStep"], "shutdownBudget");
-        assert_eq!(release_events(&recorder.events()), ["final_barriers", "close_data_handles", "exit"]);
+        assert_eq!(release_events(&recorder.events()), ["stop_gateway", "final_barriers", "close_data_handles", "exit"]);
 
         // The recorder stands in for process exit. Let the abandoned release finish so no thread is left blocked.
         unblock.send(()).unwrap();
         assert_eq!(exits.recv_timeout(WAIT).expect("release finished after unblocking the flush").0, code);
         let events = recorder.events();
         let mut ordered = release_events(&events);
-        assert_eq!(ordered.remove(2), "exit", "the backstop exited before teardown resumed");
+        assert_eq!(ordered.remove(3), "exit", "the backstop exited before teardown resumed");
         assert_eq!(ordered, RELEASE_ORDER);
     }
 }

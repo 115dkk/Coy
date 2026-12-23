@@ -75,12 +75,20 @@ pub fn latest_skill_bodies(messages: &[AgentMessage]) -> Vec<LoadedBody> {
     latest
 }
 
+/// Compaction and update notices must not mistake different arguments for an edit.
+pub fn same_skill_revision(current: &str, previous: &str) -> bool {
+    fn revision(s: &str) -> Option<&str> {
+        s.lines().take(4).find(|line| line.starts_with("<!-- coy-template:"))
+    }
+    current == previous || revision(current).is_some_and(|id| Some(id) == revision(previous))
+}
+
 /// The state of a loaded body against what the Skill tool would deliver now (`delivery`, `None` when the skill no
 /// longer loads): `current`, `unavailable`, or the first sixteen hex digits of the changed body's SHA-256.
 fn version_of(body: &LoadedBody, delivery: Option<&str>) -> String {
     match delivery {
+        Some(now) if same_skill_revision(now, &body.body) => CURRENT.to_owned(),
         None => UNAVAILABLE.to_owned(),
-        Some(now) if now == body.body => CURRENT.to_owned(),
         Some(now) => Sha256::digest(now.as_bytes()).iter().take(8).map(|byte| format!("{byte:02x}")).collect(),
     }
 }
@@ -127,6 +135,14 @@ mod tests {
 
     const V1: &str = "<skill>\n<name>deck</name>\n<base-dir>/skills/deck</base-dir>\n# Deck v1\n</skill>";
     const V2: &str = "<skill>\n<name>deck</name>\n<base-dir>/skills/deck</base-dir>\n# Deck v2\n</skill>";
+
+    #[test]
+    fn an_expanded_command_stays_current_until_its_template_changes() {
+        let body = V1.replace("# Deck v1", "<!-- coy-template:123 -->\nReview branch");
+        let mut rows = vec![AgentMessage::sourced(Source::Skill, body.clone())];
+        assert!(turn(&mut rows, Some(&body.replace("branch", "$0"))).is_empty());
+        assert_eq!(turn(&mut rows, Some(&body.replace("123", "456"))).len(), 1);
+    }
 
     fn row(message: &AgentMessage) -> serde_json::Value {
         crate::message_row::row_of(message)

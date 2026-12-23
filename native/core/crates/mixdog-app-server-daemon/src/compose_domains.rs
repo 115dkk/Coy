@@ -153,6 +153,7 @@ pub struct DomainPaths {
 
 /// Traits the other owners' services implement; each field says whose.
 pub struct DomainSeams {
+    pub(crate) reach: crate::reach::Slot,
     /// `SettingsEffects` (cache warming, system shell, developer options): provider registry
     /// (WP-AI-SVC) and session layer (WP-SESSION).
     pub settings_effects: Arc<dyn SettingsEffects>,
@@ -311,7 +312,7 @@ pub struct PreDomains {
     pub extensions: Arc<ConfigExtensions>,
     pub setup_requests: Arc<SetupRequests>,
     /// The `PluginsService` also in `services`.
-    pub plugins: Arc<dyn DomainService>,
+    pub plugins: Arc<PluginsService>,
     /// The `WorkflowConfig` also in `services` (`config/getWorkflowPack`).
     pub workflow: Arc<dyn DomainService>,
     /// The same `WorkflowConfig`, concrete: `thread/setWorkflow` and its siblings (`ThreadSettings`) read its packs and config.
@@ -376,7 +377,7 @@ pub async fn compose_domains_pre(inputs: &DomainInputs) -> Result<PreDomains, Co
     services.push(Arc::new(BrowserService::new(inputs.host.clone()).with_input_gate(inputs.seams.browser_input.clone())));
     services.push(Arc::new(VisualizeService::new(inputs.host.clone()).with_panes(inputs.seams.visualize_panes.clone())));
     let extensions = Arc::new(ConfigExtensions::new(config.clone()));
-    let plugins: Arc<dyn DomainService> = Arc::new(PluginsService::new(
+    let plugins = Arc::new(PluginsService::new(
         Arc::new(PluginAdmin::new(inputs.paths.data_dir.clone(), inputs.seams.plugins.git.clone(), inputs.seams.plugins.announce.clone())),
         Arc::new(DeclarationCache::new()),
         extensions.clone(),

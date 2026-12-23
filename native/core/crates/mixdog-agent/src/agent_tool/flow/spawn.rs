@@ -267,7 +267,9 @@ impl SpawnFlowImpl {
 
     /// The shared validations (agent, preset, tag, cwd, prompt).
     pub async fn resolve_spawn_plan(&self, args: &Value, caller_cwd: Option<&str>, context: &SpawnContext) -> Result<SpawnPlan, String> {
-        self.resolve_spawn_plan_with_config(args, caller_cwd, context, None, None, false).await
+        let mut args = args.clone();
+        self.world.spawn_defaults(&mut args, &context.caller_id()).await?;
+        self.resolve_spawn_plan_with_config(&args, caller_cwd, context, None, None, false).await
     }
 
     async fn resolve_spawn_plan_with_config(
@@ -441,7 +443,9 @@ impl SpawnFlowImpl {
 
     /// `prepareSpawnInProcess` after `refreshTagsFromSessions`.
     pub async fn prepare_spawn(&self, args: &Value, caller_cwd: Option<&str>, context: &SpawnContext) -> Result<PreparedSpawn, String> {
-        self.prepare_spawn_with_config(args, caller_cwd, context, None, None, false).await
+        let mut args = args.clone();
+        self.world.spawn_defaults(&mut args, &context.caller_id()).await?;
+        self.prepare_spawn_with_config(&args, caller_cwd, context, None, None, false).await
     }
 
     async fn prepare_spawn_with_config(
@@ -555,6 +559,7 @@ impl SpawnFlowImpl {
         options: SpawnOptions,
     ) -> Result<Arc<JobHandle>, String> {
         let mut args = args.clone();
+        self.world.spawn_defaults(&mut args, &context.caller_id()).await?;
         let inherited_cwd = options.inherited_cwd;
         if options.isolated.is_none() {
             let resolved_cwd = self.worker_cwd(&args, Some(caller_cwd), context, inherited_cwd)?;

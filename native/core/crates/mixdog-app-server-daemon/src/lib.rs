@@ -106,6 +106,7 @@ pub mod os_probe;
 pub mod pair_code;
 pub mod prewarm_world;
 pub mod project_workspaces;
+mod reach;
 #[cfg(feature = "replay-controls")]
 mod replay_stores_settled;
 pub mod restart_sweep;
@@ -404,6 +405,10 @@ async fn serve(executors: &Arc<Executors>, tokens: LaneTokens, desktop_confirmat
     let signal = watch.wait().await.map_err(ServeError::Signal)?;
     signals::stop_for(&serving.lifecycle, signal);
     tracing::info!(signal = signal.name(), "stop handed to the lifecycle");
+    let lifecycle = serving.lifecycle.clone();
+    mixdog_rt::spawn("serve.stop-patience", TaskClass::Control, async move {
+        signals::cancel_what_still_runs(&lifecycle, signal, signals::TERMINATE_PATIENCE).await;
+    });
     // The release thread runs the final barriers, closes the connections and the extension host,
     // writes `last-exit.json`, withdraws discovery, runs the stop steps and ends the process.
     let mut state = serving.lifecycle.state();

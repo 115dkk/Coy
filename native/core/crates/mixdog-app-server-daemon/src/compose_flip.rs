@@ -1193,6 +1193,7 @@ impl MarkRewritesRun {
 /// `compose()` registers `core.on_stop("session directory shutdown", real.session_shutdown_step(core.stop_reason()))` first among the stop steps: Node's
 /// `sessionService.stop` (daemon.mjs, right after the heartbeat) closes every runtime, and each close begins with `setCloseRequested(true)`.
 pub struct Real {
+    pub(crate) reach: Arc<crate::reach::Reach>,
     /// The producer of this PC's own session notifications; dropping it stops it.
     pub session_notifier: crate::domain_seams::notify_producer::SessionNotifier,
     /// How this start's desktop defaults separation ended; the server's `initialize` reply carries it to the desktop.
@@ -2122,7 +2123,15 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     } else {
         mixdog_rt::app_version().to_owned()
     };
-    let plugins_announce = crate::domain_seams::plugin_announce::plugins_announce(b.data_dir.clone(), b.tokens.durability_io);
+    let agent_list_changed = Arc::new(tokio::sync::Notify::new());
+    let plugins_announce: Arc<dyn Fn() + Send + Sync> = {
+        let announce = crate::domain_seams::plugin_announce::plugins_announce(b.data_dir.clone(), b.tokens.durability_io);
+        let changed = agent_list_changed.clone();
+        Arc::new(move || {
+            announce();
+            changed.notify_one();
+        })
+    };
     let late_threads = Arc::new(LateThreads(late.clone()));
     let late_headers = Arc::new(LateHeaders(late.clone()));
     let secret = secret_input();
@@ -2601,7 +2610,6 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         hidden: mixdog_core_config::config::hidden_agents::hidden_agents(),
     });
     // A saved, archived or restored definition also wakes the `agents` section (the pushed `listAgents`).
-    let agent_list_changed = Arc::new(tokio::sync::Notify::new());
     let agent_effects: Arc<dyn mixdog_core_agents::agents::AgentEffects> = Arc::new(mixdog_core_agents::agents::section::AnnouncingEffects {
         inner: Arc::new(crate::domain_seams::agent_effects::DaemonAgentEffects::new(agent_profile.clone(), agent_channels.clone(), route_setter.clone())),
         changed: agent_list_changed.clone(),
@@ -2948,7 +2956,9 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // The desktop's screen reports (a display changed, the pill's Stop), bound to the phone's screen sessions once they are composed (below).
     let screen_events = Arc::new(crate::compose_screen::ScreenEventsCell::default());
     let connections_power: Arc<crate::compose_connections::LateConnectionsPower> = Arc::default();
+    let reach = Arc::new(crate::reach::Reach::new(b.data_dir.clone(), b.tokens.durability_io, keychain_store.clone()));
     let seams = DomainSeams {
+        reach: reach.gateway.clone(),
         provider_roster: provider_admin.clone(),
         quota_resume: quota_store.clone(),
         feature_activity: Arc::new(crate::compose_mcp::BridgeActivity::new(b.env.clone(), bridges.clone())),
@@ -3058,6 +3068,18 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // The core's one FolderWatcher (`FolderWatcher::new(sink)` takes ONE `ChangeSink`): the sink fans out to every watch owner, each of which keeps only
     // its own watch ids (`bridge_files` keeps `mcp.bridge`; the skills watch, the transcript watcher and `git/watch` likewise).
     let skills_watch = Arc::new(mixdog_mcp::skills_watch::SkillsWatch::new());
+    // The same registry and component watches drive both lists in open sessions.
+    let mut changes = skills_watch.subscribe();
+    let changed = agent_list_changed.clone();
+    let stop = b.cancel.clone();
+    drop(mixdog_rt::spawn("plugin-agent-list", mixdog_rt::TaskClass::Work, async move {
+        loop {
+            tokio::select! {
+                () = stop.cancelled() => break,
+                result = changes.changed() => if result.is_err() { break } else { changed.notify_one(); },
+            }
+        }
+    }));
     let transcript_sink = mixdog_services::memory::transcript::watcher::TranscriptSink::default();
     let git_watch_sink = Arc::new(mixdog_scm::service::GitWatchSink::default()); // bound to the SCM service once it exists (step 11)
     let core_watcher = Arc::new(
@@ -3333,6 +3355,10 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // s3-19: the pool, the desktop channel binding and the GNOME extension follower in one call; `computer.register` (below) serves
     // `computer/userControl`, `computer/pointerReleased` and, in a test-hooks build, `dev/computer/run`.
     let computer = crate::compose_computer::compose_computer(crate::compose_computer::ComputerInputs {
+        pairing: {
+            let slot = reach.gateway.clone();
+            Arc::new(move || slot.get().and_then(std::sync::Weak::upgrade).is_some_and(|g| g.is_pairing()))
+        },
         env: b.env.clone(),
         paths: native_paths.clone(),
         manager: b.process_manager.clone(),
@@ -4701,20 +4727,34 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     {
         use futures::FutureExt;
         let late = late.clone();
-        maintenance_schedule.register_idle_probe(Arc::new(move || {
-            let late = late.clone();
-            async move {
-                const IN_FLIGHT_STAGES: [&str; 5] = ["connecting", "requesting", "streaming", "tool_running", "cancelling"];
-                use mixdog_core_session::session::agent_registry::LiveSessions;
-                // Unbound must never read as idle (cleanup would run with no live-session view): `verify_bound` makes it unreachable.
-                let directory = late.directory().expect("session directory bound (compose::verify_bound)");
-                !LiveSessions::loaded(&*directory).into_iter().any(|id| {
-                    let stage = LiveSessions::runtime_stage(&*directory, &id).unwrap_or_default();
-                    LiveSessions::running(&*directory, &id) || IN_FLIGHT_STAGES.contains(&stage.as_str())
-                })
-            }
-            .boxed()
-        }));
+        let idle: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(move || {
+            const IN_FLIGHT_STAGES: [&str; 5] = ["connecting", "requesting", "streaming", "tool_running", "cancelling"];
+            use mixdog_core_session::session::agent_registry::LiveSessions;
+            // Unbound must never read as idle (cleanup would run with no live-session view): `verify_bound` makes it unreachable.
+            let directory = late.directory().expect("session directory bound (compose::verify_bound)");
+            !LiveSessions::loaded(&*directory).into_iter().any(|id| {
+                let stage = LiveSessions::runtime_stage(&*directory, &id).unwrap_or_default();
+                LiveSessions::running(&*directory, &id) || IN_FLIGHT_STAGES.contains(&stage.as_str())
+            })
+        });
+        let probe = idle.clone();
+        maintenance_schedule.register_idle_probe(Arc::new(move || futures::future::ready(probe()).boxed()));
+        let plugins = pre.plugins.clone();
+        let clock = now_ms.clone();
+        use mixdog_core_base::maintenance::TaskOptions;
+        maintenance_schedule.register_task(
+            "plugin-updates",
+            Arc::new(move || {
+                let (plugins, idle, now) = (plugins.clone(), idle.clone(), clock());
+                async move { plugins.check_updates(now, idle).await }.boxed()
+            }),
+            TaskOptions {
+                initial_delay: std::time::Duration::from_secs(120),
+                interval: std::time::Duration::from_secs(900),
+                on_error: Some(Arc::new(|e| tracing::warn!("plugin updates: {e}"))),
+            },
+            now_ms(),
+        );
     }
     let worktree_task = worktree_maintenance.start(&maintenance_schedule, &now_ms, b.log.line_log(), worktree_stop.clone());
     let maintenance_loop = maintenance_schedule.start(mixdog_core_base::maintenance::DEFAULT_TICK, now_ms.clone(), maintenance_stop.clone());
@@ -5349,6 +5389,10 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         )
         .with_pc_access(pc_access.clone()),
     ))?;
+    builder.register(Arc::new(crate::reach::Service {
+        reach: reach.clone(),
+        ops: domain_inputs.scopes.scopes("remoteAccess").map_err(ComposeError::ComposeDomains)?,
+    }))?;
     builder.register(pc_access.clone())?;
     // computer/userControl (the Computer Use pill), computer/pointerReleased and dev/computer/run (s3-13, g25-fu-cu-b: a `test-hooks`
     // build started with MIXDOGD_TEST_HOOKS=1 serves the harness over the pool; the name stays in SERVICE_PENDING: an ordinary start
@@ -5768,6 +5812,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             config: config.clone(),
             bots: route_bots.clone(),
             definitions: mcp.agents.clone(),
+            catalog: b.catalog.clone(),
             registry: agent_registry.clone(),
             sessions: agent_sessions.clone(),
             directory: directory.clone(),
@@ -6581,6 +6626,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         }));
     }
     Ok(Real {
+        reach,
         session_notifier,
         screens,
         defaults_separation,

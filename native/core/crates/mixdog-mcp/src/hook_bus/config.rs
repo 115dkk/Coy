@@ -201,7 +201,7 @@ fn path_exists(path: &Path) -> bool {
 }
 
 #[allow(clippy::disallowed_methods, reason = "runs on the dedicated hooks I/O pool")]
-fn link_below_fast(base: &Path, path: &Path) -> Option<PathBuf> {
+pub(crate) fn link_below_fast(base: &Path, path: &Path) -> Option<PathBuf> {
     let mut at = base.to_path_buf();
     for part in path.strip_prefix(base).ok()?.components() {
         at.push(part);
@@ -355,7 +355,16 @@ fn cache_key(entries: &[HookConfigEntry]) -> (String, bool) {
                 cacheable = false;
                 Some("error".to_owned())
             });
-            format!("{}|{}|{:?}|{:?}|{:?}|{}", e.path.display(), stamp.unwrap_or_default(), e.source_type, e.plugin_root, e.plugin_data, e.untrusted)
+            format!(
+                "{}|{}|{:?}|{:?}|{:?}|{}|{}",
+                e.path.display(),
+                stamp.unwrap_or_default(),
+                e.source_type,
+                e.plugin_root,
+                e.plugin_data,
+                e.untrusted,
+                e.claude
+            )
         })
         .collect();
     (parts.join("\n"), cacheable)
@@ -600,7 +609,16 @@ fn load_entries<R: LoadReads>(
         if is_rules {
             rules_fallback = Some(normalize_rules(&parsed));
         }
-        fold_document(&mut config, entry, &parsed);
+        if entry.claude && entry.path.ends_with(".claude-plugin/plugin.json") {
+            // Manifest objects are event maps. Only hook files have a `hooks` wrapper.
+            if let Some(hooks) = parsed.get("hooks") {
+                for item in hooks.as_array().map_or(std::slice::from_ref(hooks), Vec::as_slice).iter().filter(|v| v.is_object()) {
+                    fold_document(&mut config, entry, &serde_json::json!({"hooks": item}));
+                }
+            }
+        } else {
+            fold_document(&mut config, entry, &parsed);
+        }
     }
     let fallback = if rules_visited {
         rules_fallback

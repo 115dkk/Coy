@@ -185,3 +185,28 @@ async fn a_disabled_skill_is_refused_in_the_words_the_model_is_shown_and_the_oth
     }
     assert!(matches!(look_up(&port, scratch.path(), "other").await, SkillLookup::Loaded(_)));
 }
+
+#[tokio::test]
+async fn command_invocation_flags_use_the_skill_port_in_both_directions() {
+    let dir = tempfile::tempdir().unwrap();
+    let plugin = dir.path().join("plugin");
+    std::fs::create_dir_all(plugin.join(".claude-plugin")).unwrap();
+    std::fs::create_dir_all(plugin.join("commands")).unwrap();
+    std::fs::write(plugin.join(".claude-plugin/plugin.json"), r#"{"name":"test"}"#).unwrap();
+    std::fs::write(plugin.join("commands/private.md"), "---\nuser-invocable: false\n---\nOnly model").unwrap();
+    std::fs::write(plugin.join("commands/explicit.md"), "---\ndisable-model-invocation: true\n---\nOnly user").unwrap();
+    let root = SkillRoot { dir: plugin, source: SkillSource::Plugin, plugin: Some("example".into()) };
+    let catalog = SkillCatalog::new(
+        dir.path().to_owned(),
+        mixdog_rt::testing::tokens().maintenance_io,
+        Arc::new(move |_| vec![root.clone()]),
+        Arc::new(Settings(Default::default())),
+        &SkillsWatch::new(),
+    );
+    let port = CatalogSkillPort::new(catalog, Arc::new(NoArm), Arc::new(NoTranscript), Arc::new(Invoked::default()));
+    for (name, user) in [("test:explicit", true), ("test:private", false)] {
+        assert!(matches!(load_as(&port, dir.path(), name, !user).await, SkillLookup::Refused(_)));
+        assert!(matches!(load_as(&port, dir.path(), name, user).await, SkillLookup::Loaded(_)));
+    }
+    assert!(matches!(load_as(&port, dir.path(), "test:explicit", false).await, SkillLookup::Loaded(_)));
+}

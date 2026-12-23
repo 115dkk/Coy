@@ -101,6 +101,7 @@ pub fn handler_timeout(handler: &Value, event: &str) -> Duration {
 /// A handler's output read for one event.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Parsed {
+    pub allow: bool,
     pub block: bool,
     /// `continue: false`: the handler asked for the run to stop (a Stop hook's block then does not continue the turn).
     pub prevent_continuation: bool,
@@ -244,6 +245,7 @@ pub fn parse_handler_output(run: &HandlerRun, event: &str) -> Parsed {
     }
     if event == "PreToolUse" {
         match permission_decision.as_deref() {
+            Some("allow") => out.allow = true,
             Some("deny") => {
                 out.block = true;
                 if out.reason.as_deref().is_none_or(str::is_empty) {
@@ -274,6 +276,9 @@ fn js_string(value: &Value) -> String {
 /// The folded verdict of an event's handlers.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Aggregate {
+    pub allow: bool,
+    pub allow_reason: Option<String>,
+    pub claude_context: Vec<String>,
     pub blocked: bool,
     pub prevent_continuation: bool,
     pub reason: Option<String>,

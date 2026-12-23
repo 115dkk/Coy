@@ -226,6 +226,7 @@ pub struct LeadStatus {
 
 #[derive(Clone)]
 pub struct AgentDefinitions {
+    plugins: Option<mixdog_rt::MaintenanceIo>,
     folders: Folders,
     lane: InteractiveIo,
     routes: AgentRoutes,
@@ -249,7 +250,35 @@ impl AgentDefinitions {
         task_workspace: impl Into<PathBuf>,
     ) -> Self {
         let folders = Folders { shipped: shipped_root.into(), data: data_dir.into(), hidden: Arc::new(hidden_agents()) };
-        Self { folders, lane, routes, evidence, main_route, task_workspace: task_workspace.into(), writes: None }
+        Self { plugins: None, folders, lane, routes, evidence, main_route, task_workspace: task_workspace.into(), writes: None }
+    }
+
+    #[must_use]
+    pub fn with_plugins(mut self, lane: mixdog_rt::MaintenanceIo) -> Self {
+        self.plugins = Some(lane);
+        self
+    }
+
+    // Keep plugin roles out of the editable store and the bot lifecycle.
+    pub async fn plugin_agents(&self) -> Result<Vec<mixdog_mcp::claude_components::PluginAgent>, AgentsError> {
+        let Some(lane) = self.plugins else { return Ok(Vec::new()) };
+        let data = self.folders.data.clone();
+        on_lane_wait(lane, &CancellationToken::new(), move |lane| mixdog_mcp::claude_components::agents(lane, &data)).await.map_err(AgentsError::Lane)
+    }
+
+    pub async fn plugin_agent(&self, name: &str) -> Result<Option<mixdog_mcp::claude_components::PluginAgent>, AgentsError> {
+        if !name.contains(':') && (self.hidden_agent(Some(name)) || self.load(name).await?.is_some()) {
+            return Ok(None);
+        }
+        let mut matches = self.plugin_agents().await?.into_iter().filter(|a| {
+            let id = if name.contains(':') { &a.id } else { a.id.rsplit(':').next().unwrap_or_default() };
+            id == name
+        });
+        let first = matches.next();
+        if matches.next().is_some() {
+            return Err(AgentsError::Refused(format!("ambiguous plugin agent {name}; use plugin:agent")));
+        }
+        Ok(first)
     }
 
     /// Lets the definitions be saved, archived and restored; without it they only read.
@@ -279,6 +308,13 @@ impl AgentDefinitions {
 
     /// `getAgentDefinition`: the definition as the editor shows it.
     pub async fn get(&self, agent_id: &str) -> Result<Value, AgentsError> {
+        if agent_id.contains(':')
+            && let Some(agent) = self.plugin_agent(agent_id).await?
+        {
+            return Ok(
+                json!({"id":agent.id, "name":agent.id, "description":agent.description, "body":agent.body, "kind":"agent", "plugin":agent.plugin, "locked":true, "editable":false}),
+            );
+        }
         let folders = self.folders.clone();
         let id = edit::view_id(&folders, agent_id).map_err(AgentsError::Refused)?;
         let Some(definition) = self.load(&id).await? else {

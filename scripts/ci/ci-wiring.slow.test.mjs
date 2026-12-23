@@ -106,8 +106,11 @@ for (const [label, workflow] of Object.entries({ 'ci.yml': gate, 'release.yml': 
     const uploads = new Map();
     for (const [name, job] of Object.entries(workflow.jobs)) {
       for (const step of stepsOf(job)) {
+        // A job of a matrix uploads one for each of its legs, which another job may name whole.
+        const keys = (job.strategy?.matrix?.include ?? []).flatMap(({ key }) => key ?? []);
+        const legs = keys.map((key) => step.with?.name?.replaceAll('${{ matrix.key }}', key));
         if (step.uses?.startsWith('actions/upload-artifact@'))
-          uploads.set(name, [...(uploads.get(name) ?? []), step.with.name]);
+          uploads.set(name, [...(uploads.get(name) ?? []), step.with.name, ...legs]);
       }
     }
     for (const [name, job] of Object.entries(workflow.jobs)) {
@@ -123,11 +126,11 @@ for (const [label, workflow] of Object.entries({ 'ci.yml': gate, 'release.yml': 
   });
 }
 
-test('the release gates the exact build commit and only publishes after the build, desktop and bundle jobs pass', () => {
-  const { main_gate: wait, gate: call, build, desktop, bundle, publish } = release.jobs;
+test('the release gates the exact build commit and only publishes after the build, desktop, bundle and phone-lab jobs pass', () => {
+  const { main_gate: wait, gate: call, build, desktop, bundle, publish, 'phone-lab': lab } = release.jobs;
   assert.equal(call.uses, './.github/workflows/ci.yml');
   assert.equal(call.with.ref, '${{ needs.plan.outputs.sha }}');
-  for (const job of [build, desktop, bundle]) {
+  for (const job of [build, desktop, bundle, lab]) {
     assert.equal(stepsOf(job).find((step) => step.uses?.startsWith('actions/checkout@')).with.ref, call.with.ref);
   }
   // A new tag is on main's tip, whose own run of ci.yml is waited for; the commit of any other publication gets a run here.
@@ -138,7 +141,7 @@ test('the release gates the exact build commit and only publishes after the buil
   assert.equal(waiting.env.SHA, call.with.ref);
   assert.deepEqual(gate.on.push.branches, ['main']);
   for (const job of [build, desktop]) assert.equal(job.if, "needs.plan.outputs.build == 'true'");
-  assert.deepEqual(needsOf(publish).sort(), ['build', 'bundle', 'desktop', 'gate', 'main_gate', 'plan']);
+  assert.deepEqual(needsOf(publish).sort(), ['build', 'bundle', 'desktop', 'gate', 'main_gate', 'phone-lab', 'plan']);
   assert.equal(
     publish.if,
     [
@@ -146,9 +149,11 @@ test('the release gates the exact build commit and only publishes after the buil
       "github.event_name != 'pull_request'",
       publishes,
       "(needs.main_gate.outputs.passed == 'true' || needs.gate.result == 'success')",
-      ...['build', 'desktop', 'bundle'].map((job) => `needs.${job}.result == 'success'`),
+      ...['build', 'desktop', 'bundle', 'phone-lab'].map((job) => `needs.${job}.result == 'success'`),
     ].join(' && ')
   );
+  // A phone is paired with the bundle that is published, not with a build of its own.
+  assert.ok(needsOf(lab).includes('bundle'));
   // The bundle packs what the two build jobs made, from checkouts stamped with one version.
   assert.deepEqual(needsOf(bundle).sort(), ['build', 'desktop', 'plan']);
   for (const job of [build, desktop]) {
@@ -510,7 +515,18 @@ const selected = (paths, options) =>
     .sort();
 
 test('CI path filters select consumers of shared inputs and both sides of a rename', () => {
-  const lanes = ['computer', 'desktop', 'graph', 'packages', 'patch', 'runtime', 'rustfmt', 'secure_desktop', 'spawn'];
+  const lanes = [
+    'computer',
+    'desktop',
+    'graph',
+    'packages',
+    'patch',
+    'phone',
+    'runtime',
+    'rustfmt',
+    'secure_desktop',
+    'spawn',
+  ];
   assert.deepEqual(selected(['docs/note.md'], { full: true }), ['full', ...lanes].sort());
   assert.deepEqual(selected(['docs/note.md']), []);
   assert.deepEqual(
@@ -519,7 +535,7 @@ test('CI path filters select consumers of shared inputs and both sides of a rena
   );
   assert.deepEqual(
     selected(['rust-toolchain.toml']),
-    lanes.filter((name) => !['desktop', 'packages', 'runtime'].includes(name))
+    lanes.filter((name) => !['packages', 'runtime'].includes(name))
   );
   // The desktop workspace pins its own toolchain; its sources select its lane and nothing of the core's.
   assert.deepEqual(selected(['native/desktop/crates/coy-spike-ime/src/main.rs']), ['desktop', 'rustfmt']);
@@ -533,7 +549,26 @@ test('CI path filters select consumers of shared inputs and both sides of a rena
   assert.deepEqual(selected(['src/runtime/computer-bridge/actions.mjs']), ['computer', 'runtime']);
   assert.deepEqual(selected(['packages/protocol-client/src/index.ts']), ['packages', 'runtime']);
   // The core crates the desktop builds by path inherit from the core manifest, so it selects the desktop too.
-  assert.deepEqual(selected(['native/core/Cargo.toml']), ['desktop', 'runtime', 'rustfmt', 'spawn']);
+  assert.deepEqual(selected(['native/core/Cargo.toml']), ['desktop', 'phone', 'runtime', 'rustfmt', 'spawn']);
+  // The phone, what it shares with the core and the desktop, and both ends of the pairing; its lab runs the desktop's app.
+  for (const path of [
+    'native/phone/crates/coy-phone-core/src/connection.rs',
+    'native/phone/android/app/src/main/kotlin/dev/dkk115/coy/MainActivity.kt',
+    'native/phone/contract/v1.json',
+    'scripts/phone/contract.mjs',
+    '.github/actions/phone-lab-app/action.yml',
+    'native/core/crates/mixdog-reach/src/gateway.rs',
+    'native/core/crates/mixdog-app-server-transport/src/websocket.rs',
+    'native/desktop/crates/coy-presentation/src/lib.rs',
+    'native/desktop/crates/coy-desktop/src/pairing_screen/pages.rs',
+    'native/desktop/assets/i18n/coy/ko.json',
+  ])
+    assert.deepEqual(
+      selected([path]).filter((name) => ['desktop', 'phone'].includes(name)),
+      ['desktop', 'phone'],
+      path
+    );
+  assert.ok(!selected(['native/desktop/crates/coy-desktop/src/shell.rs']).includes('phone'));
   // A core crate the desktop builds selects its lane; one it does not build leaves the lane alone.
   assert.ok(selected(['native/core/crates/mixdog-app-server-client/src/engine.rs']).includes('desktop'));
   assert.ok(!selected(['native/core/crates/mixdog-core/src/lib.rs']).includes('desktop'));
@@ -1021,6 +1056,31 @@ test('ci.yml: DESKTOP_CORE_CRATES matches the core crates native/desktop builds 
   const actual = [...lock.matchAll(/^name = "(mixdog-[^"]+)"$/gm)].map(([, name]) => name).sort();
   assert.deepEqual(listed, actual);
   assert.match(pathsRun, /flag desktop "\^\(native\/desktop\/\|native\/core\/crates\/\$\{DESKTOP_CORE_CRATES\}\//);
+});
+
+test('ci.yml: PHONE_CORE_CRATES matches the core crates native/phone builds by path', () => {
+  const pathsRun = stepsOf(gate.jobs.changes).find((step) => step.id === 'paths').run;
+  const match = /PHONE_CORE_CRATES='mixdog-\(([^)]+)\)'/.exec(pathsRun);
+  assert.ok(match, 'PHONE_CORE_CRATES pattern present in changes.paths');
+  const listed = match[1]
+    .split('|')
+    .map((suffix) => `mixdog-${suffix}`)
+    .sort();
+  const lock = read('native/phone/Cargo.lock');
+  const actual = [...lock.matchAll(/^name = "(mixdog-[^"]+)"$/gm)].map(([, name]) => name).sort();
+  assert.deepEqual(listed, actual);
+});
+
+test('ci.yml: the phone job installs the parts of the Android SDK that the app is built with', () => {
+  const install = stepsOf(gate.jobs.phone).find(({ name }) => name === 'Install the parts of the Android SDK').run;
+  const build = read('native/phone/android/app/build.gradle.kts');
+  const [, major, minor] = /release\((\d+)\) \{ minorApiLevel = (\d+) \}/.exec(build);
+  const [, tools] = /buildToolsVersion = "([^"]+)"/.exec(build);
+  assert.ok(install.includes(`"platforms;android-${major}.${minor}"`), install);
+  assert.ok(install.includes(`"build-tools;${tools}"`), install);
+  assert.match(install, /import\('\.\/scripts\/phone\/build-android\.mjs'\)/);
+  const sign = stepsOf(gate.jobs.phone).find(({ name }) => name === 'Sign the app with a key of this run').run;
+  assert.ok(sign.includes(`build-tools/${tools}/apksigner`), sign);
 });
 
 test('ci.yml: SPAWN_CORE_CRATES matches native/mixdog-spawn core path-dependency closure', () => {

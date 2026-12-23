@@ -77,3 +77,13 @@ native/         Rust core (`native/core`), search, graph, patch, and support bin
 scripts/        tests, diagnostics, benchmarks, and build scripts
 benchmarks/     reproducible benchmark harnesses, results, and raw artifacts
 ```
+
+### The phone lab
+
+`scripts/phone/lab.mjs` goes the whole way of a person with a phone: it reads the QR code and the six digits off the pairing screen, starts a task from the phone, takes its network away, answers an approval, restarts the core, removes the phone, and kills the core under the pairing screen. The model is played by the script. CI runs it three times:
+
+- on Linux with `coy-soft-phone`, the phone's core in a console, which shows that the PC's side is right;
+- on Linux with the app as it is released, in an emulator whose camera sees the pairing screen (`.github/actions/phone-lab-app`). The emulator runs Android 16, because the camera driver of Android 17's images waits for ever for an answer of the emulator. When Android has just started and says that a part of its own does not respond, the lab taps "Wait" and notes it in its output;
+- on Windows with `coy-soft-phone` and the packed bundle, where the pairing screen has a desktop of its own (`release.yml`).
+
+The pictures of both screens are kept as an artifact of the run (`phone-lab-evidence-*`). When only the lab has changed, a manual run of `release.yml` on the branch takes the programs of an earlier run and needs minutes: `lab_run` is the number of an earlier run of `release.yml` (Windows), `app_run` that of a run of `ci.yml` (the emulator).

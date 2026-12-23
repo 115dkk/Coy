@@ -45,6 +45,14 @@ use crate::scopes::within_projects;
 
 const METHODS: &[&str] = &[
     "plugins/pluginsStatus",
+    "plugins/listMarketplaces",
+    "plugins/listClaudePlugins",
+    "plugins/addMarketplace",
+    "plugins/refreshMarketplaces",
+    "plugins/installMarketplacePlugin",
+    "plugins/removeMarketplace",
+    "plugins/setAutoUpdate",
+    "plugins/acknowledgePluginUpdate",
     "plugins/addPlugin",
     "plugins/updatePlugin",
     "plugins/setPluginEnabled",
@@ -276,10 +284,61 @@ impl PluginsService {
 
     async fn add_plugin(&self, params: &Value, thread: Option<&str>) -> Result<Value, CoreError> {
         let (admin, source) = (Arc::clone(&self.admin), field(params, "source").clone());
-        let plugin = self.on_lane(move |lane| admin.add_plugin(lane, &source, None)).await?.map_err(|e| domain_error("plugins", e.0))?;
+        let mut result = self.on_lane(move |lane| admin.add_source(lane, &source, false)).await?.map_err(|e| domain_error("plugins", e.0))?;
+        if !result["plugin"].is_null() {
+            self.activate(thread, &result["plugin"]).await?;
+        }
+        result["status"] = self.status(thread).await?;
+        Ok(result)
+    }
+
+    // A managed first install must not launch a newly declared server. Publish its
+    // surface now; an explicit reload or a new scope activates the server. Existing
+    // installs follow the ordinary update/reconcile path.
+    async fn activate(&self, thread: Option<&str>, plugin: &Value) -> Result<(), CoreError> {
+        if plugin["managed"] == true && plugin.get("added").is_none() {
+            self.host.announce("plugins").await;
+            Ok(())
+        } else {
+            self.after_install(thread).await
+        }
+    }
+
+    async fn after_install(&self, thread: Option<&str>) -> Result<(), CoreError> {
+        self.host.invalidate_skills();
         self.adopt_plugin_server_copies(thread, |config| config).await?;
         self.host.reconcile_plugins_and_announce().await;
-        Ok(json!({"plugin": plugin, "status": self.status(thread).await?}))
+        Ok(())
+    }
+
+    /// Called by the daemon's single idle maintenance schedule, off the startup path.
+    pub async fn check_updates(&self, now: i64, idle: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<(), String> {
+        let admin = self.admin.clone();
+        let changed = self.on_lane(move |lane| admin.automatic_updates(lane, now, idle.as_ref())).await.map_err(|e| e.to_string())?.map_err(|e| e.0)?;
+        if changed {
+            self.after_install(None).await.map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    async fn marketplace(&self, method: &'static str, params: &Value, thread: Option<&str>) -> Result<Value, CoreError> {
+        let admin = self.admin.clone();
+        let args = params.clone();
+        let mut result = self.on_lane(move |lane| admin.marketplace_call(lane, method, &args)).await?.map_err(|e| domain_error("plugins", e.0))?;
+        if method == "plugins/installMarketplacePlugin" {
+            self.activate(thread, &result["plugin"]).await?;
+        }
+        if method == "plugins/removeMarketplace" && params["removePlugins"] == true {
+            let admin = self.admin.clone();
+            let rows = self.on_lane(move |lane| admin.list_registered_plugins(lane)).await?.map_err(|e| domain_error("plugins", e.0))?;
+            for row in rows.iter().filter(|p| p["marketplace"] == params["marketplace"] && p["source"] == result["source"]) {
+                self.remove_plugin(&json!({"plugin":row["id"]}), thread).await?;
+            }
+        }
+        if !method.starts_with("plugins/list") {
+            result["status"] = self.status(thread).await?;
+        }
+        Ok(result)
     }
 
     async fn update_plugin(&self, params: &Value, thread: Option<&str>) -> Result<Value, CoreError> {
@@ -367,6 +426,7 @@ impl DomainService for PluginsService {
             "plugins/setPluginEnabled" => self.set_plugin_enabled(params, thread).await?,
             "plugins/removePlugin" => self.remove_plugin(params, thread).await?,
             "config/setExtensionScope" => self.set_extension_scope(params, thread).await?,
+            method if METHODS.contains(&method) => self.marketplace(method, params, thread).await?,
             other => {
                 return Err(CoreError::CapabilityUnavailable { capability: other.into(), detail: "not served by the plugins service".into() });
             }

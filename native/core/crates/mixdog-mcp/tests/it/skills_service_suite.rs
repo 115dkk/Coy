@@ -702,3 +702,51 @@ async fn a_method_the_service_does_not_serve_is_unavailable() {
     let request = CoreRequest { method: Method("skills/unheard"), params: json!({}), op: None, ctx: CallContext::internal("test") };
     assert!(matches!(f.service.call(request).await, Err(CoreError::CapabilityUnavailable { .. })));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_uses_the_skill_status_lookup_and_switch() {
+    use mixdog_mcp::skill_select::{Prompt, SkillNames, arguments, selection_of};
+    let s = sources(&[], &[], &[], None, &[]);
+    let plugin = s.dir.path().join("acme/skills");
+    for folder in [".claude-plugin", "commands/db", "skills/x"] {
+        std::fs::create_dir_all(plugin.join(folder)).unwrap();
+    }
+    std::fs::write(plugin.join(".claude-plugin/plugin.json"), r#"{"name":"demo"}"#).unwrap();
+    std::fs::write(plugin.join("skills/x/SKILL.md"), "---\narguments: [item]\n---\nUse $item").unwrap();
+    std::fs::write(plugin.join("commands/x.md"), "Shadowed").unwrap();
+    std::fs::write(plugin.join("commands/private.md"), "---\nuser-invocable: false\n---\nOnly the model").unwrap();
+    std::fs::write(plugin.join("commands/db/go.md"),"---\nname: ignored\ndescription: Migrate\nargument-hint: '[branch]'\narguments: branch\ndisable-model-invocation: true\nallowed-tools: Read, Bash(git status:*), Unknown\nmodel: opus\n---\nRun $branch").unwrap();
+    let status = call(&s.service, "skills/skillsStatus", json!({})).await.unwrap();
+    let rows = status["skills"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    let name = "demo:db:go";
+    let cmd = rows.iter().find(|r| r["name"] == name).unwrap();
+    assert_eq!(cmd["description"], "Migrate");
+    assert_eq!(cmd["argumentHint"], "[branch]");
+    assert_eq!(cmd["userOnly"], true);
+    assert_eq!(cmd["editable"], false);
+    assert_eq!(cmd["toolDependencies"], json!([{"type":"tool","value":"read"},{"type":"tool","value":"shell"}]));
+    let key = "plugin:acme:demo:db:go";
+    for reference in [name, key] {
+        let content = call(&s.service, "skills/skillContent", json!({"name":reference})).await.unwrap();
+        assert_eq!(content["content"], "Run $branch");
+        assert_eq!(content["key"], key);
+    }
+    let visible = s.catalog.names(&s.cwd).await.unwrap();
+    assert!(!visible.contains("demo:private"));
+    assert_eq!(s.catalog.model_skills(&s.cwd).await.unwrap().len(), 2);
+    for invocation in ["$demo:db:go", "/demo:db:go", "Skill: \"demo:db:go\"\n\n"] {
+        let text = Prompt::Text(format!("{invocation} 'two words'"));
+        assert_eq!(selection_of(&text).resolve(&visible), [name]);
+        assert_eq!(arguments(&text, name), "'two words'");
+    }
+    assert_eq!(s.loaded(name).await, "Run $branch");
+    let x = s.catalog.resource("x").await.unwrap().unwrap();
+    let template = x.skill.claude.unwrap().template;
+    assert!(template.render(&x.body, "apple", &x.dir, "s").ends_with("Use apple"));
+    assert!(!visible.contains("demo:x"));
+    s.switch(key, false).await.unwrap();
+    assert!(s.loaded(name).await.contains("disabled"));
+    s.switch(key, true).await.unwrap();
+    assert_eq!(s.loaded(name).await, "Run $branch");
+}

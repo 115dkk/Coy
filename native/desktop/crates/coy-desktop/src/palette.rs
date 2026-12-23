@@ -27,6 +27,7 @@ pub enum Pick {
     Command(Command),
     /// A path in the project, a folder with a slash at its end.
     File(String),
+    /// A skill or a command of a plugin, with the sign that calls it.
     Skill(String),
     /// Where the new task works.
     Place(Place),

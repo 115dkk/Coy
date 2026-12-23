@@ -1,10 +1,10 @@
 //! The Settings page (SettingsView.tsx, 17-settings.css, settings.css): Mixdog's category list and panel, in the main
-//! area. Model instructions, Auto mode and Ultracode are Coy's own; those of Mixdog's that are missing come later and are not shown.
+//! area. Model instructions, Auto mode, Ultracode and Phone are Coy's own; those of Mixdog's that are missing come later and are not shown.
 
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use mixdog_app_server_client::ProtocolClient;
+use mixdog_app_server_client::{ProtocolClient, RpcNotification};
 
 use crate::agents::AgentsPanel;
 use crate::auto_mode::AutoModePanel;
@@ -18,6 +18,7 @@ use crate::layers::LayersPanel;
 use crate::mcp::McpPanel;
 use crate::model_picker::{Models, Names, PickerEvent};
 use crate::notifications::NotificationsPanel;
+use crate::phone_settings::PhonePanel;
 use crate::prefs::Prefs;
 use crate::providers::{PanelMode, ProvidersPanel};
 use crate::strings::t;
@@ -35,6 +36,7 @@ pub enum Category {
     Layers,
     AutoMode,
     Ultracode,
+    Phone,
     Mcp,
     Agents,
     Extensions,
@@ -44,13 +46,14 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 12] = [
+    pub const ALL: [Category; 13] = [
         Category::General,
         Category::Providers,
         Category::Usage,
         Category::Layers,
         Category::AutoMode,
         Category::Ultracode,
+        Category::Phone,
         Category::Mcp,
         Category::Agents,
         Category::Extensions,
@@ -67,6 +70,7 @@ impl Category {
             Category::Layers => "Model instructions",
             Category::AutoMode => "Auto mode",
             Category::Ultracode => "Ultracode",
+            Category::Phone => "Phone",
             Category::Mcp => "MCP",
             Category::Agents => "Agents",
             Category::Extensions => "Skills and plugins",
@@ -84,6 +88,7 @@ impl Category {
             Category::Layers => gpui_kit::assets::IconName::ScrollText,
             Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
             Category::Ultracode => gpui_kit::assets::IconName::Network,
+            Category::Phone => gpui_kit::assets::IconName::Smartphone,
             Category::Mcp => gpui_kit::assets::IconName::Plug,
             Category::Agents => gpui_kit::assets::IconName::Bot,
             Category::Extensions => gpui_kit::assets::IconName::Blocks,
@@ -156,6 +161,8 @@ pub struct SettingsView {
     /// Made when it is first shown.
     ultracode: Option<Entity<UltracodePanel>>,
     /// Made when it is first shown.
+    phone: Option<Entity<PhonePanel>>,
+    /// Made when it is first shown.
     mcp: Option<Entity<McpPanel>>,
     /// Made when it is first shown.
     agents: Option<Entity<AgentsPanel>>,
@@ -187,6 +194,7 @@ impl SettingsView {
             layers: None,
             auto_mode: None,
             ultracode: None,
+            phone: None,
             mcp: None,
             agents: None,
             extensions: None,
@@ -202,6 +210,9 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
         }
         if let Some(panel) = &self.ultracode {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
+        }
+        if let Some(panel) = &self.phone {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
         }
         if let Some(panel) = &self.agents {
@@ -243,6 +254,20 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.section_changed(cx));
         }
         self.notifications.update(cx, |panel, cx| panel.section_changed(cx));
+    }
+
+    /// What the core tells a page without being asked.
+    pub fn told(&mut self, notification: &RpcNotification, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = &self.phone {
+            panel.update(cx, |panel, cx| panel.told(notification, window, cx));
+        }
+    }
+
+    /// News of the core may have been missed.
+    pub fn reread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = &self.phone {
+            panel.update(cx, |panel, cx| panel.reread(window, cx));
+        }
     }
 
     pub fn set_models(&mut self, models: Models, names: Names, cx: &mut Context<Self>) {
@@ -321,10 +346,16 @@ impl SettingsView {
         self.agents.insert(panel).clone()
     }
 
+    fn phone(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<PhonePanel> {
+        let core = self.core.clone();
+        self.phone.get_or_insert_with(|| cx.new(|cx| PhonePanel::new(core, window, cx))).clone()
+    }
+
     pub fn show(&mut self, category: Category, cx: &mut Context<Self>) {
         // Another page begins at its top.
         if self.category != category {
             self.scroll.set_offset(Point::default());
+            self.left(cx);
         }
         self.refocus = true;
         self.category = category;
@@ -336,6 +367,9 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.shown(cx));
         }
         if let (Category::Ultracode, Some(panel)) = (category, &self.ultracode) {
+            panel.update(cx, |panel, cx| panel.shown(cx));
+        }
+        if let (Category::Phone, Some(panel)) = (category, &self.phone) {
             panel.update(cx, |panel, cx| panel.shown(cx));
         }
         if let (Category::Usage, Some(panel)) = (category, &self.usage) {
@@ -350,6 +384,13 @@ impl SettingsView {
     /// Settings comes back on the screen, with the page that was shown last.
     pub fn entered(&mut self, cx: &mut Context<Self>) {
         self.show(self.category, cx);
+    }
+
+    /// The page that is shown goes off the screen, or Settings does.
+    pub fn left(&mut self, cx: &mut Context<Self>) {
+        if let (Category::Phone, Some(panel)) = (self.category, &self.phone) {
+            panel.update(cx, |panel, cx| panel.left(cx));
+        }
     }
 
     fn rail(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -500,6 +541,7 @@ impl Render for SettingsView {
             Category::Layers => self.layers(cx).into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
             Category::Ultracode => self.ultracode(window, cx).into_any_element(),
+            Category::Phone => self.phone(window, cx).into_any_element(),
             Category::Mcp => {
                 let core = self.core.clone();
                 self.mcp.get_or_insert_with(|| cx.new(|_| McpPanel::new(core))).clone().into_any_element()
@@ -596,6 +638,7 @@ mod tests {
                 "Model instructions",
                 "Auto mode",
                 "Ultracode",
+                "Phone",
                 "MCP",
                 "Agents",
                 "Skills and plugins",

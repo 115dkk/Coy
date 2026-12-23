@@ -72,7 +72,8 @@ fn apply_agent_tool_exposure(surface: &ToolSurface, session: &mut Value, hidden_
         return false;
     }
     let before = session_tool_exposure(session);
-    let allowlisted = session.get("schemaAllowedTools").is_some_and(Value::is_array) && hidden_agent;
+    let allowlisted = session.get("schemaAllowedTools").is_some_and(Value::is_array)
+        && (hidden_agent || session.get("agent").and_then(Value::as_str).is_some_and(|id| id.contains(':')));
     let route = session.get("wireRoute").cloned();
     let bridge = !allowlisted && tool_exposure_mode_for_provider(&clean(session.get("provider")), route.as_ref()) == TOOL_EXPOSURE_BRIDGE;
     if !bridge && before.is_none() {

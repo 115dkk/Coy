@@ -1,0 +1,25 @@
+name: The eyes of the phone lab
+description: Installs what reads the pairing screen from its picture (scripts/phone/lib/read-screen.py), in a Python environment of its own.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        # The English model of tesseract's own fast set, at the tag 4.1.0.
+        MODEL: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/eng.traineddata
+        MODEL_SHA256: 7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2
+      run: |
+        set -euo pipefail
+        eyes="$RUNNER_TEMP/eyes"
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          eyes=$(cygpath -m "$eyes")
+          python -m venv "$eyes"
+          python="$eyes/Scripts/python.exe"
+        else
+          python3 -m venv "$eyes"
+          python="$eyes/bin/python"
+        fi
+        "$python" -m pip install --quiet --disable-pip-version-check --retries 5 --only-binary :all: tesserocr==2.13.0 zxing-cpp==3.2.2 Pillow==13.0.0
+        curl -sSfL --retry 5 --retry-all-errors -o "$eyes/eng.traineddata" "$MODEL"
+        echo "$MODEL_SHA256  $eyes/eng.traineddata" | sha256sum --check
+        printf 'COY_LAB_PYTHON=%s\nTESSDATA_PREFIX=%s\n' "$python" "$eyes" >> "$GITHUB_ENV"

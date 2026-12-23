@@ -265,7 +265,7 @@ impl SkillsService {
                     SkillSource::Builtin => json!({"kind": "builtin", "feature": skill.requires.first()}),
                     SkillSource::Global => json!({"kind": "user"}),
                 };
-                json!({
+                let mut row = json!({
                     "name": skill.name,
                     "key": skill.key(),
                     "sourceKey": skill.source_key(),
@@ -294,7 +294,12 @@ impl SkillsService {
                     "declaredToolDependencies": skill.tool_dependencies.declared,
                     "dependencySource": skill.tool_dependencies.source.name(),
                     "dependencyIssues": skill.tool_dependencies.issues,
-                })
+                });
+                if let Some(c) = &skill.claude {
+                    row["argumentHint"] = json!(c.hint);
+                    row["userInvocable"] = json!(c.user_invocable);
+                }
+                row
             })
             .collect();
         Ok(json!({"cwd": path_text(cwd), "count": rows.len(), "tools": tools, "skills": rows}))
@@ -411,7 +416,7 @@ impl SkillsService {
         let when_to_use = checked_when_to_use(&text_or_empty(input.get("whenToUse"))).map_err(|e| e.to_string())?;
         let body = first_text(input, ["instructions", "body"]);
         let root = self.global_root();
-        if file_path.strip_prefix(&root).map_or(true, |relative| relative.as_os_str().is_empty()) {
+        if resource.skill.source != SkillSource::Global || file_path.strip_prefix(&root).map_or(true, |relative| relative.as_os_str().is_empty()) {
             return Err(format!("plugin skill is read-only: {original}"));
         }
         // Only another skill of the user's own folder can stand at the destination name.
@@ -449,7 +454,7 @@ impl SkillsService {
         let name = resource.skill.name.clone();
         let dir = resource.skill.file_path.parent().unwrap_or(Path::new("")).to_path_buf();
         let inside = dir.strip_prefix(self.global_root()).is_ok_and(|relative| !relative.as_os_str().is_empty());
-        if !inside || dir.file_name().and_then(|n| n.to_str()) != Some(name.as_str()) {
+        if resource.skill.source != SkillSource::Global || !inside || dir.file_name().and_then(|n| n.to_str()) != Some(name.as_str()) {
             return Err(format!("only your own skills can be removed: {name}"));
         }
         self.on_lane(move |lane| remove_dir(lane, &dir)).await??;

@@ -540,6 +540,7 @@ pub fn build_agents(
             seams.main_route,
             task_workspace.to_path_buf(),
         )
+        .with_plugins(tokens.maintenance_io)
         .with_writes(tokens.durability_io, seams.effects, seams.now),
     )
 }

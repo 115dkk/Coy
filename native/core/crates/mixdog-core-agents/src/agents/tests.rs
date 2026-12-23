@@ -560,3 +560,46 @@ async fn migrate_agent_store_moves_mixy_agent_body_into_mixy_rule_after_bot_spli
     assert!(!data.join("bots/mixy/AGENT.md").exists());
     assert_eq!(std::fs::read_to_string(data.join("rules/bot-mode/MIXY.md")).unwrap(), "- Default Mixy rule.\n\n- User profile rule.\n");
 }
+
+#[tokio::test]
+async fn plugin_agents_are_live_read_only_roles_and_bare_names_must_be_unique() {
+    let (dir, defs) = writable(json!({})).await;
+    let defs = defs.with_plugins(mixdog_rt::testing::tokens().maintenance_io);
+    let base = dir.path().join("data");
+    for name in ["one", "two"] {
+        let root = base.join(name);
+        std::fs::create_dir_all(root.join(".claude-plugin")).unwrap();
+        std::fs::create_dir_all(root.join("agents/review")).unwrap();
+        std::fs::write(root.join(".claude-plugin/plugin.json"), json!({"name":name}).to_string()).unwrap();
+        std::fs::write(root.join("agents/review/check.md"),"---\nname: audit\ndescription: Check this\nmodel: sonnet\ntools: Read, Bash, Unknown\ndisallowedTools: [Bash]\npermissionMode: bypassPermissions\nhooks: {}\nmcpServers: []\nskills: [x]\n---\nUse care.").unwrap();
+    }
+    std::fs::create_dir_all(base.join("plugins")).unwrap();
+    let change = |enabled| {
+        std::fs::write(
+            base.join("plugins/registry.json"),
+            json!({"version":1,"plugins":[{"id":"one-id","root":base.join("one")},{"id":"two-id","root":base.join("two"),"enabled":enabled}]}).to_string(),
+        )
+        .unwrap()
+    };
+    change(false);
+    let role = defs.plugin_agent("audit").await.unwrap().unwrap();
+    assert_eq!(role.id, "one:review:audit");
+    assert_eq!(role.allow.unwrap(), ["read", "shell"]);
+    assert_eq!(role.deny, ["shell"]);
+    assert_eq!(role.model.as_deref(), Some("sonnet"));
+    let row = defs.catalog().await.unwrap().as_array().unwrap().last().unwrap().clone();
+    assert_eq!(row["plugin"], "one-id");
+    assert_eq!(row["description"], "Check this");
+    assert_eq!(row["locked"], true);
+    assert_eq!(defs.get(&role.id).await.unwrap()["body"], "Use care.");
+    assert!(defs.save(&payload(json!({"id":role.id,"body":"change"}))).await.is_err());
+    assert!(defs.delete(&role.id).await.is_err());
+    change(true);
+    assert!(defs.plugin_agent("audit").await.is_err());
+    assert!(defs.plugin_agent("two:review:audit").await.unwrap().is_some());
+    defs.save(&payload(json!({"id":"audit","name":"My audit","body":"personal"}))).await.unwrap();
+    assert!(defs.plugin_agent("audit").await.unwrap().is_none());
+    assert_eq!(defs.load("audit").await.unwrap().unwrap().body, "personal");
+    std::fs::write(base.join("plugins/registry.json"), r#"{"version":1,"plugins":[]}"#).unwrap();
+    assert!(defs.plugin_agents().await.unwrap().is_empty());
+}

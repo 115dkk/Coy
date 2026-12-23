@@ -127,6 +127,10 @@ impl Scope {
 
 /// `normalizeAgentName`.
 pub fn normalize_agent_name(value: &str) -> String {
+    // A qualified plugin id is not a local folder slug.
+    if value.contains(':') {
+        return clean_str(value);
+    }
     let lowered = clean_str(value).to_lowercase();
     let mut id = String::new();
     let mut in_run = false;

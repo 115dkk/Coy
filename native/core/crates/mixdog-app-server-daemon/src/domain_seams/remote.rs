@@ -136,7 +136,7 @@ pub struct SectionEvents {
 /// What the services holding a device's state drop when it is unpaired. Bound once they exist (they are built after the runtime).
 pub trait DeviceCleanup: Send + Sync {
     /// Before the relay is asked: the device's file grants and transfers end.
-    fn unpaired(&self, credential_id: &str);
+    fn unpaired(&self, credential_id: &str, connections: Option<Vec<ConnectionId>>);
     /// The relay handle closed: every phone download ends (`remote-relay.ts` `close`, `fileDownloads.revokeAll`).
     fn relay_closed(&self);
     /// After the relay confirmed: the device's notification preferences go.
@@ -144,6 +144,15 @@ pub trait DeviceCleanup: Send + Sync {
 }
 
 impl SectionEvents {
+    pub(crate) async fn association_ended(&self, credential: &str, connections: Vec<ConnectionId>) {
+        let Some(cleanup) = self.cleanup.get() else {
+            tracing::warn!("phone cleanup is not available");
+            return;
+        };
+        cleanup.unpaired(credential, Some(connections));
+        cleanup.forgotten(credential).await;
+    }
+
     pub fn new() -> Self {
         Self { cleanup: OnceLock::new(), pc_access: OnceLock::new(), app_feed: OnceLock::new(), log: OnceLock::new() }
     }
@@ -190,7 +199,7 @@ impl RemoteEvents for SectionEvents {
 
     fn device_unpaired(&self, credential_id: &str) {
         if let Some(cleanup) = self.cleanup.get() {
-            cleanup.unpaired(credential_id);
+            cleanup.unpaired(credential_id, None);
         }
     }
 
@@ -236,7 +245,7 @@ impl RemoteEvents for SectionEvents {
 
 /// `os.hostname()`.
 #[cfg(unix)]
-fn host_name() -> String {
+pub(crate) fn host_name() -> String {
     let mut buffer = [0u8; 256];
     // SAFETY: the buffer is 256 bytes and gethostname writes at most that many.
     let status = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
@@ -327,7 +336,7 @@ pub async fn start_remote(remote: &BuiltRemote, publisher: Arc<dyn StatePublishe
 
 /// `os.hostname()`.
 #[cfg(windows)]
-fn host_name() -> String {
+pub(crate) fn host_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_default()
 }
 /// §F steps 1 and 2. `Err` is the relay URL's sentence (`COY_RELAY_URL is invalid`, …).
@@ -378,13 +387,13 @@ impl PairedDeviceCleanup {
     }
 }
 impl DeviceCleanup for PairedDeviceCleanup {
-    fn unpaired(&self, credential_id: &str) {
+    fn unpaired(&self, credential_id: &str, connections: Option<Vec<ConnectionId>>) {
         self.grants.revoke_device(credential_id);
         let live_view = self.live_view();
-        for connection in self.registry.connections_of(credential_id) {
-            (self.end_transfers)(&connection.to_string());
+        for connection in connections.unwrap_or_else(|| self.registry.connections_of(credential_id).into_iter().map(ConnectionId).collect()) {
+            (self.end_transfers)(&connection.0.to_string());
             if let Some(live_view) = &live_view {
-                live_view.unpaired(ConnectionId(connection));
+                live_view.unpaired(connection);
             }
         }
     }
@@ -404,7 +413,9 @@ impl DeviceCleanup for PairedDeviceCleanup {
             if credential_id == "pc" || devices.shift_remove(credential_id).is_none() {
                 return;
             }
-            let _ = self.config.write("notifications.devices", Value::Object(devices), mixdog_protocol::ConfigWriteMode::Replace).await;
+            if self.config.write("notifications.devices", Value::Object(devices), mixdog_protocol::ConfigWriteMode::Replace).await.is_err() {
+                tracing::warn!("could not remove a notification device");
+            }
         })
     }
 }

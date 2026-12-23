@@ -54,6 +54,13 @@ pub struct SkillResource {
     pub dir: String,
 }
 
+impl SkillResource {
+    pub fn envelope(&self, name: &str, session: &str) -> String {
+        let rendered = self.skill.claude.as_ref().map(|c| c.template.render(&self.body, "", &self.dir, session));
+        mixdog_tools::orch::skill::result_envelope(name, rendered.as_deref().unwrap_or(&self.body), Some(&self.dir))
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[allow(clippy::large_enum_variant, reason = "Keep the public skill result and by-value resource ownership without a new per-load allocation")]
 pub enum SkillLoad {
@@ -313,7 +320,7 @@ impl SkillCatalog {
     }
 
     /// The one skill a request names, whether or not settings or scope would hide it from the model.
-    /// A status row's key (`<sourceKey>:<name>`; a skill name holds no `:`) is that source's skill,
+    /// A status row's key (`<sourceKey>:<name>`) is that source's skill,
     /// matched as [`entry_key`]. A name (exactly, once trimmed) is the user's own skill of the name
     /// when there is one (the one the editor writes), else the one in use.
     pub async fn named(&self, value: &str) -> Result<Option<Skill>, CatalogError> {
@@ -322,8 +329,10 @@ impl SkillCatalog {
     }
 
     fn named_shared(&self, every: &[Arc<Skill>], wanted: &str) -> Option<Arc<Skill>> {
-        if wanted.contains(':') {
-            return every.iter().find(|s| entry_key(&s.key()) == entry_key(wanted)).cloned();
+        if wanted.contains(':')
+            && let Some(row) = every.iter().find(|s| entry_key(&s.key()) == entry_key(wanted))
+        {
+            return Some(row.clone());
         }
         if let Some(own) = every.iter().find(|s| s.source == SkillSource::Global && s.name == wanted) {
             return Some(Arc::clone(own));
@@ -345,7 +354,19 @@ impl SkillCatalog {
         let path = skill.file_path.clone();
         // A file removed since the scan is a skill that no longer loads (Node answers null);
         // any other read failure is a real failure.
-        let Some(text) = self.run(move |lane| read_text(lane, &path)).await?.map_err(CatalogError::Read)? else {
+        let root = skill.claude.as_ref().map(|c| c.root.clone());
+        let Some(text) = self
+            .run(move |lane| {
+                if let Some(root) = root
+                    && !crate::claude_components::inside(lane, &root, &path)
+                {
+                    return Ok(None);
+                }
+                read_text(lane, &path)
+            })
+            .await?
+            .map_err(CatalogError::Read)?
+        else {
             return Ok(None);
         };
         // `readSafe`: the file's text is trimmed, and an empty file is no skill.
@@ -353,9 +374,14 @@ impl SkillCatalog {
         if text.is_empty() {
             return Ok(None);
         }
-        let Ok(document) = parse_document(text) else { return Ok(None) };
+        let body = if skill.claude.is_some() {
+            crate::claude_components::markdown(text).1.to_owned()
+        } else {
+            let Ok(document) = parse_document(text) else { return Ok(None) };
+            document.body
+        };
         let parent = skill.file_path.parent().unwrap_or_else(|| Path::new(""));
         let dir = skill_execution_dir(parent, skill.source);
-        Ok(Some(SkillResource { body: document.body, dir, skill: Skill::clone(&skill) }))
+        Ok(Some(SkillResource { body, dir, skill: Skill::clone(&skill) }))
     }
 }

@@ -364,6 +364,8 @@ mod limits_tests;
 #[cfg(test)]
 mod owed_rows_start_tests;
 #[cfg(test)]
+mod phone_tests;
+#[cfg(test)]
 mod session_project_flow_tests;
 #[cfg(test)]
 mod state_set_aside_tests;
@@ -543,6 +545,7 @@ mod tests {
                 let recorder = Arc::new(Recorder::default());
                 let ample = Duration::from_secs(3600);
                 let budgets = ReleaseBudgets {
+                    stop_gateway: ample,
                     final_barriers: ample,
                     close_connections: ample,
                     close_ext_host: ample,
@@ -917,6 +920,9 @@ impl CoreHandle for ComposedCore {
         device: &str,
         kind: mixdog_protocol::ConnectionKind,
     ) -> String {
+        if let Some(gateway) = self.reach().get() {
+            gateway.initialized(connection);
+        }
         let stamped = crate::domain_seams::remote::register_local(&self.real.remote.registry, connection, origin, device, kind);
         if let Err(said) = self.real.late_lifecycle.client_opened(connection, origin, kind) {
             self.log.log(said);
@@ -1679,6 +1685,10 @@ impl ComposedCore {
 
     pub fn set_state(&self, state: LifecycleState) {
         self.state.send_replace(state);
+    }
+
+    pub(crate) fn reach(&self) -> &Arc<crate::reach::Reach> {
+        &self.real.reach
     }
 
     /// The dialer for a phone served by this core: `serving::start` binds it once the connection hub exists and verifies it before the listener accepts.

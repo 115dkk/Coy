@@ -709,7 +709,13 @@ mod tests {
     fn a_person_goes_back_to_what_they_sent_and_what_began_a_turn() {
         let row = |details: Value, position: Option<&str>, turn: Option<&str>| {
             let meta = RowMeta { id: "u".into(), turn_id: turn.map(str::to_owned), status: None, label: None, detail: None, at: None };
-            Row::UserMessage { meta, text: "hello".into(), details: serde_json::from_value(details).unwrap(), position: position.map(str::to_owned) }
+            Row::UserMessage {
+                meta,
+                text: "hello".into(),
+                details: serde_json::from_value(details).unwrap(),
+                position: position.map(str::to_owned),
+                sent_as: Vec::new(),
+            }
         };
         let at = |inherited| Some(Point { position: "h".into(), inherited });
         assert_eq!(point(&row(json!({ "typed": true }), Some("h"), Some("t"))), at(false));

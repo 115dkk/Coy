@@ -25,7 +25,7 @@ use mixdog_store::schema::record::Header;
 use mixdog_store::schema::record::HeaderChange;
 use mixdog_tools::orch::bridge::ToolDoc;
 use mixdog_tools::orch::bridge::describe_inline;
-use mixdog_tools::orch::skill::{ArmNotice, result_envelope, stub};
+use mixdog_tools::orch::skill::{ArmNotice, stub};
 use mixdog_tools::orch::util::PortError;
 use mixdog_tools::policy::ConnectorPermissions;
 use mixdog_tools::policy::SessionSurface;
@@ -100,7 +100,7 @@ impl CurrentSkills for CompactionSkills {
             return Ok(None);
         };
         let dependencies = &resource.skill.tool_dependencies;
-        let body = result_envelope(name, &resource.body, Some(&resource.dir));
+        let body = resource.envelope(name, self.thread.as_str());
         let tools = dependencies.manifest_names();
         let result = if preview {
             None
@@ -123,7 +123,7 @@ impl CurrentSkills for CompactionSkills {
 
     async fn activate(&self, name: &str, body: &str) -> Result<(), String> {
         if let SkillLoad::Loaded(resource) = self.catalog.load(name, &self.cwd).await.map_err(|error| error.to_string())?
-            && result_envelope(name, &resource.body, Some(&resource.dir)) == body
+            && mixdog_agent::skill_update::same_skill_revision(&resource.envelope(name, self.thread.as_str()), body)
         {
             self.arm.arm(&self.thread, &resource.skill.tool_dependencies).await.map_err(|error| format!("{error:?}"))?;
         }

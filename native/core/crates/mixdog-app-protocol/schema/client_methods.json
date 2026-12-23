@@ -11717,6 +11717,52 @@
       ],
       "type": "object"
     },
+    "PluginsAcknowledgePluginUpdateParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/acknowledgePluginUpdate`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "plugin": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId",
+        "plugin"
+      ],
+      "type": "object"
+    },
+    "PluginsAddMarketplaceParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/addMarketplace`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId",
+        "source"
+      ],
+      "type": "object"
+    },
     "PluginsAddPluginParams": {
       "description": "Params of `plugins/addPlugin`.",
       "properties": {
@@ -11737,6 +11783,59 @@
       ],
       "type": "object"
     },
+    "PluginsInstallMarketplacePluginParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/installMarketplacePlugin`.",
+      "properties": {
+        "marketplace": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "plugin": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "marketplace",
+        "opId",
+        "plugin"
+      ],
+      "type": "object"
+    },
+    "PluginsListClaudePluginsParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/listClaudePlugins`.",
+      "properties": {
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PluginsListMarketplacesParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/listMarketplaces`.",
+      "properties": {
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "PluginsPluginsStatusParams": {
       "description": "Params of `plugins/pluginsStatus`.",
       "properties": {
@@ -11747,6 +11846,31 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "PluginsRefreshMarketplacesParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/refreshMarketplaces`.",
+      "properties": {
+        "marketplace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId"
+      ],
       "type": "object"
     },
     "PluginsReloadPluginsParams": {
@@ -11763,6 +11887,35 @@
         }
       },
       "required": [
+        "opId"
+      ],
+      "type": "object"
+    },
+    "PluginsRemoveMarketplaceParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/removeMarketplace`.",
+      "properties": {
+        "marketplace": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "removePlugins": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "marketplace",
         "opId"
       ],
       "type": "object"
@@ -11784,6 +11937,41 @@
       "required": [
         "opId",
         "plugin"
+      ],
+      "type": "object"
+    },
+    "PluginsSetAutoUpdateParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/setAutoUpdate`.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "marketplace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "opId": {
+          "type": "string"
+        },
+        "plugin": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "enabled",
+        "opId"
       ],
       "type": "object"
     },
@@ -15999,6 +16187,374 @@
         "resetAt",
         "state",
         "turnKey"
+      ],
+      "type": "object"
+    },
+    "ReachFirewall": {
+      "enum": [
+        "allowed",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "ReachListener": {
+      "properties": {
+        "addresses": {
+          "description": "Where a phone can dial this PC, with the port, while it listens.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "detail": {
+          "description": "The system's or the store's own words for it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "firewall": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReachFirewall"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether Windows Firewall allows this program inbound TCP on this port for at least some peers."
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReachListenerFailure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it failed."
+        },
+        "state": {
+          "$ref": "#/definitions/ReachListening"
+        }
+      },
+      "required": [
+        "addresses",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ReachListenerFailure": {
+      "oneOf": [
+        {
+          "description": "Another program has the port.",
+          "enum": [
+            "portTaken"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The secret store does not give this PC's key.",
+          "enum": [
+            "keyUnavailable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The secret store no longer has the key that the paired phones know: they have to be removed and paired again.",
+          "enum": [
+            "keyLost"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The system refused for another reason.",
+          "enum": [
+            "system"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ReachListening": {
+      "oneOf": [
+        {
+          "enum": [
+            "listening"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Access is off and no pairing is under way.",
+          "enum": [
+            "off"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "It is tried again by itself.",
+          "enum": [
+            "failed"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ReachLook": {
+      "additionalProperties": false,
+      "properties": {
+        "locale": {
+          "type": "string"
+        },
+        "reducedMotion": {
+          "type": "boolean"
+        },
+        "theme": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "locale",
+        "reducedMotion",
+        "theme"
+      ],
+      "type": "object"
+    },
+    "ReachPairingCancelParams": {
+      "additionalProperties": false,
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "pairingId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opId",
+        "pairingId"
+      ],
+      "type": "object"
+    },
+    "ReachPairingStartParams": {
+      "additionalProperties": false,
+      "properties": {
+        "look": {
+          "$ref": "#/definitions/ReachLook"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "look",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "ReachPairingStarted": {
+      "additionalProperties": false,
+      "properties": {
+        "pairingId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pairingId"
+      ],
+      "type": "object"
+    },
+    "ReachPhoneRemoveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "ReachPhoneRenameParams": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "ReachPhoneState": {
+      "properties": {
+        "connected": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "lastSeenAt": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "Empty when the phone did not say.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pairedAt": {
+          "description": "Milliseconds since 1970.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connected",
+        "id",
+        "model",
+        "name",
+        "pairedAt"
+      ],
+      "type": "object"
+    },
+    "ReachProblem": {
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/definitions/ReachProblemReason"
+        }
+      },
+      "required": [
+        "detail",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ReachProblemReason": {
+      "oneOf": [
+        {
+          "enum": [
+            "settingsUnreadable",
+            "settingsUnwritten"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The list is damaged. It is kept aside when the next phone is paired.",
+          "enum": [
+            "phonesDamaged"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The list cannot be read, or a newer Coy wrote it: no phone can be paired either.",
+          "enum": [
+            "phonesUnreadable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The list in memory is in force, but a removed phone could return after a restart.",
+          "enum": [
+            "phonesUnwritten"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ReachReadParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "ReachState": {
+      "description": "The state of phone access.",
+      "properties": {
+        "enabled": {
+          "description": "Paired phones may connect.",
+          "type": "boolean"
+        },
+        "listener": {
+          "$ref": "#/definitions/ReachListener"
+        },
+        "phones": {
+          "items": {
+            "$ref": "#/definitions/ReachPhoneState"
+          },
+          "type": "array"
+        },
+        "port": {
+          "format": "uint16",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReachProblem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The list of phones could not be read or a change to it has not yet been saved."
+        }
+      },
+      "required": [
+        "enabled",
+        "listener",
+        "phones",
+        "port"
+      ],
+      "type": "object"
+    },
+    "ReachWriteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "opId": {
+          "type": "string"
+        },
+        "port": {
+          "format": "uint16",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId"
       ],
       "type": "object"
     },
@@ -29536,9 +30092,39 @@
         "$ref": "#/definitions/PcAccessReadiness"
       }
     },
+    "plugins/acknowledgePluginUpdate": {
+      "params": {
+        "$ref": "#/definitions/PluginsAcknowledgePluginUpdateParams"
+      },
+      "result": true
+    },
+    "plugins/addMarketplace": {
+      "params": {
+        "$ref": "#/definitions/PluginsAddMarketplaceParams"
+      },
+      "result": true
+    },
     "plugins/addPlugin": {
       "params": {
         "$ref": "#/definitions/PluginsAddPluginParams"
+      },
+      "result": true
+    },
+    "plugins/installMarketplacePlugin": {
+      "params": {
+        "$ref": "#/definitions/PluginsInstallMarketplacePluginParams"
+      },
+      "result": true
+    },
+    "plugins/listClaudePlugins": {
+      "params": {
+        "$ref": "#/definitions/PluginsListClaudePluginsParams"
+      },
+      "result": true
+    },
+    "plugins/listMarketplaces": {
+      "params": {
+        "$ref": "#/definitions/PluginsListMarketplacesParams"
       },
       "result": true
     },
@@ -29548,15 +30134,33 @@
       },
       "result": true
     },
+    "plugins/refreshMarketplaces": {
+      "params": {
+        "$ref": "#/definitions/PluginsRefreshMarketplacesParams"
+      },
+      "result": true
+    },
     "plugins/reloadPlugins": {
       "params": {
         "$ref": "#/definitions/PluginsReloadPluginsParams"
       },
       "result": true
     },
+    "plugins/removeMarketplace": {
+      "params": {
+        "$ref": "#/definitions/PluginsRemoveMarketplaceParams"
+      },
+      "result": true
+    },
     "plugins/removePlugin": {
       "params": {
         "$ref": "#/definitions/PluginsRemovePluginParams"
+      },
+      "result": true
+    },
+    "plugins/setAutoUpdate": {
+      "params": {
+        "$ref": "#/definitions/PluginsSetAutoUpdateParams"
       },
       "result": true
     },
@@ -29957,6 +30561,61 @@
         "$ref": "#/definitions/ProjectFsWriteTextBatchParams"
       },
       "result": true
+    },
+    "reach/pairing/cancel": {
+      "params": {
+        "$ref": "#/definitions/ReachPairingCancelParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "reach/pairing/start": {
+      "params": {
+        "$ref": "#/definitions/ReachPairingStartParams"
+      },
+      "result": {
+        "$ref": "#/definitions/ReachPairingStarted"
+      }
+    },
+    "reach/phone/remove": {
+      "params": {
+        "$ref": "#/definitions/ReachPhoneRemoveParams"
+      },
+      "result": {
+        "$ref": "#/definitions/ReachState"
+      }
+    },
+    "reach/phone/rename": {
+      "params": {
+        "$ref": "#/definitions/ReachPhoneRenameParams"
+      },
+      "result": {
+        "$ref": "#/definitions/ReachState"
+      }
+    },
+    "reach/read": {
+      "params": {
+        "anyOf": [
+          {
+            "$ref": "#/definitions/ReachReadParams"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "result": {
+        "$ref": "#/definitions/ReachState"
+      }
+    },
+    "reach/write": {
+      "params": {
+        "$ref": "#/definitions/ReachWriteParams"
+      },
+      "result": {
+        "$ref": "#/definitions/ReachState"
+      }
     },
     "remoteAccess/activate": {
       "params": {

@@ -196,6 +196,29 @@ pub fn field(state: &Entity<InputState>, app: &AppTheme) -> Div {
         .child(Input::new(state).appearance(false).bordered(false).h(px(30.)).text_size(app.font_ui))
 }
 
+/// The title of a part that is folded away until somebody wants it. Tab reaches it, and Enter folds it out.
+pub fn fold(id: impl Into<ElementId>, title: SharedString, open: bool, app: &AppTheme) -> Stateful<Div> {
+    let ring = app.border_strong;
+    h_flex()
+        .id(id)
+        .px(px(4.))
+        .ml(px(-5.))
+        .gap(px(6.))
+        .min_h(px(24.))
+        .rounded(app.radius_md)
+        .border_1()
+        .border_color(transparent_black())
+        .tab_index(0)
+        .focus_visible(move |style| style.border_color(ring))
+        .cursor_pointer()
+        .text_size(app.font_body)
+        .line_height(app.line_ui)
+        .font_weight(fonts::TITLE)
+        .text_color(app.text)
+        .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)).text_color(app.icon_muted))
+        .child(title)
+}
+
 /// A muted line of help or a placeholder for an empty list (`ListEmpty`).
 pub fn muted(text: impl Into<SharedString>, app: &AppTheme) -> Div {
     div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(text.into())
@@ -214,6 +237,15 @@ pub fn error_notice(summary: impl Into<SharedString>, detail: Option<SharedStrin
         .line_height(app.line_meta)
         .child(div().text_color(app.danger).child(summary.into()))
         .when_some(detail, |notice, detail| notice.child(div().text_color(app.text_muted).child(detail)))
+}
+
+/// The plate of what a person should know before they go on.
+pub fn warning_plate(app: &AppTheme) -> Div {
+    div().w_full().px(px(10.)).py(px(8.)).rounded(app.radius_md).bg(app.warning_wash)
+}
+
+pub fn warning_notice(text: impl Into<SharedString>, app: &AppTheme) -> Div {
+    warning_plate(app).child(muted(text, app).text_color(app.warning))
 }
 
 /// What did not happen, and below it the files or the work that it is about. Buttons stand at its right, on the first line.

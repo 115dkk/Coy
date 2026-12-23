@@ -98,7 +98,7 @@ async fn serving_core(dir: &Path) -> (Serving, oneshot::Receiver<()>, std::path:
 }
 
 /// One `desktop` client of the core on `port`, initialized.
-async fn attach(port: u16, token: &str) -> tokio_tungstenite::WebSocketStream<TcpStream> {
+pub(crate) async fn attach(port: u16, token: &str) -> tokio_tungstenite::WebSocketStream<TcpStream> {
     let mut request = format!("ws://127.0.0.1:{port}/rpc").into_client_request().unwrap();
     request.headers_mut().insert("Authorization", format!("Bearer {token}").parse().unwrap());
     let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
@@ -203,7 +203,7 @@ impl Transport for PublishedDiscovery {
 }
 
 /// One request on an initialized socket and its response frame.
-async fn call(socket: &mut tokio_tungstenite::WebSocketStream<TcpStream>, id: u64, method: &str, params: serde_json::Value) -> serde_json::Value {
+pub(crate) async fn call(socket: &mut tokio_tungstenite::WebSocketStream<TcpStream>, id: u64, method: &str, params: serde_json::Value) -> serde_json::Value {
     socket.send(Message::text(serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string())).await.unwrap();
     loop {
         let frame = socket.next().await.expect("the connection stays open").unwrap();

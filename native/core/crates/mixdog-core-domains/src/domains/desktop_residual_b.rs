@@ -1097,11 +1097,16 @@ pub fn network_signature(addresses: &[(&str, &str, bool)]) -> String {
     external.join("|")
 }
 
-/// The addresses of the machine's up interfaces as `(interface, address, loopback)`: `os.networkInterfaces()`, the list
+/// The same address list used by the network watcher, without prefix lengths.
+pub fn interface_addresses() -> Vec<(String, String, bool)> {
+    interface_networks().into_iter().map(|(name, address, local, _)| (name, address, local)).collect()
+}
+
+/// The addresses of the machine's up interfaces as `(interface, address, loopback, prefix length)`: `os.networkInterfaces()`, the list
 /// `networkSignature` read. An adapter that joins (a Wi-Fi card, a VPN, a dock) adds a row even where the routing table's answer stays
 /// the same.
 #[cfg(unix)]
-fn interface_addresses() -> Vec<(String, String, bool)> {
+pub fn interface_networks() -> Vec<(String, String, bool, u8)> {
     use std::ffi::CStr;
     use std::net::Ipv4Addr;
     use std::net::Ipv6Addr;
@@ -1131,7 +1136,21 @@ fn interface_addresses() -> Vec<(String, String, bool)> {
         if let Some(address) = address {
             // SAFETY: the name of a node is a NUL-terminated string.
             let name = unsafe { CStr::from_ptr(node.ifa_name) }.to_string_lossy().into_owned();
-            found.push((name, address, node.ifa_flags & libc::IFF_LOOPBACK as libc::c_uint != 0));
+            // SAFETY: a non-null netmask belongs to this same getifaddrs node and has the
+            // socket layout for its address family. Unknown masks grant no public network.
+            let mask = node.ifa_netmask;
+            let prefix = if mask.is_null() {
+                0
+            } else {
+                unsafe {
+                    match i32::from((*mask).sa_family) {
+                        libc::AF_INET => u32::from_be((*mask.cast::<libc::sockaddr_in>()).sin_addr.s_addr).leading_ones() as u8,
+                        libc::AF_INET6 => u128::from_be_bytes((*mask.cast::<libc::sockaddr_in6>()).sin6_addr.s6_addr).leading_ones() as u8,
+                        _ => 0,
+                    }
+                }
+            };
+            found.push((name, address, node.ifa_flags & libc::IFF_LOOPBACK as libc::c_uint != 0, prefix));
         }
     }
     // SAFETY: `head` came from the successful `getifaddrs` above and no reference into the list outlives this call.
@@ -1166,7 +1185,7 @@ fn adapter_buffer() -> Option<Vec<u64>> {
 }
 
 #[cfg(windows)]
-fn interface_addresses() -> Vec<(String, String, bool)> {
+pub fn interface_networks() -> Vec<(String, String, bool, u8)> {
     use std::ffi::CStr;
     use std::net::Ipv4Addr;
     use std::net::Ipv6Addr;
@@ -1212,7 +1231,7 @@ fn interface_addresses() -> Vec<(String, String, bool)> {
                     _ => None,
                 };
                 if let Some(address) = address {
-                    found.push((name.clone(), address, record.IfType == LOOPBACK_TYPE));
+                    found.push((name.clone(), address, record.IfType == LOOPBACK_TYPE, entry.OnLinkPrefixLength));
                 }
             }
         }
@@ -1221,7 +1240,7 @@ fn interface_addresses() -> Vec<(String, String, bool)> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn interface_addresses() -> Vec<(String, String, bool)> {
+pub fn interface_networks() -> Vec<(String, String, bool, u8)> {
     Vec::new()
 }
 

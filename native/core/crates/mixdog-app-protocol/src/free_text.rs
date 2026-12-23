@@ -90,6 +90,7 @@ pub static FREE_TEXT: &[(Kind, &str, &[&str])] = &[
     // Titles, names and renames shown as typed (the record's id is separate).
     (Kind::Request, "thread/name/set", &["/title"]),
     (Kind::Request, "project/update", &["/alias"]),
+    (Kind::Request, "reach/phone/rename", &["/name"]),
     (Kind::Request, "remoteAccess/setName", &["/name"]),
     (Kind::Request, "remoteAccess/setClientAlias", &["/alias"]),
     (Kind::Request, "room/create", &["/input/name"]),

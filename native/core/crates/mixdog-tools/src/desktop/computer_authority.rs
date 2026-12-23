@@ -139,6 +139,7 @@ struct ScopeState {
     id: u64,
     /// `desktop.computerControl`, read at every check: a check between the switch going off and the revocation refuses as well.
     enabled: Arc<dyn Fn() -> bool + Send + Sync>,
+    pairing: Arc<dyn Fn() -> bool + Send + Sync>,
     inner: Mutex<ScopeInner>,
     revoked: watch::Sender<bool>,
     /// Bumped at each executor report kept, so a wait for the cleanup to settle wakes on a later one.
@@ -158,7 +159,12 @@ impl Default for Authority {
 
 impl Authority {
     pub fn new(enabled: Arc<dyn Fn() -> bool + Send + Sync>) -> Self {
+        Self::with_pairing(enabled, Arc::new(|| false))
+    }
+
+    fn with_pairing(enabled: Arc<dyn Fn() -> bool + Send + Sync>, pairing: Arc<dyn Fn() -> bool + Send + Sync>) -> Self {
         Self(Arc::new(ScopeState {
+            pairing,
             id: NEXT_SCOPE.fetch_add(1, Ordering::SeqCst),
             enabled,
             inner: Mutex::new(ScopeInner { revoked: false, launched: Vec::new(), reports: BTreeMap::new(), desktop_work: Default::default() }),
@@ -178,12 +184,21 @@ impl Authority {
 
     /// Not revoked, and Computer Use on.
     pub fn is_open(&self) -> bool {
-        !self.is_revoked() && (self.0.enabled)()
+        self.check().is_ok()
     }
 
     /// Node's refusal when the bridge is down, unless the scope is open.
     pub fn check(&self) -> Result<(), ComputerError> {
-        if self.is_open() { Ok(()) } else { Err(bridge_unavailable()) }
+        // An approval may have waited while the person started pairing. Check at handoff, not at tool discovery.
+        if (self.0.pairing)() {
+            return Err(ComputerError::Failed {
+                code: "phone_pairing".into(),
+                message:
+                    "Computer Use is paused for phone pairing. Wait until the person closes the pairing screen before reading the screen or sending input."
+                        .into(),
+            });
+        }
+        if !self.is_revoked() && (self.0.enabled)() { Ok(()) } else { Err(bridge_unavailable()) }
     }
 
     /// Revokes the scope for good, serialized with every launch commit: a creation in progress finishes and is registered first, none
@@ -297,7 +312,7 @@ impl LaunchCommit for Commit<'_> {
 impl LaunchAuthority for ScopeState {
     fn begin(&self) -> Option<Box<dyn LaunchCommit + '_>> {
         let inner = locked(&self.inner);
-        (!inner.revoked).then(|| Box::new(Commit(inner)) as Box<dyn LaunchCommit + '_>)
+        (!inner.revoked && !(self.pairing)()).then(|| Box::new(Commit(inner)) as Box<dyn LaunchCommit + '_>)
     }
 }
 
@@ -309,12 +324,18 @@ struct SwitchState {
 /// Where scopes are made: closed while Computer Use is off.
 pub struct AuthoritySwitch {
     enabled: Arc<dyn Fn() -> bool + Send + Sync>,
+    pairing: Arc<dyn Fn() -> bool + Send + Sync>,
     state: Mutex<SwitchState>,
 }
 
 impl AuthoritySwitch {
     pub fn new(enabled: Arc<dyn Fn() -> bool + Send + Sync>) -> Self {
-        Self { enabled, state: Mutex::new(SwitchState { closed: false, scopes: Vec::new() }) }
+        Self { enabled, pairing: Arc::new(|| false), state: Mutex::new(SwitchState { closed: false, scopes: Vec::new() }) }
+    }
+
+    pub fn with_pairing(mut self, pairing: Arc<dyn Fn() -> bool + Send + Sync>) -> Self {
+        self.pairing = pairing;
+        self
     }
 
     /// A new scope, or Node's refusal while the switch is closed or Computer Use is off.
@@ -324,7 +345,7 @@ impl AuthoritySwitch {
             return Err(bridge_unavailable());
         }
         state.scopes.retain(|scope| scope.strong_count() > 0);
-        let scope = Authority::new(self.enabled.clone());
+        let scope = Authority::with_pairing(self.enabled.clone(), self.pairing.clone());
         state.scopes.push(Arc::downgrade(&scope.0));
         Ok(scope)
     }
@@ -413,7 +434,7 @@ impl ScopedDesktop {
     /// submitted under ([`Authority::desktop_worked`]).
     fn scoped(&self, capability: HostCapability, method: Method, mut params: Value) -> Result<(Value, bool), CoreError> {
         let teardown = Self::teardown(method, &params);
-        if !teardown && self.authority.is_revoked() {
+        if !teardown && !self.authority.is_open() {
             return Err(revoked());
         }
         if !teardown {
@@ -426,7 +447,7 @@ impl ScopedDesktop {
     }
 
     fn answered(&self, teardown: bool, answer: Result<Value, HostError>) -> Result<Value, HostError> {
-        if !teardown && self.authority.is_revoked() { Err(revoked().into()) } else { answer }
+        if !teardown && !self.authority.is_open() { Err(revoked().into()) } else { answer }
     }
 }
 

@@ -68,6 +68,20 @@ fn refused(error: AgentsError) -> CoreError {
     }
 }
 
+// Model parameters are arbitrary JSON. Never forward them, account pins or provider configuration.
+fn phone_route(route: &Value) -> Value {
+    let identifier = |key: &str| route[key].as_str().filter(|v| !v.is_empty() && !v.contains("://") && !v.contains('@') && !v.starts_with("//"));
+    let (Some(provider), Some(model)) = (identifier("provider"), identifier("model")) else { return Value::Null };
+    let mut answer = serde_json::json!({"provider":provider,"model":model});
+    if let Some(effort) = identifier("effort") {
+        answer["effort"] = Value::from(effort);
+    }
+    if let Some(fast) = route["fast"].as_bool() {
+        answer["fast"] = Value::Bool(fast);
+    }
+    answer
+}
+
 impl LeadService {
     pub fn new(agents: Arc<AgentDefinitions>, appearance: LeadAppearance, ops: OpScopes) -> Self {
         Self { agents, appearance, ops }
@@ -97,7 +111,8 @@ impl LeadService {
             }
             "agent/getLeadHomeRoute" => {
                 decode::<AgentGetLeadHomeRouteParams>(req)?;
-                self.agents.mixy_home_route().await.map_err(refused)
+                let route = self.agents.mixy_home_route().await.map_err(refused)?;
+                Ok(if req.ctx.origin == mixdog_protocol::Origin::Relay { phone_route(&route) } else { route })
             }
             "agent/getLeadAppearance" => {
                 decode::<AgentGetLeadAppearanceParams>(req)?;
@@ -225,6 +240,14 @@ impl DomainService for LeadService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_phone_gets_the_model_without_provider_settings() {
+        use serde_json::json;
+        let route = json!({"provider":"custom","model":"org/model","account":"account", "modelParameters":{"key":"private","url":"https://internal"},"fallbacks":[{"model":"other"}]});
+        assert_eq!(phone_route(&route), json!({"provider":"custom","model":"org/model"}));
+        assert_eq!(phone_route(&json!({"provider":"http://private","model":"model"})), Value::Null);
+    }
 
     #[test]
     fn mixy_is_created_once_the_profile_has_no_flag_and_her_home_or_existence_proves_it() {
