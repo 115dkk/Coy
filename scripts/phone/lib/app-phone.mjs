@@ -60,7 +60,7 @@ export class AppPhone {
   async start(folder, text, first) {
     const { emulator } = this;
     await emulator.tap('새 작업');
-    await emulator.tap('작업할 폴더');
+    await emulator.tap('프로젝트 없음');
     await emulator.tap(basename(folder));
     await emulator.type(text);
     await emulator.tap(word('시작'));
