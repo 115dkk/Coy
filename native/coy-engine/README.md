@@ -8,17 +8,17 @@ The first build takes 4 to 5 GiB of disk and 10 to 20 minutes on a hosted runner
 
 Measured on 23 December 2026, on GitHub's runners without a graphics card.
 
-|                               | Linux (llvmpipe) | Windows         |
-| ----------------------------- | ---------------- | --------------- |
-| First build                   | 11 min, 3.7 GiB  | 18 min, 5.0 GiB |
-| Program                       | 148 MB           | 112 MB          |
-| First correct frame           | 2.1 s            | not yet         |
-| Animation at 1280×900         | 120 frames/s     | not yet         |
-| Animation at 2560×1800        | 46 frames/s      | not yet         |
-| Processor time in 5 s of rest | 6 ms             | not yet         |
-| Memory at most                | 427 MB           | not yet         |
+|                               | Linux (llvmpipe)     | Windows (ANGLE on Direct3D 11, WARP) |
+| ----------------------------- | -------------------- | ------------------------------------ |
+| First build                   | 8 to 11 min, 3.7 GiB | 17 min, 5.0 GiB                      |
+| Program                       | 148 MB               | 112 MB, and 7 MB of ANGLE            |
+| First correct frame           | 1.1 s                | 0.8 s                                |
+| Animation at 1280×900         | 123 frames/s         | 66 frames/s                          |
+| Animation at 2560×1800        | 60 frames/s          | 68 frames/s                          |
+| Processor time in 5 s of rest | 6 ms                 | under 16 ms, the clock's step        |
+| Memory at most                | 427 MB               | 222 MB                               |
 
-On Linux every step passed: Hangul is drawn, and composed syllables arrive in a field and in a text area; keys, clicks and the wheel work; cookies and `localStorage` outlive a restart. What a page stored just before the engine was killed is lost.
+Every step passed on both: Hangul is drawn, and composed syllables arrive in a field and in a text area; keys, clicks and the wheel work; cookies and `localStorage` outlive a restart. What a page stored just before the engine was killed is lost.
 
 On Windows the system's OpenGL gave no context without a graphics driver. The program therefore draws through ANGLE there, which uses Direct3D 11 and needs no graphics card. ANGLE's `libEGL.dll` and `libGLESv2.dll` have to lie beside the program.
 
