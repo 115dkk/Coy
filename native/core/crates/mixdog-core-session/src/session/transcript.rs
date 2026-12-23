@@ -578,7 +578,18 @@ pub(super) fn summary_of_list_row(id: &ThreadId, list: &Value, archived: bool) -
         let places: Vec<i64> = tail.iter().filter_map(|place| place.as_i64().filter(|place| *place > 0)).collect();
         out["incomingTail"] = json!(&places[places.len().saturating_sub(100)..]);
     }
-    // The roster names no parent: an agent's child session is marked `agentSession` (`on_roster`), not linked.
+    // A sub-agent's session names the one that conducts it, and the run of ultracode it works for: a client that opens it by itself
+    // leads back by them.
+    if let Some(row) = list.as_object().filter(|row| super::thread_edges::is_sub_agent(row)) {
+        for (key, value) in [
+            ("parentThreadId", ["parentSessionId", "ownerSessionId"].into_iter().find_map(|key| row.get(key).and_then(some_text))),
+            ("ultracodeRunId", row.get(mixdog_store::agent_mode::ULTRACODE_RUN).and_then(some_text)),
+        ] {
+            if let Some(value) = value {
+                out[key] = value;
+            }
+        }
+    }
     if let Some(value) = some_text(&list["inheritedFromSessionId"]) {
         out["forkedFromId"] = value;
     }
@@ -606,6 +617,26 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// A sub-agent's session, opened by itself, leads back to the one that conducts it, and an agent of ultracode's to its run; the
+    /// row of the list and the head of a snapshot are made here both.
+    #[test]
+    fn a_sub_agents_row_names_who_conducts_it() {
+        let row_of = |header: Value| {
+            let row = mixdog_store::summary::catalog_row_of("sess_a", "", None, header.as_object().unwrap(), &MessageStats::default(), 0.0);
+            let row = summary_of_list_row(&ThreadId::from("sess_a"), &serde_json::from_str(&row.summary).unwrap(), false);
+            (row.parent_thread_id.map(|id| id.as_str().to_owned()), row.ultracode_run_id)
+        };
+        let agent = json!({ "owner": "agent", "agent": "worker", "visibility": "agent-only", "parentSessionId": "sess_head", "ownerSessionId": "sess_head" });
+        assert_eq!(row_of(agent.clone()), (Some("sess_head".into()), None));
+        let of_a_run = {
+            let mut header = agent;
+            header["ultracodeRun"] = json!("ultra_m1_2");
+            header
+        };
+        assert_eq!(row_of(of_a_run), (Some("sess_head".into()), Some("ultra_m1_2".into())));
+        assert_eq!(row_of(json!({ "owner": "cli", "ultracodeRun": "ultra_m1_2", "parentSessionId": null })), (None, None), "a person's session has neither");
+    }
 
     #[test]
     fn rows_are_the_stored_bodies_by_message_id_or_equality() {

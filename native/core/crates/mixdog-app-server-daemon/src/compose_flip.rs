@@ -28,6 +28,7 @@ mod browser;
 mod builtin_tools;
 mod channels;
 mod code_graph;
+mod ultracode;
 mod warm;
 
 /// A named stop step.
@@ -1192,6 +1193,7 @@ impl MarkRewritesRun {
 /// `compose()` registers `core.on_stop("session directory shutdown", real.session_shutdown_step(core.stop_reason()))` first among the stop steps: Node's
 /// `sessionService.stop` (daemon.mjs, right after the heartbeat) closes every runtime, and each close begins with `setCloseRequested(true)`.
 pub struct Real {
+    pub(crate) reach: Arc<crate::reach::Reach>,
     /// The producer of this PC's own session notifications; dropping it stops it.
     pub session_notifier: crate::domain_seams::notify_producer::SessionNotifier,
     /// How this start's desktop defaults separation ended; the server's `initialize` reply carries it to the desktop.
@@ -2947,7 +2949,9 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // The desktop's screen reports (a display changed, the pill's Stop), bound to the phone's screen sessions once they are composed (below).
     let screen_events = Arc::new(crate::compose_screen::ScreenEventsCell::default());
     let connections_power: Arc<crate::compose_connections::LateConnectionsPower> = Arc::default();
+    let reach = Arc::new(crate::reach::Reach::new(b.data_dir.clone(), b.tokens.durability_io, keychain_store.clone()));
     let seams = DomainSeams {
+        reach: reach.gateway.clone(),
         provider_roster: provider_admin.clone(),
         quota_resume: quota_store.clone(),
         feature_activity: Arc::new(crate::compose_mcp::BridgeActivity::new(b.env.clone(), bridges.clone())),
@@ -5348,6 +5352,10 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         )
         .with_pc_access(pc_access.clone()),
     ))?;
+    builder.register(Arc::new(crate::reach::Service {
+        reach: reach.clone(),
+        ops: domain_inputs.scopes.scopes("remoteAccess").map_err(ComposeError::ComposeDomains)?,
+    }))?;
     builder.register(pc_access.clone())?;
     // computer/userControl (the Computer Use pill), computer/pointerReleased and dev/computer/run (s3-13, g25-fu-cu-b: a `test-hooks`
     // build started with MIXDOGD_TEST_HOOKS=1 serves the harness over the pool; the name stays in SERVICE_PENDING: an ordinary start
@@ -5806,6 +5814,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let assembled = mixdog_agent::agent_tool::assemble(agent_parts.clone());
     late_agent_port.bind(assembled.port()).map_err(|_| ComposeError::AlreadyBound("agent port"))?;
     let runs = mixdog_core::run_host::ultracode::Runs::new(mixdog_core::run_host::ultracode::RunsParts {
+        engine: ultracode::script_engine(&b.core_program),
         root: b.data_dir.join("ultracode"),
         board: run_board.clone(),
         agents: run_agent_board,
@@ -6579,6 +6588,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         }));
     }
     Ok(Real {
+        reach,
         session_notifier,
         screens,
         defaults_separation,

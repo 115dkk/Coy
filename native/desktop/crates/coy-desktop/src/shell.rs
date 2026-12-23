@@ -1132,7 +1132,10 @@ impl Shell {
         };
         tab.first = Some(First::Goes);
         let folder = tab.place.place.as_ref().and_then(Place::folder).map(str::to_owned);
-        let route = tab.route.as_ref().map(RoutePick::value);
+        // On the model that the composer shows. Without a route the core would take its main model, which need not be the one that
+        // new tasks were set to start on.
+        let shown = tab.route.clone().or_else(|| RoutePick::in_use(self.default_route.as_ref()?));
+        let route = shown.as_ref().map(RoutePick::value);
         // The person has seen how it starts, so that is what the core is told.
         let ultracode = self.ultracode_of_new(&self.tabs[index]);
         let starting = core.spawn(Core::start_thread(core.client.clone(), folder, route, ultracode));

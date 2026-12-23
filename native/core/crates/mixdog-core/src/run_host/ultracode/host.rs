@@ -14,7 +14,6 @@ use mixdog_core_api::ids::ThreadId;
 use mixdog_core_session::session::Clock;
 use mixdog_core_session::session::SessionDirectory;
 use mixdog_protocol::ultracode::AGENT_NOTE;
-use mixdog_rt::CancellationToken;
 use mixdog_ultracode::AgentAnswer;
 use mixdog_ultracode::AgentCall;
 use mixdog_ultracode::AgentFailure;
@@ -31,7 +30,7 @@ use super::record::AgentState;
 const REFUSALS: u32 = 3;
 
 /// How long the end of a run waits for its agents to stop, as an undo does.
-const STOPPING: Duration = Duration::from_secs(15);
+pub(super) const STOPPING: Duration = Duration::from_secs(15);
 
 pub(super) struct RunHost {
     pub live: Arc<Live>,
@@ -40,8 +39,6 @@ pub(super) struct RunHost {
     pub thread: ThreadId,
     pub directory: Arc<SessionDirectory>,
     pub clock: Arc<dyn Clock>,
-    /// Ends the run.
-    pub stop: CancellationToken,
     pub refusals: Mutex<Refusals>,
     pub closes: Mutex<JoinSet<()>>,
 }
@@ -102,7 +99,7 @@ impl RunHost {
         refusals.count += 1;
         if refusals.count >= REFUSALS && refusals.gave_up.is_none() {
             refusals.gave_up = Some(format!("{REFUSALS} agents in a row failed for a reason of the provider's account, so no more were started: {why}"));
-            self.stop.cancel();
+            self.live.stop.cancel();
         }
     }
 

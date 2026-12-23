@@ -33,20 +33,22 @@ use serde::Serialize;
 use serde_json::Map;
 use serde_json::Value;
 
+use crate::child::Child;
+use crate::child::Engine;
+use crate::child::Heard;
 use crate::depth;
+use crate::wire::FromEngine;
 
 /// The longest script, in bytes. With [`depth::too_deep`] it bounds the stack that parsing takes.
 const LONGEST: usize = 200_000;
 
 const SHAPE: &str = "export const meta = { name: '...', description: '...' }";
 
-/// A script that can be run: its text and its `meta`.
-#[derive(Clone, Debug)]
+/// A script that can be run: its text, its `meta`, and the process that checked them and waits to run it.
 pub struct Script {
     source: Arc<str>,
-    /// Where the word `export` of `export const meta` starts.
-    export: usize,
     meta: Meta,
+    pub(crate) child: Child,
 }
 
 /// What a script says about itself.
@@ -67,7 +69,7 @@ pub struct Phase {
 }
 
 /// Why a text is not a script, in one sentence for whoever wrote it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScriptError {
     pub message: String,
     /// The line of the script it is about, from 1.
@@ -90,19 +92,22 @@ fn wrong(line: impl Into<Option<u32>>, message: impl Into<String>) -> ScriptErro
 }
 
 impl Script {
-    /// Checks `source` without running any of it. It blocks for as long as parsing takes, a few milliseconds for a long script.
-    pub fn read(source: &str) -> Result<Script, ScriptError> {
+    /// Checks `source` without running any of it, in the process that will run it. Dropping the script ends that process.
+    pub async fn read(engine: &Engine, source: &str) -> Result<Script, ScriptError> {
         if source.len() > LONGEST {
             return Err(wrong(None, format!("the script has {} bytes, and at most {LONGEST} are read: hand long texts over in args", source.len())));
         }
-        let export = find_meta(source)?;
-        if let Some(line) = depth::too_deep(source) {
-            return Err(wrong(line, "the script nests too deep here: close its brackets, end statements with a semicolon, or split a long expression"));
+        let mut child = Child::start(engine, source).await.map_err(|error| wrong(None, format!("the process of the script could not be started: {error}")))?;
+        let failed = |why: &dyn fmt::Display| wrong(None, format!("the script could not be read: {why}"));
+        let heard = mixdog_rt::time::timeout(child.silence, child.hear()).await;
+        match heard {
+            Ok(Heard::Said(FromEngine::Script(Ok(meta)))) => Ok(Script { source: source.into(), meta, child }),
+            Ok(Heard::Said(FromEngine::Script(Err(error)))) => Err(error),
+            Ok(Heard::Gone) => Err(failed(&child.fate().await)),
+            Ok(Heard::Broke(why)) => Err(failed(&why)),
+            Ok(Heard::Said(_)) => Err(failed(&"its process said something else")),
+            Err(_) => Err(failed(&"its process did not answer")),
         }
-        let body = without_export(source, export);
-        let meta = depth::on_a_large_stack(|| check(&body, &program(&body)))
-            .unwrap_or_else(|| Err(wrong(None, "the script could not be parsed: the parser itself failed")))?;
-        Ok(Script { source: source.into(), export, meta })
     }
 
     pub fn meta(&self) -> &Meta {
@@ -113,11 +118,19 @@ impl Script {
     pub fn source(&self) -> &str {
         &self.source
     }
+}
 
-    /// What the engine runs: the body as an async function that is called at once. Its lines are the script's lines.
-    pub(crate) fn program(&self) -> String {
-        program(&without_export(&self.source, self.export))
+/// What a script says of itself, and what the engine runs of it: the body as an async function that is called at once. Its lines are
+/// the script's lines.
+pub(crate) fn check(source: &str) -> Result<(Meta, String), ScriptError> {
+    let export = find_meta(source)?;
+    if let Some(line) = depth::too_deep(source) {
+        return Err(wrong(line, "the script nests too deep here: close its brackets, end statements with a semicolon, or split a long expression"));
     }
+    let body = without_export(source, export);
+    let program = program(&body);
+    let meta = parse(&body, &program)?;
+    Ok((meta, program))
 }
 
 fn program(body: &str) -> String {
@@ -180,7 +193,7 @@ fn line_of(source: &str, at: usize) -> u32 {
 }
 
 /// Parses `program`, which is what the engine will run of `body`, and reads `meta` from its first statement.
-fn check(body: &str, program: &str) -> Result<Meta, ScriptError> {
+fn parse(body: &str, program: &str) -> Result<Meta, ScriptError> {
     let mut interner = Interner::default();
     let mut parser = Parser::new(Source::from_bytes(program.as_bytes()));
     // A file with an `export` is a module, and modules are strict.

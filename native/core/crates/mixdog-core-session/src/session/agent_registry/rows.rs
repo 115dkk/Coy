@@ -51,6 +51,9 @@ pub(super) mod work {
         pub stamps_taken: usize,
         /// Reloads that read the store (not counted in the test-only `Counts::total`).
         pub reloads: usize,
+        /// A loaded session's whole header copied to lay a cancellation over it (not in `Counts::total` either: one weighs as
+        /// much as thousands of the others).
+        pub headers_copied: usize,
     }
 
     impl Counts {
@@ -92,6 +95,7 @@ pub(super) mod work {
                 sessions_compared: 0,
                 stamps_taken: 0,
                 reloads: 0,
+                headers_copied: 0,
             })
         };
     }

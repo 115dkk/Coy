@@ -105,6 +105,9 @@ pub fn is_agent_owner<H: HeaderFields + ?Sized>(session: &H) -> bool {
 /// The header key of a session's ultracode switch (ADR 0022).
 pub const ULTRACODE: &str = "ultracode";
 
+/// The header key of the ultracode run a sub-agent's session works for.
+pub const ULTRACODE_RUN: &str = "ultracodeRun";
+
 /// Whether the session can have ultracode: a coding Lead with the whole set of tools. A bot, a room, every sub-agent, and a
 /// run with a fixed list of tools (headless, a heartbeat) cannot, whatever their header says.
 pub fn can_ultracode<H: HeaderFields + ?Sized>(session: &H) -> bool {

@@ -11,4 +11,5 @@ pub use self::denials::FeatureProbes;
 pub use self::surface::FeatureEnv;
 pub use self::surface::RunWorkflowSurface;
 pub use self::surface::SurfaceParts;
+pub(in crate::run_host) use self::surface::offers_ultracode;
 pub use self::surface::session_class;

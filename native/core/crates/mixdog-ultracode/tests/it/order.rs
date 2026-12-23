@@ -88,7 +88,7 @@ async fn what_throws_leaves_null_and_a_line_in_the_log() {
 async fn only_so_many_agents_work_at_once_and_the_others_wait_in_order() {
     let host = Fake::new(|call| Act::SayAfter("all", call.prompt.clone()));
     let body = "return parallel(Array.from({ length: 10 }, (_, at) => () => agent(`${at}`)))";
-    let run = run(Run { limits: Limits { at_once: 3, ..Limits::default() }, ..plain(body) }, host.clone(), CancellationToken::new());
+    let run = run(Run { limits: Limits { at_once: 3, ..Limits::default() }, ..plain(body).await }, host.clone(), CancellationToken::new());
     let (result, ()) = tokio::join!(run, async {
         host.until(|events| events.iter().filter(|event| matches!(event, Event::AgentQueued(_))).count() == 10).await;
         host.started(2).await;
@@ -114,7 +114,7 @@ async fn events_come_in_the_order_things_happen() {
             Event::AgentQueued(call) => format!("queued {} {:?} in {:?}", call.index, call.label.as_deref().unwrap(), call.phase.as_deref().unwrap()),
             Event::AgentStarted { index } => format!("started {index}"),
             Event::AgentEnded { index, result } => format!("ended {index} {result:?}"),
-            Event::AgentKept(_) => "kept".to_owned(),
+            Event::AgentKept { .. } => "kept".to_owned(),
         })
         .collect();
     assert_eq!(

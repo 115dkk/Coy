@@ -492,8 +492,9 @@ impl Core {
         Ok(threads)
     }
 
-    /// `thread/start` for a new task in `folder` (the composer's project chip), on `route` when one was picked for it, else on
-    /// the Lead's home route. `ultracode`: whether it starts with it, as the setting for new tasks says when `None`.
+    /// `thread/start` for a new task in `folder` (the composer's project chip), on `route` when one is known for it, else on
+    /// the Lead's home route, which the core has to be asked for: a task without a route runs on its main model. `ultracode`:
+    /// whether it starts with it, as the setting for new tasks says when `None`.
     pub async fn start_thread(
         client: Arc<Client>,
         folder: Option<String>,
@@ -505,6 +506,10 @@ impl Core {
             params["projectPath"] = json!(folder);
             params["draft"]["projectPath"] = json!(folder);
         }
+        let route = match route {
+            Some(route) => Some(route),
+            None => Self::default_route_value(client.clone()).await.filter(|home| home["model"].as_str().is_some_and(|model| !model.is_empty())),
+        };
         if let Some(route) = route {
             params["draft"]["route"] = route;
         }
@@ -704,6 +709,28 @@ pub(crate) mod tests {
         assert_eq!((stop.as_str(), params), ("turn/interrupt", json!({ "threadId": "sess_a", "restorePrompt": true })));
         let (prompt, names) = stopping.await.unwrap().unwrap();
         assert_eq!((prompt.text.as_str(), names), ("first", vec!["one".to_owned()]));
+    }
+
+    #[tokio::test]
+    async fn a_new_task_runs_on_the_route_that_new_tasks_start_on() {
+        let (client, conn, _) = connected().await;
+        let home = json!({ "provider": "p", "model": "home", "fast": false, "modelParameters": {} });
+        let picked = json!({ "provider": "p", "model": "picked" });
+        let started = json!({ "thread": { "id": "sess_a", "preview": "", "title": "", "updatedAt": 1, "messageCount": 0, "cwd": "/w", "classification": {}, "projectPath": null } });
+
+        let task = tokio::spawn(Core::start_thread(client.clone(), None, Some(picked.clone()), None));
+        let (start, params) = answered(&conn, started.clone()).await;
+        assert_eq!((start.as_str(), &params["draft"]["route"]), ("thread/start", &picked));
+        task.await.unwrap().unwrap();
+
+        // With none known here the core is asked: left to itself it would take its main model.
+        for (home, route) in [(home.clone(), home), (Value::Null, Value::Null)] {
+            let task = tokio::spawn(Core::start_thread(client.clone(), None, None, None));
+            assert_eq!(answered(&conn, home).await.0, "agent/getLeadHomeRoute");
+            let (start, params) = answered(&conn, started.clone()).await;
+            assert_eq!((start.as_str(), &params["draft"]["route"]), ("thread/start", &route));
+            task.await.unwrap().unwrap();
+        }
     }
 
     /// Its next call, which is refused with this code.

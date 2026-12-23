@@ -1146,6 +1146,8 @@ impl AgentRegistry {
     /// A loaded session's header as [`Self::session`] reads it: with the session's `id` and, when a close cancelled it, its
     /// cancellation ([`described`]).
     fn overlaid(&self, st: &State, id: &str, header: &Row) -> Row {
+        #[cfg(any(test, feature = "test-support"))]
+        work::note(|c| c.headers_copied += 1);
         let mut row = header.clone();
         row.insert("id".into(), Value::String(id.to_owned()));
         described(&self.cancelled.lock().unwrap_or_else(|p| p.into_inner()), st, row)

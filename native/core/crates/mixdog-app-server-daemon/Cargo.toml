@@ -54,6 +54,7 @@ mixdog-core-agents = { workspace = true }
 mixdog-core-ports = { workspace = true }
 mixdog-js = { workspace = true }
 mixdog-remote = { workspace = true }
+mixdog-reach = { workspace = true }
 mixdog-tools = { workspace = true }
 # The code graph helper's host: the composition's one, shared by the tool, the prewarm, the worktree cleanup and the stop.
 mixdog-graph-host = { workspace = true }
@@ -116,6 +117,9 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+mixdog-reach = { workspace = true, features = ["test-support"] }
+mixdog-reach-wire = { workspace = true }
+tokio-rustls = { workspace = true, features = ["ring"] }
 mixdog-daemon-lifecycle = { workspace = true, features = ["test-support"] }
 mixdog-testkit = { workspace = true }
 # The credential-read counter (`mixdog_ai::work`) seen from a crate that only depends on the crates that read: the
@@ -186,6 +190,7 @@ mixdog-app-server-client = { workspace = true, features = ["test-support"] }
 mixdog-image-egress = { workspace = true, features = ["test-support"] }
 mixdog-imaging = { workspace = true, features = ["test-support"] }
 mixdog-launch = { workspace = true, features = ["fake-core"] }
+mixdog-ultracode = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 # The composed tests' child process and what it starts, in a job object of the test (`compose_test_support::Tree`).

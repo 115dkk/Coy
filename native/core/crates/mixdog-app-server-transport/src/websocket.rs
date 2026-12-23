@@ -246,18 +246,10 @@ async fn upgrade(stream: TcpStream, pending: Pending, context: &Context) -> Opti
             pending.ends_because("abandoned".to_owned());
             return None;
         }
-        result = tokio_tungstenite::accept_hdr_async_with_config(
-            HeaderAligned::new(stream, context.websocket.read_buffer_size),
-            screen,
-            Some(context.websocket),
-        ) => result,
+        result = accept_stream(stream, screen, context.websocket) => result,
     };
     match upgraded {
-        Ok(mut socket) => {
-            socket.get_mut().upgraded();
-            let (write, read) = socket.split();
-            Some(pending.start(WsRead { stream: read, last: None }, WsWrite(write)))
-        }
+        Ok((read, write)) => Some(pending.start(read, write)),
         // A refusal recorded its reason where it was decided.
         Err(WsError::Http(_)) => None,
         Err(error) => {
@@ -266,6 +258,19 @@ async fn upgrade(stream: TcpStream, pending: Pending, context: &Context) -> Opti
             None
         }
     }
+}
+
+/// Upgrades a stream, which may be another listener's (a phone's, over TLS), to the two halves that
+/// [`ConnectionHub::attach`] takes. `screen` judges the request.
+pub async fn accept_stream<S, C>(stream: S, screen: C, config: WebSocketConfig) -> Result<(WsRead<S>, WsWrite<S>), WsError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    C: Callback + Unpin,
+{
+    let mut socket = tokio_tungstenite::accept_hdr_async_with_config(HeaderAligned::new(stream, config.read_buffer_size), screen, Some(config)).await?;
+    socket.get_mut().upgraded();
+    let (write, read) = socket.split();
+    Ok((WsRead { stream: read, last: None }, WsWrite(write)))
 }
 
 /// The callback owns no connection state; tungstenite fixes its response/error types.
@@ -498,8 +503,8 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for HeaderAligned<S> {
     }
 }
 
-struct WsRead {
-    stream: SplitStream<WebSocketStream<HeaderAligned<TcpStream>>>,
+pub struct WsRead<S> {
+    stream: SplitStream<WebSocketStream<HeaderAligned<S>>>,
     /// The payload of the last text or binary frame, a slice of the codec's read buffer. That buffer grows to the longest
     /// frame read, and a buffer nothing else holds is reused for the connection's life; held here while the next frame is
     /// read, the buffer is never the codec's alone, so the codec reads on into a buffer of its usual size and the grown one
@@ -507,7 +512,7 @@ struct WsRead {
     last: Option<Bytes>,
 }
 
-impl SocketRead for WsRead {
+impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> SocketRead for WsRead<S> {
     async fn next(&mut self) -> Option<Incoming> {
         let read = self.stream.next().await?;
         if self.last.as_ref().is_some_and(Bytes::is_unique) {
@@ -532,9 +537,9 @@ impl SocketRead for WsRead {
     }
 }
 
-struct WsWrite(SplitSink<WebSocketStream<HeaderAligned<TcpStream>>, Message>);
+pub struct WsWrite<S>(SplitSink<WebSocketStream<HeaderAligned<S>>, Message>);
 
-impl SocketWrite for WsWrite {
+impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> SocketWrite for WsWrite<S> {
     async fn text(&mut self, frame: Bytes) -> Result<(), SocketClosed> {
         let Ok(text) = std::str::from_utf8(&frame) else {
             // Frames are serialized JSON; anything else is a server bug and ends the connection.
