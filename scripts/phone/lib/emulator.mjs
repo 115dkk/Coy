@@ -11,6 +11,8 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const OPERATOR = 'dev.dkk115.coy.operator';
+/** Nothing that is asked of a phone takes this long, on a slow machine either. An emulator that hangs answers nobody, and says nothing. */
+const ANSWER_MS = 90_000;
 
 /** What the operator tells of one thing on the screen, as the lab names it. */
 const words = (node) => [node.text, node.says].filter(Boolean).join(' ');
@@ -42,7 +44,12 @@ export class Emulator {
 
   async adb(...args) {
     const program = join(this.sdk, 'platform-tools', 'adb');
-    const { stdout } = await run(program, ['-s', this.serial, ...args], { maxBuffer: 1 << 28, encoding: 'buffer' });
+    const { stdout } = await run(program, ['-s', this.serial, ...args], {
+      maxBuffer: 1 << 28,
+      encoding: 'buffer',
+      timeout: ANSWER_MS,
+      killSignal: 'SIGKILL',
+    });
     return stdout;
   }
 
@@ -104,8 +111,17 @@ export class Emulator {
   }
 
   async ask(what) {
+    if (this.lost) throw this.lost;
     this.line.write(`${JSON.stringify(what)}\n`);
-    const { value, done } = await this.answers.next();
+    const patience = new AbortController();
+    const silence = delay(ANSWER_MS, null, { signal: patience.signal }).then(() => {
+      // A late answer must not be taken for that to the next question.
+      this.lost = new Error(`the operator gave no answer to "${what.do}" within ${ANSWER_MS / 1000} s`);
+      this.line.destroy();
+      throw this.lost;
+    });
+    silence.catch(() => {});
+    const { value, done } = await Promise.race([this.answers.next(), silence]).finally(() => patience.abort());
     if (done) throw new Error('the line to the operator ended');
     const answer = JSON.parse(value);
     if (answer.error) throw new Error(answer.error);
@@ -122,6 +138,7 @@ export class Emulator {
     let nodes = [];
     for (const end = Date.now() + seconds * 1000; Date.now() < end; await delay(250)) {
       nodes = await this.look().catch(() => []);
+      if (this.lost) throw this.lost;
       const found = nodes.find((node) => says(words(node)) && where(node));
       if (found) return { ...found, words: words(found), nodes };
     }
