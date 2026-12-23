@@ -6,6 +6,7 @@
 //! an undo and the end of the session know it as they know other background work. The head has it as a tool (`tool.rs`).
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -238,8 +239,7 @@ impl Runs {
         let lease = match self.admit(&start, &id, &name).await {
             Ok(lease) => lease,
             Err(why) => {
-                let folder = folder.clone();
-                let _ = self.write(move |lane| files::remove(lane, &folder)).await;
+                self.discard(&folder).await;
                 return Err(why);
             }
         };
@@ -264,11 +264,21 @@ impl Runs {
             ..NewJob::default()
         };
         let runs = self.clone();
-        parts.board.start(job, move |id| async move { Ok(runs.conduct(&id, run, host).await) })?;
+        if let Err(why) = parts.board.start(job, move |id| async move { Ok(runs.conduct(&id, run, host).await) }) {
+            lock(&self.0.live).remove(&id);
+            self.discard(&folder).await;
+            return Err(why);
+        }
         if let Some(lease) = lease {
             parts.board.lease_run(&id, lease);
         }
         Ok(Started { id, name, folder })
+    }
+
+    /// Takes away the folder of a run that did not start after all.
+    async fn discard(&self, folder: &Path) {
+        let folder = folder.to_path_buf();
+        let _ = self.write(move |lane| files::remove(lane, &folder)).await;
     }
 
     async fn prepare(&self, start: &Start) -> Result<Prepared, String> {
