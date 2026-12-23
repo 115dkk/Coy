@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use coy_i18n::Arg;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
-use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::{Disableable, Icon, IconName, h_flex, v_flex};
@@ -19,7 +19,9 @@ use serde_json::{Value, json};
 
 use crate::account::error_text;
 use crate::confirm::{Question, ask};
-use crate::extensions::{self, Answer, Extensions, Words, area, at_hand, button, call, fact, head, is_escape, line, opener, section, text, title};
+use crate::extensions::{
+    self, Answer, Extensions, Words, area, at_hand, button, call, fact, head, is_escape, line, opener, search_field, section, text, title,
+};
 use crate::fonts::CodeText;
 use crate::plugins::Plugin;
 use crate::provider_model::Tone;
@@ -669,9 +671,7 @@ impl SkillsPanel {
         }
         let add = button("add-skill", t(cx, "Add skill"), Look::Primary, connected, app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.write(None, Draft::default(), window, cx))));
-        let search = Input::new(&self.filter).cleanable(true).prefix(Icon::new(IconName::Search).size(px(14.)).text_color(app.icon_muted));
-        let search = search.appearance(false).bordered(false).h(px(30.)).text_size(app.font_ui);
-        let search = div().flex_1().min_w_0().h(px(32.)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(search);
+        let search = search_field(&self.filter, app).flex_1().min_w_0();
         let about = t(cx, "A skill tells the agent how to do one kind of work. The agent reads it when a task calls for it.");
         v_flex()
             .w_full()
