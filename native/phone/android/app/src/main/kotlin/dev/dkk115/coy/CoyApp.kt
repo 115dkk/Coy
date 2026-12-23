@@ -15,8 +15,11 @@ import dev.dkk115.coy.core.phoneSettings
 import dev.dkk115.coy.dev.DevDoor
 import dev.dkk115.coy.store.Computers
 import dev.dkk115.coy.store.Drafts
+import dev.dkk115.coy.store.Gate
+import dev.dkk115.coy.store.Lock
 import dev.dkk115.coy.store.Looks
 import dev.dkk115.coy.store.Outbox
+import dev.dkk115.coy.store.PhoneGate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,9 +37,20 @@ open class CoyApp : Application() {
     val drafts by lazy { Drafts(filesDir.resolve("drafts"), scope) }
     val outbox by lazy { Outbox(filesDir.resolve("outbox.json"), cores, scope) }
     val looks by lazy { Looks(this) }
+    val gate by lazy { gate() }
+    val lock by lazy { Lock(getSharedPreferences("lock", MODE_PRIVATE), gate::there) }
 
     /** The tests have one without the Rust library. */
     protected open fun book(): Book = RustBook.of(this, PhoneKey()) { phoneSettings(this, BuildConfig.VERSION_NAME) }
+
+    protected open fun gate(): Gate = PhoneGate(this)
+
+    /** Forgets a computer and everything that is on this phone because of it. */
+    fun remove(computer: String) {
+        computers.remove(computer)
+        drafts.forget(computer)
+        outbox.forget(computer)
+    }
 
     override fun onCreate() {
         super.onCreate()

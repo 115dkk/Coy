@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Made by scripts/phone/strings.mjs from native/phone/android/words and the desktop's catalogs. Change those, not this. -->
 <resources>
+    <string name="about">关于</string>
+    <string name="add_computer">添加电脑</string>
     <string name="allow">允许</string>
     <string name="allow_agent">允许此代理</string>
     <string name="allow_agent_means">以后这个代理再发出同类请求时，系统会自动允许，不再询问你。</string>
@@ -40,8 +42,10 @@
     <plurals name="computers">
         <item quantity="other">%1$d 台电脑</item>
     </plurals>
+    <string name="computers_name">电脑</string>
     <string name="connect_again">重新连接</string>
     <string name="connect_computer">连接电脑</string>
+    <string name="connected">已连接</string>
     <string name="connecting">正在连接…</string>
     <string name="connection_failed">无法连接到 %1$s</string>
     <string name="connection_failed_why">请确认电脑上的 Coy 正在运行，然后重新连接。</string>
@@ -399,6 +403,7 @@
     <plurals name="files_changed">
         <item quantity="other">已更改 %1$d 个文件</item>
     </plurals>
+    <string name="first_connected">首次连接</string>
     <string name="folder">文件夹</string>
     <string name="folder_choice">工作文件夹</string>
     <string name="folders_failed">无法加载项目列表</string>
@@ -414,19 +419,28 @@
     <string name="key_gone">已断开与所有电脑的连接</string>
     <string name="key_gone_why">此手机上保存的连接密钥已丢失。请重新连接电脑。对话和任务仍保留在电脑上。</string>
     <string name="last_connected">上次连接：%1$s</string>
+    <string name="last_there">上次连接</string>
     <string name="later_messages">本轮结束后送达</string>
+    <string name="licenses">许可证</string>
     <string name="light">浅色</string>
     <string name="loading">正在加载</string>
     <string name="local_network">请允许访问本地网络</string>
     <string name="local_network_off">此应用无权访问本地网络</string>
     <string name="local_network_settings">请在手机设置中授予 Coy“附近的设备”权限。否则，此应用无法连接到你的电脑。</string>
     <string name="local_network_why">此权限仅用于连接同一网络中的电脑。如果不允许，此应用就无法连接到你的电脑。</string>
+    <string name="lock">应用锁</string>
+    <string name="lock_needs">请先在手机上设置锁屏方式</string>
+    <string name="lock_turn_off">关闭应用锁</string>
+    <string name="lock_turn_on">开启应用锁</string>
+    <string name="lock_why">打开应用时，需要通过指纹、人脸或手机的锁屏方式验证身份。离开应用 1 分钟后，需要重新验证。最近使用的应用列表不会显示应用内容，手机锁定时，通知也会隐藏内容。</string>
+    <string name="locked">Coy 已锁定</string>
     <string name="message_hint">消息</string>
     <plurals name="minutes_ago">
         <item quantity="other">%1$d 分钟前</item>
     </plurals>
     <string name="minutes_short">%1$s 分钟</string>
     <string name="must_connect_anew">需要重新连接</string>
+    <string name="name">名称</string>
     <string name="network_request">网络请求</string>
     <string name="new_task">新建任务</string>
     <string name="no_network">手机未连接到网络</string>
@@ -489,11 +503,16 @@
     <string name="recent">最近</string>
     <string name="recommended">推荐</string>
     <string name="reconnecting">重新连接中…</string>
+    <string name="remove">移除</string>
+    <string name="remove_computer">从此手机移除</string>
+    <string name="remove_computer_ask">要移除这台电脑吗？</string>
+    <string name="remove_computer_what">将从此手机删除 %1$s 的连接信息、对话列表和未发送的草稿。电脑不会收到通知。请在电脑上的 Coy 中打开“设置” › “手机”，从列表中移除此手机。</string>
     <string name="request_answerable_until">可在 %1$s 前回答</string>
     <string name="request_over">此请求已处理</string>
     <string name="request_over_why">已在其他设备上回答，或已超过回答时限。</string>
     <string name="request_whole">查看完整请求</string>
     <string name="run_command">运行命令</string>
+    <string name="save">保存</string>
     <string name="seconds_short">%1$s 秒</string>
     <string name="send">发送</string>
     <string name="send_again">重新发送</string>
@@ -530,8 +549,11 @@
     <string name="turn_cancelled_after">%1$s 后取消</string>
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
+    <string name="unlock">解锁</string>
     <string name="unreachable_why">请确认电脑已开机，并且和手机连在同一个网络上。</string>
     <string name="use_of_computer">使用屏幕、鼠标和键盘</string>
+    <string name="version">版本</string>
+    <string name="version_there">Coy 版本</string>
     <string name="waiting_answer">等待回答</string>
     <string name="waiting_approval">等待批准</string>
     <string name="waiting_for_you">等你回复</string>

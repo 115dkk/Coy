@@ -36,6 +36,7 @@ import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.homeOf
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.ui.conversation.Talk
+import dev.dkk115.coy.ui.settings.ComputerLine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -285,6 +286,13 @@ class Shown(private val korean: Boolean) {
         for (core in listOf(pc, laptop)) core.away(1, LinkProblem.Signer(PhoneKey.GONE))
         return homeNow()
     }
+
+    val name get() = say("회사 PC", "Büro-PC")
+    val gone get() = say("회사 PC에 연결할 수 없습니다", "Keine Verbindung zu Büro-PC möglich")
+    val advice get() = say("컴퓨터가 켜져 있고 같은 네트워크에 있는지 확인하세요.", "Prüfen Sie, ob der Computer eingeschaltet und im selben Netzwerk ist.")
+    val firstConnected get() = say("12월 23일", "23. Dez.")
+
+    fun lines() = listOf(ComputerLine("a", name, say("연결됨", "Verbunden")), ComputerLine("b", say("집 노트북", "Laptop zu Hause"), gone))
 
     val paired get() = Paired("pc", "a1", computer.name, NOW)
 

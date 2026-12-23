@@ -25,7 +25,22 @@ The icons of the app are drawn for it (`ui/parts/Icons.kt`).
 
 ## Texts
 
-Apache-2.0 is in `LICENSES/Apache-2.0.txt`, the MIT licence in `LICENSES/MIT.txt`.
+Apache-2.0 is in `LICENSES/Apache-2.0.txt`, the MPL-2.0 in `LICENSES/stylua-MPL-2.0.txt`, the OFL-1.1 in
+`LICENSES/desktop-fonts-OFL-1.1.txt`. The app shows them with this file.
+
+### The MIT licence (autolink-java, checker-qual)
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the
+> "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish,
+> distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to
+> the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+> MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
+> ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH
+> THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### commonmark-java (BSD-2-Clause)
 
@@ -49,4 +64,4 @@ Apache-2.0 is in `LICENSES/Apache-2.0.txt`, the MIT licence in `LICENSES/MIT.txt
 ## Before a release
 
 The crates in `libcoy_phone.so` need a notice of their own, as those of the core and the desktop have
-(`scripts/rust-crates-notice.mjs`), and the app a page that shows all of this.
+(`scripts/rust-crates-notice.mjs`), and it has to be shown in the app with this one.

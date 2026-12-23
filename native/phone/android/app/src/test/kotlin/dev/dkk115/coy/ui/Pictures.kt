@@ -32,9 +32,17 @@ import dev.dkk115.coy.ui.home.HomeScreen
 import dev.dkk115.coy.ui.pairing.PairingActions
 import dev.dkk115.coy.ui.pairing.PairingScreen
 import dev.dkk115.coy.ui.pairing.Sight
+import dev.dkk115.coy.ui.parts.LinkWords
 import dev.dkk115.coy.ui.parts.LocalClock
 import dev.dkk115.coy.ui.request.RequestActions
 import dev.dkk115.coy.ui.request.RequestScreen
+import dev.dkk115.coy.ui.settings.AboutScreen
+import dev.dkk115.coy.ui.settings.ComputerActions
+import dev.dkk115.coy.ui.settings.ComputerFacts
+import dev.dkk115.coy.ui.settings.ComputerScreen
+import dev.dkk115.coy.ui.settings.Licence
+import dev.dkk115.coy.ui.settings.LicenceScreen
+import dev.dkk115.coy.ui.settings.SettingsActions
 import dev.dkk115.coy.ui.settings.SettingsScreen
 import dev.dkk115.coy.ui.task.Folders
 import dev.dkk115.coy.ui.task.NewTaskActions
@@ -156,6 +164,19 @@ class Pictures(private val name: String, private val held: Held) {
             if (wide) Panes({ HomeScreen(home, HomeActions()) }) { Beside() } else HomeScreen(home, HomeActions())
         }
 
+        private fun settings(locked: Boolean = false, lockable: Boolean = true, several: Boolean = false): Screen = { shown, _ ->
+            val lines =
+                remember {
+                    shown.lines().let { if (several) it else it.take(1) }
+                }
+            SettingsScreen(lines, Look(), locked, lockable, "0.1.0", SettingsActions())
+        }
+
+        private fun computer(asks: Boolean = false, facts: Shown.() -> ComputerFacts): Screen = { shown, _ ->
+            val state = remember { shown.facts() }
+            ComputerScreen(state, remember { TextFieldState(state.name) }, ComputerActions(), asks = asks)
+        }
+
         /** Home with something at its top that only its caller knows. */
         private fun noted(trouble: BookTrouble? = null, networkRefused: Boolean = false, state: Shown.() -> Home): Screen = { shown, wide ->
             val home = remember { shown.state() }
@@ -225,7 +246,17 @@ class Pictures(private val name: String, private val held: Held) {
                     Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
                     StepSheet((talk.cells[1] as Cell.Steps).rows[1]) {}
                 },
-                "settings" to { _, _ -> SettingsScreen(Look(), "0.1.0", {}, {}) },
+                "settings" to settings(),
+                "settings-many" to settings(locked = true, several = true),
+                "settings-no-lock" to settings(lockable = false),
+                "computer" to computer { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
+                "computer-away" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected) },
+                "computer-removed" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected, mustPair = true) },
+                "computer-removing" to computer(asks = true) { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
+                "about" to { _, _ -> AboutScreen("0.1.0", {}, {}) },
+                "licence" to { _, _ -> LicenceScreen(Licence.Parts, {}) },
+                "licence-mozilla" to { _, _ -> LicenceScreen(Licence.Mozilla, {}) },
+                "locked" to { _, _ -> LockScreen({}) },
                 "welcome" to { _, _ -> WelcomeScreen({}) },
                 "welcome-damaged" to { _, _ -> WelcomeScreen({}, trouble = BookTrouble.Damaged) },
                 "welcome-newer" to { _, _ -> WelcomeScreen({}, trouble = BookTrouble.Newer) },

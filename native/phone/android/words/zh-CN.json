@@ -1,4 +1,5 @@
 {
+  "add_computer": "添加电脑",
   "allow_agent_means": "以后这个代理再发出同类请求时，系统会自动允许，不再询问你。",
   "allow_always_means": "在所有会话中，系统都会自动允许同类请求，不再询问你。",
   "allow_session_means": "在本次会话中，系统会自动允许后续的同类请求，不再询问你。",
@@ -23,6 +24,7 @@
   "computers": {
     "other": "{{count}} 台电脑"
   },
+  "computers_name": "电脑",
   "connect_again": "重新连接",
   "connect_computer": "连接电脑",
   "connection_failed": "无法连接到 {{computer}}",
@@ -35,6 +37,7 @@
   "deny_with_reason": "拒绝并说明原因",
   "dismiss": "不回答，直接关闭",
   "dismissed": "已关闭，未回答",
+  "first_connected": "首次连接",
   "folder_choice": "工作文件夹",
   "folders_failed": "无法加载项目列表",
   "folders_none": "这台电脑上还没有项目",
@@ -46,12 +49,19 @@
   "key_gone": "已断开与所有电脑的连接",
   "key_gone_why": "此手机上保存的连接密钥已丢失。请重新连接电脑。对话和任务仍保留在电脑上。",
   "last_connected": "上次连接：{{ago}}",
+  "last_there": "上次连接",
   "later_messages": "本轮结束后送达",
   "loading": "正在加载",
   "local_network": "请允许访问本地网络",
   "local_network_off": "此应用无权访问本地网络",
   "local_network_settings": "请在手机设置中授予 Coy“附近的设备”权限。否则，此应用无法连接到你的电脑。",
   "local_network_why": "此权限仅用于连接同一网络中的电脑。如果不允许，此应用就无法连接到你的电脑。",
+  "lock": "应用锁",
+  "lock_needs": "请先在手机上设置锁屏方式",
+  "lock_turn_off": "关闭应用锁",
+  "lock_turn_on": "开启应用锁",
+  "lock_why": "打开应用时，需要通过指纹、人脸或手机的锁屏方式验证身份。离开应用 1 分钟后，需要重新验证。最近使用的应用列表不会显示应用内容，手机锁定时，通知也会隐藏内容。",
+  "locked": "Coy 已锁定",
   "message_hint": "消息",
   "minutes_ago": {
     "other": "{{count}} 分钟前"
@@ -108,6 +118,9 @@
     "other": "还有 {{count}} 个问题未回答，代理会自行决定。"
   },
   "reason_hint": "告诉代理拒绝的原因",
+  "remove_computer": "从此手机移除",
+  "remove_computer_ask": "要移除这台电脑吗？",
+  "remove_computer_what": "将从此手机删除 {{computer}} 的连接信息、对话列表和未发送的草稿。电脑不会收到通知。请在电脑上的 Coy 中打开“设置” › “手机”，从列表中移除此手机。",
   "request_answerable_until": "可在 {{time}} 前回答",
   "request_over": "此请求已处理",
   "request_over_why": "已在其他设备上回答，或已超过回答时限。",
@@ -133,8 +146,10 @@
   "text_size": "文字大小",
   "text_size_sample": "对话中的文字会以这个大小显示。你可以在手机设定的字号基础上进一步调整。",
   "to_end": "跳到底部",
+  "unlock": "解锁",
   "unreachable_why": "请确认电脑已开机，并且和手机连在同一个网络上。",
   "use_of_computer": "使用屏幕、鼠标和键盘",
+  "version_there": "Coy 版本",
   "waiting_for_you": "等你回复",
   "welcome": "用手机操作电脑上的 Coy",
   "welcome_what": "Coy 是在你电脑上运行的编程代理。你可以在这里继续对话，给它布置新任务，回应它的请求。",

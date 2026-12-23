@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Made by scripts/phone/strings.mjs from native/phone/android/words and the desktop's catalogs. Change those, not this. -->
 <resources>
+    <string name="about">О программе</string>
+    <string name="add_computer">Добавить компьютер</string>
     <string name="allow">Разрешить</string>
     <string name="allow_agent">Разрешить для этого агента</string>
     <string name="allow_agent_means">Coy будет разрешать такие запросы от этого агента без вашего подтверждения.</string>
@@ -43,8 +45,10 @@
         <item quantity="many">%1$d компьютеров</item>
         <item quantity="other">%1$d компьютера</item>
     </plurals>
+    <string name="computers_name">Компьютеры</string>
     <string name="connect_again">Подключиться снова</string>
     <string name="connect_computer">Подключить компьютер</string>
+    <string name="connected">Подключено</string>
     <string name="connecting">Подключение…</string>
     <string name="connection_failed">Не удаётся подключиться к «%1$s»</string>
     <string name="connection_failed_why">Убедитесь, что на компьютере запущен Coy, и подключитесь снова.</string>
@@ -486,6 +490,7 @@
         <item quantity="many">Изменено %1$d файлов</item>
         <item quantity="other">Изменено %1$d файла</item>
     </plurals>
+    <string name="first_connected">Первое подключение</string>
     <string name="folder">Папка</string>
     <string name="folder_choice">Рабочая папка</string>
     <string name="folders_failed">Не удалось загрузить проекты</string>
@@ -504,13 +509,21 @@
     <string name="key_gone">Все компьютеры отключены</string>
     <string name="key_gone_why">На телефоне больше нет ключа подключения. Подключите компьютеры заново. Все беседы и задачи остались на компьютерах.</string>
     <string name="last_connected">Последняя связь: %1$s</string>
+    <string name="last_there">Последняя связь</string>
     <string name="later_messages">Сообщения в очереди</string>
+    <string name="licenses">Лицензии</string>
     <string name="light">Светлая</string>
     <string name="loading">Загрузка</string>
     <string name="local_network">Разрешите доступ к локальной сети</string>
     <string name="local_network_off">Нет разрешения на доступ к локальной сети</string>
     <string name="local_network_settings">В настройках телефона дайте Coy разрешение «Устройства поблизости». Без него приложение не сможет подключиться к вашим компьютерам.</string>
     <string name="local_network_why">Это разрешение нужно только для подключения к вашим компьютерам в той же сети. Без него приложение не сможет к ним подключиться.</string>
+    <string name="lock">Блокировка приложения</string>
+    <string name="lock_needs">Сначала настройте блокировку экрана телефона</string>
+    <string name="lock_turn_off">Отключить блокировку приложения</string>
+    <string name="lock_turn_on">Включить блокировку приложения</string>
+    <string name="lock_why">Чтобы открыть приложение, используйте отпечаток пальца, распознавание лица или способ разблокировки экрана телефона. Если вы покинете приложение на минуту, его придётся разблокировать снова. Содержимое приложения скрыто в списке недавних приложений, а при заблокированном телефоне — и в уведомлениях.</string>
+    <string name="locked">Coy заблокирован</string>
     <string name="message_hint">Сообщение</string>
     <plurals name="minutes_ago">
         <item quantity="one">%1$d мин назад</item>
@@ -520,6 +533,7 @@
     </plurals>
     <string name="minutes_short">%1$s мин</string>
     <string name="must_connect_anew">Нужно подключить заново</string>
+    <string name="name">Имя</string>
     <string name="network_request">Сетевой запрос</string>
     <string name="new_task">Новая задача</string>
     <string name="no_network">Телефон не подключён к сети</string>
@@ -588,11 +602,16 @@
     <string name="recent">Недавние</string>
     <string name="recommended">Рекомендуется</string>
     <string name="reconnecting">Повторное подключение…</string>
+    <string name="remove">Удалить</string>
+    <string name="remove_computer">Удалить с этого телефона</string>
+    <string name="remove_computer_ask">Удалить этот компьютер?</string>
+    <string name="remove_computer_what">С телефона будут удалены данные подключения к компьютеру «%1$s», список бесед с этого компьютера и неотправленные черновики. Компьютер не получит уведомления. На компьютере откройте в Coy раздел «Настройки» › «Телефон» и удалите этот телефон из списка.</string>
     <string name="request_answerable_until">Можно ответить до %1$s</string>
     <string name="request_over">Этот запрос уже закрыт</string>
     <string name="request_over_why">На запрос ответили с другого устройства или время для ответа истекло.</string>
     <string name="request_whole">Показать целиком</string>
     <string name="run_command">Выполнение команды</string>
+    <string name="save">Сохранить</string>
     <string name="seconds_short">%1$s с</string>
     <string name="send">Отправить</string>
     <string name="send_again">Отправить снова</string>
@@ -635,8 +654,11 @@
     <string name="turn_cancelled_after">Отменено через %1$s</string>
     <string name="turn_complete">Завершить</string>
     <string name="turn_worked">Работа заняла %1$s</string>
+    <string name="unlock">Разблокировать</string>
     <string name="unreachable_why">Убедитесь, что компьютер включён и подключён к той же сети, что и телефон.</string>
     <string name="use_of_computer">Использование экрана, мыши и клавиатуры</string>
+    <string name="version">Версия</string>
+    <string name="version_there">Версия Coy</string>
     <string name="waiting_answer">Ожидание вашего ответа</string>
     <string name="waiting_approval">Ожидание одобрения</string>
     <string name="waiting_for_you">Ждут ответа</string>

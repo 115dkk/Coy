@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Made by scripts/phone/strings.mjs from native/phone/android/words and the desktop's catalogs. Change those, not this. -->
 <resources>
+    <string name="about">Über</string>
+    <string name="add_computer">Computer hinzufügen</string>
     <string name="allow">Zulassen</string>
     <string name="allow_agent">Für diesen Agenten erlauben</string>
     <string name="allow_agent_means">Solche Anfragen dieses Agenten werden künftig ohne Rückfrage zugelassen.</string>
@@ -41,8 +43,10 @@
         <item quantity="one">%1$d Computer</item>
         <item quantity="other">%1$d Computer</item>
     </plurals>
+    <string name="computers_name">Computer</string>
     <string name="connect_again">Erneut verbinden</string>
     <string name="connect_computer">Computer verbinden</string>
+    <string name="connected">Verbunden</string>
     <string name="connecting">Verbinden…</string>
     <string name="connection_failed">Keine Verbindung zu %1$s möglich</string>
     <string name="connection_failed_why">Prüfen Sie, ob Coy auf dem Computer läuft. Verbinden Sie sich dann erneut.</string>
@@ -428,6 +432,7 @@
         <item quantity="one">%1$d Datei geändert</item>
         <item quantity="other">%1$d Dateien geändert</item>
     </plurals>
+    <string name="first_connected">Erstmals verbunden</string>
     <string name="folder">Ordner</string>
     <string name="folder_choice">Arbeitsordner</string>
     <string name="folders_failed">Projekte konnten nicht geladen werden</string>
@@ -444,13 +449,21 @@
     <string name="key_gone">Alle Computer wurden getrennt</string>
     <string name="key_gone_why">Der Verbindungsschlüssel auf diesem Smartphone ist nicht mehr vorhanden. Verbinden Sie Ihre Computer erneut. Ihre Unterhaltungen und Aufgaben sind dort weiterhin verfügbar.</string>
     <string name="last_connected">Zuletzt verbunden: %1$s</string>
+    <string name="last_there">Zuletzt verbunden</string>
     <string name="later_messages">Nach diesem Durchgang</string>
+    <string name="licenses">Lizenzen</string>
     <string name="light">Hell</string>
     <string name="loading">Wird geladen</string>
     <string name="local_network">Zugriff auf das lokale Netzwerk erlauben</string>
     <string name="local_network_off">Zugriff auf das lokale Netzwerk nicht erlaubt</string>
     <string name="local_network_settings">Erteilen Sie Coy in den Einstellungen des Smartphones die Berechtigung „Geräte in der Nähe“. Ohne sie kann die App Ihre Computer nicht erreichen.</string>
     <string name="local_network_why">Die App benötigt den Zugriff nur für die Verbindung zu Ihren Computern im selben Netzwerk. Ohne ihn kann sie Ihre Computer nicht erreichen.</string>
+    <string name="lock">App-Sperre</string>
+    <string name="lock_needs">Richten Sie zuerst eine Displaysperre auf dem Smartphone ein</string>
+    <string name="lock_turn_off">App-Sperre ausschalten</string>
+    <string name="lock_turn_on">App-Sperre einschalten</string>
+    <string name="lock_why">Zum Öffnen der App verwenden Sie Ihren Fingerabdruck, die Gesichtserkennung oder die Displaysperre des Smartphones. Nach einer Minute außerhalb der App müssen Sie sie erneut entsperren. In der Übersicht der zuletzt verwendeten Apps bleiben Inhalte verborgen, bei gesperrtem Smartphone auch in Benachrichtigungen.</string>
+    <string name="locked">Coy ist gesperrt</string>
     <string name="message_hint">Nachricht</string>
     <plurals name="minutes_ago">
         <item quantity="one">vor %1$d Min.</item>
@@ -458,6 +471,7 @@
     </plurals>
     <string name="minutes_short">%1$s Min.</string>
     <string name="must_connect_anew">Erneute Verbindung nötig</string>
+    <string name="name">Name</string>
     <string name="network_request">Netzwerkanfrage</string>
     <string name="new_task">Neue Aufgabe</string>
     <string name="no_network">Dieses Smartphone hat keine Netzwerkverbindung</string>
@@ -522,11 +536,16 @@
     <string name="recent">Zuletzt</string>
     <string name="recommended">Empfohlen</string>
     <string name="reconnecting">Wiederverbindung läuft…</string>
+    <string name="remove">Entfernen</string>
+    <string name="remove_computer">Vom Smartphone entfernen</string>
+    <string name="remove_computer_ask">Diesen Computer entfernen?</string>
+    <string name="remove_computer_what">Die Verbindung zu %1$s, die Liste der zugehörigen Unterhaltungen und Ihre nicht gesendeten Entwürfe werden von diesem Smartphone gelöscht. Der Computer wird nicht benachrichtigt. Entfernen Sie dieses Smartphone daher auch dort in Coy unter „Einstellungen“ › „Smartphone“.</string>
     <string name="request_answerable_until">Antwort möglich bis %1$s Uhr</string>
     <string name="request_over">Diese Anfrage ist bereits erledigt</string>
     <string name="request_over_why">Sie wurde auf einem anderen Gerät beantwortet oder die Zeit ist abgelaufen.</string>
     <string name="request_whole">Vollständig anzeigen</string>
     <string name="run_command">Befehl ausführen</string>
+    <string name="save">Speichern</string>
     <string name="seconds_short">%1$s s</string>
     <string name="send">Senden</string>
     <string name="send_again">Erneut senden</string>
@@ -565,8 +584,11 @@
     <string name="turn_cancelled_after">Nach %1$s abgebrochen</string>
     <string name="turn_complete">Abschließen</string>
     <string name="turn_worked">Gearbeitet für %1$s</string>
+    <string name="unlock">Entsperren</string>
     <string name="unreachable_why">Prüfen Sie, ob der Computer eingeschaltet und im selben Netzwerk wie das Smartphone ist.</string>
     <string name="use_of_computer">Bildschirm, Maus und Tastatur verwenden</string>
+    <string name="version">Version</string>
+    <string name="version_there">Coy-Version</string>
     <string name="waiting_answer">Warten auf Ihre Antwort</string>
     <string name="waiting_approval">Warten auf Genehmigung</string>
     <string name="waiting_for_you">Offene Anfragen</string>

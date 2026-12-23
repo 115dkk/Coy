@@ -81,6 +81,7 @@ import dev.dkk115.coy.ui.parts.TouchSize
 import dev.dkk115.coy.ui.parts.about
 import dev.dkk115.coy.ui.parts.calmTaps
 import dev.dkk115.coy.ui.parts.name
+import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.Action
@@ -180,7 +181,7 @@ private fun Leave(asks: Asks.Leave) {
         // Every word of it can be read without scrolling sideways: this is what the person puts their name to.
         SelectionContainer {
             Text(
-                target,
+                remember(target) { withoutDisguise(target) },
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Coy.colors.layer1).padding(14.dp),
                 style = Type.code.copy(fontSize = Type.body.fontSize, lineHeight = Type.body.lineHeight),
             )

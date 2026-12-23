@@ -1,5 +1,6 @@
 package dev.dkk115.coy
 
+import android.app.Activity
 import dev.dkk115.coy.core.Book
 import dev.dkk115.coy.core.BookTrouble
 import dev.dkk115.coy.core.FakeCore
@@ -11,11 +12,28 @@ import dev.dkk115.coy.core.ReachFailure
 import dev.dkk115.coy.core.RustBook
 import dev.dkk115.coy.core.Way
 import dev.dkk115.coy.core.phoneSettings
+import dev.dkk115.coy.store.Gate
 import kotlinx.coroutines.CompletableDeferred
 
 /** The app as it is, with a book of computers that a test writes. */
 class TestApp : CoyApp() {
     val book = FakeBook()
+
+    /** Whether the phone has a lock, and who has been asked for. A test says yes by [opens]. */
+    val asked = ArrayList<String>()
+    var secure = true
+    private var yes: () -> Unit = {}
+
+    fun opens() = yes()
+
+    override fun gate() = object : Gate {
+        override fun there() = secure
+
+        override fun ask(activity: Activity, why: String, onYes: () -> Unit) {
+            asked += why
+            yes = onYes
+        }
+    }
 
     /** With a core that really runs, the library's own; the key is in memory, since the Keystore is a device's. */
     override fun book(): Book =

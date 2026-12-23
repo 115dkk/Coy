@@ -126,6 +126,13 @@ class Outbox(
         return text
     }
 
+    /** Nothing goes to a computer that is not known any more. */
+    fun forget(computer: String) {
+        val gone = box.value.filter { it.computer == computer }
+        box.update { all -> all - gone.toSet() }
+        gone.forEach { jobs.remove(it.id)?.cancel() }
+    }
+
     /** Whoever had to know that this task has started knows it. */
     fun done(id: String) = box.update { all -> all.filterNot { it.id == id && it.state == Outgoing.State.Arrived } }
 

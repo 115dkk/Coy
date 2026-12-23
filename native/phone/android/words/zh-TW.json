@@ -1,4 +1,5 @@
 {
+  "add_computer": "新增電腦",
   "allow_agent_means": "這個代理再提出同類請求時，系統會自動允許，不再詢問你。",
   "allow_always_means": "在所有工作階段中，系統都會自動允許同類請求，不再詢問你。",
   "allow_session_means": "在這個工作階段中，系統會自動允許後續的同類請求，不再詢問你。",
@@ -23,6 +24,7 @@
   "computers": {
     "other": "{{count}} 台電腦"
   },
+  "computers_name": "電腦",
   "connect_again": "重新連線",
   "connect_computer": "連接電腦",
   "connection_failed": "無法連線至 {{computer}}",
@@ -35,6 +37,7 @@
   "deny_with_reason": "拒絕並說明原因",
   "dismiss": "不回答，直接關閉",
   "dismissed": "已關閉，未回答",
+  "first_connected": "首次連線",
   "folder_choice": "工作資料夾",
   "folders_failed": "無法載入專案清單",
   "folders_none": "這台電腦上還沒有專案",
@@ -46,12 +49,19 @@
   "key_gone": "已中斷與所有電腦的連線",
   "key_gone_why": "這支手機上儲存的連線金鑰已遺失。請重新連接電腦。對話和任務都還在電腦上。",
   "last_connected": "上次連線：{{ago}}",
+  "last_there": "上次連線",
   "later_messages": "本回合結束後送達",
   "loading": "正在載入",
   "local_network": "請允許存取區域網路",
   "local_network_off": "這個應用程式無權存取區域網路",
   "local_network_settings": "請在手機設定中授予 Coy「鄰近裝置」權限，否則這個應用程式無法連線至你的電腦。",
   "local_network_why": "這項權限只用於連線至同一個網路上的電腦。如果不允許，這個應用程式就無法連線至你的電腦。",
+  "lock": "應用程式鎖定",
+  "lock_needs": "請先設定手機的螢幕鎖定方式",
+  "lock_turn_off": "關閉應用程式鎖定",
+  "lock_turn_on": "開啟應用程式鎖定",
+  "lock_why": "開啟應用程式時，需使用指紋、臉部辨識或手機的螢幕解鎖方式驗證身分。離開應用程式 1 分鐘後，需再次驗證。最近使用的應用程式清單不會顯示內容，手機鎖定時也會隱藏通知內容。",
+  "locked": "Coy 已鎖定",
   "message_hint": "訊息",
   "minutes_ago": {
     "other": "{{count}} 分鐘前"
@@ -108,6 +118,9 @@
     "other": "還有 {{count}} 個問題未回答，代理會自行決定。"
   },
   "reason_hint": "告訴代理拒絕的原因",
+  "remove_computer": "從這支手機移除",
+  "remove_computer_ask": "要移除這台電腦嗎？",
+  "remove_computer_what": "這會從這支手機刪除 {{computer}} 的連線資訊、對話清單和未送出的草稿。電腦不會收到通知。請在電腦上的 Coy 中開啟「設定」›「手機」，從清單中移除這支手機。",
   "request_answerable_until": "可在 {{time}} 前回答",
   "request_over": "這項請求已處理",
   "request_over_why": "已在其他裝置上回答，或已超過回答期限。",
@@ -133,8 +146,10 @@
   "text_size": "文字大小",
   "text_size_sample": "對話中的文字會以這個大小顯示。你可以依照手機設定的文字大小再做調整。",
   "to_end": "跳至底部",
+  "unlock": "解鎖",
   "unreachable_why": "請確認電腦已開機，並和手機連上同一個網路。",
   "use_of_computer": "使用螢幕、滑鼠和鍵盤",
+  "version_there": "Coy 版本",
   "waiting_for_you": "等你回覆",
   "welcome": "用手機操作電腦上的 Coy",
   "welcome_what": "Coy 是在你電腦上執行的程式開發代理。你可以在這裡繼續對話、指派新任務給它，也可以回應它的請求。",

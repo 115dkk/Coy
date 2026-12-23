@@ -1,5 +1,6 @@
 package dev.dkk115.coy.ui
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
@@ -29,20 +30,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
-import dev.dkk115.coy.BuildConfig
 import dev.dkk115.coy.CoyApp
+import dev.dkk115.coy.R
 import dev.dkk115.coy.dev.DevDoor
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.ui.pairing.PairingRoute
 import dev.dkk115.coy.ui.parts.CoyMark
 import dev.dkk115.coy.ui.parts.UprightHairline
-import dev.dkk115.coy.ui.settings.SettingsScreen
+import dev.dkk115.coy.ui.settings.AboutScreen
+import dev.dkk115.coy.ui.settings.ComputerRoute
+import dev.dkk115.coy.ui.settings.LicenceScreen
+import dev.dkk115.coy.ui.settings.SettingsRoute
+import dev.dkk115.coy.ui.settings.versionWords
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.LocalMotion
-import dev.dkk115.coy.words.CoreText
+import dev.dkk115.coy.words.text
 
 /** From this width on the list and a conversation stand beside each other. */
 private val WIDE = 840.dp
@@ -51,6 +57,11 @@ private val LIST = 392.dp
 /** The whole app: the way through its screens, and what they show from the state that lives longer than they do. */
 @Composable
 fun CoyRoot(app: CoyApp, places: Places = rememberPlaces()) {
+    val locked by app.lock.closed.collectAsStateWithLifecycle()
+    if (locked) {
+        LockRoute(app)
+        return
+    }
     val computers by app.cores.computers.collectAsStateWithLifecycle()
     val read by app.computers.opened.collectAsStateWithLifecycle()
     val stage =
@@ -114,6 +125,20 @@ private fun Computing(app: CoyApp, places: Places) {
     }
 }
 
+/** Asks by itself once when the app comes in front, and again whenever the person says so. */
+@Composable
+private fun LockRoute(app: CoyApp) {
+    val activity = LocalActivity.current ?: return
+    val why = text(R.string.locked)
+    val ask = { app.gate.ask(activity, why, app.lock::opened) }
+    LifecycleResumeEffect(Unit) {
+        // Whoever has taken the phone's own lock away since has had to open it for that.
+        if (app.gate.there()) ask() else app.lock.opened()
+        onPauseOrDispose {}
+    }
+    LockScreen(ask)
+}
+
 /** The list of sessions, and beside it what is open. */
 @Composable
 internal fun Panes(list: @Composable () -> Unit, open: @Composable () -> Unit) {
@@ -155,17 +180,19 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, onNewTask: () -> Uni
                     }
 
                     Place.Settings -> {
-                        val look by app.looks.state.collectAsStateWithLifecycle()
-                        SettingsScreen(
-                            look,
-                            listOf(BuildConfig.VERSION_NAME, BuildConfig.BUILD_TYPE)
-                                .filter {
-                                    it != "release"
-                                }.joinToString(CoreText.AND),
-                            app.looks::set,
-                            places::back,
-                            version = DevDoor.knock(),
-                        )
+                        SettingsRoute(app, places)
+                    }
+
+                    is Place.AComputer -> {
+                        ComputerRoute(app, places, place.id)
+                    }
+
+                    Place.About -> {
+                        AboutScreen(versionWords(), { places.go(Place.License(it)) }, places::back, knock = DevDoor.knock())
+                    }
+
+                    is Place.License -> {
+                        LicenceScreen(place.which, places::back)
                     }
                 }
             }

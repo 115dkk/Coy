@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Made by scripts/phone/strings.mjs from native/phone/android/words and the desktop's catalogs. Change those, not this. -->
 <resources>
+    <string name="about">정보</string>
+    <string name="add_computer">컴퓨터 추가</string>
     <string name="allow">허용</string>
     <string name="allow_agent">이 에이전트에 허용</string>
     <string name="allow_agent_means">이 에이전트가 같은 종류의 요청을 하면 앞으로 묻지 않고 허용합니다.</string>
@@ -40,8 +42,10 @@
     <plurals name="computers">
         <item quantity="other">컴퓨터 %1$d대</item>
     </plurals>
+    <string name="computers_name">컴퓨터</string>
     <string name="connect_again">다시 연결</string>
     <string name="connect_computer">컴퓨터 연결</string>
+    <string name="connected">연결됨</string>
     <string name="connecting">연결하는 중…</string>
     <string name="connection_failed">%1$s에 연결할 수 없습니다</string>
     <string name="connection_failed_why">컴퓨터의 Coy가 실행 중인지 확인한 뒤 다시 연결하세요.</string>
@@ -399,6 +403,7 @@
     <plurals name="files_changed">
         <item quantity="other">파일 %1$d개 변경됨</item>
     </plurals>
+    <string name="first_connected">처음 연결한 날</string>
     <string name="folder">폴더</string>
     <string name="folder_choice">작업할 폴더</string>
     <string name="folders_failed">프로젝트 목록을 불러오지 못했습니다</string>
@@ -414,19 +419,28 @@
     <string name="key_gone">컴퓨터 연결이 모두 해제되었습니다</string>
     <string name="key_gone_why">휴대폰에 보관된 연결 키가 사라졌습니다. 컴퓨터를 다시 연결하세요. 대화와 작업은 컴퓨터에 그대로 있습니다.</string>
     <string name="last_connected">%1$s 마지막 연결</string>
+    <string name="last_there">마지막 연결</string>
     <string name="later_messages">다음에 전달할 메시지</string>
+    <string name="licenses">라이선스</string>
     <string name="light">라이트</string>
     <string name="loading">불러오는 중</string>
     <string name="local_network">로컬 네트워크에 연결하도록 허용하세요</string>
     <string name="local_network_off">로컬 네트워크 사용이 허용되지 않았습니다</string>
     <string name="local_network_settings">휴대폰 설정에서 Coy의 ‘근처 기기’ 권한을 허용하세요. 허용하지 않으면 컴퓨터에 연결할 수 없습니다.</string>
     <string name="local_network_why">같은 네트워크에 있는 컴퓨터에 연결할 때만 사용합니다. 허용하지 않으면 컴퓨터에 연결할 수 없습니다.</string>
+    <string name="lock">앱 잠금</string>
+    <string name="lock_needs">휴대폰에 화면 잠금을 먼저 설정하세요</string>
+    <string name="lock_turn_off">앱 잠금 끄기</string>
+    <string name="lock_turn_on">앱 잠금 켜기</string>
+    <string name="lock_why">앱을 열 때 지문이나 얼굴, 휴대폰의 화면 잠금으로 확인합니다. 앱을 벗어난 지 1분이 지나면 다시 확인합니다. 최근 앱 목록과 잠긴 휴대폰의 알림에는 내용을 표시하지 않습니다.</string>
+    <string name="locked">Coy가 잠겨 있습니다</string>
     <string name="message_hint">메시지</string>
     <plurals name="minutes_ago">
         <item quantity="other">%1$d분 전</item>
     </plurals>
     <string name="minutes_short">%1$s분</string>
     <string name="must_connect_anew">다시 연결해야 합니다</string>
+    <string name="name">이름</string>
     <string name="network_request">네트워크 요청</string>
     <string name="new_task">새 작업</string>
     <string name="no_network">휴대폰이 네트워크에 연결되어 있지 않습니다</string>
@@ -489,11 +503,16 @@
     <string name="recent">최근</string>
     <string name="recommended">추천</string>
     <string name="reconnecting">다시 연결 중…</string>
+    <string name="remove">제거</string>
+    <string name="remove_computer">이 휴대폰에서 제거</string>
+    <string name="remove_computer_ask">이 컴퓨터를 제거할까요?</string>
+    <string name="remove_computer_what">이 휴대폰에서 %1$s 연결 정보와 대화 목록, 보내지 않은 글을 지웁니다. 컴퓨터에는 알리지 않으므로, 컴퓨터의 Coy에서도 설정 › 휴대폰에서 이 휴대폰을 제거하세요.</string>
     <string name="request_answerable_until">%1$s까지 답할 수 있습니다</string>
     <string name="request_over">이미 처리된 요청입니다</string>
     <string name="request_over_why">다른 기기에서 먼저 답했거나 시간이 지났습니다.</string>
     <string name="request_whole">전체 보기</string>
     <string name="run_command">커맨드 실행</string>
+    <string name="save">저장</string>
     <string name="seconds_short">%1$s초</string>
     <string name="send">보내기</string>
     <string name="send_again">다시 보내기</string>
@@ -530,8 +549,11 @@
     <string name="turn_cancelled_after">%1$s 후 작업 취소됨</string>
     <string name="turn_complete">완료</string>
     <string name="turn_worked">%1$s 동안 작업함</string>
+    <string name="unlock">잠금 해제</string>
     <string name="unreachable_why">컴퓨터가 켜져 있고 같은 네트워크에 있는지 확인하세요.</string>
     <string name="use_of_computer">화면, 마우스, 키보드 사용</string>
+    <string name="version">버전</string>
+    <string name="version_there">Coy 버전</string>
     <string name="waiting_answer">답변 대기 중</string>
     <string name="waiting_approval">승인 대기 중</string>
     <string name="waiting_for_you">기다리는 일</string>

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Made by scripts/phone/strings.mjs from native/phone/android/words and the desktop's catalogs. Change those, not this. -->
 <resources>
+    <string name="about">Sobre</string>
+    <string name="add_computer">Adicionar um computador</string>
     <string name="allow">Permitir</string>
     <string name="allow_agent">Permitir para este agente</string>
     <string name="allow_agent_means">Se este agente fizer outras solicitações desse tipo, elas serão permitidas sem pedir sua confirmação.</string>
@@ -42,8 +44,10 @@
         <item quantity="many">%1$d de computadores</item>
         <item quantity="other">%1$d computadores</item>
     </plurals>
+    <string name="computers_name">Computadores</string>
     <string name="connect_again">Reconectar</string>
     <string name="connect_computer">Conectar um computador</string>
+    <string name="connected">Conectado</string>
     <string name="connecting">Conectando…</string>
     <string name="connection_failed">Não foi possível conectar a %1$s</string>
     <string name="connection_failed_why">Confira se o Coy está em execução no computador e tente se conectar novamente.</string>
@@ -457,6 +461,7 @@
         <item quantity="many">%1$d arquivos alterados</item>
         <item quantity="other">%1$d arquivos alterados</item>
     </plurals>
+    <string name="first_connected">Primeira conexão</string>
     <string name="folder">Pasta</string>
     <string name="folder_choice">Pasta de trabalho</string>
     <string name="folders_failed">Não foi possível carregar os projetos</string>
@@ -474,13 +479,21 @@
     <string name="key_gone">Todos os computadores foram desconectados</string>
     <string name="key_gone_why">A chave de conexão não está mais neste celular. Conecte seus computadores novamente. Suas conversas e tarefas continuam nos computadores.</string>
     <string name="last_connected">Última conexão: %1$s</string>
+    <string name="last_there">Última conexão</string>
     <string name="later_messages">Após este turno</string>
+    <string name="licenses">Licenças</string>
     <string name="light">Claro</string>
     <string name="loading">Carregando</string>
     <string name="local_network">Permitir acesso à rede local</string>
     <string name="local_network_off">O app não tem permissão para usar a rede local</string>
     <string name="local_network_settings">Nas configurações do celular, dê ao Coy a permissão “Dispositivos por perto”. Sem ela, o app não consegue se conectar aos seus computadores.</string>
     <string name="local_network_why">O app só usa essa permissão para se conectar aos seus computadores na mesma rede. Sem ela, não consegue se conectar a eles.</string>
+    <string name="lock">Bloqueio do app</string>
+    <string name="lock_needs">Primeiro, configure o bloqueio de tela do celular</string>
+    <string name="lock_turn_off">Desativar bloqueio do app</string>
+    <string name="lock_turn_on">Ativar bloqueio do app</string>
+    <string name="lock_why">Para abrir o app, use a impressão digital, o reconhecimento facial ou o método de desbloqueio do celular. Se ficar um minuto fora do app, você terá que desbloqueá-lo de novo. O conteúdo fica oculto na lista de apps recentes e, com o celular bloqueado, também nas notificações.</string>
+    <string name="locked">O Coy está bloqueado</string>
     <string name="message_hint">Mensagem</string>
     <plurals name="minutes_ago">
         <item quantity="one">há %1$d min</item>
@@ -489,6 +502,7 @@
     </plurals>
     <string name="minutes_short">%1$s min</string>
     <string name="must_connect_anew">É preciso conectar de novo</string>
+    <string name="name">Nome</string>
     <string name="network_request">Solicitação de rede</string>
     <string name="new_task">Nova tarefa</string>
     <string name="no_network">Este celular não está conectado à rede</string>
@@ -555,11 +569,16 @@
     <string name="recent">Recentes</string>
     <string name="recommended">Recomendado</string>
     <string name="reconnecting">Reconectando…</string>
+    <string name="remove">Remover</string>
+    <string name="remove_computer">Remover deste celular</string>
+    <string name="remove_computer_ask">Remover este computador?</string>
+    <string name="remove_computer_what">A conexão com %1$s, a lista de conversas desse computador e seus rascunhos não enviados serão excluídos deste celular. O computador não será avisado. Nele, abra Configurações › Celular no Coy e remova também este celular.</string>
     <string name="request_answerable_until">Prazo para responder: %1$s</string>
     <string name="request_over">Esta solicitação já foi resolvida</string>
     <string name="request_over_why">A resposta veio de outro dispositivo ou o prazo acabou.</string>
     <string name="request_whole">Ver solicitação completa</string>
     <string name="run_command">Executar um comando</string>
+    <string name="save">Salvar</string>
     <string name="seconds_short">%1$s s</string>
     <string name="send">Enviar</string>
     <string name="send_again">Enviar novamente</string>
@@ -600,8 +619,11 @@
     <string name="turn_cancelled_after">Cancelado após %1$s</string>
     <string name="turn_complete">Concluir</string>
     <string name="turn_worked">Trabalhou por %1$s</string>
+    <string name="unlock">Desbloquear</string>
     <string name="unreachable_why">Confira se o computador está ligado e conectado à mesma rede que o celular.</string>
     <string name="use_of_computer">Uso da tela, do mouse e do teclado</string>
+    <string name="version">Versão</string>
+    <string name="version_there">Versão do Coy</string>
     <string name="waiting_answer">Aguardando sua resposta</string>
     <string name="waiting_approval">Aguardando aprovação</string>
     <string name="waiting_for_you">Aguardando sua resposta</string>

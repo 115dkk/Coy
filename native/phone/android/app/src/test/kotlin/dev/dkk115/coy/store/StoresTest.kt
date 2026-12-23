@@ -71,7 +71,26 @@ class StoresTest {
         assertEquals("now", before.message(a).take())
         before.keep()
         assertEquals("", drafts().message(a).text.toString())
-        assertTrue(folder.root.resolve("drafts").listFiles().orEmpty().none { it.length() > 0 })
+        assertTrue(folder.root.resolve("drafts").walk().none { it.isFile })
+    }
+
+    @Test
+    fun `what was typed for a computer goes with it, and nothing else does`() = runTest {
+        val drafts = drafts()
+        type(drafts, a, "for home")
+        type(drafts, SessionRef("work", "a"), "for work")
+        drafts.task().setTextAndPlaceCursorAtEnd("for any")
+        drafts.keep()
+        val open = drafts.message(a)
+        drafts.forget("home")
+        // A screen that still stands there leaves, and the app is put away.
+        advanceTimeBy(300)
+        drafts.keep()
+        assertEquals("", open.text.toString())
+        val after = drafts()
+        assertEquals("", after.message(a).text.toString())
+        assertEquals("for work", after.message(SessionRef("work", "a")).text.toString())
+        assertEquals("for any", after.task().text.toString())
     }
 
     @Test
@@ -110,6 +129,21 @@ class StoresTest {
         runCurrent()
         assertEquals(listOf("send a one", "send a three"), sent())
         assertTrue(box.all.value.all { it.state == Outgoing.State.Arrived })
+    }
+
+    @Test
+    fun `nothing waits for a computer that is gone`() = runTest {
+        val cores = cores()
+        val box = outbox(cores)
+        box.send(a, "one")
+        box.start("home", null, "a task")
+        box.start("work", null, "another")
+        runCurrent()
+        box.forget("home")
+        assertEquals(listOf("another"), box.all.value.map { it.text })
+        core.online()
+        runCurrent()
+        assertEquals(emptyList<String>(), sent())
     }
 
     @Test

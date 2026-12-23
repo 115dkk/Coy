@@ -7,6 +7,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.ui.settings.Licence
 
 /** Where the person can be in the app. */
 sealed interface Place {
@@ -20,6 +21,13 @@ sealed interface Place {
     data class Asked(val ref: RequestRef) : Place
 
     data object Settings : Place
+
+    /** One computer in the settings. */
+    data class AComputer(val id: String) : Place
+
+    data object About : Place
+
+    data class License(val which: Licence) : Place
 
     /** Where one more computer is connected. */
     data object Pairing : Place
@@ -79,6 +87,9 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
             Place.Home -> listOf("home")
             Place.Settings -> listOf("settings")
             Place.Pairing -> listOf("pairing")
+            is Place.AComputer -> listOf("computer", id)
+            Place.About -> listOf("about")
+            is Place.License -> listOf("licence", which.name)
             is Place.Talk -> listOf("talk", ref.computer, ref.session)
             is Place.Starting -> listOf("starting", id)
             is Place.Asked -> listOf("asked", ref.computer, ref.id)
@@ -88,6 +99,9 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
             "home" -> Place.Home
             "settings" -> Place.Settings
             "pairing" -> Place.Pairing
+            "computer" -> Place.AComputer(words[1])
+            "about" -> Place.About
+            "licence" -> Licence.entries.find { it.name == words[1] }?.let(Place::License)
             "talk" -> Place.Talk(SessionRef(words[1], words[2]))
             "starting" -> Place.Starting(words[1])
             "asked" -> Place.Asked(RequestRef(words[1], words[2]))
