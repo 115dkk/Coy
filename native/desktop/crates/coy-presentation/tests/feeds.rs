@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use coy_presentation::{
     Activity, Agent, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, HandedBack, Job, JobState, NullReducer, PresentationModel, Queued, Remedy, Route, Row,
-    Tone, ToolCard,
+    RunPart, RunState, Tone, ToolCard,
 };
 use mixdog_app_protocol::v2::thread::PendingUndoPhase;
 use mixdog_app_server_client::{
@@ -813,4 +813,69 @@ async fn an_agents_work_as_an_item_of_its_own_is_the_same_card() {
     assert_eq!(peer.card("a").summary_text, "Reads the code");
     assert_eq!(peer.job("a").agent.unwrap(), Agent { name: "Worker".into(), tag: String::new(), session: Some("sess_1".into()) });
     assert_eq!((peer.job("b").state, peer.job("b").agent.unwrap().tag), (Some(JobState::Done), "docs".into()));
+}
+
+fn run(state: &str, agent: &str) -> Json {
+    let running = u32::from(agent == "running");
+    json!({
+        "id":"ultra_1", "name":"review", "description":"Review files", "state":state, "startedAt":1000, "outputTokens":0, "log":[],
+        "phases":[{"title":"Read", "agents":[{"index":0, "label":"a.rs", "state":agent, "sessionId":"sess_a"}]}],
+        "agents":{"queued":0, "running":running, "done":1 - running, "failed":0, "kept":0},
+    })
+}
+
+#[tokio::test]
+async fn a_run_is_joined_to_the_call_that_started_it_and_keeps_the_session_working() {
+    let mut peer = Peer::open().await;
+    let meta = json!({"code":"ultracode", "missing":[], "runId":"ultra_1"});
+    let call = |id: &str, action: &str| json!({"type":"toolCall", "id":id, "name":"ultracode", "input":{"action":action}, "meta":{"status":"completed"}, "run":{"toolMeta":meta, "result":"Started run ultra_1 (\"review\")."}});
+    peer.snapshot(json!([agent("a", "I start a run."), call("c", "run"), call("s", "status")])).await;
+    let held = |peer: &Peer, id: &str| peer.model.row("t", id).unwrap().run().unwrap().clone();
+    assert_eq!((held(&peer, "c").name(), held(&peer, "c").part, held(&peer, "c").run), ("review", RunPart::Begun, None));
+    assert!(!peer.model.lanes()[0].working);
+
+    let (listed, params) = tokio::join!(peer.model.list_runs("t"), reply(&peer.conn, "ultracode/list", json!({"runs":[run("running", "queued")]})));
+    listed.unwrap();
+    assert_eq!(params, json!({"threadId":"t"}));
+    let change = peer.change().await;
+    assert!(change.runs_changed && change.lanes_changed, "the session works from now on");
+    assert_eq!((change.updated, change.reset), (vec!["c".to_owned(), "s".to_owned()], false));
+    assert!(peer.model.lanes()[0].working, "no turn runs, and the run does");
+    assert_eq!(peer.model.run_of("sess_a").map(|(thread, run)| (thread, run.id.clone())), Some(("t".into(), "ultra_1".into())));
+    assert!(peer.model.run_of("sess_b").is_none());
+
+    let still = peer.model.row("t", "a").unwrap();
+    peer.send("t", 2, "ultracode/run/updated", json!({"threadId":"t", "run":run("running", "running")}));
+    let change = peer.change().await;
+    assert!(change.runs_changed && !change.lanes_changed, "one step of many");
+    assert_eq!(change.updated, ["c"], "nothing but the run's own card is drawn anew");
+    assert!(Arc::ptr_eq(&still, &peer.model.row("t", "a").unwrap()));
+
+    peer.send("t", 3, "ultracode/run/updated", json!({"threadId":"t", "run":run("done", "done")}));
+    let change = peer.change().await;
+    assert!(change.runs_changed && change.lanes_changed && !peer.model.lanes()[0].working);
+    assert_eq!(peer.model.runs("t")[0].state, RunState::Done);
+    let message = json!({"type":"toolCall", "id":"e", "name":"task", "input":{"type":"result", "status":"completed", "task_id":"ultra_1", "surface":"ultracode"}, "run":{"result":"[]"}});
+    peer.send("t", 4, "item/completed", json!({"item":message}));
+    peer.change().await;
+    let ended = held(&peer, "e");
+    assert_eq!((ended.part, ended.name()), (RunPart::Ended(RunState::Done), "review"));
+    assert!(peer.model.row("t", "e").unwrap().job().is_none(), "it is no command's report");
+
+    peer.snapshot(json!([call("c", "run")])).await;
+    assert_eq!(held(&peer, "c").run.unwrap().state, RunState::Done, "a snapshot does not carry the runs, and they are still known");
+}
+
+#[tokio::test]
+async fn a_call_of_ultracode_that_was_refused_says_what_it_was_to_run() {
+    let mut peer = Peer::open().await;
+    let script = "export const meta = { name: 'review', description: '' }\nreturn x(";
+    let call = json!({"type":"toolCall", "id":"c", "name":"ultracode", "input":{"action":"run", "script":script}, "meta":{"status":"failed"},
+        "run":{"isError":true, "result":"Error: ultracode: line 2: unexpected end"}});
+    peer.snapshot(json!([call])).await;
+    let row = peer.model.row("t", "c").unwrap();
+    let Row::ToolCall { card, .. } = row.as_ref() else { panic!("tool") };
+    assert!(card.run.is_none() && card.summary_is_prose);
+    assert_eq!(card.summary_text, "review");
+    assert!(card.displayed_result_body_text.contains("line 2"), "{card:?}");
 }

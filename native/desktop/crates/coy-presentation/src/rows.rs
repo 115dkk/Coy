@@ -14,9 +14,10 @@ use serde_json::json;
 
 use crate::ChangeSet;
 use crate::jobs::{Agent, Board, Job, JobState, Lives};
+use crate::ultracode::{RunCard, Runs, name_in_call};
 
 /// Display fields shared by ordinary and aggregate cards.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolCard {
     pub label_text: String,
@@ -36,6 +37,9 @@ pub struct ToolCard {
     /// The work beside the turn that the call has started, or that the card reports on.
     #[serde(skip)]
     pub job: Option<Box<Job>>,
+    /// The run of ultracode that the card is about.
+    #[serde(skip)]
+    pub run: Option<Box<RunCard>>,
 }
 
 impl ToolCard {
@@ -305,7 +309,9 @@ impl Row {
                 fields["name"] = json!(name);
                 let edited = edited_file(&name, &input);
                 let prose = summary_is_prose(&name, &input);
-                let shown = Job::read(&name, &input, &run, &meta);
+                let about_run = RunCard::read(&name, &input, &run);
+                let named = name_in_call(&name, &input).filter(|_| about_run.is_none());
+                let shown = Job::read(&name, &input, &run, &meta).filter(|_| about_run.is_none());
                 fields["args"] = input;
                 if run.result.is_none()
                     && let Some(MaybeBlob::Inline(output)) = output
@@ -348,6 +354,10 @@ impl Row {
                     }
                     card.job = Some(Box::new(shown.job));
                 }
+                if let Some(name) = named {
+                    (card.summary_text, card.summary_is_prose) = (name, true);
+                }
+                card.run = about_run.map(Box::new);
                 Self::ToolCall { meta: common(meta), name, card, verdict }
             }
             ThreadItem::TurnEnd { meta, status, elapsed_ms, checkpoint_id, changes, detail, error_details, error_kind, .. } => {
@@ -384,6 +394,14 @@ impl Row {
         Self::ToolCall { meta, name: "agent".into(), card: Box::new(card), verdict: None }
     }
 
+    /// The run of ultracode that the row is about.
+    pub fn run(&self) -> Option<&RunCard> {
+        match self {
+            Self::ToolCall { card, .. } => card.run.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The work beside the turn that the row tells of.
     pub fn job(&self) -> Option<&Job> {
         match self {
@@ -408,7 +426,7 @@ impl Transcript {
         self.rows
     }
 
-    pub fn snapshot(&mut self, params: &Json, change: &mut ChangeSet) {
+    pub fn snapshot(&mut self, params: &Json, runs: Option<&Runs>, change: &mut ChangeSet) {
         change.reset = true;
         let mut next = IndexMap::new();
         for row in params["items"].as_array().into_iter().flatten().filter_map(Row::read) {
@@ -418,6 +436,7 @@ impl Transcript {
         self.board.read_agents(&params["state"]["agents"]);
         self.board.read_commands(&params["state"]["shellJobs"]);
         self.settle_jobs(true);
+        self.follow_runs(runs);
         for (id, row) in &mut self.rows {
             match old.get(id) {
                 None => change.inserted.push(id.clone()),
@@ -428,13 +447,13 @@ impl Transcript {
         change.removed.extend(old.keys().filter(|id| !self.rows.contains_key(*id)).cloned());
     }
 
-    pub fn apply(&mut self, method: &str, p: &Json, change: &mut ChangeSet) {
+    pub fn apply(&mut self, method: &str, p: &Json, runs: Option<&Runs>, change: &mut ChangeSet) {
         match method {
             "item/started" | "item/completed" => {
                 let Some(row) = Row::read(&p["item"]) else { return };
                 let (id, has_job) = (row.id().to_owned(), row.job().is_some());
                 let old = self.rows.insert(id.clone(), Arc::new(row));
-                let told = if has_job { self.settle_jobs(false) } else { Vec::new() };
+                let told = if has_job { self.settle_jobs(false) } else { self.follow_runs(runs) };
                 match old {
                     None => change.inserted.push(id.clone()),
                     Some(old) if old == self.rows[&id] => {
@@ -478,6 +497,24 @@ impl Transcript {
             }
             _ => {}
         }
+    }
+
+    /// Gives every card about a run how that stands, and names the rows it changed.
+    pub fn follow_runs(&mut self, runs: Option<&Runs>) -> Vec<String> {
+        let Some(runs) = runs else { return Vec::new() };
+        let mut changed = Vec::new();
+        for (id, row) in &mut self.rows {
+            let Some(held) = card_of(row).and_then(|card| card.run.as_deref()) else { continue };
+            let Some(run) = runs.get(&held.id) else { continue };
+            let mut next = held.clone();
+            if next.follow(run)
+                && let Row::ToolCall { card, .. } = Arc::make_mut(row)
+            {
+                card.run = Some(Box::new(next));
+                changed.push(id.clone());
+            }
+        }
+        changed
     }
 
     /// Gives every card of work beside the turn what the others and the thread's state know of it, and names the rows it changed.
