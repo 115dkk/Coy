@@ -504,8 +504,9 @@ impl Workbench {
         self.side_over = None;
         pane.update(cx, |pane, cx| pane.open(open, window, cx));
         self.settle(window, cx);
-        // What had the keys lies behind it now.
-        if !self.lay_out(self.width, cx).conversation && !pane.read(cx).has_focus(window, cx) {
+        // What had the keys lies behind it now, unless that is the view at the side, whose arrows go on to the next.
+        let in_side = self.side().is_some() && self.side_keys.contains_focused(window, cx);
+        if !in_side && !self.lay_out(self.width, cx).conversation && !pane.read(cx).has_focus(window, cx) {
             pane.update(cx, |pane, cx| pane.focus(window, cx));
         }
     }
