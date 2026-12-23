@@ -147,15 +147,15 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-            it.maxHeapSize = "2g"
+            it.maxHeapSize = "768m"
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            it.systemProperty("roborazzi.test.record", "true")
             // `-Ppictures=<folder>` draws every screen into that folder. Without it the pictures are laid out and drawn, and not kept.
             val pictures = providers.gradleProperty("pictures")
             it.inputs.property("pictures", pictures).optional(true)
             if (pictures.isPresent) {
                 it.systemProperty("coy.pictures", rootProject.layout.projectDirectory.dir(pictures.get()).asFile.path)
-                it.systemProperty("roborazzi.test.record", "true")
                 // `-Ppicture=<pattern>` draws only those whose name has it.
                 it.systemProperty("coy.picture", providers.gradleProperty("picture").getOrElse(""))
                 it.outputs.upToDateWhen { false }

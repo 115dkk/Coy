@@ -1,12 +1,17 @@
 package dev.dkk115.coy.ui
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.core.view.children
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import dev.dkk115.coy.core.Closing
@@ -32,6 +37,7 @@ import dev.dkk115.coy.ui.task.Start
 import dev.dkk115.coy.ui.theme.CoyTheme
 import dev.dkk115.coy.ui.theme.LocalMotion
 import dev.dkk115.coy.ui.theme.Look
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -41,6 +47,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -100,8 +107,33 @@ class Pictures(private val name: String, private val held: Held) {
             }
         }
         rule.waitForIdle()
-        val folder = System.getProperty("coy.pictures") ?: return
-        captureScreenRoboImage(File(folder, "$name-$held.png").path)
+        // A screen that stands still is now and then captured without what is on it, though it is all there. Drawing it anew helps.
+        redraw(rule.activity.window.decorView)
+        shadowOf(Looper.getMainLooper()).idle()
+        val kept = System.getProperty("coy.pictures")
+        val file = if (kept != null) File(kept, "$name-$held.png") else File.createTempFile("picture", ".png")
+        try {
+            captureScreenRoboImage(file.path)
+            assertTrue("$name-$held has nothing on it", colours(file) > 1)
+        } finally {
+            if (kept == null) file.delete()
+        }
+    }
+
+    private fun redraw(view: View) {
+        view.invalidate()
+        if (view is ViewGroup) view.children.forEach(::redraw)
+    }
+
+    private fun colours(file: File): Int {
+        val map = BitmapFactory.decodeFile(file.path)
+        val row = IntArray(map.width)
+        return (0 until map.height step 4)
+            .flatMapTo(HashSet()) { y ->
+                map.getPixels(row, 0, map.width, 0, y, map.width, 1)
+                row.asIterable()
+            }.size
+            .also { map.recycle() }
     }
 
     companion object {
