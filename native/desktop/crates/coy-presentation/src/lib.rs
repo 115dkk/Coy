@@ -29,7 +29,7 @@ pub use diff::{DiffFile, DiffScope};
 use rows::Transcript;
 pub use rows::{Failure, Notice, Remedy, Row, RowMeta, SessionChange, Tone, ToolCard};
 use sessions::Pending;
-pub use sessions::{Activity, Approval, ApprovalKind, Choice, ContextUse, Lane, Question, Queued, Route};
+pub use sessions::{Activity, Approval, ApprovalKind, Choice, ContextUse, HandedBack, Lane, Question, Queued, Route};
 
 /// The observer owns the rows; the client need only remember each feed's position.
 pub struct NullReducer;
@@ -51,6 +51,7 @@ struct State {
     activities: HashMap<String, Activity>,
     queues: HashMap<String, Vec<Queued>>,
     contexts: HashMap<String, ContextUse>,
+    handed_back: HashMap<String, Vec<HandedBack>>,
     pending: Pending,
 }
 
@@ -85,6 +86,14 @@ impl State {
             return false;
         }
         self.queues.insert(thread_id.into(), queue);
+        true
+    }
+
+    /// Whether the core gives prompts back. The thread holds the last hand-back alone, and for good: those before it are kept
+    /// here until they are taken, and a snapshot repeats one that was.
+    fn hand_back(&mut self, thread_id: &str, value: &Json) -> bool {
+        let Ok(prompt) = HandedBack::deserialize(value) else { return false };
+        self.handed_back.entry(thread_id.into()).or_default().push(prompt);
         true
     }
 }
@@ -138,6 +147,12 @@ impl PresentationModel {
     /// How full the context of an open thread is; a change of it comes as `lanes_changed`.
     pub fn context(&self, thread_id: &str) -> Option<ContextUse> {
         self.state.lock().unwrap().contexts.get(thread_id).copied()
+    }
+
+    /// The prompts that the core has given back in an open thread since this was last asked, whoever sent them; that there are
+    /// some comes as `lanes_changed`.
+    pub fn take_handed_back(&self, thread_id: &str) -> Vec<HandedBack> {
+        self.state.lock().unwrap().handed_back.remove(thread_id).unwrap_or_default()
     }
 
     fn client(&self) -> Result<Arc<dyn ProtocolClient>, ClientError> {
@@ -353,6 +368,7 @@ impl ThreadObserver for PresentationModel {
         change.lanes_changed |= state.set_activity(thread_id, Activity::read(&params["state"]["runtime"]));
         change.lanes_changed |= state.set_queue(thread_id, Queued::read(&params["state"]["queued"]));
         change.lanes_changed |= state.set_context(thread_id, ContextUse::read(&params["state"]["context"]));
+        change.lanes_changed |= state.hand_back(thread_id, &params["state"]["promptRestore"]);
         if let Ok(summary) = ThreadSummary::deserialize(&params["thread"]) {
             let lane = Lane::from(summary);
             change.lanes_changed |= state.lanes.get(thread_id) != Some(&lane);
@@ -383,6 +399,9 @@ impl ThreadObserver for PresentationModel {
         }
         if method == "thread/queue/changed" {
             change.lanes_changed |= state.set_queue(thread_id, Queued::read(&p["queued"]));
+        }
+        if method == "thread/promptRestore" {
+            change.lanes_changed |= state.hand_back(thread_id, &p["value"]);
         }
         if let Some(lane) = state.lanes.get_mut(thread_id) {
             match method {
@@ -417,6 +436,7 @@ impl ThreadObserver for PresentationModel {
         state.activities.remove(thread_id);
         state.queues.remove(thread_id);
         state.contexts.remove(thread_id);
+        state.handed_back.remove(thread_id);
         if let Some(thread) = state.threads.remove(thread_id) {
             change.removed.extend(thread.0.into_keys());
         }

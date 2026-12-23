@@ -39,7 +39,7 @@ use gpui::{
     WindowButtonLayout, WindowParams, WindowingModes, WindowingRequest,
 };
 #[cfg(any(feature = "wayland", feature = "x11"))]
-use gpui::{Pixels, Point, px};
+use gpui::{ClipboardEntry, ExternalPaths, Pixels, Point, px};
 
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(crate) const SCROLL_LINES: f32 = 3.0;
@@ -1325,6 +1325,29 @@ pub(super) fn get_xkb_compose_state(cx: &xkb::Context) -> Option<xkb::compose::S
     state
 }
 
+/// Coy: the files that a file manager's `text/uri-list` or `x-special/gnome-copied-files` names, and their paths as text for a
+/// field that takes nothing else. A line that is no address of a file on this computer (a comment, the `copy` or `cut` that the
+/// second format begins with, a web page) is passed over; `None` when no line is one.
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(super) fn copied_files(list: &[u8]) -> Option<ClipboardItem> {
+    let paths: Vec<PathBuf> = String::from_utf8_lossy(list)
+        .lines()
+        .filter_map(|line| url::Url::parse(line).ok())
+        .filter(|url| url.scheme() == "file")
+        .filter_map(|url| url.to_file_path().ok())
+        .collect();
+    if paths.is_empty() {
+        return None;
+    }
+    let text: Vec<String> = paths.iter().map(|path| path.display().to_string()).collect();
+    Some(ClipboardItem {
+        entries: vec![
+            ClipboardEntry::ExternalPaths(ExternalPaths(paths.into_iter().collect())),
+            ClipboardEntry::from(text.join("\n")),
+        ],
+    })
+}
+
 #[cfg(feature = "wayland")]
 pub(super) const PIPE_READ_TIMEOUT: Duration = Duration::from_secs(4);
 
@@ -1928,6 +1951,30 @@ mod tests {
             ActivityGuard::new(move || {
                 released.fetch_add(1, SeqCst);
             })
+        }
+    }
+
+    #[cfg(any(feature = "wayland", feature = "x11"))]
+    #[test]
+    fn a_file_managers_clipboard_names_its_files() {
+        let files = |list: &str| {
+            let item = super::copied_files(list.as_bytes())?;
+            let Some(gpui::ClipboardEntry::ExternalPaths(paths)) = item.entries().first() else {
+                panic!("the files come first");
+            };
+            let paths: Vec<_> = paths.paths().iter().map(|path| path.display().to_string()).collect();
+            assert_eq!(item.text(), Some(paths.join("\n")), "a field that takes text gets the paths");
+            Some(paths)
+        };
+        let korean = "file:///tmp/%ED%95%9C%EA%B8%80%20%EB%AC%B8%EC%84%9C.pdf";
+        assert_eq!(
+            files(&format!("# made by hand\r\n{korean}\r\nfile:///tmp/a%23b.png\r\n")).unwrap(),
+            ["/tmp/한글 문서.pdf", "/tmp/a#b.png"]
+        );
+        assert_eq!(files(&format!("cut\n{korean}")).unwrap(), ["/tmp/한글 문서.pdf"]);
+        assert_eq!(files("copy\nfile:///tmp/folder/\0").unwrap(), ["/tmp/folder/"]);
+        for other in ["", "copy", "https://example.com/a.png\r\n", "trash:///a.txt", "/tmp/a.txt"] {
+            assert_eq!(files(other), None, "{other}");
         }
     }
 

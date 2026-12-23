@@ -1,6 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
-use coy_presentation::{Activity, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, NullReducer, PresentationModel, Queued, Remedy, Route, Row, Tone};
+use coy_presentation::{
+    Activity, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, HandedBack, NullReducer, PresentationModel, Queued, Remedy, Route, Row, Tone,
+};
 use mixdog_app_server_client::{
     ClientError, ConnectOptions, Json, ProtocolClient, Target, connect,
     engine::Client,
@@ -505,9 +507,31 @@ async fn the_prompts_that_wait_follow_the_queue() {
     peer.send("t", 2, "thread/queue/changed", json!({"threadId":"t","queued":[entry("a", "one"), entry("b", "two")]}));
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.queued("t"), [queued("a", "one"), queued("b", "two")]);
-    peer.send("t", 3, "thread/queue/changed", json!({"threadId":"t","queued":[]}));
+    let mut named = entry("b", "two");
+    named["clientSubmissionId"] = json!("desktop-1");
+    peer.send("t", 3, "thread/queue/changed", json!({"threadId":"t","queued":[named]}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.queued("t"), [queued("desktop-1", "two")], "by the name its sender gave it");
+    peer.send("t", 4, "thread/queue/changed", json!({"threadId":"t","queued":[]}));
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.queued("t"), []);
+}
+
+#[tokio::test]
+async fn every_prompt_the_core_gives_back_is_told_once() {
+    let mut peer = Peer::open().await;
+    let restore = |id: &str, text: &str| json!({"id":format!("restore-1-{id}"),"ids":[id],"text":text,"device":"Coy","at":1});
+    let back = |id: &str, text: &str| HandedBack { ids: vec![id.into()], text: text.into() };
+    peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":{"promptRestore":restore("a", "one")},"items":[]}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.take_handed_back("t"), [back("a", "one")]);
+    assert_eq!(peer.model.take_handed_back("t"), []);
+    // The thread holds the last one alone: both are here still when the window asks late.
+    peer.send("t", 2, "thread/promptRestore", json!({"threadId":"t","value":restore("b", "two")}));
+    peer.send("t", 3, "thread/promptRestore", json!({"threadId":"t","value":restore("c", "three")}));
+    assert!(peer.change().await.lanes_changed);
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.take_handed_back("t"), [back("b", "two"), back("c", "three")]);
 }
 
 #[tokio::test]

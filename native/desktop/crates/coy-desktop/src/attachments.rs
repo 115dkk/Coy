@@ -45,6 +45,15 @@ pub enum Content {
 }
 
 impl Attachment {
+    /// How many bytes it holds.
+    pub fn size(&self) -> usize {
+        match &self.content {
+            Content::Picture(picture) => picture.bytes.len(),
+            Content::Document { bytes, .. } => bytes.len(),
+            Content::Text(text) => text.len(),
+        }
+    }
+
     /// A pasted text that is short enough for the field.
     pub fn editable(&self) -> Option<Arc<str>> {
         if let Content::Text(text) = &self.content { Some(text.clone()).filter(|text| chars(text) <= EDITABLE_CHARS) } else { None }
@@ -210,6 +219,11 @@ pub fn admit(held: &[Attachment], new: &Attachment) -> Result<(), Refusal> {
     }
 }
 
+/// Why attachments that have come together cannot go with one prompt, if they cannot.
+pub fn excess(held: &[Attachment]) -> Option<Refusal> {
+    (0..held.len()).find_map(|at| admit(&held[..at], &held[at]).err())
+}
+
 /// What the composer sends.
 #[derive(Clone, Debug, Default)]
 pub struct Prompt {
@@ -220,6 +234,13 @@ pub struct Prompt {
 impl Prompt {
     pub fn is_empty(&self) -> bool {
         self.text.trim().is_empty() && self.attachments.is_empty()
+    }
+
+    /// This prompt and, below it, `later`: what was typed and attached since it went.
+    pub fn before(self, later: Prompt) -> Prompt {
+        let texts = [self.text, later.text].into_iter().filter(|text| !text.trim().is_empty());
+        let text = texts.collect::<Vec<_>>().join("\n");
+        Prompt { text, attachments: self.attachments.into_iter().chain(later.attachments).collect() }
     }
 
     /// The text as the core takes it, as Mixdog's composer writes it: a pasted text goes where its name stands, and since the
@@ -273,7 +294,7 @@ pub fn shown(text: &str) -> String {
     text.lines().filter(|line| !names(line)).collect::<Vec<_>>().join("\n").trim().to_owned()
 }
 
-/// The prompt that the core hands back under `text`, its attachments with it.
+/// The prompt that the core hands back under `text` to the window that asks for it, its attachments with it.
 pub fn returned(answer: &Value, text: &str) -> Prompt {
     let (text, attachments) = (answer[text].as_str().unwrap_or_default(), handed_back(answer));
     Prompt { text: if attachments.is_empty() { text.to_owned() } else { shown(text) }, attachments }
@@ -348,6 +369,11 @@ pub fn only_shown(path: &Path) -> bool {
     let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_ascii_lowercase();
     let shown = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "txt", "md", "log", "csv", "json"];
     shown.contains(&extension.as_str()) || document_mime(&format!("a.{extension}")).is_some()
+}
+
+/// Paths that are too many for the field, a line each.
+pub fn lines_of(paths: &[PathBuf]) -> String {
+    paths.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join("\n")
 }
 
 /// A path as it is written into a prompt: in quotes when it has a space.
@@ -437,6 +463,21 @@ mod tests {
     }
 
     #[test]
+    fn a_prompt_that_comes_back_stands_above_what_was_typed_since() {
+        let prompt = |text: &str, attachments: Vec<Attachment>| Prompt { text: text.into(), attachments };
+        let merged = prompt("first", vec![of_size("a.png", 9)]).before(prompt("second\n", vec![of_size("b.png", 9)]));
+        assert_eq!(merged.text, "first\nsecond\n");
+        assert_eq!(merged.attachments.iter().map(|it| it.name.as_ref()).collect::<Vec<_>>(), ["a.png", "b.png"]);
+        assert_eq!(prompt("first", Vec::new()).before(prompt(" \n", Vec::new())).text, "first");
+        assert_eq!(prompt("", Vec::new()).before(prompt("second", Vec::new())).text, "second");
+
+        let full = vec![of_size("a", 9); MOST];
+        assert_eq!(excess(&full), None);
+        let both = prompt("", full.clone()).before(prompt("", full)).attachments;
+        assert_eq!((both.len(), excess(&both)), (2 * MOST, Some(Refusal::TooMany)), "nothing is dropped, and it is said");
+    }
+
+    #[test]
     fn a_long_text_goes_beside_the_prompt_and_comes_back() {
         assert!(long_text(&"가".repeat(FIELD_CHARS)).is_none(), "the field takes it");
         assert_eq!(one_line_end("a\r\nb\rc\n"), "a\nb\nc\n");
@@ -483,5 +524,8 @@ mod tests {
     fn a_path_with_a_space_is_in_quotes() {
         assert_eq!(written(Path::new("/a/b.txt")), "/a/b.txt");
         assert_eq!(written(Path::new("/a b/c.txt")), "\"/a b/c.txt\"");
+        let paths = |count| lines_of(&vec!["/a b/a file of many.txt".into(); count]);
+        assert!(long_text(&paths(10)).is_none(), "they go into the field");
+        assert_eq!(long_text(&paths(300)).unwrap().name, "Pasted text · 300 lines");
     }
 }

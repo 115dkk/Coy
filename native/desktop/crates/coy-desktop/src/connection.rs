@@ -497,27 +497,29 @@ impl Core {
         serde_json::from_value(answer["thread"].clone()).map_err(|error| ClientError::ProtocolViolation(format!("thread/start: {error}")))
     }
 
-    /// `turn/start` with one prompt.
-    pub async fn start_turn(client: Arc<Client>, thread_id: String, prompt: Prompt) -> Result<(), ClientError> {
+    /// `turn/start` with one prompt, under the name it is known by here ([`crate::outbox::Outbox::send`]).
+    pub async fn start_turn(client: Arc<Client>, thread_id: String, name: String, prompt: Prompt) -> Result<(), ClientError> {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_default();
         let (content, mut options) = prompt.input();
         options.insert("displayText".into(), prompt.words().into());
         options.insert("submittedAt".into(), now.into());
-        options.insert("clientSubmissionId".into(), format!("coy-desktop-{now}").into());
+        options.insert("clientSubmissionId".into(), name.into());
         let params = json!({ "threadId": thread_id, "input": { "prompt": content, "options": options } });
         client.call_raw("turn/start", params, CallOptions::default()).await.map(|_| ())
     }
 
     /// `turn/interrupt`: stops the thread's running turn. What it has done stays. A prompt that nothing has come of yet leaves
-    /// the transcript and is handed back when `hand_back` says that there is room for it, else the answer is empty.
-    pub async fn stop_turn(client: Arc<Client>, thread_id: String, hand_back: bool) -> Result<Prompt, ClientError> {
+    /// the transcript and is handed back when `hand_back` says that there is room for it, with the names it went under. Else the
+    /// answer is empty, also when another device sent the prompt: that one gets it back.
+    pub async fn stop_turn(client: Arc<Client>, thread_id: String, hand_back: bool) -> Result<(Prompt, Vec<String>), ClientError> {
         let answer = client.call_raw("turn/interrupt", json!({ "threadId": thread_id, "restorePrompt": hand_back }), CallOptions::default()).await?;
-        Ok(attachments::returned(&answer, "restoreText"))
+        let names = answer["restoredSubmissionIds"].as_array().into_iter().flatten().filter_map(|name| Some(name.as_str()?.to_owned())).collect();
+        Ok((attachments::returned(&answer, "restoreText"), names))
     }
 
-    /// `thread/queue/delete`: takes a queued prompt back. The answer is its text with what the composer holds after it.
-    pub async fn unqueue(client: Arc<Client>, thread_id: String, queued_id: String, typed: String) -> Result<Prompt, ClientError> {
-        let params = json!({ "threadId": thread_id, "queuedId": queued_id, "restore": true, "currentText": typed });
+    /// `thread/queue/delete`: takes a queued prompt back. The answer is empty when it has left the queue already.
+    pub async fn unqueue(client: Arc<Client>, thread_id: String, queued_id: String) -> Result<Prompt, ClientError> {
+        let params = json!({ "threadId": thread_id, "queuedId": queued_id, "restore": true });
         let answer = client.call_raw("thread/queue/delete", params, CallOptions::default()).await?;
         Ok(attachments::returned(&answer, "text"))
     }
