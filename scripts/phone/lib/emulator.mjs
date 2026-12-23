@@ -60,9 +60,12 @@ export class Emulator {
 
   async start({ minutes = 8 } = {}) {
     const log = createWriteStream(join(this.evidence, 'emulator.txt'));
-    const args = ['-avd', this.device, '-port', '5554', ...(this.window ? [] : ['-no-window']), '-no-audio', '-no-boot-anim', '-no-snapshot'];
-    args.push('-gpu', this.gpu ?? 'swiftshader_indirect', '-camera-back', this.back ?? `imagefile:${this.camera}`, '-camera-front', 'none');
-    this.child = spawn(join(this.sdk, 'emulator', 'emulator'), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const args = ['-avd', this.device, '-port', '5554', '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot'];
+    args.push('-gpu', 'swiftshader_indirect', '-camera-back', `imagefile:${this.camera}`, '-camera-front', 'none');
+    this.child = spawn(join(this.sdk, 'emulator', 'emulator'), args, {
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     this.child.stdout.pipe(log);
     this.child.stderr.pipe(log);
     const gone = once(this.child, 'exit').then(([code]) => {
@@ -85,10 +88,15 @@ export class Emulator {
     await this.shell('wm', 'dismiss-keyguard');
   }
 
-  /** Puts another picture before the camera. It is replaced whole: a camera that reads it meanwhile has the old one. */
-  showToCamera(picture) {
-    copyFileSync(picture, `${this.camera}.new`);
-    renameSync(`${this.camera}.new`, this.camera);
+  /**
+   * Holds the phone upright before a picture: the camera sees it whole, with something dark above and below. The picture is replaced as
+   * a whole, and a camera takes the one that is there when it opens.
+   */
+  async showToCamera(picture) {
+    const upright = ['-resize', '900x1200', '-background', '#202020', '-gravity', 'center', '-extent', '900x1200'];
+    const next = `${this.camera}.new`;
+    await run('convert', [picture, ...upright, '-type', 'TrueColor', '-define', 'png:color-type=2', `png:${next}`]);
+    renameSync(next, this.camera);
   }
 
   async operate(apk) {
@@ -189,7 +197,15 @@ export class Emulator {
     }
     this.line?.destroy();
     this.operator?.kill();
+    if (this.child?.exitCode !== null) return;
+    const gone = once(this.child, 'exit');
     await this.adb('emu', 'kill').catch(() => {});
-    this.child?.kill();
+    await Promise.race([gone, delay(20_000, null, { ref: false })]);
+    // The program that was started runs another one, which can outlast it and hold its output.
+    try {
+      process.kill(-this.child.pid, 'SIGKILL');
+    } catch {
+      // All of them have ended.
+    }
   }
 }

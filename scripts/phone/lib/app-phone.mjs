@@ -19,7 +19,7 @@ export class AppPhone {
   /** Starts the phone and installs the app. `before`: what the camera sees until it is held at a code. */
   async open({ before }) {
     const { emulator } = this;
-    emulator.showToCamera(before);
+    await emulator.showToCamera(before);
     await emulator.start();
     await emulator.operate(this.operator);
     // The permissions the app asks for are given beforehand: the system's own questions are not what is tried here.
@@ -38,9 +38,14 @@ export class AppPhone {
   /** Holds the camera at the PC's screen, and answers the six digits. */
   async pair({ picture }) {
     const { emulator } = this;
-    // The camera takes the picture that is there when it opens.
-    emulator.showToCamera(picture);
-    await emulator.tap(word('컴퓨터 연결'));
+    await emulator.showToCamera(picture);
+    // A phone that has just started can miss a touch, and a person touches again.
+    for (let tries = 1; ; tries += 1) {
+      await emulator.tap(word('컴퓨터 연결'));
+      const opened = await emulator.see(/코드를 비추세요/, { seconds: 8 }).catch((error) => error);
+      if (!(opened instanceof Error)) break;
+      if (tries === 3) throw opened;
+    }
     const { words } = await emulator.see(/\d(, \d){5}/, { seconds: 60 });
     await emulator.picture('digits');
     return /\d(, \d){5}/.exec(words)[0].replaceAll(', ', '');
