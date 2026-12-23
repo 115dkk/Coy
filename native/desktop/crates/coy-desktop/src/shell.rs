@@ -83,7 +83,9 @@ struct Tab {
 enum First {
     /// It waits until it is known where the task works.
     Waits(Prompt),
-    /// The thread is being started, and the prompt sent to it.
+    /// The thread is being started, and nobody but this window has the prompt yet.
+    Starts(Prompt),
+    /// The core is told it.
     Goes,
 }
 
@@ -290,8 +292,11 @@ impl Shell {
         for tab in &mut self.tabs {
             tab.transcript = None;
             tab.opened = false;
-            if let Some(First::Waits(prompt)) = tab.first.take() {
-                tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
+            match tab.first.take() {
+                Some(First::Waits(prompt)) => tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx)),
+                // Its start ends with the link, and gives it back.
+                starts @ Some(First::Starts(_)) => tab.first = starts,
+                _ => {}
             }
         }
         self.answering.clear();
@@ -665,7 +670,7 @@ impl Shell {
     fn stop_waiting(&mut self, error: ClientError, window: &mut Window, cx: &mut Context<Self>) {
         let mut waited = false;
         for tab in self.tabs.iter_mut().filter(|tab| tab.place.place.is_none()) {
-            if let Some(First::Waits(prompt)) = tab.first.take() {
+            if let Some(First::Waits(prompt)) = tab.first.take_if(|first| matches!(first, First::Waits(_))) {
                 waited = true;
                 tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
             }
@@ -1023,6 +1028,8 @@ impl Shell {
             let reuse = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none() && tab.first.is_none() && tab.composer.read(cx).is_empty(cx));
             let tab = self.make_tab(Some(thread.clone()), window, cx);
             if reuse {
+                // What was emptied in it a moment ago is still on the disk.
+                self.let_prompt_go(self.active, cx);
                 self.tabs[self.active] = tab;
             } else {
                 self.tabs.push(tab);
@@ -1173,9 +1180,7 @@ impl Shell {
         let Some(core) = self.core.clone() else {
             return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         };
-        tab.first = Some(First::Goes);
-        self.keep_prompt(&composer, cx);
-        let tab = &mut self.tabs[index];
+        tab.first = Some(First::Starts(prompt.clone()));
         let folder = tab.place.place.as_ref().and_then(Place::folder).map(str::to_owned);
         // On the model that the composer shows. Without a route the core would take its main model, which need not be the one that
         // new tasks were set to start on.
@@ -1377,7 +1382,8 @@ impl Shell {
         let tab = &mut self.tabs[index];
         tab.thread_id = Some(thread.clone());
         tab.transcript = Some(transcript);
-        // What was typed since is the session's.
+        tab.first = Some(First::Goes);
+        // It is sent now, and what was typed since is the session's.
         self.keep_prompt(&composer, cx);
         let model = core.model.clone();
         let client = core.client.clone();

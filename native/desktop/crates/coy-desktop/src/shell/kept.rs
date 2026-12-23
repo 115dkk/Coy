@@ -53,7 +53,7 @@ impl Shell {
             return;
         }
         let here = tab.composer.read(cx).unsent(cx);
-        let prompt = if let Some(First::Waits(first)) = &tab.first { first.clone().before(here) } else { here };
+        let prompt = if let Some(First::Waits(first) | First::Starts(first)) = &tab.first { first.clone().before(here) } else { here };
         let owner = tab.thread_id.clone().map_or_else(|| Owner::new_task(tab.place.place.as_ref()), Owner::Session);
         let drafts = cx.default_global::<Drafts>();
         match (tab.kept.id.take(), prompt.is_empty()) {
@@ -63,17 +63,29 @@ impl Shell {
         }
     }
 
+    /// The same for a field that goes. When what is attached to its prompt is still being read, that prompt stays as it is on the disk, and what
+    /// was typed since is one of its own.
+    fn keep_last(&mut self, index: usize, cx: &mut App) {
+        let kept = &mut self.tabs[index].kept;
+        if kept.comes.take().is_some()
+            && let Some(id) = kept.id.take()
+        {
+            cx.default_global::<Drafts>().let_go(&id);
+        }
+        self.keep_prompt_of(index, cx);
+    }
+
     /// The program ends: whatever was typed in the last moment goes to the disk.
     pub(super) fn keep_prompts(&mut self, cx: &mut App) {
         for index in 0..self.tabs.len() {
-            self.keep_prompt_of(index, cx);
+            self.keep_last(index, cx);
         }
         cx.default_global::<Drafts>().flush();
     }
 
     /// The tab goes, and the prompt stays for whoever opens the session again.
     pub(super) fn let_prompt_go(&mut self, index: usize, cx: &mut App) {
-        self.keep_prompt_of(index, cx);
+        self.keep_last(index, cx);
         if let Some(id) = self.tabs[index].kept.id.take() {
             cx.default_global::<Drafts>().let_go(&id);
         }
