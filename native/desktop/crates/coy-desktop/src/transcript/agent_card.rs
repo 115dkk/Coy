@@ -93,7 +93,7 @@ impl RowView {
                         .text_color(app.text)
                         .text_size(app.font_ui)
                         .line_height(app.line_body)
-                        .children(self.markdown.as_ref().map(|markdown| markdown_text(markdown, cx))),
+                        .children(self.markdown.as_ref().map(|markdown| said(markdown, cx))),
                 )
             })
             .into_any_element()
