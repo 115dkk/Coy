@@ -4,6 +4,7 @@
 //! - `engine`: the client behind it (`connect`): driver, per-feed folding, op reconciliation, reconnect ladder.
 //! - `ws`, `inprocess`: the two transports (`Connector`s); `discovery` finds a local core; `mock`: the scripted peer the
 //!   conformance suite drives.
+//! - `oversize`: what of a request goes ahead as blobs because one frame cannot hold it.
 //! - `ctl`: the management-path client (`coyd ctl`, the updater, the desktop main).
 
 pub mod api;
@@ -13,6 +14,7 @@ pub mod engine;
 pub mod inprocess;
 pub mod mock;
 pub mod options;
+mod oversize;
 pub mod ws;
 
 pub use api::*;

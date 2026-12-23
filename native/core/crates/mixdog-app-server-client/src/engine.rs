@@ -9,6 +9,7 @@ use std::{
     future::Future,
     pin::Pin,
     sync::{Arc, Mutex, MutexGuard},
+    task::Poll,
 };
 
 use async_trait::async_trait;
@@ -26,7 +27,7 @@ use mixdog_protocol::{BlobDigest, InvalidBlobDigest};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::sync::{Semaphore, broadcast, mpsc, oneshot, watch};
 
 use crate::api::*;
 
@@ -197,6 +198,9 @@ pub struct Inner {
     status: watch::Sender<ConnectionStatus>,
     events: broadcast::Sender<ClientEvent>,
     store_changes: broadcast::Sender<StoreChange>,
+    /// Held from a request with blob fields until its frame is the driver's, so that such requests go in the order they were made.
+    /// Its one permit goes to whoever has waited longest.
+    prompts: Semaphore,
 }
 
 // ───────────── driver ─────────────
@@ -294,6 +298,7 @@ pub async fn connect(options: ConnectOptions) -> Result<Client, ClientError> {
         pulse: watch::channel(0).0,
         events: broadcast::channel(1024).0,
         store_changes: broadcast::channel(1024).0,
+        prompts: Semaphore::new(1),
     });
     let mut driver = Driver {
         inner: inner.clone(),
@@ -340,6 +345,17 @@ impl ProtocolClient for Client {
             let op_id = options.op_id.or(given).unwrap_or_else(|| self.inner.opts.new_op_id.as_ref().map_or_else(new_op_id, |f| f()));
             obj.insert("opId".into(), Json::String(op_id));
         }
+        // What goes ahead of one prompt takes a moment, in which a second prompt must not pass it.
+        let in_order = match mixdog_app_protocol::boundary::blob_fields::fields(method) {
+            [] => None,
+            _ => Some(self.inner.prompts.acquire().await.map_err(|_| ClientError::ClientClosed)?),
+        };
+        let limit = self.inner.lock().server.as_ref().map_or(u64::MAX, |server| server.limits.max_inbound_frame_bytes);
+        let params = crate::oversize::fit(self, method, params, limit).await?;
+        if in_order.is_some() {
+            // Only a connection that is there takes the frame at the first poll below.
+            self.inner.when_ready().await?;
+        }
         let hook = scoped_feed_of(method, &params, true).map(|feed_id| Hook::Scoped { feed_id });
         if let Some(feed) = scoped_feed_of(method, &params, false) {
             {
@@ -349,7 +365,14 @@ impl ProtocolClient for Client {
             }
             let _ = self.inner.cmd.send(Cmd::DropLane { feed });
         }
-        self.inner.run(method, params, &info, hook, false).await
+        let mut call = std::pin::pin!(self.inner.run(method, params, &info, hook, false));
+        // The first poll hands the frame to the driver.
+        let handed_over = std::future::poll_fn(|cx| Poll::Ready(call.as_mut().poll(cx))).await;
+        drop(in_order);
+        match handed_over {
+            Poll::Ready(answer) => answer,
+            Poll::Pending => call.await,
+        }
     }
 
     async fn notify(&self, method: &str, params: Json) -> Result<(), ClientError> {
@@ -985,7 +1008,13 @@ impl Driver {
 
     async fn write(&mut self, frame: &Json) -> Result<(), ClientError> {
         let w = self.writer.as_mut().ok_or(ClientError::ConnectionLost)?;
-        w.send(frame.to_string()).await.map_err(|_| ClientError::ConnectionLost)
+        let text = frame.to_string();
+        // The core would close the connection on it (1009). `initialize` goes out before the limit is known.
+        let limit = self.inner.lock().server.as_ref().map(|server| server.limits.max_inbound_frame_bytes);
+        if let Some(limit) = limit.filter(|limit| text.len() as u64 > *limit) {
+            return Err(ClientError::ProtocolViolation(format!("frame of {} bytes is over maxInboundFrameBytes {limit}", text.len())));
+        }
+        w.send(text).await.map_err(|_| ClientError::ConnectionLost)
     }
 
     async fn violation(&mut self, code: u16, what: &str) {
@@ -1015,8 +1044,12 @@ impl Driver {
         if !params.is_null() {
             frame["params"] = params;
         }
-        // A frame that cannot be written was never sent; treat it like a lost one (parked mutations are reconciled).
-        let _ = self.write(&frame).await;
+        // A frame that cannot be written was never sent; treat it like a lost one (parked mutations are reconciled). One that is too
+        // large fits into no connection to this core, so there is nothing to wait for.
+        if let Err(too_large @ ClientError::ProtocolViolation(_)) = self.write(&frame).await {
+            let _ = reply.send(Err(too_large));
+            return;
+        }
         self.pending.insert(id, Pending { cls, hook, park, reply });
     }
 
@@ -1640,6 +1673,87 @@ mod tests {
         let update = next_notification(&mut events).await;
         assert_eq!(update.method, "system/ports/updated");
         assert_eq!(update.feed.as_ref().unwrap().id.as_str(), "ports");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_prompt_larger_than_a_frame_goes_ahead_as_blobs() {
+        let (client, _net, conn) = ready(None).await;
+        let limit = client.server().limits.max_inbound_frame_bytes as usize;
+        let picture: Vec<u8> = (0..500_000u32).map(|at| at.wrapping_mul(2_654_435_761).to_be_bytes()[0]).collect();
+        let log = "한 줄 \"기록\"\n".repeat(20_000);
+        let params = json!({ "threadId": "t1", "input": {
+            "prompt": [{ "type": "text", "text": "look" }, { "type": "image", "mimeType": "image/png", "data": B64.encode(&picture) }],
+            "options": { "displayText": "look", "pastedTexts": { "1": { "id": 1, "text": log } } }
+        } });
+        let call = {
+            let (client, params) = (client.clone(), params.clone());
+            tokio::spawn(async move { client.call_raw("turn/start", params, CallOptions::default()).await })
+        };
+        let mut stored: HashMap<String, Vec<u8>> = HashMap::new();
+        let mut sent = loop {
+            let text = conn.next_sent().await;
+            assert!(text.len() <= limit, "a frame of {} bytes", text.len());
+            let frame: Json = serde_json::from_str(&text).unwrap();
+            if frame["method"] == "turn/start" {
+                break frame;
+            }
+            assert_eq!(frame["method"], "blob/put");
+            let blob = stored.entry(frame["params"]["digest"].as_str().unwrap().to_owned()).or_default();
+            assert_eq!(frame["params"]["offset"], blob.len());
+            blob.extend(B64.decode(frame["params"]["bytesB64"].as_str().unwrap()).unwrap());
+            conn.server_send(&json!({ "id": frame["id"], "result": {} }));
+        };
+        conn.server_send(&json!({ "id": sent["id"], "result": {} }));
+        call.await.unwrap().unwrap();
+        assert_eq!(stored.len(), 2);
+        // As the core reads the names back.
+        for place in ["/params/input/prompt/1/data", "/params/input/options/pastedTexts/1/text"] {
+            let name = sent.pointer(place).unwrap().clone();
+            let bytes = &stored[name["$blobRef"].as_str().unwrap()];
+            let read = if name["as"] == "base64" { B64.encode(bytes) } else { String::from_utf8(bytes.clone()).unwrap() };
+            *sent.pointer_mut(place).unwrap() = json!(read);
+        }
+        assert_eq!(sent["params"]["input"], params["input"]);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_prompt_does_not_pass_one_whose_picture_goes_ahead() {
+        let (client, _net, conn) = ready(None).await;
+        let prompt = |data: String| json!({ "threadId": "t1", "input": { "prompt": [{ "type": "image", "mimeType": "image/png", "data": data }] } });
+        let calls = [B64.encode(vec![7; 500_000]), "c21hbGw=".to_owned()].map(|data| {
+            let (client, params) = (client.clone(), prompt(data));
+            tokio::spawn(async move { client.call_raw("turn/start", params, CallOptions::default()).await })
+        });
+        let mut turns: Vec<Json> = Vec::new();
+        while turns.len() < 2 {
+            let frame: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+            if frame["method"] == "turn/start" {
+                // Neither is answered yet: the second waits for the frame of the first, not for what the core says to it.
+                turns.push(frame);
+            } else {
+                conn.server_send(&json!({ "id": frame["id"], "result": {} }));
+            }
+        }
+        assert!(turns[0]["params"]["input"]["prompt"][0]["data"].is_object());
+        assert_eq!(turns[1]["params"]["input"]["prompt"][0]["data"], "c21hbGw=");
+        for turn in &turns {
+            conn.server_send(&json!({ "id": turn["id"], "result": {} }));
+        }
+        for call in calls {
+            call.await.unwrap().unwrap();
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_request_that_no_frame_holds_is_refused_and_the_connection_stays() {
+        let (client, _net, conn) = ready(None).await;
+        let params = json!({ "threadId": "t1", "title": "x".repeat(300_000) });
+        let refused = client.call_raw("thread/name/set", params.clone(), CallOptions::default()).await;
+        assert!(matches!(refused, Err(ClientError::ProtocolViolation(_))), "{refused:?}");
+        let refused = client.notify("client/perfLog", params).await;
+        assert!(matches!(refused, Err(ClientError::ProtocolViolation(_))), "{refused:?}");
+        assert_eq!(conn.queued(), 0);
+        assert!(matches!(client.status(), ConnectionStatus::Ready { .. }));
     }
 
     #[tokio::test(flavor = "current_thread")]
