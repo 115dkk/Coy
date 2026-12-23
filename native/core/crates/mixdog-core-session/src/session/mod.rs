@@ -31,6 +31,7 @@ pub mod approval_surfaces;
 pub mod archive_trees;
 mod archived_read;
 pub mod attachments;
+pub mod auto_compact;
 pub mod auto_retention;
 mod cards;
 #[cfg(test)]

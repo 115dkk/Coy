@@ -36,6 +36,7 @@ use mixdog_core_base::support::failed;
 use mixdog_core_ports::ports::threads::ThreadState;
 use mixdog_core_run::run_host::artifact::ToolResultArtifacts;
 use mixdog_core_session::session::StoredRows;
+use mixdog_core_session::session::auto_compact;
 use mixdog_core_session::session::route_session::ContextStatusCache;
 use mixdog_core_session::session::run::{Compaction, Dropped};
 use mixdog_core_session::session::thread_context::{ContextSnapshot, ContextWorld};
@@ -707,8 +708,9 @@ impl HostManualCompaction {
             return;
         }
         let Ok(Some(plan)) = forced_plan(&snapshot, &session_messages) else { return };
-        // Switched off since the timer was armed: no idle summary.
-        let Some(mut settings) = parts.config.run_settings(thread, &snapshot.header).compact.filter(|settings| settings.idle_precompute) else { return };
+        // Switched off since the timer was armed (itself, or Auto-compact): no idle summary.
+        let settings = parts.config.run_settings(thread, &snapshot.header).compact;
+        let Some(mut settings) = settings.filter(|settings| settings.idle_precompute && auto_compact::allowed(&snapshot.header, None)) else { return };
         settings.handoff_timeout_ms = handoff_summary_timeout_ms(&snapshot.header);
         let input = CompactorInput {
             settings,
@@ -745,7 +747,7 @@ impl ManualCompaction for HostManualCompaction {
 
     fn idle_prep_at(&self, thread: &ThreadId, header: &Header) -> Option<f64> {
         let saved = self.saved.as_ref()?;
-        self.parts.config.run_settings(thread, header).compact.filter(|settings| settings.idle_precompute)?;
+        self.parts.config.run_settings(thread, header).compact.filter(|settings| settings.idle_precompute && auto_compact::allowed(header, None))?;
         saved.idle_prep_at(thread).map(|at| at as f64)
     }
 
