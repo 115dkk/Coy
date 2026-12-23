@@ -1108,8 +1108,15 @@ jobs:
             "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign --ks "$RUNNER_TEMP/run.p12" --ks-pass pass:of-this-run --out "$RUNNER_TEMP/app/coy-$abi.apk" "native/phone/android/app/build/outputs/apk/release/app-$abi-release-unsigned.apk"
           done
           rm "$RUNNER_TEMP/run.p12"
-          cp native/phone/android/operator/build/outputs/apk/debug/operator-debug.apk "$RUNNER_TEMP/operator.apk"
-          ls -l "$RUNNER_TEMP/app" "$RUNNER_TEMP/operator.apk"
+          ls -l "$RUNNER_TEMP/app"
+      # The operator reads and touches the screen of the lab's emulator; the software phone is the phone's core in a console.
+      # Neither is part of the app.
+      - name: Make the lab's own parts
+        run: |
+          (cd native/phone && cargo build --locked -p coy-soft-phone)
+          mkdir -p "$RUNNER_TEMP/lab"
+          strip --strip-debug -o "$RUNNER_TEMP/lab/coy-soft-phone" native/phone/target/debug/coy-soft-phone
+          cp native/phone/android/operator/build/outputs/apk/debug/operator-debug.apk "$RUNNER_TEMP/lab/operator.apk"
       - name: Keep what failed
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -1125,12 +1132,11 @@ jobs:
           path: ${{ runner.temp }}/app/*.apk
           if-no-files-found: error
           retention-days: 14
-      # It reads and touches the screen of the lab's emulator, and is no part of the app.
-      - name: Hand the lab its operator
+      - name: Hand the lab its parts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: phone-lab-operator-${{ env.GATE_KEY }}
-          path: ${{ runner.temp }}/operator.apk
+          name: phone-lab-parts-${{ env.GATE_KEY }}
+          path: ${{ runner.temp }}/lab
           if-no-files-found: error
           retention-days: 1
       - name: Keep the compiled dependencies
@@ -1151,6 +1157,90 @@ jobs:
             ~/.gradle/wrapper
             ~/.m2/repository
           key: ${{ steps.gradle.outputs.cache-primary-key }}
+
+  # The whole way from the phone to the PC with the programs a person has (scripts/phone/lab.mjs): a phone is paired over the real
+  # pairing screen, starts a task, gives leave, finds the core again, and is thrown out. Once with the software phone, which shows
+  # the PC's side to be right, and once with the app in an emulator. The pictures of both screens are kept.
+  phone-lab:
+    needs: [changes, phone, desktop, mixdogd-linux]
+    if: needs.changes.outputs.phone == 'true'
+    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - name: Install what the PC's screen needs, and what reads it
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-x11-0 libfreetype6 mesa-vulkan-drivers xvfb openbox xdotool x11-utils imagemagick zbar-tools tesseract-ocr tesseract-ocr-eng && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 10))
+          done
+      - name: Install the package the lab reads the core with, and build its process helper
+        run: |
+          rm -rf ci-node-subset node_modules
+          node scripts/ci/lock-subset.mjs ci-node-subset ws
+          for attempt in 1 2 3; do
+            npm ci --prefix ci-node-subset --ignore-scripts --prefer-offline --no-audit --no-fund && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "npm ci failed (attempt ${attempt}/3)" >&2
+            sleep $((attempt * 10))
+          done
+          cp -R ci-node-subset/node_modules node_modules
+          cargo build --release --locked --manifest-path scripts/rust-core/tree-helper/Cargo.toml
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: mixdogd-dev-${{ env.GATE_KEY }}
+          path: lab
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: phone-lab-desktop-${{ env.GATE_KEY }}
+          path: lab
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: phone-lab-parts-${{ env.GATE_KEY }}
+          path: lab
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: phone-app-${{ env.GATE_KEY }}
+          path: lab
+      - name: The software phone
+        run: |
+          chmod +x lab/coyd lab/coy-desktop lab/coy-soft-phone
+          node scripts/phone/lab.mjs --coyd lab/coyd --desktop lab/coy-desktop --phone lab/coy-soft-phone --evidence "$RUNNER_TEMP/evidence/software-phone"
+      # The emulator needs the machine's virtualization, which hosted runners have and only root may use at first.
+      - name: Make an Android phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          image='system-images;android-37.2;default;x86_64'
+          for attempt in 1 2 3; do
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install platform-tools emulator "$image" > sdk.log 2>&1 && break
+            tail -n 20 sdk.log
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 10))
+          done
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name lab --package "$image" --device pixel_7
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: The app
+        run: node scripts/phone/lab.mjs --coyd lab/coyd --desktop lab/coy-desktop --app lab/coy-x86_64.apk --operator lab/operator.apk --device lab --evidence "$RUNNER_TEMP/evidence/app"
+      - name: Keep what was seen
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: phone-lab-evidence-${{ env.GATE_KEY }}
+          overwrite: true
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+          retention-days: 14
 
   core-build-linux:
     name: core-build (linux)
@@ -2018,7 +2108,7 @@ jobs:
   # request may skip a job its change did not select, and must pass every job it did.
   complete:
     if: always()
-    needs: [changes, runtime, runtime-slow, computer-backend, spawn, packages, patch, graph, secure-desktop, desktop, phone, core-build-linux, mixdogd-linux, core-tests-linux, core-tests-windows, core-doctests, core-entry, core-pg, core-lint]
+    needs: [changes, runtime, runtime-slow, computer-backend, spawn, packages, patch, graph, secure-desktop, desktop, phone, phone-lab, core-build-linux, mixdogd-linux, core-tests-linux, core-tests-windows, core-doctests, core-entry, core-pg, core-lint]
     timeout-minutes: 5
     runs-on: ubuntu-22.04
     steps:
@@ -2036,6 +2126,7 @@ jobs:
           SECURE_DESKTOP: ${{ needs.secure-desktop.result }}
           DESKTOP: ${{ needs.desktop.result }}
           PHONE: ${{ needs.phone.result }}
+          PHONE_LAB: ${{ needs.phone-lab.result }}
           CORE_BUILD_LINUX: ${{ needs.core-build-linux.result }}
           MIXDOGD_LINUX: ${{ needs.mixdogd-linux.result }}
           CORE_TESTS_LINUX: ${{ needs.core-tests-linux.result }}
@@ -2054,6 +2145,7 @@ jobs:
           SEL_SECURE_DESKTOP: ${{ needs.changes.outputs.secure_desktop == 'true' }}
           SEL_DESKTOP: ${{ needs.changes.outputs.desktop == 'true' }}
           SEL_PHONE: ${{ needs.changes.outputs.phone == 'true' }}
+          SEL_PHONE_LAB: ${{ needs.changes.outputs.phone == 'true' }}
           SEL_CORE_BUILD_LINUX: ${{ needs.changes.outputs.core_build == 'true' }}
           SEL_MIXDOGD_LINUX: ${{ needs.changes.outputs.mixdogd_linux == 'true' }}
           SEL_CORE_TESTS_LINUX: ${{ needs.changes.outputs.core == 'true' }}
@@ -2082,6 +2174,7 @@ jobs:
           gate secure-desktop "$SEL_SECURE_DESKTOP" "$SECURE_DESKTOP"
           gate desktop "$SEL_DESKTOP" "$DESKTOP"
           gate phone "$SEL_PHONE" "$PHONE"
+          gate phone-lab "$SEL_PHONE_LAB" "$PHONE_LAB"
           gate core-build-linux "$SEL_CORE_BUILD_LINUX" "$CORE_BUILD_LINUX"
           gate mixdogd-linux "$SEL_MIXDOGD_LINUX" "$MIXDOGD_LINUX"
           gate core-tests-linux "$SEL_CORE_TESTS_LINUX" "$CORE_TESTS_LINUX"
