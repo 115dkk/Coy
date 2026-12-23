@@ -11,6 +11,7 @@
 //! (`keys.rs`) and the pieces of a side view (`side.rs`).
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use gpui_kit::component::{h_flex, window_paddings};
 use gpui_kit::prelude::FluentBuilder;
@@ -250,6 +251,9 @@ pub struct Workbench {
 }
 
 impl EventEmitter<WorkbenchEvent> for Workbench {}
+
+/// How long the window stays after its documents have ended.
+const LEAVE: Duration = Duration::from_millis(80);
 
 /// An edge that is drawn.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -492,7 +496,17 @@ impl Workbench {
         use gpui_kit::component::WindowExt;
         // It asks already.
         if !window.has_active_dialog(cx) {
-            let close = Box::new(|window: &mut Window, _: &mut App| window.remove_window());
+            let all = pages.clone();
+            // Only when every one of them can go: after the first answers the person may still think better of it.
+            let close = Box::new(move |window: &mut Window, cx: &mut App| {
+                all.iter().for_each(|page| pane::ended(page, window, cx));
+                // With the last window the program ends, and what they have told the core is to get there.
+                let leaving = window.spawn(cx, async move |cx| {
+                    cx.background_executor().timer(LEAVE).await;
+                    let _ = cx.update(|window, _| window.remove_window());
+                });
+                leaving.detach();
+            });
             window.defer(cx, move |window, cx| pane::in_turn(pages.into(), std::rc::Rc::new(|_, _, _| {}), close, window, cx));
         }
         false

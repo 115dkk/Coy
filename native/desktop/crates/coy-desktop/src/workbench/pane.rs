@@ -235,11 +235,7 @@ impl Pane {
         let Some(at) = self.pages.iter().position(|known| known == page) else { return };
         self.pages.remove(at);
         self.area.update(cx, |area, cx| area.remove_panel(page.clone(), window, cx));
-        let (document, shown) = page.update(cx, |page, _| (page.document.clone(), std::mem::take(&mut page.shown)));
-        if shown {
-            document.shown(false, window, cx);
-        }
-        document.closed(window, cx);
+        ended(page, window, cx);
         if self.pages.is_empty() {
             (self.open, self.wide) = (false, false);
         }
@@ -434,6 +430,15 @@ pub(super) fn ask_to_close(pane: Entity<Pane>, page: Entity<Page>, window: &mut 
     go_through(page, closing, done, window, cx);
 }
 
+/// Tells a page's document that it goes.
+pub(super) fn ended(page: &Entity<Page>, window: &mut Window, cx: &mut App) {
+    let (document, shown) = page.update(cx, |page, _| (page.document.clone(), std::mem::take(&mut page.shown)));
+    if shown {
+        document.shown(false, window, cx);
+    }
+    document.closed(window, cx);
+}
+
 fn page_has_focus(page: &Entity<Page>, window: &Window, cx: &App) -> bool {
     keys_of(page, cx).contains_focused(window, cx) || window.focused(cx).is_none()
 }
@@ -526,7 +531,7 @@ struct Strips(WeakEntity<Pane>);
 
 impl DockAreaRenderer for Strips {
     fn tab_group_renderer(&self) -> Rc<dyn TabGroupRenderer> {
-        Rc::new(TabStrip { pane: self.0.clone(), scroll: ScrollHandle::default(), drawn: Cell::new(None) })
+        Rc::new(TabStrip { pane: self.0.clone(), scroll: ScrollHandle::default(), width: Rc::default(), drawn: Cell::default() })
     }
 }
 
@@ -534,8 +539,10 @@ impl DockAreaRenderer for Strips {
 struct TabStrip {
     pane: WeakEntity<Pane>,
     scroll: ScrollHandle,
-    /// The tab that was shown when it was last drawn: another one scrolls into sight.
-    drawn: Cell<Option<PanelId>>,
+    /// How wide it came out.
+    width: Rc<Cell<Pixels>>,
+    /// The tab that was shown when it was last drawn, and in which width: another one, or less room, scrolls it into sight.
+    drawn: Cell<(Option<PanelId>, Pixels)>,
 }
 
 /// What follows the pointer while a tab is dragged.
@@ -628,7 +635,8 @@ impl TabStrip {
             .relative()
             .flex_none()
             .h(px(BAND - 1.))
-            .max_w(px(220.))
+            // With its cross it fits into the narrowest pane.
+            .max_w(px(180.))
             .min_w(px(56.))
             .px(px(12.))
             .gap(px(5.))
@@ -782,7 +790,8 @@ impl TabGroupRenderer for TabStrip {
     fn render_tab_bar(&self, group: &TabGroupContext, _: &mut Window, cx: &mut App) -> AnyElement {
         let app = AppTheme::global(cx).clone();
         let shown = group.panels().get(group.active_ix()).map(|panel| panel.panel_id(cx));
-        if self.drawn.replace(shown) != shown {
+        let drawn = (shown, self.width.get());
+        if self.drawn.replace(drawn) != drawn {
             self.scroll.scroll_to_item(group.active_ix());
         }
         let pages: Vec<(usize, Entity<Page>)> = group.panels().iter().enumerate().filter_map(|(at, panel)| Some((at, page_of(panel)?.clone()))).collect();
@@ -805,13 +814,28 @@ impl TabGroupRenderer for TabStrip {
                 group.drop_panel(drag.clone(), at, true, window, cx);
             })
         });
+        let measure = {
+            let (width, pane) = (self.width.clone(), self.pane.clone());
+            canvas(
+                move |bounds, _, cx| {
+                    if width.replace(bounds.size.width) != bounds.size.width {
+                        cx.defer(move |cx| {
+                            let _ = pane.update(cx, |pane, cx| pane.redraw(cx));
+                        });
+                    }
+                },
+                |_, _, _, _| {},
+            )
+        };
         h_flex()
+            .relative()
             .h(px(BAND))
             .w_full()
             .flex_none()
             .pl(px(4.))
             .pr(px(8.))
             .bg(app.sheet)
+            .child(measure.absolute().size_full())
             .child(h_flex().id("documents").h_full().min_w_0().overflow_x_scroll().track_scroll(&self.scroll).children(tabs))
             .child(div().flex_none().px(px(2.)).child(more))
             .child(room)
