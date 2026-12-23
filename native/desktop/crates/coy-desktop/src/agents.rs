@@ -74,6 +74,8 @@ struct Agent {
     main: Option<RouteLabel>,
     /// The person changed one that comes with Coy.
     changed: bool,
+    /// A plugin brings it, and it goes with the plugin: it has no switch and no text of its own to change here.
+    of_plugin: bool,
 }
 
 impl Agent {
@@ -89,13 +91,13 @@ impl Agent {
         // Switched on without a model, Explore still does nothing.
         let on = row["disabled"] != true && (id != EXPLORE || route.is_some());
         let about = row["description"].as_str().unwrap_or_default().trim().to_owned();
-        Some(Agent { name, about, on, route, main, changed: row["userOverride"] == true, id })
+        Some(Agent { name, about, on, route, main, changed: row["userOverride"] == true, of_plugin: row["plugin"].is_string(), id })
     }
 
-    /// The person's own come first: one that was just made shall be seen.
+    /// The person's own come first: one that was just made shall be seen. Those of plugins come last.
     fn list(section: &Value) -> Option<Vec<Agent>> {
         let mut agents: Vec<Agent> = section.as_array()?.iter().filter_map(Agent::read).collect();
-        agents.sort_by_key(|agent| agent.shipped().is_some());
+        agents.sort_by_key(|agent| (agent.of_plugin, agent.shipped().is_some()));
         Some(agents)
     }
 
@@ -778,8 +780,15 @@ impl AgentsPanel {
             .button("new-agent", t(cx, "New agent"), Look::Primary, connected, app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx))));
         let mut groups = Vec::new();
-        for (title, action, built_in) in [("Sub-agents", Some(add.into_any_element()), false), ("Built-in agents", None, true)] {
-            let agents: Vec<&Agent> = agents.iter().map(|agent| self.changing.get(&agent.id).unwrap_or(agent)).filter(|it| it.built_in() == built_in).collect();
+        type Belongs = fn(&Agent) -> bool;
+        let own: Belongs = |agent| !agent.built_in() && !agent.of_plugin;
+        let parts: [(&str, Option<AnyElement>, Belongs); 3] =
+            [("Sub-agents", Some(add.into_any_element()), own), ("Built-in agents", None, Agent::built_in), ("Plugins", None, |agent| agent.of_plugin)];
+        for (title, action, belongs) in parts {
+            let agents: Vec<&Agent> = agents.iter().map(|agent| self.changing.get(&agent.id).unwrap_or(agent)).filter(|it| belongs(it)).collect();
+            if agents.is_empty() && title == "Plugins" {
+                continue;
+            }
             let rows = agents.iter().enumerate().map(|(at, agent)| self.row(agent, at + 1 == agents.len(), app, cx)).collect();
             groups.push(widgets::group(t(cx, title), action, rows, app).into_any_element());
         }
@@ -812,11 +821,13 @@ impl AgentsPanel {
                 // The person's own can be of any length.
                 if agent.shipped().is_none() { about.line_clamp(3).text_ellipsis() } else { about }
             }))
-            .child(widgets::muted(agent.works_with(&strings, &self.models, &self.names), app));
+            .children((!agent.of_plugin).then(|| widgets::muted(agent.works_with(&strings, &self.models, &self.names), app)));
         let id = agent.id.clone();
-        let edit = self
-            .button(SharedString::from(format!("edit-agent-{id}")), t(cx, "Edit"), Look::Plain, true, app)
-            .on_click(cx.listener(move |this, _, window, cx| this.open(Some(id.clone()), window, cx)));
+        let edit = (!agent.of_plugin).then(|| {
+            self.button(SharedString::from(format!("edit-agent-{id}")), t(cx, "Edit"), Look::Plain, true, app)
+                .on_click(cx.listener(move |this, _, window, cx| this.open(Some(id.clone()), window, cx)))
+        });
+        let switch = (!agent.of_plugin).then(|| self.on_switch(agent, cx));
         h_flex()
             .w_full()
             .items_start()
@@ -824,7 +835,7 @@ impl AgentsPanel {
             .gap(px(16.))
             .when(!last, |row| row.border_b_1().border_color(app.border_muted))
             .child(copy)
-            .child(h_flex().flex_none().min_h(px(28.)).gap(px(12.)).child(edit).child(self.on_switch(agent, cx)))
+            .child(h_flex().flex_none().min_h(px(28.)).gap(px(12.)).children(edit).children(switch))
             .into_any_element()
     }
 
@@ -1058,6 +1069,12 @@ mod tests {
         assert_eq!(agents.iter().map(|agent| (agent.id.as_str(), agent.name.as_str())).collect::<Vec<_>>(), [("docs", "docs"), ("worker", "Worker")]);
         assert!(agents[0].shipped().is_none() && agents[1].shipped().is_some(), "`custom` is true on both: only the id tells whose it is");
         assert_eq!(Agent::list(&json!(null)), None, "not listed yet");
+        let of_plugin = row("demo:check", json!({ "plugin": "demo-1a", "locked": true, "editable": false, "disabled": false }));
+        let agents = Agent::list(&json!([of_plugin, row("worker", json!({})), row("docs", json!({}))])).unwrap();
+        assert_eq!(
+            agents.iter().map(|agent| (agent.id.as_str(), agent.of_plugin)).collect::<Vec<_>>(),
+            [("docs", false), ("worker", false), ("demo:check", true)]
+        );
     }
 
     #[test]

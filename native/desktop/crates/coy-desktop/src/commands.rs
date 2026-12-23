@@ -67,8 +67,12 @@ fn word(text: &str) -> Option<&str> {
 }
 
 /// The word while it is typed: a space after it ends it, and the list with it.
+///
+/// A command of a plugin has the plugin's name before its own, as in `/demo:db:migrate`. The core reads it, so it is a prompt here.
 pub fn being_typed(text: &str) -> Option<&str> {
-    word(text).filter(|_| !text.ends_with(char::is_whitespace))
+    let word = text.trim().strip_prefix('/')?;
+    let named = word.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'));
+    (named && !text.ends_with(char::is_whitespace)).then_some(word)
 }
 
 /// The commands that a word may become, for the list above the field: by the start of a name or of another name for it.
@@ -98,7 +102,17 @@ mod tests {
         assert_eq!(parse("/config"), Some(Ok(Command::Settings)));
         assert_eq!(parse("/usage"), Some(Ok(Command::Page(Category::Usage))));
         assert_eq!(parse("/compcat"), Some(Err("compcat".to_owned())), "a mistyped one does not go to the model");
-        for prompt in ["/", "compact", "/home/user/main.rs", "/etc is full", "/compact 는 무엇을 하나요?", "a /compact", "/압축"] {
+        for prompt in [
+            "/",
+            "compact",
+            "/home/user/main.rs",
+            "/etc is full",
+            "/demo:db:migrate",
+            "/demo:db:migrate main",
+            "/compact 는 무엇을 하나요?",
+            "a /compact",
+            "/압축",
+        ] {
             assert_eq!(parse(prompt), None, "{prompt}");
         }
     }
