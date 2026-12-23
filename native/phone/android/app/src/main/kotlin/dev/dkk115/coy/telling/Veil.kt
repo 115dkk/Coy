@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,7 +32,7 @@ class PhoneLock(private val context: Context) {
             }
         val what = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_USER_PRESENT) }
         // Only the system may send these two.
-        context.registerReceiver(heard, what, Context.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(context, heard, what, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 }
 

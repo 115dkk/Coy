@@ -1,5 +1,6 @@
 package dev.dkk115.coy.ui.parts
 
+import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -74,10 +76,12 @@ fun Asks.answeredByTap(): Boolean = this is Asks.Questions && questions.size == 
 /** What can only be allowed at the computer. The core has a word for the one kind that a person would not understand by it. */
 @Composable
 @ReadOnlyComposable
-fun Asks.AtTheComputer.about(): String = when (what) {
-    Handing.Secret -> text(R.string.enter_secret)
-    Handing.Takeover -> text(R.string.takeover)
-    Handing.Other -> if (word == "computer") text(R.string.use_of_computer) else word
+fun Asks.AtTheComputer.about(): String = about(LocalResources.current)
+
+fun Asks.AtTheComputer.about(resources: Resources): String = when (what) {
+    Handing.Secret -> resources.text(R.string.enter_secret)
+    Handing.Takeover -> resources.text(R.string.takeover)
+    Handing.Other -> if (word == "computer") resources.text(R.string.use_of_computer) else word
 }
 
 /** The command, the file or the address that a request is about. [onLaidOut] is told whether all of it can be read. */

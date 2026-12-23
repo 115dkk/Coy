@@ -18,6 +18,7 @@ import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.ui.Place
+import dev.dkk115.coy.ui.parts.about
 import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.words
 import dev.dkk115.coy.words.Action
@@ -133,7 +134,7 @@ class Notifications(
     private fun dev.dkk115.coy.model.Request.words(): String = when (val asks = asks) {
         is Asks.Leave -> asks.target?.let(::withoutDisguise) ?: asks.tool
         is Asks.Questions -> asks.questions.joinToString("\n") { it.text }
-        is Asks.AtTheComputer -> resources.text(R.string.note_request)
+        is Asks.AtTheComputer -> asks.about(resources)
     }
 
     private fun Fate.said(): Int = when (this) {

@@ -27,7 +27,7 @@ fun stayFor(computers: List<Computer>, outgoing: List<Outgoing>, pairing: Boolea
     val working = lively.sumOf { computer -> computer.sessions.count { it.working } }
     val waiting = lively.sumOf { it.answerable.size }
     // What waits for a connection goes out with the next one, and there is no telling when that is.
-    val going = outgoing.any { it.state == Outgoing.State.Going || it.state == Outgoing.State.Unsure }
+    val going = outgoing.any { one -> (one.state == Outgoing.State.Going || one.state == Outgoing.State.Unsure) && lively.any { it.id == one.computer } }
     val needed = if (inSight) always && held.isNotEmpty() else pairing || going || working + waiting > 0 || (always && held.isNotEmpty())
     if (!needed) return null
     return Stay((if (always) held else lively).map { it.name to it.there }, working, waiting, pairing)
