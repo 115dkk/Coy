@@ -881,7 +881,7 @@ mod tests {
         Ok(match method {
             "git/branches" => json!([{ "name": "main" }, { "name": "taken" }, { "name": "origin/free", "remote": true }]),
             "git/status" => json!({ "files": [{ "path": "whole", "index": "M", "worktree": " " }, { "path": "some", "index": "M", "worktree": "M" }] }),
-            "git/diff" => json!(patch),
+            "git/diff" => json!({ "diff": patch, "fullContext": true }),
             "git/stashList" if stashed.get() => json!([{ "ref": "stash@{0}", "message": "WIP" }]),
             "git/stashList" => json!([]),
             "git/stash" | "git/stashPop" => {
@@ -898,7 +898,7 @@ mod tests {
     #[tokio::test]
     async fn what_was_staged_is_staged_again_after_a_stash() {
         let carry = |name: &str| Act::NewBranch { name: name.into(), at: None, carry: true };
-        let patch = repository("git/diff", &Value::Null, &Default::default()).unwrap();
+        let patch = repository("git/diff", &Value::Null, &Default::default()).unwrap()["diff"].clone();
         let again = |name: &str| {
             let input = json!({ "branch": name, "create": true, "projectPath": "/w/demo" });
             done(&[

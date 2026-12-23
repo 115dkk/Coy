@@ -129,6 +129,10 @@ pub(super) struct DiffDocument {
     waits: bool,
     /// Something changed while it was read.
     again: bool,
+    /// The next reading counts even when it is the same as the last.
+    anew: bool,
+    /// The text for the gaps did not fit the changes when it was read last.
+    missed: bool,
     making: Option<Task<()>>,
     held: Option<Held>,
     /// The body as it was last drawn.
@@ -191,6 +195,8 @@ impl DiffDocument {
             reading: None,
             waits: false,
             again: false,
+            anew: false,
+            missed: false,
             making: None,
             held: None,
             bounds: Bounds::default(),
@@ -232,7 +238,8 @@ impl DiffDocument {
             self.again = true;
             return;
         }
-        let (repository, before) = (held.repository.clone(), self.next.reading.clone());
+        let before = if std::mem::take(&mut self.anew) { Arc::default() } else { self.next.reading.clone() };
+        let repository = held.repository.clone();
         self.waits = true;
         self.reading = Some(cx.spawn(async move |this, cx| {
             // The watch hears of a change a moment later, and what was staged just now is to be seen at once.
@@ -326,27 +333,27 @@ impl DiffDocument {
             })
             .collect();
         let (Some(disk), false) = (self.disk(), open.is_empty()) else { return self.make(cx) };
-        let (of, cwd) = (self.of.clone(), self.folder.path().to_owned());
-        let asked: Vec<_> = open.into_iter().map(|at| (reading.changes[at].name.clone(), paths[at].clone())).collect();
+        let of = self.of.clone();
+        let asked = |at: usize| (reading.changes[at].name.clone(), reading.changes[at].old_name.clone(), paths[at].clone());
+        let asked: Vec<_> = open.into_iter().map(asked).collect();
         self.making = Some(cx.spawn(async move |this, cx| {
-            let mut texts = Vec::new();
-            for (name, path) in asked {
-                let shown = |rev: String| disk.call("git/showFile", serde_json::json!({ "cwd": cwd, "rev": rev, "path": name }));
-                let text = match &of {
-                    DiffOf::File { staged: true, .. } | DiffOf::All { staged: true } => {
-                        shown(":0".into()).await.ok().and_then(|text| text.as_str().map(Arc::from))
-                    }
-                    DiffOf::Commit { hash } => shown(hash.to_string()).await.ok().and_then(|text| text.as_str().map(Arc::from)),
-                    // What a turn left may be another text by now. Then it does not fit, and the gap stays closed.
-                    _ => match disk.read(&path).await {
-                        Ok(Content::Text(text)) => Some(text.text),
-                        _ => None,
-                    },
-                };
-                texts.extend(text.map(|text| (name, text)));
+            let (mut texts, mut failed) = (Vec::new(), Vec::new());
+            for (name, old_name, path) in asked {
+                match source::new_text(&disk, &of, &name, old_name.as_deref(), &path).await {
+                    Ok(text) => texts.push((name, text)),
+                    Err(trouble) => failed.push((name, trouble)),
+                }
             }
             let _ = this.update(cx, |this, cx| {
                 this.opened.texts.extend(texts);
+                for (name, trouble) in failed {
+                    // It can be asked for again.
+                    this.opened.gaps.remove(&name);
+                    this.trouble = Some(match trouble {
+                        Trouble::TooMuch | Trouble::TooLarge => (t(cx, "This file is too large to show the lines that did not change."), None),
+                        trouble => (trouble.words(cx), trouble.detail()),
+                    });
+                }
                 this.make(cx);
             });
         }));
@@ -406,6 +413,24 @@ impl DiffDocument {
         }
         self.told = Told::Known;
         self.making = None;
+        let stale = &self.sheet.stale;
+        let missed = std::mem::replace(&mut self.missed, !stale.is_empty());
+        if !stale.is_empty() {
+            for name in stale {
+                self.opened.texts.remove(name);
+            }
+            if missed || self.staged().is_none() {
+                for name in stale {
+                    self.opened.gaps.remove(name);
+                }
+                self.missed = false;
+                self.trouble = Some((t(cx, "The file has changed since then, so the lines that did not change cannot be shown."), None));
+            } else {
+                // Somebody wrote between the two readings. Both are read once more, and what was opened stays open.
+                self.anew = true;
+                self.read(cx);
+            }
+        }
         (self.gone_to, self.chosen) = (None, chosen);
         self.go(cx);
         cx.notify();
@@ -499,6 +524,7 @@ impl DiffDocument {
     fn open_gap(&mut self, file: usize, gap: usize, cx: &mut Context<Self>) {
         let Some(change) = self.read.changes.get(file) else { return };
         self.opened.gaps.entry(change.name.clone()).or_default().insert(gap);
+        self.trouble = None;
         self.fill(cx);
     }
 

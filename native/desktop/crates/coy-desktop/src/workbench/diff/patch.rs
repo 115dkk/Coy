@@ -5,6 +5,9 @@ use std::fmt::Write;
 use std::iter::Peekable;
 use std::ops::Range;
 use std::str::SplitInclusive;
+use std::sync::Arc;
+
+use super::super::fs::CONTEXT;
 
 /// Which of the two texts a line belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -519,8 +522,26 @@ pub struct Band {
     pub under: Option<(Side, usize)>,
 }
 
+/// What is known of the new text below the last hunk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tail {
+    /// The whole text has so many lines.
+    Of(usize),
+    /// Nobody has looked yet. There is nothing when the hunk has fewer lines after its last change than Git gives where it can.
+    Unknown,
+    /// The patch has every line of the file.
+    Nothing,
+}
+
+impl Band {
+    /// It stands for the rest of the file, and nobody knows yet how long that is.
+    pub fn is_rest(&self) -> bool {
+        self.hidden.end == usize::MAX
+    }
+}
+
 /// Locate the bands between visible hunks and any hidden tail of the file.
-pub fn bands(section: &Section, total: Option<usize>, open: &BTreeSet<usize>) -> Vec<Band> {
+pub fn bands(section: &Section, tail: Tail, open: &BTreeSet<usize>) -> Vec<Band> {
     let mut result = Vec::new();
     let mut under = None;
     let mut end = 0usize;
@@ -540,11 +561,16 @@ pub fn bands(section: &Section, total: Option<usize>, open: &BTreeSet<usize>) ->
         }
     }
     let gap = section.hunks.len();
-    if let Some(total) = total
-        && total > end
-        && !open.contains(&gap)
-    {
-        result.push(Band { gap, hidden: end + 1..total.saturating_add(1), under });
+    let ends = match tail {
+        Tail::Of(total) => (total > end).then(|| total.saturating_add(1)),
+        Tail::Unknown => {
+            let after = section.hunks.last().map_or(0, |hunk| hunk.lines.iter().rev().take_while(|line| line.kind == Kind::Same).count());
+            (after >= CONTEXT).then_some(usize::MAX)
+        }
+        Tail::Nothing => None,
+    };
+    if let Some(ends) = ends.filter(|_| !open.contains(&gap)) {
+        result.push(Band { gap, hidden: end + 1..ends, under });
     }
     result
 }
@@ -615,13 +641,29 @@ fn expand(section: &Section, rows: &[&str], open: &BTreeSet<usize>) -> Option<Se
     Some(out)
 }
 
-/// Reveal selected gaps as context, leaving the section unchanged if its new text is stale.
-pub fn widened(section: &Section, new_text: &str, open: &BTreeSet<usize>) -> Section {
+/// Reveal selected gaps as context. `None` when the patch was made of another text.
+pub fn widened(section: &Section, new_text: &str, open: &BTreeSet<usize>) -> Option<Section> {
     if open.is_empty() || section.hunks.is_empty() {
-        return section.clone();
+        return Some(section.clone());
     }
     let rows: Vec<_> = new_text.split_inclusive('\n').collect();
-    expand(section, &rows, open).unwrap_or_else(|| section.clone())
+    expand(section, &rows, open)
+}
+
+/// The whole new text, from a patch that has every line of it. `None` when it has not.
+pub fn new_text(section: &Section) -> Option<Arc<str>> {
+    let [hunk] = section.hunks.as_slice() else { return None };
+    if hunk.new > 1 {
+        return None;
+    }
+    let mut text = String::new();
+    for line in hunk.lines.iter().filter(|line| line.kind != Kind::Removed) {
+        text.push_str(&line.text);
+        if !line.unended {
+            text.push('\n');
+        }
+    }
+    Some(text.into())
 }
 
 /// Make a Git patch for an untracked regular file.
@@ -918,8 +960,8 @@ mod tests {
         let max = usize::MAX;
         let s = simple(&format!("@@ -{max},{max} +{max},{max} @@\n abc\n def\n@@ -{max}0 +0 @@\n"));
         assert_eq!(shown(std::slice::from_ref(&s)).len(), 2);
-        assert_eq!(bands(&s, Some(max), &BTreeSet::new()).len(), 1);
-        assert_eq!(widened(&s, "", &BTreeSet::from([0])), s);
+        assert_eq!(bands(&s, Tail::Of(max), &BTreeSet::new()).len(), 1);
+        assert_eq!(widened(&s, "", &BTreeSet::from([0])), None);
         assert_eq!(taken_back("", &s.hunks[0]), None);
         assert_eq!(one("diff --git a/f \"b/\\377\"\n").path(), "�");
         assert!(!one("diff --git \"a/한글\\").head.is_empty());
@@ -1053,9 +1095,28 @@ mod tests {
     }
 
     #[test]
+    fn a_patch_with_all_lines_gives_the_new_text() {
+        let whole = simple("@@ -1,4 +1,4 @@\n top\r\n-old\n+new\n middle\n tail\n\\ No newline at end of file\n");
+        assert_eq!(new_text(&whole).as_deref(), Some("top\r\nnew\nmiddle\ntail"));
+        let short = simple("@@ -2,2 +2,2 @@\n-old\n+new\n middle\n");
+        assert_eq!(new_text(&short), None);
+        let text = new_text(&whole).unwrap();
+        assert_eq!(widened(&short, &text, &BTreeSet::from([0, 1])).unwrap().hunks[0].lines.len(), 5);
+        assert_eq!(widened(&whole, &text, &BTreeSet::from([1])), Some(whole), "there is nothing below, and that is no other text");
+    }
+
+    #[test]
+    fn the_rest_of_a_file_is_offered_where_there_may_be_one() {
+        let rest = |patch: &str, tail| bands(&simple(patch), tail, &BTreeSet::new()).last().filter(|band| band.gap == 1).map(Band::is_rest);
+        let whole = "@@ -1,4 +1,4 @@\n-a\n+A\n b\n c\n d\n";
+        assert_eq!([Tail::Unknown, Tail::Of(9), Tail::Of(4), Tail::Nothing].map(|tail| rest(whole, tail)), [Some(true), Some(false), None, None]);
+        assert_eq!(rest("@@ -1,3 +1,3 @@\n-a\n+A\n b\n c\n", Tail::Unknown), None, "Git had no more to give");
+    }
+
+    #[test]
     fn empty_sides_anchor_gaps_to_the_preceding_line() {
         let s = simple("@@ -2 +1,0 @@\n-deleted\n@@ -3,0 +3 @@\n+added\n");
-        let gap = bands(&s, Some(4), &BTreeSet::new());
+        let gap = bands(&s, Tail::Of(4), &BTreeSet::new());
         assert_eq!(
             gap,
             [
@@ -1065,20 +1126,23 @@ mod tests {
             ]
         );
         let open = BTreeSet::from([0, 1, 2]);
-        let gap = bands(&s, Some(4), &open);
+        let gap = bands(&s, Tail::Of(4), &open);
         assert_eq!(gap.len(), 2);
         assert!(gap.iter().all(|b| b.hidden.is_empty()));
         assert_eq!(gap[0].under, Some((New, 1)));
         assert_eq!(gap[1].under, Some((New, 2)));
         let text = "top\nmiddle\nadded\ntail";
-        let wide = widened(&s, text, &open);
+        let wide = widened(&s, text, &open).unwrap();
         assert_eq!(wide, simple("@@ -1,4 +1,4 @@\n top\n-deleted\n middle\n+added\n tail\n\\ No newline at end of file\n"));
         assert_eq!(taken_back(text, &wide.hunks[0]).unwrap(), "top\ndeleted\nmiddle\ntail");
-        let middle = widened(&s, text, &BTreeSet::from([1]));
+        let middle = widened(&s, text, &BTreeSet::from([1])).unwrap();
         assert_eq!(middle, simple("@@ -2,2 +2,2 @@\n-deleted\n middle\n+added\n"));
-        assert_eq!(widened(&s, text, &BTreeSet::from([2])), simple("@@ -2 +1,0 @@\n-deleted\n@@ -4 +3,2 @@\n+added\n tail\n\\ No newline at end of file\n"));
-        assert_eq!(widened(&s, "top\nmiddle\nchanged\n", &open), s);
-        assert_eq!(widened(&s, text, &BTreeSet::new()), s);
+        assert_eq!(
+            widened(&s, text, &BTreeSet::from([2])).unwrap(),
+            simple("@@ -2 +1,0 @@\n-deleted\n@@ -4 +3,2 @@\n+added\n tail\n\\ No newline at end of file\n")
+        );
+        assert_eq!(widened(&s, "top\nmiddle\nchanged\n", &open), None);
+        assert_eq!(widened(&s, text, &BTreeSet::new()), Some(s));
     }
 
     #[test]

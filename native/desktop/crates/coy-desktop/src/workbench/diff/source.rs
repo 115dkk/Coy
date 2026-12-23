@@ -1,8 +1,8 @@
 //! What a diff is made of: the patches of the core, one [`Change`] for each file. All of it runs beside the window.
 //!
-//! The client drops the connection when an answer is larger than 16 MB, and a patch can be as large as the two texts of a file together. So
-//! what may be too much is asked for file by file, and a file that is too large by itself is not asked for at all. New files come from the
-//! disk and not from Git, which says nothing of one without text.
+//! Of a file only what changed is asked for, with a few lines around it, so a large one with a small change is there at once. The rest is read
+//! when somebody unfolds it ([`new_text`]). What is too much for one answer is asked for file by file, and the core says when a file is too much
+//! by itself. New files come from the disk and not from Git, which says nothing of one without text.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -14,7 +14,7 @@ use super::super::became::Became;
 use super::super::changes_view::git::literal;
 use super::super::document::DiffOf;
 use super::super::folder::{FilePath, Folder};
-use super::super::fs::{Answer, Content, Disk, GitFile, Trouble};
+use super::super::fs::{ALL_LINES, Answer, CONTEXT, Content, Disk, GitFile, Patch, Trouble};
 use super::conflict::{Conflict, conflicts};
 use super::patch::{self, Section};
 
@@ -30,6 +30,8 @@ pub struct Change {
     /// The old and the new mode, when that changed.
     pub modes: Option<(String, String)>,
     pub what: What,
+    /// The patch has every line of the file, so nothing is hidden.
+    pub whole: bool,
     /// It was taken back since.
     pub undone: bool,
 }
@@ -86,10 +88,6 @@ const FILES: usize = 500;
 /// So many lines are asked for with one call, and so many of one file at all.
 const TOGETHER: usize = 30_000;
 const LINES: usize = 200_000;
-/// A patch has the old text and the new one in it, and must stay below 16 MB.
-const BYTES: u64 = 7_000_000;
-/// How many files are asked for at the same time.
-const AT_ONCE: usize = 16;
 
 pub fn is_picture(name: &str) -> bool {
     let end = Path::new(name).extension().and_then(|end| end.to_str()).unwrap_or_default().to_ascii_lowercase();
@@ -141,12 +139,15 @@ impl Source {
             return Ok(told(file, staged, what));
         }
         let lines = if staged { file.staged_additions + file.staged_deletions } else { file.unstaged_additions + file.unstaged_deletions };
-        if lines as usize > LINES || self.size(listed).await > BYTES {
+        if lines as usize > LINES {
             return Ok(told(file, staged, What::TooLarge));
         }
-        let patch = self.disk.git_diff(&spec(file), staged, false).await?;
-        let section = patch::sections(&patch).into_iter().find(|section| section.path() == file.path);
-        Ok(section.map_or_else(|| told(file, staged, What::Nothing), of_section))
+        let patch = match self.disk.git_diff(&spec(file), staged, CONTEXT).await {
+            Err(Trouble::TooMuch) => return Ok(told(file, staged, What::TooLarge)),
+            patch => patch?,
+        };
+        let section = patch::sections(&patch.text).into_iter().find(|section| section.path() == file.path);
+        Ok(Change { whole: patch.is_whole, ..section.map_or_else(|| told(file, staged, What::Nothing), of_section) })
     }
 
     async fn new_file(&self, listed: &Listed) -> Answer<What> {
@@ -161,11 +162,6 @@ impl Source {
         })
     }
 
-    /// How large the file is now; 0 when it is not there any more.
-    async fn size(&self, listed: &Listed) -> u64 {
-        self.disk.facts(&listed.path).await.map_or(0, |facts| facts.size)
-    }
-
     async fn all(&self, staged: bool) -> Answer<Reading> {
         let mut wanted: Vec<Listed> = self.files.iter().filter(|listed| belongs(&listed.file, staged)).cloned().collect();
         let left_out = wanted.len().saturating_sub(FILES);
@@ -173,17 +169,13 @@ impl Source {
         let followed: Vec<&Listed> = wanted.iter().filter(|listed| !listed.file.untracked && !listed.file.conflicted).collect();
         let lines: u64 = followed.iter().map(|listed| listed.file.additions + listed.file.deletions).sum();
         let any = !followed.is_empty();
-        let paths: Vec<FilePath> = followed.iter().map(|listed| listed.path.clone()).collect();
-        let mut bytes = 0;
-        for some in paths.chunks(AT_ONCE) {
-            // Each call is on its way when it is made.
-            let answers: Vec<_> = some.iter().map(|path| self.disk.facts(path)).collect();
-            for facts in answers {
-                bytes += facts.await.map_or(0, |facts| facts.size);
-            }
-        }
-        let together = left_out == 0 && any && lines as usize <= TOGETHER && bytes <= BYTES;
-        let mut sections = if together { patch::sections(&self.disk.git_diff(".", staged, false).await?) } else { Vec::new() };
+        let together = left_out == 0 && any && lines as usize <= TOGETHER;
+        let patch = if together { self.disk.git_diff(".", staged, CONTEXT).await } else { Ok(Patch::default()) };
+        let mut sections = match patch {
+            // One of them may still be small enough.
+            Err(Trouble::TooMuch) => Vec::new(),
+            patch => patch::sections(&patch?.text),
+        };
         let mut changes = Vec::with_capacity(wanted.len());
         for listed in &wanted {
             let found = sections.iter().position(|section| section.path() == listed.file.path);
@@ -253,6 +245,7 @@ impl Named {
             counts,
             modes: None,
             what,
+            whole: false,
             undone: self.state.as_deref() == Some("reverted"),
         }
     }
@@ -324,6 +317,7 @@ fn told(file: &GitFile, staged: bool, what: What) -> Change {
         counts: (added as usize, removed as usize),
         modes: None,
         what,
+        whole: false,
         undone: false,
     }
 }
@@ -345,8 +339,12 @@ fn from_root(name: Option<&str>) -> String {
 /// What to ask Git about to hear of this file. Asked for the new name of a renamed one alone, Git calls it a new file; so it is asked about the
 /// folder that has both names.
 pub fn spec(file: &GitFile) -> String {
-    let Some(old) = &file.old_path else { return literal(&file.path) };
-    let both = old.split('/').zip(file.path.split('/')).take_while(|(old, new)| old == new).map(|(part, _)| part);
+    spec_of(&file.path, file.old_path.as_deref())
+}
+
+fn spec_of(name: &str, old: Option<&str>) -> String {
+    let Some(old) = old else { return literal(name) };
+    let both = old.split('/').zip(name.split('/')).take_while(|(old, new)| old == new).map(|(part, _)| part);
     let common = both.collect::<Vec<_>>().join("/");
     if common.is_empty() { ".".to_owned() } else { literal(&common) }
 }
@@ -374,7 +372,35 @@ fn of_section(section: Section) -> Change {
     } else {
         What::Nothing
     };
-    Change { name, old_name: section.old_path.filter(|_| renamed), became, counts, modes: section.modes, what, undone: false }
+    Change { name, old_name: section.old_path.filter(|_| renamed), became, counts, modes: section.modes, what, whole: false, undone: false }
+}
+
+/// The whole new text of a file that a diff of `of` shows, for what is folded in it. `name` counts from the root of the repository.
+pub async fn new_text(disk: &Disk, of: &DiffOf, name: &str, old_name: Option<&str>, path: &FilePath) -> Answer<Arc<str>> {
+    // What is no UTF-8 is lost in the patch as well.
+    let committed = |bytes: Option<Vec<u8>>| bytes.map(|bytes| String::from_utf8_lossy(&bytes).into()).ok_or(Trouble::Missing);
+    let on_disk = |content: Content| match content {
+        Content::Text(text) => Ok(text.text),
+        Content::TooLarge => Err(Trouble::TooMuch),
+        Content::Binary => Err(Trouble::ChangedKind),
+    };
+    match of {
+        DiffOf::File { staged, .. } | DiffOf::All { staged } => {
+            // Git may keep other line ends than the disk has (`core.autocrlf`), and the patch has those of Git. So it gives the text too.
+            match disk.git_diff(&spec_of(name, old_name), *staged, ALL_LINES).await {
+                Ok(patch) => {
+                    let section = patch::sections(&patch.text).into_iter().find(|section| section.path() == name);
+                    section.as_ref().and_then(patch::new_text).ok_or(Trouble::Missing)
+                }
+                Err(Trouble::TooMuch) if *staged => committed(disk.committed(":0", name).await?),
+                Err(Trouble::TooMuch) => on_disk(disk.read(path).await?),
+                Err(trouble) => Err(trouble),
+            }
+        }
+        DiffOf::Commit { hash } => committed(disk.committed(hash, name).await?),
+        // What a turn left may be another text by now. Then it does not fit, and the gap stays closed.
+        _ => on_disk(disk.read(path).await?),
+    }
 }
 
 #[cfg(test)]

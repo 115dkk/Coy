@@ -92,10 +92,11 @@ impl DiffDocument {
 
     /// How many lines are hidden, which opens them, and the function that the hunk is in.
     fn band_words(&self, file: usize, band: &Band, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
-        let count = band.hidden.len();
+        let count = if band.is_rest() { 1 } else { band.hidden.len() };
         let gap = band.gap;
         let hidden = (count > 0).then(|| {
             let words = match count {
+                _ if band.is_rest() => t(cx, "Rest of the file"),
                 1 => t(cx, "1 unmodified line"),
                 count => t_with(cx, "{{count}} unmodified lines", &[("count", Arg::Int(count as i64))]),
             };

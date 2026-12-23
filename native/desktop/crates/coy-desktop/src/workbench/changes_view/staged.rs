@@ -6,7 +6,7 @@ use mixdog_app_server_client::engine::Client;
 use serde_json::{Value, json};
 
 use super::super::diff::{Section, sections, spec};
-use super::super::fs::{GitFile, GitStatus};
+use super::super::fs::{CONTEXT, GitFile, GitStatus};
 use super::git::{Which, call, pattern};
 
 pub struct Staged {
@@ -49,8 +49,13 @@ impl Staged {
         let (whole, some) = sorted(&status);
         let mut parts = Vec::new();
         for file in some {
-            let patch = call(client, "git/diff", json!({ "cwd": cwd, "path": spec(file), "staged": true, "worktreeOnly": false, "untracked": false })).await;
-            parts.extend(patch.ok().as_ref().and_then(Value::as_str).and_then(|patch| part(file, patch)));
+            let patch = call(
+                client,
+                "git/diff",
+                json!({ "cwd": cwd, "path": spec(file), "staged": true, "worktreeOnly": false, "untracked": false, "context": CONTEXT }),
+            )
+            .await;
+            parts.extend(patch.ok().as_ref().and_then(|patch| patch["diff"].as_str()).and_then(|patch| part(file, patch)));
         }
         Staged { whole: Which::staged(whole), parts }
     }

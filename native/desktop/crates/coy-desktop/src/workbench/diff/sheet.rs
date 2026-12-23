@@ -11,7 +11,7 @@ use std::sync::Arc;
 use gpui_kit::component::diff::{DiffAnnotation, DiffFile, DiffLinePosition, DiffSide};
 use gpui_kit::{ElementId, SharedString};
 
-use super::patch::{self, Band, Hunk, Kind, Line, Section, Side};
+use super::patch::{self, Band, Hunk, Kind, Line, Section, Side, Tail};
 use super::source::{Reading, What};
 use super::words::Words;
 use crate::workbench::long::shown;
@@ -41,6 +41,8 @@ pub struct Sheet {
     pub words: Words,
     /// The lines that are not shown whole: the file, the hunk and the place in it.
     long: Vec<(usize, usize, usize)>,
+    /// The files whose text is not the one that the patch was made of, so that their gaps stay closed.
+    pub stale: Vec<String>,
 }
 
 /// What an annotation of the viewer stands for.
@@ -100,6 +102,7 @@ impl Sheet {
             hung: Default::default(),
             words: Words::default(),
             long: Vec::new(),
+            stale: Vec::new(),
         };
         for (at, change) in reading.changes.iter().enumerate() {
             let name = change.name.as_str();
@@ -109,17 +112,27 @@ impl Sheet {
                     sheet.whole_only.extend(lost.map(|(hunk, _)| (at, hunk)));
                     let none = BTreeSet::new();
                     let gaps = opened.gaps.get(name).unwrap_or(&none);
-                    let text = opened.texts.get(name);
+                    let wide = opened.texts.get(name).map(|text| (text, patch::widened(section, text, gaps)));
+                    // Without a text that fits, everything stays folded.
+                    let (text, gaps, widened) = match wide {
+                        Some((text, Some(widened))) => (Some(text), gaps, widened),
+                        Some((_, None)) => {
+                            sheet.stale.push(name.to_owned());
+                            (None, &none, section.as_ref().clone())
+                        }
+                        None => (None, &none, section.as_ref().clone()),
+                    };
                     // A new or a deleted file has one hunk, which is all of it.
                     if section.old_path.is_some() && section.new_path.is_some() {
-                        let bands = patch::bands(section, text.map(|text| text.lines().count()), gaps);
+                        let tail = match text {
+                            Some(text) => Tail::Of(text.lines().count()),
+                            None if change.whole => Tail::Nothing,
+                            None => Tail::Unknown,
+                        };
+                        let bands = patch::bands(section, tail, gaps);
                         sheet.bands.extend(bands.into_iter().map(|band| (at, band)));
                     }
-                    let section = match text {
-                        Some(text) if !gaps.is_empty() => patch::widened(section, text, gaps),
-                        _ => section.as_ref().clone(),
-                    };
-                    (parsed(&drawn(&section).text()).unwrap_or_else(|| DiffFile::unchanged(name.to_owned(), &section.text())), section)
+                    (parsed(&drawn(&widened).text()).unwrap_or_else(|| DiffFile::unchanged(name.to_owned(), &widened.text())), widened)
                 }
                 What::Conflict(text, _) => {
                     let section = plain(name, text);
@@ -379,7 +392,7 @@ mod tests {
     const PATCH: &str = "diff --git a/a.rs b/a.rs\nindex 1..2 100644\n--- a/a.rs\n+++ b/a.rs\n@@ -2,3 +2,3 @@ fn one()\n l2\n-l3\n+L3\n l4\n@@ -8,3 +8,4 @@ fn two()\n l8\n+new\n l9\n l10\n";
 
     fn change(name: &str, what: What) -> Change {
-        Change { name: name.into(), old_name: None, became: Became::Modified, counts: (0, 0), modes: None, what, undone: false }
+        Change { name: name.into(), old_name: None, became: Became::Modified, counts: (0, 0), modes: None, what, whole: false, undone: false }
     }
 
     fn reading(changes: Vec<Change>) -> Reading {

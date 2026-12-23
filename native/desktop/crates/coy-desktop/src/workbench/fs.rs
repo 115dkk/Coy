@@ -407,10 +407,19 @@ impl Disk {
         self.typed("git/status", json!({ "cwd": self.folder.path() }))
     }
 
-    /// The patch of one file, named from the root of the repository on: what is staged, or what is not. Of a new one that Git does not
-    /// follow yet, `untracked` gives it whole. Git has no call for all files at once.
-    pub fn git_diff(&self, path: &str, staged: bool, untracked: bool) -> impl Future<Output = Answer<String>> + Send + 'static + use<> {
-        self.typed("git/diff", json!({ "cwd": self.folder.path(), "path": path, "staged": staged, "worktreeOnly": !staged, "untracked": untracked }))
+    /// The patch of one file, named from the root of the repository on, or of what fits a pattern: what is staged, or what is not. It has the
+    /// changes with `context` lines around them; with [`CONTEXT`] it is short however large the file is. Over 8 MB it is [`Trouble::TooMuch`].
+    pub fn git_diff(&self, path: &str, staged: bool, context: usize) -> impl Future<Output = Answer<Patch>> + Send + 'static + use<> {
+        let params = json!({ "cwd": self.folder.path(), "path": path, "staged": staged, "worktreeOnly": !staged, "untracked": false, "context": context });
+        self.typed("git/diff", params)
+    }
+
+    /// A file as a commit has it (`rev` is its hash, `HEAD`, or `:0` for what is staged), named from the root of the repository on; `None` when
+    /// it has none of that name. Over 20 MB it is [`Trouble::TooLarge`].
+    pub fn committed(&self, rev: &str, path: &str) -> impl Future<Output = Answer<Option<Vec<u8>>>> + Send + 'static + use<> {
+        let params = json!({ "cwd": self.folder.path(), "rev": rev, "path": path, "encoding": "base64", "length": RANGE });
+        let client = self.core.client.clone();
+        self.run(async move { read_committed(&client, params).await })
     }
 
     fn done(&self, method: &'static str, params: Value) -> impl Future<Output = Answer<()>> + Send + 'static + use<> {
@@ -501,6 +510,52 @@ async fn read_picture(client: &Client, mut params: Value) -> Answer<Picture> {
             return Ok(picture);
         }
     }
+}
+
+/// Reads a file of a commit in parts, for the client takes no message over 16 MB. When `HEAD` moves meanwhile, it begins again.
+async fn read_committed(client: &Client, mut params: Value) -> Answer<Option<Vec<u8>>> {
+    const ROUNDS: usize = 5;
+    let (mut bytes, mut version, mut begun) = (Vec::new(), Value::Null, 1);
+    loop {
+        params["offset"] = json!(bytes.len());
+        let part = call(client, "git/showFile", params.clone()).await?;
+        if part.is_null() {
+            return Ok(None);
+        }
+        if !version.is_null() && version != part["version"] {
+            begun += 1;
+            if begun > ROUNDS {
+                return Err(Trouble::Busy);
+            }
+            (bytes, version) = (Vec::new(), Value::Null);
+            continue;
+        }
+        version = part["version"].clone();
+        let more = base64::engine::general_purpose::STANDARD.decode(part["data"].as_str().unwrap_or_default()).map_err(|error| {
+            log::warn!("git/showFile: {error}");
+            Trouble::Refused
+        })?;
+        let last = more.is_empty();
+        bytes.extend(more);
+        if last || bytes.len() as u64 >= part["size"].as_u64().unwrap_or_default() {
+            return Ok(Some(bytes));
+        }
+    }
+}
+
+/// How many unchanged lines a patch has around a change.
+pub const CONTEXT: usize = 3;
+/// All of them.
+pub const ALL_LINES: usize = 1_000_000;
+
+/// What `git/diff` gives.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Patch {
+    #[serde(rename = "diff")]
+    pub text: String,
+    /// Every line of the file is in it.
+    #[serde(rename = "fullContext")]
+    pub is_whole: bool,
 }
 
 /// What Git says of a repository (`git/status`).
