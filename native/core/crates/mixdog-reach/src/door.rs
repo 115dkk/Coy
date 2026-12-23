@@ -3,6 +3,7 @@
 
 use std::io;
 use std::sync::Arc;
+use std::time::Duration;
 
 use mixdog_app_protocol::limits::Limits;
 use mixdog_app_server_transport::websocket::WsRead;
@@ -19,6 +20,7 @@ use mixdog_reach_wire::rustls::server::ClientHello;
 use mixdog_reach_wire::tls;
 use mixdog_reach_wire::tls::Alpn;
 use tokio::io::AsyncReadExt as _;
+use tokio::io::AsyncWriteExt as _;
 use tokio::net::TcpStream;
 use tokio_rustls::LazyConfigAcceptor;
 use tokio_rustls::server::TlsStream;
@@ -94,7 +96,13 @@ pub(crate) async fn enter(
     stranger.reached(Progress::Hello);
     let alpn = wanted(&start.client_hello()).ok_or(Refused::Closed)?;
     let config = open(alpn).ok_or(Refused::Closed)?;
-    let stream = start.into_stream(config).await?;
+    let stream = match start.into_stream(config).into_fallible().await {
+        Ok(stream) => stream,
+        Err((error, stream)) => {
+            part(stream).await;
+            return Err(error.into());
+        }
+    };
     stranger.reached(Progress::Handshake);
     let key = tls::peer(stream.get_ref().1, alpn)?.into_key();
     match alpn {
@@ -113,6 +121,25 @@ pub(crate) async fn enter(
             Ok(Entered::Pairing { key, socket: Box::new(socket) })
         }
     }
+}
+
+/// Lets go of a client that TLS has just told why it is refused, as a phone that was removed. It has not waited for the verdict and may
+/// have sent its request already. A socket that is closed with something unread is reset, and on Windows a reset takes back what the
+/// client has not read yet, which is that reason. So the rest is read first, for a moment.
+async fn part(mut stream: Cut<TcpStream>) {
+    const PATIENCE: Duration = Duration::from_secs(1);
+    const MOST: usize = 64 * 1024;
+    let parting = async {
+        let _ = stream.shutdown().await;
+        let (mut heard, mut dropped) = (0, [0_u8; 4096]);
+        while heard < MOST {
+            match stream.read(&mut dropped).await {
+                Ok(0) | Err(_) => break,
+                Ok(more) => heard += more,
+            }
+        }
+    };
+    let _ = mixdog_rt::time::timeout(PATIENCE, parting).await;
 }
 
 fn bounded(longest: usize) -> WebSocketConfig {

@@ -14,6 +14,8 @@ use mixdog_reach_wire::contract;
 use mixdog_reach_wire::tls;
 use mixdog_reach_wire::tls::Alpn;
 use serde_json::json;
+use tokio::io::AsyncReadExt as _;
+use tokio::io::AsyncWriteExt as _;
 use tokio::net::TcpStream;
 
 use crate::bench::Bench;
@@ -27,6 +29,7 @@ use crate::phone::config;
 use crate::phone::connect;
 use crate::phone::open;
 use crate::phone::secure;
+use crate::phone::soon;
 use crate::phone::upgrade;
 use crate::phone::verdict;
 
@@ -104,6 +107,25 @@ async fn after_disk_repair(repeat: bool) {
 }
 
 /// A phone that does not listen, and so does not hear that it has to go, keeps neither its socket nor its place in the hub.
+/// The phone does not wait for the verdict: its request is on the way when the gateway refuses it. A socket that is closed with that
+/// unread is reset, and on Windows the reset takes the reason back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_phone_hears_why_before_its_socket_ends() {
+    let (known, stranger) = (Known::new("a"), Known::new("b"));
+    let bench = Bench::new(Given::knowing(&[&known])).await;
+    bench.listening().await;
+    for _ in 0..5 {
+        let mut stream = secure(bench.address(), config(&stranger.key, bench.host, Alpn::Phone)).await.unwrap();
+        let host = tls::peer(stream.get_ref().1, Alpn::Phone).unwrap();
+        // It may be too late for all of it.
+        let _ = stream.write_all(&[b'x'; 16 * 1024]).await;
+        let error = verdict(&mut stream).await.expect("a reason");
+        assert!(tls::refused(&host, &error), "{error}");
+        let (mut socket, _) = stream.into_inner();
+        assert_eq!(soon("the end of the socket", socket.read(&mut [0; 1])).await.map_err(|error| error.kind()), Ok(0), "an end, no reset");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_phone_that_does_not_read_is_cut_off() {
     let phone = Known::new("a");
