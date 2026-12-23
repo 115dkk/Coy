@@ -1327,6 +1327,7 @@ dependencies = [
  "log",
  "mixdog-app-protocol",
  "mixdog-app-server-client",
+ "mixdog-js",
  "mixdog-launch",
  "mixdog-protocol",
  "mixdog-rt",

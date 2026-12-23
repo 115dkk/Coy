@@ -293,6 +293,12 @@ impl Composer {
     }
 
     fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        self.give(command, true, window, cx);
+    }
+
+    /// Gives a command. One that was `typed` stands in the field, which is empty afterwards; one from elsewhere leaves what is written there,
+    /// with its cursor and what can be undone.
+    pub(crate) fn give(&mut self, command: Command, typed: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.refusal = None;
         if command == Command::Compact && self.draft {
             self.not_run = Some(t(cx, "Start the task with a message before running this command."));
@@ -314,7 +320,9 @@ impl Composer {
             self.not_run = Some(t(cx, "The project is set when a task starts. Start a new task to work in another one."));
             return cx.notify();
         }
-        self.set_text(String::new(), window, cx);
+        if typed {
+            self.set_text(String::new(), window, cx);
+        }
         match command {
             Command::Compact => cx.emit(ComposerEvent::Compact),
             Command::NewTask => cx.emit(ComposerEvent::NewTask),

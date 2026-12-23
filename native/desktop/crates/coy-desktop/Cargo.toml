@@ -24,6 +24,8 @@ mixdog-app-protocol = { path = "../../../core/crates/mixdog-app-protocol" }
 mixdog-protocol = { path = "../../../core/crates/mixdog-protocol" }
 # Which "$name" in a prompt is a skill, by the rule the core reads it with.
 mixdog-view-model = { path = "../../../core/crates/mixdog-view-model" }
+# The patterns that the core searches files with, to replace what was found and nothing else.
+mixdog-js = { path = "../../../core/crates/mixdog-js" }
 # The release version the core's version gate compares (`set_app_version`, as the core's own binaries do).
 mixdog-rt = { path = "../../../core/crates/mixdog-rt" }
 # The local time a turn ended at (the version GPUI already locks).

@@ -41,6 +41,7 @@ impl RowView {
             .id("agent-header")
             .w_full()
             .min_h(px(34.))
+            .when(self.marks.shows(Part::Summary), |line| line.py(px(6.)))
             .gap(px(6.))
             .pl(px(10.))
             .pr(px(6.))
@@ -59,9 +60,9 @@ impl RowView {
                 div()
                     .min_w(px(if card.summary_text.is_empty() { 0. } else { 48. }))
                     .flex_1()
-                    .truncate()
+                    .when(!self.marks.shows(Part::Summary), |line| line.truncate())
                     .text_color(app.text_soft)
-                    .child(card.summary_text.clone()),
+                    .child(self.marks.text(Part::Summary, card.summary_text.clone(), app)),
             )
             .children(outcome.map(|outcome| outcome_line(outcome, state, app)))
             .children(state_mark(state, app).map(|mark| div().flex_none().child(mark)))
