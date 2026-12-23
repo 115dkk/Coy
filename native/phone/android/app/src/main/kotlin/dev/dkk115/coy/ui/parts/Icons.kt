@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -45,6 +46,14 @@ object Icons {
             "M5.500 5h13a1.500 1.500 0 0 1 1.500 1.500v8a1.500 1.500 0 0 1-1.500 1.500h-13a1.500 1.500 0 0 1-1.500-1.500v-8a1.500 1.500 0 0 1 1.500-1.500zM12 16v3.500M8.500 19.500h7",
         )
     val Terminal = lines("M5.500 7.500l4.500 4.500l-4.500 4.500M12.500 17h6")
+    val Camera =
+        lines(
+            "M4.500 8h3l1.500-2.500h6L16.500 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 10.100a3.200 3.200 0 1 0 0 6.400a3.200 3.200 0 0 0 0-6.400z",
+        )
+    val Lock =
+        lines(
+            "M7 11h10a1.500 1.500 0 0 1 1.500 1.500v6a1.500 1.500 0 0 1-1.500 1.500H7a1.500 1.500 0 0 1-1.500-1.500v-6A1.500 1.500 0 0 1 7 11zM8.500 11V8.500a3.500 3.500 0 0 1 7 0V11",
+        )
     val Pencil = lines("M5 19l1-4L15.900 5.100a1.600 1.600 0 0 1 2.300 0l.700.700a1.600 1.600 0 0 1 0 2.300L9 18z")
     val Globe = lines("${CIRCLE}M4 12h16M12 4c2.200 2.300 3.200 5 3.200 8s-1 5.700-3.200 8c-2.200-2.300-3.200-5-3.200-8s1-5.700 3.200-8z")
     val Plug = lines("M9 4v4M15 4v4M7 8h10v3.500a5 5 0 0 1-10 0zM12 16.500v3.500")
@@ -102,6 +111,14 @@ fun Glyph(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 20.dp, ti
 fun BesideLine(style: TextStyle, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(modifier.height(with(LocalDensity.current) { style.lineHeight.toDp() }), Alignment.Center) { content() }
 }
+
+/**
+ * With words broken at their syllables where the text is large: a long one does not fit on a line then, and would be cut anywhere. Text of the
+ * usual size is left whole.
+ */
+val TextStyle.breaking: TextStyle
+    @Composable @ReadOnlyComposable
+    get() = if (largeText) copy(hyphens = Hyphens.Auto) else this
 
 /** The text is so large that what stood beside each other has to stand under each other. */
 val largeText: Boolean

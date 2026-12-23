@@ -12,10 +12,8 @@ fun phoneSettings(context: Context, version: String): PhoneSettings = PhoneSetti
 )
 
 /**
- * The ways to a computer. Each has to keep the threads of the library attached before its first call ([CallbackThreads]).
- *
- * The way to a paired computer goes here too: `CoreConnection.toHost` with the hosts of the app's private folder and a key that stays in the
- * Keystore. Nothing else of the app changes for it.
+ * The way to a computer that developers use; that to a computer which was connected is in the [Book]. Each has to keep the threads of the
+ * library attached before its first call ([CallbackThreads]).
  */
 object Ways {
     /** Over a port of the phone itself, which `adb reverse` lays to a computer. [version] has to be that of the core there. */

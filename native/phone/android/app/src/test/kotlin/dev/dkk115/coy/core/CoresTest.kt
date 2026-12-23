@@ -17,6 +17,7 @@ import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Trouble
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -122,6 +123,33 @@ class CoresTest {
         runCurrent()
         assertEquals("it does not look as if it stood while nobody tells anything any more", false, cores.computers.value.single().there)
         assertEquals(2, core.told.size)
+        core.online()
+        assertTrue(cores.computers.value.single().there)
+    }
+
+    @Test
+    fun `a lost key ends the connection, and one that is out of order does not`() = runTest {
+        val cores = Cores(backgroundScope)
+        cores.add("home", "Home", way = core.way)
+        runCurrent()
+        core.away(problem = LinkProblem.Signer("the key did not sign: coy-key-busy: x"))
+        assertEquals(Link.Reconnecting(1, Trouble.Key), cores.computers.value.single().link)
+        core.away(problem = LinkProblem.Signer("the key did not sign: coy-key-gone: x"))
+        runCurrent()
+        assertEquals(Link.Ended(End.KeyGone), cores.computers.value.single().link)
+        assertTrue("the library would try for ever", "disconnect" in core.asked)
+    }
+
+    @Test
+    fun `a key that was out of order at the start is tried again with the app in front`() = runTest {
+        val cores = Cores(backgroundScope)
+        var busy = true
+        cores.add("home", "Home") { observer -> if (busy) throw ReachFailure.Key("coy-key-busy: x") else core.way(observer) }
+        runCurrent()
+        assertEquals(Link.Ended(End.KeyBusy), cores.computers.value.single().link)
+        busy = false
+        cores.wake()
+        runCurrent()
         core.online()
         assertTrue(cores.computers.value.single().there)
     }

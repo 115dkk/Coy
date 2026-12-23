@@ -11,6 +11,7 @@ import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Trouble
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -58,9 +59,16 @@ typealias Way = suspend (PhoneObserver) -> CoreConnectionInterface
  * whole values.
  *
  * [note] is given what the core said when something did not happen, in its own words: for the log, since no screen shows them.
+ * [mayUseNetwork]: whether the phone lets the app speak to the computers of its own network.
  */
-class Cores(private val scope: CoroutineScope, private val note: (String) -> Unit = {}, private val now: () -> Long = System::currentTimeMillis) {
-    private class Held(val way: Way) {
+class Cores(
+    private val scope: CoroutineScope,
+    private val note: (String) -> Unit = {},
+    private val mayUseNetwork: () -> Boolean = { true },
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    /** [local]: it is reached over the phone's own network. */
+    private class Held(var way: Way, val local: Boolean) {
         /** Counts the connections made. News of an older one say nothing any more. */
         @Volatile var generation = 0
 
@@ -92,16 +100,24 @@ class Cores(private val scope: CoroutineScope, private val note: (String) -> Uni
     /** Told of a message that comes back because another device stopped its turn before anything came of it. Set it before [add]. */
     var onGivenBack: (SessionRef, String) -> Unit = { _, _ -> }
 
-    /** Knows a computer from now on and stays connected to it. [lastThere]: when it was last seen, by an earlier run of the app. */
-    fun add(id: String, name: String, lastThere: Long? = null, way: Way) {
-        val fresh =
+    /**
+     * Knows a computer from now on and stays connected to it. [lastThere]: when it was last seen, by an earlier run of the app. [anew]: the
+     * phone was connected with it once more, so there is another way to one that may be known already.
+     */
+    fun add(id: String, name: String, lastThere: Long? = null, local: Boolean = false, anew: Boolean = false, way: Way) {
+        val one =
             synchronized(held) {
-                if (id in held) return
-                Held(way).also { held[id] = it }
+                val there = held[id]
+                if (there != null && !anew) return
+                there?.also { it.way = way } ?: Held(way, local).also { held[id] = it }
             }
-        shown.update { it + Computer(id, name, lastThere = lastThere) }
-        connect(id, fresh)
+        shown.update { all -> if (all.any { it.id == id }) all else all + Computer(id, name, lastThere = lastThere) }
+        change(id) { copy(name = name) }
+        one.broken.clear()
+        connect(id, one)
     }
+
+    fun rename(id: String, name: String) = change(id) { copy(name = name) }
 
     /** Forgets a computer and everything that it told. */
     fun remove(id: String) {
@@ -114,7 +130,27 @@ class Cores(private val scope: CoroutineScope, private val note: (String) -> Uni
     }
 
     /** The app is in front again: whoever waits for the next try makes it now. */
-    fun wake() = connections().forEach { it.wake() }
+    fun wake() {
+        connections().forEach { it.wake() }
+        shown.value.filter { (it.link as? Link.Ended)?.why == End.KeyBusy }.forEach { again(it.id) }
+        synchronized(held) { held.toMap() }.forEach { (id, one) -> change(id) { copy(link = one.seen(link)) } }
+    }
+
+    /** A connection that the phone does not let through looks like a computer that is switched off. Here the person hears which it is. */
+    private fun Held.seen(link: Link): Link {
+        val hindered = local && !mayUseNetwork()
+        return when (link) {
+            is Link.Connecting -> link.copy(trouble = link.trouble.unless(hindered))
+            is Link.Reconnecting -> link.copy(trouble = link.trouble.unless(hindered))
+            is Link.Online, is Link.Ended -> link
+        }
+    }
+
+    private fun Trouble?.unless(hindered: Boolean) = when {
+        this == Trouble.NoNetwork -> this
+        hindered -> Trouble.LocalNetwork
+        else -> takeIf { it != Trouble.LocalNetwork }
+    }
 
     /** The phone has another network, or has one again. */
     fun networkChanged() = connections().forEach { it.networkChanged() }
@@ -135,7 +171,7 @@ class Cores(private val scope: CoroutineScope, private val note: (String) -> Uni
         one.mirror = mirror
         val before = one.connection
         one.made.value = null
-        change(id) { copy(link = Link.Connecting()) }
+        change(id) { copy(link = one.seen(Link.Connecting())) }
         // What is followed is told anew by the new connection.
         val open = followed.filterKeys { it.computer == id }
         open.values.forEach { it.opened = false }
@@ -149,7 +185,7 @@ class Cores(private val scope: CoroutineScope, private val note: (String) -> Uni
                     throw stopped
                 } catch (failure: Exception) {
                     note("no connection: $failure")
-                    if (one.generation == generation) change(id) { copy(link = Link.Ended(End.Failed)) }
+                    if (one.generation == generation) change(id) { copy(link = Link.Ended(failure.toEnd())) }
                     return@launch
                 }
             if (one.generation != generation) return@launch end(connection)
@@ -189,10 +225,12 @@ class Cores(private val scope: CoroutineScope, private val note: (String) -> Uni
             when (update) {
                 is PhoneUpdate.Link -> {
                     mirror.take(update.state)
+                    // The library would go on trying, with a key that is not there.
+                    if ((mirror.link as? Link.Ended)?.why == End.KeyGone) scope.launch { giveUp(one, generation) }
                     change(id) {
                         val left = link is Link.Online && mirror.link !is Link.Online
                         copy(
-                            link = mirror.link,
+                            link = one.seen(mirror.link),
                             lastThere =
                                 if (left) {
                                     now()
@@ -270,6 +308,15 @@ class Cores(private val scope: CoroutineScope, private val note: (String) -> Uni
         } else {
             connect(id, one)
         }
+    }
+
+    /** Ends a connection that cannot come to stand any more. */
+    private fun giveUp(one: Held, generation: Int) {
+        if (one.generation != generation) return
+        one.generation++
+        val connection = one.connection ?: return
+        one.made.value = null
+        end(connection)
     }
 
     /** The connection to a computer, once it is made; it need not stand yet. */

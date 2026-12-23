@@ -31,10 +31,20 @@ import dev.dkk115.coy.model.ToolState as ModelToolState
 // with a state that somebody made up.
 
 internal fun LinkState.toModel(): Link = when (this) {
-    is LinkState.Connecting -> Link.Connecting(attempt.place(), problem?.toModel())
+    is LinkState.Connecting -> if (problem.isKeyGone()) Link.Ended(End.KeyGone) else Link.Connecting(attempt.place(), problem?.toModel())
     is LinkState.Online -> Link.Online(core.version)
-    is LinkState.Reconnecting -> Link.Reconnecting(attempt.place(), problem?.toModel())
+    is LinkState.Reconnecting -> if (problem.isKeyGone()) Link.Ended(End.KeyGone) else Link.Reconnecting(attempt.place(), problem?.toModel())
     is LinkState.Closed -> Link.Ended(why.toModel())
+}
+
+/** No try that follows can go better. */
+private fun LinkProblem?.isKeyGone() = this is LinkProblem.Signer && PhoneKey.isGone(why)
+
+/** Why a connection could not even be made. */
+internal fun Exception.toEnd(): End = when {
+    this !is ReachFailure.Key -> End.Failed
+    PhoneKey.isGone(why) -> End.KeyGone
+    else -> End.KeyBusy
 }
 
 private fun LinkProblem.toModel(): Trouble = when (this) {

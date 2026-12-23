@@ -45,6 +45,7 @@ fun Resources.linkWords(computer: Computer, now: Long): LinkWords? {
 
     fun trying(tries: Int, trouble: Trouble?, words: Int): LinkWords = when {
         trouble == Trouble.NoNetwork -> LinkWords(text(R.string.no_network) + last)
+        trouble == Trouble.LocalNetwork -> LinkWords(text(R.string.local_network_off))
         trouble == Trouble.Key -> LinkWords(text(R.string.phone_key), text(R.string.phone_key_why))
         tries >= TRIES_ENOUGH -> LinkWords(text(R.string.connection_failed, name) + last, text(R.string.unreachable_why))
         else -> LinkWords(text(words), trying = true)
@@ -80,6 +81,14 @@ fun Resources.linkWords(computer: Computer, now: Long): LinkWords? {
                     LinkWords(text(R.string.other_version, name), text(R.string.other_version_why, why.computer, why.app), again = true)
                 }
 
+                End.KeyGone -> {
+                    LinkWords(text(R.string.must_connect_anew), text(R.string.key_gone_why))
+                }
+
+                End.KeyBusy -> {
+                    LinkWords(text(R.string.phone_key), text(R.string.phone_key_why), again = true)
+                }
+
                 End.Closed, End.Failed -> {
                     LinkWords(text(R.string.connection_failed, name) + last, text(R.string.connection_failed_why), again = true)
                 }
@@ -93,7 +102,7 @@ fun Resources.linkWords(computer: Computer, now: Long): LinkWords? {
 fun LinkAdvice(computer: Computer, modifier: Modifier = Modifier) {
     val resources = LocalResources.current
     val how = remember(computer, resources) { resources.linkWords(computer, 0)?.how } ?: return
-    Text(how, modifier, color = Coy.colors.muted, style = Type.meta)
+    Text(how, modifier, color = Coy.colors.muted, style = Type.meta.breaking)
 }
 
 /** How a computer stands, on a line under a title. Nothing while it is there. */
@@ -108,6 +117,12 @@ fun LinkLine(computer: Computer, modifier: Modifier = Modifier, lines: Int = Int
         BesideLine(Type.meta) {
             if (words.trying) WorkingMark(size = 13.dp, color = colors.muted) else Glyph(Icons.Alert, size = 15.dp, tint = colors.warning)
         }
-        Text(words.what, color = if (words.trying) colors.muted else colors.warning, style = Type.meta, maxLines = lines, overflow = TextOverflow.Ellipsis)
+        Text(
+            words.what,
+            color = if (words.trying) colors.muted else colors.warning,
+            style = Type.meta.breaking,
+            maxLines = lines,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

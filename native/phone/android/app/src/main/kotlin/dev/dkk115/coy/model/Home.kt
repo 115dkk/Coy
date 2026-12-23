@@ -27,7 +27,7 @@ fun homeOf(computers: List<Computer>, fates: Map<RequestRef, Fate>, outgoing: Li
     val sessions = computers.flatMap { it.sessions }
     val byRef = sessions.associateBy { it.ref }
     val waiting =
-        computers.flatMap { it.requests }.sortedBy { it.askedAt }.map { Ask(it, byRef[it.session], fates[it.ref]) }
+        computers.flatMap { it.answerable }.sortedBy { it.askedAt }.map { Ask(it, byRef[it.session], fates[it.ref]) }
     // One that has its answer goes to where its session is, while the computer still thinks about it.
     val (answered, open) = waiting.partition { it.fate is Fate.Taken }
     val asking = open.mapTo(HashSet()) { it.request.session }

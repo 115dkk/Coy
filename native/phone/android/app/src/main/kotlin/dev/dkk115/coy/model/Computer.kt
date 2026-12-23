@@ -21,6 +21,9 @@ data class Computer(
     val requests: List<Request> = emptyList(),
 ) {
     val there: Boolean get() = link is Link.Online
+
+    /** The requests that an answer can still reach: nothing gets to a computer that is not tried any more. */
+    val answerable: List<Request> get() = if (link is Link.Ended) emptyList() else requests
 }
 
 /** How the connection to a computer stands. */
@@ -42,10 +45,13 @@ enum class Trouble {
     /** The phone itself has no network. */
     NoNetwork,
 
+    /** The phone does not let the app speak to the computers of its network. */
+    LocalNetwork,
+
     /** Nobody answered at any address of the computer. */
     Unreachable,
 
-    /** The phone's key could not be used. */
+    /** The phone's key is out of order for the moment. */
     Key,
 
     Other,
@@ -64,6 +70,12 @@ sealed interface End {
 
     /** Both have to be the same version: over the way that developers use. */
     data class OtherVersion(val computer: String, val app: String) : End
+
+    /** The key by which it knew this phone is lost. */
+    data object KeyGone : End
+
+    /** The phone's key was out of order when the connection was to be made. */
+    data object KeyBusy : End
 
     data object Closed : End
 

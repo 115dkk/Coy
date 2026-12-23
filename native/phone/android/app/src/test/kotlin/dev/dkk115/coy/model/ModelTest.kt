@@ -36,6 +36,12 @@ class ModelTest {
     }
 
     @Test
+    fun `nothing is asked for a computer that no answer reaches any more`() {
+        val computer = Computer("pc", "PC", Link.Ended(End.Removed), sessions = listOf(session("asks", 5)), requests = listOf(request("r", "asks", 1)))
+        assertEquals(Triple(emptyList<String>(), emptyList<String>(), listOf("asks")), homeOf(listOf(computer), emptyMap(), emptyList()).names())
+    }
+
+    @Test
     fun `several computers make one list, the newest first`() {
         fun computer(id: String, vararg at: Long) =
             Computer(id, id, sessions = at.map { Session(SessionRef(id, "$it"), "$id$it", "", null, it, false, null) }, known = true)
