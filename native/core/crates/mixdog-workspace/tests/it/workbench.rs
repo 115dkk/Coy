@@ -34,6 +34,7 @@ async fn a_name_that_is_taken_not_possible_or_gone_is_refused_with_its_code() {
     assert_eq!(code(create("a.txt", false).await), "EEXIST");
     assert_eq!(create("new/deep/er", true).await.unwrap(), json!({}), "the folders on the way may be there");
     assert_eq!(code(create("what?", false).await), "EINVAL");
+    #[cfg(unix)]
     assert_eq!(code(create(&"n".repeat(300), true).await), "ENAMETOOLONG");
     assert_eq!(code(ask(&env, "projectFs/rename", json!({ "rel": "a.txt", "newName": "a:b" })).await), "EINVAL");
     assert_eq!(code(ask(&env, "projectFs/rename", json!({ "rel": "gone", "newName": "b" })).await), "ENOENT");

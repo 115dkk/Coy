@@ -34,6 +34,7 @@ impl Desk {
         let repo = dir.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
         git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["config", "core.autocrlf", "false"]);
         git(&repo, &["config", "user.name", "Fixture"]);
         git(&repo, &["config", "user.email", "fixture@example.invalid"]);
         let desk = Desk { _dir: dir, repo, service: service_over(TestProcesses::shared(), Log::default()) };

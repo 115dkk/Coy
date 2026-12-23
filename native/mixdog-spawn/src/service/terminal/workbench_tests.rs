@@ -1,4 +1,4 @@
-//! What the terminals of the workbench hear from `terminal/ensure` and the sections, with a real bash.
+//! What the terminals of the workbench hear from `terminal/ensure` and the sections, with a real shell.
 
 use std::path::Path;
 use std::time::Duration;
@@ -11,6 +11,8 @@ use super::*;
 use crate::manager::ProcessConfig;
 
 const DEADLINE: Duration = Duration::from_secs(60);
+/// A shell whose integration tells of commands: the bash of macOS is too old for it.
+const SHELL: &str = if cfg!(target_os = "macos") { "zsh" } else { "bash" };
 
 struct Desk {
     service: Arc<TerminalService>,
@@ -101,7 +103,7 @@ async fn a_folder_that_is_gone_and_a_shell_that_is_not_there_are_told_apart() {
 async fn a_command_that_ended_tells_its_exit_code() {
     let desk = desk("codes");
     let id = "term_codes";
-    desk.ensure(id, &desk.dir, "bash").await.unwrap();
+    desk.ensure(id, &desk.dir, SHELL).await.unwrap();
     let run = |line: &'static str| {
         let _ = desk.service.tabs.write(id, line);
     };
@@ -127,7 +129,7 @@ async fn a_shell_can_write_hangul_without_a_locale_of_the_core() {
         return;
     }
     let desk = desk("locale");
-    desk.ensure("term_locale", &desk.dir, "bash").await.unwrap();
+    desk.ensure("term_locale", &desk.dir, SHELL).await.unwrap();
     // The length of one syllable is 1 with the character set, and 3 without.
     let _ = desk.service.tabs.write("term_locale", "word=한; echo \"<${#word}|$LC_CTYPE|$LC_ALL|$LANG>\"\r");
     let expected = if cfg!(target_os = "macos") { "<1|en_US.UTF-8||" } else { "<1|C.UTF-8||" };
