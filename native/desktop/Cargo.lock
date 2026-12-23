@@ -1336,6 +1336,7 @@ dependencies = [
  "rqrr",
  "serde",
  "serde_json",
+ "similar",
  "sys-locale",
  "tempfile",
  "tokio",

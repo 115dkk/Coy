@@ -1,0 +1,239 @@
+//! A text between the disk and the editor. The editor has lines that end with `\n`, and the disk keeps the ends that it has. When the file
+//! changes on the disk, [`Step`] is the one replacement that brings the editor there, and says where every line went, so that whoever
+//! reads stays where they are.
+
+use std::ops::Range;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use similar::{Algorithm, DiffOp, capture_diff_slices_deadline};
+
+/// How long two texts are compared line by line. What is not found by then counts as replaced.
+const PATIENCE: Duration = Duration::from_millis(300);
+
+/// How the lines of a file end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ends {
+    Lf,
+    CrLf,
+    Mixed,
+}
+
+/// What a file says.
+#[derive(Clone, Debug)]
+pub struct Paper {
+    /// To the letter as on the disk: the core compares it before it writes.
+    pub raw: Arc<str>,
+    /// As the editor has it.
+    pub text: Arc<str>,
+    pub ends: Ends,
+}
+
+impl Paper {
+    pub fn new(raw: Arc<str>) -> Paper {
+        let returns = raw.matches("\r\n").count();
+        if returns == 0 {
+            return Paper { text: raw.clone(), raw, ends: Ends::Lf };
+        }
+        let ends = if raw.matches('\n').count() == returns { Ends::CrLf } else { Ends::Mixed };
+        Paper { text: raw.replace("\r\n", "\n").into(), raw, ends }
+    }
+
+    /// What the disk is to say when the editor says `text`. A line that was not touched keeps its end; a new one gets that of most others.
+    pub fn to_disk(&self, text: &str) -> String {
+        match self.ends {
+            Ends::Lf => text.to_owned(),
+            Ends::CrLf => text.replace('\n', "\r\n"),
+            Ends::Mixed => self.to_mixed(text),
+        }
+    }
+
+    fn to_mixed(&self, text: &str) -> String {
+        let returns: Vec<bool> = self.raw.split_inclusive('\n').map(|line| line.ends_with("\r\n")).collect();
+        let most = returns.iter().filter(|crlf| **crlf).count() * 2 > returns.len();
+        let (old, new) = (lines(&self.text), lines(text));
+        let mut ends = vec![most; new.len()];
+        for op in ops(&old, &new) {
+            // The lines of a replaced part are taken for one another as far as they go.
+            let (was, is) = (op.old_range(), op.new_range());
+            was.zip(is).for_each(|(was, is)| ends[is] = returns[was]);
+        }
+        let mut raw = String::with_capacity(text.len() + new.len());
+        for (line, crlf) in new.iter().zip(ends) {
+            match line.strip_suffix('\n').filter(|_| crlf) {
+                Some(line) => raw.extend([line, "\r\n"]),
+                None => raw.push_str(line),
+            }
+        }
+        raw
+    }
+}
+
+fn lines(text: &str) -> Vec<&str> {
+    text.split_inclusive('\n').collect()
+}
+
+fn ops(old: &[&str], new: &[&str]) -> Vec<DiffOp> {
+    capture_diff_slices_deadline(Algorithm::Myers, old, new, Some(Instant::now() + PATIENCE))
+}
+
+/// How one text becomes another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    /// What is replaced, in bytes of the old text.
+    pub range: Range<usize>,
+    pub with: String,
+    /// The lines that changed: which they were, and which stand there now.
+    hunks: Vec<(Range<usize>, Range<usize>)>,
+}
+
+impl Step {
+    pub fn between(old: &str, new: &str) -> Step {
+        let same = |(one, other): &(u8, u8)| one == other;
+        let mut start = old.bytes().zip(new.bytes()).take_while(same).count();
+        while !old.is_char_boundary(start) {
+            start -= 1;
+        }
+        let mut rest = old[start..].bytes().rev().zip(new[start..].bytes().rev()).take_while(same).count();
+        while !old.is_char_boundary(old.len() - rest) {
+            rest -= 1;
+        }
+        let (range, with) = (start..old.len() - rest, &new[start..new.len() - rest]);
+        // The lines are compared from the first that is touched to the last, whole.
+        let first = old[..start].rfind('\n').map_or(0, |at| at + 1);
+        let tail = old[range.end..].find('\n').map_or(rest, |at| at + 1);
+        let (was, is) = (lines(&old[first..range.end + tail]), lines(&new[first..new.len() - rest + tail]));
+        let above = old[..first].matches('\n').count();
+        let below = |lines: Range<usize>| above + lines.start..above + lines.end;
+        // Nobody stands in a text that is empty, so nobody has to move.
+        let changed = ops(&was, &is).into_iter().filter(|op| !old.is_empty() && !matches!(op, DiffOp::Equal { .. }));
+        Step { range, with: with.to_owned(), hunks: changed.map(|op| (below(op.old_range()), below(op.new_range()))).collect() }
+    }
+
+    /// Where a line of the old text stands now. One that is gone gives the place to what stands there instead.
+    pub fn line(&self, line: usize) -> usize {
+        let mut shift = 0;
+        for (was, is) in &self.hunks {
+            if line < was.start {
+                break;
+            }
+            if line < was.end {
+                return is.start + (line - was.start).min(is.len().saturating_sub(1));
+            }
+            shift = is.end as isize - was.end as isize;
+        }
+        line.saturating_add_signed(shift)
+    }
+}
+
+/// The new text says something else than what was known, or not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heard {
+    /// The disk says what it said.
+    Same,
+    /// It says what the editor says, or what was sent to it: that is what is known from now on.
+    Ours,
+    /// The editor goes along.
+    Follow,
+    /// The person has changed something meanwhile, and only they can say which one holds.
+    Clash,
+}
+
+/// What to do when the disk says `now`. `was` is what it said before, `mine` whether the editor says the one or the other, and `sent` what
+/// was written without an answer that it arrived.
+pub fn heard(now: &str, was: &str, mine: Mine, sent: Option<&str>) -> Heard {
+    match mine {
+        _ if now == was => Heard::Same,
+        Mine::AsNow => Heard::Ours,
+        _ if sent == Some(now) => Heard::Ours,
+        Mine::AsBefore => Heard::Follow,
+        Mine::Own => Heard::Clash,
+    }
+}
+
+/// What the editor says beside what the disk says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mine {
+    AsBefore,
+    AsNow,
+    Own,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn applied(old: &str, new: &str) -> Step {
+        let step = Step::between(old, new);
+        let mut text = old.to_owned();
+        text.replace_range(step.range.clone(), &step.with);
+        assert_eq!(text, new);
+        step
+    }
+
+    #[test]
+    fn a_text_that_nobody_touched_goes_back_to_the_letter() {
+        for raw in ["", "a", "a\nb\n", "a\r\nb\r\n", "a\r\nb", "a\r\nb\nc\r\n", "a\rb\n", "a\r\r\nb\r\n", "\r\n", "가\r\n나\n"] {
+            let paper = Paper::new(raw.into());
+            assert_eq!(paper.to_disk(&paper.text), raw, "{raw:?}");
+            assert!(!paper.text.contains("\r\n") || raw.contains("\r\r\n"), "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn line_ends_stay_as_they_were() {
+        assert_eq!(Paper::new("a\nb\n".into()).to_disk("a\nx\nb\n"), "a\nx\nb\n");
+        assert_eq!(Paper::new("a\r\nb\r\n".into()).to_disk("a\nx\nb\n"), "a\r\nx\r\nb\r\n");
+        // Two of three end with both: so does a new line, and `b` keeps its own.
+        let mixed = Paper::new("a\r\nb\nc\r\n".into());
+        assert_eq!(mixed.ends, Ends::Mixed);
+        assert_eq!(mixed.to_disk("new\na\nb\nc\n"), "new\r\na\r\nb\nc\r\n");
+        assert_eq!(mixed.to_disk("a\nB\nc\n"), "a\r\nB\nc\r\n", "a line that was changed keeps its end");
+        assert_eq!(mixed.to_disk("c\n"), "c\r\n");
+    }
+
+    #[test]
+    fn a_change_is_one_replacement_and_says_where_each_line_went() {
+        let old = "one\ntwo\nthree\nfour\nfive\nsix\n";
+        let step = applied(old, "zero\none\ntwo\nthree\nFOUR\nfive\nseven\nsix\n");
+        assert_eq!([0, 1, 2, 3, 4, 5].map(|line| step.line(line)), [1, 2, 3, 4, 5, 7]);
+        // Two lines go: the reader stands at what follows them.
+        let step = applied(old, "one\nfour\nfive\nsix\n");
+        assert_eq!([0, 1, 2, 3, 5].map(|line| step.line(line)), [0, 1, 1, 1, 3]);
+        let step = applied(old, "");
+        assert_eq!(step.line(4), 0);
+        assert_eq!(applied("", "a\nb\n").line(0), 0);
+        assert_eq!(applied(old, old), Step { range: old.len()..old.len(), with: String::new(), hunks: Vec::new() });
+    }
+
+    #[test]
+    fn a_replacement_never_cuts_a_character() {
+        // `가` and `각` begin with the same byte, `나` and `가` end with different ones.
+        let step = applied("x가y", "x각y");
+        assert_eq!((step.range, step.with.as_str()), (1..4, "각"));
+        applied("가나다", "가다");
+        applied("é", "è");
+        applied("aéa", "aèa");
+        applied("aaa", "aa");
+    }
+
+    #[test]
+    fn a_large_text_that_is_all_new_is_compared_only_for_a_while() {
+        let text = |seed: usize| (0..60_000).map(|line| format!("{} {}\n", (line * seed) % 7919, line % seed)).collect::<String>();
+        let began = Instant::now();
+        applied(&text(3), &text(17));
+        assert!(began.elapsed() < Duration::from_secs(6), "{:?}", began.elapsed());
+    }
+
+    #[test]
+    fn the_disk_leads_while_nothing_is_unsaved() {
+        assert_eq!(heard("a", "a", Mine::AsBefore, None), Heard::Same);
+        assert_eq!(heard("a", "a", Mine::Own, None), Heard::Same, "what is unsaved stays unsaved");
+        assert_eq!(heard("b", "a", Mine::AsBefore, None), Heard::Follow);
+        assert_eq!(heard("b", "a", Mine::Own, None), Heard::Clash);
+        assert_eq!(heard("b", "a", Mine::AsNow, None), Heard::Ours, "the agent wrote the same");
+        // The connection was lost after the text was sent, and the person wrote on.
+        assert_eq!(heard("b", "a", Mine::Own, Some("b")), Heard::Ours);
+        assert_eq!(heard("c", "a", Mine::Own, Some("b")), Heard::Clash);
+    }
+}

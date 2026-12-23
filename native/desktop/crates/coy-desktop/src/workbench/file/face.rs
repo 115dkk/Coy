@@ -1,0 +1,286 @@
+//! How the document is drawn: the band with the file's name and what can be done, a line for what a person has to know, and the text, the
+//! page, the picture or the comparison below it.
+
+use gpui_kit::component::diff::{Diff, DiffHunkSeparator, DiffMode};
+use gpui_kit::component::input::{Copy, Cut, GutterStyle, Paste, SelectAll};
+use gpui_kit::component::native_menu::NativeMenu;
+use gpui_kit::component::{h_flex, v_flex};
+
+use super::*;
+use crate::fonts::CodeText;
+use crate::transcript::markdown_text;
+use crate::widgets::{self, Look};
+use crate::workbench::side::{BAND, band_button};
+
+/// From this width on a comparison has two columns.
+const TWO_COLUMNS: f32 = 900.;
+
+type Act = fn(&mut FileDocument, &mut Window, &mut Context<FileDocument>);
+
+impl FileDocument {
+    pub(super) fn can_save(&self) -> bool {
+        self.sheet.as_ref().is_some_and(|sheet| sheet.read_only.is_none())
+    }
+
+    fn band(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
+        let button = |id: &'static str, icon: Icon, label: SharedString, on: bool, act: Act| {
+            let button = band_button(id, icon, label, app).on_click(cx.listener(move |this, _, window, cx| act(this, window, cx)));
+            button.when(on, |button| button.bg(app.hover).text_color(app.text)).into_any_element()
+        };
+        let with_keys = |label: &str| workbench::with_keys(t(cx, label), label);
+        let name = self.path.name();
+        let text = self.sheet.is_some() && self.face == Face::Text;
+        let mut buttons = Vec::new();
+        if self.can_save() && self.unsaved(cx) {
+            buttons.push(button("save", Icon::new(Lucide::Save), with_keys("Save file"), false, Self::save));
+        }
+        if text {
+            buttons.push(button("find", Icon::new(IconName::Search), with_keys("Find"), self.find.is_some(), |this, window, cx| match this.find {
+                Some(_) => this.put_away(cx),
+                None => this.find(false, window, cx),
+            }));
+            let wraps = self.wraps == Some(true);
+            buttons.push(button("wrap", Icon::new(Lucide::TextWrap), t(cx, "Wrap long lines"), wraps, |this, window, cx| {
+                this.set_wraps(this.wraps != Some(true), window, cx)
+            }));
+        }
+        if self.face == Face::Picture && self.picture.as_ref().is_some_and(|picture| picture.read(cx).is_large()) {
+            let whole = self.picture.as_ref().is_some_and(|picture| picture.read(cx).whole);
+            let (icon, label) = if whole { (IconName::Minimize, "Fit to the pane") } else { (IconName::Maximize, "Actual size") };
+            buttons.push(button("size", Icon::new(icon), t(cx, label), false, |this, _, cx| {
+                if let Some(picture) = &this.picture {
+                    picture.update(cx, |picture, cx| {
+                        picture.whole = !picture.whole;
+                        cx.notify();
+                    });
+                }
+                cx.notify();
+            }));
+        }
+        // The other way to look at it.
+        let other = match self.face {
+            Face::Text if self.sheet.is_some() && language::is_markdown(name) => Some((Icon::new(IconName::BookOpen), "Show as a page", Face::Page)),
+            Face::Text if self.picture.is_some() => Some((Icon::new(Lucide::Image), "Show as a picture", Face::Picture)),
+            Face::Picture if picture::is_drawn(name) => Some((Icon::new(Lucide::FileCode), "Show the text", Face::Text)),
+            Face::Page | Face::Difference => Some((Icon::new(Lucide::FileCode), "Show the text", Face::Text)),
+            _ => None,
+        };
+        if let Some((icon, label, face)) = other {
+            let button = band_button("other-face", icon, t(cx, label), app).on_click(cx.listener(move |this, _, window, cx| this.show(face, window, cx)));
+            buttons.push(button.into_any_element());
+        }
+        let parent = self.path.parent();
+        let parent = (!parent.is_empty()).then(|| div().min_w_0().flex_shrink(1.).truncate().text_color(app.text_muted).child(format!("{parent}/")));
+        // The name stays whole for longer than the way to it.
+        let name = div().min_w(px(80.)).truncate().text_color(app.text).child(name.to_owned());
+        h_flex()
+            .h(px(BAND))
+            .w_full()
+            .flex_none()
+            .pl(px(18.))
+            .pr(px(8.))
+            .gap(px(2.))
+            .text_size(app.font_ui)
+            .child(h_flex().flex_1().min_w_0().children(parent).child(name))
+            .children(self.about(cx).map(|about| div().flex_none().px(px(8.)).text_size(app.font_meta).text_color(app.text_muted).child(about)))
+            .children(buttons)
+    }
+
+    /// What is unusual about it, in few characters.
+    fn about(&self, cx: &App) -> Option<SharedString> {
+        if self.face == Face::Picture {
+            return self.picture.as_ref()?.read(cx).about();
+        }
+        let sheet = self.sheet.as_ref()?;
+        let encoding = match sheet.encoding.as_str() {
+            "utf16le" | "utf16be" => Some("UTF-16"),
+            "utf8bom" => Some("UTF-8 BOM"),
+            _ => None,
+        };
+        let ends = match sheet.paper.ends {
+            text::Ends::Lf => None,
+            text::Ends::CrLf => Some("CRLF"),
+            text::Ends::Mixed => Some("CRLF + LF"),
+        };
+        let words: Vec<_> = [encoding, ends].into_iter().flatten().collect();
+        (!words.is_empty()).then(|| words.join(" · ").into())
+    }
+
+    /// What a person has to know or to decide.
+    fn bar(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let sheet = self.sheet.as_ref().filter(|_| self.face != Face::Picture)?;
+        let button = |id: &'static str, label: &str, act: Act| {
+            widgets::button(id, t(cx, label), Look::Plain, true, app).on_click(cx.listener(move |this, _, window, cx| act(this, window, cx))).into_any_element()
+        };
+        let compares = self.face == Face::Difference;
+        let (words, buttons, urgent) = match (&sheet.clash, &self.trouble, sheet.read_only) {
+            (Some(Clash::Text(_)), ..) => {
+                let compare = (!compares).then(|| button("compare", "Compare", Self::compare));
+                let ways = [button("theirs", "Use the version on disk", Self::ask_for_theirs), button("mine", "Keep my version", Self::keep_mine)];
+                (t(cx, "The file was changed on disk while you were editing it."), compare.into_iter().chain(ways).collect(), true)
+            }
+            (Some(Clash::Other), ..) => {
+                let way = button("theirs", "Use the version on disk", Self::ask_for_theirs);
+                (t(cx, "The file on disk is no longer a text file."), vec![way], true)
+            }
+            (Some(Clash::Gone), ..) => {
+                let way = button("again", "Save again", |this, window, cx| drop(this.write(window, cx)));
+                (t(cx, "The file was removed from disk. What is open here is still there."), vec![way], true)
+            }
+            (None, Some(trouble), _) => {
+                let words = format!("{} {}", t(cx, "Couldn't save this file."), trouble.words(cx));
+                (words.into(), vec![button("retry", "Try again", Self::save)], true)
+            }
+            (None, None, Some(ReadOnly::Size)) => (t(cx, "Read-only: this file is over 1 MB, so it can be viewed but not edited."), Vec::new(), false),
+            (None, None, Some(ReadOnly::Encoding)) => {
+                (t(cx, "Read-only: this file has invalid text encoding. Convert or repair it in an external editor to avoid data loss."), Vec::new(), false)
+            }
+            _ => return None,
+        };
+        let mark = urgent.then(|| Icon::new(IconName::TriangleAlert).size(px(14.)).flex_none().text_color(app.warning));
+        let bar = h_flex()
+            .w_full()
+            .flex_none()
+            .flex_wrap()
+            .gap(px(8.))
+            .px(px(18.))
+            .py(px(6.))
+            .bg(if urgent { app.warning_wash } else { app.surface_plate })
+            .text_size(app.font_meta)
+            .line_height(app.line_meta)
+            .text_color(if urgent { app.text } else { app.text_muted })
+            .child(h_flex().flex_1().min_w(px(220.)).gap(px(8.)).children(mark).child(div().min_w_0().child(words)))
+            .children((!buttons.is_empty()).then(|| h_flex().flex_wrap().gap(px(6.)).children(buttons)));
+        Some(bar.into_any_element())
+    }
+
+    fn text(&self, sheet: &Sheet, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let gutter = GutterStyle::default().with_line_number_color(app.text_muted).with_active_line_number_color(app.text);
+        let (editable, words) = (sheet.read_only.is_none(), ["Cut", "Copy", "Paste", "Select all"].map(|label| t(cx, label)));
+        let menu = move |menu: NativeMenu, _: &mut Window, _: &mut App| {
+            let [cut, copy, paste, all] = words.clone();
+            menu.menu_with_disabled(cut, !editable, Box::new(Cut))
+                .menu(copy, Box::new(Copy))
+                .menu_with_disabled(paste, !editable, Box::new(Paste))
+                .separator()
+                .menu(all, Box::new(SelectAll))
+        };
+        let editor = sheet.editor.clone();
+        // A text from the clipboard of Windows ends its lines with two characters, and the file has its own ends.
+        let paste = move |item: &ClipboardItem, window: &mut Window, cx: &mut App| {
+            let Some(text) = item.text().filter(|text| text.contains("\r\n")) else { return false };
+            editor.update(cx, |editor, cx| editor.replace(text.replace("\r\n", "\n"), window, cx));
+            true
+        };
+        Editor::new(&sheet.editor)
+            .readonly(!editable)
+            .appearance(false)
+            .bordered(false)
+            .h(relative(1.))
+            .code_font(cx)
+            .text_size(app.font_code)
+            .line_height(line_height(cx))
+            .gutter_style(gutter)
+            .context_menu(menu)
+            .on_paste(paste)
+            .into_any_element()
+    }
+
+    fn page(&self, page: &Entity<TextViewState>, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let (folder, parent) = (self.folder.clone(), self.path.parent().to_owned());
+        let page = markdown_text(page, cx).scrollable(true).on_link_click(move |link, _, window, cx| follow(&folder, &parent, link, window, cx));
+        let page = div().size_full().max_w(px(820.)).text_size(app.font_reply).line_height(app.line_prose).text_color(app.text).child(page);
+        h_flex().size_full().justify_center().items_start().px(px(28.)).child(page).into_any_element()
+    }
+
+    fn comparison(&self, state: &Entity<DiffState>, app: &AppTheme, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let mode = if f32::from(window.viewport_size().width) > TWO_COLUMNS * 1.6 { DiffMode::Split } else { DiffMode::Unified };
+        if state.read(cx).mode() != mode {
+            state.update(cx, |state, cx| state.set_mode(mode, cx));
+        }
+        let diff = Diff::new(state).header_visible(false).hunk_separator(DiffHunkSeparator::Simple);
+        div().size_full().code_font(cx).text_size(app.font_code).line_height(line_height(cx)).child(diff).into_any_element()
+    }
+}
+
+/// A link in a page: a file of the folder opens beside, as the page names it, and an address goes to the browser.
+fn follow(folder: &Folder, parent: &str, link: &str, window: &mut Window, cx: &mut App) {
+    if link.contains("://") || link.starts_with("mailto:") {
+        return cx.open_url(link);
+    }
+    let link = link.split(['#', '?']).next().unwrap_or_default();
+    if link.is_empty() {
+        return;
+    }
+    let link = percent_decoded(link);
+    // A slash at the front means the top of the project there.
+    let path = if link.starts_with('/') { link.trim_start_matches('/').to_owned() } else { format!("{parent}/{link}").trim_start_matches('/').to_owned() };
+    let key = DocumentKey::file(FilePath::new(folder, &path));
+    workbench::open(folder, workbench::Open::glance(key), window, cx);
+}
+
+/// `%20` in an address is a space.
+fn percent_decoded(link: &str) -> String {
+    let mut bytes = Vec::with_capacity(link.len());
+    let mut rest = link.as_bytes();
+    while let Some((first, more)) = rest.split_first() {
+        let coded = (*first == b'%').then(|| more.get(..2).and_then(|two| u8::from_str_radix(std::str::from_utf8(two).ok()?, 16).ok())).flatten();
+        bytes.push(coded.unwrap_or(*first));
+        rest = if coded.is_some() { &more[2..] } else { more };
+    }
+    String::from_utf8(bytes).unwrap_or_else(|_| link.to_owned())
+}
+
+impl Render for FileDocument {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = AppTheme::global(cx).clone();
+        let says = |words| side::says(words, None, &app).px(px(18.)).into_any_element();
+        let body = match (self.face, &self.shows) {
+            (Face::Picture, _) => self.picture.clone().map(IntoElement::into_any_element),
+            (_, Shows::Binary) => Some(says(t(cx, "Binary file — in-app editing is unavailable."))),
+            (_, Shows::TooLarge) => Some(says(t(cx, "File exceeds the 10 MB in-app viewing cap."))),
+            (_, Shows::Failed(trouble)) => Some(says(trouble.words(cx))),
+            (_, Shows::Reading) if self.core.is_none() => Some(says(t(cx, "Not connected"))),
+            (_, Shows::Reading) => None,
+            (Face::Page, Shows::Text) => self.page.clone().map(|page| self.page(&page, &app, cx)),
+            (Face::Difference, Shows::Text) => self.difference.clone().map(|state| self.comparison(&state, &app, window, cx)),
+            (Face::Text, Shows::Text) => self.sheet.as_ref().map(|sheet| self.text(sheet, &app, cx)),
+        };
+        let over = |field: AnyElement| h_flex().absolute().top(px(6.)).left(px(18.)).right(px(18.)).justify_end().child(field);
+        v_flex()
+            .track_focus(&self.focus)
+            .size_full()
+            .on_action(cx.listener(|this, _: &Save, window, cx| this.save(window, cx)))
+            .on_action(cx.listener(|this, _: &GoToLine, window, cx| this.ask_for_line(window, cx)))
+            .on_action(cx.listener(|this, _: &keys::Find, window, cx| this.find(false, window, cx)))
+            // The editor's own keys for it, which it leaves to whoever is around it.
+            .on_action(cx.listener(|this, _: &Search, window, cx| this.find(false, window, cx)))
+            .on_action(cx.listener(|this, _: &Replace, window, cx| this.find(true, window, cx)))
+            .child(self.band(&app, cx))
+            .children(self.bar(&app, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .relative()
+                    .children(body)
+                    .children(self.find.as_ref().map(|(find, _)| over(find.clone().into_any_element())))
+                    .children(self.go_to.as_ref().map(|(go_to, _)| over(go_to.clone().into_any_element()))),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::prelude::v1::test;
+
+    use super::*;
+
+    #[test]
+    fn a_link_names_a_file_with_or_without_signs_for_its_spaces() {
+        assert_eq!(percent_decoded("a%20b/%EA%B0%80.md"), "a b/가.md");
+        assert_eq!(percent_decoded("100%/a%zz%"), "100%/a%zz%");
+        assert_eq!(percent_decoded("%ff"), "%ff", "what is no text stays as it is");
+    }
+}
