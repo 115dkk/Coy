@@ -196,9 +196,14 @@ fn fts_tokens(tokens: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-/// Only used after the prefix builder found no searchable words.
-pub(crate) fn omitted_reason(text: &str) -> &'static str {
-    if raw_tokens(&clean_memory_text(text)).iter().any(|t| STOPWORDS.contains(&normalize_token(t).as_str())) { "tooCommon" } else { "tooShort" }
+/// Why no stored text can match `text` ([`build_fts_prefix_query`] has nothing to look for): every word of it is too common to be kept,
+/// or too short.
+pub fn unsearchable(text: &str) -> Option<&'static str> {
+    if build_fts_prefix_query(text).is_some() {
+        return None;
+    }
+    let common = raw_tokens(&clean_memory_text(text)).iter().any(|token| STOPWORDS.contains(&normalize_token(token).as_str()));
+    Some(if common { "tooCommon" } else { "tooShort" })
 }
 
 /// Plain tokens for `websearch_to_tsquery`, space-joined; empty when nothing qualifies.
@@ -221,4 +226,24 @@ pub fn build_fts_prefix_query(text: &str) -> Option<String> {
     }
     let joiner = if lexemes.len() >= FTS_OR_MIN_LEXEMES { " | " } else { " & " };
     Some(lexemes.iter().map(|l| format!("{l}:*")).collect::<Vec<_>>().join(joiner))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_query_without_a_searchable_word_says_what_its_words_are() {
+        for (query, reason) in [
+            ("the", Some("tooCommon")),
+            ("Who are you?", Some("tooCommon")),
+            ("xy", Some("tooShort")),
+            ("가", Some("tooShort")),
+            ("?!", Some("tooShort")),
+            ("the compiler", None),
+            ("배포", None),
+        ] {
+            assert_eq!(unsearchable(query), reason, "{query}");
+        }
+    }
 }

@@ -29,7 +29,9 @@ use mixdog_core_base::support::decode;
 use mixdog_core_base::support::failed;
 use mixdog_core_base::support::wrong_method;
 use mixdog_core_ports::ports::threads::ThreadState;
+use mixdog_spawn::tasks::FINISHED_RETENTION_MS;
 use mixdog_spawn::tasks::ShellJobRow;
+use mixdog_spawn::tasks::TaskRow;
 use mixdog_tools::exec::ShellControl;
 use serde_json::Value;
 use serde_json::json;
@@ -42,6 +44,8 @@ pub const LIST: &str = "thread/listShellJobs";
 pub const LIST_STOPPABLE: &str = "thread/listStoppableShellJobs";
 
 const DOMAIN: &str = "shell jobs";
+/// How many commands that ended a session's list has.
+const LISTED_FINISHED: usize = 20;
 
 /// What a closing session does to the shells it owns (`cancelOwnedShellProcesses`).
 pub trait OwnedShells: Send + Sync {
@@ -206,7 +210,8 @@ impl ShellJobsService {
     }
 
     /// `listShellJobs`: this session's live shells, plus held shells a closed session left in a
-    /// folder this session sees. Without a session, the host's.
+    /// folder this session sees. Without a session, the host's. A session's list also has its last commands that ended (`finished`)
+    /// and how long after their end the output of one is kept (`outputRetentionMs`).
     async fn list_jobs(&self, thread: Option<&ThreadId>) -> Value {
         let tasks = self.shells.tasks();
         let mut jobs: Vec<ShellJobRow> = match thread {
@@ -235,50 +240,46 @@ impl ShellJobsService {
         }
         let mut list = json!({ "jobs": jobs.iter().map(row_json).collect::<Vec<_>>() });
         if let Some(thread) = thread {
-            // The status strip caps all sessions together and sorts by start, not completion.
-            let now = self.shells.runtime().now_ms();
-            let mut finished: Vec<_> = tasks
-                .list()
-                .into_iter()
-                .filter(|row| {
-                    row.owner.as_deref() == Some(thread.as_str())
-                        && row.surface == "shell"
-                        && !row.foreground
-                        && !row.termination_unconfirmed
-                        && row.finished_at_ms.is_some_and(|at| now.saturating_sub(at) <= mixdog_spawn::tasks::FINISHED_RETENTION_MS)
-                })
-                .collect();
-            finished.sort_by_key(|row| std::cmp::Reverse(row.finished_at_ms));
-            list["finished"] = Value::Array(
-                finished
-                    .into_iter()
-                    .take(20)
-                    .map(|row| {
-                        let delivered = self.shells.is_delivered(&row.task_id);
-                        finished_row_json(
-                            &ShellJobRow {
-                                task_id: row.task_id,
-                                command: row.command,
-                                cwd: row.cwd,
-                                owner: row.owner,
-                                started_at_ms: row.started_at_ms,
-                                termination_unconfirmed: false,
-                                status: Some(row.status),
-                                exit_code: row.exit_code,
-                                finished_at_ms: row.finished_at_ms,
-                            },
-                            delivered,
-                        )
-                    })
-                    .collect(),
-            );
-            list["outputRetentionMs"] = json!(mixdog_spawn::tasks::FINISHED_RETENTION_MS);
+            list["finished"] = Value::Array(self.finished_jobs(thread));
+            list["outputRetentionMs"] = json!(FINISHED_RETENTION_MS);
         }
         // The held shells of other folders could not be judged: the list is incomplete, not final.
         if unavailable {
             list["error"] = json!("workspace check unavailable: the lane did not run it");
         }
         list
+    }
+
+    /// The last commands of `thread` that ended in the background, the latest first, while their output can still be read. The strip of
+    /// the status line does not do for this: all sessions share its rows, which stand in the order of their start.
+    fn finished_jobs(&self, thread: &ThreadId) -> Vec<Value> {
+        let now = self.shells.runtime().now_ms();
+        let mut ended: Vec<_> = self.shells.tasks().list();
+        ended.retain(|row| {
+            row.owner.as_deref() == Some(thread.as_str())
+                && row.surface == "shell"
+                && !row.foreground
+                && !row.termination_unconfirmed
+                && row.finished_at_ms.is_some_and(|at| now.saturating_sub(at) < FINISHED_RETENTION_MS)
+        });
+        ended.sort_by_key(|row| std::cmp::Reverse(row.finished_at_ms));
+        ended.truncate(LISTED_FINISHED);
+        let row = |row: TaskRow| {
+            let delivered = self.shells.is_delivered(&row.task_id);
+            let ended = ShellJobRow {
+                task_id: row.task_id,
+                command: row.command,
+                cwd: row.cwd,
+                owner: row.owner,
+                started_at_ms: row.started_at_ms,
+                termination_unconfirmed: false,
+                status: Some(row.status),
+                exit_code: row.exit_code,
+                finished_at_ms: row.finished_at_ms,
+            };
+            finished_row_json(&ended, delivered)
+        };
+        ended.into_iter().map(row).collect()
     }
 
     async fn read_output(
@@ -538,29 +539,45 @@ mod tests {
         }
     }
 
+    /// The commands that ended last, of this session alone, until their output is gone: a long one that began first comes first, and what
+    /// other sessions ran meanwhile takes no place from them.
     #[tokio::test]
-    async fn the_last_twenty_completions_belong_to_this_session() {
-        use mixdog_spawn::tasks::{FINISHED_RETENTION_MS, TaskOutcome, TaskStatus};
-        use std::sync::atomic::{AtomicU64, Ordering};
+    async fn a_sessions_list_has_its_last_commands_that_ended() {
+        use mixdog_spawn::tasks::TaskOutcome;
+        use mixdog_spawn::tasks::TaskStatus;
+        use std::sync::atomic::AtomicU64;
+        use std::sync::atomic::Ordering;
         let dir = tempfile::tempdir().unwrap();
         let now = Arc::new(AtomicU64::new(1_767_323_045_678));
         let (service, tasks, _) = service_at(dir.path(), Arc::new(Sees(Vec::new())), now.clone()).await;
-        for i in 0..55 {
-            let id = format!("job{i}");
-            start(&tasks, &id, "shell", Some(if i < 21 { "mine" } else { "other" }), "cmd", "/w", false);
+        let end = |id: &str, status, exit_code| {
             now.fetch_add(1, Ordering::SeqCst);
-            tasks.finish(&id, TaskOutcome { status: TaskStatus::Completed, exit_code: Some(0) }).unwrap();
+            tasks.finish(id, TaskOutcome { status, exit_code }).unwrap();
+        };
+        start(&tasks, "long", "shell", Some("mine"), "make", "/w", false);
+        start(&tasks, "runs", "shell", Some("mine"), "serve", "/w", false);
+        for i in 0..60 {
+            let id = format!("job{i}");
+            start(&tasks, &id, "shell", Some(if i < 25 { "mine" } else { "other" }), "cmd", "/w", false);
+            end(&id, TaskStatus::Completed, Some(0));
         }
-        let thread = ThreadId::from("mine");
-        let list = service.list_jobs(Some(&thread)).await;
-        assert_eq!(list["jobs"], json!([]));
-        assert_eq!(list["finished"].as_array().unwrap().len(), 20);
-        let last = &list["finished"][0];
-        assert_eq!(last["taskId"], "job20");
-        assert_eq!(last["exitCode"], 0);
-        assert_eq!(last["status"], TaskStatus::Completed.as_str());
-        now.fetch_add(FINISHED_RETENTION_MS + 1, Ordering::SeqCst);
-        assert_eq!(service.list_jobs(Some(&thread)).await["finished"], json!([]));
+        end("long", TaskStatus::Failed, Some(2));
+
+        let mine = ThreadId::from("mine");
+        let list = service.list_jobs(Some(&mine)).await;
+        let ids = |rows: &Value| rows.as_array().unwrap().iter().map(|row| row["taskId"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        assert_eq!(ids(&list["jobs"]), ["runs"], "as before");
+        let expected: Vec<String> = std::iter::once("long".to_owned()).chain((6..25).rev().map(|i| format!("job{i}"))).collect();
+        assert_eq!(ids(&list["finished"]), expected);
+        let long = &list["finished"][0];
+        assert_eq!((&long["status"], &long["exitCode"], &long["finishedAt"]), (&json!("failed"), &json!(2), &json!(now.load(Ordering::SeqCst))));
+
+        assert_eq!(list["outputRetentionMs"], FINISHED_RETENTION_MS);
+        now.fetch_add(FINISHED_RETENTION_MS - 1, Ordering::SeqCst);
+        assert_eq!(ids(&service.list_jobs(Some(&mine)).await["finished"]), ["long"]);
+        now.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(service.list_jobs(Some(&mine)).await["finished"], json!([]));
+        assert!(service.list_jobs(None).await.get("finished").is_none());
     }
 
     #[tokio::test]
