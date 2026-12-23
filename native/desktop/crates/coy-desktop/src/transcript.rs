@@ -20,6 +20,7 @@ use mixdog_protocol::item::{AttachmentKind, MessageAttachment};
 use crate::attachments::{self, Thumbnails};
 use crate::bridge::{Mirror, RowOp, ThreadDelta};
 use crate::composer;
+use crate::copy_button::{self, CopyButton};
 use crate::fonts::{self, CodeText};
 use crate::notices;
 use crate::rows::{self, Shape, ToolState, TurnFoot};
@@ -171,8 +172,6 @@ pub struct RowView {
     tool_tick: Option<Task<()>>,
     foot: TurnFoot,
     daybreak: Option<&'static str>,
-    /// Runs while the copy button shows that it has copied.
-    copied: Option<Task<()>>,
 }
 
 /// The Markdown a row shows, now or once it is opened.
@@ -194,7 +193,7 @@ impl RowView {
     pub fn new(row: Arc<Row>, transcript: WeakEntity<TranscriptView>, cx: &mut Context<Self>) -> Self {
         let markdown = markdown_of(&row).map(|text| cx.new(|cx| TextViewState::markdown(&text, cx)));
         let open = rows::starts_open(&row);
-        RowView { row, transcript, open, markdown, tool_tick: None, foot: TurnFoot::default(), daybreak: None, copied: None }
+        RowView { row, transcript, open, markdown, tool_tick: None, foot: TurnFoot::default(), daybreak: None }
     }
 
     fn set_foot(&mut self, foot: TurnFoot, daybreak: Option<&'static str>, cx: &mut Context<Self>) {
@@ -202,19 +201,6 @@ impl RowView {
             (self.foot, self.daybreak) = (foot, daybreak);
             cx.notify();
         }
-    }
-
-    fn copy_reply(&mut self, cx: &mut Context<Self>) {
-        let Ok(Some(reply)) = self.transcript.read_with(cx, |transcript, _| transcript.reply(self.row.id())) else { return };
-        cx.write_to_clipboard(ClipboardItem::new_string(reply));
-        self.copied = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(2)).await;
-            let _ = this.update(cx, |view, cx| {
-                view.copied = None;
-                cx.notify();
-            });
-        }));
-        cx.notify();
     }
 
     /// A newer value of the same row: Markdown that extends the last text is appended, not parsed again.
@@ -428,17 +414,13 @@ impl RowView {
                 .child(div().id("ended").child(ended.time).tooltip(move |window, cx| Tooltip::new(ended.full.clone()).build(window, cx)))
         });
         let copy = self.foot.replied.then(|| {
-            let (icon, label) = if self.copied.is_some() { (IconName::Check, t(cx, "Copied")) } else { (IconName::Copy, t(cx, "Copy response")) };
-            Button::new("copy-response")
-                .ghost()
-                .with_size(px(24.))
-                .icon(Icon::new(icon).size(px(14.)).text_color(app.icon_muted))
-                .tooltip(label.clone())
-                .accessibility_label(label)
-                .on_click(cx.listener(|this, _, _, cx| this.copy_reply(cx)))
+            let (transcript, end) = (self.transcript.clone(), self.row.clone());
+            CopyButton::new("copy-response", t(cx, "Copy response"), move |cx| {
+                transcript.read_with(cx, |transcript, _| transcript.reply(end.id())).ok().flatten()
+            })
         });
         let foot = h_flex()
-            .min_h(px(24.))
+            .min_h(copy_button::SIDE)
             .gap(px(6.))
             .text_size(app.font_meta)
             .text_color(app.text_muted)
@@ -565,11 +547,22 @@ fn fold_mark(open: bool, app: &AppTheme) -> Icon {
     Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)).text_color(app.icon_muted).flex_none()
 }
 
-/// The Markdown of a reply, its code in the code font.
+/// The Markdown of a reply, its code in the code font. A code block has a line above the code for its language and its copy button.
 fn markdown_text(markdown: &Entity<TextViewState>, cx: &App) -> TextView {
     let mut code = StyleRefinement::default();
     fonts::code_style(&mut code, cx);
-    TextView::new(markdown).selectable(true).inline_code_style(code.clone()).style(TextViewStyle::default().code_block(code))
+    let block = code.clone().pt(copy_button::SIDE + px(8.));
+    TextView::new(markdown).selectable(true).inline_code_style(code).style(TextViewStyle::default().code_block(block)).code_block_actions(|block, _, cx| {
+        let app = AppTheme::global(cx);
+        let language = block.lang().filter(|language| !language.is_empty());
+        let code = block.code();
+        // Within the block everything is in the code font.
+        h_flex()
+            .font_family(cx.global::<fonts::Fonts>().interface.clone())
+            .gap(px(6.))
+            .children(language.map(|language| div().text_size(app.font_meta).text_color(app.text_muted).child(language)))
+            .child(CopyButton::new("copy-code", t(cx, "Copy code"), move |_| Some(code.to_string())).says_before())
+    })
 }
 
 impl Render for RowView {

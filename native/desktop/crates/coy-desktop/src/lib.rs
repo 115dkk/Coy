@@ -13,6 +13,7 @@ pub mod bridge;
 pub mod commands;
 pub mod composer;
 pub mod connection;
+pub mod copy_button;
 pub mod font_settings;
 pub mod fonts;
 pub mod general;
