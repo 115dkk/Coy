@@ -34,6 +34,8 @@ export const CACHE_FAMILIES = [
   /^(mixdogd-deps-linux-(?:X64|ARM64)-)/i,
   /^(core-clippy-(?:linux|windows)-(?:X64|ARM64)-)/i,
   /^(desktop-deps-(?:linux|windows)-(?:X64|ARM64)-)/i,
+  /^(phone-deps-linux-(?:X64|ARM64)-)/i,
+  /^(phone-gradle-)/i,
   // dependency-audit.yml
   /^(cargo-audit-(?:Linux|Windows)-)/i,
 ];
