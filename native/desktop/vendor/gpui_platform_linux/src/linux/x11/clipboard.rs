@@ -47,6 +47,7 @@ use x11rb::{
     wrapper::ConnectionExt as _,
 };
 
+use crate::linux::platform::copied_files;
 use gpui::{ClipboardItem, Image, ImageFormat, hash};
 use gpui_util::collections::FxHashMap;
 use strum::IntoEnumIterator;
@@ -79,7 +80,9 @@ x11rb::atom_manager! {
         TEXT_MIME_UNKNOWN: b"text/plain",
 
         // HTML: b"text/html",
-        // URI_LIST: b"text/uri-list",
+        // Coy: what a file manager copies.
+        URI_LIST: b"text/uri-list",
+        GNOME_COPIED_FILES: b"x-special/gnome-copied-files",
 
         PNG__MIME: ImageFormat::mime_type(ImageFormat::Png ).as_bytes(),
         JPEG_MIME: ImageFormat::mime_type(ImageFormat::Jpeg).as_bytes(),
@@ -1038,13 +1041,35 @@ impl Clipboard {
             self.inner.atoms.TEXT_MIME_UNKNOWN,
         ];
 
+        // Coy: a file manager's list comes before the rest, since most put the paths beside it as text. Selected text is
+        // never one.
+        let file_list_atoms: &[Atom] = match selection {
+            ClipboardKind::Clipboard => &[
+                self.inner.atoms.URI_LIST,
+                self.inner.atoms.GNOME_COPIED_FILES,
+            ],
+            _ => &[],
+        };
+
         // image formats first, as they are more specific, and read will return the first
         // format that the contents can be converted to
-        let mut format_atoms = Vec::with_capacity(image_entries.len() + text_format_atoms.len());
+        let mut format_atoms = Vec::with_capacity(
+            file_list_atoms.len() + image_entries.len() + text_format_atoms.len(),
+        );
+        format_atoms.extend_from_slice(file_list_atoms);
         format_atoms.extend(image_entries.iter().map(|(atom, _)| *atom));
         format_atoms.extend_from_slice(text_format_atoms);
 
-        let result = self.inner.read(&format_atoms, selection)?;
+        let mut result = self.inner.read(&format_atoms, selection)?;
+        if file_list_atoms.contains(&result.format) {
+            if let Some(files) = copied_files(&result.bytes) {
+                return Ok(files);
+            }
+            // Coy: a list of web addresses is no file; whatever stands beside it is read as before.
+            result = self
+                .inner
+                .read(&format_atoms[file_list_atoms.len()..], selection)?;
+        }
 
         log::trace!(
             "read clipboard as format {:?}",

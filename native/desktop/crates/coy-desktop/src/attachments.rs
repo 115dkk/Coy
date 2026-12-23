@@ -350,6 +350,11 @@ pub fn only_shown(path: &Path) -> bool {
     shown.contains(&extension.as_str()) || document_mime(&format!("a.{extension}")).is_some()
 }
 
+/// Paths that are too many for the field, a line each.
+pub fn lines_of(paths: &[PathBuf]) -> String {
+    paths.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join("\n")
+}
+
 /// A path as it is written into a prompt: in quotes when it has a space.
 pub fn written(path: &Path) -> String {
     let path = path.display().to_string();
@@ -483,5 +488,8 @@ mod tests {
     fn a_path_with_a_space_is_in_quotes() {
         assert_eq!(written(Path::new("/a/b.txt")), "/a/b.txt");
         assert_eq!(written(Path::new("/a b/c.txt")), "\"/a b/c.txt\"");
+        let paths = |count| lines_of(&vec!["/a b/a file of many.txt".into(); count]);
+        assert!(long_text(&paths(10)).is_none(), "they go into the field");
+        assert_eq!(long_text(&paths(300)).unwrap().name, "Pasted text · 300 lines");
     }
 }

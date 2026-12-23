@@ -328,30 +328,23 @@ impl Composer {
         .detach();
     }
 
-    /// Adds what was read; what does not go says why.
+    /// Adds what was read; what does not go says why. The paths of many files are a long text like any other.
     pub fn put(&mut self, taken: Vec<Result<Taken, Refusal>>, window: &mut Window, cx: &mut Context<Self>) {
-        self.refusal = None;
-        let mut paths = Vec::new();
+        let (mut paths, mut refused) = (Vec::new(), None);
         for taken in taken {
-            let refused = match taken {
-                Ok(Taken::Attached(attachment)) => match attachments::admit(&self.attachments, &attachment) {
-                    Ok(()) => {
-                        self.attachments.push(attachment);
-                        None
-                    }
-                    Err(refusal) => Some(refusal),
-                },
-                Ok(Taken::Path(path)) => {
-                    paths.push(attachments::written(&path));
-                    None
-                }
-                Err(refusal) => Some(refusal),
-            };
-            if let Some(refusal) = refused {
-                self.refusal = Some(refusal.text(&cx.global::<I18n>().0).into());
+            match taken {
+                Ok(Taken::Attached(attachment)) => refused = self.attach(attachment).err().or(refused),
+                Ok(Taken::Path(path)) => paths.push(path),
+                Err(refusal) => refused = Some(refusal),
             }
         }
+        if let Some(long) = attachments::long_text(&attachments::lines_of(&paths)) {
+            refused = self.attach(long).err().or(refused);
+            paths.clear();
+        }
+        self.refusal = refused.map(|refusal| refusal.text(&cx.global::<I18n>().0).into());
         if !paths.is_empty() {
+            let paths: Vec<_> = paths.iter().map(|path| attachments::written(path)).collect();
             self.input.update(cx, |state, cx| {
                 let before = &state.value()[..state.cursor()];
                 let gap = if before.is_empty() || before.ends_with(char::is_whitespace) { "" } else { " " };
@@ -360,6 +353,12 @@ impl Composer {
         }
         self.focus(window, cx);
         cx.notify();
+    }
+
+    fn attach(&mut self, attachment: Attachment) -> Result<(), Refusal> {
+        attachments::admit(&self.attachments, &attachment)?;
+        self.attachments.push(attachment);
+        Ok(())
     }
 
     fn text_changed(&mut self, cx: &mut Context<Self>) {
