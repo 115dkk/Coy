@@ -281,6 +281,8 @@ pub struct PromptRail {
     current: Option<usize>,
     /// The message jumped to, until the person scrolls or sends.
     jumped: Option<Jump>,
+    /// The conversation was taken from its end to something else than a message, and the person has not scrolled since.
+    left_end: bool,
     /// The message pointed at, by the pointer or the keys. The list is open while there is one.
     pointed: Option<usize>,
     /// The list's first line.
@@ -307,6 +309,7 @@ impl PromptRail {
             prompts,
             current: None,
             jumped: None,
+            left_end: false,
             pointed: None,
             from: 0,
             over: [false; 2],
@@ -326,8 +329,8 @@ impl PromptRail {
         if self.prompts == prompts {
             return;
         }
-        // Whoever sends a message goes on at the end of the conversation, also from a message jumped to.
-        if sent(&self.prompts, &prompts) && self.jumped.take().is_some() {
+        // Whoever sends a message goes on at the end of the conversation, also from a message or a card jumped to.
+        if sent(&self.prompts, &prompts) && (self.jumped.take().is_some() | std::mem::take(&mut self.left_end)) {
             self.scroller.update(cx, |scroller, cx| scroller.scroll_to_end(cx));
         }
         self.jumped = self.jumped.and_then(|jump| {
@@ -431,9 +434,20 @@ impl PromptRail {
         }
     }
 
-    /// The person scrolls, so the view is theirs again.
-    pub fn let_go(&mut self) {
+    fn let_go(&mut self) {
         self.jumped = None;
+    }
+
+    /// The person scrolls, so the view is theirs again.
+    pub fn scrolled(&mut self) {
+        self.let_go();
+        self.left_end = false;
+    }
+
+    /// The view goes to something else than a message, or stays there although the conversation grows.
+    pub fn leave_end(&mut self) {
+        self.let_go();
+        self.left_end = true;
     }
 
     /// Jumps to a message before or after the one that is read; `false` when there is nowhere to go.

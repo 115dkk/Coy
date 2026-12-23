@@ -42,6 +42,8 @@ pub mod question;
 pub mod retention;
 pub mod rewind;
 pub mod rows;
+pub mod run_strip;
+pub mod run_words;
 pub mod sessions;
 pub mod settings;
 pub mod shell;

@@ -357,6 +357,7 @@ mod tests {
             aggregate: false,
             running_since: None,
             job: None,
+            run: None,
         }
     }
 
