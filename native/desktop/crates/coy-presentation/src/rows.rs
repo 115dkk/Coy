@@ -180,6 +180,8 @@ pub enum Row {
         meta: RowMeta,
         text: String,
         details: Box<UserRowDetails>,
+        /// Where it stands in the stored history: what going back to it names. A message that still waits has none.
+        position: Option<String>,
     },
     AgentMessage {
         meta: RowMeta,
@@ -281,7 +283,10 @@ impl Row {
         let common =
             |meta: ItemMeta| RowMeta { id, turn_id: meta.turn_id.map(|id| id.0), status: meta.status, label: meta.label, detail: meta.detail, at: meta.at };
         Some(match item {
-            ThreadItem::UserMessage { meta, display_text, details, .. } => Self::UserMessage { meta: common(meta), text: display_text.into(), details },
+            ThreadItem::UserMessage { meta, display_text, details, .. } => {
+                let position = meta.ext.get("historyPosition").and_then(Json::as_str).map(str::to_owned);
+                Self::UserMessage { meta: common(meta), text: display_text.into(), details, position }
+            }
             ThreadItem::AgentMessage { meta, text, .. } => Self::AgentMessage { meta: common(meta), text: inline(text).unwrap_or_default() },
             ThreadItem::Reasoning { meta, summary, content, .. } => Self::Reasoning { meta: common(meta), summary, content },
             ThreadItem::ContextCompaction { meta, summary, status, .. } => {

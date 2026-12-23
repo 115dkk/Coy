@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use gpui_kit::{AssetSource, Result, SharedString};
 
-gpui_kit::assets::icon_assets!(pub ExtraIcons, [Archive, ArchiveRestore, ArrowLeftRight, ArrowUpRight, Blocks, MessageSquare, MessageCircleQuestionMark, FoldVertical, Gauge, Plug, Cable, Palette, Heart, UserRound, Pencil, ScrollText, ShieldCheck, SlidersHorizontal, Sunrise]);
+gpui_kit::assets::icon_assets!(pub ExtraIcons, [Archive, ArchiveRestore, ArrowLeftRight, ArrowUpRight, Blocks, MessageSquare, MessageCircleQuestionMark, FoldVertical, Gauge, Plug, Cable, Palette, Heart, UserRound, Pencil, FileDiff, GitFork, Undo2, Redo2, ScrollText, ShieldCheck, SlidersHorizontal, Sunrise]);
 
 /// The Kit's assets with [`ExtraIcons`] in front.
 pub struct CoyAssets;
@@ -37,10 +37,12 @@ mod tests {
     #[test]
     fn every_icon_the_screens_name_is_carried() {
         let path = |name: &str| {
-            let kebab: String = name.chars().flat_map(|c| c.is_uppercase().then_some('-').into_iter().chain(c.to_lowercase())).collect();
+            let kebab: String =
+                name.chars().flat_map(|c| (c.is_uppercase() || c.is_ascii_digit()).then_some('-').into_iter().chain(c.to_lowercase())).collect();
             format!("icons/{}.svg", kebab.trim_start_matches('-'))
         };
         assert_eq!(path("MessageCircleQuestionMark"), IconName::MessageCircleQuestionMark.path());
+        assert_eq!(path("Undo2"), IconName::Undo2.path());
         let mut named = 0;
         let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
         let files = [src.to_owned(), format!("{src}/shell"), format!("{src}/transcript")].into_iter().flat_map(|folder| std::fs::read_dir(folder).unwrap());

@@ -66,7 +66,7 @@ impl Outbox {
     /// that is for this device and not known here: an earlier run sent it, or it was forgotten.
     pub fn offered(&mut self, offer: &HandedBack) -> Option<Prompt> {
         if !self.0.iter().any(|(sent, _)| offer.ids.contains(sent)) {
-            let words = Prompt { text: attachments::shown(&offer.text), attachments: Vec::new() };
+            let words = Prompt { text: attachments::shown(&offer.text), attachments: Vec::new(), lost: false };
             return Some(words).filter(|words| offer.device == DEVICE && !words.is_empty());
         }
         let (mut prompt, all) = self.mine(&offer.ids)?;
@@ -90,7 +90,7 @@ mod tests {
     use super::*;
 
     fn prompt(text: &str) -> Prompt {
-        Prompt { text: text.into(), attachments: attachments::long_text(&"x".repeat(2000)).into_iter().collect() }
+        Prompt { text: text.into(), attachments: attachments::long_text(&"x".repeat(2000)).into_iter().collect(), lost: false }
     }
 
     fn offer(ids: &[&String], text: &str) -> HandedBack {
@@ -141,7 +141,7 @@ mod tests {
     fn what_this_window_asks_for_is_not_offered_to_it_as_well() {
         let mut outbox = Outbox::default();
         let stopped = outbox.send(prompt("stopped"));
-        let answer = || Prompt { text: "as the core has it".into(), attachments: Vec::new() };
+        let answer = || Prompt { text: "as the core has it".into(), attachments: Vec::new(), lost: false };
         let back = outbox.answered(std::slice::from_ref(&stopped), answer()).unwrap();
         assert_eq!((back.text.as_str(), back.attachments.len()), ("stopped", 1), "as it was sent");
         assert!(outbox.offered(&offer(&[&stopped], "stopped")).is_none());
@@ -165,7 +165,8 @@ mod tests {
         }
         assert_eq!(outbox.0.len(), PROMPTS);
         assert!(outbox.offered(&offer(&[&first], "first")).is_none());
-        let large = || Prompt { text: String::new(), attachments: attachments::long_text(&"x".repeat(ATTACHED_BYTES / 2 + 1)).into_iter().collect() };
+        let large =
+            || Prompt { text: String::new(), attachments: attachments::long_text(&"x".repeat(ATTACHED_BYTES / 2 + 1)).into_iter().collect(), lost: false };
         outbox.send(large());
         outbox.send(large());
         assert_eq!(outbox.0.len(), 1, "what is attached takes memory");
