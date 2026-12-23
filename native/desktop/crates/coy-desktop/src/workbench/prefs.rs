@@ -24,6 +24,9 @@ pub struct BenchPrefs {
     /// A diff stands in one column, also where there is room for two.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub diff_in_one: bool,
+    /// Messages for a commit that was not made yet, by the folder.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub commit_messages: std::collections::BTreeMap<String, String>,
     /// Keys this version does not know, kept across saves.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,

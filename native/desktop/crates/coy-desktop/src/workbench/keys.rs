@@ -124,6 +124,8 @@ pub const TABLE: &[Shortcut] = &[
     Shortcut { label: "Find", keys: "ctrl-shift-f", holds: Holds::InTerminal, does: asks::<Find>() },
     Shortcut { label: "Copy", keys: "ctrl-shift-c", holds: Holds::InTerminal, does: asks::<super::terminal::Copy>() },
     Shortcut { label: "Paste", keys: "ctrl-shift-v", holds: Holds::InTerminal, does: asks::<super::terminal::Paste>() },
+    Shortcut { label: "Next change", keys: "f7", holds: Holds::NotInTerminal, does: asks::<super::diff::NextChange>() },
+    Shortcut { label: "Previous change", keys: "shift-f7", holds: Holds::NotInTerminal, does: asks::<super::diff::PreviousChange>() },
 ];
 
 /// The keys of the shortcut with this label where the focus is not in a terminal, for a tooltip or a menu.
