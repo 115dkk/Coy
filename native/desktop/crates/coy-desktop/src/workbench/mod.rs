@@ -21,6 +21,7 @@ use crate::connection::Core;
 use crate::strings::t;
 use crate::theme::AppTheme;
 
+mod became;
 pub mod changes_view;
 pub mod diff;
 pub mod document;
@@ -96,6 +97,18 @@ pub fn renamed(folder: &Folder, from: &FilePath, to: &FilePath, window: &mut Win
             pane.update(cx, |pane, cx| pane.renamed(&from, &to, window, cx));
         }
     });
+}
+
+/// The files of `folder` that are open with something unsaved, as it is now. Not for a document or a view while the frame tells it something.
+pub fn unsaved_files(folder: &Folder, cx: &App) -> Vec<FilePath> {
+    let pane = workbench(cx).and_then(|workbench| workbench.read(cx).panes.get(&folder.id()).cloned());
+    pane.map(|pane| pane.read(cx).unsaved(cx)).unwrap_or_default()
+}
+
+/// Saves these files where they are open. The answer is whether all of them are saved now; one that is not says why in its document.
+pub fn save_files(folder: &Folder, paths: &[FilePath], window: &mut Window, cx: &mut App) -> Task<bool> {
+    let pane = workbench(cx).and_then(|workbench| workbench.read(cx).panes.get(&folder.id()).cloned());
+    pane.map_or(Task::ready(true), |pane| pane.update(cx, |pane, cx| pane.save(paths, window, cx)))
 }
 
 /// What goes into the message field of the session that is shown.
@@ -247,10 +260,42 @@ pub struct Workbench {
     pane_share: f32,
     /// That of the window when it was last drawn.
     width: f32,
+    /// Around the view in the side panel.
+    side_keys: FocusHandle,
+    /// Where the keys were last.
+    keys_in: KeysIn,
     _changes: Option<Subscription>,
+    _hears: Vec<Subscription>,
 }
 
 impl EventEmitter<WorkbenchEvent> for Workbench {}
+
+/// A part of the window that can have the keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeysIn {
+    Side,
+    Pane,
+    Elsewhere,
+}
+
+/// Who gets the keys when what had them is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Heir {
+    Side,
+    Pane,
+    Message,
+}
+
+/// `side` and `pane` say whether a view and a document are on the screen to take them, `conversation` whether the message field is.
+fn heir(was: KeysIn, side: bool, pane: bool, conversation: bool) -> Heir {
+    match was {
+        // Another part of the same view stands there still.
+        KeysIn::Side if side => Heir::Side,
+        KeysIn::Side | KeysIn::Pane if pane => Heir::Pane,
+        _ if conversation || !pane => Heir::Message,
+        _ => Heir::Pane,
+    }
+}
 
 /// How long the window stays after its documents have ended.
 const LEAVE: Duration = Duration::from_millis(80);
@@ -269,7 +314,15 @@ impl Workbench {
         keys::bind(cx);
         let this = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| this.upgrade().is_none_or(|workbench| Workbench::may_close(workbench, window, cx)));
-        let prefs = BenchPrefs::get(cx);
+        let prefs = BenchPrefs::get(cx).clone();
+        let side_keys = cx.focus_handle();
+        let hears = vec![
+            cx.on_focus_lost(window, Self::keys_lost),
+            cx.on_focus_in(&side_keys, window, Self::keys_moved),
+            cx.on_focus_out(&side_keys, window, |this, _, window, cx| this.keys_moved(window, cx)),
+            // Whoever gives the panel the keys means the view in it.
+            cx.on_focus(&side_keys, window, |this, window, cx| this.focus_side(window, cx)),
+        ];
         Workbench {
             core: None,
             here: None,
@@ -286,7 +339,68 @@ impl Workbench {
             side_width: prefs.side_width.unwrap_or(layout::SIDE),
             pane_share: prefs.pane_share.unwrap_or(layout::HALF),
             width: f32::from(window.viewport_size().width),
+            side_keys,
+            keys_in: KeysIn::Elsewhere,
             _changes: None,
+            _hears: hears,
+        }
+    }
+
+    /// The pane of a folder, made when it is first needed.
+    fn pane_of(&mut self, folder: &Folder, window: &mut Window, cx: &mut Context<Self>) -> Entity<Pane> {
+        if let Some(pane) = self.panes.get(&folder.id()) {
+            return pane.clone();
+        }
+        let core = self.core.clone();
+        let pane = cx.new(|cx| Pane::new(folder.clone(), core, window, cx));
+        let keys = pane.read(cx).keys.clone();
+        self._hears.push(cx.on_focus_in(&keys, window, Self::keys_moved));
+        self._hears.push(cx.on_focus_out(&keys, window, |this, _, window, cx| this.keys_moved(window, cx)));
+        self.panes.insert(folder.id(), pane.clone());
+        pane
+    }
+
+    /// The keys came to the side panel or a pane, or went from there. A question gives them back, so it does not count.
+    fn keys_moved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::WindowExt;
+        if !window.has_active_dialog(cx) {
+            self.keys_in = match self.pane_here() {
+                _ if self.side_keys.contains_focused(window, cx) => KeysIn::Side,
+                Some(pane) if pane.read(cx).has_focus(window, cx) => KeysIn::Pane,
+                _ => KeysIn::Elsewhere,
+            };
+        }
+    }
+
+    /// What had the keys is not on the screen any more: a button that has done its work, a row, a view. No shortcut would work until
+    /// something is clicked, so they go to what is next to it. Whoever knows better gives them to somebody first.
+    fn keys_lost(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was = self.keys_in;
+        cx.defer_in(window, move |this, window, cx| {
+            use gpui_kit::component::WindowExt;
+            let taken = window.focused(cx).is_some_and(|keys| keys.is_rendered(window));
+            // The settings, a question and the first steps have keys of their own.
+            if taken || !this.visible || window.has_active_dialog(cx) {
+                return;
+            }
+            let side = this.side_view_here().is_some() && this.side_keys.is_rendered(window);
+            let pane = this.pane_here().filter(|pane| pane.read(cx).keys.is_rendered(window));
+            match heir(was, side, pane.is_some(), this.conversation) {
+                Heir::Side => this.focus_side(window, cx),
+                Heir::Pane => pane.into_iter().for_each(|pane| pane.update(cx, |pane, cx| pane.focus(window, cx))),
+                Heir::Message => cx.emit(WorkbenchEvent::Conversation),
+            }
+        });
+    }
+
+    /// The view that the side panel shows, unless that is the sessions.
+    fn side_view_here(&self) -> Option<&AnySideView> {
+        self.told.as_ref().and_then(|told| self.views.get(told))
+    }
+
+    fn focus_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.side_view_here().cloned() {
+            view.focus_handle(cx).focus(window, cx);
         }
     }
 
@@ -346,14 +460,13 @@ impl Workbench {
         *(if self.narrow { &mut self.side_over } else { &mut self.side }) = side;
     }
 
-    /// A click on the rail: the view of the icon, or none when it is there already.
+    /// A click on the rail: the view of the icon, which gets the keys as by its shortcut, or none when it is there already.
     pub fn press(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) {
-        let hides = self.visible && self.side() == Some(side);
-        if hides && self.side_has_focus(window, cx) {
-            cx.emit(WorkbenchEvent::Conversation);
+        if !(self.visible && self.side() == Some(side)) {
+            return self.show_side(side, window, cx);
         }
-        self.set_side((!hides).then_some(side));
-        self.come(cx);
+        // If the view had them, they go on from there when it is gone (`keys_lost`).
+        self.set_side(None);
         self.settle(window, cx);
     }
 
@@ -364,18 +477,11 @@ impl Workbench {
         }
     }
 
-    fn side_has_focus(&self, window: &Window, cx: &App) -> bool {
-        let view = self.told.as_ref().and_then(|told| self.views.get(told));
-        view.is_some_and(|view| view.focus_handle(cx).contains_focused(window, cx))
-    }
-
     fn show_side(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) {
         self.come(cx);
         self.set_side(Some(side));
         self.settle(window, cx);
-        if let Some(view) = self.told.as_ref().and_then(|told| self.views.get(told)) {
-            view.focus_handle(cx).focus(window, cx);
-        }
+        self.focus_side(window, cx);
     }
 
     /// The number on the icon of a view.
@@ -385,8 +491,7 @@ impl Workbench {
     }
 
     fn open(&mut self, folder: &Folder, open: Open, window: &mut Window, cx: &mut Context<Self>) {
-        let core = self.core.clone();
-        let pane = self.panes.entry(folder.id()).or_insert_with(|| cx.new(|cx| Pane::new(folder.clone(), core, window, cx))).clone();
+        let pane = self.pane_of(folder, window, cx);
         self.come(cx);
         // What it lies over would hide the document.
         self.side_over = None;
@@ -401,8 +506,7 @@ impl Workbench {
     /// Hides the pane and shows it again as it was. One without a document offers what can be opened.
     fn toggle_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(folder) = self.here.clone() else { return };
-        let core = self.core.clone();
-        let pane = self.panes.entry(folder.id()).or_insert_with(|| cx.new(|cx| Pane::new(folder, core, window, cx))).clone();
+        let pane = self.pane_of(&folder, window, cx);
         let had_focus = pane.read(cx).has_focus(window, cx);
         // From the settings the person comes back to it, open or not.
         let visible = self.visible;
@@ -529,8 +633,10 @@ impl Workbench {
             Some(Side::Sessions) => Some(sessions),
             Some(side) => Some(self.side_view(side, &app, cx)),
         };
+        let keys = self.side_view_here().map(|_| self.side_keys.clone());
         let panel = |width: f32| {
             div()
+                .when_some(keys, |panel, keys| panel.track_focus(&keys))
                 .w(px(width))
                 .h_full()
                 .flex_none()
@@ -685,4 +791,22 @@ fn pane_button(open: bool, app: &AppTheme, cx: &App) -> Stateful<Div> {
 /// A label with the keys of a shortcut behind it, for a tooltip.
 pub fn with_keys(label: SharedString, shortcut: &str) -> SharedString {
     keys::shown(shortcut).map_or(label.clone(), |keys| format!("{label}  {keys}").into())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::prelude::v1::test;
+
+    use super::*;
+
+    #[test]
+    fn the_keys_go_on_from_where_they_were() {
+        assert_eq!(heir(KeysIn::Side, true, true, true), Heir::Side, "a row went, and its view is still there");
+        assert_eq!(heir(KeysIn::Side, false, true, true), Heir::Pane, "the panel was closed over a file that is looked at");
+        assert_eq!(heir(KeysIn::Side, false, false, true), Heir::Message);
+        assert_eq!((heir(KeysIn::Pane, true, true, true), heir(KeysIn::Pane, true, false, true)), (Heir::Pane, Heir::Message));
+        // An answer was given in the conversation, or a session was closed.
+        assert_eq!(heir(KeysIn::Elsewhere, true, true, true), Heir::Message);
+        assert_eq!(heir(KeysIn::Elsewhere, false, true, false), Heir::Pane, "it lies over the conversation");
+    }
 }

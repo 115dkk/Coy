@@ -24,7 +24,7 @@ use gpui_kit::*;
 
 use super::document::{AnyDocument, Closing, DocumentEvent, DocumentKey, Mark, Open};
 use super::folder::{FilePath, Folder};
-use super::side::{BAND, band_button};
+use super::side::{BAND, band_button, reachable};
 use super::{Workbench, keys, makers, terminal};
 use crate::confirm;
 use crate::connection::Core;
@@ -39,9 +39,11 @@ pub(super) struct Page {
     /// A preview is not: the next one takes its place.
     kept: bool,
     shown: bool,
+    /// Around the document, whose own handle may be another one when there is something else to see in it.
+    frame: FocusHandle,
     /// What goes on when it is asked whether it can close.
     closing: Option<Task<()>>,
-    _hears: [Subscription; 2],
+    _hears: [Subscription; 3],
 }
 
 impl EventEmitter<PanelEvent> for Page {}
@@ -62,7 +64,7 @@ impl Render for Page {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let context =
             if matches!(self.key, DocumentKey::Terminal { .. }) { format!("{} {}", keys::DOCUMENT, keys::TERMINAL) } else { keys::DOCUMENT.to_owned() };
-        div().size_full().bg(AppTheme::global(cx).sheet).key_context(context.as_str()).child(self.document.view())
+        div().size_full().bg(AppTheme::global(cx).sheet).key_context(context.as_str()).track_focus(&self.frame).child(self.document.view())
     }
 }
 
@@ -97,7 +99,9 @@ pub(super) struct Pane {
     stood: HashMap<PanelId, NodeId>,
     /// The conversation is not beside it, so its own strip has the button that goes back there.
     pub(super) alone: bool,
-    _changes: Subscription,
+    /// Around all of it, the strips too.
+    pub(super) keys: FocusHandle,
+    _hears: [Subscription; 2],
 }
 
 impl Pane {
@@ -108,12 +112,30 @@ impl Pane {
             area.set_center_emptiable(true, window, cx);
             area
         });
-        let _changes = cx.subscribe_in(&area, window, |this, _, event: &DockEvent, window, cx| {
-            if matches!(event, DockEvent::LayoutChanged) {
-                this.settle(window, cx);
-            }
-        });
-        Pane { folder, core, area, pages: Vec::new(), open: false, wide: false, on_screen: false, pressed: None, stood: HashMap::new(), alone: false, _changes }
+        let keys = cx.focus_handle();
+        let _hears = [
+            cx.subscribe_in(&area, window, |this, _, event: &DockEvent, window, cx| {
+                if matches!(event, DockEvent::LayoutChanged) {
+                    this.settle(window, cx);
+                }
+            }),
+            // Whoever gives the pane the keys means the document in it.
+            cx.on_focus(&keys, window, |this, window, cx| this.focus(window, cx)),
+        ];
+        Pane {
+            folder,
+            core,
+            area,
+            pages: Vec::new(),
+            open: false,
+            wide: false,
+            on_screen: false,
+            pressed: None,
+            stood: HashMap::new(),
+            alone: false,
+            keys,
+            _hears,
+        }
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -147,6 +169,9 @@ impl Pane {
                         page.document.clone().reopened(at, window, cx);
                     }
                 });
+                if beside {
+                    self.put_beside(&page, window, cx);
+                }
                 self.area.update(cx, |area, cx| area.select_panel(id_of(&page), window, cx));
                 page
             }
@@ -185,8 +210,11 @@ impl Pane {
                 }
             };
             let told = document.follow(Box::new(hear), window, cx);
-            let focused = window.on_focus_in(&document.focus_handle(cx), cx, focused);
-            Page { key, document, kept, shown: false, closing: None, _hears: [told, focused] }
+            let frame = cx.focus_handle();
+            let focused = window.on_focus_in(&frame, cx, focused);
+            // As after a click beside the text.
+            let passes = cx.on_focus(&frame, window, |page: &mut Page, window, cx| page.document.focus_handle(cx).focus(window, cx));
+            Page { key, document, kept, shown: false, frame, closing: None, _hears: [told, focused, passes] }
         })
     }
 
@@ -201,14 +229,10 @@ impl Pane {
         self.area.update(cx, |area, cx| area.add_panel(page.clone(), DockPlacement::Center, None, window, cx));
         let Some(at) = last else { return };
         if beside {
-            let target = match groups.get(at + 1).or_else(|| groups[..at].last()) {
-                Some(other) => InsertTarget::Tabs { node: other.node, ix: None, activate: true },
-                None => InsertTarget::Split { node: groups[at].node, placement: Placement::Right, size: None },
-            };
-            return self.area.update(cx, |area, cx| area.move_panel(id, target, window, cx));
+            return self.go_beside(id, &groups, at, None, window, cx);
         }
         // One that has something unsaved stays, whether it has said so or not.
-        let replaced = |other: &Entity<Page>| other != page && !other.read(cx).kept && !other.read(cx).document.unsaved(cx);
+        let replaced = |other: &Entity<Page>| other != page && !other.read(cx).kept && !other.read(cx).document.holds_changes(cx);
         let preview = self.pages.iter().find(|other| replaced(other)).cloned().filter(|_| !page.read(cx).kept);
         let preview_at =
             preview.as_ref().and_then(|preview| groups.iter().find_map(|group| Some((group.node, group.panels.iter().position(|id| *id == id_of(preview))?))));
@@ -217,6 +241,25 @@ impl Pane {
         if let Some(preview) = preview {
             self.remove(&preview, window, cx);
         }
+    }
+
+    /// Moves a page that is open to another half than the one that was used last, for a file is never in two tabs.
+    fn put_beside(&mut self, page: &Entity<Page>, window: &mut Window, cx: &mut Context<Self>) {
+        let groups = self.groups(cx);
+        let of = |page: &Entity<Page>| groups.iter().position(|group| group.panels.contains(&id_of(page)));
+        if let (Some(last), Some(at)) = (self.pages.first().and_then(of), of(page)) {
+            self.go_beside(id_of(page), &groups, last, Some(at), window, cx);
+        }
+    }
+
+    fn go_beside(&mut self, id: PanelId, groups: &[Group], last: usize, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let sizes: Vec<usize> = groups.iter().map(|group| group.panels.len()).collect();
+        let target = match beside(&sizes, last, at) {
+            Beside::Stays => return,
+            Beside::Into(group) => InsertTarget::Tabs { node: groups[group].node, ix: None, activate: true },
+            Beside::Split => InsertTarget::Split { node: groups[last].node, placement: Placement::Right, size: None },
+        };
+        self.area.update(cx, |area, cx| area.move_panel(id, target, window, cx));
     }
 
     /// Keeps a preview.
@@ -245,12 +288,60 @@ impl Pane {
     /// What was called `from` is called `to` now, and so are the documents about it.
     pub(super) fn renamed(&mut self, from: &FilePath, to: &FilePath, window: &mut Window, cx: &mut Context<Self>) {
         for page in self.pages.clone() {
-            let Some(key) = page.read(cx).key.renamed(from, to) else { continue };
-            page.update(cx, |page, _| page.key = key.clone());
-            let document = page.read(cx).document.clone();
-            document.renamed(&key, window, cx);
+            let key = page.read(cx).key.clone();
+            if let Some(new) = key.renamed(from, to) {
+                // One tab for a file: what it took the place of goes.
+                if let Some(replaced) = self.page(&new, cx).filter(|other| *other != page) {
+                    self.make_way(&replaced, window, cx);
+                }
+                rename(&page, new, window, cx);
+            } else if key == DocumentKey::file(to.clone()) && page.read(cx).document.holds_changes(cx) {
+                self.make_way(&page, window, cx);
+            }
         }
         self.redraw(cx);
+        Workbench::pane_changed(cx);
+    }
+
+    /// The file of this page is in the bin, and another one has its name. A text that was not saved is nowhere else: it goes on as a file
+    /// that is not there yet, and can be saved by a name of its own.
+    fn make_way(&mut self, page: &Entity<Page>, window: &mut Window, cx: &mut Context<Self>) {
+        let (key, unsaved) = (page.read(cx).key.clone(), page.read(cx).document.holds_changes(cx));
+        match key.path().filter(|_| unsaved) {
+            Some(path) => {
+                let aside = aside(&self.folder, path, &t(cx, "Unsaved"), |path| self.page(&DocumentKey::file(path.clone()), cx).is_some());
+                rename(page, DocumentKey::file(aside), window, cx);
+            }
+            None => self.remove(page, window, cx),
+        }
+    }
+
+    /// The folder of a file, while another one of the same name is open.
+    fn told_apart(&self, page: &Entity<Page>, cx: &App) -> Option<SharedString> {
+        let (path, title) = (page.read(cx).key.path()?, page.read(cx).document.title(cx));
+        let other = |other: &Page| other.key.path().is_some_and(|other| other != path) && other.document.title(cx) == title;
+        let folder = path.parent().rsplit('/').next().filter(|folder| !folder.is_empty())?;
+        self.pages.iter().any(|page| other(page.read(cx))).then(|| folder.to_owned().into())
+    }
+
+    /// The files among its documents that have something unsaved.
+    pub(super) fn unsaved(&self, cx: &App) -> Vec<FilePath> {
+        let unsaved = self.pages.iter().map(|page| page.read(cx)).filter(|page| page.document.holds_changes(cx));
+        unsaved.filter_map(|page| page.key.path().cloned()).collect()
+    }
+
+    /// Saves these files where they are open. The answer is whether all of them are saved now.
+    pub(super) fn save(&self, paths: &[FilePath], window: &mut Window, cx: &mut App) -> Task<bool> {
+        let of = |path: &FilePath| self.page(&DocumentKey::file(path.clone()), cx).map(|page| page.read(cx).document.clone());
+        let documents: Vec<AnyDocument> = paths.iter().filter_map(of).collect();
+        let saving: Vec<Task<bool>> = documents.iter().map(|document| document.save_now(window, cx)).collect();
+        cx.spawn(async move |_| {
+            let mut all = true;
+            for saved in saving {
+                all &= saved.await;
+            }
+            all
+        })
     }
 
     pub(super) fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
@@ -351,14 +442,16 @@ impl Pane {
         }
     }
 
+    /// Gives the keys to the document that was used last. Without one they are the pane's, so that Tab goes to what it offers.
     pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
-        if let Some(page) = self.pages.first() {
-            keys_of(page, cx).focus(window, cx);
+        match self.pages.first() {
+            Some(page) => keys_of(page, cx).focus(window, cx),
+            None => self.keys.focus(window, cx),
         }
     }
 
     pub(super) fn has_focus(&self, window: &Window, cx: &App) -> bool {
-        self.pages.iter().any(|page| page.read(cx).shown && keys_of(page, cx).contains_focused(window, cx))
+        self.keys.contains_focused(window, cx)
     }
 
     /// Shows the document that stands `by` tabs from the one that was used last, over the groups and from the last to the first.
@@ -395,6 +488,48 @@ impl Pane {
             self.area.update(cx, |area, cx| area.split_at(group.node, id, side, window, cx));
             self.show(page, window, cx);
         }
+    }
+}
+
+/// Gives a page another name.
+fn rename(page: &Entity<Page>, key: DocumentKey, window: &mut Window, cx: &mut App) {
+    let document = page.update(cx, |page, _| {
+        page.key = key.clone();
+        page.document.clone()
+    });
+    document.renamed(&key, window, cx);
+}
+
+/// A name beside `path` that no document has: `main (unsaved).rs`.
+fn aside(folder: &Folder, path: &FilePath, word: &str, taken: impl Fn(&FilePath) -> bool) -> FilePath {
+    let name = path.name();
+    let (stem, ending) = name.split_at(name.rfind('.').filter(|at| *at > 0).unwrap_or(name.len()));
+    let named = |number: usize| {
+        let number = if number == 1 { String::new() } else { format!(" {number}") };
+        let name = format!("{stem} ({word}{number}){ending}");
+        let in_top = path.parent().is_empty() && !path.is_elsewhere();
+        FilePath::new(folder, &if in_top { name } else { format!("{}/{name}", path.parent()) })
+    };
+    (1..).map(named).find(|path| !taken(path)).unwrap_or_else(|| path.clone())
+}
+
+/// Where a page goes that is to stand beside the one that was used last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Beside {
+    /// It stands there already, or has nothing to stand beside.
+    Stays,
+    Into(usize),
+    /// Into a new half at the right of the one that was used last.
+    Split,
+}
+
+/// `sizes` says how many pages each group has, `last` which of them was used last, and `at` in which the page is, unless it is new.
+fn beside(sizes: &[usize], last: usize, at: Option<usize>) -> Beside {
+    match at {
+        Some(at) if at != last || sizes[at] < 2 => Beside::Stays,
+        _ if last + 1 < sizes.len() => Beside::Into(last + 1),
+        _ if last > 0 => Beside::Into(last - 1),
+        _ => Beside::Split,
     }
 }
 
@@ -440,7 +575,7 @@ pub(super) fn ended(page: &Entity<Page>, window: &mut Window, cx: &mut App) {
 }
 
 fn page_has_focus(page: &Entity<Page>, window: &Window, cx: &App) -> bool {
-    keys_of(page, cx).contains_focused(window, cx) || window.focused(cx).is_none()
+    page.read(cx).frame.contains_focused(window, cx) || window.focused(cx).is_none()
 }
 
 /// Goes through the steps of closing, and on to `done` when it can go.
@@ -471,14 +606,13 @@ fn go_through(page: Entity<Page>, closing: Closing, done: Then, window: &mut Win
 impl Render for Pane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
-        let frame = div().size_full().bg(app.sheet);
+        let frame = div().size_full().bg(app.sheet).track_focus(&self.keys);
         if !self.pages.is_empty() {
             return frame.child(self.area.clone());
         }
         let offer = |id: &'static str, icon: Icon, label: &'static str, words: SharedString| {
             let shortcut = keys::TABLE.iter().find(|shortcut| shortcut.label == label);
-            h_flex()
-                .id(id)
+            reachable(h_flex().id(id), &app)
                 .w(px(260.))
                 .h(px(32.))
                 .px(px(10.))
@@ -503,8 +637,9 @@ impl Render for Pane {
                 .items_center()
                 .justify_center()
                 .pb(px(BAND))
+                .child(offer("go-to-file", Icon::new(Lucide::FileSearch), "Go to File…", t(cx, "Go to File…")))
                 .child(offer("open-files", Icon::new(IconName::Folder), "Show files", t(cx, "Files")))
-                .child(offer("open-changes", Icon::new(Lucide::FileDiff), "View changes", t(cx, "Changes")))
+                .child(offer("open-changes", Icon::new(Lucide::FileDiff), "Show changes", t(cx, "Changes")))
                 .child(offer("open-terminal", Icon::new(IconName::SquareTerminal), "Show the terminal", t(cx, "New terminal"))),
         )
     }
@@ -572,6 +707,7 @@ impl TabStrip {
         let (document, kept) = (page.read(cx).document.clone(), page.read(cx).kept);
         let (title, icon, tooltip) = (document.title(cx), document.icon(cx), document.tooltip(cx));
         let (unsaved, mark) = (document.unsaved(cx), document.mark(cx));
+        let folder = self.pane.read_with(cx, |pane, cx| pane.told_apart(page, cx)).ok().flatten();
         let name = SharedString::from(format!("document-{}", page.entity_id()));
         let label = t(cx, "Close");
         let (pane, page) = (self.pane.clone(), page.clone());
@@ -656,6 +792,7 @@ impl TabStrip {
             )
             .child(icon.size(px(15.)).flex_none())
             .child(div().min_w_0().truncate().when(active, |label| label.font_weight(fonts::LABEL)).when(!kept, |label| label.italic()).child(title.clone()))
+            .children(folder.map(|folder| div().min_w(px(16.)).max_w(px(64.)).truncate().text_size(app.font_meta).text_color(app.text_muted).child(folder)))
             .child(end)
             .when(!self.pane.read_with(cx, |pane, _| pane.pressed == Some(id_of(&page))).unwrap_or_default(), |tab| {
                 let words = tooltip.unwrap_or_else(|| title.clone());
@@ -866,5 +1003,32 @@ impl Pane {
         }
         let area = self.area.read(cx);
         area.zoomed_group().or_else(|| corner(area.layout(DockPlacement::Center)?.root()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::prelude::v1::test;
+
+    use super::*;
+
+    #[test]
+    fn a_file_that_is_opened_beside_goes_to_the_other_half() {
+        assert_eq!(beside(&[3], 0, None), Beside::Split);
+        assert_eq!(beside(&[3], 0, Some(0)), Beside::Split, "it is open among the others already");
+        assert_eq!((beside(&[2, 1], 0, Some(0)), beside(&[1, 2], 1, Some(1))), (Beside::Into(1), Beside::Into(0)));
+        assert_eq!(beside(&[2, 1], 0, Some(1)), Beside::Stays, "it is in the other half");
+        assert_eq!((beside(&[1], 0, Some(0)), beside(&[1, 2], 0, Some(0))), (Beside::Stays, Beside::Stays), "a split would leave an empty half");
+    }
+
+    #[test]
+    fn a_text_without_its_file_gets_a_name_that_nothing_else_has() {
+        let folder = Folder::new("/w/demo", None);
+        let path = |path: &str| FilePath::new(&folder, path);
+        let name = |of: &str, taken: &[&str]| aside(&folder, &path(of), "unsaved", |name| taken.contains(&name.as_str())).as_str().to_owned();
+        assert_eq!(name("src/main.rs", &[]), "src/main (unsaved).rs");
+        assert_eq!(name("src/main.rs", &["src/main (unsaved).rs"]), "src/main (unsaved 2).rs");
+        assert_eq!((name("Makefile", &[]), name(".env", &[])), ("Makefile (unsaved)".into(), ".env (unsaved)".into()));
+        assert_eq!(name("/etc/app/a.toml", &[]), "/etc/app/a (unsaved).toml");
     }
 }

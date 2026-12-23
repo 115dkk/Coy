@@ -33,7 +33,7 @@ impl Shell {
             (Side::Sessions, "rail-sessions", Icon::new(Lucide::MessageSquare), t(cx, "Sessions")),
             (Side::Files, "rail-files", Icon::new(IconName::Folder), with_keys(t(cx, "Files"), "Show files")),
             (Side::Search, "rail-search", Icon::new(IconName::Search), with_keys(t(cx, "Search"), "Search files")),
-            (Side::Changes, "rail-changes", Icon::new(Lucide::GitFork), with_keys(t(cx, "Changes"), "View changes")),
+            (Side::Changes, "rail-changes", Icon::new(Lucide::GitFork), with_keys(t(cx, "Changes"), "Show changes")),
         ];
         let sides = sides.map(|(side, id, icon, label)| {
             let count = bench.count(side, cx).map(|count| {

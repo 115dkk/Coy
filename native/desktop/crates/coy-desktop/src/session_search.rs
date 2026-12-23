@@ -15,11 +15,12 @@ use unicode_normalization::UnicodeNormalization;
 use crate::connection::Core;
 use crate::found::{self, Needle};
 use crate::prompt_rail;
-use crate::search_field::{FieldEvent, SearchField, clear_button, focus_message, plate, reached, switch};
+use crate::search_field::{FieldEvent, SearchField, clear_button, focus_message, plate, switch};
 use crate::shell::Shell;
 use crate::strings::{self, I18n, t};
 use crate::theme::AppTheme;
 use crate::transcript::markdown_text;
+use crate::workbench::side::reachable;
 
 /// A message in which it was said.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -185,7 +186,7 @@ impl Render for SessionSearch {
         let archive = gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Archive).size(px(14.));
         let archived = (!self.in_archive).then(|| {
             let archived = switch("search-archived", archive, t(cx, "Include archived sessions"), self.archived, &app);
-            let archived = reached(archived, &app).on_click(cx.listener(|this, _, _, cx| {
+            let archived = reachable(archived, &app).on_click(cx.listener(|this, _, _, cx| {
                 (this.archived, this.marked) = (!this.archived, None);
                 cx.notify();
             }));

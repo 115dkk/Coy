@@ -23,7 +23,7 @@ use tokio::sync::oneshot;
 
 use super::document::{AnyDocument, Closing, Document, DocumentEvent, DocumentKey, Spot};
 use super::folder::{FilePath, Folder};
-use super::fs::{Answer, Content, Disk, ReadOnly, Trouble};
+use super::fs::{Answer, Content, Disk, ReadOnly, Trouble, can_be_written};
 use super::{BenchPrefs, ForPrompt, keys, side, watch};
 use crate::confirm::{self, Choice, Question};
 use crate::connection::Core;
@@ -323,7 +323,7 @@ impl FileDocument {
                     self.trouble = None;
                 }
             }
-            (Some(sheet), _) if sheet.unsaved => sheet.clash = Some(Clash::Other),
+            (Some(sheet), _) if sheet.differs(cx) => sheet.clash = Some(Clash::Other),
             _ => {
                 self.put_away(cx);
                 self.sheet = None;
@@ -534,7 +534,10 @@ impl FileDocument {
                     Paper { text, ends: Paper::new(raw.clone()).ends, raw }
                 })
                 .await;
-            let written = if gone {
+            let written = if !can_be_written(&next.raw) || !can_be_written(&before) {
+                // Before anything is made: an empty file would be all that is left of it.
+                Err(Trouble::TooLong)
+            } else if gone {
                 match disk.create(&FilePath::new(&home, path.parent()), path.name(), false).await {
                     // One that is back already is not written over: it says something else than nothing.
                     Ok(()) | Err(Trouble::Taken) => {
@@ -877,6 +880,19 @@ impl Document for FileDocument {
         self.sheet.as_ref().is_some_and(|sheet| sheet.unsaved)
     }
 
+    fn holds_changes(&self, cx: &App) -> bool {
+        self.sheet.as_ref().is_some_and(|sheet| sheet.differs(cx))
+    }
+
+    /// Not when the disk says something else by now: which one holds is a question.
+    fn save_now(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
+        if !self.holds_changes(cx) {
+            return Task::ready(true);
+        }
+        let written = self.write(window, cx);
+        cx.spawn(async move |_, _| written.await == Ok(true))
+    }
+
     fn menu(&mut self, menu: PopupMenu, _: &mut Window, cx: &mut Context<Self>) -> PopupMenu {
         let this = cx.entity().downgrade();
         let item = |label: SharedString, enabled: bool, act: fn(&mut Self, &mut Window, &mut Context<Self>)| {
@@ -986,6 +1002,8 @@ impl Document for FileDocument {
     fn renamed(&mut self, key: &DocumentKey, window: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = key.path() else { return };
         self.path = path.clone();
+        // An answer that is on its way is about the file that has the old name now.
+        (self.reading, self.read_after) = (None, false);
         if let Some(sheet) = &self.sheet {
             let start = sheet.paper.text.get(..sheet.paper.text.len().min(200)).unwrap_or_default();
             let language = if sheet.paper.text.len() > language::COLOURED { language::PLAIN } else { language::language(self.path.name(), start) };

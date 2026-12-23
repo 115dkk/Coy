@@ -4,7 +4,7 @@
 use std::ops::Range;
 use std::time::Duration;
 
-use gpui_kit::component::input::{EditorState, Enter, Escape, IndentInline, Input, InputEvent, InputState, OutdentInline, Replace, RopeExt};
+use gpui_kit::component::input::{EditorState, Enter, Escape, Input, InputEvent, InputState, Replace, RopeExt};
 use gpui_kit::component::{IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -134,14 +134,6 @@ impl FindBar {
         self.reveal(cx);
         cx.notify();
     }
-
-    /// Tab goes from the one field to the other.
-    fn change_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.replaces {
-            let there = self.query.read(cx).focus_handle(cx).is_focused(window);
-            if there { &self.with } else { &self.query }.update(cx, |field, cx| field.focus(window, cx));
-        }
-    }
 }
 
 fn current(editor: &EditorState) -> Option<Range<usize>> {
@@ -169,11 +161,11 @@ impl Render for FindBar {
         };
         let any = found.is_some();
         let switch = |id, icon, label, on: bool| {
-            let button = band_button(id, icon, t(cx, label), &app);
+            let button = band_button(id, icon, t(cx, label), &app).tab_index(2);
             button.when(on, |button| button.bg(app.pressed).text_color(app.text))
         };
         let step = |id, icon, label, back: bool| {
-            let button = band_button(id, icon, t(cx, label), &app).when(!any, |button| button.opacity(0.5));
+            let button = band_button(id, icon, t(cx, label), &app).tab_index(2).when(!any, |button| button.opacity(0.5));
             button.on_click(cx.listener(move |this, _, _, cx| this.step(back, cx)))
         };
         let line = h_flex()
@@ -197,10 +189,10 @@ impl Render for FindBar {
                     cx.notify();
                 })))
             })
-            .child(band_button("done", IconName::Close, t(cx, "Close"), &app).on_click(cx.listener(|_, _, _, cx| cx.emit(FindEvent))));
+            .child(band_button("done", IconName::Close, t(cx, "Close"), &app).tab_index(2).on_click(cx.listener(|_, _, _, cx| cx.emit(FindEvent))));
         let replace = |id, label, all: bool| {
             widgets::button(id, t(cx, label), Look::Plain, any, &app)
-                .when(any, |button| button.on_click(cx.listener(move |this, _, window, cx| this.replace(all, window, cx))))
+                .when(any, |button| button.tab_index(1).on_click(cx.listener(move |this, _, window, cx| this.replace(all, window, cx))))
         };
         let second = (self.replaces && editable).then(|| {
             h_flex().gap(px(4.)).child(field(&self.with, &app)).child(replace("replace", "Replace one", false)).child(replace(
@@ -209,8 +201,10 @@ impl Render for FindBar {
                 true,
             ))
         });
-        // It has room of its own: over the text it would hide what is found in the first lines.
+        // It has room of its own: over the text it would hide what is found in the first lines. Tab goes through the fields first, then to
+        // what replaces, and to the switches after that.
         v_flex()
+            .tab_group()
             .w_full()
             .flex_none()
             .gap(px(4.))
@@ -224,8 +218,13 @@ impl Render for FindBar {
                 if replaces { this.replace(enter.secondary, window, cx) } else { this.step(enter.shift, cx) }
             }))
             .on_action(cx.listener(|_, _: &Escape, _, cx| cx.emit(FindEvent)))
-            .on_action(cx.listener(|this, _: &IndentInline, window, cx| this.change_field(window, cx)))
-            .on_action(cx.listener(|this, _: &OutdentInline, window, cx| this.change_field(window, cx)))
+            // The same from a button, where no field makes the key an action.
+            .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+                    cx.stop_propagation();
+                    cx.emit(FindEvent);
+                }
+            }))
             .on_action(cx.listener(|this, _: &Replace, window, cx| this.begin(true, window, cx)))
             .child(line.max_w(px(560.)))
             .children(second.map(|second| second.max_w(px(560.))))

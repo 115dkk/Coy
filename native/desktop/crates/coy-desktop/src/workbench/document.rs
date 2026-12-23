@@ -195,6 +195,16 @@ pub trait Document: Render + Focusable + EventEmitter<DocumentEvent> + Sized {
         false
     }
 
+    /// The same, asked for where something would be lost: the text is looked at anew, for a syllable that is being composed has told nothing yet.
+    fn holds_changes(&self, cx: &App) -> bool {
+        self.unsaved(cx)
+    }
+
+    /// Saves what is unsaved, when that needs no question. The answer is whether nothing is left that is not saved.
+    fn save_now(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> Task<bool> {
+        Task::ready(true)
+    }
+
     fn mark(&self, _cx: &App) -> Option<Mark> {
         None
     }
@@ -251,6 +261,8 @@ pub trait Handle {
     fn icon(&self, cx: &App) -> Icon;
     fn tooltip(&self, cx: &App) -> Option<SharedString>;
     fn unsaved(&self, cx: &App) -> bool;
+    fn holds_changes(&self, cx: &App) -> bool;
+    fn save_now(&self, window: &mut Window, cx: &mut App) -> Task<bool>;
     fn mark(&self, cx: &App) -> Option<Mark>;
     fn menu(&self, menu: PopupMenu, window: &mut Window, cx: &mut App) -> PopupMenu;
     fn closing(&self, window: &mut Window, cx: &mut App) -> Closing;
@@ -281,6 +293,12 @@ impl<D: Document> Handle for Entity<D> {
     }
     fn unsaved(&self, cx: &App) -> bool {
         self.read(cx).unsaved(cx)
+    }
+    fn holds_changes(&self, cx: &App) -> bool {
+        self.read(cx).holds_changes(cx)
+    }
+    fn save_now(&self, window: &mut Window, cx: &mut App) -> Task<bool> {
+        self.update(cx, |document, cx| document.save_now(window, cx))
     }
     fn mark(&self, cx: &App) -> Option<Mark> {
         self.read(cx).mark(cx)

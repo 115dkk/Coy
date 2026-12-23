@@ -14,7 +14,7 @@ use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::super::side::band_button;
+use super::super::side::small_button;
 use super::TerminalDocument;
 use crate::strings::t;
 use crate::theme::AppTheme;
@@ -344,7 +344,7 @@ impl Render for FindBar {
                 }))
         };
         let step = |id: &'static str, icon: Icon, label: &str, wants: Wants| {
-            let button = band_button(id, icon, t(cx, label), &app).size(px(24.));
+            let button = small_button(id, icon, t(cx, label), true, &app);
             button.on_click(cx.listener(move |_, _, _, cx| cx.emit(wants.clone())))
         };
         let field = Input::new(&self.input).appearance(false).bordered(false).h(px(28.)).text_size(app.font_ui);

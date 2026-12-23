@@ -106,7 +106,7 @@ pub const TABLE: &[Shortcut] = &[
         does: Does::Run(|window, cx| super::show_side(Side::Search, window, cx)),
     },
     Shortcut {
-        label: "View changes",
+        label: "Show changes",
         keys: "ctrl-shift-g",
         holds: Holds::Everywhere,
         does: Does::Run(|window, cx| super::show_side(Side::Changes, window, cx)),
@@ -271,7 +271,7 @@ mod tests {
         }
         let coys = [
             ("ctrl-shift-e", "Show files"),
-            ("ctrl-shift-g", "View changes"),
+            ("ctrl-shift-g", "Show changes"),
             ("ctrl-shift-f", "Find"),
             ("ctrl-shift-w", "Close tab"),
             ("ctrl-`", "Show the terminal"),
