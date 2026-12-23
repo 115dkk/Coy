@@ -397,8 +397,20 @@ impl Shell {
             settings.update(cx, |settings, cx| settings.set_models(models, names, cx));
             self.settings = Some(settings);
         }
+        if let Some(settings) = self.settings.as_ref().filter(|_| page == Page::Settings && self.page != page) {
+            settings.update(cx, |settings, cx| settings.entered(cx));
+        }
         self.page = page;
         cx.notify();
+    }
+
+    /// Shows the open conversation, whose composer gets the keys back from Settings.
+    fn show_conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let composer = self.tabs.get(self.active).filter(|_| self.page == Page::Settings).map(|tab| tab.composer.clone());
+        self.show_page(Page::Sessions, cx);
+        if let Some(composer) = composer {
+            composer.update(cx, |composer, cx| composer.focus(window, cx));
+        }
     }
 
     fn on_link(&mut self, generation: u64, event: LinkEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -467,8 +479,8 @@ impl Shell {
     fn answer_notification(&mut self, thread: &str, window: &mut Window, cx: &mut Context<Self>) {
         window.activate_window();
         if self.sessions.get(thread).is_some() {
-            self.page = Page::Sessions;
             self.show_session(thread.to_owned(), window, cx);
+            self.show_conversation(window, cx);
         }
     }
 
@@ -1392,7 +1404,7 @@ impl Shell {
                 cell("rail-sessions", self.page == Page::Sessions)
                     .child(Icon::new(gpui_kit::assets::IconName::MessageSquare).size(px(20.)))
                     .tooltip(move |window, cx| Tooltip::new(sessions_label.clone()).build(window, cx))
-                    .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Sessions, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.show_conversation(window, cx))),
             )
             .child(div().flex_1())
             .child(

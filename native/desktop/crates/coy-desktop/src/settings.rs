@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::ProtocolClient;
 
+use crate::agents::AgentsPanel;
 use crate::auto_mode::AutoModePanel;
 use crate::connection::Core;
 use crate::font_settings::FontsPanel;
@@ -32,19 +33,21 @@ pub enum Category {
     Layers,
     AutoMode,
     Mcp,
+    Agents,
     Notifications,
     Appearance,
     About,
 }
 
 impl Category {
-    pub const ALL: [Category; 9] = [
+    pub const ALL: [Category; 10] = [
         Category::General,
         Category::Providers,
         Category::Usage,
         Category::Layers,
         Category::AutoMode,
         Category::Mcp,
+        Category::Agents,
         Category::Notifications,
         Category::Appearance,
         Category::About,
@@ -58,6 +61,7 @@ impl Category {
             Category::Layers => "Model instructions",
             Category::AutoMode => "Auto mode",
             Category::Mcp => "MCP",
+            Category::Agents => "Agents",
             Category::Notifications => "Notifications",
             Category::Appearance => "Appearance",
             Category::About => "About",
@@ -72,6 +76,7 @@ impl Category {
             Category::Layers => gpui_kit::assets::IconName::ScrollText,
             Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
             Category::Mcp => gpui_kit::assets::IconName::Plug,
+            Category::Agents => gpui_kit::assets::IconName::Bot,
             Category::Notifications => gpui_kit::assets::IconName::Bell,
             Category::Appearance => gpui_kit::assets::IconName::Palette,
             Category::About => gpui_kit::assets::IconName::Heart,
@@ -82,9 +87,53 @@ impl Category {
 /// The Appearance tiles (appearance-choice.tsx `THEME_TILES`): System, Dark, Light.
 pub const APPEARANCES: [(Appearance, &str); 3] = [(Appearance::System, "System"), (Appearance::Dark, "Dark"), (Appearance::Light, "Light")];
 
+/// Where a panel stands in the scroll that the pages of Settings share: what is opened from a list begins at its top, and the list is
+/// where it was when one comes back to it.
+pub struct Place {
+    scroll: ScrollHandle,
+    list: Point<Pixels>,
+    /// Where the view that has come begins. An answer may bring one while another page is on the screen, so the page moves only once
+    /// the panel is drawn.
+    next: Option<Point<Pixels>>,
+}
+
+impl Place {
+    pub fn new(scroll: ScrollHandle) -> Self {
+        Place { scroll, list: Point::default(), next: None }
+    }
+
+    /// Something is opened from the list.
+    pub fn open(&mut self) {
+        self.list = self.next.unwrap_or_else(|| self.scroll.offset());
+        self.next = Some(Point::default());
+    }
+
+    /// Something else is opened from what is open.
+    pub fn go_on(&mut self) {
+        self.next = Some(Point::default());
+    }
+
+    /// Back to the list.
+    pub fn close(&mut self) {
+        self.next = Some(self.list);
+    }
+
+    pub fn drawn(&mut self) {
+        if let Some(next) = self.next.take() {
+            self.scroll.set_offset(next);
+        }
+    }
+}
+
 pub struct SettingsView {
     category: Category,
     core: Option<Core>,
+    /// Moves the page.
+    scroll: ScrollHandle,
+    /// Has the keys when a page comes on the screen, so that Tab goes to the page's first control. The button that brought it is not in
+    /// the page, or has no focus at all.
+    focus: FocusHandle,
+    refocus: bool,
     /// Made when it is first shown.
     general: Option<Entity<GeneralPanel>>,
     providers: Entity<ProvidersPanel>,
@@ -96,6 +145,8 @@ pub struct SettingsView {
     auto_mode: Option<Entity<AutoModePanel>>,
     /// Made when it is first shown.
     mcp: Option<Entity<McpPanel>>,
+    /// Made when it is first shown.
+    agents: Option<Entity<AgentsPanel>>,
     notifications: Entity<NotificationsPanel>,
     /// Made when the Appearance page is first shown.
     fonts: Option<Entity<FontsPanel>>,
@@ -113,12 +164,16 @@ impl SettingsView {
         SettingsView {
             category: Category::Providers,
             core,
+            scroll: ScrollHandle::new(),
+            focus: cx.focus_handle(),
+            refocus: true,
             general: None,
             providers,
             usage: None,
             layers: None,
             auto_mode: None,
             mcp: None,
+            agents: None,
             notifications,
             fonts: None,
             models: Default::default(),
@@ -128,6 +183,9 @@ impl SettingsView {
     pub fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
         self.core = core.clone();
         if let Some(panel) = &self.auto_mode {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
+        }
+        if let Some(panel) = &self.agents {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
         }
         if let Some(panel) = &self.general {
@@ -165,6 +223,9 @@ impl SettingsView {
     pub fn set_models(&mut self, models: Models, names: Names, cx: &mut Context<Self>) {
         self.models = (models.clone(), names.clone());
         if let Some(panel) = &self.layers {
+            panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
+        }
+        if let Some(panel) = &self.agents {
             panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
         }
         if let Some(panel) = &self.auto_mode {
@@ -206,16 +267,42 @@ impl SettingsView {
         self.auto_mode.insert(panel).clone()
     }
 
+    fn agents(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<AgentsPanel> {
+        if let Some(panel) = &self.agents {
+            return panel.clone();
+        }
+        let core = self.core.clone();
+        let place = Place::new(self.scroll.clone());
+        let panel = cx.new(|cx| AgentsPanel::new(core, place, window, cx));
+        Self::follow(&panel, cx);
+        let (models, names) = self.models.clone();
+        panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
+        self.agents.insert(panel).clone()
+    }
+
     pub fn show(&mut self, category: Category, cx: &mut Context<Self>) {
+        // Another page begins at its top.
+        if self.category != category {
+            self.scroll.set_offset(Point::default());
+        }
+        self.refocus = true;
         self.category = category;
         // They are files, which another program may have changed.
         if let (Category::Layers, Some(panel)) = (category, &self.layers) {
             panel.update(cx, |panel, cx| panel.read(cx));
         }
+        if let (Category::Agents, Some(panel)) = (category, &self.agents) {
+            panel.update(cx, |panel, cx| panel.shown(cx));
+        }
         if let (Category::Usage, Some(panel)) = (category, &self.usage) {
             panel.update(cx, |panel, cx| panel.ask(false, cx));
         }
         cx.notify();
+    }
+
+    /// Settings comes back on the screen, with the page that was shown last.
+    pub fn entered(&mut self, cx: &mut Context<Self>) {
+        self.show(self.category, cx);
     }
 
     fn rail(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -349,6 +436,10 @@ pub fn appearance_tiles(app: &AppTheme, cx: &mut App) -> Div {
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
+        if std::mem::take(&mut self.refocus) {
+            let focus = self.focus.clone();
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
         let body: AnyElement = match self.category {
             Category::General => {
                 let core = self.core.clone();
@@ -365,6 +456,7 @@ impl Render for SettingsView {
                 let core = self.core.clone();
                 self.mcp.get_or_insert_with(|| cx.new(|_| McpPanel::new(core))).clone().into_any_element()
             }
+            Category::Agents => self.agents(window, cx).into_any_element(),
             Category::Notifications => self.notifications.clone().into_any_element(),
             Category::Appearance => v_flex()
                 .gap(px(16.))
@@ -393,9 +485,11 @@ impl Render for SettingsView {
                 .child(
                     div()
                         .id("settings-body")
+                        .track_focus(&self.focus)
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
                         .child(v_flex().w_full().max_w(px(860.)).pt(px(8.)).px(px(40.)).pb(px(40.)).child(body)),
                 ),
         )
@@ -404,14 +498,46 @@ impl Render for SettingsView {
 
 #[cfg(test)]
 mod tests {
-    use super::{APPEARANCES, Category};
+    use gpui_kit::{ScrollHandle, point, px};
+
+    use super::{APPEARANCES, Category, Place};
     use crate::import_gate::Appearance;
+
+    #[test]
+    fn an_answer_moves_the_page_only_once_its_panel_is_drawn() {
+        let scroll = ScrollHandle::new();
+        let mut place = Place::new(scroll.clone());
+        let at = |y: f32| point(px(0.), px(y));
+        scroll.set_offset(at(-300.));
+        place.open();
+        place.drawn();
+        assert_eq!(scroll.offset(), at(0.), "what is opened begins at its top");
+        // Another page is on the screen, and scrolled, when the answer comes.
+        scroll.set_offset(at(-80.));
+        place.go_on();
+        assert_eq!(scroll.offset(), at(-80.), "the answer leaves that page alone");
+        place.drawn();
+        assert_eq!(scroll.offset(), at(0.));
+        scroll.set_offset(at(-50.));
+        place.close();
+        place.drawn();
+        assert_eq!(scroll.offset(), at(-300.), "the list is where it was");
+        scroll.set_offset(at(-10.));
+        place.drawn();
+        assert_eq!(scroll.offset(), at(-10.), "and stays where the person moves it");
+        // From the list to something else before the list was drawn again.
+        place.close();
+        place.open();
+        place.close();
+        place.drawn();
+        assert_eq!(scroll.offset(), at(-300.));
+    }
 
     #[test]
     fn the_categories_stand_in_mixdogs_order_with_coys_own_after_the_providers() {
         assert_eq!(
             Category::ALL.map(Category::label),
-            ["General", "Providers", "Usage", "Model instructions", "Auto mode", "MCP", "Notifications", "Appearance", "About"]
+            ["General", "Providers", "Usage", "Model instructions", "Auto mode", "MCP", "Agents", "Notifications", "Appearance", "About"]
         );
         assert_eq!(APPEARANCES.map(|(appearance, _)| appearance), [Appearance::System, Appearance::Dark, Appearance::Light]);
     }
