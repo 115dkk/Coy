@@ -37,6 +37,17 @@ pub struct ReachListener {
     pub detail: Option<String>,
     /// Where a phone can dial this PC, with the port, while it listens.
     pub addresses: Vec<String>,
+    /// Whether Windows Firewall allows this program inbound TCP on this port for at least some peers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub firewall: Option<ReachFirewall>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum ReachFirewall {
+    Allowed,
+    Blocked,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,0 +1,45 @@
+# Coy for Android
+
+The phone's side of Coy: Kotlin and Jetpack Compose over the Rust core in `native/phone` (`docs/adr/0001`). It needs Android 12.
+
+## Build and test
+
+`ANDROID_HOME` names an SDK with platform 37.2 and build-tools 37.0.0; Java is 17 or later.
+
+```sh
+./gradlew :app:assembleDebug          # app/build/outputs/apk/debug/app-arm64-v8a-debug.apk, and one for the emulator
+./gradlew :app:testDebugUnitTest      # everything that can be tested without a device
+./gradlew :app:ktlint                 # how the Kotlin is written; ktlintFormat corrects it
+```
+
+The first builds the Rust library through `scripts/phone/build-android.mjs` (Node, `cargo`, the NDK), and again only when its sources
+have changed. `-PcoyCore=<folder>` takes one that is built already: a folder with `jniLibs` and `kotlin`, as that script fills it.
+
+| Option                                                      | What it does                                                                                     |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `-Ppictures=<folder>`                                       | keeps the pictures of every screen and state: phones and a tablet, light and dark, 100 and 200 % |
+| `-Ppicture=<pattern>`                                       | draws only those whose name has it: `talk-.*-ko-dark-100`                                        |
+| `node scripts/phone/app-with-core.mjs --core … --library …` | runs the screens against a core that really runs, with a model that a script plays               |
+
+## Where things are
+
+- `core/`: the one place that knows the Rust library. `Cores` owns the connections, makes the edits they tell and publishes plain state;
+  a list that would come out wrong is noticed and read anew. `Ways` says how a computer is reached.
+- `model/`: that plain state, and what the screens make of it (`Home`, `Cells`). Nothing in it changes once it is made.
+- `markdown/`: a reply as blocks. What was read stays as it is while the reply grows.
+- `store/`: what outlives the app: drafts, messages that are still to go out, the look.
+- `words/`: the texts. Strings come from `words/*.json` beside this file and from the desktop's catalogs; `node scripts/phone/strings.mjs`
+  writes the resources in all languages. `CoreText` words the core's English as the desktop does.
+- `ui/`: the screens. They are given state and callbacks and know nothing else; `Routes` connects them to what lives longer.
+
+## With a computer, during development
+
+A debug build reaches a core over USB. `daemon.json` in the core's data folder has the port (`core.rpc.port`), the token
+(`endpoints.session.token`) and the version (`core.version`), which has to be named as it is there:
+
+```sh
+adb reverse tcp:41234 tcp:41234
+adb shell am start -n dev.dkk115.coy.debug/dev.dkk115.coy.dev.DevActivity --ei port 41234 --es token … --es version …
+```
+
+A long press on the first page, or on the version in the settings, opens the same page by hand. A release build has none of it.

@@ -1,0 +1,49 @@
+# Coy's phone, the Rust part (docs/adr/0001, docs/adr/0010): the core of the Android app and the software phone that tests drive, in a
+# Cargo workspace of its own. It builds the core's client library and the desktop's presentation model by path, for Android and for the
+# host, and nothing of it enters the core's workspace hack. It takes the repository's Rust (../../rust-toolchain.toml).
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+coy-phone-core = { path = "crates/coy-phone-core" }
+coy-presentation = { path = "../desktop/crates/coy-presentation" }
+mixdog-app-protocol = { path = "../core/crates/mixdog-app-protocol" }
+mixdog-app-server-client = { path = "../core/crates/mixdog-app-server-client" }
+mixdog-js = { path = "../core/crates/mixdog-js" }
+mixdog-protocol = { path = "../core/crates/mixdog-protocol" }
+mixdog-reach-wire = { path = "../core/crates/mixdog-reach-wire" }
+async-trait = "0.1"
+tempfile = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+await_holding_lock = "deny"
+dbg_macro = "deny"
+
+[profile.dev]
+debug = false
+
+[profile.release]
+debug = false
+# UniFFI's generator reads the interface from the symbol table of the library, which "symbols" would take away. What is packed into the
+# app is stripped of it afterwards (scripts/phone/build-android.mjs).
+strip = "debuginfo"
+
+# The core's collation and regular expressions, as the desktop takes them.
+[patch.crates-io]
+regress = { path = "../core/vendor/regress" }
+icu_collator = { path = "../core/vendor/icu_collator" }

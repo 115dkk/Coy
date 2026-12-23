@@ -219,6 +219,7 @@ impl Ceremony {
         self.tell(PairingState::Open, None);
         let outcome = self.conduct(look).await;
         self.inner.wait_for_phone(None);
+        self.link.stage.leave();
         self.show(ToScreen::Bye);
         // The core's stop does not wait for a screen that hangs as long as a person would.
         let patience = if self.inner.stop.is_cancelled() { self.inner.options.farewell } else { self.inner.options.screen_silence };

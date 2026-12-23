@@ -3628,6 +3628,13 @@
       ],
       "type": "object"
     },
+    "ReachFirewall": {
+      "enum": [
+        "allowed",
+        "blocked"
+      ],
+      "type": "string"
+    },
     "ReachListener": {
       "properties": {
         "addresses": {
@@ -3643,6 +3650,17 @@
             "string",
             "null"
           ]
+        },
+        "firewall": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReachFirewall"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether Windows Firewall allows this program inbound TCP on this port for at least some peers."
         },
         "reason": {
           "anyOf": [

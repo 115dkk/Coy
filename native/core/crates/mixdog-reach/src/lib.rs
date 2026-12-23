@@ -12,6 +12,8 @@ mod addresses;
 mod ceremony;
 mod cut;
 mod door;
+#[cfg(windows)]
+mod firewall;
 mod gateway;
 mod identity;
 mod listen;

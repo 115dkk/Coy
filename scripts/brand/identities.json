@@ -58,6 +58,10 @@
       "why": "desktop vendored code"
     },
     {
+      "glob": "scripts/phone/strings*.mjs",
+      "why": "gives upstream's strings Coy's name"
+    },
+    {
       "glob": "scripts/brand/**",
       "why": "mapping, fixtures and coexistence probe"
     },

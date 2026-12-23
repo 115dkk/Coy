@@ -5671,6 +5671,8 @@ state: string, turnKey: string, provider: string, model: string,
  */
 resetAt: number, attempts: number, };
 
+export type ReachFirewall = "allowed" | "blocked";
+
 export type ReachListener = { state: ReachListening,
 /**
  * Why it failed.
@@ -5683,7 +5685,11 @@ detail?: string,
 /**
  * Where a phone can dial this PC, with the port, while it listens.
  */
-addresses: Array<string>, };
+addresses: Array<string>,
+/**
+ * Whether Windows Firewall allows this program inbound TCP on this port for at least some peers.
+ */
+firewall?: ReachFirewall, };
 
 export type ReachListenerFailure = "portTaken" | "keyUnavailable" | "keyLost" | "system";
 

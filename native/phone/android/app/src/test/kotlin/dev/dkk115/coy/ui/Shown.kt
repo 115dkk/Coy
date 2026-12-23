@@ -1,0 +1,679 @@
+package dev.dkk115.coy.ui
+
+import dev.dkk115.coy.core.Closing
+import dev.dkk115.coy.core.ConversationState
+import dev.dkk115.coy.core.CoreInfo
+import dev.dkk115.coy.core.Cores
+import dev.dkk115.coy.core.Doing
+import dev.dkk115.coy.core.Ending
+import dev.dkk115.coy.core.Failure
+import dev.dkk115.coy.core.FakeCore
+import dev.dkk115.coy.core.Lasting
+import dev.dkk115.coy.core.LinkProblem
+import dev.dkk115.coy.core.LinkState
+import dev.dkk115.coy.core.NoticeTone
+import dev.dkk115.coy.core.Paired
+import dev.dkk115.coy.core.PhoneKey
+import dev.dkk115.coy.core.PhoneUpdate
+import dev.dkk115.coy.core.Question
+import dev.dkk115.coy.core.Request
+import dev.dkk115.coy.core.RequestKind
+import dev.dkk115.coy.core.RowContent
+import dev.dkk115.coy.core.RowEdit
+import dev.dkk115.coy.core.RowItem
+import dev.dkk115.coy.core.SessionEdit
+import dev.dkk115.coy.core.SessionItem
+import dev.dkk115.coy.core.ToolState
+import dev.dkk115.coy.core.Verdict
+import dev.dkk115.coy.core.WaitingMessage
+import dev.dkk115.coy.model.Ask
+import dev.dkk115.coy.model.Cells
+import dev.dkk115.coy.model.Decision
+import dev.dkk115.coy.model.Fate
+import dev.dkk115.coy.model.Home
+import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.homeOf
+import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.ui.conversation.Talk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import dev.dkk115.coy.core.Agent as CoreAgent
+import dev.dkk115.coy.core.Choice as CoreChoice
+
+/**
+ * What the pictures show. Each state is told by a made-up core and taken in by the real [Cores], so that no picture shows what the app could
+ * not know.
+ */
+class Shown(private val korean: Boolean) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private val pc = FakeCore()
+    private val laptop = FakeCore()
+    private var network = true
+    val cores = Cores(scope, mayUseNetwork = { network }) { NOW }
+    val home = SessionRef("pc", "notes")
+
+    init {
+        cores.add("pc", if (korean) "회사 PC" else "Büro-PC", lastThere = NOW - 3 * MINUTE, way = pc.way)
+    }
+
+    private fun say(ko: String, de: String) = if (korean) ko else de
+
+    private fun session(
+        id: String,
+        title: String,
+        begins: String,
+        folder: String?,
+        minutes: Long,
+        working: Boolean = false,
+        asks: Boolean = false,
+        question: Boolean = false,
+    ) = SessionItem(id, title, begins, folder, NOW - minutes * MINUTE, working, asks, question)
+
+    private val sessions =
+        listOf(
+            session(
+                "notes",
+                say("릴리스 노트 자동 생성", "Release Notes automatisch erzeugen"),
+                "",
+                "/home/mina/work/coy",
+                0,
+                working = true,
+                asks = true,
+            ),
+            session("fonts", say("설정 화면 글꼴 정리", "Schriften in den Einstellungen aufräumen"), "", "/home/mina/work/coy", 1, working = true),
+            session("flaky", say("가끔 실패하는 결제 테스트 원인 찾기", "Ursache des wackligen Zahlungstests finden"), "", "/home/mina/work/shop-api", 4, working = true),
+            session(
+                "import",
+                say("CSV 가져오기 속도 개선", "CSV-Import beschleunigen"),
+                say(
+                    "10만 줄짜리 CSV를 가져올 때 40초가 걸립니다. 어디가 느린지 찾아서 줄여 주세요.",
+                    "Der Import einer CSV mit 100.000 Zeilen dauert 40 Sekunden. Finde die langsame Stelle.",
+                ),
+                "/home/mina/work/shop-api",
+                95,
+            ),
+            session(
+                "report",
+                say("3분기 보고서 표 다시 그리기", "Tabellen im Quartalsbericht neu zeichnen"),
+                say("첨부한 엑셀의 표를 보고서 양식에 맞춰 다시 그려 주세요", "Zeichne die Tabellen aus der Excel-Datei im Stil des Berichts neu"),
+                null,
+                60 * 9,
+            ),
+            session(
+                "docker",
+                say("도커 이미지 크기 줄이기", "Docker-Image verkleinern"),
+                say("이미지가 1.8GB입니다. 필요 없는 층을 빼 주세요.", "Das Image hat 1,8 GB. Entferne unnötige Schichten."),
+                "/home/mina/work/shop-api",
+                60 * 30,
+            ),
+            session(
+                "types",
+                say("타입스크립트 6으로 올리기", "Auf TypeScript 6 umstellen"),
+                say("빌드가 깨지지 않게 단계별로 올려 주세요", "Stelle schrittweise um, ohne dass der Build bricht"),
+                "/home/mina/work/web",
+                60 * 24 * 5,
+            ),
+            session(
+                "icons",
+                say("다크 모드에서 아이콘이 안 보이는 문제", "Unsichtbare Symbole im dunklen Modus"),
+                say("설정 화면 아이콘이 배경과 같은 색입니다", "Die Symbole haben dieselbe Farbe wie der Hintergrund"),
+                "/home/mina/work/web",
+                60 * 24 * 12,
+            ),
+        )
+
+    private val command = "gh release create v1.4.0-pre.3 --prerelease --notes-file out/notes-ko.md"
+
+    private fun approval(id: String = "r1", session: String = "notes", minutes: Long = 2) = Request(
+        id,
+        session,
+        RequestKind.Tool("bash", command, Lasting.SESSION),
+        say("노트를 확인했으니 시험판으로 게시합니다.", "Die Notizen sind geprüft und werden als Vorabversion veröffentlicht."),
+        "/home/mina/work/coy",
+        NOW - minutes * MINUTE,
+        null,
+    )
+
+    private fun edit() =
+        Request("r3", "fonts", RequestKind.Tool("edit", "src/settings/fonts.rs", Lasting.ALWAYS), null, "/home/mina/work/coy", NOW - MINUTE, null)
+
+    private fun question(id: String = "q1", session: String = "flaky") = Request(
+        id,
+        session,
+        RequestKind.Questions(
+            listOf(
+                Question(
+                    say("테스트가 실제 시계에 의존합니다. 어떻게 고칠까요?", "Der Test hängt von der echten Uhr ab. Wie soll ich das beheben?"),
+                    say("고칠 방법", "Lösung"),
+                    listOf(
+                        CoreChoice(
+                            say("가짜 시계를 넣기", "Uhr einspeisen"),
+                            say("테스트가 시간을 직접 움직입니다. 코드 세 곳을 고칩니다.", "Der Test stellt die Zeit selbst. Drei Stellen ändern sich."),
+                        ),
+                        CoreChoice(
+                            say("기다리는 시간을 늘리기", "Länger warten"),
+                            say("한 줄만 고치지만 느린 컴퓨터에서는 또 실패할 수 있습니다.", "Nur eine Zeile, kann auf langsamen Rechnern aber wieder scheitern."),
+                        ),
+                    ),
+                    several = false,
+                    recommended = 0u,
+                ),
+            ),
+        ),
+        null,
+        "/home/mina/work/shop-api",
+        NOW - 12 * MINUTE,
+        null,
+    )
+
+    private fun questions() = Request(
+        "q2",
+        "flaky",
+        RequestKind.Questions(
+            listOf(
+                (question().kind as RequestKind.Questions).questions[0],
+                Question(
+                    say("같은 문제가 있을 만한 테스트도 볼까요?", "Soll ich auch ähnliche Tests ansehen?"),
+                    say("범위", "Umfang"),
+                    listOf(
+                        CoreChoice(say("결제 모듈", "Zahlungsmodul"), null),
+                        CoreChoice(say("주문 모듈", "Bestellmodul"), null),
+                        CoreChoice(say("알림 모듈", "Benachrichtigungen"), null),
+                    ),
+                    several = true,
+                    recommended = null,
+                ),
+                Question(say("커밋을 나눌까요?", "Soll ich die Commits aufteilen?"), null, emptyList(), several = false, recommended = null),
+            ),
+        ),
+        null,
+        "/home/mina/work/shop-api",
+        NOW - 12 * MINUTE,
+        null,
+    )
+
+    private fun online(core: FakeCore = pc) = core.online()
+
+    fun busy(): Home {
+        online()
+        pc.sessions(SessionEdit.Splice(0u, 0u, sessions), more = true)
+        pc.tell(PhoneUpdate.Requests(listOf(approval(), question())))
+        return homeNow()
+    }
+
+    /** Nothing waits and one task runs whose conversation was read here a moment ago. */
+    fun calm(): Home {
+        online()
+        val seen = SessionRef("pc", "import")
+        cores.follow(SessionRef("pc", "fonts"))
+        cores.follow(seen)
+        pc.sessions(SessionEdit.Splice(0u, 0u, sessions.drop(1).filter { it.id != "flaky" }), more = true)
+        pc.rows(
+            "fonts",
+            RowEdit.Splice(0u, 0u, listOf(person("u", "x"))),
+            state = state(working = true, doing = Doing("tool-use", NOW - 125_000, null, false, null)),
+        )
+        pc.rows(
+            "import",
+            RowEdit.Splice(
+                0u,
+                0u,
+                listOf(
+                    reply(
+                        "a",
+                        say(
+                            "가져오기가 40초에서 **3.2초**로 줄었습니다. 줄마다 커밋하던 것을 1,000줄씩 묶었습니다.",
+                            "Der Import dauert statt 40 nur noch **3,2 Sekunden**. Gespeichert wird je 1.000 Zeilen.",
+                        ),
+                    ),
+                ),
+            ),
+            state = state(working = false),
+        )
+        return homeNow()
+    }
+
+    fun several(): Home {
+        busy()
+        cores.add("laptop", say("집 노트북", "Laptop zu Hause"), lastThere = NOW - 42 * MINUTE, way = laptop.way)
+        laptop.online()
+        laptop.sessions(
+            SessionEdit.Splice(
+                0u,
+                0u,
+                listOf(session("blog", say("블로그 글 맞춤법 검사", "Rechtschreibung im Blog prüfen"), "", "/home/mina/blog", 44, working = true)),
+            ),
+        )
+        laptop.away(attempt = 4)
+        return homeNow().copy(computers = cores.computers.value.map { if (it.id == "laptop") it.copy(lastThere = NOW - 42 * MINUTE) else it })
+    }
+
+    fun away(attempt: Int = 3, problem: LinkProblem? = LinkProblem.Unreachable): Home {
+        busy()
+        pc.away(attempt, problem)
+        return homeNow().let { home -> home.copy(computers = home.computers.map { it.copy(lastThere = NOW - 3 * MINUTE) }) }
+    }
+
+    fun empty(): Home {
+        online()
+        pc.sessions()
+        return homeNow()
+    }
+
+    fun connecting(): Home = homeNow()
+
+    fun loading(): Home {
+        online()
+        return homeNow()
+    }
+
+    /** The phone does not let the app into its network. The computer is one that was connected, and not a core over a cable. */
+    fun hindered(): Home {
+        network = false
+        cores.remove("pc")
+        cores.add("pc", say("회사 PC", "Büro-PC"), NOW - 42 * MINUTE, local = true, way = pc.way)
+        return homeNow()
+    }
+
+    /** The key by which two computers knew the phone is lost. */
+    fun keyGone(): Home {
+        several()
+        for (core in listOf(pc, laptop)) core.away(1, LinkProblem.Signer(PhoneKey.GONE))
+        return homeNow()
+    }
+
+    val paired get() = Paired("pc", "a1", computer.name, NOW)
+
+    fun ended(why: Closing): Home {
+        pc.tell(PhoneUpdate.Link(LinkState.Closed(why)))
+        return homeNow()
+    }
+
+    fun decided(): Home {
+        busy()
+        pc.onAnswer = { FakeCore.forever() }
+        cores.decide(RequestRef("pc", "r1"), Decision.Allow)
+        pc.away()
+        return homeNow().let { home -> home.copy(computers = home.computers.map { it.copy(lastThere = NOW - 3 * MINUTE) }) }
+    }
+
+    fun starting(): Home {
+        val home = calm()
+        fun task(state: Outgoing.State, text: String) = Outgoing("t$state", "pc", null, null, true, text, NOW, state)
+        return home.copy(
+            starting =
+                listOf(
+                    task(Outgoing.State.Going, say("어제 올린 PR 리뷰를 읽고 답변 초안을 써 주세요", "Lies das Review zu meinem PR und entwirf Antworten")),
+                    task(Outgoing.State.Refused, say("README 영어판을 만들어 주세요", "Erstelle eine englische README")),
+                ),
+        )
+    }
+
+    fun homeNow() = homeOf(cores.computers.value, cores.fates.value, emptyList())
+
+    private fun person(id: String, text: String, vararg attached: String) =
+        RowItem(id, NOW - 6 * MINUTE, RowContent.Person(text, listOf("n$id"), attached.toList()))
+
+    private fun reply(id: String, text: String) = RowItem(id, NOW - 2 * MINUTE, RowContent.Reply(text))
+
+    private fun tool(
+        id: String,
+        name: String,
+        label: String,
+        summary: String,
+        state: ToolState = ToolState.DONE,
+        outcome: String? = null,
+        body: String? = null,
+        agent: CoreAgent? = null,
+        verdict: Verdict? = null,
+    ) = RowItem(
+        id,
+        NOW,
+        RowContent.Tool(
+            name,
+            label,
+            summary,
+            false,
+            state,
+            outcome,
+            body,
+            if (state ==
+                ToolState.RUNNING
+            ) {
+                NOW - 12_000
+            } else {
+                null
+            },
+            verdict,
+            agent,
+        ),
+    )
+
+    private fun end(id: String, ending: Ending = Ending.DONE, ms: Long = 134_000, files: Int = 0, failure: Failure? = null) =
+        RowItem(id, NOW - 2 * MINUTE, RowContent.TurnEnd(ending, ms.toULong(), null, files.toUInt(), failure))
+
+    private fun state(working: Boolean, doing: Doing? = null, waiting: List<WaitingMessage> = emptyList()) =
+        ConversationState(sessions[0].title, working, doing, waiting, "Claude Opus 5.6", null, 34u)
+
+    private fun talk(rows: List<RowItem>, state: ConversationState, outgoing: List<Outgoing> = emptyList()): Talk {
+        listed()
+        cores.follow(home)
+        pc.rows("notes", RowEdit.Splice(0u, 0u, rows), state = state)
+        return talkNow(outgoing)
+    }
+
+    private fun talkNow(outgoing: List<Outgoing> = emptyList()): Talk {
+        val now = homeNow()
+        val conversation = cores.conversation(home).value
+        return Talk(
+            title = conversation.about?.title ?: sessions[0].title,
+            computer = now.computers.first(),
+            folder = "/home/mina/work/coy",
+            several = false,
+            conversation = conversation,
+            cells = Cells().of(conversation),
+            outgoing = outgoing,
+            asks = now.waiting.filter { it.request.session == home },
+        )
+    }
+
+    private val ask =
+        say(
+            "마지막 태그 이후 바뀐 것을 모아서 릴리스 노트 초안을 써 주세요. 한국어와 영어로요.",
+            "Sammle, was sich seit dem letzten Tag geändert hat, und entwirf Release Notes auf Deutsch und Englisch.",
+        )
+
+    private val steps =
+        listOf(
+            RowItem(
+                "think",
+                NOW,
+                RowContent.Thought(
+                    say("태그와 커밋 범위를 먼저 확인합니다", "Zuerst Tags und Commits ansehen"),
+                    say("태그와 커밋 범위를 **먼저** 확인합니다.", "Zuerst **Tags** und Commits ansehen."),
+                    false,
+                ),
+            ),
+            tool(
+                "t1",
+                "bash",
+                "Ran 1 command",
+                "git log --oneline v1.3.2..HEAD",
+                outcome = "Exit 0 \u00b7 1s",
+                body = "a81f3c2 feat(phone): pair over the same door\n4c20b1e fix(core): keep the draft of a stopped turn\n0d9a7f4 docs: releases",
+            ),
+            tool("t2", "read", "Read 3 files", "changelog/README.md, changelog/ko/1.3.2.md, …", outcome = "312 lines"),
+            tool("t3", "grep", "Searched 1 pattern", "BREAKING CHANGE", outcome = "2 matches in 2 files"),
+        )
+
+    private val answer =
+        say(
+            """
+            초안을 `out/notes-ko.md`와 `out/notes-en.md`에 썼습니다. 마지막 태그 이후 커밋 **46개** 가운데 사용자에게 보이는 변경은 9개입니다.
+
+            ## 새 기능
+
+            - 휴대폰에서 대화를 이어 가고 새 작업을 시작할 수 있습니다.
+            - 중지한 메시지가 입력창으로 돌아옵니다.
+
+            ## 확인할 점
+
+            1. **설정 파일 위치**가 바뀌었습니다. 이전 위치는 다음 버전까지만 읽습니다.
+            2. `--json` 출력에 `elapsed_ms`가 추가됩니다.
+
+            | 구분 | 커밋 | 노트에 넣음 |
+            | --- | ---: | ---: |
+            | 기능 | 12 | 6 |
+            | 수정 | 21 | 3 |
+            | 문서 | 13 | 0 |
+
+            초안을 다시 만들려면 이렇게 실행합니다.
+
+            ```bash
+            # 한국어와 영어를 함께 만듭니다
+            npm run notes -- --since v1.3.2 --lang ko,en --out out/
+            ```
+            """,
+            """
+            Die Entwürfe liegen in `out/notes-de.md` und `out/notes-en.md`. Von **46 Commits** seit dem letzten Tag betreffen 9 die Benutzer.
+
+            ## Neu
+
+            - Gespräche lassen sich auf dem Smartphone fortsetzen.
+            - Eine angehaltene Nachricht kommt ins Eingabefeld zurück.
+
+            ## Zu prüfen
+
+            1. Der **Ort der Einstellungsdatei** hat sich geändert. Der alte wird nur noch bis zur nächsten Version gelesen.
+            2. Die Ausgabe von `--json` enthält jetzt `elapsed_ms`.
+
+            | Art | Commits | In den Notizen |
+            | --- | ---: | ---: |
+            | Funktionen | 12 | 6 |
+            | Korrekturen | 21 | 3 |
+
+            ```bash
+            # Erzeugt beide Sprachen
+            npm run notes -- --since v1.3.2 --lang de,en --out out/
+            ```
+            """,
+        ).trimIndent()
+
+    fun talkDone(): Talk {
+        online()
+        pc.sessions(SessionEdit.Splice(0u, 0u, sessions))
+        return talk(listOf(person("u1", ask)) + steps + listOf(reply("a1", answer), end("e1", files = 2)), state(working = false))
+    }
+
+    fun talkWorking(): Talk {
+        online()
+        val rows =
+            listOf(person("u1", ask)) + steps +
+                listOf(
+                    reply(
+                        "a1",
+                        say(
+                            "커밋 46개를 읽었습니다. 사용자에게 보이는 변경만 골라 두 언어로 씁니다.",
+                            "46 Commits gelesen. Ich wähle aus, was Benutzer betrifft, und schreibe in zwei Sprachen.",
+                        ),
+                    ),
+                    tool("t4", "agent", "Spawn Writer", "", ToolState.RUNNING, agent = CoreAgent("Writer", say("영어판", "Englisch"), "sub1")),
+                    tool("t5", "write", "Created 1 file", "out/notes-ko.md", outcome = "+84 lines"),
+                    tool("t6", "bash", "Running 1 command", "npm run notes:lint -- out/notes-ko.md", ToolState.RUNNING),
+                )
+        return talk(
+            rows,
+            state(
+                working = true,
+                doing = Doing("tool-use", NOW - 125_000, null, false, null),
+                waiting = listOf(WaitingMessage("w1", say("날짜는 넣지 말아 주세요", "Bitte ohne Datum"))),
+            ),
+        )
+    }
+
+    fun talkAsked(): Talk {
+        online()
+        pc.sessions(SessionEdit.Splice(0u, 0u, sessions))
+        pc.tell(PhoneUpdate.Requests(listOf(approval())))
+        return talk(
+            listOf(person("u1", ask)) + steps +
+                listOf(
+                    reply("a1", answer),
+                    end("e1", files = 2),
+                    person("u2", say("좋습니다. 시험판으로 올려 주세요.", "Sehr gut. Bitte als Vorabversion veröffentlichen.")),
+                    reply("a2", say("노트를 확인했습니다. 시험판으로 게시하려면 허용이 필요합니다.", "Die Notizen sind geprüft. Für die Veröffentlichung brauche ich eine Freigabe.")),
+                ),
+            state(working = true),
+        )
+    }
+
+    fun talkAsking(): Talk {
+        online()
+        pc.sessions(SessionEdit.Splice(0u, 0u, sessions))
+        pc.tell(PhoneUpdate.Requests(listOf(question(session = "notes"))))
+        return talk(listOf(person("u1", ask)) + steps + listOf(reply("a1", answer)), state(working = true))
+    }
+
+    fun talkAway(): Talk {
+        online()
+        pc.sessions(SessionEdit.Splice(0u, 0u, sessions))
+        talk(listOf(person("u1", ask)) + steps + listOf(reply("a1", answer), end("e1")), state(working = false))
+        pc.away(attempt = 3)
+        fun out(id: String, state: Outgoing.State, text: String) = Outgoing(id, "pc", "notes", null, false, text, NOW, state)
+        return talkNow(
+            listOf(
+                out("o1", Outgoing.State.Refused, say("날짜는 빼 주세요", "Bitte ohne Datum")),
+                out("o2", Outgoing.State.Waiting, say("그리고 기능 목록은 짧게 줄여 주세요.", "Und kürze bitte die Liste der Funktionen.")),
+            ),
+        ).let { it.copy(computer = it.computer?.copy(lastThere = NOW - 3 * MINUTE)) }
+    }
+
+    fun talkFailed(): Talk {
+        online()
+        return talk(
+            listOf(person("u1", ask, "design.png", "changelog.csv")) + steps.take(2) +
+                listOf(
+                    tool(
+                        "x1",
+                        "bash",
+                        "Ran 1 command",
+                        "npm publish --tag next",
+                        ToolState.FAILED,
+                        "Denied",
+                        verdict = Verdict(false, say("게시는 먼저 묻기", "Veröffentlichen nur nach Rückfrage"), null, null),
+                    ),
+                    RowItem("c1", NOW, RowContent.Compacted(running = false, failed = false)),
+                    RowItem(
+                        "n1",
+                        NOW,
+                        RowContent.Notice(
+                            NoticeTone.WARNING,
+                            "gpt-x rate-limited — switched to gpt-y.",
+                            "route-switched",
+                            mapOf("from" to "GPT-6.3 Astra", "to" to "Claude Opus 5.6", "reason" to "rate_limited"),
+                        ),
+                    ),
+                    end(
+                        "e1",
+                        Ending.FAILED,
+                        42_000,
+                        failure =
+                            Failure(
+                                "You reached the provider usage limit.",
+                                "Wait for the limit to reset, or choose another account.",
+                                "429 usage_limit_reached: resets_in_seconds=7140",
+                            ),
+                    ),
+                    person("u2", say("다시 해 보세요", "Versuch es noch einmal")),
+                    tool("x2", "bash", "Ran 1 command", "npm test", ToolState.WARNED, "Exit 1 \u00b7 12s", "1 failing"),
+                    end("e2", Ending.STOPPED, 15_000),
+                ),
+            state(working = false),
+        )
+    }
+
+    /** An answer that is mostly code, with words that do not fit on a line. */
+    fun talkCode(): Talk {
+        online()
+        val code =
+            """
+            ${say("원인은 `clock.now()`를 두 번 부르는 부분입니다.", "Ursache ist der doppelte Aufruf von `clock.now()`.")}
+
+            ```rust
+            /// Charges once, however often it is called.
+            pub fn charge(&self, order: &Order) -> Result<Receipt, PayError> {
+                let now = self.clock.now(); // the only look at the clock
+                if order.expires_at < now {
+                    return Err(PayError::Expired { at: now });
+                }
+                self.gateway.capture(order.id, 12_900)
+            }
+            ```
+
+            ```diff
+            @@ -14,3 +14,3 @@
+            -    let started = SystemTime::now();
+            +    let started = self.clock.now();
+                 self.retry(started)
+            ```
+
+            > ${say("테스트에서만 시계를 바꿔 끼우고, 제품 코드의 동작은 그대로입니다.", "Nur der Test tauscht die Uhr aus, das Verhalten bleibt gleich.")}
+
+            - [x] ${say("결제 테스트 200회 반복 통과", "Zahlungstest 200-mal bestanden")}
+            - [ ] ${say("주문 테스트 확인", "Bestelltests prüfen")}
+            """.trimIndent()
+        return talk(listOf(person("u1", say("고친 코드를 보여 주세요", "Zeig mir die Änderung")), reply("a1", code), end("e1", ms = 8_000)), state(working = false))
+    }
+
+    /** On a tablet the list stands beside. */
+    private fun listed() {
+        if (computer.sessions.isEmpty()) pc.sessions(SessionEdit.Splice(0u, 0u, sessions))
+    }
+
+    fun talkOpening(): Talk {
+        online()
+        listed()
+        cores.follow(home)
+        return talkNow()
+    }
+
+    private fun ask(request: Request, session: String): Ask {
+        online()
+        pc.sessions(SessionEdit.Splice(0u, 0u, sessions))
+        pc.tell(PhoneUpdate.Requests(listOf(request)))
+        return homeNow().waiting.single().also { check(it.request.session.session == session) }
+    }
+
+    fun requestCommand() = ask(
+        approval().copy(
+            kind =
+                RequestKind.Tool(
+                    "bash",
+                    "gh release create v1.4.0-pre.3 \\\n  --prerelease \\\n  --title \"Coy 1.4.0-pre.3\" \\\n  --notes-file out/notes-ko.md \\\n  dist/coy-linux-x64.tar.zst dist/coy-windows-x64.zip dist/SHA256SUMS",
+                    Lasting.SESSION,
+                ),
+            expiresAt = NOW + 28 * MINUTE,
+        ),
+        "notes",
+    )
+
+    fun requestQuestion() = ask(question(), "flaky")
+
+    fun requestQuestions() = ask(questions(), "flaky")
+
+    fun requestAtTheComputer() = ask(
+        Request(
+            "c1",
+            "fonts",
+            RequestKind.AtTheCore("computer"),
+            say("설치 창의 단추를 눌러야 합니다.", "Eine Schaltfläche im Installationsfenster muss gedrückt werden."),
+            null,
+            NOW - MINUTE,
+            null,
+        ),
+        "fonts",
+    )
+
+    fun requestDecided() = requestCommand().copy(fate = Fate.Going(Decision.Allow))
+
+    /** A task that somebody is about to start. */
+    val task =
+        say(
+            "결제 테스트가 왜 가끔 실패하는지 찾아서 고쳐 주세요. 고친 뒤에는 200번 반복해서 확인해 주세요.",
+            "Finde heraus, warum der Zahlungstest manchmal scheitert, und behebe es. Wiederhole ihn danach 200-mal.",
+        )
+
+    val computer get() = cores.computers.value.first()
+
+    companion object {
+        private const val MINUTE = 60_000L
+
+        /** All pictures are taken on a Wednesday at 14:32. */
+        val NOW: Long = ZonedDateTime.of(2026, 12, 23, 14, 32, 10, 0, ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val INFO: CoreInfo = FakeCore.INFO
+    }
+}

@@ -8,7 +8,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     future::Future,
     pin::Pin,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     task::Poll,
 };
 
@@ -23,7 +23,7 @@ use mixdog_app_protocol::{
         thread::{ThreadIdParams, ThreadResumeParams},
     },
 };
-use mixdog_protocol::{BlobDigest, InvalidBlobDigest};
+use mixdog_protocol::{ApprovalResolution, BlobDigest, InvalidBlobDigest};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -198,9 +198,24 @@ pub struct Inner {
     status: watch::Sender<ConnectionStatus>,
     events: broadcast::Sender<ClientEvent>,
     store_changes: broadcast::Sender<StoreChange>,
-    /// Held from a request with blob fields until its frame is the driver's, so that such requests go in the order they were made.
-    /// Its one permit goes to whoever has waited longest.
-    prompts: Semaphore,
+    /// Held from a request with blob fields until its frame is the driver's, so that such requests of a thread go in the order they were
+    /// made. The one permit of a thread goes to whoever has waited longest; a picture on its way to one conversation holds up no other.
+    /// Requests that name no thread have a line of their own. A line is gone when nobody stands in it.
+    prompts: Mutex<HashMap<String, Weak<Semaphore>>>,
+}
+
+impl Inner {
+    fn line_of(&self, params: &Json) -> Arc<Semaphore> {
+        let thread = params.get("threadId").and_then(Json::as_str).unwrap_or_default();
+        let mut lines = self.prompts.lock().unwrap_or_else(PoisonError::into_inner);
+        lines.retain(|_, line| line.strong_count() > 0);
+        if let Some(line) = lines.get(thread).and_then(Weak::upgrade) {
+            return line;
+        }
+        let line = Arc::new(Semaphore::new(1));
+        lines.insert(thread.to_owned(), Arc::downgrade(&line));
+        line
+    }
 }
 
 // ───────────── driver ─────────────
@@ -298,7 +313,7 @@ pub async fn connect(options: ConnectOptions) -> Result<Client, ClientError> {
         pulse: watch::channel(0).0,
         events: broadcast::channel(1024).0,
         store_changes: broadcast::channel(1024).0,
-        prompts: Semaphore::new(1),
+        prompts: Mutex::default(),
     });
     let mut driver = Driver {
         inner: inner.clone(),
@@ -345,10 +360,10 @@ impl ProtocolClient for Client {
             let op_id = options.op_id.or(given).unwrap_or_else(|| self.inner.opts.new_op_id.as_ref().map_or_else(new_op_id, |f| f()));
             obj.insert("opId".into(), Json::String(op_id));
         }
-        // What goes ahead of one prompt takes a moment, in which a second prompt must not pass it.
+        // What goes ahead of one prompt takes a moment, in which a second prompt to the same thread must not pass it.
         let in_order = match mixdog_app_protocol::boundary::blob_fields::fields(method) {
             [] => None,
-            _ => Some(self.inner.prompts.acquire().await.map_err(|_| ClientError::ClientClosed)?),
+            _ => Some(self.inner.line_of(&params).acquire_owned().await.map_err(|_| ClientError::ClientClosed)?),
         };
         let limit = self.inner.lock().server.as_ref().map_or(u64::MAX, |server| server.limits.max_inbound_frame_bytes);
         let params = crate::oversize::fit(self, method, params, limit).await?;
@@ -593,6 +608,21 @@ fn conform_tool_approval(frame: &mut Json) {
     }
 }
 
+// The method, not the outcome, ends the wait. An older reader can lose the reason (even a new enum inside a
+// decision) but must retire the right card and must never infer approval. Withdrawn means only that this copy goes away.
+fn resolved(params: &Json) -> Option<ServerRequestResolvedParams> {
+    if let Ok(known) = serde_json::from_value(params.clone()) {
+        return Some(known);
+    }
+    let outcome = params.get("resolution")?;
+    outcome.get("kind")?.as_str()?;
+    Some(ServerRequestResolvedParams {
+        thread_id: serde_json::from_value(params.get("threadId")?.clone()).ok()?,
+        request_id: serde_json::from_value(params.get("requestId")?.clone()).ok()?,
+        resolution: ApprovalResolution::Withdrawn { at: outcome["at"].as_i64().unwrap_or_default() },
+    })
+}
+
 impl Inner {
     fn lock(&self) -> MutexGuard<'_, Shared> {
         self.shared.lock().expect("client state poisoned")
@@ -787,8 +817,8 @@ impl Inner {
             return;
         }
         if n.method == wire::SERVER_REQUEST_RESOLVED {
-            match n.params.clone().map(serde_json::from_value::<ServerRequestResolvedParams>) {
-                Some(Ok(p)) => {
+            match n.params.as_ref().and_then(resolved) {
+                Some(p) => {
                     self.lock().server_requests.retain(|(r, _)| *r.id() != p.request_id);
                     self.emit(ClientEvent::ServerRequestResolved(p));
                 }
@@ -834,6 +864,11 @@ impl Inner {
     fn fold_app_notification(&self, st: &mut StoreData, f: FeedStamp, snapshot: bool, params: Json, resolved: RpcNotification) -> Option<RpcNotification> {
         st.app = Some(f);
         if snapshot {
+            // A new section must not cost an older client every section it does understand.
+            let mut params = params;
+            if let Some(sections) = params.get_mut("sections").and_then(Json::as_array_mut) {
+                sections.retain(|entry| !entry["section"].is_string() || serde_json::from_value::<SectionName>(entry["section"].clone()).is_ok());
+            }
             match serde_json::from_value::<AppSnapshotParams>(params) {
                 Ok(p) => {
                     st.sections.clear();
@@ -1337,7 +1372,11 @@ impl Driver {
     }
 
     async fn handshake(&mut self) -> Result<(), ClientError> {
-        let params = InitializeParams { client_info: self.inner.opts.client_info.clone(), capabilities: Some(self.inner.opts.capabilities.clone()) };
+        let mut client_info = self.inner.opts.client_info.clone();
+        if let Some(version) = self.inner.opts.connector.version() {
+            client_info.version = version;
+        }
+        let params = InitializeParams { client_info, capabilities: Some(self.inner.opts.capabilities.clone()) };
         let result = match self.rpc_inline("initialize", to_json(&params), None).await {
             Ok(r) => r,
             Err(e) => {
@@ -1402,6 +1441,10 @@ impl Driver {
                     // The connection is usable now. Each subscription and each scope's reconciliation proceeds independently.
                     self.inner.restore_subscriptions();
                     self.inner.reconcile_ops();
+                    return;
+                }
+                Err(e @ ClientError::Connector(_)) if self.inner.opts.connector.failure().is_some_and(|why| why.terminal()) => {
+                    self.terminate(e);
                     return;
                 }
                 Err(e @ ClientError::VersionRefused { .. }) => {
@@ -1639,6 +1682,38 @@ mod tests {
         (Arc::new(connecting.await.unwrap().unwrap()), net, conn)
     }
 
+    /// A way to a core through a gateway that tells the core's version on each socket.
+    struct Gateway(Arc<MockNetwork>, Mutex<Vec<&'static str>>);
+
+    #[async_trait]
+    impl Connector for Gateway {
+        async fn open(&self, target: &Target) -> Result<TransportHalves, String> {
+            self.1.lock().unwrap().remove(0);
+            self.0.open(target).await
+        }
+        fn version(&self) -> Option<String> {
+            Some(self.1.lock().unwrap()[0].to_owned())
+        }
+    }
+
+    #[tokio::test]
+    async fn each_socket_names_the_version_its_gateway_told() {
+        let (reference, _, _) = ready(None).await;
+        let net = Arc::new(MockNetwork::default());
+        let gateway = Arc::new(Gateway(net.clone(), Mutex::new(vec!["before", "1.0.0", "1.1.0"])));
+        let options = ConnectOptions::new(Target { id: "pc".into() }, gateway, reference.inner.opts.client_info.clone());
+        let connecting = tokio::spawn(connect(options));
+        for version in ["1.0.0", "1.1.0"] {
+            let conn = net.accept().await;
+            let init: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+            assert_eq!(init["params"]["clientInfo"]["version"], version);
+            conn.server_send(&json!({ "id": init["id"], "result": reference.server() }));
+            conn.next_sent().await; // initialized
+            conn.server_close(1006, "updated");
+        }
+        drop(connecting);
+    }
+
     async fn next_notification(events: &mut broadcast::Receiver<ClientEvent>) -> RpcNotification {
         loop {
             if let ClientEvent::Notification(n) = events.recv().await.unwrap() {
@@ -1659,6 +1734,32 @@ mod tests {
         let result = if method == "system/ports/subscribe" { subscription } else { json!({ "subscription": subscription }) };
         conn.server_send(&json!({ "id": req["id"], "result": result }));
         call.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn a_new_resolution_still_needs_an_address() {
+        let params = json!({ "threadId": "a", "requestId": {}, "resolution": { "kind": "future" } });
+        assert!(resolved(&params).is_none());
+        assert!(resolved(&json!({ "threadId": "a", "requestId": "x", "resolution": {} })).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_new_section_leaves_the_known_sections_in_the_snapshot() {
+        let (client, _net, conn) = ready(None).await;
+        let mut events = client.events();
+        let subscribing = tokio::spawn({
+            let client = client.clone();
+            async move { client.subscribe_app().await }
+        });
+        let req: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+        let subscription = json!({ "id": "s", "mode": "snapshot", "epoch": "e", "startSeq": 1 });
+        conn.server_send(&json!({ "id": req["id"], "result": { "subscription": subscription } }));
+        subscribing.await.unwrap().unwrap();
+        let sections = json!([{ "section": "future", "revision": 1 }, { "section": "projects", "revision": 2, "value": ["here"] }]);
+        conn.server_send(&json!({ "method": "app/snapshot", "feed": { "id": "app", "epoch": "e", "seq": 0 }, "params": { "sections": sections } }));
+        conn.server_send(&json!({ "method": "thread/started", "feed": { "id": "app", "epoch": "e", "seq": 1 }, "params": {} }));
+        assert_eq!(next_notification(&mut events).await.method, "thread/started");
+        assert_eq!(client.store().section(SectionName::Projects, None).unwrap().value, json!(["here"]));
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -1742,6 +1843,26 @@ mod tests {
         for call in calls {
             call.await.unwrap().unwrap();
         }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_picture_on_its_way_to_one_thread_holds_up_no_other() {
+        let (client, _net, conn) = ready(None).await;
+        let calls = [("t1", B64.encode(vec![7; 500_000])), ("t2", "c21hbGw=".to_owned())].map(|(thread, data)| {
+            let params = json!({ "threadId": thread, "input": { "prompt": [{ "type": "image", "mimeType": "image/png", "data": data }] } });
+            let client = client.clone();
+            tokio::spawn(async move { client.call_raw("turn/start", params, CallOptions::default()).await })
+        });
+        // The first part of the picture is on the wire and stays without an answer.
+        let first: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+        assert_eq!(first["method"], "blob/put");
+        let other: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+        assert_eq!((&other["method"], &other["params"]["threadId"]), (&json!("turn/start"), &json!("t2")));
+        conn.server_send(&json!({ "id": other["id"], "result": {} }));
+        let [picture, small] = calls;
+        small.await.unwrap().unwrap();
+        assert_eq!(client.inner.prompts.lock().unwrap().values().filter(|line| line.strong_count() > 0).count(), 1);
+        picture.abort();
     }
 
     #[tokio::test(flavor = "current_thread")]

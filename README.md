@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md)
 
-Coy is a coding agent forked from [Mixdog 1.5.7](https://github.com/tribgames/mixdog) and rebuilt to go its own way: a native desktop app for Windows and Linux, its own names and data folder so it runs beside Mixdog, and prompts and a harness chosen per model. Remote control from an Android phone without a developer-run server is planned.
+Coy is a coding agent forked from [Mixdog 1.5.7](https://github.com/tribgames/mixdog) and rebuilt to go its own way: a native desktop app for Windows and Linux, its own names and data folder so it runs beside Mixdog, and prompts and a harness chosen per model. The core accepts direct connections from paired Android phones without a developer-run server.
 
 The decisions behind the rebuild are in [docs/adr/](docs/adr/), and the words the project uses are defined in [CONTEXT.md](CONTEXT.md).
 
@@ -14,6 +14,7 @@ What a pre-release holds:
 
 - **A native desktop app** on GPUI and GPUI Kit ([ADR 0001](docs/adr/0001-desktop-on-gpui-phone-on-compose.md), [ADR 0015](docs/adr/0015-desktop-keeps-mixdog-screens-on-gpui-kit.md)): the session list, the transcript, the composer, approval cards, settings for providers and appearance, and a first-run setup. It replaces Mixdog's Electron app.
 - **The core and the terminal program**: `coyd`, the core the desktop and the terminal both connect to, and `coy`, the terminal program. `coyd` carries the files it reads and needs no JavaScript runtime ([ADR 0018](docs/adr/0018-coyd-carries-the-files-it-reads.md)).
+- **[Phone access](docs/phone.md)**: the core can accept a paired Android phone on your local network. Pairing requires a desktop build with **Settings → Phone** and the Android app.
 - **Its own identity** ([ADR 0007](docs/adr/0007-coy-coexists-with-mixdog.md)): Coy keeps its data in `~/.coy` and never reads or changes an installed Mixdog's data. When Coy first starts and finds a Mixdog folder, it offers to copy that folder's settings, sessions and keys into its own ([ADR 0016](docs/adr/0016-mixdog-import-copies-a-quiet-folder.md)).
 - **Prompt layers** per model family and per model ([ADR 0011](docs/adr/0011-user-prompt-layers-per-family-and-model.md), [docs/prompt-layers.md](docs/prompt-layers.md)).
 - **Auto mode with rules you write** ([ADR 0013](docs/adr/0013-auto-mode-with-user-written-rules.md), [docs/auto-mode.md](docs/auto-mode.md)). Reasoning effort is always the one you chose; there is no automatic effort ([ADR 0012](docs/adr/0012-no-auto-reasoning-effort.md)).
@@ -21,7 +22,6 @@ What a pre-release holds:
 What is not there yet:
 
 - **A browser engine** ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). Coy uses no WebKit or Blink: Servo in a separate process is coming, with the user's own Firefox for the sites Servo cannot handle yet. Until then `web_fetch` cannot read pages that only a browser can render, Office documents cannot be authored from HTML, and there is no browser pane.
-- **Remote control from a phone** ([ADR 0003](docs/adr/0003-direct-remote-connections-without-a-developer-relay.md)). Mixdog's relay server is gone, and the direct connection that replaces it is still to be built.
 - **Harness profiles per model** ([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)), chosen by measuring on Terminal-Bench.
 - macOS and iOS are not planned.
 
@@ -65,6 +65,8 @@ The desktop is a separate workspace in `native/desktop` with its own pin, Rust 1
 cd native/desktop
 cargo run -p coy-desktop
 ```
+
+The phone's core is a third workspace, `native/phone`, on the core's Rust. `node scripts/phone/build-android.mjs` builds it for Android with the Kotlin that calls it; the head of that file says which targets and which NDK it needs. There is no app around it yet.
 
 The scripts and the Node tests need Node.js 22.19 or newer, or 24. [docs/development.md](docs/development.md) has more, written for Mixdog.
 

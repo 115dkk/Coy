@@ -3,11 +3,13 @@
 //! them is the switch for Daybreak where the model has it. A pick is the open session's, or the one new task's; the box under
 //! the list makes it what new tasks start on.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
 use coy_i18n::Arg;
+pub use coy_presentation::models::{Answers, ModelChoice, Models, Parameters, parameters};
+use coy_presentation::models::{Card, DAYBREAK, Line, cards, daybreak_name, lines, provider_name, step};
 use gpui_kit::assets::IconName as AssetIcon;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
@@ -24,105 +26,10 @@ use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
 use crate::working_mark::WorkingMark;
 
-/// What is chosen for a model beside its effort, by the parameter's id.
-pub type Parameters = BTreeMap<String, String>;
-
-/// A `modelParameters` value; `None` when there is none.
-pub fn parameters(value: &Value) -> Option<Parameters> {
-    let entries = value.as_object()?.iter();
-    Some(entries.filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned()))).collect())
-}
-
-/// The parameter that has every request ask OpenAI for an access program. The core offers it on the models for which the
-/// signed-in account has one.
-const DAYBREAK: &str = "daybreak";
 const DAYBREAK_OFF: &str = "off";
 
-/// The access program that a value of [`DAYBREAK`] asks for, by OpenAI's name.
-fn daybreak_name(value: &str) -> Option<&'static str> {
-    match value {
-        "on" => Some("Daybreak Blue"),
-        "red" => Some("Daybreak Red"),
-        _ => None,
-    }
-}
-
-/// A model a task can run on.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ModelChoice {
-    pub provider: String,
-    /// A custom provider's name; the others' come with the provider setup.
-    pub provider_name: Option<String>,
-    pub id: String,
-    pub name: String,
-    pub efforts: Vec<String>,
-    /// The effort it starts on: the one last chosen for it, else the core's own for the model.
-    pub effort: Option<String>,
-    /// What was last chosen for it beside the effort.
-    pub parameters: Parameters,
-    /// The values of [`DAYBREAK`] that turn it on.
-    pub daybreak: Vec<String>,
-    pub answers: Answers,
-}
-
-/// What a model answers with. A task runs on one that writes; auto mode's first judge may be one that only gives a probability.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Answers {
-    #[default]
-    Words,
-    Probability,
-    Either,
-}
-
-impl ModelChoice {
-    /// A model of which no more is known than its names.
-    pub fn plain(provider: &str, id: &str, name: Option<&str>) -> ModelChoice {
-        ModelChoice {
-            provider: provider.to_owned(),
-            provider_name: None,
-            id: id.to_owned(),
-            name: name.unwrap_or(id).to_owned(),
-            efforts: Vec::new(),
-            effort: None,
-            parameters: Parameters::default(),
-            daybreak: Vec::new(),
-            answers: Answers::Words,
-        }
-    }
-
-    fn read(row: &Value) -> Option<ModelChoice> {
-        if row["hidden"] == true {
-            return None;
-        }
-        let text = |key: &str| row[key].as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
-        let efforts: Vec<String> =
-            row["effortOptions"].as_array().into_iter().flatten().filter_map(|option| option["value"].as_str()).map(str::to_owned).collect();
-        let offered = |key: &str| text(key).filter(|effort| efforts.contains(effort));
-        let effort = offered("savedEffort").or_else(|| offered("resolvedEffort")).or_else(|| offered("defaultEffort"));
-        let (provider, id) = (text("provider")?, text("id")?);
-        let daybreak = row["modelParameterOptions"].as_array().into_iter().flatten().filter(|parameter| parameter["id"] == DAYBREAK);
-        let daybreak = daybreak.flat_map(|parameter| parameter["options"].as_array().into_iter().flatten());
-        Some(ModelChoice {
-            provider_name: text("providerName"),
-            name: text("display").or_else(|| text("name")).unwrap_or_else(|| id.clone()),
-            provider,
-            id,
-            efforts,
-            effort,
-            parameters: parameters(&row["savedModelParameters"]).unwrap_or_default(),
-            daybreak: daybreak.filter_map(|option| option["value"].as_str()).filter(|value| daybreak_name(value).is_some()).map(str::to_owned).collect(),
-            answers: Answers::Words,
-        })
-    }
-
-    /// The models of a `model/list` answer, in its order, without those the person hid.
-    pub fn list(answer: &Value) -> Vec<ModelChoice> {
-        answer.as_array().or_else(|| answer["models"].as_array()).into_iter().flatten().filter_map(Self::read).collect()
-    }
-
-    fn is(&self, route: &RouteLabel) -> bool {
-        self.id == route.model && route.provider.as_deref() == Some(self.provider.as_str())
-    }
+fn matches_route(model: &ModelChoice, route: &RouteLabel) -> bool {
+    model.id == route.model && route.provider.as_deref() == Some(model.provider.as_str())
 }
 
 /// What the person chose for a task to run on.
@@ -166,77 +73,8 @@ impl RoutePick {
     }
 }
 
-/// A line of the model list: a provider's name, or a model by its place among the known ones.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Line {
-    Provider(String),
-    Model(usize),
-}
-
 /// The providers' names by their ids.
 pub type Names = Rc<HashMap<String, String>>;
-
-/// The provider as a person reads it.
-fn provider_name(model: &ModelChoice, names: &HashMap<String, String>) -> String {
-    names.get(&model.provider).or(model.provider_name.as_ref()).unwrap_or(&model.provider).clone()
-}
-
-/// A provider that has models.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Card {
-    id: String,
-    name: String,
-    models: usize,
-}
-
-/// The providers, in the order the core lists them.
-fn cards(models: &[ModelChoice], names: &HashMap<String, String>) -> Vec<Card> {
-    let mut cards: Vec<Card> = Vec::new();
-    for model in models {
-        match cards.iter_mut().find(|card| card.id == model.provider) {
-            Some(card) => card.models += 1,
-            None => cards.push(Card { id: model.provider.clone(), name: provider_name(model, names), models: 1 }),
-        }
-    }
-    cards
-}
-
-/// The models of `provider`; while something is typed, those of every provider that hold each word of it, under their
-/// providers' names.
-fn lines(models: &[ModelChoice], names: &HashMap<String, String>, provider: Option<&str>, filter: &str) -> Vec<Line> {
-    let words: Vec<String> = filter.to_lowercase().split_whitespace().map(str::to_owned).collect();
-    if words.is_empty() {
-        return (0..models.len()).filter(|at| Some(models[*at].provider.as_str()) == provider).map(Line::Model).collect();
-    }
-    let mut groups: Vec<(&str, Vec<Line>)> = Vec::new();
-    for (at, model) in models.iter().enumerate() {
-        let provider = provider_name(model, names);
-        let text = format!("{} {} {provider}", model.name, model.id).to_lowercase();
-        if !words.iter().all(|word| text.contains(word)) {
-            continue;
-        }
-        let group = match groups.iter().position(|(id, _)| *id == model.provider) {
-            Some(group) => group,
-            None => {
-                groups.push((&model.provider, vec![Line::Provider(provider)]));
-                groups.len() - 1
-            }
-        };
-        groups[group].1.push(Line::Model(at));
-    }
-    groups.into_iter().flat_map(|(_, lines)| lines).collect()
-}
-
-/// The model line `steps` away from `from`, past the providers' names and not past either end.
-fn step(lines: &[Line], from: Option<usize>, down: bool) -> Option<usize> {
-    let is_model = |at: &usize| matches!(lines[*at], Line::Model(_));
-    let next = match (from, down) {
-        (None, _) => (0..lines.len()).find(is_model),
-        (Some(from), true) => (from + 1..lines.len()).find(is_model),
-        (Some(from), false) => (0..from.min(lines.len())).rev().find(is_model),
-    };
-    next.or(from).filter(|at| *at < lines.len())
-}
 
 /// The effort's catalog key (`Effort: High`), which Mixdog shows as the effort's own word; `None` for a value it does not name.
 pub fn effort_key(effort: &str) -> Option<&'static str> {
@@ -255,36 +93,6 @@ pub fn effort_key(effort: &str) -> Option<&'static str> {
 fn effort_word(effort: &str, cx: &App) -> SharedString {
     effort_key(effort).map_or_else(|| SharedString::from(effort.to_owned()), |key| t(cx, key))
 }
-
-/// The models as far as they are known.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Models {
-    pub known: Rc<Vec<ModelChoice>>,
-    /// They are being read, and there may be more.
-    pub reading: bool,
-    /// The last read brought nothing.
-    pub failed: bool,
-}
-
-impl Models {
-    /// Takes the answer of a read, `None` when it failed. Answers whether that was the last one: a quick read is followed by a
-    /// full one unless the core said that its rows are the whole catalog.
-    pub fn read(&mut self, answer: Option<&Value>, quick: bool) -> bool {
-        let rows = answer.and_then(Value::as_array);
-        let complete = !quick || rows.is_some_and(|rows| !rows.is_empty() && rows.iter().all(|row| row["catalogComplete"] == true));
-        if let Some(answer) = answer {
-            let models = ModelChoice::list(answer);
-            // The quick answer before any load names only the models already routed to: more may be known from before.
-            if complete || models.len() >= self.known.len() {
-                self.known = Rc::new(models);
-            }
-        }
-        self.reading = !complete;
-        self.failed = complete && answer.is_none();
-        complete
-    }
-}
-
 pub enum PickerEvent {
     /// A list was opened: read the models.
     Opened,
@@ -477,7 +285,7 @@ impl ModelPicker {
         let filter = self.filter.read(cx).value().to_string();
         self.lines = lines(&self.models.known, &self.names, self.provider.as_deref(), &filter);
         let in_use = self.route.as_ref().filter(|_| filter.trim().is_empty());
-        let in_use = in_use.and_then(|route| (0..self.lines.len()).find(|at| self.model_at(*at).is_some_and(|model| model.is(route))));
+        let in_use = in_use.and_then(|route| (0..self.lines.len()).find(|at| self.model_at(*at).is_some_and(|model| matches_route(model, route))));
         self.marked = in_use.or_else(|| step(&self.lines, None, true));
         if let Some(marked) = self.marked {
             self.list.scroll_to_item(marked, ScrollStrategy::Center);
@@ -488,7 +296,7 @@ impl ModelPicker {
     /// The model in use, once the list is known.
     fn in_use(&self) -> Option<&ModelChoice> {
         let route = self.route.as_ref()?;
-        self.models.known.iter().find(|model| model.is(route))
+        self.models.known.iter().find(|model| matches_route(model, route))
     }
 
     pub fn open_models(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -552,7 +360,7 @@ impl ModelPicker {
 
     fn pick_line(&mut self, line: usize, cx: &mut Context<Self>) {
         let Some(model) = self.model_at(line) else { return };
-        let same = self.route.as_ref().is_some_and(|route| model.is(route));
+        let same = self.route.as_ref().is_some_and(|route| matches_route(model, route));
         let pick = RoutePick::of(model, self.route.as_ref().and_then(|route| route.effort.as_deref()));
         self.models_open = false;
         if !same {
@@ -689,7 +497,7 @@ impl ModelPicker {
             ),
             Line::Model(_) => {
                 let model = self.model_at(at)?;
-                let chosen = self.route.as_ref().is_some_and(|route| model.is(route));
+                let chosen = self.route.as_ref().is_some_and(|route| matches_route(model, route));
                 let marked = self.marked == Some(at) && !self.among_providers(cx);
                 let more = match model.answers {
                     Answers::Words => (!model.daybreak.is_empty()).then(|| SharedString::new_static("Daybreak")),
@@ -894,123 +702,39 @@ impl Render for ModelPicker {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use serde_json::json;
 
-    use super::{Line, ModelChoice, Models, Parameters, RouteLabel, RoutePick, cards, effort_key, lines, step};
-
-    fn models() -> Vec<ModelChoice> {
-        let efforts = json!([{ "value": "low" }, { "value": "high" }, { "value": "max" }]);
-        ModelChoice::list(&json!({ "models": [
-            { "provider": "anthropic", "providerName": "Anthropic", "id": "claude-opus", "display": "Claude Opus", "effortOptions": efforts, "resolvedEffort": "high" },
-            { "provider": "openai", "providerName": "OpenAI", "id": "gpt-6", "display": "GPT-6", "effortOptions": efforts, "savedEffort": "max", "resolvedEffort": "high" },
-            { "provider": "anthropic", "providerName": "Anthropic", "id": "claude-haiku", "display": "", "effortOptions": [], "defaultEffort": "high" },
-            { "provider": "openai", "id": "old", "hidden": true },
-            { "provider": "custom-1", "id": "local" },
-            { "id": "no provider" },
-        ] }))
-    }
-
-    fn words(models: &[ModelChoice], filter: &str) -> Vec<String> {
-        let names = HashMap::from([("openai".to_owned(), "OpenAI API".to_owned())]);
-        let word = |line| match line {
-            Line::Provider(name) => format!("[{name}]"),
-            Line::Model(at) => models[at].name.clone(),
-        };
-        lines(models, &names, Some("anthropic"), filter).into_iter().map(word).collect()
-    }
-
-    #[test]
-    fn the_list_is_read_as_the_core_gives_it_without_the_hidden_models() {
-        let models = models();
-        assert_eq!(models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["claude-opus", "gpt-6", "claude-haiku", "local"]);
-        assert_eq!((models[0].effort.as_deref(), models[1].effort.as_deref()), (Some("high"), Some("max")), "the one last chosen wins");
-        assert_eq!((models[2].name.as_str(), models[2].effort.as_deref()), ("claude-haiku", None), "an effort the model does not offer is none");
-        assert_eq!((models[0].provider_name.as_deref(), &models[3].provider_name), (Some("Anthropic"), &None));
-        assert_eq!(ModelChoice::list(&json!([{ "provider": "p", "id": "m" }])).len(), 1, "a bare list");
-        assert!(ModelChoice::list(&json!(null)).is_empty());
-    }
-
-    #[test]
-    fn a_provider_has_its_models_and_the_filter_takes_every_word_of_all_of_them() {
-        let models = models();
-        let names = HashMap::from([("openai".to_owned(), "OpenAI API".to_owned())]);
-        let providers = cards(&models, &names);
-        assert_eq!(
-            providers.iter().map(|card| (card.id.as_str(), card.name.as_str(), card.models)).collect::<Vec<_>>(),
-            [("anthropic", "Anthropic", 2), ("openai", "OpenAI API", 1), ("custom-1", "custom-1", 1)]
-        );
-        assert_eq!(words(&models, " "), ["Claude Opus", "claude-haiku"]);
-        assert!(lines(&models, &names, None, "").is_empty(), "a provider is chosen first");
-        assert_eq!(words(&models, "a"), ["[Anthropic]", "Claude Opus", "claude-haiku", "[OpenAI API]", "GPT-6", "[custom-1]", "local"]);
-        assert_eq!(words(&models, "anthropic OPUS"), ["[Anthropic]", "Claude Opus"]);
-        assert_eq!(words(&models, "api"), ["[OpenAI API]", "GPT-6"]);
-        assert!(words(&models, "opus gpt").is_empty());
-    }
-
-    #[test]
-    fn the_arrows_move_over_the_models_alone() {
-        let lines = lines(&models(), &HashMap::new(), None, "a");
-        assert_eq!(step(&lines, None, true), Some(1));
-        assert_eq!(step(&lines, Some(2), true), Some(4), "past the next provider's name");
-        assert_eq!(step(&lines, Some(4), false), Some(2));
-        assert_eq!((step(&lines, Some(1), false), step(&lines, Some(6), true)), (Some(1), Some(6)), "not past either end");
-        assert_eq!((step(&[], None, true), step(&[], Some(3), true)), (None, None));
-    }
+    use super::{ModelChoice, RouteLabel, RoutePick, effort_key, matches_route};
 
     #[test]
     fn a_pick_keeps_the_effort_in_use_when_the_model_offers_it() {
-        let models = models();
+        let models = ModelChoice::list(&json!([
+            { "provider": "anthropic", "id": "claude-opus", "effortOptions": [{ "value": "low" }, { "value": "high" }], "resolvedEffort": "high" },
+            { "provider": "openai", "id": "gpt-6", "effortOptions": [{ "value": "max" }], "savedEffort": "max" },
+            { "provider": "anthropic", "id": "claude-haiku" },
+        ]));
         assert_eq!(RoutePick::of(&models[0], Some("low")).effort.as_deref(), Some("low"));
         assert_eq!(RoutePick::of(&models[0], Some("minimal")).effort.as_deref(), Some("high"));
         let none = RoutePick::of(&models[2], Some("high"));
         assert_eq!(none.value(), json!({ "provider": "anthropic", "model": "claude-haiku", "modelParameters": {} }));
         let pick = RoutePick::of(&models[1], None);
         assert_eq!(pick.value(), json!({ "provider": "openai", "model": "gpt-6", "effort": "max", "modelParameters": {} }));
-        assert!(models[1].is(&pick.label()) && !models[0].is(&pick.label()));
+        assert!(matches_route(&models[1], &pick.label()) && !matches_route(&models[0], &pick.label()));
         assert_eq!(RoutePick::in_use(&pick.label()), Some(pick));
         assert_eq!(RoutePick::in_use(&RouteLabel { model: "m".into(), ..RouteLabel::default() }), None);
     }
 
     #[test]
-    fn daybreak_is_offered_as_the_core_lists_it_and_goes_with_the_pick() {
-        let row = |values: &[&str], saved: serde_json::Value| {
-            let options: Vec<_> = values.iter().map(|value| json!({ "value": value, "label": value })).collect();
-            json!([{ "provider": "openai-oauth", "id": "gpt-6", "savedModelParameters": saved,
-                "modelParameterOptions": [{ "id": "verbosity", "options": [{ "value": "on" }] }, { "id": "daybreak", "options": options }] }])
-        };
-        let read = |values: &[&str], saved| ModelChoice::list(&row(values, saved)).remove(0);
-        assert_eq!(read(&["off", "on"], json!({})).daybreak, ["on"]);
-        assert_eq!(read(&["off", "on", "red", "later"], json!({})).daybreak, ["on", "red"], "a program without a name is left out");
-        assert!(models().iter().all(|model| model.daybreak.is_empty()));
-
-        let model = read(&["off", "on"], json!({ "daybreak": "on", "verbosity": "low", "odd": 1 }));
+    fn saved_parameters_go_with_the_pick() {
+        let model = ModelChoice::list(&json!([{
+            "provider": "openai-oauth", "id": "gpt-6", "savedModelParameters": { "daybreak": "on", "verbosity": "low", "odd": 1 }
+        }]))
+        .remove(0);
         let pick = RoutePick::of(&model, None);
-        assert_eq!(pick.parameters, Some(Parameters::from([("daybreak".into(), "on".into()), ("verbosity".into(), "low".into())])));
+        assert_eq!(pick.parameters, Some(super::Parameters::from([("daybreak".into(), "on".into()), ("verbosity".into(), "low".into())])));
         assert_eq!(pick.value()["modelParameters"], json!({ "daybreak": "on", "verbosity": "low" }));
         assert_eq!(RouteLabel::from_value(&pick.value()), Some(pick.label()), "the core's answer is read back");
         assert_eq!(RoutePick { parameters: None, ..pick }.value().get("modelParameters"), None, "what is not known is not cleared");
-    }
-
-    #[test]
-    fn a_quick_read_is_followed_by_a_full_one_unless_it_was_all() {
-        let rows = |ids: &[&str], all: bool| json!(ids.iter().map(|id| json!({ "provider": "p", "id": id, "catalogComplete": all })).collect::<Vec<_>>());
-        let state = |models: &Models| (models.known.len(), models.reading, models.failed);
-        let mut models = Models { reading: true, ..Models::default() };
-        assert!(!models.read(Some(&rows(&[], true)), true), "an empty quick answer says nothing");
-        assert!(!models.read(Some(&rows(&["a"], false)), true));
-        assert_eq!(state(&models), (1, true, false));
-        assert!(models.read(Some(&rows(&["a", "b"], false)), false));
-        assert_eq!(state(&models), (2, false, false));
-
-        models.reading = true;
-        assert!(!models.read(Some(&rows(&["a"], false)), true));
-        assert_eq!(state(&models), (2, true, false), "a quick answer with less takes nothing away");
-        assert!(models.read(None, false));
-        assert_eq!(state(&models), (2, false, true), "nor does a failed read");
-        assert!(models.read(Some(&rows(&["a"], true)), true));
-        assert_eq!(state(&models), (1, false, false));
     }
 
     #[test]

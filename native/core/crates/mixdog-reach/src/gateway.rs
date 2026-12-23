@@ -558,11 +558,13 @@ fn state_of(live: &Live, listener: &Listener) -> ReachState {
         port: live.settings.port,
         listener: listener.clone(),
         phones: phones.collect(),
-        problem: live.settings_problem.clone().or_else(|| match &live.standing {
+        // A removal not yet on disk can be undone by a restart. Never hide it behind a settings error.
+        problem: match &live.standing {
             Standing::Good => live.unwritten.as_ref().map(|detail| Problem { reason: PhonesProblem::PhonesUnwritten, detail: detail.clone() }),
             Standing::Damaged(detail) => Some(Problem { reason: PhonesProblem::PhonesDamaged, detail: detail.clone() }),
             Standing::Unusable(detail) => Some(Problem { reason: PhonesProblem::PhonesUnreadable, detail: detail.clone() }),
-        }),
+        }
+        .or_else(|| live.settings_problem.clone()),
     }
 }
 
@@ -912,6 +914,14 @@ async fn keep_listening(inner: Arc<Inner>) {
         match opened {
             Ok((host, tls, listeners)) => {
                 hear(want, Some(host), Listener { state: Listening::Listening, addresses: inner.addresses_at(port), ..Listener::default() });
+                #[cfg(windows)]
+                let mut firewall = std::pin::pin!(crate::firewall::watch(port, |answer| {
+                    let live = inner.live();
+                    inner.heard.send_modify(|heard| heard.listener.firewall = answer);
+                    inner.publish_of(&live);
+                }));
+                #[cfg(not(windows))]
+                let mut firewall = std::future::pending::<()>();
                 let accepting = listeners.iter().map(|listener| {
                     listen::accept_all(
                         || listener.accept(),
@@ -928,6 +938,7 @@ async fn keep_listening(inner: Arc<Inner>) {
                     tokio::select! {
                         () = inner.stop.cancelled() => break,
                         _ = &mut accepting => break,
+                        () = &mut firewall => unreachable!("the firewall watch lives with the listener"),
                         _ = wants.changed() => {
                             let next = *wants.borrow_and_update();
                             if next.port != Some(port) {
@@ -942,7 +953,7 @@ async fn keep_listening(inner: Arc<Inner>) {
                 }
             }
             Err((reason, detail)) => {
-                let failed = Listener { state: Listening::Failed, reason: Some(reason), detail: Some(detail), addresses: Vec::new() };
+                let failed = Listener { state: Listening::Failed, reason: Some(reason), detail: Some(detail), ..Listener::default() };
                 // Once for each failure, not for each attempt.
                 if inner.heard.borrow().listener != failed {
                     tracing::warn!(?reason, detail = failed.detail, "phones cannot connect; it is tried again");

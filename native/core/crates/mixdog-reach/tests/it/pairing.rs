@@ -164,6 +164,40 @@ async fn ended(bench: &mut Bench, id: &str) -> PairingEnd {
     }
 }
 
+#[tokio::test]
+#[allow(clippy::disallowed_methods, reason = "make the list unwritable and then restore it")]
+async fn a_failed_removal_takes_precedence_over_a_settings_failure() {
+    use mixdog_reach::state::PhonesProblem;
+
+    let mut bench = fresh(quick()).await;
+    *bench.around.refuses_settings.lock().unwrap() = Some("disk full".into());
+    let (_, mut screen) = start(&mut bench).await;
+    let invitation = code(&mut screen, FromScreen::Start).await;
+    let mut phone = Dialled::new(&bench, &invitation).await;
+    let compares = phone.reveal(&invitation).await;
+    compared(&mut screen).await;
+    screen.press(FromScreen::Matches).await;
+    let id = phone.answer(compares).await.unwrap().association_id.to_string();
+    assert!(matches!(next(&mut screen).await, ToScreen::Paired { .. }));
+    screen.press(FromScreen::Leave).await;
+    assert_eq!(next(&mut screen).await, ToScreen::Bye);
+    screen.end();
+    until("the pairing ends", || !bench.gateway.is_pairing()).await;
+
+    let problem = || bench.gateway.read().problem.unwrap().reason;
+    assert_eq!(problem(), PhonesProblem::SettingsUnwritten);
+    let folder = bench.file().parent().unwrap().to_owned();
+    let aside = folder.with_extension("aside");
+    std::fs::rename(&folder, &aside).unwrap();
+    std::fs::write(&folder, "").unwrap();
+    assert!(matches!(bench.gateway.remove(&id).await, Err(ReachError::Storage(_))));
+    assert_eq!(problem(), PhonesProblem::PhonesUnwritten);
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::rename(&aside, &folder).unwrap();
+    bench.gateway.remove(&id).await.unwrap();
+    assert_eq!(problem(), PhonesProblem::SettingsUnwritten);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_is_paired_and_connects() {
     let mut bench = fresh(quick()).await;

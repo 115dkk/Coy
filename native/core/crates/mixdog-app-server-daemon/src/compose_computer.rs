@@ -96,6 +96,7 @@ impl HostPresence for ComputerHostPresence {
 
 /// What [`compose_computer`] needs of the composition.
 pub struct ComputerInputs<'a> {
+    pub pairing: Arc<dyn Fn() -> bool + Send + Sync>,
     pub env: EnvReader,
     /// Where the helper binary is found (`COY_COMPUTER_BIN`, else bundled `native-tools/`, else the local build); the same
     /// value the tidy host resolves its native tools with.
@@ -186,9 +187,10 @@ fn follow_computer_control(config: Config, pool: Arc<ComputerSessionPool>, cance
 /// Builds the pool over the resolved helper (or the desktop host), binds the desktop channel to it, tells `presence` whether the helper resolved, and starts the follower of
 /// `desktop.computerControl` that installs and enables Mixy's GNOME shell extension.
 pub async fn compose_computer(inputs: ComputerInputs<'_>) -> Composed {
-    let ComputerInputs { env, paths, manager, wrap, publisher, data_dir, config, presence, blobs, tokens, claimants, cancel } = inputs;
+    let ComputerInputs { pairing, env, paths, manager, wrap, publisher, data_dir, config, presence, blobs, tokens, claimants, cancel } = inputs;
     let host_blobs: Arc<dyn ComputerBlobs> = Arc::new(CoreComputerBlobs::new(blobs.clone(), tokens.interactive_io));
-    let settings = ComputerSettings::from_config(data_dir, config.clone(), Some(host_blobs), tokens.interactive_io);
+    let mut settings = ComputerSettings::from_config(data_dir, config.clone(), Some(host_blobs), tokens.interactive_io);
+    settings.pairing = pairing;
     let pool = paths.computer_sessions(manager.clone(), wrap, publisher, settings).await;
     // The desktop's computer host takes the screen captures and reports the displays (`host/computer/*`).
     pool.attach_desktop(presence.host.clone());

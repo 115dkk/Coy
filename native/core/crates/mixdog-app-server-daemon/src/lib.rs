@@ -405,6 +405,10 @@ async fn serve(executors: &Arc<Executors>, tokens: LaneTokens, desktop_confirmat
     let signal = watch.wait().await.map_err(ServeError::Signal)?;
     signals::stop_for(&serving.lifecycle, signal);
     tracing::info!(signal = signal.name(), "stop handed to the lifecycle");
+    let lifecycle = serving.lifecycle.clone();
+    mixdog_rt::spawn("serve.stop-patience", TaskClass::Control, async move {
+        signals::cancel_what_still_runs(&lifecycle, signal, signals::TERMINATE_PATIENCE).await;
+    });
     // The release thread runs the final barriers, closes the connections and the extension host,
     // writes `last-exit.json`, withdraws discovery, runs the stop steps and ends the process.
     let mut state = serving.lifecycle.state();

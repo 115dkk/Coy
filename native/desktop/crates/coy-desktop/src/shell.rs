@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use coy_i18n::Arg;
-use coy_presentation::{Approval, ApprovalKind, Lane};
+use coy_presentation::listing::{self, SessionIndex};
+use coy_presentation::{Approval, ApprovalKind, Lane, mirror};
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
@@ -22,7 +23,6 @@ use crate::approval::{self, PlateIcon};
 use crate::attachments::{self, Prompt, Thumbnails};
 use crate::auto_mode;
 use crate::awake::{Awake, Work};
-use crate::bridge;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Attachment, Begin, Core, DEVICE, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
 use crate::fonts::{self, CodeText};
@@ -37,7 +37,6 @@ use crate::provider_model::ProviderPage;
 use crate::question::{self, LONGEST_ANSWER, QuestionCard};
 use crate::retention;
 use crate::run_strip::WorksFor;
-use crate::sessions::SessionIndex;
 use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
 use crate::theme::{self, AppTheme};
@@ -552,7 +551,7 @@ impl Shell {
                 while let Some(more) = changes.try_recv() {
                     queued.push(more);
                 }
-                let batch = bridge::coalesce(queued);
+                let batch = mirror::coalesce(queued);
                 if this.update_in(cx, |shell, window, cx| shell.apply_batch(batch, window, cx)).is_err() {
                     break;
                 }
@@ -560,7 +559,7 @@ impl Shell {
         })
     }
 
-    fn apply_batch(&mut self, batch: bridge::Batch, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_batch(&mut self, batch: mirror::Batch, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
         for tab in &self.tabs {
             let (Some(thread), Some(transcript)) = (&tab.thread_id, &tab.transcript) else { continue };

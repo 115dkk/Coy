@@ -27,7 +27,7 @@ pub mod uv_error;
 
 pub use array_sort::js_sort_by;
 pub use date_string::date_to_string;
-pub use default_locale::{default_locale_id, default_locale_tag};
+pub use default_locale::{default_locale_id, default_locale_tag, set_default_locale};
 pub use hex::{hex_digit, hex_encode};
 pub use int_prefix::{leading_digits, parse_int_prefix};
 pub use json::ordered_keys as js_object_keys;

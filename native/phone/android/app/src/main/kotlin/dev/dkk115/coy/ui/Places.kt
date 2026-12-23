@@ -1,0 +1,100 @@
+package dev.dkk115.coy.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.model.SessionRef
+
+/** Where the person can be in the app. */
+sealed interface Place {
+    data object Home : Place
+
+    data class Talk(val ref: SessionRef) : Place
+
+    /** A task that was sent and has no session yet: by its name in the outbox. */
+    data class Starting(val id: String) : Place
+
+    data class Asked(val ref: RequestRef) : Place
+
+    data object Settings : Place
+
+    /** Where one more computer is connected. */
+    data object Pairing : Place
+}
+
+/** The way that the person has gone, [Place.Home] first. */
+class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home)) {
+    fun go(place: Place) {
+        if (stack.last() != place) stack += place
+    }
+
+    fun back() {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    fun home() {
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    /** From the list on a tablet: what was open beside it is left. */
+    fun goFromHome(place: Place) {
+        home()
+        go(place)
+    }
+
+    /** The screens that go on under the name of another one. */
+    private val names = HashMap<Place, String>()
+
+    /** What tells one screen from another: a change of it is shown as a step to another place. */
+    fun name(place: Place): String = names[place] ?: place.toString()
+
+    /** The task has its session now, wherever on the way it is. For the person it is the same screen. */
+    fun started(id: String, ref: SessionRef) {
+        val at = stack.indexOf(Place.Starting(id))
+        if (at < 0) return
+        val talk = Place.Talk(ref)
+        names[talk] = name(stack[at])
+        stack[at] = talk
+    }
+
+    fun drop(place: Place) {
+        if (place != Place.Home) stack.remove(place)
+    }
+
+    companion object {
+        /** Kept as words, so that an app that was ended opens where it was left. */
+        val Saver =
+            listSaver<Places, List<String>>(
+                save = { places -> places.stack.map { it.words() } },
+                restore = { saved ->
+                    val places = saved.mapNotNull(::place).ifEmpty { listOf(Place.Home) }
+                    Places(mutableStateListOf<Place>().apply { addAll(places) })
+                },
+            )
+
+        private fun Place.words(): List<String> = when (this) {
+            Place.Home -> listOf("home")
+            Place.Settings -> listOf("settings")
+            Place.Pairing -> listOf("pairing")
+            is Place.Talk -> listOf("talk", ref.computer, ref.session)
+            is Place.Starting -> listOf("starting", id)
+            is Place.Asked -> listOf("asked", ref.computer, ref.id)
+        }
+
+        private fun place(words: List<String>): Place? = when (words.firstOrNull()) {
+            "home" -> Place.Home
+            "settings" -> Place.Settings
+            "pairing" -> Place.Pairing
+            "talk" -> Place.Talk(SessionRef(words[1], words[2]))
+            "starting" -> Place.Starting(words[1])
+            "asked" -> Place.Asked(RequestRef(words[1], words[2]))
+            else -> null
+        }
+    }
+}
+
+@Composable
+fun rememberPlaces(): Places = rememberSaveable(saver = Places.Saver) { Places() }

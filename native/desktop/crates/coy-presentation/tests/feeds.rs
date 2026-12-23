@@ -330,6 +330,23 @@ async fn restored_snapshot_replaces_instead_of_appending() {
     assert_eq!(peer.model.rows("t").iter().map(|r| r.id()).collect::<Vec<_>>(), ["c", "a", "z"]);
 }
 
+#[tokio::test]
+async fn a_message_has_every_name_it_was_sent_under() {
+    let mut peer = Peer::open().await;
+    let message = |id: &str, more: Json| {
+        let mut item = json!({"type":"userMessage","id":id,"displayText":"hi","content":[],"countsForPromptHistory":true});
+        item.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        item
+    };
+    let merged = json!({"clientSubmissionId":"one","details":{"submissionIds":["one","two"]}});
+    peer.snapshot(json!([message("a", json!({"clientSubmissionId":"one"})), message("b", merged), message("c", json!({}))])).await;
+    let names = |id: &str| match &*peer.model.row("t", id).unwrap() {
+        Row::UserMessage { sent_as, .. } => sent_as.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!((names("a"), names("b"), names("c")), (vec!["one".to_owned()], vec!["one".to_owned(), "two".to_owned()], vec![]));
+}
+
 fn approval() -> Json {
     json!({"method":"item/tool/requestApproval","id":"req","params":{"threadId":"t","kind":"shell","tool":"bash","order":2,"requestedAt":1,"request":{"reason":"check"}}})
 }
@@ -375,8 +392,10 @@ async fn held_requests_are_seeded_and_the_concrete_client_keeps_their_addresses(
 #[tokio::test]
 async fn open_lanes_follow_list_and_app_events() {
     let mut peer = Peer::open().await;
-    let (listed, _) = tokio::join!(peer.model.refresh_lanes(), reply(&peer.conn, "thread/list", json!({"data":[summary("Listed")]})));
-    listed.unwrap();
+    // The open thread is on the first page, so the rest of the list is not read: nobody answers a second call here.
+    let page = json!({"data":[summary("Listed")],"nextCursor":"page-2"});
+    let (listed, _) = tokio::join!(timeout(WAIT, peer.model.refresh_lanes()), reply(&peer.conn, "thread/list", page));
+    listed.unwrap().unwrap();
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.lanes()[0].title, "Listed");
     peer.send("app", 1, "thread/started", json!({"thread":summary("Started")}));
@@ -442,8 +461,10 @@ async fn a_slow_list_does_not_delay_requests_or_overwrite_a_newer_app_event() {
     assert!(timeout(WAIT, changes.recv()).await.unwrap().unwrap().approvals_changed);
     conn.server_send(&json!({"method":"thread/summary/updated","feed":{"id":"app","epoch":"e","seq":1},"params":{"thread":summary("Latest")}}));
     assert!(timeout(WAIT, changes.recv()).await.unwrap().unwrap().lanes_changed);
-    conn.server_send(&json!({"id":list["id"],"result":{"data":[summary("Old")],"nextCursor":"page-2"}}));
-    assert_eq!(reply(&conn, "thread/list", json!({"data":[]})).await["cursor"], "page-2");
+    let mut other = summary("Other");
+    other["id"] = json!("u");
+    conn.server_send(&json!({"id":list["id"],"result":{"data":[other],"nextCursor":"page-2"}}));
+    assert_eq!(reply(&conn, "thread/list", json!({"data":[summary("Old")]})).await["cursor"], "page-2");
     assert_eq!(model.lanes()[0].title, "Latest");
     assert!(model.lanes()[0].awaiting_approval);
 }

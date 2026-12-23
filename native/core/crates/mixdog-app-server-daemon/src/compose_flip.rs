@@ -3336,6 +3336,10 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // s3-19: the pool, the desktop channel binding and the GNOME extension follower in one call; `computer.register` (below) serves
     // `computer/userControl`, `computer/pointerReleased` and, in a test-hooks build, `dev/computer/run`.
     let computer = crate::compose_computer::compose_computer(crate::compose_computer::ComputerInputs {
+        pairing: {
+            let slot = reach.gateway.clone();
+            Arc::new(move || slot.get().and_then(std::sync::Weak::upgrade).is_some_and(|g| g.is_pairing()))
+        },
         env: b.env.clone(),
         paths: native_paths.clone(),
         manager: b.process_manager.clone(),

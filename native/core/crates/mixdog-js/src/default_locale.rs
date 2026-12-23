@@ -6,7 +6,7 @@
 // V8 portions: copyright the V8 project authors, under LICENSE.v8.
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 static TABLES: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(include_str!("default_locale/data/icu77-locale.json")).expect("pinned locale maps"));
 
@@ -267,10 +267,16 @@ mod tests {
     }
 }
 
-static ID: LazyLock<String> = LazyLock::new(|| canonical_id(&read_system_locale()));
+static ID: OnceLock<String> = OnceLock::new();
 /// ICU-style ID, cached once as ICU caches the process default.
 pub fn default_locale_id() -> &'static str {
-    &ID
+    ID.get_or_init(|| canonical_id(&read_system_locale()))
+}
+/// Takes `locale` (a BCP47 tag or an ICU id) for the default, in a program whose system tells it none: on Android neither the C
+/// library nor the environment does, only the app's Java side knows. To be called before anything reads the default; `Err` carries
+/// the one that is taken already.
+pub fn set_default_locale(locale: &str) -> Result<(), &'static str> {
+    ID.set(canonical_id(locale)).map_err(|_| default_locale_id())
 }
 /// V8's BCP47 default locale. C/en_US_POSIX is deliberately en-US here, whereas
 /// Date display names retain the original ICU ID through default_locale_id.

@@ -1,0 +1,78 @@
+//! What a row says of itself, before any word of the app: how a call stands and what came of it, and what a thought shows.
+
+use crate::{JobState, Row, ToolCard};
+
+/// The line a collapsed reasoning row shows: its latest summary part, else the start of its text, without Markdown
+/// emphasis marks.
+pub fn reasoning_summary(row: &Row) -> Option<String> {
+    let Row::Reasoning { summary, content, .. } = row else { return None };
+    let source = summary.iter().rev().find(|part| !part.trim().is_empty()).or_else(|| content.iter().find(|part| !part.trim().is_empty()))?;
+    let line = source.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let plain: String = line.trim_matches(|c| c == '*' || c == '#' || c == '_').trim().to_owned();
+    (!plain.is_empty()).then_some(plain)
+}
+
+/// The full reasoning text an opened row shows.
+pub fn reasoning_text(row: &Row) -> String {
+    let Row::Reasoning { summary, content, .. } = row else { return String::new() };
+    let parts: Vec<&str> = if content.iter().any(|part| !part.trim().is_empty()) {
+        content.iter().map(String::as_str).collect()
+    } else {
+        summary.iter().map(String::as_str).collect()
+    };
+    parts.join("\n\n")
+}
+
+/// A tool card's state, for its status mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolState {
+    Running,
+    Done,
+    /// The tool did its work, and the command it ran ended with an error code.
+    Warned,
+    Failed,
+    /// Work beside the turn that ended with the core it ran in.
+    Unknown,
+}
+
+pub fn tool_state(card: &ToolCard) -> ToolState {
+    // A call that has started work beside the turn is over at once: the card says how the work stands.
+    if let Some(job) = &card.job {
+        return match job.state {
+            Some(JobState::Running) => ToolState::Running,
+            Some(JobState::Done) if job.exit.is_some_and(|code| code != 0) => ToolState::Warned,
+            Some(JobState::Done) => ToolState::Done,
+            Some(JobState::Cancelled | JobState::Failed) if job.exit.is_some() => ToolState::Warned,
+            Some(JobState::Cancelled | JobState::Failed) => ToolState::Failed,
+            None => ToolState::Unknown,
+        };
+    }
+    let status = card.terminal_status.to_ascii_lowercase();
+    if card.pending || status == "running" || status == "pending" || status.is_empty() && card.displayed_result_body_text.is_empty() {
+        ToolState::Running
+    } else if !card.header_failure_text.is_empty() || matches!(status.as_str(), "failed" | "error" | "denied" | "cancelled" | "interrupted" | "outcome-unknown")
+    {
+        ToolState::Failed
+    } else if exit_code(card).is_some_and(|code| code != 0) {
+        ToolState::Warned
+    } else {
+        ToolState::Done
+    }
+}
+
+/// The code a command ended with, from the card's detail line (`Exit 2`).
+fn exit_code(card: &ToolCard) -> Option<i64> {
+    card.detail_line.split(" \u{b7} ").find_map(|part| part.trim().strip_prefix("Exit ")?.parse().ok())
+}
+
+/// The quiet outcome at the end of a tool card's header: its failure, else its detail line (an exit code, a count). That it
+/// has finished, the mark says.
+pub fn tool_outcome(card: &ToolCard) -> Option<&str> {
+    let texts = [card.header_failure_text.as_str(), card.detail_line.as_str()];
+    texts.into_iter().map(str::trim).find(|text| !text.is_empty()).filter(|text| *text != "Finished")
+}
+
+/// Whether a tool card has a result body to open.
+pub fn tool_has_body(card: &ToolCard) -> bool {
+    !card.displayed_result_body_text.trim().is_empty()
+}
