@@ -1,0 +1,168 @@
+{
+  "resume": {
+    "id": 9,
+    "result": {
+      "thread": {
+        "id": "a",
+        "preview": "",
+        "title": "Count to six",
+        "updatedAt": 1798017489404,
+        "messageCount": 0,
+        "cwd": "/work",
+        "classification": "project",
+        "projectPath": "/work",
+        "activityAt": 1798017487892,
+        "compactCount": 0,
+        "createdAt": 1798017487892
+      },
+      "subscription": {
+        "id": "c3-2",
+        "mode": "snapshot",
+        "epoch": "e",
+        "startSeq": 79,
+        "liveSeq": 80
+      }
+    }
+  },
+  "snapshot": {
+    "method": "thread/snapshot",
+    "params": {
+      "thread": {
+        "id": "a",
+        "preview": "",
+        "title": "Count to six",
+        "updatedAt": 1798017489404,
+        "messageCount": 0,
+        "cwd": "/work",
+        "classification": "project",
+        "projectPath": "/work",
+        "activityAt": 1798017487892,
+        "compactCount": 0,
+        "createdAt": 1798017487892
+      },
+      "state": {
+        "runtime": {
+          "busy": true,
+          "spinner": {
+            "active": true,
+            "verb": "Architecting",
+            "startedAt": 1798017488689,
+            "responseLength": 0,
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "mode": "responding",
+            "loopStartedAt": 1798017488689,
+            "liveCall": null,
+            "liveOutputTokens": 9
+          }
+        },
+        "context": {
+          "contextPercent": null,
+          "contextWindow": 128000,
+          "displayContextWindow": 128000,
+          "autoCompactTokenLimit": 128000,
+          "stats": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cachedTokens": 0,
+            "cacheWriteTokens": 0,
+            "promptTokens": 0,
+            "latestInputTokens": 0,
+            "latestOutputTokens": 0,
+            "latestCachedTokens": 0,
+            "latestCacheWriteTokens": 0,
+            "latestPromptTokens": 0,
+            "costUsd": 0,
+            "turns": 0,
+            "currentContextTokens": null,
+            "currentEstimatedContextTokens": 0,
+            "currentContextSource": "pending",
+            "currentContextUpdatedAt": null,
+            "usageReadout": {
+              "input": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "output": 0,
+              "requestOutputTokens": 0,
+              "requestMs": 0
+            }
+          },
+          "rawContextWindow": 128000,
+          "effectiveContextWindowPercent": 100,
+          "compactBoundaryTokens": 128000
+        }
+      },
+      "items": [
+        {
+          "type": "userMessage",
+          "id": "question",
+          "content": [
+            {
+              "type": "text",
+              "text": "Count to six"
+            }
+          ],
+          "device": "Web app",
+          "clientSubmissionId": "submission",
+          "displayText": "Count to six",
+          "countsForPromptHistory": true,
+          "details": {
+            "typed": true
+          },
+          "meta": {
+            "turnId": "turn",
+            "at": 1798017487818,
+            "model": "scripted",
+            "ext": {
+              "historyPosition": "h1:0:question"
+            }
+          }
+        },
+        {
+          "type": "agentMessage",
+          "id": "reply",
+          "text": "One, two, three, four, five and six.",
+          "meta": {
+            "turnId": "turn",
+            "at": 1798017489435,
+            "model": "scripted",
+            "ext": {
+              "historyPosition": "h1:0:reply"
+            }
+          }
+        }
+      ],
+      "hasOlder": false
+    },
+    "feed": {
+      "id": "a",
+      "epoch": "e",
+      "seq": 78
+    }
+  },
+  "completed": {
+    "method": "item/completed",
+    "params": {
+      "threadId": "a",
+      "turnId": "turn",
+      "item": {
+        "type": "agentMessage",
+        "id": "done",
+        "text": "It is **built**.",
+        "meta": {
+          "turnId": "turn",
+          "at": 1798017490803,
+          "model": "scripted",
+          "ext": {
+            "historyPosition": "h1:0:done"
+          }
+        }
+      }
+    },
+    "feed": {
+      "id": "a",
+      "epoch": "e",
+      "seq": 79
+    }
+  }
+}

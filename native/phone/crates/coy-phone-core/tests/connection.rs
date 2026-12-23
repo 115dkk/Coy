@@ -1,6 +1,8 @@
 //! The phone against a scripted core (`mixdog_app_server_client::mock`): what it asks, what it tells the app, and what becomes of both
 //! when the connection ends.
 
+mod contract;
+
 use std::future::Future;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -67,7 +69,9 @@ impl Core {
     }
 
     async fn next(&self) -> Value {
-        serde_json::from_str(&soon("a frame", self.conn.next_sent()).await).unwrap()
+        let frame = serde_json::from_str(&soon("a frame", self.conn.next_sent()).await).unwrap();
+        contract::check_sent(&frame);
+        frame
     }
 
     fn answer(&self, call: &Value, result: Value) {
