@@ -7017,6 +7017,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "mixdog-reach-wire"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "mixdog-remote"
 version = "0.0.0"
 dependencies = [
