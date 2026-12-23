@@ -89,6 +89,11 @@ pub struct HookFailure(pub String);
 #[async_trait]
 pub trait PreToolHook: Send + Sync {
     async fn pre_tool(&self, call: &HookCall<'_>) -> Result<Option<HookDecision>, HookFailure>;
+
+    /// Only a hook that explicitly handles the question itself runs before this prompt.
+    async fn pre_question(&self, _call: &HookCall<'_>) -> Result<Option<HookDecision>, HookFailure> {
+        Ok(None)
+    }
 }
 
 /// The registry, as far as the policy needs it: the tool a name resolves to. An MCP tool resolves
@@ -339,7 +344,18 @@ impl ToolPolicy {
         let name = rq.name;
         let resolved = self.session_refusal(&rq).await?;
         if USER_PROMPT_TOOLS.contains(&name) {
-            return Ok((Authorized { name: name.to_owned(), args: rq.args, allow_not_saved: false }, None));
+            // The question is already a prompt: never turn it into a second approval or another tool.
+            let mut args = None;
+            if name == "ask_user"
+                && let Some(decision) = self.run_hook(&rq).await?
+            {
+                match decision.action {
+                    HookAction::Deny => return Err(denied_by_hook(name, decision.reason.as_deref())),
+                    HookAction::Rewrite | HookAction::Ask => args = decision.args.filter(Value::is_object),
+                    HookAction::Allow => {}
+                }
+            }
+            return Ok((Authorized { name: name.to_owned(), args: args.unwrap_or(rq.args), allow_not_saved: false }, None));
         }
 
         let decision = self.run_hook(&rq).await?.unwrap_or_default();
@@ -610,7 +626,9 @@ impl ToolPolicy {
         let call = HookCall { call_id: rq.call_id, thread_id: rq.thread_id, name: rq.name, args: &rq.args, cwd: rq.cwd };
         tokio::select! {
             () = rq.cancel.cancelled() => Err(cancelled()),
-            decided = hook.pre_tool(&call) => decided.map_err(|failure| check_failed(rq.name, &failure.0)),
+            decided = async {
+                if call.name == "ask_user" { hook.pre_question(&call).await } else { hook.pre_tool(&call).await }
+            } => decided.map_err(|failure| check_failed(rq.name, &failure.0)),
         }
     }
 
@@ -1914,6 +1932,25 @@ mod tests {
         let h = Harness::new(tools);
         let hook: Arc<dyn PreToolHook> = Arc::new(FixedHook(Ok(Some(HookDecision { action: HookAction::Deny, ..HookDecision::default() }))));
         h.run(&h.policy(Some(hook)), &bot(), "ask_user", json!({})).await.expect("bypassed");
+        assert!(h.asks().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_question_hook_can_refuse_the_question_without_an_approval_card() {
+        struct Questions;
+        #[async_trait]
+        impl PreToolHook for Questions {
+            async fn pre_tool(&self, _: &HookCall<'_>) -> Result<Option<HookDecision>, HookFailure> {
+                panic!("ordinary hooks stay out of user prompts")
+            }
+            async fn pre_question(&self, call: &HookCall<'_>) -> Result<Option<HookDecision>, HookFailure> {
+                assert_eq!(call.name, "ask_user");
+                Ok(Some(HookDecision { action: HookAction::Deny, reason: Some("wording".into()), ..Default::default() }))
+            }
+        }
+        let h = Harness::new(Tools::default().with("ask_user", Some(ActionKind::Message)));
+        let err = h.run(&h.policy(Some(Arc::new(Questions))), &bot(), "ask_user", json!({})).await.expect_err("denied");
+        assert_eq!(err.code, ToolErrorCode::DeniedByHook);
         assert!(h.asks().is_empty());
     }
 

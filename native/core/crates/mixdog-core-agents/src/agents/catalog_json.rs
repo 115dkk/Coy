@@ -64,6 +64,12 @@ pub fn listing(mut catalog: Value) -> Value {
 impl AgentDefinitions {
     /// `listAgents()`: the fixed services, then every custom agent, as Node prints them.
     pub async fn catalog(&self) -> Result<Value, AgentsError> {
-        Ok(Value::Array(self.rows().await?.iter().map(AgentRow::to_value).collect()))
+        let mut rows: Vec<_> = self.rows().await?.iter().map(AgentRow::to_value).collect();
+        for agent in self.plugin_agents().await? {
+            rows.push(json!({"id":agent.id, "label":agent.id, "plugin":agent.plugin, "kind":"agent", "locked":true, "editable":false,
+                "description":agent.description, "userOverride":false, "route": self.main(), "routeConfigured":false, "disabled":false,
+                "definition":{"id":agent.id,"name":agent.id,"kind":"agent","description":agent.description,"body":agent.body}}));
+        }
+        Ok(Value::Array(rows))
     }
 }

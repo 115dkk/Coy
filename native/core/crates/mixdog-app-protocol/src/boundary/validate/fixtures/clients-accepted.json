@@ -11017,6 +11017,93 @@
   },
   {
     "client": "protocol-client",
+    "method": "plugins/listMarketplaces",
+    "params": {
+      "threadId": "thread-1"
+    },
+    "source": "packages/protocol-client/src/actions/action-namespaces.mjs:listMarketplaces",
+    "case": "session action listMarketplaces"
+  },
+  {
+    "client": "protocol-client",
+    "method": "plugins/listClaudePlugins",
+    "params": {
+      "threadId": "thread-1"
+    },
+    "source": "packages/protocol-client/src/actions/action-namespaces.mjs:listClaudePlugins",
+    "case": "session action listClaudePlugins"
+  },
+  {
+    "client": "protocol-client",
+    "method": "plugins/addMarketplace",
+    "params": {
+      "threadId": "thread-1",
+      "source": "source-1",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000812"
+    },
+    "source": "packages/protocol-client/src/actions/action-namespaces.mjs:addMarketplace",
+    "case": "session action addMarketplace"
+  },
+  {
+    "client": "protocol-client",
+    "method": "plugins/refreshMarketplaces",
+    "params": {
+      "threadId": "thread-1",
+      "marketplace": "marketplace-1",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000813"
+    },
+    "source": "packages/protocol-client/src/actions/action-namespaces.mjs:refreshMarketplaces",
+    "case": "session action refreshMarketplaces"
+  },
+  {
+    "client": "protocol-client",
+    "method": "plugins/removeMarketplace",
+    "params": {
+      "threadId": "thread-1",
+      "marketplace": "marketplace-1",
+      "removePlugins": true,
+      "opId": "0190f3c2-7a31-7c00-8000-000000000814"
+    },
+    "source": "packages/protocol-client/src/actions/action-namespaces.mjs:removeMarketplace",
+    "case": "session action removeMarketplace"
+  },
+  {
+    "client": "protocol-client",
+    "method": "plugins/installMarketplacePlugin",
+    "params": {
+      "threadId": "thread-1",
+      "marketplace": "marketplace-1",
+      "plugin": "plugin-1",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000815"
+    },
+    "source": "packages/protocol-client/src/actions/action-namespaces.mjs:installMarketplacePlugin",
+    "case": "session action installMarketplacePlugin"
+  },
+  {
+    "client": "protocol-client",
+    "method": "plugins/acknowledgePluginUpdate",
+    "params": {
+      "threadId": "thread-1",
+      "plugin": "plugin-1",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000816"
+    },
+    "source": "packages/protocol-client/src/actions/action-namespaces.mjs:acknowledgePluginUpdate",
+    "case": "session action acknowledgePluginUpdate"
+  },
+  {
+    "client": "protocol-client",
+    "method": "plugins/setAutoUpdate",
+    "params": {
+      "threadId": "thread-1",
+      "marketplace": "market",
+      "enabled": true,
+      "opId": "0190f3c2-7a31-7c00-8000-000000000817"
+    },
+    "source": "packages/protocol-client/src/actions/action-overrides.mjs:setPluginAutoUpdate",
+    "case": "session action setPluginAutoUpdate"
+  },
+  {
+    "client": "protocol-client",
     "method": "tools/toolsStatus",
     "params": {
       "threadId": "thread-1",

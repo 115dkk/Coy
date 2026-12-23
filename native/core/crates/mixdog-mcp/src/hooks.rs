@@ -139,13 +139,14 @@ pub enum SourceType {
 pub struct HookConfigEntry {
     pub path: PathBuf,
     pub source_type: SourceType,
+    pub(crate) claude: bool,
     pub untrusted: bool,
     pub plugin_root: Option<PathBuf>,
     pub plugin_data: Option<PathBuf>,
 }
 
 fn entry(path: PathBuf, source_type: SourceType) -> HookConfigEntry {
-    HookConfigEntry { path, source_type, untrusted: false, plugin_root: None, plugin_data: None }
+    HookConfigEntry { path, source_type, claude: false, untrusted: false, plugin_root: None, plugin_data: None }
 }
 
 /// Comparison key for a path: Windows paths are case-insensitive.
@@ -197,9 +198,43 @@ pub(crate) fn collect_trusted_projects_bytes(bytes: &[u8], out: &mut HashSet<Str
     }
 }
 
-/// The plugin status row and the bus must agree on the same two files.
-pub(crate) fn plugin_hook_files(root: &Path) -> [PathBuf; 2] {
-    [root.join("hooks/hooks.json"), mixdog_brand::project::entry_to_read(root, "hooks.json")]
+/// Use the same first parseable manifest as `plugins::manifest`. This also runs on the
+/// dedicated hook I/O pool, which is read-only and has no maintenance lane token.
+fn hook_sources(root: &Path) -> (bool, Vec<PathBuf>) {
+    let mut paths = vec![root.join("hooks/hooks.json"), mixdog_brand::project::entry_to_read(root, "hooks.json")];
+    for name in crate::plugins::MANIFEST_FILES {
+        let manifest = root.join(name);
+        if crate::hook_bus::config::link_below_fast(root, &manifest).is_some() {
+            continue;
+        }
+        let Ok(Some(bytes)) = mixdog_statefile::read_content(&manifest) else { continue };
+        let Ok(doc) = mixdog_statefile::parse_json_text(&bytes) else { continue };
+        if !mixdog_js::truthy(&doc) {
+            continue;
+        }
+        if name != ".claude-plugin/plugin.json" {
+            break;
+        }
+        if let Some(hooks) = doc.get("hooks") {
+            for item in hooks.as_array().map_or(std::slice::from_ref(hooks), Vec::as_slice) {
+                if item.is_object() {
+                    paths.push(manifest.clone());
+                } else if let Some(relative) =
+                    item.as_str().filter(|s| s.starts_with("./") && s.ends_with(".json") && !s.contains([':', '\\']) && !s.split('/').any(|part| part == ".."))
+                    && let Some(path) = crate::plugins::resolve_contained(root, relative)
+                {
+                    paths.push(path);
+                }
+            }
+        }
+        paths.retain(|path| crate::hook_bus::config::link_below_fast(root, path).is_none());
+        return (true, paths);
+    }
+    (false, paths)
+}
+
+pub(crate) fn plugin_hook_files(root: &Path) -> Vec<PathBuf> {
+    hook_sources(root).1
 }
 
 pub struct HookSources<'a> {
@@ -227,10 +262,12 @@ pub fn config_entries(sources: &HookSources<'_>) -> Vec<HookConfigEntry> {
         all.push(entry(sources.data_dir.join("hooks.json"), SourceType::Data));
         all.push(entry(sources.data_dir.join("hooks").join("hooks.json"), SourceType::Data));
         for plugin in sources.plugins.iter().filter(|p| p.enabled) {
-            let id = clean_hook_id(&plugin.id);
+            let (claude, paths) = hook_sources(&plugin.root);
+            let id = if claude { crate::claude_components::data_id(&plugin.id) } else { clean_hook_id(&plugin.id) };
             let data = sources.data_dir.join("plugins").join("data").join(if id.is_empty() { "plugin" } else { &id });
-            for path in plugin_hook_files(&plugin.root) {
+            for path in paths {
                 let mut e = entry(path, SourceType::Plugin);
+                e.claude = claude;
                 e.plugin_root = Some(plugin.root.clone());
                 e.plugin_data = Some(data.clone());
                 all.push(e);
@@ -329,6 +366,7 @@ pub struct HookHandler {
 
 #[derive(Clone, Debug)]
 pub struct HookGroup {
+    pub(crate) claude: bool,
     pub matcher_text: Option<String>,
     pub matcher: Matcher,
     pub handlers: Vec<HookHandler>,
@@ -368,7 +406,7 @@ pub fn parse_standard(parsed: &Value, source: &Path, origin: &HookConfigEntry) -
                 continue;
             }
             let text = group.get("matcher").and_then(Value::as_str);
-            kept.push(HookGroup { matcher_text: text.map(str::to_owned), matcher: Matcher::parse(text), handlers });
+            kept.push(HookGroup { claude: origin.claude, matcher_text: text.map(str::to_owned), matcher: Matcher::parse(text), handlers });
         }
         if !kept.is_empty() {
             events.insert(event.clone(), kept);

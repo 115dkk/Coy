@@ -1,0 +1,314 @@
+//! Select in each source's dialect, but fold decisions against the one original call.
+use std::collections::HashSet;
+
+use super::*;
+use crate::hooks::match_field;
+
+fn text(content: &Value) -> String {
+    if let Some(s) = content.as_str() {
+        return s.to_owned();
+    }
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| match part["type"].as_str() {
+            Some("text" | "input_text" | "output_text") => part["text"].as_str(),
+            _ => part.as_str(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Coy writes a session header and one `compacted` record containing its model messages,
+/// not Claude Code's one record per message. Stop hooks can use the text directly.
+fn last_answer(path: &Path) -> Option<String> {
+    let bytes = mixdog_statefile::read_content(path).ok()??;
+    let last = bytes.rsplit(|b| *b == b'\n').find(|line| !line.is_empty())?;
+    let record = mixdog_statefile::parse_json_text(last).ok()?;
+    for message in record["messages"].as_array()?.iter().rev() {
+        match message["role"].as_str() {
+            Some("user") => break,
+            Some("assistant") => {
+                let answer = text(&message["content"]);
+                if !answer.is_empty() {
+                    return Some(answer);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+async fn common_fields(data: &Path, event: &str, payload: &mut Value, common: &HookCommon) {
+    if payload.get("transcript_path").is_none() {
+        payload["transcript_path"] = Value::Null;
+    }
+    if let Some(level) = payload["effort"].as_str() {
+        payload["effort"] = json!({"level":level});
+    }
+    if let Some(model) = &common.model
+        && payload.get("model").is_none()
+    {
+        payload["model"] = json!(model);
+    }
+    if !matches!(payload["permission_mode"].as_str(), Some("default" | "plan" | "acceptEdits" | "auto" | "dontAsk" | "bypassPermissions")) {
+        payload["permission_mode"] = json!("default");
+    }
+    if let Some(session) = payload["session_id"].as_str()
+        && let Some(path) = mixdog_tools::exec::session_scratch_dir(data, session)
+    {
+        payload["scratchpad_dir"] = json!(path);
+    }
+    if matches!(event, "SubagentStart" | "SubagentStop") {
+        payload["agent_id"] = payload["session_id"].clone();
+    }
+    if matches!(event, "Stop" | "SubagentStop") {
+        if payload.get("stop_hook_active").is_none() {
+            payload["stop_hook_active"] = json!(false);
+        }
+        if event == "SubagentStop" {
+            payload["agent_transcript_path"] = payload["transcript_path"].clone();
+        }
+        if let Some(path) = payload["transcript_path"].as_str().map(PathBuf::from)
+            && let Ok(Some(answer)) = hooks_io::run(move || last_answer(&path)).await
+        {
+            payload["last_assistant_message"] = json!(answer);
+        }
+    }
+    match event {
+        "UserPromptSubmit" => payload["prompt"] = json!(text(&payload["prompt"])),
+        "PostToolUseFailure" => {
+            payload["error"] = payload.as_object_mut().and_then(|m| m.shift_remove("tool_response")).unwrap_or_default();
+        }
+        "PreCompact" => payload["custom_instructions"] = Value::Null,
+        "CwdChanged" => payload["new_cwd"] = payload["cwd"].clone(),
+        _ => {}
+    }
+}
+
+fn append_reason(target: &mut Option<String>, reason: Option<&str>) {
+    if let Some(reason) = reason {
+        let joined = target.get_or_insert_with(String::new);
+        if !joined.is_empty() {
+            joined.push('\n');
+        }
+        joined.push_str(reason);
+    }
+}
+
+impl HookBus {
+    async fn prepare_plugin_data(&self, handler: &HookHandler) -> Result<(), String> {
+        let Some(path) = handler.plugin_data.clone() else { return Ok(()) };
+        let base = self.data_dir.clone();
+        let job = self
+            .maintenance
+            .submit(&CancellationToken::new(), move |lane| {
+                if !path.starts_with(&base) || mixdog_statefile::link_below(lane, &base, &path).is_some() {
+                    return Err("unsafe plugin data path".to_owned());
+                }
+                mixdog_statefile::create_private_dir_all(lane, &path).map_err(|e| e.to_string())
+            })
+            .map_err(|_| "could not schedule plugin data setup".to_owned())?;
+        job.await.map_err(|_| "plugin data setup cancelled".to_owned())?
+    }
+
+    pub(super) async fn run_event(&self, event: &str, payload: &Value, loaded: &SharedLoaded, common: &HookCommon, question: bool) -> Aggregate {
+        let mut agg = Aggregate::default();
+        let config = &loaded.config;
+        if config.disabled || !config.standard {
+            return agg;
+        }
+        let Some(groups) = config.events.get(event) else { return agg };
+        let session_id = payload.get("session_id").and_then(Value::as_str).filter(|id| !id.is_empty());
+        let transcripts = session_id.zip(self.transcripts.get());
+        let mut exported = None;
+        let mut seen = HashSet::new();
+        let short_circuit = output::EXIT2_BLOCK_EVENTS.contains(&event) || output::TOP_LEVEL_DECISION_EVENTS.contains(&event);
+        let error_name = payload["tool_name"].as_str().filter(|n| !n.is_empty()).unwrap_or(event);
+        let projected = if groups.iter().any(|g| g.claude) && payload.get("tool_name").is_some() {
+            claude::project(error_name, &payload["tool_input"], Path::new(payload["cwd"].as_str().unwrap_or_default()))
+        } else {
+            Vec::new()
+        };
+        let mut claude_common = None;
+        let mut rewritten = HashSet::new();
+        for group in groups {
+            if question && !group.claude {
+                continue;
+            }
+            let calls = if group.claude { projected.as_slice() } else { &[] };
+            for i in 0..calls.len().max(1) {
+                let call = calls.get(i);
+                let field = call.map(|c| c.name.as_str()).or_else(|| match_field(event, payload));
+                if !NO_MATCHER_EVENTS.contains(&event) && !group.matcher.fires(field.unwrap_or_default()) {
+                    continue;
+                }
+                let mut adapted = None;
+                for handler in &group.handlers {
+                    if !seen.insert((group.claude, i, rules::dedupe_key(handler))) {
+                        continue;
+                    }
+                    agg.handlers_run += 1;
+                    let input = if let Some(call) = call
+                        && handler.raw.get("if").is_some()
+                    {
+                        let input = adapted.get_or_insert_with(|| json!({"tool_name":call.name,"tool_input":call.input,"cwd":payload["cwd"]}));
+                        &*input
+                    } else {
+                        payload
+                    };
+                    let Some(kind) = self.admitted(handler, event, input, group.claude) else { continue };
+                    if let (None, Some((id, export))) = (&exported, transcripts) {
+                        exported = Some(with_transcript_path(payload, export.transcript_path(id).await));
+                    }
+                    let original = exported.as_ref().unwrap_or(payload);
+                    let mut mapped;
+                    let actual = if group.claude {
+                        if claude_common.is_none() {
+                            let mut base = original.clone();
+                            if let Some(fields) = base.as_object_mut() {
+                                fields.shift_remove("tool_input");
+                            }
+                            common_fields(&self.data_dir, event, &mut base, common).await;
+                            claude_common = Some(base);
+                        }
+                        let base = claude_common.as_ref().expect("initialized above");
+                        if let Some(message) = handler.raw["statusMessage"].as_str() {
+                            self.emit("hook:status", json!({"name": error_name, "sessionId":session_id, "message":message}));
+                        }
+                        if let Some(call) = call {
+                            mapped = base.clone();
+                            mapped["tool_name"] = json!(call.name);
+                            mapped["tool_input"] = call.input.clone();
+                            &mapped
+                        } else {
+                            base
+                        }
+                    } else {
+                        original
+                    };
+                    let run = if group.claude
+                        && kind == "command"
+                        && let Err(e) = self.prepare_plugin_data(handler).await
+                    {
+                        HandlerRun::spawn_failed(e)
+                    } else {
+                        let Some(run) = self.run_one(handler, kind, event, actual, loaded).await else { continue };
+                        run
+                    };
+                    let what = ["command", "url", "type"].iter().find_map(|k| handler.raw[*k].as_str().filter(|s| !s.is_empty())).unwrap_or_default();
+                    if let Some(failure) = run_failure(&run, &rules::shell_count_for(handler), what) {
+                        self.emit("hook:error", json!({"name": error_name, "error": failure}));
+                        if event == "PreToolUse" {
+                            agg.fail_closed(&failure);
+                            return agg;
+                        }
+                        continue;
+                    }
+                    let mut parsed = parse_handler_output(&run, event);
+                    if group.claude && event == "PreToolUse" {
+                        parsed.updated_tool_name = None;
+                        if let Some(context) = parsed.additional_context.take().filter(|s| !s.is_empty()) {
+                            agg.claude_context.push(context);
+                        }
+                        if parsed.allow {
+                            agg.allow = true;
+                            append_reason(&mut agg.allow_reason, parsed.reason.as_deref());
+                        }
+                        if let Some(update) = parsed.updated_input.take()
+                            && let Some(call) = call
+                        {
+                            let original = agg.updated_input.as_ref().unwrap_or(&payload["tool_input"]);
+                            if let Some(new) = call.rewrite(original, update) {
+                                if (agg.updated_input.is_none() || !rewritten.is_empty()) && rewritten.insert(i) {
+                                    agg.updated_input = Some(new);
+                                }
+                            } else {
+                                self.emit("hook:error", json!({"name":error_name, "error":"ignored updatedInput: no lossless mapping to this Coy call"}));
+                            }
+                        }
+                        if agg.blocked && parsed.block {
+                            append_reason(&mut agg.reason, parsed.reason.as_deref());
+                        }
+                        if agg.ask {
+                            append_reason(&mut agg.ask_reason, parsed.ask_reason.as_deref());
+                        }
+                    }
+                    if group.claude && parsed.updated_input.is_none() && agg.updated_input.is_some() && !parsed.block && agg.reason.is_none() {
+                        agg.reason = parsed.reason.clone();
+                    }
+                    agg.fold(parsed);
+                    if agg.blocked && short_circuit && (!group.claude || calls.len() <= 1) {
+                        return agg;
+                    }
+                }
+            }
+        }
+        agg
+    }
+
+    /// Never run ordinary Coy hooks or rules for questions: those calls bypassed them
+    /// before plugin compatibility was added.
+    pub(crate) async fn before_question(&self, input: &ToolCall<'_>) -> Option<Outcome> {
+        let loaded = match self.load(input.cwd).await {
+            Ok(loaded) => loaded,
+            Err(message) => return Some(self.policy_check_failed(input, &message)),
+        };
+        self.check_pre(input, &loaded, true).await
+    }
+
+    pub(super) async fn check_pre(&self, input: &ToolCall<'_>, loaded: &SharedLoaded, question: bool) -> Option<Outcome> {
+        if !has_matching_handlers(&loaded.config, "PreToolUse", Some(input.name)) {
+            return if question { None } else { self.legacy_decision(&loaded.config, input) };
+        }
+        let payload = build_payload_owned("PreToolUse", input, None);
+        let agg = self.run_event("PreToolUse", &payload, loaded, input.common, question).await;
+        let outcome = self.standard_decision(&agg, input).or_else(|| if question { None } else { self.legacy_decision(&loaded.config, input) });
+        if !agg.claude_context.is_empty() && outcome.as_ref().is_none_or(|o| o.action != "deny") && !input.call_id.is_empty() {
+            // The policy port only carries a decision. Deliver additionalContext together
+            // with the tool result. Calls cancelled in between cannot grow the cache forever.
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if state.pre_context.len() >= 256 {
+                state.pre_context.clear();
+            }
+            state.pre_context.insert((input.session_id.into(), input.call_id.into()), agg.claude_context);
+        }
+        outcome.or(agg.allow.then_some(Outcome { action: "allow", name: None, args: None, reason: agg.allow_reason }))
+    }
+
+    pub(super) fn take_pre_context(&self, call: &ToolCall<'_>, context: &mut Vec<String>) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !state.pre_context.is_empty()
+            && let Some(before) = state.pre_context.remove(&(call.session_id.into(), call.call_id.into()))
+        {
+            context.splice(..0, before);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    #[allow(clippy::disallowed_methods, reason = "write a temporary Coy transcript fixture")]
+    async fn stop_reads_only_the_current_turns_assistant_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let transcript = dir.path().join("s.log.jsonl");
+        let mut messages = vec![json!({"role":"assistant", "content":"previous"}), json!({"role":"user", "content":"question"})];
+        let write = |messages: &[Value]| std::fs::write(&transcript, format!("{{}}\n{}\n", json!({"t":"compacted", "messages":messages}))).unwrap();
+        write(&messages);
+        assert_eq!(last_answer(&transcript), None);
+        messages.push(json!({"role":"assistant", "content":[{"type":"thinking", "text":"private"}, {"type":"text", "text":"answer"}]}));
+        write(&messages);
+        let mut payload = json!({"session_id":"s", "transcript_path":transcript, "stop_hook_active":true});
+        let common = HookCommon { model: Some("model".into()), ..Default::default() };
+        common_fields(dir.path(), "Stop", &mut payload, &common).await;
+        assert_eq!(payload["last_assistant_message"], "answer");
+        assert_eq!(payload["model"], "model");
+        assert_eq!(payload["permission_mode"], "default");
+        assert_eq!(payload["stop_hook_active"], true);
+    }
+}

@@ -239,6 +239,15 @@ pub fn error_notice(summary: impl Into<SharedString>, detail: Option<SharedStrin
         .when_some(detail, |notice, detail| notice.child(div().text_color(app.text_muted).child(detail)))
 }
 
+/// The plate of what a person should know before they go on.
+pub fn warning_plate(app: &AppTheme) -> Div {
+    div().w_full().px(px(10.)).py(px(8.)).rounded(app.radius_md).bg(app.warning_wash)
+}
+
+pub fn warning_notice(text: impl Into<SharedString>, app: &AppTheme) -> Div {
+    warning_plate(app).child(muted(text, app).text_color(app.warning))
+}
+
 /// What did not happen, and below it the files or the work that it is about. Buttons stand at its right, on the first line.
 pub fn told(told: &Told, app: &AppTheme) -> Div {
     let about = told.about.iter().map(|it| {

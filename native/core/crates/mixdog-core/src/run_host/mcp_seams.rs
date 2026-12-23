@@ -132,9 +132,7 @@ pub trait SkillDeliveries: Send + Sync {
 impl SkillDeliveries for SkillCatalog {
     async fn delivery(&self, name: &str, cwd: &Path) -> Result<Option<String>, String> {
         Ok(match self.load(name, cwd).await.map_err(|error| error.to_string())? {
-            mixdog_mcp::skill_catalog::SkillLoad::Loaded(resource) => {
-                Some(mixdog_tools::orch::skill::result_envelope(name, &resource.body, Some(resource.dir.as_str())))
-            }
+            mixdog_mcp::skill_catalog::SkillLoad::Loaded(resource) => Some(resource.envelope(name, "")),
             _ => None,
         })
     }
@@ -256,7 +254,8 @@ impl SkillSelector for ExplicitSkillSelector {
         // The trusted selection is the turn's own prompt's (`runAskAgentLoop`); a steered prompt selects from itself.
         let trusted = self.selection.clone().filter(|_| initial);
         let user_invoked = typed || trusted.is_some();
-        let selection = selection_of(&trusted.map_or_else(|| prompt_of(content), Prompt::Text));
+        let prompt = trusted.map_or_else(|| prompt_of(content), Prompt::Text);
+        let selection = selection_of(&prompt);
         if selection.is_empty() {
             return applied;
         }
@@ -274,7 +273,8 @@ impl SkillSelector for ExplicitSkillSelector {
             // A fresh id per selection: the paired call below reaches the wire, where a later turn's
             // selection must not reuse an earlier one's call id.
             let id = format!("skill-selection-{}", uuid::Uuid::new_v4());
-            let outcome = self.skill_tool.call(&self.context(&id, user_invoked), json!({ "name": name })).await;
+            let args = mixdog_mcp::skill_select::arguments(&prompt, &name);
+            let outcome = self.skill_tool.call(&self.context(&id, user_invoked), json!({ "name": name, "args": args })).await;
             let (summary, follow_ups) = match outcome {
                 Ok(output) => (summary_of(&output.parts), output.follow_up_messages),
                 Err(error) => (error.message_for_model, Vec::new()),

@@ -1478,7 +1478,7 @@ pub(crate) fn header_skill_names(header: &Header) -> std::collections::HashSet<S
             for line in block.lines() {
                 let trimmed = line.trim();
                 if let Some(item) = trimmed.strip_prefix("- ")
-                    && let Some((name, _)) = item.split_once(':')
+                    && let Some((name, _)) = item.split_once(": ")
                 {
                     let name = name.trim();
                     if !name.is_empty() {

@@ -382,6 +382,12 @@ impl McpGlue {
                 if !McpGlue::path_present(lane, &root) {
                     continue;
                 }
+                if let Some(id) = &id
+                    && crate::claude_components::Plugin::at(lane, &root, id).is_some()
+                {
+                    roots.push(SkillRoot { dir: root, source: SkillSource::Plugin, plugin: Some(id.clone()) });
+                    continue;
+                }
                 roots.extend(McpGlue::existing_skills_roots(lane, &root).into_iter().map(|dir| SkillRoot {
                     dir,
                     source: SkillSource::Plugin,
@@ -454,7 +460,19 @@ impl McpGlue {
             add(lane, &mut targets, admin.data_dir().join("skills"), true);
             add(lane, &mut targets, crate::skill_deps::dependencies_root(admin.data_dir()), true);
             add(lane, &mut targets, admin.data_dir().join("plugins"), false);
-            for (_, root) in McpGlue::enabled_plugin_roots(&admin, lane) {
+            for (id, root) in McpGlue::enabled_plugin_roots(&admin, lane) {
+                if let Some(plugin) = crate::claude_components::Plugin::at(lane, &root, id.as_deref().unwrap_or_default()) {
+                    for path in plugin.paths("commands").into_iter().chain(plugin.paths("agents")) {
+                        if !crate::claude_components::inside(lane, &root, &path) {
+                            continue;
+                        }
+                        if mixdog_statefile::metadata(lane, &path).is_ok_and(|m| m.is_file()) {
+                            push(&mut targets.entries, path);
+                        } else {
+                            add(lane, &mut targets, path, true);
+                        }
+                    }
+                }
                 // Node watches every manifest path; a file is seen through its folder (the nearest existing one while it is missing).
                 add(lane, &mut targets, root.clone(), false);
                 for file in crate::plugins::MANIFEST_FILES {

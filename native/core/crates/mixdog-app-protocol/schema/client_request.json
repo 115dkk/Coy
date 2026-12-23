@@ -8337,6 +8337,52 @@
       ],
       "type": "object"
     },
+    "PluginsAcknowledgePluginUpdateParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/acknowledgePluginUpdate`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "plugin": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId",
+        "plugin"
+      ],
+      "type": "object"
+    },
+    "PluginsAddMarketplaceParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/addMarketplace`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId",
+        "source"
+      ],
+      "type": "object"
+    },
     "PluginsAddPluginParams": {
       "description": "Params of `plugins/addPlugin`.",
       "properties": {
@@ -8357,6 +8403,59 @@
       ],
       "type": "object"
     },
+    "PluginsInstallMarketplacePluginParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/installMarketplacePlugin`.",
+      "properties": {
+        "marketplace": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "plugin": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "marketplace",
+        "opId",
+        "plugin"
+      ],
+      "type": "object"
+    },
+    "PluginsListClaudePluginsParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/listClaudePlugins`.",
+      "properties": {
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PluginsListMarketplacesParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/listMarketplaces`.",
+      "properties": {
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "PluginsPluginsStatusParams": {
       "description": "Params of `plugins/pluginsStatus`.",
       "properties": {
@@ -8367,6 +8466,31 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "PluginsRefreshMarketplacesParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/refreshMarketplaces`.",
+      "properties": {
+        "marketplace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId"
+      ],
       "type": "object"
     },
     "PluginsReloadPluginsParams": {
@@ -8383,6 +8507,35 @@
         }
       },
       "required": [
+        "opId"
+      ],
+      "type": "object"
+    },
+    "PluginsRemoveMarketplaceParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/removeMarketplace`.",
+      "properties": {
+        "marketplace": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "removePlugins": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "marketplace",
         "opId"
       ],
       "type": "object"
@@ -8404,6 +8557,41 @@
       "required": [
         "opId",
         "plugin"
+      ],
+      "type": "object"
+    },
+    "PluginsSetAutoUpdateParams": {
+      "additionalProperties": false,
+      "description": "Params of `plugins/setAutoUpdate`.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "marketplace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "opId": {
+          "type": "string"
+        },
+        "plugin": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "enabled",
+        "opId"
       ],
       "type": "object"
     },
@@ -24535,6 +24723,190 @@
         },
         "params": {
           "$ref": "#/definitions/PluginsReloadPluginsParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "List the added marketplaces and their plugin entries.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "plugins/listMarketplaces"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/PluginsListMarketplacesParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Read the marketplaces and plugins installed in Claude Code.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "plugins/listClaudePlugins"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/PluginsListClaudePluginsParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Register a marketplace without installing a plugin.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "plugins/addMarketplace"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/PluginsAddMarketplaceParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Check one marketplace, or all of them, for changes.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "plugins/refreshMarketplaces"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/PluginsRefreshMarketplacesParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Remove a marketplace, optionally uninstalling its plugins.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "plugins/removeMarketplace"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/PluginsRemoveMarketplaceParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Install the named plugin from a registered marketplace.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "plugins/installMarketplacePlugin"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/PluginsInstallMarketplacePluginParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Switch automatic updates on or off for one marketplace or standalone plugin.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "plugins/setAutoUpdate"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/PluginsSetAutoUpdateParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Mark a plugin update notice as seen.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "plugins/acknowledgePluginUpdate"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/PluginsAcknowledgePluginUpdateParams"
         }
       },
       "required": [

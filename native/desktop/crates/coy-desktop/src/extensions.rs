@@ -3,22 +3,24 @@
 //! after every change, for a change of one often moves others: a plugin takes its skills along, and of two skills with one name
 //! only one is in use.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{Sizable, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient, engine::Client};
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 
 use crate::account::error_text;
 use crate::connection::Core;
 use crate::fonts;
-use crate::plugins::{Plugin, PluginsPanel};
+use crate::plugins::marketplaces::Marketplaces;
+use crate::plugins::{self, Plugin, PluginsPanel};
 use crate::settings::Place;
 use crate::skills::{Skill, SkillsPanel};
 use crate::strings::t;
@@ -28,6 +30,10 @@ use crate::widgets::{self, Look};
 /// How long the page waits before it reads the lists again: while a server of a plugin connects, and otherwise.
 const SOON: Duration = Duration::from_secs(1);
 const LATER: Duration = Duration::from_secs(4);
+
+/// How often a change is asked for again while somebody else has the core's list of marketplaces, and the pause before each time.
+const AGAIN: usize = 20;
+const PAUSE: Duration = Duration::from_millis(1_500);
 
 /// Why something did not work, and the core's words for it.
 pub type Words = (SharedString, Option<SharedString>);
@@ -39,10 +45,18 @@ pub async fn call(client: Arc<Client>, method: &'static str, params: Value) -> R
     client.call_raw(method, params, CallOptions::default()).await
 }
 
-/// The skills and the plugins as the core has them at one time.
-async fn read(client: Arc<Client>) -> Result<(Value, Value), ClientError> {
+/// The skills, the plugins and the marketplaces as the core has them at one time.
+struct Lists {
+    skills: Value,
+    plugins: Value,
+    /// They stand in a file of their own. When that cannot be read, the others are there all the same.
+    marketplaces: Result<Value, ClientError>,
+}
+
+async fn read(client: Arc<Client>) -> Result<Lists, ClientError> {
     let skills = call(client.clone(), "skills/skillsStatus", json!({})).await?;
-    Ok((skills, call(client, "plugins/pluginsStatus", json!({})).await?))
+    let plugins = call(client.clone(), "plugins/pluginsStatus", json!({})).await?;
+    Ok(Lists { skills, plugins, marketplaces: call(client, "plugins/listMarketplaces", json!({})).await })
 }
 
 /// A change on its way.
@@ -99,13 +113,61 @@ impl Turns {
     }
 }
 
-/// The two lists, which both panels show.
+/// Where a change stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Idle,
+    /// Others are before it.
+    Waiting,
+    Running,
+}
+
+/// The changes that need the core's list of marketplaces. The core makes one at a time and refuses a second, so they stand in line
+/// here, in the order they were asked for.
+#[derive(Default)]
+struct Line {
+    running: Option<String>,
+    waiting: VecDeque<(String, oneshot::Sender<()>)>,
+}
+
+impl Line {
+    /// `key` gets in line, and hears when it is its turn.
+    fn enter(&mut self, key: &str) -> oneshot::Receiver<()> {
+        let (begin, begins) = oneshot::channel();
+        self.waiting.push_back((key.to_owned(), begin));
+        if self.running.is_none() {
+            self.next();
+        }
+        begins
+    }
+
+    /// The one that ran is done.
+    fn next(&mut self) {
+        self.running = None;
+        while let Some((key, begin)) = self.waiting.pop_front() {
+            if begin.send(()).is_ok() {
+                self.running = Some(key);
+                return;
+            }
+        }
+    }
+
+    fn waits(&self, key: &str) -> bool {
+        self.waiting.iter().any(|(waiting, _)| waiting == key)
+    }
+}
+
+/// The lists, which both panels show.
 pub struct Extensions {
     core: Option<Core>,
     /// `None` until the core has listed them.
     pub skills: Option<Vec<Skill>>,
     pub plugins: Option<Vec<Plugin>>,
+    pub marketplaces: Option<Marketplaces>,
     turns: Turns,
+    line: Line,
+    /// Counts the cores: who stood in line for an earlier one is not in this line.
+    cores: usize,
     /// What went wrong with the lists or something in them.
     pub error: Option<Words>,
     /// The page was drawn since the lists were last asked for.
@@ -115,7 +177,18 @@ pub struct Extensions {
 
 impl Extensions {
     fn new(core: Option<Core>) -> Self {
-        Extensions { core, skills: None, plugins: None, turns: Turns::default(), error: None, drawn: false, following: None }
+        Extensions {
+            core,
+            skills: None,
+            plugins: None,
+            marketplaces: None,
+            turns: Turns::default(),
+            line: Line::default(),
+            cores: 0,
+            error: None,
+            drawn: false,
+            following: None,
+        }
     }
 
     pub fn core(&self) -> Option<&Core> {
@@ -129,14 +202,23 @@ impl Extensions {
 
     fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
         self.core = core;
-        (self.skills, self.plugins, self.following) = (None, None, None);
+        (self.skills, self.plugins, self.marketplaces, self.following) = (None, None, None, None);
         self.turns.forget();
+        (self.line, self.cores) = (Line::default(), self.cores + 1);
         cx.notify();
     }
 
     /// Whether `key` waits for a change.
     pub fn changing(&self, key: &str) -> bool {
         self.turns.changing.contains_key(key)
+    }
+
+    pub fn phase(&self, key: &str) -> Phase {
+        match self.changing(key) {
+            true if self.line.waits(key) => Phase::Waiting,
+            true => Phase::Running,
+            false => Phase::Idle,
+        }
     }
 
     /// How the switch of `key` stands: as the person put it while that is on its way, else as it `holds`.
@@ -166,15 +248,25 @@ impl Extensions {
         }));
     }
 
-    fn answered(&mut self, number: usize, answer: Option<Result<(Value, Value), ClientError>>, cx: &mut Context<Self>) -> Duration {
+    fn answered(&mut self, number: usize, answer: Option<Result<Lists, ClientError>>, cx: &mut Context<Self>) -> Duration {
         if self.turns.answered(number) {
             match answer {
-                Some(Ok((skills, plugins))) => {
+                Some(Ok(Lists { skills, plugins, marketplaces })) => {
                     if self.skills.is_none() {
                         self.error = None;
                     }
                     self.skills = Some(Skill::list(&skills));
                     self.plugins = Some(Plugin::list(&plugins));
+                    match marketplaces {
+                        Ok(marketplaces) => self.marketplaces = Some(Marketplaces::read(&marketplaces)),
+                        Err(error) => {
+                            log::warn!("reading the marketplaces: {error}");
+                            if self.marketplaces.is_none() {
+                                let why = plugins::words::told(&error_text(&error), cx);
+                                self.error = Some((t(cx, "Couldn't load your setup."), Some(why)));
+                            }
+                        }
+                    }
                 }
                 Some(Err(error)) => {
                     log::warn!("reading the skills and plugins: {error}");
@@ -192,21 +284,62 @@ impl Extensions {
 
     /// Asks the core for a change of `key`, and reads the lists anew. The answer comes back once they show it.
     pub fn change(&mut self, key: &str, on: Option<bool>, method: &'static str, params: Value, cx: &mut Context<Self>) -> Task<Answer> {
+        self.ask(key, on, method, params, None, cx)
+    }
+
+    /// The same for a change that needs the core's list of marketplaces: it waits until those before it are made.
+    pub fn queue(&mut self, key: &str, on: Option<bool>, method: &'static str, params: Value, cx: &mut Context<Self>) -> Task<Answer> {
+        let turn = self.core.is_some().then(|| self.line.enter(key));
+        self.ask(key, on, method, params, turn, cx)
+    }
+
+    fn ask(
+        &mut self,
+        key: &str,
+        on: Option<bool>,
+        method: &'static str,
+        params: Value,
+        turn: Option<oneshot::Receiver<()>>,
+        cx: &mut Context<Self>,
+    ) -> Task<Answer> {
         let Some(core) = self.core.clone() else { return Task::ready(None) };
         self.error = None;
         self.turns.begin(key, on);
         cx.notify();
-        let key = key.to_owned();
+        let (key, cores) = (key.to_owned(), self.cores);
         cx.spawn(async move |this, cx| {
-            let answer = core.spawn(call(core.client.clone(), method, params)).await;
+            let in_line = turn.is_some();
+            // Without a word the link to the core ended, and the line with it.
+            if let Some(turn) = turn
+                && turn.await.is_err()
+            {
+                return None;
+            }
+            let _ = this.update(cx, |_, cx| cx.notify());
+            let mut answer = core.spawn(call(core.client.clone(), method, params.clone())).await;
+            for _ in 0..AGAIN {
+                // The core's daily check has the list for as long as it fetches, and so has another window or a phone.
+                let busy = matches!(&answer, Some(Err(error)) if plugins::words::is_busy(&error_text(error)));
+                if !in_line || !busy {
+                    break;
+                }
+                cx.background_executor().timer(PAUSE).await;
+                answer = core.spawn(call(core.client.clone(), method, params.clone())).await;
+            }
             if let Some(Err(error)) = &answer {
-                log::warn!("{method}: {error}");
+                log::warn!("{method}: {error}: {}", error_text(error));
             }
             let number = this.update(cx, |this, _| {
+                if this.cores != cores {
+                    return None;
+                }
+                if in_line {
+                    this.line.next();
+                }
                 this.turns.made(&key);
-                this.turns.read()
+                Some(this.turns.read())
             });
-            if let Ok(number) = number {
+            if let Ok(Some(number)) = number {
                 let lists = core.spawn(read(core.client.clone())).await;
                 let _ = this.update(cx, |this, cx| this.answered(number, lists, cx));
             }
@@ -252,7 +385,7 @@ impl ExtensionsPage {
         let lists = cx.new(|_| Extensions::new(core));
         ExtensionsPage {
             skills: cx.new(|cx| SkillsPanel::new(lists.clone(), Place::new(scroll.clone()), window, cx)),
-            plugins: cx.new(|cx| PluginsPanel::new(lists.clone(), Place::new(scroll.clone()), cx)),
+            plugins: cx.new(|cx| PluginsPanel::new(lists.clone(), scroll.clone(), cx)),
             _subscription: cx.observe(&lists, |_, _, cx| cx.notify()),
             lists,
             on_plugins: false,
@@ -323,6 +456,13 @@ pub fn section(name: SharedString, help: Vec<(SharedString, Hsla)>, last: bool, 
 pub fn area(name: SharedString, state: &Entity<TextareaState>, app: &AppTheme) -> Div {
     let field = Textarea::new(state).aria_label(name).appearance(false).bordered(false).small().text_size(app.font_ui).line_height(app.line_ui);
     div().w_full().px(px(2.)).py(px(3.)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(field)
+}
+
+/// The field that searches a list, as one types.
+pub fn search_field(state: &Entity<InputState>, app: &AppTheme) -> Div {
+    let search = Input::new(state).cleanable(true).prefix(Icon::new(IconName::Search).size(px(14.)).text_color(app.icon_muted));
+    let search = search.appearance(false).bordered(false).h(px(30.)).text_size(app.font_ui);
+    div().h(px(32.)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(search)
 }
 
 /// A named fact of what is opened.
@@ -408,7 +548,32 @@ pub fn text(row: &Value, key: &str) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{Turns, folder_name, projects};
+    use super::{Line, Turns, folder_name, projects};
+
+    #[test]
+    fn what_needs_the_list_of_marketplaces_goes_one_after_another() {
+        let mut line = Line::default();
+        let (mut a, mut b, mut c) = (line.enter("a"), line.enter("b"), line.enter("c"));
+        assert!(a.try_recv().is_ok() && b.try_recv().is_err(), "the first begins at once, the second waits");
+        assert!(!line.waits("a") && line.waits("b") && line.waits("c"));
+        // The one behind it was given up.
+        drop(b);
+        line.next();
+        assert!(c.try_recv().is_ok() && !line.waits("c"));
+        assert_eq!(line.running.as_deref(), Some("c"));
+        line.next();
+        assert!(line.running.is_none());
+        assert!(line.enter("d").try_recv().is_ok(), "an empty line lets the next begin at once");
+    }
+
+    #[test]
+    fn another_core_has_a_line_of_its_own() {
+        let mut line = Line::default();
+        let (_a, mut b) = (line.enter("a"), line.enter("b"));
+        line = Line::default();
+        assert!(matches!(b.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Closed)), "it does not wait for ever");
+        assert!(line.enter("c").try_recv().is_ok());
+    }
 
     #[test]
     fn a_switch_waits_for_the_read_that_shows_it_in_whatever_order_the_answers_come() {

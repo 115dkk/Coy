@@ -96,7 +96,8 @@ impl ResumeTools {
         };
         // `honoredSchemaAllowlist`: an agent worker's allowlist binds only a hidden role.
         let agent = header.get("agent").and_then(Value::as_str);
-        let schema_allowed = strings(header.get("schemaAllowedTools")).filter(|_| !owner_is_agent || self.policy.hidden_agent(agent));
+        let schema_allowed = strings(header.get("schemaAllowedTools"))
+            .filter(|_| !owner_is_agent || self.policy.hidden_agent(agent) || agent.is_some_and(|id| id.contains(':')));
         let mut disallowed = strings(header.get("disallowedTools")).unwrap_or_default();
         if self.policy.delegation_disabled(&session, owner_is_agent) {
             disallowed.push("agent".into());

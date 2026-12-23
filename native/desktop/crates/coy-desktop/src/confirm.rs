@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn every_question_is_asked_here() {
         let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-        let folders = [src.to_owned(), format!("{src}/shell"), format!("{src}/transcript")];
+        let folders = [src.to_owned(), format!("{src}/shell"), format!("{src}/transcript"), format!("{src}/plugins")];
         let files = folders.into_iter().flat_map(|folder| std::fs::read_dir(folder).unwrap()).map(|entry| entry.unwrap().path());
         let mut past: Vec<String> = Vec::new();
         for file in files.filter(|file| file.is_file() && !file.ends_with("confirm.rs")) {

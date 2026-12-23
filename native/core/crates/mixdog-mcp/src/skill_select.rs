@@ -246,11 +246,26 @@ pub fn skill_mention_candidates(text: &str) -> Vec<Mention> {
                 continue;
             };
             let name_from = start + 1;
-            if !source.get(name_from).copied().is_some_and(is_name_start) {
+            let component = |c: u16| is_name_rest(c) || matches!(c, 0x41..=0x5a | 0x5f | 0x2e);
+            let end = |at: usize| at + source[at..].iter().take(256).take_while(|&&u| component(u)).count();
+            let first_end = end(name_from);
+            if first_end == name_from {
                 continue;
             }
-            let length = 1 + source[name_from + 1..].iter().take(63).take_while(|&&u| is_name_rest(u)).count();
-            let name_end = name_from + length;
+            let mut name_end = first_end;
+            while source.get(name_end) == Some(&u16::from(b':')) && source.get(name_end + 1).copied().is_some_and(component) {
+                name_end = end(name_end + 1);
+            }
+            if name_end == first_end {
+                if !source.get(name_from).copied().is_some_and(is_name_start) {
+                    continue;
+                }
+                name_end = name_from + 1 + source[name_from + 1..].iter().take(63).take_while(|&&u| is_name_rest(u)).count();
+            } else {
+                while source[name_end - 1] == u16::from(b'.') {
+                    name_end -= 1;
+                }
+            }
             let blocked = source.get(name_end).is_some_and(|&u| is_name_rest(u) || u == u16::from(b'_') || matches!(u, 0x41..=0x5a));
             if blocked {
                 continue;
@@ -302,9 +317,26 @@ impl Selection {
     }
 }
 
+/// Only a leading invocation owns the rest of the prompt, not a passing mention.
+pub fn arguments(prompt: &Prompt, name: &str) -> String {
+    let text = user_prompt_text(prompt);
+    if selected_skill_name(prompt).as_deref() == Some(name) {
+        return text.split_once('\n').map_or("", |(_, rest)| rest.trim_start()).to_owned();
+    }
+    text.trim_start()
+        .strip_prefix(['$', '/'])
+        .and_then(|s| s.strip_prefix(name))
+        .filter(|s| s.starts_with(char::is_whitespace))
+        .unwrap_or_default()
+        .trim_start()
+        .to_owned()
+}
+
 /// The header and the candidate mentions of a prompt.
 pub fn selection_of(prompt: &Prompt) -> Selection {
-    Selection { header: selected_skill_name(prompt), mentions: skill_mention_candidates(&user_prompt_text(prompt)).into_iter().map(|m| m.name).collect() }
+    let text = user_prompt_text(prompt);
+    let command = text.trim_start().strip_prefix('/').and_then(|s| s.split_whitespace().next()).filter(|n| n.contains(':')).map(str::to_owned);
+    Selection { header: selected_skill_name(prompt).or(command), mentions: skill_mention_candidates(&text).into_iter().map(|m| m.name).collect() }
 }
 
 /// The skills enabled and in scope for a directory (`collectPromptSkillsCached(cwd)`).
@@ -317,7 +349,7 @@ pub trait SkillNames: Send + Sync {
 impl SkillNames for crate::skill_catalog::SkillCatalog {
     async fn names(&self, cwd: &std::path::Path) -> Result<HashSet<String>, String> {
         let visible = self.visible_skills(cwd).await.map_err(|e| e.to_string())?;
-        Ok(visible.iter().map(|skill| skill.name.clone()).collect())
+        Ok(visible.iter().filter(|skill| skill.user_invocable()).map(|skill| skill.name.clone()).collect())
     }
 }
 
@@ -375,6 +407,7 @@ mod tests {
     fn an_inline_mention_is_a_dollar_name_after_a_boundary() {
         assert_eq!(mentions("use $review now"), [("review".into(), 4, 11)]);
         assert_eq!(mentions("$a-1 and ($b) and \"$c\""), [("a-1".into(), 0, 4), ("b".into(), 10, 12), ("c".into(), 19, 21)]);
+        assert_eq!(mentions("$demo:db:Go_now."), [("demo:db:Go_now".into(), 0, 15)]);
         assert!(mentions("cost$review").is_empty(), "no boundary before the dollar");
         assert!(mentions("$Review $re_view $review_").is_empty(), "upper case and underscore end a name unrecognised");
     }

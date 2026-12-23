@@ -33,6 +33,9 @@ use mixdog_statefile::with_lock;
 use mixdog_workspace::watcher::RootHold;
 use mixdog_workspace::watcher::hold_root;
 
+#[path = "marketplaces.rs"]
+pub(crate) mod marketplaces;
+
 const REGISTRY_VERSION: u64 = 1;
 
 fn has_list(value: &Value) -> std::result::Result<(), Invalid> {
@@ -97,6 +100,10 @@ fn not_registered(key: &str) -> PluginAdminError {
 /// Runs `git` (the host owns process spawning): its trimmed stdout, or the failure text Node
 /// builds from stderr, stdout, or `git <args> failed`.
 pub trait GitRunner: Send + Sync {
+    /// Materialize a bounded, non-interactive snapshot. Hosts may substitute a fixture in tests.
+    fn checkout(&self, source: &str, reference: Option<&str>, sha: Option<&str>, dest: &Path) -> std::result::Result<String, String> {
+        marketplaces::checkout(source, reference, sha, dest)
+    }
     fn run(&self, args: &[String], timeout: Duration) -> std::result::Result<String, String>;
 }
 
@@ -180,12 +187,18 @@ pub fn normalize_source(_lane: &InLane<MaintenanceIo>, input: &Value) -> Result<
     if source.is_empty() {
         return fail("plugin URL/path is required");
     }
-    if JsRegex::new_static("^[\\w.-]+\\/[\\w.-]+$", "").is_match(&source) {
+    if !source.starts_with(['.', '~']) && JsRegex::new_static("^[\\w.-]+\\/[\\w.-]+$", "").is_match(&source) {
         return Ok(Source { local: false, url: Some(format!("https://github.com/{source}.git")), path: None, display_source: source });
     }
     let git_url = JsRegex::new_static("^(https?:\\/\\/|git@|ssh:\\/\\/).+\\.git(?:#.+)?$", "i");
     let github = JsRegex::new_static("^https:\\/\\/github\\.com\\/[^/]+\\/[^/]+\\/?$", "i");
-    if git_url.is_match(&source) || github.is_match(&source) {
+    if git_url.is_match(&source)
+        || github.is_match(&source)
+        || source.starts_with("https://")
+        || source.starts_with("ssh://")
+        || source.starts_with("git@")
+        || (!source.starts_with(['.', '/']) && source.contains('#') && !source.contains("://"))
+    {
         if JsRegex::new_static("^http:\\/\\/", "i").is_match(&source) {
             return fail("plugin Git URLs must use HTTPS or SSH");
         }
@@ -367,51 +380,29 @@ impl PluginAdmin {
         Ok(status)
     }
 
-    fn run_git(&self, args: &[&str]) -> Result<String> {
-        let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
-        self.git.run(&args, Duration::from_millis(120_000)).map_err(PluginAdminError)
-    }
-
-    fn materialize(&self, lane: &InLane<MaintenanceIo>, source: &Source, id: &str) -> Result<(PathBuf, bool)> {
-        if source.local {
-            return Ok((source.path.clone().unwrap_or_default(), false));
-        }
-        let root = self.install_root().join(id);
-        create_private_dir_all(lane, root.parent().unwrap_or(Path::new("."))).map_err(io)?;
-        recover_managed_root(&root).map_err(io)?;
-        cleanup_partials(&root);
-        let mut temp = root.as_os_str().to_owned();
-        temp.push(format!(".tmp-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
-        let temp = PathBuf::from(temp);
-        let url = source.url.clone().unwrap_or_default();
-        let outcome = self.run_git(&["clone", "--depth", "1", &url, &temp.to_string_lossy()]).and_then(|_| publish_managed_root(&root, &temp));
-        if outcome.is_err() {
-            let _ = remove_tree(&temp);
-        }
-        cleanup_partials(&root);
-        outcome.map(|()| (root, true))
-    }
-
     /// `addPlugin(source, { name })`: registers a plugin (installing a Git one); an already
     /// registered source is updated instead.
     pub fn add_plugin(&self, lane: &InLane<MaintenanceIo>, source_input: &Value, name: Option<&Value>) -> Result<Value> {
         let source = normalize_source(lane, source_input)?;
-        let identity = if source.display_source.is_empty() {
-            source.url.clone().or_else(|| source.path.as_ref().map(|p| p.to_string_lossy().into_owned())).unwrap_or_default()
-        } else {
-            source.display_source.clone()
-        };
-        let id = stable_id_for_source(&identity);
-        let matches =
-            |plugin: &Value| plugin.get("id").and_then(Value::as_str) == Some(id.as_str()) || clean_field(plugin, "source") == js_trim(&source.display_source);
+        if !source.local || marketplaces::is_marketplace(source.path.as_deref().unwrap_or(Path::new("")))? {
+            let response = self.add_source(lane, source_input, false)?;
+            return Ok(if response["plugin"].is_null() { response } else { response["plugin"].clone() });
+        }
+        self.add_local(lane, source, name)
+    }
+
+    fn add_local(&self, lane: &InLane<MaintenanceIo>, source: Source, name: Option<&Value>) -> Result<Value> {
+        let root = source.path.as_deref().ok_or_else(|| PluginAdminError("expected local plugin directory".into()))?;
+        marketplaces::validate_plugin(root)?;
+        let id = stable_id_for_source(&source.display_source);
+        let matches = |plugin: &Value| plugin["marketplace"].is_null() && (plugin["id"] == id || plugin["source"] == source.display_source);
         let initial = self.load_registry(lane)?;
         let lock_id = initial.iter().find(|p| matches(p)).and_then(|p| p.get("id")).map(clean).filter(|s| !s.is_empty()).unwrap_or_else(|| id.clone());
         self.with_plugin_mutation(lane, &lock_id, || {
             if let Some(existing) = self.load_registry(lane)?.into_iter().find(|p| matches(p)) {
-                return self.update_locked(lane, &existing);
+                return self.update_local(lane, &existing);
             }
-            let (root, managed) = self.materialize(lane, &source, &id)?;
-            let manifest_value = manifest(lane, &root).1;
+            let manifest_value = manifest(lane, root).1;
             let given = name.map(clean).unwrap_or_default();
             let display = display_name_from_url(&source.display_source);
             let first = |parts: Vec<String>| parts.into_iter().find(|s| !s.is_empty()).unwrap_or_default();
@@ -421,9 +412,9 @@ impl PluginAdmin {
                 "id": id,
                 "source": source.display_source,
                 "url": source.url,
-                "sourceType": if source.local { "local" } else { "git" },
+                "sourceType": "local",
                 "root": root.to_string_lossy(),
-                "managed": managed,
+                "managed": false,
                 "name": first(vec![given.clone(), clean_field(&manifest_value, "name"), clean_field(&manifest_value, "id"), display.clone()]),
                 "title": first(vec![clean_field(&manifest_value, "title"), clean_field(&manifest_value, "displayName"), given, display]),
                 "version": if version.is_empty() { Value::Null } else { version.into() },
@@ -446,28 +437,13 @@ impl PluginAdmin {
         })
     }
 
-    fn update_locked(&self, lane: &InLane<MaintenanceIo>, current: &Value) -> Result<Value> {
+    fn update_local(&self, lane: &InLane<MaintenanceIo>, current: &Value) -> Result<Value> {
         let id = clean_field(current, "id");
         let position = |plugins: &[Value]| plugins.iter().position(|p| p.get("id") == current.get("id")).ok_or_else(|| not_registered(&id));
-        if current.get("sourceType").and_then(Value::as_str) == Some("local") || current.get("managed") == Some(&Value::Bool(false)) {
-            return self.mutate_registry(lane, |plugins| {
-                let index = position(plugins)?;
-                let mut next = self.enrich_entry(lane, &plugins[index]);
-                next["updatedAt"] = now_iso().into();
-                plugins[index] = next.clone();
-                Ok(next)
-            });
-        }
-        let from = ["url", "source"].iter().map(|k| current.get(*k)).find(|v| v.is_some_and(truthy)).flatten().unwrap_or(&Value::Null);
-        let source = normalize_source(lane, from)?;
-        let (root, managed) = self.materialize(lane, &source, &id)?;
         self.mutate_registry(lane, |plugins| {
             let index = position(plugins)?;
-            let mut entry = plugins[index].clone();
-            entry["root"] = root.to_string_lossy().into();
-            entry["managed"] = managed.into();
-            entry["updatedAt"] = now_iso().into();
-            let next = self.enrich_entry(lane, &entry);
+            let mut next = self.enrich_entry(lane, &plugins[index]);
+            next["updatedAt"] = now_iso().into();
             plugins[index] = next.clone();
             Ok(next)
         })
@@ -487,10 +463,13 @@ impl PluginAdmin {
     pub fn update_plugin(&self, lane: &InLane<MaintenanceIo>, id_or_name: &Value) -> Result<Value> {
         let key = Self::require_key(id_or_name)?;
         let id = self.registered_id(lane, &key)?;
+        if let Some(existing) = self.load_registry(lane)?.into_iter().find(|p| p["id"] == id && p["managed"] != false && p["sourceType"] != "local") {
+            return self.update_managed(lane, &existing);
+        }
         self.with_plugin_mutation(lane, &clean(&id), || {
             let registry = self.load_registry(lane)?;
             let current = registry.iter().find(|p| p.get("id") == Some(&id)).ok_or_else(|| not_registered(&key))?;
-            self.update_locked(lane, current)
+            self.update_local(lane, current)
         })
     }
 
@@ -529,7 +508,7 @@ pub(crate) use mixdog_js::truthy;
 
 /// Which registered plugin a key means: by id, name or title.
 fn plugin_index(plugins: &[Value], key: &str) -> Option<usize> {
-    plugins.iter().position(|p| ["id", "name", "title"].iter().any(|f| p.get(*f).and_then(Value::as_str) == Some(key)))
+    plugins.iter().position(|p| p["id"] == key).or_else(|| plugins.iter().position(|p| p["name"] == key || p["title"] == key))
 }
 
 fn ensure_inside(parent: &Path, child: &str) -> Result<()> {
@@ -644,28 +623,4 @@ fn recover_managed_root(root: &Path) -> std::io::Result<PathBuf> {
         remove_tree(&backup)?;
     }
     Ok(backup)
-}
-
-/// Swaps a freshly cloned `temp` in for `root`, putting the previous install back if the swap fails.
-pub(crate) fn publish_managed_root(root: &Path, temp: &Path) -> Result<()> {
-    // No watch of this process holds a handle under the root until the swap is over, whether it worked or not; the other folders
-    // moved or deleted are held by the call that does it.
-    let _held = hold(root).map_err(io)?;
-    let backup = recover_managed_root(root).map_err(io)?;
-    let mut previous_moved = false;
-    let swap = (|| {
-        if root.exists() {
-            std::fs::rename(root, &backup)?;
-            previous_moved = true;
-        }
-        rename_held(temp, root)
-    })();
-    if let Err(error) = swap {
-        if !root.exists() && previous_moved && backup.exists() && rename_held(&backup, root).is_err() {
-            return fail(format!("plugin publish and rollback both failed for {}", root.display()));
-        }
-        return Err(io(error));
-    }
-    let _ = remove_tree(&backup);
-    Ok(())
 }

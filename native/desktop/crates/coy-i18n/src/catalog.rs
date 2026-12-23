@@ -111,6 +111,17 @@ pub(crate) static ENGLISH: LazyLock<Catalog> = LazyLock::new(|| {
         "The app on the server restarts, and {{count}} running session stops.".into(),
     );
 
+    // Coy's own counted strings. `ui-plurals.json` is Mixdog's, and holds what Mixdog's catalogs translate.
+    for (key, singular) in [
+        ("{{count}} marketplaces", "{{count}} marketplace"),
+        ("{{count}} plugins", "{{count}} plugin"),
+        ("{{count}} updates available", "{{count}} update available"),
+        ("Remove its {{count}} plugins too", "Remove its {{count}} plugin too"),
+    ] {
+        english.insert(format!("{key}_one"), singular.into());
+        english.insert(format!("{key}_other"), key.into());
+    }
+
     let plurals: Catalog = serde_json::from_str(include_str!("../../../assets/i18n/ui-plurals.json")).expect("invalid English plural sources");
     for (key, singular) in plurals {
         english.insert(format!("{key}_one"), singular);

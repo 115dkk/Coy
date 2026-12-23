@@ -7,6 +7,7 @@
 pub mod admission;
 mod ajv_formats;
 mod ajv_stack;
+pub mod claude_components;
 pub mod config;
 pub mod connector_accounts;
 pub use mixdog_tools::orch::connector_instructions;

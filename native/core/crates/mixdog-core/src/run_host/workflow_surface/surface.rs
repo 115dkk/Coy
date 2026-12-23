@@ -137,10 +137,11 @@ impl RunWorkflowSurface {
 
     /// `delegatableAgentIds(config, dir)`: a scan that cannot run is a typed failure.
     async fn delegatable(&self) -> Result<usize, SurfaceFailure> {
+        let plugins = self.agents.plugin_agents().await.map_err(|e| SurfaceFailure(e.to_string()))?.len();
         self.agents
             .delegatable_agent_ids()
             .await
-            .map(|ids| ids.len())
+            .map(|ids| ids.len() + plugins)
             .map_err(|error| SurfaceFailure(format!("the delegatable agents could not be listed: {error}")))
     }
 
@@ -264,8 +265,10 @@ impl WorkflowSurface for RunWorkflowSurface {
     async fn target(&self, session: &Header, workflow_id: &str, mode: Option<&str>) -> Result<WorkflowTarget, SurfaceFailure> {
         let doc = self.config_for(workflow_id, mode);
         let orchestration_mode = configured_orchestration_mode(&doc);
-        let active = self.packs.active(&active_workflow_id(&doc), self.delegatable().await? > 0).await?;
-        let parts = self.lead.lead_parts_for(&orchestration_mode, session).await?;
+        let scopes = mixdog_mcp::scopes::ExtensionScopes::from_config(doc.get("extensionScopes").unwrap_or(&Value::Null));
+        let parts = self.lead.scoped_lead_parts(&orchestration_mode, session, &scopes).await?;
+        let has_agents = !parts.agent_catalog_context.is_empty() || !parts.contact_catalog_context.is_empty();
+        let active = self.packs.active(&active_workflow_id(&doc), has_agents).await?;
         Ok(WorkflowTarget {
             summary: active.summary,
             orchestration_mode,

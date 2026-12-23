@@ -12,7 +12,7 @@ use super::output::TOOL_IF_EVENTS;
 use crate::hooks::HookHandler;
 
 /// `*` and `?` globs, anchored; every other character is literal.
-fn glob_regex(glob: &str) -> Option<JsRegex> {
+pub(super) fn glob_regex(glob: &str) -> Option<JsRegex> {
     let mut out = String::from("^");
     for c in glob.chars() {
         match c {

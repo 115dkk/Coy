@@ -183,6 +183,7 @@ fn registered_plugin(lane: &InLane<MaintenanceIo>, declarations: &DeclarationCac
     let declared = declarations.load(lane, root_path);
     let (mcp_script, mcp_inline) = discover_plugin_mcp(lane, root_path, &declared);
     let skill_count = count_skill_files(lane, root_path);
+    let (commands, agents) = crate::claude_components::Plugin::at(lane, root_path, &id).map_or((0, 0), |p| p.counts(lane));
     let hooks = plugin_hook_files(root_path).iter().any(|path| present(lane, path));
     let enabled = field(entry, "enabled") != &Value::Bool(false);
     let or_null = |key: &str| {
@@ -199,7 +200,13 @@ fn registered_plugin(lane: &InLane<MaintenanceIo>, declarations: &DeclarationCac
     for (key, value) in plugin_metadata(&manifest_doc) {
         plugin.insert(key.to_owned(), value);
     }
-    plugin.insert("marketplace".to_owned(), Value::Null);
+    for key in ["marketplace", "commit", "pluginName", "ref", "updateError"] {
+        plugin.insert(key.into(), or_null(key));
+    }
+    for key in ["updateAvailable", "autoUpdate"] {
+        plugin.insert(key.into(), json!(field(entry, key) == true));
+    }
+    plugin.insert("added".into(), entry.get("added").cloned().unwrap_or_else(|| json!([])));
     plugin.insert("source".to_owned(), json!(if source_type == "local" { "local" } else { "registry" }));
     plugin.insert("sourceUrl".to_owned(), json!(clean(field(entry, "source"))));
     plugin.insert("sourceType".to_owned(), json!(if source_type.is_empty() { "git" } else { source_type.as_str() }));
@@ -208,6 +215,8 @@ fn registered_plugin(lane: &InLane<MaintenanceIo>, declarations: &DeclarationCac
     plugin.insert("root".to_owned(), json!(root));
     plugin.insert("installedAt".to_owned(), or_null("installedAt"));
     plugin.insert("updatedAt".to_owned(), or_null("updatedAt"));
+    plugin.insert("commandCount".into(), json!(commands));
+    plugin.insert("agentCount".into(), json!(agents));
     plugin.insert("skillCount".to_owned(), json!(skill_count));
     plugin.insert("hooks".to_owned(), json!(hooks));
     plugin.insert("mcpScript".to_owned(), mcp_script.clone());
@@ -215,7 +224,7 @@ fn registered_plugin(lane: &InLane<MaintenanceIo>, declarations: &DeclarationCac
     if invalid {
         plugin.insert("invalid".to_owned(), json!(true));
     }
-    if enabled && skill_count == 0 && mcp_script.is_null() && !mcp_inline && !hooks {
+    if enabled && commands == 0 && agents == 0 && skill_count == 0 && mcp_script.is_null() && !mcp_inline && !hooks {
         let searched: Vec<String> = skills_roots(lane, root_path).iter().map(|path| path.to_string_lossy().into_owned()).collect();
         plugin.insert("searchedSkillRoots".to_owned(), json!(searched));
         plugin.insert("warning".to_owned(), json!(format!("No skills or MCP server found. Searched skill roots: {}", searched.join(", "))));
