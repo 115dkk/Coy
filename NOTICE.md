@@ -296,9 +296,10 @@ license text: `LICENSES/Apache-2.0.txt`.
 
 The TLS configuration, the public key form and the pairing's commitment and
 six digits of `native/core/crates/mixdog-reach-wire/` come from the crates
-`secure-channel` and `service-protocol` of that repository. It is licensed under
-the GPL-2.0-or-later; its sole author, the owner of 115dkk, relicensed these
-crates to Apache-2.0 for inclusion in Coy on 2026-12-20
+`secure-channel` and `service-protocol` of that repository, and the exclusive
+bind on Windows of `native/core/crates/mixdog-reach/` from `windows-port-owner`.
+It is licensed under the GPL-2.0-or-later; its sole author, the owner of 115dkk,
+relicensed these crates to Apache-2.0 for inclusion in Coy on 2026-12-20
 (`docs/adr/0004-uac-crates-relicensed-to-apache-for-coy.md`). Each file that
 carries such code names its source in its first lines.
 
