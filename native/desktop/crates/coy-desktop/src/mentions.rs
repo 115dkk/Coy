@@ -785,6 +785,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_folder_that_cannot_be_searched_is_asked_for_once() {
+        let (client, conn, _) = connected().await;
+        let (asked, questions) = watch::channel("a".to_owned());
+        let (answer, mut answers) = mpsc::unbounded_channel();
+        let searching = tokio::spawn(search_files(client.clone(), "/gone".to_owned(), questions, answer));
+        assert_eq!(refused(&conn, "pathMissing").await, "search/start");
+        assert_eq!(next(&mut answers).await.found, Found::Failed);
+        asked.send("ab".to_owned()).unwrap();
+        let answer = next(&mut answers).await;
+        assert_eq!((answer.query.as_str(), answer.found), ("ab", Found::Failed));
+        drop(asked);
+        searching.await.unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(50), conn.next_sent()).await.is_err(), "nothing more was asked");
+    }
+
+    #[tokio::test]
     async fn a_search_that_the_core_lost_is_opened_again_once_and_a_failure_is_told() {
         let (client, conn, _) = connected().await;
         let (_asked, questions) = watch::channel("a".to_owned());
