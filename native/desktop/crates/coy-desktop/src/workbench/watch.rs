@@ -60,6 +60,11 @@ pub struct Files {
 
 impl EventEmitter<Change> for Files {}
 
+/// Git was asked anew, also when it says the same as before: which files it ignores may be another matter.
+pub struct Asked;
+
+impl EventEmitter<Asked> for Repository {}
+
 /// What Git says of a folder, kept up to date. Observe it.
 pub struct Repository {
     folder: Folder,
@@ -252,6 +257,7 @@ impl Repository {
                         (this.known, this.real) = (known, real);
                         cx.notify();
                     }
+                    cx.emit(Asked);
                 });
                 if heard.is_err() {
                     break;

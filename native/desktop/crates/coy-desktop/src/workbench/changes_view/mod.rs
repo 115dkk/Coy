@@ -132,6 +132,8 @@ struct ChangesView {
     scroll: VirtualListScrollHandle,
     message: Entity<TextareaState>,
     keeping: Option<Task<()>>,
+    /// Whether what is unsaved would be in the commit at all.
+    asking: Option<Task<()>>,
     branches: Entity<BranchList>,
     doing: Option<Doing>,
     trouble: Option<Refusal>,
@@ -205,6 +207,7 @@ impl ChangesView {
             scroll: VirtualListScrollHandle::new(),
             message,
             keeping: None,
+            asking: None,
             branches,
             doing: None,
             trouble: None,
@@ -603,6 +606,22 @@ impl ChangesView {
     fn make_commit(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         let everything = matches!(act, Act::Commit { all: true, .. });
         let unsaved: Vec<_> = super::unsaved_files(&self.folder, cx).into_iter().filter(|path| everything && !path.is_elsewhere()).collect();
+        let Some(core) = self.core.clone().filter(|_| !unsaved.is_empty()) else { return self.act(act, window, cx) };
+        // A file that Git ignores would not be in the commit either way.
+        let disk = Disk::new(core, self.folder.clone());
+        let ignored = disk.ignored(&FilePath::new(&self.folder, ""), unsaved.iter().map(|path| path.as_str().to_owned()).collect());
+        self.asking = Some(cx.spawn_in(window, async move |this, cx| {
+            let ignored = ignored.await.unwrap_or_default();
+            let unsaved = unsaved.into_iter().filter(|path| !ignored.contains(path.as_str())).collect();
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.asking = None;
+                this.commit_without(unsaved, act, window, cx);
+            });
+        }));
+    }
+
+    /// Asks about what is only in an editor yet, unless that is nothing.
+    fn commit_without(&mut self, unsaved: Vec<FilePath>, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         let about = match &unsaved[..] {
             [] => return self.act(act, window, cx),
             [path] => t_with(cx, "{{name}} has unsaved changes, which would not be in the commit.", &[("name", Arg::Str(path.name()))]),

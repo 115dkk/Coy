@@ -3,6 +3,7 @@
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::input::{Escape, Input};
 use gpui_kit::component::menu::{ContextMenuExt, ShowContextMenu};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 
@@ -21,8 +22,8 @@ impl FilesView {
     fn row(&self, at: usize, focused: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let Some(row) = self.tree.row(at) else { return Empty.into_any_element() };
         let line = |depth: usize| h_flex().w_full().h(px(ROW)).pl(px(4. + depth as f32 * STEP)).pr(px(8.)).gap(px(5.)).text_size(app.font_ui);
-        let (path, name, depth, is_folder, ignored, open) = match row {
-            Row::Name { path, name, depth, is_folder, ignored, open } => (path, name, depth, is_folder, ignored, open),
+        let (path, name, depth, is_folder, is_link, ignored, open) = match row {
+            Row::Name { path, name, depth, is_folder, is_link, ignored, open } => (path, name, depth, is_folder, is_link, ignored, open),
             Row::Single { what, depth } => {
                 let words = match &what {
                     Single::Field(_) => return self.field(line(depth), app, cx),
@@ -51,6 +52,11 @@ impl FilesView {
             (true, false) => Icon::new(IconName::Folder),
             _ => file_icon(&name),
         };
+        let link = is_link.then(|| {
+            let words = t(cx, "Symbolic link");
+            let mark = Icon::new(Lucide::CornerUpRight).size(px(12.)).text_color(app.icon_muted);
+            div().id(("link", at)).flex_none().child(mark).tooltip(move |window, cx| Tooltip::new(words.clone()).build(window, cx))
+        });
         let end = mark.map(|mark| {
             match is_folder {
                 // Something in it, whatever its letter is.
@@ -75,6 +81,7 @@ impl FilesView {
             .child(div().size(px(14.)).flex_none().children(chevron))
             .child(icon.size(px(14.)).flex_none().text_color(app.icon_muted))
             .child(div().flex_1().min_w_0().truncate().child(name))
+            .children(link)
             .children(end)
             .on_drag(dragged, |file, _, _, cx| cx.new(|_| file.clone()))
             .on_mouse_down(MouseButton::Right, {

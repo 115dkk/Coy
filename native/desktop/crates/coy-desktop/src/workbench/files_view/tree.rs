@@ -7,7 +7,6 @@ use std::sync::Arc;
 use gpui_kit::SharedString;
 use unicode_normalization::UnicodeNormalization;
 
-use super::ignored::{Rules, is_ignored};
 use crate::workbench::folder::{FilePath, Folder};
 use crate::workbench::fs::{Entry, Trouble, is_marker};
 
@@ -16,6 +15,7 @@ use crate::workbench::fs::{Entry, Trouble, is_marker};
 pub struct Item {
     pub name: SharedString,
     pub is_folder: bool,
+    pub is_link: bool,
     /// Git ignores it.
     pub ignored: bool,
     /// The name as it is compared with what a person types.
@@ -30,19 +30,17 @@ pub struct Listing {
 }
 
 impl Listing {
-    /// `rules` are those of the folders on the way, its own last. `all` shows what is hidden or ignored, too.
-    pub fn of(entries: &[Entry], folder: &str, rules: &[Arc<Rules>], all: bool) -> Listing {
-        // What lies in an ignored folder is ignored, whatever is said of it.
-        let inherited = ways(folder).any(|way| is_ignored(rules, way, true));
+    /// `ignored` are the names that Git ignores. `all` shows what is hidden or ignored, too.
+    pub fn of(entries: &[Entry], folder: &str, ignored: &HashSet<String>, all: bool) -> Listing {
         let item = |entry: &Entry| {
             // The folder of Git itself is no file of anybody's.
             if entry.name == ".git" || !all && entry.name.starts_with('.') {
                 return None;
             }
             let path = if folder.is_empty() { entry.name.clone() } else { format!("{folder}/{}", entry.name) };
-            let ignored = inherited || is_ignored(rules, &path, entry.is_folder) || is_marker(&path);
+            let ignored = ignored.contains(&entry.name) || is_marker(&path);
             let name = SharedString::from(entry.name.clone());
-            (all || !ignored).then(|| Item { key: key(&entry.name).into(), name, is_folder: entry.is_folder, ignored })
+            (all || !ignored).then(|| Item { key: key(&entry.name).into(), name, is_folder: entry.is_folder, is_link: entry.is_link, ignored })
         };
         let items: Vec<Item> = entries.iter().filter_map(item).collect();
         let at = items.iter().enumerate().map(|(at, item)| (item.name.clone(), at)).collect();
@@ -104,7 +102,7 @@ impl Single {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
-    Name { path: FilePath, name: SharedString, depth: usize, is_folder: bool, ignored: bool, open: bool },
+    Name { path: FilePath, name: SharedString, depth: usize, is_folder: bool, is_link: bool, ignored: bool, open: bool },
     Single { what: Single, depth: usize },
 }
 
@@ -271,7 +269,7 @@ impl Tree {
                 let item = &self.listing(folder)?.items[from + within];
                 let path = self.path(folder, &item.name);
                 let open = item.is_folder && self.open.contains(&path);
-                Row::Name { name: item.name.clone(), depth: run.depth, is_folder: item.is_folder, ignored: item.ignored, open, path }
+                Row::Name { name: item.name.clone(), depth: run.depth, is_folder: item.is_folder, is_link: item.is_link, ignored: item.ignored, open, path }
             }
         })
     }
@@ -385,11 +383,11 @@ mod tests {
     use super::*;
 
     fn entries(names: &[&str]) -> Vec<Entry> {
-        names.iter().map(|name| Entry { name: name.trim_end_matches('/').to_owned(), is_folder: name.ends_with('/') }).collect()
+        names.iter().map(|name| Entry { name: name.trim_end_matches('/').to_owned(), is_folder: name.ends_with('/'), is_link: false }).collect()
     }
 
     fn listing(folder: &str, names: &[&str]) -> Arc<Listing> {
-        Arc::new(Listing::of(&entries(names), folder, &[], false))
+        Arc::new(Listing::of(&entries(names), folder, &HashSet::new(), false))
     }
 
     fn folder() -> Folder {
@@ -525,23 +523,23 @@ mod tests {
 
     #[test]
     fn what_is_hidden_or_ignored_comes_with_the_switch() {
-        let rules = [Arc::new(Rules::of("target/\n*.log\n", ""))];
+        let ignored = ["target", "a.log"].map(str::to_owned).into();
         let list = |folder: &str, names: &[&str], all| {
-            let listing = Listing::of(&entries(names), folder, &rules, all);
+            let listing = Listing::of(&entries(names), folder, &ignored, all);
             listing.items.iter().map(|item| (item.name.to_string(), item.ignored)).collect::<Vec<_>>()
         };
         let names = [".git/", ".github/", "target/", "a.log", "b.rs"];
         assert_eq!(list("", &names, false), [("b.rs".to_owned(), false)]);
         assert_eq!(list("", &names, true), [(".github".into(), false), ("target".into(), true), ("a.log".into(), true), ("b.rs".into(), false)]);
-        assert_eq!(list("target/debug", &["b.rs"], true), [("b.rs".to_owned(), true)], "all that is in an ignored folder is");
+        assert_eq!(list("apps/.coy", &["project.id"], true), [("project.id".to_owned(), true)], "the core's own marker");
     }
 
     #[test]
     fn fifty_thousand_files_are_one_run() {
-        let names: Vec<Entry> = (0..50_000).map(|n| Entry { name: format!("a-rather-long-file-name-{n}.txt"), is_folder: false }).collect();
-        let rules = [Arc::new(Rules::of("node_modules/\n*.log\n/dist\n**/cache/*.bin\n", ""))];
+        let names: Vec<Entry> = (0..50_000).map(|n| Entry { name: format!("a-rather-long-file-name-{n}.txt"), is_folder: false, is_link: false }).collect();
+        let ignored = names.iter().step_by(2).map(|entry| entry.name.clone()).collect();
         let began = Instant::now();
-        let listing = Arc::new(Listing::of(&names, "", &rules, false));
+        let listing = Arc::new(Listing::of(&names, "", &ignored, true));
         let listed = began.elapsed();
         let mut tree = Tree::new(folder());
         let began = Instant::now();

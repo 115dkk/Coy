@@ -1,8 +1,7 @@
 //! The files of the folder in the side panel: a tree whose folders are listed when they are opened, with what Git says of each file. It goes along
 //! with the disk, and what was at the top of the view stays there while files come and go above it.
 //!
-//! What decides is without a window: the rows in `tree.rs`, what Git ignores in `ignored.rs`, its marks in `marks.rs`, and which names can be given
-//! in `names.rs`. `rows.rs` draws, and `acts.rs` does what a person asks for.
+//! What decides is without a window: the rows in `tree.rs`, the marks of Git in `marks.rs`, and which names can be given in `names.rs`. `rows.rs` draws, and `acts.rs` does what a person asks for.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -14,20 +13,18 @@ use gpui_kit::*;
 use super::became::Became;
 use super::document::DocumentKey;
 use super::folder::{FilePath, Folder};
-use super::fs::{Answer, Content, Disk, Entry, Trouble};
+use super::fs::{Answer, Disk, Entry, Trouble};
 use super::side::{AnySideView, LINE as ROW, SideView};
 use super::{BenchPrefs, watch};
 use crate::connection::Core;
 
 mod acts;
-mod ignored;
 mod marks;
 mod names;
 mod rows;
 mod tree;
 mod typing;
 
-use ignored::Rules;
 use marks::Marks;
 use tree::{Listing, Tree, Way};
 
@@ -43,8 +40,8 @@ pub fn make(folder: &Folder, core: Option<Core>, window: &mut Window, cx: &mut A
 /// What the core said of a folder.
 struct Told {
     entries: Arc<Vec<Entry>>,
-    /// Of its own `.gitignore`.
-    rules: Option<Arc<Rules>>,
+    /// The names that Git ignores.
+    ignored: Arc<HashSet<String>>,
 }
 
 /// The field for a new name.
@@ -66,16 +63,15 @@ struct FilesView {
     tree: Tree,
     /// As the core told it, to be sifted anew when other files are to be shown.
     told: HashMap<FilePath, Told>,
-    /// The rules of the folders above this one, up to the top of the repository.
-    above: Vec<Arc<Rules>>,
-    /// The top of the repository that `above` was read for.
-    above_of: Option<String>,
     /// The questions that are on their way. A new one for the same folder drops the one before with its answer.
     reading: HashMap<FilePath, Task<()>>,
     /// These changed while they were asked for.
     list_after: HashSet<FilePath>,
     sifting: Option<Task<()>>,
-    climbing: Option<Task<()>>,
+    /// Asks anew what is ignored in the folders that can be seen.
+    asking: Option<Task<()>>,
+    /// Something changed meanwhile.
+    ask_after: bool,
     all: bool,
     marks: Marks,
     marking: Option<Task<()>>,
@@ -99,7 +95,7 @@ struct FilesView {
     typed_at: Option<Instant>,
     scroll: UniformListScrollHandle,
     /// While it is shown.
-    watch: Option<[Subscription; 2]>,
+    watch: Option<[Subscription; 3]>,
     held: Option<(Entity<watch::Files>, Entity<watch::Repository>)>,
 }
 
@@ -112,12 +108,11 @@ impl FilesView {
             core,
             focus: cx.focus_handle(),
             told: HashMap::new(),
-            above: Vec::new(),
-            above_of: None,
             reading: HashMap::new(),
             list_after: HashSet::new(),
             sifting: None,
-            climbing: None,
+            asking: None,
+            ask_after: false,
             all: BenchPrefs::get(cx).hidden_files,
             marks: Marks::default(),
             marking: None,
@@ -148,16 +143,13 @@ impl FilesView {
     fn list(&mut self, folder: &FilePath, cx: &mut Context<Self>) {
         let Some(disk) = self.disk() else { return };
         let (list, of) = (disk.list(folder), folder.clone());
-        let ignores = FilePath::new(&self.folder, format!("{}/.gitignore", folder.as_str()).trim_start_matches('/'));
         let task = cx.spawn(async move |this, cx| {
             let told = match list.await {
-                Ok(entries) => {
-                    let rules = match entries.iter().any(|entry| entry.name == ".gitignore" && !entry.is_folder) {
-                        true => text_of(disk.read(&ignores).await).map(|text| Arc::new(Rules::of(&text, of.as_str()))),
-                        false => None,
-                    };
-                    Ok(Told { entries: Arc::new(entries), rules })
-                }
+                // Before it is known what is ignored, all that a build made would be seen for a moment.
+                Ok(entries) => match disk.ignored(&of, names(&entries)).await {
+                    Err(trouble @ (Trouble::Unreachable | Trouble::Busy)) => Err(trouble),
+                    ignored => Ok(Told { entries: Arc::new(entries), ignored: Arc::new(ignored.unwrap_or_default()) }),
+                },
                 Err(trouble) => Err(trouble),
             };
             let _ = this.update(cx, |this, cx| {
@@ -186,16 +178,12 @@ impl FilesView {
     fn hear(&mut self, folder: FilePath, told: Answer<Told>, cx: &mut Context<Self>) {
         match told {
             Ok(told) => {
-                let same = |known: &Told| known.entries == told.entries && known.rules == told.rules;
+                let same = |known: &Told| known.entries == told.entries && known.ignored == told.ignored;
                 if self.tree.is_listed(&folder) && self.told.get(&folder).is_some_and(same) {
                     return self.go_on(cx);
                 }
-                // Other rules hold for all that is below them.
-                let sifts_all = self.told.get(&folder).is_some_and(|known| known.rules != told.rules);
                 self.told.insert(folder.clone(), told);
-                let folders =
-                    if sifts_all { self.told.keys().filter(|below| *below == &folder || below.is_within(&folder)).cloned().collect() } else { vec![folder] };
-                self.sift(folders, cx);
+                self.sift(vec![folder], cx);
             }
             // The list of before can still be read while there is no connection.
             Err(Trouble::Unreachable | Trouble::Busy) if self.tree.is_listed(&folder) => {}
@@ -206,25 +194,15 @@ impl FilesView {
         }
     }
 
-    /// The rules for what lies in a folder, from the farthest to its own.
-    fn rules(&self, folder: &FilePath) -> Vec<Arc<Rules>> {
-        let own = self.told.get(folder).and_then(|told| told.rules.clone());
-        let mut rules = self.above.clone();
-        let mut on_the_way: Vec<_> = self.told.iter().filter(|(path, told)| *path != folder && folder.is_within(path) && told.rules.is_some()).collect();
-        on_the_way.sort_by_key(|(path, _)| path.as_str().len());
-        rules.extend(on_the_way.into_iter().filter_map(|(_, told)| told.rules.clone()));
-        rules.extend(own);
-        rules
-    }
-
     /// Makes the rows of some folders of what the core told, beside the interface.
     fn sift(&mut self, folders: Vec<FilePath>, cx: &mut Context<Self>) {
         let all = self.all;
-        let work: Vec<_> = folders.into_iter().filter_map(|folder| Some((self.told.get(&folder)?.entries.clone(), self.rules(&folder), folder))).collect();
+        let told = |folder: FilePath| self.told.get(&folder).map(|told| (told.entries.clone(), told.ignored.clone(), folder.clone()));
+        let work: Vec<_> = folders.into_iter().filter_map(told).collect();
         let sifted = cx.background_spawn(async move {
-            let sift = |(entries, rules, folder): (Arc<Vec<Entry>>, Vec<Arc<Rules>>, FilePath)| {
-                let listing = Arc::new(Listing::of(&entries, folder.as_str(), &rules, all));
-                (folder, entries, rules, listing)
+            let sift = |(entries, ignored, folder): (Arc<Vec<Entry>>, Arc<HashSet<String>>, FilePath)| {
+                let listing = Arc::new(Listing::of(&entries, folder.as_str(), &ignored, all));
+                (folder, entries, ignored, listing)
             };
             work.into_iter().map(sift).collect::<Vec<_>>()
         });
@@ -237,8 +215,9 @@ impl FilesView {
             let sifted = sifted.await;
             let _ = this.update(cx, |this, cx| {
                 // What was told anew meanwhile, or is to be shown in another way, has its own turn.
-                let holds = |(folder, entries, rules, _): &(FilePath, Arc<Vec<Entry>>, Vec<Arc<Rules>>, _)| {
-                    this.all == all && this.told.get(folder).is_some_and(|told| Arc::ptr_eq(&told.entries, entries)) && this.rules(folder) == *rules
+                let holds = |(folder, entries, ignored, _): &(FilePath, Arc<Vec<Entry>>, Arc<HashSet<String>>, _)| {
+                    let is_it = |told: &Told| Arc::ptr_eq(&told.entries, entries) && Arc::ptr_eq(&told.ignored, ignored);
+                    this.all == all && this.told.get(folder).is_some_and(is_it)
                 };
                 let sifted: Vec<_> = sifted.into_iter().filter(holds).collect();
                 this.changed(cx, |tree| sifted.into_iter().for_each(|(folder, _, _, listing)| tree.list(folder, listing)));
@@ -294,6 +273,10 @@ impl FilesView {
     fn hear_change(&mut self, change: &watch::Change, cx: &mut Context<Self>) {
         let watch::Change::Files(changed) = change else { return self.list_seen(cx) };
         self.tree.stale_after(changed).iter().for_each(|folder| self.list_again(folder, cx));
+        // It holds for all that is below it.
+        if changed.iter().any(|path| path.name() == ".gitignore") {
+            self.ask_ignored(cx);
+        }
     }
 
     fn show_all(&mut self, all: bool, cx: &mut Context<Self>) {
@@ -311,7 +294,6 @@ impl FilesView {
             watch::Known::Reading => return,
             _ => None,
         };
-        self.climb(status.as_ref().map(|status| status.root.clone()), cx);
         let (repository, folder) = (repository.clone(), self.folder.clone());
         self.marking = Some(cx.spawn(async move |this, cx| {
             let mut files = Vec::new();
@@ -330,24 +312,41 @@ impl FilesView {
         }));
     }
 
-    /// Reads the rules of the folders above, when the repository begins there.
-    fn climb(&mut self, root: Option<String>, cx: &mut Context<Self>) {
-        if self.above_of == root {
+    /// Asks once more what is ignored in the folders that can be seen. One question is under way at a time.
+    fn ask_ignored(&mut self, cx: &mut Context<Self>) {
+        if self.asking.is_some() {
+            self.ask_after = true;
             return;
         }
-        self.above_of.clone_from(&root);
-        let (Some(disk), Some(root)) = (self.disk(), root) else { return };
-        let ways = above(&root, self.folder.path());
-        let files: Vec<_> = ways.into_iter().map(|(at, way)| (disk.read(&FilePath::new(&self.folder, &format!("{at}/.gitignore"))), way)).collect();
-        self.climbing = Some(cx.spawn(async move |this, cx| {
-            let mut above = Vec::new();
-            for (read, way) in files {
-                above.extend(text_of(read.await).map(|text| Arc::new(Rules::above(&text, &way))));
+        let Some(disk) = self.disk() else { return };
+        let known = |folder: &FilePath| self.told.get(folder).map(|told| (folder.clone(), told.entries.clone()));
+        let asked: Vec<_> = self.tree.seen().filter(|folder| !self.reading.contains_key(folder)).filter_map(known).collect();
+        if asked.is_empty() {
+            return;
+        }
+        self.asking = Some(cx.spawn(async move |this, cx| {
+            let mut told = Vec::new();
+            for (folder, entries) in asked {
+                if let Ok(ignored) = disk.ignored(&folder, names(&entries)).await {
+                    told.push((folder, entries, ignored));
+                }
             }
             let _ = this.update(cx, |this, cx| {
-                if this.above != above {
-                    this.above = above;
-                    this.sift(this.told.keys().cloned().collect(), cx);
+                this.asking = None;
+                let mut other = Vec::new();
+                for (folder, entries, ignored) in told {
+                    // One that was listed since has its own answer.
+                    let known = this.told.get_mut(&folder).filter(|known| Arc::ptr_eq(&known.entries, &entries) && *known.ignored != ignored);
+                    if let Some(known) = known {
+                        known.ignored = Arc::new(ignored);
+                        other.push(folder);
+                    }
+                }
+                if !other.is_empty() {
+                    this.sift(other, cx);
+                }
+                if std::mem::take(&mut this.ask_after) {
+                    this.ask_ignored(cx);
                 }
             });
         }));
@@ -400,17 +399,8 @@ impl FilesView {
     }
 }
 
-fn text_of(content: Answer<Content>) -> Option<Arc<str>> {
-    if let Ok(Content::Text(text)) = content { Some(text.text) } else { None }
-}
-
-/// The folders from the top of a repository down to the one above `folder`, each with the way from there to `folder`.
-fn above(root: &str, folder: &str) -> Vec<(String, String)> {
-    let (root, folder) = (root.trim_end_matches('/'), folder.replace('\\', "/"));
-    let folder = folder.trim_end_matches('/');
-    let Some(way) = folder.strip_prefix(root).and_then(|way| way.strip_prefix('/')).filter(|way| !way.is_empty()) else { return Vec::new() };
-    let starts = [0].into_iter().chain(way.match_indices('/').map(|(at, _)| at + 1));
-    starts.map(|at| (format!("{root}/{}", &way[..at]).trim_end_matches('/').to_owned(), way[at..].to_owned())).collect()
+fn names(entries: &[Entry]) -> Vec<String> {
+    entries.iter().map(|entry| entry.name.clone()).filter(|name| name != ".git").collect()
 }
 
 impl Focusable for FilesView {
@@ -426,12 +416,15 @@ impl SideView for FilesView {
             // What was asked for is asked for again when it is seen.
             self.reading.clear();
             self.list_after.clear();
+            (self.asking, self.ask_after) = (None, false);
             return;
         }
         let (files, repository) = (watch::files(&self.folder, cx), watch::repository(&self.folder, cx));
         self.watch = Some([
             cx.subscribe(&files, |this, _, change: &watch::Change, cx| this.hear_change(change, cx)),
             cx.observe(&repository, |this, repository, cx| this.hear_git(&repository, cx)),
+            // It is asked after a line in `info/exclude` or in a `.gitignore` above this folder too, and after a file that it follows from now on.
+            cx.subscribe(&repository, |this, _, _: &watch::Asked, cx| this.ask_ignored(cx)),
         ]);
         self.hear_git(&repository, cx);
         self.held = Some((files, repository));
@@ -445,21 +438,5 @@ impl SideView for FilesView {
             self.list_seen(cx);
         }
         cx.notify();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::prelude::v1::test;
-
-    use super::above;
-
-    #[test]
-    fn the_rules_above_are_looked_for_up_to_the_repository() {
-        let ways = |root, folder| above(root, folder).into_iter().map(|(at, way)| format!("{at} > {way}")).collect::<Vec<_>>();
-        assert_eq!(ways("/w/repo", "/w/repo/apps/web/"), ["/w/repo > apps/web", "/w/repo/apps > web"]);
-        assert_eq!(ways("/w/repo", "/w/repo"), [""; 0]);
-        assert_eq!(ways("/w/repo", "/w/repository/a"), [""; 0]);
-        assert_eq!(ways("C:/w", "C:\\w\\a"), ["C:/w > a"]);
     }
 }

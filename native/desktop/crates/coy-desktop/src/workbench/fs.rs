@@ -6,6 +6,7 @@
 //! a text is read up to 10 MB and written up to [`WRITTEN`]; a text that is written carries the one it replaces, whole, and the core
 //! refuses it when the file says something else by then, with what it says. A list of 20 000 names takes the core a tenth of a second.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use base64::Engine;
@@ -208,8 +209,11 @@ impl Trouble {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Entry {
     pub name: String,
+    /// Of a link: what it leads to.
     #[serde(rename = "dir")]
     pub is_folder: bool,
+    #[serde(rename = "link", default)]
+    pub is_link: bool,
 }
 
 /// What a file says of itself.
@@ -335,6 +339,13 @@ impl Disk {
     pub fn list(&self, folder: &FilePath) -> impl Future<Output = Answer<Vec<Entry>>> + Send + 'static + use<> {
         let params = if folder.is_elsewhere() { json!({ "root": folder.as_str(), "rel": "" }) } else { self.at(folder) };
         self.typed("projectFs/listDir", params)
+    }
+
+    /// Which of these names in a folder Git ignores. In a folder without a repository it is none of them.
+    pub fn ignored(&self, folder: &FilePath, names: Vec<String>) -> impl Future<Output = Answer<HashSet<String>>> + Send + 'static + use<> {
+        let (client, params) = (self.core.client.clone(), json!({ "cwd": self.folder.path() }));
+        let before = if folder.as_str().is_empty() { String::new() } else { format!("{}/", folder.as_str()) };
+        self.run(async move { ignored(&client, params, &before, &names).await })
     }
 
     pub fn facts(&self, path: &FilePath) -> impl Future<Output = Answer<Facts>> + Send + 'static + use<> {
@@ -481,6 +492,22 @@ async fn read_windows(client: &Client, file: &Value) -> Answer<Content> {
         _ => (!can_be_written(&text)).then_some(ReadOnly::Size),
     };
     Ok(Content::Text(Text { text: text.into(), mtime_ms: window.mtime_ms, encoding: window.encoding, read_only }))
+}
+
+async fn ignored(client: &Client, mut params: Value, before: &str, names: &[String]) -> Answer<HashSet<String>> {
+    /// The core takes no more with one call.
+    const AT_ONCE: usize = 5_000;
+    let mut ignored = HashSet::new();
+    for some in names.chunks(AT_ONCE) {
+        params["paths"] = some.iter().map(|name| format!("{before}{name}")).collect();
+        let told = match call(client, "git/checkIgnore", params.clone()).await {
+            Err(Trouble::NoRepository | Trouble::NoGit) => return Ok(HashSet::new()),
+            told => told?,
+        };
+        let paths = told["ignored"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        ignored.extend(paths.filter_map(|path| path.strip_prefix(before)).map(str::to_owned));
+    }
+    Ok(ignored)
 }
 
 /// Reads a file in parts, for the client takes no message over 16 MB; `None` when there is none. When it changes meanwhile, it begins again.
@@ -742,6 +769,17 @@ mod tests {
         // What the core calls read-only for its size alone is written all the same.
         let text = Text { text: "가나".into(), mtime_ms: 5.0, encoding: "utf8".into(), read_only: None };
         assert_eq!(reading.await.unwrap(), Ok(Content::Text(text)));
+    }
+
+    #[tokio::test]
+    async fn what_is_ignored_is_asked_from_the_folder_of_the_project_on() {
+        let (client, conn, _) = connected().await;
+        let names: Vec<String> = (0..5_001).map(|n| format!("f{n}")).collect();
+        let asking = tokio::spawn(async move { ignored(&client, json!({ "cwd": "/w" }), "src/", &names).await });
+        let (_, first) = answered(&conn, json!({ "ignored": ["src/f7"] })).await;
+        let (method, second) = answered(&conn, json!({ "ignored": ["src/f5000"] })).await;
+        assert_eq!((method.as_str(), first["paths"].as_array().unwrap().len(), &second["paths"]), ("git/checkIgnore", 5_000, &json!(["src/f5000"])));
+        assert_eq!(asking.await.unwrap(), Ok(HashSet::from(["f7".to_owned(), "f5000".to_owned()])));
     }
 
     /// `HEAD` moves between two parts. What was read of the other version must not become part of this one.
