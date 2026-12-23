@@ -10,10 +10,9 @@ use coy_i18n::Arg;
 use coy_presentation::listing::{self, SessionIndex};
 use coy_presentation::{Approval, ApprovalKind, Lane, mirror};
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::{ClientError, engine::Client};
@@ -419,8 +418,8 @@ impl Shell {
             settings.update(cx, |settings, cx| settings.set_models(models, names, cx));
             self.settings = Some(settings);
         }
-        if let Some(settings) = self.settings.as_ref().filter(|_| page == Page::Settings && self.page != page) {
-            settings.update(cx, |settings, cx| settings.entered(cx));
+        if let Some(settings) = self.settings.as_ref().filter(|_| self.page != page) {
+            settings.update(cx, |settings, cx| if page == Page::Settings { settings.entered(cx) } else { settings.left(cx) });
         }
         self.page = page;
         cx.notify();
@@ -476,6 +475,11 @@ impl Shell {
                     self.show_notification(shown, window, cx);
                 }
             }
+            LinkEvent::App(notification) if notification.method.starts_with("reach/") => {
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.told(&notification, window, cx));
+                }
+            }
             LinkEvent::App(notification) => {
                 if self.sessions.apply(&notification) {
                     cx.notify();
@@ -483,6 +487,9 @@ impl Shell {
             }
             LinkEvent::Relist => {
                 self.relist(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.reread(window, cx));
+                }
                 self.list_all_runs();
             }
         }

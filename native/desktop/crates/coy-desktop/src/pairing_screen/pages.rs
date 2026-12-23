@@ -112,7 +112,7 @@ impl Page {
                 lead: Some(t(strings.t("From it you can now go on with your conversations, start tasks and answer approvals."))),
                 phone: Some(phone.clone()),
                 steps: Vec::new(),
-                note: Some(t(strings.t("You can disconnect it at any time in Settings, under Phone."))),
+                note: Some(t(strings.t("You can remove it at any time in Settings, under Phone."))),
                 figure: Figure::Devices(Bond::Made),
                 way_out: back,
                 actions: Vec::new(),

@@ -92,6 +92,8 @@ fn listen(input: impl Read, lines: &mpsc::UnboundedSender<Line>) -> Result<(), S
 /// Runs the screen to its end.
 pub fn run() -> io::Result<()> {
     let out = take_output()?;
+    #[cfg(windows)]
+    desk::no_input_method();
     // Before anything else: once the core has switched to this program's desktop, the way back can no longer be asked for.
     let way_back = WayBack::remember().map(Arc::new);
     let seen = std::thread::Builder::new().name("pairing-desk".into()).spawn(desk::look_around)?;

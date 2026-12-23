@@ -21,6 +21,8 @@ mod system;
 #[path = "desk/none.rs"]
 mod system;
 
+#[cfg(windows)]
+pub use system::no_input_method;
 pub use system::{Desk, WayBack, look_around};
 
 /// A monitor in physical pixels of the whole desk.
