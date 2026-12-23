@@ -20,7 +20,7 @@ use super::conflict::Keep;
 use super::patch::{Band, Side};
 use super::sheet::Note;
 use super::source::{Change, What};
-use super::{DiffDocument, NextChange, PreviousChange, Told};
+use super::{AskAboutThis, DiffDocument, LINES, NOT_TEXT, NextChange, PreviousChange, Told};
 use crate::fonts;
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
@@ -69,7 +69,7 @@ impl DiffDocument {
                 let (file, conflict) = (*file, *conflict);
                 let place = t_with(cx, "Conflict {{number}} of {{count}}", &[("number", Arg::Int(conflict as i64 + 1)), ("count", Arg::Int(*of as i64))]);
                 let way = |id: &'static str, label: &str, keep: Keep| {
-                    word_button((id, conflict), t(cx, label), self.doing.is_none(), app)
+                    word_button(of_part(id, file, conflict), t(cx, label), self.doing.is_none(), app)
                         .on_click(cx.listener(move |this, _, _, cx| this.settle(file, conflict, keep, cx)))
                 };
                 let ways = [
@@ -92,8 +92,7 @@ impl DiffDocument {
                 count => t_with(cx, "{{count}} unmodified lines", &[("count", Arg::Int(count as i64))]),
             };
             let label = t(cx, "Show these lines");
-            h_flex()
-                .id(("gap", gap))
+            reachable(h_flex().id(of_part("gap", file, gap)), app)
                 .h(px(24.))
                 .px(px(6.))
                 .gap(px(6.))
@@ -118,15 +117,16 @@ impl DiffDocument {
         let line = h_flex().flex_none().gap(px(2.));
         let there = matches!(self.read.changes.get(file).map(|change| &change.what), Some(What::Lines(section)) if hunk < section.hunks.len());
         let (Some(staged), true) = (self.staged(), there) else { return line.into_any_element() };
-        let enabled = self.doing.is_none();
-        let stage = {
-            let (icon, label) = if staged { (IconName::Minus, "Unstage this part") } else { (IconName::Plus, "Stage this part") };
-            small_button(("stage-hunk", hunk), icon, t(cx, label), enabled, app).on_click(cx.listener(move |this, _, _, cx| this.stage_hunk(file, hunk, cx)))
+        let text = !self.sheet.whole_only.contains(&(file, hunk));
+        let enabled = text && self.doing.is_none();
+        let button = |id: &str, icon: Icon, label: &str| {
+            reachable(small_button(of_part(id, file, hunk), icon, t(cx, if text { label } else { NOT_TEXT }), enabled, app), app)
         };
-        let discard = (!staged).then(|| {
-            small_button(("discard-hunk", hunk), Lucide::Undo2, t(cx, "Discard this part"), enabled, app)
-                .on_click(cx.listener(move |this, _, window, cx| this.discard_hunk(file, hunk, window, cx)))
-        });
+        let stage = if staged { ("Unstage this part", IconName::Minus) } else { ("Stage this part", IconName::Plus) };
+        let stage = button("stage-hunk", stage.1.into(), stage.0);
+        let discard = (!staged).then(|| button("discard-hunk", Lucide::Undo2.into(), "Discard this part"));
+        let stage = stage.on_click(cx.listener(move |this, _, _, cx| this.stage_hunk(file, hunk, cx)));
+        let discard = discard.map(|button| button.on_click(cx.listener(move |this, _, window, cx| this.discard_hunk(file, hunk, window, cx))));
         line.children(discard).child(stage).into_any_element()
     }
 
@@ -136,7 +136,7 @@ impl DiffDocument {
         let enabled = self.doing.is_none();
         let gone = change.became == Became::Deleted;
         let open = (!gone).then(|| {
-            small_button(("open-file", file), IconName::FileText, t(cx, "Open file"), true, app)
+            reachable(small_button(("open-file", file), IconName::FileText, t(cx, "Open file"), true, app), app)
                 .on_click(cx.listener(move |this, _, window, cx| this.open_file(file, None, window, cx)))
                 .into_any_element()
         });
@@ -148,12 +148,12 @@ impl DiffDocument {
             return open.into_iter().chain([done.into_any_element()]).collect();
         }
         let discard = (!staged).then(|| {
-            small_button(("discard-file", file), Lucide::Undo2, t(cx, "Discard changes…"), enabled, app)
+            reachable(small_button(("discard-file", file), Lucide::Undo2, t(cx, "Discard changes…"), enabled, app), app)
                 .on_click(cx.listener(move |this, _, window, cx| this.discard(file, window, cx)))
                 .into_any_element()
         });
         let (icon, label) = if staged { (IconName::Minus, "Unstage") } else { (IconName::Plus, "Stage") };
-        let stage = small_button(("stage-file", file), icon, t(cx, label), enabled, app)
+        let stage = reachable(small_button(("stage-file", file), icon, t(cx, label), enabled, app), app)
             .on_click(cx.listener(move |this, _, _, cx| this.stage(file, cx)))
             .into_any_element();
         open.into_iter().chain(discard).chain([stage]).collect()
@@ -312,16 +312,16 @@ impl DiffDocument {
         let wide = self.bounds.size.width >= px(TWO);
         let changes = !self.sheet.changes.is_empty();
         let go = |id: &'static str, icon: IconName, label: &str, forward: bool| {
-            band_button(id, icon, with_keys(t(cx, label), label), app).on_click(cx.listener(move |this, _, _, cx| this.step(forward, cx)))
+            reachable(band_button(id, icon, with_keys(t(cx, label), label), app), app).on_click(cx.listener(move |this, _, _, cx| this.step(forward, cx)))
         };
         let columns = (wide && changes).then(|| {
             let label = if two { "Show in one column" } else { "Side by side" };
-            band_button("columns", Lucide::Columns2, t(cx, label), app).when(two, |button| button.bg(app.pressed).text_color(app.text)).on_click(cx.listener(
-                |_, _, _, cx| {
+            reachable(band_button("columns", Lucide::Columns2, t(cx, label), app), app)
+                .when(two, |button| button.bg(app.pressed).text_color(app.text))
+                .on_click(cx.listener(|_, _, _, cx| {
                     BenchPrefs::update(cx, |prefs| prefs.diff_in_one = !prefs.diff_in_one);
                     cx.notify();
-                },
-            ))
+                }))
         });
         let buttons = h_flex()
             .flex_none()
@@ -548,9 +548,21 @@ fn let_go_soon(at: Point<Pixels>, window: &mut Window, cx: &mut Context<DiffDocu
     cx.defer_in(window, move |this, _, cx| this.let_go(at, cx));
 }
 
+/// Tab goes to the button, and Enter presses it.
+fn reachable(button: Stateful<Div>, app: &AppTheme) -> Stateful<Div> {
+    let ring = app.border_strong;
+    button.border_1().border_color(transparent_black()).tab_index(0).focus_visible(move |style| style.border_color(ring))
+}
+
+/// The id of something that stands at a part of a file.
+fn of_part(name: &str, file: usize, part: usize) -> ElementId {
+    ElementId::NamedInteger(format!("{name}-{file}").into(), part as u64)
+}
+
 /// A small button with a word.
 fn word_button(id: impl Into<ElementId>, label: SharedString, enabled: bool, app: &AppTheme) -> Stateful<Div> {
-    let button = h_flex().id(id).h(px(24.)).px(px(8.)).flex_none().rounded(app.radius_md).text_size(app.font_meta).text_color(app.text).child(label);
+    let button = reachable(h_flex().id(id), app).h(px(24.)).px(px(8.)).flex_none().rounded(app.radius_md);
+    let button = button.text_size(app.font_meta).text_color(app.text).child(label);
     if enabled { button.bg(app.hover).cursor_pointer().hover(|style| style.bg(app.pressed)) } else { button.opacity(0.5) }
 }
 
@@ -576,6 +588,9 @@ impl Render for DiffDocument {
                 .child(widgets::error_notice(words, detail, &app).flex_1())
                 .child(close)
         });
+        // What was read before stays to be seen, and is not what there is now.
+        let failed = if let (Told::Failed(trouble), false) = (&self.told, is_empty) { Some(trouble.words(cx)) } else { None };
+        let failed = failed.map(|words| div().w_full().flex_none().px(px(12.)).pb(px(8.)).child(widgets::error_notice(words, None, &app)));
         let left_out = (self.read.left_out > 0).then(|| {
             let words = t_with(cx, "{{count}} more files are not shown.", &[("count", Arg::Int(self.read.left_out as i64))]);
             div().flex_none().px(px(18.)).py(px(6.)).border_t_1().border_color(app.border_muted).child(widgets::muted(words, &app))
@@ -598,9 +613,19 @@ impl Render for DiffDocument {
         v_flex()
             .when(is_empty, |frame| frame.track_focus(&self.focus))
             .size_full()
+            .key_context(LINES)
             .on_action(cx.listener(|this, _: &NextChange, _, cx| this.step(true, cx)))
             .on_action(cx.listener(|this, _: &PreviousChange, _, cx| this.step(false, cx)))
+            .on_action(cx.listener(|this, _: &AskAboutThis, window, cx| {
+                // In the viewer stand buttons too, and Enter presses the one that has the focus.
+                if this.chosen.is_some() && this.state.read(cx).focus_handle(cx).is_focused(window) {
+                    this.ask_about(window, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .child(self.head(&app, cx))
+            .children(failed)
             .children(trouble)
             .child(div().relative().flex_1().min_h_0().w_full().border_t_1().border_color(app.border_muted).child(measure.absolute().size_full()).child(body))
             .children(left_out)
@@ -609,6 +634,8 @@ impl Render for DiffDocument {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{CHANGED, NOT_TEXT};
+
     /// They are chosen by what they stand for, so the look through the sources does not find them.
     #[test]
     fn the_words_that_are_chosen_are_in_the_catalogs() {
@@ -628,7 +655,8 @@ mod tests {
             "Use both parts",
             "Previous change",
             "Next change",
-            "This part has changed in the meantime. Look at it again.",
+            CHANGED,
+            NOT_TEXT,
             "What this turn changed is no longer kept.",
             "This turn changed no files.",
         ];

@@ -46,6 +46,11 @@ impl Group {
     pub fn files(self, status: &GitStatus) -> impl Iterator<Item = &GitFile> {
         status.files.iter().filter(move |file| self.has(file))
     }
+
+    /// Where the file of this name stands now, if it is still in the group. While a menu or a question is open, others come and go before it.
+    pub fn find(self, status: &GitStatus, name: &str) -> Option<usize> {
+        status.files.iter().position(|file| file.path == name && self.has(file))
+    }
 }
 
 /// What became of a file, as this group sees it.
@@ -127,6 +132,30 @@ impl Stash {
     }
 }
 
+/// One stash, however many are made after it. Git names them by their place, the newest first, so one that another program makes in the
+/// meantime takes the name of this one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThisStash {
+    /// The name that it had when it was looked at.
+    pub name: String,
+    message: String,
+    /// So many are older.
+    older: usize,
+}
+
+impl ThisStash {
+    pub fn of(stashes: &[Stash], at: usize) -> Option<ThisStash> {
+        let Stash { name, message } = stashes.get(at)?.clone();
+        Some(ThisStash { name, message, older: stashes.len() - 1 - at })
+    }
+
+    /// The same one with the name that it has in this list, when it is still in it.
+    pub fn found_in(&self, stashes: &[Stash]) -> Option<ThisStash> {
+        let at = stashes.len().checked_sub(self.older + 1)?;
+        ThisStash::of(stashes, at).filter(|found| found.message == self.message)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Commit {
@@ -193,6 +222,12 @@ impl Log {
 
     pub fn is_of_branch(&self, commit: &Commit) -> bool {
         self.of_branch.contains(&commit.hash)
+    }
+
+    /// Whether to read on after so many parts: to have as many commits as are wanted, and to see more than are seen now. The next ones may all
+    /// be of other branches, and then it goes on for a while.
+    pub fn wants(&self, wanted: usize, seen: usize, all: bool, parts: usize) -> bool {
+        !self.ended && (self.asked < wanted || parts < 10 && self.shown(all).count() <= seen)
     }
 
     /// The places of the commits that are shown: those of the branch, or all.
@@ -342,6 +377,16 @@ pub fn beside(rows: &[Row], at: usize) -> Option<usize> {
     Some(at + 1).filter(same).or_else(|| at.checked_sub(1).filter(same))
 }
 
+/// What is to be known of the repository before the first commit is made in it, or the next one.
+pub fn stands(status: &GitStatus) -> Option<&'static str> {
+    match status {
+        // A rebase stands on no branch until it ends, and comes back to its own.
+        status if status.detached && status.operation.is_empty() => Some("No branch is checked out. Create a branch here to keep the commits you make."),
+        status if status.unborn && !status.files.is_empty() => Some("There is no commit yet. Make the first one."),
+        _ => None,
+    }
+}
+
 /// What is under way, in words. The core names it as Git's command.
 pub fn under_way(operation: &str) -> &'static str {
     match operation {
@@ -447,6 +492,47 @@ mod tests {
     }
 
     #[test]
+    fn a_file_is_found_again_after_others_came_before_it() {
+        let before = status(vec![file("i.tsx", " ", "M"), file("z", " ", "M")]);
+        let after = status(vec![file("README.md", " ", "M"), file("i.tsx", " ", "M"), file("z", "M", " ")]);
+        assert_eq!((Group::Changes.find(&before, "i.tsx"), Group::Changes.find(&after, "i.tsx")), (Some(0), Some(1)));
+        assert_eq!((Group::Changes.find(&after, "z"), Group::Staged.find(&after, "z")), (None, Some(2)), "it was staged meanwhile");
+    }
+
+    #[test]
+    fn a_stash_is_known_again_by_what_is_below_it() {
+        let stash = |at: usize, message: &str| Stash { name: format!("stash@{{{at}}}"), message: message.into() };
+        let seen = [stash(0, "On main: old"), stash(1, "On main: older")];
+        let old = ThisStash::of(&seen, 0).unwrap();
+        let name = |list: &[Stash]| old.found_in(list).map(|found| found.name);
+        assert_eq!(name(&seen).as_deref(), Some("stash@{0}"));
+        assert_eq!(name(&[stash(0, "On main: new"), stash(1, "On main: old"), stash(2, "On main: older")]).as_deref(), Some("stash@{1}"));
+        assert_eq!(name(&[stash(0, "On main: older")]), None, "it was dropped");
+        assert_eq!(name(&[stash(0, "On main: new"), stash(1, "On main: older")]), None, "another one is in its place");
+        assert_eq!(name(&[]), None);
+    }
+
+    #[test]
+    fn the_history_goes_on_until_there_is_something_to_see() {
+        let mut log = Log::default();
+        assert!(log.wants(PAGE, 0, false, 0));
+        log.add(0, (0..PAGE).map(|at| commit(&format!("other{at}"), &[])).collect());
+        assert!(log.wants(PAGE, 0, false, 1), "all of them are of another branch");
+        assert!(!log.wants(PAGE, 0, true, 1) && !log.wants(PAGE, 0, false, 10));
+        log.add(PAGE, vec![Commit { is_head: true, ..commit("head", &[]) }]);
+        assert!(!log.wants(PAGE, 0, false, 2) && !log.wants(1000, 0, false, 2), "there are no more");
+    }
+
+    #[test]
+    fn a_rebase_does_not_ask_for_a_branch() {
+        let detached = GitStatus { detached: true, ..status(Vec::new()) };
+        assert!(stands(&detached).is_some_and(|words| words.starts_with("No branch")));
+        assert_eq!(stands(&GitStatus { operation: "rebase".into(), ..detached }), None);
+        assert!(stands(&GitStatus { unborn: true, ..status(vec![file("a", "?", "?")]) }).is_some_and(|words| words.starts_with("There is no commit")));
+        assert_eq!((stands(&status(Vec::new())), stands(&GitStatus { unborn: true, ..status(Vec::new()) })), (None, None));
+    }
+
+    #[test]
     fn a_commit_is_offered_when_it_can_be_made() {
         assert_eq!(Offer::of(&status(vec![file("a", "M", " "), file("b", " ", "M")]), "x"), Offer::Staged);
         assert_eq!(Offer::of(&status(vec![file("b", "?", "?")]), "x"), Offer::All);
@@ -470,7 +556,11 @@ mod tests {
         let became = [Became::Modified, Became::Added, Became::Deleted, Became::Renamed, Became::Conflicted].map(Became::label);
         let ways = ["merge", "rebase", "cherry-pick", "revert", ""].map(under_way);
         let offers = ["Resolve conflicts before committing", "Write a message first.", "Nothing has changed since the last commit."];
-        let says = ["There is no commit yet, and nothing to commit."];
+        let says = [
+            "There is no commit yet, and nothing to commit.",
+            "No branch is checked out. Create a branch here to keep the commits you make.",
+            "There is no commit yet. Make the first one.",
+        ];
         let all = groups.iter().chain(&became).chain(&ways).chain(&offers).chain(&says);
         let english: Vec<_> = all.filter(|key| strings.t(key) == **key).collect();
         assert!(english.is_empty(), "{english:?}");

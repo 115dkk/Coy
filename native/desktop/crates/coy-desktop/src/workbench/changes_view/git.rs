@@ -1,11 +1,13 @@
 //! What the changes and the diffs do with Git: each act as the calls of the core that it takes, and each refusal as a kind that has words of
 //! its own or is told in Git's. What the core does, tried against it on 2026-12-23:
 //! - A path is a pattern to Git, so `[id].ts` would also hit `i.ts`; `:(literal)` before it says that it is none. A list has 500 paths at most.
+//!   `git/applyPatch` knows no such word: there the signs of a pattern are escaped, or it leaves the file out and says nothing.
 //! - `git/revertFile` deletes a new file for good. New files go to the bin of the system instead (`projectFs/trash`).
 //! - The core switches a branch only in a project that it has a record of, which `project/create` makes for the folder of a session. With it
 //!   comes a file in the folder (`.coy/project.id`), by which the core knows the project again. Git sees a new file in it and stashes it with
 //!   the rest, so the core is asked to write it again after that.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use coy_i18n::Arg;
@@ -14,7 +16,9 @@ use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient, engine:
 use serde_json::{Value, json};
 
 use super::super::folder::{FilePath, Folder};
-use super::super::fs::{GitFile, Trouble};
+use super::super::fs::{GitFile, GitStatus, Trouble};
+use super::model::{Group, Stash, ThisStash};
+use super::staged::Staged;
 use crate::connection::Core;
 use crate::strings::{t, t_with};
 
@@ -28,6 +32,11 @@ pub fn literal(path: &str) -> String {
     format!(":(literal){path}")
 }
 
+/// The pattern that fits this path and no other, for the call that has no other way to say it.
+pub fn pattern(path: &str) -> String {
+    path.chars().flat_map(|sign| "*?[\\".contains(sign).then_some('\\').into_iter().chain([sign])).collect()
+}
+
 /// Which files an act is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Which {
@@ -37,18 +46,28 @@ pub enum Which {
 }
 
 impl Which {
-    pub fn of<'a>(files: impl IntoIterator<Item = &'a GitFile>) -> Which {
-        // A rename is one thing to a person and two files to Git.
-        let both = |file: &'a GitFile| std::iter::once(&file.path).chain(file.old_path.as_ref().filter(|_| file.index == "R" || file.worktree == "R"));
-        Which::These(files.into_iter().flat_map(both).cloned().collect())
+    /// What is staged of these files.
+    pub fn staged<'a>(files: impl IntoIterator<Item = &'a GitFile>) -> Which {
+        Which::These(names(files, |file| file.index == "R"))
     }
 
-    fn lists(&self) -> Vec<Value> {
+    /// What is not staged of these files. When the rename of one is staged, Git knows no file of the old name there any more, and refuses
+    /// a whole list for one name that it does not know.
+    pub fn unstaged<'a>(files: impl IntoIterator<Item = &'a GitFile>) -> Which {
+        Which::These(names(files, |file| file.worktree == "R"))
+    }
+
+    pub(super) fn lists(&self) -> Vec<Value> {
         match self {
             Which::All => vec![json!(["."])],
             Which::These(paths) => paths.chunks(PATHS).map(|paths| paths.iter().map(|path| literal(path)).collect()).collect(),
         }
     }
+}
+
+/// The names of these files. A rename is one thing to a person and two files to Git, where that is what happened.
+pub fn names<'a>(files: impl IntoIterator<Item = &'a GitFile>, renamed: impl Fn(&GitFile) -> bool) -> Vec<String> {
+    files.into_iter().flat_map(|file| std::iter::once(&file.path).chain(file.old_path.as_ref().filter(|_| renamed(file)))).cloned().collect()
 }
 
 /// Something that is done to the repository.
@@ -58,7 +77,9 @@ pub enum Act {
     Unstage(Which),
     /// Takes back what is not staged of files that Git follows, and puts new ones into the bin.
     Discard {
-        followed: Which,
+        followed: Vec<String>,
+        /// These were all that had changed when the person was asked. One call does for all of them, as long as there are no others.
+        whole: bool,
         new: Vec<FilePath>,
     },
     Commit {
@@ -77,8 +98,8 @@ pub enum Act {
     Continue,
     Abort,
     Stash(String),
-    StashApply(String),
-    StashDrop(String),
+    StashApply(ThisStash),
+    StashDrop(ThisStash),
     Switch {
         branch: String,
         remote: bool,
@@ -145,12 +166,9 @@ impl Act {
         match self {
             Act::Stage(which) => which.lists().into_iter().map(|paths| call("git/stage", json!({ "paths": paths }))).collect(),
             Act::Unstage(which) => which.lists().into_iter().map(|paths| call("git/unstage", json!({ "paths": paths }))).collect(),
-            Act::Discard { followed, new } => {
+            Act::Discard { followed, whole, new } => {
                 let back = |path: String| call("git/revertFile", json!({ "path": path, "untracked": false, "mode": "worktree" }));
-                let back = match followed {
-                    Which::All => vec![back(".".to_owned())],
-                    Which::These(paths) => paths.iter().map(|path| back(literal(path))).collect(),
-                };
+                let back: Vec<_> = if *whole { vec![back(".".to_owned())] } else { followed.iter().map(|path| back(literal(path))).collect() };
                 let trash = |path: &FilePath| {
                     let (root, rel) = match path.is_elsewhere() {
                         true => (if path.parent().is_empty() { "/" } else { path.parent() }, path.name()),
@@ -173,8 +191,8 @@ impl Act {
             Act::Continue => one("git/continue", json!({})),
             Act::Abort => one("git/abortOperation", json!({})),
             Act::Stash(message) => one("git/stash", json!({ "message": message })),
-            Act::StashApply(stash) => one("git/stashApply", json!({ "ref": stash })),
-            Act::StashDrop(stash) => one("git/stashDrop", json!({ "ref": stash })),
+            Act::StashApply(stash) => one("git/stashApply", json!({ "ref": stash.name })),
+            Act::StashDrop(stash) => one("git/stashDrop", json!({ "ref": stash.name })),
             Act::Switch { branch, remote, stash } => {
                 let stash = stash.then(|| call("git/stash", json!({ "message": "" })));
                 let mut input = json!({ "branch": branch });
@@ -196,16 +214,16 @@ impl Act {
             Act::Revert(hash) => one("git/revertCommit", json!({ "value": hash })),
             Act::CherryPick(hash) => one("git/cherryPickCommit", json!({ "value": hash })),
             Act::Ignore(path) => one("git/ignore", json!({ "path": path, "scope": "file" })),
-            Act::Hunk { path, patch, unstage } => one("git/applyPatch", json!({ "path": path, "patch": patch, "reverse": unstage })),
+            Act::Hunk { path, patch, unstage } => one("git/applyPatch", json!({ "path": pattern(path), "patch": patch, "reverse": unstage })),
         }
     }
 
-    /// What was done before the act came to `step`, when that is worth knowing although the rest failed.
-    pub fn committed(&self, done: usize) -> bool {
+    /// The message that is in a commit now, when the act came as far as that. The rest may have failed.
+    pub fn committed(&self, done: usize) -> Option<&str> {
         match self {
-            Act::Commit { all, .. } => done > usize::from(*all),
-            Act::Amend(_) => done > 0,
-            _ => false,
+            Act::Commit { message, all, .. } if done > usize::from(*all) => Some(message),
+            Act::Amend(message) if done > 0 => Some(message),
+            _ => None,
         }
     }
 }
@@ -233,6 +251,10 @@ pub enum Refusal {
     Conflicts,
     /// The changes of the stash do not fit onto what is there.
     StashDoesNotFit,
+    /// Somebody else has taken it away since it was looked at.
+    StashIsGone,
+    /// The switch was refused after the changes were put away, and they did not come back.
+    LeftInStash,
     /// The core has no record of the project.
     NotKnown,
     Other(Trouble),
@@ -295,6 +317,8 @@ impl Refusal {
             Refusal::RemoteIsAhead => "The remote has commits that are not here. Pull them first.",
             Refusal::Conflicts => "There are conflicts. Resolve them, then continue or abort.",
             Refusal::StashDoesNotFit => "The stash does not fit the files as they are now. It was kept.",
+            Refusal::StashIsGone => "This stash is no longer there. Look at the list again.",
+            Refusal::LeftInStash => "The branch was not switched. Your changes are still in the stash.",
             Refusal::NotKnown => "Project is not available.",
             Refusal::Elsewhere(_) | Refusal::Other(_) => unreachable!("it has words of its own"),
         }
@@ -352,7 +376,7 @@ fn with(mut params: Value, key: &str, value: Value) -> Value {
     params
 }
 
-async fn call(client: &Client, method: &str, params: Value) -> Result<Value, Refusal> {
+pub(super) async fn call(client: &Client, method: &str, params: Value) -> Result<Value, Refusal> {
     client.call_raw(method, params, CallOptions::default()).await.map_err(|error| {
         log::debug!("{method}: {error}");
         Refusal::of(&error)
@@ -381,30 +405,77 @@ async fn has_remote(client: &Client, folder: &Folder) -> bool {
     ask("git/branches").await.map_or(true, any) || ask("git/status").await.map_or(true, |status| status["remote"] != false)
 }
 
+/// The act as it can be done now. What was meant by its place, or by there being nothing else, is looked at once more: a question may have
+/// stood open for an hour, and agents work meanwhile.
+async fn ready(client: &Client, cwd: &Value, act: &Act) -> Result<Act, Refusal> {
+    let ask = async |method: &str| call(client, method, json!({ "cwd": cwd })).await;
+    Ok(match act {
+        Act::Discard { followed, whole: true, new } => {
+            let whole = serde_json::from_value(ask("git/status").await?).is_ok_and(|status| are_all(followed, &status));
+            Act::Discard { followed: followed.clone(), whole, new: new.clone() }
+        }
+        Act::StashApply(stash) | Act::StashDrop(stash) => {
+            let stashes: Vec<Stash> = serde_json::from_value(ask("git/stashList").await?).unwrap_or_default();
+            let stash = stash.found_in(&stashes).ok_or(Refusal::StashIsGone)?;
+            if matches!(act, Act::StashDrop(_)) { Act::StashDrop(stash) } else { Act::StashApply(stash) }
+        }
+        // Git would say it only after the changes went into a stash.
+        Act::NewBranch { name, .. } => {
+            let branches = ask("git/branches").await?;
+            let taken = branches.as_array().is_some_and(|branches| branches.iter().any(|branch| branch["remote"] != true && branch["name"] == name.as_str()));
+            if taken {
+                return Err(Refusal::Other(Trouble::Taken));
+            }
+            act.clone()
+        }
+        act => act.clone(),
+    })
+}
+
+/// Whether nothing else goes back to what it was when the whole folder does. With conflicts Git takes nothing back for a whole folder.
+fn are_all(names: &[String], status: &GitStatus) -> bool {
+    let names: HashSet<&str> = names.iter().map(String::as_str).collect();
+    Group::Conflicts.files(status).next().is_none() && Group::Changes.files(status).all(|file| names.contains(file.path.as_str()))
+}
+
 async fn steps(client: &Arc<Client>, folder: &Folder, act: &Act) -> Outcome {
     let cwd = json!(folder.path());
+    let act = &match ready(client, &cwd, act).await {
+        Ok(act) => act,
+        Err(refusal) => return Outcome { done: 0, refused: Some(refusal) },
+    };
     // Git stashes nothing without a word when there is nothing, and what lay there before must not be taken for it.
     let stashes = async || call(client, "git/stashList", json!({ "cwd": cwd })).await.ok().and_then(|list| list.as_array().map(Vec::len));
     let mut stashed = false;
+    let mut staged = Staged::default();
     let steps = act.steps(folder);
     let all = steps.len();
     for (done, step) in steps.into_iter().enumerate() {
-        let before = if step.method == "git/stash" { stashes().await } else { None };
-        if step.method == "git/stashPop" && !stashed {
+        let method = step.method;
+        let mut before = None;
+        if method == "git/stash" {
+            if comes_back(act) {
+                staged = Staged::read(client, &cwd).await;
+            }
+            before = stashes().await;
+        }
+        if method == "git/stashPop" && !stashed {
             continue;
         }
-        let method = step.method;
         let answer = match step.project {
             false => call(client, method, with(step.params, "cwd", cwd.clone())).await,
             true => switch(client, step, &cwd).await,
         };
-        if let Err(refusal) = answer
+        if let Err(mut refusal) = answer
             && !(method == "git/stashApply" && all_but_the_marker(&refusal))
         {
             // What was stashed for a switch comes back when the switch did not happen. When the connection was lost nobody knows whether
             // it did, and then nothing is moved about.
             if stashed && step_is_switch(act, done) && !matches!(refusal, Refusal::Other(Trouble::Unreachable | Trouble::Unknown)) {
-                let _ = call(client, "git/stashPop", json!({ "cwd": cwd })).await;
+                match call(client, "git/stashPop", json!({ "cwd": cwd })).await {
+                    Ok(_) => staged.put_back(client, &cwd).await,
+                    Err(_) => refusal = Refusal::LeftInStash,
+                }
             }
             return Outcome { done, refused: Some(refusal) };
         }
@@ -413,6 +484,7 @@ async fn steps(client: &Arc<Client>, folder: &Folder, act: &Act) -> Outcome {
         }
         if method == "git/stashPop" {
             stashed = false;
+            staged.put_back(client, &cwd).await;
         }
     }
     if stashed {
@@ -420,6 +492,11 @@ async fn steps(client: &Arc<Client>, folder: &Folder, act: &Act) -> Outcome {
         let _ = call(client, "project/touch", json!({ "path": cwd })).await;
     }
     Outcome { done: all, refused: None }
+}
+
+/// The changes are put away for a switch, and come back after it or when it is refused.
+fn comes_back(act: &Act) -> bool {
+    matches!(act, Act::Switch { stash: true, .. } | Act::NewBranch { carry: true, .. })
 }
 
 /// A stash was applied but for the marker of the project, which is there again since. Git puts new files back last and goes on after one that
@@ -431,7 +508,7 @@ fn all_but_the_marker(refusal: &Refusal) -> bool {
 }
 
 fn step_is_switch(act: &Act, step: usize) -> bool {
-    matches!(act, Act::Switch { stash: true, .. } | Act::NewBranch { carry: true, .. }) && step == 1
+    comes_back(act) && step == 1
 }
 
 /// Switches the branch, for which the core has to know the folder as a project.
@@ -451,6 +528,7 @@ mod tests {
     use std::prelude::v1::test;
 
     use super::*;
+    use crate::connection::tests::{connected, sent};
 
     fn steps(act: Act) -> Vec<(&'static str, Value)> {
         act.steps(&Folder::new("/w/demo", None)).into_iter().map(|step| (step.method, step.params)).collect()
@@ -472,6 +550,9 @@ mod tests {
     fn a_name_with_brackets_is_no_pattern() {
         let act = Act::Stage(Which::These(vec!["app/[id]/page.tsx".into()]));
         assert_eq!(steps(act), [("git/stage", json!({ "paths": [":(literal)app/[id]/page.tsx"] }))]);
+        let act = Act::Hunk { path: "app/[id]/page.tsx".into(), patch: "x".into(), unstage: false };
+        assert_eq!(steps(act), [("git/applyPatch", json!({ "path": "app/\\[id]/page.tsx", "patch": "x", "reverse": false }))]);
+        assert_eq!((pattern("새 파일.md"), pattern(r"a*?\b")), ("새 파일.md".to_owned(), r"a\*\?\\b".to_owned()));
         assert_eq!(steps(Act::Unstage(Which::All)), [("git/unstage", json!({ "paths": ["."] }))]);
     }
 
@@ -484,17 +565,23 @@ mod tests {
     }
 
     #[test]
-    fn a_rename_is_staged_with_both_of_its_names() {
-        let file = |index: &str, old: Option<&str>| GitFile { path: "b".into(), index: index.into(), old_path: old.map(str::to_owned), ..GitFile::default() };
-        assert_eq!(Which::of([&file("R", Some("a"))]), Which::These(vec!["b".into(), "a".into()]));
-        assert_eq!(Which::of([&file("C", Some("a"))]), Which::These(vec!["b".into()]), "what was copied stays as it is");
+    fn a_rename_has_both_of_its_names_where_it_happened() {
+        let file = |index: &str, worktree: &str| {
+            let old_path = Some("a".to_owned());
+            GitFile { path: "b".into(), index: index.into(), worktree: worktree.into(), old_path, ..GitFile::default() }
+        };
+        let (both, one) = (Which::These(vec!["b".into(), "a".into()]), Which::These(vec!["b".into()]));
+        assert_eq!(Which::staged([&file("R", "M")]), both);
+        assert_eq!(Which::unstaged([&file("R", "M")]), one, "the old name is known to nobody any more");
+        assert_eq!(Which::unstaged([&file(" ", "R")]), both);
+        assert_eq!(Which::staged([&file("C", " ")]), one, "what was copied stays as it is");
     }
 
     #[test]
     fn new_files_go_to_the_bin_and_are_not_deleted() {
         let folder = Folder::new("/w/demo", None);
         let new = vec![FilePath::new(&folder, "새 파일.md"), FilePath::new(&folder, "/w/above.txt")];
-        let act = Act::Discard { followed: Which::These(vec!["a.rs".into()]), new };
+        let act = Act::Discard { followed: vec!["a.rs".into()], whole: false, new };
         assert_eq!(
             steps(act),
             [
@@ -509,8 +596,8 @@ mod tests {
     fn a_commit_that_was_made_is_known_although_the_push_failed() {
         let act = Act::Commit { message: "x".into(), all: true, push: true };
         assert_eq!(steps(act.clone()).iter().map(|(method, _)| *method).collect::<Vec<_>>(), ["git/stage", "git/commit", "git/push"]);
-        assert_eq!([0, 1, 2, 3].map(|done| act.committed(done)), [false, false, true, true]);
-        assert!(!Act::Push.committed(1));
+        assert_eq!([0, 1, 2, 3].map(|done| act.committed(done)), [None, None, Some("x"), Some("x")]);
+        assert_eq!(Act::Push.committed(1), None);
     }
 
     #[test]
@@ -552,12 +639,144 @@ mod tests {
         assert_eq!(Refusal::told(&elsewhere), Some(Refusal::Elsewhere("/w/other".into())));
     }
 
+    /// Does it with a core that answers a call with what `core` makes of its method and its params: the calls in their order, and how it went.
+    async fn played(act: Act, core: impl Fn(&str, &Value) -> Result<Value, Value>) -> (Vec<(String, Value)>, Outcome) {
+        let (client, conn, _) = connected().await;
+        // The line stays open as long as this one is there.
+        let doer = client.clone();
+        let mut doing = tokio::spawn(async move { super::steps(&doer, &Folder::new("/w/demo", None), &act).await });
+        let mut calls = Vec::new();
+        loop {
+            let call = tokio::select! {
+                call = sent(&conn) => call,
+                outcome = &mut doing => return (calls, outcome.unwrap()),
+            };
+            let (method, mut params) = (call["method"].as_str().unwrap().to_owned(), call["params"].clone());
+            for of_all in ["cwd", "opId"] {
+                params.as_object_mut().unwrap().remove(of_all);
+            }
+            conn.server_send(&match core(&method, &params) {
+                Ok(result) => json!({ "id": call["id"], "result": result }),
+                Err(data) => json!({ "id": call["id"], "error": { "code": -32600, "message": "domainError", "data": data } }),
+            });
+            calls.push((method, params));
+        }
+    }
+
+    /// Only the calls that change something.
+    fn changes(calls: Vec<(String, Value)>) -> Vec<(String, Value)> {
+        calls.into_iter().filter(|(method, _)| !["git/status", "git/stashList", "git/branches", "git/diff"].contains(&method.as_str())).collect()
+    }
+
+    fn done(calls: &[(&str, Value)]) -> Vec<(String, Value)> {
+        calls.iter().map(|(method, params)| ((*method).to_owned(), params.clone())).collect()
+    }
+
+    #[tokio::test]
+    async fn the_stash_that_was_meant_is_dropped_although_another_was_made() {
+        let stash = |at: usize, message: &str| json!({ "ref": format!("stash@{{{at}}}"), "message": message });
+        let seen: Vec<Stash> = serde_json::from_value(json!([stash(0, "On main: old")])).unwrap();
+        let old = Act::StashDrop(ThisStash::of(&seen, 0).unwrap());
+        let two = json!([stash(0, "On main: new"), stash(1, "On main: old")]);
+        let (calls, outcome) = played(old.clone(), |method, _| Ok(if method == "git/stashList" { two.clone() } else { Value::Null })).await;
+        assert_eq!((changes(calls), outcome.refused), (done(&[("git/stashDrop", json!({ "ref": "stash@{1}" }))]), None));
+        let other = json!([stash(0, "On main: new")]);
+        let (calls, outcome) = played(old, |_, _| Ok(other.clone())).await;
+        assert_eq!((changes(calls), outcome.refused), (Vec::new(), Some(Refusal::StashIsGone)));
+    }
+
+    #[tokio::test]
+    async fn what_changed_after_the_question_stays() {
+        let changed = |names: &[&str]| json!({ "files": names.iter().map(|name| json!({ "path": name, "index": " ", "worktree": "M" })).collect::<Vec<_>>() });
+        let all = || Act::Discard { followed: vec!["a".into(), "b".into()], whole: true, new: Vec::new() };
+        let back = |path: &str| ("git/revertFile", json!({ "path": path, "untracked": false, "mode": "worktree" }));
+        let (calls, _) = played(all(), |_, _| Ok(changed(&["a", "b"]))).await;
+        assert_eq!(changes(calls), done(&[back(".")]));
+        let (calls, _) = played(all(), |_, _| Ok(changed(&["a", "b", "later"]))).await;
+        assert_eq!(changes(calls), done(&[back(":(literal)a"), back(":(literal)b")]));
+    }
+
+    /// A repository on `main` with `whole` staged as it is and `some` staged in part, whose first stash is the one that is made here.
+    fn repository(method: &str, params: &Value, stashed: &std::cell::Cell<bool>) -> Result<Value, Value> {
+        let patch = "diff --git a/some b/some\n--- a/some\n+++ b/some\n@@ -1 +1 @@\n-x\n+y\n";
+        Ok(match method {
+            "git/branches" => json!([{ "name": "main" }, { "name": "taken" }, { "name": "origin/free", "remote": true }]),
+            "git/status" => json!({ "files": [{ "path": "whole", "index": "M", "worktree": " " }, { "path": "some", "index": "M", "worktree": "M" }] }),
+            "git/diff" => json!(patch),
+            "git/stashList" if stashed.get() => json!([{ "ref": "stash@{0}", "message": "WIP" }]),
+            "git/stashList" => json!([]),
+            "git/stash" | "git/stashPop" => {
+                stashed.set(method == "git/stash");
+                Value::Null
+            }
+            "project/selectProjectBranch" if params["input"]["branch"] == "refused" => {
+                return Err(json!({ "reason": "domainError", "domain": "git", "code": "GIT_FAILED", "message": "fatal: no" }));
+            }
+            _ => Value::Null,
+        })
+    }
+
+    #[tokio::test]
+    async fn what_was_staged_is_staged_again_after_a_stash() {
+        let carry = |name: &str| Act::NewBranch { name: name.into(), at: None, carry: true };
+        let patch = repository("git/diff", &Value::Null, &Default::default()).unwrap();
+        let again = |name: &str| {
+            let input = json!({ "branch": name, "create": true, "projectPath": "/w/demo" });
+            done(&[
+                ("git/stash", json!({ "message": "" })),
+                ("project/selectProjectBranch", json!({ "input": input })),
+                ("git/stashPop", json!({})),
+                ("git/stage", json!({ "paths": [":(literal)whole"] })),
+                ("git/unstage", json!({ "paths": [":(literal)some"] })),
+                ("git/applyPatch", json!({ "path": "some", "patch": patch, "reverse": false })),
+            ])
+        };
+        for (name, refused) in [("free", false), ("refused", true)] {
+            let stashed = std::cell::Cell::new(false);
+            let (calls, outcome) = played(carry(name), |method, params| repository(method, params, &stashed)).await;
+            assert_eq!((changes(calls), outcome.refused.is_some()), (again(name), refused), "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn nothing_is_put_away_for_a_name_that_is_taken() {
+        let stashed = std::cell::Cell::new(false);
+        let act = Act::NewBranch { name: "taken".into(), at: None, carry: true };
+        let (calls, outcome) = played(act, |method, params| repository(method, params, &stashed)).await;
+        assert_eq!((changes(calls), outcome.refused), (Vec::new(), Some(Refusal::Other(Trouble::Taken))));
+    }
+
+    #[tokio::test]
+    async fn changes_that_do_not_come_back_are_told_of() {
+        let stashed = std::cell::Cell::new(false);
+        let act = Act::Switch { branch: "refused".into(), remote: false, stash: true };
+        let core = |method: &str, params: &Value| match method {
+            "git/stashPop" => Err(json!({ "reason": "domainError", "domain": "git", "code": "COMMAND_FAILED", "message": "Command failed: git stash pop" })),
+            _ => repository(method, params, &stashed),
+        };
+        assert_eq!(played(act, core).await.1.refused, Some(Refusal::LeftInStash));
+    }
+
     #[test]
     fn every_refusal_has_words_in_the_catalogs() {
         use Refusal::*;
         let strings = coy_i18n::Strings::new(coy_i18n::Locale::Ko);
-        let all =
-            [Dirty(Vec::new()), Working, Unmerged, NoCommit, NoRemote, NoUpstream, SignIn, WhoAreYou, RemoteIsAhead, Conflicts, StashDoesNotFit, NotKnown];
+        let all = [
+            Dirty(Vec::new()),
+            Working,
+            Unmerged,
+            NoCommit,
+            NoRemote,
+            NoUpstream,
+            SignIn,
+            WhoAreYou,
+            RemoteIsAhead,
+            Conflicts,
+            StashDoesNotFit,
+            StashIsGone,
+            LeftInStash,
+            NotKnown,
+        ];
         let acts = [
             Act::Fetch,
             Act::Pull,

@@ -274,9 +274,7 @@ impl Patches for Source {
                 }
                 ("review/diff/get", params)
             }
-            DiffOf::Commit { hash } => {
-                ("git/showDiff", json!({ "cwd": self.folder.path(), "hash": hash, "path": name.map_or_else(|| ".".to_owned(), literal) }))
-            }
+            DiffOf::Commit { hash } => ("git/showDiff", json!({ "cwd": self.folder.path(), "hash": hash, "path": from_root(name) })),
             _ => unreachable!("the working tree is asked for by its files"),
         };
         let answer = self.disk.call(method, params);
@@ -346,9 +344,15 @@ fn binary(name: &str) -> What {
     if is_picture(name) { What::Picture } else { What::Binary }
 }
 
+/// A file of a commit, or all of them. For this call alone the core does not begin at the root of the repository but in the folder, and a
+/// commit has files beside it too.
+fn from_root(name: Option<&str>) -> String {
+    name.map_or_else(|| ":(top)".to_owned(), |name| format!(":(top,literal){name}"))
+}
+
 /// What to ask Git about to hear of this file. Asked for the new name of a renamed one alone, Git calls it a new file; so it is asked about the
 /// folder that has both names.
-fn spec(file: &GitFile) -> String {
+pub fn spec(file: &GitFile) -> String {
     let Some(old) = &file.old_path else { return literal(&file.path) };
     let both = old.split('/').zip(file.path.split('/')).take_while(|(old, new)| old == new).map(|(part, _)| part);
     let common = both.collect::<Vec<_>>().join("/");
@@ -396,6 +400,11 @@ mod tests {
         assert_eq!(spec(&file("src/deep/new.rs", Some("src/old.rs"))), ":(literal)src");
         assert_eq!(spec(&file("new.rs", Some("src/old.rs"))), ".");
         assert_eq!(spec(&file("srcs/a", Some("src/a"))), ".", "a name that only begins alike is another folder");
+    }
+
+    #[test]
+    fn a_commit_is_asked_for_from_the_root_on() {
+        assert_eq!((from_root(None).as_str(), from_root(Some("src/[id].rs")).as_str()), (":(top)", ":(top,literal)src/[id].rs"));
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //! The Kit folds lines and counts them in its own words, which it does not have in every language of Coy. So it is given only what is to be
 //! seen, and the rest is said in a band of ours, that opens the gap, and that has the buttons for the hunk below it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui_kit::component::diff::{DiffAnnotation, DiffFile, DiffLinePosition, DiffSide};
@@ -28,6 +28,8 @@ pub struct Sheet {
     pub bands: Vec<(usize, Band)>,
     /// The last lines of a text without a line feed after them, where the two texts differ in that.
     pub unended: Vec<(usize, Side, usize)>,
+    /// The files and hunks that cannot be staged or taken back by themselves ([`Hunk::is_text`]).
+    pub whole_only: HashSet<(usize, usize)>,
     /// Where a run of changed lines begins, over all files.
     pub changes: Vec<DiffLinePosition>,
     /// What hangs in the viewer in one column, and in two.
@@ -81,12 +83,21 @@ const LONGEST: usize = 4_000;
 impl Sheet {
     /// `acts` says that parts can be staged or taken back, so that a band has something in it also where nothing is hidden.
     pub fn of(reading: &Reading, opened: &Opened, acts: bool) -> Sheet {
-        let mut sheet =
-            Sheet { files: Vec::new(), sections: Vec::new(), bands: Vec::new(), unended: Vec::new(), changes: Vec::new(), hung: Default::default() };
+        let mut sheet = Sheet {
+            files: Vec::new(),
+            sections: Vec::new(),
+            bands: Vec::new(),
+            unended: Vec::new(),
+            whole_only: HashSet::new(),
+            changes: Vec::new(),
+            hung: Default::default(),
+        };
         for (at, change) in reading.changes.iter().enumerate() {
             let name = change.name.as_str();
             let (file, section) = match &change.what {
                 What::Lines(section) => {
+                    let lost = section.hunks.iter().enumerate().filter(|(_, hunk)| !hunk.is_text());
+                    sheet.whole_only.extend(lost.map(|(hunk, _)| (at, hunk)));
                     let none = BTreeSet::new();
                     let gaps = opened.gaps.get(name).unwrap_or(&none);
                     let text = opened.texts.get(name);
@@ -179,6 +190,13 @@ impl Sheet {
         let is = patch::shown(&self.sections);
         let now = is.get(patch::place_now(&was, &is, at)?)?;
         Some(position(now.path, now.side, now.line))
+    }
+
+    /// The file with these lines of `before`, when they are still there and say the same.
+    pub fn still_has(&self, before: &Sheet, file: usize, from: (Side, usize), to: (Side, usize)) -> Option<usize> {
+        let now = self.file(before.files.get(file)?.path())?;
+        let quoted = |sheet: &Sheet, file: usize| patch::quoted(sheet.sections.get(file)?, "", from, to);
+        (quoted(before, file)? == quoted(self, now)?).then_some(now)
     }
 
     /// The place of a file by the name that the viewer has for it.
@@ -442,6 +460,24 @@ mod tests {
         assert_eq!(told("", none), [(0, Side::New, 2)]);
         assert_eq!(told(none, ""), [(0, Side::Old, 2)]);
         assert_eq!((told(none, none), told("", "")), (Vec::new(), Vec::new()));
+    }
+
+    #[test]
+    fn lines_that_were_selected_are_known_again() {
+        let new = |name: &str, text: &str| change(name, What::Lines(Arc::new(patch::as_new(name, text))));
+        let of = |changes| Sheet::of(&reading(changes), &Opened::default(), true);
+        let before = of(vec![new("b", "one\ntwo\nthree\n")]);
+        let (from, to) = ((Side::New, 1), (Side::New, 2));
+        assert_eq!(of(vec![new("a", "x\n"), new("b", "one\ntwo\nmore\n")]).still_has(&before, 0, from, to), Some(1));
+        assert_eq!(of(vec![new("b", "one\nTWO\nthree\n")]).still_has(&before, 0, from, to), None);
+        assert_eq!(of(vec![new("a", "one\ntwo\n")]).still_has(&before, 0, from, to), None);
+    }
+
+    #[test]
+    fn a_part_that_lost_bytes_is_known() {
+        let patch = "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-t\n+T\n@@ -9 +9 @@\n-\u{fffd}\n+u\n";
+        let sheet = Sheet::of(&reading(vec![change("x", What::Lines(Arc::new(patch::sections(patch).remove(0))))]), &Opened::default(), true);
+        assert_eq!(sheet.whole_only, HashSet::from([(0, 1)]));
     }
 
     #[test]

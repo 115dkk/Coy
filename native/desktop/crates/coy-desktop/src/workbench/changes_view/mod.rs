@@ -3,15 +3,20 @@
 //!
 //! - `model.rs` says which lines there are and what they say, without a window.
 //! - `git.rs` does what is done, call by call, and knows why it was not.
+//! - `staged.rs` stages again what a stash brings back unstaged.
 //! - `branches.rs` is the list behind the name of the branch.
 //!
 //! What Git says comes from the watch of the folder. After something that was done here it is asked for at once, for the watch hears of it a
 //! second later. One thing is done at a time: Git locks its index, and a person sees what follows from what.
+//!
+//! The list changes while somebody looks at it, for agents work in the same folder. What a button, a menu or a question is about is kept by
+//! its name and not by its place.
 
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use coy_i18n::Arg;
 use gpui_kit::assets::IconName as Lucide;
@@ -40,25 +45,31 @@ use crate::widgets::{self, Look};
 use crate::working_mark::WorkingMark;
 use branches::{BranchEvent, BranchList};
 use git::{Act, Git, Refusal, Which};
-use model::{Became, Commit, Group, Log, Offer, PAGE, Parts, Row, RowId, Stash};
+use model::{Became, Commit, Group, Log, Offer, PAGE, Parts, Row, RowId, Stash, ThisStash};
 
 pub mod branches;
 pub mod git;
 pub mod model;
+mod staged;
 
 /// What an entry of a menu does to the view.
 type Does = Rc<dyn Fn(&mut ChangesView, &mut Window, &mut Context<ChangesView>)>;
+/// What is done with a file of a group, at its place in the list as it is then.
+type OnFile = fn(&mut ChangesView, Group, usize, &mut Window, &mut Context<ChangesView>);
 
 actions!(
     changes,
     [
         MarkUp,
         MarkDown,
-        /// Opens or closes the marked group, or keeps the diff of the marked file.
+        /// Opens or closes the marked group, keeps the diff of the marked file, or applies the marked stash.
         Take,
-        /// Stages the marked file or takes it out of what is staged.
+        /// Stages the marked file or group, or takes it out of what is staged.
         TurnStage,
-        DiscardMarked
+        /// Asks to discard the marked file or group, or to delete the marked stash.
+        DiscardMarked,
+        /// Opens the menu of the marked line.
+        ShowMenu
     ]
 );
 
@@ -67,6 +78,8 @@ const LINE: f32 = 28.;
 const COMMIT: f32 = 44.;
 /// The keys of the list.
 const LIST: &str = "ChangesList";
+/// The message is kept when nothing was typed for so long, or it would be written with every key.
+const PAUSE: Duration = Duration::from_millis(300);
 
 pub fn make(folder: &Folder, core: Option<Core>, window: &mut Window, cx: &mut App) -> AnySideView {
     bind(cx);
@@ -83,7 +96,10 @@ fn bind(cx: &mut App) {
             KeyBinding::new("enter", Take, Some(LIST)),
             KeyBinding::new("space", TurnStage, Some(LIST)),
             KeyBinding::new("delete", DiscardMarked, Some(LIST)),
+            KeyBinding::new("menu", ShowMenu, Some(LIST)),
+            KeyBinding::new("shift-f10", ShowMenu, Some(LIST)),
         ]);
+        cx.bind_keys(branches::keys());
     }
 }
 
@@ -115,6 +131,7 @@ struct ChangesView {
     pressed: Option<Row>,
     scroll: VirtualListScrollHandle,
     message: Entity<TextareaState>,
+    keeping: Option<Task<()>>,
     branches: Entity<BranchList>,
     doing: Option<Doing>,
     trouble: Option<Refusal>,
@@ -137,9 +154,17 @@ impl ChangesView {
             field
         });
         let branches = cx.new(|cx| BranchList::new(folder.clone(), core.clone(), window, cx));
+        let focus = cx.focus_handle().tab_stop(true);
         let hears = vec![
             cx.subscribe_in(&message, window, |this, _, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => cx.notify(),
+                InputEvent::Change => {
+                    // Nobody tells a side view that the window closes.
+                    this.keeping = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(PAUSE).await;
+                        let _ = this.update(cx, |this, cx| this.keep_message(cx));
+                    }));
+                    cx.notify();
+                }
                 InputEvent::PressEnter { secondary: true, .. } => this.commit(false, window, cx),
                 InputEvent::Blur => this.keep_message(cx),
                 _ => {}
@@ -149,6 +174,13 @@ impl ChangesView {
                 BranchEvent::Closed => this.focus.focus(window, cx),
             }),
             cx.observe(&branches, |_, _, cx| cx.notify()),
+            // Without a mark nobody would see that the list has the keys.
+            cx.on_focus(&focus, window, |this, _, cx| {
+                if this.marked_at().is_none() {
+                    this.marked = model::step(&this.rows, None, true).and_then(|at| this.row_id(at));
+                    cx.notify();
+                }
+            }),
         ];
         ChangesView {
             folder,
@@ -167,6 +199,7 @@ impl ChangesView {
             pressed: None,
             scroll: VirtualListScrollHandle::new(),
             message,
+            keeping: None,
             branches,
             doing: None,
             trouble: None,
@@ -174,7 +207,7 @@ impl ChangesView {
             reading: None,
             reading_stashes: None,
             reading_log: None,
-            focus: cx.focus_handle(),
+            focus,
             _hears: hears,
         }
     }
@@ -250,20 +283,31 @@ impl ChangesView {
         let had = self.log.as_ref().map_or(0, Log::next);
         let mut log = if more { self.log.clone().unwrap_or_default() } else { Log::default() };
         let wanted = if more { had + PAGE } else { had.max(PAGE) };
-        let (all, shown) = (self.all_branches, self.log.as_ref().map_or(0, |log| log.shown(self.all_branches).count()));
+        let (all, seen) = (self.all_branches, log.shown(self.all_branches).count());
         self.reading_log = Some(cx.spawn(async move |this, cx| {
-            // Other branches may fill some parts of the list; it goes on until there is something to see, for a while.
-            let mut parts = 0;
-            while !log.ended && (log.next() < wanted || more && log.shown(all).count() == shown && parts < 10) {
+            let (mut parts, mut refused) = (0, None);
+            while log.wants(wanted, seen, all, parts) {
                 let skip = log.next();
-                let Ok(part) = git.ask("git/log", json!({ "skip": skip, "limit": PAGE })).await else { return };
-                let part = cx.background_spawn(async move { serde_json::from_value::<Vec<Commit>>(part).unwrap_or_default() }).await;
-                log.add(skip, part);
-                parts += 1;
+                match git.ask("git/log", json!({ "skip": skip, "limit": PAGE })).await {
+                    Ok(part) => {
+                        let part = cx.background_spawn(async move { serde_json::from_value::<Vec<Commit>>(part).unwrap_or_default() }).await;
+                        log.add(skip, part);
+                        parts += 1;
+                    }
+                    Err(refusal) => {
+                        refused = Some(refusal);
+                        break;
+                    }
+                }
             }
             let _ = this.update(cx, |this, cx| {
-                this.log = Some(log);
                 this.reading_log = None;
+                match refused {
+                    None => this.log = Some(log),
+                    // The view says by itself that there is no connection, and reads again when there is one.
+                    Some(Refusal::Other(Trouble::Unreachable)) => {}
+                    Some(refusal) => this.trouble = Some(refusal),
+                }
                 this.lay_out(cx);
             });
         }));
@@ -310,24 +354,53 @@ impl ChangesView {
         match self.rows[at] {
             Row::Group(group, _) => self.turn_group(group, cx),
             Row::More => self.read_log(true, cx),
+            Row::Stash(at) => self.apply_stash(at, window, cx),
             row => self.open_row(row, true, window, cx),
         }
     }
 
     fn turn_marked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at) = self.marked_at() else { return };
-        if let Row::File(group, file) = self.rows[at] {
-            self.marked_next = model::beside(&self.rows, at).and_then(|at| self.row_id(at));
-            self.turn_file(group, file, window, cx);
+        match self.rows[at] {
+            Row::File(group, file) => {
+                self.marked_next = model::beside(&self.rows, at).and_then(|at| self.row_id(at));
+                self.turn_file(group, file, window, cx);
+            }
+            Row::Group(group @ (Group::Staged | Group::Changes | Group::New), _) => self.turn_files(group, window, cx),
+            _ => {}
         }
     }
 
     fn discard_marked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at) = self.marked_at() else { return };
-        if let Row::File(Group::Changes | Group::New, file) = self.rows[at] {
-            self.marked_next = model::beside(&self.rows, at).and_then(|at| self.row_id(at));
-            self.discard(vec![file], false, window, cx);
+        match self.rows[at] {
+            Row::File(Group::Changes | Group::New, file) => {
+                self.marked_next = model::beside(&self.rows, at).and_then(|at| self.row_id(at));
+                self.discard(vec![file], false, window, cx);
+            }
+            Row::Group(group @ (Group::Changes | Group::New), _) => self.discard_group(group, window, cx),
+            Row::Stash(at) => self.drop_stash(at, window, cx),
+            _ => {}
         }
+    }
+
+    /// Opens the menu of the marked line, as a press on it with the right button does.
+    fn menu_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self.marked_at() else { return };
+        self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
+        let (list, sizes) = (self.scroll.clone(), self.sizes.clone());
+        // The line stands where it will be seen only once it has been drawn there.
+        window.on_next_frame(move |window, cx| {
+            let Some(height) = sizes.get(at).map(|size| size.height) else { return };
+            let above = sizes[..at].iter().fold(px(0.), |sum, size| sum + size.height);
+            let bounds = list.bounds();
+            let position = point(bounds.left() + px(60.), bounds.top() + list.offset().y + above + height * 0.5);
+            if bounds.contains(&position) {
+                let press = MouseDownEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false };
+                window.dispatch_event(PlatformInput::MouseDown(press), cx);
+            }
+        });
+        cx.notify();
     }
 
     fn turn_group(&mut self, group: Group, cx: &mut Context<Self>) {
@@ -335,6 +408,9 @@ impl ChangesView {
             self.closed.insert(group);
         } else if group == Group::History {
             self.read_log(false, cx);
+        } else if group == Group::Stashes {
+            // Nobody tells of one that another program made.
+            self.read_stashes(cx);
         }
         self.lay_out(cx);
     }
@@ -350,16 +426,24 @@ impl ChangesView {
         self.status()?.files.get(at)
     }
 
-    fn open_row(&self, row: Row, keep: bool, window: &mut Window, cx: &mut App) {
-        let of = match row {
+    /// What the diff of a line is of.
+    fn diff_of(&self, row: Row, cx: &App) -> Option<DiffOf> {
+        match row {
             Row::File(group, at) => self.file(at).map(|file| DiffOf::File { path: self.path_of(file, cx), staged: group == Group::Staged }),
             Row::Commit(at) => self.log.as_ref().and_then(|log| Some(DiffOf::Commit { hash: log.commits().get(at)?.hash.clone().into() })),
             _ => None,
-        };
-        if let Some(of) = of {
-            let key = DocumentKey::Diff { of };
-            super::open(&self.folder, if keep { Open::keep(key) } else { Open::glance(key) }, window, cx);
         }
+    }
+
+    fn open_row(&self, row: Row, keep: bool, window: &mut Window, cx: &mut App) {
+        if let Some(of) = self.diff_of(row, cx) {
+            self.open_diff(of, keep, window, cx);
+        }
+    }
+
+    fn open_diff(&self, of: DiffOf, keep: bool, window: &mut Window, cx: &mut App) {
+        let key = DocumentKey::Diff { of };
+        super::open(&self.folder, if keep { Open::keep(key) } else { Open::glance(key) }, window, cx);
     }
 
     fn open_all(&self, staged: bool, window: &mut Window, cx: &mut App) {
@@ -385,7 +469,8 @@ impl ChangesView {
                 {
                     this.hear(Known::Status(Arc::new(status)), cx);
                 }
-                if act.committed(outcome.done) {
+                // What was typed since then is of the next commit, or a second thought on this one.
+                if act.committed(outcome.done).is_some_and(|message| this.typed(cx) == message) {
                     this.message.update(cx, |message, cx| message.set_value("", window, cx));
                     this.keep_message(cx);
                 }
@@ -484,6 +569,7 @@ impl ChangesView {
 
     /// The message outlives the window, for somebody thought about it.
     fn keep_message(&mut self, cx: &mut Context<Self>) {
+        self.keeping = None;
         let typed = self.message.read(cx).value().to_string();
         let kept = BenchPrefs::get(cx).commit_messages.get(self.folder.path());
         if kept.map_or("", String::as_str) != typed {
@@ -521,22 +607,32 @@ impl ChangesView {
         if group == Group::Conflicts {
             return self.settle(file.clone(), window, cx);
         }
-        let which = Which::of([file]);
-        self.act(if group == Group::Staged { Act::Unstage(which) } else { Act::Stage(which) }, window, cx);
+        let act = if group == Group::Staged { Act::Unstage(Which::staged([file])) } else { Act::Stage(Which::unstaged([file])) };
+        self.act(act, window, cx);
     }
 
     fn turn_files(&mut self, group: Group, window: &mut Window, cx: &mut Context<Self>) {
         let Some(status) = self.status() else { return };
-        // The core leaves some new files out of the list, and they are meant too.
         let act = match group {
             Group::Staged => Act::Unstage(Which::All),
-            Group::New if status.untracked_omitted > 0 => {
-                let others = Group::New.files(status).count() < status.files.len();
-                if others { Act::Stage(Which::of(Group::New.files(status))) } else { Act::Stage(Which::All) }
-            }
-            group => Act::Stage(Which::of(group.files(status))),
+            // The core leaves some new files out of the list, and they are meant too.
+            Group::New if status.untracked_omitted > 0 && Group::New.files(status).count() == status.files.len() => Act::Stage(Which::All),
+            group => Act::Stage(Which::unstaged(group.files(status))),
         };
         self.act(act, window, cx);
+    }
+
+    fn apply_stash(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(stash) = self.stashes.as_ref().and_then(|stashes| ThisStash::of(stashes, at)) {
+            self.act(Act::StashApply(stash), window, cx);
+        }
+    }
+
+    fn drop_stash(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(stashes) = &self.stashes else { return };
+        let (Some(stash), Some(words)) = (ThisStash::of(stashes, at), stashes.get(at).map(Stash::words)) else { return };
+        let about = t_with(cx, "The changes in \"{{name}}\" are lost.", &[("name", Arg::Str(words))]);
+        self.ask_then("Delete the stash?", about, "Delete", Act::StashDrop(stash), window, cx);
     }
 
     /// Tells Git that the conflicts of a file are resolved, when they are: to Git staging is enough, also while the marks of a conflict are
@@ -552,13 +648,13 @@ impl ChangesView {
                     let resolved = cx.background_spawn(async move { conflicts(&text.text).is_empty() }).await;
                     (!resolved).then_some(Refusal::Conflicts)
                 }
-                Err(trouble @ (Trouble::Unreachable | Trouble::Unknown)) => Some(Refusal::Other(trouble)),
                 // What is no text has no marks in it, and what one side deleted may be gone.
-                _ => None,
+                Ok(Content::Binary | Content::TooLarge) | Err(Trouble::Missing | Trouble::NotAFile) => None,
+                Err(trouble) => Some(Refusal::Other(trouble)),
             };
             let _ = this.update_in(cx, |this, window, cx| {
                 this.doing = None;
-                let Some(refusal) = refusal else { return this.act(Act::Stage(Which::of([&file])), window, cx) };
+                let Some(refusal) = refusal else { return this.act(Act::Stage(Which::unstaged([&file])), window, cx) };
                 if refusal == Refusal::Conflicts {
                     super::open(&this.folder, Open::glance(DocumentKey::Diff { of: DiffOf::File { path, staged: false } }), window, cx);
                 }
@@ -624,10 +720,10 @@ impl Who {
     }
 }
 
-/// Asks before changes are thrown away, and gives the act that does it. `all` says that they are all there are of files that Git follows.
+/// Asks before changes are thrown away, and gives the act that does it. `whole` says that they are all there are of files that Git follows.
 pub(super) fn ask_to_discard(
     files: Vec<(GitFile, FilePath)>,
-    all: bool,
+    whole: bool,
     window: &mut Window,
     cx: &mut App,
     act: impl FnOnce(Act, &mut Window, &mut App) + 'static,
@@ -648,8 +744,9 @@ pub(super) fn ask_to_discard(
     );
     let binned = named(&new, "The new file \"{{file}}\" goes to the system's bin.", "{{count}} new files go to the system's bin.");
     let about = lost.into_iter().chain(binned).map(|words| words.to_string()).collect::<Vec<_>>().join(" ");
-    let followed = if all && !followed.is_empty() { Which::All } else { Which::of(followed.iter().map(|(file, _)| file)) };
-    let act_on = Act::Discard { followed, new: new.into_iter().map(|(_, path)| path).collect() };
+    let whole = whole && !followed.is_empty();
+    let followed = git::names(followed.iter().map(|(file, _)| file), |file| file.worktree == "R");
+    let act_on = Act::Discard { followed, whole, new: new.into_iter().map(|(_, path)| path).collect() };
     let question = Question { title: t(cx, "Discard changes?"), about: about.into(), confirm: t(cx, "Discard"), look: ButtonVariant::Danger };
     confirm::ask(question, window, cx, move |window, cx| act(act_on, window, cx));
 }
@@ -736,6 +833,13 @@ impl SideView for ChangesView {
         self.branches.update(cx, |branches, _| branches.set_core(core.clone()));
         // Its answer will not come any more.
         (self.core, self.doing) = (core, None);
+        // Whatever happened meanwhile, the watch tells of the files alone.
+        if self.core.is_some() && self.held.is_some() {
+            self.read_stashes(cx);
+            if !self.closed.contains(&Group::History) {
+                self.read_log(false, cx);
+            }
+        }
         cx.notify();
     }
 }
@@ -747,7 +851,7 @@ impl ChangesView {
         let (staged, unborn, detached) = (Group::Staged.files(status).next().is_some(), status.unborn, status.detached);
         // For Git a conflict that is staged is resolved.
         let stage = match status.files.iter().any(|file| file.conflicted) {
-            true => Which::of(status.files.iter().filter(|file| !file.conflicted)),
+            true => Which::unstaged(status.files.iter().filter(|file| !file.conflicted && file.is_unstaged())),
             false => Which::All,
         };
         move |menu, _, cx| {
@@ -1025,15 +1129,17 @@ impl ChangesView {
         let Some(file) = self.file(at) else { return Empty.into_any_element() };
         let path = self.path_of(file, cx);
         let free = self.doing.is_none();
-        let tool = |id: &'static str, icon: Icon, label: &str, act: fn(&mut Self, Group, usize, &mut Window, &mut Context<Self>)| {
+        let name = SharedString::from(file.path.clone());
+        let tool = |id: &'static str, icon: Icon, label: &str, act: OnFile| {
+            let name = name.clone();
             small_button((id, at), icon, t(cx, label), free, app).when(free, |button| {
                 button.on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    act(this, group, at, window, cx);
+                    this.with_file(group, &name, act, window, cx);
                 }))
             })
         };
-        let discard = |this: &mut Self, _: Group, at: usize, window: &mut Window, cx: &mut Context<Self>| this.discard(vec![at], false, window, cx);
+        let discard: OnFile = Self::discard_file;
         let tools: Vec<Stateful<Div>> = match group {
             Group::Staged => vec![tool("turn", IconName::Minus.into(), "Unstage", Self::turn_file)],
             Group::Conflicts => vec![tool("turn", IconName::Check.into(), "Mark as resolved", Self::turn_file)],
@@ -1080,27 +1186,58 @@ impl ChangesView {
                     .children(tools),
             )
             .on_drag(DraggedFile { folder: self.folder.id(), path: path.clone() }, |file, _, _, cx| cx.new(|_| file.clone()))
-            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.open_row(row, event.click_count() > 1, window, cx)))
-            .context_menu(self.file_menu(row, group, at, became, path, cx))
+            .on_click(self.opens(row, cx))
+            .context_menu(self.file_menu(row, group, name, became, path, cx))
             .into_any_element()
+    }
+
+    /// A click on the line opens its diff, and a second one keeps it.
+    fn opens(&self, row: Row, cx: &mut Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let of = self.diff_of(row, cx);
+        cx.listener(move |this, event: &ClickEvent, window, cx| {
+            if let Some(of) = of.clone() {
+                this.open_diff(of, event.click_count() > 1, window, cx);
+            }
+        })
+    }
+
+    /// Does it with the file of this name, wherever it stands by now. When it has left the group, there is nothing to do any more.
+    fn with_file(&mut self, group: Group, name: &str, act: OnFile, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(at) = self.status().and_then(|status| group.find(status, name)) {
+            act(self, group, at, window, cx);
+        }
+    }
+
+    fn discard_file(&mut self, _: Group, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.discard(vec![at], false, window, cx);
+    }
+
+    fn ignore_file(&mut self, _: Group, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(name) = self.file(at).map(|file| file.path.clone()) {
+            self.act(Act::Ignore(name), window, cx);
+        }
     }
 
     fn file_menu(
         &self,
         row: Row,
         group: Group,
-        at: usize,
+        name: SharedString,
         became: Became,
         path: FilePath,
         cx: &mut Context<Self>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-        let (this, folder, free) = (cx.weak_entity(), self.folder.clone(), self.doing.is_none());
+        let (this, folder, free, of) = (cx.weak_entity(), self.folder.clone(), self.doing.is_none(), self.diff_of(row, cx));
         move |menu, _, cx| {
             let item = |label: &str, enabled: bool, act: Does| {
                 let this = this.clone();
                 PopupMenuItem::new(t(cx, label)).disabled(!enabled).on_click(move |_, window, cx| {
                     let _ = this.update(cx, |this, cx| act(this, window, cx));
                 })
+            };
+            let on_file = |label: &str, act: OnFile| {
+                let name = name.clone();
+                item(label, free, Rc::new(move |this, window, cx| this.with_file(group, &name, act, window, cx)))
             };
             let copy = |label: &str, words: String| {
                 PopupMenuItem::new(t(cx, label)).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(words.clone())))
@@ -1110,29 +1247,20 @@ impl ChangesView {
                 Group::Conflicts => "Mark as resolved",
                 _ => "Stage",
             };
-            let (file, spoken) = (path.clone(), path.clone());
+            let (file, spoken, of) = (path.clone(), path.clone(), of.clone());
             let menu = menu
-                .item(item("Open changes", true, Rc::new(move |this, window, cx| this.open_row(row, true, window, cx))))
+                .item(item("Open changes", true, Rc::new(move |this, window, cx| of.iter().for_each(|of| this.open_diff(of.clone(), true, window, cx)))))
                 .item(item("Open file", became != Became::Deleted, {
                     let folder = folder.clone();
                     Rc::new(move |_, window, cx| super::open(&folder, Open::keep(DocumentKey::file(file.clone())), window, cx))
                 }))
                 .separator()
-                .item(item(turn, free, Rc::new(move |this, window, cx| this.turn_file(group, at, window, cx))));
-            let menu =
-                match group {
-                    Group::Changes => menu.item(item("Discard changes…", free, Rc::new(move |this, window, cx| this.discard(vec![at], false, window, cx)))),
-                    Group::New => menu.item(item("Move to the bin", free, Rc::new(move |this, window, cx| this.discard(vec![at], false, window, cx)))).item(
-                        item("Ignore file (add to .gitignore)", free, {
-                            Rc::new(move |this, window, cx| {
-                                if let Some(name) = this.file(at).map(|file| file.path.clone()) {
-                                    this.act(Act::Ignore(name), window, cx);
-                                }
-                            })
-                        }),
-                    ),
-                    _ => menu,
-                };
+                .item(on_file(turn, Self::turn_file));
+            let menu = match group {
+                Group::Changes => menu.item(on_file("Discard changes…", Self::discard_file)),
+                Group::New => menu.item(on_file("Move to the bin", Self::discard_file)).item(on_file("Ignore file (add to .gitignore)", Self::ignore_file)),
+                _ => menu,
+            };
             menu.separator().item(copy("Copy file path", path.on_disk(&folder))).item(copy("Copy relative file path", path.as_str().to_owned())).item(item(
                 "Add to prompt",
                 true,
@@ -1144,15 +1272,10 @@ impl ChangesView {
     fn stash_row(&self, line: Stateful<Div>, at: usize, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let Some(stash) = self.stashes.as_ref().and_then(|stashes| stashes.get(at)) else { return Empty.into_any_element() };
         let free = self.doing.is_none();
-        let (applied, dropped) = (stash.name.clone(), stash.clone());
         let apply = small_button(("apply", at), Lucide::ArchiveRestore, t(cx, "Apply the stash"), free, app)
-            .when(free, |button| button.on_click(cx.listener(move |this, _, window, cx| this.act(Act::StashApply(applied.clone()), window, cx))));
-        let drop = small_button(("drop", at), IconName::Delete, t(cx, "Delete the stash…"), free, app).when(free, |button| {
-            button.on_click(cx.listener(move |this, _, window, cx| {
-                let about = t_with(cx, "The changes in \"{{name}}\" are lost.", &[("name", Arg::Str(dropped.words()))]);
-                this.ask_then("Delete the stash?", about, "Delete", Act::StashDrop(dropped.name.clone()), window, cx);
-            }))
-        });
+            .when(free, |button| button.on_click(cx.listener(move |this, _, window, cx| this.apply_stash(at, window, cx))));
+        let drop = small_button(("drop", at), IconName::Delete, t(cx, "Delete the stash…"), free, app)
+            .when(free, |button| button.on_click(cx.listener(move |this, _, window, cx| this.drop_stash(at, window, cx))));
         let words = SharedString::from(stash.words().to_owned());
         let whole = words.clone();
         let name = div().id("words").flex_1().min_w_0().truncate().text_color(app.row_title).child(words);
@@ -1192,14 +1315,13 @@ impl ChangesView {
             .cursor_pointer()
             .child(words)
             .children(local)
-            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.open_row(row, event.click_count() > 1, window, cx)))
-            .context_menu(self.commit_menu(row, commit.clone(), of_branch, cx))
+            .on_click(self.opens(row, cx))
+            .context_menu(self.commit_menu(commit.clone(), of_branch, cx))
             .into_any_element()
     }
 
     fn commit_menu(
         &self,
-        row: Row,
         commit: Commit,
         of_branch: bool,
         cx: &mut Context<Self>,
@@ -1222,7 +1344,8 @@ impl ChangesView {
                     this.ask_then(title, about, way, act.clone(), window, cx);
                 })
             };
-            menu.item(item("Open changes", true, Rc::new(move |this, window, cx| this.open_row(row, true, window, cx))))
+            let of = DiffOf::Commit { hash: hash.clone().into() };
+            menu.item(item("Open changes", true, Rc::new(move |this, window, cx| this.open_diff(of.clone(), true, window, cx))))
                 .item(PopupMenuItem::new(t(cx, "Copy hash")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(hash.clone()))))
                 .separator()
                 .item(item("New branch from here…", free, {
@@ -1277,12 +1400,7 @@ impl Render for ChangesView {
             .icon(Icon::new(IconName::Ellipsis).size(px(16.)).text_color(app.icon_muted))
             .tooltip(t(cx, "More actions"))
             .dropdown_menu_with_anchor(Anchor::TopRight, menu);
-        let stands = match (status.detached, status.unborn && !status.files.is_empty()) {
-            (true, _) => Some("No branch is checked out. Create a branch here to keep the commits you make."),
-            (_, true) => Some("There is no commit yet. Make the first one."),
-            _ => None,
-        };
-        let stands = stands.map(|words| div().px(px(6.)).pb(px(4.)).child(widgets::muted(t(cx, words), &app)));
+        let stands = model::stands(&status).map(|words| div().px(px(6.)).pb(px(4.)).child(widgets::muted(t(cx, words), &app)));
         let top = v_flex()
             .w_full()
             .flex_none()
@@ -1311,6 +1429,7 @@ impl Render for ChangesView {
             .on_action(cx.listener(|this, _: &Take, window, cx| this.take_marked(window, cx)))
             .on_action(cx.listener(|this, _: &TurnStage, window, cx| this.turn_marked(window, cx)))
             .on_action(cx.listener(|this, _: &DiscardMarked, window, cx| this.discard_marked(window, cx)))
+            .on_action(cx.listener(|this, _: &ShowMenu, window, cx| this.menu_by_key(window, cx)))
             .child(list.track_scroll(&self.scroll));
         frame.child(band(t(cx, "Changes"), [more.into_any_element()], &app)).child(top).child(list)
     }

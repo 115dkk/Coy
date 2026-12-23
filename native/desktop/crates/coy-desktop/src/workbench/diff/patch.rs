@@ -332,6 +332,12 @@ fn count(out: &mut String, start: usize, len: usize) {
 }
 
 impl Hunk {
+    /// Whether it says what is in the file. The core gives a text that is not UTF-8 with a sign in place of what it could not read, and a
+    /// patch made of that would write the sign into the file.
+    pub fn is_text(&self) -> bool {
+        !self.lines.iter().any(|line| line.text.contains(char::REPLACEMENT_CHARACTER))
+    }
+
     fn write_to(&self, out: &mut String) {
         out.push_str("@@ -");
         count(out, self.old, self.old_count);
@@ -361,6 +367,11 @@ impl Section {
         self.new_path.as_deref().or(self.old_path.as_deref()).unwrap_or_default()
     }
 
+    /// Whether all of it says what is in the file ([`Hunk::is_text`]).
+    pub fn is_text(&self) -> bool {
+        self.hunks.iter().all(Hunk::is_text)
+    }
+
     /// Lines added and lines removed, in that order.
     pub fn counts(&self) -> (usize, usize) {
         self.hunks
@@ -378,10 +389,11 @@ impl Section {
         out
     }
 
-    /// Write a single hunk without staging unrelated mode changes.
+    /// Write a single hunk without staging unrelated mode changes. A renamed file has its new name on both sides: the hunk goes in or out
+    /// where the file is known by that name already, and taking a hunk out must not take back the name with it.
     pub fn alone(&self, hunk: usize) -> Option<String> {
-        let hunk = self.hunks.get(hunk)?;
-        let mut out = if self.old_path.is_some() && self.old_path == self.new_path {
+        let hunk = self.hunks.get(hunk).filter(|hunk| hunk.is_text())?;
+        let mut out = if self.old_path.is_some() && self.new_path.is_some() {
             let a = on_disk(self.path(), 'a');
             let b = on_disk(self.path(), 'b');
             format!("diff --git {a} {b}\n--- {a}{}\n+++ {b}{}\n", file_label(&a), file_label(&b))
@@ -453,6 +465,9 @@ fn local_ending(rows: &[&str], at: usize) -> &'static str {
 
 /// Undo a hunk at its recorded location or, failing that, its unique match elsewhere.
 pub fn taken_back(text: &str, hunk: &Hunk) -> Option<String> {
+    if !hunk.is_text() {
+        return None;
+    }
     let rows: Vec<_> = text.split_inclusive('\n').collect();
     let pattern: Vec<_> = hunk.lines.iter().filter(|line| line.kind != Kind::Removed).map(|line| without_cr(&line.text)).collect();
     if pattern.len() != hunk.new_count {
@@ -879,7 +894,8 @@ mod tests {
             assert_eq!(s.text(), head);
             assert!(s.alone(0).is_none());
             let patch = format!("{head}--- a/old name\t\n+++ b/new name\t\n@@ -1 +1 @@\n-x\n+y\n");
-            assert_eq!(one(&patch).alone(0).unwrap(), patch);
+            let alone = "diff --git a/new name b/new name\n--- a/new name\t\n+++ b/new name\t\n@@ -1 +1 @@\n-x\n+y\n";
+            assert_eq!((one(&patch).alone(0).unwrap().as_str(), one(&patch).text()), (alone, patch));
         }
     }
 
@@ -894,6 +910,14 @@ mod tests {
         assert_eq!(s.alone(1).unwrap(), format!("diff --git a/f b/f\n--- a/f\n+++ b/f\n{last}"));
         assert_eq!(s.counts(), (2, 1));
         assert_eq!(s.alone(2), None);
+    }
+
+    #[test]
+    fn what_was_not_utf8_is_not_written_back() {
+        let s = simple("@@ -1,3 +1,3 @@\n one\n-\u{fffd}\u{471}\u{fffd}\n+two\n three\n@@ -9 +9 @@\n-x\n+y\n");
+        assert_eq!((s.alone(0), taken_back("one\ntwo\nthree\n", &s.hunks[0])), (None, None));
+        assert!(s.alone(1).is_some() && !s.is_text(), "another part of the file can be taken");
+        assert_eq!(simple("@@ -1 +1 @@\n-x\n+\u{fffd}\n").alone(0), None);
     }
 
     #[test]

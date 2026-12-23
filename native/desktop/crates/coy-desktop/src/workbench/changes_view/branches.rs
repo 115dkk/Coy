@@ -1,6 +1,7 @@
 //! The branches, behind the name of the current one: a field that filters them, one line for a new branch, those of this computer and then
 //! those of the remote that are not here yet. It looks and takes keys as the list over the message field does (`palette.rs`), which knows
-//! only what goes into that field: the arrows move the mark, Enter takes the marked line, Escape puts the list away.
+//! only what goes into that field: the arrows move the mark, Enter takes the marked line, F2 renames it and Shift+Delete deletes it, Escape
+//! puts the list away.
 
 use std::ops::Range;
 
@@ -27,6 +28,17 @@ use crate::widgets::{self, Look};
 use crate::workbench::folder::Folder;
 use crate::workbench::fs::GitStatus;
 
+actions!(branches, [RenameMarked, DeleteMarked]);
+
+/// The key context of the list.
+const LIST: &str = "BranchList";
+
+/// The keys that hold in the list alone.
+pub fn keys() -> [KeyBinding; 2] {
+    // The field in it deletes with this key too, and there Delete does the same.
+    [KeyBinding::new("f2", RenameMarked, Some(LIST)), KeyBinding::new("shift-delete", DeleteMarked, Some("BranchList > Input"))]
+}
+
 /// How tall a line is, and how many are seen at once.
 const LINE: f32 = 32.;
 const SEEN: usize = 10;
@@ -48,11 +60,38 @@ enum Line {
     Branch(usize),
 }
 
+/// What was typed as a name that Git takes for a branch: spaces and the signs that it does not take become hyphens. `None` when nothing is
+/// left. The rules are those of `git check-ref-format --branch`.
+fn as_name(typed: &str) -> Option<String> {
+    let taken = |sign: char| !sign.is_whitespace() && !sign.is_control() && !"~^:?*[\\".contains(sign);
+    let part = |part: &str| {
+        let words: Vec<&str> = part.split(|sign| !taken(sign)).filter(|word| !word.is_empty()).collect();
+        let mut name = words.join("-").replace("@{", "@-");
+        while name.contains("..") {
+            name = name.replace("..", ".");
+        }
+        let mut name = name.as_str();
+        while let Some(shorter) = name.strip_prefix('.').or_else(|| name.strip_suffix('.')).or_else(|| name.strip_suffix(".lock")) {
+            name = shorter;
+        }
+        name.to_owned()
+    };
+    let parts: Vec<String> = typed.split('/').map(part).filter(|part| !part.is_empty()).collect();
+    let name = parts.join("/").trim_start_matches(['-', '/']).to_owned();
+    (!["", "@", "HEAD"].contains(&name.as_str())).then_some(name)
+}
+
+/// There is a branch of that name on this computer.
+fn is_taken(branches: &[Branch], name: &str) -> bool {
+    branches.iter().any(|branch| !branch.remote && branch.name == name)
+}
+
 /// The lines for what was typed. A branch of the remote is there only while none here follows it or has its name.
 fn lines(branches: &[Branch], typed: &str) -> Vec<Line> {
     let typed = typed.trim();
-    let wanted = typed.to_lowercase();
-    let fits = |branch: &Branch| branch.name.to_lowercase().contains(&wanted);
+    let named = as_name(typed);
+    let wanted = [Some(typed), named.as_deref()].map(|words| words.map(str::to_lowercase));
+    let fits = |branch: &Branch| wanted.iter().flatten().any(|wanted| branch.name.to_lowercase().contains(wanted));
     let here = |name: &str| {
         let short = name.split_once('/').map_or(name, |(_, short)| short);
         branches.iter().any(|branch| !branch.remote && (branch.name == short || branch.upstream == name))
@@ -60,8 +99,7 @@ fn lines(branches: &[Branch], typed: &str) -> Vec<Line> {
     let of = |remote: bool| (0..branches.len()).filter(move |at| branches[*at].remote == remote && fits(&branches[*at])).map(Line::Branch);
     let local: Vec<Line> = of(false).collect();
     let remote: Vec<Line> = of(true).filter(|line| !matches!(line, Line::Branch(at) if here(&branches[*at].name))).collect();
-    let named = branches.iter().any(|branch| !branch.remote && branch.name == typed);
-    let new = (!named).then(|| Line::New((!typed.is_empty()).then(|| typed.to_owned())));
+    let new = if typed.is_empty() { Some(Line::New(None)) } else { named.filter(|name| !is_taken(branches, name)).map(|name| Line::New(Some(name))) };
     // What fits what was typed is meant sooner than a new one.
     let (first, last) = if typed.is_empty() || local.is_empty() && remote.is_empty() { (new, None) } else { (None, new) };
     let heading = (!remote.is_empty()).then_some(Line::Heading("Remote"));
@@ -177,6 +215,13 @@ impl BranchList {
     pub fn name_new(&mut self, at: Option<Commit>, window: &mut Window, cx: &mut Context<Self>) {
         self.open = true;
         self.ask_for(Some(Naming::New(at)), String::new(), window, cx);
+        // To know which names are taken.
+        self.read(cx);
+    }
+
+    /// The name that was typed, when a branch can have it.
+    fn named(&self, cx: &App) -> Option<String> {
+        as_name(&self.typed(cx)).filter(|name| !is_taken(&self.branches, name))
     }
 
     fn ask_for(&mut self, naming: Option<Naming>, value: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -218,13 +263,12 @@ impl BranchList {
     }
 
     fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let typed = self.typed(cx);
-        match self.naming.clone() {
-            Some(_) if typed.is_empty() => {}
-            Some(Naming::New(at)) => self.act(Act::NewBranch { name: typed, at: at.map(|at| at.hash), carry: false }, cx),
-            Some(Naming::Rename(from)) if from == typed => self.ask_for(None, String::new(), window, cx),
-            Some(Naming::Rename(from)) => self.act(Act::RenameBranch { from, to: typed }, cx),
-            None => {
+        match (self.naming.clone(), self.named(cx)) {
+            (Some(Naming::Rename(from)), _) if from == self.typed(cx) => self.ask_for(None, String::new(), window, cx),
+            (Some(_), None) => {}
+            (Some(Naming::New(at)), Some(name)) => self.act(Act::NewBranch { name, at: at.map(|at| at.hash), carry: false }, cx),
+            (Some(Naming::Rename(from)), Some(to)) => self.act(Act::RenameBranch { from, to }, cx),
+            (None, _) => {
                 let lines = self.lines(cx);
                 if let Some(line) = lines.get(self.marked).cloned() {
                     self.take(line, window, cx);
@@ -263,6 +307,24 @@ impl BranchList {
             cx.notify();
         }
         cx.stop_propagation();
+    }
+
+    /// The branch of this computer that has the mark.
+    fn branch_marked(&self, cx: &App) -> Option<&Branch> {
+        let Line::Branch(at) = *self.lines(cx).get(self.marked).filter(|_| self.naming.is_none())? else { return None };
+        self.branches.get(at).filter(|branch| !branch.remote)
+    }
+
+    fn rename_marked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(name) = self.branch_marked(cx).map(|branch| branch.name.clone()) {
+            self.ask_for(Some(Naming::Rename(name.clone())), name, window, cx);
+        }
+    }
+
+    fn delete_marked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(name) = self.branch_marked(cx).filter(|branch| !branch.current).map(|branch| branch.name.clone()) {
+            self.delete(name, window, cx);
+        }
     }
 
     fn delete(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -327,6 +389,9 @@ impl BranchList {
         let frame = v_flex()
             .w(px(320.))
             .gap(px(6.))
+            .key_context(LIST)
+            .on_action(cx.listener(|this, _: &RenameMarked, window, cx| this.rename_marked(window, cx)))
+            .on_action(cx.listener(|this, _: &DeleteMarked, window, cx| this.delete_marked(window, cx)))
             // Before the field, for which these keys are its own.
             .capture_action(cx.listener(|this, _: &MoveDown, _, cx| this.step(true, cx)))
             .capture_action(cx.listener(|this, _: &MoveUp, _, cx| this.step(false, cx)))
@@ -338,10 +403,23 @@ impl BranchList {
                 Naming::New(None) => (t(cx, "New branch from here"), "Create"),
                 Naming::Rename(name) => (t_with(cx, "Rename branch {{value0}}", &[("value0", Arg::Str(name))]), "Rename"),
             };
-            let named = !self.typed(cx).is_empty();
-            let button = widgets::button("named", t(cx, does), Look::Primary, named, app).on_click(cx.listener(|this, _, window, cx| this.enter(window, cx)));
+            let (typed, named) = (self.typed(cx), self.named(cx));
+            let same = matches!(naming, Naming::Rename(from) if *from == typed);
+            // What it will be called, or that it cannot be.
+            let note = match as_name(&typed) {
+                Some(_) if same => None,
+                Some(name) if named.is_none() => Some((IconName::TriangleAlert, format!("{name}: {}", t(cx, "There is already something with that name.")))),
+                Some(name) if name != typed => Some((IconName::ArrowRight, name)),
+                _ => None,
+            };
+            let note = note.map(|(icon, words)| {
+                let line = h_flex().px(px(4.)).gap(px(6.)).text_size(app.font_meta).text_color(app.text_muted);
+                line.child(Icon::new(icon).size(px(12.)).flex_none()).child(div().min_w_0().child(words))
+            });
+            let button =
+                widgets::button("named", t(cx, does), Look::Primary, named.is_some(), app).on_click(cx.listener(|this, _, window, cx| this.enter(window, cx)));
             let title = div().px(px(4.)).text_size(app.font_ui).text_color(app.text).font_weight(fonts::LABEL).child(words);
-            return frame.p(px(4.)).child(title).child(field).child(h_flex().justify_end().child(button));
+            return frame.p(px(4.)).child(title).child(field).children(note).child(h_flex().justify_end().child(button));
         }
         let lines = self.lines(cx);
         let count = lines.len();
@@ -406,6 +484,34 @@ mod tests {
         assert_eq!(lines(&branches, " MAIN "), [Line::Branch(0), Line::Branch(1), Line::New(Some("MAIN".into()))]);
         assert_eq!(lines(&branches, "main"), [Line::Branch(0), Line::Branch(1)], "there is one with that name");
         assert_eq!(lines(&branches, "nothing"), [Line::New(Some("nothing".into()))]);
+    }
+
+    #[test]
+    fn what_was_typed_becomes_a_name_that_git_takes() {
+        for name in ["feature/a-1", "기능/검색", "v1.2", "user@host", "a{b}", "x-", "a.b/c.d", "UPPER_case"] {
+            assert_eq!(as_name(name).as_deref(), Some(name));
+        }
+        for (typed, name) in [
+            ("my new idea", "my-new-idea"),
+            ("새 기능 / 찾기", "새-기능/찾기"),
+            ("fix: a [b] *", "fix-a-b]"),
+            ("--force", "force"),
+            ("a..b...c", "a.b.c"),
+            ("/.a/./b.lock/", "a/b"),
+            ("x.lock.lock.", "x"),
+            ("a@{1}", "a@-1}"),
+        ] {
+            assert_eq!(as_name(typed).as_deref(), Some(name), "{typed}");
+        }
+        assert_eq!(["", " ", "@", "HEAD", "//", "..", "~^", "-"].map(as_name), [const { None }; 8]);
+    }
+
+    #[test]
+    fn a_new_branch_is_offered_by_the_name_that_it_gets() {
+        let branches = [branch("main", false), branch("my-idea", false)];
+        assert_eq!(lines(&branches, "my new"), [Line::New(Some("my-new".into()))]);
+        assert_eq!(lines(&branches, "my idea"), [Line::Branch(1)], "there is one with the name that it would get");
+        assert!(lines(&branches, "?").is_empty(), "no branch can be called that");
     }
 
     #[test]

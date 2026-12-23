@@ -22,14 +22,14 @@ use super::changes_view::ask_to_discard;
 use super::changes_view::git::{Act, Git, Which};
 use super::document::{AnyDocument, DiffOf, Document, DocumentEvent, DocumentKey, Open, Spot};
 use super::folder::{FilePath, Folder};
-use super::fs::{Content, Disk, Trouble};
+use super::fs::{Content, Disk, ReadOnly, Trouble};
 use super::{BenchPrefs, ForPrompt, to_prompt, watch};
 use crate::confirm::{self, Question};
 use crate::connection::Core;
 use crate::strings::{t, t_with};
 use conflict::Keep;
 use patch::Side;
-use sheet::{Opened, Sheet, side_of};
+use sheet::{Opened, Sheet, side, side_of};
 use source::{Change, Listed, Reading, Source, What};
 
 mod conflict;
@@ -39,17 +39,32 @@ mod source;
 mod view;
 
 pub(super) use conflict::conflicts;
+pub(super) use patch::{Section, sections};
+pub(super) use source::spec;
 
 actions!(
     diff,
     [
         /// Goes to the next run of changed lines, over the files.
         NextChange,
-        PreviousChange
+        PreviousChange,
+        /// Puts the selected lines into the message field.
+        AskAboutThis
     ]
 );
 
+/// The key context of a diff, around that of the viewer.
+const LINES: &str = "DiffLines";
+/// Why a part of a file cannot be changed by itself.
+const NOT_TEXT: &str = "Coy cannot change a part of this file, because it is not UTF-8 text.";
+const CHANGED: &str = "This part has changed in the meantime. Look at it again.";
+
 pub fn open(folder: &Folder, of: DiffOf, at: Option<Spot>, core: Option<Core>, window: &mut Window, cx: &mut App) -> AnyDocument {
+    static BOUND: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    if BOUND.set(()).is_ok() {
+        // The arrows with Shift select lines in the viewer, and this goes on from there.
+        cx.bind_keys([KeyBinding::new("enter", AskAboutThis, Some("DiffLines > Diff"))]);
+    }
     AnyDocument::new(cx.new(|cx| DiffDocument::new(folder.clone(), of, at, core, window, cx)))
 }
 
@@ -219,6 +234,8 @@ impl DiffDocument {
             let source = this.update(cx, |this, cx| {
                 let repository = repository.read(cx);
                 let files = match status {
+                    // It went with its folder. An empty list would say that nothing has changed.
+                    Some(Ok(status)) if !status.repository => return Err(Trouble::NoRepository),
                     Some(Ok(status)) => status.files.into_iter().map(|file| Listed { path: repository.path(&file.path), file }).collect(),
                     Some(Err(trouble)) => return Err(trouble),
                     None => Vec::new(),
@@ -334,14 +351,20 @@ impl DiffDocument {
             let reading = next.reading.clone();
             let sheet = Arc::new(cx.background_spawn(async move { Sheet::of(&reading, &opened, acts) }).await);
             loop {
-                let Ok((before, top)) = this.read_with(cx, |this, cx| (this.sheet.clone(), this.top(cx))) else { return };
-                let (after, asked) = (sheet.clone(), top.clone());
-                let place = cx.background_spawn(async move { after.place(&before, asked.as_ref()?, heads) }).await;
+                let looks = |this: &Self, cx: &App| (this.top(cx), this.chosen.clone());
+                let Ok((before, looked)) = this.read_with(cx, |this, cx| (this.sheet.clone(), looks(this, cx))) else { return };
+                let (after, (top, chosen)) = (sheet.clone(), looked.clone());
+                let found = cx.background_spawn(async move {
+                    let place = top.and_then(|top| after.place(&before, &top, heads));
+                    let chosen = chosen.and_then(|lines| Some(Chosen { file: after.still_has(&before, lines.file, lines.from, lines.to)?, ..lines }));
+                    (place, chosen)
+                });
+                let (place, chosen) = found.await;
                 let shown = this.update(cx, |this, cx| {
                     // The reader went on in the meantime.
-                    let still = this.top(cx) == top;
+                    let still = looks(this, cx) == looked;
                     if still {
-                        this.show(&next, sheet.clone(), place, cx);
+                        this.show(&next, sheet.clone(), place, chosen, cx);
                     }
                     still
                 });
@@ -352,9 +375,16 @@ impl DiffDocument {
         }));
     }
 
-    fn show(&mut self, read: &Read, sheet: Arc<Sheet>, place: Option<DiffLinePosition>, cx: &mut Context<Self>) {
+    /// Shows it, with this line at the top and these lines selected.
+    fn show(&mut self, read: &Read, sheet: Arc<Sheet>, place: Option<DiffLinePosition>, chosen: Option<Chosen>, cx: &mut Context<Self>) {
+        // A selection in the middle of a line is one of whole lines now, which is what is asked about.
+        let lines = chosen.as_ref().and_then(|lines| {
+            let name = sheet.files.get(lines.file)?.path().clone();
+            Some(DiffLineRange::new(name, side(lines.from.0), lines.from.1, lines.to.1).with_end_side(side(lines.to.0)))
+        });
         self.state.update(cx, |state, cx| {
             state.set_files(sheet.files.iter().cloned(), cx);
+            state.set_selected_lines(lines, cx);
             if let Some(place) = place {
                 state.scroll_to_line(place, cx);
             }
@@ -369,7 +399,7 @@ impl DiffDocument {
         }
         self.told = Told::Known;
         self.making = None;
-        (self.gone_to, self.chosen) = (None, None);
+        (self.gone_to, self.chosen) = (None, chosen);
         self.go(cx);
         cx.notify();
     }
@@ -480,8 +510,7 @@ impl DiffDocument {
 
     fn stage(&mut self, file: usize, cx: &mut Context<Self>) {
         let (Some(listed), Some(staged)) = (self.git_file(file), self.staged()) else { return };
-        let which = Which::of([&listed.file]);
-        self.act(if staged { Act::Unstage(which) } else { Act::Stage(which) }, cx);
+        self.act(if staged { Act::Unstage(Which::staged([&listed.file])) } else { Act::Stage(Which::unstaged([&listed.file])) }, cx);
     }
 
     /// Stages one part, or takes it out of what is staged.
@@ -505,7 +534,7 @@ impl DiffDocument {
     fn discard_hunk(&mut self, file: usize, hunk: usize, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(change), Some(path)) = (self.read.changes.get(file), self.paths.get(file).cloned()) else { return };
         let What::Lines(section) = &change.what else { return };
-        let Some(hunk) = section.hunks.get(hunk).cloned() else { return };
+        let Some(hunk) = section.hunks.get(hunk).filter(|hunk| hunk.is_text()).cloned() else { return };
         let about = t_with(
             cx,
             "These lines of \"{{file}}\" go back to their staged or last committed version. This cannot be undone.",
@@ -515,7 +544,7 @@ impl DiffDocument {
         let this = cx.weak_entity();
         confirm::ask(question, window, cx, move |_, cx| {
             let _ = this.update(cx, |this, cx| {
-                this.rewrite(path, "This part has changed in the meantime. Look at it again.", move |text| patch::taken_back(text, &hunk), cx);
+                this.rewrite(path, move |text| patch::taken_back(text, &hunk), cx);
             });
         });
     }
@@ -525,29 +554,31 @@ impl DiffDocument {
         let What::Conflict(shown, _) = &change.what else { return };
         let shown = shown.clone();
         let settled = move |text: &str| conflict::settled(text, conflict, keep).filter(|_| *text == *shown);
-        self.rewrite(path, "This part has changed in the meantime. Look at it again.", settled, cx);
+        self.rewrite(path, settled, cx);
     }
 
     /// Writes what `change` makes of the text that the file has now; when it makes nothing of it, says why.
-    fn rewrite(&mut self, path: FilePath, or: &'static str, change: impl FnOnce(&str) -> Option<String> + Send + 'static, cx: &mut Context<Self>) {
+    fn rewrite(&mut self, path: FilePath, change: impl FnOnce(&str) -> Option<String> + Send + 'static, cx: &mut Context<Self>) {
         let Some(disk) = self.disk().filter(|_| self.doing.is_none()) else { return };
         self.trouble = None;
         self.doing = Some(cx.spawn(async move |this, cx| {
+            // Nothing when it was written, and why not when it was not.
             let work = async move {
                 match disk.read(&path).await? {
+                    Content::Text(text) if text.read_only == Some(ReadOnly::Encoding) => Ok(Some(NOT_TEXT)),
                     Content::Text(text) => match change(&text.text) {
-                        Some(new) => disk.write(&path, new, &text.text).await.map(|_| true),
-                        None => Ok(false),
+                        Some(new) => disk.write(&path, new, &text.text).await.map(|_| None),
+                        None => Ok(Some(CHANGED)),
                     },
-                    Content::Binary | Content::TooLarge => Ok(false),
+                    Content::Binary | Content::TooLarge => Ok(Some(CHANGED)),
                 }
             };
             let written = cx.background_spawn(work).await;
             let _ = this.update(cx, |this, cx| {
                 this.doing = None;
                 this.trouble = match written {
-                    Ok(true) => None,
-                    Ok(false) | Err(Trouble::Changed(_) | Trouble::ChangedKind) => Some((t(cx, or), None)),
+                    Ok(why) => why.map(|why| (t(cx, why), None)),
+                    Err(Trouble::Changed(_) | Trouble::ChangedKind) => Some((t(cx, CHANGED), None)),
                     Err(trouble) => Some((trouble.words(cx), None)),
                 };
                 this.read(cx);
