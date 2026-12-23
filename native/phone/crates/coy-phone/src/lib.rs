@@ -258,6 +258,12 @@ impl CoreConnection {
         run(async move { connection.stop_run(&session, &run_id).await }).await
     }
 
+    /// Takes a waiting message back by name. None means it has already left the queue.
+    pub async fn take_back(&self, session: String, name: String) -> Result<Option<String>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.take_back(&session, &name).await }).await
+    }
+
     /// Stops the running turn. The answer is a message that nothing had come of yet: it goes back into the field.
     pub async fn stop(&self, session: String) -> Result<Option<String>, PhoneFailure> {
         let connection = self.connection.clone();

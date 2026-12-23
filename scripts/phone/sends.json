@@ -17,6 +17,7 @@
     "op/status": ["fence", "opIds", "scope"],
     "project/list": [],
     "thread/list": ["cursor", "limit"],
+    "thread/queue/delete": ["opId", "queuedId", "restore", "threadId"],
     "thread/resume": [
       "resumeFrom",
       "resumeFrom.epoch",

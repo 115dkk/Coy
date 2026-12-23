@@ -1615,6 +1615,18 @@
       "required": ["queued", "threadId"],
       "type": "object"
     },
+    "ThreadQueueDeleteParams": {
+      "properties": {
+        "currentText": { "type": ["null", "string"] },
+        "opId": { "type": "string" },
+        "queuedId": { "type": ["null", "string"] },
+        "restore": { "type": "boolean" },
+        "submissionId": { "type": ["null", "string"] },
+        "threadId": { "type": "string" }
+      },
+      "required": ["opId", "restore", "threadId"],
+      "type": "object"
+    },
     "ThreadResumeParams": {
       "properties": {
         "positionedWindow": { "type": ["boolean", "null"] },
@@ -2609,6 +2621,7 @@
     "result op/status": { "$ref": "#/definitions/OpStatusResponse" },
     "result project/list": true,
     "result thread/list": { "$ref": "#/definitions/ThreadListResponse" },
+    "result thread/queue/delete": true,
     "result thread/resume": { "$ref": "#/definitions/ThreadResumeResponse" },
     "result thread/setUltracode": true,
     "result thread/start": { "$ref": "#/definitions/ThreadStartResponse" },
@@ -2626,6 +2639,7 @@
     "op/status",
     "project/list",
     "thread/list",
+    "thread/queue/delete",
     "thread/resume",
     "thread/setUltracode",
     "thread/start",
@@ -2654,6 +2668,7 @@
     "params op/status": { "$ref": "#/definitions/OpStatusParams" },
     "params project/list": { "$ref": "#/definitions/ProjectListParams" },
     "params thread/list": { "$ref": "#/definitions/ThreadListParams" },
+    "params thread/queue/delete": { "$ref": "#/definitions/ThreadQueueDeleteParams" },
     "params thread/resume": { "$ref": "#/definitions/ThreadResumeParams" },
     "params thread/setUltracode": { "$ref": "#/definitions/ThreadSetUltracodeParams" },
     "params thread/start": { "$ref": "#/definitions/ThreadStartParams" },
@@ -2681,6 +2696,7 @@
     "op/status": ["fence", "opIds", "scope"],
     "project/list": [],
     "thread/list": ["cursor", "limit"],
+    "thread/queue/delete": ["opId", "queuedId", "restore", "threadId"],
     "thread/resume": [
       "resumeFrom",
       "resumeFrom.epoch",
@@ -2733,6 +2749,7 @@
       "op/status",
       "project/list",
       "thread/list",
+      "thread/queue/delete",
       "thread/resume",
       "thread/setUltracode",
       "thread/start",

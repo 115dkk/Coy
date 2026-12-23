@@ -41,6 +41,7 @@ pub(crate) const METHODS: &[&str] = &[
     "thread/setUltracode",
     "ultracode/list",
     "ultracode/stop",
+    "thread/queue/delete",
     "blob/read",
     "blob/put",
 ];
@@ -345,6 +346,19 @@ impl Connection {
         }
         self.inner.client().await?.call_raw("ultracode/stop", json!({"runId":run}), CallOptions::default()).await?;
         Ok(())
+    }
+
+    /// Takes a waiting message back by name. None means it has already left the queue.
+    pub async fn take_back(&self, session: &str, name: &str) -> Result<Option<String>, PhoneError> {
+        #[derive(Deserialize)]
+        struct Restored {
+            count: usize,
+            text: String,
+        }
+        let client = self.inner.client().await?;
+        let params = json!({"threadId":session,"queuedId":name,"restore":true});
+        let restored: Restored = client.call_typed("thread/queue/delete", &params, CallOptions::default()).await?;
+        Ok((restored.count != 0).then_some(restored.text))
     }
 
     /// Stops the running turn. What it has done stays. A message that nothing has come of yet leaves the conversation and is

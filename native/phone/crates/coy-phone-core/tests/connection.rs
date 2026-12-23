@@ -794,3 +794,23 @@ async fn a_run_counts_up_without_sending_the_rows_again() {
     core.answer(&call, json!({}));
     stop.await.unwrap().unwrap();
 }
+
+#[tokio::test]
+async fn take_back_uses_the_cores_count_when_a_turn_has_just_begun() {
+    let (_net, phone, _app, mut core) = reading().await;
+    for count in [1, 0] {
+        let taking = tokio::spawn({
+            let phone = phone.clone();
+            async move { phone.take_back("a", NAME).await }
+        });
+        let call = core.asked("thread/queue/delete").await;
+        let params = &call["params"];
+        assert_eq!((&params["threadId"], &params["queuedId"], &params["restore"]), (&json!("a"), &json!(NAME), &json!(true)));
+        if count == 0 {
+            core.tell("a", 2, "thread/queue/changed", json!({"queued":[]}));
+        }
+        let text = if count == 1 { "go on" } else { "" };
+        core.answer(&call, json!({"count":count,"text":text}));
+        assert_eq!(taking.await.unwrap(), Ok((count == 1).then(|| "go on".into())));
+    }
+}

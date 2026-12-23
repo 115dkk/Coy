@@ -32,6 +32,7 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   ultracode <session> on|off
   stop-run <session> <run>
   new <folder> <text> [--ultracode on|off]
+  take-back <session> <name>   prints the waiting message if it came back
   stop <session>          stops the running turn
 
 What is asked meanwhile is answered on stdin, a line for each: allow, always, or deny with a reason;
@@ -47,6 +48,7 @@ enum Command {
     New(NewTask),
     Switch(String, bool),
     StopRun(String, String),
+    TakeBack(String, String),
     Stop(String),
 }
 
@@ -100,6 +102,7 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
             }
             ["ultracode", session, on] => Command::Switch(session.into(), switch(on)?),
             ["stop-run", session, run] => Command::StopRun(session.into(), run.into()),
+            ["take-back", session, name] => Command::TakeBack(session.into(), name.into()),
             ["stop", session] => Command::Stop(session.into()),
             _ => return None,
         }),
@@ -196,6 +199,12 @@ impl Screen {
                 let (phone, to) = (self.phone.clone(), session.clone());
                 let name = self.meanwhile(&session, async move { phone.send(&to, message).await }).await?;
                 self.turn(&session, &name).await
+            }
+            Command::TakeBack(session, name) => {
+                if let Some(text) = self.phone.take_back(&session, &name).await? {
+                    println!("{text}");
+                }
+                Ok(())
             }
             Command::Stop(session) => {
                 let phone = self.phone.clone();
