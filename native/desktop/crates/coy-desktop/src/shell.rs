@@ -769,7 +769,13 @@ impl Shell {
             let (default, models, names) = (self.default_route.clone(), self.models.clone(), self.provider_names.clone());
             let (draft, starting) = (tab.thread_id.is_none(), tab.first.is_some());
             let blocked = blocked.clone();
+            // The project that a session names. The folder that another client's session works in is not taken for one.
+            let project = match &tab.thread_id {
+                Some(thread) => self.sessions.get(thread).and_then(|session| session.project_path.clone()),
+                None => place.as_ref().and_then(Place::folder).map(str::to_owned),
+            };
             tab.composer.update(cx, |composer, cx| {
+                composer.set_work(self.core.as_ref(), tab.thread_id.as_ref(), project.as_deref(), cx);
                 composer.set_blocked(blocked, cx);
                 composer.set_draft(draft, cx);
                 composer.set_place(place, recent.clone(), cx);
@@ -810,7 +816,12 @@ impl Shell {
             ComposerEvent::PickFolder => this.pick_folder(composer.clone(), window, cx),
             ComposerEvent::Place(place) => this.set_place(composer, place.clone(), window, cx),
             ComposerEvent::NewTask => this.new_task(window, cx),
-            ComposerEvent::Settings => this.show_page(Page::Settings, cx),
+            ComposerEvent::Archived => {
+                this.in_archive = true;
+                cx.notify();
+            }
+            ComposerEvent::Settings(None) => this.show_page(Page::Settings, cx),
+            ComposerEvent::Settings(Some(category)) => this.show_settings(*category, cx),
             ComposerEvent::Compact => {
                 if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
                     this.change_session(|client| Core::compact(client, thread), cx);

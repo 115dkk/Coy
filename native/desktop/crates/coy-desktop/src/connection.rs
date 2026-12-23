@@ -649,7 +649,7 @@ impl Core {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::path::Path;
@@ -661,20 +661,20 @@ mod tests {
     use super::*;
 
     /// The next frame the client sends.
-    async fn sent(conn: &MockConn) -> Value {
+    pub(crate) async fn sent(conn: &MockConn) -> Value {
         let frame = tokio::time::timeout(Duration::from_secs(5), conn.next_sent()).await.expect("a frame");
         serde_json::from_str(&frame).unwrap()
     }
 
     /// Its next call, which `result` answers: the method and the params.
-    async fn answered(conn: &MockConn, result: Value) -> (String, Value) {
+    pub(crate) async fn answered(conn: &MockConn, result: Value) -> (String, Value) {
         let call = sent(conn).await;
         conn.server_send(&json!({ "id": call["id"], "result": result }));
         (call["method"].as_str().unwrap().to_owned(), call["params"].clone())
     }
 
     /// A client that has greeted its core, the core's end of the line, and what the client said of itself.
-    async fn connected() -> (Arc<Client>, MockConn, Value) {
+    pub(crate) async fn connected() -> (Arc<Client>, MockConn, Value) {
         let known: Value = serde_json::from_str(include_str!("../../../../../packages/protocol-client/conformance/options.json")).unwrap();
         mixdog_rt::set_app_version("2.0.0-test");
         let net = Arc::new(MockNetwork::default());
