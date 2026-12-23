@@ -99,7 +99,7 @@ async fn dial(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, al
     // single-thread runtime. Dropping the race cancels its I/O; a signature already in progress can finish there.
     let stop = CancellationToken::new();
     let _cancel = stop.clone().drop_guard();
-    let (mut stream, phone) = tokio::task::spawn_blocking(move || {
+    let (mut stream, phone, peer) = tokio::task::spawn_blocking(move || {
         Handle::current().block_on(stop.run_until_cancelled(async move {
             let phone = signer.public_key();
             let config = tls::client_config(signer, host, alpn).map_err(|_| Failed::Tls)?;
@@ -109,8 +109,8 @@ async fn dial(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, al
                     _ => Failed::Tls,
                 }
             })?;
-            tls::peer(stream.get_ref().1, alpn).map_err(|_| Failed::Tls)?;
-            Ok((stream, phone))
+            let peer = tls::peer(stream.get_ref().1, alpn).map_err(|_| Failed::Tls)?;
+            Ok((stream, phone, peer))
         }))
     })
     .await
@@ -134,8 +134,7 @@ async fn dial(endpoint: SocketAddr, host: KeyDigest, signer: Arc<dyn Signer>, al
             Some(value.ok_or(UNREACHABLE)?.to_owned())
         }
         Ok(_) => None,
-        // Only after the pinned handshake: a stranger must not be able to stop the ladder with an alert.
-        Err(Error::Io(error)) if tls::refused(&error) => return Err(Failed::Dial(DialFailure::Removed)),
+        Err(Error::Io(error)) if tls::refused(&peer, &error) => return Err(Failed::Dial(DialFailure::Removed)),
         Err(Error::Http(response)) if response.status() == StatusCode::UPGRADE_REQUIRED && alpn == Alpn::Phone => {
             let length = response.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<usize>().ok());
             let mut body = response.into_body().unwrap_or_default();

@@ -35,6 +35,7 @@ use mixdog_reach_wire::tls::ClientKeys;
 use mixdog_rt::DurabilityIo;
 use mixdog_rt::Gate;
 use mixdog_rt::TaskClass;
+use mixdog_rt::time::Instant;
 use mixdog_secrets::SecretStore;
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
@@ -219,7 +220,11 @@ struct Heard {
     listener: Listener,
 }
 
-/// One phone's connection.
+/// The sockets one phone has at most, with those that are closing: its two connections, and room for an app that has just
+/// started again. An app that connects in a loop would otherwise fill the core's connections and shut the desktop out.
+const MOST_SOCKETS: usize = 4;
+
+/// One phone's connection, from its entry until its socket is cut.
 struct Connection {
     generation: u64,
     id: ConnectionId,
@@ -243,6 +248,9 @@ struct Live {
     generations: u64,
     /// A phone was seen since the file was written.
     seen: bool,
+    // Removal takes effect without waiting for an earlier write. That write must not clear a later removal.
+    removals: u64,
+    unwritten: Option<String>,
     pairing: Option<UnderWay>,
     /// The code that is shown now, while nobody has used it.
     waiting: Option<Waiting>,
@@ -260,6 +268,7 @@ pub(crate) struct Inner {
     file: PhonesFile,
     /// Orders the writes of the file.
     writes: Gate,
+    settings_writes: Gate,
     live: Mutex<Live>,
     want: watch::Sender<Want>,
     heard: watch::Sender<Heard>,
@@ -295,8 +304,20 @@ impl Gateway {
             tracing::error!(?standing, "the list of paired phones cannot be used; no phone is let in");
         }
         let want = Want { port: settings.enabled.then_some(settings.port), again: 0 };
-        let live =
-            Live { settings, phones, standing, connections: Vec::new(), generations: 0, seen: false, pairing: None, waiting: None, want, stopping: false };
+        let live = Live {
+            settings,
+            phones,
+            standing,
+            connections: Vec::new(),
+            generations: 0,
+            seen: false,
+            removals: 0,
+            unwritten: None,
+            pairing: None,
+            waiting: None,
+            want,
+            stopping: false,
+        };
         let state = state_of(&live, &Listener::default());
         let inner = Arc::new(Inner {
             strangers: Strangers::new(options.strangers, options.strangers_of_one),
@@ -308,6 +329,7 @@ impl Gateway {
             screen,
             file,
             writes: Gate::new(),
+            settings_writes: Gate::new(),
             live: Mutex::new(live),
             want: watch::Sender::new(want),
             heard: watch::Sender::new(Heard::default()),
@@ -335,6 +357,7 @@ impl Gateway {
         if port.is_some_and(|port| port < LOWEST_PORT) {
             return Err(ReachError::Port);
         }
+        let _turn = self.inner.settings_turn().await?;
         let settings = {
             let live = self.inner.live();
             let settings = Settings { enabled: enabled.unwrap_or(live.settings.enabled), port: port.unwrap_or(live.settings.port) };
@@ -348,7 +371,7 @@ impl Gateway {
         Ok(self.read())
     }
 
-    /// The config section changed, by whichever way.
+    /// The config section changed, by whichever way. Another port waits for the end of a pairing that is under way.
     pub fn apply(&self, settings: Settings) {
         self.inner.apply(settings);
     }
@@ -358,9 +381,9 @@ impl Gateway {
         let name = clean_name(name).ok_or(ReachError::Name)?;
         let inner = &self.inner;
         let _turn = inner.turn().await?;
-        let mut phones = inner.live().phones.clone();
+        let (mut phones, removals) = inner.live().snapshot();
         phones.iter_mut().find(|phone| phone.id.as_str() == id).ok_or(ReachError::NoSuchPhone)?.name.clone_from(&name);
-        inner.file.store(phones, false).await.map_err(|error| ReachError::Storage(error.to_string()))?;
+        inner.store(phones, false, removals).await?;
         if let Some(phone) = inner.live().phones.iter_mut().find(|phone| phone.id.as_str() == id) {
             phone.name = name;
         }
@@ -457,6 +480,7 @@ impl Gateway {
         for task in tasks {
             let _ = task.await;
         }
+        self.inner.note_seen().await;
         self.inner.publish();
     }
 }
@@ -488,6 +512,10 @@ impl Drop for Reserved {
 }
 
 impl Live {
+    fn snapshot(&self) -> (Vec<Phone>, u64) {
+        (self.phones.clone(), self.removals)
+    }
+
     /// Starts closing the connections `which` picks. Nothing more of them is served from here on.
     fn close(&self, which: impl Fn(&Connection) -> bool, code: CloseCode) {
         for connection in self.connections.iter().filter(|connection| which(connection)) {
@@ -495,8 +523,14 @@ impl Live {
         }
     }
 
+    /// Whether paired phones may connect at all now. Where they may not, the door is closed without a word: only a phone that is
+    /// in no good list is told that it is unknown, since it takes that for the end of its pairing.
+    fn is_open_to_phones(&self) -> bool {
+        self.settings.enabled && !self.stopping && self.standing == Standing::Good
+    }
+
     fn knows(&self, key: &KeyDigest) -> bool {
-        self.settings.enabled && !self.stopping && self.phones.iter().any(|phone| phone.has_key(key))
+        self.phones.iter().any(|phone| phone.has_key(key))
     }
 }
 
@@ -516,7 +550,7 @@ fn state_of(live: &Live, listener: &Listener) -> ReachState {
         listener: listener.clone(),
         phones: phones.collect(),
         problem: match &live.standing {
-            Standing::Good => None,
+            Standing::Good => live.unwritten.as_ref().map(|detail| Problem { reason: PhonesProblem::PhonesUnwritten, detail: detail.clone() }),
             Standing::Damaged(detail) => Some(Problem { reason: PhonesProblem::PhonesDamaged, detail: detail.clone() }),
             Standing::Unusable(detail) => Some(Problem { reason: PhonesProblem::PhonesUnreadable, detail: detail.clone() }),
         },
@@ -557,11 +591,21 @@ impl Inner {
         self.writes.enter(&CancellationToken::new()).await.map_err(|_| ReachError::Stopping)
     }
 
-    /// Opens or closes the port as the settings and the pairing want it.
+    // A partial write needs the previous writer's result, including when pairing turns access on.
+    async fn settings_turn(&self) -> Result<mixdog_rt::GateGuard, ReachError> {
+        self.settings_writes.enter(&CancellationToken::new()).await.map_err(|_| ReachError::Stopping)
+    }
+
+    /// Opens or closes the port as the settings and the pairing want it. A pairing keeps the port it began with, which its code
+    /// names; another one in the settings has to wait for its end.
     fn steer(&self, live: &mut Live, again: bool) {
-        let open = live.settings.enabled || live.pairing.is_some();
+        let port = match (&live.pairing, live.want.port) {
+            (Some(_), Some(port)) => Some(port),
+            (Some(_), None) => Some(live.settings.port),
+            (None, _) => live.settings.enabled.then_some(live.settings.port),
+        };
         let again = live.want.again + u64::from(again);
-        live.want = Want { port: open.then_some(live.settings.port), again };
+        live.want = Want { port, again };
         let want = live.want;
         self.want.send_if_modified(|last| std::mem::replace(last, want) != want);
     }
@@ -588,8 +632,8 @@ impl Inner {
             self.steer(&mut live, failed);
             live.want
         };
-        // A later wish than this one is as good an answer: the port may have changed in between.
-        let answered = |heard: &Heard| heard.of.again >= want.again && heard.listener.state != Listening::Off;
+        // The port does not change while the pairing is under way; a later wish for it is as good an answer.
+        let answered = |heard: &Heard| heard.of.port == want.port && heard.of.again >= want.again && heard.listener.state != Listening::Off;
         let heard = tokio::select! {
             () = self.stop.cancelled() => return Err(ReachError::Stopping),
             heard = heard.wait_for(answered) => heard.map_err(|_| ReachError::Stopping)?.clone(),
@@ -622,8 +666,10 @@ impl Inner {
         self.publish_of(&live);
     }
 
+    /// The port a code has to name.
     pub(crate) fn port(&self) -> u16 {
-        self.live().settings.port
+        let live = self.live();
+        live.want.port.unwrap_or(live.settings.port)
     }
 
     /// Lets phones try the code of `waiting`, or none any more.
@@ -636,15 +682,33 @@ impl Inner {
             let mut live = self.live();
             let before = live.phones.len();
             live.phones.retain(|phone| phone.id.as_str() != id);
-            if live.phones.len() == before {
+            if live.phones.len() != before {
+                live.close(|connection| connection.association.as_str() == id, CloseCode::PolicyViolation);
+                live.removals += 1;
+                live.unwritten = Some("the removal has not yet been written".to_owned());
+                self.publish_of(&live);
+                // Even if the caller leaves while waiting for the file, the removal must reach it.
+                self.seen.notify_one();
+            } else if live.unwritten.is_none() {
                 return Err(ReachError::NoSuchPhone);
             }
-            live.close(|connection| connection.association.as_str() == id, CloseCode::PolicyViolation);
-            self.publish_of(&live);
         }
         let _turn = self.turn().await?;
-        let phones = self.live().phones.clone();
-        self.file.store(phones, false).await.map_err(|error| ReachError::Storage(error.to_string()))
+        let (phones, removals) = self.live().snapshot();
+        self.store(phones, false, removals).await
+    }
+
+    async fn store(&self, phones: Vec<Phone>, set_aside: bool, removals: u64) -> Result<(), ReachError> {
+        let result = self.file.store(phones, set_aside).await;
+        let mut live = self.live();
+        if live.removals == removals && live.unwritten.is_some() {
+            live.unwritten = result.as_ref().err().map(ToString::to_string);
+            if live.unwritten.is_some() {
+                self.seen.notify_one();
+            }
+            self.publish_of(&live);
+        }
+        result.map_err(|error| ReachError::Storage(error.to_string()))
     }
 
     /// Takes back a phone that never heard that it was paired.
@@ -660,13 +724,13 @@ impl Inner {
         let id = AssociationId::random().map_err(|error| ReachError::Storage(error.to_string()))?;
         let phone = Phone { id: id.clone(), key: key.clone(), name: name.to_owned(), model: model.to_owned(), paired_at: now_ms(), last_seen_at: None };
         let _turn = self.turn().await?;
-        let (phones, set_aside) = {
+        let (phones, set_aside, removals) = {
             let live = self.live();
             may_pair(&live)?;
             let others = live.phones.iter().filter(|other| other.key != phone.key).cloned();
-            (others.chain([phone.clone()]).collect(), matches!(live.standing, Standing::Damaged(_)))
+            (others.chain([phone.clone()]).collect(), matches!(live.standing, Standing::Damaged(_)), live.removals)
         };
-        self.file.store(phones, set_aside).await.map_err(|error| ReachError::Storage(error.to_string()))?;
+        self.store(phones, set_aside, removals).await?;
         let mut live = self.live();
         let live = &mut *live;
         let replaced = |id: &AssociationId| live.phones.iter().any(|other| other.key == phone.key && other.id == *id);
@@ -680,6 +744,7 @@ impl Inner {
 
     /// A phone was paired, so access goes on. When the setting cannot be stored it is on until the core ends.
     pub(crate) async fn enable(&self) {
+        let Ok(_turn) = self.settings_turn().await else { return };
         let settings = Settings { enabled: true, ..self.live().settings };
         if let Err(error) = self.core.store_settings(settings).await {
             tracing::warn!(%error, "phone access is on, but the setting could not be stored");
@@ -691,7 +756,7 @@ impl Inner {
     fn open_for(&self, alpn: Alpn, tls: &Tls) -> Option<Arc<mixdog_reach_wire::rustls::ServerConfig>> {
         let live = self.live();
         match alpn {
-            Alpn::Phone => (live.settings.enabled && !live.stopping).then(|| Arc::clone(&tls.phones)),
+            Alpn::Phone => live.is_open_to_phones().then(|| Arc::clone(&tls.phones)),
             Alpn::Pairing => (live.waiting.is_some() && !live.stopping).then(|| Arc::clone(&tls.pairing)),
         }
     }
@@ -703,14 +768,18 @@ impl Inner {
             let mut live = self.live();
             let live = &mut *live;
             let digest = key.digest();
-            if !live.knows(&digest) {
+            let known = if live.is_open_to_phones() { live.phones.iter_mut().find(|phone| phone.has_key(&digest)) } else { None };
+            let Some(phone) = known else {
                 tracing::info!("a phone that was removed or shut out while it connected is not let in");
+                return;
+            };
+            let (association, name) = (phone.id.clone(), phone.name.clone());
+            if live.connections.iter().filter(|other| other.association == association).count() >= MOST_SOCKETS {
+                tracing::debug!("a phone connects faster than its last connections are gone");
                 return;
             }
             live.generations += 1;
             let generation = live.generations;
-            let Some(phone) = live.phones.iter_mut().find(|phone| phone.has_key(&digest)) else { return };
-            let (association, name) = (phone.id.clone(), phone.name.clone());
             // One id for each connection: two of one phone overlap, and each is attached to its own record.
             let peer_id = format!("{association}-{generation:x}");
             self.core.attach_peer(generation, &peer_id, association.as_str(), &name);
@@ -742,12 +811,11 @@ impl Inner {
         self.core.serve(accepted);
     }
 
-    /// The connection `generation` is over.
+    /// The connection `generation` is closing: the phone is gone from it, whatever becomes of its socket.
     fn left(&self, generation: u64) {
         let mut live = self.live();
         let live = &mut *live;
-        let Some(at) = live.connections.iter().position(|connection| connection.generation == generation) else { return };
-        let connection = live.connections.swap_remove(at);
+        let Some(connection) = live.connections.iter().find(|connection| connection.generation == generation) else { return };
         self.core.detach_peer(generation, &connection.peer_id);
         if let Some(phone) = live.phones.iter_mut().find(|phone| phone.id == connection.association) {
             phone.last_seen_at = Some(now_ms());
@@ -757,18 +825,18 @@ impl Inner {
         self.seen.notify_one();
     }
 
-    /// Writes when the phones were last seen, if that changed.
+    /// A failed removal needs another turn even when no phone has connected since.
     async fn note_seen(&self) {
         let Ok(_turn) = self.turn().await else { return };
-        let phones = {
+        let (phones, removals) = {
             let mut live = self.live();
-            if !std::mem::take(&mut live.seen) || live.standing != Standing::Good {
+            if (!std::mem::take(&mut live.seen) && live.unwritten.is_none()) || live.standing != Standing::Good {
                 return;
             }
-            live.phones.clone()
+            live.snapshot()
         };
-        if let Err(error) = self.file.store(phones, false).await {
-            tracing::warn!(%error, "when the phones were last seen could not be stored");
+        if let Err(error) = self.store(phones, false, removals).await {
+            tracing::warn!(%error, "the list of phones could not be stored");
         }
     }
 }
@@ -790,9 +858,10 @@ async fn watch_over(inner: Arc<Inner>, generation: u64, sink: ConnectionWriter, 
     inner.left(generation);
     mixdog_rt::time::sleep(inner.options.farewell).await;
     cut.cancel();
+    inner.live().connections.retain(|connection| connection.generation != generation);
 }
 
-/// Writes when phones were last seen, seldom, and once more when the gateway stops.
+/// Space out writes, even when the disk keeps refusing them.
 async fn keep_noting(inner: Arc<Inner>) {
     loop {
         tokio::select! {
@@ -805,7 +874,6 @@ async fn keep_noting(inner: Arc<Inner>) {
         }
         inner.note_seen().await;
     }
-    inner.note_seen().await;
 }
 
 /// The port, open while somebody has a reason to connect. Whatever fails is reported and tried again.
@@ -832,9 +900,10 @@ async fn keep_listening(inner: Arc<Inner>) {
                     listen::accept_all(
                         || listener.accept(),
                         |stream, from: SocketAddr| {
-                            if let Some(stranger) = inner.strangers.admit(from.ip()) {
-                                mixdog_rt::spawn("reach.enter", TaskClass::Control, receive(Arc::clone(&inner), stream, stranger, Arc::clone(&tls)));
-                            }
+                            let stranger = inner.strangers.admit(from.ip());
+                            let entering = receive(Arc::clone(&inner), stream, stranger, Arc::clone(&tls), Instant::now());
+                            // A stranger can make TLS sign a handshake. Keep that off the desktop's two threads.
+                            mixdog_rt::spawn("reach.enter", TaskClass::Work, entering);
                         },
                     )
                 });
@@ -902,21 +971,26 @@ async fn open(inner: &Arc<Inner>, identity: &mut Option<(KeyDigest, Arc<Tls>)>, 
 }
 
 /// One socket from its accept to the hub or the pairing. It is among the strangers until then.
-async fn receive(inner: Arc<Inner>, stream: TcpStream, stranger: Stranger, tls: Arc<Tls>) {
+async fn receive(inner: Arc<Inner>, stream: TcpStream, stranger: Stranger, tls: Arc<Tls>, accepted: Instant) {
     if let Err(error) = stream.set_nodelay(true) {
         tracing::debug!(%error, "set_nodelay failed");
     }
-    let cut = CancellationToken::new();
-    let deadline = mixdog_rt::time::Instant::now() + inner.options.enter_within;
-    let entering = door::enter(Cut::new(stream, cut.clone()), |alpn| inner.open_for(alpn, &tls), inner.hub.limits(), &inner.core_version);
+    let cut = (*stranger.cut).clone();
+    let deadline = accepted + inner.options.enter_within;
+    let hello_by = accepted + Duration::from_secs(2);
+    let entering = door::enter(Cut::new(stream, cut.clone()), &stranger, hello_by, |alpn| inner.open_for(alpn, &tls), inner.hub.limits(), &inner.core_version);
     let entered = tokio::select! {
+        biased;
         () = inner.stop.cancelled() => return,
+        () = cut.cancelled() => return,
         entered = mixdog_rt::time::timeout_at(deadline, entering) => entered,
     };
     match entered {
         Ok(Ok(Entered::Phone { key, read, write })) => {
-            inner.let_in(&key, read, write, cut);
             drop(stranger);
+            if !cut.is_cancelled() {
+                mixdog_rt::spawn("reach.attach", TaskClass::Control, async move { inner.let_in(&key, read, write, cut) });
+            }
         }
         Ok(Ok(Entered::Pairing { key, socket })) => ceremony::greet(&inner, socket, key, deadline, stranger).await,
         Ok(Err(error)) => tracing::debug!(%error, "a socket at the phone listener did not get in"),

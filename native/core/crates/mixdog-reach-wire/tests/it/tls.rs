@@ -108,8 +108,8 @@ fn a_known_phone_and_its_host_meet() {
     let (pc, known) = (key(), key());
     let mut met = meet(phone(&known, &pc, Alpn::Phone), host(&pc, &[&key(), &known]));
     assert_eq!((&met.client_error, &met.server_error), (&None, &None));
-    assert_eq!(tls::peer(&met.server, Alpn::Phone), Ok(known.public_key()));
-    assert_eq!(tls::peer(&met.client, Alpn::Phone), Ok(pc.public_key()));
+    assert_eq!(tls::peer(&met.server, Alpn::Phone).map(tls::Peer::into_key), Ok(known.public_key()));
+    assert_eq!(tls::peer(&met.client, Alpn::Phone).map(tls::Peer::into_key), Ok(pc.public_key()));
 
     met.client.writer().write_all(b"words").unwrap();
     let mut wire = Vec::new();
@@ -151,19 +151,39 @@ fn a_connection_in_the_middle_of_its_handshake_has_no_peer() {
             client.process_new_packets().unwrap();
         }
     }
-    assert_eq!((tls::peer(&client, Alpn::Phone), tls::peer(&server, Alpn::Phone)), (Ok(pc.public_key()), Ok(known.public_key())));
+    assert_eq!(
+        (tls::peer(&client, Alpn::Phone).map(tls::Peer::into_key), tls::peer(&server, Alpn::Phone).map(tls::Peer::into_key)),
+        (Ok(pc.public_key()), Ok(known.public_key()))
+    );
+}
+
+#[test]
+fn an_alert_before_the_host_proves_its_key_is_not_a_refusal() {
+    let config = phone(&key(), &key(), Alpn::Phone);
+    let mut client = ClientConnection::new(Arc::new(config), tls::server_name()).unwrap();
+    client.write_tls(&mut io::sink()).unwrap();
+    let alert = [0x15, 3, 3, 0, 2, 2, 49];
+    client.read_tls(&mut &alert[..]).unwrap();
+    let error = client.process_new_packets().unwrap_err();
+    assert_eq!(error, Error::AlertReceived(AlertDescription::AccessDenied));
+    let error = io::Error::new(io::ErrorKind::InvalidData, error);
+    let host = tls::peer(&client, Alpn::Phone);
+    assert_eq!(host, Err(TlsError::Handshake));
+    assert!(!host.is_ok_and(|peer| tls::refused(&peer, &error)));
 }
 
 #[test]
 fn an_unknown_phone_is_refused_and_can_tell() {
     let (pc, known, stranger) = (key(), key(), key());
-    let (error, alert) = meet(phone(&stranger, &pc, Alpn::Phone), host(&pc, &[&known])).refused_by_host();
+    let met = meet(phone(&stranger, &pc, Alpn::Phone), host(&pc, &[&known]));
+    let peer = tls::peer(&met.client, Alpn::Phone).unwrap();
+    let (error, alert) = met.refused_by_host();
     assert_eq!(error, Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure));
     assert_eq!(alert, AlertDescription::AccessDenied);
 
-    assert!(tls::refused(&io::Error::new(io::ErrorKind::InvalidData, Error::AlertReceived(alert))));
-    assert!(!tls::refused(&io::Error::new(io::ErrorKind::InvalidData, Error::AlertReceived(AlertDescription::InternalError))));
-    assert!(!tls::refused(&io::ErrorKind::ConnectionReset.into()));
+    assert!(tls::refused(&peer, &io::Error::new(io::ErrorKind::InvalidData, Error::AlertReceived(alert))));
+    assert!(!tls::refused(&peer, &io::Error::new(io::ErrorKind::InvalidData, Error::AlertReceived(AlertDescription::InternalError))));
+    assert!(!tls::refused(&peer, &io::ErrorKind::ConnectionReset.into()));
 }
 
 #[test]
@@ -180,7 +200,7 @@ fn a_pairing_takes_a_stranger_and_nothing_else() {
     let (pc, stranger) = (key(), key());
     let pairing = || tls::pairing_server_config(pc.clone()).unwrap();
     let met = meet(phone(&stranger, &pc, Alpn::Pairing), pairing());
-    assert_eq!(tls::peer(&met.server, Alpn::Pairing), Ok(stranger.public_key()));
+    assert_eq!(tls::peer(&met.server, Alpn::Pairing).map(tls::Peer::into_key), Ok(stranger.public_key()));
     assert_eq!(tls::peer(&met.server, Alpn::Phone), Err(TlsError::Alpn));
 
     let (error, alert) = meet(phone(&stranger, &pc, Alpn::Phone), pairing()).refused_by_host();

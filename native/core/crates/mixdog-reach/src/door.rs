@@ -18,6 +18,7 @@ use mixdog_reach_wire::rustls::server::Acceptor;
 use mixdog_reach_wire::rustls::server::ClientHello;
 use mixdog_reach_wire::tls;
 use mixdog_reach_wire::tls::Alpn;
+use tokio::io::AsyncReadExt as _;
 use tokio::net::TcpStream;
 use tokio_rustls::LazyConfigAcceptor;
 use tokio_rustls::server::TlsStream;
@@ -33,8 +34,15 @@ use tokio_tungstenite::tungstenite::http::header;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 use crate::cut::Cut;
+use crate::strangers::Progress;
+use crate::strangers::Stranger;
 
 pub(crate) type PhoneStream = TlsStream<Cut<TcpStream>>;
+type PairingStream = tokio::io::Join<tokio::io::Take<tokio::io::ReadHalf<PhoneStream>>, tokio::io::WriteHalf<PhoneStream>>;
+pub(crate) type PairingSocket = Box<WebSocketStream<PairingStream>>;
+
+// Empty fragments cost no payload and never complete a message. Count the upgrade and every frame header too.
+const PAIRING_BYTES: u64 = 64 * 1024;
 
 /// The configurations of this PC's key, one for each kind of connection. Neither takes what the other is for.
 pub(crate) struct Tls {
@@ -47,7 +55,7 @@ pub(crate) enum Entered {
     /// A phone whose key was known when the handshake asked.
     Phone { key: PublicKey, read: WsRead<PhoneStream>, write: WsWrite<PhoneStream> },
     /// Anybody who dialled for a pairing.
-    Pairing { key: PublicKey, socket: Box<WebSocketStream<PhoneStream>> },
+    Pairing { key: PublicKey, socket: PairingSocket },
 }
 
 /// Why a socket did not get in, for the log.
@@ -75,17 +83,23 @@ fn wanted(hello: &ClientHello<'_>) -> Option<Alpn> {
 /// is closed; then the socket is closed without an answer.
 pub(crate) async fn enter(
     stream: Cut<TcpStream>,
+    stranger: &Stranger,
+    hello_by: mixdog_rt::time::Instant,
     open: impl FnOnce(Alpn) -> Option<Arc<ServerConfig>>,
     limits: &Limits,
     core_version: &str,
 ) -> Result<Entered, Refused> {
-    let start = LazyConfigAcceptor::new(Acceptor::default(), stream).await?;
+    let hello = LazyConfigAcceptor::new(Acceptor::default(), stream);
+    let start = mixdog_rt::time::timeout_at(hello_by, hello).await.map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+    stranger.reached(Progress::Hello);
     let alpn = wanted(&start.client_hello()).ok_or(Refused::Closed)?;
     let config = open(alpn).ok_or(Refused::Closed)?;
     let stream = start.into_stream(config).await?;
-    let key = tls::peer(stream.get_ref().1, alpn)?;
+    stranger.reached(Progress::Handshake);
+    let key = tls::peer(stream.get_ref().1, alpn)?.into_key();
     match alpn {
         Alpn::Phone => {
+            stranger.proved();
             let screen = Screen { core_version: Some(core_version) };
             let (read, write) = accept_stream(stream, screen, bounded(limits.max_inbound_frame_bytes as usize)).await.map_err(Box::new)?;
             Ok(Entered::Phone { key, read, write })
@@ -93,6 +107,8 @@ pub(crate) async fn enter(
         Alpn::Pairing => {
             let screen = Screen { core_version: None };
             let config = Some(bounded(MAX_MESSAGE_BYTES));
+            let (read, write) = tokio::io::split(stream);
+            let stream = tokio::io::join(read.take(PAIRING_BYTES), write);
             let socket = tokio_tungstenite::accept_hdr_async_with_config(stream, screen, config).await.map_err(Box::new)?;
             Ok(Entered::Pairing { key, socket: Box::new(socket) })
         }

@@ -96,7 +96,7 @@ impl Host {
     #[allow(clippy::result_large_err)] // tungstenite's callback
     async fn socket(&self, alpn: Alpn) -> Socket {
         let stream = self.tls(alpn, self.phone.public_key().digest()).await.unwrap();
-        assert_eq!(tls::peer(stream.get_ref().1, alpn).unwrap(), self.phone.public_key());
+        assert_eq!(tls::peer(stream.get_ref().1, alpn).unwrap().into_key(), self.phone.public_key());
         accept_hdr_async(stream, |req: &Request, mut response: Response| {
             assert_eq!(req.method(), "GET");
             assert_eq!(req.uri().path(), contract::UPGRADE_PATH);
@@ -209,6 +209,23 @@ async fn a_removed_phone_stops_on_the_first_connection_and_on_a_reconnect() {
         .await;
         assert_eq!(state, LinkState::Closed(Closed::Removed));
     }
+}
+
+/// "Access denied" is what a host says to a phone it has removed. In the clear anybody on the way can send it.
+#[tokio::test]
+async fn a_forged_refusal_does_not_end_the_pairing() {
+    let host = Host::new().await;
+    let (_connection, mut updates) = host.connect(&[host.address()]);
+    let (mut forger, _) = host.listener.accept().await.unwrap();
+    assert!(forger.read(&mut [0; 1024]).await.unwrap() > 0);
+    forger.write_all(&[21, 3, 3, 0, 2, 2, 49]).await.unwrap();
+    drop(forger);
+    let (_socket, state) = timeout(Duration::from_secs(10), async {
+        tokio::join!(host.greet(), link(&mut updates, |state| matches!(state, LinkState::Online(_) | LinkState::Closed(_))))
+    })
+    .await
+    .unwrap();
+    assert!(matches!(state, LinkState::Online(_)), "{state:?}");
 }
 
 #[tokio::test]

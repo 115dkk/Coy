@@ -14,7 +14,7 @@ pub struct ReachState {
     pub port: u16,
     pub listener: Listener,
     pub phones: Vec<PhoneState>,
-    /// The list of phones cannot be used; `phones` is empty then.
+    /// The list of phones could not be read or a change to it has not yet been saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<Problem>,
 }
@@ -71,6 +71,8 @@ pub enum PhonesProblem {
     PhonesDamaged,
     /// The list cannot be read, or a newer Coy wrote it: no phone can be paired either.
     PhonesUnreadable,
+    /// The list in memory is in force, but a removed phone could return after a restart.
+    PhonesUnwritten,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

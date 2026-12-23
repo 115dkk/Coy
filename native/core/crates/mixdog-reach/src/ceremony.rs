@@ -25,7 +25,7 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 
-use crate::door::PhoneStream;
+use crate::door::PairingSocket;
 use crate::gateway::Inner;
 use crate::screen::Ended;
 use crate::screen::FromScreen;
@@ -60,19 +60,24 @@ pub(crate) enum Greeting {
     NobodyWaits,
 }
 
+/// The pings and pongs a phone may send in a whole pairing: one every few seconds for as long as a person may take. A phone that
+/// sends them without end would keep the core reading, and the person's own word waiting behind them.
+const MOST_PINGS: u32 = 200;
+
 /// The phone's end of a pairing: one JSON text a frame.
 struct PhoneSocket {
-    socket: Box<WebSocketStream<PhoneStream>>,
+    socket: PairingSocket,
     inner: Arc<Inner>,
+    pings_left: u32,
 }
 
 impl PhoneSocket {
-    /// The phone's next message; `None` when it has gone or sent something else.
+    /// The phone's next message; `None` when it has gone, or sent something else or too much.
     async fn hear(&mut self) -> Option<String> {
         loop {
             match self.socket.next().await? {
                 Ok(Message::Text(text)) => return Some(text.as_str().to_owned()),
-                Ok(Message::Ping(_) | Message::Pong(_)) => {}
+                Ok(Message::Ping(_) | Message::Pong(_)) if self.pings_left > 0 => self.pings_left -= 1,
                 _ => return None,
             }
         }
@@ -107,8 +112,8 @@ impl PhoneSocket {
 }
 
 /// A connection made for a pairing, after its upgrade. Until it has said the secret it is a stranger's like any other.
-pub(crate) async fn greet(inner: &Arc<Inner>, socket: Box<WebSocketStream<PhoneStream>>, key: PublicKey, deadline: Instant, stranger: Stranger) {
-    let mut phone = PhoneSocket { socket, inner: Arc::clone(inner) };
+pub(crate) async fn greet(inner: &Arc<Inner>, socket: PairingSocket, key: PublicKey, deadline: Instant, stranger: Stranger) {
+    let mut phone = PhoneSocket { socket, inner: Arc::clone(inner), pings_left: MOST_PINGS };
     let hello = tokio::select! {
         () = inner.stop.cancelled() => return,
         hello = mixdog_rt::time::timeout_at(deadline, phone.hear()) => hello,
@@ -178,8 +183,8 @@ impl Step {
             Self::Introducing | Self::Over { .. } => std::future::pending().await,
             Self::Showing { arrival, until } => tokio::select! {
                 biased;
-                arrived = arrival => arrived.map_or(Event::PhoneFailed, |arrived| Event::Arrived(Box::new(arrived))),
                 () = mixdog_rt::time::sleep_until(*until) => Event::Expired,
+                arrived = arrival => arrived.map_or(Event::PhoneFailed, |arrived| Event::Arrived(Box::new(arrived))),
             },
             Self::Comparing(arrived) => match arrived.phone.hear().await {
                 Some(_) => Event::PhoneFailed,
@@ -266,11 +271,11 @@ impl Ceremony {
                 biased;
                 () = self.cancel.cancelled() => Event::Cancelled,
                 () = std::future::ready(()), if self.deaf => Event::ScreenGone,
-                // The phone before the person: whoever says "they match" says it of a phone that is still there.
-                event = step.next() => event,
                 said = self.link.from.recv() => said.map_or(Event::ScreenGone, Event::Said),
                 () = mixdog_rt::time::sleep_until(heard + silence) => Event::ScreenGone,
                 () = mixdog_rt::time::sleep_until(pressed + idle) => Event::Idle,
+                // A socket that is always readable must not keep a press or a deadline waiting.
+                event = step.next() => event,
             };
             let said = match event {
                 Event::Said(said) => {
