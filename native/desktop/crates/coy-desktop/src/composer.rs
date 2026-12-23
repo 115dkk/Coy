@@ -11,7 +11,8 @@ use coy_presentation::{Activity, ContextUse, Lane, Queued};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Enter, IndentInline, InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Disableable, Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -23,6 +24,7 @@ use crate::mentions::{self, Kind, Mentions};
 use crate::model_picker::{ModelPicker, Parameters, parameters};
 use crate::palette::{Line, Listing, Palette, Pick};
 use crate::project::{self, Place};
+use crate::run_strip::RunStrip;
 use crate::settings::Category;
 use crate::strings::{self, I18n, elapsed, t};
 use crate::theme::AppTheme;
@@ -148,6 +150,8 @@ pub enum ComposerEvent {
     Place(Place),
     /// Put a summary in place of what was said so far.
     Compact,
+    /// Turn ultracode on, or off when it is on.
+    Ultracode,
     NewTask,
     /// Show the archived sessions.
     Archived,
@@ -170,9 +174,14 @@ pub struct Composer {
     /// The task is still being started for its first prompt.
     starting: bool,
     queued: Vec<Queued>,
+    runs: Entity<RunStrip>,
     /// How full the session's context is.
     context: Option<ContextUse>,
     context_open: bool,
+    /// Whether ultracode is on; `None` in a session that cannot have it.
+    ultracode: Option<bool>,
+    /// How wide the row of buttons was when it was last drawn.
+    row_width: Pixels,
     /// The list over the field, and the files and skills that may stand in it.
     palette: Palette,
     mentions: Entity<Mentions>,
@@ -233,8 +242,11 @@ impl Composer {
             running: None,
             starting: false,
             queued: Vec::new(),
+            runs: cx.new(|_| RunStrip::default()),
             context: None,
             context_open: false,
+            ultracode: None,
+            row_width: Pixels::MAX,
             palette: Palette::default(),
             mentions,
             attachments: Vec::new(),
@@ -290,6 +302,10 @@ impl Composer {
             self.not_run = Some(t(cx, "Daybreak is not available for this model and account."));
             return cx.notify();
         }
+        if command == Command::Ultracode && !self.can_switch_ultracode() {
+            self.not_run = Some(t(cx, "Ultracode is not available in this session."));
+            return cx.notify();
+        }
         if command == Command::Context && self.context.is_none() {
             self.not_run = Some(t(cx, "Start the task with a message before running this command."));
             return cx.notify();
@@ -310,6 +326,7 @@ impl Composer {
             Command::Model => self.picker.update(cx, |picker, cx| picker.open_models(true, window, cx)),
             Command::Effort => self.picker.update(cx, |picker, cx| picker.open_efforts(true, cx)),
             Command::Daybreak => self.picker.update(cx, |picker, cx| picker.switch_daybreak(cx)),
+            Command::Ultracode => cx.emit(ComposerEvent::Ultracode),
         }
         cx.notify();
     }
@@ -346,6 +363,7 @@ impl Composer {
             Kind::Command if self.attachments.is_empty() => {
                 let offered = commands::matching(&token.query).into_iter().filter(|entry| match entry.command {
                     Command::Daybreak => self.picker.read(cx).offers_daybreak(),
+                    Command::Ultracode => self.can_switch_ultracode(),
                     Command::Project => self.draft,
                     Command::Context => self.context.is_some(),
                     _ => true,
@@ -654,6 +672,11 @@ impl Composer {
         &self.picker
     }
 
+    /// The runs of ultracode over the field.
+    pub fn runs(&self) -> &Entity<RunStrip> {
+        &self.runs
+    }
+
     pub fn set_blocked(&mut self, blocked: Option<SharedString>, cx: &mut Context<Self>) {
         self.picker.update(cx, |picker, cx| picker.set_enabled(blocked.is_none(), cx));
         if self.blocked != blocked {
@@ -699,6 +722,13 @@ impl Composer {
         }
     }
 
+    pub fn set_ultracode(&mut self, ultracode: Option<bool>, cx: &mut Context<Self>) {
+        if self.ultracode != ultracode {
+            self.ultracode = ultracode;
+            cx.notify();
+        }
+    }
+
     pub fn set_queued(&mut self, queued: Vec<Queued>, cx: &mut Context<Self>) {
         if self.queued != queued {
             self.queued = queued;
@@ -734,7 +764,7 @@ impl Composer {
                         .cursor_pointer()
                         .hover(|style| style.bg(app.hover))
                         .child(Icon::new(gpui_kit::assets::IconName::Pencil).size(px(14.)).text_color(app.icon_muted))
-                        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(edit.clone()).build(window, cx))
+                        .tooltip(move |window, cx| Tooltip::new(edit.clone()).build(window, cx))
                         .on_click(cx.listener(move |_, _, _, cx| cx.emit(ComposerEvent::Unqueue(id.clone())))),
                 )
         });
@@ -743,7 +773,7 @@ impl Composer {
 
     /// How full the context is, as a bar and a figure. It opens the tokens and the button that compacts: to compact loses what
     /// was said for a summary of it, so it takes two presses.
-    fn context_button(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    fn context_button(&self, narrow: bool, app: &AppTheme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let context = self.context?;
         let percent = context.percent();
         let ink = if percent >= NEARLY_FULL { app.warning } else { app.text_muted };
@@ -752,12 +782,9 @@ impl Composer {
             div().w(width).h(height).flex_none().rounded_full().overflow_hidden().bg(app.border_muted).child(div().h_full().w(filled).rounded_full().bg(ink))
         };
         let label = strings::t_with(cx, "Context {{value0}}% used", &[("value0", Arg::Int(percent))]);
-        let trigger = Button::new("context")
-            .ghost()
-            .h(px(28.))
-            .px(px(8.))
-            .tooltip(label)
-            .child(h_flex().gap(px(6.)).text_size(app.font_meta).text_color(ink).child(bar(px(24.), px(4.))).child(format!("{percent}%")));
+        let trigger = Button::new("context").ghost().h(px(28.)).px(px(8.)).tooltip(label).child(
+            h_flex().gap(px(6.)).text_size(app.font_meta).text_color(ink).children((!narrow).then(|| bar(px(24.), px(4.)))).child(format!("{percent}%")),
+        );
         let popover = Popover::new("context-popover").anchor(Anchor::BottomRight).open(self.context_open).trigger(trigger).on_open_change(cx.listener(
             |this, open: &bool, _, cx| {
                 this.context_open = *open;
@@ -794,6 +821,62 @@ impl Composer {
         )
     }
 
+    /// Not while the task is being started: the core has been told already how it starts.
+    fn can_switch_ultracode(&self) -> bool {
+        self.ultracode.is_some() && self.blocked.is_none() && !self.starting
+    }
+
+    /// The switch for ultracode, beside the model.
+    fn ultracode_button(&self, narrow: bool, app: &AppTheme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let on = self.ultracode?;
+        let ink = if on { app.accent_ink } else { app.text_muted };
+        let words = h_flex()
+            .gap(px(6.))
+            .text_size(app.font_ui)
+            .text_color(ink)
+            .child(Icon::new(gpui_kit::assets::IconName::Network).size(px(14.)).flex_none().text_color(ink))
+            .when(!narrow, |words| words.child(t(cx, "Ultracode")));
+        // A line each. Beside the picture alone, the first says what it is.
+        let lines = [
+            narrow.then_some("Ultracode"),
+            Some("The model can hand a large task to many agents that work at the same time. This uses many more tokens."),
+            self.running.is_some().then_some("A change counts from the next turn."),
+        ];
+        let about = SharedString::from(lines.into_iter().flatten().map(|line| t(cx, line).to_string()).collect::<Vec<_>>().join("\n"));
+        let button = Button::new("ultracode")
+            .ghost()
+            .h(px(28.))
+            .px(px(8.))
+            .toggled(on)
+            .accessibility_label(t(cx, "Ultracode"))
+            .disabled(!self.can_switch_ultracode())
+            .when(on, |button| button.bg(app.chip_bg))
+            .child(words)
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(ComposerEvent::Ultracode)));
+        let tooltip = move |window: &mut Window, cx: &mut App| Tooltip::new(about.clone()).max_w(px(320.)).build(window, cx);
+        Some(div().id("about-ultracode").flex_none().child(button).tooltip(tooltip))
+    }
+
+    /// Notes how wide the row is that this is a child of. Where the names do not fit beside each other, the pictures stand alone.
+    fn measure_row(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (drawn, composer) = (self.row_width, cx.entity().downgrade());
+        canvas(
+            move |bounds, _, cx| {
+                if bounds.size.width != drawn {
+                    cx.defer(move |cx| {
+                        let _ = composer.update(cx, |composer, cx| {
+                            composer.row_width = bounds.size.width;
+                            cx.notify();
+                        });
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
     /// What is attached: a picture as itself, a document by its name, each with a button that takes it off.
     fn attached(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
         let tiles = self.attachments.iter().enumerate().map(|(index, attachment)| {
@@ -813,11 +896,11 @@ impl Composer {
                 .bg(app.text)
                 .cursor_pointer()
                 .child(Icon::new(IconName::Close).size(px(12.)).text_color(app.sheet))
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx))
+                .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
                 .on_click(cx.listener(move |this, _, _, cx| this.detach(index, cx)));
             let tile = div().id(("attachment", index)).child(tile(&name, picture_of(attachment), px(56.), app)).when_some(edit, |tile, edit| {
                 tile.cursor_pointer()
-                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(edit.clone()).build(window, cx))
+                    .tooltip(move |window, cx| Tooltip::new(edit.clone()).build(window, cx))
                     .on_click(cx.listener(move |this, _, window, cx| this.edit_text(index, window, cx)))
             });
             div().relative().flex_none().child(tile).child(remove)
@@ -879,7 +962,7 @@ impl Render for Composer {
                     button.opacity(0.6)
                 }
             })
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx));
+            .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx));
         let (label, enabled) = (t(cx, "Attach files"), self.blocked.is_none());
         let attach = div()
             .id("attach")
@@ -893,7 +976,9 @@ impl Render for Composer {
             .when(enabled, |button| {
                 button.cursor_pointer().hover(|style| style.bg(app.hover)).on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx)))
             })
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx));
+            .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx));
+        let narrow = self.row_width < if self.picker.read(cx).offers_daybreak() { px(NARROW + DAYBREAK) } else { px(NARROW) };
+        self.picker.update(cx, |picker, cx| picker.set_narrow(narrow, cx));
         let card = v_flex()
             .w_full()
             .rounded(app.radius_sheet)
@@ -934,13 +1019,15 @@ impl Render for Composer {
             )
             .child(
                 h_flex()
+                    .relative()
                     .w_full()
                     .h(px(44.))
                     .px(px(8.))
                     .gap(px(4.))
+                    .child(self.measure_row(cx))
                     .child(attach)
-                    .child(h_flex().min_w_0().flex_1().child(self.picker.clone()))
-                    .children(self.context_button(&app, cx))
+                    .child(h_flex().min_w_0().flex_1().child(self.picker.clone()).children(self.ultracode_button(narrow, &app, cx)))
+                    .children(self.context_button(narrow, &app, cx))
                     .child(send),
             );
         let queue = self.queue(&app, cx);
@@ -963,8 +1050,15 @@ impl Render for Composer {
                 this.follow_list(cx);
             }
         });
-        v_flex().w_full().on_key_down(escape).child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.))))).children(queue).child(card).child(
-            h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
+        v_flex()
+            .w_full()
+            .on_key_down(escape)
+            .child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.)))))
+            // As the line of the turn: while the connection is down nobody knows how they stand.
+            .children(self.blocked.is_none().then(|| self.runs.clone()))
+            .children(queue)
+            .child(card)
+            .child(h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
                 // It goes on in a second line where the window is narrow.
                 let words = |words: &SharedString| div().min_w_0().child(words.clone());
                 match (&self.blocked, self.not_run.as_ref().or(self.refusal.as_ref())) {
@@ -972,10 +1066,14 @@ impl Render for Composer {
                     (None, Some(refusal)) => line.text_color(app.danger).child(words(refusal)),
                     (None, None) => line,
                 }
-            }),
-        )
+            }))
     }
 }
+
+/// Below this width the row under the field keeps its room for the model's name: the switches show their pictures alone, and the
+/// context its figure. The switch for Daybreak needs this much more.
+const NARROW: f32 = 520.;
+const DAYBREAK: f32 = 120.;
 
 /// From this share on, the figure warns.
 const NEARLY_FULL: i64 = 80;
@@ -1025,7 +1123,7 @@ mod tests {
     use super::{EnterOutcome, RouteLabel, Running, Wait, on_enter, short_tokens};
 
     #[test]
-    fn tokens_are_short_and_the_context_button_is_in_the_catalogs() {
+    fn tokens_are_short_and_the_buttons_are_in_the_catalogs() {
         let short = [(842, "842"), (1_000, "1k"), (12_345, "12.3k"), (999_949, "999.9k"), (999_950, "1M"), (1_250_000, "1.2M")];
         for (tokens, text) in short {
             assert_eq!(short_tokens(tokens), text);
@@ -1034,6 +1132,9 @@ mod tests {
         for text in [
             "Context usage",
             "Compact context",
+            "Ultracode",
+            "The model can hand a large task to many agents that work at the same time. This uses many more tokens.",
+            "A change counts from the next turn.",
             "The agent keeps only a summary of the conversation so far. You can still read all of it.",
             "Context {{value0}}% used",
         ] {

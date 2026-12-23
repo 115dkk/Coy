@@ -21,6 +21,14 @@ const LOG_LINES: usize = 50;
 pub(super) const PREVIEW: usize = 4_000;
 /// Characters of the prompt that name an agent without a label.
 const LABEL: usize = 60;
+/// Characters of a label, and of the title of a phase. Every telling has all of them in it.
+const TITLE: usize = 200;
+/// Phases a run can have. An agent of a phase beyond them stands under none.
+const PHASES: usize = 200;
+/// Characters of a log line and of an agent's error, as the file keeps them.
+const LINE: usize = 20_000;
+/// Characters of a log line that the head and clients get: each telling has the last lines in it.
+const SHOWN_LINE: usize = 2_000;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,6 +100,12 @@ pub(super) fn start_of(text: &str, most: usize) -> &str {
     text.char_indices().nth(most).map_or(text, |(at, _)| &text[..at])
 }
 
+/// `text` in at most `most` characters, and a mark that says so when some is gone.
+pub(super) fn cut(text: &str, most: usize) -> String {
+    let start = start_of(text, most);
+    if start.len() == text.len() { text.to_owned() } else { format!("{start} [cut here: {} characters]", text.chars().count()) }
+}
+
 impl Record {
     pub fn new(id: &str, thread: &str, meta: &Meta, started_at: i64) -> Record {
         Record {
@@ -105,7 +119,12 @@ impl Record {
             again_from: None,
             args: Value::Null,
             budget: None,
-            phases: meta.phases.iter().map(|phase| Phase { title: phase.title.clone(), detail: phase.detail.clone() }).collect(),
+            phases: meta
+                .phases
+                .iter()
+                .take(PHASES)
+                .map(|phase| Phase { title: start_of(&phase.title, TITLE).to_owned(), detail: phase.detail.as_deref().map(|detail| cut(detail, SHOWN_LINE)) })
+                .collect(),
             agents: Vec::new(),
             log: Vec::new(),
             result: None,
@@ -124,10 +143,11 @@ impl Record {
     /// `shown` is the text without the values the session keeps secret.
     pub fn note(&mut self, event: Event, now: i64, shown: &dyn Fn(&str) -> String) {
         match event {
-            Event::Phase(title) => self.phase(&shown(&title)),
-            Event::Log(line) => self.log.push(shown(&line)),
-            Event::AgentQueued(call) => self.called(&call, AgentState::Queued, shown),
-            Event::AgentKept(call) => self.called(&call, AgentState::Kept, shown),
+            Event::Phase(title) => drop(self.phase(&shown(&title))),
+            Event::Log(line) => self.log.push(cut(&shown(&line), LINE)),
+            Event::AgentQueued(call) => self.called(&call, AgentState::Queued, None, shown),
+            // The session is the one that answered in the earlier run: it can be read, and a worktree of its own still be there.
+            Event::AgentKept { call, session } => self.called(&call, AgentState::Kept, session, shown),
             Event::AgentStarted { index } => {
                 if let Some(agent) = self.agent(index) {
                     agent.state = AgentState::Running;
@@ -141,7 +161,7 @@ impl Record {
                         Ok(()) => AgentState::Done,
                         Err(AgentFailure::Stopped) => AgentState::Stopped,
                         Err(AgentFailure::Failed(why) | AgentFailure::Refused(why)) => {
-                            agent.error = Some(shown(&why));
+                            agent.error = Some(cut(&shown(&why), LINE));
                             AgentState::Failed
                         }
                     };
@@ -150,22 +170,30 @@ impl Record {
         }
     }
 
-    fn phase(&mut self, title: &str) {
+    /// The run is in this phase, or an agent of it is. Answers its title as it stands in the list.
+    fn phase(&mut self, title: &str) -> String {
+        let title = start_of(title, TITLE);
+        if self.phases.iter().any(|phase| phase.title == title) {
+            return title.to_owned();
+        }
+        // One place is left for the agents of no phase.
+        let title = if self.phases.len() < PHASES { title } else { "" };
         if !self.phases.iter().any(|phase| phase.title == title) {
             self.phases.push(Phase { title: title.to_owned(), detail: None });
         }
+        title.to_owned()
     }
 
-    fn called(&mut self, call: &AgentCall, state: AgentState, shown: &dyn Fn(&str) -> String) {
-        let phase = shown(call.phase.as_deref().unwrap_or_default());
-        self.phase(&phase);
+    fn called(&mut self, call: &AgentCall, state: AgentState, session_id: Option<String>, shown: &dyn Fn(&str) -> String) {
+        let phase = self.phase(&shown(call.phase.as_deref().unwrap_or_default()));
         let label = shown(call.label.as_deref().unwrap_or_else(|| call.prompt.lines().next().unwrap_or_default()));
+        let most = if call.label.is_some() { TITLE } else { LABEL };
         self.agents.push(Agent {
             index: call.index,
-            label: if call.label.is_some() { label } else { start_of(&label, LABEL).to_owned() },
+            label: start_of(&label, most).to_owned(),
             phase,
             state,
-            session_id: None,
+            session_id,
             model: None,
             started_at: None,
             ended_at: None,
@@ -186,8 +214,21 @@ impl Record {
         }
     }
 
+    /// Where the worktrees of these agents lie.
+    pub fn found(&mut self, worktrees: Vec<(u32, String)>) {
+        for (index, worktree) in worktrees {
+            if let Some(agent) = self.agent(index) {
+                agent.worktree = Some(worktree);
+            }
+        }
+    }
+
     pub fn count(&self, state: AgentState) -> usize {
         self.agents.iter().filter(|agent| agent.state == state).count()
+    }
+
+    pub fn shown_lines(lines: &[String]) -> Vec<String> {
+        lines.iter().map(|line| cut(line, SHOWN_LINE)).collect()
     }
 
     /// The run as clients see it.
@@ -215,9 +256,9 @@ impl Record {
             },
             output_tokens: self.output_tokens(),
             budget: self.budget,
-            log: self.log[self.log.len().saturating_sub(LOG_LINES)..].to_vec(),
+            log: Record::shown_lines(&self.log[self.log.len().saturating_sub(LOG_LINES)..]),
             result: self.result.clone(),
-            error: self.error.clone(),
+            error: self.error.as_deref().map(|error| cut(error, SHOWN_LINE)),
         }
     }
 }
@@ -232,7 +273,7 @@ impl Agent {
             model: self.model.clone(),
             started_at: self.started_at,
             ended_at: self.ended_at,
-            error: self.error.clone(),
+            error: self.error.as_deref().map(|error| cut(error, SHOWN_LINE)),
         }
     }
 }

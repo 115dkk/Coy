@@ -76,3 +76,4 @@ mixdog-store = { workspace = true, features = ["crash-hook", "test-support"] }
 mixdog-tools = { workspace = true, features = ["policy-observer", "test-support"] }
 mixdog-trace = { workspace = true, features = ["flush-probe"] }
 mixdog-workspace = { workspace = true, features = ["count-jobs", "kill-points", "replay-controls", "test-support"] }
+mixdog-ultracode = { workspace = true, features = ["test-support"] }

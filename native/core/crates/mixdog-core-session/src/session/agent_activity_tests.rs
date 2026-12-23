@@ -188,7 +188,14 @@ async fn a_thread_that_is_not_loaded_hears_nothing() {
 /// full delay later.
 #[tokio::test(start_paused = true)]
 async fn a_thread_nobody_watched_stays_while_its_background_work_runs() {
+    for surface in ["agent", "tool", "ultracode", "shell"] {
+        stays_while_it_runs(surface).await;
+    }
+}
+
+async fn stays_while_it_runs(surface: &'static str) {
     let rig = Rig::new();
+    *rig.work.1.lock().unwrap() = Some(surface);
     let directory = SessionDirectory::new(rig.deps());
     let handle = start_thread(&directory).await;
     turn(&handle, "start the job", "op-1").await;
@@ -197,7 +204,7 @@ async fn a_thread_nobody_watched_stays_while_its_background_work_runs() {
 
     tokio::time::advance(super::actor::IDLE_EVICT + Duration::from_secs(1)).await;
     tokio::time::advance(Duration::from_millis(10)).await;
-    assert!(directory.handle(&handle.id).is_some(), "background work keeps the thread");
+    assert!(directory.handle(&handle.id).is_some(), "background work keeps the thread: {surface}");
 
     rig.work.0.store(false, Ordering::SeqCst);
     directory.agent_activity(handle.id.as_str());

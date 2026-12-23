@@ -14,9 +14,10 @@ use serde_json::json;
 
 use crate::ChangeSet;
 use crate::jobs::{Agent, Board, Job, JobState, Lives};
+use crate::ultracode::{RunCard, Runs, name_in_call};
 
 /// Display fields shared by ordinary and aggregate cards.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolCard {
     pub label_text: String,
@@ -36,6 +37,9 @@ pub struct ToolCard {
     /// The work beside the turn that the call has started, or that the card reports on.
     #[serde(skip)]
     pub job: Option<Box<Job>>,
+    /// The run of ultracode that the card is about.
+    #[serde(skip)]
+    pub run: Option<Box<RunCard>>,
 }
 
 impl ToolCard {
@@ -278,7 +282,8 @@ impl Row {
         &self.meta().id
     }
 
-    /// The row of an item, as the item alone has it: how work beside the turn stands, the thread's state says.
+    /// The row of an item, as the item alone has it: how work beside the turn stands, the thread's state says. `None` for one that
+    /// has nothing for a person.
     pub fn read(value: &Json) -> Option<Self> {
         let item = ThreadItem::deserialize(value).ok()?;
         let id = item.id().to_string();
@@ -309,7 +314,9 @@ impl Row {
                 fields["name"] = json!(name);
                 let edited = edited_file(&name, &input);
                 let prose = summary_is_prose(&name, &input);
-                let shown = Job::read(&name, &input, &run, &meta);
+                let about_run = RunCard::read(&name, &input, &run);
+                let named = name_in_call(&name, &input).filter(|_| about_run.is_none());
+                let shown = Job::read(&name, &input, &run, &meta).filter(|_| about_run.is_none());
                 fields["args"] = input;
                 if run.result.is_none()
                     && let Some(MaybeBlob::Inline(output)) = output
@@ -352,6 +359,10 @@ impl Row {
                     }
                     card.job = Some(Box::new(shown.job));
                 }
+                if let Some(name) = named {
+                    (card.summary_text, card.summary_is_prose) = (name, true);
+                }
+                card.run = about_run.map(Box::new);
                 Self::ToolCall { meta: common(meta), name, card, verdict }
             }
             ThreadItem::TurnEnd { meta, status, elapsed_ms, checkpoint_id, changes, detail, error_details, error_kind, .. } => {
@@ -364,8 +375,13 @@ impl Row {
             ThreadItem::StatusRow { meta, kind, .. } => match Notice::read(&meta).filter(|_| kind == "notice") {
                 Some(notice) => Self::Notice { meta: common(meta), notice },
                 None => {
-                    let change = SessionChange::read(&meta);
-                    Self::StatusRow { meta: common(meta), kind, change }
+                    let (change, meta) = (SessionChange::read(&meta), common(meta));
+                    // The core keeps notes for itself in such rows too, as the times of a loop (`loopdone`).
+                    let words = [&meta.label, &meta.detail].into_iter().flatten().any(|text| !text.trim().is_empty());
+                    if change.is_none() && !words {
+                        return None;
+                    }
+                    Self::StatusRow { meta, kind, change }
                 }
             },
             ThreadItem::RoomRow { meta, room, text, .. } => Self::RoomRow { meta: common(meta), room, text: inline(text).unwrap_or_default() },
@@ -388,6 +404,14 @@ impl Row {
         Self::ToolCall { meta, name: "agent".into(), card: Box::new(card), verdict: None }
     }
 
+    /// The run of ultracode that the row is about.
+    pub fn run(&self) -> Option<&RunCard> {
+        match self {
+            Self::ToolCall { card, .. } => card.run.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The work beside the turn that the row tells of.
     pub fn job(&self) -> Option<&Job> {
         match self {
@@ -400,6 +424,8 @@ impl Row {
 #[derive(Default)]
 pub(crate) struct Transcript {
     rows: IndexMap<String, Arc<Row>>,
+    /// The items that have no row, and the row that each stands after: the core may name one of them as the last item that stays.
+    unseen: HashMap<String, Option<String>>,
     board: Board,
 }
 
@@ -412,16 +438,20 @@ impl Transcript {
         self.rows
     }
 
-    pub fn snapshot(&mut self, params: &Json, change: &mut ChangeSet) {
+    pub fn snapshot(&mut self, params: &Json, runs: Option<&Runs>, change: &mut ChangeSet) {
         change.reset = true;
-        let mut next = IndexMap::new();
-        for row in params["items"].as_array().into_iter().flatten().filter_map(Row::read) {
-            next.insert(row.id().to_owned(), Arc::new(row));
+        let old = std::mem::take(&mut self.rows);
+        self.unseen.clear();
+        for item in params["items"].as_array().into_iter().flatten() {
+            match Row::read(item) {
+                Some(row) => drop(self.rows.insert(row.id().to_owned(), Arc::new(row))),
+                None => self.pass_over(item),
+            }
         }
-        let old = std::mem::replace(&mut self.rows, next);
         self.board.read_agents(&params["state"]["agents"]);
         self.board.read_commands(&params["state"]["shellJobs"]);
         self.settle_jobs(true);
+        self.follow_runs(runs);
         for (id, row) in &mut self.rows {
             match old.get(id) {
                 None => change.inserted.push(id.clone()),
@@ -432,13 +462,13 @@ impl Transcript {
         change.removed.extend(old.keys().filter(|id| !self.rows.contains_key(*id)).cloned());
     }
 
-    pub fn apply(&mut self, method: &str, p: &Json, change: &mut ChangeSet) {
+    pub fn apply(&mut self, method: &str, p: &Json, runs: Option<&Runs>, change: &mut ChangeSet) {
         match method {
             "item/started" | "item/completed" => {
-                let Some(row) = Row::read(&p["item"]) else { return };
+                let Some(row) = Row::read(&p["item"]) else { return self.pass_over(&p["item"]) };
                 let (id, has_job) = (row.id().to_owned(), row.job().is_some());
                 let old = self.rows.insert(id.clone(), Arc::new(row));
-                let told = if has_job { self.settle_jobs(false) } else { Vec::new() };
+                let told = if has_job { self.settle_jobs(false) } else { self.follow_runs(runs) };
                 match old {
                     None => change.inserted.push(id.clone()),
                     Some(old) if old == self.rows[&id] => {
@@ -459,7 +489,8 @@ impl Transcript {
                 }
             }
             "thread/historyReset" => {
-                let keep = p["fromItemId"].as_str().and_then(|id| self.rows.get_index_of(id)).map_or(0, |i| i + 1);
+                let place = |id: &str| self.rows.get_index_of(id).or_else(|| self.rows.get_index_of(self.unseen.get(id)?.as_ref()?));
+                let keep = p["fromItemId"].as_str().and_then(place).map_or(0, |i| i + 1);
                 change.removed.extend(self.rows.drain(keep..).map(|(id, _)| id));
             }
             "item/agentMessage/delta" | "item/reasoning/textDelta" | "item/reasoning/summaryTextDelta" => {
@@ -482,6 +513,31 @@ impl Transcript {
             }
             _ => {}
         }
+    }
+
+    /// Notes where an item stands that has no row.
+    fn pass_over(&mut self, item: &Json) {
+        let Some(id) = item["id"].as_str().filter(|id| !self.rows.contains_key(*id)) else { return };
+        let after = self.rows.last().map(|(id, _)| id.clone());
+        self.unseen.entry(id.to_owned()).or_insert(after);
+    }
+
+    /// Gives every card about a run how that stands, and names the rows it changed.
+    pub fn follow_runs(&mut self, runs: Option<&Runs>) -> Vec<String> {
+        let Some(runs) = runs else { return Vec::new() };
+        let mut changed = Vec::new();
+        for (id, row) in &mut self.rows {
+            let Some(held) = card_of(row).and_then(|card| card.run.as_deref()) else { continue };
+            let Some(run) = runs.get(&held.id) else { continue };
+            let mut next = held.clone();
+            if next.follow(run)
+                && let Row::ToolCall { card, .. } = Arc::make_mut(row)
+            {
+                card.run = Some(Box::new(next));
+                changed.push(id.clone());
+            }
+        }
+        changed
     }
 
     /// Gives every card of work beside the turn what the others and the thread's state know of it, and names the rows it changed.

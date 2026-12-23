@@ -492,16 +492,29 @@ impl Core {
         Ok(threads)
     }
 
-    /// `thread/start` for a new task in `folder` (the composer's project chip), on `route` when one was picked for it, else on
-    /// the Lead's home route.
-    pub async fn start_thread(client: Arc<Client>, folder: Option<String>, route: Option<Value>) -> Result<ThreadSummary, ClientError> {
+    /// `thread/start` for a new task in `folder` (the composer's project chip), on `route` when one is known for it, else on
+    /// the Lead's home route, which the core has to be asked for: a task without a route runs on its main model. `ultracode`:
+    /// whether it starts with it, as the setting for new tasks says when `None`.
+    pub async fn start_thread(
+        client: Arc<Client>,
+        folder: Option<String>,
+        route: Option<Value>,
+        ultracode: Option<bool>,
+    ) -> Result<ThreadSummary, ClientError> {
         let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {} });
         if let Some(folder) = folder {
             params["projectPath"] = json!(folder);
             params["draft"]["projectPath"] = json!(folder);
         }
+        let route = match route {
+            Some(route) => Some(route),
+            None => Self::default_route_value(client.clone()).await.filter(|home| home["model"].as_str().is_some_and(|model| !model.is_empty())),
+        };
         if let Some(route) = route {
             params["draft"]["route"] = route;
+        }
+        if let Some(on) = ultracode {
+            params["draft"]["ultracode"] = json!(on);
         }
         let answer = client.call_raw("thread/start", params, CallOptions::default()).await?;
         serde_json::from_value(answer["thread"].clone()).map_err(|error| ClientError::ProtocolViolation(format!("thread/start: {error}")))
@@ -698,6 +711,28 @@ pub(crate) mod tests {
         assert_eq!((prompt.text.as_str(), names), ("first", vec!["one".to_owned()]));
     }
 
+    #[tokio::test]
+    async fn a_new_task_runs_on_the_route_that_new_tasks_start_on() {
+        let (client, conn, _) = connected().await;
+        let home = json!({ "provider": "p", "model": "home", "fast": false, "modelParameters": {} });
+        let picked = json!({ "provider": "p", "model": "picked" });
+        let started = json!({ "thread": { "id": "sess_a", "preview": "", "title": "", "updatedAt": 1, "messageCount": 0, "cwd": "/w", "classification": {}, "projectPath": null } });
+
+        let task = tokio::spawn(Core::start_thread(client.clone(), None, Some(picked.clone()), None));
+        let (start, params) = answered(&conn, started.clone()).await;
+        assert_eq!((start.as_str(), &params["draft"]["route"]), ("thread/start", &picked));
+        task.await.unwrap().unwrap();
+
+        // With none known here the core is asked: left to itself it would take its main model.
+        for (home, route) in [(home.clone(), home), (Value::Null, Value::Null)] {
+            let task = tokio::spawn(Core::start_thread(client.clone(), None, None, None));
+            assert_eq!(answered(&conn, home).await.0, "agent/getLeadHomeRoute");
+            let (start, params) = answered(&conn, started.clone()).await;
+            assert_eq!((start.as_str(), &params["draft"]["route"]), ("thread/start", &route));
+            task.await.unwrap().unwrap();
+        }
+    }
+
     /// Its next call, which is refused with this code.
     async fn turned_down(conn: &MockConn, code: &str) -> (String, Value) {
         let call = sent(conn).await;
@@ -711,7 +746,7 @@ pub(crate) mod tests {
         let (client, conn, _) = connected().await;
         let branch = || {
             let (client, route) = (client.clone(), json!({ "provider": "p", "model": "m" }));
-            tokio::spawn(Core::branch_off(client, "sess_a".into(), "a1".into(), Some("/w".into()), Some(route)))
+            tokio::spawn(Core::branch_off(client, "sess_a".into(), "a1".into(), Some("/w".into()), Some(route), Some(true)))
         };
         let target = |position: &str, text: &str| json!({ "position": position, "text": text });
         let mine = json!({ "data": [target("a2", "later"), target("a1", "this one")] });
@@ -722,6 +757,7 @@ pub(crate) mod tests {
         assert_eq!(answered(&conn, mine.clone()).await.1["threadId"], "sess_a");
         let (_, start) = answered(&conn, json!({ "thread": summary })).await;
         assert_eq!((&start["projectPath"], &start["draft"]["route"]["model"]), (&json!("/w"), &json!("m")), "where it is and what it runs on");
+        assert_eq!(start["draft"]["ultracode"], true, "and with ultracode as it had it");
         let (fork, params) = answered(&conn, json!({ "thread": summary, "compacted": false })).await;
         assert_eq!((fork.as_str(), &params["threadId"], &params["intoThreadId"]), ("thread/fork", &json!("sess_a"), &json!("sess_b")));
         assert_eq!(answered(&conn, json!({ "data": [target("b2", "later"), target("b1", "this one")] })).await.1["threadId"], "sess_b");

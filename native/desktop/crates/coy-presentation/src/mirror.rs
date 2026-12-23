@@ -29,6 +29,8 @@ pub struct Batch {
     pub everything: bool,
     pub lanes: bool,
     pub approvals: bool,
+    /// How a run of ultracode stands.
+    pub runs: bool,
 }
 
 impl Batch {
@@ -46,6 +48,7 @@ pub fn coalesce(changes: impl IntoIterator<Item = ChangeSet>) -> Batch {
     for change in changes {
         batch.lanes |= change.lanes_changed;
         batch.approvals |= change.approvals_changed;
+        batch.runs |= change.runs_changed;
         let Some(thread) = change.thread_id else {
             batch.everything = true;
             continue;
@@ -267,6 +270,30 @@ mod tests {
         let (_, ops) = peer.wake().await;
         assert_eq!(ops, [RowOp::Splice { at: 1, remove: 2, insert: 0 }]);
         assert!(peer.in_step());
+    }
+
+    #[tokio::test]
+    async fn a_step_of_a_run_draws_only_the_card_of_the_run() {
+        let mut peer = Peer::open().await;
+        peer.wake().await;
+        let meta = json!({"code":"ultracode", "missing":[], "runId":"ultra_1"});
+        let call = json!({"type":"toolCall", "id":"c", "name":"ultracode", "input":{"action":"run"}, "meta":{"status":"completed"}, "run":{"toolMeta":meta, "result":"Started"}});
+        peer.send("thread/snapshot", json!({"thread":summary(),"items":[agent("a", "one"), call, agent("b", "two")]}));
+        peer.wake().await;
+        let run = |running: u32| {
+            json!({"threadId":"t", "run":{
+                "id":"ultra_1", "name":"review", "description":"", "state":"running", "startedAt":1, "phases":[], "outputTokens":0, "log":[],
+                "agents":{"queued":0, "running":running, "done":0, "failed":0, "kept":0},
+            }})
+        };
+        peer.send("ultracode/run/updated", run(1));
+        let (batch, ops) = peer.wake().await;
+        assert!(batch.runs && batch.lanes, "the session works from now on");
+        assert_eq!(ops, [RowOp::Update(1)]);
+        peer.send("ultracode/run/updated", run(2));
+        let (batch, ops) = peer.wake().await;
+        assert!(batch.runs && !batch.lanes, "nothing else of the window goes by a step");
+        assert_eq!(ops, [RowOp::Update(1)]);
     }
 
     #[tokio::test]

@@ -76,7 +76,7 @@ fn text<'a>(value: &'a Json, keys: &[&str]) -> &'a str {
     keys.iter().find_map(|key| value[*key].as_str().map(str::trim).filter(|text| !text.is_empty())).unwrap_or_default()
 }
 
-fn failure(error: &str, at: Option<i64>) -> Option<Box<Failure>> {
+pub(crate) fn failure(error: &str, at: Option<i64>) -> Option<Box<Failure>> {
     Failure::read(Some(error), None, None, at).map(Box::new)
 }
 

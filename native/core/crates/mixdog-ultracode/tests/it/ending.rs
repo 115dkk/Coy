@@ -23,7 +23,7 @@ const THREE: &str = "return parallel([1, 2, 3].map((n) => () => agent(`${n}`)))"
 async fn cancelling_drops_every_agent() {
     let host = Fake::new(|_| Act::Never);
     let cancel = CancellationToken::new();
-    let (result, ()) = tokio::join!(run(plain(THREE), host.clone(), cancel.clone()), async {
+    let (result, ()) = tokio::join!(run(plain(THREE).await, host.clone(), cancel.clone()), async {
         host.started(2).await;
         assert_eq!(host.at_work.load(SeqCst), 3);
         cancel.cancel();
@@ -35,7 +35,7 @@ async fn cancelling_drops_every_agent() {
 #[tokio::test]
 async fn dropping_the_run_drops_every_agent() {
     let host = Fake::new(|_| Act::Never);
-    let mut running = Box::pin(run(plain(THREE), host.clone(), CancellationToken::new()));
+    let mut running = Box::pin(run(plain(THREE).await, host.clone(), CancellationToken::new()));
     tokio::select! {
         _ = &mut running => panic!("it cannot end"),
         () = host.started(2) => {}
@@ -49,7 +49,7 @@ async fn a_run_that_was_stopped_before_it_began_asks_nobody() {
     let host = Fake::echo();
     let cancel = CancellationToken::new();
     cancel.cancel();
-    assert_eq!(run(plain(THREE), host.clone(), cancel).await, Err(RunError::Stopped));
+    assert_eq!(run(plain(THREE).await, host.clone(), cancel).await, Err(RunError::Stopped));
     assert!(host.events().is_empty());
 }
 
@@ -58,7 +58,7 @@ async fn cancelling_does_not_wait_for_a_script_that_computes() {
     let host = Fake::echo();
     let cancel = CancellationToken::new();
     let limits = Limits { loop_iterations: u64::MAX, instructions: 50_000_000, ..Limits::default() };
-    let (result, ()) = tokio::join!(run(Run { limits, ..plain("log('computing')\nwhile (true) {}") }, host.clone(), cancel.clone()), async {
+    let (result, ()) = tokio::join!(run(Run { limits, ..plain("log('computing')\nwhile (true) {}").await }, host.clone(), cancel.clone()), async {
         host.until(|events| !events.is_empty()).await;
         cancel.cancel();
     });
@@ -85,9 +85,12 @@ async fn a_journal_that_cannot_be_written_is_told_once() {
         fn keep(&mut self, _: &mixdog_ultracode::Entry) -> std::io::Result<()> {
             Err(std::io::Error::other("the disk is full"))
         }
+        fn void(&mut self, _: u32) -> std::io::Result<()> {
+            Ok(())
+        }
     }
     let host = Fake::echo();
-    let result = run(Run { journal: Box::new(Full), ..plain(THREE) }, host.clone(), CancellationToken::new()).await;
+    let result = run(Run { journal: Box::new(Full), ..plain(THREE).await }, host.clone(), CancellationToken::new()).await;
     assert_eq!(result.unwrap(), json!(["<1>", "<2>", "<3>"]));
     assert_eq!(host.log().len(), 1);
     assert!(host.log()[0].ends_with("the disk is full"));
@@ -100,7 +103,7 @@ async fn a_run_can_move_between_threads() {
     }
     let notes = Notes::default();
     let host = Fake::echo();
-    let result = is_send(run(Run { journal: Box::new(notes.clone()), ..plain(THREE) }, host, CancellationToken::new())).await;
+    let result = is_send(run(Run { journal: Box::new(notes.clone()), ..plain(THREE).await }, host, CancellationToken::new())).await;
     assert!(result.is_ok());
     assert_eq!(notes.entries().len(), 3);
 }

@@ -30,7 +30,7 @@ async fn the_body_is_an_async_function_and_its_value_the_result() {
 async fn args_are_a_copy_of_what_was_given() {
     let args = json!({ "files": ["a.rs", "b.rs"], "deep": { "n": 1.5 } });
     let body = "args.files.push('c.rs')\nreturn [args, typeof args.missing]";
-    let result = run(Run { args, ..plain(body) }, Fake::echo(), CancellationToken::new()).await.unwrap();
+    let result = run(Run { args, ..plain(body).await }, Fake::echo(), CancellationToken::new()).await.unwrap();
     assert_eq!(result, json!([{ "files": ["a.rs", "b.rs", "c.rs"], "deep": { "n": 1.5 } }, "undefined"]));
     assert_eq!(value("return typeof args").await, json!("undefined"));
 }
@@ -147,7 +147,7 @@ async fn a_result_json_cannot_hold_says_where() {
         ("return { seen: new Set() }", "the result.seen is a Set, which JSON cannot hold: use [...set]"),
         ("return [agent('a')]", "the result[0] is a promise: await it first"),
         ("return { error: new Error('x') }", "the result.error is an Error, which JSON cannot hold: use its message"),
-        ("const me = {}; me.me = me; return me", "the result nests deeper than 127 levels, or holds itself: the result.me.me.me.me.me..."),
+        ("const me = {}; me.me = me; return me", "the result nests deeper than 120 levels, or holds itself: the result.me.me.me.me.me..."),
     ] {
         assert_eq!(error(body).await, reason, "{body}");
     }

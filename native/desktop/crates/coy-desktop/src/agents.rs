@@ -757,11 +757,7 @@ impl AgentsPanel {
 
     /// A page button that Tab reaches and Enter presses.
     fn button(&self, id: impl Into<ElementId>, label: SharedString, look: Look, enabled: bool, app: &AppTheme) -> Stateful<Div> {
-        let ring = app.border_strong;
-        widgets::action(id, label, look, enabled, app)
-            .border_1()
-            .border_color(transparent_black())
-            .when(enabled, |button| button.tab_index(0).focus_visible(move |style| style.border_color(ring)))
+        widgets::button(id, label, look, enabled, app)
     }
 
     fn on_switch(&self, agent: &Agent, cx: &mut Context<Self>) -> Switch {

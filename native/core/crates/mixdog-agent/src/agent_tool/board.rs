@@ -6,7 +6,7 @@
 //! A row's completion is delivered once, as a `<task-notification>`, through
 //! [`TaskNotifier`] to the session that started the job. A `notifyOnCancel` row reports its
 //! cancellation after its run settles so the report can carry what the run produced; a run
-//! that never settles reports header-only after [`CANCEL_NOTIFY_GRACE`], armed on the core
+//! that never settles reports header-only after [`JobKind::cancel_grace`], armed on the core
 //! ticker.
 
 use std::future::Future;
@@ -55,7 +55,6 @@ type NameListener = Arc<dyn Fn(&str) + Send + Sync>;
 
 const TASK_TTL_MS: i64 = 30 * 60_000;
 const MAX_TASKS: usize = 300;
-const CANCEL_NOTIFY_GRACE: Duration = Duration::from_secs(10);
 
 /// What a board's rows are, which their ids, views and completions say.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -88,6 +87,15 @@ impl JobKind {
             Self::ToolCall => "task_call_",
             Self::Run => "ultra_",
             Self::RunAgent => "task_run_agent_",
+        }
+    }
+
+    /// How long the report of a cancelled row waits for what its run still has to say.
+    pub fn cancel_grace(self) -> Duration {
+        match self {
+            // The end of a run waits for its agents to stop, for their worktrees and its files, each for a bounded time.
+            Self::Run => Duration::from_secs(60),
+            Self::Agent | Self::ToolCall | Self::RunAgent => Duration::from_secs(10),
         }
     }
 }
@@ -564,6 +572,10 @@ impl JobBoard {
                 delivering: Mutex::new(Vec::new()),
             }),
         }
+    }
+
+    pub fn kind(&self) -> JobKind {
+        self.inner.kind
     }
 
     /// Attaches the durable launch provenance store for completion-wake suppression and terminal
@@ -1567,7 +1579,7 @@ impl JobBoard {
                         task.cancel_state = Some(if notice == CancelNotice::PartialOnly { CancelState::PendingPartialOnly } else { CancelState::Pending });
                         let board = self.clone();
                         let id = task.task_id.clone();
-                        task.cancel_timer = Some(mixdog_rt::ticker().register(Instant::now() + CANCEL_NOTIFY_GRACE, move || {
+                        task.cancel_timer = Some(mixdog_rt::ticker().register(Instant::now() + self.inner.kind.cancel_grace(), move || {
                             board.deliver_cancelled(&id);
                         }));
                     }

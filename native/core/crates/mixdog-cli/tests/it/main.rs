@@ -13,3 +13,5 @@ mod helpers;
 mod packed;
 #[path = "../search_worker.rs"]
 mod search_worker;
+#[path = "../ultracode_worker.rs"]
+mod ultracode_worker;

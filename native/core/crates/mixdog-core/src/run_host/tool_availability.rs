@@ -257,7 +257,10 @@ pub fn stage_tool_availability_with_harness(
         })
         .collect();
     merge_deferred_delta(session, &described, &removed, now);
-    session.insert("promptFoldPending".to_owned(), Value::Bool(true));
+    // A gate that closed for a tool the session never had changes nothing that was sent.
+    if !added.is_empty() || !removed.is_empty() {
+        session.insert("promptFoldPending".to_owned(), Value::Bool(true));
+    }
     session.insert("updatedAt".to_owned(), json!(now));
     Some(Moved { added, removed })
 }

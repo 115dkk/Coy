@@ -13,11 +13,14 @@ use async_trait::async_trait;
 use mixdog_ultracode::AgentAnswer;
 use mixdog_ultracode::AgentCall;
 use mixdog_ultracode::AgentFailure;
+use mixdog_ultracode::Engine;
 use mixdog_ultracode::Entry;
 use mixdog_ultracode::Event;
 use mixdog_ultracode::Host;
 use mixdog_ultracode::Journal;
 use mixdog_ultracode::Limits;
+use mixdog_ultracode::Outcome;
+use mixdog_ultracode::OwnedCommand;
 use mixdog_ultracode::Run;
 use mixdog_ultracode::RunError;
 use mixdog_ultracode::Script;
@@ -164,6 +167,11 @@ impl Host for Fake {
 pub struct Notes(pub Arc<Mutex<Vec<Entry>>>);
 
 impl Notes {
+    /// One that begins with the answers of the run before, as [`Journal`] wants it.
+    pub fn after(earlier: &[Entry]) -> Notes {
+        Notes(Arc::new(Mutex::new(earlier.iter().filter(|entry| matches!(entry.outcome, Outcome::Answer { .. })).cloned().collect())))
+    }
+
     pub fn entries(&self) -> Vec<Entry> {
         self.0.lock().unwrap().clone()
     }
@@ -174,21 +182,40 @@ impl Journal for Notes {
         self.0.lock().unwrap().push(entry.clone());
         Ok(())
     }
+
+    fn void(&mut self, from: u32) -> io::Result<()> {
+        self.0.lock().unwrap().retain(|entry| entry.index < from);
+        Ok(())
+    }
+}
+
+/// The engine as the core starts it: a process of its own.
+pub fn engine() -> Engine {
+    Engine::new(OwnedCommand::new(mixdog_testkit::bin_exe!("ultracode_worker")))
+}
+
+pub async fn read(source: &str) -> Script {
+    Script::read(&engine(), source).await.unwrap_or_else(|error| panic!("{error}\n{source}"))
 }
 
 /// `body` after a `meta` that takes line 1.
-pub fn script(body: &str) -> Script {
-    let source = format!("export const meta = {{ name: 'test', description: 'A test' }}\n{body}");
-    Script::read(&source).unwrap_or_else(|error| panic!("{error}\n{source}"))
+pub fn source(body: &str) -> String {
+    format!("export const meta = {{ name: 'test', description: 'A test' }}\n{body}")
 }
 
 /// A run of `body` with nothing else given.
-pub fn plain(body: &str) -> Run {
-    Run { script: script(body), args: Value::Null, budget: None, limits: Limits::default(), journal: Box::new(()), earlier: Vec::new() }
+pub async fn plain(body: &str) -> Run {
+    plain_on(&engine(), body).await
+}
+
+pub async fn plain_on(engine: &Engine, body: &str) -> Run {
+    let source = source(body);
+    let script = Script::read(engine, &source).await.unwrap_or_else(|error| panic!("{error}\n{source}"));
+    Run { script, args: Value::Null, budget: None, limits: Limits::default(), journal: Box::new(()), earlier: Vec::new() }
 }
 
 pub async fn go(host: &Arc<Fake>, body: &str) -> Result<Value, RunError> {
-    run(plain(body), host.clone(), CancellationToken::new()).await
+    run(plain(body).await, host.clone(), CancellationToken::new()).await
 }
 
 /// The result of `body`, for scripts that ask no agent.

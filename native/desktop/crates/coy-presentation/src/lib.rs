@@ -12,6 +12,7 @@ pub mod reading;
 mod rows;
 pub mod search;
 mod sessions;
+mod ultracode;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -20,6 +21,7 @@ use std::{
 
 use indexmap::IndexMap;
 use mixdog_app_protocol::v2::thread::{PendingUndoState, ThreadListResponse};
+use mixdog_app_protocol::v2::ultracode::UltracodeListResponse;
 use mixdog_app_server_client::{
     ClientError, ClientEvent, ConnectionStatus, FeedStamp, Json, ProtocolClient, ProtocolClientExt, ReplyAddress, RequestId, ResumeWindow, RpcNotification,
     ServerRequest, ServerRequestAnswer, ThreadId, ThreadObserver, ThreadReducer, engine::Client,
@@ -36,6 +38,11 @@ use rows::Transcript;
 pub use rows::{Failure, Notice, Remedy, Row, RowMeta, SessionChange, Tone, ToolCard};
 use sessions::Pending;
 pub use sessions::{Activity, Approval, ApprovalKind, Choice, ContextUse, HandedBack, Lane, Question, Queued, Route};
+use ultracode::Runs;
+pub use ultracode::{
+    Progress, Run, RunAgent, RunAgentState, RunCard, RunFailure, RunFiles, RunPart, RunPhase, RunState, agent_failure, agent_rank, foremost, phase_rank,
+    took_ms,
+};
 
 /// The observer owns the rows; the client need only remember each feed's position.
 pub struct NullReducer;
@@ -59,6 +66,10 @@ struct State {
     contexts: HashMap<String, ContextUse>,
     handed_back: HashMap<String, Vec<HandedBack>>,
     undos: HashMap<String, Arc<PendingUndoState>>,
+    /// By the session that conducts them. A session need not be open for that: one of its agents may be.
+    runs: HashMap<String, Runs>,
+    /// Whether ultracode is on, for the threads that can have it.
+    ultracode_on: HashMap<String, bool>,
     pending: Pending,
 }
 
@@ -100,6 +111,15 @@ impl State {
         true
     }
 
+    /// Whether the thread's switch for ultracode has moved, or come or gone.
+    fn set_ultracode(&mut self, thread_id: &str, on: Option<bool>) -> bool {
+        let before = match on {
+            Some(on) => self.ultracode_on.insert(thread_id.into(), on),
+            None => self.ultracode_on.remove(thread_id),
+        };
+        before != on
+    }
+
     /// Whether what waits in the thread has changed.
     fn set_queue(&mut self, thread_id: &str, queue: Vec<Queued>) -> bool {
         if self.queues.get(thread_id).map_or(&[][..], Vec::as_slice) == queue {
@@ -107,6 +127,16 @@ impl State {
         }
         self.queues.insert(thread_id.into(), queue);
         true
+    }
+
+    /// Says that a thread's runs of ultracode have changed: `went_on` is whether one of them did before.
+    fn runs_changed(&mut self, thread_id: &str, went_on: bool, change: &mut ChangeSet) {
+        let Some(runs) = self.runs.get(thread_id) else { return };
+        change.runs_changed = true;
+        change.lanes_changed |= went_on != runs.go_on() && self.lanes.contains_key(thread_id);
+        if let Some(thread) = self.threads.get_mut(thread_id) {
+            change.updated.extend(thread.follow_runs(Some(runs)));
+        }
     }
 
     /// Whether the core gives prompts back. The thread holds the last hand-back alone, and for good: those before it are kept
@@ -142,7 +172,12 @@ impl PresentationModel {
 
     pub fn lanes(&self) -> Vec<Lane> {
         let state = self.state.lock().unwrap();
-        state.lanes.values().cloned().map(|lane| state.pending.overlay(lane)).collect()
+        let lanes = state.lanes.values().cloned().map(|mut lane| {
+            // A run goes on after the turn that started it, and the session's status knows only turns.
+            lane.working |= state.runs.get(&lane.thread_id).is_some_and(Runs::go_on);
+            state.pending.overlay(lane)
+        });
+        lanes.collect()
     }
 
     pub fn approvals(&self) -> Vec<Approval> {
@@ -175,10 +210,49 @@ impl PresentationModel {
         self.state.lock().unwrap().contexts.get(thread_id).copied()
     }
 
+    /// Whether ultracode is on in an open thread, `None` for one that cannot have it; a change of it comes as `lanes_changed`.
+    pub fn ultracode(&self, thread_id: &str) -> Option<bool> {
+        self.state.lock().unwrap().ultracode_on.get(thread_id).copied()
+    }
+
     /// The prompts that the core has given back in an open thread since this was last asked, whoever sent them; that there are
     /// some comes as `lanes_changed`.
     pub fn take_handed_back(&self, thread_id: &str) -> Vec<HandedBack> {
         self.state.lock().unwrap().handed_back.remove(thread_id).unwrap_or_default()
+    }
+
+    /// The runs of ultracode that a thread conducts, oldest first; a change of them comes as `runs_changed`.
+    pub fn runs(&self, thread_id: &str) -> Vec<Arc<Run>> {
+        self.state.lock().unwrap().runs.get(thread_id).map(Runs::list).unwrap_or_default()
+    }
+
+    /// The run that an agent's session works for, and the thread that conducts it, when that thread's runs are known.
+    pub fn run_of(&self, agent_session: &str) -> Option<(String, Arc<Run>)> {
+        let state = self.state.lock().unwrap();
+        state.runs.iter().find_map(|(thread, runs)| {
+            let works = |run: &Arc<Run>| {
+                run.phases.iter().flat_map(|phase| &phase.agents).any(|agent| agent.session_id.as_ref().is_some_and(|id| id.0 == agent_session))
+            };
+            Some((thread.clone(), runs.list().into_iter().find(works)?))
+        })
+    }
+
+    /// Asks for the runs that a thread conducts. The feed tells only of what they do from now on, so this is to be asked when a
+    /// thread is opened and whenever the link has come back.
+    pub async fn list_runs(&self, thread_id: &str) -> Result<(), ClientError> {
+        let client = self.client()?;
+        let asked = self.state.lock().unwrap().runs.entry(thread_id.into()).or_default().ask();
+        let answer: UltracodeListResponse = client.call_typed("ultracode/list", &json!({ "threadId": thread_id }), Default::default()).await?;
+        let mut state = self.state.lock().unwrap();
+        // The thread may have been closed meanwhile.
+        let Some(runs) = state.runs.get_mut(thread_id) else { return Ok(()) };
+        let went_on = runs.go_on();
+        if runs.answer(asked, answer.runs) {
+            let mut change = ChangeSet::thread(thread_id);
+            state.runs_changed(thread_id, went_on, &mut change);
+            self.changes.send(change);
+        }
+        Ok(())
     }
 
     fn client(&self) -> Result<Arc<dyn ProtocolClient>, ClientError> {
@@ -387,8 +461,9 @@ impl PresentationModel {
 impl ThreadObserver for PresentationModel {
     fn snapshot(&self, thread_id: &str, _: &FeedStamp, params: &Json) {
         let mut state = self.state.lock().unwrap();
+        let state = &mut *state;
         let mut change = ChangeSet::thread(thread_id);
-        state.threads.entry(thread_id.into()).or_default().snapshot(params, &mut change);
+        state.threads.entry(thread_id.into()).or_default().snapshot(params, state.runs.get(thread_id), &mut change);
         let route = Route::read(&params["state"]["route"]);
         if state.routes.get(thread_id) != route.as_ref() {
             change.lanes_changed = true;
@@ -402,6 +477,7 @@ impl ThreadObserver for PresentationModel {
         change.lanes_changed |= state.set_context(thread_id, ContextUse::read(&params["state"]["context"]));
         change.lanes_changed |= state.hand_back(thread_id, &params["state"]["promptRestore"]);
         change.lanes_changed |= state.set_undo(thread_id, &params["state"]["pendingUndo"]);
+        change.lanes_changed |= state.set_ultracode(thread_id, params["state"]["ultracode"].as_bool());
         if let Ok(summary) = ThreadSummary::deserialize(&params["thread"]) {
             let lane = Lane::from(summary);
             change.lanes_changed |= state.lanes.get(thread_id) != Some(&lane);
@@ -413,10 +489,20 @@ impl ThreadObserver for PresentationModel {
     fn notification(&self, thread_id: &str, _: &FeedStamp, notification: &RpcNotification) {
         let Some(p) = &notification.params else { return };
         let mut state = self.state.lock().unwrap();
+        let state = &mut *state;
         let Some(thread) = state.threads.get_mut(thread_id) else { return };
         let mut change = ChangeSet::thread(thread_id);
         let method = notification.method.as_str();
-        thread.apply(method, p, &mut change);
+        thread.apply(method, p, state.runs.get(thread_id), &mut change);
+        if method == "ultracode/run/updated"
+            && let Ok(run) = Run::deserialize(&p["run"])
+        {
+            let runs = state.runs.entry(thread_id.into()).or_default();
+            let went_on = runs.go_on();
+            if runs.tell(run) {
+                state.runs_changed(thread_id, went_on, &mut change);
+            }
+        }
         if method == "thread/route/updated"
             && let Some(route) = Route::read(&p["value"])
             && state.routes.get(thread_id) != Some(&route)
@@ -439,6 +525,9 @@ impl ThreadObserver for PresentationModel {
         if method == "thread/pendingUndo/updated" {
             change.lanes_changed |= state.set_undo(thread_id, &p["value"]);
         }
+        if method == "thread/ultracode/updated" {
+            change.lanes_changed |= state.set_ultracode(thread_id, p["value"].as_bool());
+        }
         if let Some(lane) = state.lanes.get_mut(thread_id) {
             match method {
                 "thread/status/changed" => {
@@ -459,7 +548,7 @@ impl ThreadObserver for PresentationModel {
                 _ => {}
             }
         }
-        if change.lanes_changed || !change.inserted.is_empty() || !change.updated.is_empty() || !change.removed.is_empty() {
+        if change.lanes_changed || change.runs_changed || !change.inserted.is_empty() || !change.updated.is_empty() || !change.removed.is_empty() {
             self.changes.send(change);
         }
     }
@@ -474,6 +563,8 @@ impl ThreadObserver for PresentationModel {
         state.contexts.remove(thread_id);
         state.handed_back.remove(thread_id);
         state.undos.remove(thread_id);
+        state.runs.remove(thread_id);
+        state.ultracode_on.remove(thread_id);
         if let Some(thread) = state.threads.remove(thread_id) {
             change.removed.extend(thread.into_rows().into_keys());
         }

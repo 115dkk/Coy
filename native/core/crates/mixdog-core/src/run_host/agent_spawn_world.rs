@@ -26,6 +26,7 @@ use mixdog_core_session::session::SessionDirectory;
 use mixdog_core_session::session::agent_registry::AgentRegistry;
 use mixdog_core_session::session::delegation::{acting_agent_of, delegation_chain, delegation_for_new_session};
 use mixdog_core_session::session::route_session::RouteStatusline;
+use mixdog_store::agent_mode::ULTRACODE_RUN;
 use mixdog_store::schema::record::{Header, HeaderChange};
 use mixdog_tools::policy::run_policy::RunKind;
 use serde_json::{Map, Value, json};
@@ -199,6 +200,9 @@ async fn build_child_header(
     header.insert("visibility".into(), json!("agent-only"));
     super::session_cache_opts::stamp_cache_opts(&mut header);
     header.insert("agentTag".into(), agent_tag(spec, tag).map_or(Value::Null, Value::String));
+    if let Some(run) = nonempty(text(spec.get(ULTRACODE_RUN))) {
+        header.insert(ULTRACODE_RUN.into(), json!(run));
+    }
     header.insert("clientHostPid".into(), spec.get("clientHostPid").filter(|pid| pid.as_u64().is_some_and(|p| p > 0)).cloned().unwrap_or(Value::Null));
     // The scope of the runtime that spawns it (`spawn-plan.mjs:108`, `rt.mcpScopeId`): the child shares
     // its creator's servers, and the creator's close releases them.
