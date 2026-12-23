@@ -455,6 +455,7 @@ impl DiffDocument {
         let body = div()
             .id("lines")
             .size_full()
+            .capture_action(cx.listener(Self::copy))
             .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, _, cx| {
                 if event.button == MouseButton::Left {
                     this.pressed = this.pointer.clone();

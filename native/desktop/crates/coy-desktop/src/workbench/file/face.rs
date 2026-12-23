@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 
 use gpui_kit::component::diff::{DiffMode, DiffSide};
-use gpui_kit::component::input::{Copy, Cut, GutterStyle, Paste, SelectAll};
+use gpui_kit::component::input::{Cut, GutterStyle, Paste, SelectAll};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::component::{h_flex, v_flex};
 
@@ -20,7 +20,7 @@ type Act = fn(&mut FileDocument, &mut Window, &mut Context<FileDocument>);
 
 impl FileDocument {
     pub(super) fn can_save(&self) -> bool {
-        self.sheet.as_ref().is_some_and(|sheet| sheet.read_only.is_none())
+        self.sheet.as_ref().is_some_and(Sheet::is_editable)
     }
 
     fn band(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
@@ -144,9 +144,13 @@ impl FileDocument {
                 let words = format!("{} {}", t(cx, "Couldn't save this file."), trouble.words(cx));
                 (words.into(), vec![button("retry", "Try again", Self::save)], true)
             }
-            (Some(Clash::Gone), None, read_only) => {
-                let way = read_only.is_none().then(|| button("again", "Save again", |this, window, cx| drop(this.write(window, cx))));
+            (Some(Clash::Gone), None, _) => {
+                let way = sheet.is_editable().then(|| button("again", "Save again", |this, window, cx| drop(this.write(window, cx))));
                 (t(cx, "The file was removed from disk. What is open here is still there."), way.into_iter().collect(), true)
+            }
+            (None, None, _) if sheet.paper.is_cut() => {
+                let words = "Read-only: this file has a line that is too long to be edited here. Only its beginning is shown, but you can copy all of it.";
+                (t(cx, words), Vec::new(), false)
             }
             (None, None, Some(ReadOnly::Size)) => {
                 (t(cx, "Read-only: this file is too long to be saved here, so it can be viewed but not edited."), Vec::new(), false)
@@ -182,7 +186,7 @@ impl FileDocument {
 
     fn text(&self, sheet: &Sheet, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let gutter = GutterStyle::default().with_line_number_color(app.text_muted).with_active_line_number_color(app.text);
-        let (editable, words) = (sheet.read_only.is_none(), ["Cut", "Copy", "Paste", "Select all"].map(|label| t(cx, label)));
+        let (editable, words) = (sheet.is_editable(), ["Cut", "Copy", "Paste", "Select all"].map(|label| t(cx, label)));
         let menu = move |menu: NativeMenu, _: &mut Window, _: &mut App| {
             let [cut, copy, paste, all] = words.clone();
             menu.menu_with_disabled(cut, !editable, Box::new(Cut))
@@ -312,6 +316,7 @@ impl Render for FileDocument {
         v_flex()
             .track_focus(&self.focus)
             .size_full()
+            .capture_action(cx.listener(Self::copy))
             .on_action(cx.listener(|this, _: &Save, window, cx| this.save(window, cx)))
             .on_action(cx.listener(|this, _: &GoToLine, window, cx| this.ask_for_line(window, cx)))
             .on_action(cx.listener(|this, _: &keys::Find, window, cx| this.find(false, window, cx)))

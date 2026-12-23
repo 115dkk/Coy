@@ -565,6 +565,8 @@
   "These environment variables are not set: {{names}}": "次の環境変数が設定されていません：{{names}}",
   "These phones are removed: {{names}}. After that they can be connected again.": "次のスマートフォンを削除します：{{names}}。削除後にもう一度接続できます。",
   "These lines of \"{{file}}\" go back to their staged or last committed version. This cannot be undone.": "「{{file}}」のこれらの行はステージ済みの状態または直近のコミット時の状態に戻ります。この操作は取り消せません。",
+  "Read-only: this file has a line that is too long to be edited here. Only its beginning is shown, but you can copy all of it.": "読み取り専用: このファイルには、ここで編集するには長すぎる行があります。先頭部分だけを表示していますが、コピーすると行全体をコピーできます。",
+  "They are lost for good, because the file on disk can only be viewed here now.": "ディスク上のファイルはここでは表示しかできなくなったため、破棄した変更は元に戻せません。",
   "They are lost for good, because the file on disk is no longer a text file.": "ディスク上のファイルはテキストファイルではなくなったため、破棄した変更は元に戻せません。",
   "They are lost if you close the file without saving.": "保存せずにファイルを閉じると、変更が失われます。",
   "They differ": "違います",

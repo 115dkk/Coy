@@ -4,6 +4,7 @@
 //! The Kit folds lines and counts them in its own words, which it does not have in every language of Coy. So it is given only what is to be
 //! seen, and the rest is said in a band of ours, that opens the gap, and that has the buttons for the hunk below it.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -13,6 +14,7 @@ use gpui_kit::{ElementId, SharedString};
 use super::patch::{self, Band, Hunk, Kind, Line, Section, Side};
 use super::source::{Reading, What};
 use super::words::Words;
+use crate::workbench::long::shown;
 
 /// The gaps that the person opened, by the name of the file, and the texts to fill them with.
 #[derive(Clone, Debug, Default)]
@@ -37,6 +39,8 @@ pub struct Sheet {
     pub hung: [Hung; 2],
     /// What changed within the lines.
     pub words: Words,
+    /// The lines that are not shown whole: the file, the hunk and the place in it.
+    long: Vec<(usize, usize, usize)>,
 }
 
 /// What an annotation of the viewer stands for.
@@ -67,6 +71,9 @@ pub struct Hung {
     pub notes: Arc<HashMap<ElementId, Note>>,
 }
 
+/// So much of a line is shown, in units of UTF-16. The viewer lays out the whole of each line in view, and there can be fifty.
+const LONGEST: usize = 4_000;
+
 /// So many bands come and go together.
 const BLOCK: usize = 200;
 
@@ -80,9 +87,6 @@ impl Hung {
     }
 }
 
-/// A line that is longer is cut in the view: to lay out one of a megabyte takes a second.
-const LONGEST: usize = 4_000;
-
 impl Sheet {
     /// `acts` says that parts can be staged or taken back, so that a band has something in it also where nothing is hidden.
     pub fn of(reading: &Reading, opened: &Opened, acts: bool) -> Sheet {
@@ -95,6 +99,7 @@ impl Sheet {
             changes: Vec::new(),
             hung: Default::default(),
             words: Words::default(),
+            long: Vec::new(),
         };
         for (at, change) in reading.changes.iter().enumerate() {
             let name = change.name.as_str();
@@ -114,13 +119,13 @@ impl Sheet {
                         Some(text) if !gaps.is_empty() => patch::widened(section, text, gaps),
                         _ => section.as_ref().clone(),
                     };
-                    (parsed(&cut(&section).text()).unwrap_or_else(|| DiffFile::unchanged(name.to_owned(), &section.text())), section)
+                    (parsed(&drawn(&section).text()).unwrap_or_else(|| DiffFile::unchanged(name.to_owned(), &section.text())), section)
                 }
                 What::Conflict(text, _) => {
                     let section = plain(name, text);
-                    (DiffFile::unchanged(name.to_owned(), &whole(&cut(&section))), section)
+                    (DiffFile::unchanged(name.to_owned(), &whole(&drawn(&section))), section)
                 }
-                What::Raw(text) => (DiffFile::unchanged(name.to_owned(), &whole(&cut(&plain(name, text)))), plain(name, text)),
+                What::Raw(text) => (DiffFile::unchanged(name.to_owned(), &whole(&drawn(&plain(name, text)))), plain(name, text)),
                 _ => {
                     let section = patch::as_new(name, "");
                     (parsed(&section.head).unwrap_or_else(|| DiffFile::unchanged(name.to_owned(), "")), section)
@@ -136,6 +141,11 @@ impl Sheet {
             sheet.files.push(file);
             sheet.sections.push(section);
         }
+        let of_file = |(file, section): (usize, &Section)| {
+            let lines = section.hunks.iter().enumerate().flat_map(|(hunk, lines)| lines.lines.iter().enumerate().map(move |(at, line)| (hunk, at, line)));
+            lines.filter(|(.., line)| is_cut(&line.text)).map(move |(hunk, at, _)| (file, hunk, at)).collect::<Vec<_>>()
+        };
+        sheet.long = sheet.sections.iter().enumerate().flat_map(of_file).collect();
         sheet.hung = [false, true].map(|two| sheet.hang(reading, acts, two));
         sheet.words = Words::of(reading.changes.iter().map(|change| change.name.as_str()).zip(&sheet.sections));
         sheet
@@ -202,6 +212,26 @@ impl Sheet {
         let now = self.file(before.files.get(file)?.path())?;
         let quoted = |sheet: &Sheet, file: usize| patch::quoted(sheet.sections.get(file)?, "", from, to);
         (quoted(before, file)? == quoted(self, now)?).then_some(now)
+    }
+
+    /// What a text that was copied out of the viewer says in full; `None` when no line in it is cut.
+    pub fn whole(&self, copied: &str) -> Option<String> {
+        let whole = |line: &str| {
+            let long = self.long.iter().map(|(file, hunk, at)| &self.sections[*file].hunks[*hunk].lines[*at].text);
+            long.filter_map(|text| Some((text, shown(text, LONGEST)?))).find_map(|(text, (shown, end))| {
+                // The selection may begin within the line. With less than the whole mark it ends before what is left out.
+                let from = shown.len().checked_sub(line.len()).filter(|from| *from <= end)?;
+                shown.ends_with(line).then(|| text[from..].trim_end_matches('\r').to_owned())
+            })
+        };
+        let mut found = false;
+        let mut lines = Vec::new();
+        for line in copied.split('\n') {
+            let whole = if line.ends_with(')') && !self.long.is_empty() { whole(line) } else { None };
+            found |= whole.is_some();
+            lines.push(whole.map_or(Cow::Borrowed(line), Cow::Owned));
+        }
+        found.then(|| lines.join("\n"))
     }
 
     /// The place of a file by the name that the viewer has for it.
@@ -275,6 +305,10 @@ fn parsed(patch: &str) -> Option<DiffFile> {
     }
 }
 
+fn is_cut(line: &str) -> bool {
+    line.len() > LONGEST && shown(line, LONGEST).is_some()
+}
+
 /// A text without changes, in the form of a patch.
 fn plain(name: &str, text: &str) -> Section {
     let mut section = patch::as_new(name, text);
@@ -306,13 +340,10 @@ fn unended(section: &Section) -> Option<(Side, usize)> {
 
 /// As the viewer gets it: with no line longer than can be laid out at once, and with a line feed after the last, for it says in its own words
 /// that there is none.
-fn cut(section: &Section) -> Section {
-    let shorter = |line: &Line| match line.text.len() > LONGEST {
-        false => Line { unended: false, ..line.clone() },
-        true => {
-            let end = line.text.floor_char_boundary(LONGEST);
-            Line { text: format!("{} … (+{})", &line.text[..end], line.text[end..].chars().count()), unended: false, ..line.clone() }
-        }
+pub fn drawn(section: &Section) -> Section {
+    let shorter = |line: &Line| {
+        let text = shown(&line.text, LONGEST).map_or_else(|| line.text.clone(), |(text, _)| text);
+        Line { text, unended: false, ..line.clone() }
     };
     let hunks = section.hunks.iter().map(|hunk| Hunk { lines: hunk.lines.iter().map(shorter).collect(), ..hunk.clone() });
     Section { hunks: hunks.collect(), ..section.clone() }
@@ -486,12 +517,15 @@ mod tests {
     }
 
     #[test]
-    fn a_very_long_line_is_cut_in_the_view_alone() {
-        let long = "가".repeat(5_000);
+    fn a_very_long_line_is_cut_in_the_view_alone_and_copied_whole() {
+        let long = "가".repeat(25_000);
         let section = patch::as_new("a", &format!("{long}\nb\n"));
         let sheet = Sheet::of(&reading(vec![change("a", What::Lines(Arc::new(section)))]), &Opened::default(), true);
         let shown = sheet.files[0].source_lines().next().unwrap().1.clone();
-        assert!(shown.len() < LONGEST + 20 && shown.ends_with("… (+3667)"), "{}", &shown[shown.len() - 20..]);
+        assert!(shown.len() < 12_020 && shown.ends_with("… (+21\u{202f}000)"), "{}", &shown[shown.len() - 20..]);
         assert_eq!(sheet.sections[0].hunks[0].lines[0].text, long);
+        assert_eq!(sheet.whole(&format!("{shown}\nb\n")), Some(format!("{long}\nb\n")));
+        assert_eq!(sheet.whole(&shown[9..]), Some(long[9..].to_owned()), "from the middle of the line on");
+        assert_eq!((sheet.whole(&shown[..90]), sheet.whole("b"), sheet.whole("f(x)")), (None, None, None));
     }
 }

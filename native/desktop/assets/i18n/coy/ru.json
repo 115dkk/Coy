@@ -565,6 +565,8 @@
   "These environment variables are not set: {{names}}": "Не заданы следующие переменные окружения: {{names}}",
   "These phones are removed: {{names}}. After that they can be connected again.": "Будут удалены следующие телефоны: {{names}}. Затем их можно будет подключить заново.",
   "These lines of \"{{file}}\" go back to their staged or last committed version. This cannot be undone.": "Эти строки файла «{{file}}» вернутся к версии из индекса или последнего коммита. Это действие нельзя отменить.",
+  "Read-only: this file has a line that is too long to be edited here. Only its beginning is shown, but you can copy all of it.": "Только чтение: в этом файле есть строка, слишком длинная для редактирования здесь. Показано только её начало, но скопировать можно всю строку.",
+  "They are lost for good, because the file on disk can only be viewed here now.": "Они будут потеряны безвозвратно, потому что файл на диске теперь можно здесь только просматривать.",
   "They are lost for good, because the file on disk is no longer a text file.": "На диске этот файл больше не в текстовом формате, поэтому вернуть свои изменения не получится.",
   "They are lost if you close the file without saving.": "Если закрыть файл без сохранения, изменения будут потеряны.",
   "They differ": "Не совпадают",

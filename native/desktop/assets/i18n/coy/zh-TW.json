@@ -565,6 +565,8 @@
   "These environment variables are not set: {{names}}": "尚未設定下列環境變數：{{names}}",
   "These phones are removed: {{names}}. After that they can be connected again.": "將移除以下手機：{{names}}。移除後可以重新連接。",
   "These lines of \"{{file}}\" go back to their staged or last committed version. This cannot be undone.": "「{{file}}」中的這幾行會還原為已暫存的版本或上次提交的版本。這項操作無法復原。",
+  "Read-only: this file has a line that is too long to be edited here. Only its beginning is shown, but you can copy all of it.": "唯讀：此檔案中有一行過長，無法在此處編輯。僅顯示該行的開頭，但可以複製整行。",
+  "They are lost for good, because the file on disk can only be viewed here now.": "變更將永久遺失，因為磁碟上的檔案現在只能在此處檢視。",
   "They are lost for good, because the file on disk is no longer a text file.": "磁碟上的檔案已不再是文字檔，捨棄的變更將無法復原。",
   "They are lost if you close the file without saving.": "如果關閉檔案時不儲存，變更就會遺失。",
   "They differ": "不同",

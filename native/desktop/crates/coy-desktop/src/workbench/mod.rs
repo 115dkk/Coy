@@ -34,6 +34,7 @@ pub mod fs;
 pub mod keys;
 mod layout;
 pub mod links;
+mod long;
 mod makers;
 mod pane;
 mod prefs;

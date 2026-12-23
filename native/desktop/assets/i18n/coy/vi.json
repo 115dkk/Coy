@@ -565,6 +565,8 @@
   "These environment variables are not set: {{names}}": "Các biến môi trường sau chưa được đặt: {{names}}",
   "These phones are removed: {{names}}. After that they can be connected again.": "Các điện thoại sau sẽ được gỡ: {{names}}. Sau đó, bạn có thể kết nối lại.",
   "These lines of \"{{file}}\" go back to their staged or last committed version. This cannot be undone.": "Các dòng này trong “{{file}}” sẽ trở về phiên bản trong vùng chờ hoặc phiên bản ở lần commit gần nhất. Không thể hoàn tác thao tác này.",
+  "Read-only: this file has a line that is too long to be edited here. Only its beginning is shown, but you can copy all of it.": "Chỉ đọc: tệp này có dòng quá dài để chỉnh sửa tại đây. Chỉ phần đầu được hiển thị, nhưng bạn có thể sao chép toàn bộ dòng.",
+  "They are lost for good, because the file on disk can only be viewed here now.": "Các thay đổi sẽ mất hẳn vì hiện chỉ có thể xem tệp trên ổ đĩa tại đây.",
   "They are lost for good, because the file on disk is no longer a text file.": "Tệp trên đĩa không còn là tệp văn bản nữa, nên bạn sẽ không khôi phục được các thay đổi.",
   "They are lost if you close the file without saving.": "Nếu bạn đóng tệp mà không lưu, các thay đổi sẽ bị mất.",
   "They differ": "Khác nhau",

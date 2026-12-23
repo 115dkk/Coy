@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use similar::{Algorithm, DiffOp, capture_diff_slices_deadline};
 
+use crate::workbench::long::{self, Cut};
+
 /// How long two texts are compared line by line. What is not found by then counts as replaced.
 const PATIENCE: Duration = Duration::from_millis(300);
 
@@ -27,16 +29,42 @@ pub struct Paper {
     /// As the editor has it.
     pub text: Arc<str>,
     pub ends: Ends,
+    /// Where that leaves something out, because a line is too long to be drawn. Such a text is only looked at, and never written.
+    pub cuts: Arc<[Cut]>,
 }
 
 impl Paper {
+    /// With all that there is.
     pub fn new(raw: Arc<str>) -> Paper {
         let returns = raw.matches("\r\n").count();
         if returns == 0 {
-            return Paper { text: raw.clone(), raw, ends: Ends::Lf };
+            return Paper { text: raw.clone(), raw, ends: Ends::Lf, cuts: Arc::default() };
         }
         let ends = if raw.matches('\n').count() == returns { Ends::CrLf } else { Ends::Mixed };
-        Paper { text: raw.replace("\r\n", "\n").into(), raw, ends }
+        Paper { text: raw.replace("\r\n", "\n").into(), raw, ends, cuts: Arc::default() }
+    }
+
+    /// As it can be drawn.
+    pub fn drawn(self) -> Paper {
+        match long::cut(&self.text) {
+            Some((text, cuts)) => Paper { text: text.into(), cuts: cuts.into(), ..self },
+            None => self,
+        }
+    }
+
+    pub fn is_cut(&self) -> bool {
+        !self.cuts.is_empty()
+    }
+
+    /// Again with all that there is, for whoever writes over it or compares with it.
+    pub fn whole(&self) -> Paper {
+        if self.is_cut() { Paper::new(self.raw.clone()) } else { self.clone() }
+    }
+
+    /// What some parts of the text in the editor stand for.
+    pub fn meant(&self, parts: impl IntoIterator<Item = Range<usize>>) -> Vec<String> {
+        let whole = self.whole().text;
+        parts.into_iter().filter_map(|part| whole.get(long::meant(&self.cuts, part)).map(str::to_owned)).collect()
     }
 
     /// What the disk is to say when the editor says `text`. A line that was not touched keeps its end; a new one gets that of most others.
@@ -56,7 +84,7 @@ impl Paper {
             Ends::Mixed => Ends::Lf,
             ends => ends,
         };
-        Paper { raw: "".into(), text: "".into(), ends }
+        Paper { raw: "".into(), text: "".into(), ends, cuts: Arc::default() }
     }
 
     fn mostly_crlf(&self) -> bool {
@@ -201,6 +229,19 @@ mod tests {
             assert_eq!(paper.to_disk(&paper.text), raw, "{raw:?}");
             assert!(!paper.text.contains("\r\n") || raw.contains("\r\r\n"), "{raw:?}");
         }
+    }
+
+    #[test]
+    fn a_text_with_a_long_line_is_copied_whole_and_known_by_what_the_disk_says() {
+        let long = "값,".repeat(20_000);
+        let raw = format!("a\r\n{long}\r\nb\r\n");
+        let paper = Paper::new(raw.as_str().into()).drawn();
+        assert!(paper.is_cut() && paper.text.len() < raw.len() && *paper.raw == *raw);
+        assert_eq!(paper.meant([0..paper.text.len()]), [raw.replace("\r\n", "\n")]);
+        assert_eq!(paper.meant([0..1, paper.text.len() - 2..paper.text.len()]), ["a", "b\n"]);
+        assert_eq!((paper.whole().is_cut(), paper.whole().to_disk(&paper.whole().text)), (false, raw));
+        assert!(!Paper::new("a\nb".into()).drawn().is_cut());
+        assert_eq!(heard(&paper.raw, &paper.raw, Mine::AsBefore, None), Heard::Same);
     }
 
     #[test]

@@ -15,6 +15,7 @@ use std::time::Duration;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::diff::{DiffEvent, DiffLinePosition, DiffLineRange, DiffSide, DiffState};
+use gpui_kit::component::input::Copy;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::*;
 
@@ -23,6 +24,7 @@ use super::changes_view::git::{Act, Git, Which};
 use super::document::{AnyDocument, DiffOf, Document, DocumentEvent, DocumentKey, Open, Spot};
 use super::folder::{FilePath, Folder};
 use super::fs::{Content, Disk, ReadOnly, Trouble};
+use super::long::is_long;
 use super::{BenchPrefs, ForPrompt, to_prompt, watch};
 use crate::confirm::{self, Question};
 use crate::connection::Core;
@@ -41,6 +43,7 @@ mod words;
 
 pub(super) use conflict::conflicts;
 pub(super) use patch::{Section, between, sections};
+pub(super) use sheet::drawn;
 pub(super) use source::spec;
 pub(super) use view::{AsCode, TWO, viewer};
 pub(super) use words::Words;
@@ -73,7 +76,7 @@ pub fn open(folder: &Folder, of: DiffOf, at: Option<Spot>, core: Option<Core>, w
 
 /// Between two readings, so that a file which is written all the time does not keep the core busy.
 const REST: Duration = Duration::from_millis(400);
-/// A longer part goes into the prompt by its name alone; the agent can read it.
+/// A longer part goes into the prompt by its name alone, as one with a very long line does; the agent can read it.
 const QUOTED: usize = 300;
 
 /// What there is to show.
@@ -478,11 +481,19 @@ impl DiffDocument {
         let (Some(section), Some(path)) = (self.sheet.sections.get(chosen.file), self.paths.get(chosen.file)) else { return };
         let Some(words) = patch::quoted(section, path.as_str(), chosen.from, chosen.to) else { return };
         // The first line says the file and the lines.
-        let short = words.lines().count() <= QUOTED;
+        let short = words.lines().count() <= QUOTED && !words.lines().any(is_long);
         let words = if short { words } else { words.lines().next().unwrap_or_default().trim_end_matches(':').to_owned() };
         to_prompt(ForPrompt::Lines(words), window, cx);
         self.state.update(cx, |state, cx| state.set_selected_lines(None, cx));
         cx.notify();
+    }
+
+    /// Copies what is selected, with all that its lines say.
+    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(whole) = self.sheet.whole(&self.state.read(cx).selected_text(cx)) {
+            cx.stop_propagation();
+            cx.write_to_clipboard(ClipboardItem::new_string(whole));
+        }
     }
 
     fn open_gap(&mut self, file: usize, gap: usize, cx: &mut Context<Self>) {

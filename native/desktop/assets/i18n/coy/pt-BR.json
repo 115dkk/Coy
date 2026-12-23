@@ -565,6 +565,8 @@
   "These environment variables are not set: {{names}}": "Estas variáveis de ambiente não estão definidas: {{names}}",
   "These phones are removed: {{names}}. After that they can be connected again.": "Estes celulares serão removidos: {{names}}. Depois, você poderá conectá-los de novo.",
   "These lines of \"{{file}}\" go back to their staged or last committed version. This cannot be undone.": "Estas linhas de “{{file}}” voltarão à versão preparada ou à do último commit. Não é possível desfazer essa ação.",
+  "Read-only: this file has a line that is too long to be edited here. Only its beginning is shown, but you can copy all of it.": "Somente leitura: este arquivo tem uma linha longa demais para ser editada aqui. Só o começo é mostrado, mas você pode copiá-la inteira.",
+  "They are lost for good, because the file on disk can only be viewed here now.": "Elas são perdidas de vez, porque o arquivo no disco agora só pode ser visualizado aqui.",
   "They are lost for good, because the file on disk is no longer a text file.": "O arquivo no disco não é mais um arquivo de texto, por isso suas alterações não poderão ser recuperadas.",
   "They are lost if you close the file without saving.": "Se você fechar o arquivo sem salvar, perderá as alterações.",
   "They differ": "São diferentes",

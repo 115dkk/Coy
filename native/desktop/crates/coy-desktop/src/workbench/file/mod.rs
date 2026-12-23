@@ -12,7 +12,7 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::diff::{DiffFile, DiffState};
-use gpui_kit::component::input::{Editor, EditorState, InputEvent, Replace, RopeExt, Search};
+use gpui_kit::component::input::{Copy, Editor, EditorState, InputEvent, Replace, RopeExt, Search};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::{Icon, IconName};
@@ -21,7 +21,7 @@ use gpui_kit::*;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-use super::diff::{Words, between};
+use super::diff::{Words, between, drawn};
 use super::document::{AnyDocument, Closing, Document, DocumentEvent, DocumentKey, Spot};
 use super::folder::{FilePath, Folder};
 use super::fs::{Answer, Content, Disk, ReadOnly, Trouble, can_be_written};
@@ -107,6 +107,11 @@ impl Sheet {
         !place::says(self.editor.read(cx).text(), &self.paper.text)
     }
 
+    /// Whether the person can write in it. Where the editor has not all that the file says, nothing of it may ever go to the disk.
+    fn is_editable(&self) -> bool {
+        self.read_only.is_none() && !self.paper.is_cut()
+    }
+
     /// The other text, while there is one.
     fn theirs(&self) -> Option<&Theirs> {
         if let Some(Clash::Text(theirs)) = &self.clash { Some(theirs) } else { None }
@@ -151,6 +156,12 @@ struct Theirs {
     paper: Paper,
     encoding: String,
     read_only: Option<ReadOnly>,
+}
+
+impl Theirs {
+    fn is_editable(&self) -> bool {
+        self.read_only.is_none() && !self.paper.is_cut()
+    }
 }
 
 /// What a read has brought, made ready beside the interface.
@@ -354,9 +365,10 @@ impl FileDocument {
         self.shows = Shows::Text;
         let Some(sheet) = &mut self.sheet else { return self.lay_out(ready, window, cx) };
         let text = sheet.editor.read(cx).text();
+        // The editor has a long line whole when the person has made it.
         let mine = match () {
             _ if place::says(text, &sheet.paper.text) => Mine::AsBefore,
-            _ if place::says(text, &ready.paper.text) => Mine::AsNow,
+            _ if place::says(text, &ready.paper.whole().text) => Mine::AsNow,
             _ => Mine::Own,
         };
         let heard = heard(&ready.paper.raw, &sheet.paper.raw, mine, sheet.sent.as_deref());
@@ -371,7 +383,9 @@ impl FileDocument {
                 }
             }
             Heard::Ours | Heard::Follow => {
-                (sheet.paper, sheet.encoding, sheet.read_only, sheet.clash) = (ready.paper, ready.encoding, ready.read_only, None);
+                // What the editor says goes on from there, with all of its lines.
+                let paper = if heard == Heard::Ours { ready.paper.whole() } else { ready.paper };
+                (sheet.paper, sheet.encoding, sheet.read_only, sheet.clash) = (paper, ready.encoding, ready.read_only, None);
                 if let Some(step) = ready.step.filter(|_| heard == Heard::Follow) {
                     let to = sheet.paper.text.clone();
                     let editor = sheet.editor.clone();
@@ -511,7 +525,7 @@ impl FileDocument {
             })
         };
         let replaces = std::mem::take(&mut self.replaces);
-        let (gone, replaces) = match self.sheet.as_ref().filter(|sheet| sheet.read_only.is_none()).map(|sheet| &sheet.clash) {
+        let (gone, replaces) = match self.sheet.as_ref().filter(|sheet| sheet.is_editable()).map(|sheet| &sheet.clash) {
             Some(None) => (false, false),
             Some(Some(Clash::Gone)) => (true, false),
             Some(Some(Clash::Other)) if replaces => (true, true),
@@ -549,7 +563,7 @@ impl FileDocument {
         let writing = cx.background_spawn(async move {
             let text: Arc<str> = text.to_string().into();
             let raw: Arc<str> = paper.to_disk(&text).into();
-            let next = Paper { text, ends: Paper::new(raw.clone()).ends, raw };
+            let next = Paper { text, ..Paper::new(raw) };
             let written = if !can_be_written(&next.raw) || !can_be_written(&before) {
                 // Before anything is made: an empty file would be all that is left of it.
                 Err(Trouble::TooLong)
@@ -614,14 +628,16 @@ impl FileDocument {
     fn keep_mine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = &mut self.sheet else { return };
         if let Some(Clash::Text(theirs)) = sheet.clash.take_if(|clash| matches!(clash, Clash::Text(_))) {
-            (sheet.paper, sheet.encoding) = (theirs.paper, theirs.encoding);
+            (sheet.paper, sheet.encoding) = (theirs.paper.whole(), theirs.encoding);
         }
         self.settle(window, cx);
     }
 
     fn ask_for_theirs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let about = match self.sheet.as_ref().and_then(Sheet::theirs) {
-            Some(_) => "What is on disk takes their place. Undo brings them back while the file is open.",
+            Some(theirs) if theirs.is_editable() => "What is on disk takes their place. Undo brings them back while the file is open.",
+            // What is only looked at takes nothing back.
+            Some(_) => "They are lost for good, because the file on disk can only be viewed here now.",
             None => "They are lost for good, because the file on disk is no longer a text file.",
         };
         let question = Question { title: t(cx, "Discard your changes?"), about: t(cx, about), confirm: t(cx, "Discard"), look: ButtonVariant::Danger };
@@ -669,11 +685,11 @@ impl FileDocument {
     /// Shows what the disk says beside what the editor says, or shows it anew.
     fn compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((sheet, theirs)) = self.sheet.as_ref().and_then(|sheet| Some((sheet, sheet.theirs()?))) else { return };
-        let (mine, theirs, name) = (sheet.editor.read(cx).text().clone(), theirs.paper.text.clone(), self.path.name().to_owned());
+        let (mine, theirs, name) = (sheet.editor.read(cx).text().clone(), theirs.paper.clone(), self.path.name().to_owned());
         let anew = self.face == Face::Difference;
-        let language = language::language(&name, &theirs);
+        let language = language::language(&name, &theirs.text);
         self.comparing = Some(cx.spawn_in(window, async move |this, cx| {
-            let (files, words) = cx.background_spawn(async move { difference(&theirs, &mine.to_string(), &name) }).await;
+            let (files, words) = cx.background_spawn(async move { difference(&theirs.whole().text, &mine.to_string(), &name) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 // The person has gone back to the text, or there is nothing to compare any more.
                 if anew && this.face != Face::Difference || this.sheet.as_ref().and_then(Sheet::theirs).is_none() {
@@ -797,6 +813,18 @@ impl FileDocument {
         }
     }
 
+    /// Copies what is chosen, with what the marks at the end of long lines stand for.
+    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.sheet.as_ref().filter(|sheet| sheet.paper.is_cut()) else { return };
+        let mut chosen: Vec<_> = sheet.editor.read(cx).selections().into_iter().map(|(part, _)| part).filter(|part| !part.is_empty()).collect();
+        if chosen.is_empty() {
+            return;
+        }
+        chosen.sort_by_key(|part| part.start);
+        cx.stop_propagation();
+        cx.write_to_clipboard(ClipboardItem::new_string(sheet.paper.meant(chosen).join("\n")));
+    }
+
     fn find(&mut self, replaces: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.face != Face::Text {
             self.show(Face::Text, window, cx);
@@ -859,7 +887,7 @@ impl Ready {
     fn of(answer: Answer<Content>, before: Option<Arc<str>>, settings: Option<Value>, name: &str) -> Ready {
         match answer {
             Ok(Content::Text(text)) => {
-                let paper = Paper::new(text.text);
+                let paper = Paper::new(text.text).drawn();
                 let step = before.filter(|before| *before != paper.text).map(|before| Step::between(&before, &paper.text));
                 let language = if paper.text.len() > language::COLOURED { language::PLAIN } else { language::language(name, &paper.text) };
                 let habits = Habits::of(settings.as_ref(), &paper.text);
@@ -886,7 +914,7 @@ fn home(folder: &Folder, path: &FilePath) -> (Folder, FilePath) {
 /// From what the disk says to what the person has: what differs, with a few lines around it.
 fn difference(theirs: &str, mine: &str, name: &str) -> (Vec<DiffFile>, Words) {
     let section = between(name, theirs, mine, CONTEXT);
-    let files = DiffFile::parse(&section.text()).inspect_err(|error| log::warn!("the comparison cannot be shown: {error:?}")).unwrap_or_default();
+    let files = DiffFile::parse(&drawn(&section).text()).inspect_err(|error| log::warn!("the comparison cannot be shown: {error:?}")).unwrap_or_default();
     let words = Words::of(files.iter().map(|file| (file.path().as_ref(), &section)));
     (files, words)
 }
