@@ -145,6 +145,9 @@ impl SettingsView {
         if let Some(panel) = &self.auto_mode {
             panel.update(cx, |panel, cx| panel.section_changed(window, cx));
         }
+        if let Some(panel) = &self.general {
+            panel.update(cx, |panel, cx| panel.section_changed(cx));
+        }
         self.notifications.update(cx, |panel, cx| panel.section_changed(cx));
     }
 
