@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::confirm::{Question, ask, ask_name};
-use crate::sessions;
 use gpui_kit::assets::IconName as Lucide;
 
 /// A row and the 1px between it and the next: every line of the list has this height.
