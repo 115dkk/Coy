@@ -1408,6 +1408,10 @@ impl Driver {
                     self.inner.reconcile_ops();
                     return;
                 }
+                Err(e @ ClientError::Connector(_)) if self.inner.opts.connector.failure().is_some_and(|why| why.terminal()) => {
+                    self.terminate(e);
+                    return;
+                }
                 Err(e @ ClientError::VersionRefused { .. }) => {
                     self.drop_transport("version refused").await;
                     self.terminate(e);

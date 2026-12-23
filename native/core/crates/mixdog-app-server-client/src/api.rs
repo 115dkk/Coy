@@ -96,10 +96,36 @@ pub struct TransportHalves {
     pub reader: Box<dyn TransportReader>,
 }
 
+/// What a gateway can tell the caller beyond the words of an `open` error. Only a refusal by the authenticated
+/// peer ends the ladder; failure to reach it (or reaching another peer) does not.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DialFailure {
+    #[error("no network")]
+    NoNetwork,
+    #[error("no address answered")]
+    Unreachable,
+    #[error("the key did not sign: {0}")]
+    Signer(String),
+    #[error("the host does not know this device")]
+    Removed,
+    #[error("core {core_version} serves contracts {oldest} to {newest}, not {ours}")]
+    Contract { ours: u32, oldest: u32, newest: u32, core_version: String },
+}
+
+impl DialFailure {
+    pub fn terminal(&self) -> bool {
+        matches!(self, Self::Removed | Self::Contract { .. })
+    }
+}
+
 #[async_trait]
 pub trait Connector: Send + Sync {
     /// Re-resolves credentials on every call (the discovery token may have changed). `Err` if no socket could be opened.
     async fn open(&self, target: &Target) -> Result<TransportHalves, String>;
+    /// Detail of the last failed `open` on this connector, cleared by success. Like `version`, for one target and ladder.
+    fn failure(&self) -> Option<DialFailure> {
+        None
+    }
     /// The version to name at `initialize` on the socket opened last, in place of `ConnectOptions::client_info`'s: a gateway that lets
     /// a client in by another rule than an equal version tells it the core's, which an update changes between two sockets. `None`
     /// names the client's own. Rust-side only (api.ts has no such gateway).
