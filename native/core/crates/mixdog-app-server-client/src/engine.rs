@@ -23,7 +23,7 @@ use mixdog_app_protocol::{
         thread::{ThreadIdParams, ThreadResumeParams},
     },
 };
-use mixdog_protocol::{ApprovalResolution, BlobDigest, InvalidBlobDigest};
+use mixdog_protocol::{ApprovalResolution, BlobDigest, InvalidBlobDigest, SubscriptionId};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -100,8 +100,9 @@ enum Hook {
     /// Runs inside frame handling, before the next frame: records the attach position (and the subscription) of a feed.
     Attach { feed_id: String, thread: Option<(String, ResumeWindow)> },
     /// Runs inside frame handling like `Attach`: the feed of a scoped subscription (`feed/subscribe`, `system/ports/subscribe`)
-    /// is tracked from its attach position; its frames pass through as notifications.
-    Scoped { feed_id: String },
+    /// is tracked from its attach position; its frames pass through as notifications. `certain`: there is no answer without a
+    /// subscription. `terminal/attach` has one, for a terminal that is gone.
+    Scoped { feed_id: String, certain: bool },
 }
 
 struct Park {
@@ -140,6 +141,9 @@ struct Shared {
     app_subscribed: bool,
     /// Feeds of scoped subscriptions the caller made on this connection (they end with it: the caller subscribes again).
     scoped: HashSet<String>,
+    /// The subscription this connection holds on a feed. A core that is asked for a feed again, from a place it has sent on from,
+    /// answers with the same one and sends nothing twice: what was received up to then still counts.
+    held: HashMap<String, SubscriptionId>,
     /// Held requests with the address their answer goes to (the socket they arrived on).
     server_requests: Vec<(ServerRequest, ReplyAddress)>,
     recv: HashMap<String, (String, u64)>,
@@ -157,6 +161,7 @@ struct Shared {
 }
 
 enum Cmd {
+    /// A search was given up before its answer: the core is told to end it.
     CancelDroppedSearches,
     /// The feed is unsubscribed: its fold lane ends once its queued items are done.
     DropLane {
@@ -221,6 +226,7 @@ impl Inner {
 
 // ───────────── driver ─────────────
 
+/// Goes with the caller of a search, who may have dropped it or have its answer.
 struct CancelOnDrop<'a>(&'a mpsc::UnboundedSender<Cmd>);
 
 impl Drop for CancelOnDrop<'_> {
@@ -230,6 +236,7 @@ impl Drop for CancelOnDrop<'_> {
 }
 
 struct Pending {
+    /// A search that the core has not been told to end.
     search: bool,
     cls: Option<RequestClass>,
     hook: Option<Hook>,
@@ -303,6 +310,7 @@ pub async fn connect(options: ConnectOptions) -> Result<Client, ClientError> {
         subs: Vec::new(),
         app_subscribed: false,
         scoped: HashSet::new(),
+        held: HashMap::new(),
         server_requests: Vec::new(),
         recv: HashMap::new(),
         writer: AttachmentId::mint_writer(),
@@ -381,11 +389,12 @@ impl ProtocolClient for Client {
             // Only a connection that is there takes the frame at the first poll below.
             self.inner.when_ready().await?;
         }
-        let hook = scoped_feed_of(method, &params, true).map(|feed_id| Hook::Scoped { feed_id });
+        let hook = scoped_feed_of(method, &params, true).map(|feed_id| Hook::Scoped { feed_id, certain: method != "terminal/attach" });
         if let Some(feed) = scoped_feed_of(method, &params, false) {
             {
                 let mut s = self.inner.lock();
                 s.scoped.remove(&feed);
+                s.held.remove(&feed);
                 s.recv.remove(&feed);
             }
             let _ = self.inner.cmd.send(Cmd::DropLane { feed });
@@ -504,8 +513,9 @@ impl Attacher {
 /// The feed a scoped subscription call opens (`subscribe`) or ends (`!subscribe`); `None` for any other call.
 fn scoped_feed_of(method: &str, params: &Json, subscribe: bool) -> Option<String> {
     let (generic, ports) = if subscribe { ("feed/subscribe", "system/ports/subscribe") } else { ("feed/unsubscribe", "system/ports/unsubscribe") };
+    // It answers with a subscription of its own to what the terminal writes.
     if subscribe && method == "terminal/attach" {
-        return params.get("tabId")?.as_str().map(|tab| format!("process:{tab}"));
+        return params.get("tabId").and_then(Json::as_str).map(|tab| format!("process:{tab}"));
     }
     if method == ports {
         return Some(ScopedFeedKind::Ports.prefix().to_owned());
@@ -653,7 +663,7 @@ impl Inner {
     }
 
     async fn rpc_once(&self, method: &str, params: Json, cls: Option<RequestClass>, hook: Option<Hook>, park: Option<Box<Park>>) -> Result<Json, ClientError> {
-        // The receiver drops before the guard: the driver can identify the abandoned request by its own id.
+        // Declared before the receiver, so it goes after it: the driver knows a search that was given up by its closed reply.
         let _cancel = (method == "projectFs/searchText").then(|| CancelOnDrop(&self.cmd));
         let (reply, rx) = oneshot::channel();
         self.cmd.send(Cmd::Rpc { method: method.to_string(), params, cls, hook, park, reply }).map_err(|_| ClientError::ClientClosed)?;
@@ -1191,6 +1201,7 @@ impl Driver {
             s.generation += 1;
             s.recv.clear();
             s.scoped.clear();
+            s.held.clear();
             s.server_requests.clear();
             for id in ids {
                 let p = self.pending.remove(&id).expect("pending id");
@@ -1282,9 +1293,8 @@ impl Driver {
         self.count_response(p.cls);
         let result = m.get("result").cloned().unwrap_or(Json::Null);
         if let Some(hook) = &p.hook
-            // A missing tab and a Relay attachment do not subscribe.
-            && !(matches!(hook,Hook::Scoped { feed_id } if feed_id.starts_with("process:")) && (result.is_null() || result.get("replayCut").is_some()))
             && !self.record_subscription(hook, &result)
+            && !matches!(hook, Hook::Scoped { certain: false, .. })
         {
             let _ = p.reply.send(Err(ClientError::ProtocolViolation("response without subscription".into())));
             return;
@@ -1295,7 +1305,7 @@ impl Driver {
     fn record_subscription(&self, hook: &Hook, result: &Json) -> bool {
         let (feed_id, thread) = match hook {
             Hook::Attach { feed_id, thread } => (feed_id, thread.as_ref()),
-            Hook::Scoped { feed_id } => (feed_id, None),
+            Hook::Scoped { feed_id, .. } => (feed_id, None),
         };
         // `system/ports/subscribe` answers with the subscription itself, every other subscribing call wraps it.
         let wrapped = result.get("subscription");
@@ -1307,7 +1317,9 @@ impl Driver {
             return false;
         };
         let mut sh = self.inner.lock();
-        sh.recv.insert(feed_id.clone(), (s.epoch.to_string(), s.start_seq.saturating_sub(1)));
+        if sh.held.insert(feed_id.clone(), s.id.clone()).as_ref() != Some(&s.id) {
+            sh.recv.insert(feed_id.clone(), (s.epoch.to_string(), s.start_seq.saturating_sub(1)));
+        }
         match (thread, hook) {
             (Some((id, w)), _) => match sh.subs.iter_mut().find(|(t, _, _)| t == id) {
                 Some(e) => e.1 = w.clone(),
@@ -1808,17 +1820,43 @@ mod tests {
         assert_eq!(cancel, json!({"method":"$/cancelRequest","params":{"id":request["id"]}}));
     }
 
-    #[tokio::test]
-    async fn terminal_attachment_tracks_output_before_a_second_subscribe() {
+    /// `terminal/attach` subscribes by itself: what comes after it reaches the client. Asked for again from an earlier place, the core
+    /// goes on with the subscription it has and sends nothing twice, so the count goes on where it was.
+    #[tokio::test(flavor = "current_thread")]
+    async fn an_attached_terminal_is_heard_and_goes_on_when_it_is_subscribed_to_again() {
         let (client, _net, conn) = ready(None).await;
         let mut events = client.events();
-        subscribe_to(&client, &conn, "terminal/attach", json!({"tabId":"tab1"}), "snapshot").await;
-        let output = json!({"method":"process/outputDelta","params":{},"feed":{"id":"process:tab1","epoch":"e1","seq":1}});
-        conn.server_send(&output);
-        assert_eq!(next_notification(&mut events).await.feed.unwrap().seq, 1);
-        subscribe_to(&client, &conn, "feed/subscribe", json!({"feedId":"process:tab1","resumeFrom":{"epoch":"e1","seq":0}}), "replay").await;
-        conn.server_send(&output);
-        assert_eq!(next_notification(&mut events).await.feed.unwrap().seq, 1);
+        let answer =
+            |id: &str, start: u64, live: u64| json!({ "subscription": { "id": id, "mode": "replay", "epoch": "e1", "startSeq": start, "liveSeq": live } });
+        let output = |seq: u64| json!({ "method": "process/outputDelta", "params": {}, "feed": { "id": "process:tab1", "epoch": "e1", "seq": seq } });
+        let ask = async |method: &'static str, params: Json, result: Json| {
+            let asking = tokio::spawn({
+                let client = client.clone();
+                async move { client.call_raw(method, params, CallOptions::default()).await }
+            });
+            let sent: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+            assert_eq!(sent["method"], method);
+            conn.server_send(&json!({ "id": sent["id"], "result": result }));
+            asking.await.unwrap().unwrap()
+        };
+        ask("terminal/attach", json!({ "tabId": "tab1" }), answer("s1", 5, 5)).await;
+        for seq in [5, 6] {
+            conn.server_send(&output(seq));
+            assert_eq!(next_notification(&mut events).await.feed.unwrap().seq, seq);
+        }
+        let from_five = json!({ "feedId": "process:tab1", "resumeFrom": { "epoch": "e1", "seq": 4 } });
+        ask("feed/subscribe", from_five.clone(), answer("s1", 5, 7)).await;
+        conn.server_send(&output(7));
+        assert_eq!(next_notification(&mut events).await.feed.unwrap().seq, 7, "no gap where nothing was lost");
+
+        // Whoever has lost something leaves the feed first, and has it all again from there.
+        ask("feed/unsubscribe", json!({ "feedId": "process:tab1" }), json!({})).await;
+        ask("feed/subscribe", from_five, answer("s2", 5, 8)).await;
+        for seq in [5, 6, 7, 8] {
+            conn.server_send(&output(seq));
+            assert_eq!(next_notification(&mut events).await.feed.unwrap().seq, seq);
+        }
+        assert_eq!(ask("terminal/attach", json!({ "tabId": "gone" }), Json::Null).await, Json::Null, "a terminal that is not there");
     }
 
     #[tokio::test]

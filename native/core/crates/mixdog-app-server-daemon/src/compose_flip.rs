@@ -5422,7 +5422,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     )))?;
     // process/* and terminal/* over the one manager and feeds built with the pool; `ui/newTab/created` reaches the one `PendingWaits`.
     builder.register(mixdog_spawn::service::ProcessService::new(b.local_processes.clone(), process_feeds.clone()))?;
-    builder.register(Arc::new(crate::terminal_folder_release::CheckedTerminals(terminal.clone(), b.tokens.interactive_io)))?;
+    builder.register(terminal.clone())?;
     builder.register(Arc::new(pending_waits.clone()))?;
     // Rooms (spec desktop-services §9, flip-rooms-3/-4/-6/-7/-8): ONE `RoomCalls` over the live rooms is both the `RoomService` runner (`CallsRunner`) and the home delivery's relay
     // (`MemberRelay`). The republish closures of the daemon port read `RoomSummaries`, which is built after the rooms (a cycle through `ThreadListService`): the late cell `LateRoomSummaries`.

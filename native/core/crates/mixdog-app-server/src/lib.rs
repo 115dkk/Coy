@@ -26,6 +26,7 @@ mod relay_answer;
 mod serialization;
 mod server;
 mod sharded;
+mod workbench;
 
 #[cfg(test)]
 mod tests;

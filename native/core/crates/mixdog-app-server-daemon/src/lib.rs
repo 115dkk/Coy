@@ -167,10 +167,6 @@ pub fn boot_executors() -> Result<(Arc<Executors>, LaneTokens), ServeError> {
 /// `owner`: the core ends with its launcher, which holds the other end of its stdin pipe (`serve --owner-stdin`).
 pub fn run(desktop_confirmation_pipe: bool, owner: bool) -> Result<(), ServeError> {
     adopt_login_shell_environment(std::io::IsTerminal::is_terminal(&std::io::stdin()));
-    if let Some(locale) = shell_ctype(std::env::consts::OS, |key| std::env::var(key).ok()) {
-        // SAFETY: as for login-shell adoption, no executor or other thread exists yet.
-        unsafe { std::env::set_var("LC_CTYPE", locale) };
-    }
     let (executors, tokens) = boot_executors()?;
     startup_end(executors.handle(TaskClass::Work).block_on(serve(&executors, tokens, desktop_confirmation_pipe, owner)))
 }
@@ -196,17 +192,6 @@ fn startup_end(served: Result<(), ServeError>) -> Result<(), ServeError> {
 /// where the profile can be missing (macOS and Linux) and the process was not started from a terminal.
 fn reads_login_shell(platform: &str, started_from_terminal: bool) -> bool {
     platform != "win32" && !started_from_terminal
-}
-
-fn shell_ctype(os: &str, read: impl Fn(&str) -> Option<String>) -> Option<&'static str> {
-    if ["LANG", "LC_ALL", "LC_CTYPE"].iter().any(|key| !matches!(read(key).as_deref(), None | Some("" | "C" | "POSIX"))) {
-        return None;
-    }
-    match os {
-        "linux" => Some("C.UTF-8"),
-        "macos" => Some("en_US.UTF-8"),
-        _ => None,
-    }
 }
 
 /// The login-shell environment (`login-shell-environment.ts`): what the shell overrides is set in this process before any executor or thread exists, so the core, every
@@ -508,14 +493,6 @@ mod startup_end_tests {
 #[cfg(test)]
 mod login_shell_tests {
     use super::reads_login_shell;
-    #[test]
-    fn shells_inherit_utf8_only_when_no_locale_was_selected() {
-        assert_eq!(super::shell_ctype("linux", |_| None), Some("C.UTF-8"));
-        assert_eq!(super::shell_ctype("macos", |_| Some("POSIX".into())), Some("en_US.UTF-8"));
-        for selected in ["LANG", "LC_CTYPE", "LC_ALL"] {
-            assert_eq!(super::shell_ctype("linux", |key| Some(if key == selected { "ko_KR.UTF-8" } else { "C" }.into())), None);
-        }
-    }
 
     #[test]
     fn only_a_launcher_start_on_macos_or_linux_reads_the_login_shell() {
