@@ -160,13 +160,17 @@ android {
                 it.systemProperty("coy.picture", providers.gradleProperty("picture").getOrElse(""))
                 it.outputs.upToDateWhen { false }
             }
-            // Set by scripts/phone/app-with-core.mjs: a core that runs, and the library for this machine.
-            providers.gradleProperty("realCore").orNull?.let { core ->
-                it.systemProperty("coy.core", core)
+            // The library for this machine: `cargo build -p coy-phone --lib` in native/phone. The tests that need it are skipped without.
+            providers.gradleProperty("realLibrary").orNull?.let { library ->
+                it.systemProperty("jna.library.path", library)
                 // Android's cleaner of native memory lies on one of Java's own, which other code may not see here.
                 it.jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
-                it.systemProperty("jna.library.path", providers.gradleProperty("realLibrary").get())
                 it.outputs.upToDateWhen { false }
+            }
+            // Set by scripts/phone/app-with-core.mjs: a core that runs.
+            providers.gradleProperty("realCore").orNull?.let { core ->
+                it.systemProperty("coy.core", core)
+                providers.gradleProperty("realPairing").orNull?.let { folder -> it.systemProperty("coy.pairing", folder) }
             }
         }
     }
