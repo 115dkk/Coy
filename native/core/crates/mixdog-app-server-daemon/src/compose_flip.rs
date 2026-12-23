@@ -4708,20 +4708,34 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     {
         use futures::FutureExt;
         let late = late.clone();
-        maintenance_schedule.register_idle_probe(Arc::new(move || {
-            let late = late.clone();
-            async move {
-                const IN_FLIGHT_STAGES: [&str; 5] = ["connecting", "requesting", "streaming", "tool_running", "cancelling"];
-                use mixdog_core_session::session::agent_registry::LiveSessions;
-                // Unbound must never read as idle (cleanup would run with no live-session view): `verify_bound` makes it unreachable.
-                let directory = late.directory().expect("session directory bound (compose::verify_bound)");
-                !LiveSessions::loaded(&*directory).into_iter().any(|id| {
-                    let stage = LiveSessions::runtime_stage(&*directory, &id).unwrap_or_default();
-                    LiveSessions::running(&*directory, &id) || IN_FLIGHT_STAGES.contains(&stage.as_str())
-                })
-            }
-            .boxed()
-        }));
+        let idle: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(move || {
+            const IN_FLIGHT_STAGES: [&str; 5] = ["connecting", "requesting", "streaming", "tool_running", "cancelling"];
+            use mixdog_core_session::session::agent_registry::LiveSessions;
+            // Unbound must never read as idle (cleanup would run with no live-session view): `verify_bound` makes it unreachable.
+            let directory = late.directory().expect("session directory bound (compose::verify_bound)");
+            !LiveSessions::loaded(&*directory).into_iter().any(|id| {
+                let stage = LiveSessions::runtime_stage(&*directory, &id).unwrap_or_default();
+                LiveSessions::running(&*directory, &id) || IN_FLIGHT_STAGES.contains(&stage.as_str())
+            })
+        });
+        let probe = idle.clone();
+        maintenance_schedule.register_idle_probe(Arc::new(move || futures::future::ready(probe()).boxed()));
+        let plugins = pre.plugins.clone();
+        let clock = now_ms.clone();
+        use mixdog_core_base::maintenance::TaskOptions;
+        maintenance_schedule.register_task(
+            "plugin-updates",
+            Arc::new(move || {
+                let (plugins, idle, now) = (plugins.clone(), idle.clone(), clock());
+                async move { plugins.check_updates(now, idle).await }.boxed()
+            }),
+            TaskOptions {
+                initial_delay: std::time::Duration::from_secs(120),
+                interval: std::time::Duration::from_secs(900),
+                on_error: Some(Arc::new(|e| tracing::warn!("plugin updates: {e}"))),
+            },
+            now_ms(),
+        );
     }
     let worktree_task = worktree_maintenance.start(&maintenance_schedule, &now_ms, b.log.line_log(), worktree_stop.clone());
     let maintenance_loop = maintenance_schedule.start(mixdog_core_base::maintenance::DEFAULT_TICK, now_ms.clone(), maintenance_stop.clone());

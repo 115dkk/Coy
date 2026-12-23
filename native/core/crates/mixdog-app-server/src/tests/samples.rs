@@ -6,6 +6,7 @@ use serde_json::Value;
 use serde_json::json;
 
 const VALID: &[(&str, &str, &str)] = &[
+    ("plugins/setAutoUpdate", "", r#"{"marketplace":"example"}"#),
     ("instructions/setInstructionFiles", "", r#"{"mode":"all"}"#),
     ("config/setHeartbeatInterval", "", r#"{"minutes":30}"#),
     ("config/setBuiltinToolEnabled", "", r#"{"name":"git"}"#),

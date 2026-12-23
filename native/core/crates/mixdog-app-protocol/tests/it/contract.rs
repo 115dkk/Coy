@@ -84,6 +84,48 @@ fn every_method_row_is_complete() {
     }
 }
 
+#[test]
+fn marketplace_methods_accept_typed_targets_and_require_operations_only_for_writes() {
+    use mixdog_app_protocol::boundary::validate;
+
+    let decode = |method: &str, params| {
+        ClientRequest::from_jsonrpc(JsonRpcRequest {
+            id: RequestId::Integer(1),
+            method: method.into(),
+            params: Some(params),
+            trace: None,
+            lone_surrogates: Vec::new(),
+        })
+    };
+    for method in ["plugins/listMarketplaces", "plugins/listClaudePlugins"] {
+        assert!(decode(method, json!({})).unwrap().op().is_none());
+        assert!(decode(method, json!({"opId":"o"})).is_err());
+    }
+    for (method, mut params) in [
+        ("plugins/addMarketplace", json!({"source":"org/repo#main"})),
+        ("plugins/refreshMarketplaces", json!({})),
+        ("plugins/refreshMarketplaces", json!({"marketplace":"market"})),
+        ("plugins/removeMarketplace", json!({"marketplace":"market", "removePlugins":true})),
+        ("plugins/installMarketplacePlugin", json!({"marketplace":"market", "plugin":"entry"})),
+        ("plugins/setAutoUpdate", json!({"marketplace":"market", "enabled":true})),
+        ("plugins/setAutoUpdate", json!({"plugin":"standalone", "enabled":false})),
+        ("plugins/acknowledgePluginUpdate", json!({"plugin":"installed"})),
+    ] {
+        assert!(decode(method, params.clone()).is_err(), "{method} without opId");
+        params["opId"] = json!("op");
+        params["threadId"] = json!("t1");
+        validate::check(method, Some(&params)).unwrap();
+        let request = decode(method, params.clone()).unwrap();
+        assert!(request.op().is_some());
+        assert_eq!(serde_json::to_value(request).unwrap()["params"], params);
+    }
+    for params in [json!({"enabled": true}), json!({"enabled": false, "marketplace":"market", "plugin":"p"})] {
+        assert!(matches!(validate::check("plugins/setAutoUpdate", Some(&params)), Err(ErrorData::InvalidParams { .. })));
+    }
+    assert!(decode("plugins/removeMarketplace", json!({"opId":"op", "marketplace":"market", "removePlugins":"true"})).is_err());
+    assert!(decode("plugins/installMarketplacePlugin", json!({"opId":"op", "plugin":"entry"})).is_err());
+}
+
 /// DS-DUP-1: every name appears once in each generated table, and the D1
 /// duplicates collapse to their one survivor.
 #[test]
@@ -171,7 +213,7 @@ fn target_of(list: InventoryList, name: &str) -> Option<&'static Target> {
 }
 
 /// DS-ALL-1: each of the 174 operations, 61 service methods, 193 phone
-/// methods and 318 session actions is mapped exactly once, to a target that
+/// methods and 343 session actions is mapped exactly once, to a target that
 /// exists in the generated tables.
 #[test]
 fn ds_all_1_every_inventory_name_is_mapped_once() {
@@ -180,7 +222,7 @@ fn ds_all_1_every_inventory_name_is_mapped_once() {
         (InventoryList::Operations, "operations", 174),
         (InventoryList::Services, "services", 61),
         (InventoryList::Remote, "remote", 193),
-        (InventoryList::Actions, "actions", 335),
+        (InventoryList::Actions, "actions", 343),
     ];
     let methods: HashSet<&str> = CLIENT_METHODS.iter().map(|s| s.method).collect();
     let notifications: HashSet<&str> = SERVER_NOTIFICATIONS.iter().map(|s| s.method).collect();

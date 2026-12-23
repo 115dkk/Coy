@@ -33,11 +33,22 @@ impl BusPreToolHook {
 #[async_trait]
 impl PreToolHook for BusPreToolHook {
     async fn pre_tool(&self, call: &HookCall<'_>) -> Result<Option<HookDecision>, HookFailure> {
+        self.check(call, false).await
+    }
+
+    async fn pre_question(&self, call: &HookCall<'_>) -> Result<Option<HookDecision>, HookFailure> {
+        self.check(call, true).await
+    }
+}
+
+impl BusPreToolHook {
+    async fn check(&self, call: &HookCall<'_>, question: bool) -> Result<Option<HookDecision>, HookFailure> {
         let common = (self.common)(call.thread_id);
         let cwd = effective_tool_cwd(call.name, call.args, call.cwd);
         let tool_call =
             ToolCall { session_id: call.thread_id.as_str(), call_id: call.call_id.as_str(), name: call.name, args: call.args, cwd: &cwd, common: &common };
-        let Some(outcome) = self.bus.before_tool(&tool_call).await else { return Ok(None) };
+        let decision = if question { self.bus.before_question(&tool_call).await } else { self.bus.before_tool(&tool_call).await };
+        let Some(outcome) = decision else { return Ok(None) };
         let action = match outcome.action {
             "deny" => HookAction::Deny,
             "ask" => HookAction::Ask,

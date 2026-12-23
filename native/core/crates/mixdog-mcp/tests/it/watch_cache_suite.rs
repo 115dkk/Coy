@@ -361,6 +361,9 @@ fn every_watched_folder_is_an_entry_of_its_parents_watch() {
 struct CloneGit;
 
 impl mixdog_mcp::plugin_admin::GitRunner for CloneGit {
+    fn checkout(&self, source: &str, _: Option<&str>, _: Option<&str>, dest: &Path) -> Result<String, String> {
+        self.run(&["clone".into(), source.into(), dest.to_string_lossy().into_owned()], Duration::from_secs(1))
+    }
     fn run(&self, args: &[String], _: Duration) -> Result<String, String> {
         if let ["clone", .., url, temp] = args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
             let name = url.rsplit('/').next().unwrap().trim_end_matches(".git");

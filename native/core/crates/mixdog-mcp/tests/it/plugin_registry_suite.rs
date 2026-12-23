@@ -135,12 +135,16 @@ struct Registry {
 }
 
 fn registry() -> (tempfile::TempDir, Registry) {
+    registry_with(Arc::new(NoGit))
+}
+
+fn registry_with(git: Arc<dyn GitRunner>) -> (tempfile::TempDir, Registry) {
     let scratch = tempfile::tempdir().unwrap();
     let base = scratch.path().to_path_buf();
     let log: Log = Arc::default();
     let config = Arc::new(Config { agent: Mutex::new(Map::new()), log: Arc::clone(&log) });
     let host = Arc::new(Host { log: Arc::clone(&log), cwd: base.join("work") });
-    let admin = Arc::new(PluginAdmin::new(base.join("data"), Arc::new(NoGit), Arc::new(|| {})));
+    let admin = Arc::new(PluginAdmin::new(base.join("data"), git, Arc::new(|| {})));
     let service = PluginsService::new(admin, Arc::new(DeclarationCache::new()), config, host, mixdog_rt::testing::tokens().maintenance_io);
     (scratch, Registry { base, log, service })
 }
@@ -240,3 +244,6 @@ async fn a_removed_plugin_leaves_the_registry_and_what_cannot_be_done_is_refused
     assert_eq!(registry.call("plugins/addPlugin", json!({"source": ""})).await.unwrap_err(), "plugin URL/path is required");
     assert!(registry.events().is_empty());
 }
+
+#[path = "marketplace_suite.rs"]
+mod marketplace_suite;

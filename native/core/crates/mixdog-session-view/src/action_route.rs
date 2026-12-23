@@ -117,6 +117,7 @@ const OVERRIDES: &[&str] = &[
     "listProviderModels",
     "setFast",
     "setRoute",
+    "setPluginAutoUpdate",
 ];
 
 /// Every finite session action a view exposes as an async method: the namespaces' actions, then the overrides not among them.
@@ -240,6 +241,11 @@ fn override_of(action: &str, args: &[Value], ctx: &RouteContext<'_>) -> Option<R
         }
         "listProviderModels" => request("model/list", Value::Object(object(args.first()))),
         "setFast" => request("fast/set", defined(vec![("threadId", thread), ("on", arg(args, 0))])),
+        // `setAutoUpdate` is the application setting, not a plugin setting.
+        "setPluginAutoUpdate" => request(
+            "plugins/setAutoUpdate",
+            defined(vec![("threadId", thread), ("marketplace", arg(args, 0)), ("plugin", arg(args, 1)), ("enabled", arg(args, 2))]),
+        ),
         "setRoute" => request("route/set", defined(vec![("threadId", thread), ("route", arg(args, 0))])),
         _ => None,
     }
@@ -324,6 +330,17 @@ mod tests {
     fn too_many_arguments_are_refused() {
         let e = resolve_action("setTheme", &[json!(1), json!(2), json!(3), json!(4)], &BOUND).unwrap_err();
         assert!(matches!(e, RouteError::TooManyArguments { .. }));
+    }
+
+    #[test]
+    fn application_and_plugin_updates_use_distinct_actions() {
+        let app = resolve_action("setAutoUpdate", &[json!(true)], &BOUND).unwrap();
+        assert_eq!(app.method, "config/setAutoUpdate");
+        let plugin = resolve_action("setPluginAutoUpdate", &[Value::Null, json!("standalone"), json!(false)], &BOUND).unwrap();
+        assert_eq!(plugin.method, "plugins/setAutoUpdate");
+        assert_eq!(plugin.params, json!({"threadId":"t1","marketplace":null,"plugin":"standalone","enabled":false}));
+        let install = resolve_action("installMarketplacePlugin", &[json!("market"), json!("plugin")], &BOUND).unwrap();
+        assert_eq!(install.params, json!({"threadId":"t1", "marketplace":"market", "plugin":"plugin"}));
     }
 
     #[test]

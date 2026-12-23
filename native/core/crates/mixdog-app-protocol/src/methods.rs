@@ -3275,6 +3275,78 @@ crate::client_request_definitions! {
         mutation: op(Plugins),
         origins: [Local, Ssh, Relay],
     },
+    /// List the added marketplaces and their plugin entries.
+    PluginsListMarketplaces => "plugins/listMarketplaces" {
+        params: PluginsListMarketplacesParams,
+        result: JsonValue,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Read the marketplaces and plugins installed in Claude Code.
+    PluginsListClaudePlugins => "plugins/listClaudePlugins" {
+        params: PluginsListClaudePluginsParams,
+        result: JsonValue,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Register a marketplace without installing a plugin.
+    PluginsAddMarketplace => "plugins/addMarketplace" {
+        params: PluginsAddMarketplaceParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Check one marketplace, or all of them, for changes.
+    PluginsRefreshMarketplaces => "plugins/refreshMarketplaces" {
+        params: PluginsRefreshMarketplacesParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Remove a marketplace, optionally uninstalling its plugins.
+    PluginsRemoveMarketplace => "plugins/removeMarketplace" {
+        params: PluginsRemoveMarketplaceParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Install the named plugin from a registered marketplace.
+    PluginsInstallMarketplacePlugin => "plugins/installMarketplacePlugin" {
+        params: PluginsInstallMarketplacePluginParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Switch automatic updates on or off for one marketplace or standalone plugin.
+    PluginsSetAutoUpdate => "plugins/setAutoUpdate" {
+        params: PluginsSetAutoUpdateParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Mark a plugin update notice as seen.
+    PluginsAcknowledgePluginUpdate => "plugins/acknowledgePluginUpdate" {
+        params: PluginsAcknowledgePluginUpdateParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Plugins),
+        origins: [Local, Ssh, Relay],
+    },
     /// Today's session read action `toolsStatus`.
     ToolsToolsStatus => "tools/toolsStatus" {
         params: ToolsToolsStatusParams,

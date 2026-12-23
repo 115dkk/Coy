@@ -199,7 +199,13 @@ fn registered_plugin(lane: &InLane<MaintenanceIo>, declarations: &DeclarationCac
     for (key, value) in plugin_metadata(&manifest_doc) {
         plugin.insert(key.to_owned(), value);
     }
-    plugin.insert("marketplace".to_owned(), Value::Null);
+    for key in ["marketplace", "commit", "pluginName", "ref", "updateError"] {
+        plugin.insert(key.into(), or_null(key));
+    }
+    for key in ["updateAvailable", "autoUpdate"] {
+        plugin.insert(key.into(), json!(field(entry, key) == true));
+    }
+    plugin.insert("added".into(), entry.get("added").cloned().unwrap_or_else(|| json!([])));
     plugin.insert("source".to_owned(), json!(if source_type == "local" { "local" } else { "registry" }));
     plugin.insert("sourceUrl".to_owned(), json!(clean(field(entry, "source"))));
     plugin.insert("sourceType".to_owned(), json!(if source_type.is_empty() { "git" } else { source_type.as_str() }));
