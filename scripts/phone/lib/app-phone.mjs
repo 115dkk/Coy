@@ -19,7 +19,7 @@ export class AppPhone {
   /** Starts the phone and installs the app. `before`: what the camera sees until it is held at a code. */
   async open({ before }) {
     const { emulator } = this;
-    emulator.showToCamera(before);
+    await emulator.showToCamera(before);
     await emulator.start();
     await emulator.operate(this.operator);
     // The permissions the app asks for are given beforehand: the system's own questions are not what is tried here.
@@ -38,8 +38,14 @@ export class AppPhone {
   /** Holds the camera at the PC's screen, and answers the six digits. */
   async pair({ picture }) {
     const { emulator } = this;
-    await emulator.tap(word('컴퓨터 연결'));
-    emulator.showToCamera(picture);
+    await emulator.showToCamera(picture);
+    // A phone that has just started can miss a touch, and a person touches again.
+    for (let tries = 1; ; tries += 1) {
+      await emulator.tap(word('컴퓨터 연결'));
+      const opened = await emulator.see(/코드를 비추세요/, { seconds: 8 }).catch((error) => error);
+      if (!(opened instanceof Error)) break;
+      if (tries === 3) throw opened;
+    }
     const { words } = await emulator.see(/\d(, \d){5}/, { seconds: 60 });
     await emulator.picture('digits');
     return /\d(, \d){5}/.exec(words)[0].replaceAll(', ', '');
@@ -54,7 +60,7 @@ export class AppPhone {
   async start(folder, text, first) {
     const { emulator } = this;
     await emulator.tap('새 작업');
-    await emulator.tap('작업할 폴더');
+    await emulator.tap('프로젝트 없음');
     await emulator.tap(basename(folder));
     await emulator.type(text);
     await emulator.tap(word('시작'));
@@ -78,7 +84,8 @@ export class AppPhone {
 
   async answered(answer) {
     await this.emulator.see(drawn(answer));
-    await this.emulator.see(/동안 작업함|^완료$/);
+    // The end of a turn that only answered: the time stands under it.
+    await this.emulator.see(/^(오전|오후)\s\d+:\d+$/);
     await this.emulator.picture('answered');
     this.said = [answer];
   }

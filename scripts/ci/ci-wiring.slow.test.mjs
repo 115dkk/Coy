@@ -556,6 +556,7 @@ test('CI path filters select consumers of shared inputs and both sides of a rena
     'native/phone/android/app/src/main/kotlin/dev/dkk115/coy/MainActivity.kt',
     'native/phone/contract/v1.json',
     'scripts/phone/contract.mjs',
+    '.github/actions/phone-lab-app/action.yml',
     'native/core/crates/mixdog-reach/src/gateway.rs',
     'native/core/crates/mixdog-app-server-transport/src/websocket.rs',
     'native/desktop/crates/coy-presentation/src/lib.rs',

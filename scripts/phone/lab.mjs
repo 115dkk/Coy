@@ -165,7 +165,8 @@ async function lab(options) {
       clientName: 'lab',
     });
   try {
-    await phone.open({ before: await screen.picture('before') });
+    const before = await screen.picture('before');
+    await phone.open({ before });
     core = await start();
     const { id: provider } = await core.call('account/saveCustomProvider', {
       input: { schemaVersion: 2, name: 'Scripted', protocol: 'openai-chat', baseURL: model.baseURL, auth: 'none' },
@@ -202,7 +203,7 @@ async function lab(options) {
     await delay(1000);
     await screen.picture('paired');
     await screen.press('Return');
-    await until('the way back to the own desktop', async () => !(await screen.covered()));
+    await screen.back('the way back to the own desktop', before, 15_000);
     const state = await until('the phone in the list', async () => {
       const now = await reach();
       return now.phones.length && now;
@@ -220,7 +221,8 @@ async function lab(options) {
     assert.equal(readFileSync(join(folder, 'made.txt'), 'utf8').trim(), 'made', 'the command ran once');
 
     say('4. the core stops and starts again');
-    await core.stop();
+    // As the desktop app does it. The phone is still connected.
+    await core.stop({ reason: 'userStop' });
     core = await start();
     await phone.readsAll();
 
@@ -228,7 +230,15 @@ async function lab(options) {
     const [{ id }] = (await reach()).phones;
     const removed = await core.call('reach/phone/remove', { id });
     assert.deepEqual(removed.phones, []);
-    say(`   ${await phone.refused()}`);
+    // The last step has nothing to do with the phone, and a lab on Windows takes an hour to come this far.
+    let unheard;
+    await phone.refused().then(
+      (why) => say(`   ${why}`),
+      (error) => {
+        unheard = error;
+        say(`   ${error.message}`);
+      }
+    );
     assert.equal(model.asked.length, 3, 'the model was asked once for each step');
 
     say('6. the core is killed under the pairing screen');
@@ -240,8 +250,8 @@ async function lab(options) {
     const { client } = core;
     core = undefined;
     await client.close();
-    await until('the own desktop after the core was killed', async () => !(await screen.covered()), 15_000);
-    await screen.picture('after-the-kill');
+    await screen.back('the own desktop after the core was killed', before, 15_000);
+    if (unheard) throw unheard;
   } catch (error) {
     failure = error;
     // The screen may be what failed.
@@ -250,7 +260,7 @@ async function lab(options) {
     throw error;
   } finally {
     // A core that does not stop is a failure of its own, unless it only follows from the first one.
-    await core?.stop().catch((error) => {
+    await core?.stop({ reason: 'userStop' }).catch((error) => {
       if (!failure) throw error;
     });
     model.close();

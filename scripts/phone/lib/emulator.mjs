@@ -2,8 +2,9 @@
 // operator (native/phone/android/operator), which sees what a screen reader sees and puts touches where a finger would.
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, createWriteStream, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createWriteStream, mkdtempSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -11,6 +12,8 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const OPERATOR = 'dev.dkk115.coy.operator';
+/** Nothing that is asked of a phone takes this long, on a slow machine either. An emulator that hangs answers nobody, and says nothing. */
+const ANSWER_MS = 90_000;
 
 /** What the operator tells of one thing on the screen, as the lab names it. */
 const words = (node) => [node.text, node.says].filter(Boolean).join(' ');
@@ -42,7 +45,12 @@ export class Emulator {
 
   async adb(...args) {
     const program = join(this.sdk, 'platform-tools', 'adb');
-    const { stdout } = await run(program, ['-s', this.serial, ...args], { maxBuffer: 1 << 28, encoding: 'buffer' });
+    const { stdout } = await run(program, ['-s', this.serial, ...args], {
+      maxBuffer: 1 << 28,
+      encoding: 'buffer',
+      timeout: ANSWER_MS,
+      killSignal: 'SIGKILL',
+    });
     return stdout;
   }
 
@@ -53,8 +61,12 @@ export class Emulator {
   async start({ minutes = 8 } = {}) {
     const log = createWriteStream(join(this.evidence, 'emulator.txt'));
     const args = ['-avd', this.device, '-port', '5554', '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot'];
+    args.push('-cores', '4', '-memory', '4096');
     args.push('-gpu', 'swiftshader_indirect', '-camera-back', `imagefile:${this.camera}`, '-camera-front', 'none');
-    this.child = spawn(join(this.sdk, 'emulator', 'emulator'), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    this.child = spawn(join(this.sdk, 'emulator', 'emulator'), args, {
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     this.child.stdout.pipe(log);
     this.child.stderr.pipe(log);
     const gone = once(this.child, 'exit').then(([code]) => {
@@ -69,6 +81,9 @@ export class Emulator {
       throw new Error(`the emulator had not started after ${minutes} minutes`);
     };
     await Promise.race([booted(), gone]);
+    // A phone that has just started on a slow machine is busy for a while, and says of its own parts that they do not respond.
+    await this.shell('settings', 'put', 'global', 'hide_error_dialogs', '1');
+    await this.shell('am', 'wait-for-broadcast-idle').catch(() => {});
     // Nothing moves for its own sake, so that what is read stands still.
     for (const scale of ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'])
       await this.shell('settings', 'put', 'global', scale, '0');
@@ -77,10 +92,27 @@ export class Emulator {
     await this.shell('wm', 'dismiss-keyguard');
   }
 
-  /** Puts another picture before the camera. It is replaced whole: a camera that reads it meanwhile has the old one. */
-  showToCamera(picture) {
-    copyFileSync(picture, `${this.camera}.new`);
-    renameSync(`${this.camera}.new`, this.camera);
+  /**
+   * Holds the phone before a picture. The emulator makes a landscape of what its camera sees and gives a phone that is held upright the
+   * left 9/16 of it, so the picture stands where that part and the middle meet. The file is replaced as a whole, and a camera takes the
+   * one that is there when it opens.
+   */
+  async showToCamera(picture) {
+    const wall = ['-size', '1600x1200', 'xc:#202020'];
+    const held = ['(', picture, '-resize', '640x480', ')', '-gravity', 'center', '-geometry', '-175+0', '-composite'];
+    const next = `${this.camera}.new`;
+    await run('convert', [
+      ...wall,
+      ...held,
+      '-depth',
+      '8',
+      '-type',
+      'TrueColor',
+      '-define',
+      'png:color-type=2',
+      `png:${next}`,
+    ]);
+    renameSync(next, this.camera);
   }
 
   async operate(apk) {
@@ -104,8 +136,17 @@ export class Emulator {
   }
 
   async ask(what) {
+    if (this.lost) throw this.lost;
     this.line.write(`${JSON.stringify(what)}\n`);
-    const { value, done } = await this.answers.next();
+    const patience = new AbortController();
+    const silence = delay(ANSWER_MS, null, { signal: patience.signal }).then(() => {
+      // A late answer must not be taken for that to the next question.
+      this.lost = new Error(`the operator gave no answer to "${what.do}" within ${ANSWER_MS / 1000} s`);
+      this.line.destroy();
+      throw this.lost;
+    });
+    silence.catch(() => {});
+    const { value, done } = await Promise.race([this.answers.next(), silence]).finally(() => patience.abort());
     if (done) throw new Error('the line to the operator ended');
     const answer = JSON.parse(value);
     if (answer.error) throw new Error(answer.error);
@@ -122,6 +163,7 @@ export class Emulator {
     let nodes = [];
     for (const end = Date.now() + seconds * 1000; Date.now() < end; await delay(250)) {
       nodes = await this.look().catch(() => []);
+      if (this.lost) throw this.lost;
       const found = nodes.find((node) => says(words(node)) && where(node));
       if (found) return { ...found, words: words(found), nodes };
     }
@@ -146,10 +188,15 @@ export class Emulator {
     if (!done) throw new Error('the field did not take the text');
   }
 
+  /** The emulator takes the picture itself: Android 17's own screencap crashes in it without a graphics card. */
   async picture(name) {
     this.pictures += 1;
     const file = join(this.evidence, `${String(this.pictures).padStart(2, '0')}-phone-${name}.png`);
-    writeFileSync(file, await this.adb('exec-out', 'screencap', '-p'));
+    const folder = mkdtempSync(join(tmpdir(), 'coy-phone-picture-'));
+    const said = (await this.adb('emu', 'screenrecord', 'screenshot', folder)).toString().trim();
+    const [taken] = readdirSync(folder);
+    if (!taken) throw new Error(`the emulator took no picture of the phone: ${said}`);
+    copyFileSync(join(folder, taken), file);
     return file;
   }
 
@@ -159,11 +206,22 @@ export class Emulator {
   }
 
   async close() {
-    const log = await this.adb('logcat', '-d', '-t', '4000').catch(() => Buffer.alloc(0));
-    writeFileSync(join(this.evidence, 'logcat.txt'), log);
+    // Without a phone, logcat waits for one.
+    if (this.child?.exitCode === null) {
+      const log = await this.adb('logcat', '-d', '-t', '4000').catch(() => Buffer.alloc(0));
+      writeFileSync(join(this.evidence, 'logcat.txt'), log);
+    }
     this.line?.destroy();
     this.operator?.kill();
+    if (this.child?.exitCode !== null) return;
+    const gone = once(this.child, 'exit');
     await this.adb('emu', 'kill').catch(() => {});
-    this.child?.kill();
+    await Promise.race([gone, delay(20_000, null, { ref: false })]);
+    // The program that was started runs another one, which can outlast it and hold its output.
+    try {
+      process.kill(-this.child.pid, 'SIGKILL');
+    } catch {
+      // All of them have ended.
+    }
   }
 }

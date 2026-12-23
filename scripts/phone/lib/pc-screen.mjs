@@ -1,11 +1,12 @@
 // What a person at the PC sees and presses, for the phone lab. Everything is read from pictures of the screen, as eyes would, and
 // pressed as fingers would: the pairing screen gives its code and its digits to nobody else.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { until } from './until.mjs';
 
 const READER = fileURLToPath(new URL('read-screen.py', import.meta.url));
 
@@ -20,6 +21,19 @@ class PcScreen {
   next(name) {
     this.pictures += 1;
     return join(this.evidence, `${String(this.pictures).padStart(2, '0')}-pc-${name}.png`);
+  }
+
+  /** Waits until the person's own desktop is there again, with what is on it: a desktop that has the input can still be black. */
+  async back(what, before, ms) {
+    await until(what, async () => !(await this.covered()), ms);
+    const looksAlike = async () => {
+      const picture = await this.picture('own-desktop');
+      // A picture of one colour is next to nothing as a PNG, and there is no need to know what a runner's desktop shows.
+      if (statSync(picture).size * 10 > statSync(before).size) return true;
+      await delay(1000);
+      return false;
+    };
+    await until(`${what}, with something on it`, looksAlike, ms);
   }
 
   read(program, args) {
@@ -114,7 +128,8 @@ export class X11Screen extends PcScreen {
 export class WindowsScreen extends PcScreen {
   async open() {
     const script = fileURLToPath(new URL('windows-screen.ps1', import.meta.url));
-    this.child = spawn('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script], {
+    const flags = ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass'];
+    this.child = spawn('powershell', [...flags, '-File', script], {
       stdio: ['pipe', 'pipe', 'inherit'],
     });
     this.answers = createInterface({ input: this.child.stdout })[Symbol.asyncIterator]();

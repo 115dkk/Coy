@@ -1,13 +1,13 @@
 # The eyes and fingers of the phone lab on Windows (scripts/phone/lab.mjs): it looks at and types into whichever desktop has the
 # input, which is the private one while the pairing screen is up. It runs as the same person as Coy, whose private desktop lets in
-# nobody else; no part of Coy knows of it.
+# nobody else; no part of Coy knows of it. Windows' own PowerShell (5.1) runs it: there these classes lie in two assemblies, and in the
+# newer one in a dozen that change with its version.
 # A line on the standard input for each thing to do, a line on the standard output for each answer:
 #   desktop          the name of the desktop that has the input
 #   picture <file>   writes what the monitors show as a PNG
 #   press <key>      Return, Tab or Escape
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-Add-Type -ReferencedAssemblies System.Drawing, System.Drawing.Common, System.Drawing.Primitives, System.Windows.Forms, System.Threading.Thread -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.ComponentModel;
 using System.Drawing;
@@ -36,9 +36,10 @@ public static class InputDesktop
     {
         T done = default(T);
         Exception failure = null;
+        IntPtr desktop = IntPtr.Zero;
         var thread = new Thread(() =>
         {
-            IntPtr desktop = OpenInputDesktop(0, false, ReadWriteAndSwitch);
+            desktop = OpenInputDesktop(0, false, ReadWriteAndSwitch);
             try
             {
                 if (desktop == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "OpenInputDesktop");
@@ -49,6 +50,8 @@ public static class InputDesktop
         });
         thread.Start();
         thread.Join();
+        // Windows keeps a desktop for as long as anybody holds it, and what becomes of one that nobody holds is what the lab asks.
+        if (desktop != IntPtr.Zero && !CloseDesktop(desktop)) throw new Win32Exception(Marshal.GetLastWin32Error(), "CloseDesktop");
         if (failure != null) throw new Exception(failure.Message, failure);
         return done;
     }
