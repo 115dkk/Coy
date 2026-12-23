@@ -1,6 +1,6 @@
 //! The helper processes a core starts as its own executable run with a subcommand (`current_exe`): the extension-host
-//! worker, the code graph helper, the search helper, the embedding model's host, Office automation, an ACP agent's tool
-//! server and a skill script. Started by a core, never by a user. `coyd` serves every one of them; the terminal program hands a
+//! worker, the code graph helper, the search helper, the script of an ultracode run, the embedding model's host, Office
+//! automation, an ACP agent's tool server and a skill script. Started by a core, never by a user. `coyd` serves every one of them; the terminal program hands a
 //! line that names one (`mixdog_launch::command::HELPER_SUBCOMMANDS`) to the `coyd` beside it.
 
 use std::ffi::OsString;
@@ -38,6 +38,10 @@ pub enum Helper {
     /// results as frames on its standard pipes, writing nothing else there, until the core closes its input.
     #[command(name = "search-worker", hide = true)]
     SearchWorker,
+    /// The process the script of one ultracode run is in, from being checked to its end: it takes the script from the core and asks
+    /// it for agents, over its standard pipes, until the core closes its input or the script breaks a bound of the process.
+    #[command(name = "ultracode-worker", hide = true)]
+    UltracodeWorker,
     /// The process Microsoft Office automation runs in.
     #[command(name = "office-com-host", hide = true, trailing_var_arg = true, allow_hyphen_values = true, disable_help_flag = true)]
     OfficeComHost {
@@ -78,6 +82,7 @@ pub fn run(helper: Helper) -> ExitCode {
         }
         Helper::GraphWorker { cache_dir } => ExitCode::from(mixdog_tools::code_graph::engine::serve_worker(cache_dir) as u8),
         Helper::SearchWorker => ExitCode::from(mixdog_search_host::worker::serve_stdio() as u8),
+        Helper::UltracodeWorker => mixdog_ultracode::serve_stdio(),
         Helper::OfficeComHost { args } => ExitCode::from(mixdog_office_com::host::run(&args) as u8),
         Helper::AcpMcpBridge => ExitCode::from(mixdog_app_server_daemon::acp_tools::run_bridge() as u8),
         Helper::AcpBrowser { args } => ExitCode::from(mixdog_acp::login::run_browser_helper(&args) as u8),

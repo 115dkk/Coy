@@ -56,7 +56,7 @@ fn phase_line(record: &Record, title: &str) -> Option<String> {
 
 impl Runs {
     /// How a run that goes on stands, in words; one that ended says what the head was told of it.
-    fn stands(&self, record: &Record) -> String {
+    async fn stands(&self, record: &Record) -> String {
         let mut lines = vec![format!("Run {} \"{}\": {}.", record.id, record.name, word(record.state))];
         if let Some(error) = &record.error {
             lines.push(format!("Error: {error}"));
@@ -64,13 +64,13 @@ impl Runs {
         lines.extend(record.phases.iter().filter_map(|phase| phase_line(record, &phase.title)));
         if !record.log.is_empty() {
             lines.push("The last log lines:".to_owned());
-            lines.extend(record.log[record.log.len().saturating_sub(LOG_LINES)..].iter().map(|line| format!("  {line}")));
+            lines.extend(Record::shown_lines(&record.log[record.log.len().saturating_sub(LOG_LINES)..]).iter().map(|line| format!("  {line}")));
         }
         if record.state == State::Running {
             let budget = record.budget.map(|budget| format!(" of {budget}")).unwrap_or_default();
             lines.push(format!("Output tokens: {}{budget}.", record.output_tokens()));
         } else {
-            lines.push(self.report(record, record.result.as_deref()));
+            lines.push(self.report(record, self.whole_result(record).await.as_deref()));
         }
         lines.join("\n")
     }
@@ -96,15 +96,18 @@ impl UltracodePort for RunPort {
             args: call.args,
             budget: call.budget,
         };
-        let Started { id, name, folder } = runs.start(start).await?;
-        let text = format!("Started run {id} (\"{name}\"). Its result reaches you as a message when the run ends.\nFolder: {}", folder.display());
+        let Started { id, name, folder, waiting } = runs.start(start).await?;
+        let mut text = format!("Started run {id} (\"{name}\"). Its result reaches you as a message when the run ends.\nFolder: {}", folder.display());
+        if let Some(waiting) = waiting {
+            text.push_str(&format!("\n\nOf the run before: {waiting}"));
+        }
         Ok(RunAnswer { text, run_id: id })
     }
 
     async fn status(&self, ctx: &ToolContext, run_id: &str) -> Result<RunAnswer, String> {
         let runs = self.runs()?;
         let record = runs.read_of(&ctx.thread_id, run_id).await?;
-        Ok(RunAnswer { text: runs.stands(&record), run_id: record.id })
+        Ok(RunAnswer { text: runs.stands(&record).await, run_id: record.id })
     }
 
     async fn stop(&self, ctx: &ToolContext, run_id: &str) -> Result<RunAnswer, String> {
@@ -116,6 +119,6 @@ impl UltracodePort for RunPort {
         }
         let record = runs.read_of(&ctx.thread_id, run_id).await?;
         let before = if went_on { "" } else { "It had ended before this call.\n" };
-        Ok(RunAnswer { text: format!("{before}{}", runs.stands(&record)), run_id: record.id })
+        Ok(RunAnswer { text: format!("{before}{}", runs.stands(&record).await), run_id: record.id })
     }
 }
