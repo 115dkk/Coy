@@ -73,11 +73,20 @@ async fn a_script_that_computes_without_asking_for_anything_is_ended() {
 /// The time counts from the last thing asked for, so a script that asks for much may take much.
 #[tokio::test]
 async fn a_script_that_asks_again_and_again_may_compute_for_longer() {
-    let engine = engine().computing(Duration::from_millis(700));
-    let body = "const some = () => { for (let i = 0; i < 900_000; i++) {} }\nfor (let i = 0; i < 40; i++) { await agent('a'); some() }\nreturn 'done'";
-    let began = Instant::now();
-    assert_eq!(run(plain_on(&engine, body).await, Fake::echo(), CancellationToken::new()).await, Ok(json!("done")));
-    assert!(began.elapsed() > Duration::from_millis(700), "it did not compute for long enough to show anything: {:?}", began.elapsed());
+    let limit = Duration::from_millis(700);
+    let engine = engine().computing(limit);
+    // A fast machine needs more rounds to compute for longer than the limit.
+    for rounds in [40, 160, 640] {
+        let body = format!(
+            "const some = () => {{ for (let i = 0; i < 900_000; i++) {{}} }}\nfor (let i = 0; i < {rounds}; i++) {{ await agent('a'); some() }}\nreturn 'done'"
+        );
+        let began = Instant::now();
+        assert_eq!(run(plain_on(&engine, &body).await, Fake::echo(), CancellationToken::new()).await, Ok(json!("done")));
+        if began.elapsed() > limit * 2 {
+            return;
+        }
+    }
+    panic!("it did not compute for long enough to show anything");
 }
 
 #[tokio::test]
