@@ -25,6 +25,7 @@ pub mod notifications;
 pub mod onboarding;
 pub mod prefs;
 pub mod project;
+pub mod prompt_rail;
 pub mod provider_model;
 pub mod providers;
 pub mod question;

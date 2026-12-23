@@ -1,8 +1,11 @@
 //! The transcript (Conversation.tsx, 12-transcript.css, 13-tool-cards.css, 22-markdown.css): the open session's rows
 //! in GPUI Kit's message scroller (measured rows, tail-follow at the bottom, a jump-to-latest control above it). Each
-//! row is an entity of its own, so a streamed delta re-renders that row alone.
+//! row is an entity of its own, so a streamed delta re-renders that row alone. The message rail (`prompt_rail.rs`) lies over
+//! its left edge.
 
+use std::cell::Cell;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,6 +25,7 @@ use crate::bridge::{Mirror, RowOp, ThreadDelta};
 use crate::composer;
 use crate::fonts::{self, CodeText};
 use crate::notices;
+use crate::prompt_rail::{self, PromptRail, RailEvent};
 use crate::rows::{self, Shape, ToolState, TurnFoot};
 use crate::strings::{self, I18n, t, t_with};
 use crate::theme::AppTheme;
@@ -33,12 +37,18 @@ use crate::working_mark::WorkingMark;
 pub const COLUMN: f32 = 768.0 + 2.0 * (24.0 + 16.0);
 /// The inset rows and the composer's typed text share.
 pub const TEXT_INSET: f32 = 24.0 + 16.0;
+/// How long a message that was jumped to stays tinted, and how much at first (`prompt-nav-landing`).
+const TINT: Duration = Duration::from_millis(1200);
+const TINT_SHARE: f32 = 0.12;
 
 pub struct TranscriptView {
     thread_id: String,
     mirror: Mirror,
     rows: Vec<Entity<RowView>>,
     scroller: Entity<MessageScrollerState>,
+    rail: Entity<PromptRail>,
+    /// The width and the size of the text that the rows were last laid out for.
+    laid_out: Rc<Cell<Option<(Pixels, Pixels)>>>,
     /// The Daybreak program that the session's model has and does not ask for.
     daybreak: Option<&'static str>,
 }
@@ -51,7 +61,15 @@ impl TranscriptView {
         let rows: Vec<_> = mirror.rows().iter().map(|row| cx.new(|cx| RowView::new(row.clone(), transcript.clone(), cx))).collect();
         let count = rows.len();
         let scroller = cx.new(|cx| MessageScrollerState::new(count, cx));
-        let view = TranscriptView { thread_id, mirror, rows, scroller, daybreak: None };
+        let prompts = prompt_rail::of(mirror.rows(), cx);
+        let rail = cx.new(|cx| PromptRail::new(scroller.clone(), prompts, cx));
+        cx.subscribe(&rail, |view, _, RailEvent::Landed(row), cx| {
+            if let Some(row) = view.rows.get(*row) {
+                row.update(cx, |row, cx| row.tint(cx));
+            }
+        })
+        .detach();
+        let view = TranscriptView { thread_id, mirror, rows, scroller, rail, laid_out: Rc::default(), daybreak: None };
         view.settle_ends(0..count, cx);
         view
     }
@@ -100,6 +118,12 @@ impl TranscriptView {
                 }
             }
         }
+        // A streamed reply changes no message of the person's, and moves none.
+        let own = |at: usize| matches!(self.mirror.rows()[at].as_ref(), Row::UserMessage { .. });
+        if ops.iter().any(|op| matches!(op, RowOp::Splice { .. }) || matches!(op, RowOp::Update(at) if own(*at))) {
+            let prompts = prompt_rail::of(self.mirror.rows(), cx);
+            self.rail.update(cx, |rail, cx| rail.set_prompts(prompts, cx));
+        }
         for op in ops {
             self.settle_ends(
                 match op {
@@ -121,6 +145,21 @@ impl TranscriptView {
         for (at, foot) in changed.filter_map(foot).chain(after) {
             self.rows[at].update(cx, |view, cx| view.set_foot(foot, self.daybreak, cx));
         }
+    }
+
+    /// Keeps the place that is read where it is when the rows are about to get other heights, from another width or another
+    /// size of the text: the share of the top row that has gone by stays the same. The list by itself keeps the pixels, which
+    /// are another passage then. Drawn before the rows, so that it runs before they are laid out; at the end of the
+    /// conversation the list stays there anyway.
+    fn keep_place(&self, cx: &App) -> impl IntoElement {
+        let (laid_out, scroller, text) = (self.laid_out.clone(), self.scroller.clone(), AppTheme::global(cx).font_reply);
+        let measure = move |bounds: Bounds<Pixels>, _: &mut Window, cx: &mut App| {
+            let now = (bounds.size.width, text);
+            if laid_out.replace(Some(now)).is_some_and(|before| before != now) {
+                scroller.update(cx, |scroller, cx| scroller.remeasure(cx));
+            }
+        };
+        canvas(measure, |_, _, _, _| {}).absolute().size_full()
     }
 
     /// The reply of the turn that the row `end` ends.
@@ -146,15 +185,23 @@ impl Render for TranscriptView {
         let app = AppTheme::global(cx).clone();
         let rows = self.rows.clone();
         let shapes: Vec<Shape> = self.mirror.rows().iter().map(|row| rows::shape(row)).collect();
-        MessageScroller::new(SharedString::from(format!("transcript-{}", self.thread_id)), self.scroller.clone(), move |index, _, _| {
+        let drawn = self.rail.read(cx).drawn();
+        let list = MessageScroller::new(SharedString::from(format!("transcript-{}", self.thread_id)), self.scroller.clone(), move |index, _, _| {
             let gap = rows::gap_before(index.checked_sub(1).and_then(|previous| shapes.get(previous).copied()), shapes[index]);
-            div().w_full().flex().justify_center().pt(px(gap)).child(div().w_full().max_w(px(COLUMN)).px(px(TEXT_INSET)).child(rows[index].clone()))
+            let row = div().w_full().max_w(px(COLUMN)).px(px(TEXT_INSET)).child(rows[index].clone());
+            let row = div().w_full().flex().justify_center().pt(px(gap)).child(row);
+            if shapes[index] != Shape::User {
+                return row;
+            }
+            let drawn = drawn.clone();
+            row.on_children_prepainted(move |parts, _, _| parts.iter().for_each(|part| drawn.note(index, part.top())))
         })
         .with_row_style(StyleRefinement::default().px(px(0.)).pb(px(0.)))
         .with_list_style(StyleRefinement::default().pt(px(0.)).pb(px(24.)))
         .with_jump_button_label(t(cx, "Jump to latest"))
         .with_bottom_fade(app.sheet)
-        .size_full()
+        .size_full();
+        div().relative().size_full().child(self.keep_place(cx)).child(list).child(self.rail.clone())
     }
 }
 
@@ -169,6 +216,9 @@ pub struct RowView {
     daybreak: Option<&'static str>,
     /// Runs while the copy button shows that it has copied.
     copied: Option<Task<()>>,
+    /// Runs while the message is tinted, with the number of times it was, which tells one tint from the next.
+    tinted: Option<Task<()>>,
+    tints: usize,
 }
 
 impl RowView {
@@ -182,7 +232,7 @@ impl RowView {
             _ => None,
         };
         let open = rows::starts_open(&row);
-        RowView { row, transcript, open, markdown, tool_tick: None, foot: TurnFoot::default(), daybreak: None, copied: None }
+        RowView { row, transcript, open, markdown, tool_tick: None, foot: TurnFoot::default(), daybreak: None, copied: None, tinted: None, tints: 0 }
     }
 
     fn set_foot(&mut self, foot: TurnFoot, daybreak: Option<&'static str>, cx: &mut Context<Self>) {
@@ -190,6 +240,19 @@ impl RowView {
             (self.foot, self.daybreak) = (foot, daybreak);
             cx.notify();
         }
+    }
+
+    /// Tints the message for a moment, for whoever just jumped to it.
+    fn tint(&mut self, cx: &mut Context<Self>) {
+        self.tints += 1;
+        self.tinted = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TINT).await;
+            let _ = this.update(cx, |view, cx| {
+                view.tinted = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     fn copy_reply(&mut self, cx: &mut Context<Self>) {
@@ -254,20 +317,32 @@ impl RowView {
             .gap(px(8.))
             .when(!tiles.is_empty(), |message| message.child(h_flex().max_w(relative(0.82)).flex_wrap().items_end().justify_end().gap(px(8.)).children(tiles)))
             .when(!text.trim().is_empty(), |message| {
-                message.child(
-                    div()
-                        .max_w(relative(0.82))
-                        .px(px(16.))
-                        .py(px(9.))
-                        .rounded(app.radius_sheet)
-                        .bg(app.user_bubble)
-                        .text_color(app.text)
-                        .text_size(app.font_reply)
-                        .line_height(app.line_prose)
-                        .child(text),
-                )
+                let bubble = div()
+                    .max_w(relative(0.82))
+                    .px(px(16.))
+                    .py(px(9.))
+                    .rounded(app.radius_sheet)
+                    .bg(app.user_bubble)
+                    .text_color(app.text)
+                    .text_size(app.font_reply)
+                    .line_height(app.line_prose)
+                    .child(text);
+                message.child(self.landed(bubble, app, cx))
             })
             .into_any_element()
+    }
+
+    /// The bubble with the tint of a message that was just jumped to, which fades. Without motion it goes at once at the end.
+    fn landed(&self, bubble: Div, app: &AppTheme, cx: &App) -> AnyElement {
+        let (plain, accent) = (app.user_bubble, app.accent_ink);
+        let tint = move |share: f32| plain.blend(accent.opacity(TINT_SHARE * share));
+        match self.tinted {
+            None => bubble.into_any_element(),
+            Some(_) if cx.reduce_motion() => bubble.bg(tint(1.)).into_any_element(),
+            Some(_) => bubble
+                .with_animation(("landed", self.tints), Animation::new(TINT), move |bubble, past| bubble.bg(tint(quadratic(1. - past))))
+                .into_any_element(),
+        }
     }
 
     fn agent(&self, app: &AppTheme, cx: &App) -> AnyElement {
