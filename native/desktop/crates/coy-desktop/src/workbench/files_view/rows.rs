@@ -3,7 +3,6 @@
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::input::{Escape, Input};
 use gpui_kit::component::menu::{ContextMenuExt, ShowContextMenu};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 
@@ -12,8 +11,8 @@ use super::*;
 use crate::strings::t;
 use crate::theme::AppTheme;
 use crate::workbench::file::file_icon;
-use crate::workbench::side::{band, band_button, says};
-use crate::workbench::{DraggedFile, Open};
+use crate::workbench::side::{band, band_button, says, trouble};
+use crate::workbench::{DraggedFile, Open, with_keys};
 
 /// How far a folder's files stand further in than the folder.
 const STEP: f32 = 12.;
@@ -53,12 +52,10 @@ impl FilesView {
             _ => file_icon(&name),
         };
         let end = mark.map(|mark| {
-            let words = t(cx, mark.words());
-            let end = div().id(("mark", at)).flex_none().text_color(mark.ink(app)).text_size(app.font_meta);
             match is_folder {
                 // Something in it, whatever its letter is.
-                true => end.child(div().size(px(6.)).rounded_full().bg(mark.ink(app))),
-                false => end.child(mark.letter().to_string()).tooltip(move |window, cx| Tooltip::new(words.clone()).build(window, cx)),
+                true => div().flex_none().size(px(6.)).mx(px(3.)).rounded_full().bg(mark.ink(app)).into_any_element(),
+                false => mark.mark(("mark", at), app, cx).into_any_element(),
             }
         });
         // The folder that something would be moved into, with all that is in it.
@@ -122,34 +119,11 @@ impl FilesView {
 
     /// What did not work, at the foot of the view.
     fn foot(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let words = self.trouble.clone()?;
-        let foot = h_flex()
-            .flex_none()
-            .w_full()
-            .items_start()
-            .gap(px(6.))
-            .mt(px(6.))
-            .px(px(10.))
-            .py(px(8.))
-            .rounded(app.radius_md)
-            .bg(app.danger_wash)
-            .text_size(app.font_meta)
-            .line_height(app.line_meta)
-            .text_color(app.text)
-            .child(div().flex_1().min_w_0().child(words));
-        let label = t(cx, "Close");
-        let close = div().id("close-trouble").size(px(24.)).mt(px(-4.)).mr(px(-6.)).flex_none().flex().items_center().justify_center().rounded(app.radius_md);
-        let close = close
-            .cursor_pointer()
-            .text_color(app.icon_muted)
-            .hover(|style| style.bg(app.hover).text_color(app.text))
-            .child(Icon::new(IconName::Close).size(px(14.)))
-            .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.trouble = None;
-                cx.notify();
-            }));
-        Some(foot.child(close).into_any_element())
+        let close = cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.trouble = None;
+            cx.notify();
+        });
+        Some(trouble(self.trouble.clone()?, None, None, close, app, cx).mt(px(6.)).into_any_element())
     }
 
     fn head(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
@@ -159,6 +133,8 @@ impl FilesView {
         };
         let (eye, label) = if self.all { (IconName::Eye, "Leave out hidden and ignored files") } else { (IconName::EyeOff, "Show hidden and ignored files") };
         let mut buttons = Vec::new();
+        let go_to = band_button("go-to-file", Icon::new(Lucide::FileSearch), with_keys(t(cx, "Go to File…"), "Go to File…"), app);
+        buttons.push(go_to.on_click(|_, window, cx| crate::quick_open::open(window, cx)));
         if ready {
             buttons.push(button("new-file", Icon::new(Lucide::FilePlus), "New file", |this, window, cx| this.make_new(false, None, window, cx)));
             buttons.push(button("new-folder", Icon::new(Lucide::FolderPlus), "New folder", |this, window, cx| this.make_new(true, None, window, cx)));
@@ -182,6 +158,10 @@ impl Render for FilesView {
             None if !self.tree.is_listed(&top) => Empty.into_any_element(),
             None => {
                 let focused = self.focus.is_focused(window);
+                // Without a mark nobody would see that the tree has the keys.
+                if focused && self.revealing.is_none() && self.selected.as_ref().is_none_or(|path| self.tree.find(path).is_none()) {
+                    self.selected = self.tree.step(0, 0).and_then(|at| self.tree.row(at)?.path().cloned());
+                }
                 uniform_list(
                     "files",
                     self.tree.len(),

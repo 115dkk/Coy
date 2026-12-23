@@ -9,7 +9,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::ignored::{Rules, is_ignored};
 use crate::workbench::folder::{FilePath, Folder};
-use crate::workbench::fs::{Entry, Trouble};
+use crate::workbench::fs::{Entry, Trouble, is_marker};
 
 /// A name in a folder, as the tree shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,7 +40,7 @@ impl Listing {
                 return None;
             }
             let path = if folder.is_empty() { entry.name.clone() } else { format!("{folder}/{}", entry.name) };
-            let ignored = inherited || is_ignored(rules, &path, entry.is_folder);
+            let ignored = inherited || is_ignored(rules, &path, entry.is_folder) || is_marker(&path);
             let name = SharedString::from(entry.name.clone());
             (all || !ignored).then(|| Item { key: key(&entry.name).into(), name, is_folder: entry.is_folder, ignored })
         };

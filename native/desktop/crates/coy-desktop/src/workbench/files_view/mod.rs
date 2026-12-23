@@ -11,10 +11,11 @@ use std::time::{Duration, Instant};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 
+use super::became::Became;
 use super::document::DocumentKey;
 use super::folder::{FilePath, Folder};
 use super::fs::{Answer, Content, Disk, Entry, Trouble};
-use super::side::{AnySideView, SideView};
+use super::side::{AnySideView, LINE as ROW, SideView};
 use super::{BenchPrefs, watch};
 use crate::connection::Core;
 
@@ -27,11 +28,9 @@ mod tree;
 mod typing;
 
 use ignored::Rules;
-use marks::{Mark, Marks};
+use marks::Marks;
 use tree::{Listing, Tree, Way};
 
-/// The height of a row.
-const ROW: f32 = 26.;
 /// How long after a file was made or opened the tree still goes to it.
 const ARRIVES: Duration = Duration::from_secs(3);
 /// How many marks are looked up before the interface has its turn again.
@@ -318,7 +317,7 @@ impl FilesView {
             let mut files = Vec::new();
             // The entity alone knows how the folder names what Git names.
             for part in status.iter().flat_map(|status| status.files.chunks(MARKS_AT_ONCE)) {
-                files.extend(cx.update(|cx| part.iter().map(|file| (repository.read(cx).path(&file.path), Mark::of(file))).collect::<Vec<_>>()));
+                files.extend(cx.update(|cx| part.iter().map(|file| (repository.read(cx).path(&file.path), Became::of_whole(file))).collect::<Vec<_>>()));
                 cx.background_executor().timer(Duration::from_millis(1)).await;
             }
             let marks = cx.background_spawn(async move { Marks::of(&folder, files) }).await;

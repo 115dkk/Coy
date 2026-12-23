@@ -8,7 +8,7 @@ use super::tree::Row;
 use super::*;
 use crate::confirm::{self, Question};
 use crate::strings::{t, t_with};
-use crate::workbench::{self, DraggedFile, ForPrompt, Open};
+use crate::workbench::{self, DraggedFile, ForPrompt, Open, side};
 
 /// How long something is held over a closed folder until it opens.
 const HELD: Duration = Duration::from_millis(600);
@@ -338,9 +338,12 @@ impl FilesView {
     /// The core never writes over a file, so the one that is there goes into the bin first, from where it can be brought back.
     fn ask_to_replace(&mut self, from: FilePath, into: FilePath, to: FilePath, window: &mut Window, cx: &mut Context<Self>) {
         let name = [("name", coy_i18n::Arg::Str(from.name()))];
+        let about = t(cx, "There is already something with that name in the folder. It goes to the trash of your system.");
+        let unsaved = workbench::unsaved_files(&self.folder, cx).contains(&to);
+        let unsaved = unsaved.then(|| t(cx, "It is open with unsaved changes. They stay open under another name, and you can save them there."));
         let question = Question {
             title: t_with(cx, "Replace {{name}}?", &name),
-            about: t(cx, "There is already something with that name in the folder. It goes to the trash of your system."),
+            about: [Some(about), unsaved].into_iter().flatten().collect::<Vec<_>>().join("\n").into(),
             confirm: t(cx, "Replace"),
             look: ButtonVariant::Danger,
         };
@@ -366,15 +369,7 @@ impl FilesView {
         let Some(at) = self.selected.as_ref().and_then(|path| self.tree.find(path)) else { return };
         self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
         let list = self.scroll.0.borrow().base_handle.clone();
-        // The row stands where it will be seen only once it has been drawn there.
-        window.on_next_frame(move |window, cx| {
-            let bounds = list.bounds();
-            let position = point(bounds.left() + px(60.), bounds.top() + list.offset().y + px((at as f32 + 0.5) * ROW));
-            if bounds.contains(&position) {
-                let press = MouseDownEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false };
-                window.dispatch_event(PlatformInput::MouseDown(press), cx);
-            }
-        });
+        side::menu_by_key(window, move || Some((list.bounds(), list.bounds().top() + list.offset().y + px((at as f32 + 0.5) * ROW))));
         cx.notify();
     }
 
