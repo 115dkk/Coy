@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use coy_i18n::{Arg, Strings};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
@@ -17,6 +18,7 @@ use gpui_kit::*;
 use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient, StoreChange, engine::Client};
 use mixdog_protocol::SectionName;
 use serde_json::{Value, json};
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use crate::account::error_text;
 use crate::composer::RouteLabel;
@@ -25,6 +27,7 @@ use crate::connection::Core;
 use crate::fonts;
 use crate::model_picker::{ModelPicker, Models, Names, PickerEvent, RoutePick, effort_key};
 use crate::provider_model::Tone;
+use crate::settings::Place;
 use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
@@ -35,6 +38,12 @@ const EXPLORE: &str = "explore";
 const MAINTAINER: &str = "maintainer";
 /// The most characters a name may have; Mixdog's limit.
 const LONGEST_NAME: usize = 64;
+/// The ids that the core keeps for itself: its head's, and those of its own jobs (`src/defaults/agents.json`). It writes a new agent
+/// under one of them and never lists it, so what the person typed would be out of reach.
+const KEPT: [&str; 4] = ["lead", "explore-agent", "cycle1-agent", "title-agent"];
+const TAKEN: &str = "That name is already in use. Choose another name.";
+/// The core lists an agent that was just made within moments, or never.
+const LISTED_WITHIN: Duration = Duration::from_secs(3);
 
 /// An agent that comes with Coy: its id, its name and what it is for. The core's own description is written for the model.
 type Shipped = (&'static str, &'static str, &'static str);
@@ -140,6 +149,7 @@ impl Agent {
 /// What an agent is told, as the core keeps it.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Told {
+    id: String,
     name: String,
     about: String,
     text: String,
@@ -153,6 +163,7 @@ impl Told {
     fn read(answer: &Value) -> Told {
         let word = |key: &str| answer[key].as_str().unwrap_or_default().to_owned();
         Told {
+            id: word("id"),
             name: word("name"),
             about: word("description"),
             text: word("body"),
@@ -187,6 +198,21 @@ impl Told {
     fn name_too_long(&self) -> bool {
         one_line(&self.name).chars().count() > LONGEST_NAME
     }
+}
+
+/// Whether the core would keep a new agent of this name for itself. It makes the id from the name: small letters without their accents,
+/// digits and dots, and a hyphen for all that is between them (`agent_id_from_name`).
+fn is_kept(name: &str) -> bool {
+    let plain = name.nfkd().filter(|c| !is_combining_mark(*c)).collect::<String>().to_lowercase();
+    let words = plain.split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.')).filter(|word| !word.is_empty());
+    let id = words.collect::<Vec<_>>().join("-");
+    KEPT.contains(&id.trim_matches(['.', '-']))
+}
+
+/// What became of the agent `id` that was made: `Some(true)` once it is listed, `Some(false)` when it is not although it is `late`.
+fn is_listed(id: &str, agents: Option<&[Agent]>, late: bool) -> Option<bool> {
+    let listed = agents.is_some_and(|agents| agents.iter().any(|agent| agent.id == id));
+    (listed || late).then_some(listed)
 }
 
 fn one_line(text: &str) -> String {
@@ -276,6 +302,8 @@ struct Editor {
     text: Entity<TextareaState>,
     /// A change of its text is on its way.
     saving: bool,
+    /// The new one was made under this id, and is not listed yet.
+    made: Option<String>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -319,7 +347,12 @@ pub struct AgentsPanel {
     /// The model of the agent that is open.
     picker: Entity<ModelPicker>,
     editor: Option<Editor>,
+    place: Place,
     turn: Turn,
+    /// The text of Explore is not Coy's own. It is a rule file, of which the core's list says nothing.
+    explore_changed: bool,
+    /// Numbers the questions about that file.
+    explore_turn: Turn,
     /// The page was opened again since the text was read.
     shown: bool,
     /// Where Tab starts. Without it, nothing has the focus once the button that was pressed is gone, and the keys go nowhere.
@@ -336,7 +369,7 @@ pub struct AgentsPanel {
 impl EventEmitter<PickerEvent> for AgentsPanel {}
 
 impl AgentsPanel {
-    pub fn new(core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(core: Option<Core>, place: Place, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let picker = cx.new(|cx| ModelPicker::for_settings(window, cx));
         let subscription = cx.subscribe(&picker, |this, _, event: &PickerEvent, cx| match event {
             PickerEvent::Picked(pick) => this.pick(pick, cx),
@@ -354,7 +387,10 @@ impl AgentsPanel {
             names: Names::default(),
             picker,
             editor: None,
+            place,
             turn: Turn::default(),
+            explore_changed: false,
+            explore_turn: Turn::default(),
             shown: false,
             focus: cx.focus_handle(),
             refocus: true,
@@ -371,7 +407,7 @@ impl AgentsPanel {
         self.turn.next();
         self.changing.clear();
         if let Some(editor) = &mut self.editor {
-            editor.saving = false;
+            (editor.saving, editor.made) = (false, None);
         }
         self.following = core.as_ref().map(|core| Self::follow(core, window, cx));
         self.core = core;
@@ -403,8 +439,10 @@ impl AgentsPanel {
         // The open one was deleted elsewhere. What was typed for it stays until the person gives it up.
         let open = self.editor.as_ref().filter(|editor| !editor.saving && !editor.typed(cx)).and_then(|editor| editor.id.as_deref());
         if self.agents.is_some() && open.is_some_and(|id| self.agent(id).is_none()) {
-            (self.editor, self.refocus) = (None, true);
+            self.leave();
         }
+        self.look_for_made(false, cx);
+        self.read_explore(cx);
         self.show_model(cx);
         self.read_text(window, cx);
     }
@@ -444,6 +482,8 @@ impl AgentsPanel {
         let text = error_text(error);
         self.error = Some(if ["AGENT_DEFINITION_CONFLICT", "INSTRUCTION_FILE_CONFLICT"].iter().any(|code| text.contains(code)) {
             (t(cx, "The file changed elsewhere while this edit could not be saved. Discard the edit to load the current file."), None)
+        } else if text.contains("is internal and cannot be edited") {
+            (t(cx, TAKEN), None)
         } else {
             (t(cx, summary), Some(text.into()))
         });
@@ -531,7 +571,8 @@ impl AgentsPanel {
         }
         self.error = None;
         self.turn.next();
-        self.editor = Some(Editor { id, held: None, name, about, text, saving: false, _subscriptions: subscriptions });
+        self.place.open();
+        self.editor = Some(Editor { id, held: None, name, about, text, saving: false, made: None, _subscriptions: subscriptions });
         self.show_model(cx);
         self.read_text(window, cx);
     }
@@ -540,6 +581,23 @@ impl AgentsPanel {
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         (self.shown, self.refocus) = (true, true);
         cx.notify();
+    }
+
+    /// Asks whether the text of Explore is Coy's own, for its row in the list.
+    fn read_explore(&mut self, cx: &mut Context<Self>) {
+        let Some(core) = self.core.clone() else { return };
+        let turn = self.explore_turn.next();
+        let reading = core.spawn(Core::agent_text(core.client.clone(), EXPLORE.to_owned()));
+        cx.spawn(async move |this, cx| {
+            let Some(Ok(told)) = reading.await else { return };
+            let _ = this.update(cx, |panel, cx| {
+                if panel.explore_turn.is_last(turn) {
+                    panel.explore_changed = told.changed;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Reads what the open agent is told, unless the person is writing it.
@@ -570,6 +628,12 @@ impl AgentsPanel {
 
     fn act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         let Some((core, editor)) = self.core.clone().zip(self.editor.as_mut()).filter(|(_, editor)| !editor.saving) else { return };
+        if let (Act::Save(told), None) = (&act, &editor.id)
+            && is_kept(&told.name)
+        {
+            self.error = Some((t(cx, TAKEN), None));
+            return cx.notify();
+        }
         editor.saving = true;
         self.error = None;
         let (turn, id, reset) = (self.turn.next(), editor.id.clone(), matches!(act, Act::Reset(_)));
@@ -581,17 +645,47 @@ impl AgentsPanel {
                 let Some(editor) = panel.editor.as_mut().filter(|_| panel.turn.is_last(turn)) else { return };
                 editor.saving = false;
                 match answer {
+                    // The form stays until the agent can be seen.
+                    Some(Ok(Some(told))) if new => {
+                        (editor.saving, editor.made) = (true, Some(told.id));
+                        panel.look_for_made(false, cx);
+                    }
                     Some(Ok(Some(told))) if reset => editor.show(told, window, cx),
                     // The person may have gone on typing.
-                    Some(Ok(Some(told))) if !new => editor.held = Some(told),
-                    Some(Ok(_)) => (panel.editor, panel.refocus) = (None, true),
+                    Some(Ok(Some(told))) => editor.held = Some(told),
+                    Some(Ok(None)) => panel.leave(),
                     Some(Err(error)) => panel.failed(&error, "The setting could not be saved.", cx),
                     None => {}
                 }
                 cx.notify();
             });
+            if new {
+                cx.background_executor().timer(LISTED_WITHIN).await;
+                let _ = this.update(cx, |panel, cx| {
+                    if panel.turn.is_last(turn) {
+                        panel.look_for_made(true, cx);
+                    }
+                });
+            }
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Leaves the form of an agent that was made once the list has it. The core answers well also for one that it never lists.
+    fn look_for_made(&mut self, late: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.editor.as_ref().and_then(|editor| editor.made.as_deref()) else { return };
+        match is_listed(id, self.agents.as_deref(), late) {
+            Some(true) => self.leave(),
+            Some(false) => {
+                log::warn!("the agents: {id} was made and is not listed");
+                if let Some(editor) = &mut self.editor {
+                    (editor.saving, editor.made) = (false, None);
+                }
+                self.error = Some((t(cx, TAKEN), None));
+            }
+            None => {}
+        }
         cx.notify();
     }
 
@@ -607,15 +701,24 @@ impl AgentsPanel {
         cx.notify();
     }
 
-    fn close(&mut self, cx: &mut Context<Self>) {
+    /// Back to the list, where it was.
+    fn leave(&mut self) {
         self.turn.next();
-        (self.editor, self.error, self.refocus) = (None, None, true);
+        self.place.close();
+        (self.editor, self.refocus) = (None, true);
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        self.leave();
+        self.error = None;
+        self.read_explore(cx);
         cx.notify();
     }
 
     /// Goes back to the list, and asks first when something typed would be lost.
     fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.editor.as_ref().is_some_and(|editor| editor.typed(cx)) {
+        let Some(editor) = self.editor.as_ref().filter(|editor| !editor.saving) else { return };
+        if !editor.typed(cx) {
             return self.close(cx);
         }
         let about = t(cx, "What you typed for this agent is not saved.");
@@ -690,7 +793,8 @@ impl AgentsPanel {
     fn row(&self, agent: &Agent, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let strings = cx.global::<I18n>().0;
         let name = SharedString::from(agent.name.clone());
-        let changed = (agent.changed && agent.shipped().is_some()).then(|| widgets::pill(t(cx, "Modified"), Tone::Neutral, app));
+        let changed = if agent.id == EXPLORE { self.explore_changed } else { agent.changed && agent.shipped().is_some() };
+        let changed = changed.then(|| widgets::pill(t(cx, "Modified"), Tone::Neutral, app));
         let title = div()
             .id(SharedString::from(format!("agent-name-{}", agent.id)))
             .min_w_0()
@@ -889,13 +993,20 @@ impl Render for AgentsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if std::mem::take(&mut self.shown) {
             self.read_text(window, cx);
+            self.read_explore(cx);
         }
+        self.place.drawn();
         if std::mem::take(&mut self.refocus) {
             let focus = self.focus.clone();
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
         let app = AppTheme::global(cx).clone();
-        let page = v_flex().track_focus(&self.focus).w_full().gap(px(16.));
+        let page = v_flex().track_focus(&self.focus).w_full().gap(px(16.)).on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            if this.editor.is_some() && event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+                cx.stop_propagation();
+                this.back(window, cx);
+            }
+        }));
         let error = self.error.clone().map(|(summary, detail)| widgets::error_notice(summary, detail, &app));
         let Some(editor) = &self.editor else {
             let about =
@@ -919,7 +1030,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{Agent, EXPLORE, LONGEST_NAME, MAINTAINER, SHIPPED, Told, Turn, no_model, route_of};
+    use super::{Agent, EXPLORE, KEPT, LONGEST_NAME, MAINTAINER, SHIPPED, TAKEN, Told, Turn, is_kept, is_listed, no_model, route_of};
     use crate::model_picker::{ModelChoice, Models, Names, RoutePick};
     use crate::settings::Category;
 
@@ -1018,6 +1129,35 @@ mod tests {
     }
 
     #[test]
+    fn a_name_that_the_core_keeps_for_itself_is_refused() {
+        // Each of these is written by the core under an id that it does not list, or refuses only after it was written.
+        for name in ["Lead", " lead ", "L\u{eb}ad", "\u{ff2c}ead", "lead.", "Title agent", "title_agent", "Title - Agent!", "Explore agent", "cycle1-agent"] {
+            assert!(is_kept(name), "{name}");
+        }
+        for name in ["Leader", "Lead designer", "lead-2", "Explorer", "Memory", "Titleagent", "리드", "Title 에이전트", ""] {
+            assert!(!is_kept(name), "{name}");
+        }
+        // The list of the core's own, so that a job that upstream adds is not missed.
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../src/defaults/agents.json");
+        let own: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        let mut own: Vec<&str> = own["agents"].as_array().unwrap().iter().map(|agent| agent["agent"].as_str().unwrap()).chain(["lead"]).collect();
+        let mut kept = KEPT.to_vec();
+        own.sort();
+        kept.sort();
+        assert_eq!(kept, own);
+    }
+
+    #[test]
+    fn the_form_of_a_new_agent_stays_until_the_list_has_it() {
+        let (before, after) = ([agent("worker", json!({}))], [agent("docs", json!({})), agent("worker", json!({}))]);
+        assert_eq!(is_listed("docs", Some(&before), false), None, "answered before the list came");
+        assert_eq!(is_listed("docs", Some(&after), false), Some(true), "and then it comes, or was there first");
+        assert_eq!(is_listed("lead", Some(&before), false), None);
+        assert_eq!(is_listed("lead", Some(&before), true), Some(false), "no list ever comes for it");
+        assert_eq!(is_listed("docs", None, true), Some(false));
+    }
+
+    #[test]
     fn a_late_answer_is_not_taken_for_the_agent_that_is_open_now() {
         let mut turn = Turn::default();
         let (a, b) = (turn.next(), turn.next());
@@ -1046,9 +1186,18 @@ mod tests {
     fn the_words_kept_in_tables_are_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
         let about = SHIPPED.iter().map(|(_, _, about)| *about);
-        for text in
-            about.chain([Category::Agents.label(), "Sub-agents", "Built-in agents", "Name", "When to use", "Instructions", "Create", "Creating…", "Saving…"])
-        {
+        for text in about.chain([
+            TAKEN,
+            Category::Agents.label(),
+            "Sub-agents",
+            "Built-in agents",
+            "Name",
+            "When to use",
+            "Instructions",
+            "Create",
+            "Creating…",
+            "Saving…",
+        ]) {
             assert_ne!(ko.t(text), text);
         }
     }
