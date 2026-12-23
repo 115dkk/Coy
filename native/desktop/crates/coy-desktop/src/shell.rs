@@ -37,6 +37,7 @@ use crate::project::{self, Chosen, Folders, Place, Start};
 use crate::provider_model::ProviderPage;
 use crate::question::{self, LONGEST_ANSWER, QuestionCard};
 use crate::retention;
+use crate::run_strip::WorksFor;
 use crate::sessions::SessionIndex;
 use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
@@ -48,6 +49,7 @@ use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
 mod going_back;
+mod runs;
 mod session_panel;
 
 /// The side panel's width (`DESKTOP_SIDEBAR_DEFAULT_WIDTH`).
@@ -68,6 +70,8 @@ struct Tab {
     first: Option<First>,
     /// The model has had this tab's thread as a lane: a lane that goes later (archived, deleted, lost) takes the tab.
     opened: bool,
+    /// The run of ultracode that the session's agent works for.
+    works_for: Option<WorksFor>,
 }
 
 /// A first prompt on its way.
@@ -138,6 +142,8 @@ pub struct Shell {
     questions: HashMap<String, Entity<QuestionCard>>,
     /// Sessions whose turn was told to stop and has not ended yet.
     stopping: HashSet<String>,
+    /// The runs of ultracode that were told to stop and have not ended yet.
+    stopping_runs: HashSet<String>,
     outbox: Outbox,
     going_back: going_back::GoingBack,
     /// The last failure of a request this window made, shown under the banner until the next one succeeds.
@@ -198,6 +204,7 @@ impl Shell {
             answering: HashSet::new(),
             questions: HashMap::new(),
             stopping: HashSet::new(),
+            stopping_runs: HashSet::new(),
             outbox: Outbox::default(),
             going_back: Default::default(),
             notice: None,
@@ -273,6 +280,7 @@ impl Shell {
             settings.update(cx, |settings, cx| settings.set_core(None, window, cx));
         }
         self.start_link(begin, window, cx);
+        self.sync_runs(cx);
         cx.notify();
     }
 
@@ -426,6 +434,7 @@ impl Shell {
                 self.state.on_status(generation, status);
                 crate::smoke::observe(&self.state.status);
                 self.sync_composers(cx);
+                self.sync_runs(cx);
             }
             LinkEvent::Attached(Attachment { core, changes }) => {
                 self.core = Some(core.clone());
@@ -462,7 +471,10 @@ impl Shell {
                     cx.notify();
                 }
             }
-            LinkEvent::Relist => self.relist(window, cx),
+            LinkEvent::Relist => {
+                self.relist(window, cx);
+                self.list_all_runs();
+            }
         }
         cx.notify();
     }
@@ -577,6 +589,10 @@ impl Shell {
         if batch.lanes || batch.approvals {
             self.sync_composers(cx);
             cx.notify();
+        }
+        // Their steps come several times a second, and nothing else of the window goes by them.
+        if batch.runs || batch.everything || batch.threads.values().any(|delta| delta.structure) {
+            self.sync_runs(cx);
         }
     }
 
@@ -851,11 +867,13 @@ impl Shell {
             PickerEvent::Default(route) => this.make_default(route.clone(), cx),
             PickerEvent::Providers => this.show_settings(Category::Providers, cx),
         }));
+        let strip = composer.read(cx).runs().clone();
+        self._subscriptions.push(Self::follow_strip(&strip, window, cx));
         let transcript = match (&thread_id, &self.core) {
             (Some(thread), Some(core)) => Some(Self::make_transcript(thread.clone(), core, window, cx)),
             _ => None,
         };
-        Tab { thread_id, transcript, composer, place: Chosen::default(self.place.clone()), route: None, first: None, opened: false }
+        Tab { thread_id, transcript, composer, place: Chosen::default(self.place.clone()), route: None, first: None, opened: false, works_for: None }
     }
 
     fn make_transcript(thread: String, core: &Core, window: &Window, cx: &mut Context<Self>) -> Entity<TranscriptView> {
@@ -873,6 +891,9 @@ impl Shell {
                 let thread = transcript.read(cx).thread_id().to_owned();
                 this.change_turn(thread, end.clone(), checkpoint.clone(), *again, window, cx);
             }
+            TranscriptEvent::ShowRun(run) => this.show_run(transcript.read(cx).thread_id().to_owned(), run.clone(), window, cx),
+            TranscriptEvent::StopRun(run) => this.stop_run(transcript.read(cx).thread_id().to_owned(), run.clone(), window, cx),
+            TranscriptEvent::ReadRun(run) => this.read_run(transcript.clone(), run.clone(), cx),
             TranscriptEvent::Daybreak => {
                 if let Some(tab) = this.tabs.iter().find(|tab| tab.transcript.as_ref() == Some(transcript)) {
                     let picker = tab.composer.read(cx).picker().clone();
@@ -969,6 +990,7 @@ impl Shell {
                     shell.tabs.push(Tab { opened: true, ..tab });
                     shell.active = shell.tabs.len() - 1;
                     shell.sync_composers(cx);
+                    shell.sync_runs(cx);
                     shell.report(Some(Ok(())), cx);
                 }
                 result => shell.report(result, cx),
@@ -989,6 +1011,7 @@ impl Shell {
                     for tab in shell.tabs.iter_mut().filter(|tab| tab.thread_id.as_deref() == Some(opened.as_str())) {
                         tab.opened = true;
                     }
+                    shell.list_runs(opened);
                 }
                 shell.report(result, cx);
             });

@@ -4,6 +4,7 @@
 //! its left edge.
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -38,6 +39,9 @@ use crate::working_mark::WorkingMark;
 mod agent_card;
 mod changes_card;
 mod message_buttons;
+mod run_card;
+
+pub use run_card::stop_button;
 
 /// The reading column: 768px of text plus the pane and text insets on each side (12-transcript.css `--pane-column`).
 pub const COLUMN: f32 = 768.0 + 2.0 * (24.0 + 16.0);
@@ -63,6 +67,12 @@ pub struct TranscriptView {
     daybreak: Option<&'static str>,
     /// Why nothing in the conversation can be gone back on now.
     locked: Option<SharedString>,
+    /// The runs of ultracode that were told to stop.
+    stopping: HashSet<String>,
+    /// The core answers.
+    reached: bool,
+    /// The run whose card is to be shown once it is loaded.
+    wanted_run: Option<String>,
 }
 
 impl TranscriptView {
@@ -81,7 +91,9 @@ impl TranscriptView {
             }
         })
         .detach();
-        let view = TranscriptView { thread_id, mirror, rows, scroller, rail, laid_out: Rc::default(), daybreak: None, locked: None };
+        let (laid_out, stopping) = (Rc::default(), HashSet::new());
+        let view =
+            TranscriptView { thread_id, mirror, rows, scroller, rail, laid_out, daybreak: None, locked: None, stopping, reached: true, wanted_run: None };
         view.settle_ends(0..count, cx);
         view
     }
@@ -174,6 +186,7 @@ impl TranscriptView {
                 cx,
             );
         }
+        self.show_wanted_run(cx);
         cx.notify();
     }
 
@@ -227,6 +240,12 @@ pub enum TranscriptEvent {
     BranchOff(Point),
     /// What the turn that ends with this row did to files is taken back, or brought `again`.
     ChangeTurn { end: String, checkpoint: String, again: bool },
+    /// The card of a run of ultracode is asked for, by the run's id.
+    ShowRun(String),
+    /// That run is to stop.
+    StopRun(String),
+    /// Its script is asked for.
+    ReadRun(String),
 }
 
 impl EventEmitter<TranscriptEvent> for TranscriptView {}
@@ -259,7 +278,7 @@ impl Render for TranscriptView {
             // At the end of the conversation the wheel may move nothing, and still says that the person goes on from there.
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 if event.delta.pixel_delta(px(1.)).y != px(0.) {
-                    this.rail.update(cx, |rail, _| rail.let_go());
+                    this.rail.update(cx, |rail, _| rail.scrolled());
                 }
             }))
             .child(self.keep_place(cx))
@@ -284,6 +303,8 @@ pub struct RowView {
     buttons: FocusHandle,
     /// What came of taking the turn's changes back.
     told: Option<Told>,
+    /// What is opened in the card of a run.
+    opened: Box<run_card::Opened>,
 }
 
 /// The Markdown a row shows, now or once it is opened.
@@ -317,6 +338,7 @@ impl RowView {
             tints: 0,
             buttons: cx.focus_handle(),
             told: None,
+            opened: Box::default(),
         }
     }
 
@@ -473,6 +495,9 @@ impl RowView {
         if card.job.as_ref().is_some_and(|job| job.agent.is_some()) {
             return self.agent_card(app, cx);
         }
+        if card.run.is_some() {
+            return self.run_card(app, cx);
+        }
         let strings = cx.global::<I18n>().0;
         let state = rows::tool_state(card);
         let outcome = if let Some(job) = &card.job {
@@ -500,7 +525,7 @@ impl RowView {
             .bg(app.card_header)
             .text_size(app.font_code)
             .line_height(app.line_ui)
-            .child(Icon::new(IconName::SquareTerminal).size(px(14.)).text_color(app.icon_muted).flex_none())
+            .child(tool_icon(name).size(px(14.)).text_color(app.icon_muted).flex_none())
             .child(div().flex_none().text_color(app.text_muted).child(tool_words::header(&strings, name, &card.label_text)))
             .child(
                 div()
@@ -667,6 +692,11 @@ impl RowView {
             .child(div().min_w_0().truncate().child(rows::line_text(&self.row)))
             .into_any_element()
     }
+}
+
+/// The picture of a tool's card. A call of ultracode that has started no run has that of the runs.
+fn tool_icon(tool: &str) -> Icon {
+    if tool_words::is_ultracode(tool) { Icon::new(gpui_kit::assets::IconName::Network) } else { Icon::new(IconName::SquareTerminal) }
 }
 
 /// What a card says at the end of its header. A failure's first line is the part that gives way (up to 60% of the row), so the

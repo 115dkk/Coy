@@ -23,6 +23,7 @@ use crate::mentions::{self, Kind, Mentions};
 use crate::model_picker::{ModelPicker, Parameters, parameters};
 use crate::palette::{Line, Listing, Palette, Pick};
 use crate::project::{self, Place};
+use crate::run_strip::RunStrip;
 use crate::settings::Category;
 use crate::strings::{self, I18n, elapsed, t};
 use crate::theme::AppTheme;
@@ -170,6 +171,7 @@ pub struct Composer {
     /// The task is still being started for its first prompt.
     starting: bool,
     queued: Vec<Queued>,
+    runs: Entity<RunStrip>,
     /// How full the session's context is.
     context: Option<ContextUse>,
     context_open: bool,
@@ -233,6 +235,7 @@ impl Composer {
             running: None,
             starting: false,
             queued: Vec::new(),
+            runs: cx.new(|_| RunStrip::default()),
             context: None,
             context_open: false,
             palette: Palette::default(),
@@ -654,6 +657,11 @@ impl Composer {
         &self.picker
     }
 
+    /// The runs of ultracode over the field.
+    pub fn runs(&self) -> &Entity<RunStrip> {
+        &self.runs
+    }
+
     pub fn set_blocked(&mut self, blocked: Option<SharedString>, cx: &mut Context<Self>) {
         self.picker.update(cx, |picker, cx| picker.set_enabled(blocked.is_none(), cx));
         if self.blocked != blocked {
@@ -963,8 +971,15 @@ impl Render for Composer {
                 this.follow_list(cx);
             }
         });
-        v_flex().w_full().on_key_down(escape).child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.))))).children(queue).child(card).child(
-            h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
+        v_flex()
+            .w_full()
+            .on_key_down(escape)
+            .child(band.children(self.status(&app, cx).map(|status| status.pr(px(8.)))))
+            // As the line of the turn: while the connection is down nobody knows how they stand.
+            .children(self.blocked.is_none().then(|| self.runs.clone()))
+            .children(queue)
+            .child(card)
+            .child(h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
                 // It goes on in a second line where the window is narrow.
                 let words = |words: &SharedString| div().min_w_0().child(words.clone());
                 match (&self.blocked, self.not_run.as_ref().or(self.refusal.as_ref())) {
@@ -972,8 +987,7 @@ impl Render for Composer {
                     (None, Some(refusal)) => line.text_color(app.danger).child(words(refusal)),
                     (None, None) => line,
                 }
-            }),
-        )
+            }))
     }
 }
 
