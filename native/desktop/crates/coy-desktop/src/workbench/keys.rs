@@ -117,6 +117,8 @@ pub const TABLE: &[Shortcut] = &[
     Shortcut { label: "Next tab", keys: "ctrl-tab", holds: Holds::Everywhere, does: Does::Run(|window, cx| super::step_document(1, window, cx)) },
     Shortcut { label: "Previous tab", keys: "ctrl-shift-tab", holds: Holds::Everywhere, does: Does::Run(|window, cx| super::step_document(-1, window, cx)) },
     Shortcut { label: "Find", keys: "ctrl-f", holds: Holds::NotInTerminal, does: asks::<Find>() },
+    Shortcut { label: "Go to line", keys: "ctrl-g", holds: Holds::NotInTerminal, does: asks::<super::file::GoToLine>() },
+    Shortcut { label: "Save file", keys: "ctrl-s", holds: Holds::NotInTerminal, does: asks::<super::file::Save>() },
     Shortcut { label: "Find", keys: "ctrl-shift-f", holds: Holds::InTerminal, does: asks::<Find>() },
 ];
 
