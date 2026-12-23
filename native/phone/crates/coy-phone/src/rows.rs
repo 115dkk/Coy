@@ -1,0 +1,202 @@
+//! A row of a conversation as the app draws it. The words in it are the core's, in English, or the model's and the person's own;
+//! what the app words itself comes as an enum or a number.
+
+use coy_phone_core::Row;
+use coy_phone_core::presentation::reading;
+use coy_phone_core::presentation::{self, Notice, SessionChange, ToolCard};
+use mixdog_protocol::{AutoModeDecision, AutoModeVerdict, CompactionStatus, ItemStatus, TurnEndStatus};
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RowItem {
+    /// Stays the same for as long as the row is there.
+    pub id: String,
+    /// Epoch ms.
+    pub at: Option<i64>,
+    pub content: RowContent,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum RowContent {
+    /// A message of the person, or of who else writes into the session. `sent_as`: the names its senders gave it, those that `send`
+    /// answers among them. `attached`: the names of what came with it.
+    Person { text: String, sent_as: Vec<String>, attached: Vec<String> },
+    /// A part of the reply, as Markdown. It grows while the turn runs.
+    Reply { text: String },
+    /// What the model thought: a line of it, and all of it as Markdown.
+    Thought { line: Option<String>, text: String, running: bool },
+    /// A tool call, or several of one kind as one. `label` and `summary` say what it does (`summary_is_prose`: in words, else a path
+    /// or a command), `outcome` what came of it in short, `body` its result.
+    Tool {
+        name: String,
+        label: String,
+        summary: String,
+        summary_is_prose: bool,
+        state: ToolState,
+        outcome: Option<String>,
+        body: Option<String>,
+        /// Since when it runs (epoch ms).
+        running_since: Option<i64>,
+        /// Auto mode did not let it run.
+        verdict: Option<Verdict>,
+        /// The work was given to a sub-agent.
+        agent: Option<Agent>,
+    },
+    /// The end of a turn, and how long it worked.
+    TurnEnd { ending: Ending, worked_ms: u64, tools: Option<u64>, changed_files: u32, failure: Option<Failure> },
+    /// The conversation before this was summed up to make room.
+    Compacted { running: bool, failed: bool },
+    /// The session goes on with another model.
+    ModelChanged { model: String },
+    /// The session began as a copy of another.
+    Forked,
+    /// What the core tells the person. `code` and `params` say it for an app that has words of its own for it.
+    Notice { tone: NoticeTone, text: String, code: Option<String>, params: std::collections::HashMap<String, String> },
+    /// Anything else, as one quiet line.
+    Line { text: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ToolState {
+    Running,
+    Done,
+    /// The tool did its work, and the command it ran ended with an error code.
+    Warned,
+    Failed,
+    /// Nobody can say: the core that ran it has ended.
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Verdict {
+    /// It stays blocked whatever the person says; else until the person asks for it.
+    pub hard: bool,
+    pub rule: Option<String>,
+    pub reason: Option<String>,
+    /// Why the judge gave no verdict, when it gave none.
+    pub failure: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Agent {
+    pub name: String,
+    /// The name that this piece of work was given, when it was.
+    pub tag: Option<String>,
+    /// The agent's own session, which can be opened as any other.
+    pub session: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Ending {
+    Done,
+    Stopped,
+    Failed,
+}
+
+/// Why a turn failed.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Failure {
+    pub summary: String,
+    /// What the person can do, when something is known.
+    pub recovery: Option<String>,
+    /// What the provider said, when it says more.
+    pub details: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum NoticeTone {
+    Info,
+    Warning,
+    Error,
+}
+
+fn filled(text: &str) -> Option<String> {
+    Some(text.trim()).filter(|text| !text.is_empty()).map(str::to_owned)
+}
+
+impl RowItem {
+    pub(crate) fn of(row: &Row) -> Self {
+        Self { id: row.id().to_owned(), at: row.meta().at, content: RowContent::of(row) }
+    }
+}
+
+impl RowContent {
+    fn of(row: &Row) -> Self {
+        let running = row.meta().status == Some(ItemStatus::InProgress);
+        match row {
+            Row::UserMessage { text, details, sent_as, .. } => {
+                Self::Person { text: text.clone(), sent_as: sent_as.clone(), attached: details.attachments.iter().map(|it| it.name.clone()).collect() }
+            }
+            Row::AgentMessage { text, .. } => Self::Reply { text: text.clone() },
+            Row::Reasoning { .. } => Self::Thought { line: reading::reasoning_summary(row), text: reading::reasoning_text(row), running },
+            Row::ToolCall { name, card, verdict, .. } => Self::tool(name, card, verdict.as_deref()),
+            Row::TurnEnd { status, elapsed_ms, tool_count, changes, failure, .. } => Self::TurnEnd {
+                ending: match status {
+                    TurnEndStatus::Done => Ending::Done,
+                    TurnEndStatus::Cancelled => Ending::Stopped,
+                    TurnEndStatus::Failed => Ending::Failed,
+                },
+                worked_ms: *elapsed_ms,
+                tools: *tool_count,
+                changed_files: changes.as_ref().map_or(0, |changes| u32::try_from(changes.files.len()).unwrap_or(u32::MAX)),
+                failure: failure.as_deref().map(Failure::of),
+            },
+            Row::ContextCompaction { status, .. } => {
+                Self::Compacted { running, failed: *status == Some(CompactionStatus::Failed) || row.meta().status == Some(ItemStatus::Failed) }
+            }
+            Row::StatusRow { change: Some(SessionChange::Model(model)), .. } => Self::ModelChanged { model: model.clone() },
+            Row::StatusRow { change: Some(SessionChange::Inherited), .. } => Self::Forked,
+            Row::Notice { notice, .. } => Self::notice(notice),
+            Row::StatusRow { kind, .. } => {
+                let said = [&row.meta().label, &row.meta().detail].into_iter().flatten().filter_map(|text| filled(text));
+                let said: Vec<String> = said.collect();
+                Self::Line { text: if said.is_empty() { kind.clone() } else { said.join(" \u{b7} ") } }
+            }
+            Row::RoomRow { text, .. } => Self::Line { text: text.clone() },
+        }
+    }
+
+    fn tool(name: &str, card: &ToolCard, verdict: Option<&AutoModeVerdict>) -> Self {
+        let agent = card.job.as_ref().and_then(|job| job.agent.as_ref());
+        Self::Tool {
+            name: name.to_owned(),
+            label: card.label_text.clone(),
+            summary: card.summary_text.clone(),
+            summary_is_prose: card.summary_is_prose,
+            state: match reading::tool_state(card) {
+                reading::ToolState::Running => ToolState::Running,
+                reading::ToolState::Done => ToolState::Done,
+                reading::ToolState::Warned => ToolState::Warned,
+                reading::ToolState::Failed => ToolState::Failed,
+                reading::ToolState::Unknown => ToolState::Unknown,
+            },
+            outcome: reading::tool_outcome(card).map(str::to_owned),
+            body: reading::tool_has_body(card).then(|| card.displayed_result_body_text.clone()),
+            running_since: card.running_since,
+            verdict: verdict.map(|verdict| Verdict {
+                hard: verdict.decision == AutoModeDecision::HardDeny,
+                rule: verdict.rule.clone(),
+                reason: verdict.reason.clone(),
+                failure: verdict.failure.clone(),
+            }),
+            agent: agent.map(|agent| Agent { name: agent.name.clone(), tag: filled(&agent.tag), session: agent.session.clone() }),
+        }
+    }
+
+    fn notice(notice: &Notice) -> Self {
+        let tone = match notice.tone {
+            presentation::Tone::Info => NoticeTone::Info,
+            presentation::Tone::Warning => NoticeTone::Warning,
+            presentation::Tone::Error => NoticeTone::Error,
+        };
+        let params = notice.params.iter().map(|(name, value)| (name.clone(), value.clone())).collect();
+        Self::Notice { tone, text: notice.text.clone(), code: notice.code.clone(), params }
+    }
+}
+
+impl Failure {
+    /// The template for what the person can do is filled in here, in English as the rest.
+    fn of(failure: &presentation::Failure) -> Self {
+        let recovery = failure.params.iter().fold(failure.recovery.clone(), |text, (name, value)| text.replace(&format!("{{{{{name}}}}}"), value));
+        Self { summary: failure.summary.clone(), recovery: filled(&recovery), details: filled(&failure.details) }
+    }
+}

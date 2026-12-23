@@ -1,0 +1,166 @@
+//! The face against a scripted core: what the app's observer is told, on which thread, and what becomes of one that throws.
+
+use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::Instant;
+
+use mixdog_app_server_client::mock::{MockConn, MockNetwork};
+use serde_json::{Value, json};
+use tokio::task::JoinHandle;
+
+use super::*;
+
+/// No wait is this long: one that is hangs.
+const WAIT: Duration = Duration::from_secs(10);
+
+struct Told {
+    updates: Mutex<Sender<(String, PhoneUpdate)>>,
+    /// How many it takes before it throws.
+    takes: Mutex<usize>,
+}
+
+impl PhoneObserver for Told {
+    fn updated(&self, update: PhoneUpdate) -> Result<(), ObserverFailure> {
+        let mut takes = self.takes.lock().unwrap();
+        *takes = takes.checked_sub(1).ok_or(ObserverFailure::Failed { why: "enough".into() })?;
+        let _ = self.updates.lock().unwrap().send((std::thread::current().name().unwrap_or_default().to_owned(), update));
+        Ok(())
+    }
+}
+
+fn phone(net: &Arc<MockNetwork>, takes: usize) -> (Arc<CoreConnection>, Receiver<(String, PhoneUpdate)>) {
+    let (updates, told) = channel();
+    let core = CoreRef { id: "one".into(), name: "At home".into() };
+    let settings = PhoneSettings { device: "Pixel".into(), app_version: "1".into(), locale: "ko-KR".into() };
+    let observer = Told { updates: Mutex::new(updates), takes: Mutex::new(takes) };
+    (CoreConnection::start(core, net.clone(), settings, Arc::new(observer)), told)
+}
+
+fn session() -> Value {
+    json!({ "id": "a", "title": "One", "preview": "", "updatedAt": 5, "messageCount": 0, "cwd": "/w", "classification": "task", "projectPath": "/w/app" })
+}
+
+fn frame(seq: u64, method: &str, params: Value) -> Value {
+    json!({ "method": method, "feed": { "id": "a", "epoch": "e", "seq": seq }, "params": params })
+}
+
+/// The core's end, with a session that has these rows. It answers what the phone asks, in whatever order, until it is ended.
+async fn core(net: &MockNetwork, items: Value) -> (Arc<MockConn>, JoinHandle<()>) {
+    let conn = Arc::new(tokio::time::timeout(WAIT, net.accept()).await.expect("a connection"));
+    let answering = tokio::spawn({
+        let conn = conn.clone();
+        async move {
+            loop {
+                let call: Value = serde_json::from_str(&conn.next_sent().await).unwrap();
+                let subscription = json!({ "id": "s", "mode": "snapshot", "epoch": "e", "startSeq": 1 });
+                let method = call["method"].as_str().unwrap();
+                let answer = match method {
+                    "initialize" => {
+                        let known: Value = serde_json::from_str(include_str!("../../../../../packages/protocol-client/conformance/options.json")).unwrap();
+                        let mut welcome = known["initializeResult"].clone();
+                        welcome["serverInstanceId"] = json!("core");
+                        welcome
+                    }
+                    "initialized" => continue,
+                    "app/subscribe" => json!({ "subscription": subscription }),
+                    "thread/list" => json!({ "data": [session()] }),
+                    "thread/resume" => json!({ "thread": session(), "subscription": subscription }),
+                    other => panic!("{other}"),
+                };
+                conn.server_send(&json!({ "id": call["id"], "result": answer }));
+                if method == "thread/resume" {
+                    conn.server_send(&frame(1, "thread/snapshot", json!({ "thread": session(), "items": items })));
+                }
+            }
+        }
+    });
+    (conn, answering)
+}
+
+fn until(told: &Receiver<(String, PhoneUpdate)>, what: &str, mut is_it: impl FnMut(&PhoneUpdate) -> bool) {
+    loop {
+        let (thread, update) = told.recv_timeout(WAIT).unwrap_or_else(|_| panic!("{what} was not told"));
+        assert_eq!(thread, "coy-phone-updates");
+        if is_it(&update) {
+            return;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_observer_hears_of_everything_on_one_thread_and_of_the_end_last() {
+    let net = Arc::new(MockNetwork::default());
+    let (phone, told) = phone(&net, usize::MAX);
+    assert_eq!(mixdog_js::default_locale_tag(), "ko-KR", "the app's locale is the one numbers and dates are written in");
+    assert_eq!(phone.core().name, "At home");
+    let run = json!({ "result": "a.txt", "completedAt": 7, "startedAt": 5 });
+    let items = json!([
+        { "type": "userMessage", "id": "u", "displayText": "Go", "content": [], "countsForPromptHistory": true, "clientSubmissionId": "mine" },
+        { "type": "toolCall", "id": "t", "name": "bash", "input": { "command": "ls" }, "run": run, "status": "completed" },
+        { "type": "agentMessage", "id": "r", "text": "**Done**" },
+        { "type": "turnEnd", "id": "e", "status": "failed", "elapsedMs": 1200, "detail": "Provider is busy at capacity.", "errorDetails": "529 overloaded" },
+    ]);
+    let (_conn, answering) = core(&net, items).await;
+    phone.open_conversation("a".into()).await.unwrap();
+
+    // The two come in the order in which the core answered.
+    let (mut sessions, mut edits, mut online) = (None, None, false);
+    until(&told, "the list and the rows", |update| {
+        match update {
+            PhoneUpdate::Link { state: LinkState::Online { core } } => online = !core.version.is_empty(),
+            PhoneUpdate::Sessions { edits, more: false, known: true } if !edits.is_empty() => sessions = Some(edits.clone()),
+            PhoneUpdate::Conversation { edits: rows, .. } if !rows.is_empty() => edits = Some(rows.clone()),
+            _ => {}
+        }
+        online && sessions.is_some() && edits.is_some()
+    });
+    let (sessions, edits) = (sessions.unwrap(), edits.unwrap());
+    assert!(matches!(&sessions[..], [SessionEdit::Splice { at: 0, remove: 0, insert }] if insert[0].folder.as_deref() == Some("/w/app")));
+    let [RowEdit::Splice { at: 0, remove: 0, insert: rows }] = &edits[..] else { panic!("{edits:?}") };
+    assert_eq!(rows[0].content, RowContent::Person { text: "Go".into(), sent_as: vec!["mine".into()], attached: vec![] });
+    let RowContent::Tool { summary, state, body, agent: None, verdict: None, .. } = &rows[1].content else { panic!("{:?}", rows[1]) };
+    assert_eq!((summary.as_str(), *state, body.as_deref()), ("ls", ToolState::Done, Some("a.txt")));
+    assert_eq!(rows[2].content, RowContent::Reply { text: "**Done**".into() });
+    let RowContent::TurnEnd { ending: Ending::Failed, worked_ms: 1200, failure: Some(failure), .. } = &rows[3].content else { panic!("{:?}", rows[3]) };
+    assert!(!failure.summary.is_empty() && !failure.recovery.as_deref().unwrap_or_default().contains("{{"), "{failure:?}");
+
+    answering.abort();
+    phone.disconnect().await.unwrap();
+    until(&told, "the end", |update| *update == PhoneUpdate::Link { state: LinkState::Closed { why: Closing::ByApp } });
+    assert_eq!(told.recv_timeout(WAIT), Err(RecvTimeoutError::Disconnected), "nothing comes after it");
+    assert_eq!(phone.send("a".into(), "late".into()).await, Err(PhoneFailure::Closed));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_observer_that_throws_ends_the_connection() {
+    let (phone, told) = phone(&Arc::default(), 1);
+    assert!(told.recv_timeout(WAIT).is_ok());
+    assert_eq!(told.recv_timeout(WAIT), Err(RecvTimeoutError::Disconnected), "it is told nothing more");
+    assert_eq!(tokio::time::timeout(WAIT, phone.send("a".into(), "hello".into())).await, Ok(Err(PhoneFailure::Closed)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_that_streams_comes_in_no_more_updates_than_a_screen_shows() {
+    let net = Arc::new(MockNetwork::default());
+    let (phone, told) = phone(&net, usize::MAX);
+    let (conn, answering) = core(&net, json!([{ "type": "agentMessage", "id": "r", "text": "" }])).await;
+    phone.open_conversation("a".into()).await.unwrap();
+    until(&told, "the row", |update| matches!(update, PhoneUpdate::Conversation { edits, .. } if !edits.is_empty()));
+
+    let began = Instant::now();
+    for piece in 0..100 {
+        conn.server_send(&frame(2 + piece, "item/agentMessage/delta", json!({ "itemId": "r", "delta": "x" })));
+        tokio::time::sleep(Duration::from_millis(3)).await;
+    }
+    let whole = "x".repeat(100);
+    let mut count = 0;
+    until(&told, "all of it", |update| {
+        let PhoneUpdate::Conversation { edits, .. } = update else { return false };
+        count += 1;
+        matches!(&edits[..], [RowEdit::Replace { at: 0, item }] if item.content == RowContent::Reply { text: whole.clone() })
+    });
+    // The first comes at once, and one that was told before the count began may still have been on its way.
+    let most = began.elapsed().as_millis() / BEAT.as_millis() + 2;
+    assert!(count <= most, "{count} updates in {:?}", began.elapsed());
+    answering.abort();
+}

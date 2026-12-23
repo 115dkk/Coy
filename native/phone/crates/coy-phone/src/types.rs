@@ -1,0 +1,402 @@
+//! What is told and answered, as records and enums of UniFFI. Each stands for the type of `coy-phone-core` it is made from.
+
+use std::sync::Arc;
+
+use coy_phone_core as core;
+
+use crate::rows::RowItem;
+
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum PhoneUpdate {
+    Link {
+        state: LinkState,
+    },
+    /// `more`: the core has older sessions. `known`: the core has told its list, so that an empty one is empty.
+    Sessions {
+        edits: Vec<SessionEdit>,
+        more: bool,
+        known: bool,
+    },
+    /// All that waits for the person, in all sessions, the oldest first.
+    Requests {
+        requests: Vec<Request>,
+    },
+    /// `state` is there when it has changed.
+    Conversation {
+        session: String,
+        edits: Vec<RowEdit>,
+        state: Option<ConversationState>,
+    },
+    /// The session was deleted or archived, and its conversation is not followed any more.
+    ConversationEnded {
+        session: String,
+    },
+    /// A message that was sent here comes back into the field: another device stopped its turn before anything came of it.
+    GivenBack {
+        session: String,
+        text: String,
+    },
+}
+
+/// One edit of the list of sessions; the edits of an update are made in their order.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum SessionEdit {
+    /// `remove` entries at `at` go, and `insert` comes in their place.
+    Splice { at: u32, remove: u32, insert: Vec<SessionItem> },
+    /// The entry at `at` says something else now.
+    Replace { at: u32, item: SessionItem },
+}
+
+/// One edit of the rows of a conversation; the edits of an update are made in their order.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum RowEdit {
+    /// `remove` rows at `at` go, and `insert` comes in their place.
+    Splice { at: u32, remove: u32, insert: Vec<RowItem> },
+    /// The row at `at` says something else now.
+    Replace { at: u32, item: Box<RowItem> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum LinkState {
+    /// The first connection is being made. `attempt` counts the tries that failed.
+    Connecting { attempt: u32, problem: Option<String> },
+    /// It stands, and this is what the core says of itself now.
+    Online { core: CoreInfo },
+    /// The connection was lost and is being made again. What is on the screen stays as it was.
+    Reconnecting { attempt: u32 },
+    /// It is over, and only another phone connects again.
+    Closed { why: Closing },
+}
+
+/// What a core says of itself. The app goes by what it can do, not by the kind of device it runs on.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CoreInfo {
+    pub version: String,
+    /// The system it runs on, in the core's words (`windows`, `linux`).
+    pub system: String,
+    /// It has a browser that agents use.
+    pub browser: bool,
+    /// Agents can use the screen, the mouse and the keyboard of its device.
+    pub computer: bool,
+    /// It turns speech into text.
+    pub voice: bool,
+    /// Agents can write documents, sheets and slides.
+    pub office: bool,
+    /// Its folders can be looked through.
+    pub folders: bool,
+    /// Its files can be fetched.
+    pub downloads: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum Closing {
+    ByApp,
+    /// The core does not take this version of the app.
+    OtherVersion {
+        core: String,
+        app: String,
+    },
+    Failed {
+        problem: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SessionItem {
+    pub id: String,
+    /// Empty until the core has made one up; the preview stands for it then.
+    pub title: String,
+    pub preview: String,
+    pub folder: Option<String>,
+    /// Epoch ms.
+    pub active_at: i64,
+    pub working: bool,
+    pub needs_approval: bool,
+    pub has_question: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ConversationState {
+    pub title: String,
+    pub working: bool,
+    pub doing: Option<Doing>,
+    /// The messages that wait for the running turn.
+    pub waiting: Vec<WaitingMessage>,
+    /// The model of the next turn, and its effort.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// How full the model's context is, of a hundred.
+    pub context_percent: Option<u32>,
+}
+
+/// What the running turn does.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Doing {
+    /// The core's word for it: `requesting`, `thinking`, `responding`, `tool-use`, `compacting`, `reconnecting`, ...
+    pub what: String,
+    /// When it began (epoch ms), moved on by the waits for the person that are over; and since when it waits for them now.
+    pub since: i64,
+    pub waiting_since: Option<i64>,
+    /// The provider has sent nothing for a while.
+    pub quiet: bool,
+    /// Why the provider is asked again (`rate_limited`, `overloaded`, ...).
+    pub retry: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WaitingMessage {
+    pub name: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Project {
+    pub path: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Request {
+    pub id: String,
+    pub session: String,
+    pub kind: RequestKind,
+    /// Why it is asked.
+    pub reason: Option<String>,
+    pub folder: Option<String>,
+    /// Epoch ms.
+    pub asked_at: i64,
+    pub expires_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum RequestKind {
+    /// `target` is what the tool would do: the command, the file. `lasting`: how long `Answer.AllowAlways` holds, when it is offered.
+    Tool {
+        tool: String,
+        target: Option<String>,
+        lasting: Option<Lasting>,
+    },
+    Questions {
+        questions: Vec<Question>,
+    },
+    /// It is allowed at the core alone. The phone can deny it.
+    AtTheCore {
+        what: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Lasting {
+    Session,
+    /// For the agent that asks.
+    Agent,
+    Always,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Question {
+    pub question: String,
+    pub header: Option<String>,
+    pub options: Vec<Choice>,
+    /// Several options may be picked.
+    pub several: bool,
+    /// The option the agent would take, by its place.
+    pub recommended: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Choice {
+    pub label: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum Answer {
+    Allow,
+    AllowAlways,
+    Deny {
+        reason: Option<String>,
+    },
+    /// One for each question, in their order; null for one that is skipped. At least one is there: without any it is `Dismiss`.
+    Answers {
+        answers: Vec<Option<QuestionAnswer>>,
+    },
+    /// The questions answered in the person's own words.
+    Reply {
+        text: String,
+    },
+    /// The questions closed without an answer.
+    Dismiss,
+}
+
+/// The labels of the options that were picked, or an answer in the person's own words.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct QuestionAnswer {
+    pub picked: Vec<String>,
+    pub text: Option<String>,
+}
+
+/// Why something asked of the core did not happen.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum PhoneFailure {
+    /// The connection ended meanwhile. It can be asked again.
+    #[error("the connection was lost")]
+    Lost,
+    /// This phone does not connect any more.
+    #[error("the connection is closed")]
+    Closed,
+    /// Nobody can tell whether the core has the message. When it does, the conversation has a row of this name.
+    #[error("it is not known whether the core has the message")]
+    Unknown { name: String },
+    /// Something else came first: the request is decided or over.
+    #[error("nothing is asked here any more")]
+    NotAsked,
+    /// The answer is none to this request.
+    #[error("this cannot be answered that way")]
+    WrongAnswer,
+    /// The core refuses, in its own words.
+    #[error("{why}")]
+    Refused { code: Option<String>, why: String },
+    #[error("the core and this app do not understand each other: {why}")]
+    Protocol { why: String },
+}
+
+impl From<core::PhoneError> for PhoneFailure {
+    fn from(error: core::PhoneError) -> Self {
+        match error {
+            core::PhoneError::Lost => Self::Lost,
+            core::PhoneError::Closed => Self::Closed,
+            core::PhoneError::Unknown { name } => Self::Unknown { name },
+            core::PhoneError::NotAsked => Self::NotAsked,
+            core::PhoneError::WrongAnswer => Self::WrongAnswer,
+            core::PhoneError::Refused { code, message } => Self::Refused { code, why: message },
+            core::PhoneError::Protocol(why) => Self::Protocol { why },
+        }
+    }
+}
+
+/// A place in a list. No list of the phone comes near the end of these.
+fn place(at: usize) -> u32 {
+    u32::try_from(at).unwrap_or(u32::MAX)
+}
+
+impl From<core::Update> for PhoneUpdate {
+    fn from(update: core::Update) -> Self {
+        match update {
+            core::Update::Link(state) => Self::Link { state: state.into() },
+            core::Update::Sessions { edits, more, known } => {
+                let edit = |edit: core::Edit<core::Session>| match edit {
+                    core::Edit::Splice { at, remove, insert } => {
+                        SessionEdit::Splice { at: place(at), remove: place(remove), insert: insert.into_iter().map(Into::into).collect() }
+                    }
+                    core::Edit::Replace { at, item } => SessionEdit::Replace { at: place(at), item: item.into() },
+                };
+                Self::Sessions { edits: edits.into_iter().map(edit).collect(), more, known }
+            }
+            core::Update::Requests(requests) => Self::Requests { requests: requests.into_iter().map(Into::into).collect() },
+            core::Update::Conversation { session, edits, state } => {
+                let edit = |edit: core::Edit<Arc<core::Row>>| match edit {
+                    core::Edit::Splice { at, remove, insert } => {
+                        RowEdit::Splice { at: place(at), remove: place(remove), insert: insert.iter().map(|row| RowItem::of(row)).collect() }
+                    }
+                    core::Edit::Replace { at, item } => RowEdit::Replace { at: place(at), item: Box::new(RowItem::of(&item)) },
+                };
+                Self::Conversation { session, edits: edits.into_iter().map(edit).collect(), state: state.map(Into::into) }
+            }
+            core::Update::ConversationEnded { session } => Self::ConversationEnded { session },
+            core::Update::GivenBack { session, text } => Self::GivenBack { session, text },
+        }
+    }
+}
+
+impl From<core::LinkState> for LinkState {
+    fn from(state: core::LinkState) -> Self {
+        match state {
+            core::LinkState::Connecting { attempt, problem } => Self::Connecting { attempt, problem },
+            core::LinkState::Online(core) => Self::Online { core: core.into() },
+            core::LinkState::Reconnecting { attempt } => Self::Reconnecting { attempt },
+            core::LinkState::Closed(why) => Self::Closed {
+                why: match why {
+                    core::Closed::ByApp => Closing::ByApp,
+                    core::Closed::OtherVersion { core, app } => Closing::OtherVersion { core, app },
+                    core::Closed::Failed(problem) => Closing::Failed { problem },
+                },
+            },
+        }
+    }
+}
+
+impl From<core::CoreInfo> for CoreInfo {
+    fn from(info: core::CoreInfo) -> Self {
+        let core::CoreInfo { version, system, can } = info;
+        let core::Abilities { browser, computer, voice, office, folders, downloads } = can;
+        Self { version, system, browser, computer, voice, office, folders, downloads }
+    }
+}
+
+impl From<core::Session> for SessionItem {
+    fn from(session: core::Session) -> Self {
+        let core::Session { id, title, preview, folder, active_at, working, needs_approval, has_question } = session;
+        Self { id, title, preview, folder, active_at, working, needs_approval, has_question }
+    }
+}
+
+impl From<Box<core::ConversationState>> for ConversationState {
+    fn from(state: Box<core::ConversationState>) -> Self {
+        let doing =
+            |doing: core::Activity| Doing { what: doing.mode, since: doing.since, waiting_since: doing.paused_since, quiet: doing.quiet, retry: doing.retry };
+        let (model, effort) = state.route.map_or((None, None), |route| (route.model, route.effort));
+        Self {
+            title: state.title,
+            working: state.working,
+            doing: state.activity.map(doing),
+            waiting: state.queued.into_iter().map(|waiting| WaitingMessage { name: waiting.id, text: waiting.text }).collect(),
+            model,
+            effort,
+            context_percent: state.context.map(|context| u32::try_from(context.percent()).unwrap_or(0)),
+        }
+    }
+}
+
+impl From<core::Request> for Request {
+    fn from(request: core::Request) -> Self {
+        let question = |question: core::Question| Question {
+            question: question.question,
+            header: question.header,
+            options: question.options.into_iter().map(|option| Choice { label: option.label, description: option.description }).collect(),
+            several: question.multi_select,
+            recommended: question.recommended.map(place),
+        };
+        let kind = match request.kind {
+            core::RequestKind::Tool { tool, target, lasting } => {
+                let lasting = lasting.and_then(|lasting| match lasting {
+                    core::ApprovalRemember::Session => Some(Lasting::Session),
+                    core::ApprovalRemember::Agent => Some(Lasting::Agent),
+                    core::ApprovalRemember::Always => Some(Lasting::Always),
+                    core::ApprovalRemember::Once => None,
+                });
+                RequestKind::Tool { tool, target, lasting }
+            }
+            core::RequestKind::Questions(questions) => RequestKind::Questions { questions: questions.into_iter().map(question).collect() },
+            core::RequestKind::AtTheCore { what } => RequestKind::AtTheCore { what },
+        };
+        let core::Request { id, session, reason, folder, asked_at, expires_at, .. } = request;
+        Self { id, session, kind, reason, folder, asked_at, expires_at }
+    }
+}
+
+impl From<Answer> for core::Answer {
+    fn from(answer: Answer) -> Self {
+        match answer {
+            Answer::Allow => Self::Allow,
+            Answer::AllowAlways => Self::AllowAlways,
+            Answer::Deny { reason } => Self::Deny { reason },
+            Answer::Answers { answers } => {
+                let given = |answer: QuestionAnswer| core::QuestionAnswer { selected: answer.picked, text: answer.text };
+                Self::Answers(answers.into_iter().map(|answer| answer.map(given)).collect())
+            }
+            Answer::Reply { text } => Self::Reply(text),
+            Answer::Dismiss => Self::Dismiss,
+        }
+    }
+}

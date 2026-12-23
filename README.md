@@ -66,6 +66,8 @@ cd native/desktop
 cargo run -p coy-desktop
 ```
 
+The phone's core is a third workspace, `native/phone`, on the core's Rust. `node scripts/phone/build-android.mjs` builds it for Android with the Kotlin that calls it; the head of that file says which targets and which NDK it needs. There is no app around it yet.
+
 The scripts and the Node tests need Node.js 22.19 or newer, or 24. [docs/development.md](docs/development.md) has more, written for Mixdog.
 
 ## Tests
