@@ -297,7 +297,26 @@ impl AppServer {
         sink: Arc<dyn mixdog_core_api::ConnectionSink>,
         replay_principal: Option<Arc<str>>,
     ) -> ConnectionHandle {
-        let conn = Arc::new(Connection::new(id, sink, replay_principal));
+        self.register(Connection::new(id, sink, replay_principal))
+    }
+
+    /// A connection of a phone that came through the gateway. `closed` ends its work as soon as the close begins: what waits then
+    /// never starts, since a phone that was removed may have sent it. What another client sent before it left still starts.
+    pub fn open_gateway(
+        &self,
+        id: ConnectionId,
+        sink: Arc<dyn mixdog_core_api::ConnectionSink>,
+        principal: Option<Arc<str>>,
+        closed: mixdog_rt::CancellationToken,
+    ) -> ConnectionHandle {
+        let mut conn = Connection::new(id, sink, principal);
+        conn.gateway = true;
+        conn.cancel = closed.child_token();
+        self.register(conn)
+    }
+
+    fn register(&self, conn: Connection) -> ConnectionHandle {
+        let conn = Arc::new(conn);
         self.shared.outgoing.register(Arc::clone(&conn));
         ConnectionHandle { shared: Arc::clone(&self.shared), conn }
     }
@@ -366,6 +385,11 @@ impl ConnectionHandle {
 impl Drop for ConnectionHandle {
     fn drop(&mut self) {
         let closed = self.conn.close();
+        if self.conn.gateway {
+            let discarded = lock(&self.shared.lanes).discard(|job| Arc::ptr_eq(&job.conn, &self.conn));
+            drop(discarded);
+            self.shared.queues.discard_cancelled();
+        }
         for sub in closed.subs {
             sub.feed.detach(sub.id);
         }
@@ -494,7 +518,7 @@ impl Shared {
             return Inbound::Continue;
         };
         let _poll_label = mixdog_rt::poll_label(spec.method);
-        if !spec.allows(origin) {
+        if !spec.allows(origin) || (conn.gateway && spec.method == "remoteAccess/deliverScreenControllerKey") {
             let denied = CoreError::PermissionDenied { method: spec.method.into(), origin };
             self.reject_core(conn, &id, &denied);
             return Inbound::Continue;
@@ -551,6 +575,10 @@ impl Shared {
 
     /// A call a lane lets go: it holds its place in the lane until it ends, and the lane is told then.
     fn start(self: &Arc<Self>, lane: Lane, owner: String, job: Job) -> Inbound {
+        if job.conn.is_shut_out() {
+            self.ended(&owner, lane);
+            return Inbound::Continue;
+        }
         let _poll_label = mixdog_rt::poll_label(job.spec.method);
         let shared = Arc::clone(self);
         let slot = Slot::new(self.request_guard(&job.request), move || shared.ended(&owner, lane));
@@ -668,6 +696,10 @@ impl Shared {
         slot: crate::connection::Slot,
         accepted: Option<(mixdog_rt::CancellationToken, mixdog_core_api::handle::RequestGuard)>,
     ) -> Inbound {
+        // A blob read or an earlier publication can have held this call since lane admission.
+        if conn.is_shut_out() {
+            return Inbound::Continue;
+        }
         let _poll_label = mixdog_rt::poll_label(spec.method);
         let id = request.id.clone();
         if let Err(data) = frame_refusal(spec, &request) {

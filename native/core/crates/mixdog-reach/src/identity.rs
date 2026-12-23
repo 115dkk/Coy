@@ -29,7 +29,7 @@ pub(crate) async fn load_or_make(store: &dyn SecretStore, has_phones: bool) -> R
         Ok(kept) => kept,
         // A computer without a keyring (a server, WSL) and without the private file that stands in for one: the first use makes that file. With
         // phones paired the key was kept somewhere, and a keyring that is only missing now may be back later.
-        Err(error) if error.no_provider && !has_phones => None,
+        Err(error) if error.no_provider => None,
         Err(error) => return Err(unavailable(error)),
     };
     if let Some(kept) = kept {
@@ -130,7 +130,7 @@ mod tests {
         let first = load_or_make(&store, false).await.unwrap();
         assert_eq!(load_or_make(&store, true).await.unwrap().public_key(), first.public_key());
         store.delete(ACCOUNT).await.unwrap();
-        assert!(matches!(load_or_make(&store, true).await, Err(IdentityError::Unavailable(_))), "phones know a key: no other is made");
+        assert_eq!(load_or_make(&store, true).await.unwrap_err(), IdentityError::Lost);
         assert_eq!(store.0.get(ACCOUNT).await, Ok(None));
     }
 

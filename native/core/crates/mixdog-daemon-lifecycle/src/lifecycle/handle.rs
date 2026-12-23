@@ -98,6 +98,7 @@ pub(super) struct TestBackstop {
 /// inside its own budget: Node's 15 s whole-shutdown ceiling (`SHUTDOWN_BUDGET_MS`) is shorter than the budgets the durable steps here have.
 fn release_bound(budgets: &ReleaseBudgets) -> Duration {
     [
+        budgets.stop_gateway,
         budgets.final_barriers,
         budgets.close_data_handles,
         budgets.withdraw_discovery,
@@ -519,7 +520,12 @@ impl Lifecycle {
         let finished = self.arm_backstop(&node_reason, &drain, cause);
         core.release_started(&node_reason);
         type Step = (&'static str, Duration, fn(&dyn CorePort));
-        // What must not be lost comes first and waits behind nothing that can take long: the stop steps (Node's order: the sessions' teardown, which
+        // A stalled gateway must not cost us the final writes. The rest follows Node's order.
+        let gateway = Arc::clone(core);
+        if supervise("stopGateway", budgets.stop_gateway, move || gateway.stop_gateway()) == StepEnd::OverBudget {
+            tracing::warn!("phone access exceeded its stop budget");
+        }
+        // The stop steps (the sessions' teardown, which
         // cancels the live runs and commits them as interrupted and closes the agents, then the records and the database) run right after the final
         // barriers. Connections and the extension host, which Node closed after its sessions and last of all, follow.
         let mut stuck = None;

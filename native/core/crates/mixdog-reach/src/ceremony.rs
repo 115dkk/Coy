@@ -41,8 +41,8 @@ use crate::strangers::Stranger;
 /// A code that is shown and that no phone has used.
 pub(crate) struct Waiting {
     pub(crate) host: HostSide,
-    /// Where the phone that knew the secret goes, once it has proved the rest.
-    pub(crate) arrived: oneshot::Sender<Arrived>,
+    /// A proved phone, or `None` if the network changed before a phone took the code.
+    pub(crate) arrived: oneshot::Sender<Option<Arrived>>,
 }
 
 /// A phone whose digits the screen can show.
@@ -55,7 +55,7 @@ pub(crate) struct Arrived {
 /// What a phone's first message came to.
 pub(crate) enum Greeting {
     /// The code is this phone's.
-    Right(Box<HostChallenges>, oneshot::Sender<Arrived>),
+    Right(Box<HostChallenges>, oneshot::Sender<Option<Arrived>>),
     Wrong(PairingError),
     NobodyWaits,
 }
@@ -124,7 +124,7 @@ pub(crate) async fn greet(inner: &Arc<Inner>, socket: PairingSocket, key: Public
             drop(stranger);
             // When the phone fails here, the screen hears of it because `arrived` is dropped.
             if let Some(compares) = prove(&mut phone, *challenges).await
-                && let Err(late) = arrived.send(Arrived { phone, key, compares })
+                && let Err(Some(late)) = arrived.send(Some(Arrived { phone, key, compares }))
             {
                 late.phone.refuse(RefusedReason::Cancelled).await;
             }
@@ -155,7 +155,7 @@ enum Step {
     /// The screen says what a pairing is. No code yet.
     Introducing,
     /// A code is shown, good until `until` or for the first phone.
-    Showing { arrival: oneshot::Receiver<Arrived>, until: Instant },
+    Showing { arrival: oneshot::Receiver<Option<Arrived>>, until: Instant },
     /// Six digits are shown. The only step in which "they match" means anything.
     Comparing(Box<Arrived>),
     /// An end is shown. `again`: the person may ask for a new code.
@@ -171,6 +171,7 @@ enum Event {
     Arrived(Box<Arrived>),
     /// The phone that had taken the code did not finish.
     PhoneFailed,
+    NetworkChanged,
     Expired,
     /// The phone went away, or spoke when it had nothing to say, while the person compares.
     PhoneLeft,
@@ -184,7 +185,11 @@ impl Step {
             Self::Showing { arrival, until } => tokio::select! {
                 biased;
                 () = mixdog_rt::time::sleep_until(*until) => Event::Expired,
-                arrived = arrival => arrived.map_or(Event::PhoneFailed, |arrived| Event::Arrived(Box::new(arrived))),
+                arrived = arrival => match arrived {
+                    Ok(Some(arrived)) => Event::Arrived(Box::new(arrived)),
+                    Ok(None) => Event::NetworkChanged,
+                    Err(_) => Event::PhoneFailed,
+                },
             },
             Self::Comparing(arrived) => match arrived.phone.hear().await {
                 Some(_) => Event::PhoneFailed,
@@ -213,17 +218,25 @@ impl Ceremony {
         Self { inner, id, host, link, cancel, deaf: false }
     }
 
-    /// The whole pairing. When it returns, the screen is gone and the person has their desktop back; what is left is to say how
+    /// The screen leaves first. If Windows is locked, a separate thread handles the return. Then say how
     /// it ended, unless a phone was paired, which has been said.
     pub(crate) async fn run(mut self, look: Look) -> Option<PairingUpdate> {
         self.tell(PairingState::Open, None);
         let outcome = self.conduct(look).await;
-        self.inner.wait_for_phone(None);
+        self.inner.withdraw_code();
         self.link.stage.leave();
         self.show(ToScreen::Bye);
         // The core's stop does not wait for a screen that hangs as long as a person would.
-        let patience = if self.inner.stop.is_cancelled() { self.inner.options.farewell } else { self.inner.options.screen_silence };
-        let _ = mixdog_rt::time::timeout(patience, async { while self.link.from.recv().await.is_some() {} }).await;
+        let stop = &self.inner.stop;
+        let farewell = async {
+            stop.cancelled().await;
+            mixdog_rt::time::sleep(self.inner.options.farewell).await;
+        };
+        tokio::select! {
+            () = farewell => {},
+            () = mixdog_rt::time::sleep(self.inner.options.screen_silence) => {},
+            () = async {while self.link.from.recv().await.is_some() {}} => {},
+        }
         let end = outcome.err()?;
         Some(PairingUpdate { pairing_id: self.id, state: PairingState::Ended, phone: None, reason: Some(end) })
     }
@@ -291,8 +304,12 @@ impl Ceremony {
                     step = Step::Comparing(arrived);
                     continue;
                 }
+                Event::NetworkChanged => {
+                    step = self.show_code();
+                    continue;
+                }
                 Event::Expired => {
-                    self.inner.wait_for_phone(None);
+                    self.inner.withdraw_code();
                     step = self.over(Ended::Expired);
                     continue;
                 }
@@ -350,19 +367,20 @@ impl Ceremony {
 
     /// A new secret, and with it a new code in place of any before.
     fn show_code(&mut self) -> Step {
-        let secret = PairingSecret::random().map_err(|error| error.to_string());
-        let invitation = secret
-            .and_then(|secret| Invitation::new(self.host, secret, self.inner.port(), self.inner.invitation_addresses()).map_err(|error| error.to_string()));
+        let (arrived, arrival) = oneshot::channel();
+        let invitation = self.inner.offer(|port, addresses| {
+            let secret = PairingSecret::random().map_err(|error| error.to_string())?;
+            let invitation = Invitation::new(self.host, secret, port, addresses).map_err(|error| error.to_string())?;
+            Ok((Waiting { host: HostSide::new(&invitation), arrived }, invitation))
+        });
         let invitation = match invitation {
             Ok(invitation) => invitation,
             Err(error) => {
                 tracing::warn!(error, "there is no code to show");
-                self.inner.wait_for_phone(None);
+                self.inner.withdraw_code();
                 return self.over(Ended::Failed);
             }
         };
-        let (arrived, arrival) = oneshot::channel();
-        self.inner.wait_for_phone(Some(Waiting { host: HostSide::new(&invitation), arrived }));
         self.show(ToScreen::Code { invitation: invitation.to_text() });
         Step::Showing { arrival, until: Instant::now() + self.inner.options.code_lasts }
     }

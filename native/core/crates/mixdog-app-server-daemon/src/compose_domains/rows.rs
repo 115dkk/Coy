@@ -93,11 +93,15 @@ pub(super) async fn build(
     let reach = seams.reach.clone();
     drop(mixdog_core_domains::domains::desktop_residual_b::NetworkWatcher::start(
         std::time::Duration::from_millis(mixdog_core_domains::domains::desktop_residual_b::NETWORK_POLL_MS),
-        Arc::new(mixdog_core_domains::domains::desktop_residual_b::network_snapshot),
         Arc::new(move || {
+            // A LAN can change without an internet route, and a prefix without an address change.
+            // The legacy relay only needs the online transitions below.
             if let Some(gateway) = reach.get().and_then(std::sync::Weak::upgrade) {
                 gateway.network_changed();
             }
+            mixdog_core_domains::domains::desktop_residual_b::network_snapshot()
+        }),
+        Arc::new(move || {
             mixdog_core_domains::domains::host::PowerSink::power(&*on_network_change, mixdog_app_protocol::v2::host::PowerEvent::Resume);
         }),
     ));

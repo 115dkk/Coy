@@ -77,7 +77,8 @@ async fn a_strangers_handshake_stays_off_the_desktops_threads() {
     let (gateway, host) = crate::bench::without_phones(data.path().to_owned(), port, tokens.durability_io).await;
     let phone = Known::new("a");
     let tls = TlsConnector::from(Arc::new(config(&phone.key, host, Alpn::Phone)));
-    for _ in 0..100 {
+    // Stay within the initial allowance for an unfamiliar address.
+    for _ in 0..10 {
         let tcp = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
         let mut stream = tls.connect(tls::server_name(), tcp).await.unwrap();
         assert!(verdict(&mut stream).await.is_some());
@@ -85,7 +86,7 @@ async fn a_strangers_handshake_stays_off_the_desktops_threads() {
     gateway.stop().await;
     let tasks = runtime.diagnostics().tasks;
     let entry = tasks.iter().find(|row| row.task == "reach.enter").unwrap();
-    println!("100 unknown keys: {:?} in {:?}, {:?} per attempt", entry.poll.sum, entry.class, entry.poll.sum / 100);
+    println!("10 unknown keys: {:?} in {:?}, {:?} per attempt", entry.poll.sum, entry.class, entry.poll.sum / 10);
     assert_eq!(entry.class, mixdog_rt::TaskClass::Work);
 }
 
@@ -223,6 +224,8 @@ async fn a_phone_gets_in_beside_silent_sockets_even_at_its_own_address() {
     let bench = Bench::new(Given::knowing(&[&phone])).await;
     bench.listening().await;
     let to = bench.address();
+    // Once this address has proved a key, the unfamiliar-origin rate limit no longer applies.
+    assert!(connect(&bench, &phone).await.works().await);
     let mut silent = tokio::task::JoinSet::new();
     for last in 1..=9 {
         let from = Ipv4Addr::new(127, 0, 0, last);

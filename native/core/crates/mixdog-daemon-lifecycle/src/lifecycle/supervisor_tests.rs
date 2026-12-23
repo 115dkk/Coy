@@ -60,6 +60,10 @@ impl CorePort for Faulty {
     fn release_decision(&self, pid: u32) {
         self.inner.release_decision(pid);
     }
+    fn stop_gateway(&self) {
+        self.at("stop_gateway");
+        self.inner.stop_gateway();
+    }
     fn final_barriers(&self) {
         self.at("final_barriers");
         self.inner.final_barriers();
@@ -85,6 +89,7 @@ impl CorePort for Faulty {
 fn budgets(step: &str) -> ReleaseBudgets {
     let pick = |name: &str| if name == step { Duration::ZERO } else { AMPLE };
     ReleaseBudgets {
+        stop_gateway: pick("stop_gateway"),
         final_barriers: pick("final_barriers"),
         close_connections: pick("close_connections"),
         close_ext_host: pick("close_ext_host"),
@@ -153,6 +158,15 @@ fn release_flushing(fault: (&'static str, Fault), budgets: ReleaseBudgets, flush
     lifecycle.set_serving().unwrap();
     drop(lifecycle.connection(crate::lifecycle::ClientKind::Session));
     Run { recorder, root, flushes, _unwedge: unwedge }
+}
+#[test]
+fn a_wedged_gateway_does_not_skip_the_final_barriers() {
+    let run = release_with(("stop_gateway", Fault::Wedge), budgets("stop_gateway"));
+    run.recorder.wait_exit();
+    let events = run.recorder.events();
+    for step in ["final_barriers", "close_data_handles", "close_connections", "close_ext_host"] {
+        assert!(events.iter().any(|e| e == step), "{events:?}");
+    }
 }
 #[test]
 fn a_wedged_release_step_is_named_and_the_process_still_exits() {

@@ -56,6 +56,7 @@ async fn a_removed_phone_is_out_at_once_and_stays_out() {
     let state = bench.gateway.remove(&removed.id).await.unwrap();
     assert_eq!(state.phones.iter().map(|phone| phone.name.as_str()).collect::<Vec<_>>(), ["b"]);
     assert_eq!(out.end().await, Some(REMOVED));
+    assert_eq!(bench.around.ended.lock().unwrap().as_slice(), std::slice::from_ref(&removed.id));
     assert!(is_refused(&bench, &removed).await);
     assert!(other.works().await, "the other phone hears nothing of it");
     assert!(!read(&bench.file()).unwrap().contains(&removed.id), "nor does a later start of the core let it in");
@@ -306,4 +307,48 @@ async fn the_gateway_ends_with_the_core() {
     assert_eq!(rpc.end().await, Some(GOING_AWAY));
     assert!(TcpStream::connect(bench.address()).await.is_err());
     assert_eq!(bench.gateway.start_pairing(crate::pairing::look()).await, Err(ReachError::Stopping));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gateway_phone_cannot_enroll_a_controller_key() {
+    let phone = Known::new("a");
+    let bench = Bench::new(Given::knowing(&[&phone])).await;
+    bench.listening().await;
+    let mut rpc = connect(&bench, &phone).await;
+    let answer = rpc.call(1, "remoteAccess/deliverScreenControllerKey", json!({})).await;
+    assert_eq!(answer["error"]["data"]["reason"], "permissionDenied", "{answer}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_that_waited_is_dropped_when_its_phone_is_removed() {
+    use mixdog_core_api::Reply;
+    use mixdog_reach::Options;
+    use std::sync::{Arc, Mutex};
+    let phone = Known::new("stolen");
+    let bench = Bench::new(Given { options: Options { farewell: Options::default().farewell, ..quick() }, ..Given::knowing(&[&phone]) }).await;
+    bench.listening().await;
+    let started: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (release, gate) = std::sync::mpsc::channel();
+    let gate = Mutex::new(gate);
+    let seen = started.clone();
+    bench.mock.directory().insert(ThreadId::from("t1")).set_handler(Arc::new(move |request| {
+        let op = request.params["opId"].as_str().unwrap().to_owned();
+        seen.lock().unwrap().push(op.clone());
+        if op == "op-1" {
+            let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(5));
+        }
+        Ok(Reply::Value(json!({ "kind": "started", "turnId": op })))
+    }));
+    let mut rpc = connect(&bench, &phone).await;
+    for (id, op) in [(1, "op-1"), (2, "op-2")] {
+        rpc.send(id, "turn/start", json!({ "threadId": "t1", "opId": op, "input": { "prompt": "x" } })).await;
+    }
+    until("the first turn", || started.lock().unwrap().len() == 1).await;
+    until("the second turn is queued", || bench.mock.requests_in_flight() == 2).await;
+    bench.gateway.remove(&phone.id).await.unwrap();
+    release.send(()).unwrap();
+    // Leave the close unanswered. The server must not wait for the socket to go away.
+    until("the running turn finished", || bench.mock.requests_in_flight() == 0).await;
+    assert_eq!(*started.lock().unwrap(), ["op-1"]);
+    drop(rpc);
 }
