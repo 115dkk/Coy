@@ -295,6 +295,7 @@
   "There is no unfinished import": "Không có lần nhập nào còn dang dở",
   "These come over:": "Các mục sẽ được nhập:",
   "These environment variables are not set: {{names}}": "Các biến môi trường sau chưa được đặt: {{names}}",
+  "They are lost for good, because the file on disk is no longer a text file.": "Tệp trên đĩa không còn là tệp văn bản nữa, nên bạn sẽ không khôi phục được các thay đổi.",
   "They are lost if you close the file without saving.": "Nếu bạn đóng tệp mà không lưu, các thay đổi sẽ bị mất.",
   "They differ": "Khác nhau",
   "They match": "Trùng nhau",

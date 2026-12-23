@@ -295,6 +295,7 @@
   "There is no unfinished import": "Aucune importation à terminer",
   "These come over:": "Les éléments suivants seront importés :",
   "These environment variables are not set: {{names}}": "Les variables d’environnement suivantes ne sont pas définies : {{names}}",
+  "They are lost for good, because the file on disk is no longer a text file.": "Le fichier sur le disque n’est plus un fichier texte : vos modifications ne pourront pas être récupérées.",
   "They are lost if you close the file without saving.": "Si vous fermez le fichier sans l’enregistrer, vos modifications seront perdues.",
   "They differ": "Différents",
   "They match": "Identiques",

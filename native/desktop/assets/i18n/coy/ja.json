@@ -295,6 +295,7 @@
   "There is no unfinished import": "未完了のインポートはありません",
   "These come over:": "次の項目をインポートします:",
   "These environment variables are not set: {{names}}": "次の環境変数が設定されていません：{{names}}",
+  "They are lost for good, because the file on disk is no longer a text file.": "ディスク上のファイルはテキストファイルではなくなったため、破棄した変更は元に戻せません。",
   "They are lost if you close the file without saving.": "保存せずにファイルを閉じると、変更が失われます。",
   "They differ": "違います",
   "They match": "同じです",

@@ -18,7 +18,7 @@ use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use super::document::{AnyDocument, Closing, Document, DocumentEvent, DocumentKey, Spot};
@@ -100,6 +100,19 @@ struct Sheet {
     _hears: [Subscription; 2],
 }
 
+impl Sheet {
+    /// Whether the editor says something else than the disk. A syllable that is being composed is in the editor and has told nothing yet, so
+    /// this is asked anew wherever something could be lost, and `unsaved` is what is shown.
+    fn differs(&self, cx: &App) -> bool {
+        !place::says(self.editor.read(cx).text(), &self.paper.text)
+    }
+
+    /// The other text, while there is one.
+    fn theirs(&self) -> Option<&Theirs> {
+        if let Some(Clash::Text(theirs)) = &self.clash { Some(theirs) } else { None }
+    }
+}
+
 /// Whether long lines go on in the next one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Wrapping {
@@ -126,10 +139,18 @@ impl Wrapping {
 
 /// What became of the file on the disk while there were changes of the person's own.
 enum Clash {
-    Text(Paper),
+    Text(Theirs),
     /// It is no text any more.
     Other,
     Gone,
+}
+
+/// What the disk says instead of what the person's changes were made on.
+#[derive(Clone)]
+struct Theirs {
+    paper: Paper,
+    encoding: String,
+    read_only: Option<ReadOnly>,
 }
 
 /// What a read has brought, made ready beside the interface.
@@ -174,7 +195,7 @@ struct FileDocument {
     kept: bool,
     /// The newest read. One that it takes the place of is dropped with its answer.
     reading: Option<Task<()>>,
-    /// Something changed while a text was written.
+    /// Something changed while a text was read or written.
     read_after: bool,
     saving: Option<Task<()>>,
     /// It takes a while: without a connection it waits for the next one.
@@ -248,6 +269,7 @@ impl FileDocument {
             self.read_after = true;
             return;
         }
+        self.read_after = false;
         let read = disk.read(&self.path);
         let settings = self.sheet.is_none().then(|| disk.editor_settings(&self.path));
         let name = self.path.name().to_owned();
@@ -259,12 +281,30 @@ impl FileDocument {
                 None => None,
             };
             let Ok(before) = this.read_with(cx, |this, _| this.sheet.as_ref().map(|sheet| sheet.paper.text.clone())) else { return };
+            let known = before.clone();
             let ready = cx.background_spawn(async move { Ready::of(answer, before, settings, &name) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.reading = None;
+                // Its step leads on from what was known then. The person may have chosen the other text since.
+                if this.sheet.as_ref().map(|sheet| sheet.paper.text.as_ptr()) != known.as_ref().map(|text| text.as_ptr()) {
+                    return this.read(window, cx);
+                }
                 this.hear(ready, window, cx);
+                if this.read_after {
+                    this.read_again(window, cx);
+                }
             });
         }));
+    }
+
+    /// The disk says that something changed. A read that is under way goes on to its end, and another follows it: if each change began a new one,
+    /// a file that is written all the time, like a log, would be shown as it was at the beginning.
+    fn read_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reading.is_some() {
+            self.read_after = true;
+        } else {
+            self.read(window, cx);
+        }
     }
 
     fn hear(&mut self, ready: Ready, window: &mut Window, cx: &mut Context<Self>) {
@@ -278,13 +318,20 @@ impl FileDocument {
             // What is there stays: the text can be read without a connection, and is read again when it is back.
             (Some(_), Shows::Failed(Trouble::Unreachable | Trouble::Busy)) => {}
             // The person may be about to copy something out of it, and it may come back at once, as it does when a branch is changed.
-            (Some(sheet), Shows::Failed(Trouble::Missing)) => sheet.clash = Some(Clash::Gone),
+            (Some(sheet), Shows::Failed(Trouble::Missing)) => {
+                if !matches!(sheet.clash.replace(Clash::Gone), Some(Clash::Gone)) {
+                    self.trouble = None;
+                }
+            }
             (Some(sheet), _) if sheet.unsaved => sheet.clash = Some(Clash::Other),
             _ => {
                 self.put_away(cx);
                 self.sheet = None;
                 self.shows = shows;
             }
+        }
+        if self.face == Face::Difference && self.sheet.as_ref().and_then(Sheet::theirs).is_none() {
+            self.show(Face::Text, window, cx);
         }
         cx.emit(DocumentEvent::Changed);
         cx.notify();
@@ -302,8 +349,14 @@ impl FileDocument {
         let heard = heard(&ready.paper.raw, &sheet.paper.raw, mine, sheet.sent.as_deref());
         sheet.sent = None;
         match heard {
-            Heard::Same => sheet.clash = None,
-            Heard::Clash => sheet.clash = Some(Clash::Text(ready.paper)),
+            Heard::Same => (sheet.clash, sheet.encoding) = (None, ready.encoding),
+            Heard::Clash => {
+                sheet.clash = Some(Clash::Text(Theirs { paper: ready.paper, encoding: ready.encoding, read_only: ready.read_only }));
+                // Whoever compares decides by what they see.
+                if self.face == Face::Difference {
+                    self.compare(window, cx);
+                }
+            }
             Heard::Ours | Heard::Follow => {
                 (sheet.paper, sheet.encoding, sheet.read_only, sheet.clash) = (ready.paper, ready.encoding, ready.read_only, None);
                 if let Some(step) = ready.step.filter(|_| heard == Heard::Follow) {
@@ -358,7 +411,11 @@ impl FileDocument {
         }
         let Some(sheet) = &mut self.sheet else { return };
         let changed = std::mem::replace(&mut sheet.unsaved, unsaved) != unsaved;
-        let clash = sheet.clash.is_some();
+        let (clash, compares) = (sheet.clash.is_some(), sheet.theirs().is_some());
+        if !unsaved && !clash {
+            // There is nothing left that would have to be saved.
+            self.trouble = None;
+        }
         if unsaved {
             self.keep(cx);
         } else if changed && clash {
@@ -369,7 +426,7 @@ impl FileDocument {
             let text = sheet.editor.read(cx).text().to_string();
             page.update(cx, |page, cx| page.set_text(&text, cx));
         }
-        if self.face == Face::Difference && !clash {
+        if self.face == Face::Difference && !compares {
             self.show(Face::Text, window, cx);
         }
         if changed {
@@ -441,18 +498,26 @@ impl FileDocument {
             Some(sheet) if sheet.read_only.is_none() && matches!(sheet.clash, None | Some(Clash::Gone)) => sheet.clash.is_some(),
             _ => return answer(false),
         };
-        let (Some(disk), Some(sheet)) = (self.disk(), &self.sheet) else {
+        let (Some(core), Some(sheet)) = (self.core.clone(), &mut self.sheet) else {
             self.trouble = Some(Trouble::Unreachable);
             cx.notify();
             return answer(false);
         };
-        if !sheet.unsaved && !gone {
+        self.trouble = None;
+        if !gone && !sheet.differs(cx) {
+            cx.notify();
             return answer(true);
         }
-        self.trouble = None;
         self.read_after |= self.reading.take().is_some();
-        let (text, paper, path) = (sheet.editor.read(cx).text().clone(), sheet.paper.clone(), self.path.clone());
-        let folder = FilePath::new(&self.folder, path.parent());
+        let (text, paper, encoding) = (sheet.editor.read(cx).text().clone(), sheet.paper.clone(), sheet.encoding.clone());
+        if gone {
+            // It is made empty first. From here on what stands in the editor is the person's own, until it has arrived.
+            sheet.paper = sheet.paper.emptied();
+        }
+        let before = sheet.paper.raw.clone();
+        // One that lies elsewhere is made in the folder that it was in.
+        let (home, path) = home(&self.folder, &self.path);
+        let disk = Disk::new(core, home.clone());
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(picture::PATIENCE).await;
             let _ = this.update(cx, |this, cx| {
@@ -462,7 +527,6 @@ impl FileDocument {
         })
         .detach();
         self.saving = Some(cx.spawn_in(window, async move |this, cx| {
-            let before: Arc<str> = if gone { "".into() } else { paper.raw.clone() };
             let next = cx
                 .background_spawn(async move {
                     let text: Arc<str> = text.to_string().into();
@@ -470,22 +534,26 @@ impl FileDocument {
                     Paper { text, ends: Paper::new(raw.clone()).ends, raw }
                 })
                 .await;
-            // One that is back already is not written over: it says something else than nothing.
-            if gone
-                && let Err(trouble) = disk.create(&folder, path.name(), false).await
-                && trouble != Trouble::Taken
-            {
-                let _ = this.update_in(cx, |this, window, cx| this.wrote(next, Err(trouble), window, cx));
-                return answer(false);
-            }
-            let written = disk.write(&path, next.raw.to_string(), &before).await;
+            let written = if gone {
+                match disk.create(&FilePath::new(&home, path.parent()), path.name(), false).await {
+                    // One that is back already is not written over: it says something else than nothing.
+                    Ok(()) | Err(Trouble::Taken) => {
+                        let file =
+                            json!({ "root": home.path(), "rel": path.as_str(), "content": &*next.raw, "expectedContent": &*before, "encoding": encoding });
+                        disk.call("projectFs/writeText", file).await.map(drop)
+                    }
+                    Err(trouble) => Err(trouble),
+                }
+            } else {
+                disk.write(&path, next.raw.to_string(), &before).await.map(drop)
+            };
             answer(written.is_ok());
             let _ = this.update_in(cx, |this, window, cx| this.wrote(next, written, window, cx));
         }));
         cx.notify();
     }
 
-    fn wrote(&mut self, next: Paper, answer: Answer<f64>, window: &mut Window, cx: &mut Context<Self>) {
+    fn wrote(&mut self, next: Paper, answer: Answer<()>, window: &mut Window, cx: &mut Context<Self>) {
         (self.saving, self.saves_slowly) = (None, false);
         let mut read = std::mem::take(&mut self.read_after);
         if let Some(sheet) = &mut self.sheet {
@@ -511,41 +579,52 @@ impl FileDocument {
     /// The person's changes hold: the next write goes over what the disk says now.
     fn keep_mine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = &mut self.sheet else { return };
-        if let Some(Clash::Text(paper)) = sheet.clash.take() {
-            sheet.paper = paper;
+        if let Some(Clash::Text(theirs)) = sheet.clash.take() {
+            (sheet.paper, sheet.encoding) = (theirs.paper, theirs.encoding);
         }
         self.settle(window, cx);
     }
 
     fn ask_for_theirs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let question = Question {
-            title: t(cx, "Discard your changes?"),
-            about: t(cx, "What is on disk takes their place. Undo brings them back while the file is open."),
-            confirm: t(cx, "Discard"),
-            look: ButtonVariant::Danger,
+        let about = match self.sheet.as_ref().and_then(Sheet::theirs) {
+            Some(_) => "What is on disk takes their place. Undo brings them back while the file is open.",
+            None => "They are lost for good, because the file on disk is no longer a text file.",
         };
+        let question = Question { title: t(cx, "Discard your changes?"), about: t(cx, about), confirm: t(cx, "Discard"), look: ButtonVariant::Danger };
         let this = cx.entity().downgrade();
         confirm::ask(question, window, cx, move |window, cx| drop(this.update(cx, |this, cx| this.take_theirs(window, cx))));
     }
 
     /// What the disk says takes the place of the person's changes, as one step that can be undone.
     fn take_theirs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Sheet { editor, clash: Some(Clash::Text(theirs)), .. }) = &self.sheet else {
-            // It is no text any more, so there is nothing to go along with.
-            self.sheet = None;
-            return self.read(window, cx);
+        let Some(sheet) = &self.sheet else { return };
+        let theirs = match &sheet.clash {
+            Some(Clash::Text(theirs)) => theirs.clone(),
+            // It went while the person was asked, and what stands here is all that there is.
+            Some(Clash::Gone) => return,
+            Some(Clash::Other) => {
+                self.put_away(cx);
+                self.sheet = None;
+                return self.read(window, cx);
+            }
+            // It says again what it said before the changes.
+            None => Theirs { paper: sheet.paper.clone(), encoding: sheet.encoding.clone(), read_only: sheet.read_only },
         };
-        let (mine, theirs) = (editor.read(cx).text().clone(), theirs.clone());
+        let mine = sheet.editor.read(cx).text().clone();
         self.comparing = Some(cx.spawn_in(window, async move |this, cx| {
-            let (from, to) = (mine.clone(), theirs.text.clone());
+            let (from, to) = (mine.clone(), theirs.paper.text.clone());
             let step = cx.background_spawn(async move { Step::between(&from.to_string(), &to) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 let Some(sheet) = &mut this.sheet else { return };
-                if *sheet.editor.read(cx).text() != mine {
-                    // Something was typed since.
+                let now = match &sheet.clash {
+                    None => Some(&sheet.paper),
+                    Some(_) => sheet.theirs().map(|theirs| &theirs.paper),
+                };
+                if *sheet.editor.read(cx).text() != mine || now.is_none_or(|now| !Arc::ptr_eq(&now.raw, &theirs.paper.raw)) {
+                    // Something was typed since, or the disk says something else again.
                     return this.take_theirs(window, cx);
                 }
-                (sheet.paper, sheet.clash) = (theirs, None);
+                (sheet.paper, sheet.encoding, sheet.read_only, sheet.clash) = (theirs.paper, theirs.encoding, theirs.read_only, None);
                 let (editor, to) = (sheet.editor.clone(), sheet.paper.text.clone());
                 editor.update(cx, |editor, cx| place::go_along(editor, &step, &to, window, cx));
                 this.settle(window, cx);
@@ -553,17 +632,23 @@ impl FileDocument {
         }));
     }
 
-    /// Shows what the disk says beside what the editor says.
+    /// Shows what the disk says beside what the editor says, or shows it anew.
     fn compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Sheet { editor, clash: Some(Clash::Text(theirs)), .. }) = &self.sheet else { return };
-        let (mine, theirs, name) = (editor.read(cx).text().clone(), theirs.text.clone(), self.path.name().to_owned());
+        let Some((sheet, theirs)) = self.sheet.as_ref().and_then(|sheet| Some((sheet, sheet.theirs()?))) else { return };
+        let (mine, theirs, name) = (sheet.editor.read(cx).text().clone(), theirs.paper.text.clone(), self.path.name().to_owned());
+        let anew = self.face == Face::Difference;
         let language = language::language(&name, &theirs);
         self.comparing = Some(cx.spawn_in(window, async move |this, cx| {
             let files = cx.background_spawn(async move { difference(&theirs, &mine.to_string(), &name) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
+                // The person has gone back to the text, or there is nothing to compare any more.
+                if anew && this.face != Face::Difference || this.sheet.as_ref().and_then(Sheet::theirs).is_none() {
+                    return;
+                }
                 let files = files.into_iter().map(|file| file.with_language(language));
                 this.difference = Some(cx.new(|cx| DiffState::new(files, cx).with_context_lines(None)));
-                this.show(Face::Difference, window, cx);
+                // The keys stay where they are when nobody asked for it.
+                if anew { cx.notify() } else { this.show(Face::Difference, window, cx) }
             });
         }));
     }
@@ -740,6 +825,17 @@ impl Ready {
     }
 }
 
+/// The folder that a file is watched and made in, and its name from there on. For a file that lies elsewhere it is the one that it is in, and
+/// [`watch::files_with`] names what changes there from that folder on, too.
+fn home(folder: &Folder, path: &FilePath) -> (Folder, FilePath) {
+    if !path.is_elsewhere() {
+        return (folder.clone(), path.clone());
+    }
+    let home = Folder::new(if path.parent().is_empty() { "/".to_owned() } else { path.parent().to_owned() }, folder.thread());
+    let path = FilePath::new(&home, path.as_str());
+    (home, path)
+}
+
 /// From what the disk says to what the person has: what differs, with a few lines around it.
 fn difference(theirs: &str, mine: &str, name: &str) -> Vec<DiffFile> {
     let patch = similar::TextDiff::configure().timeout(std::time::Duration::from_secs(1)).diff_lines(theirs, mine);
@@ -806,8 +902,7 @@ impl Document for FileDocument {
     }
 
     fn closing(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Closing {
-        // Asked anew, since a syllable that is being composed has told nothing yet.
-        let Some(sheet) = self.sheet.as_ref().filter(|sheet| !place::says(sheet.editor.read(cx).text(), &sheet.paper.text)) else { return Closing::Now };
+        let Some(sheet) = self.sheet.as_ref().filter(|sheet| sheet.differs(cx)) else { return Closing::Now };
         let clash = matches!(sheet.clash, Some(Clash::Text(_) | Clash::Other));
         let choice = Choice {
             title: t_with(cx, "Save your changes to {{name}}?", &[("name", coy_i18n::Arg::Str(self.path.name()))]),
@@ -849,9 +944,10 @@ impl Document for FileDocument {
     fn shown(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.watch = shown.then(|| {
             let files = watch::files_with(&self.folder, &self.path, cx);
-            let hears = cx.subscribe_in(&files, window, |this, _, change: &watch::Change, window, cx| {
-                if change.touches(&this.path) {
-                    this.read(window, cx);
+            let (_, path) = home(&self.folder, &self.path);
+            let hears = cx.subscribe_in(&files, window, move |this, _, change: &watch::Change, window, cx| {
+                if change.touches(&path) {
+                    this.read_again(window, cx);
                 }
             });
             (files, hears)
@@ -916,5 +1012,29 @@ pub fn file_icon(name: &str) -> Icon {
         _ if language::is_prose(name) => Icon::new(IconName::FileText),
         _ if language::language(name, "") != language::PLAIN => Icon::new(Lucide::FileCode),
         _ => Icon::new(IconName::File),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::prelude::v1::test;
+    use std::rc::Rc;
+
+    use super::*;
+
+    #[test]
+    fn a_file_elsewhere_hears_of_its_own_changes() {
+        let folder = Folder::new("/w/demo", None);
+        let hears = |path: &str, changed: &str| {
+            let path = FilePath::new(&folder, path);
+            let (home, named) = home(&folder, &path);
+            // As the watch of that folder tells it.
+            let change = watch::Change::Files(Rc::new([FilePath::new(&home, changed)].into()));
+            (home.path().to_owned(), change.touches(&named))
+        };
+        assert_eq!(hears("/etc/app/settings.toml", "/etc/app/settings.toml"), ("/etc/app".to_owned(), true));
+        assert_eq!(hears("/etc/app/settings.toml", "/etc/app/other.toml"), ("/etc/app".to_owned(), false));
+        assert_eq!(hears("/hosts", "/hosts"), ("/".to_owned(), true));
+        assert_eq!(hears("src/a.rs", "/w/demo/src/a.rs"), ("/w/demo".to_owned(), true));
     }
 }

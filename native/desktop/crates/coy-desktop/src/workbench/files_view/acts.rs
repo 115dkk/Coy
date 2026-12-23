@@ -86,6 +86,7 @@ impl FilesView {
                     "left" => self.tree.find(&self.tree.parent(&path)).into_iter().for_each(|at| self.go_to(at, cx)),
                     "f2" => self.rename(&path, window, cx),
                     "delete" => self.ask_to_trash(&path, window, cx),
+                    "menu" => self.menu_by_key(window, cx),
                     _ => return,
                 }
                 None
@@ -120,13 +121,25 @@ impl FilesView {
             name.set_selected_range(0..chosen, cx);
             name.focus(window, cx);
         });
-        let _hears = cx.subscribe_in(&name, window, |this, _, event: &InputEvent, window, cx| match event {
-            InputEvent::Change => this.look_at_name(cx),
-            InputEvent::PressEnter { .. } => this.give_name(true, window, cx),
-            // Whoever goes on elsewhere has typed what they wanted, unless it cannot be.
-            InputEvent::Blur => this.give_name(false, window, cx),
-            InputEvent::Focus => {}
-        });
+        let _hears = [
+            cx.subscribe_in(&name, window, |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => this.look_at_name(cx),
+                InputEvent::PressEnter { .. } => this.give_name(true, window, cx),
+                // Whoever goes on elsewhere in Coy has typed what they wanted, unless it cannot be. Whoever looks at another window may do so to find
+                // the rest of the name, and comes back to the field.
+                InputEvent::Blur if window.is_window_active() => this.give_name(false, window, cx),
+                InputEvent::Blur | InputEvent::Focus => {}
+            }),
+            // They may come back with a click on something else, and the field that has lost the keys already hears nothing of it.
+            cx.observe_window_activation(window, |_, window, cx| {
+                cx.on_next_frame(window, |this, window, cx| {
+                    let has_keys = this.naming.as_ref().is_none_or(|naming| naming.name.read(cx).focus_handle(cx).is_focused(window));
+                    if window.is_window_active() && !has_keys {
+                        this.give_name(false, window, cx);
+                    }
+                });
+            }),
+        ];
         self.trouble = None;
         self.tree.set_field(of.is_none().then(|| folder.clone()));
         let at = of.as_ref().map_or_else(|| self.tree.find(&folder).map_or(0, |at| at + 1), |path| self.tree.find(path).unwrap_or(0));
@@ -158,16 +171,17 @@ impl FilesView {
         if problem.is_some() || same {
             return;
         }
-        let Some(disk) = self.disk() else { return self.fail("Couldn't rename {{name}}.", &name, &Trouble::Unreachable, cx) };
+        let failed = if of.is_some() { "Couldn't rename {{name}}." } else { "Couldn't create {{name}}." };
+        let Some(disk) = self.disk() else { return self.fail(failed, &name, &Trouble::Unreachable, cx) };
         let to = FilePath::new(&self.folder, format!("{}/{name}", folder.as_str()).trim_start_matches('/'));
         match of {
             Some(from) => {
                 let doing = disk.rename(&from, &name);
-                self.act(Box::pin(doing), "Couldn't rename {{name}}.", from.clone(), window, cx, move |this, window, cx| this.went(&from, &to, window, cx));
+                self.act(Box::pin(doing), failed, from.clone(), window, cx, move |this, window, cx| this.went(&from, &to, window, cx));
             }
             None => {
                 let doing = disk.create(&folder, &name, is_folder);
-                self.act(Box::pin(doing), "Couldn't create {{name}}.", to.clone(), window, cx, move |this, window, cx| {
+                self.act(Box::pin(doing), failed, to.clone(), window, cx, move |this, window, cx| {
                     this.show_new(&to, cx);
                     if !is_folder {
                         this.open(&to, Open::keep, window, cx);
@@ -273,7 +287,7 @@ impl FilesView {
     pub(super) fn hold(&mut self, file: &DraggedFile, y: Option<Pixels>, cx: &mut Context<Self>) {
         let into = y.filter(|_| file.folder == self.folder.id()).map(|y| {
             let at = (f32::from(y - self.scroll.0.borrow().base_handle.offset().y) / ROW) as usize;
-            self.folder_for(self.tree.row(at).as_ref().and_then(Row::path))
+            self.tree.folder_at(at)
         });
         let into = into.filter(|into| names::can_move(&file.path, into));
         if self.target.as_ref().map(|(folder, _)| folder) == into.as_ref() {
@@ -347,11 +361,28 @@ impl FilesView {
 
     // -- The menu --------------------------------------------------------------------------------------------------------------------
 
-    /// What can be done with a file, or with the folder itself.
-    pub(super) fn menu(&mut self, path: Option<FilePath>, menu: PopupMenu, cx: &mut Context<Self>) -> PopupMenu {
+    /// The menu of the row that the keys go from, as a press on it with the right button opens it.
+    pub(super) fn menu_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self.selected.as_ref().and_then(|path| self.tree.find(path)) else { return };
+        self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
+        let list = self.scroll.0.borrow().base_handle.clone();
+        // The row stands where it will be seen only once it has been drawn there.
+        window.on_next_frame(move |window, cx| {
+            let bounds = list.bounds();
+            let position = point(bounds.left() + px(60.), bounds.top() + list.offset().y + px((at as f32 + 0.5) * ROW));
+            if bounds.contains(&position) {
+                let press = MouseDownEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false };
+                window.dispatch_event(PlatformInput::MouseDown(press), cx);
+            }
+        });
+        cx.notify();
+    }
+
+    /// What can be done with a file or a folder that has a row, or with a folder in which there is a free place (`path` is `None`).
+    pub(super) fn menu(&mut self, path: Option<FilePath>, within: FilePath, menu: PopupMenu, cx: &mut Context<Self>) -> PopupMenu {
         type Act = fn(&mut FilesView, &FilePath, &mut Window, &mut Context<FilesView>);
         let this = cx.entity().downgrade();
-        let about = path.clone().unwrap_or_else(|| self.tree.top());
+        let about = path.clone().unwrap_or(within);
         let item = |label: &str, act: Act| {
             let (this, about) = (this.clone(), about.clone());
             PopupMenuItem::new(t(cx, label)).on_click(move |_, window, cx| drop(this.update(cx, |this, cx| act(this, &about, window, cx))))

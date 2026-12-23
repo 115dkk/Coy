@@ -48,9 +48,24 @@ impl Paper {
         }
     }
 
+    /// What the disk says when a file that was removed is saved again: it is made first, empty, and whether the text arrives in it is another
+    /// matter. A new line ends as most of the lines did.
+    pub fn emptied(&self) -> Paper {
+        let ends = match self.ends {
+            Ends::Mixed if self.mostly_crlf() => Ends::CrLf,
+            Ends::Mixed => Ends::Lf,
+            ends => ends,
+        };
+        Paper { raw: "".into(), text: "".into(), ends }
+    }
+
+    fn mostly_crlf(&self) -> bool {
+        self.raw.matches("\r\n").count() * 2 > self.raw.split_inclusive('\n').count()
+    }
+
     fn to_mixed(&self, text: &str) -> String {
         let returns: Vec<bool> = self.raw.split_inclusive('\n').map(|line| line.ends_with("\r\n")).collect();
-        let most = returns.iter().filter(|crlf| **crlf).count() * 2 > returns.len();
+        let most = self.mostly_crlf();
         let (old, new) = (lines(&self.text), lines(text));
         let mut ends = vec![most; new.len()];
         for op in ops(&old, &new) {
@@ -223,6 +238,17 @@ mod tests {
         let began = Instant::now();
         applied(&text(3), &text(17));
         assert!(began.elapsed() < Duration::from_secs(6), "{:?}", began.elapsed());
+    }
+
+    /// The file was removed, "Save again" made an empty one, and the disk was full before the text was in it.
+    #[test]
+    fn a_file_that_was_made_anew_and_stayed_empty_does_not_empty_the_editor() {
+        let paper = Paper::new("one\r\ntwo\r\n".into());
+        let made = paper.emptied();
+        let mine = if *made.text == *paper.text { Mine::AsBefore } else { Mine::Own };
+        assert_eq!(heard("", &made.raw, mine, None), Heard::Same);
+        assert_eq!(made.to_disk(&paper.text), *paper.raw, "the lines end as they did when it is tried again");
+        assert_eq!([Paper::new("a\r\nb\nc\r\n".into()).emptied().ends, Paper::new("a\r\nb\nc\n".into()).emptied().ends], [Ends::CrLf, Ends::Lf]);
     }
 
     #[test]

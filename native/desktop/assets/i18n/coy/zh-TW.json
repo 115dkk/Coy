@@ -295,6 +295,7 @@
   "There is no unfinished import": "沒有未完成的匯入作業",
   "These come over:": "將匯入下列項目：",
   "These environment variables are not set: {{names}}": "尚未設定下列環境變數：{{names}}",
+  "They are lost for good, because the file on disk is no longer a text file.": "磁碟上的檔案已不再是文字檔，捨棄的變更將無法復原。",
   "They are lost if you close the file without saving.": "如果關閉檔案時不儲存，變更就會遺失。",
   "They differ": "不同",
   "They match": "相同",

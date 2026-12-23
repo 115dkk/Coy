@@ -36,6 +36,10 @@ const LONGEST: u32 = 8_192;
 /// take have 200 million.
 const MOST_POINTS: u64 = 220_000_000;
 
+/// All pictures of one that moves are held at once. One with more points than this in all of them, which a recording of the screen of a few hundred
+/// kilobytes can have, shows the first and stands still.
+const MOST_POINTS_MOVING: u64 = 80_000_000;
+
 fn format(name: &str) -> Option<ImageFormat> {
     let ending = name.rsplit_once('.')?.1.to_lowercase();
     ENDINGS.iter().find(|(known, _)| *known == ending).map(|(_, format)| *format)
@@ -157,12 +161,14 @@ pub fn draw_for_page(format: ImageFormat, bytes: Vec<u8>, svg: SvgRenderer) -> A
 
 fn draw(format: ImageFormat, bytes: Vec<u8>, svg: SvgRenderer) -> Answer<Drawn> {
     let length = bytes.len();
-    if points(&bytes).is_some_and(|points| points > MOST_POINTS) {
+    let points = points(&bytes).unwrap_or(0);
+    if points > MOST_POINTS {
         return Err(Trouble::ChangedKind);
     }
     // GPUI draws one of lines twice as fine as it is large, for the screens that have the points for it.
     let scale = if format == ImageFormat::Svg { 2 } else { 1 };
-    let image = Image::from_bytes(format, bytes).to_image_data(svg).map_err(|error| {
+    let still = if points * frames(format, &bytes) > MOST_POINTS_MOVING { still(&bytes) } else { None };
+    let image = still.map_or_else(|| Image::from_bytes(format, bytes).to_image_data(svg), Ok).map_err(|error| {
         log::info!("a picture that cannot be drawn: {error}");
         Trouble::ChangedKind
     })?;
@@ -177,6 +183,54 @@ fn points(bytes: &[u8]) -> Option<u64> {
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
     let (width, height) = reader.into_dimensions().ok()?;
     Some(u64::from(width) * u64::from(height))
+}
+
+/// How many pictures one that moves is made of, by the parts that its file names, without decoding them.
+fn frames(format: ImageFormat, bytes: &[u8]) -> u64 {
+    let frames = match format {
+        ImageFormat::Gif => gif_frames(bytes),
+        ImageFormat::Webp => webp_frames(bytes),
+        _ => 1,
+    };
+    frames.max(1)
+}
+
+fn gif_frames(bytes: &[u8]) -> u64 {
+    // A table of colours has three bytes for each, and their number stands in three bits of the byte that says that there is one.
+    let table = |at: usize| bytes.get(at).filter(|flags| **flags & 0x80 != 0).map_or(0, |flags| 3 << ((flags & 7) + 1));
+    let (mut at, mut frames) = (13 + table(10), 0);
+    loop {
+        at += match bytes.get(at) {
+            Some(0x21) => 2,
+            Some(0x2c) => {
+                frames += 1;
+                11 + table(at + 9)
+            }
+            _ => return frames,
+        };
+        // Blocks follow, each with its length in front, and an empty one is the last.
+        while let Some(length) = bytes.get(at).filter(|length| **length > 0) {
+            at += 1 + usize::from(*length);
+        }
+        at += 1;
+    }
+}
+
+fn webp_frames(bytes: &[u8]) -> u64 {
+    let (mut rest, mut frames) = (bytes.get(12..).unwrap_or_default(), 0);
+    while let Some(([name @ .., a, b, c, d], after)) = rest.split_first_chunk::<8>() {
+        frames += u64::from(name == b"ANMF");
+        let length = u32::from_le_bytes([*a, *b, *c, *d]) as usize;
+        rest = after.get(length.saturating_add(length % 2)..).unwrap_or_default();
+    }
+    frames
+}
+
+/// The first picture alone, with its colours in the order of GPUI.
+fn still(bytes: &[u8]) -> Option<Arc<RenderImage>> {
+    let mut first = image::load_from_memory(bytes).ok()?.into_rgba8();
+    first.pixels_mut().for_each(|point| point.0.swap(0, 2));
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(first)])))
 }
 
 /// One that a graphics card takes, of the first frame.
@@ -261,6 +315,25 @@ mod tests {
         let checksum = crc(&large[12..29]).to_be_bytes();
         large[29..33].copy_from_slice(&checksum);
         assert!(points(&large).is_some_and(|points| points > MOST_POINTS));
+    }
+
+    /// Of one point each, one with a table of colours of its own.
+    #[test]
+    fn the_pictures_of_one_that_moves_are_counted() {
+        let picture = |table: &[u8]| {
+            let mut picture = vec![0x21, 0xf9, 4, 0, 5, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, if table.is_empty() { 0 } else { 0x80 }];
+            picture.extend_from_slice(table);
+            picture.extend_from_slice(&[2, 2, 0x44, 1, 0]);
+            picture
+        };
+        let head = [b"GIF89a".as_slice(), &[1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255]].concat();
+        let gif = |pictures: usize| [head.clone(), picture(&[0, 0, 0, 1, 1, 1]), picture(&[]).repeat(pictures - 1), vec![0x3b]].concat();
+        assert_eq!([frames(ImageFormat::Gif, &gif(1)), frames(ImageFormat::Gif, &gif(300))], [1, 300]);
+        assert!(still(&gif(300)).is_some_and(|image| image.frame_count() == 1));
+        assert_eq!([frames(ImageFormat::Gif, &gif(9)[..60]), frames(ImageFormat::Gif, b""), frames(ImageFormat::Png, &gif(9))], [2, 1, 1]);
+        let part = |name: &[u8], length: u32| [name, &length.to_le_bytes(), &vec![0; (length + length % 2) as usize]].concat();
+        let webp = [b"RIFF\0\0\0\0WEBP".to_vec(), part(b"VP8X", 10), part(b"ANIM", 6), part(b"ANMF", 21).repeat(4)].concat();
+        assert_eq!([frames(ImageFormat::Webp, &webp), frames(ImageFormat::Webp, b"RIFF")], [4, 1]);
     }
 
     fn crc(bytes: &[u8]) -> u32 {

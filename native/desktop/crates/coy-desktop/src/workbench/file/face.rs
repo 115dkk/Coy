@@ -1,6 +1,8 @@
 //! How the document is drawn: the band with the file's name and what can be done, a line for what a person has to know, and the text, the
 //! page, the picture or the comparison below it.
 
+use std::borrow::Cow;
+
 use gpui_kit::component::diff::{Diff, DiffHunkSeparator, DiffMode};
 use gpui_kit::component::input::{Copy, Cut, GutterStyle, Paste, SelectAll};
 use gpui_kit::component::native_menu::NativeMenu;
@@ -138,13 +140,13 @@ impl FileDocument {
                 let way = button("theirs", "Use the version on disk", Self::ask_for_theirs);
                 (t(cx, "The file on disk is no longer a text file."), vec![way], true)
             }
-            (Some(Clash::Gone), ..) => {
-                let way = button("again", "Save again", |this, window, cx| drop(this.write(window, cx)));
-                (t(cx, "The file was removed from disk. What is open here is still there."), vec![way], true)
-            }
-            (None, Some(trouble), _) => {
+            (Some(Clash::Gone) | None, Some(trouble), _) => {
                 let words = format!("{} {}", t(cx, "Couldn't save this file."), trouble.words(cx));
                 (words.into(), vec![button("retry", "Try again", Self::save)], true)
+            }
+            (Some(Clash::Gone), None, read_only) => {
+                let way = read_only.is_none().then(|| button("again", "Save again", |this, window, cx| drop(this.write(window, cx))));
+                (t(cx, "The file was removed from disk. What is open here is still there."), way.into_iter().collect(), true)
             }
             (None, None, Some(ReadOnly::Size)) => (t(cx, "Read-only: this file is over 1 MB, so it can be viewed but not edited."), Vec::new(), false),
             (None, None, Some(ReadOnly::Encoding)) => {
@@ -238,27 +240,30 @@ fn even(size: f32, one: f32) -> f32 {
     if wide > 0. { wide / one } else { size }
 }
 
-/// A link in a page is meant from the file on that it stands in, or from the top of the project when it begins with a slash.
 fn follow(folder: &Folder, parent: &str, link: &str, event: &ClickEvent, window: &mut Window, cx: &mut App) {
-    match meant(parent, link) {
-        Some(path) => links::follow(&format!("{}/{path}", folder.path().trim_end_matches(['/', '\\'])), event, window, cx),
-        // A place in the page itself.
-        None if link.starts_with('#') => {}
-        None => cx.open_url(link),
+    if let Some(link) = meant(folder.path(), parent, link) {
+        links::follow(&link, event, window, cx);
     }
 }
 
-/// The way from the top of the project to what a link names; `None` for an address, or a place in the page.
-fn meant(parent: &str, link: &str) -> Option<String> {
-    let scheme = link.split_once(':').is_some_and(|(scheme, _)| !scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-".contains(c)));
-    if link.is_empty() || link.starts_with(['#', '?']) || link.starts_with("//") || scheme {
+/// Where a link of a page leads. A way is meant from the file on that it stands in, or from the top of the project when it begins with a slash; an
+/// address stays as it is, and that of a file (`file://`) opens in the pane, too. `None` for a place in the page itself.
+fn meant<'a>(top: &str, parent: &str, link: &'a str) -> Option<Cow<'a, str>> {
+    if link.is_empty() || link.starts_with(['#', '?']) {
         return None;
     }
-    Some(match link.strip_prefix('/') {
-        Some(from_top) => from_top.to_owned(),
-        None if parent.is_empty() => link.to_owned(),
-        None => format!("{parent}/{link}"),
-    })
+    let scheme = link.split_once(':').is_some_and(|(scheme, _)| !scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-".contains(c)));
+    if link.starts_with("//") || scheme {
+        return Some(Cow::Borrowed(link));
+    }
+    let top = top.trim_end_matches(['/', '\\']);
+    Some(Cow::Owned(match link.strip_prefix('/') {
+        Some(from_top) => format!("{top}/{from_top}"),
+        None if parent.is_empty() => format!("{top}/{link}"),
+        // The page lies elsewhere.
+        None if parent.starts_with('/') || cfg!(windows) && parent.as_bytes().get(1) == Some(&b':') => format!("{parent}/{link}"),
+        None => format!("{top}/{parent}/{link}"),
+    }))
 }
 
 impl Render for FileDocument {
@@ -326,13 +331,19 @@ mod tests {
 
     #[test]
     fn a_link_of_a_page_is_meant_from_its_file_on() {
-        let from = |parent, link| meant(parent, link);
-        assert_eq!(from("docs", "../src/main.rs#L12").as_deref(), Some("docs/../src/main.rs#L12"));
-        assert_eq!((from("", "a%20b.md").as_deref(), from("docs/deep", "/README.md").as_deref()), (Some("a%20b.md"), Some("README.md")));
-        assert_eq!(
-            [from("docs", "https://example.com"), from("", "mailto:a@b.c"), from("", "#install"), from("", "//cdn/x"), from("", "")],
-            [const { None }; 5]
-        );
-        assert_eq!(from("", "src/a.rs:12").as_deref(), Some("src/a.rs:12"));
+        let from = |parent, link| meant("/w/demo/", parent, link);
+        assert_eq!(from("docs", "../src/main.rs#L12").as_deref(), Some("/w/demo/docs/../src/main.rs#L12"));
+        assert_eq!((from("", "a%20b.md").as_deref(), from("docs/deep", "/README.md").as_deref()), (Some("/w/demo/a%20b.md"), Some("/w/demo/README.md")));
+        assert_eq!(from("", "src/a.rs:12").as_deref(), Some("/w/demo/src/a.rs:12"));
+        assert_eq!(from("/etc/app", "more.md").as_deref(), Some("/etc/app/more.md"), "the page lies elsewhere");
+        assert_eq!([from("docs", "#install"), from("", "?x"), from("", "")], [const { None }; 3]);
+    }
+
+    /// The system would open a program that a `file://` link names, and the pane shows the file.
+    #[test]
+    fn an_address_goes_on_as_it_is() {
+        for link in ["https://example.com", "mailto:a@b.c", "//cdn/x", "file:///etc/app/more.md"] {
+            assert_eq!(meant("/w/demo", "docs", link).as_deref(), Some(link));
+        }
     }
 }

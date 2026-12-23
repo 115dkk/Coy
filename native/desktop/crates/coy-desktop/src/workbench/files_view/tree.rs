@@ -93,6 +93,15 @@ pub enum Single {
     Failed(FilePath, Trouble),
 }
 
+impl Single {
+    /// The folder that it says something of.
+    pub fn folder(&self) -> &FilePath {
+        match self {
+            Single::Field(folder) | Single::Empty(folder) | Single::Failed(folder, _) => folder,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
     Name { path: FilePath, name: SharedString, depth: usize, is_folder: bool, ignored: bool, open: bool },
@@ -277,6 +286,24 @@ impl Tree {
         })
     }
 
+    /// The folder that something goes into which is let go of at this row: that of the row, or the one that it stands in. Below the last row it is
+    /// the top.
+    pub fn folder_at(&self, at: usize) -> FilePath {
+        match self.row(at) {
+            Some(Row::Name { path, is_folder: true, .. }) => path,
+            Some(Row::Name { path, .. }) => self.parent(&path),
+            Some(Row::Single { what, .. }) => what.folder().clone(),
+            None => self.top(),
+        }
+    }
+
+    /// The folders on the screen whose lists these changes may have made old.
+    pub fn stale_after(&self, changed: &HashSet<FilePath>) -> Vec<FilePath> {
+        // Tens of thousands of files can change at once, and the folders that are open are few.
+        let parents: HashSet<&str> = changed.iter().map(FilePath::parent).collect();
+        self.seen().filter(|folder| parents.contains(folder.as_str()) || changed.contains(folder)).cloned().collect()
+    }
+
     /// The next row with a file, `by` rows from `at`, or the last one there is on the way.
     pub fn step(&self, at: usize, by: isize) -> Option<usize> {
         let last = self.len().checked_sub(1)?;
@@ -414,6 +441,35 @@ mod tests {
         tree.set_field(None);
         assert_eq!(rows(&tree), ["docs", "src", "a.txt", "z.txt"]);
         assert_eq!(tree.seen().count(), 1);
+    }
+
+    #[test]
+    fn what_is_let_go_of_goes_into_the_folder_of_the_row() {
+        let mut tree = tree();
+        tree.set_open(&path("src"), true);
+        tree.set_open(&path("docs"), true);
+        tree.list(path("docs"), listing("docs", &[]));
+        assert_eq!(rows(&tree), ["docs v", "  -", "src v", "  deep", "  main.rs", "a.txt", "z.txt"]);
+        let into = [0, 1, 2, 3, 4, 5, 99].map(|at| tree.folder_at(at).as_str().to_owned());
+        assert_eq!(into, ["docs", "docs", "src", "src/deep", "src", "", ""], "the row that says that `docs` is empty is of `docs`");
+        tree.fail(path("docs"), Trouble::Denied);
+        assert_eq!(tree.folder_at(1), path("docs"));
+    }
+
+    #[test]
+    fn only_folders_on_the_screen_are_listed_again() {
+        let mut tree = tree();
+        tree.set_open(&path("src"), true);
+        let after = |changed: &[&str]| {
+            let mut stale: Vec<_> =
+                tree.stale_after(&changed.iter().map(|changed| path(changed)).collect()).iter().map(|folder| folder.as_str().to_owned()).collect();
+            stale.sort();
+            stale
+        };
+        assert_eq!(after(&["a.txt"]), [""]);
+        assert_eq!(after(&["src/main.rs", "src/new.rs"]), ["src"]);
+        assert_eq!(after(&["src"]), ["", "src"], "it may be another folder with that name");
+        assert_eq!(after(&["src/deep/one.rs", "target/debug/x"]), [""; 0], "nobody looks at them");
     }
 
     #[test]

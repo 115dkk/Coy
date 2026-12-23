@@ -295,6 +295,7 @@
   "There is no unfinished import": "没有未完成的导入",
   "These come over:": "将导入以下内容：",
   "These environment variables are not set: {{names}}": "以下环境变量尚未设置：{{names}}",
+  "They are lost for good, because the file on disk is no longer a text file.": "磁盘上的文件已不再是文本文件，放弃的更改将无法恢复。",
   "They are lost if you close the file without saving.": "如果关闭文件时不保存，更改就会丢失。",
   "They differ": "不一致",
   "They match": "一致",

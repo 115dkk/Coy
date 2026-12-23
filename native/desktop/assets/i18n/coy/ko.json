@@ -295,6 +295,7 @@
   "There is no unfinished import": "완료되지 않은 가져오기 작업이 없습니다",
   "These come over:": "가져올 항목:",
   "These environment variables are not set: {{names}}": "{{names}} 환경 변수가 설정되지 않았습니다.",
+  "They are lost for good, because the file on disk is no longer a text file.": "디스크의 파일이 더 이상 텍스트 파일이 아니므로, 버린 변경 사항은 복구할 수 없습니다.",
   "They are lost if you close the file without saving.": "저장하지 않고 닫으면 변경 사항이 사라집니다.",
   "They differ": "다릅니다",
   "They match": "같습니다",

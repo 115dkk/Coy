@@ -295,6 +295,7 @@
   "There is no unfinished import": "Нет незавершённых импортов",
   "These come over:": "Будут импортированы:",
   "These environment variables are not set: {{names}}": "Не заданы следующие переменные окружения: {{names}}",
+  "They are lost for good, because the file on disk is no longer a text file.": "На диске этот файл больше не в текстовом формате, поэтому вернуть свои изменения не получится.",
   "They are lost if you close the file without saving.": "Если закрыть файл без сохранения, изменения будут потеряны.",
   "They differ": "Не совпадают",
   "They match": "Совпадают",

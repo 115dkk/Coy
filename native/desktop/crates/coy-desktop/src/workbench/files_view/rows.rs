@@ -2,7 +2,7 @@
 
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::input::{Escape, Input};
-use gpui_kit::component::menu::ContextMenuExt;
+use gpui_kit::component::menu::{ContextMenuExt, ShowContextMenu};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -30,7 +30,9 @@ impl FilesView {
                     Single::Empty(_) => t(cx, "Empty folder."),
                     Single::Failed(_, trouble) => trouble.words(cx),
                 };
-                return line(depth).child(div().pl(px(19.)).min_w_0().truncate().text_color(app.text_muted).child(words)).into_any_element();
+                let (folder, this) = (what.folder().clone(), cx.entity());
+                let row = line(depth).id(at).child(div().pl(px(19.)).min_w_0().truncate().text_color(app.text_muted).child(words));
+                return row.context_menu(move |menu, _, cx| this.update(cx, |this, cx| this.menu(None, folder.clone(), menu, cx))).into_any_element();
             }
         };
         if self.naming.as_ref().is_some_and(|naming| naming.of.as_ref() == Some(&path)) {
@@ -95,7 +97,7 @@ impl FilesView {
                     }
                 })
             });
-        row.context_menu(move |menu, _, cx| this.update(cx, |this, cx| this.menu(Some(path.clone()), menu, cx))).into_any_element()
+        row.context_menu(move |menu, _, cx| this.update(cx, |this, cx| this.menu(Some(path.clone()), path.clone(), menu, cx))).into_any_element()
     }
 
     /// The field for a name, in the place of the row.
@@ -216,7 +218,14 @@ impl Render for FilesView {
                 this.hold(&file, bounds.contains(&at).then(|| at.y - bounds.top()), cx);
             }))
             .on_drop(cx.listener(|this, file: &DraggedFile, window, cx| this.drop_file(file, window, cx)))
-            .context_menu(move |menu, _, cx| around.update(cx, |this, cx| this.menu(None, menu, cx)));
-        v_flex().track_focus(&self.focus).on_key_down(cx.listener(Self::key)).size_full().child(self.head(&app, cx)).child(area).children(self.foot(&app, cx))
+            .context_menu(move |menu, _, cx| around.update(cx, |this, cx| this.menu(None, top.clone(), menu, cx)));
+        v_flex()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .on_action(cx.listener(|this, _: &ShowContextMenu, window, cx| this.menu_by_key(window, cx)))
+            .size_full()
+            .child(self.head(&app, cx))
+            .child(area)
+            .children(self.foot(&app, cx))
     }
 }

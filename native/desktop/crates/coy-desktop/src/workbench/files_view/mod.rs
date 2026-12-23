@@ -4,7 +4,7 @@
 //! What decides is without a window: the rows in `tree.rs`, what Git ignores in `ignored.rs`, its marks in `marks.rs`, and which names can be given
 //! in `names.rs`. `rows.rs` draws, and `acts.rs` does what a person asks for.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -58,7 +58,7 @@ struct Naming {
     is_folder: bool,
     name: Entity<InputState>,
     problem: Option<&'static str>,
-    _hears: Subscription,
+    _hears: [Subscription; 2],
 }
 
 struct FilesView {
@@ -72,8 +72,10 @@ struct FilesView {
     above: Vec<Arc<Rules>>,
     /// The top of the repository that `above` was read for.
     above_of: Option<String>,
-    /// The newest question for each folder. One that it takes the place of is dropped with its answer.
+    /// The questions that are on their way. A new one for the same folder drops the one before with its answer.
     reading: HashMap<FilePath, Task<()>>,
+    /// These changed while they were asked for.
+    list_after: HashSet<FilePath>,
     sifting: Option<Task<()>>,
     climbing: Option<Task<()>>,
     all: bool,
@@ -115,6 +117,7 @@ impl FilesView {
             above: Vec::new(),
             above_of: None,
             reading: HashMap::new(),
+            list_after: HashSet::new(),
             sifting: None,
             climbing: None,
             all: BenchPrefs::get(cx).hidden_files,
@@ -159,9 +162,27 @@ impl FilesView {
                 }
                 Err(trouble) => Err(trouble),
             };
-            let _ = this.update(cx, |this, cx| this.hear(of, told, cx));
+            let _ = this.update(cx, |this, cx| {
+                this.reading.remove(&of);
+                let again = this.list_after.remove(&of);
+                this.hear(of.clone(), told, cx);
+                if again {
+                    this.list(&of, cx);
+                }
+            });
         });
+        self.list_after.remove(folder);
         self.reading.insert(folder.clone(), task);
+    }
+
+    /// Something in the folder changed. An answer that is on its way is waited for, and it is asked once more after it: if each change began anew, a
+    /// large folder in which a program writes all the time would never be listed.
+    fn list_again(&mut self, folder: &FilePath, cx: &mut Context<Self>) {
+        if self.reading.contains_key(folder) {
+            self.list_after.insert(folder.clone());
+        } else {
+            self.list(folder, cx);
+        }
     }
 
     fn hear(&mut self, folder: FilePath, told: Answer<Told>, cx: &mut Context<Self>) {
@@ -274,11 +295,7 @@ impl FilesView {
 
     fn hear_change(&mut self, change: &watch::Change, cx: &mut Context<Self>) {
         let watch::Change::Files(changed) = change else { return self.list_seen(cx) };
-        let mut parents: Vec<FilePath> = changed.iter().map(|path| self.tree.parent(path)).chain(changed.iter().cloned()).collect();
-        parents.sort_by(|one, other| one.as_str().cmp(other.as_str()));
-        parents.dedup();
-        let seen: std::collections::HashSet<_> = self.tree.seen().cloned().collect();
-        parents.iter().filter(|folder| seen.contains(*folder)).for_each(|folder| self.list(folder, cx));
+        self.tree.stale_after(changed).iter().for_each(|folder| self.list_again(folder, cx));
     }
 
     fn show_all(&mut self, all: bool, cx: &mut Context<Self>) {
@@ -368,7 +385,7 @@ impl FilesView {
             }
             // It is asked for once. When it is there this goes on.
             Way::List(folder) if self.watch.is_some() => {
-                if !self.reading.contains_key(&folder) {
+                if !self.reading.contains_key(&folder) && !self.told.contains_key(&folder) {
                     self.list(&folder, cx);
                 }
             }
@@ -410,6 +427,7 @@ impl SideView for FilesView {
             (self.watch, self.held) = (None, None);
             // What was asked for is asked for again when it is seen.
             self.reading.clear();
+            self.list_after.clear();
             return;
         }
         let (files, repository) = (watch::files(&self.folder, cx), watch::repository(&self.folder, cx));
