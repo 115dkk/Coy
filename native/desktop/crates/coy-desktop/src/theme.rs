@@ -173,11 +173,11 @@ kit_colors! {
     scrollbar: "var(--mx-item-surface)",
     scrollbar_thumb: "var(--mx-scrollbar-thumb)",
     scrollbar_thumb_hover: "var(--mx-scrollbar-thumb-hover)",
-    // Controls: meters for fills, the white thumb, the raised plate for skeletons. Mixdog drew a ring around a switch that is off;
-    // the Kit draws none, so its track, and a slider's, is dark enough to be seen on a card.
+    // Controls: meters for tracks and fills, the white thumb, the raised plate for skeletons. Mixdog drew a ring around a switch
+    // that is off; the Kit draws none, so its track is dark enough to be seen on a card.
     switch: "color-mix(in srgb, var(--mx-text) 48%, transparent)",
     switch_thumb: "var(--mx-grey-50)",
-    slider_bar: "color-mix(in srgb, var(--mx-text) 48%, transparent)",
+    slider_bar: "var(--mx-meter-track)",
     slider_thumb: "var(--mx-grey-50)",
     progress_bar: "var(--mx-meter-fill)",
     skeleton: "var(--mx-bg-layer-1)",
@@ -514,11 +514,8 @@ mod tests {
             let page = ink("var(--mx-bg-base)").to_hex();
             let on = |color: Rgba, under: Hex| blend(Rgba { a: 1.0, ..color }.to_hex(), under, color.a.into());
             let card = on(ink("var(--mx-bg-layer-1)"), page);
-            for track in ["switch", "slider_bar"] {
-                let track = on(ink(field(track)), card);
-                assert!(contrast_ratio(track, card) >= 2.9, "{} {}", mode.name(), contrast_ratio(track, card));
-            }
             let track = on(ink(field("switch")), card);
+            assert!(contrast_ratio(track, card) >= 2.9, "{} {}", mode.name(), contrast_ratio(track, card));
             assert!(contrast_ratio(ink(field("switch_thumb")).to_hex(), track) >= 2.9, "{}", mode.name());
         }
     }
