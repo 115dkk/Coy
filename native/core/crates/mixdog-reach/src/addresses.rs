@@ -35,6 +35,24 @@ fn rank(address: &IpAddr) -> u8 {
     }
 }
 
+/// The local-only listener also works on a campus with globally routed interface addresses.
+pub(crate) fn local_source(source: IpAddr, interfaces: &[(IpAddr, u8)]) -> bool {
+    let source = source.to_canonical();
+    if source.is_loopback() {
+        return true;
+    }
+    match source {
+        IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() || matches!(ip.octets(), [100, 64..=127, _, _]) => return true,
+        IpAddr::V6(ip) if ip.is_unique_local() || ip.is_unicast_link_local() => return true,
+        _ => {}
+    }
+    interfaces.iter().any(|&(local, prefix)| match (source, local) {
+        (IpAddr::V4(ip), IpAddr::V4(own)) if (1..=32).contains(&prefix) => (ip.to_bits() ^ own.to_bits()).leading_zeros() >= u32::from(prefix),
+        (IpAddr::V6(ip), IpAddr::V6(own)) if (1..=128).contains(&prefix) => (ip.to_bits() ^ own.to_bits()).leading_zeros() >= u32::from(prefix.max(64)),
+        _ => false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,5 +73,30 @@ mod tests {
         let many: Vec<String> = (1..30).map(|n| format!("2001:db8::{n}")).chain(["192.168.0.7".to_owned()]).collect();
         let kept = of(&many.iter().map(String::as_str).collect::<Vec<_>>());
         assert_eq!((kept.len(), kept[0].as_str()), (MAX_ADDRESSES, "192.168.0.7"));
+    }
+
+    #[test]
+    fn public_sources_need_a_local_interface_network() {
+        let interfaces = [("203.0.113.132".parse().unwrap(), 25), ("2001:db8:1:2::5".parse().unwrap(), 48), ("2001:db8:2::1".parse().unwrap(), 96)];
+        for source in [
+            "127.0.0.1",
+            "::1",
+            "::ffff:10.0.0.1",
+            "172.31.255.254",
+            "192.168.0.1",
+            "100.64.0.1",
+            "100.127.255.255",
+            "169.254.1.1",
+            "fe80::5",
+            "fd12::1",
+            "203.0.113.129",
+            "2001:db8:1:2::9",
+            "2001:db8:2::abcd",
+        ] {
+            assert!(local_source(source.parse().unwrap(), &interfaces), "{source}");
+        }
+        for source in ["100.63.255.255", "100.128.0.1", "203.0.113.10", "::ffff:203.0.113.10", "2001:db8:1:3::1", "2001:db8:2::1:0:0", "198.51.100.1"] {
+            assert!(!local_source(source.parse().unwrap(), &interfaces), "{source}");
+        }
     }
 }

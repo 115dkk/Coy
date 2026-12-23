@@ -305,6 +305,24 @@ impl<T> CallLanes<T> {
         }
     }
 
+    /// Return discarded jobs so their guards and ordering tickets drop outside the scheduler lock.
+    pub(crate) fn discard(&mut self, discard: impl Fn(&T) -> bool) -> Vec<T> {
+        let mut removed = Vec::new();
+        for lane in [&mut self.normal, &mut self.interactive, &mut self.critical] {
+            let before = removed.len();
+            for group in &mut lane.groups {
+                if group.queue.iter().any(&discard) {
+                    let (gone, kept): (VecDeque<T>, VecDeque<T>) = group.queue.drain(..).partition(&discard);
+                    group.queue = kept;
+                    removed.extend(gone);
+                }
+            }
+            lane.queued -= removed.len() - before;
+            lane.groups.retain(|group| group.active > 0 || !group.queue.is_empty());
+        }
+        removed
+    }
+
     /// Whether a check phase is owed.
     pub(crate) fn wants_check(&self) -> bool {
         !self.checks.is_empty()

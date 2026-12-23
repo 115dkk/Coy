@@ -207,10 +207,16 @@ impl LateCorePort {
 
 impl crate::lifecycle::CorePort for LateCorePort {
     fn drain_notice(&self, notice: &crate::lifecycle::DrainNotice) {
+        if let Some(gateway) = self.gateway.get().and_then(|(_, weak)| weak.upgrade()) {
+            gateway.draining(true);
+        }
         self.bound(|core| core.drain_notice(notice));
     }
 
     fn serving(&self) {
+        if let Some(gateway) = self.gateway.get().and_then(|(_, weak)| weak.upgrade()) {
+            gateway.draining(false);
+        }
         self.bound(|core| core.serving());
     }
 
@@ -246,8 +252,8 @@ impl crate::lifecycle::CorePort for LateCorePort {
         self.bound(|core| core.final_barriers());
     }
 
-    fn close_connections(&self) {
-        // The ordinary stop steps close data handles after the hub. The listener has to go first.
+    fn stop_gateway(&self) {
+        // Data handles close before the hub. Stop the gateway before even the final barriers.
         if let Some((runtime, weak)) = &self.gateway.get()
             && let Some(gateway) = weak.upgrade()
         {
@@ -257,6 +263,9 @@ impl crate::lifecycle::CorePort for LateCorePort {
                 }
             });
         }
+    }
+
+    fn close_connections(&self) {
         self.bound(|core| core.close_connections());
     }
 

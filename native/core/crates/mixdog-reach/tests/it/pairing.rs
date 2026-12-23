@@ -101,7 +101,7 @@ impl Dialled {
     }
 
     async fn with(bench: &Bench, invitation: &Invitation, key: Arc<SoftwareKey>) -> Self {
-        assert_eq!(invitation.endpoints().map(|endpoint| endpoint.to_string()).collect::<Vec<_>>(), [format!("192.168.0.7:{}", bench.port)]);
+        assert!(invitation.endpoints().all(|endpoint| endpoint.port() == bench.port));
         let stream = secure(bench.address(), config(&key, invitation.host(), Alpn::Pairing)).await.unwrap();
         let (socket, answer) = upgrade(stream, contract::UPGRADE_PATH, &[]).await.unwrap();
         assert!(answer.headers().get(contract::CORE_VERSION_HEADER).is_none(), "a stranger is not told the version");
@@ -658,6 +658,7 @@ async fn a_phone_is_in_the_list_once() {
     screen.press(FromScreen::Matches).await;
     let paired = dialled.answer(compares).await.unwrap();
     assert_eq!(before.end().await, Some(1008));
+    assert_eq!(bench.around.ended.lock().unwrap().as_slice(), std::slice::from_ref(&phone.id));
     let phones = bench.gateway.read().phones;
     assert_eq!(phones.iter().map(|phone| (&phone.id, phone.name.as_str())).collect::<Vec<_>>(), [(&paired.association_id.to_string(), "내 휴대폰")]);
 }
@@ -692,4 +693,53 @@ async fn a_pairing_ends_with_the_core() {
     assert!(screen.is_gone());
     assert_eq!(ended(&mut bench, &id).await, PairingEnd::Cancelled);
     nothing_changed(&bench).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drain_ends_pairing_but_leaves_a_phone_connected() {
+    let phone = Known::new("a");
+    let mut bench = Bench::new(Given::knowing(&[&phone])).await;
+    bench.listening().await;
+    let mut rpc = connect(&bench, &phone).await;
+    let (id, mut screen) = start(&mut bench).await;
+    bench.gateway.draining(true);
+    assert_eq!(next(&mut screen).await, ToScreen::Bye);
+    screen.end();
+    assert_eq!(ended(&mut bench, &id).await, PairingEnd::Cancelled);
+    assert_eq!(bench.gateway.start_pairing(look()).await, Err(ReachError::Stopping));
+    assert!(rpc.works().await);
+    bench.gateway.draining(false);
+    let (_, _screen) = start(&mut bench).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_address_change_replaces_only_an_unused_code() {
+    let mut bench = fresh(quick()).await;
+    let (_, mut screen) = start(&mut bench).await;
+    let old = code(&mut screen, FromScreen::Start).await;
+    *bench.around.addresses.lock().unwrap() = vec!["10.0.0.5".parse().unwrap()];
+    bench.gateway.network_changed();
+    let shown = mixdog_rt::time::timeout(Duration::from_secs(1), next(&mut screen)).await.unwrap();
+    let ToScreen::Code { invitation } = shown else { panic!("expected new code") };
+    let new = Invitation::from_text(invitation.as_str()).unwrap();
+    assert_eq!(new.endpoints().next().unwrap().ip().to_string(), "10.0.0.5");
+    let mut phone = Dialled::new(&bench, &old).await;
+    assert_eq!(phone.challenged(&old).await.err(), Some(PairingError::Refused(RefusedReason::Expired)));
+    let mut phone = Dialled::new(&bench, &new).await;
+    phone.reveal(&new).await;
+    compared(&mut screen).await;
+    *bench.around.addresses.lock().unwrap() = vec!["10.0.0.6".parse().unwrap()];
+    bench.gateway.network_changed();
+    screen.press(FromScreen::Differs).await;
+    assert_eq!(next(&mut screen).await, ToScreen::Ended(Ended::Different));
+}
+
+#[tokio::test]
+async fn stop_shortens_a_farewell_that_began_during_the_drain() {
+    let mut bench = fresh(quick()).await;
+    let (_, mut screen) = start(&mut bench).await;
+    bench.gateway.draining(true);
+    assert_eq!(next(&mut screen).await, ToScreen::Bye);
+    mixdog_rt::time::timeout(Duration::from_secs(1), bench.gateway.stop()).await.unwrap();
+    assert!(screen.is_gone());
 }

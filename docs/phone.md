@@ -11,28 +11,32 @@ You need the Android app and a desktop build with **Settings → Phone**. The co
 1. Put the phone and PC on the same trusted home network. A wired PC is fine. Guest Wi-Fi often keeps devices apart.
 2. On the PC, open **Settings → Phone** and choose to connect a phone. On Windows the page opens Coy's port first, before the QR code. If Windows asks about the firewall, allow Coy on your private network, then press **Continue** on the page. You do not need to allow public networks. If Windows does not ask, just continue.
 3. Coy covers all monitors. On Windows it switches to a separate desktop. If you did not ask to connect a phone, press **Esc** to return. Otherwise continue to the QR code. Do not send anyone a picture of it or share your screen while pairing.
-4. Scan the code with Coy on the phone. It lasts two minutes. If it expires, ask for a new one on the PC.
+4. Scan the code with Coy on the phone. It lasts two minutes. If the PC changes addresses before a phone uses the code, Coy shows a new one. Scan the new code. If it expires, ask for a new one on the PC.
 5. Compare all six digits on the phone with those on the PC. Confirm **on the PC** only if both numbers match and it is your phone. If they differ, say so and start over. A phone name alone proves nothing.
+
+If Windows locks during pairing, unlock it as usual. If pairing has ended, the running core returns you to your usual desktop.
 
 Pairing turns on phone access. Return to your usual desktop. You can close the desktop window: while access is on and a phone is paired, the core stays up. If you quit the core or restart the PC, start Coy again. Turning access off disconnects all phones but keeps the list for next time.
 
 ## If a phone is lost
 
-On the PC, open **Settings → Phone**, find the phone and remove it. If you cannot tell which phone it is, turn off access first. Removing a phone disconnects it and rejects its key. It cannot reconnect unless you pair it again. Removal does not erase what the phone has already seen or undo work it started.
+On the PC, open **Settings → Phone**, find the phone and remove it. If you cannot tell which phone it is, turn off access first. Removing a phone disconnects it and rejects its key. It cannot reconnect unless you pair it again. Coy drops requests that are still waiting. Removal does not erase what the phone has already seen or undo work it started.
 
-If Coy says it could not save the list, **the phone could come back after a restart**. Keep access off, fix the storage problem and retry the removal. Check the list before turning access back on. If you cannot save the settings either, keep the PC off the network until you can verify the removal.
+Turning access off disconnects phones even if Coy cannot save the setting. Coy retries the write. If you restart before it succeeds, access may be on again.
+
+If Coy cannot save a removal, it tries to move the old list aside. In that case no phone can connect after a restart until Coy saves the remaining list or you pair again. If Coy cannot move the list either, **the removed phone could come back after a restart**. Keep access off, fix the storage problem and retry the removal. Check the list before turning access back on. If you cannot save the settings either, keep the PC off the network until you can verify the removal.
 
 ## If the phone cannot connect
 
 - Check that the PC is awake, access is on and both devices are on the same network. If the PC's address or port changed, try pairing again.
 - Coy listens on **TCP 22690** unless you change the port in **Settings → Phone**. If another program uses it, choose a free port from 1024 through 65535. The listener opens for pairing even when access is off. You do not need a router port forward.
 - On Windows, **Settings → Phone** says when the firewall keeps phones out, and has buttons that open the right settings. Allow `core\coyd.exe` from the folder you actually use on your private network, then try again. Windows can ask again when you unpack a new version in a different folder. An allowed port does not guarantee a route from your phone. On Linux, check the firewall for the same TCP port on your home network.
-- If Coy cannot open its secret store, unlock it. If the PC's key is lost, remove the old pairings and pair again.
+- If Coy cannot open its secret store, unlock it. If the PC's key is missing or has changed, restore the original key or remove all the old pairings and pair again.
 
 ## What stays on the PC
 
 Your projects, session history and model settings stay on the PC. The phone receives what it asks to see, including conversation text and tool output. Coy does not pass the connection through a server run by its developers. The PC still sends requests to the model providers you configured.
 
-The PC keeps its private key in its secret store. It saves the phones' public keys, names, models and pairing and last-seen times in `reach/phones.json` under its data folder, and the access switch and port in `reach/settings.json`. The phone keeps its own key and remembers how to reach the PC. The QR code and comparison digits do not go into your conversation.
+The PC keeps its private key in its secret store. It saves a digest of the PC's public key and the phones' public keys, names, models and pairing and last-seen times in `reach/phones.json` under its data folder, and the access switch and port in `reach/settings.json`. The phone keeps its own key and remembers how to reach the PC. The QR code and comparison digits do not go into your conversation.
 
-This first connection is for a local network. Automatic access from outside your home and background approval notifications are not part of it.
+This first connection is for a local network. Coy accepts loopback, private, shared (100.64.0.0/10), link-local and IPv6 unique-local addresses, plus addresses on a network of the PC itself (IPv4 by its mask, IPv6 by its prefix with at least 64 matching bits). Automatic access from outside your home and background approval notifications are not part of it.

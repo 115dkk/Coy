@@ -203,7 +203,7 @@ mod tests {
         });
         let desk = mixdog_rt::time::timeout(Duration::from_secs(15), receive).await.expect("screen not ready").unwrap();
         assert_eq!(desk, screen.trip.name);
-        assert!(screen.trip.back.has_input().unwrap());
+        assert!(screen.trip.desks.as_ref().unwrap().back.has_input().unwrap());
         screen.show().expect("SwitchDesktop must work on this runner");
         assert_eq!(Desk::input().unwrap().name().unwrap(), desk);
         writeln!(pipes.input, "stop").unwrap();

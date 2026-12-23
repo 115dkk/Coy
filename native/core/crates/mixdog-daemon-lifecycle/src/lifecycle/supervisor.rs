@@ -16,6 +16,7 @@ use std::time::Duration;
 /// from Node (decisions.md, "Release budgets").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReleaseBudgets {
+    pub stop_gateway: Duration,
     /// The session actors' `Clean` barriers; the longest because they are durable writes.
     pub final_barriers: Duration,
     pub close_connections: Duration,
@@ -28,6 +29,7 @@ pub struct ReleaseBudgets {
 impl Default for ReleaseBudgets {
     fn default() -> Self {
         Self {
+            stop_gateway: Duration::from_secs(10),
             final_barriers: Duration::from_secs(120),
             close_connections: Duration::from_secs(10),
             close_ext_host: Duration::from_secs(30),

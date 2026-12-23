@@ -545,6 +545,7 @@ mod tests {
                 let recorder = Arc::new(Recorder::default());
                 let ample = Duration::from_secs(3600);
                 let budgets = ReleaseBudgets {
+                    stop_gateway: ample,
                     final_barriers: ample,
                     close_connections: ample,
                     close_ext_host: ample,
