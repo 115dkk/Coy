@@ -4,8 +4,8 @@
 //!   `git/applyPatch` knows no such word: there the signs of a pattern are escaped, or it leaves the file out and says nothing.
 //! - `git/revertFile` deletes a new file for good. New files go to the bin of the system instead (`projectFs/trash`).
 //! - The core switches a branch only in a project that it has a record of, which `project/create` makes for the folder of a session. With it
-//!   comes a file in the folder (`.coy/project.id`), by which the core knows the project again. Git sees a new file in it and stashes it with
-//!   the rest, so the core is asked to write it again after that.
+//!   comes a file in the folder (`.coy/project.id`), by which the core knows the project again (`is_marker`). Git sees a new file in it. It is
+//!   kept out of a commit of everything, and stashed with the rest, so the core is asked to write it again after that.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient, engine:
 use serde_json::{Value, json};
 
 use super::super::folder::{FilePath, Folder};
-use super::super::fs::{GitFile, GitStatus, Trouble};
+use super::super::fs::{GitFile, GitStatus, Trouble, is_marker};
 use super::model::{Group, Stash, ThisStash};
 use super::staged::Staged;
 use crate::connection::Core;
@@ -24,8 +24,6 @@ use crate::strings::{t, t_with};
 
 /// How many paths the core takes at once.
 const PATHS: usize = 500;
-/// The file by which the core knows a project again.
-const MARKER: &str = ".coy/project.id";
 
 /// The path that Git takes for this file and for no other.
 pub fn literal(path: &str) -> String {
@@ -257,6 +255,8 @@ pub enum Refusal {
     LeftInStash,
     /// The core has no record of the project.
     NotKnown,
+    /// What was to be saved first could not be.
+    NotSaved,
     Other(Trouble),
 }
 
@@ -320,6 +320,7 @@ impl Refusal {
             Refusal::StashIsGone => "This stash is no longer there. Look at the list again.",
             Refusal::LeftInStash => "The branch was not switched. Your changes are still in the stash.",
             Refusal::NotKnown => "Project is not available.",
+            Refusal::NotSaved => "The changes could not be saved, so nothing was committed.",
             Refusal::Elsewhere(_) | Refusal::Other(_) => unreachable!("it has words of its own"),
         }
     }
@@ -463,6 +464,7 @@ async fn steps(client: &Arc<Client>, folder: &Folder, act: &Act) -> Outcome {
             continue;
         }
         let answer = match step.project {
+            false if method == "git/stage" && step.params["paths"] == json!(["."]) => stage_all(client, &cwd).await,
             false => call(client, method, with(step.params, "cwd", cwd.clone())).await,
             true => switch(client, step, &cwd).await,
         };
@@ -494,6 +496,18 @@ async fn steps(client: &Arc<Client>, folder: &Folder, act: &Act) -> Outcome {
     Outcome { done: all, refused: None }
 }
 
+/// Stages all that has changed, but not the core's marker, wherever in the repository there is one: only when Git follows it already.
+async fn stage_all(client: &Client, cwd: &Value) -> Result<Value, Refusal> {
+    call(client, "git/stage", json!({ "cwd": cwd, "paths": [".", ":(exclude,top,glob)**/.coy/project.id"] })).await?;
+    let status: GitStatus = serde_json::from_value(call(client, "git/status", json!({ "cwd": cwd })).await?).unwrap_or_default();
+    // One that Git does not follow is not in the list.
+    let followed = Which::unstaged(status.files.iter().filter(|file| is_marker(&file.path) && file.is_unstaged()));
+    for paths in followed.lists() {
+        call(client, "git/stage", json!({ "cwd": cwd, "paths": paths })).await?;
+    }
+    Ok(Value::Null)
+}
+
 /// The changes are put away for a switch, and come back after it or when it is refused.
 fn comes_back(act: &Act) -> bool {
     matches!(act, Act::Switch { stash: true, .. } | Act::NewBranch { carry: true, .. })
@@ -504,7 +518,7 @@ fn comes_back(act: &Act) -> bool {
 fn all_but_the_marker(refusal: &Refusal) -> bool {
     let Refusal::Other(Trouble::Said(said)) = refusal else { return false };
     let mut in_the_way = said.lines().filter_map(|line| line.trim().strip_suffix(" already exists, no checkout")).peekable();
-    in_the_way.peek().is_some() && in_the_way.all(|path| path == MARKER || path.ends_with(&format!("/{MARKER}")))
+    in_the_way.peek().is_some() && in_the_way.all(is_marker)
 }
 
 fn step_is_switch(act: &Act, step: usize) -> bool {
@@ -696,6 +710,18 @@ mod tests {
         assert_eq!(changes(calls), done(&[back(":(literal)a"), back(":(literal)b")]));
     }
 
+    #[tokio::test]
+    async fn a_commit_of_everything_leaves_the_marker_of_the_core_out() {
+        let commit = || Act::Commit { message: "x".into(), all: true, push: false };
+        let all = ("git/stage", json!({ "paths": [".", ":(exclude,top,glob)**/.coy/project.id"] }));
+        let made = ("git/commit", json!({ "message": "x" }));
+        let marker = |index: &str| json!({ "files": [{ "path": ".coy/project.id", "index": index, "worktree": "M", "untracked": index == "?" }] });
+        let (calls, _) = played(commit(), |_, _| Ok(marker("?"))).await;
+        assert_eq!(changes(calls), done(&[all.clone(), made.clone()]));
+        let (calls, _) = played(commit(), |_, _| Ok(marker(" "))).await;
+        assert_eq!(changes(calls), done(&[all, ("git/stage", json!({ "paths": [":(literal).coy/project.id"] })), made]), "Git follows it");
+    }
+
     /// A repository on `main` with `whole` staged as it is and `some` staged in part, whose first stash is the one that is made here.
     fn repository(method: &str, params: &Value, stashed: &std::cell::Cell<bool>) -> Result<Value, Value> {
         let patch = "diff --git a/some b/some\n--- a/some\n+++ b/some\n@@ -1 +1 @@\n-x\n+y\n";
@@ -776,6 +802,7 @@ mod tests {
             StashIsGone,
             LeftInStash,
             NotKnown,
+            NotSaved,
         ];
         let acts = [
             Act::Fetch,

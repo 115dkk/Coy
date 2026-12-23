@@ -1,10 +1,11 @@
-//! What the list of the changes says, without a window: its groups and lines, the letter of a file, which commits belong to the branch, and
-//! what the button for a commit offers.
+//! What the list of the changes says, without a window: its groups and lines, which commits belong to the branch, and what the button for a
+//! commit offers.
 
 use std::collections::{BTreeSet, HashSet};
 
 use serde::Deserialize;
 
+use super::super::became::Became;
 use super::super::fs::{GitFile, GitStatus};
 
 /// The groups in their order.
@@ -54,55 +55,8 @@ impl Group {
 }
 
 /// What became of a file, as this group sees it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Became {
-    Modified,
-    Added,
-    Deleted,
-    Renamed,
-    Conflicted,
-}
-
-impl Became {
-    pub fn of(file: &GitFile, group: Group) -> Became {
-        let letter = if group == Group::Staged { &file.index } else { &file.worktree };
-        match (group, letter.as_str()) {
-            (Group::Conflicts, _) => Became::Conflicted,
-            (Group::New, _) => Became::Added,
-            (_, letter) => Became::by_letter(letter),
-        }
-    }
-
-    /// By the letter that Git has for it.
-    pub fn by_letter(letter: &str) -> Became {
-        match letter {
-            "A" | "C" | "?" => Became::Added,
-            "D" => Became::Deleted,
-            "R" => Became::Renamed,
-            "U" => Became::Conflicted,
-            _ => Became::Modified,
-        }
-    }
-
-    pub fn letter(self) -> &'static str {
-        match self {
-            Became::Modified => "M",
-            Became::Added => "A",
-            Became::Deleted => "D",
-            Became::Renamed => "R",
-            Became::Conflicted => "!",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Became::Modified => "Modified",
-            Became::Added => "Added",
-            Became::Deleted => "Deleted",
-            Became::Renamed => "Renamed",
-            Became::Conflicted => "Conflict",
-        }
-    }
+pub fn became(file: &GitFile, group: Group) -> Became {
+    Became::of(file, group == Group::Staged)
 }
 
 /// How many lines came and went, as this group sees it.
@@ -444,8 +398,8 @@ mod tests {
         ];
         assert_eq!(rows(&status, &[]), expected);
         assert_eq!(rows(&status, &[Group::Conflicts, Group::Staged, Group::Changes])[..4], [expected[0], expected[2], expected[4], expected[7]]);
-        assert_eq!(Became::of(&status.files[1], Group::Changes), Became::Deleted);
-        assert_eq!(Became::of(&status.files[2], Group::New).letter(), "A");
+        assert_eq!(became(&status.files[1], Group::Changes), Became::Deleted);
+        assert_eq!(became(&status.files[2], Group::New).letter(), "U");
     }
 
     #[test]
@@ -553,7 +507,6 @@ mod tests {
     fn the_words_are_in_the_catalogs() {
         let strings = coy_i18n::Strings::new(coy_i18n::Locale::Ko);
         let groups = [Group::Conflicts, Group::Staged, Group::Changes, Group::New, Group::Stashes, Group::History].map(Group::label);
-        let became = [Became::Modified, Became::Added, Became::Deleted, Became::Renamed, Became::Conflicted].map(Became::label);
         let ways = ["merge", "rebase", "cherry-pick", "revert", ""].map(under_way);
         let offers = ["Resolve conflicts before committing", "Write a message first.", "Nothing has changed since the last commit."];
         let says = [
@@ -561,7 +514,7 @@ mod tests {
             "No branch is checked out. Create a branch here to keep the commits you make.",
             "There is no commit yet. Make the first one.",
         ];
-        let all = groups.iter().chain(&became).chain(&ways).chain(&offers).chain(&says);
+        let all = groups.iter().chain(&ways).chain(&offers).chain(&says);
         let english: Vec<_> = all.filter(|key| strings.t(key) == **key).collect();
         assert!(english.is_empty(), "{english:?}");
     }

@@ -18,7 +18,6 @@ use serde_json::json;
 
 use super::git::{Act, Git, Refusal};
 use super::model::{Commit, detached_at};
-use super::small_button;
 use crate::confirm::{self, Question};
 use crate::connection::Core;
 use crate::fonts;
@@ -27,6 +26,7 @@ use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 use crate::workbench::folder::Folder;
 use crate::workbench::fs::GitStatus;
+use crate::workbench::side::small_button;
 
 actions!(branches, [RenameMarked, DeleteMarked]);
 

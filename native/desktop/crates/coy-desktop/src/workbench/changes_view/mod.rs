@@ -29,11 +29,12 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::json;
 
+use super::became::Became;
 use super::diff::conflicts;
 use super::document::{DiffOf, DocumentKey, Open};
 use super::folder::{FilePath, Folder};
 use super::fs::{Content, Disk, GitFile, GitStatus, Trouble};
-use super::side::{AnySideView, SideView, band, says};
+use super::side::{AnySideView, LINE, SideView, band, menu_by_key, reachable, says, small_button, trouble};
 use super::watch::{self, Known};
 use super::{BenchPrefs, DraggedFile, ForPrompt, to_prompt};
 use crate::confirm::{self, Choice, Question};
@@ -45,7 +46,7 @@ use crate::widgets::{self, Look};
 use crate::working_mark::WorkingMark;
 use branches::{BranchEvent, BranchList};
 use git::{Act, Git, Refusal, Which};
-use model::{Became, Commit, Group, Log, Offer, PAGE, Parts, Row, RowId, Stash, ThisStash};
+use model::{Commit, Group, Log, Offer, PAGE, Parts, Row, RowId, Stash, ThisStash};
 
 pub mod branches;
 pub mod git;
@@ -73,8 +74,7 @@ actions!(
     ]
 );
 
-/// How tall a line is, and one of a commit.
-const LINE: f32 = 28.;
+/// How tall the line of a commit is, which has two.
 const COMMIT: f32 = 44.;
 /// The keys of the list.
 const LIST: &str = "ChangesList";
@@ -389,16 +389,9 @@ impl ChangesView {
         let Some(at) = self.marked_at() else { return };
         self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
         let (list, sizes) = (self.scroll.clone(), self.sizes.clone());
-        // The line stands where it will be seen only once it has been drawn there.
-        window.on_next_frame(move |window, cx| {
-            let Some(height) = sizes.get(at).map(|size| size.height) else { return };
-            let above = sizes[..at].iter().fold(px(0.), |sum, size| sum + size.height);
-            let bounds = list.bounds();
-            let position = point(bounds.left() + px(60.), bounds.top() + list.offset().y + above + height * 0.5);
-            if bounds.contains(&position) {
-                let press = MouseDownEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false };
-                window.dispatch_event(PlatformInput::MouseDown(press), cx);
-            }
+        menu_by_key(window, move || {
+            let above = sizes.get(..at)?.iter().fold(px(0.), |sum, size| sum + size.height);
+            Some((list.bounds(), list.bounds().top() + list.offset().y + above + sizes.get(at)?.height * 0.5))
         });
         cx.notify();
     }
@@ -596,7 +589,50 @@ impl ChangesView {
             Offer::All => true,
             Offer::Not(_) => return,
         };
-        self.act(Act::Commit { message, all, push }, window, cx);
+        self.make_commit(Act::Commit { message, all, push }, window, cx);
+    }
+
+    /// Commits, after a question when everything is meant and some of it is only in an editor yet.
+    fn make_commit(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+        let everything = matches!(act, Act::Commit { all: true, .. });
+        let unsaved: Vec<_> = super::unsaved_files(&self.folder, cx).into_iter().filter(|path| everything && !path.is_elsewhere()).collect();
+        let about = match &unsaved[..] {
+            [] => return self.act(act, window, cx),
+            [path] => t_with(cx, "{{name}} has unsaved changes, which would not be in the commit.", &[("name", Arg::Str(path.name()))]),
+            many => t_with(cx, "{{count}} files have unsaved changes, which would not be in the commit.", &[("count", Arg::Int(many.len() as i64))]),
+        };
+        let choice = Choice {
+            title: t(cx, "Save your changes first?"),
+            about,
+            more: None,
+            ways: vec![(t(cx, "Commit without them"), ButtonVariant::Default), (t(cx, "Save and commit"), ButtonVariant::Primary)],
+        };
+        let this = cx.weak_entity();
+        confirm::ask_which(choice, window, cx, move |way, window, cx| {
+            let _ = this.update(cx, |this, cx| if way == 0 { this.act(act, window, cx) } else { this.save_and_commit(unsaved, act, window, cx) });
+        });
+    }
+
+    fn save_and_commit(&mut self, unsaved: Vec<FilePath>, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+        if self.doing.is_some() {
+            return;
+        }
+        let saving = super::save_files(&self.folder, &unsaved, window, cx);
+        (self.trouble, self.who) = (None, None);
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let saved = saving.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.doing = None;
+                if saved {
+                    this.act(act, window, cx);
+                } else {
+                    this.trouble = Some(Refusal::NotSaved);
+                    cx.notify();
+                }
+            });
+        });
+        self.doing = Some(Doing { words: "Committing…", far: false, _task: task });
+        cx.notify();
     }
 
     fn amend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -749,7 +785,7 @@ pub(super) fn ask_to_discard(
         "\"{{file}}\" goes back to its staged or last committed version. The changes made since are lost.",
         "{{count}} files go back to their staged or last committed version. The changes made since are lost.",
     );
-    let binned = named(&new, "The new file \"{{file}}\" goes to the system's bin.", "{{count}} new files go to the system's bin.");
+    let binned = named(&new, "The new file \"{{file}}\" goes to the trash of your system.", "{{count}} new files go to the trash of your system.");
     let about = lost.into_iter().chain(binned).map(|words| words.to_string()).collect::<Vec<_>>().join(" ");
     let whole = whole && !followed.is_empty();
     let followed = git::names(followed.iter().map(|(file, _)| file), |file| file.worktree == "R");
@@ -762,36 +798,6 @@ pub(super) fn ask_to_discard(
 pub(super) fn counts((added, removed): (u64, u64), app: &AppTheme) -> Div {
     let count = |sign: &str, lines: u64, ink: Hsla| (lines > 0).then(|| div().text_color(ink).child(format!("{sign}{lines}")));
     h_flex().flex_none().gap(px(5.)).text_size(app.font_meta).children(count("+", added, app.success)).children(count("\u{2212}", removed, app.danger))
-}
-
-/// The letter of what became of a file, which its tooltip spells out.
-pub(super) fn letter(became: Became, app: &AppTheme, cx: &App) -> AnyElement {
-    let ink = match became {
-        Became::Modified => app.warning,
-        Became::Added => app.success,
-        Became::Renamed => app.accent_ink,
-        Became::Deleted | Became::Conflicted => app.danger,
-    };
-    let label = t(cx, became.label());
-    div()
-        .id("became")
-        .w(px(12.))
-        .flex_none()
-        .flex()
-        .justify_center()
-        .text_size(app.font_meta)
-        .font_weight(fonts::LABEL)
-        .text_color(ink)
-        .child(became.letter())
-        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-        .into_any_element()
-}
-
-/// A 24 px button with a picture alone.
-pub(super) fn small_button(id: impl Into<ElementId>, icon: impl Into<Icon>, label: SharedString, enabled: bool, app: &AppTheme) -> Stateful<Div> {
-    let button = div().id(id).size(px(24.)).flex_none().flex().items_center().justify_center().rounded(app.radius_md).text_color(app.icon_muted);
-    let button = button.child(icon.into().size(px(14.))).tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx));
-    if enabled { button.cursor_pointer().hover(|style| style.bg(app.pressed).text_color(app.text)) } else { button.opacity(0.5) }
 }
 
 /// The time that Git writes at a commit, on this computer's clock.
@@ -899,8 +905,8 @@ impl ChangesView {
             let (label, act) = if status.upstream { ("Pull and push", Act::Sync) } else { ("Push this branch for the first time", Act::Push) };
             let label = t(cx, label);
             let even = status.ahead + status.behind == 0;
-            h_flex()
-                .id("sync")
+            let button = h_flex().id("sync");
+            if free { reachable(button, app) } else { button }
                 .h(px(28.))
                 .min_w(px(28.))
                 .px(px(6.))
@@ -982,7 +988,7 @@ impl ChangesView {
                 let item = |label: &str, enabled: bool, act: Act| {
                     let this = this.clone();
                     PopupMenuItem::new(t(cx, label)).disabled(!enabled).on_click(move |_, window, cx| {
-                        let _ = this.update(cx, |this, cx| this.act(act.clone(), window, cx));
+                        let _ = this.update(cx, |this, cx| this.make_commit(act.clone(), window, cx));
                     })
                 };
                 let commit = |all: bool, push: bool| Act::Commit { message: message.clone(), all, push };
@@ -1004,23 +1010,19 @@ impl ChangesView {
     /// Why something was not done, in words and in Git's.
     fn told(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
         let (words, detail) = self.trouble.as_ref()?.words(cx);
-        let close = small_button("dismiss", IconName::Close, t(cx, "Dismiss"), true, app).on_click(cx.listener(|this, _, _, cx| {
+        let close = cx.listener(|this, _: &ClickEvent, _, cx| {
             (this.trouble, this.who) = (None, None);
             cx.notify();
-        }));
-        let detail = detail.map(|detail| {
-            div().id("said").max_h(px(140.)).overflow_y_scroll().text_color(app.text_muted).font_family(fonts::Fonts::global(cx).code.clone()).child(detail)
         });
         let who = self.who.as_ref().map(|who| {
             let ready = self.doing.is_none() && who.said(cx).is_some();
             let save = widgets::button("introduce", t(cx, "Save and commit"), Look::Primary, ready, app)
                 .on_click(cx.listener(|this, _, window, cx| this.introduce(window, cx)));
             let [name, email] = &who.fields;
-            v_flex().pt(px(6.)).gap(px(6.)).child(Input::new(name).small()).child(Input::new(email).small()).child(h_flex().child(save))
+            let form = v_flex().py(px(6.)).gap(px(6.)).child(Input::new(name).small()).child(Input::new(email).small());
+            form.child(h_flex().child(save)).into_any_element()
         });
-        let text = v_flex().flex_1().min_w_0().gap(px(4.)).child(div().text_color(app.text).child(words)).children(detail).children(who);
-        let plate = h_flex().w_full().flex_none().items_start().gap(px(4.)).pl(px(10.)).pr(px(4.)).py(px(6.)).rounded(app.radius_md).bg(app.danger_wash);
-        Some(plate.text_size(app.font_meta).line_height(app.line_meta).child(text).child(close))
+        Some(trouble(words, detail, who, close, app, cx))
     }
 
     /// What is being done, when it takes long and no button says it.
@@ -1108,7 +1110,7 @@ impl ChangesView {
                 button("turn", IconName::Plus.into(), "Stage All", Self::turn_files),
             ],
             Group::New => vec![
-                button("discard", IconName::Delete.into(), "Move all to the bin", Self::discard_group),
+                button("discard", IconName::Delete.into(), "Move all to trash", Self::discard_group),
                 button("turn", IconName::Plus.into(), "Stage All", Self::turn_files),
             ],
             Group::History if open => {
@@ -1152,7 +1154,7 @@ impl ChangesView {
             Group::Staged => vec![tool("turn", IconName::Minus.into(), "Unstage", Self::turn_file)],
             Group::Conflicts => vec![tool("turn", IconName::Check.into(), "Mark as resolved", Self::turn_file)],
             Group::New => {
-                vec![tool("discard", IconName::Delete.into(), "Move to the bin", discard), tool("turn", IconName::Plus.into(), "Stage", Self::turn_file)]
+                vec![tool("discard", IconName::Delete.into(), "Move to trash", discard), tool("turn", IconName::Plus.into(), "Stage", Self::turn_file)]
             }
             _ => vec![tool("discard", Lucide::Undo2.into(), "Discard changes…", discard), tool("turn", IconName::Plus.into(), "Stage", Self::turn_file)],
         };
@@ -1160,7 +1162,7 @@ impl ChangesView {
         let mut folder = div().min_w_0().truncate().text_size(app.font_meta).text_color(app.text_muted).child(path.parent().to_owned());
         folder.style().flex_shrink = Some(100.);
         let whole = SharedString::from(path.as_str().to_owned());
-        let became = Became::of(file, group);
+        let became = model::became(file, group);
         line.pl(px(24.))
             .cursor_pointer()
             .child(
@@ -1181,12 +1183,12 @@ impl ChangesView {
                     .when(self.pressed != Some(row), |name| name.tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))),
             )
             .child(counts(model::counts(file, group), app).group_hover("row", |style| style.invisible()))
-            .child(letter(became, app, cx))
+            .child(became.mark("became", app, cx))
             .child(
                 h_flex()
                     .absolute()
                     .right(px(24.))
-                    .top(px(2.))
+                    .top(px(1.))
                     .invisible()
                     .group_hover("row", |style| style.visible())
                     .rounded(app.radius_md)
@@ -1266,11 +1268,11 @@ impl ChangesView {
                 .item(on_file(turn, Self::turn_file));
             let menu = match group {
                 Group::Changes => menu.item(on_file("Discard changes…", Self::discard_file)),
-                Group::New => menu.item(on_file("Move to the bin", Self::discard_file)).item(on_file("Ignore file (add to .gitignore)", Self::ignore_file)),
+                Group::New => menu.item(on_file("Move to trash", Self::discard_file)).item(on_file("Ignore file (add to .gitignore)", Self::ignore_file)),
                 _ => menu,
             };
-            menu.separator().item(copy("Copy file path", path.on_disk(&folder))).item(copy("Copy relative file path", path.as_str().to_owned())).item(item(
-                "Add to prompt",
+            menu.separator().item(copy("Copy path", path.on_disk(&folder))).item(copy("Copy relative path", path.as_str().to_owned())).item(item(
+                "Put into the message",
                 true,
                 Rc::new(move |_, window, cx| to_prompt(ForPrompt::Files(vec![spoken.clone()]), window, cx)),
             ))
@@ -1473,8 +1475,8 @@ mod tests {
             "Stage All",
             "Unstage All",
             "Discard All",
-            "Move all to the bin",
-            "Move to the bin",
+            "Move all to trash",
+            "Move to trash",
             "Stash Changes",
             "Commit and push",
             "Commit all",
@@ -1486,9 +1488,9 @@ mod tests {
             "Open changes",
             "Open file",
             "Ignore file (add to .gitignore)",
-            "Copy file path",
-            "Copy relative file path",
-            "Add to prompt",
+            "Copy path",
+            "Copy relative path",
+            "Put into the message",
             "Delete the stash?",
             "Delete",
             "New branch from here…",
@@ -1511,8 +1513,8 @@ mod tests {
             "Stash and switch",
             "\"{{file}}\" goes back to its staged or last committed version. The changes made since are lost.",
             "{{count}} files go back to their staged or last committed version. The changes made since are lost.",
-            "The new file \"{{file}}\" goes to the system's bin.",
-            "{{count}} new files go to the system's bin.",
+            "The new file \"{{file}}\" goes to the trash of your system.",
+            "{{count}} new files go to the trash of your system.",
             "Create",
             "Rename",
             "Remote",
