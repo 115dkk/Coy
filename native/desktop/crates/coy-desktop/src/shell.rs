@@ -24,7 +24,7 @@ use crate::auto_mode;
 use crate::awake::{Awake, Work};
 use crate::bridge;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
-use crate::connection::{Attachment, Begin, Core, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
+use crate::connection::{Attachment, Begin, Core, DEVICE, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
 use crate::fonts::{self, CodeText};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
@@ -514,6 +514,13 @@ impl Shell {
             }
             for tab in &self.tabs {
                 for offer in tab.thread_id.as_ref().map(|thread| core.model.take_handed_back(thread)).unwrap_or_default() {
+                    // Every snapshot repeats it, also to the next run of the app, which does not know what this one sent or asked for.
+                    if offer.device == DEVICE {
+                        if Prefs::get(cx).prompts_back.contains(&offer.id) {
+                            continue;
+                        }
+                        Prefs::update(cx, |prefs| prefs.note_prompt_back(offer.id.clone()));
+                    }
                     if let Some(prompt) = self.outbox.offered(&offer) {
                         tab.composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
                     }
@@ -1032,10 +1039,10 @@ impl Shell {
     }
 
     /// Stops the session's running turn. The status says so until the turn has ended, and a prompt that nothing has come of yet
-    /// goes back into the composer when that is empty now.
+    /// goes back into the composer, above what has been typed since.
     fn stop(&mut self, thread: String, composer: Entity<Composer>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
-        let stopping = core.spawn(Core::stop_turn(core.client.clone(), thread.clone(), composer.read(cx).is_empty(cx)));
+        let stopping = core.spawn(Core::stop_turn(core.client.clone(), thread.clone()));
         self.stopping.insert(thread.clone());
         self.sync_composers(cx);
         cx.spawn_in(window, async move |this, cx| {

@@ -164,6 +164,9 @@ pub enum Appearance {
     Light,
 }
 
+/// How many prompts that came back are remembered. A session repeats its last one alone.
+const PROMPTS_BACK: usize = 200;
+
 /// The desktop's preferences, kept in Coy's home so a first launch does not make the data folder look used.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -181,6 +184,10 @@ pub struct DesktopPrefs {
     /// Whether a conversation goes without the dots that stand for the person's messages. Written only when it does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_message_rail: bool,
+    /// The last prompts of this device that the core gave back unasked, by the names of the hand-backs, the newest last: every
+    /// snapshot repeats a session's last one, also to the next run of the app. Written only when there are some.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub prompts_back: Vec<String>,
     /// Keys this version does not know, kept across saves.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -199,6 +206,13 @@ impl DesktopPrefs {
             }
         }
         serde_json::from_value(serde_json::Value::Object(fields)).unwrap_or_default()
+    }
+
+    /// Notes a prompt that is back in its field. The oldest is forgotten when there are many.
+    pub fn note_prompt_back(&mut self, hand_back: String) {
+        self.prompts_back.push(hand_back);
+        let many = self.prompts_back.len().saturating_sub(PROMPTS_BACK);
+        self.prompts_back.drain(..many);
     }
 
     /// Creates the parent folders, writes `<file>.tmp-<pid>` beside the destination, then renames it into place.
@@ -744,6 +758,21 @@ mod tests {
         assert!(!DesktopPrefs::load(&path).hide_message_rail);
         assert_eq!(saved(&DesktopPrefs { hide_message_rail: true, ..Default::default() })["hideMessageRail"], true);
         assert!(DesktopPrefs::load(&path).hide_message_rail);
+    }
+
+    #[test]
+    fn the_prompts_that_came_back_are_remembered_across_runs() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("desktop.json");
+        let mut prefs = DesktopPrefs::default();
+        prefs.save(&path).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("promptsBack"));
+        for n in 0..=PROMPTS_BACK {
+            prefs.note_prompt_back(format!("restore-{n}"));
+        }
+        prefs.save(&path).unwrap();
+        let kept = DesktopPrefs::load(&path).prompts_back;
+        assert_eq!((kept.len(), kept[0].as_str(), kept.last().unwrap()), (PROMPTS_BACK, "restore-1", &format!("restore-{PROMPTS_BACK}")));
     }
 
     #[test]

@@ -173,7 +173,7 @@ pub struct Composer {
     not_run: Option<SharedString>,
     /// Why the last thing that was to be attached is not.
     refusal: Option<SharedString>,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl EventEmitter<ComposerEvent> for Composer {}
@@ -195,6 +195,8 @@ impl Composer {
                 }
             }
         });
+        // A composition that is cancelled is no change to the Kit: it only draws the field anew.
+        let drawn = cx.observe_in(&input, window, |this, _, window, cx| this.put_back_soon(window, cx));
         let picker = cx.new(|cx| ModelPicker::new(window, cx));
         Composer {
             input,
@@ -212,7 +214,7 @@ impl Composer {
             coming_back: Vec::new(),
             not_run: None,
             refusal: None,
-            _subscription: subscription,
+            _subscriptions: [subscription, drawn],
         }
     }
 
@@ -351,6 +353,19 @@ impl Composer {
             state.insert(back.text, window, cx);
         });
         cx.notify();
+    }
+
+    /// Puts the prompts back that a composition held up, once nothing is composed any more. An input method may take away what it
+    /// composed just before it writes it, and the prompt shall stand above that: it waits a moment for it.
+    fn put_back_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.coming_back.is_empty() {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
+            let _ = this.update_in(cx, |composer, window, cx| composer.put_back(window, cx));
+        })
+        .detach();
     }
 
     /// Reads files away from the thread that draws, then attaches them or writes their paths into the text.

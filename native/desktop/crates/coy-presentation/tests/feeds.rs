@@ -522,7 +522,7 @@ async fn the_prompts_that_wait_follow_the_queue() {
 async fn every_prompt_the_core_gives_back_is_told_once() {
     let mut peer = Peer::open().await;
     let restore = |id: &str, text: &str| json!({"id":format!("restore-1-{id}"),"ids":[id],"text":text,"device":"Coy","at":1});
-    let back = |id: &str, text: &str| HandedBack { ids: vec![id.into()], text: text.into() };
+    let back = |id: &str, text: &str| HandedBack { id: format!("restore-1-{id}"), ids: vec![id.into()], text: text.into(), device: "Coy".into() };
     peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":{"promptRestore":restore("a", "one")},"items":[]}));
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.take_handed_back("t"), [back("a", "one")]);
