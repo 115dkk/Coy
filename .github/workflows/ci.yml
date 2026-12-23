@@ -173,7 +173,7 @@ jobs:
           # takes fonts and words from the desktop. The lab behind it runs the gateway (mixdog-reach) and the pairing screen, so
           # they select it too; it takes the desktop app and coyd from their own jobs, which it therefore selects.
           PHONE_CORE_CRATES='mixdog-(app-protocol|app-protocol-host|app-protocol-params|app-server-client|app-wire|brand|js|protocol|reach-wire|rt|termtext|tui-style|view-model)'
-          PHONE_RE="^(native/phone/|scripts/phone/|native/core/crates/(${PHONE_CORE_CRATES}|mixdog-(reach|app-server-transport))/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/desktop/crates/coy-presentation/|native/desktop/crates/coy-desktop/src/pairing_screen|native/desktop/assets/(fonts|i18n)/|native/rustfmt\.toml$|${TOOLCHAIN}|${WORKFLOW})"
+          PHONE_RE="^(native/phone/|scripts/phone/|native/core/crates/(${PHONE_CORE_CRATES}|mixdog-(reach|app-server-transport))/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/desktop/crates/coy-presentation/|native/desktop/crates/coy-desktop/src/pairing_screen|native/desktop/assets/(fonts|i18n)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/(rust-crates-phone-NOTICE|MPL-2\.0)\.txt$|${TOOLCHAIN}|${WORKFLOW})"
           flag phone "$PHONE_RE"
           flag desktop "^(native/desktop/|native/core/crates/${DESKTOP_CORE_CRATES}/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-desktop-NOTICE\.txt$|${WORKFLOW})|${PHONE_RE}"
           flag graph "^(native/mixdog-graph/|${ICON}|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-graph-NOTICE\.txt$|${STANDALONE_NEXTEST_INPUTS})"
@@ -1097,6 +1097,10 @@ jobs:
       # understands is found here and not on somebody's phone.
       - name: Check the contract with the core
         run: node scripts/phone/contract.mjs --check
+      - name: Check the notice of the app's crates against the lockfile
+        run: |
+          cargo fetch --locked --manifest-path native/phone/Cargo.toml
+          node scripts/rust-crates-notice.mjs --set phone --check
       - name: Check, test and build the app
         working-directory: native/phone/android
         run: ./gradlew --no-daemon :app:ktlint :app:testDebugUnitTest :app:assembleRelease :operator:assembleDebug
