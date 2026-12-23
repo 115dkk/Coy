@@ -1,0 +1,11 @@
+[package]
+name = "coy-terminal"
+description = "A terminal without its window: bytes from the core's pty become a grid, keys and the mouse become bytes (ADR 0015, decision 3)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The grid and the parser. Its own pty and event loop are not used: the core has the pty.
+alacritty_terminal = "0.26"

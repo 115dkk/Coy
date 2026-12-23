@@ -15,6 +15,7 @@ gpui-kit.workspace = true
 log.workspace = true
 coy-i18n = { path = "../coy-i18n" }
 coy-presentation = { path = "../coy-presentation" }
+coy-terminal = { path = "../coy-terminal" }
 coy-theme = { path = "../coy-theme" }
 # Finding or starting the core (ADR 0017, decision 5), the client and the protocol types the screens read.
 mixdog-launch = { path = "../../../core/crates/mixdog-launch" }
