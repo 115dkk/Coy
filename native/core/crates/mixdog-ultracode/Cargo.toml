@@ -1,0 +1,39 @@
+[package]
+name = "mixdog-ultracode"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+description = "Runs a script that conducts agents: order, limits, schema checks and the journal"
+autotests = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[dependencies]
+async-trait = { workspace = true }
+boa_engine = { workspace = true }
+futures = { workspace = true, features = ["std"] }
+jsonschema = { workspace = true }
+mixdog-fsio = { workspace = true }
+mixdog-statefile = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "sync"] }
+tokio-util = { workspace = true }
+mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+# Every workspace crate this crate's tests build, with its test-only features, so a test build has one feature set
+# whatever packages are selected (<build-tools>\unify-test-features.py).
+fancy-regex = { workspace = true, features = ["probe"] }
+mixdog-fsio = { workspace = true, features = ["elide-syncs"] }
+mixdog-js = { workspace = true, features = ["prefilter-probe"] }
+mixdog-rt = { workspace = true, features = ["test-support", "virtual-clock"] }
