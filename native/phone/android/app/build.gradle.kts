@@ -157,6 +157,9 @@ android {
         unitTests.all {
             it.maxHeapSize = "768m"
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
+            // Robolectric fetches the Android it runs by itself: from the mirror too (settings.gradle.kts).
+            it.systemProperty("robolectric.dependency.repo.id", "maven-central-mirror")
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.systemProperty("roborazzi.test.record", "true")
             // `-Ppictures=<folder>` draws every screen into that folder. Without it the pictures are laid out and drawn, and not kept.
