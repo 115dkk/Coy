@@ -8926,6 +8926,13 @@
   },
   {
     "client": "coy",
+    "method": "autoMode/models",
+    "params": {},
+    "source": "native/core/crates/mixdog-services/src/decisions/service.rs:autoMode/models",
+    "case": "no fields"
+  },
+  {
+    "client": "coy",
     "method": "instructions/listPromptLayers",
     "params": {},
     "source": "native/core/crates/mixdog-session-view/src/action_tables.rs:listPromptLayers",

@@ -92,6 +92,17 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local, Ssh, Relay],
     },
+    /// The decision models of the connected providers (`DecisionModels`: `models` and the providers that `failed`), which
+    /// `model/list` leaves out: they answer yes or no with a probability and can only be auto mode's first judge. Asks the
+    /// providers, so a client calls it when a person looks for one. For the Settings page of this machine, never a phone.
+    AutoModeModels => "autoMode/models" {
+        params: Option<AutoModeModelsParams>,
+        result: JsonValue,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local],
+    },
     /// Today's `submitFeedback`.
     FeedbackUpload => "feedback/upload" {
         params: FeedbackUploadParams,
