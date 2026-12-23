@@ -29,10 +29,13 @@ pub const READONLY_FS_TOOL_NAMES: [&str; 6] = ["code_graph", "find", "glob", "li
 /// tool as one that writes files.
 pub const FILE_WRITE_GROUP: &str = "fs-write";
 
+/// The tool that runs a script which conducts sub-agents (ADR 0022).
+pub const ULTRACODE_TOOL: &str = "ultracode";
+
 /// Tools that delegated sub-agents (`Agent` and `ReadOnlyAgent`) never get.
 /// Distinct from the `agentHidden` annotation (which marks more tools and leaves
 /// `agent` and `memory` visible); `recall` stays available.
-pub const AGENT_DENIED_TOOLS: [&str; 7] = ["agent", "ask_user", "handoff_user", "session", "setup", "memory", "goal"];
+pub const AGENT_DENIED_TOOLS: [&str; 8] = ["agent", "ask_user", "handoff_user", "session", "setup", "memory", "goal", ULTRACODE_TOOL];
 
 const READ_ONLY_AGENT_DENIED_GROUPS: [&str; 1] = [FILE_WRITE_GROUP];
 
@@ -128,7 +131,7 @@ pub const SESSION_CLASS_POLICIES: [SessionClassPolicy; 4] = [
     SessionClassPolicy {
         class: SessionClass::Bot,
         harness_key: "bot",
-        denied_tools: &[],
+        denied_tools: &[ULTRACODE_TOOL],
         denied_groups: &[],
         standalone_internal: true,
         eager_tools: &LEAD_EAGER_TOOLS,
@@ -787,7 +790,7 @@ mod tests {
     #[test]
     fn agent_workers_lose_declared_agent_denied_tools() {
         let surface = SessionSurface { agent_owned: true, ..SessionSurface::default() };
-        for name in ["agent", "ask_user", "handoff_user", "session", "setup", "memory", "goal"] {
+        for name in ["agent", "ask_user", "handoff_user", "session", "setup", "memory", "goal", "ultracode"] {
             let err = surface.refusal(name, None).expect(name);
             assert!(matches!(err.code, ToolErrorCode::DeniedByPolicy { ref rule } if rule == "lead-only"), "{name}: {err:?}");
             assert_eq!(err.message_for_model, format!("Error: control-plane tool \"{name}\" is Lead-only and not available to agent workers."));
@@ -819,6 +822,15 @@ mod tests {
         assert!(ro.refusal("shell", None).is_none());
     }
 
+    /// Ultracode is the coding Lead's alone (ADR 0022): a bot's chat is refused as a sub-agent is.
+    #[test]
+    fn a_bot_cannot_call_ultracode() {
+        let of = |class: SessionClass| SessionSurface { class, ..SessionSurface::default() }.refusal(ULTRACODE_TOOL, None);
+        assert!(of(SessionClass::Lead).is_none());
+        assert!(matches!(of(SessionClass::Bot).expect("refused").code, ToolErrorCode::DeniedByPolicy { ref rule } if rule == "lead-only"));
+        assert!(SessionClass::Bot.locks_tool(ULTRACODE_TOOL, false) && !SessionClass::Lead.locks_tool(ULTRACODE_TOOL, false));
+    }
+
     /// Harness keys round-trip through the table; the header stamp names the class, kept consistent with ownership.
     #[test]
     fn the_session_class_comes_from_the_header_stamp_and_ownership() {
@@ -847,7 +859,7 @@ mod tests {
             assert!(!class.denies_tool_name("shell"), "{class:?}");
         }
         assert_eq!(SessionClass::Lead.policy().denied_tools, &[] as &[&str]);
-        assert_eq!(SessionClass::Bot.policy().denied_tools, &[] as &[&str]);
+        assert_eq!(SessionClass::Bot.policy().denied_tools, &[ULTRACODE_TOOL]);
         assert!(SessionClass::Lead.policy().standalone_internal && SessionClass::Bot.policy().standalone_internal);
         assert!(!SessionClass::Agent.policy().standalone_internal && !SessionClass::ReadOnlyAgent.policy().standalone_internal);
         assert_eq!(SessionClass::Agent.policy().denied_tools, &AGENT_DENIED_TOOLS);

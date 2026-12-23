@@ -246,6 +246,8 @@ pub struct SessionPromptInput<'a> {
     pub contact_catalog_context: &'a str,
     /// `opts.orchestrationMode || ''`.
     pub orchestration_mode: &'a str,
+    /// The `# Ultracode` section as the session's switch, route and settings make it; only a coding Lead's prompt takes it.
+    pub ultracode: &'a str,
     pub core_memory_context: &'a str,
     /// `opts.instructionFilesContext`; `None` loads them for `cwd`.
     pub instruction_files_context: Option<&'a str>,
@@ -478,6 +480,7 @@ fn sections_of(input: &SessionPromptInput, plan: &Plan<'_>, paths: &PromptPaths,
         workflow_name: None,
         orchestration: if coding_lead { input.orchestration_context.to_owned() } else { String::new() },
         orchestration_mode: if coding_lead { input.orchestration_mode.to_owned() } else { String::new() },
+        ultracode: if coding_lead { input.ultracode.to_owned() } else { String::new() },
         skills: input.skill_manifest.to_owned(),
         language: language_context,
         instruction_files: if input.profile_skip.claudemd { String::new() } else { instruction_files.to_owned() },
@@ -552,6 +555,7 @@ pub fn compose_session_prompt(input: &SessionPromptInput, paths: &PromptPaths, s
         workflow_context: &sections.workflow,
         role_rules: &role.role_rules,
         orchestration_context: part(input.orchestration_context),
+        ultracode_context: &sections.ultracode,
         agent_catalog_context: part(input.agent_catalog_context),
         mixy_rules: &role.mixy_rules,
         contact_catalog_context: part(input.contact_catalog_context),

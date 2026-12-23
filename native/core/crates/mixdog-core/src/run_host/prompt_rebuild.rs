@@ -9,6 +9,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use mixdog_agent::compact::blob_reads::turn_cancel;
 use mixdog_core_api::domain::tool::ToolIo;
+use mixdog_core_config::config::ultracode;
+use mixdog_core_config::config::ultracode::Ultracode;
 use mixdog_core_prompt::prompt::compose::ProfileSkip;
 use mixdog_core_prompt::prompt::notice::OwnedSections;
 use mixdog_core_prompt::prompt::real_sources::RealSources;
@@ -20,7 +22,9 @@ use mixdog_mcp::skills::Skill;
 use mixdog_mcp::skills::build_manifest;
 use mixdog_services::memory::core::context::CoreMemoryContext;
 use mixdog_store::agent_mode::session_mode_of;
+use mixdog_store::agent_mode::ultracode_on;
 use mixdog_store::schema::record::Header;
+use mixdog_tools::policy::surface::ULTRACODE_TOOL;
 use serde_json::Value;
 
 use super::prewarm::ComposeJob;
@@ -102,7 +106,7 @@ pub struct ComposedPrompt {
     pub probes: Arc<StartupProbes>,
     pub observed: Arc<StartupObservations>,
     pub facts: Arc<PromptFacts>,
-    /// `promptConfigSlice(config)`: the runtime's config as the prompt reads it.
+    /// `promptConfigSlice(config)`: the runtime's config as the prompt reads it, with the `ultracode` section.
     pub config: Arc<dyn Fn() -> Value + Send + Sync>,
     pub core_memory: CoreMemoryContext,
     pub skills: Arc<dyn PromptSkills>,
@@ -129,6 +133,7 @@ struct Owned {
     core_memory: String,
     skill_manifest: String,
     isolated_worktree_root: Option<String>,
+    ultracode: String,
 }
 
 impl Owned {
@@ -158,6 +163,7 @@ impl Owned {
             agent_catalog_context: &self.request.target.agent_catalog_context,
             contact_catalog_context: &self.request.target.contact_catalog_context,
             orchestration_mode: &self.request.target.orchestration_mode,
+            ultracode: &self.ultracode,
             core_memory_context: &self.core_memory,
             instruction_files_context: None,
             skill_manifest: &self.skill_manifest,
@@ -249,6 +255,12 @@ impl ComposedPrompt {
             ["name", "id"].iter().find_map(|key| request.target.summary.get(*key).and_then(Value::as_str).filter(|name| !name.is_empty())).map(str::to_owned);
         let isolated_worktree_root =
             header.get("isolatedWorktreeRoot").and_then(Value::as_str).map(str::trim).filter(|root| !root.is_empty()).map(str::to_owned);
+        // Beside the tool, never without it: a tool the user switched off for Leads takes the texts about it along.
+        let ultracode = if ultracode_on(header) && !request.denied.iter().any(|name| name == ULTRACODE_TOOL) {
+            Ultracode::read(&config[ultracode::SECTION]).section(&request.provider, &request.model)
+        } else {
+            String::new()
+        };
         let owned = Arc::new(Owned {
             session_id: text("id"),
             system_prompt: identity.get("systemPrompt").and_then(Value::as_str).unwrap_or_default().to_owned(),
@@ -265,6 +277,7 @@ impl ComposedPrompt {
             core_memory,
             skill_manifest,
             isolated_worktree_root,
+            ultracode,
             config,
             request,
         });
@@ -479,6 +492,46 @@ pub(crate) mod tests {
         assert!(composer.observed.take_requests().is_empty(), "a preview queues no probe on the shared observations");
         let own = composer.rebuild(request(lead, None)).await.unwrap().blocks.core.unwrap_or_default();
         assert!(own.contains("- prefers tabs") && !own.contains("alpha builds with make"), "{own}");
+    }
+
+    /// The `# Ultracode` section is in the core block, in the part providers cache, of a coding Lead whose switch is on, and in
+    /// the sections its settings are compared by. No sub-agent, bot or room has it whatever its header says, and it goes where the
+    /// tool goes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn only_a_coding_lead_with_the_switch_on_has_the_ultracode_section() {
+        let data = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let config = serde_json::json!({ "ultracode": { "guide": "The guide.", "directives": [{ "text": "Mine.", "families": ["claude"] }] } });
+        let composer = composer_with(data.path(), config);
+        let lead = |extra: Value| {
+            let mut header = worker_header(folder.path(), serde_json::json!({ "id": "sess_lead", "ultracode": true }));
+            header.shift_remove("owner");
+            header.insert("promptIdentity".into(), serde_json::json!({ "systemPrompt": "", "skipAgentRules": false, "profileSkip": {}, "agent": "lead" }));
+            header.extend(extra.as_object().cloned().unwrap_or_default());
+            header
+        };
+        let gpt = RebuildRequest { model: "gpt-5.1".to_owned(), ..request(lead(Value::Null), None) };
+        let prompt = composer.rebuild(gpt.clone()).await.unwrap();
+        assert!(prompt.blocks.core.unwrap_or_default().contains("# Ultracode\nThe guide."));
+        assert_eq!(prompt.sections.ultracode, "# Ultracode\nThe guide.");
+        assert_eq!(composer.sections(&gpt).await.unwrap().unwrap().ultracode, prompt.sections.ultracode, "the light path says the same");
+        let claude = composer.rebuild(request(lead(Value::Null), None)).await.unwrap().sections.ultracode;
+        assert!(!claude.contains("The guide.") && claude.ends_with("## Directives\nMine."), "{claude}");
+
+        let without =
+            |header: Header, denied: &[&str]| RebuildRequest { denied: denied.iter().map(|name| (*name).to_owned()).collect(), ..request(header, None) };
+        for (who, request) in [
+            ("off", without(lead(serde_json::json!({ "ultracode": false })), &[])),
+            ("the tool is switched off for Leads", without(lead(Value::Null), &["ultracode"])),
+            ("a bot", without(lead(serde_json::json!({ "sessionMode": "agent" })), &[])),
+            ("a room member", without(lead(serde_json::json!({ "id": "sess_rmem_abc123_ann" })), &[])),
+            ("a sub-agent", without(worker_header(folder.path(), serde_json::json!({ "ultracode": true })), &[])),
+            ("an agent of a run", without(worker_header(folder.path(), serde_json::json!({ "ultracode": true, "ultracodeRun": "ultra_1" })), &[])),
+        ] {
+            let prompt = composer.rebuild(request).await.unwrap();
+            assert!(!prompt.blocks.core.unwrap_or_default().contains("# Ultracode"), "{who}");
+            assert_eq!(prompt.sections.ultracode, "", "{who}");
+        }
     }
 
     /// A delegated worker's prompt carries the project's Core Memory as the Lead's does; a tool-free role still carries none.

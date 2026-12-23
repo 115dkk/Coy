@@ -11,7 +11,11 @@ use sha2::Digest;
 use sha2::Sha256;
 
 /// `PROMPT_SETTING_SECTIONS`, in prompt order.
-pub(crate) const SECTIONS: [&str; 7] = ["meta", "workflow", "orchestration", "skills", "instructionFiles", "coreMemory", "language"];
+pub(crate) const SECTIONS: [&str; 8] = ["meta", "workflow", "orchestration", ULTRACODE, "skills", "instructionFiles", "coreMemory", "language"];
+
+/// The one section a record leaves out while the prompt has none of it (ADR 0022): a record made before the section existed,
+/// or by a session that never turned it on, says the same as one made now.
+pub(crate) const ULTRACODE: &str = "ultracode";
 
 static SKILL_NAME: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"^- ([^:[]+?)(?::|\s\[|$)", ""));
 
@@ -24,6 +28,8 @@ pub struct Sections<'a> {
     pub workflow_id: &'a str,
     pub orchestration: &'a str,
     pub orchestration_mode: &'a str,
+    /// Empty while ultracode is off.
+    pub ultracode: &'a str,
     pub skills: &'a str,
     pub instruction_files: &'a str,
     pub core_memory: &'a str,
@@ -53,6 +59,7 @@ fn section_text<'a>(sections: &Sections<'a>, key: &str) -> &'a str {
         "meta" => sections.meta,
         "workflow" => sections.workflow,
         "orchestration" => sections.orchestration,
+        ULTRACODE => sections.ultracode,
         "skills" => sections.skills,
         "instructionFiles" => sections.instruction_files,
         "coreMemory" => sections.core_memory,
@@ -60,10 +67,19 @@ fn section_text<'a>(sections: &Sections<'a>, key: &str) -> &'a str {
     }
 }
 
+/// The revision of a record's section hashes.
+pub(crate) fn revision_of(hashes: &Map<String, Value>) -> String {
+    let stated = SECTIONS.iter().filter(|key| **key != ULTRACODE || hashes.contains_key(ULTRACODE));
+    hash_of(&stated.map(|key| hashes.get(*key).and_then(Value::as_str).unwrap_or_default()).collect::<Vec<_>>().join("|"))
+}
+
 /// `promptSettingsRecord(sections)`.
 pub fn prompt_settings_record(sections: &Sections) -> Value {
-    let hashes: Vec<(&str, String)> = SECTIONS.iter().map(|key| (*key, hash_of(section_text(sections, key)))).collect();
-    let revision = hash_of(&hashes.iter().map(|(_, hash)| hash.as_str()).collect::<Vec<_>>().join("|"));
+    let hashes: Map<String, Value> = SECTIONS
+        .iter()
+        .filter(|key| **key != ULTRACODE || !sections.ultracode.is_empty())
+        .map(|key| ((*key).to_owned(), Value::String(hash_of(section_text(sections, key)))))
+        .collect();
     let text = |value: &str| Value::String(value.to_owned());
     let mut texts = Map::new();
     texts.insert("meta".into(), text(sections.meta));
@@ -79,8 +95,8 @@ pub fn prompt_settings_record(sections: &Sections) -> Value {
         texts.insert("instructionFilesMode".into(), text(sections.instruction_files_mode));
     }
     let mut record = Map::new();
-    record.insert("revision".into(), Value::String(revision));
-    record.insert("hashes".into(), Value::Object(hashes.into_iter().map(|(key, hash)| (key.to_owned(), Value::String(hash))).collect()));
+    record.insert("revision".into(), Value::String(revision_of(&hashes)));
+    record.insert("hashes".into(), Value::Object(hashes));
     record.insert("texts".into(), Value::Object(texts));
     Value::Object(record)
 }
@@ -106,5 +122,17 @@ mod tests {
         assert_eq!(record["texts"]["instructionFilesMode"], "all");
         assert_eq!(record["texts"]["skills"], json!([]));
         assert!(record.get("revision").is_some());
+    }
+
+    /// A record without the ultracode section is the one an earlier core wrote: its keys and its revision are the same.
+    #[test]
+    fn ultracode_is_in_a_record_only_while_it_is_on() {
+        let off = prompt_settings_record(&Sections { meta: "m", ..Sections::default() });
+        assert!(off["hashes"].get("ultracode").is_none());
+        let seven = ["m", "", "", "", "", "", ""].map(hash_of).join("|");
+        assert_eq!(off["revision"], hash_of(&seven));
+        let on = prompt_settings_record(&Sections { meta: "m", ultracode: "# Ultracode", ..Sections::default() });
+        assert_eq!(on["hashes"]["ultracode"], hash_of("# Ultracode"));
+        assert_ne!(on["revision"], off["revision"]);
     }
 }

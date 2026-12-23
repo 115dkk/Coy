@@ -89,7 +89,12 @@ fn prompt_config_slice(root: &serde_json::Map<String, serde_json::Value>) -> ser
         let from_agent = || agent.and_then(|a| a.get(key)).filter(|v| !v.is_null());
         own.or_else(|| if with_agent { from_agent() } else { None }).cloned().unwrap_or(serde_json::Value::Null)
     };
-    serde_json::json!({ "outputStyle": pick("outputStyle", false), "profile": pick("profile", true), "instructionFiles": pick("instructionFiles", true) })
+    serde_json::json!({
+        "outputStyle": pick("outputStyle", false),
+        "profile": pick("profile", true),
+        "instructionFiles": pick("instructionFiles", true),
+        "ultracode": pick("ultracode", false),
+    })
 }
 
 /// The tracked secret store whose keychain failures raise the `secret-storage-failed` desktop notice (`keychain-cjs.cjs` `_noticeSecretStoreFailure` →

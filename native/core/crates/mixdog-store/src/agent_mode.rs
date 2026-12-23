@@ -102,9 +102,55 @@ pub fn is_agent_owner<H: HeaderFields + ?Sized>(session: &H) -> bool {
     session.field("owner").is_some_and(|owner| is_agent_owner_text(&mixdog_js::value_to_string(owner)))
 }
 
+/// The header key of a session's ultracode switch (ADR 0022).
+pub const ULTRACODE: &str = "ultracode";
+
+/// Whether the session can have ultracode: a coding Lead with the whole set of tools. A bot, a room, every sub-agent, and a
+/// run with a fixed list of tools (headless, a heartbeat) cannot, whatever their header says.
+pub fn can_ultracode<H: HeaderFields + ?Sized>(session: &H) -> bool {
+    let narrowed = matches!(session.field("toolProfile").and_then(Value::as_str), Some("headless" | "heartbeat"));
+    let agent = is_agent_owner(session) || session.field("visibility").and_then(Value::as_str) == Some("agent-only");
+    !narrowed && !agent && room_id_of_session(&js_text(session.field("id"))).is_empty() && session_mode_of(session) == "coding"
+}
+
+/// Whether ultracode is on for the session.
+pub fn ultracode_on<H: HeaderFields + ?Sized>(session: &H) -> bool {
+    session.field(ULTRACODE) == Some(&Value::Bool(true)) && can_ultracode(session)
+}
+
 /// The `is_agent_owner` rule for an owner already read as text.
 pub fn is_agent_owner_text(owner: &str) -> bool {
     js_trim(owner).to_lowercase() == "agent"
+}
+
+#[cfg(test)]
+mod ultracode_tests {
+    use serde_json::{Value, json};
+
+    use super::ultracode_on;
+
+    #[test]
+    fn only_a_coding_lead_has_ultracode_whatever_a_header_says() {
+        let on = |extra: Value| {
+            let mut header = json!({ "id": "sess_a", "ultracode": true });
+            header.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            ultracode_on(header.as_object().unwrap())
+        };
+        assert!(on(json!({})) && on(json!({ "sessionMode": "coding", "toolProfile": "interactive" })));
+        assert!(!on(json!({ "ultracode": false })) && !on(json!({ "ultracode": "true" })));
+        for other in [
+            json!({ "owner": "agent" }),
+            json!({ "visibility": "agent-only" }),
+            json!({ "sessionMode": "agent" }),
+            json!({ "id": "sess_home_ann" }),
+            json!({ "id": "sess_room_abc123" }),
+            json!({ "id": "sess_rmem_abc123_ann" }),
+            json!({ "toolProfile": "headless" }),
+            json!({ "toolProfile": "heartbeat" }),
+        ] {
+            assert!(!on(other.clone()), "{other}");
+        }
+    }
 }
 
 #[cfg(test)]

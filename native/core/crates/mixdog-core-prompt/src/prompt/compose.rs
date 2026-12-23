@@ -35,6 +35,8 @@ pub struct Slices<'a> {
     pub workflow_context: &'a str,
     pub role_rules: &'a str,
     pub orchestration_context: &'a str,
+    /// The `# Ultracode` section (ADR 0022).
+    pub ultracode_context: &'a str,
     pub agent_catalog_context: &'a str,
     pub mixy_rules: &'a str,
     pub contact_catalog_context: &'a str,
@@ -113,6 +115,7 @@ pub fn compose_system_prompt(slices: &Slices, sources: &dyn PromptSources) -> Co
         trimmed(slices.workflow_context),
         slices.role_rules,
         trimmed(slices.orchestration_context),
+        trimmed(slices.ultracode_context),
         trimmed(slices.agent_catalog_context),
         slices.mixy_rules,
         trimmed(slices.contact_catalog_context),

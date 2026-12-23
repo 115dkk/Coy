@@ -65,6 +65,7 @@ pub mod secret_changes;
 mod service;
 pub(crate) mod settings;
 mod storage;
+pub mod ultracode;
 mod watch;
 
 pub use channel_follow::ChannelConfigFollow;
@@ -159,6 +160,8 @@ pub const PUBLISHED_SUBTREES: &[&str] = &[
     "quotaAutoResume",
     // Coy: auto mode's switch, judge and rules (ADR 0013), for the app's Settings page. It holds no credential.
     auto_mode::SECTION,
+    // Coy: ultracode's defaults, bounds, guide and directives (ADR 0022), for the app's Settings page.
+    ultracode::SECTION,
 ];
 
 #[derive(Debug)]
