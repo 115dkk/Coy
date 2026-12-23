@@ -280,7 +280,7 @@
   "Works in the background: it names sessions and keeps memory tidy.": "Chạy ngầm để đặt tiêu đề cho các phiên và sắp xếp thông tin trong bộ nhớ.",
   "Yes or no": "Có hoặc không",
   "You and the agent both read it. Coy adds what the agent may do next.": "Cả bạn và tác nhân đều đọc nội dung này. Coy bổ sung những gì tác nhân có thể làm tiếp theo.",
-  "You can disconnect it at any time in Settings, under Phone.": "Bạn có thể ngắt kết nối bất cứ lúc nào trong Cài đặt → Điện thoại.",
+  "You can remove it at any time in Settings, under Phone.": "Bạn có thể gỡ điện thoại bất cứ lúc nào trong Cài đặt → Điện thoại.",
   "You can still turn it on or off for each task with the switch beside the model.": "Bạn vẫn có thể bật hoặc tắt Ultracode cho từng tác vụ bằng công tắc bên cạnh tên mô hình.",
   "Your Mixdog data is already in Coy": "Dữ liệu của bạn từ Mixdog đã có trong Coy",
   "Your guide is deleted, and Coy's own takes its place.": "Hướng dẫn của bạn sẽ bị xóa và thay bằng hướng dẫn mặc định của Coy.",

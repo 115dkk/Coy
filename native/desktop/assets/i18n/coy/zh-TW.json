@@ -280,7 +280,7 @@
   "Works in the background: it names sessions and keeps memory tidy.": "在背景為工作階段設定標題並整理記憶。",
   "Yes or no": "是或否",
   "You and the agent both read it. Coy adds what the agent may do next.": "您和代理都會看到此內容。Coy 會補充代理接下來可以做什麼。",
-  "You can disconnect it at any time in Settings, under Phone.": "你可以隨時到「設定」→「手機」中斷連線。",
+  "You can remove it at any time in Settings, under Phone.": "你可以隨時到「設定」→「手機」移除這支手機。",
   "You can still turn it on or off for each task with the switch beside the model.": "你仍可用模型名稱旁的開關，為每項任務個別開啟或關閉 Ultracode。",
   "Your Mixdog data is already in Coy": "Coy 已有您的 Mixdog 資料",
   "Your guide is deleted, and Coy's own takes its place.": "你撰寫的指南將會刪除，改用 Coy 的預設指南。",

@@ -280,7 +280,7 @@
   "Works in the background: it names sessions and keeps memory tidy.": "バックグラウンドでセッションにタイトルを付け、メモリに保存された情報を整理します。",
   "Yes or no": "はい・いいえ",
   "You and the agent both read it. Coy adds what the agent may do next.": "ユーザーとエージェントの両方が読みます。次にできることは Coy が付け加えます。",
-  "You can disconnect it at any time in Settings, under Phone.": "「設定」の「スマートフォン」からいつでも接続を解除できます。",
+  "You can remove it at any time in Settings, under Phone.": "「設定」の「スマートフォン」からいつでも削除できます。",
   "You can still turn it on or off for each task with the switch beside the model.": "モデル名の横にあるスイッチで、タスクごとにオンとオフを切り替えることもできます。",
   "Your Mixdog data is already in Coy": "Mixdog のデータはすでに Coy にあります",
   "Your guide is deleted, and Coy's own takes its place.": "作成したガイドは削除され、Coy の標準ガイドに戻ります。",

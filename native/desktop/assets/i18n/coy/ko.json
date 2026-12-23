@@ -280,7 +280,7 @@
   "Works in the background: it names sessions and keeps memory tidy.": "백그라운드에서 세션 제목을 짓고 메모리를 정리합니다.",
   "Yes or no": "예 또는 아니요",
   "You and the agent both read it. Coy adds what the agent may do next.": "사용자와 에이전트가 모두 읽는 글입니다. 에이전트가 다음에 할 수 있는 일은 Coy가 덧붙입니다.",
-  "You can disconnect it at any time in Settings, under Phone.": "설정의 ‘휴대폰’에서 연결을 끊을 수 있습니다.",
+  "You can remove it at any time in Settings, under Phone.": "설정의 ‘휴대폰’에서 제거할 수 있습니다.",
   "You can still turn it on or off for each task with the switch beside the model.": "모델 이름 옆의 스위치로 작업마다 울트라코드를 켜거나 끌 수 있습니다.",
   "Your Mixdog data is already in Coy": "Mixdog 데이터가 이미 Coy에 있습니다",
   "Your guide is deleted, and Coy's own takes its place.": "직접 작성한 안내서를 삭제하고 Coy의 기본 안내서로 되돌립니다.",
