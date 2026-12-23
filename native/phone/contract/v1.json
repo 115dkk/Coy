@@ -857,6 +857,15 @@
         { "enum": ["task-notification"], "type": "string" }
       ]
     },
+    "ModelListParams": {
+      "properties": {
+        "force": { "type": ["boolean", "null"] },
+        "quick": { "type": ["boolean", "null"] },
+        "refresh": { "type": ["boolean", "null"] },
+        "withCatalogState": { "type": ["boolean", "null"] }
+      },
+      "type": "object"
+    },
     "ModelSelection": {
       "properties": {
         "account": { "type": ["null", "string"] },
@@ -1222,6 +1231,17 @@
         "resetAt": { "format": "int64", "type": ["integer", "null"] }
       },
       "required": ["kind", "model", "provider"],
+      "type": "object"
+    },
+    "RouteSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "agentId": { "type": ["null", "string"] },
+        "opId": { "type": "string" },
+        "route": true,
+        "threadId": { "type": ["null", "string"] }
+      },
+      "required": ["opId", "route"],
       "type": "object"
     },
     "RoutineKind": { "enum": ["schedule", "webhook"], "type": "string" },
@@ -2630,8 +2650,10 @@
     "result blob/read": { "$ref": "#/definitions/BlobReadResponse" },
     "result desktop/attachment/thumbnail": true,
     "result initialize": { "$ref": "#/definitions/InitializeResponse" },
+    "result model/list": true,
     "result op/status": { "$ref": "#/definitions/OpStatusResponse" },
     "result project/list": true,
+    "result route/set": true,
     "result thread/archive": true,
     "result thread/list": { "$ref": "#/definitions/ThreadListResponse" },
     "result thread/queue/delete": true,
@@ -2651,8 +2673,10 @@
     "blob/read",
     "desktop/attachment/thumbnail",
     "initialize",
+    "model/list",
     "op/status",
     "project/list",
+    "route/set",
     "thread/archive",
     "thread/list",
     "thread/queue/delete",
@@ -2683,8 +2707,10 @@
     "params blob/read": { "$ref": "#/definitions/BlobReadParams" },
     "params desktop/attachment/thumbnail": { "$ref": "#/definitions/DesktopAttachmentThumbnailParams" },
     "params initialize": { "$ref": "#/definitions/InitializeParams" },
+    "params model/list": { "$ref": "#/definitions/ModelListParams" },
     "params op/status": { "$ref": "#/definitions/OpStatusParams" },
     "params project/list": { "$ref": "#/definitions/ProjectListParams" },
+    "params route/set": { "$ref": "#/definitions/RouteSetParams" },
     "params thread/archive": { "$ref": "#/definitions/ThreadOpParams" },
     "params thread/list": { "$ref": "#/definitions/ThreadListParams" },
     "params thread/queue/delete": { "$ref": "#/definitions/ThreadQueueDeleteParams" },
@@ -2714,8 +2740,19 @@
       "clientInfo.title",
       "clientInfo.version"
     ],
+    "model/list": ["quick"],
     "op/status": ["fence", "opIds", "scope"],
     "project/list": [],
+    "route/set": [
+      "opId",
+      "route",
+      "route.applyToCurrentSession",
+      "route.effort",
+      "route.keepMainModel",
+      "route.model",
+      "route.provider",
+      "threadId"
+    ],
     "thread/archive": ["opId", "threadId"],
     "thread/list": ["cursor", "limit"],
     "thread/queue/delete": ["opId", "queuedId", "restore", "threadId"],
@@ -2734,6 +2771,9 @@
       "draft",
       "draft.projectPath",
       "draft.route",
+      "draft.route.effort",
+      "draft.route.model",
+      "draft.route.provider",
       "draft.ultracode",
       "initialInput",
       "initialInput.options",
@@ -2830,8 +2870,10 @@
       "blob/read",
       "desktop/attachment/thumbnail",
       "initialize",
+      "model/list",
       "op/status",
       "project/list",
+      "route/set",
       "thread/archive",
       "thread/list",
       "thread/queue/delete",

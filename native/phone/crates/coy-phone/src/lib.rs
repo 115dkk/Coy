@@ -22,8 +22,9 @@ use tokio::runtime::Runtime;
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, ToolState, Verdict};
 pub use types::{
-    Answer, Choice, Closing, ConversationState, CoreInfo, Doing, FileRefusal, Lasting, LinkProblem, LinkState, Message, NewTask, PhoneFailure, PhoneUpdate,
-    Project, PromptFile, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, WaitingMessage,
+    Answer, Choice, Closing, ConversationState, CoreInfo, Doing, FileRefusal, Lasting, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask,
+    PhoneFailure, PhoneUpdate, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem,
+    WaitingMessage,
 };
 
 uniffi::setup_scaffolding!();
@@ -288,6 +289,24 @@ impl CoreConnection {
         run(async move { connection.stop(&session).await }).await
     }
 
+    /// Providers and their models in picker order.
+    pub async fn models(&self) -> Result<Vec<Provider>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.models().await }).await?.into_iter().map(Into::into).collect())
+    }
+
+    /// The choice for a new task, if the host lets a phone read it.
+    pub async fn new_task_model(&self) -> Result<Option<ModelChoice>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.new_task_model().await }).await?.map(Into::into))
+    }
+
+    /// Changes this conversation alone, leaving the default alone.
+    pub async fn set_model(&self, session: String, choice: ModelChoice) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.set_model(&session, choice.into()).await }).await
+    }
+
     /// The projects of the core, to start a task in.
     pub async fn projects(&self) -> Result<Vec<Project>, PhoneFailure> {
         let connection = self.connection.clone();
@@ -301,6 +320,7 @@ impl CoreConnection {
         Ok(run(async move {
             connection
                 .start_task(coy_phone_core::NewTask {
+                    model: task.model.map(Into::into),
                     files: task.files.into_iter().map(Into::into).collect(),
                     name: task.name,
                     folder: task.folder,

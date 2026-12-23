@@ -27,13 +27,15 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
 
   archive <session>
   unarchive <session>
+  models                  the picker and the model for new tasks
+  set-model <session> --model <provider>/<id> [--effort <effort>]
   list                    the sessions, the most recent first
   show <session>          a conversation
   say <session> <text>    sends a message and shows its turn until that ends
   new <folder> <text>     starts a task in a folder of the core (\"-\" for none) and shows its first turn
   ultracode <session> on|off
   stop-run <session> <run>
-  new <folder> <text> [--ultracode on|off]
+  new <folder> <text> [--ultracode on|off] [--model <provider>/<id> [--effort <effort>]]
   thumbnail <reference>   writes image bytes to stdout
   take-back <session> <name>   prints the waiting message if it came back
   stop <session>          stops the running turn
@@ -51,6 +53,8 @@ enum Command {
     Archive(String, bool),
     Say(String, Message),
     New(NewTask),
+    Models,
+    SetModel(String, coy_phone_core::ModelChoice),
     Switch(String, bool),
     StopRun(String, String),
     Thumbnail(String),
@@ -94,6 +98,15 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
         None => None,
     };
     let submission = option("--submission").unwrap_or_else(mixdog_app_server_client::engine::new_op_id);
+    let effort = option("--effort");
+    let model = match option("--model") {
+        Some(value) => {
+            let (provider, id) = value.split_once('/')?;
+            Some(coy_phone_core::ModelChoice { provider: provider.into(), model: id.into(), effort })
+        }
+        None if effort.is_some() => return None,
+        None => None,
+    };
     let mut files = Vec::new();
     while let Some(value) = option("--file") {
         let (mime, path) = value.split_once('=')?;
@@ -107,12 +120,19 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
         _ if name.is_some() => return None,
         _ => Action::Use(match args[..] {
             [action @ ("archive" | "unarchive"), session] => Command::Archive(session.into(), action == "archive"),
+            ["models"] => Command::Models,
+            ["set-model", session] => Command::SetModel(session.into(), model?),
             ["list"] => Command::List,
             ["show", session] => Command::Show(session.into()),
             ["say", session, text] => Command::Say(session.into(), Message { files, name: submission, text: text.into() }),
-            ["new", folder, text] => {
-                Command::New(NewTask { files, name: submission, folder: Some(folder.to_owned()).filter(|folder| folder != "-"), text: text.into(), ultracode })
-            }
+            ["new", folder, text] => Command::New(NewTask {
+                model,
+                files,
+                name: submission,
+                folder: Some(folder.to_owned()).filter(|folder| folder != "-"),
+                text: text.into(),
+                ultracode,
+            }),
             ["ultracode", session, on] => Command::Switch(session.into(), switch(on)?),
             ["stop-run", session, run] => Command::StopRun(session.into(), run.into()),
             ["thumbnail", reference] => Command::Thumbnail(reference.into()),
@@ -193,6 +213,14 @@ struct Screen {
 impl Screen {
     async fn run(&mut self, command: Command) -> Result<(), PhoneError> {
         match command {
+            Command::Models => {
+                for provider in self.phone.models().await? {
+                    println!("{provider:?}");
+                }
+                println!("new: {:?}", self.phone.new_task_model().await?);
+                Ok(())
+            }
+            Command::SetModel(session, choice) => self.phone.set_model(&session, choice).await,
             Command::List => {
                 while !self.phone.sessions().known {
                     self.follow("").await?;

@@ -17,7 +17,7 @@ mod requests;
 mod sessions;
 mod updates;
 
-pub use connection::{Connection, ConnectionOptions, CoreRef, Message, NewTask, Project};
+pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, Project, Provider};
 pub use coy_presentation as presentation;
 pub use coy_presentation::prompt::{FileRefusal, PromptFile};
 pub use coy_presentation::{Activity, ContextUse, Question, Queued, Route, Row, RunState};

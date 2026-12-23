@@ -583,7 +583,16 @@ async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_i
     let starting = {
         let phone = phone.clone();
         tokio::spawn(async move {
-            phone.start_task(NewTask { files: vec![], name: NAME.into(), ultracode: Some(true), folder: Some("/w/app".into()), text: "Fix it".into() }).await
+            phone
+                .start_task(NewTask {
+                    model: None,
+                    files: vec![],
+                    name: NAME.into(),
+                    ultracode: Some(true),
+                    folder: Some("/w/app".into()),
+                    text: "Fix it".into(),
+                })
+                .await
         })
     };
     let route = core.asked("agent/getLeadHomeRoute").await;
@@ -609,7 +618,9 @@ async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_i
 
     let starting = {
         let phone = phone.clone();
-        tokio::spawn(async move { phone.start_task(NewTask { files: vec![], name: NAME.into(), ultracode: None, folder: None, text: "Think".into() }).await })
+        tokio::spawn(async move {
+            phone.start_task(NewTask { model: None, files: vec![], name: NAME.into(), ultracode: None, folder: None, text: "Think".into() }).await
+        })
     };
     let route = core.asked("agent/getLeadHomeRoute").await;
     core.refuse(&route, json!({ "reason": "forbidden" }));
@@ -916,7 +927,7 @@ async fn the_first_message_carries_pdf_and_text_and_a_thumbnail_is_bytes() {
         coy_phone_core::PromptFile { path: path.to_str().unwrap().into(), name: name.into(), mime: mime.into() }
     };
     let files = vec![file("a.pdf", "application/pdf", "%PDF-1.7"), file("a.txt", "text/plain", "hello")];
-    let task = NewTask { name: NAME.into(), folder: None, ultracode: None, text: "read".into(), files };
+    let task = NewTask { model: None, name: NAME.into(), folder: None, ultracode: None, text: "read".into(), files };
     let starting = tokio::spawn({
         let phone = phone.clone();
         async move { phone.start_task(task).await }
@@ -935,4 +946,44 @@ async fn the_first_message_carries_pdf_and_text_and_a_thumbnail_is_bytes() {
     assert_eq!(call["params"]["attachmentRef"], "pic");
     core.answer(&call, json!({"dataUrl":"data:image/png;base64,iVBORw=="}));
     assert_eq!(reading.await.unwrap(), Ok(Some(vec![137, 80, 78, 71])));
+}
+
+#[tokio::test]
+async fn the_picker_keeps_order_and_a_gone_model_is_not_a_success() {
+    let (_net, phone, _app, mut core) = online().await;
+    let list = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.models().await }
+    });
+    let call = core.asked("model/list").await;
+    assert_eq!(call["params"]["quick"], false);
+    core.answer(&call,json!([{"provider":"p","providerName":"First","id":"one","display":"One","effortOptions":[{"value":"low"},{"value":"high"}],"savedEffort":"gone","defaultEffort":"high"},{"provider":"a","id":"two"},{"provider":"p","id":"hidden","hidden":true},{"provider":"p","id":"three"},{"provider":"a","id":"gone","available":false}]));
+    let models = list.await.unwrap().unwrap();
+    assert_eq!((models.len(), models[0].name.as_str(), models[1].models.len()), (2, "First", 1));
+    let first = &models[0].models;
+    assert_eq!(first.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["one", "three"]);
+    assert_eq!(first[0].efforts, ["low", "high"]);
+    assert_eq!(first[0].default_effort.as_deref(), Some("high"));
+    let choice = coy_phone_core::ModelChoice { provider: "p".into(), model: "one".into(), effort: Some("high".into()) };
+    let starting = tokio::spawn({
+        let phone = phone.clone();
+        let choice = choice.clone();
+        async move { phone.start_task(NewTask { model: Some(choice), files: vec![], text: "go".into(), name: NAME.into(), folder: None, ultracode: None }).await }
+    });
+    let task = core.asked("thread/start").await;
+    assert_eq!(task["params"]["draft"]["route"], json!(choice));
+    core.answer(&task, json!({"thread":summary("new",4,json!({}))}));
+    starting.await.unwrap().unwrap();
+    let default = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.new_task_model().await }
+    });
+    let home = core.asked("agent/getLeadHomeRoute").await;
+    core.refuse(&home, json!({"reason":"forbidden"}));
+    assert_eq!(default.await.unwrap(), Ok(None));
+    let set = tokio::spawn(async move { phone.set_model("a", choice).await });
+    let call = core.asked("route/set").await;
+    assert_eq!(call["params"]["route"], json!({"provider":"p","model":"one","effort":"high","applyToCurrentSession":true,"keepMainModel":true}));
+    core.refuse(&call, json!({"reason":"domainError","domain":"route","code":"unavailable","message":"No such model"}));
+    assert!(matches!(set.await.unwrap(),Err(PhoneError::Refused{code:Some(code),..}) if code=="unavailable"));
 }

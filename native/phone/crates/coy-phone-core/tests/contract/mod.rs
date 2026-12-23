@@ -249,7 +249,7 @@ async fn a_new_turn_kind_does_not_lose_the_message() {
         if root == "result thread/start" {
             let starting = tokio::spawn({
                 let phone = phone.clone();
-                async move { phone.start_task(NewTask { files: vec![], name: NAME.into(), ultracode: None, folder: None, text: "go".into() }).await }
+                async move { phone.start_task(NewTask { model: None, files: vec![], name: NAME.into(), ultracode: None, folder: None, text: "go".into() }).await }
             });
             let route = core.asked("agent/getLeadHomeRoute").await;
             core.refuse(&route, json!({"reason":"unknown"}));
@@ -378,7 +378,9 @@ async fn closed_places() {
             "result thread/start" => {
                 let starting = tokio::spawn({
                     let phone = phone.clone();
-                    async move { phone.start_task(NewTask { files: vec![], name: NAME.into(), ultracode: None, folder: None, text: "go".into() }).await }
+                    async move {
+                        phone.start_task(NewTask { model: None, files: vec![], name: NAME.into(), ultracode: None, folder: None, text: "go".into() }).await
+                    }
                 });
                 let route = core.asked("agent/getLeadHomeRoute").await;
                 core.answer(&route, Value::Null);

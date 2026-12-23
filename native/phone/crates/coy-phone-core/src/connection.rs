@@ -47,6 +47,8 @@ pub(crate) const METHODS: &[&str] = &[
     "thread/archive",
     "thread/unarchive",
     "desktop/attachment/thumbnail",
+    "model/list",
+    "route/set",
     "blob/read",
     "blob/put",
 ];
@@ -203,9 +205,36 @@ pub struct Message {
     pub text: String,
 }
 
+/// A provider and its usable models in the order of the desktop picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Provider {
+    pub id: String,
+    pub name: String,
+    pub models: Vec<Model>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    pub efforts: Vec<String>,
+    pub default_effort: Option<String>,
+}
+
+/// The provider and model ids, not their display names. None leaves effort to the core.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
+pub struct ModelChoice {
+    pub provider: String,
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
 /// What a new task starts with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewTask {
+    /// None uses the model for new tasks.
+    pub model: Option<ModelChoice>,
     /// Copies in the app’s own folder. Keep them until the submission succeeds.
     pub files: Vec<PromptFile>,
     /// The saved UUID of the first message. Use it again only for the same task.
@@ -434,7 +463,55 @@ impl Connection {
         Ok(known.projects.into_iter().filter(|project| !project.hidden).collect())
     }
 
-    /// Starts a task with its first message, on the model that new tasks start on at the core. The task and its message are one
+    /// The full picker, not the quick list of models already in use.
+    pub async fn models(&self) -> Result<Vec<Provider>, PhoneError> {
+        use coy_presentation::models;
+        let client = self.inner.client().await?;
+        let answer = client.call_raw("model/list", json!({"quick":false}), CallOptions::default()).await?;
+        let names =
+            client.store().section(mixdog_protocol::SectionName::ProviderSetup, None).map(|setup| models::provider_names(&setup.value)).unwrap_or_default();
+        let choices = models::ModelChoice::list(&answer);
+        Ok(models::cards(&choices, &names)
+            .into_iter()
+            .map(|card| {
+                let models = choices
+                    .iter()
+                    .filter(|m| m.provider == card.id)
+                    .map(|m| Model { id: m.id.clone(), name: m.name.clone(), efforts: m.efforts.clone(), default_effort: m.effort.clone() })
+                    .collect();
+                Provider { id: card.id, name: card.name, models }
+            })
+            .collect())
+    }
+
+    /// Change this session alone. Only the core can say whether a choice still exists.
+    pub async fn set_model(&self, session: &str, choice: ModelChoice) -> Result<(), PhoneError> {
+        let mut route = json!(choice);
+        route["applyToCurrentSession"] = json!(true);
+        route["keepMainModel"] = json!(true);
+        self.inner.client().await?.call_raw("route/set", json!({"threadId":session,"route":route}), CallOptions::default()).await?;
+        Ok(())
+    }
+
+    /// The model for new tasks, if this host opens that read to a phone.
+    pub async fn new_task_model(&self) -> Result<Option<ModelChoice>, PhoneError> {
+        Ok(self.home_route().await?.and_then(|route| ModelChoice::deserialize(route).ok()))
+    }
+
+    // Keep all the host's settings when starting a task, even those the picker does not show.
+    async fn home_route(&self) -> Result<Option<Json>, PhoneError> {
+        let client = self.inner.client().await?;
+        loop {
+            match client.call_raw("agent/getLeadHomeRoute", json!({}), CallOptions::default()).await {
+                Ok(route) if route.is_object() => return Ok(Some(route)),
+                Ok(_) | Err(ClientError::Rpc(_)) => return Ok(None),
+                Err(ClientError::ConnectionLost) => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+
+    /// Starts a task with its first message, on the chosen model or the core's default. The task and its message are one
     /// request: either both are there afterwards or neither, and there is one of them however often the connection ends.
     pub async fn start_task(&self, task: NewTask) -> Result<Session, PhoneError> {
         let name = self.inner.remember(task.name)?;
@@ -448,16 +525,10 @@ impl Connection {
             params["draft"]["projectPath"] = json!(folder);
         }
         let client = self.inner.client().await?;
-        // Without a route the core uses Main's model, which need not be the one chosen for new tasks. Older hosts
-        // do not open this read to the Relay origin. A lost connection is not a refusal.
-        loop {
-            match client.call_raw("agent/getLeadHomeRoute", json!({}), CallOptions::default()).await {
-                Ok(route) if route.is_object() => params["draft"]["route"] = route,
-                Ok(_) | Err(ClientError::Rpc(_)) => {}
-                Err(ClientError::ConnectionLost) => continue,
-                Err(error) => return Err(error.into()),
-            }
-            break;
+        if let Some(choice) = task.model {
+            params["draft"]["route"] = json!(choice);
+        } else if let Some(route) = self.home_route().await? {
+            params["draft"]["route"] = route;
         }
         let answer = loop {
             match client.call_raw("thread/start", params.clone(), CallOptions::default()).await {

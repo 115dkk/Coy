@@ -149,6 +149,7 @@ pub struct ConversationState {
     /// The messages that wait for the running turn.
     pub waiting: Vec<WaitingMessage>,
     /// The model of the next turn, and its effort.
+    pub provider: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
     /// How full the model's context is, of a hundred.
@@ -243,9 +244,55 @@ impl From<Message> for core::Message {
     }
 }
 
+/// A provider and its usable models in the order of the desktop picker.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Provider {
+    pub id: String,
+    pub name: String,
+    pub models: Vec<Model>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    pub efforts: Vec<String>,
+    pub default_effort: Option<String>,
+}
+
+/// The provider and model ids, not their display names. None leaves effort to the core.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ModelChoice {
+    pub provider: String,
+    pub model: String,
+    pub effort: Option<String>,
+}
+
+impl From<core::Provider> for Provider {
+    fn from(provider: core::Provider) -> Self {
+        Self {
+            id: provider.id,
+            name: provider.name,
+            models: provider.models.into_iter().map(|m| Model { id: m.id, name: m.name, efforts: m.efforts, default_effort: m.default_effort }).collect(),
+        }
+    }
+}
+impl From<ModelChoice> for core::ModelChoice {
+    fn from(choice: ModelChoice) -> Self {
+        Self { provider: choice.provider, model: choice.model, effort: choice.effort }
+    }
+}
+impl From<core::ModelChoice> for ModelChoice {
+    fn from(choice: core::ModelChoice) -> Self {
+        Self { provider: choice.provider, model: choice.model, effort: choice.effort }
+    }
+}
+
 /// The first message and the settings chosen for a new conversation.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct NewTask {
+    /// None uses the model for new tasks.
+    pub model: Option<ModelChoice>,
     /// Copies in the app’s own folder. Keep them until the submission succeeds.
     pub files: Vec<PromptFile>,
     /// The saved UUID of the first message. Repeating it is safe.
@@ -477,12 +524,13 @@ impl From<Box<core::ConversationState>> for ConversationState {
     fn from(state: Box<core::ConversationState>) -> Self {
         let doing =
             |doing: core::Activity| Doing { what: doing.mode, since: doing.since, waiting_since: doing.paused_since, quiet: doing.quiet, retry: doing.retry };
-        let (model, effort) = state.route.map_or((None, None), |route| (route.model, route.effort));
+        let (provider, model, effort) = state.route.map_or((None, None, None), |route| (route.provider, route.model, route.effort));
         Self {
             title: state.title,
             working: state.working,
             doing: state.activity.map(doing),
             waiting: state.queued.into_iter().map(|waiting| WaitingMessage { name: waiting.id, text: waiting.text }).collect(),
+            provider,
             model,
             effort,
             ultracode: state.ultracode,
