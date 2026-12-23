@@ -21,6 +21,7 @@ use crate::commands;
 use crate::connection::Core;
 use crate::palette::{Line, Listing, Note, Pick};
 use crate::strings::t;
+use crate::workbench::fs::is_marker;
 
 // ── the text ──
 
@@ -125,8 +126,8 @@ fn files_named(text: &str) -> Vec<String> {
 
 // ── the files ──
 
-/// The file by which the core knows a project again, and its folder. They appear when a folder becomes a project, and are nobody's work.
-const MARKER: [&str; 2] = [".coy/project.id", ".coy/"];
+/// The folder in which the core puts its marker. It appears when a folder becomes a project, and most of the time has nothing else in it.
+const MARKERS: &str = ".coy/";
 /// How many of the files that were named or changed lately stand over the others.
 const RECENT: usize = 5;
 /// How many files the core answers with.
@@ -166,7 +167,7 @@ fn changed_in(status: &Value, project: &str) -> Vec<String> {
     let root = status["root"].as_str().unwrap_or_default();
     let files = status["files"].as_array().into_iter().flatten().filter(|file| file["index"] != "D" && file["worktree"] != "D");
     let paths = files.filter_map(|file| file["path"].as_str()).filter(|path| !path.ends_with('/'));
-    paths.filter_map(|path| inside(project, &format!("{root}/{path}"))).filter(|path| !MARKER.contains(&path.as_str())).collect()
+    paths.filter_map(|path| inside(project, &format!("{root}/{path}"))).filter(|path| !is_marker(path)).collect()
 }
 
 /// The files that the person may mean before anything is typed.
@@ -209,7 +210,7 @@ fn file_rows(recent: &Recent, found: &[String], query: &str) -> Vec<FileRow> {
         top.sort_by(|a, b| search::compare((a.0, &a.2), (b.0, &b.2)));
     }
     top.truncate(RECENT);
-    let others = found.iter().filter(|path| !MARKER.contains(&path.as_str()) && top.iter().all(|(taken, ..)| taken != path));
+    let others = found.iter().filter(|path| !is_marker(path) && *path != MARKERS && top.iter().all(|(taken, ..)| taken != path));
     // The list may still answer an earlier query.
     let others: Vec<_> =
         others.map(|path| FileRow { path: path.clone(), recent: None, matched: search::matched(path, query).map_or(0..0, |found| found.range) }).collect();

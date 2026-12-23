@@ -3,8 +3,8 @@
 //! same views will do for a folder on another computer.
 //!
 //! What the core does, tried against it on 2026-12-23: a window of this computer may name any absolute folder, and no file outside of it;
-//! a text is read up to 10 MB and written up to 1 MB; a text that is written carries the one it replaces, whole, and the core refuses it
-//! when the file says something else by then, with what it says. A list of 20 000 names takes the core a tenth of a second.
+//! a text is read up to 10 MB and written up to [`WRITTEN`]; a text that is written carries the one it replaces, whole, and the core
+//! refuses it when the file says something else by then, with what it says. A list of 20 000 names takes the core a tenth of a second.
 
 use std::sync::Arc;
 
@@ -35,6 +35,8 @@ pub enum Trouble {
     NotAFolder,
     /// The disk is full.
     Full,
+    /// The core writes no text of this length ([`WRITTEN`]).
+    TooLong,
     /// Another program holds it, or the core has too much to do. It can be tried again.
     Busy,
     /// The file has changed since it was read. This is what it says now.
@@ -44,6 +46,8 @@ pub enum Trouble {
     NoRepository,
     /// Git is not installed.
     NoGit,
+    /// The core did not take it, and gave no reason that a person could read.
+    Refused,
     /// In the words of the core or of Git, in English.
     Said(SharedString),
 }
@@ -52,7 +56,7 @@ pub type Answer<T> = Result<T, Trouble>;
 
 impl Trouble {
     pub fn of(error: &ClientError) -> Trouble {
-        let said = || Trouble::Said(account::error_text(error).into());
+        let said = || account::reason(error).map_or(Trouble::Refused, |words| Trouble::Said(words.into()));
         match error {
             ClientError::ConnectionLost | ClientError::ClientClosed | ClientError::Connector(_) | ClientError::OpNotApplied(_) => Trouble::Unreachable,
             ClientError::OpOutcomeUnknown { .. } => Trouble::Unknown,
@@ -63,7 +67,7 @@ impl Trouble {
                 Some(ErrorData::QueueFull { .. }) => Trouble::Busy,
                 _ => body.data.as_ref().and_then(|data| Trouble::coded(data["code"].as_str()?)).unwrap_or_else(said),
             },
-            _ => said(),
+            _ => Trouble::Said(account::error_text(error).into()),
         }
     }
 
@@ -101,10 +105,12 @@ impl Trouble {
             Trouble::NotAFile => "This is not a file.",
             Trouble::NotAFolder => "This is not a folder.",
             Trouble::Full => "The disk is full.",
+            Trouble::TooLong => "The text is too long to be saved here.",
             Trouble::Busy => "It is in use at the moment. Try again.",
             Trouble::Changed(_) | Trouble::ChangedKind => "File changed on disk.",
             Trouble::NoRepository => "The selected project is not a Git repository.",
             Trouble::NoGit => "Git is not installed on this computer.",
+            Trouble::Refused => "Coy could not do it.",
             Trouble::Said(_) => unreachable!("it has words of its own"),
         }
     }
@@ -152,8 +158,29 @@ pub struct Text {
 pub enum ReadOnly {
     /// It has bytes that no encoding gives back.
     Encoding,
-    /// Over 1 MB.
+    /// Longer than [`WRITTEN`].
     Size,
+}
+
+/// The longest text that the core writes, and that it takes to compare with (`CONTENT_MAX_UNITS`). It counts as JavaScript does. When it
+/// reads a file of over a megabyte the core calls it read-only, as advice to an editor; it writes such a file all the same, so this is the
+/// one limit here, for the editor, for a part of a diff and for a replacement.
+pub const WRITTEN: usize = 4_194_304;
+
+/// Whether the core writes a text of this length, or compares with it.
+pub fn can_be_written(text: &str) -> bool {
+    // No text has more of these units than it has bytes.
+    text.len() <= WRITTEN || text.encode_utf16().count() <= WRITTEN
+}
+
+/// The file by which the core knows a project again. It comes into the person's folder when their first session begins there, and is
+/// nobody's work: as long as Git does not follow it, Coy treats it as one that Git ignores, everywhere. The core itself passes over it when it
+/// looks for changes in a worktree. Other files in its folder are the project's own (`.coy/tidy.json`).
+const MARKER: &str = ".coy/project.id";
+
+/// Whether this is the core's marker, of this folder or of a project below it.
+pub fn is_marker(path: &str) -> bool {
+    path.strip_suffix(MARKER).is_some_and(|before| before.is_empty() || before.ends_with('/'))
 }
 
 pub struct Picture {
@@ -230,8 +257,12 @@ impl Disk {
     /// Writes `text` over `before`, which is what the file is to say now. The encoding stays, and with it the mark at the front of a file
     /// that has one. The answer is when it was written; [`Trouble::Changed`] has what the file says instead, and nothing was written then.
     pub fn write(&self, path: &FilePath, text: String, before: &str) -> impl Future<Output = Answer<f64>> + Send + 'static + use<> {
+        let fits = can_be_written(&text) && can_be_written(before);
         let (client, params) = (self.core.client.clone(), self.at_with(path, json!({ "content": text, "expectedContent": before })));
         self.run(async move {
+            if !fits {
+                return Err(Trouble::TooLong);
+            }
             let answer = call(&client, "projectFs/writeText", params).await?;
             Ok(answer["mtimeMs"].as_f64().unwrap_or_default())
         })
@@ -343,7 +374,10 @@ async fn read_windows(client: &Client, file: &Value) -> Answer<Content> {
         window = read("projectFs/readText", call(client, "projectFs/readText", params.clone()).await?)?;
         text.push_str(&window.content);
     }
-    let read_only = window.read_only.then(|| if window.read_only_reason.as_deref() == Some("encoding") { ReadOnly::Encoding } else { ReadOnly::Size });
+    let read_only = match window.read_only_reason.as_deref() {
+        Some("encoding") if window.read_only => Some(ReadOnly::Encoding),
+        _ => (!can_be_written(&text)).then_some(ReadOnly::Size),
+    };
     Ok(Content::Text(Text { text: text.into(), mtime_ms: window.mtime_ms, encoding: window.encoding, read_only }))
 }
 
@@ -390,6 +424,8 @@ pub struct GitStatus {
     pub behind: u64,
     /// What is under way: `merge`, `rebase`, `cherry-pick`, `revert`; empty for nothing.
     pub operation: String,
+    /// Without the core's marker ([`is_marker`]), unless Git follows it.
+    #[serde(deserialize_with = "without_marker")]
     pub files: Vec<GitFile>,
     /// How many new files are not in the list, which has the first thousand.
     pub untracked_omitted: u64,
@@ -412,6 +448,12 @@ pub struct GitFile {
     pub unstaged_deletions: u64,
     pub additions: u64,
     pub deletions: u64,
+}
+
+fn without_marker<'de, D: serde::Deserializer<'de>>(files: D) -> Result<Vec<GitFile>, D::Error> {
+    let mut files = Vec::<GitFile>::deserialize(files)?;
+    files.retain(|file| !file.untracked || !is_marker(&file.path));
+    Ok(files)
 }
 
 impl GitFile {
@@ -445,13 +487,54 @@ mod tests {
         assert_eq!(refused(json!({ "reason": "permissionDenied", "method": "projectFs/readText", "origin": "local" })), Trouble::Denied);
         assert_eq!(refused(json!({ "reason": "preconditionFailed", "expected": "a", "actual": "b" })), Trouble::Changed("b".into()));
         assert_eq!(Trouble::of(&ClientError::ConnectionLost), Trouble::Unreachable);
+        assert_eq!(
+            refused(json!({ "reason": "invalidParams", "path": "x.params", "expected": "missing field `root`" })),
+            Trouble::Said("missing field `root`".into())
+        );
+        assert_eq!(refused(json!({ "reason": "methodNotFound", "method": "nope" })), Trouble::Refused);
+    }
+
+    /// The core counts as JavaScript does, and reads and writes with the same measure here.
+    #[test]
+    fn a_text_is_written_up_to_the_length_that_the_core_takes() {
+        assert!(can_be_written(&"a".repeat(WRITTEN)) && !can_be_written(&"a".repeat(WRITTEN + 1)));
+        assert!(can_be_written(&"가".repeat(WRITTEN)), "three bytes each, and one unit");
+        assert!(!can_be_written(&"\u{1f600}".repeat(WRITTEN / 2 + 1)), "two units each");
+    }
+
+    #[test]
+    fn the_marker_of_the_core_is_no_change_until_git_follows_it() {
+        let file = |path: &str, index: &str| json!({ "path": path, "index": index, "worktree": index, "untracked": index == "?" });
+        let files = [file(".coy/project.id", "?"), file("sub/.coy/project.id", "?"), file(".coy/tidy.json", "?"), file("my.coy/project.id", "?")];
+        let names = |files: &[Value]| {
+            let status: GitStatus = serde_json::from_value(json!({ "repository": true, "files": files })).unwrap();
+            status.files.into_iter().map(|file| file.path).collect::<Vec<_>>()
+        };
+        assert_eq!(names(&files), [".coy/tidy.json", "my.coy/project.id"]);
+        assert_eq!(names(&[file(".coy/project.id", "M")]), [".coy/project.id"], "somebody wants it in the repository");
     }
 
     #[test]
     fn every_trouble_has_words_in_the_catalogs() {
         use Trouble::*;
         let strings = coy_i18n::Strings::new(coy_i18n::Locale::Ko);
-        let all = [Unreachable, Unknown, Missing, Taken, Denied, NotAFile, NotAFolder, Full, Busy, Changed("".into()), ChangedKind, NoRepository, NoGit];
+        let all = [
+            Unreachable,
+            Unknown,
+            Missing,
+            Taken,
+            Denied,
+            NotAFile,
+            NotAFolder,
+            Full,
+            TooLong,
+            Busy,
+            Changed("".into()),
+            ChangedKind,
+            NoRepository,
+            NoGit,
+            Refused,
+        ];
         let english: Vec<_> = all.iter().map(Trouble::key).filter(|key| strings.t(key) == *key).collect();
         assert!(english.is_empty(), "{english:?}");
     }
@@ -490,7 +573,8 @@ mod tests {
         let (_, first) = answered(&conn, window("가", json!({ "nextChar": 1, "readId": "two", "totalChars": 2 }))).await;
         assert_eq!(first.get("readId"), None);
         answered(&conn, window("나", json!({}))).await;
-        let text = Text { text: "가나".into(), mtime_ms: 5.0, encoding: "utf8".into(), read_only: Some(ReadOnly::Size) };
+        // What the core calls read-only for its size alone is written all the same.
+        let text = Text { text: "가나".into(), mtime_ms: 5.0, encoding: "utf8".into(), read_only: None };
         assert_eq!(reading.await.unwrap(), Ok(Content::Text(text)));
     }
 
