@@ -169,13 +169,6 @@ pub fn clear_button(field: &Entity<SearchField>, app: &AppTheme, cx: &App) -> Op
     typed.then(|| button.into_any_element())
 }
 
-/// A button that Tab reaches and Enter presses. A click on it leaves the keys where they are: whoever types goes on typing.
-pub fn reached(button: Stateful<Div>, app: &AppTheme) -> Stateful<Div> {
-    let ring = app.border_strong;
-    let button = button.border_1().border_color(transparent_black()).tab_index(0).focus_visible(move |style| style.border_color(ring));
-    button.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-}
-
 /// A switch beside a field, which stays pressed while it is on.
 pub fn switch(id: &'static str, face: impl IntoElement, label: SharedString, on: bool, app: &AppTheme) -> Stateful<Div> {
     div()

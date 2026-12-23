@@ -19,10 +19,10 @@ use serde_json::{Value, json};
 
 use super::document::{DocumentKey, Open, Spot};
 use super::folder::{FilePath, Folder};
-use super::fs::{Answer, Content, Disk, ReadOnly, Trouble};
+use super::fs::{Answer, Content, Disk, ReadOnly, Trouble, can_be_written, is_marker};
 use super::side::{AnySideView, SideView};
 use super::{layout, watch};
-use crate::confirm::{Question, ask};
+use crate::confirm::{Choice, ask_which};
 use crate::connection::Core;
 use crate::rewind::{About, Told};
 use crate::search_field::{FieldEvent, SearchField, focus_message};
@@ -113,6 +113,8 @@ struct Replaced {
 }
 
 enum Left {
+    /// It is open with changes that were not saved.
+    Unsaved,
     /// It no longer says what was found.
     Changed,
     /// The core writes no such file.
@@ -482,23 +484,70 @@ impl SearchView {
         } else {
             "Replaces {{results}} in {{files}} with “{{text}}”. Coy cannot undo this."
         };
-        let question = Question { title: t(cx, "Replace"), about: t_with(cx, about, &args), confirm: t(cx, "Replace"), look: ButtonVariant::Danger };
+        // The core replaces what is on the disk, and what stands in an editor is not there yet.
+        let unsaved = self.unsaved_of(&files, cx);
+        let others = files.len() > unsaved.len();
+        let kept = match &unsaved[..] {
+            [] => None,
+            [path] => Some(t_with(
+                cx,
+                "{{name}} is open with unsaved changes. It stays as it is unless you save it first.",
+                &[("name", coy_i18n::Arg::Str(path.name()))],
+            )),
+            many => Some(t_with(
+                cx,
+                "{{count}} of the files are open with unsaved changes. They stay as they are unless you save them first.",
+                &[("count", coy_i18n::Arg::Int(many.len() as i64))],
+            )),
+        };
+        let ways = match (&kept, others) {
+            (None, _) => vec![(t(cx, "Replace text"), ButtonVariant::Danger)],
+            (Some(_), true) => vec![(t(cx, "Replace in the others"), ButtonVariant::Default), (t(cx, "Save and replace"), ButtonVariant::Danger)],
+            (Some(_), false) => vec![(t(cx, "Save and replace"), ButtonVariant::Danger)],
+        };
+        let saves = kept.is_some().then(|| ways.len() - 1);
+        let about = [Some(t_with(cx, about, &args)), kept].into_iter().flatten().collect::<Vec<_>>().join("\n");
+        let choice = Choice { title: t(cx, "Replace in files"), about: about.into(), more: None, ways };
         let this = cx.entity().downgrade();
-        ask(question, window, cx, move |_, cx| {
-            let _ = this.update(cx, |this, cx| this.replace(files, rule, cx));
+        ask_which(choice, window, cx, move |way, window, cx| {
+            let _ = this.update(cx, |this, cx| {
+                let saving = (saves == Some(way)).then(|| super::save_files(&this.folder, &unsaved, window, cx));
+                this.replace(files, rule, saving, cx);
+            });
         });
     }
 
-    fn replace(&mut self, files: Vec<FileHits>, rule: Rule, cx: &mut Context<Self>) {
-        let Some(core) = self.core.clone() else {
-            let left = files.into_iter().map(|file| (file.path, Left::Trouble(Trouble::Unreachable))).collect();
-            self.told = Some(told(&Replaced { left, ..Replaced::default() }, cx));
-            return cx.notify();
-        };
-        let (disk, folder) = (Disk::new(core, self.folder.clone()), self.folder.clone());
-        let work = cx.background_spawn(async move { replace_in(disk, folder, files, rule).await });
+    /// Those of the files that are open with something unsaved now.
+    fn unsaved_of(&self, files: &[FileHits], cx: &App) -> Vec<FilePath> {
+        let unsaved = super::unsaved_files(&self.folder, cx);
+        files.iter().map(|file| FilePath::new(&self.folder, &file.path)).filter(|path| unsaved.contains(path)).collect()
+    }
+
+    /// Replaces in the files, once those that the person wanted to be saved first are. A file with something unsaved is left alone, also
+    /// when that was typed after the question.
+    fn replace(&mut self, files: Vec<FileHits>, rule: Rule, saving: Option<Task<bool>>, cx: &mut Context<Self>) {
         self.told = None;
         self.replacing = Some(cx.spawn(async move |this, cx| {
+            if let Some(saving) = saving {
+                // One that could not be saved is still unsaved, and its document says why.
+                saving.await;
+            }
+            let begun = this.update(cx, |this, cx| {
+                let unsaved = this.unsaved_of(&files, cx);
+                let (kept, files): (Vec<_>, Vec<_>) = files.into_iter().partition(|file| unsaved.contains(&FilePath::new(&this.folder, &file.path)));
+                let kept: Vec<_> = kept.into_iter().map(|file| (file.path, Left::Unsaved)).collect();
+                let Some(core) = this.core.clone() else {
+                    let left = files.into_iter().map(|file| (file.path, Left::Trouble(Trouble::Unreachable)));
+                    return Task::ready(Replaced { left: left.chain(kept).collect(), ..Replaced::default() });
+                };
+                let (disk, folder) = (Disk::new(core, this.folder.clone()), this.folder.clone());
+                cx.background_spawn(async move {
+                    let mut replaced = replace_in(disk, folder, files, rule).await;
+                    replaced.left.extend(kept);
+                    replaced
+                })
+            });
+            let Ok(work) = begun else { return };
             let replaced = work.await;
             let _ = this.update(cx, |this, cx| {
                 (this.replacing, this.spent) = (None, replaced.files > 0 || !replaced.left.is_empty());
@@ -524,6 +573,9 @@ impl SearchView {
 
 fn read(answer: Value) -> Answer<Outcome> {
     let mut outcome = Outcome::deserialize(answer).map_err(|error| Trouble::Said(error.to_string().into()))?;
+    // Nobody looks for what is in the core's own marker, and nobody means it when they replace all.
+    let ours = |file: &mut FileHits| is_marker(&file.path);
+    outcome.count = outcome.count.saturating_sub(outcome.files.extract_if(.., ours).map(|file| file.hits.len()).sum());
     // The core gives them as the disk does, which is no order.
     outcome.files.sort_by(|one, other| one.path.cmp(&other.path));
     Ok(outcome)
@@ -556,6 +608,10 @@ async fn replace_in(disk: Disk, folder: Folder, files: Vec<FileHits>, rule: Rule
             done.left.push((file.path, Left::Changed));
             continue;
         };
+        if !can_be_written(&after) {
+            done.left.push((file.path, Left::Trouble(Trouble::TooLong)));
+            continue;
+        }
         let ready = Ready { path: file.path, results: file.hits.len(), before, after };
         if !batch.takes(&ready) {
             write_down(std::mem::take(&mut batch).files, write, &mut done).await;
@@ -605,8 +661,9 @@ fn told(replaced: &Replaced, cx: &App) -> Told {
         (_, false) => t_with(cx, "Replaced {{results}} in {{files}}. These files are as they were:", &args),
     };
     let why = |left: &Left| match left {
+        Left::Unsaved => t(cx, "It is open with unsaved changes."),
         Left::Changed => t(cx, "It has changed since the search."),
-        Left::ReadOnly(ReadOnly::Size) => t(cx, "Read-only: this file is over 1 MB, so it can be viewed but not edited."),
+        Left::ReadOnly(ReadOnly::Size) => t(cx, "Read-only: this file is too long to be saved here, so it can be viewed but not edited."),
         Left::ReadOnly(ReadOnly::Encoding) => {
             t(cx, "Read-only: this file has invalid text encoding. Convert or repair it in an external editor to avoid data loss.")
         }

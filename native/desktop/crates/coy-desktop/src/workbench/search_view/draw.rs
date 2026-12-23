@@ -11,15 +11,13 @@ use gpui_kit::prelude::FluentBuilder;
 use super::results::{Hit, cut};
 use super::*;
 use crate::fonts::{self, CodeText};
-use crate::search_field::{clear_button, plate, reached, switch};
+use crate::search_field::{clear_button, plate, switch};
 use crate::theme::AppTheme;
 use crate::widgets;
 use crate::workbench::DraggedFile;
-use crate::workbench::side::{band, band_button, says};
+use crate::workbench::side::{LINE, band, band_button, reachable, says, small_button};
 use crate::working_mark::WorkingMark;
 
-/// The height of every row.
-const LINE: f32 = 26.;
 /// How much of a line is seen before what was found in it.
 const AHEAD: usize = 14;
 
@@ -47,10 +45,10 @@ fn marked(hit: &Hit, instead: Option<&str>, app: &AppTheme) -> (String, Vec<(Ran
 impl SearchView {
     fn head(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let toggle = |id, icon: Lucide, label: SharedString, on: bool| {
-            let button = reached(band_button(id, Icon::new(icon), label, app), app).aria_selected(on);
+            let button = band_button(id, Icon::new(icon), label, app).aria_selected(on);
             button.when(on, |button| button.bg(app.pressed).text_color(app.text))
         };
-        let replace = toggle("search-replace", Lucide::Replace, t(cx, "Replace"), self.replaces).on_click(cx.listener(|this, _, window, cx| {
+        let replace = toggle("search-replace", Lucide::Replace, t(cx, "Replace in files"), self.replaces).on_click(cx.listener(|this, _, window, cx| {
             this.replaces = !this.replaces;
             this.make_rule(cx);
             let field = if this.replaces { &this.replacement } else { &this.field };
@@ -66,10 +64,9 @@ impl SearchView {
             }));
         let some = !self.rows.is_empty();
         let label = t(cx, if self.all_folded() { "Expand all" } else { "Collapse all" });
-        let fold = band_button("search-fold", Icon::new(Lucide::ListCollapse), label, app);
-        let fold = reached(fold, app).on_click(cx.listener(|this, _, _, cx| this.fold_all(cx)));
-        let again = band_button("search-again", Icon::new(Lucide::RefreshCw), t(cx, "Search again"), app);
-        let again = reached(again, app).on_click(cx.listener(|this, _, _, cx| this.search_after(Duration::ZERO, cx)));
+        let fold = band_button("search-fold", Icon::new(Lucide::ListCollapse), label, app).on_click(cx.listener(|this, _, _, cx| this.fold_all(cx)));
+        let again = band_button("search-again", Icon::new(Lucide::RefreshCw), t(cx, "Search again"), app)
+            .on_click(cx.listener(|this, _, _, cx| this.search_after(Duration::ZERO, cx)));
         let buttons = [some.then_some(fold), self.answered.is_some().then_some(again), Some(replace), Some(choose)];
         band(t(cx, "Search"), buttons.into_iter().flatten().map(IntoElement::into_any_element), app)
     }
@@ -81,12 +78,12 @@ impl SearchView {
                 change(&mut this.switches);
                 this.search_after(Duration::ZERO, cx);
             });
-            reached(switch(id, face, t(cx, label), on, app), app).on_click(click).into_any_element()
+            reachable(switch(id, face, t(cx, label), on, app), app).on_click(click).into_any_element()
         };
         let Asked { match_case, whole_word, regex, .. } = self.switches;
         let switches = [
             flip("match-case", Lucide::CaseSensitive, "Match case", match_case, |asked| asked.match_case = !asked.match_case, cx),
-            flip("whole-word", Lucide::WholeWord, "Whole word", whole_word, |asked| asked.whole_word = !asked.whole_word, cx),
+            flip("whole-word", Lucide::WholeWord, "Match whole words", whole_word, |asked| asked.whole_word = !asked.whole_word, cx),
             flip("regex", Lucide::Regex, "Use regular expression", regex, |asked| asked.regex = !asked.regex, cx),
         ];
         let words = plate(&self.field, None, clear_button(&self.field, app, cx).into_iter().chain(switches), app);
@@ -96,7 +93,7 @@ impl SearchView {
             let can = known && self.can_replace(cx);
             let label = t(cx, if known || self.outcome().is_none() { "Replace all" } else { "Narrow the search to replace all." });
             let all = switch("replace-all", Icon::new(Lucide::ReplaceAll).size(px(15.)), label, false, app);
-            let all = if can { reached(all, app).on_click(cx.listener(|this, _, window, cx| this.replace_all(window, cx))) } else { all.opacity(0.4) };
+            let all = if can { reachable(all, app).on_click(cx.listener(|this, _, window, cx| this.replace_all(window, cx))) } else { all.opacity(0.4) };
             plate(&self.replacement, None, [all.into_any_element()], app)
         });
         let files = self.chooses_files.then(|| [&self.include, &self.exclude].map(|field| plate(field, None, [], app)));
@@ -178,9 +175,9 @@ impl SearchView {
 
     /// The button at the end of a row, seen while the pointer or the mark is on it. From the marked row Tab leads to it.
     fn put(&self, at: usize, label: SharedString, app: &AppTheme) -> Stateful<Div> {
-        let button = band_button(("put", at), Icon::new(Lucide::Replace), label, app).size(px(22.));
+        let button = small_button(("put", at), Icon::new(Lucide::Replace), label, true, app);
         if self.marked == Some(at) {
-            return reached(button, app).track_focus(&self.put_focus);
+            return reachable(button, app).track_focus(&self.put_focus);
         }
         button.invisible().group_hover("result", |style| style.visible())
     }
