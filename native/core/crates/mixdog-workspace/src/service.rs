@@ -2677,6 +2677,22 @@ impl WorkspaceService {
         } else {
             error
         };
+        if op_scope(req.method.as_str()) == Some("projectFs") && req.ctx.origin != mixdog_protocol::Origin::Relay {
+            let code = match error.reason {
+                Reason::Coded(code) => Some(code),
+                Reason::NotFound => Some("ENOENT"),
+                Reason::InvalidParams if error.message == "Entry name is invalid." => Some("EINVAL"),
+                _ => None,
+            };
+            if let Some(code) = code {
+                return CoreError::DomainError {
+                    domain: "workspace".into(),
+                    code: Some(code.into()),
+                    message: Some(error.message.clone().into()),
+                    detail: Some(Box::new(mixdog_protocol::DomainErrorDetail::WorkspaceWrite { message: error.message })),
+                };
+            }
+        }
         match error.reason {
             Reason::InvalidParams => CoreError::InvalidParams { path: "params".into(), expected: error.message.into() },
             Reason::PermissionDenied => CoreError::PermissionDenied { method: req.method.as_str().into(), origin: req.ctx.origin },

@@ -78,6 +78,10 @@ fn name_of(raw: Option<i32>, kind: io::ErrorKind) -> &'static str {
     }
     let _ = raw;
     match kind {
+        io::ErrorKind::StorageFull => "ENOSPC",
+        io::ErrorKind::ReadOnlyFilesystem => "EROFS",
+        io::ErrorKind::InvalidFilename => "ENAMETOOLONG",
+        io::ErrorKind::InvalidInput => "EINVAL",
         io::ErrorKind::NotFound => "ENOENT",
         io::ErrorKind::AlreadyExists => "EEXIST",
         io::ErrorKind::PermissionDenied => "EACCES",

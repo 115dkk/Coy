@@ -19,7 +19,6 @@ use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::error::Reason;
 use crate::error::WsError;
 use crate::error::WsResult;
 use crate::ident::FileId;
@@ -215,7 +214,7 @@ pub(crate) fn rewrite_or_restore(file: &mut impl Rewritable, bytes: &[u8], origi
         Ok(()) => Ok(()),
         Err(error) => match restore(file, original) {
             Ok(()) => Err(error.into()),
-            Err(_) => Err(WsError::new(Reason::Io, format!("Save failed: {error}. The original could not be restored."))),
+            Err(_) => Err(WsError::coded(crate::nodeerr::code_of(&error), format!("Save failed: {error}. The original could not be restored."))),
         },
     }
 }

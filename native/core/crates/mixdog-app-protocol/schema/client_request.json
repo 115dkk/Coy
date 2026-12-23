@@ -4143,6 +4143,24 @@
       ],
       "type": "object"
     },
+    "GitCheckIgnoreParams": {
+      "properties": {
+        "cwd": {
+          "type": "string"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "cwd",
+        "paths"
+      ],
+      "type": "object"
+    },
     "GitCherryPickCommitParams": {
       "description": "Params of `git/cherryPickCommit`.",
       "properties": {
@@ -4293,6 +4311,12 @@
       "properties": {
         "branch": {
           "type": "string"
+        },
+        "force": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [
@@ -4343,6 +4367,14 @@
     "GitDiffParams": {
       "description": "Params of `git/diff`.",
       "properties": {
+        "context": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "cwd": {
           "type": "string"
         },
@@ -4387,6 +4419,12 @@
         "opId"
       ],
       "type": "object"
+    },
+    "GitFileEncoding": {
+      "enum": [
+        "base64"
+      ],
+      "type": "string"
     },
     "GitGlobalConfigReadParams": {
       "description": "Params of `git/globalConfig/read`.",
@@ -4436,6 +4474,21 @@
         "cwd",
         "opId",
         "path"
+      ],
+      "type": "object"
+    },
+    "GitInitParams": {
+      "properties": {
+        "cwd": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cwd",
+        "opId"
       ],
       "type": "object"
     },
@@ -4685,6 +4738,16 @@
         "cwd": {
           "type": "string"
         },
+        "encoding": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GitFileEncoding"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "path": {
           "type": "string"
         },
@@ -4804,6 +4867,12 @@
         },
         "opId": {
           "type": "string"
+        },
+        "ref": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -9076,6 +9145,12 @@
     "ProjectFsCopyParams": {
       "description": "Params of `projectFs/copy`.",
       "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "opId": {
           "type": "string"
         },
@@ -14047,6 +14122,12 @@
     },
     "ThreadSearchParams": {
       "properties": {
+        "includeReason": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "query": {
           "type": "string"
         }
@@ -26918,6 +26999,28 @@
       "type": "object"
     },
     {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "git/checkIgnore"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/GitCheckIgnoreParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
       "description": "Stashes.",
       "properties": {
         "id": {
@@ -27253,6 +27356,28 @@
         },
         "params": {
           "$ref": "#/definitions/GitFetchParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "git/init"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/GitInitParams"
         }
       },
       "required": [

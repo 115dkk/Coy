@@ -144,6 +144,7 @@ async fn launch_once(exec: &Exec, lane: MaintenanceIo, spec: ExecSpec, cancel: &
     }
 }
 async fn launch_spec(lane: MaintenanceIo, mut spec: ExecSpec, cancel: &CancellationToken) -> Result<ExecSpec, ScmFailure> {
+    spec.env_set.push(("LANGUAGE".into(), "en".into()));
     if cfg!(windows) {
         let base = child_base(&spec, git_launch::process_env());
         // Git children started side by side are started in the order they were asked for (git-status.ts starts its reads in code order):
@@ -212,7 +213,7 @@ impl Git {
         Ok(output)
     }
 
-    /// stdout of a command that must exit 0; a failure carries the scrubbed stderr.
+    /// stdout of a command that must exit 0; a failure carries both scrubbed streams.
     pub async fn text(&self, cancel: &CancellationToken, cwd: &Path, args: &[&str], options: &RunOptions) -> Result<String, ScmFailure> {
         let output = self.outcome(cancel, cwd, args, options).await?;
         if output.success() {
@@ -253,11 +254,14 @@ pub fn readable_remote_error(failure: ScmFailure) -> ScmFailure {
         .any(|phrase| message.contains(phrase));
     if asks_for_credentials { ScmFailure::refused(CODE_AUTH_REQUIRED, AUTH_REQUIRED_TEXT) } else { failure }
 }
-fn failure_text(output: &ExecOutput, args: &[&str]) -> String {
+pub(crate) fn failure_text(output: &ExecOutput, args: &[&str]) -> String {
     let stderr = output.stderr_text();
-    // runGit (git-runner.ts:149) tells the failure by the whole stderr, not a tail.
-    let text = stderr.trim();
-    if text.is_empty() { format!("Command failed: git {}", args.join(" ")) } else { text.to_owned() }
+    let stdout = scrub_credentials(&output.stdout_text());
+    match (stderr.trim(), stdout.trim()) {
+        ("", "") => scrub_credentials(&format!("Command failed: git {}", args.join(" "))),
+        ("", text) | (text, "") => text.to_owned(),
+        (err, out) => format!("{err}\n{out}"),
+    }
 }
 /// Names of the inherited variables that hold provider or cloud credentials.
 fn provider_secret_names() -> Vec<String> {

@@ -86,6 +86,7 @@ pub(crate) struct Connection {
     pub(crate) sink: Arc<dyn ConnectionSink>,
     /// Cancelled when the connection closes: queued work is dropped, running work is told.
     pub(crate) cancel: CancellationToken,
+    searches: Mutex<HashMap<RequestId, CancellationToken>>,
     /// The order this connection's `host/state/set` requests arrived in, kept while their blob references are expanded.
     pub(crate) state_order: Arc<crate::arrival_order::ArrivalOrder>,
     pub(crate) browser_dialog_order: Arc<crate::arrival_order::ArrivalOrder>,
@@ -133,7 +134,31 @@ impl Drop for Slot {
     }
 }
 
+struct SearchGuard(std::sync::Weak<Connection>, RequestId);
+
+impl Drop for SearchGuard {
+    fn drop(&mut self) {
+        if let Some(conn) = self.0.upgrade() {
+            lock(&conn.searches).remove(&self.1);
+        }
+    }
+}
+
 impl Connection {
+    pub(crate) fn track_search(self: &Arc<Self>, id: &RequestId) -> Option<(CancellationToken, mixdog_core_api::handle::RequestGuard)> {
+        let child = self.cancel.child_token();
+        let mut searches = lock(&self.searches);
+        let std::collections::hash_map::Entry::Vacant(entry) = searches.entry(id.clone()) else { return None };
+        entry.insert(child.clone());
+        Some((child, Box::new(SearchGuard(Arc::downgrade(self), id.clone()))))
+    }
+
+    pub(crate) fn cancel_search(&self, id: &RequestId) {
+        if let Some(child) = lock(&self.searches).get(id).cloned() {
+            child.cancel();
+        }
+    }
+
     pub(crate) fn new(id: ConnectionId, sink: Arc<dyn ConnectionSink>, replay_principal: Option<Arc<str>>) -> Self {
         static NEXT_REPLAY_SOCKET: AtomicU64 = AtomicU64::new(1);
         Self {
@@ -143,6 +168,7 @@ impl Connection {
             replay_socket: NEXT_REPLAY_SOCKET.fetch_add(1, Ordering::Relaxed),
             sink,
             cancel: CancellationToken::new(),
+            searches: Mutex::new(HashMap::new()),
             state_order: Default::default(),
             browser_dialog_order: Default::default(),
             session: OnceLock::new(),

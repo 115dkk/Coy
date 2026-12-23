@@ -489,12 +489,15 @@ pub enum Origin {
 /// Structured detail of a coded domain failure, one variant per code that
 /// carries details today (worktree, merge, room and schedule refusals). Fields
 /// and their optionality are the union over every producer of that code.
-/// Shared by core-api and the wire. The error's text is never here: it is the error's own
+/// Shared by core-api and the wire. The error's text remains in its own
 /// `message`, as Node's `error.message`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum DomainErrorDetail {
+    WorkspaceWrite {
+        message: String,
+    },
     /// `WORKTREE_BUSY_JOBS`; `reason` picks the refusal text.
     #[serde(rename_all = "camelCase")]
     WorktreeBusyJobs {
@@ -720,10 +723,16 @@ pub enum DomainErrorDetail {
     },
     /// `WORKTREE_FILE_RECOVERY`.
     #[serde(rename_all = "camelCase")]
-    WorktreeFileRecovery { entry_id: String, path: String, recovery_root: String },
+    WorktreeFileRecovery {
+        entry_id: String,
+        path: String,
+        recovery_root: String,
+    },
     /// `WORKTREE_DEFAULT_BRANCH`.
     #[serde(rename_all = "camelCase")]
-    WorktreeDefaultBranch { branch: String },
+    WorktreeDefaultBranch {
+        branch: String,
+    },
     /// `WORKTREE_DISK_INSUFFICIENT`; the byte counts fill the refusal text.
     #[serde(rename_all = "camelCase")]
     WorktreeDiskInsufficient {
@@ -796,17 +805,25 @@ pub enum DomainErrorDetail {
     /// `ROOM_MEMBER_SWITCHED_OFF`: a message names a room member whose bot is switched off
     /// (Node `details: {name}`, the member's display name).
     #[serde(rename_all = "camelCase")]
-    RoomMemberSwitchedOff { name: String },
+    RoomMemberSwitchedOff {
+        name: String,
+    },
     /// `SCHEDULE_NAME_TAKEN`: another schedule has the name (`name` is the name asked for).
     #[serde(rename_all = "camelCase")]
-    ScheduleNameTaken { name: String },
+    ScheduleNameTaken {
+        name: String,
+    },
     /// `SCHEDULE_RENAME_RUNNING`: a run of the schedule, or another rename of it, is in flight.
     #[serde(rename_all = "camelCase")]
-    ScheduleRenameRunning { name: String },
+    ScheduleRenameRunning {
+        name: String,
+    },
     /// `SCHEDULE_RENAME_RELOAD_FAILED`: the row moved but the scheduler did not reload (`name`
     /// is the new name). `SCHEDULE_RENAME_UNCERTAIN` carries no detail.
     #[serde(rename_all = "camelCase")]
-    ScheduleRenameReloadFailed { name: String },
+    ScheduleRenameReloadFailed {
+        name: String,
+    },
     /// `SCHEDULE_CRON_INVALID`: the schedule's cron expression is not valid (`expression` is the
     /// rejected expression; `reason` is `"fieldCount"` when it does not have 5 or 6 fields).
     #[serde(rename_all = "camelCase")]
@@ -818,7 +835,9 @@ pub enum DomainErrorDetail {
     },
     /// `MERGE_CONFLICT`: the conflicted files, as git listed them.
     #[serde(rename_all = "camelCase")]
-    MergeConflict { files: Vec<String> },
+    MergeConflict {
+        files: Vec<String>,
+    },
     /// Refusal or conflict from a per-turn change card undo/reapply (`domain: "turnReview"`).
     #[serde(rename_all = "camelCase")]
     TurnReviewRefused {
@@ -829,11 +848,15 @@ pub enum DomainErrorDetail {
     },
     /// Closed ineligibility cause for `thread/undo/preview` or `thread/undo` (`domain: "session"`).
     #[serde(rename_all = "camelCase")]
-    UndoIneligible { reason: UndoIneligibleCode },
+    UndoIneligible {
+        reason: UndoIneligibleCode,
+    },
     /// Closed operational refusal/cancellation cause for `thread/undo` / `thread/undo/abandon`
     /// or mutations blocked while an undo is pending (`domain: "session"`).
     #[serde(rename_all = "camelCase")]
-    UndoError { reason: UndoErrorCode },
+    UndoError {
+        reason: UndoErrorCode,
+    },
 }
 
 /// Closed reason why a schedule's cron expression was refused (`SCHEDULE_CRON_INVALID`).

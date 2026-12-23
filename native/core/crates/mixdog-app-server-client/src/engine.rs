@@ -157,6 +157,7 @@ struct Shared {
 }
 
 enum Cmd {
+    CancelDroppedSearches,
     /// The feed is unsubscribed: its fold lane ends once its queued items are done.
     DropLane {
         feed: String,
@@ -220,7 +221,16 @@ impl Inner {
 
 // ───────────── driver ─────────────
 
+struct CancelOnDrop<'a>(&'a mpsc::UnboundedSender<Cmd>);
+
+impl Drop for CancelOnDrop<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.send(Cmd::CancelDroppedSearches);
+    }
+}
+
 struct Pending {
+    search: bool,
     cls: Option<RequestClass>,
     hook: Option<Hook>,
     park: Option<Box<Park>>,
@@ -494,6 +504,9 @@ impl Attacher {
 /// The feed a scoped subscription call opens (`subscribe`) or ends (`!subscribe`); `None` for any other call.
 fn scoped_feed_of(method: &str, params: &Json, subscribe: bool) -> Option<String> {
     let (generic, ports) = if subscribe { ("feed/subscribe", "system/ports/subscribe") } else { ("feed/unsubscribe", "system/ports/unsubscribe") };
+    if subscribe && method == "terminal/attach" {
+        return params.get("tabId")?.as_str().map(|tab| format!("process:{tab}"));
+    }
     if method == ports {
         return Some(ScopedFeedKind::Ports.prefix().to_owned());
     }
@@ -640,6 +653,8 @@ impl Inner {
     }
 
     async fn rpc_once(&self, method: &str, params: Json, cls: Option<RequestClass>, hook: Option<Hook>, park: Option<Box<Park>>) -> Result<Json, ClientError> {
+        // The receiver drops before the guard: the driver can identify the abandoned request by its own id.
+        let _cancel = (method == "projectFs/searchText").then(|| CancelOnDrop(&self.cmd));
         let (reply, rx) = oneshot::channel();
         self.cmd.send(Cmd::Rpc { method: method.to_string(), params, cls, hook, park, reply }).map_err(|_| ClientError::ClientClosed)?;
         rx.await.map_err(|_| ClientError::ClientClosed)?
@@ -1085,7 +1100,7 @@ impl Driver {
             let _ = reply.send(Err(too_large));
             return;
         }
-        self.pending.insert(id, Pending { cls, hook, park, reply });
+        self.pending.insert(id, Pending { search: method == "projectFs/searchText", cls, hook, park, reply });
     }
 
     /// Sends a request and drives the connection until its response (used for handshake and restore).
@@ -1120,6 +1135,23 @@ impl Driver {
 
     async fn on_cmd(&mut self, cmd: Cmd) {
         match cmd {
+            Cmd::CancelDroppedSearches => {
+                let ids: Vec<_> = self
+                    .pending
+                    .iter_mut()
+                    .filter_map(|(id, p)| {
+                        if p.search && p.reply.is_closed() {
+                            p.search = false;
+                            Some(*id)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                for id in ids {
+                    let _ = self.write(&json!({"method":"$/cancelRequest","params":{"id":id}})).await;
+                }
+            }
             Cmd::DropLane { feed } => {
                 self.lanes.remove(&Some(feed));
             }
@@ -1250,6 +1282,8 @@ impl Driver {
         self.count_response(p.cls);
         let result = m.get("result").cloned().unwrap_or(Json::Null);
         if let Some(hook) = &p.hook
+            // A missing tab and a Relay attachment do not subscribe.
+            && !(matches!(hook,Hook::Scoped { feed_id } if feed_id.starts_with("process:")) && (result.is_null() || result.get("replayCut").is_some()))
             && !self.record_subscription(hook, &result)
         {
             let _ = p.reply.send(Err(ClientError::ProtocolViolation("response without subscription".into())));
@@ -1763,6 +1797,31 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
+    async fn dropping_a_search_cancels_its_wire_id() {
+        let (client, _net, conn) = ready(None).await;
+        let call =
+            tokio::spawn(async move { client.call_raw("projectFs/searchText", json!({"root":"/w","options":{"query":"abc"}}), CallOptions::default()).await });
+        let request: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+        call.abort();
+        let _ = call.await;
+        let cancel: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+        assert_eq!(cancel, json!({"method":"$/cancelRequest","params":{"id":request["id"]}}));
+    }
+
+    #[tokio::test]
+    async fn terminal_attachment_tracks_output_before_a_second_subscribe() {
+        let (client, _net, conn) = ready(None).await;
+        let mut events = client.events();
+        subscribe_to(&client, &conn, "terminal/attach", json!({"tabId":"tab1"}), "snapshot").await;
+        let output = json!({"method":"process/outputDelta","params":{},"feed":{"id":"process:tab1","epoch":"e1","seq":1}});
+        conn.server_send(&output);
+        assert_eq!(next_notification(&mut events).await.feed.unwrap().seq, 1);
+        subscribe_to(&client, &conn, "feed/subscribe", json!({"feedId":"process:tab1","resumeFrom":{"epoch":"e1","seq":0}}), "replay").await;
+        conn.server_send(&output);
+        assert_eq!(next_notification(&mut events).await.feed.unwrap().seq, 1);
+    }
+
+    #[tokio::test]
     async fn the_ports_feed_is_tracked_after_its_subscribe_and_its_frames_pass_through() {
         let (client, _net, conn) = ready(None).await;
         let mut events = client.events();

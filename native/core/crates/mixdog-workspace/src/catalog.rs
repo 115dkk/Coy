@@ -38,6 +38,8 @@ pub struct OpRecord {
     pub audience: PayloadDigest,
 }
 
+mod marker;
+
 pub struct Catalog {
     state: CoreState,
     lanes: Lanes,
@@ -235,7 +237,11 @@ impl Catalog {
     /// committed: memory classification reads only this marker. Best effort, as in Node.
     async fn write_marker(&self, row: &ProjectRow, cancel: &CancellationToken) {
         let (path, name) = (row.path.clone(), display_name(row));
-        let _ = run_in(self.lanes.durability, cancel, move |lane| ensure_project_id_marker(lane, &path, &name)).await;
+        let _ = run_in(self.lanes.durability, cancel, move |lane| {
+            ensure_project_id_marker(lane, &path, &name);
+            let _ = marker::exclude(Path::new(&path));
+        })
+        .await;
     }
 
     pub async fn add(&self, path: &str, cancel: &CancellationToken, op: Option<OpRecord>) -> WsResult<Value> {

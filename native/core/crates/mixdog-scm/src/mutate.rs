@@ -178,14 +178,20 @@ impl Repo {
             return Err(ScmFailure::invalid("patch", "a Git patch"));
         }
         let _scope = self.write_scope().await?;
-        let include = format!("--include={path}");
+        let include = format!("--include={}", escape_ignore_literal(path));
+        let index = ["--literal-pathspecs", "ls-files", "--stage", "-z", "--", path];
+        let before = self.read(&index).await?;
         let mut args = vec!["apply", "--cached", "--recount", "--whitespace=nowarn"];
         if reverse {
             args.push("--reverse");
         }
         args.extend([include.as_str(), "-"]);
         let options = RunOptions { input: Some(patch.as_bytes().to_vec()), ..RunOptions::default() };
-        self.scm.git.text(&self.cancel, self.root()?, &args, &options).await.map(drop)
+        self.scm.git.text(&self.cancel, self.root()?, &args, &options).await?;
+        if self.read(&index).await? == before {
+            return Err(ScmFailure::refused("PATCH_NOT_APPLIED", "The patch did not change this file in the index."));
+        }
+        Ok(())
     }
 
     pub async fn ignore(&self, path: &str, scope: &str) -> Result<(), ScmFailure> {
@@ -269,6 +275,11 @@ impl Repo {
             args.extend(["-m", trimmed]);
         }
         self.run(&args).await
+    }
+
+    pub async fn stash_diff(&self, reference: &str) -> Result<String, ScmFailure> {
+        let reference = stash_ref(reference)?;
+        self.read(&["stash", "show", "--patch", "--include-untracked", "--no-color", "--no-ext-diff", "--no-textconv", &reference]).await
     }
 
     pub async fn stash_pop(&self) -> Result<String, ScmFailure> {
@@ -372,6 +383,9 @@ impl Repo {
     }
 
     pub async fn fetch(&self) -> Result<String, ScmFailure> {
+        if self.read(&["remote"]).await?.trim().is_empty() {
+            return Err(ScmFailure::refused("NO_REMOTE", "There is no Git remote to fetch from."));
+        }
         self.remote(&["fetch", "--prune"]).await
     }
 
@@ -569,10 +583,10 @@ impl Repo {
         self.run(&["branch", "-m", &branch, &next]).await
     }
 
-    pub async fn delete_branch(&self, value: &str) -> Result<String, ScmFailure> {
+    pub async fn delete_branch(&self, value: &str, force: bool) -> Result<String, ScmFailure> {
         let branch = self.checked_branch(value).await?;
         let _scope = self.write_scope().await?;
-        self.run(&["branch", "-d", &branch]).await
+        self.run(&["branch", if force { "-D" } else { "-d" }, &branch]).await
     }
 
     /// NUL-separated names `git ls-files` prints for a pathspec list.

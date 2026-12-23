@@ -280,6 +280,14 @@ pub fn node_args(method: &str, params: &Value) -> Option<Result<NodeArgs, ScmFai
         "git/status" => {
             call("gitStatus", (|| Ok(vec![cwd()?, json!({ "reuseLineStats": flag(arg("reuseLineStats")), "skipLineStats": flag(arg("skipLineStats")) })]))())
         }
+        "git/init" => call("gitInit", cwd().map(|cwd| vec![cwd])),
+        "git/checkIgnore" => call(
+            "gitCheckIgnore",
+            (|| {
+                let paths = arg("paths").and_then(Value::as_array).filter(|p| p.len() <= 5000).ok_or_else(|| refused("Expected at most 5000 git paths."))?;
+                Ok(vec![cwd()?, json!(checked_paths(paths)?)])
+            })(),
+        ),
         "git/diff" => call(
             "gitDiff",
             (|| Ok(vec![cwd()?, json!(git_path(arg("path"))?), json!(flag(arg("staged"))), json!(flag(arg("worktreeOnly"))), json!(flag(arg("untracked")))]))(),

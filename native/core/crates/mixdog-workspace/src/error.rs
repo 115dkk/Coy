@@ -146,6 +146,7 @@ impl From<std::io::Error> for WsError {
             K::NotFound => Reason::NotFound,
             K::PermissionDenied => Reason::PermissionDenied,
             K::AlreadyExists => Reason::AlreadyExists,
+            K::StorageFull | K::ReadOnlyFilesystem | K::InvalidFilename | K::InvalidInput => Reason::Coded(crate::nodeerr::code_of(&error)),
             _ => Reason::Io,
         };
         Self::new(reason, error.to_string())

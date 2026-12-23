@@ -18,6 +18,7 @@ replay-controls = []
 test-support = []
 
 [dependencies]
+gix = { workspace = true, features = ["index"] }
 mixdog-brand = { workspace = true }
 mixdog-rt = { workspace = true }
 mixdog-js = { workspace = true }

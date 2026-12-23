@@ -4131,6 +4131,14 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local, Ssh, Relay],
     },
+    GitCheckIgnore => "git/checkIgnore" {
+        params: GitCheckIgnoreParams,
+        result: JsonValue,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local],
+    },
     /// Stashes.
     GitStashList => "git/stashList" {
         params: GitStashListParams,
@@ -4265,6 +4273,14 @@ crate::client_request_definitions! {
         class: C2,
         mutation: op(Git),
         origins: [Local, Ssh, Relay],
+    },
+    GitInit => "git/init" {
+        params: GitInitParams,
+        result: JsonValue,
+        scope: repo(cwd),
+        class: C2,
+        mutation: op(Git),
+        origins: [Local],
     },
     /// Pull then push (external effect).
     GitSync => "git/sync" {

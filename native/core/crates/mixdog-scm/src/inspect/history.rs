@@ -433,14 +433,20 @@ pub fn untracked_patch(root: &Path, path: &str) -> String {
     }
     out
 }
+#[derive(Clone, Copy, Default)]
+pub struct DiffOptions {
+    pub staged: bool,
+    pub worktree_only: bool,
+    pub untracked: bool,
+    pub context: Option<u32>,
+}
+
 pub async fn diff(
     git: &Git,
     cancel: &CancellationToken,
     root: &Path,
     path: &str,
-    staged: bool,
-    worktree_only: bool,
-    untracked: bool,
+    DiffOptions { staged, worktree_only, untracked, context }: DiffOptions,
 ) -> Result<String, ScmFailure> {
     if untracked {
         return Ok(untracked_patch(root, path));
@@ -455,6 +461,10 @@ pub async fn diff(
     };
     let mut args = vec!["--no-optional-locks", "diff"];
     args.extend(DISPLAY_DIFF_ARGS);
+    let unified = context.map(|lines| format!("-U{lines}"));
+    if let Some(flag) = &unified {
+        args.push(flag);
+    }
     if !base.is_empty() {
         args.push(&base);
     }

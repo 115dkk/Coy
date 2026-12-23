@@ -621,6 +621,8 @@ impl DomainService for ScmHandle {
             "git/log",
             "git/show",
             "git/showDiff",
+            "git/init",
+            "git/checkIgnore",
             "git/showFile",
             "git/diff",
             "git/stashList",
@@ -1309,8 +1311,24 @@ impl ScmService {
             "git/log" => scm.git_log(&a!().dir(), cancel, a!().text(1), a!().number(2), a!().number(3)).await?,
             "git/show" => scm.git_show(&a!().dir(), cancel, a!().text(1)).await?,
             "git/showDiff" => scm.git_show_diff(&a!().dir(), cancel, a!().text(1), a!().text(2)).await?,
+            "git/init" => json!(scm.git.run(cancel, &a!().dir(), &["init"]).await?),
+            "git/checkIgnore" => scm.git_check_ignore(&a!().dir(), cancel, &a!().texts(1)).await?,
+            "git/showFile" if req.params["encoding"] == "base64" => scm.git_show_bytes(&a!().dir(), cancel, a!().text(1), a!().text(2)).await?,
             "git/showFile" => scm.git_show_file(&a!().dir(), cancel, a!().text(1), a!().text(2)).await?,
-            "git/diff" => scm.git_diff(&a!().dir(), cancel, a!().text(1), a!().flag(2), a!().flag(3), a!().flag(4)).await?,
+            "git/diff" => {
+                scm.git_diff(
+                    &a!().dir(),
+                    cancel,
+                    a!().text(1),
+                    crate::inspect::history::DiffOptions {
+                        staged: a!().flag(2),
+                        worktree_only: a!().flag(3),
+                        untracked: a!().flag(4),
+                        context: req.params["context"].as_u64().map(|n| n as u32),
+                    },
+                )
+                .await?
+            }
             "git/stashList" => scm.git_stash_list(&a!().dir(), cancel).await?,
             "git/requestContext" => {
                 let input = &a!().args[1];
@@ -1352,13 +1370,14 @@ impl ScmService {
             "git/pull" => json!(at!().pull().await?),
             "git/fetch" => json!(in_place!().fetch().await?),
             "git/sync" => json!(at!().sync().await?),
+            "git/stash" if !req.params["ref"].is_null() => json!(at!().stash_diff(req.params["ref"].as_str().unwrap_or_default()).await?),
             "git/stash" => json!(in_place!().stash(a!().text(1)).await?),
             "git/stashPop" => json!(at!().stash_pop().await?),
             "git/stashApply" => json!(at!().stash_apply(a!().text(1)).await?),
             "git/stashDrop" => json!(at!().stash_drop(a!().text(1)).await?),
             "git/createTag" => json!(at!().create_tag(a!().text(1), a!().text(2)).await?),
             "git/deleteTag" => json!(at!().delete_tag(a!().text(1)).await?),
-            "git/deleteBranch" => json!(at!().delete_branch(a!().text(1)).await?),
+            "git/deleteBranch" => json!(at!().delete_branch(a!().text(1), req.params["input"]["force"] == true).await?),
             "git/renameBranch" => json!(at!().rename_branch(a!().text(1), a!().text(2)).await?),
             "git/resetToCommit" => {
                 let (place, hash, mode) = (a!().dir(), a!().text(1), a!().text(2));

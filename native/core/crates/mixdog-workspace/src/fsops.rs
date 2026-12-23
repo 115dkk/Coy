@@ -57,6 +57,8 @@ const LOCAL_FILE_MAX: u64 = 20 * 1024 * 1024;
 pub struct DirItem {
     pub name: String,
     pub dir: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub link: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -123,7 +125,9 @@ pub fn list_dir(root: &Path, rel: &str) -> WsResult<Vec<DirItem>> {
         .filter_map(Result::ok)
         .filter_map(|e| {
             let kind = e.file_type().ok()?;
-            Some(DirItem { name: e.file_name().to_string_lossy().into_owned(), dir: kind.is_dir() })
+            let link = kind.is_symlink();
+            let dir = kind.is_dir() || (link && e.path().is_dir());
+            Some(DirItem { name: e.file_name().to_string_lossy().into_owned(), dir, link })
         })
         .collect();
     items.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| locale_cmp(&a.name, &b.name)));
@@ -285,7 +289,7 @@ fn rewrite_all_or_restore<F: Rewritable>(files: &mut [&mut F], staged: &[Staged]
     let error = if unrestored.is_empty() {
         error
     } else {
-        WsError::new(Reason::Io, format!("Workspace edit failed: {}. Not restored: {unrestored:?}.", error.message))
+        WsError::new(error.reason, format!("Workspace edit failed: {}. Not restored: {unrestored:?}.", error.message))
     };
     (Some(error), restored)
 }
@@ -424,12 +428,11 @@ pub fn create_entry(root: &Path, rel_dir: &str, name: &str, dir: bool) -> WsResu
     let mut rel = PathBuf::from(rel_dir);
     rel.extend(&segments);
     let target = project_entry_path(root, &rel.to_string_lossy())?;
-    if dir {
-        fs::create_dir_all(&target).at("mkdir", &target)?;
-        return Ok(());
-    }
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).at("mkdir", parent)?;
+    }
+    if dir {
+        return fs::create_dir(&target).at("mkdir", &target);
     }
     fs::OpenOptions::new().write(true).create_new(true).open(&target).at("open", &target)?;
     Ok(())
@@ -531,14 +534,32 @@ fn copy_tree(from: &Path, to: &Path) -> WsResult<()> {
             copy_tree(&entry.path(), &to.join(entry.file_name()))?;
         }
     } else {
-        fs::copy(from, to)?;
+        let mut input = File::open(from)?;
+        let mut output = File::create_new(to)?;
+        std::io::copy(&mut input, &mut output)?;
+        output.set_permissions(meta.permissions())?;
     }
     Ok(())
 }
 
 pub fn copy_entry(root: &Path, rel: &str, target_dir_rel: &str) -> WsResult<String> {
+    copy_named(root, rel, target_dir_rel, None)
+}
+
+pub fn copy_named(root: &Path, rel: &str, target_dir_rel: &str, requested: Option<&str>) -> WsResult<String> {
     let source = project_entry_path(root, rel)?;
     let dir = target_dir(root, &source, target_dir_rel, "copy", "Copy")?;
+    if let Some(name) = requested {
+        if name.trim().is_empty() || name.contains(['/', '\\']) || invalid_segment(name) {
+            return Err(WsError::coded("EINVAL", "Entry name is invalid."));
+        }
+        let to = dir.join(name);
+        if entry_exists(&to)? {
+            return Err(WsError::coded("EEXIST", "The destination already exists."));
+        }
+        copy_tree(&source, &to)?;
+        return Ok(name.to_owned());
+    }
     let source_is_dir = fs::metadata(&source).at("stat", &source)?.is_dir();
     let mut name = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
     if entry_exists(&dir.join(&name))? {
@@ -689,7 +710,7 @@ mod tests {
     fn list_read_stat_match_the_recorded_cases() {
         let (_d, root, _fs) = fixture();
         let top = list_dir(&root, ".").unwrap();
-        assert_eq!(top[0], DirItem { name: "dir".into(), dir: true });
+        assert_eq!(top[0], DirItem { name: "dir".into(), dir: true, link: false });
         assert_eq!(top[1].name, "bin.dat");
         let bom = read_text(&root, "bom8.txt").unwrap();
         assert_eq!((bom.encoding, bom.content.as_str()), ("utf8bom", "bom\n"));
@@ -770,6 +791,28 @@ mod tests {
     }
 
     #[test]
+    fn a_directory_and_a_named_copy_are_exclusive() {
+        let (_d, root, _) = fixture();
+        assert_eq!(create_entry(&root, "", "dir", true).unwrap_err().reason.code(), "EEXIST");
+        let copy = |name| copy_named(&root, "crlf.txt", "", Some(name));
+        assert_eq!(copy("another").unwrap(), "another");
+        assert_eq!(copy("another").unwrap_err().reason.code(), "EEXIST");
+        assert!(copy("../escape").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_a_folder_for_display_only() {
+        let (_d, root, _) = fixture();
+        std::os::unix::fs::symlink("dir", root.join("link")).unwrap();
+        let entry = list_dir(&root, "").unwrap().into_iter().find(|e| e.name == "link").unwrap();
+        assert!(entry.link && entry.dir);
+        assert!(!crate::walk::text_files(&root, &|| false).iter().any(|p| p.starts_with("link/")));
+        copy_named(&root, "link", "", Some("copy")).unwrap();
+        assert!(root.join("copy").is_symlink());
+    }
+
+    #[test]
     fn tree_mutations() {
         let (_d, root, _fs) = fixture();
         create_entry(&root, "dir", "sub", true).unwrap();
@@ -806,7 +849,8 @@ mod tests {
             assert_eq!(restored.len(), 2, "step {fails_at}");
         }
         let (failure, restored, first, second) = run(0, true, 10);
-        assert!(failure.is_some() && !first.overwrote && !second.overwrote);
+        assert_eq!(failure.unwrap().reason.code(), "ENOSPC");
+        assert!(!first.overwrote && !second.overwrote);
         assert_eq!(restored.len(), 2);
     }
 

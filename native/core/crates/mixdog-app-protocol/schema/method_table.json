@@ -10100,6 +10100,24 @@
     },
     {
       "class": "C1",
+      "method": "git/checkIgnore",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "GitCheckIgnoreParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C1",
       "method": "git/stashList",
       "mutation": {
         "kind": "none"
@@ -10417,6 +10435,27 @@
         "relay"
       ],
       "params": "GitFetchParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "cwd",
+        "kind": "repo"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "git/init",
+      "mutation": {
+        "domain": "git",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "git",
+        "kind": "domain"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "GitInitParams",
       "result": "JsonValue",
       "scope": {
         "field": "cwd",
@@ -13687,6 +13726,11 @@
       "delivery": null,
       "method": "setup/declined",
       "params": "SetupDeclinedParams"
+    },
+    {
+      "delivery": null,
+      "method": "$/cancelRequest",
+      "params": "CancelRequestParams"
     },
     {
       "delivery": null,

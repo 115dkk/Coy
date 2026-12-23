@@ -196,6 +196,11 @@ fn fts_tokens(tokens: Vec<String>) -> Vec<String> {
         .collect()
 }
 
+/// Only used after the prefix builder found no searchable words.
+pub(crate) fn omitted_reason(text: &str) -> &'static str {
+    if raw_tokens(&clean_memory_text(text)).iter().any(|t| STOPWORDS.contains(&normalize_token(t).as_str())) { "tooCommon" } else { "tooShort" }
+}
+
 /// Plain tokens for `websearch_to_tsquery`, space-joined; empty when nothing qualifies.
 pub fn build_fts_query(text: &str) -> String {
     fts_tokens(tokenize_recall_query(text, 24)).iter().map(|t| t.replace(['"', '\''], "")).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ")

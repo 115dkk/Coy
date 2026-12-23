@@ -7225,6 +7225,7 @@ name = "mixdog-scm"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "bytes",
  "futures",
  "gix",
@@ -7832,6 +7833,7 @@ dependencies = [
  "bytes",
  "crossbeam-channel",
  "flate2",
+ "gix",
  "grep",
  "http-body-util",
  "hyper",

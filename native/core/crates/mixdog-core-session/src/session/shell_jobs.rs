@@ -234,6 +234,46 @@ impl ShellJobsService {
             }
         }
         let mut list = json!({ "jobs": jobs.iter().map(row_json).collect::<Vec<_>>() });
+        if let Some(thread) = thread {
+            // The status strip caps all sessions together and sorts by start, not completion.
+            let now = self.shells.runtime().now_ms();
+            let mut finished: Vec<_> = tasks
+                .list()
+                .into_iter()
+                .filter(|row| {
+                    row.owner.as_deref() == Some(thread.as_str())
+                        && row.surface == "shell"
+                        && !row.foreground
+                        && !row.termination_unconfirmed
+                        && row.finished_at_ms.is_some_and(|at| now.saturating_sub(at) <= mixdog_spawn::tasks::FINISHED_RETENTION_MS)
+                })
+                .collect();
+            finished.sort_by_key(|row| std::cmp::Reverse(row.finished_at_ms));
+            list["finished"] = Value::Array(
+                finished
+                    .into_iter()
+                    .take(20)
+                    .map(|row| {
+                        let delivered = self.shells.is_delivered(&row.task_id);
+                        finished_row_json(
+                            &ShellJobRow {
+                                task_id: row.task_id,
+                                command: row.command,
+                                cwd: row.cwd,
+                                owner: row.owner,
+                                started_at_ms: row.started_at_ms,
+                                termination_unconfirmed: false,
+                                status: Some(row.status),
+                                exit_code: row.exit_code,
+                                finished_at_ms: row.finished_at_ms,
+                            },
+                            delivered,
+                        )
+                    })
+                    .collect(),
+            );
+            list["outputRetentionMs"] = json!(mixdog_spawn::tasks::FINISHED_RETENTION_MS);
+        }
         // The held shells of other folders could not be judged: the list is incomplete, not final.
         if unavailable {
             list["error"] = json!("workspace check unavailable: the lane did not run it");
@@ -496,6 +536,31 @@ mod tests {
         if held {
             tasks.set_termination_unconfirmed(id, true).unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn the_last_twenty_completions_belong_to_this_session() {
+        use mixdog_spawn::tasks::{FINISHED_RETENTION_MS, TaskOutcome, TaskStatus};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let now = Arc::new(AtomicU64::new(1_767_323_045_678));
+        let (service, tasks, _) = service_at(dir.path(), Arc::new(Sees(Vec::new())), now.clone()).await;
+        for i in 0..55 {
+            let id = format!("job{i}");
+            start(&tasks, &id, "shell", Some(if i < 21 { "mine" } else { "other" }), "cmd", "/w", false);
+            now.fetch_add(1, Ordering::SeqCst);
+            tasks.finish(&id, TaskOutcome { status: TaskStatus::Completed, exit_code: Some(0) }).unwrap();
+        }
+        let thread = ThreadId::from("mine");
+        let list = service.list_jobs(Some(&thread)).await;
+        assert_eq!(list["jobs"], json!([]));
+        assert_eq!(list["finished"].as_array().unwrap().len(), 20);
+        let last = &list["finished"][0];
+        assert_eq!(last["taskId"], "job20");
+        assert_eq!(last["exitCode"], 0);
+        assert_eq!(last["status"], TaskStatus::Completed.as_str());
+        now.fetch_add(FINISHED_RETENTION_MS + 1, Ordering::SeqCst);
+        assert_eq!(service.list_jobs(Some(&thread)).await["finished"], json!([]));
     }
 
     #[tokio::test]

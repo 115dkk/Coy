@@ -18,7 +18,7 @@ use crate::glob::glob_list;
 use crate::glob::normalize_path;
 use crate::pathguard::project_entry_path;
 use crate::text;
-use crate::walk::text_files;
+use crate::walk::{TEXT_MAX_FILES, text_candidates};
 
 const MAX_FILE_BYTES: u64 = 2_097_152;
 pub const MAX_REPLACE_FILES: usize = 100;
@@ -60,6 +60,8 @@ pub struct SearchOutcome {
     pub files: Vec<FileMatches>,
     pub match_count: usize,
     pub limit_hit: bool,
+    pub files_limit_hit: bool,
+    pub skipped_large: usize,
 }
 
 /// One compiled pattern with JavaScript semantics.
@@ -108,10 +110,10 @@ fn is_whole_word(content: &str, start: usize, end: usize, word: &Regex) -> bool 
     !is_word(before) && !is_word(after)
 }
 
-fn line_matches(line: &str, number: usize, pattern: &Pattern, whole_word: bool, word: &Regex, remaining: usize) -> Vec<TextMatch> {
+fn line_matches(line: &str, number: usize, pattern: &Pattern, whole_word: bool, word: &Regex, remaining: usize, stop: &dyn Fn() -> bool) -> Vec<TextMatch> {
     let mut out = Vec::new();
     for found in pattern.0.find_iter(line) {
-        if out.len() >= remaining {
+        if out.len() >= remaining || stop() {
             break;
         }
         let (start, end) = (found.start(), found.end());
@@ -143,9 +145,17 @@ fn preview(line: &str) -> String {
 
 /// A candidate's text; `None` when it is no searchable text file.
 pub fn readable_text(root: &Path, rel: &str) -> Option<String> {
+    read_candidate(root, rel, &mut 0)
+}
+
+fn read_candidate(root: &Path, rel: &str, skipped_large: &mut usize) -> Option<String> {
     let path = project_entry_path(root, rel).ok()?;
-    let meta = fs::metadata(&path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+    let meta = fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    if meta.len() > MAX_FILE_BYTES {
+        *skipped_large += 1;
         return None;
     }
     let decoded = text::decode(&fs::read(&path).ok()?);
@@ -167,21 +177,23 @@ pub fn search(root: &Path, query: &TextQuery, stop: &dyn Fn() -> bool) -> WsResu
     let (include, exclude) = (glob_list(&query.include), glob_list(&query.exclude));
     let mut files = Vec::new();
     let mut count = 0;
-    for rel in text_files(root, stop) {
+    let (candidates, files_limit_hit) = text_candidates(root, stop, TEXT_MAX_FILES);
+    let mut skipped_large = 0;
+    for rel in candidates {
         if count >= maximum || stop() {
             break;
         }
         if !accepts(&rel, &include, &exclude) {
             continue;
         }
-        let Some(content) = readable_text(root, &rel) else { continue };
+        let Some(content) = read_candidate(root, &rel, &mut skipped_large) else { continue };
         let mut matches = Vec::new();
         for (index, line) in content.split('\n').enumerate() {
-            if count >= maximum {
+            if count >= maximum || stop() {
                 break;
             }
             let line = line.strip_suffix('\r').unwrap_or(line);
-            let found = line_matches(line, index + 1, &pattern, query.whole_word, &word, maximum - count);
+            let found = line_matches(line, index + 1, &pattern, query.whole_word, &word, maximum - count, stop);
             count += found.len();
             matches.extend(found);
         }
@@ -189,7 +201,10 @@ pub fn search(root: &Path, query: &TextQuery, stop: &dyn Fn() -> bool) -> WsResu
             files.push(FileMatches { rel_path: rel, matches });
         }
     }
-    Ok(SearchOutcome { files, match_count: count, limit_hit: count >= maximum })
+    if stop() {
+        return Err(WsError::new(crate::error::Reason::Cancelled, "The request was cancelled."));
+    }
+    Ok(SearchOutcome { files, match_count: count, limit_hit: count >= maximum, files_limit_hit, skipped_large })
 }
 
 fn replacement_text(template: &str, found: &regress::Match, input: &str) -> String {
@@ -321,6 +336,38 @@ mod tests {
 
     fn q(query: &str) -> TextQuery {
         TextQuery { query: query.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn omissions_and_cancellation_are_not_no_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("hit"), "hello").unwrap();
+        fs::File::create(root.join("large")).unwrap().set_len(MAX_FILE_BYTES + 1).unwrap();
+        let result = search(root, &q("hello"), &|| false).unwrap();
+        assert_eq!((result.match_count, result.skipped_large, result.files_limit_hit), (1, 1, false));
+        assert!(!text_candidates(root, &|| false, 2).1);
+        assert!(text_candidates(root, &|| false, 1).1);
+        let polls = std::cell::Cell::new(0);
+        let err = search(root, &q("hello"), &|| {
+            polls.set(polls.get() + 1);
+            polls.get() >= 3
+        })
+        .unwrap_err();
+        assert_eq!(err.reason, crate::error::Reason::Cancelled);
+    }
+
+    #[test]
+    #[ignore = "measures a 50000-file workspace"]
+    fn measure_fifty_thousand_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in 0..50000 {
+            fs::write(dir.path().join(n.to_string()), "short line\n").unwrap();
+        }
+        let start = std::time::Instant::now();
+        let found = search(dir.path(), &q("absent"), &|| false).unwrap();
+        eprintln!("{} files scanned in {:?}", TEXT_MAX_FILES, start.elapsed());
+        assert_eq!(found.files_limit_hit, TEXT_MAX_FILES < 50000);
     }
 
     #[test]

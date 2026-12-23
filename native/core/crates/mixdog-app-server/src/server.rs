@@ -518,7 +518,10 @@ impl Shared {
             return Inbound::Continue;
         };
         let _poll_label = mixdog_rt::poll_label(spec.method);
-        if !spec.allows(origin) || (conn.gateway && spec.method == "remoteAccess/deliverScreenControllerKey") {
+        if !spec.allows(origin)
+            || (conn.gateway && spec.method == "remoteAccess/deliverScreenControllerKey")
+            || (origin == Origin::Relay && request.params.as_ref().is_some_and(|p| workbench_option(spec.method, p)))
+        {
             let denied = CoreError::PermissionDenied { method: spec.method.into(), origin };
             self.reject_core(conn, &id, &denied);
             return Inbound::Continue;
@@ -548,8 +551,15 @@ impl Shared {
             Some("browserDialogApprovalSessions") => Some(conn.browser_dialog_order.reserve()),
             _ => None,
         };
-        let accepted =
-            self.core.domain_for(spec.method).and_then(|domain| domain.accept_request(Method(spec.method), request.params.as_ref(), conn.id, &conn.cancel));
+        let accepted = if spec.method == "projectFs/searchText" && origin == Origin::Local {
+            let Some(search) = conn.track_search(&id) else {
+                self.reject_core(conn, &id, &CoreError::InvalidParams { path: "id".into(), expected: "a unique search request id".into() });
+                return Inbound::Continue;
+            };
+            Some(search)
+        } else {
+            self.core.domain_for(spec.method).and_then(|domain| domain.accept_request(Method(spec.method), request.params.as_ref(), conn.id, &conn.cancel))
+        };
         let dispatched = lock(&self.lanes).dispatch(&owner, lane, Job { conn: Arc::clone(conn), request, spec, origin, ticket, accepted });
         if let Some((evicted, refusal)) = dispatched.displaced {
             self.refuse(&evicted.conn, &evicted.request.id, &refusal);
@@ -1156,7 +1166,8 @@ impl Shared {
             return self.reject_core(conn, id, &error);
         };
         let feed_id = feed.feed_id();
-        let carried = resume_from.as_ref().and_then(|resume| {
+        // Process consumers can discard output they have already received. Replay it on an explicit resume.
+        let carried = resume_from.as_ref().filter(|_| !feed_id.as_str().starts_with("process:")).and_then(|resume| {
             conn.answer_held_subscription(&feed_id, |held| {
                 let decision = feed.carries(held, &window, resume)?;
                 Some(conn.sink.send_control(subscribed_frame(id, result.clone(), held, &decision)))
@@ -1265,6 +1276,15 @@ impl Shared {
         if free_text::refused(free_text::Kind::Notification, spec.method, &notification.lone_surrogates).is_some() {
             return Inbound::Continue;
         }
+        if spec.method == "$/cancelRequest" {
+            if (self.origin_of)(conn.id) == Some(Origin::Local)
+                && let Some(params) = notification.params
+                && let Ok(cancel) = serde_json::from_value::<mixdog_app_protocol::CancelRequestParams>(params)
+            {
+                conn.cancel_search(&cancel.id);
+            }
+            return Inbound::Continue;
+        }
         let Some(domain) = self.core.domain_for(spec.method) else {
             return Inbound::Continue;
         };
@@ -1273,6 +1293,19 @@ impl Shared {
             Admit::Accepted => Inbound::Continue,
             Admit::Pause(resume) => Inbound::Pause(resume),
         }
+    }
+}
+
+// Existing Relay methods must not grant a new operation through an optional field.
+fn workbench_option(method: &str, p: &Value) -> bool {
+    match method {
+        "git/stash" => !p["ref"].is_null(),
+        "git/deleteBranch" => p["input"]["force"] == true,
+        "git/showFile" => !p["encoding"].is_null(),
+        "git/diff" => !p["context"].is_null(),
+        "projectFs/copy" => !p["name"].is_null(),
+        "thread/search" => p["includeReason"] == true,
+        _ => false,
     }
 }
 
