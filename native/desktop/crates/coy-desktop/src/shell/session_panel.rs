@@ -241,9 +241,7 @@ impl Shell {
                 move |this, _, window, cx| {
                     this.show_session(id.clone(), window, cx);
                     // As a click on its tab does. A shortcut needs that something has the keys.
-                    if let Some(tab) = this.tabs.get(this.active) {
-                        tab.composer.update(cx, |composer, cx| composer.focus(window, cx));
-                    }
+                    this.focus_message(window, cx);
                 }
             }))
             .context_menu(session_menu(cx.entity().downgrade(), id, title, offers, t(cx, "Delete…")));

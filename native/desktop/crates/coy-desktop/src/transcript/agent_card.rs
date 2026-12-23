@@ -41,6 +41,7 @@ impl RowView {
             .id("agent-header")
             .w_full()
             .min_h(px(34.))
+            .when(self.marks.shows(Part::Summary), |line| line.py(px(6.)))
             .gap(px(6.))
             .pl(px(10.))
             .pr(px(6.))

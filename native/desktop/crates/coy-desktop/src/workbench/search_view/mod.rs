@@ -25,6 +25,7 @@ use crate::confirm::{Question, ask};
 use crate::connection::Core;
 use crate::rewind::{About, Told};
 use crate::search_field::{FieldEvent, SearchField};
+use crate::session_search::SessionSearch;
 use crate::strings::{t, t_with};
 use replace::Rule;
 use results::{Asked, FileHits, Outcome, Row, place, row_of, rows};
@@ -530,8 +531,12 @@ impl Focusable for SearchView {
 }
 
 impl SideView for SearchView {
-    fn shown(&mut self, shown: bool, _: &mut Window, cx: &mut Context<Self>) {
+    fn shown(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.resting = None;
+        // The keys go along from the field that was in this panel a moment ago.
+        if shown && SessionSearch::of(cx).0.read(cx).has_keys(window, cx) {
+            self.field.update(cx, |field, cx| field.take_keys(window, cx));
+        }
         self.watch = shown.then(|| {
             let files = watch::files(&self.folder, cx);
             let hears = cx.subscribe(&files, |this, _, change: &watch::Change, cx| this.files_changed(change, cx));

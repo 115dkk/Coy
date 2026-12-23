@@ -8,6 +8,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::palette::Palette;
+use crate::shell::Shell;
 use crate::strings::t;
 use crate::theme::AppTheme;
 use crate::workbench::side::band_button;
@@ -35,6 +36,7 @@ pub struct SearchField {
     /// Tells which Enter is the input method's.
     hands: Palette,
     _drawn: Subscription,
+    _gone: Subscription,
 }
 
 impl EventEmitter<FieldEvent> for SearchField {}
@@ -52,7 +54,17 @@ impl SearchField {
                 cx.notify();
             }
         });
-        SearchField { input, label, text: SharedString::default(), hands: Palette::default(), _drawn }
+        // Another view stands where it was, and it still has the keys: no shortcut would work then until something is clicked.
+        let _gone = cx.on_focus_lost(window, |this, window, cx| {
+            if this.has_keys(window, cx) {
+                window.defer(cx, |window, cx| {
+                    if let Some(shell) = Shell::of(window, cx) {
+                        shell.update(cx, |shell, cx| shell.focus_message(window, cx));
+                    }
+                });
+            }
+        });
+        SearchField { input, label, text: SharedString::default(), hands: Palette::default(), _drawn, _gone }
     }
 
     pub fn text(&self) -> &SharedString {

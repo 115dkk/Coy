@@ -171,6 +171,10 @@ impl Shell {
     pub(crate) fn open_session(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
         self.show_page(Page::Sessions, cx);
         self.show_session(thread, window, cx);
+        self.focus_message(window, cx);
+    }
+
+    pub(crate) fn focus_message(&self, window: &mut Window, cx: &mut App) {
         if let Some(tab) = self.tabs.get(self.active) {
             tab.composer.update(cx, |composer, cx| composer.focus(window, cx));
         }

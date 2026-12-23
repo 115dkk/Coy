@@ -16,9 +16,10 @@ use crate::found::{self, Needle};
 use crate::session_search::{Message, show_passage};
 use crate::shell::Shell;
 
-/// How strong the wash of a found place is, and that of the one that is shown.
-const WASH: f32 = 0.24;
-const WASH_SHOWN: f32 = 0.5;
+/// How strong the wash of a found place is, and that of the one that is shown. The text keeps its ink on it, the grey of a comment in code too,
+/// so neither is stronger than it takes to tell the two apart.
+const WASH: f32 = 0.18;
+const WASH_SHOWN: f32 = 0.4;
 /// A place nearer than this to the end of the view is scrolled to as well. The bar lies over the upper part.
 const ROOM: Pixels = px(80.);
 /// The free room over the first row while the bar is open: nothing can be scrolled down from under it.

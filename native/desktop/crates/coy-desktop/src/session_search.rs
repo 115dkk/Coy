@@ -103,6 +103,10 @@ impl SessionSearch {
         &self.needles
     }
 
+    pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
+        self.field.as_ref().is_some_and(|field| field.read(cx).has_keys(window, cx))
+    }
+
     pub fn typed(&self) -> &SharedString {
         &self.typed
     }
@@ -254,7 +258,7 @@ pub fn show_passage(title: SharedString, message: Message, words: Vec<Needle>, w
     let who = t(cx, if message.own { "You" } else { "Agent" });
     let when = message.at.and_then(|at| strings::local_time(&cx.global::<I18n>().0, at)).map(|time| time.full);
     let about: SharedString = [who.to_string()].into_iter().chain(when).collect::<Vec<_>>().join(" \u{b7} ").into();
-    let wash = AppTheme::global(cx).warning.opacity(0.24);
+    let wash = AppTheme::global(cx).warning.opacity(0.18);
     // The person's own words are no Markdown.
     let (own, text) = if message.own { (Some(SharedString::from(message.text)), String::new()) } else { (None, message.text) };
     let marks = own.as_ref().map(|own| found::marks(own, &words)).unwrap_or_default();
