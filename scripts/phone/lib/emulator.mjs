@@ -89,13 +89,25 @@ export class Emulator {
   }
 
   /**
-   * Holds the phone upright before a picture: the camera sees it whole, with something dark above and below. The picture is replaced as
-   * a whole, and a camera takes the one that is there when it opens.
+   * Holds the phone before a picture. The emulator makes a landscape of what its camera sees and gives a phone that is held upright the
+   * left 9/16 of it, so the picture stands where that part and the middle meet. The file is replaced as a whole, and a camera takes the
+   * one that is there when it opens.
    */
   async showToCamera(picture) {
-    const upright = ['-resize', '900x1200', '-background', '#202020', '-gravity', 'center', '-extent', '900x1200'];
+    const wall = ['-size', '1600x1200', 'xc:#202020'];
+    const held = ['(', picture, '-resize', '640x480', ')', '-gravity', 'center', '-geometry', '-175+0', '-composite'];
     const next = `${this.camera}.new`;
-    await run('convert', [picture, ...upright, '-type', 'TrueColor', '-define', 'png:color-type=2', `png:${next}`]);
+    await run('convert', [
+      ...wall,
+      ...held,
+      '-depth',
+      '8',
+      '-type',
+      'TrueColor',
+      '-define',
+      'png:color-type=2',
+      `png:${next}`,
+    ]);
     renameSync(next, this.camera);
   }
 
