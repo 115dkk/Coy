@@ -153,6 +153,7 @@ pub struct DomainPaths {
 
 /// Traits the other owners' services implement; each field says whose.
 pub struct DomainSeams {
+    pub(crate) reach: crate::reach::Slot,
     /// `SettingsEffects` (cache warming, system shell, developer options): provider registry
     /// (WP-AI-SVC) and session layer (WP-SESSION).
     pub settings_effects: Arc<dyn SettingsEffects>,

@@ -563,6 +563,7 @@ fn every_method_of_the_domains_built_here_has_a_real_service() {
                 cancel,
                 local_provider,
                 seams: DomainSeams {
+                    reach: Arc::default(),
                     settings_effects: quiet.clone(),
                     feature_effects: quiet.clone(),
                     local: LocalSeams {

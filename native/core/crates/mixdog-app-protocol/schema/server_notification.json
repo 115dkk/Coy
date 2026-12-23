@@ -1613,6 +1613,91 @@
       ],
       "type": "string"
     },
+    "PairingEnd": {
+      "description": "Why a pairing ended without a phone.",
+      "oneOf": [
+        {
+          "description": "The person left it.",
+          "enum": [
+            "left"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The person said that the numbers differ.",
+          "enum": [
+            "different"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Nothing was pressed for ten minutes.",
+          "enum": [
+            "idle"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A client ended it, or the core stops.",
+          "enum": [
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The pairing screen did not come up, or it went away.",
+          "enum": [
+            "screen"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "PairingState": {
+      "enum": [
+        "open",
+        "paired",
+        "ended"
+      ],
+      "type": "string"
+    },
+    "PairingUpdate": {
+      "description": "What became of a pairing. `open` comes first, then exactly one of `paired` and `ended`.",
+      "properties": {
+        "pairingId": {
+          "type": "string"
+        },
+        "phone": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReachPairedPhone"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The phone that was paired, by then no stranger any more."
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PairingEnd"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/definitions/PairingState"
+        }
+      },
+      "required": [
+        "pairingId",
+        "state"
+      ],
+      "type": "object"
+    },
     "PastedText": {
       "description": "Today's `DesktopPastedText`.",
       "properties": {
@@ -3540,6 +3625,245 @@
         "resetAt",
         "state",
         "turnKey"
+      ],
+      "type": "object"
+    },
+    "ReachListener": {
+      "properties": {
+        "addresses": {
+          "description": "Where a phone can dial this PC, with the port, while it listens.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "detail": {
+          "description": "The system's or the store's own words for it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReachListenerFailure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it failed."
+        },
+        "state": {
+          "$ref": "#/definitions/ReachListening"
+        }
+      },
+      "required": [
+        "addresses",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ReachListenerFailure": {
+      "oneOf": [
+        {
+          "description": "Another program has the port.",
+          "enum": [
+            "portTaken"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The secret store does not give this PC's key.",
+          "enum": [
+            "keyUnavailable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The secret store no longer has the key that the paired phones know: they have to be removed and paired again.",
+          "enum": [
+            "keyLost"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The system refused for another reason.",
+          "enum": [
+            "system"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ReachListening": {
+      "oneOf": [
+        {
+          "enum": [
+            "listening"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Access is off and no pairing is under way.",
+          "enum": [
+            "off"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "It is tried again by itself.",
+          "enum": [
+            "failed"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ReachPairedPhone": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "model",
+        "name"
+      ],
+      "type": "object"
+    },
+    "ReachPhoneState": {
+      "properties": {
+        "connected": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "lastSeenAt": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "Empty when the phone did not say.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pairedAt": {
+          "description": "Milliseconds since 1970.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connected",
+        "id",
+        "model",
+        "name",
+        "pairedAt"
+      ],
+      "type": "object"
+    },
+    "ReachProblem": {
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/definitions/ReachProblemReason"
+        }
+      },
+      "required": [
+        "detail",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ReachProblemReason": {
+      "oneOf": [
+        {
+          "enum": [
+            "settingsUnreadable",
+            "settingsUnwritten"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The list is damaged. It is kept aside when the next phone is paired.",
+          "enum": [
+            "phonesDamaged"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The list cannot be read, or a newer Coy wrote it: no phone can be paired either.",
+          "enum": [
+            "phonesUnreadable"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The list in memory is in force, but a removed phone could return after a restart.",
+          "enum": [
+            "phonesUnwritten"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "ReachState": {
+      "description": "The state of phone access.",
+      "properties": {
+        "enabled": {
+          "description": "Paired phones may connect.",
+          "type": "boolean"
+        },
+        "listener": {
+          "$ref": "#/definitions/ReachListener"
+        },
+        "phones": {
+          "items": {
+            "$ref": "#/definitions/ReachPhoneState"
+          },
+          "type": "array"
+        },
+        "port": {
+          "format": "uint16",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReachProblem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The list of phones could not be read or a change to it has not yet been saved."
+        }
+      },
+      "required": [
+        "enabled",
+        "listener",
+        "phones",
+        "port"
       ],
       "type": "object"
     },
@@ -9581,6 +9905,42 @@
         },
         "params": {
           "$ref": "#/definitions/ThreadSectionParams_for_Nullable_ThreadRoomView"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "method": {
+          "enum": [
+            "reach/updated"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ReachState"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "method": {
+          "enum": [
+            "reach/pairing/updated"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/PairingUpdate"
         }
       },
       "required": [

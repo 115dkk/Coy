@@ -446,6 +446,7 @@ pub struct ComputerSettings {
     /// `desktop.computerControl`, read at every command: Computer Use switched off refuses the next command of every session, where
     /// Node's bridge answered "unavailable" once the setting stopped it.
     pub enabled: Arc<dyn Fn() -> bool + Send + Sync>,
+    pub pairing: Arc<dyn Fn() -> bool + Send + Sync>,
     /// A test's Linux desktop for the helpers, taken as probed: the host's own would decide whether the stand-in helper is reached.
     #[cfg(any(test, feature = "test-support"))]
     pub linux_desktop: bool,
@@ -463,6 +464,7 @@ impl ComputerSettings {
             enabled: Arc::new(|| true),
             #[cfg(any(test, feature = "test-support"))]
             linux_desktop: false,
+            pairing: Arc::new(|| false),
         }
     }
 
@@ -480,6 +482,7 @@ impl ComputerSettings {
             enabled: Arc::new(move || control.desktop_settings().computer_control),
             #[cfg(any(test, feature = "test-support"))]
             linux_desktop: false,
+            pairing: Arc::new(|| false),
         }
     }
 }
@@ -1019,7 +1022,7 @@ impl ComputerSessionPool {
         Self {
             binary: Mutex::new(binary),
             resolver,
-            switch: AuthoritySwitch::new(settings.enabled.clone()),
+            switch: AuthoritySwitch::new(settings.enabled.clone()).with_pairing(settings.pairing),
             orphans: Mutex::default(),
             settling: Arc::default(),
             enabled: settings.enabled,
@@ -2089,6 +2092,29 @@ mod tests {
         assert!(matches!(&refused, Err(ComputerError::Unavailable { .. })), "{refused:?}");
         there.store(true, Ordering::SeqCst);
         assert!(matches!(pool.availability_now().await.route, Some(ComputerRoute::Helper(_))), "and one placed since the listing");
+    }
+
+    #[tokio::test]
+    async fn pairing_blocks_capture_and_input_even_on_a_backend_held_for_approval() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let flag = Arc::new(AtomicBool::new(false));
+        let mut settings = settings();
+        let pairing = flag.clone();
+        settings.pairing = Arc::new(move || pairing.load(Ordering::SeqCst));
+        let pool = paths(&[("COY_COMPUTER_BIN", "/x/c")], &[]).computer_sessions(manager(), plain(), quiet(), settings).await;
+        let held = pool.backend("old");
+        let command = |action| ComputerRequest { action, input: json!({}) };
+        let pending = held.run(command(ComputerAction::Act), CancellationToken::new());
+        flag.store(true, Ordering::SeqCst);
+        let blocked = |answer: Result<Vec<ToolPart>, ComputerError>| matches!(answer,Err(ComputerError::Failed{code,message}) if code=="phone_pairing" && message.contains("pairing"));
+        assert!(blocked(pending.await));
+        for backend in [held.clone(), pool.backend("new")] {
+            for action in [ComputerAction::Capture, ComputerAction::Act] {
+                assert!(blocked(backend.run(command(action), CancellationToken::new()).await));
+            }
+        }
+        flag.store(false, Ordering::SeqCst);
+        assert!(!blocked(held.run(command(ComputerAction::Capture), CancellationToken::new()).await));
     }
 
     /// Computer Use switched off between two commands: the next command of a session, one made through a backend handed out before, and

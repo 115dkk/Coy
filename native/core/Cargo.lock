@@ -4850,6 +4850,8 @@ dependencies = [
  "mixdog-migrate",
  "mixdog-office-base",
  "mixdog-protocol",
+ "mixdog-reach",
+ "mixdog-reach-wire",
  "mixdog-remote",
  "mixdog-rt",
  "mixdog-scm",
@@ -4876,6 +4878,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite",
  "tokio-util",
  "tracing",
@@ -5038,6 +5041,7 @@ dependencies = [
  "mixdog-office",
  "mixdog-office-com",
  "mixdog-protocol",
+ "mixdog-reach",
  "mixdog-rt",
  "mixdog-scm",
  "mixdog-search-host",
@@ -6133,6 +6137,7 @@ dependencies = [
  "mixdog-mcp",
  "mixdog-migrate",
  "mixdog-office-com",
+ "mixdog-reach",
  "mixdog-repl",
  "mixdog-rt",
  "mixdog-scm",
@@ -6513,6 +6518,7 @@ dependencies = [
  "mixdog-launch",
  "mixdog-mcp",
  "mixdog-migrate",
+ "mixdog-reach",
  "mixdog-rt",
  "mixdog-scm",
  "mixdog-secrets",
@@ -7023,6 +7029,58 @@ dependencies = [
 ]
 
 [[package]]
+name = "mixdog-reach"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "futures",
+ "libc",
+ "mixdog-app-protocol",
+ "mixdog-app-server",
+ "mixdog-app-server-transport",
+ "mixdog-core-api",
+ "mixdog-fsio",
+ "mixdog-image-egress",
+ "mixdog-js",
+ "mixdog-protocol",
+ "mixdog-reach",
+ "mixdog-reach-wire",
+ "mixdog-rt",
+ "mixdog-secrets",
+ "mixdog-spawn",
+ "mixdog-statefile",
+ "mixdog-workspace-hack",
+ "serde",
+ "serde_json",
+ "socket2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mixdog-reach-wire"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "mixdog-remote"
 version = "0.0.0"
 dependencies = [
@@ -7110,6 +7168,7 @@ dependencies = [
  "mixdog-markdown-ansi",
  "mixdog-mcp",
  "mixdog-migrate",
+ "mixdog-reach",
  "mixdog-rt",
  "mixdog-scm",
  "mixdog-secrets",
@@ -7674,6 +7733,7 @@ dependencies = [
  "mixdog-mcp",
  "mixdog-migrate",
  "mixdog-office-com",
+ "mixdog-reach",
  "mixdog-rt",
  "mixdog-scm",
  "mixdog-secrets",

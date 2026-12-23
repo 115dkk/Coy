@@ -234,6 +234,11 @@ impl Lifecycle {
         NewTaskGuard { lifecycle: Arc::clone(self) }
     }
 
+    /// Remain available while a paired phone may dial, without counting it as a client.
+    pub fn phone_access(self: &Arc<Self>, on: bool) {
+        self.apply(|m| m.phone_access(on));
+    }
+
     /// Registers one open client connection (any origin) until the guard drops; `kind` is the registry it is in, which names Node's
     /// self-shutdown text when it is the last one to leave.
     pub fn connection(self: &Arc<Self>, kind: ClientKind) -> ConnectionGuard {

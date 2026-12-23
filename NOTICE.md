@@ -290,6 +290,23 @@ Statement of changes (Apache-2.0 section 4(b)): only colour values are taken,
 mapped onto Mixdog's theme roles; no upstream file is distributed. Full
 license text: `LICENSES/Apache-2.0.txt`.
 
+### Windows UAC Remote Controller — 115dkk
+
+<https://github.com/115dkk/Windows_UAC_Remote_Controller>
+
+The TLS configuration, the public key form and the pairing's commitment and
+six digits of `native/core/crates/mixdog-reach-wire/` come from the crates
+`secure-channel` and `service-protocol` of that repository, and the exclusive
+bind on Windows of `native/core/crates/mixdog-reach/` from `windows-port-owner`.
+It is licensed under the GPL-2.0-or-later; its sole author, the owner of 115dkk,
+relicensed these crates to Apache-2.0 for inclusion in Coy on 2026-12-20
+(`docs/adr/0004-uac-crates-relicensed-to-apache-for-coy.md`). Each file that
+carries such code names its source in its first lines.
+
+Statement of changes (Apache-2.0 section 4(b)): reworked for a host that knows
+many phones instead of one enrolled peer, for keys without a role, and for
+Coy's own messages and names.
+
 ### shiguredo_libvpx 2026.2.0-canary.3 — Shiguredo (libvpx-rs authors)
 
 <https://github.com/shiguredo/libvpx-rs>

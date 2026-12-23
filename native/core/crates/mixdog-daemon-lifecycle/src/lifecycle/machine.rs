@@ -109,6 +109,7 @@ pub struct Machine {
     /// client left", so a core that nobody has reached yet is not stopped by a work item
     /// finishing before its launcher connects.
     client_seen: bool,
+    phone_access: bool,
     client_grace: ClientGrace,
     /// The armed no-clients grace: its generation and the Node text of the registry that emptied (`client-grace.mjs` `graceTimer`).
     grace: Option<(u64, &'static str)>,
@@ -149,6 +150,7 @@ impl Machine {
             owner: Owner::None,
             owner_generation: 0,
             client_seen: false,
+            phone_access: false,
             client_grace: ClientGrace::immediate(),
             grace: None,
             grace_generation: 0,
@@ -200,10 +202,30 @@ impl Machine {
         }
     }
 
+    /// Paired access holds the grace, not an explicit stop. It is not a client in status or drain decisions.
+    pub fn phone_access(&mut self, on: bool) {
+        if self.phone_access == on {
+            return;
+        }
+        self.phone_access = on;
+        self.seq += 1;
+        if on {
+            self.client_seen = true;
+            self.cancel_grace();
+        } else {
+            self.arm_grace(ClientKind::Session);
+            self.settle(ClientKind::Session.node_text());
+        }
+    }
+
     pub fn client_opened(&mut self) {
         self.clients += 1;
         self.client_seen = true;
         self.seq += 1;
+        self.cancel_grace();
+    }
+
+    fn cancel_grace(&mut self) {
         // A lifecycle client that attaches again keeps the core up: the pending grace and the latch both clear (`noteLifecycleClient`).
         if self.grace.take().is_some() {
             self.effects.push(Effect::CancelGrace);
@@ -229,7 +251,7 @@ impl Machine {
 
     /// `maybeArm`: only once per emptying (an armed grace is never pushed out, a fired one never re-armed).
     fn arm_grace(&mut self, kind: ClientKind) {
-        if self.clients > 0 || !self.client_seen || self.grace.is_some() || self.grace_fired {
+        if self.phone_access || self.clients > 0 || !self.client_seen || self.grace.is_some() || self.grace_fired {
             return;
         }
         if matches!(self.phase, Phase::Stopped | Phase::Fenced(_)) {
@@ -1199,6 +1221,26 @@ mod tests {
             })
             .collect()
     }
+    #[test]
+    fn phone_access_holds_only_self_shutdown_and_restarts_a_full_grace() {
+        let mut m = graced();
+        m.client_opened();
+        m.client_closed(ClientKind::Session);
+        m.take_effects();
+        m.phone_access(true);
+        m.grace_expired(1);
+        assert_eq!(m.status().clients, 0);
+        assert_eq!(m.take_effects(), [Effect::CancelGrace]);
+        m.client_opened();
+        m.client_closed(ClientKind::Session);
+        assert!(m.take_effects().is_empty());
+        m.phone_access(false);
+        assert_eq!(armed(&m.take_effects()), [(2, ClientGrace::NODE_LOCAL)]);
+        m.phone_access(true);
+        m.stop(StopMode::WhenIdle, StopReason::Quit, None).unwrap();
+        assert_eq!(releases(&m.take_effects()), 1);
+    }
+
     /// `client-grace.mjs:56-75`: the last client leaving arms the grace and stops nothing; a client attaching inside it cancels it
     /// (`:86-91`); a timer that was cancelled never acts; the next emptying arms a full grace again.
     #[test]

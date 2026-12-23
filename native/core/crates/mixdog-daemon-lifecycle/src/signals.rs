@@ -7,6 +7,7 @@
 
 use std::io;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::lifecycle::Lifecycle;
 use crate::lifecycle::StopMode;
@@ -68,13 +69,17 @@ pub async fn stop_requested() -> io::Result<StopSignal> {
     })
 }
 
+/// How long the work that is running may go on after a SIGTERM. The system sends that when it shuts down, and holds the shutdown up
+/// for as long as the core stays (systemd: 90 s, then SIGKILL).
+pub const TERMINATE_PATIENCE: Duration = Duration::from_secs(10);
+
 /// Starts the one stop procedure for an OS stop request: `stop{whenIdle, quit}` (LR §5.1).
 ///
-/// The drain commits at once. The idle wait ends only when the busy count reaches zero and
-/// nothing times it. Then the final barriers, the connection close and the release run (§5.3).
+/// The drain commits at once. The idle wait ends when the busy count reaches zero, and after a SIGTERM no later than
+/// [`TERMINATE_PATIENCE`] ([`cancel_what_still_runs`]). Then the final barriers, the connection close and the release run (§5.3).
 /// There is deliberately no forced-exit timer: Node's `shutdown()` backstop
 /// (`standalone/daemon.mjs:272`, 15 s) is the divergence `decisions.md` records, because a forced
-/// exit would cut a durable write in flight and §5.1 allows no timer-based force.
+/// exit would cut a durable write in flight.
 ///
 /// A request that arrives while a stop is already under way is not an error.
 pub fn stop_for(lifecycle: &Arc<Lifecycle>, signal: StopSignal) {
@@ -83,6 +88,23 @@ pub fn stop_for(lifecycle: &Arc<Lifecycle>, signal: StopSignal) {
     match lifecycle.stop(StopMode::WhenIdle, StopReason::Quit, None) {
         Ok(()) => tracing::info!(signal = signal.name(), "stop requested"),
         Err(error) => tracing::warn!(signal = signal.name(), %error, "stop request not taken"),
+    }
+}
+
+/// After a SIGTERM, cancels the turns that still run once `patience` has passed, as the desktop's quit does. They end in good order: what
+/// they wrote is kept, and the release waits for the last durable write as always.
+///
+/// The other requests go on waiting: a core that was started over SSH gets SIGHUP when that connection drops, and its work is to be
+/// finished all the same.
+pub async fn cancel_what_still_runs(lifecycle: &Arc<Lifecycle>, signal: StopSignal, patience: Duration) {
+    if signal != StopSignal::Terminate {
+        return;
+    }
+    mixdog_rt::time::sleep(patience).await;
+    match lifecycle.stop(StopMode::Force, StopReason::Quit, None) {
+        Ok(()) => tracing::info!(patience_ms = patience.as_millis() as u64, "the running work was cancelled for the stop"),
+        // The usual case: it has stopped meanwhile.
+        Err(error) => tracing::debug!(%error, "nothing left to cancel"),
     }
 }
 
@@ -192,6 +214,49 @@ mod tests {
         let events = recorder.events();
         let at = |name: &str| events.iter().position(|e| e == name).unwrap_or_else(|| panic!("{name} missing in {events:?}"));
         assert!(at("final_barriers") < at("exit"), "{events:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_term_signal_cancels_the_work_that_goes_on_and_a_hang_up_leaves_it() {
+        for signal in [StopSignal::Terminate, StopSignal::HangUp, StopSignal::Interrupt, StopSignal::Break] {
+            let recorder = Arc::new(Recorder::default());
+            let root = tempfile::tempdir().unwrap();
+            let lifecycle = Lifecycle::new(
+                LifecycleConfig { instance_id: "instance-1".into(), version: "1.4.6".into(), runtime_root: root.path().to_owned() },
+                Ports { core: recorder.clone(), discovery: recorder.clone(), exiter: recorder.clone() },
+            );
+            lifecycle.set_serving().unwrap();
+            let work = lifecycle.begin_activity(ActivityInfo {
+                kind: ActivityKind::Turn,
+                thread_id: Some("t".into()),
+                turn_id: Some("u".into()),
+                title: "turn".into(),
+            });
+            stop_for(&lifecycle, signal);
+            assert_eq!(lifecycle.status().state, StateName::Draining);
+            let mut patience = std::pin::pin!(cancel_what_still_runs(&lifecycle, signal, TERMINATE_PATIENCE));
+            let early = mixdog_rt::time::timeout(Duration::from_secs(9), &mut patience).await;
+            assert!(recorder.cancelled().is_empty(), "{signal:?} cancelled the turn too early");
+            if signal == StopSignal::Terminate {
+                assert!(early.is_err());
+                mixdog_rt::time::timeout(Duration::from_secs(2), patience).await.expect("SIGTERM did not cancel the turn");
+                let cancelled = recorder.cancelled();
+                assert_eq!(cancelled.len(), 1);
+                assert_eq!(cancelled[0].len(), 1);
+                assert_eq!(cancelled[0][0].turn_id.as_deref(), Some("u"));
+            } else {
+                assert!(early.is_ok(), "{signal:?} set a timer");
+                assert!(!recorder.has_exited());
+            }
+            drop(work);
+            recorder.wait_exit();
+            let events = recorder.events();
+            let at = |name: &str| events.iter().position(|e| e == name).unwrap_or_else(|| panic!("{name} missing in {events:?}"));
+            if signal == StopSignal::Terminate {
+                assert!(at("cancel_running") < at("final_barriers"));
+            }
+            assert!(at("final_barriers") < at("exit"));
+        }
     }
 
     #[test]

@@ -6,6 +6,7 @@ pub mod domain;
 pub mod import_progress;
 pub mod op;
 pub mod params;
+pub mod reach;
 pub mod statusline;
 pub mod thread;
 pub mod ultracode;
