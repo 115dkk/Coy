@@ -48,6 +48,11 @@ on:
         required: false
         default: ""
         type: string
+      app_run:
+        description: "Run the phone lab with the app alone, with what this run of ci.yml built (its number)"
+        required: false
+        default: ""
+        type: string
   pull_request:
     paths:
       - .github/release.json
@@ -84,8 +89,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       # The lab alone builds nothing and publishes nothing.
-      build: ${{ inputs.lab_run && 'false' || steps.plan.outputs.build }}
-      publish: ${{ inputs.lab_run && 'false' || steps.plan.outputs.publish }}
+      build: ${{ (inputs.lab_run || inputs.app_run) && 'false' || steps.plan.outputs.build }}
+      publish: ${{ (inputs.lab_run || inputs.app_run) && 'false' || steps.plan.outputs.publish }}
       tag: ${{ steps.plan.outputs.tag }}
       new_tag: ${{ steps.plan.outputs.new_tag }}
       prerelease: ${{ steps.plan.outputs.prerelease }}
@@ -624,6 +629,39 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: phone-lab-evidence-win32-x64
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # ci.yml's phone-lab, alone: a manual run finds its programs in an earlier run of ci.yml and needs minutes instead of an hour.
+  phone-lab-app:
+    name: phone-lab (linux-x64, by hand)
+    needs: plan
+    if: inputs.app_run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - uses: ./.github/actions/phone-lab-app
+        with:
+          key: "*"
+          run: ${{ inputs.app_run }}
+          token: ${{ github.token }}
+          evidence: ${{ runner.temp }}/evidence
+      - name: Keep what was seen
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: phone-lab-evidence-linux-x64
           path: ${{ runner.temp }}/evidence
           if-no-files-found: ignore
           retention-days: 14

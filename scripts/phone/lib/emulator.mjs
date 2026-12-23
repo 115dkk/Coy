@@ -176,8 +176,11 @@ export class Emulator {
   }
 
   async close() {
-    const log = await this.adb('logcat', '-d', '-t', '4000').catch(() => Buffer.alloc(0));
-    writeFileSync(join(this.evidence, 'logcat.txt'), log);
+    // Without a phone, logcat waits for one.
+    if (this.child?.exitCode === null) {
+      const log = await this.adb('logcat', '-d', '-t', '4000').catch(() => Buffer.alloc(0));
+      writeFileSync(join(this.evidence, 'logcat.txt'), log);
+    }
     this.line?.destroy();
     this.operator?.kill();
     await this.adb('emu', 'kill').catch(() => {});
