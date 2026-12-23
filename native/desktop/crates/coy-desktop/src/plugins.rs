@@ -38,7 +38,7 @@ use crate::widgets::{self, Look};
 use self::catalogue::Catalogue;
 use self::claude::{Bring, Found};
 use self::marketplaces::added;
-use self::words::{NO_MARKETPLACE, Refusal, SOURCES, refusal, told};
+use self::words::{NO_MARKETPLACE, told, told_of};
 
 /// An MCP server that a plugin brings.
 #[derive(Clone, Debug, PartialEq)]
@@ -431,13 +431,7 @@ impl PluginsPanel {
                 cx.notify();
             }
             Some(Err(error)) => {
-                let error = error_text(&error);
-                let detail = match refusal(&error) {
-                    // The help over the field says already what may stand in it.
-                    Refusal::Words(SOURCES) if is_path(source) => format!("{}: {source}", t(cx, "Not found")).into(),
-                    _ => told(&error, cx),
-                };
-                self.not_added(number, source, detail, cx);
+                self.not_added(number, source, told_of(&error_text(&error), source, cx), cx);
             }
             None => {
                 self.adding.answered(number);
@@ -488,7 +482,7 @@ impl PluginsPanel {
 
     /// Fetches the newest version of the plugin `id`, or reads one in the person's own folder anew.
     fn update(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(title) = self.plugin(id, cx).map(|plugin| plugin.title) else { return };
+        let Some((title, address)) = self.plugin(id, cx).map(|plugin| (plugin.title, plugin.address)) else { return };
         // Above a list of rows it stays: they would move away under the pointer.
         if matches!(self.view, View::Opened(_)) {
             self.done = None;
@@ -505,7 +499,7 @@ impl PluginsPanel {
                     }
                     Some(Err(error)) => {
                         let summary = t_with(cx, "Couldn't update {{name}}.", &[("name", Arg::Str(&title))]);
-                        panel.failed.insert(id, format!("{summary} {}", told(&error_text(&error), cx)).into());
+                        panel.failed.insert(id, format!("{summary} {}", told_of(&error_text(&error), &address, cx)).into());
                     }
                     _ => {}
                 }
@@ -664,7 +658,7 @@ impl PluginsPanel {
         if self.orphan(plugin, cx) {
             return Some(t(cx, NO_MARKETPLACE));
         }
-        let why = told(plugin.update_error.as_ref()?, cx);
+        let why = told_of(plugin.update_error.as_ref()?, &plugin.address, cx);
         Some(t_with(cx, "The last update did not work. {{reason}}", &[("reason", Arg::Str(&why))]))
     }
 
@@ -973,7 +967,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{Adding, EXAMPLES, Phase, Plugin, SOURCES, State, WARNING, is_path, updating};
+    use super::{Adding, EXAMPLES, Phase, Plugin, State, WARNING, is_path, updating};
 
     fn row() -> Value {
         json!({ "id": "team-tools-a6e8", "name": "team-tools", "title": "팀 도구 모음", "version": "1.4.2", "description": "이슈를 찾습니다.", "author": "Coy Team",
@@ -1063,7 +1057,7 @@ mod tests {
         let examples = EXAMPLES.into_iter().map(|(_, meaning)| meaning);
         let phases = [Phase::Waiting, Phase::Running].map(|phase| updating(phase, "Update"));
         let facts = ["Description", "Version", "Author", "License", "Updated", "Source", "Applies to"];
-        let others = [SOURCES, WARNING, "Loading plugins…", "Not connected", "Reload", "Update", "Updating…", "Close", "Cancel", "Installing…", "Install"];
+        let others = [WARNING, "Loading plugins…", "Not connected", "Reload", "Update", "Updating…", "Close", "Cancel", "Installing…", "Install"];
         for text in examples.chain(phases).chain(facts).chain(others) {
             assert_ne!(ko.t(text), text);
         }

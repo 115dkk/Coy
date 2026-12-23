@@ -46,10 +46,17 @@ pub async fn call(client: Arc<Client>, method: &'static str, params: Value) -> R
 }
 
 /// The skills, the plugins and the marketplaces as the core has them at one time.
-async fn read(client: Arc<Client>) -> Result<[Value; 3], ClientError> {
+struct Lists {
+    skills: Value,
+    plugins: Value,
+    /// They stand in a file of their own. When that cannot be read, the others are there all the same.
+    marketplaces: Result<Value, ClientError>,
+}
+
+async fn read(client: Arc<Client>) -> Result<Lists, ClientError> {
     let skills = call(client.clone(), "skills/skillsStatus", json!({})).await?;
     let plugins = call(client.clone(), "plugins/pluginsStatus", json!({})).await?;
-    Ok([skills, plugins, call(client, "plugins/listMarketplaces", json!({})).await?])
+    Ok(Lists { skills, plugins, marketplaces: call(client, "plugins/listMarketplaces", json!({})).await })
 }
 
 /// A change on its way.
@@ -241,16 +248,25 @@ impl Extensions {
         }));
     }
 
-    fn answered(&mut self, number: usize, answer: Option<Result<[Value; 3], ClientError>>, cx: &mut Context<Self>) -> Duration {
+    fn answered(&mut self, number: usize, answer: Option<Result<Lists, ClientError>>, cx: &mut Context<Self>) -> Duration {
         if self.turns.answered(number) {
             match answer {
-                Some(Ok([skills, plugins, marketplaces])) => {
+                Some(Ok(Lists { skills, plugins, marketplaces })) => {
                     if self.skills.is_none() {
                         self.error = None;
                     }
                     self.skills = Some(Skill::list(&skills));
                     self.plugins = Some(Plugin::list(&plugins));
-                    self.marketplaces = Some(Marketplaces::read(&marketplaces));
+                    match marketplaces {
+                        Ok(marketplaces) => self.marketplaces = Some(Marketplaces::read(&marketplaces)),
+                        Err(error) => {
+                            log::warn!("reading the marketplaces: {error}");
+                            if self.marketplaces.is_none() {
+                                let why = plugins::words::told(&error_text(&error), cx);
+                                self.error = Some((t(cx, "Couldn't load your setup."), Some(why)));
+                            }
+                        }
+                    }
                 }
                 Some(Err(error)) => {
                     log::warn!("reading the skills and plugins: {error}");

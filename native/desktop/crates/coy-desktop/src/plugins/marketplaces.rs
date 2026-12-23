@@ -14,7 +14,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::{Value, json};
 
-use super::words::{cannot_be_installed, told};
+use super::words::{cannot_be_installed, told, told_of};
 use super::{Plugin, PluginsPanel};
 use crate::account::error_text;
 use crate::confirm::{Choice, More, ask_which};
@@ -281,7 +281,7 @@ impl PluginsPanel {
 
     fn marketplace_row(&self, marketplace: &Marketplace, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let id = marketplace.id.clone();
-        let error = marketplace.error.as_ref().map(|error| self.not_refreshed(error, cx));
+        let error = self.not_refreshed(marketplace, cx);
         let opens = opener(SharedString::from(format!("marketplace-{id}")), app)
             .child(title(&marketplace.id, app).truncate())
             .child(widgets::muted(&marketplace.source, app).truncate())
@@ -292,8 +292,9 @@ impl PluginsPanel {
     }
 
     /// A refresh that failed, with why. The list of before is still there.
-    pub(super) fn not_refreshed(&self, error: &str, cx: &App) -> SharedString {
-        t_with(cx, "The list could not be refreshed. {{reason}}", &[("reason", Arg::Str(&told(error, cx)))])
+    pub(super) fn not_refreshed(&self, marketplace: &Marketplace, cx: &App) -> Option<SharedString> {
+        let why = told_of(marketplace.error.as_ref()?, &marketplace.source, cx);
+        Some(t_with(cx, "The list could not be refreshed. {{reason}}", &[("reason", Arg::Str(&why))]))
     }
 
     /// The switch of a marketplace's updates. Beside the switches of the plugins, which look the same, it needs its name.

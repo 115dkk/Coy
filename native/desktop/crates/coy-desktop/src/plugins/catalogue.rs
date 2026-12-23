@@ -101,6 +101,10 @@ fn control(entry: &Entry, phase: Phase) -> (&'static str, Option<Act>) {
 impl PluginsPanel {
     /// Shows the marketplace `id`; with `search`, the person came to choose from it, and types at once.
     pub(super) fn open_marketplace(&mut self, id: &str, search: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // The plugin that is open was opened from it: it is there as the person left it.
+        if self.behind.as_ref().is_some_and(|behind| behind.id == id) {
+            return self.back(cx);
+        }
         let placeholder = t(cx, "Search plugins");
         let field = cx.new(|cx| InputState::new(window, cx).clean_on_escape().placeholder(placeholder));
         let _subscription = cx.subscribe(&field, |_, _, event: &InputEvent, cx| {
@@ -179,7 +183,7 @@ impl PluginsPanel {
         let View::Marketplace(open) = &self.view else { return div().into_any_element() };
         let (search, list, category) = (open.search.clone(), open.list.clone(), open.category.clone());
         let top = self.catalogue_head(marketplace, app, cx);
-        let error = marketplace.error.as_ref().map(|error| widgets::warning_notice(self.not_refreshed(error, cx), app));
+        let error = self.not_refreshed(marketplace, cx).map(|error| widgets::warning_notice(error, app));
         let described = (!marketplace.description.is_empty())
             .then(|| div().text_size(app.font_ui).line_height(app.line_ui).text_color(app.text).child(SharedString::from(&marketplace.description)));
         let about = v_flex().flex_1().min_w(px(220.)).gap(px(4.)).children(described).child(widgets::muted(&marketplace.source, app));
@@ -199,10 +203,11 @@ impl PluginsPanel {
             .children(filter);
         let all = category.is_none() && search.read(cx).value().trim().is_empty();
         let count = if all { counts(marketplace, cx) } else { t_with(cx, "{{count}} plugins", &[("count", Arg::Int(found.len() as i64))]).to_string() };
-        let rows = match found.is_empty() {
+        let none = found.is_empty();
+        let rows = match none {
             true => {
-                let none = if all { "This marketplace has no plugins." } else { "No matching plugins." };
-                div().py(px(20.)).child(widgets::muted(t(cx, none), app)).into_any_element()
+                let words = if all { "This marketplace has no plugins." } else { "No matching plugins." };
+                div().py(px(20.)).child(widgets::muted(t(cx, words), app)).into_any_element()
             }
             false => {
                 let (height, theme, marketplace, count) = (row_height(app), app.clone(), marketplace.clone(), found.len());
@@ -224,8 +229,9 @@ impl PluginsPanel {
                     this.step(key == "down", window, cx);
                 }
             }))
-            .child(searched)
-            .child(widgets::muted(count, app))
+            // One plugin alone needs no search.
+            .children((marketplace.entries.len() > 1).then_some(searched))
+            .children((!none).then(|| widgets::muted(count, app)))
             .child(widgets::card(vec![rows], app));
         v_flex()
             .w_full()
@@ -349,7 +355,7 @@ impl PluginsPanel {
         let (id, name, plugin) = (marketplace.id.clone(), entry.name.clone(), entry.installed.clone());
         // It keeps the keys while it is busy, so that they are still there afterwards.
         widgets::action(SharedString::from(format!("entry-{name}")), label.clone(), Look::Plain, act.is_some(), app)
-            .min_w(px(80.))
+            .min_w(px(100.))
             .aria_label(format!("{label}: {name}"))
             .border_1()
             .border_color(transparent_black())

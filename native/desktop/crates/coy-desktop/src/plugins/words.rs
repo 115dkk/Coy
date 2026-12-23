@@ -5,6 +5,7 @@
 use coy_i18n::Arg;
 use gpui_kit::{App, SharedString};
 
+use super::is_path;
 use crate::strings::{t, t_with};
 
 pub const SOURCES: &str = "Enter a Git address that ends in .git, owner/name for GitHub, or a folder on this computer.";
@@ -119,6 +120,14 @@ pub fn told(message: &str, cx: &App) -> SharedString {
         log::warn!("plugins: no words for: {message}");
     }
     refusal.words(cx)
+}
+
+/// [`told`] about `source`. A folder that is not there is named: the core then says only what a source may be.
+pub fn told_of(message: &str, source: &str, cx: &App) -> SharedString {
+    match refusal(message) {
+        Refusal::Words(SOURCES) if is_path(source) => format!("{}: {source}", t(cx, "Not found")).into(),
+        _ => told(message, cx),
+    }
 }
 
 /// Why an entry of a marketplace cannot be installed. An entry that the core turns down for a reason of its own has a mistake in it.

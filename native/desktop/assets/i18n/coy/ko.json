@@ -306,7 +306,7 @@
   "The judge gave no verdict, and your settings block such calls.": "판정관이 판정하지 못했습니다. 이런 호출은 설정에 따라 차단합니다.",
   "The judge gives the probability that the answer is yes. Up to the share above the call runs, beyond it the second judge decides.": "이 질문의 답이 '예'일 확률을 판정관이 숫자로 답합니다. 위에서 정한 확률 이하이면 호출을 실행하고, 넘으면 2차 판정관이 판정합니다.",
   "The key by which the paired phones know this computer is gone, so they cannot connect. Remove all phones, then connect them again.": "휴대폰이 이 컴퓨터를 확인할 때 사용하던 키가 이제 없어 연결한 휴대폰을 사용할 수 없습니다. 모든 휴대폰을 제거한 뒤 다시 연결하세요.",
-  "The last update added programs that run by themselves: {{names}}.": "마지막 업데이트로 자동 실행되는 프로그램 {{names}}이(가) 추가되었습니다.",
+  "The last update added programs that run by themselves: {{names}}.": "마지막 업데이트로 자동 실행되는 프로그램({{names}})이 추가되었습니다.",
   "The last update did not work. {{reason}}": "마지막 업데이트에 실패했습니다. {{reason}}",
   "The list could not be refreshed. {{reason}}": "목록을 새로고침하지 못했습니다. {{reason}}",
   "The list of paired phones cannot be read, so no phone can connect or be added. If a newer version of Coy was used on this computer, update Coy. Otherwise restart Coy.": "연결한 휴대폰 목록을 읽을 수 없어 기존 휴대폰과 새 휴대폰 모두 연결할 수 없습니다. 이 컴퓨터에서 더 높은 버전의 Coy를 사용했다면 Coy를 업데이트하세요. 그렇지 않으면 Coy를 다시 시작하세요.",
