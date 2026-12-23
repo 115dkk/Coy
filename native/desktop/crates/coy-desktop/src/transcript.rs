@@ -40,6 +40,8 @@ mod agent_card;
 pub const COLUMN: f32 = 768.0 + 2.0 * (24.0 + 16.0);
 /// The inset rows and the composer's typed text share.
 pub const TEXT_INSET: f32 = 24.0 + 16.0;
+/// The key context of everything in the transcript.
+pub const KEY_CONTEXT: &str = "Conversation";
 /// How long a message that was jumped to stays tinted, and how much at first (`prompt-nav-landing`).
 const TINT: Duration = Duration::from_millis(1200);
 const TINT_SHARE: f32 = 0.12;
@@ -98,6 +100,8 @@ impl TranscriptView {
     /// One batch's worth of this thread's changes: splices for rows that came or went, an update for each row that
     /// changed in place.
     pub fn apply(&mut self, model: &PresentationModel, delta: &ThreadDelta, cx: &mut Context<Self>) {
+        // Whether the person has scrolled is to be known before the rows move.
+        self.rail.update(cx, |rail, cx| rail.hold(cx));
         let ops = self.mirror.apply(model, &self.thread_id, delta);
         let transcript = cx.weak_entity();
         for op in &ops {
@@ -125,7 +129,10 @@ impl TranscriptView {
         let own = |at: usize| matches!(self.mirror.rows()[at].as_ref(), Row::UserMessage { .. });
         if ops.iter().any(|op| matches!(op, RowOp::Splice { .. }) || matches!(op, RowOp::Update(at) if own(*at))) {
             let prompts = prompt_rail::of(self.mirror.rows(), cx);
-            self.rail.update(cx, |rail, cx| rail.set_prompts(prompts, cx));
+            self.rail.update(cx, |rail, cx| {
+                rail.set_prompts(prompts, cx);
+                rail.rested(cx);
+            });
         }
         for op in ops {
             self.settle_ends(
@@ -153,14 +160,16 @@ impl TranscriptView {
     /// Keeps the place that is read where it is when the rows are about to get other heights, from another width or another
     /// size of the text: the share of the top row that has gone by stays the same. The list by itself keeps the pixels, which
     /// are another passage then. Drawn before the rows, so that it runs before they are laid out; at the end of the
-    /// conversation the list stays there anyway.
+    /// conversation the list stays there anyway, and a message that was jumped to is held.
     fn keep_place(&self, cx: &App) -> impl IntoElement {
         let (laid_out, scroller, text) = (self.laid_out.clone(), self.scroller.clone(), AppTheme::global(cx).font_reply);
+        let rail = self.rail.clone();
         let measure = move |bounds: Bounds<Pixels>, _: &mut Window, cx: &mut App| {
             let now = (bounds.size.width, text);
             if laid_out.replace(Some(now)).is_some_and(|before| before != now) {
                 scroller.update(cx, |scroller, cx| scroller.remeasure(cx));
             }
+            rail.update(cx, |rail, cx| rail.hold(cx));
         };
         canvas(measure, |_, _, _, _| {}).absolute().size_full()
     }
@@ -206,7 +215,19 @@ impl Render for TranscriptView {
         .with_jump_button_label(t(cx, "Jump to latest"))
         .with_bottom_fade(app.sheet)
         .size_full();
-        div().relative().size_full().child(self.keep_place(cx)).child(list).child(self.rail.clone())
+        div()
+            .relative()
+            .size_full()
+            .key_context(KEY_CONTEXT)
+            // At the end of the conversation the wheel may move nothing, and still says that the person goes on from there.
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                if event.delta.pixel_delta(px(1.)).y != px(0.) {
+                    this.rail.update(cx, |rail, _| rail.let_go());
+                }
+            }))
+            .child(self.keep_place(cx))
+            .child(list)
+            .child(self.rail.clone())
     }
 }
 
