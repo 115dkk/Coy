@@ -27,7 +27,7 @@ pub fn request(request: &Request) -> String {
             lines.extend(request.reason.as_ref().map(|reason| format!("  {reason}")));
             lines.push(if lasting.is_some() { "  allow, always or deny?".into() } else { "  allow or deny?".into() });
         }
-        RequestKind::AtTheCore { what } => lines.push(format!("? {what}: this is allowed at the core alone; deny?")),
+        RequestKind::AtTheCore { what } => lines.push(format!("? {what:?}: this is allowed at the core alone; deny?")),
         RequestKind::Questions(questions) => {
             for question in questions {
                 lines.push(format!("? {}", question.question));

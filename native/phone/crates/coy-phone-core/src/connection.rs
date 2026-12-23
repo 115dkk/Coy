@@ -562,7 +562,7 @@ impl Connection {
                 return if given { Ok(()) } else { Err(PhoneError::NotAsked) };
             };
             let approval = coy_presentation::Approval::from_request(&asked).ok_or(PhoneError::NotAsked)?;
-            let decision = answer.decide(&Request::of(&approval).kind)?;
+            let decision = answer.decide(&Request::of(&approval, &asked).kind)?;
             match client.respond(address, ServerRequestAnswer::Result(json!(&decision))).await {
                 Ok(()) => given = true,
                 Err(ClientError::StaleAttachment | ClientError::ConnectionLost) => continue,
@@ -706,7 +706,7 @@ impl Inner {
         let lanes = self.model.lanes();
         let asked = lock(&self.asked);
         let sessions = lock(&self.list).view(&lanes, asked.list());
-        (sessions, asked.list().iter().map(Request::of).collect())
+        (sessions, asked.requests())
     }
 
     /// The conversations that are open, each with the number of its opening, and those that ended by themselves since this was last

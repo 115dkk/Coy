@@ -342,6 +342,16 @@ pub struct Request {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreOnly {
+    /// A secret must be typed at the computer.
+    Secret,
+    /// The person must take over at the computer.
+    Takeover,
+    /// A different request, in the core's own words.
+    Other { word: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum RequestKind {
     /// `target` is what the tool would do: the command, the file. `lasting`: how long `Answer.AllowAlways` holds, when it is offered.
     Tool {
@@ -354,7 +364,7 @@ pub enum RequestKind {
     },
     /// It is allowed at the core alone. The phone can deny it.
     AtTheCore {
-        what: String,
+        what: CoreOnly,
     },
 }
 
@@ -560,7 +570,13 @@ impl From<core::Request> for Request {
                 RequestKind::Tool { tool, target, lasting }
             }
             core::RequestKind::Questions(questions) => RequestKind::Questions { questions: questions.into_iter().map(question).collect() },
-            core::RequestKind::AtTheCore { what } => RequestKind::AtTheCore { what },
+            core::RequestKind::AtTheCore { what } => RequestKind::AtTheCore {
+                what: match what {
+                    core::CoreOnly::Secret => CoreOnly::Secret,
+                    core::CoreOnly::Takeover => CoreOnly::Takeover,
+                    core::CoreOnly::Other { word } => CoreOnly::Other { word },
+                },
+            },
         };
         let core::Request { id, session, reason, folder, asked_at, expires_at, .. } = request;
         Self { id, session, kind, reason, folder, asked_at, expires_at }

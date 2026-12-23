@@ -22,7 +22,7 @@ use tokio::runtime::Runtime;
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, ToolState, Verdict};
 pub use types::{
-    Answer, Choice, Closing, ConversationState, CoreInfo, Doing, FileRefusal, Lasting, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask,
+    Answer, Choice, Closing, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal, Lasting, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask,
     PhoneFailure, PhoneUpdate, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem,
     WaitingMessage,
 };

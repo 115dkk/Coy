@@ -987,3 +987,17 @@ async fn the_picker_keeps_order_and_a_gone_model_is_not_a_success() {
     core.refuse(&call, json!({"reason":"domainError","domain":"route","code":"unavailable","message":"No such model"}));
     assert!(matches!(set.await.unwrap(),Err(PhoneError::Refused{code:Some(code),..}) if code=="unavailable"));
 }
+
+#[tokio::test]
+async fn the_same_handoff_tool_can_ask_for_a_secret_or_a_takeover() {
+    use coy_phone_core::CoreOnly;
+    let (_net, phone, mut app, core) = online().await;
+    for (at, (kind, what)) in
+        [("secret", CoreOnly::Secret), ("takeover", CoreOnly::Takeover), ("permission", CoreOnly::Other { word: "permission".into() })].into_iter().enumerate()
+    {
+        core.conn.server_send(&json!({"id":kind,"method":"item/tool/requestApproval","params":{"threadId":"a","kind":kind,"name":"handoff_user","card":{"kind":kind},"order":at+1,"requestedAt":5}}));
+        app.until("the handoff", |app| app.requests.len() == at + 1).await;
+        assert_eq!(app.requests[at].kind, RequestKind::AtTheCore { what });
+        assert_eq!(phone.answer(kind, Answer::Allow).await, Err(PhoneError::WrongAnswer));
+    }
+}

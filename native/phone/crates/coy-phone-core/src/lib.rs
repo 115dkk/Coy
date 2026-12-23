@@ -25,6 +25,6 @@ pub use error::PhoneError;
 pub use link::{Abilities, Closed, CoreInfo, LinkProblem, LinkState};
 pub use mixdog_app_server_client::{Connector, Target, TransportClosed, TransportEvent, TransportHalves, TransportReader, TransportWriter};
 pub use mixdog_protocol::{ApprovalRemember, QuestionAnswer};
-pub use requests::{Answer, Request, RequestKind};
+pub use requests::{Answer, CoreOnly, Request, RequestKind};
 pub use sessions::{Session, Sessions};
 pub use updates::{ConversationState, Edit, Run, Update, Updates};
