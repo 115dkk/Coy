@@ -45,15 +45,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
+import dev.dkk115.coy.core.BookTrouble
 import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Decision
+import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Home
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Trouble
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.ui.parts.Act
@@ -69,9 +72,11 @@ import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.LinkAdvice
 import dev.dkk115.coy.ui.parts.LinkLine
 import dev.dkk115.coy.ui.parts.Look
+import dev.dkk115.coy.ui.parts.Notice
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.Target
 import dev.dkk115.coy.ui.parts.TouchSize
+import dev.dkk115.coy.ui.parts.TroubleCard
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.about
 import dev.dkk115.coy.ui.parts.calmTaps
@@ -104,14 +109,28 @@ data class HomeActions(
     val older: () -> Unit = {},
     val connectAgain: (String) -> Unit = {},
     val settings: () -> Unit = {},
+    /** Connects the phone with a computer, a new one or one that does not know it any more. */
+    val connect: () -> Unit = {},
+    /** Has the phone ask whether the app may use the local network, or opens its settings. */
+    val allowNetwork: () -> Unit = {},
+    val troubleRead: () -> Unit = {},
 )
 
 /**
  * The first screen answers three questions without a tap: does anything wait for me, how far is it, and what shall it do next? The groups
  * stand in that order and are there only when they have something. [chosen]: the session that is open beside this list on a tablet.
+ * [trouble]: what was wrong with the file of the computers. [networkRefused]: the phone does not ask for the local network any more.
  */
 @Composable
-fun HomeScreen(home: Home, actions: HomeActions, modifier: Modifier = Modifier, chosen: SessionRef? = null, list: LazyListState = rememberLazyListState()) {
+fun HomeScreen(
+    home: Home,
+    actions: HomeActions,
+    modifier: Modifier = Modifier,
+    chosen: SessionRef? = null,
+    trouble: BookTrouble? = null,
+    networkRefused: Boolean = false,
+    list: LazyListState = rememberLazyListState(),
+) {
     val colors = Coy.colors
     Column(
         modifier.fillMaxSize().background(colors.sheet).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
@@ -120,9 +139,17 @@ fun HomeScreen(home: Home, actions: HomeActions, modifier: Modifier = Modifier, 
         Head(home, actions)
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
             when {
-                !home.empty || home.computers.any { it.isOver() } -> Entries(home, actions, chosen, list)
-                home.loading -> Waiting(home)
-                else -> Nothing(home)
+                !home.empty || trouble != null || home.computers.any { it.isOver() || it.isHindered() } -> {
+                    Entries(home, actions, chosen, trouble, networkRefused, list)
+                }
+
+                home.loading -> {
+                    Waiting(home)
+                }
+
+                else -> {
+                    Nothing(home)
+                }
             }
         }
         if (home.computers.any { it.link !is Link.Ended }) NewTask(actions.newTask)
@@ -130,6 +157,13 @@ fun HomeScreen(home: Home, actions: HomeActions, modifier: Modifier = Modifier, 
 }
 
 private fun Computer.isOver() = link is Link.Ended
+
+/** Only the person's leave to use the local network is missing. */
+private fun Computer.isHindered() = when (val link = link) {
+    is Link.Connecting -> link.trouble == Trouble.LocalNetwork
+    is Link.Reconnecting -> link.trouble == Trouble.LocalNetwork
+    is Link.Online, is Link.Ended -> false
+}
 
 @Composable
 private fun Head(home: Home, actions: HomeActions) {
@@ -160,18 +194,42 @@ private fun Head(home: Home, actions: HomeActions) {
 }
 
 @Composable
-private fun Entries(home: Home, actions: HomeActions, chosen: SessionRef?, list: LazyListState) {
+private fun Entries(home: Home, actions: HomeActions, chosen: SessionRef?, trouble: BookTrouble?, networkRefused: Boolean, list: LazyListState) {
     val resources = LocalResources.current
     val core = remember(resources) { CoreText(resources) }
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        val away = home.computers.singleOrNull()?.takeIf { !it.there && !it.isOver() }
+        val noted = Modifier.widthIn(max = LIST).padding(horizontal = 12.dp).padding(top = 8.dp)
+        if (trouble != null) item("trouble") { TroubleCard(trouble, actions.troubleRead, moving().then(noted)) }
+        if (home.computers.any { it.isHindered() }) {
+            item("network") {
+                Notice(
+                    text(R.string.local_network),
+                    text(if (networkRefused) R.string.local_network_settings else R.string.local_network_why),
+                    moving().then(noted),
+                    text(if (networkRefused) R.string.phone_settings else R.string.go_on),
+                    actions.allowNetwork,
+                )
+            }
+        }
         // Under the name with its state, and away when the person scrolls: large text has no room for it all the time.
-        if (away !=
-            null
-        ) {
+        val away = home.computers.singleOrNull()?.takeIf { !it.there && !it.isOver() && !it.isHindered() }
+        if (away != null) {
             item("advice") { LinkAdvice(away, moving().widthIn(max = LIST).fillMaxWidth().padding(start = Edge + 15.dp.withText() + 6.dp, end = Edge)) }
         }
-        items(home.computers.filter { it.isOver() }, key = { "over/${it.id}" }) { Over(it, { actions.connectAgain(it.id) }, moving()) }
+        // The one key was that of all of them, so this is one piece of news.
+        val (strange, over) = home.computers.filter { it.isOver() }.partition { it.link == Link.Ended(End.KeyGone) }
+        if (strange.isNotEmpty()) {
+            item("key") {
+                Notice(
+                    text(R.string.key_gone),
+                    text(R.string.key_gone_why),
+                    moving().then(noted),
+                    text(R.string.connect_computer),
+                    actions.connect,
+                )
+            }
+        }
+        items(over, key = { "over/${it.id}" }) { Over(it, { actions.connectAgain(it.id) }, actions.connect, moving().then(noted)) }
         if (home.waiting.isNotEmpty()) {
             item("waiting") { GroupName(text(R.string.waiting_for_you), moving().widthIn(max = LIST), home.waiting.size) }
             // The first request of a session has the session's own key: once it is answered, the card goes to where the session is then.
@@ -371,20 +429,18 @@ private fun Starting(task: Outgoing, computer: Computer?, onClick: () -> Unit, m
 
 /** A computer that is not tried any more, with what the person can do. */
 @Composable
-private fun Over(computer: Computer, onAgain: () -> Unit, modifier: Modifier) {
+private fun Over(computer: Computer, onAgain: () -> Unit, onConnect: () -> Unit, modifier: Modifier) {
     val resources = LocalResources.current
     val now = rememberNow(everyMs = 30_000)
     val words = remember(computer, now, resources) { resources.linkWords(computer, now) } ?: return
-    Card(modifier.widthIn(max = LIST).padding(horizontal = 12.dp).padding(top = 8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BesideLine(Type.entry) { Glyph(Icons.Alert, tint = Coy.colors.warning) }
-            Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-                Text(words.what, style = Type.entry)
-                words.how?.let { Text(it, color = Coy.colors.muted, style = Type.body) }
-            }
+    val removed = computer.link == Link.Ended(End.Removed)
+    val button =
+        when {
+            removed -> text(R.string.connect_computer)
+            words.again -> text(R.string.connect_again)
+            else -> null
         }
-        if (words.again) Act(text(R.string.connect_again), onAgain, Modifier.fillMaxWidth().padding(top = 12.dp))
-    }
+    Notice(words.what, words.how, modifier, button, if (removed) onConnect else onAgain)
 }
 
 @Composable

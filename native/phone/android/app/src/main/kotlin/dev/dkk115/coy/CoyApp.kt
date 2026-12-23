@@ -5,8 +5,15 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
+import dev.dkk115.coy.core.Book
 import dev.dkk115.coy.core.Cores
+import dev.dkk115.coy.core.LocalNetwork
+import dev.dkk115.coy.core.Pairer
+import dev.dkk115.coy.core.PhoneKey
+import dev.dkk115.coy.core.RustBook
+import dev.dkk115.coy.core.phoneSettings
 import dev.dkk115.coy.dev.DevDoor
+import dev.dkk115.coy.store.Computers
 import dev.dkk115.coy.store.Drafts
 import dev.dkk115.coy.store.Looks
 import dev.dkk115.coy.store.Outbox
@@ -16,17 +23,32 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /** What lives as long as the app does: the connections, and what the person has typed and sent. */
-class CoyApp : Application() {
+open class CoyApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val cores by lazy { Cores(scope, note = { Log.w("Coy", it) }) }
+    private val note = { words: String -> Unit.also { Log.w("Coy", words) } }
+    val network by lazy { LocalNetwork(this) }
+    val cores by lazy { Cores(scope, note, { network.allowed.value }) }
+    private val connections by lazy { book() }
+    val computers by lazy { Computers(connections, cores, getSharedPreferences("computers", MODE_PRIVATE), scope, note) }
+    val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
     val drafts by lazy { Drafts(filesDir.resolve("drafts"), scope) }
     val outbox by lazy { Outbox(filesDir.resolve("outbox.json"), cores, scope) }
     val looks by lazy { Looks(this) }
 
+    /** The tests have one without the Rust library. */
+    protected open fun book(): Book = RustBook.of(this, PhoneKey()) { phoneSettings(this, BuildConfig.VERSION_NAME) }
+
     override fun onCreate() {
         super.onCreate()
         cores.onGivenBack = { ref, text -> scope.launch { drafts.giveBack(ref, text) } }
+        computers.start()
         DevDoor.connect(this)
+        scope.launch {
+            network.allowed.collect { yes ->
+                cores.wake()
+                if (yes) pairer.networkAllowed()
+            }
+        }
         followNetwork()
     }
 

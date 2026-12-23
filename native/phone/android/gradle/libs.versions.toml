@@ -9,6 +9,8 @@ navigation3 = "1.2.2"
 coroutines = "1.11.0"
 # The generated Kotlin of UniFFI calls the Rust library through it.
 jna = "5.19.1"
+camera = "1.7.0"
+zxing = "3.6.0"
 commonmark = "0.33.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
@@ -31,6 +33,10 @@ navigation3-ui = { module = "androidx.navigation3:navigation3-ui", version.ref =
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camera" }
+camera-compose = { module = "androidx.camera:camera-compose", version.ref = "camera" }
+camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camera" }
+zxing = { module = "com.google.zxing:core", version.ref = "zxing" }
 commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
 commonmark-tables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }
 commonmark-strikethrough = { module = "org.commonmark:commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }

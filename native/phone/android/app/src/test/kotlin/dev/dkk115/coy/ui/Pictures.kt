@@ -14,9 +14,12 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.core.view.children
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import dev.dkk115.coy.core.BookTrouble
 import dev.dkk115.coy.core.Closing
 import dev.dkk115.coy.core.Folder
 import dev.dkk115.coy.core.LinkProblem
+import dev.dkk115.coy.core.Pairing
+import dev.dkk115.coy.core.PairingEnd
 import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Cell
 import dev.dkk115.coy.model.Home
@@ -26,6 +29,9 @@ import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
 import dev.dkk115.coy.ui.home.HomeActions
 import dev.dkk115.coy.ui.home.HomeScreen
+import dev.dkk115.coy.ui.pairing.PairingActions
+import dev.dkk115.coy.ui.pairing.PairingScreen
+import dev.dkk115.coy.ui.pairing.Sight
 import dev.dkk115.coy.ui.parts.LocalClock
 import dev.dkk115.coy.ui.request.RequestActions
 import dev.dkk115.coy.ui.request.RequestScreen
@@ -150,6 +156,17 @@ class Pictures(private val name: String, private val held: Held) {
             if (wide) Panes({ HomeScreen(home, HomeActions()) }) { Beside() } else HomeScreen(home, HomeActions())
         }
 
+        /** Home with something at its top that only its caller knows. */
+        private fun noted(trouble: BookTrouble? = null, networkRefused: Boolean = false, state: Shown.() -> Home): Screen = { shown, wide ->
+            val home = remember { shown.state() }
+            val list = @Composable { HomeScreen(home, HomeActions(), trouble = trouble, networkRefused = networkRefused) }
+            if (wide) Panes(list) { Beside() } else list()
+        }
+
+        private fun pairing(sight: Sight = Sight.On, refused: Boolean = false, notes: Boolean = false, state: Shown.() -> Pairing): Screen = { shown, _ ->
+            PairingScreen(remember { shown.state() }, sight, refused, notes, PairingActions()) { SeenCode(it) }
+        }
+
         private fun talk(typed: String = "", state: Shown.() -> Talk): Screen = { shown, wide ->
             val field = remember { TextFieldState(typed) }
             val talk = remember { shown.state() }
@@ -183,6 +200,10 @@ class Pictures(private val name: String, private val held: Held) {
                 "home-loading" to home { loading() },
                 "home-removed" to home { ended(Closing.Removed) },
                 "home-old-app" to home { ended(Closing.Contract(1u, 2u, 3u, "2.0.0")) },
+                "home-key-gone" to home { keyGone() },
+                "home-hindered" to noted { hindered() },
+                "home-hindered-for-good" to noted(networkRefused = true) { hindered() },
+                "home-damaged" to noted(BookTrouble.Damaged) { calm() },
                 "talk-done" to talk { talkDone() },
                 "talk-working" to talk { talkWorking() },
                 "talk-asked" to talk { talkAsked() },
@@ -205,7 +226,21 @@ class Pictures(private val name: String, private val held: Held) {
                     StepSheet((talk.cells[1] as Cell.Steps).rows[1]) {}
                 },
                 "settings" to { _, _ -> SettingsScreen(Look(), "0.1.0", {}, {}) },
-                "welcome" to { _, _ -> WelcomeScreen(null) },
+                "welcome" to { _, _ -> WelcomeScreen({}) },
+                "welcome-damaged" to { _, _ -> WelcomeScreen({}, trouble = BookTrouble.Damaged) },
+                "welcome-newer" to { _, _ -> WelcomeScreen({}, trouble = BookTrouble.Newer) },
+                "pair-scanning" to pairing { Pairing.Scanning() },
+                "pair-other" to pairing { Pairing.Scanning(other = true) },
+                "pair-camera" to pairing(Sight.Asks) { Pairing.Scanning() },
+                "pair-camera-refused" to pairing(Sight.Refused) { Pairing.Scanning() },
+                "pair-camera-broken" to pairing(Sight.Broken) { Pairing.Scanning() },
+                "pair-network" to pairing { Pairing.NeedsNetwork },
+                "pair-network-refused" to pairing(refused = true) { Pairing.NeedsNetwork },
+                "pair-reaching" to pairing { Pairing.Reaching },
+                "pair-comparing" to pairing { Pairing.Comparing("482913") },
+                "pair-done" to pairing { Pairing.Done(paired) },
+                "pair-done-notes" to pairing(notes = true) { Pairing.Done(paired) },
+                *PairingEnd.entries.map { "pair-over-${it.name.lowercase()}" to pairing { Pairing.Over(it) } }.toTypedArray(),
             )
 
         /** Each on every phone and tablet, light and dark, in Korean and German, with text of the usual size and of twice that. */

@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        app.network.look()
         app.cores.wake()
     }
 

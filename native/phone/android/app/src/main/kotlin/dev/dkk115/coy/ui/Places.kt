@@ -20,6 +20,9 @@ sealed interface Place {
     data class Asked(val ref: RequestRef) : Place
 
     data object Settings : Place
+
+    /** Where one more computer is connected. */
+    data object Pairing : Place
 }
 
 /** The way that the person has gone, [Place.Home] first. */
@@ -32,9 +35,13 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
     }
 
+    fun home() {
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
     /** From the list on a tablet: what was open beside it is left. */
     fun goFromHome(place: Place) {
-        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        home()
         go(place)
     }
 
@@ -71,6 +78,7 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
         private fun Place.words(): List<String> = when (this) {
             Place.Home -> listOf("home")
             Place.Settings -> listOf("settings")
+            Place.Pairing -> listOf("pairing")
             is Place.Talk -> listOf("talk", ref.computer, ref.session)
             is Place.Starting -> listOf("starting", id)
             is Place.Asked -> listOf("asked", ref.computer, ref.id)
@@ -79,6 +87,7 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
         private fun place(words: List<String>): Place? = when (words.firstOrNull()) {
             "home" -> Place.Home
             "settings" -> Place.Settings
+            "pairing" -> Place.Pairing
             "talk" -> Place.Talk(SessionRef(words[1], words[2]))
             "starting" -> Place.Starting(words[1])
             "asked" -> Place.Asked(RequestRef(words[1], words[2]))

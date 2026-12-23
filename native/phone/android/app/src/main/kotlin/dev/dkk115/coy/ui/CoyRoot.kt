@@ -1,9 +1,11 @@
 package dev.dkk115.coy.ui
 
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -34,6 +36,7 @@ import dev.dkk115.coy.BuildConfig
 import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.dev.DevDoor
 import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.ui.pairing.PairingRoute
 import dev.dkk115.coy.ui.parts.CoyMark
 import dev.dkk115.coy.ui.parts.UprightHairline
 import dev.dkk115.coy.ui.settings.SettingsScreen
@@ -49,10 +52,44 @@ private val LIST = 392.dp
 @Composable
 fun CoyRoot(app: CoyApp, places: Places = rememberPlaces()) {
     val computers by app.cores.computers.collectAsStateWithLifecycle()
-    if (computers.isEmpty()) {
-        WelcomeScreen(connect = null, Modifier.then(DevDoor.knock()))
-        return
+    val read by app.computers.opened.collectAsStateWithLifecycle()
+    val stage =
+        when {
+            places.stack.last() == Place.Pairing -> Stage.Pairing
+
+            computers.isNotEmpty() -> Stage.App
+
+            read -> Stage.Welcome
+
+            // The file with the computers is still being read. That takes a moment in which nothing may be said.
+            else -> Stage.Nothing
+        }
+    Crossfade(stage, Modifier.fillMaxSize().background(Coy.colors.sheet), if (LocalMotion.current) tween(180) else snap(), label = "stage") { now ->
+        when (now) {
+            Stage.Nothing -> {}
+
+            Stage.Welcome -> {
+                val trouble by app.computers.trouble.collectAsStateWithLifecycle()
+                WelcomeScreen({ places.go(Place.Pairing) }, Modifier.then(DevDoor.knock()), trouble, app.computers::forgetTrouble)
+            }
+
+            Stage.Pairing -> {
+                PairingRoute(app, onLeave = places::back, onDone = places::home)
+            }
+
+            Stage.App -> {
+                Computing(app, places)
+            }
+        }
     }
+}
+
+/** What fills the whole screen, also that of a tablet. */
+private enum class Stage { Nothing, Welcome, Pairing, App }
+
+/** The app of someone who has a computer. */
+@Composable
+private fun Computing(app: CoyApp, places: Places) {
     val outgoing by app.outbox.all.collectAsStateWithLifecycle()
     LaunchedEffect(outgoing) {
         outgoing.filter { it.task && it.state == Outgoing.State.Arrived }.forEach { task ->
@@ -100,7 +137,8 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, onNewTask: () -> Uni
         entryProvider = { place ->
             NavEntry(place, contentKey = places.name(place)) {
                 when (place) {
-                    Place.Home -> {
+                    // The first fills the screen instead ([CoyRoot]).
+                    Place.Pairing, Place.Home -> {
                         if (wide) Beside() else HomeRoute(app, places, wide = false, onNewTask)
                     }
 

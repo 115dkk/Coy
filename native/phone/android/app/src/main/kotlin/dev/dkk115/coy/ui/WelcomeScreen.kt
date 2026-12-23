@@ -21,33 +21,34 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
+import dev.dkk115.coy.core.BookTrouble
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.CoyMark
+import dev.dkk115.coy.ui.parts.Edge
 import dev.dkk115.coy.ui.parts.Look
+import dev.dkk115.coy.ui.parts.TroubleCard
+import dev.dkk115.coy.ui.parts.breaking
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.text
 
-/**
- * The first page of an app that knows no computer yet: what Coy is. [connect] leads on to the pairing; as long as that is not built the page
- * says so in place of a button that does nothing.
- */
+/** The first page of an app that knows no computer yet: what Coy is, and the way to a computer. [trouble]: why it knows none any more. */
 @Composable
-fun WelcomeScreen(connect: (() -> Unit)?, modifier: Modifier = Modifier) {
+fun WelcomeScreen(onConnect: () -> Unit, modifier: Modifier = Modifier, trouble: BookTrouble? = null, onTroubleRead: () -> Unit = {}) {
     val colors = Coy.colors
     Column(
-        modifier.fillMaxSize().background(colors.sheet).windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(28.dp),
+        modifier.fillMaxSize().background(colors.sheet).windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(Edge),
         Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
         Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
+            if (trouble != null) TroubleCard(trouble, onTroubleRead, Modifier.padding(bottom = 18.dp))
             CoyMark(Modifier.padding(bottom = 6.dp).size(44.dp))
             Text(text(R.string.welcome), Modifier.semantics { heading() }, style = Type.page)
-            Text(text(R.string.welcome_what), style = Type.reading)
-            if (connect != null) {
-                Act(text(R.string.connect_computer), connect, Modifier.fillMaxWidth().padding(top = 10.dp), Look.Filled)
-            } else {
-                Text(text(R.string.welcome_no_pairing), color = colors.muted, style = Type.body)
+            Text(text(R.string.welcome_what), style = Type.reading.breaking)
+            // Without the file there is nowhere to write a new computer down.
+            if (trouble == null || trouble == BookTrouble.Damaged) {
+                Act(text(R.string.connect_computer), onConnect, Modifier.fillMaxWidth().padding(top = 10.dp), Look.Filled)
             }
         }
     }

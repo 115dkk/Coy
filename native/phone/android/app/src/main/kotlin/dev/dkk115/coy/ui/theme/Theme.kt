@@ -54,7 +54,8 @@ object Type {
         )
 
     /** The name of a screen. */
-    val page = base.copy(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.01).em)
+    val page =
+        base.copy(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.01).em, hyphens = Hyphens.Auto)
     val title =
         base.copy(
             fontSize = 17.sp,

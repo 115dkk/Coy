@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.R
+import dev.dkk115.coy.core.LocalNetwork
 import dev.dkk115.coy.core.RefusedException
 import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Cells
@@ -31,6 +32,7 @@ import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
 import dev.dkk115.coy.ui.home.HomeActions
 import dev.dkk115.coy.ui.home.HomeScreen
+import dev.dkk115.coy.ui.parts.rememberLeave
 import dev.dkk115.coy.ui.request.RequestActions
 import dev.dkk115.coy.ui.request.RequestScreen
 import dev.dkk115.coy.ui.task.Folders
@@ -62,9 +64,11 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, onNewTask: ()
     val fates by app.cores.fates.collectAsStateWithLifecycle()
     val outgoing by app.outbox.all.collectAsStateWithLifecycle()
     val home = remember(computers, fates, outgoing) { homeOf(computers, fates, outgoing) }
+    val trouble by app.computers.trouble.collectAsStateWithLifecycle()
+    val network = rememberLeave(LocalNetwork.PERMISSION) { app.network.look() }
     val go = if (wide) places::goFromHome else places::go
     val actions =
-        remember(app, places, wide) {
+        remember(app, places, wide, network) {
             HomeActions(
                 open = { go(Place.Talk(it)) },
                 request = { go(Place.Asked(it)) },
@@ -74,9 +78,19 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, onNewTask: ()
                 older = { app.cores.computers.value.filter { it.more && it.there }.forEach { computer -> app.asking { app.cores.more(computer.id) } } },
                 connectAgain = app.cores::again,
                 settings = { go(Place.Settings) },
+                connect = { places.go(Place.Pairing) },
+                allowNetwork = network.ask,
+                troubleRead = app.computers::forgetTrouble,
             )
         }
-    HomeScreen(home, actions, modifier, chosen = (places.stack.lastOrNull { it is Place.Talk } as? Place.Talk)?.ref.takeIf { wide })
+    HomeScreen(
+        home,
+        actions,
+        modifier,
+        chosen = (places.stack.lastOrNull { it is Place.Talk } as? Place.Talk)?.ref.takeIf { wide },
+        trouble,
+        network.refusedForGood,
+    )
 }
 
 @Composable
@@ -110,7 +124,11 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             conversation = conversation,
             cells = shown?.second.orEmpty(),
             outgoing = remember(outgoing, conversation) { conversation?.let { unseen(outgoing, it) }.orEmpty() },
-            asks = remember(computer?.requests, fates) { computer?.requests.orEmpty().filter { it.session == ref }.map { Ask(it, session, fates[it.ref]) } },
+            asks =
+                remember(
+                    computer?.answerable,
+                    fates,
+                ) { computer?.answerable.orEmpty().filter { it.session == ref }.map { Ask(it, session, fates[it.ref]) } },
         )
     val field = remember(ref) { app.drafts.message(ref) }
     val actions =
@@ -174,7 +192,7 @@ internal fun AskedRoute(app: CoyApp, places: Places, ref: RequestRef) {
     val computers by app.cores.computers.collectAsStateWithLifecycle()
     val fates by app.cores.fates.collectAsStateWithLifecycle()
     val computer = computers.find { it.id == ref.computer }
-    val request = computer?.requests?.find { it.ref == ref }
+    val request = computer?.answerable?.find { it.ref == ref }
     // What was asked stays to be read when it is settled elsewhere while somebody looks at it.
     var last by remember { mutableStateOf<Ask?>(null) }
     val ask = request?.let { Ask(it, computer.sessions.find { session -> session.ref == it.session }, fates[ref]) }

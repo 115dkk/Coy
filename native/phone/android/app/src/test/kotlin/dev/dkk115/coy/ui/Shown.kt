@@ -12,6 +12,8 @@ import dev.dkk115.coy.core.Lasting
 import dev.dkk115.coy.core.LinkProblem
 import dev.dkk115.coy.core.LinkState
 import dev.dkk115.coy.core.NoticeTone
+import dev.dkk115.coy.core.Paired
+import dev.dkk115.coy.core.PhoneKey
 import dev.dkk115.coy.core.PhoneUpdate
 import dev.dkk115.coy.core.Question
 import dev.dkk115.coy.core.Request
@@ -50,7 +52,8 @@ class Shown(private val korean: Boolean) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val pc = FakeCore()
     private val laptop = FakeCore()
-    val cores = Cores(scope) { NOW }
+    private var network = true
+    val cores = Cores(scope, mayUseNetwork = { network }) { NOW }
     val home = SessionRef("pc", "notes")
 
     init {
@@ -267,6 +270,23 @@ class Shown(private val korean: Boolean) {
         online()
         return homeNow()
     }
+
+    /** The phone does not let the app into its network. The computer is one that was connected, and not a core over a cable. */
+    fun hindered(): Home {
+        network = false
+        cores.remove("pc")
+        cores.add("pc", say("회사 PC", "Büro-PC"), NOW - 42 * MINUTE, local = true, way = pc.way)
+        return homeNow()
+    }
+
+    /** The key by which two computers knew the phone is lost. */
+    fun keyGone(): Home {
+        several()
+        for (core in listOf(pc, laptop)) core.away(1, LinkProblem.Signer(PhoneKey.GONE))
+        return homeNow()
+    }
+
+    val paired get() = Paired("pc", "a1", computer.name, NOW)
 
     fun ended(why: Closing): Home {
         pc.tell(PhoneUpdate.Link(LinkState.Closed(why)))
