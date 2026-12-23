@@ -97,8 +97,8 @@ fn chosen(folder: &Path, program: Option<&Path>, home: Option<&Path>, system: Op
 /// For how long a new task waits for a folder to answer.
 pub const PATIENCE: Duration = Duration::from_secs(2);
 
-/// What the folders have answered to the question whether they are there. One on a network can take long to say so, or never
-/// does: nothing here waits for it for longer than [`PATIENCE`], and it is not taken for gone.
+/// What the folders have answered to the question whether they are there. One on a network, or on a disk that has to spin up first,
+/// can take long to say so, or never does: nothing here waits for it for longer than [`PATIENCE`], and it is not taken for gone.
 #[derive(Default)]
 pub struct Folders {
     /// The last answer of each.
@@ -136,13 +136,14 @@ impl Folders {
         self.asked.get(&identity(folder, cfg!(windows))).is_some_and(|since| now.duration_since(*since) < PATIENCE)
     }
 
-    /// Whether a new task can work there without being told to; `None` when that is not known yet.
+    /// Whether a new task can work there without being told to; `None` when that is not known yet. One that does not answer in time
+    /// can: the person sees its name before they send, and in another place the task would do its work on the wrong files.
     fn holds(&self, folder: &str, now: Instant) -> Option<bool> {
         let folder = identity(folder, cfg!(windows));
         let there = self.there.get(&folder).copied();
         match self.asked.get(&folder) {
             Some(since) if now.duration_since(*since) < PATIENCE => there,
-            Some(_) => Some(false),
+            Some(_) => Some(there != Some(false)),
             None => Some(there == Some(true)),
         }
     }
@@ -172,8 +173,8 @@ fn look_with(folders: Vec<String>, there: impl Fn(&str) -> bool + Clone + Send +
     answers
 }
 
-/// Where the person's newest session worked, passing over folders that are gone or do not answer; `None` while one that comes
-/// first may still answer. What a schedule or a bot started says nothing about where the person works.
+/// Where the person's newest session worked, passing over folders that are gone; `None` while one that comes first may still answer.
+/// What a schedule or a bot started says nothing about where the person works.
 pub fn last_used<'a>(newest_first: impl IntoIterator<Item = &'a ThreadSummary>, folders: &Folders, now: Instant) -> Option<Place> {
     let own = newest_first.into_iter().filter(|session| session.source_type.is_none() && session.agent_home.is_none());
     for place in own.map(Place::of) {
@@ -423,7 +424,7 @@ mod tests {
         known.answer("/w/oldest", true);
         let (older, almost) = (&sessions[1..], PATIENCE - Duration::from_millis(1));
         assert_eq!(last(older, &known, almost), None, "it may still answer");
-        assert_eq!(last(older, &known, PATIENCE), Some(folder("/w/oldest")));
+        assert_eq!(last(older, &known, PATIENCE), Some(folder("/share/old")), "a disk that is still asleep keeps its project");
         assert_eq!(recent(older, &known), ["/share/old", "/w/oldest"], "it is not gone for that");
         assert_eq!(known.ask(names(), asked + PATIENCE), ["/w/new", "/w/oldest"], "nor asked twice at once");
         known.answer("/share/old", false);
