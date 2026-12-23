@@ -471,7 +471,7 @@ impl Keeper<'_> {
         let outcome = match reply {
             Reply::Answered { value, session } => Outcome::Answer { value: value.clone(), session: session.clone() },
             Reply::Nothing(AgentFailure::Stopped) => Outcome::Failed("stopped".to_owned()),
-            Reply::Nothing(AgentFailure::Failed(why)) | Reply::Threw(why) => Outcome::Failed(why.clone()),
+            Reply::Nothing(AgentFailure::Failed(why) | AgentFailure::Refused(why)) | Reply::Threw(why) => Outcome::Failed(why.clone()),
         };
         if let Err(error) = self.journal.keep(&Entry { index, digest: digest.to_owned(), outcome })
             && !std::mem::replace(&mut self.failed, true)

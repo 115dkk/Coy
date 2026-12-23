@@ -27,7 +27,7 @@ pub trait RunningWork: Send + Sync {
 }
 
 /// The surfaces a session waits on, each with its `awaited_only`: a detached shell job wakes nobody.
-const AWAITED_SURFACES: [(&str, bool); 3] = [("agent", false), ("tool", false), ("shell", true)];
+const AWAITED_SURFACES: [(&str, bool); 4] = [("agent", false), ("tool", false), ("ultracode", false), ("shell", true)];
 
 /// Whether the session waits on work that will wake it: an agent it started is still running, a call of its tools that
 /// went on in the background is, or a background shell job it started is, for as long as it runs: a question the user asks

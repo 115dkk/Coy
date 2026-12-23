@@ -51,12 +51,15 @@ pub struct AgentAnswer {
     pub session: Option<String>,
 }
 
-/// Why an agent has no answer. The script gets `null` either way.
+/// Why an agent has no answer. The script gets `null`, but for a call that was refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentFailure {
     /// A person stopped it.
     Stopped,
     Failed(String),
+    /// The call asked for something there is none of, such as a model or a kind of agent: `agent()` throws this sentence, because the
+    /// script is what has to change.
+    Refused(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]

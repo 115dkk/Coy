@@ -14,6 +14,7 @@ pub mod isolation;
 pub mod model_select;
 pub mod progress;
 pub mod resume;
+pub mod run_agents;
 pub mod scope;
 pub mod stamp;
 pub mod views;

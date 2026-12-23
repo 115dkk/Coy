@@ -34,6 +34,7 @@ pub enum Act {
     SayAfter(&'static str, String),
     Fail(&'static str),
     Stop,
+    Refuse(&'static str),
     /// Works until it is dropped.
     Never,
 }
@@ -136,6 +137,7 @@ impl Host for Fake {
             }
             Act::Fail(why) => return Err(AgentFailure::Failed(why.to_owned())),
             Act::Stop => return Err(AgentFailure::Stopped),
+            Act::Refuse(why) => return Err(AgentFailure::Refused(why.to_owned())),
             Act::Never => std::future::pending().await,
         };
         self.spent.fetch_add(self.cost.load(SeqCst), SeqCst);

@@ -70,13 +70,13 @@ impl SessionStore for DirectoryReportSessions {
     }
 }
 
-/// Whether a task session's report waits for work it left in the background: a shell job, or a tool call. The report lease
+/// Whether a task session's report waits for work it left in the background: a shell job, a tool call or an ultracode run. The report lease
 /// outlives the run until the completion leaves the queue; the lease a job's survivors carry (`has_survivors`) is no wait for
 /// the job's result, which was reported when the command exited.
 fn holds_report(held: &Holding) -> bool {
     match held.work.kind {
         WorkKind::ShellJob => held.reporting || !held.work.has_survivors,
-        WorkKind::AgentTask => held.work.task_id.starts_with(JobKind::ToolCall.id_prefix()),
+        WorkKind::AgentTask => [JobKind::ToolCall, JobKind::Run].iter().any(|kind| held.work.task_id.starts_with(kind.id_prefix())),
     }
 }
 

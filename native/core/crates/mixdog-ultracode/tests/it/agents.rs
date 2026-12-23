@@ -99,6 +99,15 @@ async fn an_agent_that_failed_or_was_stopped_is_null_and_an_event() {
 }
 
 #[tokio::test]
+async fn a_call_for_something_there_is_none_of_throws() {
+    let host = Fake::new(|call| if call.model.is_some() { Act::Refuse("there is no model \"x\"") } else { say("fine") });
+    let body = "try { await agent('a', { model: 'x' }) } catch (error) { return [error.message, await agent('b')] }";
+    assert_eq!(go(&host, body).await.unwrap(), json!(["there is no model \"x\"", "fine"]));
+    let refused = AgentFailure::Failed("there is no model \"x\"".to_owned());
+    assert!(host.events().contains(&Event::AgentEnded { index: 0, result: Err(refused) }));
+}
+
+#[tokio::test]
 async fn past_the_number_of_agents_a_call_throws() {
     let host = Fake::echo();
     let body = "const got = []

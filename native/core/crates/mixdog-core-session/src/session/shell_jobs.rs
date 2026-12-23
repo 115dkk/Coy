@@ -54,22 +54,25 @@ impl OwnedShells for ShellControl {
     }
 }
 
-/// [`OwnedShells`] that also ends the calls of the closing session's tools that went on in the background (the table of
-/// [`mixdog_agent::agent_tool::board::JobBoard::of_tool_calls`]): they end with the session, as its shells do, unannounced.
-pub struct ReleasesToolCalls {
+/// [`OwnedShells`] that also ends other background work of the closing session: the calls of its tools that went on in the
+/// background and its ultracode runs ([`mixdog_agent::agent_tool::board::JobBoard::of_tool_calls`], `of_runs`). They end with
+/// the session, as its shells do, unannounced.
+pub struct ReleasesWork {
     pub shells: Arc<dyn OwnedShells>,
-    pub calls: mixdog_agent::agent_tool::board::JobBoard,
+    pub boards: Vec<mixdog_agent::agent_tool::board::JobBoard>,
 }
 
-impl OwnedShells for ReleasesToolCalls {
+impl OwnedShells for ReleasesWork {
     fn cancel_owned(&self, owner: &ThreadId) {
         self.shells.cancel_owned(owner);
-        self.calls.cancel_all(&mixdog_agent::agent_tool::board::CancelAll {
-            reason: "the session was closed".to_owned(),
-            scope: mixdog_agent::agent_tool::scope::Scope { caller_session_id: Some(owner.as_str().to_owned()), host_pid: None },
-            notice: mixdog_agent::agent_tool::board::CancelNotice::Never,
-            ..Default::default()
-        });
+        for board in &self.boards {
+            board.cancel_all(&mixdog_agent::agent_tool::board::CancelAll {
+                reason: "the session was closed".to_owned(),
+                scope: mixdog_agent::agent_tool::scope::Scope { caller_session_id: Some(owner.as_str().to_owned()), host_pid: None },
+                notice: mixdog_agent::agent_tool::board::CancelNotice::Never,
+                ..Default::default()
+            });
+        }
     }
 }
 
@@ -613,7 +616,7 @@ mod tests {
         };
         let (closing, other) = (call("closing"), call("other"));
         let shells = Arc::new(Shells(Mutex::default()));
-        let release = ReleasesToolCalls { shells: shells.clone(), calls: calls.clone() };
+        let release = ReleasesWork { shells: shells.clone(), boards: vec![calls.clone()] };
 
         release.cancel_owned(&ThreadId::from("closing"));
 

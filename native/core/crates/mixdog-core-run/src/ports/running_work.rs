@@ -35,12 +35,14 @@ pub struct ProcessWork {
     board: JobBoard,
     /// The tool calls that went on in the background ([`JobBoard::of_tool_calls`]).
     calls: JobBoard,
+    /// The ultracode runs ([`JobBoard::of_runs`]).
+    runs: JobBoard,
     shell: Arc<dyn ShellWork>,
 }
 
 impl ProcessWork {
-    pub fn new(board: JobBoard, calls: JobBoard, exec: Arc<ExecRuntime>) -> Self {
-        Self { board, calls, shell: exec }
+    pub fn new(board: JobBoard, calls: JobBoard, runs: JobBoard, exec: Arc<ExecRuntime>) -> Self {
+        Self { board, calls, runs, shell: exec }
     }
 }
 
@@ -51,6 +53,7 @@ impl RunningWork for ProcessWork {
         match surface {
             "agent" => self.board.has_running(session_id),
             "tool" => self.calls.has_running(session_id),
+            "ultracode" => self.runs.has_running(session_id),
             "shell" => self.shell.has_active(&ThreadId::from(session_id), awaited_only),
             _ => false,
         }
@@ -60,6 +63,7 @@ impl RunningWork for ProcessWork {
         let rows = match surface {
             "agent" => self.board.running_of(session_id),
             "tool" => self.calls.running_of(session_id),
+            "ultracode" => self.runs.running_of(session_id),
             "shell" => self.shell.active(&ThreadId::from(session_id), awaited_only),
             _ => Vec::new(),
         };
@@ -106,7 +110,8 @@ mod tests {
             }
         }
         let board = JobBoard::new(Arc::new(Fixed), None, None);
-        let work = ProcessWork { board: board.clone(), calls: JobBoard::of_tool_calls(Arc::new(Fixed), None), shell: Arc::new(NoShell) };
+        let runs = JobBoard::of_runs(Arc::new(Fixed), None, None);
+        let work = ProcessWork { board: board.clone(), calls: JobBoard::of_tool_calls(Arc::new(Fixed), None), runs: runs.clone(), shell: Arc::new(NoShell) };
         assert!(!awaiting_background_work(&work, "s1").await);
         let started = board.register(job(Some("s1"), None)).expect("register");
         board.register(job(None, Some("s2"))).expect("register");
@@ -118,6 +123,9 @@ mod tests {
         assert!(work.has_active("s2", "agent", false).await, "a job with no caller belongs to its owner");
         assert!(!work.has_active("s3", "agent", false).await, "nor to anyone else");
         assert!(!work.has_active("s1", "other", false).await);
+        let run = runs.register(job(Some("s4"), None)).expect("register");
+        assert!(awaiting_background_work(&work, "s4").await, "an ultracode run is waited on as an agent is");
+        assert_eq!(background_tasks(&work, "s4").into_iter().map(|task| (task.task_id, task.surface)).collect::<Vec<_>>(), [(run, "ultracode".to_owned())]);
         assert!(board.complete(&started, Completion::new("completed")));
         assert!(!awaiting_background_work(&work, "s1").await, "a finished job is not work");
         assert!(background_tasks(&work, "s1").is_empty(), "nor named as running");

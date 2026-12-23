@@ -9,6 +9,7 @@
 
 use mixdog_agent::agent_tool::board::Completion;
 use mixdog_agent::agent_tool::board::JobBoard;
+use mixdog_agent::agent_tool::board::JobKind;
 use mixdog_agent::agent_tool::board::JobMeta;
 use mixdog_agent::agent_tool::board::JobOwner;
 use mixdog_agent::agent_tool::board::NewJob;
@@ -169,7 +170,9 @@ pub fn settle_rows(rows: &[(String, Row)], dead_only: bool, live: &Liveness<'_>)
         if stale {
             any = true;
             let elsewhere = positive_int(row.get("runtimePid")).is_some_and(|pid| pid != live.own_pid);
-            let next = if elsewhere { live.failed_row(row, PROCESS_RESTART_FAILURE, false) } else { live.idle_row(row, false) };
+            // Nobody is owed the end of an agent of an ultracode run: the run is what stopped, and it says so itself.
+            let conducted = clean(row.get("task_id")).starts_with(JobKind::RunAgent.id_prefix());
+            let next = if elsewhere && !conducted { live.failed_row(row, PROCESS_RESTART_FAILURE, false) } else { live.idle_row(row, false) };
             // `idle_row` (and `failed_row`) already clears `awaitingUser`.
             if next != *row {
                 changed.push((session.clone(), next));

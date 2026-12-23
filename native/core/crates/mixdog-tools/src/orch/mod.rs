@@ -1,5 +1,5 @@
 //! Orchestration tool front ends: `session`, `agent`, `explore`, `Skill`, `load_tool`,
-//! `call_tool`, `setup`, `media`, `tidy`, `office`.
+//! `call_tool`, `setup`, `media`, `tidy`, `office`, `ultracode`.
 
 pub mod agent;
 pub mod bridge;
@@ -17,4 +17,5 @@ pub mod skill;
 pub mod status;
 #[cfg(test)]
 pub(crate) mod tests;
+pub mod ultracode;
 pub mod util;

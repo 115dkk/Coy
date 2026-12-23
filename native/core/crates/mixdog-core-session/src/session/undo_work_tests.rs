@@ -1194,7 +1194,7 @@ async fn undo_stops_a_call_moved_to_the_background_and_drops_its_report() {
     let calls = JobBoard::of_tool_calls(FixedClock::new(1_700_000_000_000), Some(h.directory.clone()));
     calls.set_provenance(h.provenance.clone());
     let controller = UndoWorkController::new(h.provenance.clone(), h.directory.clone(), h.board.clone(), h.shells.clone(), FixedClock::new(1_700_000_000_000))
-        .with_tool_calls(calls.clone());
+        .with_boards([calls.clone()]);
 
     // The launch the call records as it is handed on, then its row, as the call does it.
     let task_id = calls.new_task_id();
@@ -1250,4 +1250,69 @@ async fn undo_stops_a_call_moved_to_the_background_and_drops_its_report() {
     assert!(!calls.is_active(&task_id));
     let late = h.directory.finished_at_hop(&lead.id, "tool", &task_id, "completed", "late explore result".into(), 0).await;
     assert!(!late, "the undone call's report never reaches the session");
+}
+
+/// An ultracode run and its agents are the work of the turn that started the run: undoing it stops them all, on their two
+/// tables, and undoing another turn has nothing to do with them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn undo_stops_a_run_with_its_agents_and_only_for_the_turn_that_started_it() {
+    let h = UndoHarness::new(None).await;
+    let lead = crate::session::tests::start_thread(&h.directory).await;
+    let lead_id = lead.id.as_str().to_owned();
+    let clock = FixedClock::new(1_700_000_000_000);
+    let (runs, agents) = (JobBoard::of_runs(clock.clone(), Some(h.directory.clone()), None), JobBoard::of_run_agents(clock.clone()));
+    let controller = UndoWorkController::new(h.provenance.clone(), h.directory.clone(), h.board.clone(), h.shells.clone(), clock)
+        .with_boards([runs.clone(), agents.clone()]);
+    let mut parent = None;
+    for board in [&runs, &agents] {
+        board.set_provenance(h.provenance.clone());
+        let task_id = board.new_task_id();
+        let record = LaunchProvenance {
+            task_id: task_id.clone(),
+            kind: WorkKind::AgentTask,
+            origin_thread: lead_id.clone(),
+            turn_id: Some("turn-2".into()),
+            tool_call_id: None,
+            parent_task_id: parent.replace(task_id.clone()),
+            operation: None,
+            label: None,
+            worker_session_id: None,
+            worker_turn_id: None,
+            queued_id: None,
+            owns_worker_session: false,
+            promoted: false,
+            has_survivors: false,
+            host_pid: std::process::id(),
+            runtime_id: h.provenance.runtime_id().to_owned(),
+            state: WorkState::Running,
+            admitted_at_ms: 100,
+            settled_at_ms: None,
+            completion_qid: None,
+        };
+        let lease = h.provenance.admit(record).await.unwrap();
+        let cancel = CancellationToken::new();
+        let ended = cancel.clone();
+        let job = NewJob {
+            task_id: Some(task_id.clone()),
+            owner: JobOwner { caller_session_id: Some(lead_id.clone()), ..JobOwner::default() },
+            cancel: Some(Arc::new(move || cancel.cancel())),
+            ..NewJob::default()
+        };
+        board
+            .start(job, move |_| async move {
+                ended.cancelled().await;
+                Ok(None)
+            })
+            .unwrap();
+        board.lease_run(&task_id, lease);
+    }
+
+    let other = controller.stop_turns(&lead_id, &["turn-3".to_owned()], "undo-other").await;
+    assert!(other.all_confirmed() && other.entries.is_empty(), "{other:?}");
+    assert!(runs.has_running(&lead_id) && agents.has_running(&lead_id));
+
+    let report = controller.stop_turns(&lead_id, &["turn-2".to_owned()], "undo-run").await;
+    assert!(report.all_confirmed(), "{report:?}");
+    assert_eq!(report.entries.len(), 2);
+    assert!(!runs.has_running(&lead_id) && !agents.has_running(&lead_id));
 }

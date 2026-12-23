@@ -37,10 +37,36 @@ impl TurnResult {
     }
 }
 
+/// What ended a turn that threw, where it was nothing about the work.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TurnCause {
+    /// Somebody stopped the turn or closed its session.
+    Stopped,
+    // The others: the provider refused the account, whatever it was asked.
+    Quota,
+    Billing,
+    Entitlement,
+    SignIn,
+}
+
+impl TurnCause {
+    /// The cause a provider's error of this kind is, when it is about the account.
+    pub fn of_account(kind: &str) -> Option<TurnCause> {
+        match kind {
+            "quota_exhausted" => Some(Self::Quota),
+            "billing" => Some(Self::Billing),
+            "entitlement" => Some(Self::Entitlement),
+            "auth" => Some(Self::SignIn),
+            _ => None,
+        }
+    }
+}
+
 /// A turn that threw.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct TurnError {
     pub message: String,
+    pub cause: Option<TurnCause>,
     /// `error.carriedReport`: the answers the turn went on past.
     pub carried_report: Option<String>,
     /// `error.partialHandoff`: the text a canonical turn read off its own transcript.

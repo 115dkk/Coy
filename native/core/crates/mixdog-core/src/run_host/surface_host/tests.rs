@@ -1359,6 +1359,57 @@ mod unloading {
         assert_eq!(kept, ["read", "load_tool"]);
     }
 
+    /// The gate a session's own switch is.
+    struct SwitchGate;
+
+    #[async_trait]
+    impl FeatureDenied for SwitchGate {
+        async fn denied(&self, session: Option<&Header>) -> Result<Vec<String>, String> {
+            Ok(self.snapshot(session).await?.combined())
+        }
+
+        async fn harness_disabled(&self, _: SessionClass) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+
+        async fn snapshot(&self, session: Option<&Header>) -> Result<GateSnapshot, String> {
+            let on = session.is_some_and(mixdog_store::agent_mode::ultracode_on);
+            Ok(GateSnapshot { feature_only: (!on).then(|| "ultracode".to_owned()).into_iter().collect(), ..GateSnapshot::default() })
+        }
+    }
+
+    /// Turning ultracode on or off is in the tools of the very next turn: an empty thread is sent the tool in full, a conversation
+    /// keeps its prefix and may load it from its catalog.
+    #[tokio::test]
+    async fn the_ultracode_switch_opens_and_closes_its_tool_at_the_next_turn_start() {
+        let pool = vec![stub_tool("read"), stub_tool("ultracode")];
+        let store = Arc::new(Store(Mutex::new(Header::new())));
+        let host = host_with_harness(store.clone(), RecordingPrompt::new(), Arc::new(SwitchGate), pool);
+        let turn_on = |on: bool| drop(store.0.lock().unwrap().insert("ultracode".into(), json!(on)));
+        let empty = ThreadId::from("t-empty");
+        let lead: Header = json!({ "toolMode": "lead", "callerDisallowedTools": [] }).as_object().cloned().unwrap();
+        let seeded = host.seed_imported(&empty, &lead).await.unwrap();
+        assert_eq!(header_tool_names(&seeded, "tools"), ["read"]);
+        *store.0.lock().unwrap() = seeded;
+        turn_on(true);
+        host.reconcile(&empty, false).await.unwrap();
+        assert_eq!(header_tool_names(&store.0.lock().unwrap(), "tools"), ["read", "ultracode"]);
+
+        let catalog = json!([{ "name": "read" }, { "name": "ultracode", "description": "Runs a script." }]);
+        *store.0.lock().unwrap() = compacted(json!({
+            "disallowedTools": ["ultracode"], "callerDisallowedTools": [], "tools": [{ "name": "read" }], "deferredToolCatalog": catalog,
+        }));
+        let talk = ThreadId::from("t-talk");
+        for on in [true, false] {
+            turn_on(on);
+            host.reconcile(&talk, true).await.unwrap();
+            let header = store.0.lock().unwrap().clone();
+            assert_eq!(header_tool_names(&header, "tools"), ["read"], "the prefix stands");
+            let refusal = mixdog_tools::policy::surface::SessionSurface::from_header(&header, Vec::new()).refusal("ultracode", None);
+            assert_eq!(refusal.is_none(), on, "{on}: {refusal:?}");
+        }
+    }
+
     #[tokio::test]
     async fn warm_turn_harness_fold_preserves_independent_denials_and_retries_after_failure() {
         let schema = json!({ "type": "object", "properties": {} });

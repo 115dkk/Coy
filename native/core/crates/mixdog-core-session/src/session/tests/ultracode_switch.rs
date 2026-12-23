@@ -117,8 +117,14 @@ async fn a_client_turns_it_on_and_off_and_a_sub_agents_session_refuses() {
 async fn a_new_task_starts_as_its_draft_or_the_setting_says() {
     let started = async |new_tasks: bool, draft: Value, session: Value, ctx: CallContext| {
         let rig = Rig::new();
+        rig.set_script(echo());
         let directory = directory_with(&rig, json!({ "newTasks": new_tasks }));
-        let params = json!({ "opId": "op-start", "kind": "task", "projectPath": "/ws", "draft": draft, "session": session });
+        let first = draft.get("first").cloned();
+        let draft = if first.is_some() { json!({}) } else { draft };
+        let mut params = json!({ "opId": "op-start", "kind": "task", "projectPath": "/ws", "draft": draft, "session": session });
+        if let Some(prompt) = first {
+            params["initialInput"] = json!({ "prompt": prompt });
+        }
         let Ok(Reply::Subscribe(subscribe)) = directory.request(CoreRequest { ctx, ..request("thread/start", params, "op-start") }).await else {
             panic!("thread/start subscribes");
         };
@@ -131,4 +137,6 @@ async fn a_new_task_starts_as_its_draft_or_the_setting_says() {
     assert!(!started(true, json!({ "ultracode": false }), json!({}), person()).await);
     assert!(!started(true, json!({}), json!({}), CallContext::internal("session-tool")).await);
     assert!(!started(true, json!({ "ultracode": true }), json!({ "toolProfile": "headless" }), person()).await);
+    assert!(started(false, json!({ "first": "ultracode: review it all" }), json!({}), person()).await, "the word in a task's first message");
+    assert!(!started(false, json!({ "first": "ultracode: review it all" }), json!({}), CallContext::internal("schedule")).await);
 }

@@ -44,6 +44,8 @@ use crate::agent_tool::host::TagClaim;
 use crate::agent_tool::isolation::IsolatedWorkerInfo;
 use crate::agent_tool::isolation::IsolationPort;
 use crate::agent_tool::resume::resolve_prompt;
+use crate::agent_tool::run_agents::PLAIN_WORKER;
+use crate::agent_tool::run_agents::RunSpawns;
 use crate::agent_tool::scope::Caller;
 use crate::agent_tool::scope::Scope;
 use crate::agent_tool::scope::clean;
@@ -189,6 +191,7 @@ pub struct SpawnFlowImpl {
     default_cwd: String,
     mcp_scope_id: Option<String>,
     isolation: Option<Arc<dyn IsolationPort>>,
+    run: Option<RunSpawns>,
 }
 
 pub struct SpawnFlowDeps {
@@ -224,6 +227,21 @@ impl SpawnFlowImpl {
             default_cwd: deps.default_cwd,
             mcp_scope_id: deps.mcp_scope_id,
             isolation: None,
+            run: None,
+        }
+    }
+
+    pub(in crate::agent_tool) fn for_run(mut self, run: Option<RunSpawns>) -> Self {
+        self.run = run;
+        self
+    }
+
+    /// The routes the user gave `agent`. In a run an agent with none works on the route of the head.
+    async fn route_candidates(&self, config: &Obj, agent: &str) -> Result<Vec<Value>, String> {
+        let own = self.world.route_candidates(config, agent).await?;
+        match &self.run {
+            Some(run) if own.is_empty() => Ok((run.head_route)().await.into_iter().collect()),
+            _ => Ok(own),
         }
     }
 
@@ -237,7 +255,7 @@ impl SpawnFlowImpl {
         let config = self.world.load_config().await;
         let agent = normalize_agent_name(&clean(args.get("agent")));
         let preset = match &config {
-            Ok(cfg) if !agent.is_empty() => Some(match self.world.route_candidates(cfg, &agent).await {
+            Ok(cfg) if !agent.is_empty() => Some(match self.route_candidates(cfg, &agent).await {
                 Ok(candidates) => resolve_agent_spawn_preset(cfg, args, &candidates),
                 Err(error) => Err(error),
             }),
@@ -280,8 +298,8 @@ impl SpawnFlowImpl {
             return Err(format!("agent spawn: unknown agent \"{agent}\""));
         }
         // Switched off in settings: the role is dropped from the Lead prompt, so a spawn can only
-        // arrive from a stale name.
-        if world.agent_disabled(&config, &agent) {
+        // arrive from a stale name. A run's plain worker is nobody's choice by name, so its switch says nothing here.
+        if world.agent_disabled(&config, &agent) && !(self.run.is_some() && agent == PLAIN_WORKER) {
             return Err(format!("agent spawn: agent \"{agent}\" is turned off"));
         }
         // A contact agent never goes to one already in the delegation chain, itself included.
@@ -294,7 +312,7 @@ impl SpawnFlowImpl {
         let SpawnPreset { preset_name, preset } = match resolved.preset {
             Some(result) => result?,
             None => {
-                let candidates = world.route_candidates(&config, &agent).await?;
+                let candidates = self.route_candidates(&config, &agent).await?;
                 resolve_agent_spawn_preset(&config, args, &candidates)?
             }
         };

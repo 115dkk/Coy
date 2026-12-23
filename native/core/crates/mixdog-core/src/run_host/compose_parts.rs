@@ -200,6 +200,8 @@ pub struct EarlyIn {
     pub board: JobBoard,
     /// The tool calls that went on in the background ([`JobBoard::of_tool_calls`]).
     pub calls: JobBoard,
+    /// The ultracode runs ([`JobBoard::of_runs`]).
+    pub runs: JobBoard,
     pub exec: Arc<ExecRuntime>,
 }
 
@@ -246,7 +248,7 @@ pub fn early_rows(input: EarlyIn) -> EarlyRows {
     EarlyRows {
         background,
         todos: Arc::new(ThreadTodos::new(input.threads, input.clock)),
-        work: Arc::new(ProcessWork::new(input.board, input.calls, input.exec)),
+        work: Arc::new(ProcessWork::new(input.board, input.calls, input.runs, input.exec)),
         goals: Arc::new(goal_runtime(&input.data_dir, input.durability, goal_titles.clone())),
         goal_titles,
     }

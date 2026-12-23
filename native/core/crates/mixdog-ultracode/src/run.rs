@@ -178,6 +178,7 @@ async fn answer(ask: Ask, host: &dyn Host, most: usize) -> Reply {
     loop {
         let answer = match result {
             Ok(answer) => answer,
+            Err(AgentFailure::Refused(why)) => return Reply::Threw(why),
             Err(failure) => return Reply::Nothing(failure),
         };
         let Some(schema) = &schema else {

@@ -8,6 +8,7 @@ use crate::session::failure_record::{Route, log_failure, task_failure_text};
 use async_trait::async_trait;
 use mixdog_agent::agent_tool::flow::handoff::handoff_content;
 use mixdog_agent::agent_tool::flow::seams::AssistantText;
+use mixdog_agent::agent_tool::flow::seams::TurnCause;
 use mixdog_agent::agent_tool::flow::seams::TurnError;
 use mixdog_agent::agent_tool::flow::seams::TurnRequest;
 use mixdog_agent::agent_tool::flow::seams::TurnResult;
@@ -1718,6 +1719,7 @@ mod tests {
 
 /// The session layer as a worker's turn uses it (`TurnSessions`): reads over the stored model
 /// context, the todo list, and the turn started through the internal `turn/start`.
+#[derive(Clone)]
 pub struct SessionTurns {
     directory: Arc<SessionDirectory>,
     release: Arc<dyn RuntimeRelease>,
@@ -1839,6 +1841,11 @@ impl SessionTurns {
     pub fn with_provenance(mut self, provenance: Arc<dyn mixdog_core_api::work_provenance::WorkProvenance>) -> Self {
         self.provenance = Some(provenance);
         self
+    }
+
+    /// These turns for agents whose answer is data (an ultracode run's): a report lists no produced files.
+    pub fn without_files(&self) -> Self {
+        Self { files: None, ..self.clone() }
     }
 
     /// Awaits every pending `unstart` detached when `task_id`'s turn was cancelled during
@@ -2161,10 +2168,14 @@ impl SessionTurns {
                 // and fault say, never an empty message.
                 let route = Route { provider: "", model: "" };
                 log_failure("agent-task-error", request.session_id.as_str(), &op.to_string(), &error, &route);
-                Err(TurnError::new(marks.redact_text(&thread, &task_failure_text(&error, &route))))
+                let account = error.provider_error.as_ref().and_then(|error| TurnCause::of_account(&error.kind));
+                Err(TurnError { cause: account, ..TurnError::new(marks.redact_text(&thread, &task_failure_text(&error, &route))) })
             }
-            Ok(RunOutcome::Interrupted) => Err(TurnError::new("The turn was interrupted")),
-            Err(_) => Err(TurnError::new(format!("agent session {} closed during its turn", request.session_id))),
+            Ok(RunOutcome::Interrupted) => Err(TurnError { cause: Some(TurnCause::Stopped), ..TurnError::new("The turn was interrupted") }),
+            Err(_) => {
+                let closed = format!("agent session {} closed during its turn", request.session_id);
+                Err(TurnError { cause: Some(TurnCause::Stopped), ..TurnError::new(closed) })
+            }
         }
     }
 }

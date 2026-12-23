@@ -1,0 +1,44 @@
+{
+  "name": "ultracode",
+  "title": "Ultracode",
+  "annotations": {
+    "title": "Ultracode",
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "agentHidden": true
+  },
+  "description": "Runs a JavaScript script that conducts sub-agents, in the background. `run` checks the script and answers at once with the run's id; the result reaches you as a message when the run ends. `status` shows how a run stands, `stop` ends it. The Ultracode section of your instructions says how a script is written.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": ["run", "status", "stop"]
+      },
+      "script": {
+        "type": "string",
+        "description": "run: the whole script."
+      },
+      "script_path": {
+        "type": "string",
+        "description": "run: a file that holds the script, absolute or in the workspace, in place of `script`."
+      },
+      "run_id": {
+        "type": "string",
+        "description": "status, stop: which run. run: start this ended run again; the answers of all calls before the first changed one are taken over. `script` or `script_path` only if the script changed, `args` and `budget` only if they did."
+      },
+      "args": {
+        "description": "run: what the script finds as `args`, as a JSON value and not as a string."
+      },
+      "budget": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "run: the output tokens its agents may spend."
+      }
+    },
+    "required": ["action"],
+    "additionalProperties": false
+  }
+}

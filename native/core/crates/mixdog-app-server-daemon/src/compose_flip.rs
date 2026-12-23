@@ -3222,6 +3222,17 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         mixdog_agent::agent_tool::board::JobBoard::of_tool_calls(clock_agent.clone(), Some(Arc::new(crate::compose_mcp::LateBoardNotifier(late.clone()))));
     // A call moved to the background on new user input is its turn's work: the turn's undo stops it and drops its report.
     call_board.set_provenance(work_provenance.clone());
+    // The ultracode runs (ADR 0022), delivered and read in the same way, and their agents, whose ends only the runs hear.
+    let run_board = mixdog_agent::agent_tool::board::JobBoard::of_runs(
+        clock_agent.clone(),
+        Some(Arc::new(crate::compose_mcp::LateBoardNotifier(late.clone()))),
+        Some(activity.name_listener()),
+    );
+    run_board.set_provenance(work_provenance.clone());
+    let run_agent_board = mixdog_agent::agent_tool::board::JobBoard::of_run_agents(clock_agent.clone());
+    run_agent_board.set_provenance(work_provenance.clone());
+    run_agent_board.set_error_text(Arc::new(mixdog_agent::agent_tool::error_text::PresentedErrorText));
+    let late_runs = Arc::new(mixdog_core::run_host::ultracode::LateRuns::default());
     // An agent stopping its own turn cancels the agent jobs it started (`abortSession`, `session-turns.mjs`).
     {
         let board = job_board.clone();
@@ -3241,6 +3252,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         clock: clock.clone(),
         board: job_board.clone(),
         calls: call_board.clone(),
+        runs: run_board.clone(),
         exec: b.exec.clone(),
     });
     // The `worktree` tool's `SessionWorktrees` (`WorktreeServices.sessions`): a late cell, bound right after `SessionWorkspaces` is built (it needs the directory) and in `verify_bound`.
@@ -3808,6 +3820,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             late_workspaces: &late_workspaces,
             job_board: &job_board,
             call_board: &call_board,
+            run_board: &run_board,
             routes: &routes,
             provider_facts: &provider_facts,
             broker: &broker,
@@ -3825,6 +3838,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         mcp.callers.clone(),
         held_home.clone(),
     ))));
+    tool_pool.push(Arc::new(mixdog_tools::orch::ultracode::UltracodeTool::new(Arc::new(mixdog_core::run_host::ultracode::tool::RunPort(late_runs.clone())))));
     #[cfg(test)]
     let kept_tool_pool = tool_pool.clone();
     // ---- 10. the ready rows, session deps, owed parts, the turn path and the directory's binds ---
@@ -3887,9 +3901,9 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // A released session (a close or a delete) reaches the browser engine too.
     let owned_shells: Arc<dyn mixdog_core_session::session::shell_jobs::OwnedShells> =
         Arc::new(crate::compose_browser_engine::EngineSessionRelease::new(owned_shells, engine.clone()));
-    // And the calls of its tools that went on in the background.
+    // And the calls of its tools that went on in the background, and its ultracode runs.
     let owned_shells: Arc<dyn mixdog_core_session::session::shell_jobs::OwnedShells> =
-        Arc::new(mixdog_core_session::session::shell_jobs::ReleasesToolCalls { shells: owned_shells, calls: call_board.clone() });
+        Arc::new(mixdog_core_session::session::shell_jobs::ReleasesWork { shells: owned_shells, boards: vec![call_board.clone(), run_board.clone()] });
     let shell_strips: Arc<dyn mixdog_core_session::session::shell_jobs::ShellStrips> =
         Arc::new(crate::exec_events::ShellStripWithDelivery(b.shell_control.clone()));
     // The one archive retention record (`desktop.retentionState`): `PurgeOwners.retention` (wp-session-33/-40).
@@ -4404,7 +4418,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             let thread_deletions = thread_deletions.clone();
             let transcript_files = transcript_files.clone();
             let task_workspace: Arc<dyn mixdog_core_session::session::TaskWorkspace> = agents.clone();
-            let ultracode_config = config.clone();
+            let (ultracode_config, late_runs) = (config.clone(), late_runs.clone());
             let agent_names = agent_names.clone();
             let new_place = late_new_place.clone();
             let gateway_usage = gateway_usage.clone();
@@ -4507,7 +4521,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
                         let (rested_reuses, rested_sides) = (reuses.clone(), side_store.clone());
                         let (routes, exclusions, logins, delegated, deleted_goals) =
                             (session_routes.clone(), exclusions.clone(), session_saved_logins.clone(), session_delegated.clone(), early_goals.clone());
-                        let ended_providers = registry.clone();
+                        let (ended_providers, deleted_runs) = (registry.clone(), late_runs.clone());
                         let (ended_shell_strip, deleted_shell_strip) = (forget_shell_strip.clone(), forget_shell_strip.clone());
                         mixdog_core_session::session::purge::SessionReleases {
                             // The thread rested: drop its reusable read-text cache; its last side-question request and the warm chain's copy become the stored form (one store read for both).
@@ -4548,6 +4562,11 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
                             deleted: vec![
                                 Arc::new(move |id: &str| logins.session_deleted(&mixdog_core_api::ids::ThreadId::from(id))),
                                 Arc::new(move |id: &str| deleted_goals.forget_session(id)),
+                                Arc::new(move |id: &str| {
+                                    if let Some(runs) = deleted_runs.get() {
+                                        runs.forget(id);
+                                    }
+                                }),
                                 deleted_shell_strip,
                             ],
                         }
@@ -4931,7 +4950,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             b.shell_control.clone(),
             clock.clone(),
         )
-        .with_tool_calls(call_board.clone())
+        .with_boards([call_board.clone(), run_board.clone(), run_agent_board.clone()])
         .with_session_turns(session_turns.clone())
         .with_worker_turns(worker_turns.clone())
         .with_registry(agent_registry.clone()),
@@ -5717,7 +5736,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         Arc::new(mixdog_core_session::session::isolated_workers::ScmIsolationPort::new(isolated_workers).with_turn_review(turn_review.clone()));
     let default_cwd = startup_cwd.to_string_lossy().into_owned();
     let session_completions = Arc::new(mixdog_core_session::session::agent_registry::flow::SessionCompletions::new(directory.clone()));
-    let assembled = mixdog_agent::agent_tool::assemble(mixdog_agent::agent_tool::AgentParts {
+    let agent_parts = mixdog_agent::agent_tool::AgentParts {
         board: job_board.clone(),
         clock: clock_agent.clone(),
         registry: agent_registry.clone(),
@@ -5781,9 +5800,30 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         default_cwd,
         mcp_scope_id: None,
         isolation: Some(isolation_port),
-    });
+        copies: Default::default(),
+        run: None,
+    };
+    let assembled = mixdog_agent::agent_tool::assemble(agent_parts.clone());
     late_agent_port.bind(assembled.port()).map_err(|_| ComposeError::AlreadyBound("agent port"))?;
-    late_worker_wakes.bind(Arc::new(assembled.send.clone())).map_err(|_| ComposeError::AlreadyBound("worker wakes"))?;
+    let runs = mixdog_core::run_host::ultracode::Runs::new(mixdog_core::run_host::ultracode::RunsParts {
+        root: b.data_dir.join("ultracode"),
+        board: run_board.clone(),
+        agents: run_agent_board,
+        parts: mixdog_agent::agent_tool::AgentParts { turn_sessions: Arc::new(session_turns.without_files()), ..agent_parts },
+        settings: {
+            let config = config.clone();
+            Arc::new(move || mixdog_core_config::config::ultracode::Ultracode::now(&config))
+        },
+        directory: directory.clone(),
+        threads: threads.clone(),
+        clock: clock.clone(),
+        reads: b.tokens.interactive_io,
+        writes: b.tokens.durability_io,
+    });
+    late_runs.bind(runs.clone()).map_err(|_| ComposeError::AlreadyBound("ultracode runs"))?;
+    late_worker_wakes
+        .bind(Arc::new(mixdog_core::run_host::ultracode::RunWakes { runs: runs.clone(), others: Arc::new(assembled.send.clone()) }))
+        .map_err(|_| ComposeError::AlreadyBound("worker wakes"))?;
     let agent_runtime = assembled.runtime.clone();
     // The routine sessions of the channel stack (`LateRoutineSessions`): the spawn flow is the agents the executor runs.
     routine_sessions
@@ -6031,7 +6071,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         directory.clone(),
         Arc::new(catalog_index.clone()),
         b.sections.clone(),
-        worktree_maintenance.clone(),
+        Arc::new(mixdog_core::run_host::ultracode::ArchivedRuns { runs: runs.clone(), worktrees: worktree_maintenance.clone() }),
         archive_stamps.clone(),
     ));
     let settings_service =
@@ -6488,6 +6528,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         &*bot_summaries,
         &*late_reactions,
         &*late_agent_port,
+        &*late_runs,
         &*late_cycle_llm,
         &*route_positions,
         &*live_route,

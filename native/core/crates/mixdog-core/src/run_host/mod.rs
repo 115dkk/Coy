@@ -151,6 +151,7 @@ pub mod turn_liveness;
 pub mod turn_path;
 pub mod turn_reminders;
 pub mod turn_settings;
+pub mod ultracode;
 pub mod unattended;
 #[cfg(test)]
 mod usage_stats_entries_tests;
