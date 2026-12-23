@@ -142,6 +142,27 @@
   },
   {
     "client": "tui",
+    "method": "terminal/attach",
+    "params": {
+      "tabId": "tabId-1"
+    },
+    "source": "native/core/crates/mixdog-app-server-client/src/engine.rs:terminal/attach",
+    "case": "required fields"
+  },
+  {
+    "client": "tui",
+    "method": "projectFs/searchText",
+    "params": {
+      "options": {
+        "query": "query-1"
+      },
+      "root": "root-1"
+    },
+    "source": "native/core/crates/mixdog-app-server-client/src/engine.rs:projectFs/searchText",
+    "case": "required fields"
+  },
+  {
+    "client": "tui",
     "method": "feed/unsubscribe",
     "params": {
       "feedId": "feedId-1"

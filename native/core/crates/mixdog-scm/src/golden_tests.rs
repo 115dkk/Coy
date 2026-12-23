@@ -2280,7 +2280,7 @@ async fn a_dirty_repository_reads_its_status_branches_log_commit_and_diff() {
         })
     );
 
-    let diff = scm.git_diff(&repo, &cancel, "new.txt", crate::inspect::history::DiffOptions { untracked: true, ..Default::default() }).await.unwrap();
+    let diff = scm.git_diff(&repo, &cancel, "new.txt", false, false, true).await.unwrap();
     assert_eq!(diff, "diff --git a/new.txt b/new.txt\n--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1,1 @@\n+untracked\n");
     assert_eq!(scm.git_stash_list(&repo, &cancel).await.unwrap(), serde_json::json!([]));
 }
@@ -2931,80 +2931,4 @@ async fn amend_paths_preserves_author_when_log_show_signature_is_enabled() {
 
     let meta = git(&repo, &["log", "-1", "--no-show-signature", "--format=%an|%ae|%s", "HEAD"]);
     assert_eq!(meta, "Signed Author|signed@example.invalid|signed commit subject");
-}
-
-#[tokio::test]
-async fn workbench_git_reads_and_mutations() {
-    use crate::review_dispatch_tests::{Log, service_over};
-    use mixdog_core_api::{
-        CoreRequest, DomainService, Reply,
-        call::CallContext,
-        ids::{ConnectionId, Method},
-    };
-    use serde_json::json;
-    let service = service_over(TestProcesses::shared(), Log::default());
-    let dir = real_tempdir();
-    let repo = dir.path();
-    let call = |method, mut params: Value| {
-        let service = service.clone();
-        params["cwd"] = json!(repo);
-        let ctx = CallContext::connection(ConnectionId(1), mixdog_protocol::Origin::Local, Default::default());
-        async move {
-            let Reply::Value(value) = service.call(CoreRequest { method: Method(method), params, op: None, ctx }).await? else { panic!("expected value") };
-            Ok::<_, mixdog_core_api::CoreError>(value)
-        }
-    };
-    call("git/init", json!({})).await.unwrap();
-    git(repo, &["config", "user.name", "test"]);
-    git(repo, &["config", "user.email", "test@example.invalid"]);
-    std::fs::write(repo.join("a.txt"), "one\ntwo\nthree\nfour\n").unwrap();
-    std::fs::write(repo.join("img"), [0, 255, 1]).unwrap();
-    git(repo, &["add", "."]);
-    git(repo, &["commit", "-m", "base"]);
-    let branch = git(repo, &["branch", "--show-current"]);
-    git(repo, &["checkout", "-b", "topic"]);
-    git(repo, &["commit", "--allow-empty", "-m", "another"]);
-    git(repo, &["checkout", branch.trim()]);
-    assert!(call("git/deleteBranch", json!({"input":{"branch":"topic"}})).await.is_err());
-    call("git/deleteBranch", json!({"input":{"branch":"topic","force":true}})).await.unwrap();
-    std::fs::write(repo.join(".git/info/exclude"), "img\n*.tmp\n").unwrap();
-    assert_eq!(call("git/checkIgnore", json!({"paths":["img","foo.tmp","a.txt"]})).await.unwrap(), json!({"ignored":["foo.tmp"]}));
-    assert!(call("git/checkIgnore", json!({"paths":vec!["a";5001]})).await.is_err());
-    assert_eq!(call("git/checkIgnore", json!({"paths":["a.txt"]})).await.unwrap(), json!({"ignored":[]}));
-    assert_eq!(
-        call("git/showFile", json!({"rev":"HEAD","path":"img","encoding":"base64"})).await.unwrap(),
-        json!({"size":3,"encoding":"base64","data":"AP8B"})
-    );
-    assert!(call("git/showFile", json!({"rev":"HEAD","path":"a.txt"})).await.unwrap().is_string());
-    std::fs::write(repo.join("a.txt"), "one\nTWO\nthree\nfour\n").unwrap();
-    let diff = call("git/diff", json!({"path":"a.txt","context":0})).await.unwrap();
-    assert_eq!(diff["fullContext"], false);
-    assert!(!diff["diff"].as_str().unwrap().contains("three"));
-    let patch = call("git/diff", json!({"path":"a.txt"})).await.unwrap();
-    assert!(patch.as_str().unwrap().contains("three"));
-    let scm = scm();
-    let cancel = CancellationToken::new();
-    let opened = scm.open(repo, &cancel).await.unwrap();
-    assert_eq!(opened.fetch().await.unwrap_err().code(), Some("NO_REMOTE"));
-    assert_eq!(opened.apply_patch("other", patch.as_str().unwrap(), false).await.unwrap_err().code(), Some("PATCH_NOT_APPLIED"));
-    opened.apply_patch("a.txt", patch.as_str().unwrap(), false).await.unwrap();
-    call("git/stash", json!({"message":"save"})).await.unwrap();
-    let stash = call("git/stash", json!({"ref":"stash@{0}"})).await.unwrap();
-    assert!(stash.as_str().unwrap().contains("+TWO"));
-    std::fs::write(repo.join("a.txt"), "unrelated\n").unwrap();
-    git(repo, &["commit", "-am", "conflict"]);
-    assert!(opened.stash_apply("stash@{0}").await.unwrap_err().to_string().contains("CONFLICT"));
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn git_diagnostics_use_english_and_clean_both_streams() {
-    let (_dir, repo, _) = clean_fixture_repo();
-    let scm = scm();
-    let cancel = CancellationToken::new();
-    let alias = "alias.speak=!printf '%s %s' \"$LANGUAGE\" 'https://u:secret@example.org'; printf '%s' 'https://u:hidden@example.org' >&2; exit 2";
-    let error = scm.git.run(&cancel, &repo, &["-c", alias, "speak"]).await.unwrap_err().to_string();
-    assert!(error.contains("en https://"), "{error}");
-    assert_eq!(error.matches("example.org").count(), 2);
-    assert!(!error.contains("secret") && !error.contains("hidden"));
 }

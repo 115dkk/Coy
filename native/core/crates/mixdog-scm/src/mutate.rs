@@ -34,7 +34,7 @@ impl Drop for WriteScope<'_> {
     }
 }
 
-fn stash_ref(reference: &str) -> Result<String, ScmFailure> {
+pub(crate) fn stash_ref(reference: &str) -> Result<String, ScmFailure> {
     let value = reference.trim();
     let digits = value.strip_prefix("stash@{").and_then(|rest| rest.strip_suffix('}'));
     match digits {
@@ -178,6 +178,7 @@ impl Repo {
             return Err(ScmFailure::invalid("patch", "a Git patch"));
         }
         let _scope = self.write_scope().await?;
+        // Git takes a pattern here, and says nothing when no file of the patch fits it: the index tells whether something was done.
         let include = format!("--include={}", escape_ignore_literal(path));
         let index = ["--literal-pathspecs", "ls-files", "--stage", "-z", "--", path];
         let before = self.read(&index).await?;
@@ -189,7 +190,7 @@ impl Repo {
         let options = RunOptions { input: Some(patch.as_bytes().to_vec()), ..RunOptions::default() };
         self.scm.git.text(&self.cancel, self.root()?, &args, &options).await?;
         if self.read(&index).await? == before {
-            return Err(ScmFailure::refused("PATCH_NOT_APPLIED", "The patch did not change this file in the index."));
+            return Err(ScmFailure::refused("PATCH_NOT_APPLIED", format!("The patch changes nothing in {path}.")));
         }
         Ok(())
     }
@@ -275,11 +276,6 @@ impl Repo {
             args.extend(["-m", trimmed]);
         }
         self.run(&args).await
-    }
-
-    pub async fn stash_diff(&self, reference: &str) -> Result<String, ScmFailure> {
-        let reference = stash_ref(reference)?;
-        self.read(&["stash", "show", "--patch", "--include-untracked", "--no-color", "--no-ext-diff", "--no-textconv", &reference]).await
     }
 
     pub async fn stash_pop(&self) -> Result<String, ScmFailure> {
@@ -384,7 +380,7 @@ impl Repo {
 
     pub async fn fetch(&self) -> Result<String, ScmFailure> {
         if self.read(&["remote"]).await?.trim().is_empty() {
-            return Err(ScmFailure::refused("NO_REMOTE", "There is no Git remote to fetch from."));
+            return Err(ScmFailure::refused("NO_REMOTE", "No Git remote is configured for this repository. Add a remote before fetching."));
         }
         self.remote(&["fetch", "--prune"]).await
     }

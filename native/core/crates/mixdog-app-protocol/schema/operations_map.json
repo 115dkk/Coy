@@ -442,6 +442,14 @@
     },
     {
       "list": "operations",
+      "name": "gitStashDiff",
+      "target": {
+        "kind": "method",
+        "target": "git/stashDiff"
+      }
+    },
+    {
+      "list": "operations",
       "name": "gitStashDrop",
       "target": {
         "kind": "method",

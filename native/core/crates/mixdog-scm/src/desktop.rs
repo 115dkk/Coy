@@ -74,36 +74,18 @@ impl Scm {
         to_value(history::show_file(&self.git, cancel, cwd, rev, path).await?)
     }
 
-    pub async fn git_show_bytes(self: &Arc<Self>, cwd: &Path, cancel: &CancellationToken, rev: &str, path: &str) -> Result<Value, ScmFailure> {
-        use base64::Engine as _;
-        const MAX: u64 = 20 * 1024 * 1024;
-        let spec = format!("{rev}:{}", path.replace('\\', "/"));
-        let opts = RunOptions { max_output: Some(MAX), ..RunOptions::read() };
-        match self.git.outcome(cancel, cwd, &["cat-file", "blob", &spec], &opts).await {
-            Err(ScmFailure::OutputTooLarge { .. }) => Err(ScmFailure::refused("FILE_TOO_LARGE", "The Git file exceeds 20 MiB.")),
-            Err(error) => Err(error),
-            Ok(out) if !out.success() => Ok(Value::Null),
-            Ok(out) => Ok(json!({"encoding":"base64","size":out.stdout.len(),"data":base64::engine::general_purpose::STANDARD.encode(out.stdout)})),
-        }
-    }
-
-    pub async fn git_check_ignore(self: &Arc<Self>, cwd: &Path, cancel: &CancellationToken, paths: &[String]) -> Result<Value, ScmFailure> {
-        let input = paths.iter().flat_map(|path| path.bytes().chain([0])).collect();
-        let opts = RunOptions { input: Some(input), ..RunOptions::read() };
-        let args = ["check-ignore", "--stdin", "-z"];
-        let out = self.git.outcome(cancel, cwd, &args, &opts).await?;
-        if !matches!(out.code, Some(0 | 1)) {
-            return Err(ScmFailure::git(crate::git::failure_text(&out, &args)));
-        }
-        Ok(json!({"ignored":crate::git::nul_records(&out.stdout_text()).collect::<Vec<_>>() }))
-    }
-
-    pub async fn git_diff(self: &Arc<Self>, cwd: &Path, cancel: &CancellationToken, path: &str, options: history::DiffOptions) -> Result<Value, ScmFailure> {
+    pub async fn git_diff(
+        self: &Arc<Self>,
+        cwd: &Path,
+        cancel: &CancellationToken,
+        path: &str,
+        staged: bool,
+        worktree_only: bool,
+        untracked: bool,
+    ) -> Result<Value, ScmFailure> {
         // gitDiff asks git for the root (cachedGitRoot) before anything else.
         let root = std::path::PathBuf::from(crate::inspect::status::cached_git_root(&self.git, cancel, cwd).await?);
-        let patch = history::diff(&self.git, cancel, &root, path, options).await?;
-        // The original wire answer is a bare string. Only a caller asking for context expects an object.
-        Ok(if options.context.is_some() { json!({"diff":patch, "fullContext":options.untracked}) } else { Value::String(patch) })
+        to_value(history::diff(&self.git, cancel, &root, path, staged, worktree_only, untracked).await?)
     }
 
     pub async fn git_stash_list(self: &Arc<Self>, cwd: &Path, cancel: &CancellationToken) -> Result<Value, ScmFailure> {

@@ -282,6 +282,7 @@ pub fn launch_for(base: &Env) -> Launch {
 pub fn std_command() -> std::process::Command {
     let launch = launch_for(&process_env());
     let mut command = std::process::Command::new(launch.program);
+    // As for every other git whose words are read (`git::launch_spec`).
     command.envs(launch.env).env("LANGUAGE", "en");
     command
 }

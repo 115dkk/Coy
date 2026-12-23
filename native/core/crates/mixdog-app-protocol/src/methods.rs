@@ -4131,6 +4131,7 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local, Ssh, Relay],
     },
+    /// Which of the given paths Git ignores.
     GitCheckIgnore => "git/checkIgnore" {
         params: GitCheckIgnoreParams,
         result: JsonValue,
@@ -4147,6 +4148,15 @@ crate::client_request_definitions! {
         class: C1,
         mutation: none,
         origins: [Local, Ssh, Relay],
+    },
+    /// The patch of one stash.
+    GitStashDiff => "git/stashDiff" {
+        params: GitStashDiffParams,
+        result: JsonValue,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local],
     },
     /// Context for a git request.
     GitRequestContext => "git/requestContext" {
@@ -4274,6 +4284,7 @@ crate::client_request_definitions! {
         mutation: op(Git),
         origins: [Local, Ssh, Relay],
     },
+    /// A new repository in a folder.
     GitInit => "git/init" {
         params: GitInitParams,
         result: JsonValue,

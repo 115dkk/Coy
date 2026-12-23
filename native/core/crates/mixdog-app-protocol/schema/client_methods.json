@@ -5146,6 +5146,7 @@
       "type": "object"
     },
     "GitCheckIgnoreParams": {
+      "description": "Params of `git/checkIgnore`: at most 5 000 paths, from `cwd` on. The answer is `{ignored}`, those that Git ignores.",
       "properties": {
         "cwd": {
           "type": "string"
@@ -5367,7 +5368,7 @@
       "type": "object"
     },
     "GitDiffParams": {
-      "description": "Params of `git/diff`.",
+      "description": "Params of `git/diff`. With `context`, the lines around a change, the answer is `{diff, fullContext}` instead of the patch alone.",
       "properties": {
         "context": {
           "format": "uint32",
@@ -5423,6 +5424,7 @@
       "type": "object"
     },
     "GitFileEncoding": {
+      "description": "How `git/showFile` gives a file that is no text.",
       "enum": [
         "base64"
       ],
@@ -5480,6 +5482,7 @@
       "type": "object"
     },
     "GitInitParams": {
+      "description": "Params of `git/init`.",
       "properties": {
         "cwd": {
           "type": "string"
@@ -5778,7 +5781,7 @@
       "type": "object"
     },
     "GitShowFileParams": {
-      "description": "Params of `git/showFile`.",
+      "description": "Params of `git/showFile`. With an encoding the answer is `{encoding, size, version, offset, data}`: the part of the file that begins at `offset`, up to `length` bytes (4 MiB, also when it is not said).",
       "properties": {
         "cwd": {
           "type": "string"
@@ -5791,6 +5794,22 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "length": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "offset": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
           ]
         },
         "path": {
@@ -5866,6 +5885,22 @@
       ],
       "type": "object"
     },
+    "GitStashDiffParams": {
+      "description": "Params of `git/stashDiff`: the patch of one stash (`stash@{0}`).",
+      "properties": {
+        "cwd": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cwd",
+        "ref"
+      ],
+      "type": "object"
+    },
     "GitStashDropParams": {
       "description": "Params of `git/stashDrop`.",
       "properties": {
@@ -5912,12 +5947,6 @@
         },
         "opId": {
           "type": "string"
-        },
-        "ref": {
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "required": [
@@ -29384,6 +29413,12 @@
     "git/stashApply": {
       "params": {
         "$ref": "#/definitions/GitStashApplyParams"
+      },
+      "result": true
+    },
+    "git/stashDiff": {
+      "params": {
+        "$ref": "#/definitions/GitStashDiffParams"
       },
       "result": true
     },

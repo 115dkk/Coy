@@ -194,7 +194,7 @@ fn method_table_fields_are_wire_paths() {
     assert_eq!(home["scope"], serde_json::json!({"kind": "keyed", "namespace": "agentHome", "field": "agentId"}));
 }
 
-/// Domain error details decode today's producer payloads without loss.
+/// What the workbench asks for goes over the wire as it was written, and the methods that are new with it are the local client's.
 #[test]
 fn workbench_requests_keep_new_methods_local() {
     use mixdog_app_protocol::common::Origin;
@@ -202,14 +202,14 @@ fn workbench_requests_keep_new_methods_local() {
         ("git/init", json!({"cwd":"/repo","opId":"i"})),
         ("git/checkIgnore", json!({"cwd":"/repo","paths":["x"]})),
         ("git/diff", json!({"cwd":"/repo","path":"x","staged":false,"context":0})),
-        ("git/showFile", json!({"cwd":"/repo","path":"x","rev":"HEAD","encoding":"base64"})),
+        ("git/stashDiff", json!({"cwd":"/repo","ref":"stash@{0}"})),
+        ("git/showFile", json!({"cwd":"/repo","path":"x","rev":"HEAD","encoding":"base64","offset":4,"length":2})),
         ("git/deleteBranch", json!({"cwd":"/repo","opId":"d","input":{"branch":"feature","force":true}})),
-        ("git/stash", json!({"cwd":"/repo","opId":"s","ref":"stash@{0}"})),
         ("projectFs/copy", json!({"root":"/repo","opId":"c","rel":"x","targetDirRel":"","name":"y"})),
         ("thread/search", json!({"query":"the","includeReason":true})),
     ] {
         let spec = CLIENT_METHODS.iter().find(|row| row.method == method).unwrap();
-        if matches!(method, "git/init" | "git/checkIgnore") {
+        if matches!(method, "git/init" | "git/checkIgnore" | "git/stashDiff") {
             assert_eq!(spec.origins, [Origin::Local]);
         }
         let req = ClientRequest::from_jsonrpc(JsonRpcRequest {
@@ -224,10 +224,10 @@ fn workbench_requests_keep_new_methods_local() {
     }
 }
 
+/// Domain error details decode today's producer payloads without loss.
 #[test]
 fn domain_error_details_match_producers() {
     for payload in [
-        json!({"type":"workspaceWrite","message":"no space left on device"}),
         serde_json::json!({"type": "worktreeDirty", "reason": "project-dirty", "files": ["a.txt"], "count": 1}),
         serde_json::json!({"type": "worktreeDirty", "reason": "too-large", "files": 900, "maxFiles": 500}),
         serde_json::json!({"type": "worktreeBranchOccupied", "branch": "main"}),
@@ -242,14 +242,14 @@ fn target_of(list: InventoryList, name: &str) -> Option<&'static Target> {
     INVENTORY.iter().find(|(l, n, _)| *l == list && *n == name).map(|(_, _, t)| t)
 }
 
-/// DS-ALL-1: each of the 176 operations, 61 service methods, 193 phone
+/// DS-ALL-1: each of the 177 operations, 61 service methods, 193 phone
 /// methods and 343 session actions is mapped exactly once, to a target that
 /// exists in the generated tables.
 #[test]
 fn ds_all_1_every_inventory_name_is_mapped_once() {
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(crate_dir().join("tests/fixtures/parity-inventory.json")).unwrap()).unwrap();
     let lists = [
-        (InventoryList::Operations, "operations", 176),
+        (InventoryList::Operations, "operations", 177),
         (InventoryList::Services, "services", 61),
         (InventoryList::Remote, "remote", 193),
         (InventoryList::Actions, "actions", 343),

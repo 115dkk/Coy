@@ -68,6 +68,12 @@ fn git_paths(value: Arg<'_>) -> Result<Vec<Value>, ScmFailure> {
     }
 }
 
+/// Up to 5 000 paths as a folder has them: a name may begin or end with a space.
+fn names_to_check(value: Arg<'_>) -> Result<Vec<Value>, ScmFailure> {
+    let paths = value.and_then(Value::as_array).filter(|paths| paths.len() <= 5_000).ok_or_else(|| refused("git paths are invalid."))?;
+    paths.iter().map(|path| git_path(Some(path)).map(|_| path.clone())).collect()
+}
+
 /// Optional repository-relative path list for `git/amend` (0 to 500 paths; empty amends the message only).
 fn optional_git_paths(value: Arg<'_>) -> Result<Option<Vec<Value>>, ScmFailure> {
     match value {
@@ -281,13 +287,8 @@ pub fn node_args(method: &str, params: &Value) -> Option<Result<NodeArgs, ScmFai
             call("gitStatus", (|| Ok(vec![cwd()?, json!({ "reuseLineStats": flag(arg("reuseLineStats")), "skipLineStats": flag(arg("skipLineStats")) })]))())
         }
         "git/init" => call("gitInit", cwd().map(|cwd| vec![cwd])),
-        "git/checkIgnore" => call(
-            "gitCheckIgnore",
-            (|| {
-                let paths = arg("paths").and_then(Value::as_array).filter(|p| p.len() <= 5000).ok_or_else(|| refused("Expected at most 5000 git paths."))?;
-                Ok(vec![cwd()?, json!(checked_paths(paths)?)])
-            })(),
-        ),
+        "git/checkIgnore" => call("gitCheckIgnore", (|| Ok(vec![cwd()?, Value::Array(names_to_check(arg("paths"))?)]))()),
+        "git/stashDiff" => call("gitStashDiff", (|| Ok(vec![cwd()?, json!(required_string(arg("ref"), "stash ref", 64)?)]))()),
         "git/diff" => call(
             "gitDiff",
             (|| Ok(vec![cwd()?, json!(git_path(arg("path"))?), json!(flag(arg("staged"))), json!(flag(arg("worktreeOnly"))), json!(flag(arg("untracked")))]))(),

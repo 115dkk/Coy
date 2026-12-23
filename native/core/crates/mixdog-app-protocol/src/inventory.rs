@@ -102,6 +102,7 @@ pub static INVENTORY: &[(InventoryList, &str, Target)] = &[
     (InventoryList::Operations, "gitStage", Target::Method("git/stage")),
     (InventoryList::Operations, "gitStash", Target::Method("git/stash")),
     (InventoryList::Operations, "gitStashApply", Target::Method("git/stashApply")),
+    (InventoryList::Operations, "gitStashDiff", Target::Method("git/stashDiff")),
     (InventoryList::Operations, "gitStashDrop", Target::Method("git/stashDrop")),
     (InventoryList::Operations, "gitStashList", Target::Method("git/stashList")),
     (InventoryList::Operations, "gitStashPop", Target::Method("git/stashPop")),

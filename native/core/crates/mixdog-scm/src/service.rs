@@ -67,6 +67,7 @@ use crate::feeds::FeedPublisher;
 use crate::input;
 use crate::repo::admit;
 use crate::repo::on_lane;
+use crate::workbench;
 
 /// The `git` plugin gate: GitHub actions are refused while Git & GitHub is off in Extensions.
 #[async_trait]
@@ -621,8 +622,6 @@ impl DomainService for ScmHandle {
             "git/log",
             "git/show",
             "git/showDiff",
-            "git/init",
-            "git/checkIgnore",
             "git/showFile",
             "git/diff",
             "git/stashList",
@@ -678,6 +677,9 @@ impl DomainService for ScmHandle {
             "github/pr/checkout",
             "github/pr/merge",
             "review/diff/get",
+            "git/init",
+            "git/checkIgnore",
+            "git/stashDiff",
         ]
     }
 
@@ -1311,24 +1313,23 @@ impl ScmService {
             "git/log" => scm.git_log(&a!().dir(), cancel, a!().text(1), a!().number(2), a!().number(3)).await?,
             "git/show" => scm.git_show(&a!().dir(), cancel, a!().text(1)).await?,
             "git/showDiff" => scm.git_show_diff(&a!().dir(), cancel, a!().text(1), a!().text(2)).await?,
-            "git/init" => json!(scm.git.run(cancel, &a!().dir(), &["init"]).await?),
-            "git/checkIgnore" => scm.git_check_ignore(&a!().dir(), cancel, &a!().texts(1)).await?,
-            "git/showFile" if req.params["encoding"] == "base64" => scm.git_show_bytes(&a!().dir(), cancel, a!().text(1), a!().text(2)).await?,
-            "git/showFile" => scm.git_show_file(&a!().dir(), cancel, a!().text(1), a!().text(2)).await?,
-            "git/diff" => {
-                scm.git_diff(
-                    &a!().dir(),
-                    cancel,
-                    a!().text(1),
-                    crate::inspect::history::DiffOptions {
-                        staged: a!().flag(2),
-                        worktree_only: a!().flag(3),
-                        untracked: a!().flag(4),
-                        context: req.params["context"].as_u64().map(|n| n as u32),
-                    },
-                )
-                .await?
+            "git/showFile" if req.params["encoding"] == "base64" => {
+                let number = |key: &str, otherwise: u64| req.params[key].as_u64().unwrap_or(otherwise);
+                let length = number("length", workbench::PART_MAX);
+                if !(1..=workbench::PART_MAX).contains(&length) {
+                    return Err(CoreError::InvalidParams { path: "length".into(), expected: "1 to 4194304 bytes".into() });
+                }
+                scm.show_bytes(&a!().dir(), cancel, a!().text(1), a!().text(2), number("offset", 0), length).await?
             }
+            "git/showFile" => scm.git_show_file(&a!().dir(), cancel, a!().text(1), a!().text(2)).await?,
+            "git/diff" if !req.params["context"].is_null() => {
+                let file = workbench::FileDiff { path: a!().text(1), staged: a!().flag(2), worktree_only: a!().flag(3), untracked: a!().flag(4) };
+                scm.diff_with_context(&a!().dir(), cancel, file, req.params["context"].as_u64().unwrap_or_default()).await?
+            }
+            "git/diff" => scm.git_diff(&a!().dir(), cancel, a!().text(1), a!().flag(2), a!().flag(3), a!().flag(4)).await?,
+            "git/checkIgnore" => scm.check_ignore(&a!().dir(), cancel, a!().texts(1)).await?,
+            "git/stashDiff" => scm.stash_diff(&a!().dir(), cancel, a!().text(1)).await?,
+            "git/init" => scm.init(&a!().dir(), cancel).await?,
             "git/stashList" => scm.git_stash_list(&a!().dir(), cancel).await?,
             "git/requestContext" => {
                 let input = &a!().args[1];
@@ -1370,7 +1371,6 @@ impl ScmService {
             "git/pull" => json!(at!().pull().await?),
             "git/fetch" => json!(in_place!().fetch().await?),
             "git/sync" => json!(at!().sync().await?),
-            "git/stash" if !req.params["ref"].is_null() => json!(at!().stash_diff(req.params["ref"].as_str().unwrap_or_default()).await?),
             "git/stash" => json!(in_place!().stash(a!().text(1)).await?),
             "git/stashPop" => json!(at!().stash_pop().await?),
             "git/stashApply" => json!(at!().stash_apply(a!().text(1)).await?),
