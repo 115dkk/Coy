@@ -213,6 +213,8 @@ fn title(strings: &Strings, tool: &str, label: &str) -> Option<String> {
             _ => return None,
         };
         let who = if who.starts_with(|c: char| c.is_ascii_digit()) { "" } else { who };
+        // An agent that is not known is called by its tag alone: `Status (settings-page)`.
+        let who = who.strip_prefix('(').and_then(|tag| tag.strip_suffix(')')).unwrap_or(who);
         return Some([strings.t(what).as_ref(), who].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(DOT));
     }
     // The tools or skills a call loads are named, not counted.
@@ -688,6 +690,7 @@ mod tests {
         assert_eq!(header(&ko, "mcp__playwright__click", "Used 1 Playwright tool"), "MCP Playwright");
         assert_eq!(header(&ko, "agent", "Called 1 agent"), "에이전트 호출");
         assert_eq!(header(&ko, "agent", "Status Worker (t1)"), "에이전트 상태 \u{b7} Worker (t1)");
+        assert_eq!(header(&ko, "agent", "Status (t1)"), "에이전트 상태 \u{b7} t1");
         assert_eq!(header(&ko, "Skill", "Loaded pdf, docx"), "pdf, docx 불러옴");
         assert_eq!(header(&ko, "shell", "Started Shell"), "백그라운드 작업");
         assert_eq!(header(&ko, "handoff_user", "Asked 1 user"), "사용자에게 넘기기");
