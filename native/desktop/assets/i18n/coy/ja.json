@@ -73,7 +73,7 @@
   "Couldn't update {{name}}.": "{{name}} を更新できませんでした。",
   "Couldn’t continue in a new task": "新規タスクで続けられませんでした",
   "Counted from the day a session was archived, even if you turn this on later. Deleted sessions cannot be restored.": "この設定を後からオンにしても、日数はセッションをアーカイブした日から数えます。削除したセッションは復元できません。",
-  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too. Nothing changes in Claude Code.": "Coy にもマーケットプレイスを追加し、プラグインをインストールします。プラグインのフックと MCP サーバーは Coy でも実行されるようになります。Claude Code には何も変更を加えません。",
+  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too.": "Coy にもマーケットプレイスを追加し、プラグインをインストールします。プラグインのフックと MCP サーバーは Coy でも実行されるようになります。",
   "Coy already has data": "Coy にすでにデータがあります",
   "Coy archives and deletes only after nobody has used the computer for 15 minutes.": "Coy は、コンピューターが15分間使われていないときにだけ、セッションをアーカイブまたは削除します。",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "Mixdog のデータを Coy にコピーできます。Mixdog のフォルダーは変更されません。",

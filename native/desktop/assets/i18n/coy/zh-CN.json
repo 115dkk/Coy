@@ -73,7 +73,7 @@
   "Couldn't update {{name}}.": "无法更新 {{name}}。",
   "Couldn’t continue in a new task": "无法在新任务中继续",
   "Counted from the day a session was archived, even if you turn this on later. Deleted sessions cannot be restored.": "即使稍后才开启此选项，删除期限也从会话归档当天算起。已删除的会话无法恢复。",
-  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too. Nothing changes in Claude Code.": "Coy 会在自己的环境中添加插件市场并安装插件。之后，插件的钩子和 MCP 服务器也会在 Coy 中运行。Claude Code 中的内容不会改变。",
+  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too.": "Coy 会在自己的环境中添加插件市场并安装插件。之后，插件的钩子和 MCP 服务器也会在 Coy 中运行。",
   "Coy already has data": "Coy 中已有数据",
   "Coy archives and deletes only after nobody has used the computer for 15 minutes.": "只有在连续 15 分钟无人使用计算机后，Coy 才会归档或删除会话。",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "可以将 Mixdog 的数据复制到 Coy，不会更改 Mixdog 的文件夹。",

@@ -73,7 +73,7 @@
   "Couldn't update {{name}}.": "Не удалось обновить {{name}}.",
   "Couldn’t continue in a new task": "Не удалось продолжить в новой задаче",
   "Counted from the day a session was archived, even if you turn this on later. Deleted sessions cannot be restored.": "Срок отсчитывается со дня архивации сессии, даже если вы включите эту настройку позже. Удалённые сессии нельзя восстановить.",
-  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too. Nothing changes in Claude Code.": "Coy добавит каталоги и установит плагины у себя. Хуки и серверы MCP этих плагинов будут запускаться и в Coy. В Claude Code ничего не изменится.",
+  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too.": "Coy добавит каталоги и установит плагины у себя. Хуки и серверы MCP этих плагинов будут запускаться и в Coy.",
   "Coy already has data": "В Coy уже есть данные",
   "Coy archives and deletes only after nobody has used the computer for 15 minutes.": "Coy архивирует или удаляет сессии, только если компьютером никто не пользовался 15 минут.",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "Можно скопировать данные из Mixdog в Coy. Папка Mixdog останется без изменений.",

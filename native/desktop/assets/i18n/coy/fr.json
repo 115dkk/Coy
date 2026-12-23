@@ -73,7 +73,7 @@
   "Couldn't update {{name}}.": "Impossible de mettre à jour {{name}}.",
   "Couldn’t continue in a new task": "Impossible de continuer dans une nouvelle tâche",
   "Counted from the day a session was archived, even if you turn this on later. Deleted sessions cannot be restored.": "Le délai court à partir du jour où la session a été archivée, même si vous activez cette option plus tard. Les sessions supprimées ne peuvent pas être restaurées.",
-  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too. Nothing changes in Claude Code.": "Coy ajoute les catalogues et installe les plugins pour son propre usage. Leurs hooks et serveurs MCP s’exécutent alors aussi dans Coy. Rien ne change dans Claude Code.",
+  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too.": "Coy ajoute les catalogues et installe les plugins pour son propre usage. Leurs hooks et serveurs MCP s’exécutent alors aussi dans Coy.",
   "Coy already has data": "Coy contient déjà des données",
   "Coy archives and deletes only after nobody has used the computer for 15 minutes.": "Coy attend 15 minutes d’inactivité de l’ordinateur avant d’archiver ou de supprimer des sessions.",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "Vous pouvez copier vos données de Mixdog dans Coy. Le dossier de Mixdog restera intact.",

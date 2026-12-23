@@ -73,7 +73,7 @@
   "Couldn't update {{name}}.": "Không thể cập nhật {{name}}.",
   "Couldn’t continue in a new task": "Không thể tiếp tục trong tác vụ mới",
   "Counted from the day a session was archived, even if you turn this on later. Deleted sessions cannot be restored.": "Thời hạn tính từ ngày phiên được lưu trữ, ngay cả khi bạn bật tùy chọn này sau đó. Không thể khôi phục phiên đã xóa.",
-  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too. Nothing changes in Claude Code.": "Coy sẽ thêm các danh mục và cài đặt các plugin để dùng riêng. Khi đó, các hook và máy chủ MCP của plugin cũng sẽ chạy trong Coy. Không có gì thay đổi trong Claude Code.",
+  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too.": "Coy sẽ thêm các danh mục và cài đặt các plugin để dùng riêng. Khi đó, các hook và máy chủ MCP của plugin cũng sẽ chạy trong Coy.",
   "Coy already has data": "Coy đã có dữ liệu",
   "Coy archives and deletes only after nobody has used the computer for 15 minutes.": "Coy chỉ lưu trữ hoặc xóa phiên sau 15 phút không có ai dùng máy tính.",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "Bạn có thể sao chép dữ liệu từ Mixdog sang Coy. Thư mục của Mixdog sẽ không thay đổi.",

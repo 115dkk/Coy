@@ -73,7 +73,7 @@
   "Couldn't update {{name}}.": "{{name}} 플러그인을 업데이트하지 못했습니다.",
   "Couldn’t continue in a new task": "새 작업으로 이어가지 못했습니다",
   "Counted from the day a session was archived, even if you turn this on later. Deleted sessions cannot be restored.": "세션을 보관한 날부터 계산합니다. 이 설정을 나중에 켜도 마찬가지입니다. 삭제된 세션은 복원할 수 없습니다.",
-  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too. Nothing changes in Claude Code.": "선택한 마켓플레이스와 플러그인을 Coy에도 설치합니다. 플러그인의 훅과 MCP 서버도 Coy에서 실행됩니다. Claude Code에서 바뀌는 것은 없습니다.",
+  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too.": "선택한 마켓플레이스와 플러그인을 Coy에도 설치합니다. 플러그인의 훅과 MCP 서버도 Coy에서 실행됩니다.",
   "Coy already has data": "Coy에 이미 데이터가 있습니다",
   "Coy archives and deletes only after nobody has used the computer for 15 minutes.": "컴퓨터를 15분 이상 사용하지 않을 때만 세션을 보관하거나 삭제합니다.",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "Mixdog 데이터를 Coy에 복사할 수 있습니다. Mixdog 폴더는 그대로 유지됩니다.",

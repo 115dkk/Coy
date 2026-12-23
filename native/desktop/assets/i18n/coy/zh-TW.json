@@ -73,7 +73,7 @@
   "Couldn't update {{name}}.": "無法更新 {{name}}。",
   "Couldn’t continue in a new task": "無法在新任務中繼續",
   "Counted from the day a session was archived, even if you turn this on later. Deleted sessions cannot be restored.": "即使稍後才開啟這個選項，刪除期限仍從工作階段封存當天算起。已刪除的工作階段無法還原。",
-  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too. Nothing changes in Claude Code.": "Coy 會在自己的環境中新增外掛市集並安裝外掛。之後，外掛的掛鉤和 MCP 伺服器也會在 Coy 中執行。Claude Code 中的內容不會變更。",
+  "Coy adds the marketplaces and installs the plugins for itself. Their hooks and MCP servers then run in Coy too.": "Coy 會在自己的環境中新增外掛市集並安裝外掛。之後，外掛的掛鉤和 MCP 伺服器也會在 Coy 中執行。",
   "Coy already has data": "Coy 已有資料",
   "Coy archives and deletes only after nobody has used the computer for 15 minutes.": "連續 15 分鐘沒有人使用電腦後，Coy 才會封存或刪除工作階段。",
   "Coy can copy your Mixdog data into Coy. Mixdog's own folder is not changed.": "您可以將 Mixdog 的資料複製到 Coy，Mixdog 的資料夾不會變更。",
