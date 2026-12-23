@@ -950,14 +950,14 @@ impl Document for FileDocument {
                 (0, _) => Closing::Now,
                 (_, None) => this.update(cx, |this, cx| {
                     let written = this.write(window, cx);
-                    closes_once(written, cx)
+                    closes_once(written, window, cx)
                 }),
                 (_, Some(over)) => Closing::Ask(
                     over,
                     Box::new(move |_, window, cx| {
                         this.update(cx, |this, cx| {
                             let written = this.save_over(window, cx);
-                            closes_once(written, cx)
+                            closes_once(written, window, cx)
                         })
                     }),
                 ),
@@ -1033,9 +1033,12 @@ impl Document for FileDocument {
     }
 }
 
-/// Closes the document when the text has arrived. Otherwise it stays, and says why.
-fn closes_once(written: oneshot::Receiver<bool>, cx: &mut Context<FileDocument>) -> Closing {
-    Closing::later(cx.spawn(async move |_, _| if written.await == Ok(true) { Closing::Now } else { Closing::Stay }))
+/// Closes the document when the text has arrived. Otherwise it stays, and says why. What was typed until then is asked for once more.
+fn closes_once(written: oneshot::Receiver<bool>, window: &mut Window, cx: &mut Context<FileDocument>) -> Closing {
+    Closing::later(cx.spawn_in(window, async move |this, cx| match written.await {
+        Ok(true) => this.update_in(cx, |this, window, cx| this.closing(window, cx)).unwrap_or(Closing::Now),
+        _ => Closing::Stay,
+    }))
 }
 
 /// The picture of a file by its name, in the tabs and in the tree.

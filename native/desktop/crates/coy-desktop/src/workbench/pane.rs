@@ -565,6 +565,11 @@ pub(super) fn ask_to_close(pane: Entity<Pane>, page: Entity<Page>, window: &mut 
     go_through(page, closing, done, window, cx);
 }
 
+/// Whether it has something that is not saved ([`super::Document::holds_changes`]).
+pub(super) fn holds_changes(page: &Entity<Page>, cx: &App) -> bool {
+    page.read(cx).document.holds_changes(cx)
+}
+
 /// Tells a page's document that it goes.
 pub(super) fn ended(page: &Entity<Page>, window: &mut Window, cx: &mut App) {
     let (document, shown) = page.update(cx, |page, _| (page.document.clone(), std::mem::take(&mut page.shown)));

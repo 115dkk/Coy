@@ -10,7 +10,9 @@
 //! The parts are in folders of their own (`makers.rs`), and share the access to the core (`fs.rs`, `watch.rs`), the shortcuts
 //! (`keys.rs`) and the pieces of a side view (`side.rs`).
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::component::{h_flex, window_paddings};
@@ -592,28 +594,51 @@ impl Workbench {
 
     /// Whether the window can close now. Otherwise the documents are asked one after another, and it closes when all of them can go.
     fn may_close(workbench: Entity<Workbench>, window: &mut Window, cx: &mut App) -> bool {
-        let panes: Vec<_> = workbench.read(cx).panes.values().cloned().collect();
-        let pages: Vec<_> = panes.iter().flat_map(|pane| pane.read(cx).pages()).collect();
+        let pages = workbench.read(cx).pages(cx);
         if pages.is_empty() {
             return true;
         }
         use gpui_kit::component::WindowExt;
         // It asks already.
         if !window.has_active_dialog(cx) {
-            let all = pages.clone();
-            // Only when every one of them can go: after the first answers the person may still think better of it.
-            let close = Box::new(move |window: &mut Window, cx: &mut App| {
-                all.iter().for_each(|page| pane::ended(page, window, cx));
-                // With the last window the program ends, and what they have told the core is to get there.
-                let leaving = window.spawn(cx, async move |cx| {
-                    cx.background_executor().timer(LEAVE).await;
-                    let _ = cx.update(|window, _| window.remove_window());
-                });
-                leaving.detach();
-            });
-            window.defer(cx, move |window, cx| pane::in_turn(pages.into(), std::rc::Rc::new(|_, _, _| {}), close, window, cx));
+            window.defer(cx, move |window, cx| Workbench::ask_all(workbench, pages, Rc::default(), window, cx));
         }
         false
+    }
+
+    /// The pages of every folder.
+    fn pages(&self, cx: &App) -> Vec<Entity<pane::Page>> {
+        self.panes.values().flat_map(|pane| pane.read(cx).pages()).collect()
+    }
+
+    /// Asks these pages one after another, and closes the window when all pages can go. `given_up` are those whose text the person does not want.
+    fn ask_all(workbench: Entity<Workbench>, pages: Vec<Entity<pane::Page>>, given_up: Rc<RefCell<HashSet<EntityId>>>, window: &mut Window, cx: &mut App) {
+        let goes = {
+            let given_up = given_up.clone();
+            Rc::new(move |page: &Entity<pane::Page>, _: &mut Window, cx: &mut App| {
+                if pane::holds_changes(page, cx) {
+                    given_up.borrow_mut().insert(page.entity_id());
+                }
+            })
+        };
+        // Only when every one of them can go: after the first answers the person may still think better of it.
+        let close = Box::new(move |window: &mut Window, cx: &mut App| {
+            let all = workbench.read(cx).pages(cx);
+            // While one was saved the person could go on writing in another.
+            let written = |page: &&Entity<pane::Page>| pane::holds_changes(page, cx) && !given_up.borrow().contains(&page.entity_id());
+            let again: Vec<_> = all.iter().filter(written).cloned().collect();
+            if !again.is_empty() {
+                return Workbench::ask_all(workbench, again, given_up, window, cx);
+            }
+            all.iter().for_each(|page| pane::ended(page, window, cx));
+            // With the last window the program ends, and what they have told the core is to get there.
+            let leaving = window.spawn(cx, async move |cx| {
+                cx.background_executor().timer(LEAVE).await;
+                let _ = cx.update(|window, _| window.remove_window());
+            });
+            leaving.detach();
+        });
+        pane::in_turn(pages.into(), goes, close, window, cx);
     }
 
     /// The side panel, the conversation and the work pane, where they stand. `sessions` draws the sessions for the side panel.
