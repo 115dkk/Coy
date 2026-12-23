@@ -1052,12 +1052,13 @@ jobs:
           toolchain: ${{ steps.rust-pin.outputs.version }}
           components: clippy
           targets: aarch64-linux-android,x86_64-linux-android
-      # What the build names: the NDK in scripts/phone/build-android.mjs, the rest in the app's build.gradle.kts.
+      # What the build names: the NDK in scripts/phone/build-android.mjs, the rest in the app's build.gradle.kts. `yes` answers the licences
+      # and is not part of a pipeline: it fails when sdkmanager stops reading, and with pipefail the step would fail with it.
       - name: Install the parts of the Android SDK
         run: |
           ndk=$(node --input-type=module -e "import('./scripts/phone/build-android.mjs').then((build) => console.log(build.NDK))")
           for attempt in 1 2 3; do
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" "platforms;android-37.2" "build-tools;37.0.0" > sdk.log 2>&1 && break
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" "platforms;android-37.2" "build-tools;37.0.0" < <(yes 2> /dev/null) > sdk.log 2>&1 && break
             tail -n 20 sdk.log
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep $((attempt * 10))
@@ -1228,7 +1229,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           image='system-images;android-37.2;default;x86_64'
           for attempt in 1 2 3; do
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install platform-tools emulator "$image" > sdk.log 2>&1 && break
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install platform-tools emulator "$image" < <(yes 2> /dev/null) > sdk.log 2>&1 && break
             tail -n 20 sdk.log
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep $((attempt * 10))
