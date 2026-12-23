@@ -337,7 +337,7 @@ impl Shell {
     /// conversation takes a while, and a person who has gone elsewhere by then, or types here, stays where they are.
     pub(super) fn branch_off(&mut self, thread: String, point: Point, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.free(&thread, "Couldn’t continue in a new task", cx) else { return };
-        let folder = self.sessions.get(&thread).and_then(project::folder_of).map(str::to_owned);
+        let folder = self.sessions.get(&thread).and_then(listing::folder_of).map(str::to_owned);
         let on = self.picked.get(&thread).cloned().or_else(|| {
             let route = core.model.route(&thread)?;
             Some(RoutePick { provider: route.provider?, model: route.model?, effort: route.effort, parameters: Some(route.parameters) })

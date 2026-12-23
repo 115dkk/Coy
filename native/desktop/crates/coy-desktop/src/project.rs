@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use coy_presentation::listing::folder_of;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
@@ -41,13 +42,6 @@ impl Place {
             Place::NoProject => None,
         }
     }
-}
-
-/// The folder of a session's project. A session that the core does not call a task, though it names no project, is another
-/// client's: it works in the folder it says.
-pub fn folder_of(session: &ThreadSummary) -> Option<&str> {
-    let stated = session.project_path.as_deref();
-    stated.or_else(|| (session.classification != "task").then_some(session.cwd.as_str())).filter(|folder| !folder.trim().is_empty())
 }
 
 /// The folder's own name; the root of a drive has only its path.

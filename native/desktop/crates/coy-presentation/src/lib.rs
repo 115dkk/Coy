@@ -6,6 +6,9 @@
 mod changes;
 mod diff;
 mod jobs;
+pub mod listing;
+pub mod mirror;
+pub mod reading;
 mod rows;
 pub mod search;
 mod sessions;

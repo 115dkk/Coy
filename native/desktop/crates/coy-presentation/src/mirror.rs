@@ -1,4 +1,4 @@
-//! The change-set bridge (ADR 0017, decisions 3 and 4), the part without a window.
+//! From change sets to the edits of a list (ADR 0017, decisions 3 and 4).
 //!
 //! One foreground task receives the model's change sets. Each wakeup drains what is queued and [`coalesce`]s it into a
 //! [`Batch`]; a transcript view then brings its [`Mirror`] up to date and gets back the [`RowOp`]s for its list. A
@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use coy_presentation::{ChangeSet, PresentationModel, Row};
+use crate::{ChangeSet, PresentationModel, Row};
 
 /// What one thread needs after a batch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -66,6 +66,27 @@ pub enum RowOp {
     Update(usize),
 }
 
+/// The edits that turn the list `old` into `next`: one splice of the part that differs, plus updates for the kept entries that
+/// changed. `same` says whether two entries are the same one, `unchanged` whether it also says the same.
+pub fn edits<T>(old: &[T], next: &[T], same: impl Fn(&T, &T) -> bool, unchanged: impl Fn(&T, &T) -> bool) -> Vec<RowOp> {
+    let prefix = old.iter().zip(next).take_while(|(a, b)| same(a, b)).count();
+    let room = old.len().min(next.len()) - prefix;
+    let suffix = old.iter().rev().zip(next.iter().rev()).take(room).take_while(|(a, b)| same(a, b)).count();
+    let mut ops = Vec::new();
+    let remove = old.len() - prefix - suffix;
+    let insert = next.len() - prefix - suffix;
+    if remove > 0 || insert > 0 {
+        ops.push(RowOp::Splice { at: prefix, remove, insert });
+    }
+    let kept = (0..prefix).map(|i| (i, i)).chain((0..suffix).map(|k| (old.len() - suffix + k, next.len() - suffix + k)));
+    for (before, after) in kept {
+        if !unchanged(&old[before], &next[after]) {
+            ops.push(RowOp::Update(after));
+        }
+    }
+    ops
+}
+
 /// A thread's rows in the order the view shows them, as the model shares them.
 #[derive(Default)]
 pub struct Mirror {
@@ -117,24 +138,9 @@ impl Mirror {
         self.reorder(model.rows(thread))
     }
 
-    /// Replaces the rows with `next` as one splice of the part that differs, plus updates for kept rows that changed.
+    /// Replaces the rows with `next` as the [`edits`] that make them of the old ones.
     pub fn reorder(&mut self, next: Vec<Arc<Row>>) -> Vec<RowOp> {
-        let old = &self.rows;
-        let prefix = old.iter().zip(&next).take_while(|(a, b)| a.id() == b.id()).count();
-        let room = old.len().min(next.len()) - prefix;
-        let suffix = old.iter().rev().zip(next.iter().rev()).take(room).take_while(|(a, b)| a.id() == b.id()).count();
-        let mut ops = Vec::new();
-        let remove = old.len() - prefix - suffix;
-        let insert = next.len() - prefix - suffix;
-        if remove > 0 || insert > 0 {
-            ops.push(RowOp::Splice { at: prefix, remove, insert });
-        }
-        let kept = (0..prefix).map(|i| (i, i)).chain((0..suffix).map(|k| (old.len() - suffix + k, next.len() - suffix + k)));
-        for (before, after) in kept {
-            if !Arc::ptr_eq(&old[before], &next[after]) {
-                ops.push(RowOp::Update(after));
-            }
-        }
+        let ops = edits(&self.rows, &next, |a, b| a.id() == b.id(), Arc::ptr_eq);
         self.index = next.iter().enumerate().map(|(at, row)| (row.id().to_owned(), at)).collect();
         self.rows = next;
         ops
@@ -145,7 +151,6 @@ impl Mirror {
 mod tests {
     use std::time::Duration;
 
-    use coy_presentation::{ChangeReceiver, NullReducer};
     use mixdog_app_server_client::{
         ConnectOptions, Json, Target, connect,
         engine::Client,
@@ -155,6 +160,7 @@ mod tests {
     use tokio::time::timeout;
 
     use super::*;
+    use crate::{ChangeReceiver, NullReducer};
 
     const WAIT: Duration = Duration::from_secs(5);
 
