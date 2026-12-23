@@ -1,0 +1,170 @@
+package dev.dkk115.coy.words
+
+import android.content.res.Resources
+import dev.dkk115.coy.R
+import dev.dkk115.coy.model.Content
+import dev.dkk115.coy.model.Doing
+import dev.dkk115.coy.model.Failure
+import dev.dkk115.coy.model.Tone
+import dev.dkk115.coy.model.ToolState
+import dev.dkk115.coy.model.WaitsFor
+import dev.dkk115.coy.model.Work
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [37], application = android.app.Application::class)
+class WordsTest {
+    private fun words(language: String): Resources {
+        RuntimeEnvironment.setQualifiers(language)
+        return RuntimeEnvironment.getApplication().resources
+    }
+
+    private fun tool(name: String, label: String = "", summary: String = "", outcome: String? = null) =
+        Content.Tool(name, label, summary, false, ToolState.Done, outcome, null, null)
+
+    @Test
+    fun `the particle fits the name before it`() {
+        val cases =
+            mapOf(
+                "연필을(를) 놓다" to "연필을 놓다",
+                "사과을(를) 놓다" to "사과를 놓다",
+                "회사 PC와(과) 연결" to "회사 PC와 연결",
+                "노트북와(과) 연결" to "노트북과 연결",
+                "서울(으)로" to "서울로",
+                "부산(으)로" to "부산으로",
+                "버전 6(으)로" to "버전 6으로",
+                "버전 7(으)로" to "버전 7로",
+                "\"책\"이(가) 있다" to "\"책\"이 있다",
+                "없음" to "없음",
+            )
+        for ((text, meant) in cases) assertEquals(meant, fitParticles(text))
+        assertEquals("Opus로 전환", words("ko-rKR").text(R.string.switched_to, "Opus"))
+        assertEquals("모델 3으로 전환", words("ko-rKR").text(R.string.switched_to, "모델 3"))
+    }
+
+    @Test
+    fun `the headers of tools are the desktop's`() {
+        val ko = CoreText(words("ko-rKR"))
+        val cases =
+            mapOf(
+                tool("read", "Read 3 files") to "파일 3개 읽기",
+                tool("read", "Read 1 file") to "파일 1개 읽기",
+                tool("apply_patch", "Edited 2 files, Ran 1 command") to "파일 2개 편집, 커맨드 1회 실행",
+                tool("bash", "Failed while running 1 command") to "커맨드 1회 실행",
+                tool("mcp__playwright__browser_click", "Used 2 Playwright tools") to "MCP Playwright 2회",
+                tool("frobnicate", "Called 1 tool") to "도구 호출 \u00b7 frobnicate",
+                tool("goal", "Called 1 tool") to "목표",
+                tool("bash", "A label nobody knows") to "A label nobody knows",
+            )
+        for ((tool, meant) in cases) assertEquals(meant, ko.header(tool))
+        assertEquals("Read 3 files", CoreText(words("en-rUS")).header(tool("read", "Read 3 files")))
+        assertEquals(
+            "the parts are joined as the language joins them",
+            true,
+            "、" in CoreText(words("ja-rJP")).header(tool("read", "Read 3 files, Ran 1 command")),
+        )
+    }
+
+    @Test
+    fun `outcomes and summaries lose the core's English and keep what a program said`() {
+        val ko = CoreText(words("ko-rKR"))
+        assertEquals("종료 0 \u00b7 1분 05초", ko.outcome(tool("shell", outcome = "Exit 0 \u00b7 1m 5s")))
+        assertEquals("실패 \u00b7 Done \u00b7 no", ko.outcome(tool("shell", outcome = "Failed \u00b7 Done \u00b7 no")))
+        assertEquals("a.rs \u00b7 +3줄 \u00b7 -1줄", ko.outcome(tool("apply_patch", outcome = "Updated a.rs \u00b7 +3 lines \u00b7 -1 line")))
+        assertEquals("Done", ko.outcome(tool("shell", outcome = "Done")))
+        assertEquals("a.rs:10-29", ko.summary(tool("read", summary = "a.rs \u00b7 lines 10-29")))
+        assertEquals("needle \u00b7 src", ko.summary(tool("grep", summary = "pattern: needle \u00b7 path: src")))
+        assertEquals("ls -la \u00b7 lines 3", ko.summary(tool("bash", summary = "ls -la \u00b7 lines 3")))
+    }
+
+    @Test
+    fun `a failure says what happened and what to do, whatever the core has filled in`() {
+        val ko = CoreText(words("ko-rKR"))
+        fun said(summary: String, recovery: String?) = ko.failure(Failure(summary, recovery, null))
+        assertEquals("프로바이더 사용 한도에 도달했습니다.", said("You reached the provider usage limit.", null).first)
+        val (what, how) = said("The provider is temporarily limiting requests.", "Try again in 5m.")
+        assertFalse(what.any { it in 'a'..'z' })
+        assertEquals(true, how?.contains("5분"))
+        assertEquals("the core's own words stay", "agent spawn: no such agent", said("agent spawn: no such agent", null).first)
+    }
+
+    @Test
+    fun `a notice with a code is worded here`() {
+        val ko = CoreText(words("ko-rKR"))
+        val notice =
+            Content.Notice(
+                Tone.Warning,
+                "x rate-limited — switched to y.",
+                "route-switched",
+                mapOf(
+                    "from" to "Astra",
+                    "to" to "Opus",
+                    "reason" to "rate_limited",
+                ),
+            )
+        assertNotEquals(notice.text, ko.notice(notice))
+        assertEquals(true, ko.notice(notice).contains("Opus로"))
+        assertEquals("one without a name that the phrase needs", notice.text, ko.notice(notice.copy(names = emptyMap())))
+        assertEquals("text", ko.notice(Content.Notice(Tone.Info, "text", "nobody-knows", emptyMap())))
+    }
+
+    @Test
+    fun `times are short, and a day is told once it matters`() {
+        val now = ZonedDateTime.of(2026, 12, 23, 14, 30, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
+        val ko = words("ko-rKR")
+        val minute = 60_000L
+        fun ago(minutes: Long) = ko.ago(now - minutes * minute, now, ZoneOffset.UTC)
+        assertEquals("방금", ago(0))
+        assertEquals("3분 전", ago(3))
+        assertEquals("5시간 전", ago(5 * 60 + 10))
+        assertEquals("오전\u00a07:30", ago(7 * 60))
+        assertEquals("어제", ago(20 * 60))
+        assertEquals("12월 18일", ago(5 * 24 * 60))
+        assertEquals("2025년 12월 18일", ko.moment(ZonedDateTime.of(2025, 12, 18, 1, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli(), now, ZoneOffset.UTC))
+        assertEquals("1분 05초", ko.elapsed(65_000))
+        assertEquals("3일 4시간", ko.elapsed(76 * 3_600_000L))
+        assertEquals("", ko.elapsed(400))
+        assertEquals("4 min ago", words("en-rUS").ago(now - 4 * minute, now, ZoneOffset.UTC))
+        assertEquals(
+            "a language that the app does not have gets English words with English times",
+            "Yesterday",
+            words("fi-rFI").ago(now - 20 * 60 * minute, now, ZoneOffset.UTC),
+        )
+    }
+
+    @Test
+    fun `what the agent does, and that it waits for the person`() {
+        val en = CoreText(words("en-rUS"))
+        val doing = Doing(Work.Working, since = 1_000)
+        assertEquals("Working \u00b7 1m 05s", en.doing(doing, null, 66_000))
+        assertEquals(
+            "the time it waits is none that it worked",
+            "Waiting for approval \u00b7 9s",
+            en.doing(doing.copy(waitingSince = 10_000), WaitsFor.Approval, 66_000),
+        )
+    }
+
+    @Test
+    fun `every reader of Chinese and of Portuguese gets their own`() {
+        val own =
+            mapOf(
+                "zh-rCN" to "zh-Hans",
+                "zh-rSG" to "zh-Hans",
+                "zh-rTW" to "zh-Hant",
+                "zh-rHK" to "zh-Hant",
+                "pt-rBR" to "pt-BR",
+                "pt-rPT" to "pt-BR",
+                "fi-rFI" to "en",
+            )
+        for ((phone, words) in own) assertEquals(phone, words, words(phone).language)
+    }
+}
