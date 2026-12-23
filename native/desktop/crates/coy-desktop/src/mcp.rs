@@ -111,7 +111,7 @@ impl Kind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum State {
+pub enum State {
     Connected,
     Connecting,
     SignIn,
@@ -121,7 +121,7 @@ enum State {
 }
 
 impl State {
-    fn read(status: &str) -> State {
+    pub fn read(status: &str) -> State {
         match status {
             "connected" => State::Connected,
             "pending" => State::Connecting,
@@ -132,7 +132,7 @@ impl State {
         }
     }
 
-    fn words(self) -> (&'static str, Tone) {
+    pub fn words(self) -> (&'static str, Tone) {
         match self {
             State::Connected => ("Connected", Tone::Positive),
             State::Connecting => ("Connecting…", Tone::Neutral),
@@ -258,6 +258,17 @@ impl Reason {
         let own = words.is_none().then(|| failure_reason_summary(message));
         Reason { words, detail: own.into_iter().chain(last).collect::<Vec<_>>().join("\n") }
     }
+}
+
+/// The core's text for a server that is not connected: Coy's words where it has some, and under them what the server wrote.
+pub fn reason_lines(error: &str, app: &AppTheme, cx: &App) -> Div {
+    let Reason { words, detail } = Reason::read(error);
+    let words = words.map(|(key, program)| match program {
+        Some(program) => t_with(cx, key, &[("name", Arg::Str(&program))]),
+        None => t(cx, key),
+    });
+    let detail = detail.lines().map(|line| div().truncate().text_color(app.text_muted).code_font(cx).child(line.to_owned())).collect::<Vec<_>>();
+    v_flex().gap(px(2.)).children(words.map(|words| div().text_color(app.danger).child(words))).children(detail)
 }
 
 /// The names in the core's warning that a server's configuration speaks of variables that are not set.
@@ -1086,15 +1097,7 @@ impl McpPanel {
             Some(names) => t_with(cx, "These environment variables are not set: {{names}}", &[("names", Arg::Str(names))]),
             None => SharedString::from(warning),
         });
-        let reason = error.map(|error| {
-            let Reason { words, detail } = Reason::read(error);
-            let words = words.map(|(key, program)| match program {
-                Some(program) => t_with(cx, key, &[("name", Arg::Str(&program))]),
-                None => t(cx, key),
-            });
-            let detail = detail.lines().map(|line| div().truncate().text_color(app.text_muted).code_font(cx).child(line.to_owned())).collect::<Vec<_>>();
-            v_flex().gap(px(2.)).children(words.map(|words| div().text_color(app.danger).child(words))).children(detail)
-        });
+        let reason = error.map(|error| reason_lines(error, app, cx));
         let whole = error.map(|error| SharedString::from(error.chars().take(2000).collect::<String>()));
         Some(
             v_flex()

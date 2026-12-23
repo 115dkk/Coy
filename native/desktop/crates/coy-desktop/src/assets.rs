@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use gpui_kit::{AssetSource, Result, SharedString};
 
-gpui_kit::assets::icon_assets!(pub ExtraIcons, [Archive, ArchiveRestore, ArrowLeftRight, ArrowUpRight, MessageSquare, MessageCircleQuestionMark, FoldVertical, Gauge, Plug, Cable, Palette, Heart, UserRound, Pencil, ScrollText, ShieldCheck, SlidersHorizontal, Sunrise]);
+gpui_kit::assets::icon_assets!(pub ExtraIcons, [Archive, ArchiveRestore, ArrowLeftRight, ArrowUpRight, Blocks, MessageSquare, MessageCircleQuestionMark, FoldVertical, Gauge, Plug, Cable, Palette, Heart, UserRound, Pencil, ScrollText, ShieldCheck, SlidersHorizontal, Sunrise]);
 
 /// The Kit's assets with [`ExtraIcons`] in front.
 pub struct CoyAssets;
