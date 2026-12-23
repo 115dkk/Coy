@@ -27,6 +27,7 @@ use crate::copy_button::{self, CopyButton};
 use crate::fonts::{self, CodeText};
 use crate::notices;
 use crate::prompt_rail::{self, PromptRail, RailEvent};
+use crate::rewind::{self, Point, Told};
 use crate::rows::{self, Shape, ToolState, TurnFoot};
 use crate::strings::{self, I18n, t, t_with};
 use crate::theme::AppTheme;
@@ -35,11 +36,17 @@ use crate::widgets::{Look, action};
 use crate::working_mark::WorkingMark;
 
 mod agent_card;
+mod changes_card;
+mod message_buttons;
 
 /// The reading column: 768px of text plus the pane and text insets on each side (12-transcript.css `--pane-column`).
 pub const COLUMN: f32 = 768.0 + 2.0 * (24.0 + 16.0);
 /// The inset rows and the composer's typed text share.
 pub const TEXT_INSET: f32 = 24.0 + 16.0;
+/// The key context of everything in the transcript.
+pub const KEY_CONTEXT: &str = "Conversation";
+/// How much is left of a button that cannot be pressed now.
+const LOCKED: f32 = 0.5;
 /// How long a message that was jumped to stays tinted, and how much at first (`prompt-nav-landing`).
 const TINT: Duration = Duration::from_millis(1200);
 const TINT_SHARE: f32 = 0.12;
@@ -54,6 +61,8 @@ pub struct TranscriptView {
     laid_out: Rc<Cell<Option<(Pixels, Pixels)>>>,
     /// The Daybreak program that the session's model has and does not ask for.
     daybreak: Option<&'static str>,
+    /// Why nothing in the conversation can be gone back on now.
+    locked: Option<SharedString>,
 }
 
 impl TranscriptView {
@@ -72,7 +81,7 @@ impl TranscriptView {
             }
         })
         .detach();
-        let view = TranscriptView { thread_id, mirror, rows, scroller, rail, laid_out: Rc::default(), daybreak: None };
+        let view = TranscriptView { thread_id, mirror, rows, scroller, rail, laid_out: Rc::default(), daybreak: None, locked: None };
         view.settle_ends(0..count, cx);
         view
     }
@@ -91,6 +100,30 @@ impl TranscriptView {
         }
     }
 
+    /// `why`: what keeps the person from going back in the conversation and from changing what its turns did.
+    pub fn set_locked(&mut self, why: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.locked != why {
+            self.locked = why;
+            for (row, view) in self.mirror.rows().iter().zip(&self.rows) {
+                if matches!(row.as_ref(), Row::UserMessage { .. } | Row::TurnEnd { changes: Some(_), .. }) {
+                    view.update(cx, |_, cx| cx.notify());
+                }
+            }
+        }
+    }
+
+    /// Says at the end of a turn what came of changing what it did; `None` takes what was said away. Answers whether that end is
+    /// still here.
+    pub fn tell(&mut self, end: &str, told: Option<Told>, cx: &mut Context<Self>) -> bool {
+        let Some(at) = self.mirror.rows().iter().position(|row| row.id() == end) else { return false };
+        self.rows[at].update(cx, |row, cx| {
+            row.told = told;
+            cx.notify();
+        });
+        self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(at..at + 1, cx));
+        true
+    }
+
     pub fn is_empty(&self) -> bool {
         self.mirror.is_empty()
     }
@@ -98,6 +131,8 @@ impl TranscriptView {
     /// One batch's worth of this thread's changes: splices for rows that came or went, an update for each row that
     /// changed in place.
     pub fn apply(&mut self, model: &PresentationModel, delta: &ThreadDelta, cx: &mut Context<Self>) {
+        // Whether the person has scrolled is to be known before the rows move.
+        self.rail.update(cx, |rail, cx| rail.hold(cx));
         let ops = self.mirror.apply(model, &self.thread_id, delta);
         let transcript = cx.weak_entity();
         for op in &ops {
@@ -125,7 +160,10 @@ impl TranscriptView {
         let own = |at: usize| matches!(self.mirror.rows()[at].as_ref(), Row::UserMessage { .. });
         if ops.iter().any(|op| matches!(op, RowOp::Splice { .. }) || matches!(op, RowOp::Update(at) if own(*at))) {
             let prompts = prompt_rail::of(self.mirror.rows(), cx);
-            self.rail.update(cx, |rail, cx| rail.set_prompts(prompts, cx));
+            self.rail.update(cx, |rail, cx| {
+                rail.set_prompts(prompts, cx);
+                rail.rested(cx);
+            });
         }
         for op in ops {
             self.settle_ends(
@@ -153,14 +191,16 @@ impl TranscriptView {
     /// Keeps the place that is read where it is when the rows are about to get other heights, from another width or another
     /// size of the text: the share of the top row that has gone by stays the same. The list by itself keeps the pixels, which
     /// are another passage then. Drawn before the rows, so that it runs before they are laid out; at the end of the
-    /// conversation the list stays there anyway.
+    /// conversation the list stays there anyway, and a message that was jumped to is held.
     fn keep_place(&self, cx: &App) -> impl IntoElement {
         let (laid_out, scroller, text) = (self.laid_out.clone(), self.scroller.clone(), AppTheme::global(cx).font_reply);
+        let rail = self.rail.clone();
         let measure = move |bounds: Bounds<Pixels>, _: &mut Window, cx: &mut App| {
             let now = (bounds.size.width, text);
             if laid_out.replace(Some(now)).is_some_and(|before| before != now) {
                 scroller.update(cx, |scroller, cx| scroller.remeasure(cx));
             }
+            rail.update(cx, |rail, cx| rail.hold(cx));
         };
         canvas(measure, |_, _, _, _| {}).absolute().size_full()
     }
@@ -181,6 +221,12 @@ pub enum TranscriptEvent {
     ShowUsage,
     /// Daybreak is asked for, where a request was taken for an attack.
     Daybreak,
+    /// A message is to be changed: the conversation goes back to before it.
+    GoBack(Point),
+    /// A new task is to go on from a message; this conversation stays.
+    BranchOff(Point),
+    /// What the turn that ends with this row did to files is taken back, or brought `again`.
+    ChangeTurn { end: String, checkpoint: String, again: bool },
 }
 
 impl EventEmitter<TranscriptEvent> for TranscriptView {}
@@ -206,7 +252,19 @@ impl Render for TranscriptView {
         .with_jump_button_label(t(cx, "Jump to latest"))
         .with_bottom_fade(app.sheet)
         .size_full();
-        div().relative().size_full().child(self.keep_place(cx)).child(list).child(self.rail.clone())
+        div()
+            .relative()
+            .size_full()
+            .key_context(KEY_CONTEXT)
+            // At the end of the conversation the wheel may move nothing, and still says that the person goes on from there.
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                if event.delta.pixel_delta(px(1.)).y != px(0.) {
+                    this.rail.update(cx, |rail, _| rail.let_go());
+                }
+            }))
+            .child(self.keep_place(cx))
+            .child(list)
+            .child(self.rail.clone())
     }
 }
 
@@ -222,6 +280,10 @@ pub struct RowView {
     /// Runs while the message is tinted, with the number of times it was, which tells one tint from the next.
     tinted: Option<Task<()>>,
     tints: usize,
+    /// The buttons under the person's message, which are seen while one of them has the focus.
+    buttons: FocusHandle,
+    /// What came of taking the turn's changes back.
+    told: Option<Told>,
 }
 
 /// The Markdown a row shows, now or once it is opened.
@@ -243,7 +305,19 @@ impl RowView {
     pub fn new(row: Arc<Row>, transcript: WeakEntity<TranscriptView>, cx: &mut Context<Self>) -> Self {
         let markdown = markdown_of(&row).map(|text| cx.new(|cx| TextViewState::markdown(&text, cx)));
         let open = rows::starts_open(&row);
-        RowView { row, transcript, open, markdown, tool_tick: None, foot: TurnFoot::default(), daybreak: None, tinted: None, tints: 0 }
+        RowView {
+            row,
+            transcript,
+            open,
+            markdown,
+            tool_tick: None,
+            foot: TurnFoot::default(),
+            daybreak: None,
+            tinted: None,
+            tints: 0,
+            buttons: cx.focus_handle(),
+            told: None,
+        }
     }
 
     fn set_foot(&mut self, foot: TurnFoot, daybreak: Option<&'static str>, cx: &mut Context<Self>) {
@@ -295,8 +369,9 @@ impl RowView {
     }
 
     /// The person's message: what was attached, then the text, if there is any.
-    fn user(&self, app: &AppTheme, text: &str, attached: &[MessageAttachment], cx: &mut Context<Self>) -> AnyElement {
+    fn user(&self, app: &AppTheme, text: &str, attached: &[MessageAttachment], focused: bool, cx: &mut Context<Self>) -> AnyElement {
         let text = if attached.is_empty() { text.to_owned() } else { attachments::shown(text) };
+        let buttons = self.message_buttons(&text, focused, app, cx);
         let tiles: Vec<_> = attached
             .iter()
             .enumerate()
@@ -315,7 +390,7 @@ impl RowView {
                     .child(composer::tile(&name, picture.map(ImageSource::from), px(96.), app))
             })
             .collect();
-        v_flex()
+        let message = v_flex()
             .w_full()
             .items_end()
             .gap(px(8.))
@@ -332,8 +407,8 @@ impl RowView {
                     .line_height(app.line_prose)
                     .child(text);
                 message.child(self.landed(bubble, app, cx))
-            })
-            .into_any_element()
+            });
+        v_flex().group(message_buttons::GROUP).w_full().items_end().child(message).child(buttons).into_any_element()
     }
 
     /// The bubble with the tint of a message that was just jumped to, which fades. Without motion it goes at once at the end.
@@ -493,6 +568,10 @@ impl RowView {
             .when(rows::turn_end_stopped(*status), |line| line.child(Icon::new(IconName::Close).size(px(14.)).text_color(app.text_muted)))
             .child(h_flex().children(words).children(ended))
             .children(copy);
+        let foot = match self.changes_card(app, cx) {
+            Some(card) => v_flex().w_full().gap(px(8.)).child(card).child(foot),
+            None => foot,
+        };
         let Some(failure) = failure else { return foot.into_any_element() };
         let details = Some(failure.details.trim()).filter(|details| !details.is_empty());
         let remedy = match (failure.remedy, self.daybreak) {
@@ -613,8 +692,8 @@ fn fold_mark(open: bool, app: &AppTheme) -> Icon {
     Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)).text_color(app.icon_muted).flex_none()
 }
 
-/// The Markdown of a reply, its code in the code font. A code block has a line above the code for its language and its copy button.
-fn markdown_text(markdown: &Entity<TextViewState>, cx: &App) -> TextView {
+/// The Markdown of a reply, or of another text that is read, its code in the code font. A code block has a line above the code for its language and its copy button.
+pub fn markdown_text(markdown: &Entity<TextViewState>, cx: &App) -> TextView {
     let mut code = StyleRefinement::default();
     fonts::code_style(&mut code, cx);
     let block = code.clone().pt(copy_button::SIDE + px(8.));
@@ -632,12 +711,15 @@ fn markdown_text(markdown: &Entity<TextViewState>, cx: &App) -> TextView {
 }
 
 impl Render for RowView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let row = self.row.clone();
         match rows::shape(&row) {
             Shape::User => match row.as_ref() {
-                Row::UserMessage { text, details, .. } => self.user(&app, text, &details.attachments, cx),
+                Row::UserMessage { text, details, .. } => {
+                    let focused = self.buttons.contains_focused(window, cx);
+                    self.user(&app, text, &details.attachments, focused, cx)
+                }
                 _ => div().into_any_element(),
             },
             Shape::Agent => self.agent(&app, cx),

@@ -2,8 +2,11 @@
 //! an open one.
 
 use super::*;
+use crate::confirm::{Question, ask};
 use crate::sessions;
 use gpui_kit::assets::IconName as Lucide;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::dialog::DialogFooter;
 
 /// A row and the 1px between it and the next: every line of the list has this height.
 const LINE: f32 = 37.0;
@@ -261,35 +264,40 @@ impl Shell {
         });
         let (title, ok, cancel) = (t(cx, "Rename session"), t(cx, "Rename"), t(cx, "Cancel"));
         let shell = cx.entity().downgrade();
+        let field = name.clone();
+        let rename: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| {
+            let name = field.read(cx).value().trim().to_owned();
+            if !name.is_empty() {
+                let thread = thread.clone();
+                let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::rename(client, thread, name), cx));
+            }
+        });
         window.open_alert_dialog(cx, move |alert, _, _| {
-            let (shell, thread, field) = (shell.clone(), thread.clone(), name.clone());
-            alert.confirm().title(title.clone()).ok_text(ok.clone()).cancel_text(cancel.clone()).child(Input::new(&name)).on_ok(move |_, _, cx| {
-                let name = field.read(cx).value().trim().to_owned();
-                if !name.is_empty() {
-                    let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::rename(client, thread.clone(), name), cx));
+            let (pressed, entered, field) = (rename.clone(), rename.clone(), name.clone());
+            let buttons = DialogFooter::new().child(Button::new("cancel").label(cancel.clone()).on_click(|_, window, cx| window.close_dialog(cx))).child(
+                Button::new("rename").label(ok.clone()).primary().on_click(move |_, window, cx| {
+                    window.close_dialog(cx);
+                    pressed(cx);
+                }),
+            );
+            // The dialog takes Enter before the buttons see it. Only in the name field does it rename; else it goes on to the button.
+            alert.title(title.clone()).child(Input::new(&name)).footer(buttons).on_ok(move |_, window, cx| {
+                if field.focus_handle(cx).is_focused(window) {
+                    entered(cx);
+                    return true;
                 }
-                true
+                cx.propagate();
+                false
             })
         });
     }
 
     fn delete_session(&mut self, thread: String, title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        let question = t_with(cx, "Delete {{name}} permanently? This cannot be undone.", &[("name", Arg::Str(&title))]);
-        let (title, ok, cancel) = (t(cx, "Delete"), t(cx, "Delete"), t(cx, "Cancel"));
+        let about = t_with(cx, "Delete {{name}} permanently? This cannot be undone.", &[("name", Arg::Str(&title))]);
+        let delete = t(cx, "Delete");
         let shell = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (shell, thread) = (shell.clone(), thread.clone());
-            alert
-                .confirm()
-                .title(title.clone())
-                .description(question.clone())
-                .ok_text(ok.clone())
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(cancel.clone())
-                .on_ok(move |_, _, cx| {
-                    let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::delete(client, thread.clone()), cx));
-                    true
-                })
+        ask(Question { title: delete.clone(), about, confirm: delete, look: ButtonVariant::Danger }, window, cx, move |_, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::delete(client, thread), cx));
         });
     }
 }

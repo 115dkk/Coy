@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use coy_i18n::{Arg, Strings};
 use coy_presentation::{Failure, Job, JobState, Row, SessionChange, ToolCard};
-use mixdog_protocol::{CompactionStatus, ItemStatus, TurnEndStatus};
+use mixdog_protocol::item::TurnEndChangeState;
+use mixdog_protocol::{CompactionStatus, ItemStatus, TurnEndChanges, TurnEndStatus};
 
 use crate::notices;
 use crate::strings::elapsed;
@@ -44,12 +45,18 @@ pub fn shape(row: &Row) -> Shape {
     }
 }
 
+/// The line under a prompt's bubble that its buttons stand on, with the room above it. The row holds it, seen or not, so that the
+/// pointer reaches the buttons and nothing moves when they come.
+pub const MESSAGE_FOOT: f32 = 32.0;
+
 /// The room above a row (12-transcript.css): the first row opens under the pane's top inset; a prompt leaves 36px under
 /// its bubble; a turn's end leads in 16px and the next turn opens 20px under it; parts of one answer step 8px.
 pub fn gap_before(previous: Option<Shape>, this: Shape) -> f32 {
     match (previous, this) {
         (None, _) => 24.0,
-        (Some(Shape::User), _) => 36.0,
+        // A jump to the second of two messages needs as much room above it as one to the first of a turn: the foot is not its own.
+        (Some(Shape::User), Shape::User) => 20.0,
+        (Some(Shape::User), _) => 36.0 - MESSAGE_FOOT,
         (Some(Shape::TurnEnd), _) => 20.0,
         (_, Shape::TurnEnd) => 16.0,
         (_, Shape::Divider) | (Some(Shape::Divider), _) => 24.0,
@@ -139,6 +146,46 @@ pub fn turn_end_text(strings: &Strings, status: TurnEndStatus, elapsed_ms: u64, 
 /// Whether a turn end reads as a stop (cancelled or failed), which Mixdog marks with a cross.
 pub fn turn_end_stopped(status: TurnEndStatus) -> bool {
     !matches!(status, TurnEndStatus::Done)
+}
+
+/// What a turn changed in files, as the card at its end sums it up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChangeSum {
+    pub files: usize,
+    pub added: u64,
+    pub removed: u64,
+    /// How many of the files have been taken back.
+    pub undone: usize,
+}
+
+impl ChangeSum {
+    pub fn of(changes: &TurnEndChanges) -> ChangeSum {
+        changes.files.iter().fold(ChangeSum::default(), |sum, file| ChangeSum {
+            files: sum.files + 1,
+            added: sum.added + file.additions,
+            removed: sum.removed + file.deletions,
+            undone: sum.undone + usize::from(file.state == Some(TurnEndChangeState::Reverted)),
+        })
+    }
+
+    /// Whether some of it can be taken back, and whether some can be brought again.
+    pub fn offers(self) -> (bool, bool) {
+        (self.undone < self.files, self.undone > 0)
+    }
+}
+
+/// How many files the card names before it is opened.
+const FILES_SHOWN: usize = 3;
+
+/// How many of `files` the card names, and how many more it says there are.
+pub fn files_shown(files: usize, open: bool) -> (usize, usize) {
+    // Naming one more takes no more room than saying that there is one.
+    if open || files <= FILES_SHOWN + 1 { (files, 0) } else { (FILES_SHOWN, files - FILES_SHOWN) }
+}
+
+/// A file by its own name and the folder it lies in.
+pub fn file_and_folder(path: &str) -> (&str, &str) {
+    path.rsplit_once(['/', '\\']).map_or((path, ""), |(folder, name)| (name, folder))
 }
 
 /// A divider's words: a compaction's own label when the core sends one, else Mixdog's.
@@ -330,7 +377,7 @@ mod tests {
     #[test]
     fn the_rhythm_between_rows() {
         assert_eq!(gap_before(None, Shape::User), 24.0);
-        assert_eq!(gap_before(Some(Shape::User), Shape::Agent), 36.0);
+        assert_eq!(gap_before(Some(Shape::User), Shape::Agent) + MESSAGE_FOOT, 36.0);
         assert_eq!(gap_before(Some(Shape::Agent), Shape::Tool), 8.0);
         assert_eq!(gap_before(Some(Shape::Tool), Shape::TurnEnd), 16.0);
         assert_eq!(gap_before(Some(Shape::TurnEnd), Shape::User), 20.0);
@@ -397,6 +444,29 @@ mod tests {
             *changes = Some(serde_json::from_value(files).unwrap());
         }
         assert_eq!(foot(&[changed], 0), Some((true, false)), "changed files are work");
+    }
+
+    #[test]
+    fn a_change_card_offers_what_can_still_be_done() {
+        let sum = |states: &[Option<&str>]| {
+            let files = states.iter().map(|state| {
+                let mut file = serde_json::json!({ "path": "a.rs", "status": "M", "additions": 2, "deletions": 1 });
+                if let Some(state) = state {
+                    file["state"] = serde_json::json!(state);
+                }
+                file
+            });
+            ChangeSum::of(&serde_json::from_value(serde_json::json!({ "files": files.collect::<Vec<_>>() })).unwrap())
+        };
+        assert_eq!(sum(&[Some("applied"), None]), ChangeSum { files: 2, added: 4, removed: 2, undone: 0 });
+        assert_eq!(sum(&[Some("applied"), None]).offers(), (true, false));
+        assert_eq!(sum(&[Some("reverted"), Some("reverted")]).offers(), (false, true));
+        assert_eq!(sum(&[Some("reverted"), Some("applied")]).offers(), (true, true), "one was left alone: both ways are open");
+        assert_eq!([files_shown(3, false), files_shown(4, false), files_shown(9, false), files_shown(9, true)], [(3, 0), (4, 0), (3, 6), (9, 0)]);
+        assert_eq!(
+            [file_and_folder("src/app/main.rs"), file_and_folder("a.rs"), file_and_folder("C:\\w\\a.rs")],
+            [("main.rs", "src/app"), ("a.rs", ""), ("a.rs", "C:\\w")]
+        );
     }
 
     #[test]

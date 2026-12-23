@@ -194,7 +194,19 @@ pub trait Judge: Send + Sync {
 pub trait JudgeContext: Send + Sync {
     fn interactive_io(&self) -> Option<InteractiveIo>;
     async fn recent_user_text(&self, thread: &ThreadId) -> Vec<String>;
-    async fn notice(&self, thread: &ThreadId, text: String);
+    async fn notice(&self, thread: &ThreadId, notice: JudgeNotice);
+}
+
+/// What the transcript says about a judge that did not answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JudgeNotice {
+    /// For a client that words it itself, with `tool` and `cause`.
+    pub code: &'static str,
+    pub tool: String,
+    /// [`JudgeFailure::cause`].
+    pub cause: &'static str,
+    /// It in English.
+    pub text: String,
 }
 
 // Check both the spelling and the real path: a visible alias can lead into a

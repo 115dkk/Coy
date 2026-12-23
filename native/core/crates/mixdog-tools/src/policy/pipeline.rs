@@ -31,7 +31,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::action::GrantKey;
 use super::action::kind_name;
-use super::auto_mode::{Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, JudgeFailurePolicy, workspace_edit};
+use super::auto_mode::{Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, JudgeFailurePolicy, JudgeNotice, workspace_edit};
 use super::card::CardEnricher;
 use super::card::apply_edited_args;
 use super::gate::AskPlan;
@@ -489,13 +489,17 @@ impl ToolPolicy {
             Ok(JudgeDecision::SoftDeny(denial)) => (denial, false),
             Ok(JudgeDecision::HardDeny(denial)) => (denial, true),
             Err(failure) => {
-                let allow = settings.on_failure == JudgeFailurePolicy::Allow;
-                let action = if allow { "the usual approvals apply" } else { "the call was blocked" };
-                let notice = format!("Auto mode could not judge {name} ({}); {action}.", failure.cause());
-                if let Some(ctx) = &self.judge_context {
-                    ctx.notice(rq.thread_id, notice.clone()).await;
+                let cause = failure.cause();
+                // A blocked call says it by itself: its result carries the verdict.
+                if settings.on_failure == JudgeFailurePolicy::Block {
+                    let why = format!(": Auto mode could not judge {name} ({cause}); the call was blocked.");
+                    return Err(denied(name, ToolErrorCode::DeniedByAutoMode(Box::new(failure.verdict())), &why));
                 }
-                return if allow { Ok(false) } else { Err(denied(name, ToolErrorCode::DeniedByAutoMode(Box::new(failure.verdict())), &format!(": {notice}"))) };
+                if let Some(ctx) = &self.judge_context {
+                    let text = format!("Auto mode could not judge {name} ({cause}); the usual approvals apply.");
+                    ctx.notice(rq.thread_id, JudgeNotice { code: "auto-mode-judge-failed", tool: name.to_owned(), cause, text }).await;
+                }
+                return Ok(false);
             }
         };
         let text = denial.text(name, hard);
@@ -526,7 +530,8 @@ impl ToolPolicy {
             }
         }
         if let Some(ctx) = &self.judge_context {
-            ctx.notice(thread, format!("Auto mode's first judge did not answer for {name} ({cause}); the second judge decides.")).await;
+            let text = format!("Auto mode's first judge did not answer for {name} ({cause}); the second judge decides.");
+            ctx.notice(thread, JudgeNotice { code: "auto-mode-first-judge-failed", tool: name.to_owned(), cause, text }).await;
         }
     }
 
@@ -1063,8 +1068,8 @@ mod tests {
         async fn recent_user_text(&self, _: &ThreadId) -> Vec<String> {
             vec!["my request".into()]
         }
-        async fn notice(&self, _: &ThreadId, text: String) {
-            self.notices.lock().unwrap().push(text);
+        async fn notice(&self, _: &ThreadId, notice: JudgeNotice) {
+            self.notices.lock().unwrap().push(notice.text);
         }
     }
 
@@ -1253,7 +1258,7 @@ mod tests {
         async fn recent_user_text(&self, _: &ThreadId) -> Vec<String> {
             std::future::pending().await
         }
-        async fn notice(&self, _: &ThreadId, _: String) {}
+        async fn notice(&self, _: &ThreadId, _: JudgeNotice) {}
     }
 
     #[tokio::test]
@@ -1297,8 +1302,9 @@ mod tests {
                 }
                 let allow = action == JudgeFailurePolicy::Allow;
                 assert_eq!(h.asks().len(), usize::from(allow));
-                let outcome = if allow { "the usual approvals apply" } else { "the call was blocked" };
-                assert_eq!(*judge.notices.lock().unwrap(), [format!("Auto mode could not judge github ({}); {outcome}.", failure.cause())]);
+                let said = format!("Auto mode could not judge github ({}); the usual approvals apply.", failure.cause());
+                let expected: &[String] = if allow { &[said] } else { &[] };
+                assert_eq!(*judge.notices.lock().unwrap(), expected, "a blocked call says it in its own result");
             }
         }
     }

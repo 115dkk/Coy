@@ -21,6 +21,8 @@ mixdog-launch = { path = "../../../core/crates/mixdog-launch" }
 mixdog-app-server-client = { path = "../../../core/crates/mixdog-app-server-client" }
 mixdog-app-protocol = { path = "../../../core/crates/mixdog-app-protocol" }
 mixdog-protocol = { path = "../../../core/crates/mixdog-protocol" }
+# Which "$name" in a prompt is a skill, by the rule the core reads it with.
+mixdog-view-model = { path = "../../../core/crates/mixdog-view-model" }
 # The release version the core's version gate compares (`set_app_version`, as the core's own binaries do).
 mixdog-rt = { path = "../../../core/crates/mixdog-rt" }
 # The local time a turn ended at (the version GPUI already locks).
@@ -30,6 +32,8 @@ base64 = "0.23"
 # A screenshot off the Windows clipboard is a bitmap, which no provider takes (the version GPUI already locks).
 image = { version = "0.25", default-features = false, features = ["bmp", "png"] }
 indexmap = "2"
+# The id that the core makes from the name of an agent (the version the core's crates already lock).
+unicode-normalization = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The system's preferred interface languages (the version GPUI already locks).
@@ -46,7 +50,6 @@ zbus = { version = "5", default-features = false, features = ["async-io"] }
 windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [dev-dependencies]
-mixdog-view-model = { path = "../../../core/crates/mixdog-view-model" }
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "macros", "time"] }
 # The Kit wraps a paragraph with code in it by this crate: tests/fonts.rs holds the patched copy to the same rule as gpui's.

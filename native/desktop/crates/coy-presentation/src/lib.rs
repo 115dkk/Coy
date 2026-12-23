@@ -7,6 +7,7 @@ mod changes;
 mod diff;
 mod jobs;
 mod rows;
+pub mod search;
 mod sessions;
 
 use std::{
@@ -15,7 +16,7 @@ use std::{
 };
 
 use indexmap::IndexMap;
-use mixdog_app_protocol::v2::thread::ThreadListResponse;
+use mixdog_app_protocol::v2::thread::{PendingUndoState, ThreadListResponse};
 use mixdog_app_server_client::{
     ClientError, ClientEvent, ConnectionStatus, FeedStamp, Json, ProtocolClient, ProtocolClientExt, ReplyAddress, RequestId, ResumeWindow, RpcNotification,
     ServerRequest, ServerRequestAnswer, ThreadId, ThreadObserver, ThreadReducer, engine::Client,
@@ -54,6 +55,7 @@ struct State {
     queues: HashMap<String, Vec<Queued>>,
     contexts: HashMap<String, ContextUse>,
     handed_back: HashMap<String, Vec<HandedBack>>,
+    undos: HashMap<String, Arc<PendingUndoState>>,
     pending: Pending,
 }
 
@@ -78,6 +80,19 @@ impl State {
         match context {
             Some(context) => self.contexts.insert(thread_id.into(), context),
             None => self.contexts.remove(thread_id),
+        };
+        true
+    }
+
+    /// Whether the undo of a part of the thread's conversation has come, gone on or gone.
+    fn set_undo(&mut self, thread_id: &str, value: &Json) -> bool {
+        let undo = PendingUndoState::deserialize(value).ok();
+        if self.undos.get(thread_id).map(|held| held.as_ref()) == undo.as_ref() {
+            return false;
+        }
+        match undo {
+            Some(undo) => self.undos.insert(thread_id.into(), Arc::new(undo)),
+            None => self.undos.remove(thread_id),
         };
         true
     }
@@ -144,6 +159,12 @@ impl PresentationModel {
     /// The prompts that wait for the running turn of an open thread; a change of them comes as `lanes_changed`.
     pub fn queued(&self, thread_id: &str) -> Vec<Queued> {
         self.state.lock().unwrap().queues.get(thread_id).cloned().unwrap_or_default()
+    }
+
+    /// The undo of a part of an open thread's conversation: one that goes on or needs the person, then what came of it, until the
+    /// next turn starts. A change of it comes as `lanes_changed`.
+    pub fn undo(&self, thread_id: &str) -> Option<Arc<PendingUndoState>> {
+        self.state.lock().unwrap().undos.get(thread_id).cloned()
     }
 
     /// How full the context of an open thread is; a change of it comes as `lanes_changed`.
@@ -371,6 +392,7 @@ impl ThreadObserver for PresentationModel {
         change.lanes_changed |= state.set_queue(thread_id, Queued::read(&params["state"]["queued"]));
         change.lanes_changed |= state.set_context(thread_id, ContextUse::read(&params["state"]["context"]));
         change.lanes_changed |= state.hand_back(thread_id, &params["state"]["promptRestore"]);
+        change.lanes_changed |= state.set_undo(thread_id, &params["state"]["pendingUndo"]);
         if let Ok(summary) = ThreadSummary::deserialize(&params["thread"]) {
             let lane = Lane::from(summary);
             change.lanes_changed |= state.lanes.get(thread_id) != Some(&lane);
@@ -404,6 +426,9 @@ impl ThreadObserver for PresentationModel {
         }
         if method == "thread/promptRestore" {
             change.lanes_changed |= state.hand_back(thread_id, &p["value"]);
+        }
+        if method == "thread/pendingUndo/updated" {
+            change.lanes_changed |= state.set_undo(thread_id, &p["value"]);
         }
         if let Some(lane) = state.lanes.get_mut(thread_id) {
             match method {
@@ -439,6 +464,7 @@ impl ThreadObserver for PresentationModel {
         state.queues.remove(thread_id);
         state.contexts.remove(thread_id);
         state.handed_back.remove(thread_id);
+        state.undos.remove(thread_id);
         if let Some(thread) = state.threads.remove(thread_id) {
             change.removed.extend(thread.into_rows().into_keys());
         }

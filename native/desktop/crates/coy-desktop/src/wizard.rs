@@ -5,12 +5,13 @@
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{Icon, IconName, IndexPath, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::{Value, json};
 
 use crate::account;
+use crate::confirm::{Question, ask};
 use crate::connection::Core;
 use crate::fonts;
 use crate::onboarding::{self, Advance, Profile, STEPS, Step, Wizard};
@@ -224,22 +225,10 @@ impl WizardView {
         if self.pending {
             return;
         }
-        let (title, description) = (t(cx, "Skip setup?"), t(cx, "You can configure providers, models, Git, themes, and output style later in Settings."));
-        let (ok, cancel) = (t(cx, "Skip setup"), t(cx, "Cancel"));
+        let about = t(cx, "You can configure providers, models, Git, themes, and output style later in Settings.");
         let view = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let view = view.clone();
-            alert
-                .confirm()
-                .title(title.clone())
-                .description(description.clone())
-                .ok_text(ok.clone())
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(cancel.clone())
-                .on_ok(move |_, _, cx| {
-                    let _ = view.update(cx, |view, cx| view.finish(true, cx));
-                    true
-                })
+        ask(Question { title: t(cx, "Skip setup?"), about, confirm: t(cx, "Skip setup"), look: ButtonVariant::Danger }, window, cx, move |_, cx| {
+            let _ = view.update(cx, |view, cx| view.finish(true, cx));
         });
     }
 

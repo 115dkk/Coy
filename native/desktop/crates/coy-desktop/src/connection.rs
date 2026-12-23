@@ -188,11 +188,14 @@ impl Link {
     }
 }
 
+/// What the core calls this device: it takes a client's title for that.
+pub const DEVICE: &str = "Coy";
+
 /// What this program says of itself at `initialize`: the desktop, at the release version the core's gate compares.
 pub fn client_info() -> ClientInfo {
     ClientInfo {
         name: "coy-desktop".to_owned(),
-        title: Some("Coy".to_owned()),
+        title: Some(DEVICE.to_owned()),
         version: mixdog_rt::app_version().to_owned(),
         kind: ConnectionKind::Desktop,
         build: None,
@@ -516,10 +519,10 @@ impl Core {
     }
 
     /// `turn/interrupt`: stops the thread's running turn. What it has done stays. A prompt that nothing has come of yet leaves
-    /// the transcript and is handed back when `hand_back` says that there is room for it, with the names it went under. Else the
-    /// answer is empty, also when another device sent the prompt: that one gets it back.
-    pub async fn stop_turn(client: Arc<Client>, thread_id: String, hand_back: bool) -> Result<(Prompt, Vec<String>), ClientError> {
-        let answer = client.call_raw("turn/interrupt", json!({ "threadId": thread_id, "restorePrompt": hand_back }), CallOptions::default()).await?;
+    /// the transcript and is handed back, with the names it went under. Else the answer is empty, also when another device sent the
+    /// prompt: that one gets it back.
+    pub async fn stop_turn(client: Arc<Client>, thread_id: String) -> Result<(Prompt, Vec<String>), ClientError> {
+        let answer = client.call_raw("turn/interrupt", json!({ "threadId": thread_id, "restorePrompt": true }), CallOptions::default()).await?;
         let names = answer["restoredSubmissionIds"].as_array().into_iter().flatten().filter_map(|name| Some(name.as_str()?.to_owned())).collect();
         Ok((attachments::returned(&answer, "restoreText"), names))
     }
@@ -646,7 +649,7 @@ impl Core {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::path::Path;
@@ -658,20 +661,20 @@ mod tests {
     use super::*;
 
     /// The next frame the client sends.
-    async fn sent(conn: &MockConn) -> Value {
+    pub(crate) async fn sent(conn: &MockConn) -> Value {
         let frame = tokio::time::timeout(Duration::from_secs(5), conn.next_sent()).await.expect("a frame");
         serde_json::from_str(&frame).unwrap()
     }
 
     /// Its next call, which `result` answers: the method and the params.
-    async fn answered(conn: &MockConn, result: Value) -> (String, Value) {
+    pub(crate) async fn answered(conn: &MockConn, result: Value) -> (String, Value) {
         let call = sent(conn).await;
         conn.server_send(&json!({ "id": call["id"], "result": result }));
         (call["method"].as_str().unwrap().to_owned(), call["params"].clone())
     }
 
-    #[tokio::test]
-    async fn the_desktop_shows_the_cores_notifications_and_says_what_is_on_screen() {
+    /// A client that has greeted its core, the core's end of the line, and what the client said of itself.
+    pub(crate) async fn connected() -> (Arc<Client>, MockConn, Value) {
         let known: Value = serde_json::from_str(include_str!("../../../../../packages/protocol-client/conformance/options.json")).unwrap();
         mixdog_rt::set_app_version("2.0.0-test");
         let net = Arc::new(MockNetwork::default());
@@ -681,10 +684,102 @@ mod tests {
         let mut welcome = known["initializeResult"].clone();
         welcome["serverInstanceId"] = json!("core");
         let (_, hello) = answered(&conn, welcome).await;
-        assert_eq!(hello["capabilities"]["host"]["notifications"], true);
         assert_eq!(sent(&conn).await["method"], "initialized");
-        let client = Arc::new(connecting.await.unwrap().unwrap());
+        (Arc::new(connecting.await.unwrap().unwrap()), conn, hello)
+    }
 
+    #[tokio::test]
+    async fn a_stopped_prompt_is_asked_back_whatever_was_typed_since() {
+        let (client, conn, _) = connected().await;
+        let stopping = tokio::spawn(Core::stop_turn(client, "sess_a".to_owned()));
+        let (stop, params) = answered(&conn, json!({ "restoreText": "first", "restoredSubmissionIds": ["one"] })).await;
+        assert_eq!((stop.as_str(), params), ("turn/interrupt", json!({ "threadId": "sess_a", "restorePrompt": true })));
+        let (prompt, names) = stopping.await.unwrap().unwrap();
+        assert_eq!((prompt.text.as_str(), names), ("first", vec!["one".to_owned()]));
+    }
+
+    /// Its next call, which is refused with this code.
+    async fn turned_down(conn: &MockConn, code: &str) -> (String, Value) {
+        let call = sent(conn).await;
+        let data = json!({ "reason": "domainError", "domain": "x", "code": code, "message": code });
+        conn.server_send(&json!({ "id": call["id"], "error": { "code": -32600, "message": "domainError", "data": data } }));
+        (call["method"].as_str().unwrap().to_owned(), call["params"].clone())
+    }
+
+    #[tokio::test]
+    async fn a_new_task_from_a_message_is_a_copy_cut_there_and_one_that_fails_is_deleted() {
+        let (client, conn, _) = connected().await;
+        let branch = || {
+            let (client, route) = (client.clone(), json!({ "provider": "p", "model": "m" }));
+            tokio::spawn(Core::branch_off(client, "sess_a".into(), "a1".into(), Some("/w".into()), Some(route)))
+        };
+        let target = |position: &str, text: &str| json!({ "position": position, "text": text });
+        let mine = json!({ "data": [target("a2", "later"), target("a1", "this one")] });
+        let summary =
+            json!({ "id": "sess_b", "title": "", "preview": "", "updatedAt": 1, "messageCount": 0, "cwd": "/w", "classification": {}, "projectPath": "/w" });
+
+        let branching = branch();
+        assert_eq!(answered(&conn, mine.clone()).await.1["threadId"], "sess_a");
+        let (_, start) = answered(&conn, json!({ "thread": summary })).await;
+        assert_eq!((&start["projectPath"], &start["draft"]["route"]["model"]), (&json!("/w"), &json!("m")), "where it is and what it runs on");
+        let (fork, params) = answered(&conn, json!({ "thread": summary, "compacted": false })).await;
+        assert_eq!((fork.as_str(), &params["threadId"], &params["intoThreadId"]), ("thread/fork", &json!("sess_a"), &json!("sess_b")));
+        assert_eq!(answered(&conn, json!({ "data": [target("b2", "later"), target("b1", "this one")] })).await.1["threadId"], "sess_b");
+        let (rewind, params) = answered(&conn, json!({ "text": "this one", "removed": 4, "messages": 4 })).await;
+        assert_eq!(
+            (rewind.as_str(), &params["threadId"], &params["itemId"]),
+            ("thread/rewind", &json!("sess_b"), &json!("b1")),
+            "the copy goes back, by its own name"
+        );
+        let (new, prompt) = branching.await.unwrap().unwrap();
+        assert_eq!((new.id.as_str(), prompt.text.as_str()), ("sess_b", "this one"));
+
+        let branching = branch();
+        answered(&conn, mine).await;
+        answered(&conn, json!({ "thread": summary })).await;
+        turned_down(&conn, "turnRunning").await;
+        let (delete, params) = answered(&conn, json!(true)).await;
+        assert_eq!((delete.as_str(), &params["threadId"]), ("thread/delete", &json!("sess_b")));
+        assert!(branching.await.unwrap().is_err());
+    }
+
+    #[tokio::test]
+    async fn an_undo_that_waits_for_the_person_is_named_by_its_operation_alone() {
+        let (client, conn, _) = connected().await;
+        let done = |outcome: Value| json!({ "outcome": outcome, "removedTurns": 1, "removedMessages": 2 });
+        for (go_on, method, outcome) in
+            [(true, "thread/undo", json!({ "kind": "committed" })), (false, "thread/undo/abandon", json!({ "kind": "abandoned", "reason": "userAbandoned" }))]
+        {
+            let settling = tokio::spawn(Core::settle_undo(client.clone(), "sess_a".into(), "op1".into(), go_on));
+            let (called, params) = answered(&conn, done(outcome)).await;
+            assert_eq!((called.as_str(), params), (method, json!({ "threadId": "sess_a", "opId": "op1" })));
+            assert!(settling.await.unwrap().is_ok());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_turns_files_that_changed_meanwhile_are_read_once_more_and_not_again() {
+        let (client, conn, _) = connected().await;
+        let files = |revision: i64| json!({ "status": "ready", "revision": revision, "canUndo": true, "canReapply": false, "files": [] });
+        let changing = tokio::spawn(Core::change_turn(client.clone(), "sess_a".into(), "c1".into(), false));
+        let (read, params) = answered(&conn, files(1)).await;
+        assert_eq!((read.as_str(), &params["scope"], &params["checkpointId"]), ("review/diff/get", &json!("turn"), &json!("c1")));
+        let (undo, params) = turned_down(&conn, "staleRevision").await;
+        assert_eq!((undo.as_str(), &params["revision"], &params["file"]), ("thread/revertTurnChanges", &json!(1), &Value::Null));
+        answered(&conn, files(2)).await;
+        assert_eq!(turned_down(&conn, "staleRevision").await.1["revision"], 2);
+        assert!(changing.await.unwrap().is_err());
+
+        // It can be taken back and not brought again: nothing is asked of the core for that.
+        let changing = tokio::spawn(Core::change_turn(client, "sess_a".into(), "c1".into(), true));
+        answered(&conn, files(2)).await;
+        assert!(changing.await.unwrap().is_err());
+    }
+
+    #[tokio::test]
+    async fn the_desktop_shows_the_cores_notifications_and_says_what_is_on_screen() {
+        let (client, conn, hello) = connected().await;
+        assert_eq!(hello["capabilities"]["host"]["notifications"], true);
         let taking = tokio::spawn(take_host_role(client.clone(), "ko"));
         let (claim, params) = answered(&conn, json!({})).await;
         assert_eq!((claim.as_str(), &params["serves"]), ("host/claim", &json!([SHOW_NOTIFICATION, NOTIFICATION_STATUS])));

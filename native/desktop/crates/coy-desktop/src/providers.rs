@@ -17,6 +17,7 @@ use mixdog_protocol::SectionName;
 use serde_json::Value;
 
 use crate::account::{self, SignIn, SignInPhase, SignInTarget};
+use crate::confirm::{Question, ask};
 use crate::connection::Core;
 use crate::fonts::{self, CodeText};
 use crate::provider_model::{
@@ -167,23 +168,10 @@ impl ProvidersPanel {
     fn confirm_forget(&mut self, provider: String, account: Option<(String, String)>, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let (title, label) = if account.is_some() { ("Disconnect account?", "Disconnect") } else { ("Forget provider authentication?", "Forget") };
         let shown = account.as_ref().map_or(name, |(_, label)| label.clone());
-        let description = t_with(cx, "Remove the saved authentication for {{name}}.", &[("name", coy_i18n::Arg::Str(&shown))]);
-        let (title, ok, cancel) = (t(cx, title), t(cx, label), t(cx, "Cancel"));
+        let about = t_with(cx, "Remove the saved authentication for {{name}}.", &[("name", coy_i18n::Arg::Str(&shown))]);
         let panel = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (panel, provider, account) = (panel.clone(), provider.clone(), account.clone());
-            alert
-                .confirm()
-                .title(title.clone())
-                .description(description.clone())
-                .ok_text(ok.clone())
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(cancel.clone())
-                .on_ok(move |_, _, cx| {
-                    let (provider, account) = (provider.clone(), account.clone());
-                    let _ = panel.update(cx, |panel, cx| panel.forget(provider, account.map(|(id, _)| id), cx));
-                    true
-                })
+        ask(Question { title: t(cx, title), about, confirm: t(cx, label), look: ButtonVariant::Danger }, window, cx, move |_, cx| {
+            let _ = panel.update(cx, |panel, cx| panel.forget(provider, account.map(|(id, _)| id), cx));
         });
     }
 
@@ -216,27 +204,15 @@ impl ProvidersPanel {
     }
 
     fn confirm_remove_custom(&mut self, provider: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        let description = t_with(cx, "Remove {{name}} and its saved API key. Its models will no longer be available.", &[("name", coy_i18n::Arg::Str(&name))]);
-        let (title, ok, cancel) = (t(cx, "Delete custom provider?"), t(cx, "Delete"), t(cx, "Cancel"));
+        let about = t_with(cx, "Remove {{name}} and its saved API key. Its models will no longer be available.", &[("name", coy_i18n::Arg::Str(&name))]);
+        let question = Question { title: t(cx, "Delete custom provider?"), about, confirm: t(cx, "Delete"), look: ButtonVariant::Danger };
         let panel = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (panel, provider) = (panel.clone(), provider.clone());
-            alert
-                .confirm()
-                .title(title.clone())
-                .description(description.clone())
-                .ok_text(ok.clone())
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(cancel.clone())
-                .on_ok(move |_, _, cx| {
-                    let provider = provider.clone();
-                    let _ = panel.update(cx, |panel, cx| {
-                        let Some(core) = &panel.core else { return };
-                        let call = account::remove_custom(core.client.clone(), provider.clone());
-                        panel.run(format!("remove:{provider}"), call, "Could not save the custom provider.", cx, |_, _, _| {});
-                    });
-                    true
-                })
+        ask(question, window, cx, move |_, cx| {
+            let _ = panel.update(cx, |panel, cx| {
+                let Some(core) = &panel.core else { return };
+                let call = account::remove_custom(core.client.clone(), provider.clone());
+                panel.run(format!("remove:{provider}"), call, "Could not save the custom provider.", cx, |_, _, _| {});
+            });
         });
     }
 

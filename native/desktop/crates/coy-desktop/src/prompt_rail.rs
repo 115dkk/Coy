@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 
 use coy_i18n::{Arg, Strings};
 use coy_presentation::Row;
+use gpui_kit::component::input::AnyInputState;
 use gpui_kit::component::message_scroller::MessageScrollerState;
-use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_protocol::item::{MessageSource, UserRowDetails};
@@ -25,7 +26,7 @@ use crate::prefs::Prefs;
 use crate::rows::{self, Shape};
 use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
-use crate::transcript::TEXT_INSET;
+use crate::transcript::{KEY_CONTEXT, TEXT_INSET};
 
 /// The setting's title and what it does (Settings, General).
 pub const SETTING: (&str, &str) = ("Message list", "Shows where your messages are as dots beside the chat.");
@@ -71,10 +72,15 @@ impl Prompt {
     fn landing(&self) -> f32 {
         self.room.min(LANDING)
     }
+
+    /// Where the list stands when it has landed.
+    fn place(&self) -> ListOffset {
+        ListOffset { item_ix: self.row, offset_in_item: px(self.room - self.landing()) }
+    }
 }
 
 /// Whether the person wrote it. A routine, another agent and Coy itself also speak to the model by such rows.
-fn is_own(details: &UserRowDetails) -> bool {
+pub fn is_own(details: &UserRowDetails) -> bool {
     details.from_agent.is_none() && matches!(details.source, None | Some(MessageSource::Import | MessageSource::Steering))
 }
 
@@ -94,6 +100,11 @@ pub fn prompts(rows: &[Arc<Row>], strings: &Strings) -> Vec<Prompt> {
         (!label.is_empty()).then(|| Prompt { id: row.id().to_owned(), row: at, label: label.into(), room: rows::gap_before(before, Shape::User) })
     };
     rows.iter().enumerate().filter_map(prompt).collect()
+}
+
+/// Whether the last of the messages `now` is a new one.
+fn sent(before: &[Prompt], now: &[Prompt]) -> bool {
+    now.last().is_some_and(|last| before.iter().all(|prompt| prompt.id != last.id))
 }
 
 fn one_line(text: &str) -> String {
@@ -173,6 +184,39 @@ fn step_of(keystroke: &Keystroke) -> Option<isize> {
     }
 }
 
+/// Whether the conversation has the keys: the focus is in it (`stack` holds the key contexts around the focus) or in its message
+/// field, the one text area beside a transcript. A dialog over it and any other text field keep them.
+fn has_keys(dialog: bool, stack: &[KeyContext], in_text_area: bool) -> bool {
+    !dialog && (in_text_area || stack.iter().any(|context| context.contains(KEY_CONTEXT)))
+}
+
+/// A message jumped to, and where the list came to rest after the last frame.
+#[derive(Clone, Copy, Debug)]
+struct Jump {
+    at: usize,
+    rested: ListOffset,
+}
+
+/// What becomes of a jump before the rows are laid out anew.
+#[derive(Debug, PartialEq)]
+enum Hold {
+    /// The person has scrolled since: it is over.
+    Over,
+    /// The message is where the jump put it.
+    There,
+    /// The conversation ended before the message could come that far. It may be longer now, and the list, which takes its end for a
+    /// wish to follow it, would carry the message off.
+    PutBack,
+}
+
+fn hold(place: ListOffset, rested: ListOffset, now: ListOffset) -> Hold {
+    match now {
+        _ if now != rested => Hold::Over,
+        _ if now == place => Hold::There,
+        _ => Hold::PutBack,
+    }
+}
+
 /// The wheel over the rail or its list: a message for each notch. The small steps of a touchpad add up to one.
 #[derive(Default)]
 struct Wheel {
@@ -235,8 +279,8 @@ pub struct PromptRail {
     prompts: Vec<Prompt>,
     /// The message that is read.
     current: Option<usize>,
-    /// The message jumped to, until the view has moved on.
-    jumped: Option<usize>,
+    /// The message jumped to, until the person scrolls or sends.
+    jumped: Option<Jump>,
     /// The message pointed at, by the pointer or the keys. The list is open while there is one.
     pointed: Option<usize>,
     /// The list's first line.
@@ -282,10 +326,14 @@ impl PromptRail {
         if self.prompts == prompts {
             return;
         }
-        // A message sent since the jump may move nothing when the jump ended at the end of the conversation.
-        let sent = self.prompts.last().map(|prompt| &prompt.id) != prompts.last().map(|prompt| &prompt.id);
-        let jumped = self.jumped.filter(|_| !sent).and_then(|at| self.prompts.get(at));
-        self.jumped = jumped.and_then(|jumped| prompts.iter().position(|prompt| prompt.id == jumped.id));
+        // Whoever sends a message goes on at the end of the conversation, also from a message jumped to.
+        if sent(&self.prompts, &prompts) && self.jumped.take().is_some() {
+            self.scroller.update(cx, |scroller, cx| scroller.scroll_to_end(cx));
+        }
+        self.jumped = self.jumped.and_then(|jump| {
+            let id = &self.prompts.get(jump.at)?.id;
+            Some(Jump { at: prompts.iter().position(|prompt| prompt.id == *id)?, ..jump })
+        });
         self.current = self.current.filter(|at| *at < prompts.len());
         self.pointed = self.pointed.filter(|at| *at < prompts.len());
         self.from = self.from.min(prompts.len().saturating_sub(LINES));
@@ -354,12 +402,38 @@ impl PromptRail {
     /// Brings message `at` to the top of the view.
     fn jump(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(prompt) = self.prompts.get(at) else { return };
-        let place = ListOffset { item_ix: prompt.row, offset_in_item: px(prompt.room - prompt.landing()) };
+        let (row, place) = (prompt.row, prompt.place());
         self.scroller.update(cx, |scroller, cx| scroller.scroll_to_offset(place, cx));
-        cx.emit(RailEvent::Landed(prompt.row));
-        (self.jumped, self.current) = (Some(at), Some(at));
+        cx.emit(RailEvent::Landed(row));
+        (self.jumped, self.current) = (Some(Jump { at, rested: place }), Some(at));
         self.point(None, false, cx);
         cx.notify();
+    }
+
+    /// Holds a jump while a reply comes in. For the time before the rows are laid out.
+    pub fn hold(&mut self, cx: &mut Context<Self>) {
+        let Some(jump) = self.jumped else { return };
+        let Some(place) = self.prompts.get(jump.at).map(Prompt::place) else { return self.let_go() };
+        match hold(place, jump.rested, self.scroller.read(cx).logical_scroll_top()) {
+            Hold::Over => self.let_go(),
+            Hold::There => {}
+            Hold::PutBack => {
+                self.scroller.update(cx, |scroller, cx| scroller.scroll_to_offset(place, cx));
+                self.rested(cx);
+            }
+        }
+    }
+
+    /// The list is where it is by its own doing and not the person's.
+    pub fn rested(&mut self, cx: &App) {
+        if let Some(jump) = &mut self.jumped {
+            jump.rested = self.scroller.read(cx).logical_scroll_top();
+        }
+    }
+
+    /// The person scrolls, so the view is theirs again.
+    pub fn let_go(&mut self) {
+        self.jumped = None;
     }
 
     /// Jumps to a message before or after the one that is read; `false` when there is nowhere to go.
@@ -375,9 +449,11 @@ impl PromptRail {
     fn settle(&mut self, view: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let drawn: Vec<_> = self.drawn.take().into_iter().map(|(row, top)| (row, f32::from(top - view.top()))).collect();
         let scroller = self.scroller.read(cx);
-        let (current, stands) = read(&self.prompts, &drawn, scroller.logical_scroll_top().item_ix, !scroller.is_scrolled_up(), self.jumped);
-        if !stands {
-            self.jumped = None;
+        let (current, stands) = read(&self.prompts, &drawn, scroller.logical_scroll_top().item_ix, !scroller.is_scrolled_up(), self.jumped.map(|jump| jump.at));
+        if stands {
+            self.rested(cx);
+        } else {
+            self.let_go();
         }
         if self.current != current {
             self.current = current;
@@ -514,12 +590,13 @@ impl PromptRail {
 impl Render for PromptRail {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
-        // The keys work wherever the focus is, for as long as the conversation is on the screen: the state of an element that is
-        // no longer drawn is dropped, and the subscription with it.
+        // The message field is no part of the transcript, so the keys are caught for the whole window, for as long as the
+        // conversation is on the screen: the state of an element that is no longer drawn is dropped, and the subscription with it.
         let this = cx.weak_entity();
         window.use_keyed_state("message-keys", cx, |_, cx| {
-            cx.intercept_keystrokes(move |event, _, cx| {
+            cx.intercept_keystrokes(move |event, window, cx| {
                 if let Some(by) = step_of(&event.keystroke)
+                    && has_keys(window.has_active_dialog(cx), &event.context_stack, matches!(window.focused_input(cx), Some(AnyInputState::Textarea(_))))
                     && this.update(cx, |rail, cx| rail.step(by, cx)).unwrap_or_default()
                 {
                     cx.stop_propagation();
@@ -560,18 +637,19 @@ mod tests {
 
     use coy_i18n::{Locale, Strings};
     use coy_presentation::{Row, RowMeta};
-    use gpui_kit::{Keystroke, ScrollDelta, point, px};
+    use gpui_kit::{KeyContext, Keystroke, ListOffset, ScrollDelta, point, px};
     use mixdog_protocol::item::{MessageSource, UserRowDetails};
 
     use super::{
-        DOT, LABEL, Prompt, REACH, SETTING, STEP, Wheel, dot_of, dots, first_line, is_own, message_at, one_line, prompts, rail_height, read, step_of, stepped,
+        DOT, Hold, KEY_CONTEXT, LABEL, Prompt, REACH, SETTING, STEP, Wheel, dot_of, dots, first_line, has_keys, hold, is_own, message_at, one_line, prompts,
+        rail_height, read, sent, step_of, stepped,
     };
 
     fn meta(id: &str) -> RowMeta {
         RowMeta { id: id.into(), turn_id: None, status: None, label: None, detail: None, at: None }
     }
     fn user(id: &str, text: &str) -> Arc<Row> {
-        Arc::new(Row::UserMessage { meta: meta(id), text: text.into(), details: Default::default() })
+        Arc::new(Row::UserMessage { meta: meta(id), text: text.into(), details: Default::default(), position: None })
     }
     fn agent(id: &str) -> Arc<Row> {
         Arc::new(Row::AgentMessage { meta: meta(id), text: "Done.".into() })
@@ -659,10 +737,43 @@ mod tests {
     }
 
     #[test]
+    fn a_jump_holds_while_the_reply_grows_until_the_person_scrolls() {
+        let at = |item_ix, offset| ListOffset { item_ix, offset_in_item: px(offset) };
+        let place = turns(5)[4].place();
+        assert_eq!(place, at(8, 0.));
+        // The reply is still short: the conversation ends before the message is at the top.
+        let short = at(5, 120.);
+        assert_eq!(hold(place, short, short), Hold::PutBack);
+        assert_eq!(hold(place, place, place), Hold::There);
+        for (rested, now) in [(short, at(5, 80.)), (short, at(10, 0.)), (place, at(8, 90.))] {
+            assert_eq!(hold(place, rested, now), Hold::Over, "{now:?}");
+        }
+    }
+
+    #[test]
+    fn a_message_is_sent_when_the_last_one_is_new() {
+        let (all, less) = (turns(3), turns(2));
+        assert!(sent(&less, &all) && sent(&[], &all));
+        assert!(!sent(&all, &all) && !sent(&all, &less), "one was taken back");
+        assert!(!sent(&all, &all[1..]) && !sent(&all, &[]), "the first is no longer held");
+    }
+
+    #[test]
+    fn the_keys_belong_to_the_conversation_and_its_message_field() {
+        let stack = |names: &[&str]| names.iter().map(|name| KeyContext::parse(name).unwrap()).collect::<Vec<_>>();
+        let (reply, name) = (stack(&["Root", KEY_CONTEXT, "TextView"]), stack(&["Root", "Dialog", "Input"]));
+        assert!(has_keys(false, &reply, false));
+        assert!(has_keys(false, &stack(&["Root", "Input"]), true), "the message field");
+        assert!(!has_keys(false, &stack(&["Root", "Popover", "Input"]), false), "the search in the list of models");
+        assert!(!has_keys(false, &stack(&["Root"]), false), "nothing has the focus");
+        assert!(!has_keys(true, &name, false) && !has_keys(true, &name, true) && !has_keys(true, &reply, false), "a dialog is open");
+    }
+
+    #[test]
     fn a_message_lands_under_the_top_as_far_as_the_room_above_it_reaches() {
         let rows = [user("u1", "First"), user("u2", "Second"), agent("a"), user("u3", "While it worked")];
         let landings: Vec<_> = prompts(&rows, &Strings::new(Locale::En)).iter().map(|prompt| (prompt.room, prompt.landing())).collect();
-        assert_eq!(landings, [(24., 20.), (36., 20.), (8., 8.)]);
+        assert_eq!(landings, [(24., 20.), (20., 20.), (8., 8.)]);
     }
 
     #[test]

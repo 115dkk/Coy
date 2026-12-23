@@ -4,6 +4,7 @@ use coy_presentation::{
     Activity, Agent, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, HandedBack, Job, JobState, NullReducer, PresentationModel, Queued, Remedy, Route, Row,
     Tone, ToolCard,
 };
+use mixdog_app_protocol::v2::thread::PendingUndoPhase;
 use mixdog_app_server_client::{
     ClientError, ConnectOptions, Json, ProtocolClient, Target, connect,
     engine::Client,
@@ -519,10 +520,32 @@ async fn the_prompts_that_wait_follow_the_queue() {
 }
 
 #[tokio::test]
+async fn an_undo_is_followed_until_the_next_turn_and_a_message_says_where_it_stands() {
+    let mut peer = Peer::open().await;
+    let undo = |phase: &str| json!({"opId":"o1","position":"h1:0:u1","mode":"conversationOnly","phase":phase,"startedAt":1});
+    let asked =
+        json!({"type":"userMessage","id":"u1","content":[],"displayText":"hello","countsForPromptHistory":true,"meta":{"ext":{"historyPosition":"h1:0:u1"}}});
+    peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":{"pendingUndo":undo("stopping")},"items":[asked]}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.undo("t").unwrap().phase, PendingUndoPhase::Stopping);
+    let row = peer.model.row("t", "u1").unwrap();
+    assert!(matches!(row.as_ref(), Row::UserMessage { position: Some(position), .. } if position == "h1:0:u1"), "{row:?}");
+
+    let mut done = undo("installing");
+    done["receipt"] = json!({"outcome":{"kind":"committed"},"removedTurns":1,"removedMessages":2});
+    peer.send("t", 2, "thread/pendingUndo/updated", json!({"threadId":"t","value":done}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.undo("t").unwrap().receipt.as_ref().unwrap().removed_turns, 1);
+    peer.send("t", 3, "thread/pendingUndo/updated", json!({"threadId":"t","value":null}));
+    assert!(peer.change().await.lanes_changed);
+    assert!(peer.model.undo("t").is_none());
+}
+
+#[tokio::test]
 async fn every_prompt_the_core_gives_back_is_told_once() {
     let mut peer = Peer::open().await;
     let restore = |id: &str, text: &str| json!({"id":format!("restore-1-{id}"),"ids":[id],"text":text,"device":"Coy","at":1});
-    let back = |id: &str, text: &str| HandedBack { ids: vec![id.into()], text: text.into() };
+    let back = |id: &str, text: &str| HandedBack { id: format!("restore-1-{id}"), ids: vec![id.into()], text: text.into(), device: "Coy".into() };
     peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":{"promptRestore":restore("a", "one")},"items":[]}));
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.take_handed_back("t"), [back("a", "one")]);
