@@ -120,6 +120,7 @@
   "Settings, rules, prompts and output styles": "설정, 규칙, 프롬프트, 출력 스타일",
   "Sign in again: {{items}}": "다시 로그인 필요: {{items}}",
   "Skip setup?": "설정을 건너뛸까요?",
+  "Some attachments could not be brought back. Attach them again.": "일부 첨부 파일을 불러오지 못했습니다. 다시 첨부해 주세요.",
   "Start Mixdog, let its update finish, quit it, then try again.": "Mixdog을 실행하고 업데이트가 끝날 때까지 기다려 주세요. 그런 다음 Mixdog을 종료하고 다시 시도해 주세요.",
   "Start and end are the same, so this is the whole day.": "시작 시각과 종료 시각이 같아 하루 종일 적용됩니다.",
   "Start and quit Mixdog once so it finishes rewriting its sessions, then try again.": "Mixdog을 실행하고 세션을 다시 쓰는 작업이 끝날 때까지 기다려 주세요. 그런 다음 Mixdog을 종료하고 다시 시도해 주세요.",

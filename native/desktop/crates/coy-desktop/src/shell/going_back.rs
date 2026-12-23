@@ -2,6 +2,8 @@
 //! has read it; going on from a message in a new task; and what came of taking a turn's changes back. What is said is decided
 //! in `rewind.rs`.
 
+use std::time::Duration;
+
 use gpui_kit::component::Disableable;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use mixdog_app_protocol::v2::thread::{ThreadUndoResponse, UndoOutcome, UndoPromptOffer};
@@ -19,9 +21,14 @@ enum Doing {
     Change,
 }
 
+/// For how long the core may look what going back takes along before something shows that it does.
+const PATIENCE: Duration = Duration::from_millis(400);
+
 #[derive(Default)]
 pub(super) struct GoingBack {
     latest: Latest,
+    /// The last question that is on its way, and whether it takes longer than [`PATIENCE`].
+    looking: Option<(u64, bool)>,
     doing: HashMap<String, Doing>,
     /// The last undo of a session, by its operation, that the core has not kept: it did nothing.
     answered: HashMap<String, ThreadUndoResponse>,
@@ -49,18 +56,24 @@ impl Shell {
         }
     }
 
-    /// Why nothing in the session can be gone back on now. What this window has just asked for itself is no reason: a button that
-    /// was pressed does not go out for the moment that the answer takes, and pressing it once more does nothing.
+    /// Why nothing in the session can be gone back on now: also while it is copied, or while a turn's files are taken back, which
+    /// this window has asked for itself.
     pub(super) fn locked(&self, thread: &str, cx: &App) -> Option<SharedString> {
         let runs = || self.core.as_ref().is_some_and(|core| core.model.activity(thread).is_some());
         self.blocked_reason(cx)
             .or_else(|| self.undoing(thread, cx).map(|_| t(cx, "Unavailable while undoing")))
-            .or_else(|| runs().then(|| t(cx, "Unavailable while the session is busy")))
+            .or_else(|| (self.going_back.doing.contains_key(thread) || runs()).then(|| t(cx, "Unavailable while the session is busy")))
     }
 
-    /// The core, when nothing is on its way for the session.
-    fn free(&self, thread: &str) -> Option<Core> {
-        self.core.clone().filter(|_| !self.going_back.doing.contains_key(thread))
+    /// The core, when nothing is on its way for the session. Else the person is told why `what` they asked for did not happen: the
+    /// buttons go out then, and what is asked in a dialog can still come late.
+    fn free(&mut self, thread: &str, what: &str, cx: &mut Context<Self>) -> Option<Core> {
+        let free = self.core.clone().filter(|_| !self.going_back.doing.contains_key(thread));
+        if free.is_none() {
+            let why = self.locked(thread, cx).unwrap_or_else(|| t(cx, "Not connected"));
+            self.say(&Told { line: format!("{} \u{b7} {why}", t(cx, what)), about: Vec::new() }, cx);
+        }
+        free
     }
 
     fn strings(cx: &App) -> coy_i18n::Strings {
@@ -88,14 +101,31 @@ impl Shell {
     /// Asks the core what going back to before a message takes along, and then the person. `changed`: they said yes, and the
     /// conversation had gone on meanwhile.
     pub(super) fn go_back(&mut self, thread: String, point: Point, changed: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(core) = self.free(&thread) else { return };
+        let Some(core) = self.free(&thread, "Couldn’t undo", cx) else { return };
         let asked = self.going_back.latest.ask();
+        self.going_back.looking = Some((asked, false));
         let looking = core.spawn(Core::outlook(core.client.clone(), thread.clone(), point.clone()));
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(PATIENCE).await;
+            let _ = this.update(cx, |shell, cx| {
+                if shell.going_back.looking == Some((asked, false)) {
+                    shell.going_back.looking = Some((asked, true));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         cx.spawn_in(window, async move |this, cx| {
             let Some(outlook) = looking.await else { return };
             let _ = this.update_in(cx, |shell, window, cx| {
-                // The person has asked for another message since, or has gone to another session.
-                if !shell.going_back.latest.is(asked) || shell.page != Page::Sessions || shell.active_thread() != Some(thread.as_str()) {
+                // The person has asked for another message since.
+                if !shell.going_back.latest.is(asked) {
+                    return;
+                }
+                shell.going_back.looking = None;
+                cx.notify();
+                // Or has gone to another session, or pressed another button here: the answer is then about what was before that.
+                if !shell.shows(&thread) || shell.going_back.doing.contains_key(&thread) {
                     return;
                 }
                 let strings = Self::strings(cx);
@@ -138,7 +168,7 @@ impl Shell {
     }
 
     fn do_go_back(&mut self, thread: String, point: Point, back: Back, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(core) = self.free(&thread) else { return };
+        let Some(core) = self.free(&thread, "Couldn’t undo", cx) else { return };
         let going = core.spawn(Core::go_back(core.client.clone(), thread.clone(), back));
         self.going_back.answered.remove(&thread);
         self.doing(&thread, Doing::Undo, cx);
@@ -161,7 +191,7 @@ impl Shell {
             Went::Rewound(prompt) => {
                 // It is nowhere else any more. Its tab comes back when it was closed meanwhile.
                 if self.composer_of(thread).is_none() {
-                    self.show_session(thread.to_owned(), window, cx);
+                    self.open_behind(thread.to_owned(), window, cx);
                 }
                 if let Some(composer) = self.composer_of(thread) {
                     self.give_back(&composer, prompt, window, cx);
@@ -177,6 +207,20 @@ impl Shell {
                 }
             }
         }
+        cx.notify();
+    }
+
+    /// The person sees the session.
+    fn shows(&self, thread: &str) -> bool {
+        self.page == Page::Sessions && self.active_thread() == Some(thread)
+    }
+
+    /// Opens a tab for the session and leaves the person where they are, with the keys in the field they type in.
+    fn open_behind(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = self.make_tab(Some(thread.clone()), window, cx);
+        self.tabs.push(tab);
+        self.open_thread(thread, cx);
+        self.sync_composers(cx);
         cx.notify();
     }
 
@@ -213,7 +257,7 @@ impl Shell {
 
     /// Goes on with an undo that stands still, or gives it up.
     fn settle_undo(&mut self, thread: String, operation: String, go_on: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(core) = self.free(&thread) else { return };
+        let Some(core) = self.free(&thread, if go_on { "Couldn’t finish the undo" } else { "Couldn’t cancel the undo" }, cx) else { return };
         let settling = core.spawn(Core::settle_undo(core.client.clone(), thread.clone(), operation, go_on));
         self.going_back.refused.remove(&thread);
         self.doing(&thread, Doing::Undo, cx);
@@ -289,14 +333,17 @@ impl Shell {
         }
     }
 
-    /// Opens a new task that goes on from a message: the conversation up to it, and the message in the field.
+    /// Opens a new task that goes on from a message: the conversation up to it, and the message in the field. The copy of a long
+    /// conversation takes a while, and a person who has gone elsewhere by then, or types here, stays where they are.
     pub(super) fn branch_off(&mut self, thread: String, point: Point, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(core) = self.free(&thread) else { return };
+        let Some(core) = self.free(&thread, "Couldn’t continue in a new task", cx) else { return };
         let folder = self.sessions.get(&thread).and_then(project::folder_of).map(str::to_owned);
         let on = self.picked.get(&thread).cloned().or_else(|| {
             let route = core.model.route(&thread)?;
             Some(RoutePick { provider: route.provider?, model: route.model?, effort: route.effort, parameters: Some(route.parameters) })
         });
+        let typed = |shell: &Self, thread: &str, cx: &App| shell.composer_of(thread).map(|composer| composer.read(cx).text(cx));
+        let before = typed(self, &thread, cx);
         let branching = core.spawn(Core::branch_off(core.client.clone(), thread.clone(), point.position, folder, on.as_ref().map(RoutePick::value)));
         self.doing(&thread, Doing::Branch, cx);
         cx.spawn_in(window, async move |this, cx| {
@@ -307,8 +354,11 @@ impl Shell {
                     Ok((summary, prompt)) => {
                         let new = summary.id.0.clone();
                         shell.sessions.upsert(summary);
-                        shell.page = Page::Sessions;
-                        shell.show_session(new.clone(), window, cx);
+                        if shell.shows(&thread) && typed(shell, &thread, cx) == before {
+                            shell.show_session(new.clone(), window, cx);
+                        } else {
+                            shell.open_behind(new.clone(), window, cx);
+                        }
                         if let Some(composer) = shell.composer_of(&new) {
                             shell.give_back(&composer, prompt, window, cx);
                         }
@@ -320,14 +370,16 @@ impl Shell {
         .detach();
     }
 
-    /// A copy of a conversation is on its way.
-    pub(super) fn branching(&self) -> bool {
-        self.going_back.doing.values().any(|doing| *doing == Doing::Branch)
+    /// What is on its way and has nothing else to show for it.
+    pub(super) fn under_way(&self) -> Option<&'static str> {
+        let branching = self.going_back.doing.values().any(|doing| *doing == Doing::Branch);
+        let looking = matches!(self.going_back.looking, Some((_, true)));
+        if branching { Some("Opening…") } else { looking.then_some("Checking…") }
     }
 
     /// Takes back what a turn did to files, or does it `again`, and says at the turn's end what could not be done.
     pub(super) fn change_turn(&mut self, thread: String, end: String, checkpoint: String, again: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(core) = self.free(&thread) else { return };
+        let Some(core) = self.free(&thread, if again { "Couldn’t reapply" } else { "Couldn’t undo" }, cx) else { return };
         let changing = core.spawn(Core::change_turn(core.client.clone(), thread.clone(), checkpoint, again));
         self.doing(&thread, Doing::Change, cx);
         self.tell_turn(&thread, &end, None, cx);

@@ -120,6 +120,7 @@
   "Settings, rules, prompts and output styles": "Réglages, règles, prompts et styles de sortie",
   "Sign in again: {{items}}": "Reconnectez-vous : {{items}}",
   "Skip setup?": "Ignorer la configuration ?",
+  "Some attachments could not be brought back. Attach them again.": "Certaines pièces jointes n’ont pas pu être récupérées. Joignez-les à nouveau.",
   "Start Mixdog, let its update finish, quit it, then try again.": "Lancez Mixdog et attendez la fin de la mise à jour. Quittez ensuite Mixdog et réessayez.",
   "Start and end are the same, so this is the whole day.": "Les heures de début et de fin sont identiques. Les heures calmes couvrent donc toute la journée.",
   "Start and quit Mixdog once so it finishes rewriting its sessions, then try again.": "Lancez Mixdog et attendez la fin de la réécriture des sessions. Quittez ensuite Mixdog et réessayez.",

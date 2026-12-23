@@ -120,6 +120,7 @@
   "Settings, rules, prompts and output styles": "Настройки, правила, промпты и стили вывода",
   "Sign in again: {{items}}": "Войдите снова: {{items}}",
   "Skip setup?": "Пропустить настройку?",
+  "Some attachments could not be brought back. Attach them again.": "Не удалось вернуть некоторые вложения. Прикрепите их снова.",
   "Start Mixdog, let its update finish, quit it, then try again.": "Запустите Mixdog и дождитесь окончания обновления. Затем завершите работу Mixdog и попробуйте ещё раз.",
   "Start and end are the same, so this is the whole day.": "Время начала и окончания совпадает, поэтому тихие часы действуют весь день.",
   "Start and quit Mixdog once so it finishes rewriting its sessions, then try again.": "Запустите Mixdog и дождитесь окончания перезаписи сессий. Затем завершите работу Mixdog и попробуйте ещё раз.",

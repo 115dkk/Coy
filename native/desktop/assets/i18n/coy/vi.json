@@ -120,6 +120,7 @@
   "Settings, rules, prompts and output styles": "Cài đặt, quy tắc, prompt và kiểu đầu ra",
   "Sign in again: {{items}}": "Đăng nhập lại: {{items}}",
   "Skip setup?": "Bỏ qua thiết lập?",
+  "Some attachments could not be brought back. Attach them again.": "Không khôi phục được một số tệp đính kèm. Hãy đính kèm lại.",
   "Start Mixdog, let its update finish, quit it, then try again.": "Hãy mở Mixdog và đợi ứng dụng cập nhật xong. Sau đó, thoát Mixdog rồi thử lại.",
   "Start and end are the same, so this is the whole day.": "Giờ bắt đầu và giờ kết thúc trùng nhau nên giờ yên tĩnh kéo dài cả ngày.",
   "Start and quit Mixdog once so it finishes rewriting its sessions, then try again.": "Hãy mở Mixdog và đợi ứng dụng ghi lại xong các phiên. Sau đó, thoát Mixdog rồi thử lại.",

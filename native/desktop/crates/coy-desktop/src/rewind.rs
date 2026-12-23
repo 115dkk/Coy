@@ -839,6 +839,17 @@ mod tests {
         assert_eq!(prompt.attachments[0].name.as_ref(), "plan.pdf");
     }
 
+    #[test]
+    fn a_prompt_comes_back_from_an_undo_with_its_text_files_and_says_what_is_gone() {
+        // The core's own answer over a message that Mixdog's composer sent, whose picture the store no longer had.
+        let file = json!({ "id": 1, "text": "The number is 42.\n", "attachmentRef": "3096", "sizeBytes": 18, "filename": "notes.md", "mimeType": "text/markdown", "source": "file" });
+        let notice = "1 attachment was no longer available and dropped.";
+        let offer = json!({ "opId": "o", "device": "Coy", "text": "Compare them.\n\n[File #1: notes.md]\n[Image: image/png]", "pastedTexts": { "1": file }, "notice": notice });
+        let prompt = prompt_of(&serde_json::from_value(offer).unwrap());
+        assert_eq!((prompt.text.as_str(), prompt.attachments.len(), prompt.lost), ("Compare them.", 1, true));
+        assert_eq!(prompt.attachments[0].name.as_ref(), "notes.md");
+    }
+
     /// The words that stand in the tables above, which the look through the sources for `t(cx, "…")` does not see.
     #[test]
     fn every_reason_is_in_the_catalogs() {
@@ -864,6 +875,8 @@ mod tests {
             "The conversation was compacted after this message, so a new task can’t go on from it.",
             "Files that were changed since then stay as they are.",
             "Record still being written",
+            "Opening…",
+            "Checking…",
         ];
         for words in heads.into_iter().chain(more).chain(notes) {
             assert_ne!(ko.t(words), words);

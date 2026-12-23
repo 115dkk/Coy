@@ -40,8 +40,17 @@ pub struct Attachment {
 #[derive(Clone, Debug)]
 pub enum Content {
     Picture(Arc<Image>),
-    Document { mime: &'static str, bytes: Arc<[u8]> },
+    Document {
+        mime: &'static str,
+        bytes: Arc<[u8]>,
+    },
+    /// A pasted text.
     Text(Arc<str>),
+    /// A text file as Mixdog's composer attaches one. It comes with a message that is taken back: what is attached here goes as its path.
+    TextFile {
+        mime: String,
+        text: Arc<str>,
+    },
 }
 
 impl Attachment {
@@ -50,7 +59,7 @@ impl Attachment {
         match &self.content {
             Content::Picture(picture) => picture.bytes.len(),
             Content::Document { bytes, .. } => bytes.len(),
-            Content::Text(text) => text.len(),
+            Content::Text(text) | Content::TextFile { text, .. } => text.len(),
         }
     }
 
@@ -153,15 +162,16 @@ fn chars(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-/// A long text off the clipboard, by the name that tells the core how many lines it has; `None` when the field takes it.
-/// Line ends at its end are not lines.
+/// A long text off the clipboard; `None` when the field takes it.
 pub fn long_text(text: &str) -> Option<Attachment> {
-    if chars(text) <= FIELD_CHARS {
-        return None;
-    }
+    (chars(text) > FIELD_CHARS).then(|| pasted_text(text))
+}
+
+/// A pasted text by the name that tells the core how many lines it has. Line ends at its end are not lines.
+fn pasted_text(text: &str) -> Attachment {
     let text = one_line_end(text);
     let name = format!("Pasted text · {} lines", lines(&text)).into();
-    Some(Attachment { name, content: Content::Text(text.into()) })
+    Attachment { name, content: Content::Text(text.into()) }
 }
 
 fn lines(text: &str) -> usize {
@@ -206,11 +216,11 @@ pub fn read(path: &Path) -> Result<Taken, Refusal> {
 pub fn admit(held: &[Attachment], new: &Attachment) -> Result<(), Refusal> {
     let pictures = || held.iter().filter_map(|it| if let Content::Picture(picture) = &it.content { Some(picture.bytes.len()) } else { None });
     let documents = || held.iter().filter_map(|it| if let Content::Document { bytes, .. } = &it.content { Some(bytes.len()) } else { None });
-    let texts = || held.iter().filter_map(|it| if let Content::Text(text) = &it.content { Some(chars(text)) } else { None });
+    let texts = || held.iter().filter_map(|it| if let Content::Text(text) | Content::TextFile { text, .. } = &it.content { Some(chars(text)) } else { None });
     let (count, total, most, refusal) = match &new.content {
         Content::Picture(picture) => (pictures().count(), pictures().sum::<usize>() + picture.bytes.len(), PICTURES_BYTES, Refusal::Pictures),
         Content::Document { bytes, .. } => (documents().count(), documents().sum::<usize>() + bytes.len(), DOCUMENTS_BYTES, Refusal::Documents),
-        Content::Text(text) => (texts().count(), texts().sum::<usize>() + chars(text), TEXTS_CHARS, Refusal::Texts),
+        Content::Text(text) | Content::TextFile { text, .. } => (texts().count(), texts().sum::<usize>() + chars(text), TEXTS_CHARS, Refusal::Texts),
     };
     match () {
         _ if count >= MOST => Err(Refusal::TooMany),
@@ -229,27 +239,34 @@ pub fn excess(held: &[Attachment]) -> Option<Refusal> {
 pub struct Prompt {
     pub text: String,
     pub attachments: Vec<Attachment>,
+    /// It came back, and something that was attached to it did not.
+    pub lost: bool,
 }
 
+/// What the person is told of a prompt that came back without all that was attached to it.
+pub const LOST: &str = "Some attachments could not be brought back. Attach them again.";
+
 impl Prompt {
+    /// Nothing is in it, and nothing is to be said of it.
     pub fn is_empty(&self) -> bool {
-        self.text.trim().is_empty() && self.attachments.is_empty()
+        self.text.trim().is_empty() && self.attachments.is_empty() && !self.lost
     }
 
     /// This prompt and, below it, `later`: what was typed and attached since it went.
     pub fn before(self, later: Prompt) -> Prompt {
         let texts = [self.text, later.text].into_iter().filter(|text| !text.trim().is_empty());
         let text = texts.collect::<Vec<_>>().join("\n");
-        Prompt { text, attachments: self.attachments.into_iter().chain(later.attachments).collect() }
+        Prompt { text, attachments: self.attachments.into_iter().chain(later.attachments).collect(), lost: self.lost || later.lost }
     }
 
-    /// The text as the core takes it, as Mixdog's composer writes it: a pasted text goes where its name stands, and since the
-    /// core refuses a prompt without words, other attachments are named as well when there is no text. [`shown`] leaves the
-    /// names out again.
+    /// The text as the core takes it, as Mixdog's composer writes it: a pasted text or a text file goes where its name stands, and
+    /// since the core refuses a prompt without words, other attachments are named as well when there is no text. [`shown`] leaves
+    /// the names out again.
     pub fn words(&self) -> String {
         let wordless = self.text.trim().is_empty();
         let names = self.attachments.iter().enumerate().filter_map(|(at, it)| match &it.content {
             Content::Text(text) => Some(format!("[Pasted text #{} +{} lines]", at + 1, lines(text))),
+            Content::TextFile { .. } => Some(format!("[File #{}: {}]", at + 1, it.name)),
             Content::Picture(_) if wordless => Some(format!("[Image #{}]", at + 1)),
             Content::Document { .. } if wordless => Some(format!("[File #{}: {}]", at + 1, it.name)),
             _ => None,
@@ -279,6 +296,10 @@ impl Prompt {
                     let entry = json!({ "id": id, "text": &**text, "filename": name, "mimeType": "text/plain", "source": "paste" });
                     texts.insert(id.to_string(), entry);
                 }
+                Content::TextFile { mime, text } => {
+                    let entry = json!({ "id": id, "text": &**text, "filename": name, "mimeType": mime, "source": "file" });
+                    texts.insert(id.to_string(), entry);
+                }
             }
         }
         let prompt = if parts.len() == 1 { json!(self.words()) } else { json!(parts) };
@@ -294,27 +315,65 @@ pub fn shown(text: &str) -> String {
     text.lines().filter(|line| !names(line)).collect::<Vec<_>>().join("\n").trim().to_owned()
 }
 
-/// The prompt that the core hands back under `text` to the window that asks for it, its attachments with it.
-pub fn returned(answer: &Value, text: &str) -> Prompt {
-    let (text, attachments) = (answer[text].as_str().unwrap_or_default(), handed_back(answer));
-    Prompt { text: if attachments.is_empty() { text.to_owned() } else { shown(text) }, attachments }
+/// The words of a prompt that comes back, when a name of [`Prompt::words`] stands in the middle of a line: Mixdog's composer writes it
+/// where the text or the file was put in. A name that stayed would send the text once more. A file leaves its own name behind.
+fn unnamed(text: &str, texts: &Value) -> String {
+    let (mut words, mut rest) = (String::new(), text);
+    while let Some(at) = rest.find('[') {
+        words.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let named = ["[Pasted text #", "[File #"].iter().find_map(|start| rest.strip_prefix(start)).and_then(|name| {
+            let (name, after) = name.split_once(']').filter(|(name, _)| !name.contains('\n'))?;
+            let id = name.split(|c: char| !c.is_ascii_digit()).next()?;
+            Some((texts.get(id)?, after))
+        });
+        match named {
+            Some((entry, after)) => {
+                let file = if entry["source"] == "file" { entry["filename"].as_str().unwrap_or_default() } else { "" };
+                words.push_str(file);
+                rest = if file.is_empty() && words.ends_with(' ') { after.strip_prefix(' ').unwrap_or(after) } else { after };
+            }
+            None => {
+                words.push('[');
+                rest = &rest[1..];
+            }
+        }
+    }
+    words + rest
 }
 
-/// The attachments of a prompt that the core hands back (`turn/interrupt`, `thread/queue/delete`), in the order they were sent.
-fn handed_back(answer: &Value) -> Vec<Attachment> {
+/// The prompt that the core hands back under `text` to the window that asks for it, its attachments with it.
+pub fn returned(answer: &Value, text: &str) -> Prompt {
+    let (text, (attachments, lost)) = (answer[text].as_str().unwrap_or_default(), handed_back(answer));
+    let text = if attachments.is_empty() && !lost { text.to_owned() } else { unnamed(&shown(text), &answer["pastedTexts"]) };
+    Prompt { text, attachments, lost }
+}
+
+/// The attachments of a prompt that the core hands back (`thread/undo`, `thread/rewind`, `turn/interrupt`, `thread/queue/delete`), in
+/// the order they were sent, and whether any did not come: the core says so in a `notice` when it could not read one.
+fn handed_back(answer: &Value) -> (Vec<Attachment>, bool) {
     let bytes = |value: &Value| value.as_str().and_then(|data| STANDARD.decode(data).ok());
     let name = |value: &Value| SharedString::from(value["filename"].as_str().unwrap_or("image").to_owned());
     let mut pictures: Vec<&Value> = answer["pastedImages"].as_object().into_iter().flat_map(|table| table.values()).collect();
     pictures.sort_by_key(|entry| (entry["order"].as_u64(), entry["id"].as_u64()));
-    let pictures = pictures.into_iter().filter_map(|entry| picture(name(entry), bytes(&entry["content"])?).ok());
-    let documents = answer["content"].as_array().into_iter().flatten().filter_map(|part| {
+    let pictures = pictures.into_iter().map(|entry| picture(name(entry), bytes(&entry["content"])?).ok());
+    let documents = answer["content"].as_array().into_iter().flatten().filter(|part| part["type"] == "file").map(|part| {
         let mime = document_mime(part["filename"].as_str()?)?;
         Some(Attachment { name: name(part), content: Content::Document { mime, bytes: bytes(&part["data"])?.into() } })
     });
     let mut texts: Vec<&Value> = answer["pastedTexts"].as_object().into_iter().flat_map(|table| table.values()).collect();
     texts.sort_by_key(|entry| entry["id"].as_u64());
-    let texts = texts.into_iter().filter_map(|entry| long_text(entry["text"].as_str()?));
-    pictures.chain(documents).chain(texts).collect()
+    let texts = texts.into_iter().map(|entry| {
+        let text = entry["text"].as_str()?;
+        if entry["source"] != "file" || !entry["filename"].is_string() {
+            return Some(pasted_text(text));
+        }
+        let mime = entry["mimeType"].as_str().unwrap_or("text/plain").to_owned();
+        Some(Attachment { name: name(entry), content: Content::TextFile { mime, text: text.into() } })
+    });
+    let all: Vec<Option<Attachment>> = pictures.chain(documents).chain(texts).collect();
+    let lost = answer["notice"].is_string() || all.iter().any(Option::is_none);
+    (all.into_iter().flatten().collect(), lost)
 }
 
 /// The picture of a `data:` URL.
@@ -440,10 +499,10 @@ mod tests {
 
     #[test]
     fn a_prompt_goes_as_its_parts_and_comes_back_as_it_was() {
-        let alone = Prompt { text: "hi".into(), attachments: Vec::new() };
+        let alone = Prompt { text: "hi".into(), attachments: Vec::new(), lost: false };
         assert_eq!(alone.input(), (json!("hi"), Default::default()));
         let document = Attachment { name: "a.pdf".into(), content: Content::Document { mime: "application/pdf", bytes: b"%PDF"[..].into() } };
-        let prompt = Prompt { text: " ".into(), attachments: vec![document, of_size("shot.png", 9)] };
+        let prompt = Prompt { text: " ".into(), attachments: vec![document, of_size("shot.png", 9)], lost: false };
         assert!(!prompt.is_empty());
         let (parts, tables) = prompt.input();
         assert_eq!(parts[0], json!({ "type": "text", "text": "[File #1: a.pdf]\n[Image #2]" }), "the core takes no prompt without words");
@@ -464,7 +523,7 @@ mod tests {
 
     #[test]
     fn a_prompt_that_comes_back_stands_above_what_was_typed_since() {
-        let prompt = |text: &str, attachments: Vec<Attachment>| Prompt { text: text.into(), attachments };
+        let prompt = |text: &str, attachments: Vec<Attachment>| Prompt { text: text.into(), attachments, lost: false };
         let merged = prompt("first", vec![of_size("a.png", 9)]).before(prompt("second\n", vec![of_size("b.png", 9)]));
         assert_eq!(merged.text, "first\nsecond\n");
         assert_eq!(merged.attachments.iter().map(|it| it.name.as_ref()).collect::<Vec<_>>(), ["a.png", "b.png"]);
@@ -487,7 +546,7 @@ mod tests {
         assert_eq!(label(&pasted.name, &Strings::new(Locale::Ko)), "붙여넣은 텍스트 · 100줄");
         assert_eq!(label("Pasted text · of mine", &Strings::new(Locale::Ko)), "Pasted text · of mine");
 
-        let prompt = Prompt { text: "why?".into(), attachments: vec![pasted.clone()] };
+        let prompt = Prompt { text: "why?".into(), attachments: vec![pasted.clone()], lost: false };
         let (words, tables) = prompt.input();
         assert_eq!(words, json!("why?\n[Pasted text #1 +100 lines]"));
         let sent = &tables["pastedTexts"]["1"];
@@ -495,10 +554,53 @@ mod tests {
         let back = returned(&json!({ "restoreText": words, "pastedTexts": tables["pastedTexts"] }), "restoreText");
         assert_eq!((back.text.as_str(), back.attachments[0].name.clone()), ("why?", pasted.name.clone()));
 
-        let mixed = Prompt { text: String::new(), attachments: vec![of_size("shot.png", 9), pasted.clone()] };
+        let mixed = Prompt { text: String::new(), attachments: vec![of_size("shot.png", 9), pasted.clone()], lost: false };
         assert_eq!(mixed.input().0[0]["text"], "[Image #1]\n[Pasted text #2 +100 lines]");
         let large = long_text(&"x".repeat(TEXTS_CHARS)).unwrap();
         assert_eq!((admit(&[], &large), admit(&[pasted], &large)), (Ok(()), Err(Refusal::Texts)));
+    }
+
+    /// What the core answered an undo of a message with that Mixdog's composer had attached a file of 18 bytes to.
+    fn with_a_file(words: &str) -> Value {
+        let file = json!({ "id": 1, "text": "The number is 42.\n", "sizeBytes": 18, "filename": "notes.md", "mimeType": "text/markdown", "source": "file" });
+        json!({ "text": words, "pastedTexts": { "1": file } })
+    }
+
+    #[test]
+    fn a_text_file_comes_back_as_a_file_however_short_it_is() {
+        let back = returned(&with_a_file("Read \n[File #1: notes.md]\n and tell me the number."), "text");
+        assert_eq!((back.text.as_str(), back.attachments.len()), ("Read \n and tell me the number.", 1));
+        assert_eq!(back.attachments[0].name.as_ref(), "notes.md");
+        let (words, tables) = back.input();
+        assert_eq!(words, json!("Read \n and tell me the number.\n[File #1: notes.md]"));
+        let file = &tables["pastedTexts"]["1"];
+        assert_eq!((&file["text"], &file["source"], &file["filename"]), (&json!("The number is 42.\n"), &json!("file"), &json!("notes.md")));
+
+        // A prompt that still waited in the queue has the name among its words. One that stayed there would go as the file once more.
+        let queued = returned(&with_a_file("Read [File #1: notes.md] and [File #2: other.md]."), "text");
+        assert_eq!((queued.text.as_str(), queued.attachments.len()), ("Read notes.md and [File #2: other.md].", 1));
+        let short = json!({ "text": "[Pasted text #1 +1 lines]", "pastedTexts": { "1": { "id": 1, "text": "a line", "source": "paste" } } });
+        assert_eq!(returned(&short, "text").attachments[0].name.as_ref(), "Pasted text · 1 lines");
+        let inline = json!({ "text": "Why [Pasted text #1 +1 lines] here [1]?", "pastedTexts": short["pastedTexts"] });
+        assert_eq!(returned(&inline, "text").text, "Why here [1]?");
+    }
+
+    #[test]
+    fn an_attachment_that_does_not_come_back_is_told() {
+        let whole = with_a_file("Compare them.\n\n[File #1: notes.md]\n[Image: image/png]");
+        assert!(!returned(&whole, "text").lost);
+        let mut answer = whole.clone();
+        answer["notice"] = json!("1 attachment was no longer available and dropped.");
+        let back = returned(&answer, "text");
+        assert_eq!((back.text.as_str(), back.attachments.len(), back.lost), ("Compare them.", 1, true));
+        assert!(Prompt::default().before(back).lost, "also under what was typed since");
+
+        let alone = returned(&json!({ "text": "[Image: image/png]", "notice": answer["notice"] }), "text");
+        assert_eq!((alone.text.as_str(), alone.is_empty()), ("", false), "nothing is left of it but the word that it is gone");
+        // One that the core has and this window cannot read.
+        let odd = json!({ "text": "a", "pastedImages": { "1": { "id": 1, "content": STANDARD.encode("no picture") } } });
+        assert!(returned(&odd, "text").lost);
+        assert_ne!(Strings::new(Locale::Ko).t(LOST), LOST);
     }
 
     #[test]

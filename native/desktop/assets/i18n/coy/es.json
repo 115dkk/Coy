@@ -120,6 +120,7 @@
   "Settings, rules, prompts and output styles": "Configuración, reglas, prompts y estilos de salida",
   "Sign in again: {{items}}": "Vuelve a iniciar sesión: {{items}}",
   "Skip setup?": "¿Saltar la configuración?",
+  "Some attachments could not be brought back. Attach them again.": "No se pudieron recuperar algunos adjuntos. Adjúntalos de nuevo.",
   "Start Mixdog, let its update finish, quit it, then try again.": "Abre Mixdog y espera a que termine de actualizarse. Luego sal de la aplicación y vuelve a intentarlo.",
   "Start and end are the same, so this is the whole day.": "La hora de inicio y la de fin coinciden, así que las horas de silencio abarcan todo el día.",
   "Start and quit Mixdog once so it finishes rewriting its sessions, then try again.": "Abre Mixdog y espera a que termine de reescribir las sesiones. Luego sal de la aplicación y vuelve a intentarlo.",

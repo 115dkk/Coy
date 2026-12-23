@@ -1533,8 +1533,11 @@ impl Shell {
     /// The core link's state (ConnectionStatusBanner.tsx `CoreLinkStatus`): hidden while ready; Connection lost says
     /// why and offers Reconnect, which runs the start path again. A core of another version can be stopped from here.
     fn banner(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let under_way = self.under_way().filter(|_| self.state.status == LinkStatus::Ready);
+        if let Some(words) = under_way {
+            return Some(banner_pill(app, true, t(cx, words), None, None));
+        }
         let (spinning, title, detail) = match &self.state.status {
-            LinkStatus::Ready if self.branching() => return Some(banner_pill(app, true, t(cx, "Opening…"), None, None)),
             LinkStatus::Ready => return self.notice.clone().map(|notice| banner_pill(app, false, notice, None, None)),
             LinkStatus::Connecting => (true, t(cx, "Connecting…"), None),
             LinkStatus::Reconnecting { attempt } => {

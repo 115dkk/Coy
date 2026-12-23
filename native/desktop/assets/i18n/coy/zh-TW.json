@@ -120,6 +120,7 @@
   "Settings, rules, prompts and output styles": "設定、規則、提示詞和輸出樣式",
   "Sign in again: {{items}}": "需要重新登入：{{items}}",
   "Skip setup?": "略過設定？",
+  "Some attachments could not be brought back. Attach them again.": "部分附件無法復原，請重新附加。",
   "Start Mixdog, let its update finish, quit it, then try again.": "請啟動 Mixdog，等候更新完成。接著結束 Mixdog，再試一次。",
   "Start and end are the same, so this is the whole day.": "開始時間和結束時間相同，因此「請勿打擾」會套用一整天。",
   "Start and quit Mixdog once so it finishes rewriting its sessions, then try again.": "請啟動 Mixdog，等候工作階段資料重寫完成。接著結束 Mixdog，再試一次。",

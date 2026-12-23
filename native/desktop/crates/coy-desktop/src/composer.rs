@@ -248,7 +248,7 @@ impl Composer {
         }
         self.input.update(cx, |state, cx| state.set_value("", window, cx));
         self.refusal = None;
-        cx.emit(ComposerEvent::Send(Prompt { text, attachments: std::mem::take(&mut self.attachments) }));
+        cx.emit(ComposerEvent::Send(Prompt { text, attachments: std::mem::take(&mut self.attachments), lost: false }));
         self.put_back(window, cx);
     }
 
@@ -340,11 +340,13 @@ impl Composer {
         if self.coming_back.is_empty() || self.input.update(cx, |state, cx| state.marked_text_range(window, cx)).is_some() {
             return;
         }
-        let here = Prompt { text: self.text(cx), attachments: std::mem::take(&mut self.attachments) };
+        let here = Prompt { text: self.text(cx), attachments: std::mem::take(&mut self.attachments), lost: false };
         let typed = !here.text.is_empty();
         let back = std::mem::take(&mut self.coming_back).into_iter().rev().fold(here, |later, prompt| prompt.before(later));
         self.attachments = back.attachments;
-        self.refusal = attachments::excess(&self.attachments).map(|refusal| refusal.text(&cx.global::<I18n>().0).into());
+        let excess = attachments::excess(&self.attachments).map(|refusal| refusal.text(&cx.global::<I18n>().0));
+        let told: Vec<String> = back.lost.then(|| t(cx, attachments::LOST).to_string()).into_iter().chain(excess).collect();
+        self.refusal = (!told.is_empty()).then(|| told.join(" ").into());
         self.input.update(cx, |state, cx| {
             // Two edits that undo takes back, unlike `set_value`; the second leaves the cursor at the end and in view.
             if typed {
@@ -801,9 +803,11 @@ impl Render for Composer {
             .children(commands)
             .child(card)
             .child(h_flex().min_h(px(12.)).px(px(16.)).py(px(6.)).text_size(app.font_meta).text_color(app.text_muted).map(|line| {
+                // It goes on in a second line where the window is narrow.
+                let words = |words: &SharedString| div().min_w_0().child(words.clone());
                 match (&self.blocked, self.not_run.as_ref().or(self.refusal.as_ref())) {
-                    (Some(reason), _) => line.child(reason.clone()),
-                    (None, Some(refusal)) => line.text_color(app.danger).child(refusal.clone()),
+                    (Some(reason), _) => line.child(words(reason)),
+                    (None, Some(refusal)) => line.text_color(app.danger).child(words(refusal)),
                     (None, None) => line,
                 }
             }))
