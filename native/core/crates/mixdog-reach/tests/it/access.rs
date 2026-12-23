@@ -357,7 +357,10 @@ async fn a_request_that_waited_is_dropped_when_its_phone_is_removed() {
         let op = request.params["opId"].as_str().unwrap().to_owned();
         seen.lock().unwrap().push(op.clone());
         if op == "op-1" {
-            let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(5));
+            // The worker's other tasks move to another thread meanwhile. The one that reads the second request can be next in line here.
+            tokio::task::block_in_place(|| {
+                let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(5));
+            });
         }
         Ok(Reply::Value(json!({ "kind": "started", "turnId": op })))
     }));
