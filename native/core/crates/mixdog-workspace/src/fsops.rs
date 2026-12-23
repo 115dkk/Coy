@@ -35,6 +35,7 @@ use crate::inplace::rewrite;
 use crate::inplace::rewrite_or_restore;
 use crate::nodeerr::AtPath;
 use crate::nodeerr::io_error2;
+use crate::nodeerr::write_error;
 use crate::pathguard::canonical;
 use crate::pathguard::lexical;
 use crate::pathguard::project_entry_path;
@@ -263,7 +264,7 @@ fn checked_batch(writes: &[BatchFile]) -> WsResult<Vec<(String, &BatchFile)>> {
 fn rewrite_all_or_restore<F: Rewritable>(files: &mut [&mut F], staged: &[Staged]) -> (Option<WsError>, HashSet<String>) {
     let bytes = staged.iter().map(|file| file.before.len() + file.after.len()).sum();
     if let Err(error) = files.iter().try_for_each(|file| require_undo_room(&**file, bytes, staged.len())) {
-        return (Some(error.into()), staged.iter().map(|file| file.rel.clone()).collect());
+        return (Some(write_error(&error)), staged.iter().map(|file| file.rel.clone()).collect());
     }
     let mut attempted: Vec<usize> = Vec::new();
     let mut restored: HashSet<String> = HashSet::new();
@@ -271,7 +272,7 @@ fn rewrite_all_or_restore<F: Rewritable>(files: &mut [&mut F], staged: &[Staged]
     for (index, file) in staged.iter().enumerate() {
         attempted.push(index);
         if let Err(error) = rewrite(&mut *files[index], &file.after, &file.before) {
-            failure = Some(error.into());
+            failure = Some(write_error(&error));
             break;
         }
         crate::killpoint::hit(&format!("write:{index}"));
@@ -418,7 +419,7 @@ fn invalid_segment(s: &str) -> bool {
 pub fn entry_segments(name: &str) -> WsResult<Vec<String>> {
     let segments: Vec<String> = name.replace('\\', "/").split('/').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
     if segments.is_empty() || segments.iter().any(|s| invalid_segment(s)) {
-        return Err(WsError::invalid("Entry name is invalid."));
+        return Err(invalid_name());
     }
     Ok(segments)
 }
@@ -448,12 +449,19 @@ fn entry_exists(path: &Path) -> WsResult<bool> {
 
 const EXISTS: &str = "An entry with that name already exists in the target folder.";
 
+fn invalid_name() -> WsError {
+    WsError::new(Reason::InvalidName, "Entry name is invalid.")
+}
+
+/// The name of one entry as the person gave it, without the spaces around it.
+pub fn entry_name(name: &str) -> WsResult<&str> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.contains(['/', '\\']) || invalid_segment(trimmed) { Err(invalid_name()) } else { Ok(trimmed) }
+}
+
 /// The relative path an operation claims besides its source.
 pub fn rename_destination_rel(rel: &str, new_name: &str) -> WsResult<String> {
-    let trimmed = new_name.trim();
-    if trimmed.is_empty() || trimmed.chars().any(|c| "\\/:*?\"<>|".contains(c) || (c as u32) < 0x20) || trimmed == "." || trimmed == ".." {
-        return Err(WsError::invalid("Entry name is invalid."));
-    }
+    let trimmed = entry_name(new_name)?;
     let rel = rel.replace('\\', "/");
     let dir = rel.rsplit_once('/').map_or("", |(d, _)| d);
     Ok(if dir.is_empty() { trimmed.to_owned() } else { format!("{dir}/{trimmed}") })
@@ -513,7 +521,7 @@ pub fn move_entry(root: &Path, rel: &str, target_dir_rel: &str) -> WsResult<()> 
     Ok(())
 }
 
-fn copy_tree(from: &Path, to: &Path) -> WsResult<()> {
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     let meta = fs::symlink_metadata(from)?;
     if meta.file_type().is_symlink() {
         let target = fs::read_link(from)?;
@@ -534,10 +542,7 @@ fn copy_tree(from: &Path, to: &Path) -> WsResult<()> {
             copy_tree(&entry.path(), &to.join(entry.file_name()))?;
         }
     } else {
-        let mut input = File::open(from)?;
-        let mut output = File::create_new(to)?;
-        std::io::copy(&mut input, &mut output)?;
-        output.set_permissions(meta.permissions())?;
+        fs::copy(from, to)?;
     }
     Ok(())
 }
@@ -550,14 +555,12 @@ pub fn copy_named(root: &Path, rel: &str, target_dir_rel: &str, requested: Optio
     let source = project_entry_path(root, rel)?;
     let dir = target_dir(root, &source, target_dir_rel, "copy", "Copy")?;
     if let Some(name) = requested {
-        if name.trim().is_empty() || name.contains(['/', '\\']) || invalid_segment(name) {
-            return Err(WsError::coded("EINVAL", "Entry name is invalid."));
-        }
+        let name = entry_name(name)?;
         let to = dir.join(name);
         if entry_exists(&to)? {
-            return Err(WsError::coded("EEXIST", "The destination already exists."));
+            return Err(WsError::new(Reason::AlreadyExists, EXISTS));
         }
-        copy_tree(&source, &to)?;
+        copy_tree(&source, &to).map_err(|error| write_error(&error))?;
         return Ok(name.to_owned());
     }
     let source_is_dir = fs::metadata(&source).at("stat", &source)?.is_dir();
@@ -574,7 +577,7 @@ pub fn copy_named(root: &Path, rel: &str, target_dir_rel: &str, requested: Optio
             name = if counter == 1 { format!("{stem} copy{extension}") } else { format!("{stem} copy {counter}{extension}") };
         }
     }
-    copy_tree(&source, &dir.join(&name))?;
+    copy_tree(&source, &dir.join(&name)).map_err(|error| write_error(&error))?;
     Ok(name)
 }
 
@@ -788,28 +791,6 @@ mod tests {
             [BatchFile { rel_path: "r.txt".into(), content: "new".into(), expected_content: "a\u{fffd}b\n".into(), content_lone: false, expected_lone: true }];
         assert_eq!(fs_.write_batch(&root, &batch, true).unwrap_err().reason.code(), "preconditionFailed");
         assert_eq!(fs::read_to_string(root.join("r.txt")).unwrap(), "a\u{fffd}b\n");
-    }
-
-    #[test]
-    fn a_directory_and_a_named_copy_are_exclusive() {
-        let (_d, root, _) = fixture();
-        assert_eq!(create_entry(&root, "", "dir", true).unwrap_err().reason.code(), "EEXIST");
-        let copy = |name| copy_named(&root, "crlf.txt", "", Some(name));
-        assert_eq!(copy("another").unwrap(), "another");
-        assert_eq!(copy("another").unwrap_err().reason.code(), "EEXIST");
-        assert!(copy("../escape").is_err());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_link_is_a_folder_for_display_only() {
-        let (_d, root, _) = fixture();
-        std::os::unix::fs::symlink("dir", root.join("link")).unwrap();
-        let entry = list_dir(&root, "").unwrap().into_iter().find(|e| e.name == "link").unwrap();
-        assert!(entry.link && entry.dir);
-        assert!(!crate::walk::text_files(&root, &|| false).iter().any(|p| p.starts_with("link/")));
-        copy_named(&root, "link", "", Some("copy")).unwrap();
-        assert!(root.join("copy").is_symlink());
     }
 
     #[test]

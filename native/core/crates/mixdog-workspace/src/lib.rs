@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod claims;
 pub mod desktop_grants;
 pub mod editorcfg;
+mod editorconfig;
 pub mod error;
 pub mod feedpub;
 pub mod fsops;

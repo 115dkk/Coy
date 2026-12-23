@@ -6,6 +6,8 @@ use std::fmt;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reason {
     InvalidParams,
+    /// A name that no file can have here. A paired device reads it as [`Self::InvalidParams`].
+    InvalidName,
     /// Path outside the project or the connection's reach.
     PermissionDenied,
     NotFound,
@@ -61,6 +63,7 @@ impl Reason {
     pub fn code(&self) -> &'static str {
         match self {
             Self::InvalidParams => "invalidParams",
+            Self::InvalidName => "EINVAL",
             Self::PermissionDenied => "permissionDenied",
             Self::NotFound => "notFound",
             Self::AlreadyExists => "alreadyExists",
@@ -146,7 +149,6 @@ impl From<std::io::Error> for WsError {
             K::NotFound => Reason::NotFound,
             K::PermissionDenied => Reason::PermissionDenied,
             K::AlreadyExists => Reason::AlreadyExists,
-            K::StorageFull | K::ReadOnlyFilesystem | K::InvalidFilename | K::InvalidInput => Reason::Coded(crate::nodeerr::code_of(&error)),
             _ => Reason::Io,
         };
         Self::new(reason, error.to_string())

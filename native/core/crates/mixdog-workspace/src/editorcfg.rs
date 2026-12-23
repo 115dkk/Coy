@@ -24,6 +24,7 @@ use crate::error::WsResult;
 use crate::pathguard::canonical;
 use crate::pathguard::comparable;
 use crate::pathguard::lexical;
+use crate::pathguard::project_entry_path;
 
 const MAX_WORKSPACE_FOLDERS: usize = 64;
 
@@ -391,8 +392,8 @@ fn editor_settings(scopes: Vec<Value>, language: &str) -> Value {
             Some(Value::String(s)) if s == "onUnlessPressed" => "onUnlessPressed",
             _ => "on",
         },
-        "eol": text(get("files.eol")).as_deref().filter(|v|matches!(*v,"\n"|"\r\n"|"\r")).unwrap_or("auto"),
-        "insertFinalNewline":boolean(get("files.insertFinalNewline"),false),
+        "eol": text(get("files.eol")).as_deref().filter(|end| matches!(*end, "\n" | "\r\n" | "\r")).unwrap_or("auto"),
+        "insertFinalNewline": boolean(get("files.insertFinalNewline"), false),
         "formatOnSave": boolean(get("editor.formatOnSave"), false),
         "formatOnPaste": boolean(get("editor.formatOnPaste"), false),
         "formatOnType": boolean(get("editor.formatOnType"), false),
@@ -403,7 +404,7 @@ fn editor_settings(scopes: Vec<Value>, language: &str) -> Value {
     })
 }
 
-/// `readScopedEditorSettings`: user settings, then the workspace file's, then the folder's.
+/// `readScopedEditorSettings`: user settings, then the workspace file's, then the folder's, then `.editorconfig`.
 /// `user_markdown_view` is the user's Markdown default view as this core stores it (the config key
 /// `desktop.editor.markdownDefaultView`, where Node keeps `mixdog.markdown.defaultView` in the user settings file):
 /// the user scope carries it, so a workspace or folder setting still wins over it, as in Node.
@@ -418,80 +419,10 @@ pub fn read_editor_settings(user_data: &Path, folder: &Path, rel: &str, workspac
         None => json!({}),
     };
     let folder_scope = scope(lexical(folder).join(".vscode").join("settings.json"))?;
-    let mut scopes = vec![Value::Object(user), workspace, folder_scope];
-    scopes.push(editor_config(folder, rel));
+    // Last, as VS Code's extension for it does: the file is there for every editor of the project.
+    let editor_config = project_entry_path(folder, rel).map(|path| crate::editorconfig::settings(&path)).unwrap_or_default();
+    let scopes = vec![Value::Object(user), workspace, folder_scope, Value::Object(editor_config)];
     Ok(editor_settings(scopes, &language_id_for_path(rel)))
-}
-
-// Only read project ancestors. A nearer matching section overrides an earlier one.
-fn editor_config(folder: &Path, rel: &str) -> Value {
-    let mut values = Map::new();
-    let Ok(path) = crate::pathguard::project_entry_path(folder, rel) else { return Value::Object(values) };
-    let mut configs = Vec::new();
-    for dir in path.ancestors().skip(1).take_while(|dir| dir.starts_with(folder)) {
-        let file = dir.join(".editorconfig");
-        if !file.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024) {
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(file) else { continue };
-        let root = text
-            .lines()
-            .map(str::trim)
-            .take_while(|s| !s.starts_with('['))
-            .any(|s| s.split_once('=').is_some_and(|(k, v)| k.trim().eq_ignore_ascii_case("root") && v.trim().eq_ignore_ascii_case("true")));
-        configs.push((dir, text));
-        if root {
-            break;
-        }
-    }
-    for (dir, text) in configs.into_iter().rev() {
-        let relative = path.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
-        let mut active = false;
-        for line in text.lines().map(str::trim) {
-            if let Some(pattern) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-                active = section_matches(pattern, &relative);
-                continue;
-            }
-            if !active {
-                continue;
-            }
-            let Some((key, value)) = line.split_once('=') else { continue };
-            let key = match key.trim().to_ascii_lowercase().as_str() {
-                "end_of_line" => "files.eol",
-                "insert_final_newline" => "files.insertFinalNewline",
-                _ => continue,
-            };
-            let setting = match (key, value.trim().to_ascii_lowercase().as_str()) {
-                (_, "unset") => {
-                    values.remove(key);
-                    continue;
-                }
-                ("files.eol", "lf") => json!("\n"),
-                ("files.eol", "crlf") => json!("\r\n"),
-                ("files.eol", "cr") => json!("\r"),
-                ("files.insertFinalNewline", "true") => json!(true),
-                ("files.insertFinalNewline", "false") => json!(false),
-                _ => continue,
-            };
-            values.insert(key.into(), setting);
-        }
-    }
-    Value::Object(values)
-}
-
-fn section_matches(pattern: &str, path: &str) -> bool {
-    let subject = if pattern.contains('/') { path } else { path.rsplit('/').next().unwrap_or(path) };
-    let matches = |glob: &str| {
-        let source = crate::glob::glob_expression(glob.trim_start_matches('/')).replace(".*/", "(?:.*/)?");
-        regex::Regex::new(&format!("^{source}$")).is_ok_and(|r| r.is_match(subject))
-    };
-    if let Some((before, rest)) = pattern.split_once('{')
-        && let Some((choices, after)) = rest.split_once('}')
-    {
-        choices.split(',').any(|part| matches(&format!("{before}{part}{after}")))
-    } else {
-        matches(pattern)
-    }
 }
 
 // ---- editor backups ---------------------------------------------------------------------------

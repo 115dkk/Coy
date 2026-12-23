@@ -18,26 +18,8 @@
       "description": "`files` of `WORKTREE_DIRTY`: a path preview, or a count (carry `too-large`)."
     },
     "DomainErrorDetail": {
-      "description": "Structured detail of a coded domain failure, one variant per code that carries details today (worktree, merge, room and schedule refusals). Fields and their optionality are the union over every producer of that code. Shared by core-api and the wire. The error's text remains in its own `message`, as Node's `error.message`.",
+      "description": "Structured detail of a coded domain failure, one variant per code that carries details today (worktree, merge, room and schedule refusals). Fields and their optionality are the union over every producer of that code. Shared by core-api and the wire. The error's text is never here: it is the error's own `message`, as Node's `error.message`.",
       "oneOf": [
-        {
-          "properties": {
-            "message": {
-              "type": "string"
-            },
-            "type": {
-              "enum": [
-                "workspaceWrite"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "message",
-            "type"
-          ],
-          "type": "object"
-        },
         {
           "description": "`WORKTREE_BUSY_JOBS`; `reason` picks the refusal text.",
           "properties": {

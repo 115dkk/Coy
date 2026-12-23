@@ -65,7 +65,8 @@ fn name_of(raw: Option<i32>, kind: io::ErrorKind) -> &'static str {
             c if c == libc::EBUSY => "EBUSY",
             c if c == libc::EXDEV => "EXDEV",
             c if c == libc::EINVAL => "EINVAL",
-            c if c == libc::ENOSPC => "ENOSPC",
+            // Libuv has no name for a used-up quota, which is a full disk for whoever writes.
+            c if c == libc::ENOSPC || c == libc::EDQUOT => "ENOSPC",
             c if c == libc::EMFILE => "EMFILE",
             c if c == libc::ENAMETOOLONG => "ENAMETOOLONG",
             c if c == libc::EROFS => "EROFS",
@@ -117,6 +118,14 @@ pub fn io_error2(error: &io::Error, syscall: &str, from: &Path, to: &Path) -> Ws
     WsError::coded(name, format!("{head} '{}' -> '{}'", from.display(), to.display()))
 }
 
+/// A failed write by its code, with the system's own words. An error that has no name here stays `io`.
+pub fn write_error(error: &io::Error) -> WsError {
+    match code_of(error) {
+        "UNKNOWN" => WsError::new(crate::error::Reason::Io, error.to_string()),
+        name => WsError::coded(name, error.to_string()),
+    }
+}
+
 /// `result`'s error as `io_error` names it.
 pub trait AtPath<T> {
     fn at(self, syscall: &str, path: &Path) -> Result<T, WsError>;
@@ -125,6 +134,31 @@ pub trait AtPath<T> {
 impl<T> AtPath<T> for io::Result<T> {
     fn at(self, syscall: &str, path: &Path) -> Result<T, WsError> {
         self.map_err(|error| io_error(&error, syscall, path))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod write_tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_write_has_a_code_and_keeps_the_systems_words() {
+        for (raw, code) in [
+            (libc::ENOSPC, "ENOSPC"),
+            (libc::EDQUOT, "ENOSPC"),
+            (libc::EACCES, "EACCES"),
+            (libc::EPERM, "EPERM"),
+            (libc::EROFS, "EROFS"),
+            (libc::ENAMETOOLONG, "ENAMETOOLONG"),
+            (libc::EINVAL, "EINVAL"),
+            (libc::ENOENT, "ENOENT"),
+            (libc::EPIPE, "io"),
+        ] {
+            let error = io::Error::from_raw_os_error(raw);
+            let failed = write_error(&error);
+            assert_eq!((failed.reason.code(), failed.message), (code, error.to_string()));
+        }
+        assert_eq!(write_error(&io::ErrorKind::StorageFull.into()).reason.code(), "ENOSPC", "a full disk without a number of the system");
     }
 }
 

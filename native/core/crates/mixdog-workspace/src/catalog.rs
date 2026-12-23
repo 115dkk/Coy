@@ -38,7 +38,7 @@ pub struct OpRecord {
     pub audience: PayloadDigest,
 }
 
-mod marker;
+pub mod marker;
 
 pub struct Catalog {
     state: CoreState,
@@ -234,7 +234,7 @@ impl Catalog {
     }
 
     /// `ensureProjectIdMarker` for the project's current name, after its registry change
-    /// committed: memory classification reads only this marker. Best effort, as in Node.
+    /// committed: memory classification reads only this marker. Best effort, as in Node. Git is told to pass over it.
     async fn write_marker(&self, row: &ProjectRow, cancel: &CancellationToken) {
         let (path, name) = (row.path.clone(), display_name(row));
         let _ = run_in(self.lanes.durability, cancel, move |lane| {

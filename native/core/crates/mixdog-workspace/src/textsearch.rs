@@ -18,7 +18,8 @@ use crate::glob::glob_list;
 use crate::glob::normalize_path;
 use crate::pathguard::project_entry_path;
 use crate::text;
-use crate::walk::{TEXT_MAX_FILES, text_candidates};
+use crate::walk::TEXT_MAX_FILES;
+use crate::walk::text_files;
 
 const MAX_FILE_BYTES: u64 = 2_097_152;
 pub const MAX_REPLACE_FILES: usize = 100;
@@ -60,7 +61,9 @@ pub struct SearchOutcome {
     pub files: Vec<FileMatches>,
     pub match_count: usize,
     pub limit_hit: bool,
+    /// The folder has more files than are looked at ([`TEXT_MAX_FILES`]).
     pub files_limit_hit: bool,
+    /// Files over [`MAX_FILE_BYTES`] among those the search came to: it ends at `limit_hit`.
     pub skipped_large: usize,
 }
 
@@ -148,9 +151,10 @@ pub fn readable_text(root: &Path, rel: &str) -> Option<String> {
     read_candidate(root, rel, &mut 0)
 }
 
+/// [`readable_text`], counting the files that are left out for their size.
 fn read_candidate(root: &Path, rel: &str, skipped_large: &mut usize) -> Option<String> {
     let path = project_entry_path(root, rel).ok()?;
-    let meta = fs::symlink_metadata(&path).ok()?;
+    let meta = fs::metadata(&path).ok()?;
     if !meta.is_file() {
         return None;
     }
@@ -177,7 +181,7 @@ pub fn search(root: &Path, query: &TextQuery, stop: &dyn Fn() -> bool) -> WsResu
     let (include, exclude) = (glob_list(&query.include), glob_list(&query.exclude));
     let mut files = Vec::new();
     let mut count = 0;
-    let (candidates, files_limit_hit) = text_candidates(root, stop, TEXT_MAX_FILES);
+    let (candidates, files_limit_hit) = text_files(root, stop, TEXT_MAX_FILES);
     let mut skipped_large = 0;
     for rel in candidates {
         if count >= maximum || stop() {
@@ -189,7 +193,7 @@ pub fn search(root: &Path, query: &TextQuery, stop: &dyn Fn() -> bool) -> WsResu
         let Some(content) = read_candidate(root, &rel, &mut skipped_large) else { continue };
         let mut matches = Vec::new();
         for (index, line) in content.split('\n').enumerate() {
-            if count >= maximum || stop() {
+            if count >= maximum || (index % 256 == 255 && stop()) {
                 break;
             }
             let line = line.strip_suffix('\r').unwrap_or(line);
@@ -346,8 +350,8 @@ mod tests {
         fs::File::create(root.join("large")).unwrap().set_len(MAX_FILE_BYTES + 1).unwrap();
         let result = search(root, &q("hello"), &|| false).unwrap();
         assert_eq!((result.match_count, result.skipped_large, result.files_limit_hit), (1, 1, false));
-        assert!(!text_candidates(root, &|| false, 2).1);
-        assert!(text_candidates(root, &|| false, 1).1);
+        assert!(!text_files(root, &|| false, 2).1);
+        assert!(text_files(root, &|| false, 1).1);
         let polls = std::cell::Cell::new(0);
         let err = search(root, &q("hello"), &|| {
             polls.set(polls.get() + 1);
@@ -355,19 +359,6 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(err.reason, crate::error::Reason::Cancelled);
-    }
-
-    #[test]
-    #[ignore = "measures a 50000-file workspace"]
-    fn measure_fifty_thousand_files() {
-        let dir = tempfile::tempdir().unwrap();
-        for n in 0..50000 {
-            fs::write(dir.path().join(n.to_string()), "short line\n").unwrap();
-        }
-        let start = std::time::Instant::now();
-        let found = search(dir.path(), &q("absent"), &|| false).unwrap();
-        eprintln!("{} files scanned in {:?}", TEXT_MAX_FILES, start.elapsed());
-        assert_eq!(found.files_limit_hit, TEXT_MAX_FILES < 50000);
     }
 
     #[test]

@@ -25,6 +25,7 @@ use crate::ident::FileId;
 use crate::ident::file_id;
 use crate::ident::path_id;
 use crate::nodeerr::AtPath;
+use crate::nodeerr::write_error;
 use crate::pathguard::canonical;
 use crate::pathguard::is_within;
 
@@ -209,12 +210,12 @@ pub(crate) fn restore(file: &mut impl Rewritable, original: &[u8]) -> io::Result
 
 /// [`rewrite`], undone on failure through the same handle.
 pub(crate) fn rewrite_or_restore(file: &mut impl Rewritable, bytes: &[u8], original: &[u8]) -> WsResult<()> {
-    require_undo_room(file, bytes.len() + original.len(), 1)?;
+    require_undo_room(file, bytes.len() + original.len(), 1).map_err(|error| write_error(&error))?;
     match rewrite(file, bytes, original) {
         Ok(()) => Ok(()),
         Err(error) => match restore(file, original) {
-            Ok(()) => Err(error.into()),
-            Err(_) => Err(WsError::coded(crate::nodeerr::code_of(&error), format!("Save failed: {error}. The original could not be restored."))),
+            Ok(()) => Err(write_error(&error)),
+            Err(_) => Err(WsError::new(write_error(&error).reason, format!("Save failed: {error}. The original could not be restored."))),
         },
     }
 }

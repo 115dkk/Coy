@@ -35,15 +35,15 @@ use serde_json::Value;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-struct Env {
+pub(crate) struct Env {
     _dir: tempfile::TempDir,
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     service: Arc<WorkspaceService>,
     state: CoreState,
     limits: MockLimits,
 }
 
-fn env() -> Env {
+pub(crate) fn env() -> Env {
     env_with(None)
 }
 
@@ -112,7 +112,7 @@ async fn call(env: &Env, method: &'static str, params: Value) -> Result<Value, C
 }
 
 /// A call of the desktop's own window (a local connection).
-async fn call_local(env: &Env, method: &'static str, params: Value) -> Result<Value, CoreError> {
+pub(crate) async fn call_local(env: &Env, method: &'static str, params: Value) -> Result<Value, CoreError> {
     let ctx = CallContext::connection(ConnectionId(2), Origin::Local, CancellationToken::new());
     match env.service.call(CoreRequest { method: Method(method), params, op: None, ctx }).await? {
         Reply::Value(v) => Ok(v),
