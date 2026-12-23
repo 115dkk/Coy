@@ -112,6 +112,21 @@ class CoresTest {
     }
 
     @Test
+    fun `whatever goes wrong while the news are taken in, another connection is made`() = runTest {
+        val cores = Cores(backgroundScope)
+        cores.onGivenBack = { _, _ -> error("no room on the disk") }
+        cores.add("home", "Home", way = core.way)
+        runCurrent()
+        core.online()
+        assertThrows(ObserverFailure::class.java) { core.tell(PhoneUpdate.GivenBack("a", "text")) }
+        runCurrent()
+        assertEquals("it does not look as if it stood while nobody tells anything any more", false, cores.computers.value.single().there)
+        assertEquals(2, core.told.size)
+        core.online()
+        assertTrue(cores.computers.value.single().there)
+    }
+
+    @Test
     fun `a computer whose lists are always wrong is given up, and can be tried again`() = runTest {
         val cores = home()
         repeat(4) {

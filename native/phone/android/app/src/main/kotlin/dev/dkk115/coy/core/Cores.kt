@@ -177,10 +177,11 @@ class Cores(private val scope: CoroutineScope, private val note: (String) -> Uni
             if (one.generation != generation) return
             try {
                 take(update)
-            } catch (wrong: WrongList) {
-                note("a list would be wrong: ${wrong.message}")
+            } catch (failure: Throwable) {
+                // Whatever it was, the library ends the connection for it and says no more, not even that it has ended.
+                note("the news could not be taken in: $failure")
                 scope.launch { readAnew(id, one, generation) }
-                throw ObserverFailure.Failed(wrong.message.orEmpty())
+                throw ObserverFailure.Failed(failure.message.orEmpty())
             }
         }
 

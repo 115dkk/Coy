@@ -7,7 +7,7 @@ activity = "1.13.1"
 lifecycle = "2.11.1"
 navigation3 = "1.2.2"
 coroutines = "1.11.0"
-# The version the generated Kotlin of UniFFI 0.33 is tested with.
+# The generated Kotlin of UniFFI calls the Rust library through it.
 jna = "5.19.1"
 commonmark = "0.33.0"
 junit = "4.13.2"
