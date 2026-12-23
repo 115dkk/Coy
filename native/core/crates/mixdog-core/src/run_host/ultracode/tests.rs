@@ -715,14 +715,11 @@ async fn a_run_whose_core_ended_names_the_worktrees_that_wait() {
     // What a core that is killed leaves: the record as it was last written, before it knew the agent's session.
     until(|| first.path(&id).join("journal.jsonl").exists() && !first.file(&id, "journal.jsonl").is_empty()).await;
     let mut left: Value = serde_json::from_str(&first.file(&id, "run.json")).expect("the record");
-    for (at, agent) in json!([{ "index": 0, "label": "editor", "phase": "", "state": "running", "isolated": true }, { "index": 1, "label": "slow", "phase": "", "state": "running" }])
-        .as_array()
-        .expect("two")
-        .iter()
-        .enumerate()
-    {
-        left["agents"][at] = agent.clone();
-    }
+    // The file may be from before the first agent was asked.
+    left["agents"] = json!([
+        { "index": 0, "label": "editor", "phase": "", "state": "running", "isolated": true },
+        { "index": 1, "label": "slow", "phase": "", "state": "running" },
+    ]);
     first.runs.stop(&id, false).await;
     mixdog_fsio::write(&mixdog_fsio::Unlaned, &first.path(&id).join("run.json"), left.to_string().as_bytes()).expect("written");
     // The end of this process's own run brought its worktree's line into no message.
