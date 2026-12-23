@@ -1087,6 +1087,12 @@ jobs:
           key: phone-gradle-${{ hashFiles('native/phone/android/gradle/libs.versions.toml', 'native/phone/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             phone-gradle-
+      # Robolectric asks for Java 21 to play the Android the app is built for; the runner's own is 17.
+      - name: Use Java 21
+        run: |
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
       # The format of the phone's Rust is checked with the core's, in `changes`.
       - name: Clippy
         working-directory: native/phone
