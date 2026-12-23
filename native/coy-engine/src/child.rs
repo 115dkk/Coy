@@ -122,7 +122,7 @@ impl<'a> Session<'a> {
             .arg(format!("{}/?{run}", self.server.origin))
             .arg(self.profile)
             .stdin(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::inherit())
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|_| "spawn failed")?;

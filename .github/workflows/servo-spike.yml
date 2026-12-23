@@ -31,9 +31,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux, os: ubuntu-24.04, features: "" }
-          - { name: windows, os: windows-2022, features: "" }
-          - { name: windows-angle, os: windows-2022, features: angle }
+          - { name: linux, os: ubuntu-24.04 }
+          - { name: windows, os: windows-2022 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     defaults:
@@ -78,9 +77,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Build
         working-directory: native/coy-engine
-        env:
-          FEATURES: ${{ matrix.features }}
-        run: node ../../scripts/servo/measure.mjs build "$RUNNER_TEMP/evidence" cargo build --locked --release --timings --bin coy-engine-spike ${FEATURES:+--features "$FEATURES"}
+        run: node ../../scripts/servo/measure.mjs build "$RUNNER_TEMP/evidence" cargo build --locked --release --timings --bin coy-engine-spike
       # The program with the libraries that lie beside it, away from the build tree, as a release would have it.
       - name: Stage
         run: |
@@ -88,6 +85,10 @@ jobs:
           mkdir -p "$stage"
           cp "$built"/coy-engine-spike* "$stage"/ && rm -f "$stage"/*.d "$stage"/*.pdb
           find "$built" -maxdepth 1 \( -name '*.dll' -o -name '*.so*' \) -exec cp {} "$stage"/ \;
+          # ANGLE's libraries stay where the crate's build script made them.
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            for library in libEGL.dll libGLESv2.dll; do cp "$built"/build/mozangle-*/out/"$library" "$stage"/; done
+          fi
           ls -l "$stage" | tee "$RUNNER_TEMP/evidence/sizes.txt"
           du -sk "$built/.." | tee -a "$RUNNER_TEMP/evidence/sizes.txt"
       - name: Run it without a display

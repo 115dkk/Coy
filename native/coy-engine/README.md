@@ -2,13 +2,29 @@
 
 `coy-engine-spike` tests whether Servo 0.9.0 can paint a local page into Coy's frame channel and accept input from the other end. It is a separate Rust workspace, not a shipped browser, a sandbox, or a test of the desktop UI. Synthetic composition does not exercise a system IME.
 
-**Do not build this on a machine with little free disk.** The cold build includes WebRender and SpiderMonkey. If the prebuilt SpiderMonkey archive is unavailable, the build can fall back to source.
+The first build takes 4 to 5 GiB of disk and 10 to 20 minutes on a hosted runner of four cores. It includes WebRender; SpiderMonkey comes as a prebuilt archive. If that archive is unavailable, the build can fall back to source and needs far more.
 
-Cold-build disk requirement, to fill in after CI measures it: Linux ___ GiB; Windows WGL ___ GiB; Windows ANGLE ___ GiB.
+## Results
+
+Measured on 23 December 2026, on GitHub's runners without a graphics card.
+
+|                               | Linux (llvmpipe) | Windows         |
+| ----------------------------- | ---------------- | --------------- |
+| First build                   | 11 min, 3.7 GiB  | 18 min, 5.0 GiB |
+| Program                       | 148 MB           | 112 MB          |
+| First correct frame           | 2.1 s            | not yet         |
+| Animation at 1280×900         | 120 frames/s     | not yet         |
+| Animation at 2560×1800        | 46 frames/s      | not yet         |
+| Processor time in 5 s of rest | 6 ms             | not yet         |
+| Memory at most                | 427 MB           | not yet         |
+
+On Linux every step passed: Hangul is drawn, and composed syllables arrive in a field and in a text area; keys, clicks and the wheel work; cookies and `localStorage` outlive a restart. What a page stored just before the engine was killed is lost.
+
+On Windows the system's OpenGL gave no context without a graphics driver. The program therefore draws through ANGLE there, which uses Direct3D 11 and needs no graphics card. ANGLE's `libEGL.dll` and `libGLESv2.dll` have to lie beside the program.
 
 ## CI
 
-The `servo-spike` workflow builds a locked release binary with Rust 1.99.1 on Linux and Windows. A separate Windows build adds `--features angle`. CI stages the binary and adjacent libraries, unsets `DISPLAY` and `WAYLAND_DISPLAY`, and runs:
+The `servo-spike` workflow builds a locked release binary with Rust 1.99.1 on Linux and Windows. CI stages the binary and adjacent libraries, unsets `DISPLAY` and `WAYLAND_DISPLAY`, and runs:
 
 ```text
 coy-engine-spike --self-test <evidence-folder>

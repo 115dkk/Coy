@@ -123,7 +123,10 @@ fn paint(view: &WebView, context: &dyn RenderingContext, writer: &mut FrameWrite
 pub fn run(name: &str, url: &str, profile: &Path) -> Result<(), &'static str> {
     let deadline = Instant::now() + Duration::from_secs(480);
     let mut writer = FrameWriter::create(name, LARGE.0, LARGE.1).map_err(|_| "channel creation")?;
-    let context = Rc::new(SoftwareRenderingContext::new(SMALL.into()).map_err(|_| "software context")?);
+    let context = Rc::new(SoftwareRenderingContext::new(SMALL.into()).map_err(|error| {
+        eprintln!("no software context: {error:?}");
+        "software context"
+    })?);
     context.make_current().map_err(|_| "make current")?;
     {
         let gl = context.gleam_gl_api();
