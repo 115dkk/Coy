@@ -305,6 +305,51 @@ async fn a_phone_that_speaks_while_the_person_compares_is_out() {
     nothing_changed(&bench).await;
 }
 
+/// A phone that never stops sending, though nothing it sends means anything, does not keep the person from leaving.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_floods_does_not_hold_the_person() {
+    let mut bench = fresh(quick()).await;
+    let (_, mut screen) = start(&mut bench).await;
+    let invitation = code(&mut screen, FromScreen::Start).await;
+    let mut phone = Dialled::new(&bench, &invitation).await;
+    phone.reveal(&invitation).await;
+    compared(&mut screen).await;
+    let flood = tokio::spawn(async move {
+        let mut sent = 0u32;
+        while phone.socket.feed(Message::Ping(Default::default())).await.is_ok() {
+            sent += 1;
+            if sent.is_multiple_of(4096) && phone.socket.flush().await.is_err() {
+                break;
+            }
+        }
+        sent
+    });
+    assert_eq!(next(&mut screen).await, ToScreen::Ended(Ended::Left), "the phone is let go of");
+    let sent = soon("the end of the flood", flood).await.unwrap();
+    assert!(sent > 0);
+    screen.press(FromScreen::Leave).await;
+    assert_eq!(next(&mut screen).await, ToScreen::Bye);
+    screen.end();
+    nothing_changed(&bench).await;
+}
+
+/// A phone's WebSocket may ask now and then whether the host is there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_may_ping_while_the_person_compares() {
+    let mut bench = fresh(quick()).await;
+    let (_, mut screen) = start(&mut bench).await;
+    let invitation = code(&mut screen, FromScreen::Start).await;
+    let mut phone = Dialled::new(&bench, &invitation).await;
+    let compares = phone.reveal(&invitation).await;
+    compared(&mut screen).await;
+    // As many as in the ten minutes a person may take, one every fifteen seconds.
+    for _ in 0..40 {
+        phone.socket.send(Message::Ping(Default::default())).await.unwrap();
+    }
+    screen.press(FromScreen::Matches).await;
+    assert!(phone.answer(compares).await.is_ok());
+}
+
 /// After its time a code is no code, and the new one has another secret.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_code_has_an_end_and_a_new_one_a_new_secret() {
@@ -388,6 +433,27 @@ async fn a_pairing_lets_no_paired_phone_in() {
     assert!(bench.told().is_empty() && bench.hub.is_empty());
     assert_eq!(bench.gateway.write(None, Some(4711)).await, Err(ReachError::PairingUnderWay), "the code names the port");
     bench.gateway.cancel_pairing(&id).unwrap();
+}
+
+/// The code names the port that phones can dial: the new one when the person has just changed it, and the same one to the end of
+/// the pairing whatever the config file says meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_names_the_port_that_is_open() {
+    let mut bench = Bench::new(Given::default()).await;
+    bench.listening().await;
+    bench.port = crate::bench::free_port();
+    bench.gateway.write(None, Some(bench.port)).await.unwrap();
+    let (id, mut screen) = start(&mut bench).await;
+    let invitation = code(&mut screen, FromScreen::Start).await;
+    drop(Dialled::new(&bench, &invitation).await);
+
+    let later = crate::bench::free_port();
+    bench.gateway.apply(Settings { enabled: true, port: later });
+    let invitation = code(&mut screen, FromScreen::NewCode).await;
+    drop(Dialled::new(&bench, &invitation).await);
+    bench.gateway.cancel_pairing(&id).unwrap();
+    screen.end();
+    bench.state(|state| state.listener.addresses == [format!("192.168.0.7:{later}")]).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

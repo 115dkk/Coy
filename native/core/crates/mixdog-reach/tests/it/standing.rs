@@ -113,10 +113,100 @@ async fn a_torn_list_of_phones_lets_nobody_in_and_says_so() {
     let state = bench.state(|state| state.listener.state == Listening::Listening).await;
     assert_eq!(state.problem.as_ref().map(|problem| problem.reason), Some(PhonesProblem::PhonesDamaged));
     assert!(state.phones.is_empty());
-    let mut stream = secure(bench.address(), config(&phone.key, bench.host, Alpn::Phone)).await.unwrap();
-    assert!(tls::refused(&verdict(&mut stream).await.unwrap()));
+    // The door is closed without a word. "Your key is unknown" would make the phone forget a pairing that may yet be good.
+    let error = secure(bench.address(), config(&phone.key, bench.host, Alpn::Phone)).await.unwrap_err();
+    assert!(!tls::refused(&error), "{error}");
     bench.gateway.stop().await;
     assert_eq!(read(&bench.file()), Some(torn), "nothing was written over it");
+}
+
+/// A phone that is still paired hears that its key is unknown in no case but the one where it is: not while access is off, not
+/// when that happens in the middle of its handshake, not from a core that stops.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_door_does_not_end_a_pairing() {
+    let phone = Known::new("a");
+    let bench = Bench::new(Given::knowing(&[&phone])).await;
+    bench.listening().await;
+    // Off between the first message of the handshake and the phone's key: a signer that waits holds the handshake there.
+    for close in ["off", "stop"] {
+        let (signs, waits) = Waits::new(phone.key.clone());
+        let config = tls::client_config(waits, bench.host, Alpn::Phone).unwrap();
+        let address = bench.address();
+        // On a thread of its own, which the signer may block.
+        let (dialled, dialling) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let _ = dialled.send(runtime.block_on(async move {
+                let error = match secure(address, config).await {
+                    Ok(stream) => match crate::phone::upgrade(stream, "/phone", &crate::phone::CONTRACT).await {
+                        Ok((socket, _)) => {
+                            assert_eq!(crate::phone::Rpc { socket }.end().await, None, "closed without a word");
+                            None
+                        }
+                        Err(tokio_tungstenite::tungstenite::Error::Io(error)) => Some(error),
+                        Err(error) => panic!("{error}"),
+                    },
+                    Err(error) => Some(error),
+                };
+                error.is_some_and(|error| tls::refused(&error))
+            }));
+        });
+        signs.reached().await;
+        match close {
+            "off" => drop(bench.gateway.write(Some(false), None).await.unwrap()),
+            _ => bench.gateway.stop().await,
+        }
+        signs.go_on();
+        assert!(!dialling.await.unwrap(), "{close}");
+        if close == "off" {
+            bench.gateway.write(Some(true), None).await.unwrap();
+            bench.listening().await;
+        }
+    }
+    assert!(bench.told().is_empty(), "and it was let in in neither case");
+}
+
+/// A phone's key that signs when the test lets it.
+struct Waits {
+    key: Arc<mixdog_reach_wire::SoftwareKey>,
+    reached: std::sync::mpsc::SyncSender<()>,
+    go_on: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+/// The test's end of [`Waits`].
+struct Signs {
+    reached: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    go_on: std::sync::mpsc::SyncSender<()>,
+}
+
+impl Waits {
+    fn new(key: Arc<mixdog_reach_wire::SoftwareKey>) -> (Signs, Arc<Self>) {
+        let ((reached, was_reached), (go_on, may_go_on)) = (std::sync::mpsc::sync_channel(1), std::sync::mpsc::sync_channel(1));
+        (Signs { reached: std::sync::Mutex::new(Some(was_reached)), go_on }, Arc::new(Self { key, reached, go_on: std::sync::Mutex::new(may_go_on) }))
+    }
+}
+
+impl mixdog_reach_wire::Signer for Waits {
+    fn public_key(&self) -> mixdog_reach_wire::PublicKey {
+        self.key.public_key()
+    }
+
+    fn sign(&self, message: &[u8]) -> Result<Vec<u8>, mixdog_reach_wire::SignerError> {
+        let _ = self.reached.send(());
+        let _ = self.go_on.lock().unwrap().recv_timeout(std::time::Duration::from_secs(20));
+        self.key.sign(message)
+    }
+}
+
+impl Signs {
+    async fn reached(&self) {
+        let reached = self.reached.lock().unwrap().take().unwrap();
+        crate::bench::until("the phone's signature", || reached.try_recv().is_ok()).await;
+    }
+
+    fn go_on(&self) {
+        let _ = self.go_on.send(());
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

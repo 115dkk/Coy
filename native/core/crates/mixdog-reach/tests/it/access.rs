@@ -156,6 +156,26 @@ async fn a_phone_has_two_connections_at_most_and_not_for_long() {
     until("the end of the second", || bench.hub.len() == 1).await;
 }
 
+/// An app that connects again and again, faster than its last connections are gone, has a few of the core's connections and
+/// not all of them: the desktop is not shut out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_keeps_connecting_leaves_room() {
+    let phone = Known::new("a");
+    let given = Given { options: mixdog_reach::Options { farewell: Duration::from_secs(2), ..quick() }, ..Given::knowing(&[&phone]) };
+    let bench = Bench::new(given).await;
+    bench.listening().await;
+    let (mut held, mut most) = (Vec::new(), 0);
+    for _ in 0..30 {
+        held.push(open(&bench, &phone).await);
+        tokio::task::yield_now().await;
+        most = most.max(bench.hub.len());
+    }
+    // Four, and for a moment one or two whose sockets have just been cut.
+    assert!((2..=6).contains(&most), "{most} connections of one phone at once");
+    until("the end of all but the last two", || bench.hub.len() <= 2).await;
+    assert!(connect(&bench, &phone).await.works().await, "and it gets in again when they are gone");
+}
+
 /// The phone starts a turn, its network goes before the answer comes, and its next connection asks what became of it. Another
 /// phone is not told.
 #[tokio::test(flavor = "multi_thread")]

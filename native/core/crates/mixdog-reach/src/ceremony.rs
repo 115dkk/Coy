@@ -60,19 +60,24 @@ pub(crate) enum Greeting {
     NobodyWaits,
 }
 
+/// The pings and pongs a phone may send in a whole pairing: one every few seconds for as long as a person may take. A phone that
+/// sends them without end would keep the core reading, and the person's own word waiting behind them.
+const MOST_PINGS: u32 = 200;
+
 /// The phone's end of a pairing: one JSON text a frame.
 struct PhoneSocket {
     socket: Box<WebSocketStream<PhoneStream>>,
     inner: Arc<Inner>,
+    pings_left: u32,
 }
 
 impl PhoneSocket {
-    /// The phone's next message; `None` when it has gone or sent something else.
+    /// The phone's next message; `None` when it has gone, or sent something else or too much.
     async fn hear(&mut self) -> Option<String> {
         loop {
             match self.socket.next().await? {
                 Ok(Message::Text(text)) => return Some(text.as_str().to_owned()),
-                Ok(Message::Ping(_) | Message::Pong(_)) => {}
+                Ok(Message::Ping(_) | Message::Pong(_)) if self.pings_left > 0 => self.pings_left -= 1,
                 _ => return None,
             }
         }
@@ -108,7 +113,7 @@ impl PhoneSocket {
 
 /// A connection made for a pairing, after its upgrade. Until it has said the secret it is a stranger's like any other.
 pub(crate) async fn greet(inner: &Arc<Inner>, socket: Box<WebSocketStream<PhoneStream>>, key: PublicKey, deadline: Instant, stranger: Stranger) {
-    let mut phone = PhoneSocket { socket, inner: Arc::clone(inner) };
+    let mut phone = PhoneSocket { socket, inner: Arc::clone(inner), pings_left: MOST_PINGS };
     let hello = tokio::select! {
         () = inner.stop.cancelled() => return,
         hello = mixdog_rt::time::timeout_at(deadline, phone.hear()) => hello,

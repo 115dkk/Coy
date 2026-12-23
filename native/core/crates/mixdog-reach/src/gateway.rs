@@ -219,7 +219,11 @@ struct Heard {
     listener: Listener,
 }
 
-/// One phone's connection.
+/// The sockets one phone has at most, with those that are closing: its two connections, and room for an app that has just
+/// started again. An app that connects in a loop would otherwise fill the core's connections and shut the desktop out.
+const MOST_SOCKETS: usize = 4;
+
+/// One phone's connection, from its entry until its socket is cut.
 struct Connection {
     generation: u64,
     id: ConnectionId,
@@ -348,7 +352,7 @@ impl Gateway {
         Ok(self.read())
     }
 
-    /// The config section changed, by whichever way.
+    /// The config section changed, by whichever way. Another port waits for the end of a pairing that is under way.
     pub fn apply(&self, settings: Settings) {
         self.inner.apply(settings);
     }
@@ -495,8 +499,14 @@ impl Live {
         }
     }
 
+    /// Whether paired phones may connect at all now. Where they may not, the door is closed without a word: only a phone that is
+    /// in no good list is told that it is unknown, since it takes that for the end of its pairing.
+    fn is_open_to_phones(&self) -> bool {
+        self.settings.enabled && !self.stopping && self.standing == Standing::Good
+    }
+
     fn knows(&self, key: &KeyDigest) -> bool {
-        self.settings.enabled && !self.stopping && self.phones.iter().any(|phone| phone.has_key(key))
+        self.phones.iter().any(|phone| phone.has_key(key))
     }
 }
 
@@ -557,11 +567,16 @@ impl Inner {
         self.writes.enter(&CancellationToken::new()).await.map_err(|_| ReachError::Stopping)
     }
 
-    /// Opens or closes the port as the settings and the pairing want it.
+    /// Opens or closes the port as the settings and the pairing want it. A pairing keeps the port it began with, which its code
+    /// names; another one in the settings has to wait for its end.
     fn steer(&self, live: &mut Live, again: bool) {
-        let open = live.settings.enabled || live.pairing.is_some();
+        let port = match (&live.pairing, live.want.port) {
+            (Some(_), Some(port)) => Some(port),
+            (Some(_), None) => Some(live.settings.port),
+            (None, _) => live.settings.enabled.then_some(live.settings.port),
+        };
         let again = live.want.again + u64::from(again);
-        live.want = Want { port: open.then_some(live.settings.port), again };
+        live.want = Want { port, again };
         let want = live.want;
         self.want.send_if_modified(|last| std::mem::replace(last, want) != want);
     }
@@ -588,8 +603,8 @@ impl Inner {
             self.steer(&mut live, failed);
             live.want
         };
-        // A later wish than this one is as good an answer: the port may have changed in between.
-        let answered = |heard: &Heard| heard.of.again >= want.again && heard.listener.state != Listening::Off;
+        // The port does not change while the pairing is under way; a later wish for it is as good an answer.
+        let answered = |heard: &Heard| heard.of.port == want.port && heard.of.again >= want.again && heard.listener.state != Listening::Off;
         let heard = tokio::select! {
             () = self.stop.cancelled() => return Err(ReachError::Stopping),
             heard = heard.wait_for(answered) => heard.map_err(|_| ReachError::Stopping)?.clone(),
@@ -622,8 +637,10 @@ impl Inner {
         self.publish_of(&live);
     }
 
+    /// The port a code has to name.
     pub(crate) fn port(&self) -> u16 {
-        self.live().settings.port
+        let live = self.live();
+        live.want.port.unwrap_or(live.settings.port)
     }
 
     /// Lets phones try the code of `waiting`, or none any more.
@@ -691,7 +708,7 @@ impl Inner {
     fn open_for(&self, alpn: Alpn, tls: &Tls) -> Option<Arc<mixdog_reach_wire::rustls::ServerConfig>> {
         let live = self.live();
         match alpn {
-            Alpn::Phone => (live.settings.enabled && !live.stopping).then(|| Arc::clone(&tls.phones)),
+            Alpn::Phone => live.is_open_to_phones().then(|| Arc::clone(&tls.phones)),
             Alpn::Pairing => (live.waiting.is_some() && !live.stopping).then(|| Arc::clone(&tls.pairing)),
         }
     }
@@ -703,14 +720,18 @@ impl Inner {
             let mut live = self.live();
             let live = &mut *live;
             let digest = key.digest();
-            if !live.knows(&digest) {
+            if !live.is_open_to_phones() || !live.knows(&digest) {
                 tracing::info!("a phone that was removed or shut out while it connected is not let in");
+                return;
+            }
+            let Some(phone) = live.phones.iter_mut().find(|phone| phone.has_key(&digest)) else { return };
+            let (association, name) = (phone.id.clone(), phone.name.clone());
+            if live.connections.iter().filter(|other| other.association == association).count() >= MOST_SOCKETS {
+                tracing::debug!("a phone connects faster than its last connections are gone");
                 return;
             }
             live.generations += 1;
             let generation = live.generations;
-            let Some(phone) = live.phones.iter_mut().find(|phone| phone.has_key(&digest)) else { return };
-            let (association, name) = (phone.id.clone(), phone.name.clone());
             // One id for each connection: two of one phone overlap, and each is attached to its own record.
             let peer_id = format!("{association}-{generation:x}");
             self.core.attach_peer(generation, &peer_id, association.as_str(), &name);
@@ -742,12 +763,11 @@ impl Inner {
         self.core.serve(accepted);
     }
 
-    /// The connection `generation` is over.
+    /// The connection `generation` is closing: the phone is gone from it, whatever becomes of its socket.
     fn left(&self, generation: u64) {
         let mut live = self.live();
         let live = &mut *live;
-        let Some(at) = live.connections.iter().position(|connection| connection.generation == generation) else { return };
-        let connection = live.connections.swap_remove(at);
+        let Some(connection) = live.connections.iter().find(|connection| connection.generation == generation) else { return };
         self.core.detach_peer(generation, &connection.peer_id);
         if let Some(phone) = live.phones.iter_mut().find(|phone| phone.id == connection.association) {
             phone.last_seen_at = Some(now_ms());
@@ -790,6 +810,7 @@ async fn watch_over(inner: Arc<Inner>, generation: u64, sink: ConnectionWriter, 
     inner.left(generation);
     mixdog_rt::time::sleep(inner.options.farewell).await;
     cut.cancel();
+    inner.live().connections.retain(|connection| connection.generation != generation);
 }
 
 /// Writes when phones were last seen, seldom, and once more when the gateway stops.
