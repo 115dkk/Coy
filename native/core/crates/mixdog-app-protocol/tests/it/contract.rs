@@ -1226,6 +1226,7 @@ fn reach_is_local_and_only_the_screen_can_confirm() {
                             | "detail"
                             | "addresses"
                             | "phones"
+                            | "firewall"
                             | "problem"
                             | "id"
                             | "name"
