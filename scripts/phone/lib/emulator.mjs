@@ -60,6 +60,8 @@ export class Emulator {
   async start({ minutes = 8 } = {}) {
     const log = createWriteStream(join(this.evidence, 'emulator.txt'));
     const args = ['-avd', this.device, '-port', '5554', '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot'];
+    // Android 17 reads every picture, the camera's and the screen's, in a way that the emulator only offers with this feature.
+    args.push('-feature', 'GLDirectMem');
     args.push('-gpu', 'swiftshader_indirect', '-camera-back', `imagefile:${this.camera}`, '-camera-front', 'none');
     this.child = spawn(join(this.sdk, 'emulator', 'emulator'), args, { stdio: ['ignore', 'pipe', 'pipe'] });
     this.child.stdout.pipe(log);
@@ -166,7 +168,10 @@ export class Emulator {
   async picture(name) {
     this.pictures += 1;
     const file = join(this.evidence, `${String(this.pictures).padStart(2, '0')}-phone-${name}.png`);
-    writeFileSync(file, await this.adb('exec-out', 'screencap', '-p'));
+    const picture = await this.adb('exec-out', 'screencap', '-p');
+    writeFileSync(file, picture);
+    if (picture.toString('latin1', 1, 4) !== 'PNG')
+      throw new Error(`the phone gave no picture of its screen, but: ${picture.toString('utf8', 0, 300)}`);
     return file;
   }
 

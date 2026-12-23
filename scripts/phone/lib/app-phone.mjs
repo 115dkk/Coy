@@ -38,8 +38,9 @@ export class AppPhone {
   /** Holds the camera at the PC's screen, and answers the six digits. */
   async pair({ picture }) {
     const { emulator } = this;
-    await emulator.tap(word('컴퓨터 연결'));
+    // The camera takes the picture that is there when it opens.
     emulator.showToCamera(picture);
+    await emulator.tap(word('컴퓨터 연결'));
     const { words } = await emulator.see(/\d(, \d){5}/, { seconds: 60 });
     await emulator.picture('digits');
     return /\d(, \d){5}/.exec(words)[0].replaceAll(', ', '');
