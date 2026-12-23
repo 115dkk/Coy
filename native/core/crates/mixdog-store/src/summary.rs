@@ -259,6 +259,10 @@ pub fn catalog_row_of<H: HeaderFields + ?Sized>(session: &str, log_id: &str, bas
     s.insert("presetName".into(), if truthy(get(h, "presetName")) { or_null(get(h, "presetName")) } else { or_null(get(h, "profileId")) });
     s.insert("effort".into(), or_null(get(h, "effort")));
     s.insert("fast".into(), json!(get(h, "fast") == Some(&Value::Bool(true))));
+    // Which run a script's agent belongs to, from which a client that opens its session leads back.
+    if let Some(run @ Value::String(_)) = get(h, crate::agent_mode::ULTRACODE_RUN) {
+        s.insert(crate::agent_mode::ULTRACODE_RUN.into(), run.clone());
+    }
     // The model held for the next turn: what an idle worker shows, read from here once its session is not loaded.
     if let Some(pick @ Value::Object(_)) = get(h, "pendingRoute") {
         s.insert("pendingRoute".into(), pick.clone());

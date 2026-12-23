@@ -1,4 +1,4 @@
-//! Scripts that would not end, or would take what the process has.
+//! What a script may do inside its engine. What it does to its process is in `process.rs`.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering::SeqCst;
@@ -21,7 +21,7 @@ fn small() -> Limits {
 }
 
 async fn bounded(host: &Arc<Fake>, body: &str) -> Result<Value, RunError> {
-    run(Run { limits: small(), ..plain(body) }, host.clone(), CancellationToken::new()).await
+    run(Run { limits: small(), ..plain(body).await }, host.clone(), CancellationToken::new()).await
 }
 
 #[tokio::test]
@@ -66,6 +66,7 @@ async fn a_huge_text_is_refused_wherever_it_would_go() {
         ("await agent('x'.repeat(10_001))", "the prompt has 10001 bytes, and at most 10000 are sent"),
         ("await agent('a', { label: 'x'.repeat(10_001) })", "opts is larger than 10000 bytes"),
         ("return 'x'.repeat(2 ** 40).length", "repeat() would make a text of more than 10000000 characters"),
+        ("return 'x'.repeat(1_000_001).length", "repeat() would repeat a text more than 1000000 times"),
         ("return 'x'.padEnd(2 ** 31).length", "padEnd() would make a text of more than 10000000 characters"),
         ("return Array.from({ length: budget.remaining() })", "from() would make more than 1000000 items"),
         ("return new Array(4e9).fill(0)", "fill() would make more than 1000000 items"),
@@ -80,10 +81,10 @@ async fn a_huge_text_is_refused_wherever_it_would_go() {
 async fn a_value_that_nests_without_end_does_not_reach_native_code() {
     let nest = "let nest = []; for (let i = 0; i < 9000; i++) nest = [nest]\n";
     for (body, reason) in [
-        ("return nest", "the result nests deeper than 127 levels"),
+        ("return nest", "the result nests deeper than 120 levels"),
         ("return JSON.stringify(nest)", "stringify() was given a value that nests deeper than 100 levels"),
         ("return nest.flat(Infinity)", "flat() was given a value that nests deeper than 100 levels"),
-        ("await agent('a', { schema: { type: 'object', properties: nest } })", "opts nests deeper than 127 levels"),
+        ("await agent('a', { schema: { type: 'object', properties: nest } })", "opts nests deeper than 120 levels"),
         ("return JSON.parse('['.repeat(9000) + ']'.repeat(9000))", "SyntaxError"),
     ] {
         let error = bounded(&Fake::echo(), &format!("{nest}{body}")).await.unwrap_err().to_string();
@@ -114,12 +115,12 @@ async fn a_list_handed_over_as_arguments_may_be_long() {
 async fn args_that_nest_too_deep_are_refused() {
     let args = (0..200).fold(json!(1), |inner, _| json!([inner]));
     let host = Fake::echo();
-    let result = run(Run { args, ..plain("return 1") }, host.clone(), CancellationToken::new()).await;
-    assert_eq!(result, Err(RunError::Value("args nests deeper than 127 levels".to_owned())));
+    let result = run(Run { args, ..plain("return 1").await }, host.clone(), CancellationToken::new()).await;
+    assert_eq!(result, Err(RunError::Value("args nests deeper than 120 levels".to_owned())));
     assert_eq!(host.at_work.load(SeqCst), 0);
 }
 
-/// Boa parses, compiles and runs these on the native stack, and running out of it ends the process.
+/// Boa parses, compiles and runs these on the native stack.
 #[tokio::test]
 async fn what_nests_as_deep_as_it_may_runs_without_harm() {
     for (open, close, times) in [
@@ -134,7 +135,7 @@ async fn what_nests_as_deep_as_it_may_runs_without_harm() {
         ("if(a){}else ", "", 1_900),
     ] {
         let body = format!("const a = 0;\n{}1{}\nreturn 'ran'", open.repeat(times), close.repeat(times));
-        let result = run(plain(&body), Fake::echo(), CancellationToken::new()).await;
+        let result = run(plain(&body).await, Fake::echo(), CancellationToken::new()).await;
         assert_eq!(result, Ok(json!("ran")), "{open}");
     }
 }
@@ -144,8 +145,8 @@ async fn what_nests_as_deep_as_it_may_runs_without_harm() {
 async fn a_name_declared_twice_in_another_way_does_not_break_the_engine() {
     for body in ["let a = 1; var a = 2", "let a = 1; function a() {}", "function a() {} function a() {}\nreturn a()", "{ let a = 1; { var a = 2 } }"] {
         let source = format!("export const meta = {{ name: 'a', description: 'b' }};\n{body}");
-        let Ok(script) = mixdog_ultracode::Script::read(&source) else { continue };
-        let result = run(Run { script, ..plain("") }, Fake::echo(), CancellationToken::new()).await;
+        let Ok(script) = mixdog_ultracode::Script::read(&crate::support::engine(), &source).await else { continue };
+        let result = run(Run { script, ..plain("").await }, Fake::echo(), CancellationToken::new()).await;
         assert!(!matches!(result, Err(RunError::Engine(_))), "{body}: {result:?}");
     }
 }

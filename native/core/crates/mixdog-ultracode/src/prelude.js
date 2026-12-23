@@ -8,8 +8,7 @@
   const { apply, construct } = Reflect;
   const RealError = Error;
   const settled = Promise.all.bind(Promise);
-  // The most items of one parallel() or pipeline(), and of a list or text made in one call. The engine makes the latter in native
-  // code its bounds do not reach.
+  // The most items of one parallel() or pipeline(), and of a list or text made in one call.
   const MOST = 4096;
   const LONGEST = 1_000_000;
   const DEEPEST = 100;
@@ -126,7 +125,9 @@
   // When the engine collects garbage is no business of a script either.
   for (const name of ['eval', 'Function', 'WeakRef', 'FinalizationRegistry']) delete globalThis[name];
 
-  // Calls that recurse, or allocate, in native code as far as they are told to. `bad` says what is wrong with the arguments.
+  // Calls that recurse, or allocate, in native code as far as they are told to. Unbounded they would end the script's process;
+  // the mistakes a model makes with them are told where they are made, and can be caught. `bad` says what is wrong with the
+  // arguments.
   const bound = (of, name, bad) => {
     const real = of[name];
     const bounded = {
@@ -141,7 +142,9 @@
   const tooLong = (length) => length > LONGEST && `would make more than ${LONGEST} items`;
   const tooDeep = (value) => typeof value === 'object' && value !== null && isDeep(value, DEEPEST) && `was given a value that nests deeper than ${DEEPEST} levels, or holds itself`;
   const tooMuch = (length) => length > LONGEST * 10 && `would make a text of more than ${LONGEST * 10} characters`;
-  bound(String.prototype, 'repeat', (self, count) => tooMuch(String(self).length * count));
+  // The engine counts each repetition as one of a loop, and a script cannot catch what ends a loop.
+  const tooOften = (count) => count > LONGEST && `would repeat a text more than ${LONGEST} times`;
+  bound(String.prototype, 'repeat', (self, count) => tooMuch(String(self).length * count) || tooOften(count));
   bound(String.prototype, 'padStart', (_, length) => tooMuch(length));
   bound(String.prototype, 'padEnd', (_, length) => tooMuch(length));
   bound(Array, 'from', (_, items) => tooLong(items?.length));

@@ -44,6 +44,8 @@ pub type HeadRoute = Arc<dyn Fn() -> BoxFuture<'static, Option<Value>> + Send + 
 /// What a spawn of a run does otherwise.
 #[derive(Clone)]
 pub struct RunSpawns {
+    /// The run, which each of its agents' sessions names.
+    pub id: Option<String>,
     /// For an agent the user gave no route.
     pub head_route: HeadRoute,
 }
@@ -105,7 +107,7 @@ impl RunAgents {
     pub fn new(parts: AgentParts, board: JobBoard, caller: Caller, head_route: HeadRoute) -> RunAgents {
         let turns = Arc::new(RunTurns { inner: parts.turn_sessions.clone(), causes: Mutex::default() });
         let world = parts.spawn_world.clone();
-        let run = Some(RunSpawns { head_route });
+        let run = Some(RunSpawns { id: caller.parent_task_id.clone(), head_route });
         let assembled = assemble(AgentParts { board: board.clone(), turn_sessions: turns.clone(), owner_notify: Arc::new(Untold), run, ..parts });
         RunAgents { runtime: assembled.runtime, board, world, turns, caller, working: Arc::new(watch::channel(0).0) }
     }

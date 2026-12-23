@@ -3,6 +3,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 
 /// Runs the agents of a script and hears what happens.
@@ -18,12 +20,12 @@ pub trait Host: Send + Sync {
     /// Called in the order things happen, from the task that polls the run: it must not block.
     fn event(&self, event: Event);
 
-    /// Tokens the run spent so far. Also read from the script's own thread.
+    /// Tokens the run spent so far. The script sees what this was when it last heard an answer.
     fn spent(&self) -> u64;
 }
 
 /// One call of `agent()`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AgentCall {
     /// Its place among the calls of the run, from 0.
     pub index: u32,
@@ -77,6 +79,9 @@ pub enum Event {
         index: u32,
         result: Result<(), AgentFailure>,
     },
-    /// The answer came from the journal of an earlier run. No agent works for this call.
-    AgentKept(Arc<AgentCall>),
+    /// The answer came from the journal of an earlier run. No agent works for this call; `session` is the one that did then.
+    AgentKept {
+        call: Arc<AgentCall>,
+        session: Option<String>,
+    },
 }

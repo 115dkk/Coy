@@ -7582,7 +7582,15 @@ export type ThreadSummary = { id: ThreadId, preview: string, title: string, upda
 /**
  * Today's `DesktopSessionClassification`.
  */
-classification: JsonValue, projectPath?: string, status?: ThreadStatus, parentThreadId?: ThreadId,
+classification: JsonValue, projectPath?: string, status?: ThreadStatus,
+/**
+ * The session that conducts this one: set for a sub-agent's (`agentSession`).
+ */
+parentThreadId?: ThreadId,
+/**
+ * The ultracode run of the parent's whose agent this one is (`ultracode/read`).
+ */
+ultracodeRunId?: string,
 /**
  * Inherit source (`inheritedFromSessionId` today).
  */

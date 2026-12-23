@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use mixdog_agent::agent_tool::board::{CancelNotice, JobBoard};
+use mixdog_agent::agent_tool::board::{CancelNotice, JobBoard, JobKind};
 use mixdog_agent::agent_tool::flow::worker_turns::WorkerTurns;
 use mixdog_agent::agent_tool::scope::Scope;
 use mixdog_core_api::ThreadHandle;
@@ -244,6 +244,17 @@ impl UndoWorkController {
                 }
                 Err(error) => Some(error.to_string()),
             };
+
+            // A script goes on with whatever is left of its agents and asks for the next ones, so an ultracode run is told to stop
+            // before any of them. It is waited for in its turn, after them.
+            if suppression_error.is_none() {
+                for rec in &pending {
+                    let board = self.board_of(&rec.task_id);
+                    if board.kind() == JobKind::Run {
+                        board.cancel(&rec.task_id, UNDO_CANCEL_REASON, CancelNotice::Never);
+                    }
+                }
+            }
 
             let sorted = sort_descendants_first(&pending);
             for rec in sorted {

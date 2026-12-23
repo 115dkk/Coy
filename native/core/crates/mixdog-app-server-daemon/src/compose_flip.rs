@@ -28,6 +28,7 @@ mod browser;
 mod builtin_tools;
 mod channels;
 mod code_graph;
+mod ultracode;
 mod warm;
 
 /// A named stop step.
@@ -5806,6 +5807,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let assembled = mixdog_agent::agent_tool::assemble(agent_parts.clone());
     late_agent_port.bind(assembled.port()).map_err(|_| ComposeError::AlreadyBound("agent port"))?;
     let runs = mixdog_core::run_host::ultracode::Runs::new(mixdog_core::run_host::ultracode::RunsParts {
+        engine: ultracode::script_engine(&b.core_program),
         root: b.data_dir.join("ultracode"),
         board: run_board.clone(),
         agents: run_agent_board,

@@ -3,6 +3,8 @@
 use serde_json::Map;
 use serde_json::Value;
 
+use crate::values;
+
 /// How many mistakes a complaint names. More would not be read.
 const MISTAKES: usize = 5;
 /// How long one of them may be: a message can quote the whole value.
@@ -31,22 +33,19 @@ impl Schema {
 
     /// The last paragraph of the prompt.
     pub fn paragraph(&self) -> String {
-        format!(
-            "Your last message must be exactly one JSON value that fits the JSON Schema below, and nothing else: no words before or after it and no \
-             code fence. A program reads it, not a person.\n\n{}",
-            self.text
-        )
+        paragraph(&self.text)
     }
 
     /// The value in an answer: the last complete JSON object in it that fits. `Err` is a complaint for the agent.
     pub fn read(&self, answer: &str) -> Result<Value, String> {
         let mut found = objects(answer);
-        if let Some(fits) = found.iter().rposition(|value| self.validator.is_valid(value)) {
+        if let Some(fits) = found.iter().rposition(|value| values::is_shallow(value) && self.validator.is_valid(value)) {
             return Ok(found.swap_remove(fits));
         }
         let wrong = match found.last() {
             None if answer.contains('{') => "It holds no complete JSON object.".to_owned(),
             None => "It holds no JSON object.".to_owned(),
+            Some(value) if !values::is_shallow(value) => format!("Its JSON nests deeper than {} levels.", values::DEPTH),
             Some(value) => {
                 let mistakes = self.validator.iter_errors(value).take(MISTAKES).map(|mistake| describe(&mistake));
                 std::iter::once("Its JSON does not fit the schema:".to_owned()).chain(mistakes).collect::<Vec<_>>().join("\n- ")
@@ -54,6 +53,14 @@ impl Schema {
         };
         Err(format!("Your last message could not be used. {wrong}\n\n{}", self.paragraph()))
     }
+}
+
+/// What the agent is told of the schema `text`.
+pub(crate) fn paragraph(text: &str) -> String {
+    format!(
+        "Your last message must be exactly one JSON value that fits the JSON Schema below, and nothing else: no words before or after it and no \
+         code fence. A program reads it, not a person.\n\n{text}"
+    )
 }
 
 fn describe(mistake: &jsonschema::ValidationError<'_>) -> String {

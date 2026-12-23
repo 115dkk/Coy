@@ -22,6 +22,7 @@ use mixdog_core_base::rooms::ids::room_member_of_session;
 use mixdog_js::js_trim;
 use mixdog_js::value_to_string;
 use mixdog_store::schema::record::Header;
+use mixdog_tools::policy::surface::ULTRACODE_TOOL;
 use serde_json::Value;
 use serde_json::json;
 
@@ -39,6 +40,7 @@ use super::session_tools::header_scope;
 use super::session_tools::resolve;
 use super::session_tools::session_doc;
 use super::tool_surface::truthy;
+use super::workflow_surface::offers_ultracode;
 
 /// The producer: the registered tools, the connected servers' tools and the skill catalog.
 pub struct ResumeTools {
@@ -101,6 +103,11 @@ impl ResumeTools {
         }
         if reaction_disabled(&session, owner_is_agent) {
             disallowed.push(REACTION_TOOL_NAME.into());
+        }
+        // A session whose switch is off never had the tool. Were it here, the turn's gates would take it away again, and the
+        // request would tell of a tool that went.
+        if !offers_ultracode(header) {
+            disallowed.push(ULTRACODE_TOOL.into());
         }
         let model = header.get("model").and_then(Value::as_str).map_or("", js_trim);
         // `_getMcpTools(session.mcpScopeId, cwd)`: the servers registered under the session's scope

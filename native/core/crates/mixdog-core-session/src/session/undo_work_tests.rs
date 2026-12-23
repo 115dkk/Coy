@@ -1253,7 +1253,8 @@ async fn undo_stops_a_call_moved_to_the_background_and_drops_its_report() {
 }
 
 /// An ultracode run and its agents are the work of the turn that started the run: undoing it stops them all, on their two
-/// tables, and undoing another turn has nothing to do with them.
+/// tables, and undoing another turn has nothing to do with them. The run goes first: its script would go on with what is left of
+/// its agents and ask for others.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn undo_stops_a_run_with_its_agents_and_only_for_the_turn_that_started_it() {
     let h = UndoHarness::new(None).await;
@@ -1264,7 +1265,8 @@ async fn undo_stops_a_run_with_its_agents_and_only_for_the_turn_that_started_it(
     let controller = UndoWorkController::new(h.provenance.clone(), h.directory.clone(), h.board.clone(), h.shells.clone(), clock)
         .with_boards([runs.clone(), agents.clone()]);
     let mut parent = None;
-    for board in [&runs, &agents] {
+    let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+    for (name, board) in [("run", &runs), ("agent", &agents)] {
         board.set_provenance(h.provenance.clone());
         let task_id = board.new_task_id();
         let record = LaunchProvenance {
@@ -1292,10 +1294,14 @@ async fn undo_stops_a_run_with_its_agents_and_only_for_the_turn_that_started_it(
         let lease = h.provenance.admit(record).await.unwrap();
         let cancel = CancellationToken::new();
         let ended = cancel.clone();
+        let order = told.clone();
         let job = NewJob {
             task_id: Some(task_id.clone()),
             owner: JobOwner { caller_session_id: Some(lead_id.clone()), ..JobOwner::default() },
-            cancel: Some(Arc::new(move || cancel.cancel())),
+            cancel: Some(Arc::new(move || {
+                order.lock().unwrap().push(name);
+                cancel.cancel();
+            })),
             ..NewJob::default()
         };
         board
@@ -1315,4 +1321,5 @@ async fn undo_stops_a_run_with_its_agents_and_only_for_the_turn_that_started_it(
     assert!(report.all_confirmed(), "{report:?}");
     assert_eq!(report.entries.len(), 2);
     assert!(!runs.has_running(&lead_id) && !agents.has_running(&lead_id));
+    assert_eq!(*told.lock().unwrap(), ["run", "agent"]);
 }

@@ -823,6 +823,25 @@ mod tests {
         assert_eq!((meta.code.as_str(), meta.owner_session_id.as_deref()), ("visualize_owner", Some("sess_lead1x")));
     }
 
+    /// The run an `ultracode` call started is on its card, whole as a client gets it in an event and in a snapshot; no other tool's
+    /// result names one.
+    #[test]
+    fn the_run_a_call_started_reaches_its_card() {
+        for (code, shown) in
+            [("ultracode", json!({ "code": "ultracode", "missing": [], "runId": "ultra_m1_2" })), ("other", json!({ "code": "other", "missing": [] }))]
+        {
+            let mut state = SessionState::new(16);
+            commit(&mut state, "a1", call("u1", "ultracode", json!({ "action": "run" })));
+            let mut row = result("u1", "Started run ultra_m1_2");
+            row["toolMeta"] = json!({ "code": code, "runId": "ultra_m1_2" });
+            commit(&mut state, "t1", row);
+            let [card] = state.window.make_contiguous() else { panic!("one card") };
+            let item = serde_json::to_value(&*card.item).unwrap();
+            let meta = item.pointer("/run/toolMeta").or_else(|| item.get("toolMeta"));
+            assert_eq!(meta, Some(&shown), "{item}");
+        }
+    }
+
     /// Why auto mode denied a call is on its card, from a stored result as from a live one.
     #[test]
     fn a_denied_calls_verdict_reaches_its_card() {

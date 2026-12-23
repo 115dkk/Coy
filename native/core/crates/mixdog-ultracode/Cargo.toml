@@ -9,6 +9,17 @@ autotests = false
 [lints]
 workspace = true
 
+[features]
+# The engine on threads of the caller's process (`Engine::on_threads`), and the program the tests of this crate start
+# (`ultracode_worker`).
+test-support = []
+
+[[bin]]
+name = "ultracode_worker"
+path = "src/bin/ultracode_worker.rs"
+test = false
+required-features = ["test-support"]
+
 [[test]]
 name = "it"
 path = "tests/it/main.rs"
@@ -19,6 +30,9 @@ boa_engine = { workspace = true }
 futures = { workspace = true, features = ["std"] }
 jsonschema = { workspace = true }
 mixdog-fsio = { workspace = true }
+mixdog-rt = { workspace = true }
+# The process a script runs in (`mixdog_spawn::owned`).
+mixdog-spawn = { workspace = true, features = ["core"] }
 mixdog-statefile = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -28,7 +42,15 @@ tokio = { workspace = true, features = ["macros", "sync"] }
 tokio-util = { workspace = true }
 mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
 
+# How much of the processors a script used, and the end of its process.
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading"] }
+
 [dev-dependencies]
+mixdog-testkit = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }
 # Every workspace crate this crate's tests build, with its test-only features, so a test build has one feature set
@@ -36,4 +58,8 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 fancy-regex = { workspace = true, features = ["probe"] }
 mixdog-fsio = { workspace = true, features = ["elide-syncs"] }
 mixdog-js = { workspace = true, features = ["prefilter-probe"] }
+mixdog-ultracode = { path = ".", features = ["test-support"] }
 mixdog-rt = { workspace = true, features = ["test-support", "virtual-clock"] }
+mixdog-core-api = { workspace = true, features = ["mock"] }
+mixdog-image-egress = { workspace = true, features = ["test-support"] }
+mixdog-spawn = { workspace = true, features = ["core", "core-test", "lease-clock", "scripted-shell"] }

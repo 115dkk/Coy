@@ -523,6 +523,14 @@ impl SessionSurface {
                         "Error: tool \"{denied}\" is not available to this agent: its definition allows no file edits. Do not write the files another way; report what should change."
                     ),
                 )
+            } else if denied == ULTRACODE_TOOL && listed(&self.feature_denied, denied) && !harness_off {
+                // The request may still list it: what a provider has cached stays until the next cold point.
+                refused(
+                    "disabled-in-settings",
+                    "Error: ultracode is off in this conversation: the user turned it off, or the conversation is read-only. No script runs. Do the \
+                     work with your other tools; only the user can turn ultracode on."
+                        .to_owned(),
+                )
             } else if listed(&self.feature_denied, denied) || harness_off {
                 refused(
                     "disabled-in-settings",
@@ -830,6 +838,15 @@ mod tests {
         assert!(of(SessionClass::Lead).is_none());
         assert!(matches!(of(SessionClass::Bot).expect("refused").code, ToolErrorCode::DeniedByPolicy { ref rule } if rule == "lead-only"));
         assert!(SessionClass::Bot.locks_tool(ULTRACODE_TOOL, false) && !SessionClass::Lead.locks_tool(ULTRACODE_TOOL, false));
+    }
+
+    /// A request can still list the tool after the switch went off, so what a call of it says is all the model learns.
+    #[test]
+    fn a_call_of_ultracode_while_it_is_off_says_so() {
+        let off = header(serde_json::json!({ "disallowedTools": ["ultracode"], "featureDeniedTools": ["ultracode"] }));
+        let refused = SessionSurface::from_header(&off, Vec::new()).refusal(ULTRACODE_TOOL, None).expect("refused");
+        let told = refused.message_for_model;
+        assert!(told.starts_with("Error: ultracode is off in this conversation") && told.contains("Do the work with your other tools"), "{told}");
     }
 
     /// Harness keys round-trip through the table; the header stamp names the class, kept consistent with ownership.

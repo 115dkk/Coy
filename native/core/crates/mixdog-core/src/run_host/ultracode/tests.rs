@@ -212,7 +212,7 @@ impl SpawnWorld for Agents {
     async fn create_child(&self, spec: &Obj, _: &str, _: &str) -> Result<Created, String> {
         static MADE: AtomicUsize = AtomicUsize::new(0);
         let id = format!("sess_agent_{}", MADE.fetch_add(1, SeqCst));
-        let mut header: Obj = ["owner", "agent", "agentTag", "parentSessionId", "ownerSessionId", "visibility", "cwd", "presetName"]
+        let mut header: Obj = ["owner", "agent", "agentTag", "parentSessionId", "ownerSessionId", "visibility", "cwd", "presetName", "ultracodeRun"]
             .into_iter()
             .filter_map(|key| spec.get(key).map(|value| (key.to_owned(), value.clone())))
             .collect();
@@ -288,6 +288,8 @@ async fn bench(act: Act) -> Bench {
 struct Copies {
     changed: usize,
     bound: Mutex<Vec<(String, String)>>,
+    /// The end of a run looks for worktrees: a test that holds this holds the end there.
+    look: Arc<tokio::sync::Semaphore>,
 }
 
 #[async_trait]
@@ -312,6 +314,7 @@ impl IsolationPort for Copies {
         None
     }
     async fn worker_for_session(&self, session: &str, cancel: &CancellationToken) -> Option<IsolatedWorkerInfo> {
+        let _look = self.look.acquire().await;
         let worker =
             lock(&self.bound).iter().enumerate().find(|(at, (_, bound))| *at == self.changed && bound == session).map(|(_, (worker, _))| worker.clone())?;
         let info = self.create_worker("/", "", "", cancel).await.ok()?;
@@ -324,6 +327,19 @@ impl IsolationPort for Copies {
 }
 
 async fn bench_over(data: tempfile::TempDir, act: Act) -> Bench {
+    bench_with(data, act, Arc::new(Copies::new(1)), None).await
+}
+
+impl Copies {
+    fn new(changed: usize) -> Copies {
+        Copies { changed, bound: Mutex::default(), look: Arc::new(tokio::sync::Semaphore::new(1)) }
+    }
+}
+
+/// Run where a start reads the settings: its folder is there, and its row is not.
+type AsItStarts = Arc<dyn Fn() + Send + Sync>;
+
+async fn bench_with(data: tempfile::TempDir, act: Act, copies: Arc<Copies>, as_it_starts: Option<AsItStarts>) -> Bench {
     let world = world_with_reap(data, &[], Arc::new(Quiet), |store| store).await;
     let (directory, registry) = (world.directory.clone(), world.registry.clone());
     let turns: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
@@ -401,7 +417,7 @@ async fn bench_over(data: tempfile::TempDir, act: Act) -> Bench {
         errors: Arc::new(PlainErrorText),
         default_cwd: cwd.clone(),
         mcp_scope_id: None,
-        isolation: Some(Arc::new(Copies { changed: 1, bound: Mutex::default() })),
+        isolation: Some(copies),
         copies: Default::default(),
         run: None,
     };
@@ -412,11 +428,15 @@ async fn bench_over(data: tempfile::TempDir, act: Act) -> Bench {
     board.set_provenance(provenance.clone());
     agents.set_provenance(provenance);
     let runs = Runs::new(RunsParts {
+        engine: Engine::on_threads(),
         root: world.data.path().join("ultracode"),
         board,
         agents,
         parts,
-        settings: Arc::new(|| Ultracode::read(&Value::Null)),
+        settings: Arc::new(move || {
+            as_it_starts.iter().for_each(|act| act());
+            Ultracode::read(&Value::Null)
+        }),
         directory,
         threads,
         clock,
@@ -478,6 +498,10 @@ impl Bench {
         }
     }
 
+    fn path(&self, id: &str) -> PathBuf {
+        self.world.data.path().join("ultracode").join(id)
+    }
+
     async fn record(&self, id: &str) -> Record {
         self.runs.read(id).await.expect("read").expect("the run")
     }
@@ -534,6 +558,7 @@ async fn a_script_conducts_real_sub_agents_and_its_result_reaches_the_head() {
     for session in &sessions {
         let header = bench.runs.0.parts.threads.header(&ThreadId::from(session.as_str())).await.expect("its session");
         assert_eq!(header["ownerSessionId"], HEAD);
+        assert_eq!(header["ultracodeRun"], id, "a client leads from it back to the run");
         assert!(header["ownerClosedAt"].is_number(), "closed: {header:?}");
         assert!(bench.runs.0.parts.parts.sessions.is_hidden(session).await, "and out of the lists");
         let route = if header["agent"] == "reader" { "reads" } else { "head-model" };
@@ -657,6 +682,203 @@ async fn a_stopped_run_is_started_again_from_its_answers() {
     assert_eq!(second.asked(), ["slow"], "the first answer is the earlier run's");
     let record = second.record(&next).await;
     assert_eq!((record.again_from.as_deref(), record.budget, &record.args), (Some(id.as_str()), Some(900), &json!("slow")));
+}
+
+/// What a run took over from the one before it is the next one's too, whatever became of it, and its answers are there to be read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_failed_early_is_as_good_a_start_as_the_one_before_it() {
+    let bench = bench(acting(|prompt| says(&format!("<{}>", asked(prompt))))).await;
+    let four = "const all = []\nfor (const n of ['a', 'b', 'c', 'd']) all.push(await agent(n))\nreturn all";
+    let first = bench.run(four).await;
+    bench.end_of(&first).await;
+    let broken = script(&four.replace("all.push(", "if (n === 'b') throw new Error('no'); else all.push("));
+    let second = bench.run_with(json!({ "run_id": first, "script": broken })).await;
+    let (how, text) = bench.end_of(&second).await;
+    assert!(how.ends_with("failed") && text.contains(&format!("run it again with `run_id: \"{second}\"`")), "{how} {text}");
+    let third = bench.run_with(json!({ "run_id": second, "script": script(four) })).await;
+    let (_, text) = bench.end_of(&third).await;
+    assert!(text.contains("Agents: 4 kept from the earlier run."), "{text}");
+    assert_eq!(bench.asked().len(), 4, "only the first run asked anybody");
+    let kept = |record: &Record| record.agents.iter().map(|agent| agent.session_id.clone().expect("the session that answered")).collect::<Vec<_>>();
+    assert_eq!(kept(&bench.record(&third).await), kept(&bench.record(&first).await));
+}
+
+/// Worktrees outlive the process that made them. Whoever reads a run that was going when its core ended is told of them, and so is
+/// the head that starts it again, at once and at the end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_whose_core_ended_names_the_worktrees_that_wait() {
+    let copies = Arc::new(Copies::new(0));
+    let first = bench_with(tempfile::tempdir().expect("a data folder"), stuck(), copies.clone(), None).await;
+    let id = first.run("await agent('quick', { isolation: 'worktree', label: 'editor' })\nreturn await agent('slow')").await;
+    first.until_asked("slow").await;
+    let session = first.record(&id).await.agents[0].session_id.clone().expect("its session");
+    // What a core that is killed leaves: the record as it was last written, before it knew the agent's session.
+    until(|| first.path(&id).join("journal.jsonl").exists() && !first.file(&id, "journal.jsonl").is_empty()).await;
+    let mut left: Value = serde_json::from_str(&first.file(&id, "run.json")).expect("the record");
+    for (at, agent) in json!([{ "index": 0, "label": "editor", "phase": "", "state": "running", "isolated": true }, { "index": 1, "label": "slow", "phase": "", "state": "running" }])
+        .as_array()
+        .expect("two")
+        .iter()
+        .enumerate()
+    {
+        left["agents"][at] = agent.clone();
+    }
+    first.runs.stop(&id, false).await;
+    mixdog_fsio::write(&mixdog_fsio::Unlaned, &first.path(&id).join("run.json"), left.to_string().as_bytes()).expect("written");
+    // The end of this process's own run brought its worktree's line into no message.
+    assert!(lock(&first.ends.told).is_empty());
+
+    let second = bench_with(first.world.data, acting(|_| says("ok")), copies, None).await;
+    second.runs.0.parts.board.new_task_id();
+    let worktree = format!("- editor: sessionId {session}, /copies/");
+    let (text, _) = second.call(json!({ "action": "status", "run_id": id })).await.expect("status");
+    assert!(text.contains("stopped.") && text.contains("Coy ended while the run was going.") && text.contains("1 done, 1 stopped"), "{text}");
+    assert!(text.contains(&worktree), "{text}");
+    let kept: Record = serde_json::from_str(&second.file(&id, "run.json")).expect("the record");
+    assert_eq!(kept, second.record(&id).await, "it is settled once");
+
+    let (text, meta) = second.call(json!({ "action": "run", "run_id": id })).await.expect("started");
+    assert!(text.contains("Of the run before: Changes wait in worktrees of their own.") && text.contains(&worktree), "{text}");
+    let (_, text) = second.end_of(meta["runId"].as_str().expect("the id")).await;
+    assert!(text.contains("1 kept from the earlier run") && text.contains(&worktree), "{text}");
+}
+
+/// A stop that comes while the end of a run still waits for something: the head hears what the run had, not only that it was
+/// cancelled, and the record says that somebody stopped it. An undo comes to the same: a run it stopped never reads `done`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_at_the_last_moment_is_told_with_what_the_run_had() {
+    let (copies, open) = (Arc::new(Copies::new(0)), Arc::new(Notify::new()));
+    let gate = open.clone();
+    let act: Act = Arc::new(move |_, prompt| {
+        let gate = gate.clone();
+        Box::pin(async move {
+            if asked(&prompt) == "slow" {
+                std::future::pending().await
+            } else {
+                gate.notified().await
+            }
+            says("ok")
+        })
+    });
+    let bench = bench_with(tempfile::tempdir().expect("a data folder"), act, copies.clone(), None).await;
+    let id = bench.run("agent('slow', { isolation: 'worktree' })\nawait agent('a')\nreturn { found: 'the precious result' }").await;
+    bench.until_asked("slow").await;
+    bench.until_asked("a").await;
+    // The end of the agent that the script lets go looks for its worktree.
+    let held = copies.look.clone().acquire_owned().await.expect("the end waits");
+    open.notify_one();
+    until(|| lock(&bench.runs.0.live).get(&id).is_some_and(|live| live.with_quietly(|record| record.count(AgentState::Done) == 1))).await;
+    mixdog_rt::time::sleep(Duration::from_millis(100)).await;
+    let (runs, stopped) = (bench.runs.clone(), id.clone());
+    let stop = tokio::spawn(async move { runs.stop(&stopped, true).await });
+    until(|| bench.runs.0.parts.board.get(&id, &Scope::default()).is_some_and(|row| row.status == "cancelled")).await;
+    drop(held);
+    stop.await.expect("stopped");
+    let (how, text) = bench.end_of(&id).await;
+    assert!(how.ends_with("cancelled") && text.contains("the precious result") && text.contains("1 done, 1 stopped"), "{how} {text}");
+    let record = bench.record(&id).await;
+    assert_eq!((record.state, record.result.as_deref()), (State::Stopped, Some(r#"{"found":"the precious result"}"#)));
+    // The report of a cancelled row waits for longer than the end of a run can take.
+    let end = host::STOPPING + LOOKING + Duration::from_secs(10);
+    assert!(mixdog_agent::agent_tool::board::JobKind::Run.cancel_grace() > end);
+}
+
+/// Between its folder and its row a run is there already: a stop finds it, and it asks nobody.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_while_a_run_begins_ends_it() {
+    let late: Arc<OnceLock<Runs>> = Arc::default();
+    let begins = late.clone();
+    let as_it_starts: AsItStarts = Arc::new(move || {
+        let runs = begins.get().expect("the runs");
+        let live = runs.live_of(HEAD);
+        assert_eq!(live.len(), 1, "it is among the live ones");
+        assert!(runs.0.parts.board.get(&live[0].0, &Scope::default()).is_none(), "and has no row yet");
+        runs.cancel(&live[0].0, &live[0].1, STOPPED, true);
+    });
+    let bench = bench_with(tempfile::tempdir().expect("a data folder"), stuck(), Arc::new(Copies::new(0)), Some(as_it_starts)).await;
+    assert!(late.set(bench.runs.clone()).is_ok());
+    let id = bench.run("return agent('slow')").await;
+    let (how, _) = bench.end_of(&id).await;
+    assert!(how.ends_with("cancelled"), "{how}");
+    until(|| lock(&bench.runs.0.live).is_empty()).await;
+    assert_eq!(bench.record(&id).await.state, State::Stopped);
+    assert!(bench.asked().is_empty());
+}
+
+/// A deletion waits for every run of the session, whoever stopped it before, and nothing of them comes back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_deleted_session_leaves_no_folder_of_a_run() {
+    let copies = Arc::new(Copies::new(0));
+    let bench = bench_with(tempfile::tempdir().expect("a data folder"), stuck(), copies.clone(), None).await;
+    let id = bench.run("return agent('slow', { isolation: 'worktree' })").await;
+    bench.until_asked("slow").await;
+    let held = copies.look.clone().acquire_owned().await.expect("the end waits");
+    // The close of the session comes first, and cancels the row.
+    bench.runs.0.parts.board.cancel(&id, "closed", CancelNotice::Never);
+    bench.runs.forget(HEAD);
+    mixdog_rt::time::sleep(Duration::from_millis(100)).await;
+    assert!(bench.path(&id).exists(), "the run still writes there");
+    drop(held);
+    until(|| !bench.path(&id).exists()).await;
+    until(|| lock(&bench.runs.0.live).is_empty()).await;
+    assert!(!bench.path(&id).exists() && bench.runs.list(&ThreadId::from(HEAD)).await.expect("list").is_empty());
+}
+
+/// The head is given the whole result whenever it asks, as far as a message goes, and is told where it was cut.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_long_result_is_whole_in_the_status_too() {
+    let bench = bench(acting(|_| says("ok"))).await;
+    for (words, cut) in [(3_000, false), (20_000, true)] {
+        let id = bench.run(&format!("return Array.from({{ length: {words} }}, (_, at) => `word ${{at}}`)")).await;
+        let (_, told) = bench.end_of(&id).await;
+        let (text, _) = bench.call(json!({ "action": "status", "run_id": id })).await.expect("status");
+        for text in [&told, &text] {
+            assert_eq!((text.contains(&format!("\"word {}\"]", words - 1)), text.contains("[cut here: the whole result is in ")), (!cut, cut));
+            assert!(text.contains("word 2999"));
+        }
+    }
+}
+
+/// Every telling has the last lines in it, so a line of a megabyte would go to each client four times a second.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_line_of_the_log_is_only_so_long() {
+    let bench = bench(acting(|_| says("ok"))).await;
+    let id = bench.run("log('x'.repeat(900_000)); await agent('a', { label: 'l'.repeat(5_000), phase: 'p'.repeat(5_000) })").await;
+    bench.end_of(&id).await;
+    let record = bench.record(&id).await;
+    assert_eq!(record.log[0], format!("{} [cut here: 900000 characters]", "x".repeat(20_000)));
+    let view = record.view();
+    assert_eq!(view.log[0].len(), 2_000 + " [cut here: 20032 characters]".len());
+    let agent = &view.phases[1].agents[0];
+    assert_eq!((view.phases[1].title.len(), agent.label.len()), (200, 200));
+}
+
+/// The folders are read once to know whose they are. Of a session's runs the newest 200 are kept, and other sessions' are not
+/// counted with them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_oldest_runs_of_a_session_go_when_a_new_one_starts() {
+    let data = tempfile::tempdir().expect("a data folder");
+    let meta = Script::read(&Engine::on_threads(), &script("return 1")).await.expect("a script").meta().clone();
+    let put = |id: &str, thread: &str, at: i64| {
+        let folder = data.path().join("ultracode").join(id);
+        mixdog_fsio::create_dir_all(&mixdog_fsio::Unlaned, &folder).expect("a folder");
+        let mut record = Record::new(id, thread, &meta, at);
+        record.end(State::Done, at);
+        mixdog_fsio::write(&mixdog_fsio::Unlaned, &folder.join("run.json"), json!(record).to_string().as_bytes()).expect("written");
+    };
+    for at in 0..203 {
+        put(&format!("ultra_old{at}_1"), HEAD, 1_000 - at);
+    }
+    put("ultra_other_1", "sess_other", 1);
+    let bench = bench_over(data, acting(|_| says("ok"))).await;
+    let head = ThreadId::from(HEAD);
+    let listed = bench.runs.list(&head).await.expect("list");
+    assert_eq!((listed.len(), listed[0].id.as_str(), listed[202].id.as_str()), (203, "ultra_old202_1", "ultra_old0_1"), "oldest first");
+    let id = bench.run("return 1").await;
+    bench.end_of(&id).await;
+    let listed = bench.runs.list(&head).await.expect("list");
+    assert_eq!((listed.len(), listed[0].id.as_str(), listed[199].id.as_str()), (200, "ultra_old198_1", id.as_str()));
+    assert!(!bench.path("ultra_old199_1").exists() && bench.path("ultra_old198_1").exists() && bench.path("ultra_other_1").exists());
 }
 
 /// A run is background work: the stop of the head's turn leaves it, the end of the session does not.

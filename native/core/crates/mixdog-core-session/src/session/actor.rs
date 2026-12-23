@@ -2176,6 +2176,8 @@ pub(crate) struct SessionActor {
     stops: super::stop::StopBook,
     /// A queue drain waited for [`Self::drain_gated`]: the pump runs it once starts are free.
     drain_held: bool,
+    /// A read of the agent status was asked for and has not begun ([`Self::read_agent_status`]).
+    status_asked: Arc<std::sync::atomic::AtomicBool>,
     /// Open-time `refresh_resumed_tools` gate holding resumed queue drains until the refreshed tool surface lands.
     resumed_tools: Option<Arc<super::handle::ResumedToolsGate>>,
     /// A delete closed the thread (`Ctl::Delete`): no run starts again.
@@ -2642,6 +2644,7 @@ impl SessionActor {
             pending_work: None,
             stops: Default::default(),
             drain_held: false,
+            status_asked: Arc::default(),
             resumed_tools: None,
             deleting: false,
             tombstoned: false,
