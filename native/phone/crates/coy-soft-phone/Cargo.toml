@@ -14,4 +14,5 @@ async-trait.workspace = true
 coy-phone-core.workspace = true
 mixdog-app-server-client.workspace = true
 mixdog-protocol.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }

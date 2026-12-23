@@ -3,10 +3,12 @@
 //! The conversation goes to stdout, and it is the same text whether it was watched as it came (`say`, `new`) or read afterwards
 //! (`show`). Everything else goes to stderr: how the connection stands, what is asked, and what goes wrong.
 
+mod direct;
 mod local;
 mod print;
 
 use std::future::Future;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -17,7 +19,10 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::print::Printer;
 
-const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json>] [--device <name>] <command>
+const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] [--device <name>] [--store <folder>] <command>
+
+  pair <invitation> [--name <name>]   compare the code at the host, then remember it
+  hosts                   the paired hosts and their ids
 
   list                    the sessions, the most recent first
   show <session>          a conversation
@@ -27,6 +32,7 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json>] [--device <nam
 
 What is asked meanwhile is answered on stdin, a line for each: allow, always, or deny with a reason;
 for a question its options by number, or words of your own.
+--store: the folder for hosts and the software key (default .coy-soft-phone).
 --core: the discovery file of the core, the one of this machine's core when it is not named.";
 
 enum Command {
@@ -37,7 +43,21 @@ enum Command {
     Stop(String),
 }
 
-fn parse(mut args: Vec<String>) -> Option<(local::LocalCore, String, Command)> {
+enum Action {
+    Hosts,
+    Pair(String),
+    Use(Command),
+}
+
+struct Options {
+    host: Option<String>,
+    core: Option<String>,
+    device: String,
+    store: PathBuf,
+    action: Action,
+}
+
+fn parse(mut args: Vec<String>) -> Option<Options> {
     let mut option = |name: &str| {
         let at = args.iter().position(|arg| arg == name)?;
         let value = args.get(at + 1)?.clone();
@@ -45,42 +65,71 @@ fn parse(mut args: Vec<String>) -> Option<(local::LocalCore, String, Command)> {
         Some(value)
     };
     let (core, device) = (option("--core"), option("--device"));
+    let (host, store, name) = (option("--host"), option("--store"), option("--name"));
+    if host.is_some() && core.is_some() {
+        return None;
+    }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let command = match args[..] {
-        ["list"] => Command::List,
-        ["show", session] => Command::Show(session.into()),
-        ["say", session, text] => Command::Say(session.into(), text.into()),
-        ["new", folder, text] => Command::New(Some(folder.to_owned()).filter(|folder| folder != "-"), text.into()),
-        ["stop", session] => Command::Stop(session.into()),
-        _ => return None,
+    let action = match args[..] {
+        ["hosts"] if host.is_none() && core.is_none() && name.is_none() => Action::Hosts,
+        ["pair", invitation] if host.is_none() && core.is_none() => Action::Pair(invitation.to_string()),
+        _ if name.is_some() => return None,
+        _ => Action::Use(match args[..] {
+            ["list"] => Command::List,
+            ["show", session] => Command::Show(session.into()),
+            ["say", session, text] => Command::Say(session.into(), text.into()),
+            ["new", folder, text] => Command::New(Some(folder.to_owned()).filter(|folder| folder != "-"), text.into()),
+            ["stop", session] => Command::Stop(session.into()),
+            _ => return None,
+        }),
     };
-    let core = core.map_or_else(local::LocalCore::here, |file| local::LocalCore::new(file.into()));
-    Some((core, device.unwrap_or_else(|| "Soft phone".into()), command))
+    Some(Options {
+        core,
+        host,
+        action,
+        store: store.unwrap_or_else(|| ".coy-soft-phone".into()).into(),
+        device: name.or(device).unwrap_or_else(|| "Soft phone".into()),
+    })
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let Some((core, device, command)) = parse(std::env::args().skip(1).collect()) else {
+    let Some(options) = parse(std::env::args().skip(1).collect()) else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    let (phone, updates) = Connection::start(ConnectionOptions {
-        core: CoreRef { id: "local".into(), name: "This machine".into() },
-        connector: Arc::new(core),
-        device,
-        version: String::new(),
-    });
-    let mut screen =
-        Screen { phone: Arc::new(phone), updates, rows: Vec::new(), working: false, printer: Printer::default(), lines: stdin(), asking: Vec::new() };
-    let done = screen.run(command).await;
-    screen.phone.close().await;
-    match done {
+    match run(options).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("coy-soft-phone: {error}");
             ExitCode::FAILURE
         }
     }
+}
+
+async fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
+    let Options { core, host, device, store, action } = options;
+    let command = match action {
+        Action::Hosts => return direct::list(&store),
+        Action::Pair(invitation) => return direct::pair(&store, &invitation, &device).await,
+        Action::Use(command) => command,
+    };
+    let (phone, updates) = if let Some(id) = host {
+        direct::connect(&store, &id, device)?
+    } else {
+        let core = core.map_or_else(local::LocalCore::here, |file| local::LocalCore::new(file.into()));
+        Connection::start(ConnectionOptions {
+            core: CoreRef { id: "local".into(), name: "This machine".into() },
+            connector: Arc::new(core),
+            device,
+            version: String::new(),
+        })
+    };
+    let mut screen =
+        Screen { phone: Arc::new(phone), updates, rows: Vec::new(), working: false, printer: Printer::default(), lines: stdin(), asking: Vec::new() };
+    let done = screen.run(command).await;
+    screen.phone.close().await;
+    Ok(done?)
 }
 
 /// The lines typed, read on a thread of its own: a read of the console cannot be given up.
