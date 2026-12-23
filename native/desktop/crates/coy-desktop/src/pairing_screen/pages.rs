@@ -75,7 +75,7 @@ impl Page {
                     t(strings.t("On the next screen, scan the code with Coy on the phone.")),
                     t(strings.t("Check that both screens show the same number.")),
                 ],
-                note: Some(t(strings.t("If you did not start this yourself, press Cancel. Nothing will change."))),
+                note: Some(t(strings.t("If you did not start this yourself, press Cancel."))),
                 figure: Figure::Devices(Bond::Looking),
                 way_out: cancel,
                 actions: vec![action(t(strings.t("Continue")), Press::Start, true)],
@@ -121,17 +121,16 @@ impl Page {
                 let (title, lead) = match reason {
                     Reason::Different => (
                         t(strings.t("The phone was not connected")),
-                        t(strings
-                            .t("The numbers differed, so Coy did not let the phone in. Nothing has changed. You can start again from Settings, under Phone.")),
+                        t(strings.t("The numbers differed, so Coy did not let the phone in. You can start again from Settings, under Phone.")),
                     ),
                     Reason::Left => (
                         t(strings.t("The phone went away")),
-                        t(strings.t("Coy was closed on the phone, or it lost the network. Nothing has changed, and you can go on with a new code.")),
+                        t(strings.t("Coy was closed on the phone, or it lost the network. You can go on with a new code.")),
                     ),
                     // A code that ran out stays on the screen: the core has no other time for this reason.
                     Reason::Failed | Reason::Expired => (
                         t(strings.t("The phone could not be connected")),
-                        t(strings.t("Check that the phone and this computer are on the same network, then go on with a new code. Nothing has changed.")),
+                        t(strings.t("Check that the phone and this computer are on the same network, then go on with a new code.")),
                     ),
                 };
                 Page {
