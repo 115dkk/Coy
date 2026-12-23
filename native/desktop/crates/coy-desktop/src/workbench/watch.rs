@@ -7,7 +7,8 @@
 //! what happened meanwhile. So one rule is enough for a view: read when you begin to hold it, and read again what a change touches.
 //!
 //! A folder that is not there cannot be watched, so the nearest one above it that is there is, without what is below it ([`Near`]). It costs
-//! nothing until something is made there. The same small watch tells when a repository goes, or is made where there was none.
+//! nothing until something is made there. The same small watch tells when a repository goes, or is made where there was none. What the
+//! system does not tell is that a folder went with one above it: that is looked at when the window comes to the front.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -312,7 +313,13 @@ async fn follow_files(client: Arc<Client>, path: String, all: bool, mut asked: m
         }
         tokio::select! {
             question = asked.recv() => match question {
-                Some(()) => make = watch.is_none(),
+                Some(()) => {
+                    // When a folder above it gets another name, the watch goes along with what is watched and says nothing.
+                    if watch.is_some() && real_path(&path).await.is_none() {
+                        end_watch(&client, watch.take()).await;
+                    }
+                    make = watch.is_none();
+                }
                 None => break,
             },
             event = events.recv() => match event {
@@ -465,7 +472,12 @@ async fn follow_repository(client: Arc<Client>, folder: String, mut asked: mpsc:
                 }
             }
             // To Git a folder that is gone is one without a repository. One that is there may only be impossible to watch.
-            if near.is_above(&folder) && matches!(&read, Ok(status) if !status.repository) && real_path(&folder).await.is_none() {
+            if matches!(&read, Ok(status) if !status.repository) && real_path(&folder).await.is_none() {
+                // It went with a folder above it, of which its own watch says nothing.
+                if !near.is_above(&folder) {
+                    near.end(&client).await;
+                    near.look(&client, above(&folder)).await;
+                }
                 read = Err(Trouble::Missing);
             }
             if tell.send(read.map(|status| (status, real.clone()))).is_err() {
@@ -582,17 +594,23 @@ mod tests {
         answered(conn, json!({ "subscription": { "id": "s", "mode": "snapshot", "epoch": "e", "startSeq": 1, "liveSeq": 1 } })).await
     }
 
+    /// A folder that is there. Where one is not, that is looked at on the disk.
+    fn there() -> String {
+        std::env::temp_dir().to_string_lossy().trim_end_matches(['/', '\\']).to_owned()
+    }
+
     #[tokio::test]
     async fn a_repository_that_is_gone_is_told_when_somebody_asks_again() {
         let (client, conn, _) = connected().await;
         let (again, asked) = mpsc::unbounded_channel();
         let (tell, mut told) = mpsc::unbounded_channel();
-        tokio::spawn(follow_repository(client, "/w/demo/sub".to_owned(), asked, tell));
+        let there = there();
+        tokio::spawn(follow_repository(client, there.clone(), asked, tell));
         let is = |repository: bool, root: &str| json!({ "repository": repository, "root": root, "files": [] });
         let (method, params) = subscribed(&conn).await;
-        assert_eq!((method.as_str(), &params["path"], &params["recursive"]), ("fs/watch", &json!("/w/demo/sub"), &json!(false)));
+        assert_eq!((method.as_str(), &params["path"], &params["recursive"]), ("fs/watch", &json!(there), &json!(false)));
         assert_eq!(subscribed(&conn).await.0, "feed/subscribe");
-        assert_eq!(answered(&conn, is(true, "/w/demo")).await, ("git/status".to_owned(), json!({ "cwd": "/w/demo/sub" })));
+        assert_eq!(answered(&conn, is(true, "/w/demo")).await, ("git/status".to_owned(), json!({ "cwd": there })));
         assert_eq!(subscribed(&conn).await.0, "git/watch");
         assert_eq!(subscribed(&conn).await, ("feed/subscribe".to_owned(), json!({ "feedId": "git:/w/demo" })), "named by the root");
         assert!(told.recv().await.unwrap().unwrap().0.repository);
@@ -608,9 +626,10 @@ mod tests {
         let (client, conn, _) = connected().await;
         let (again, asked) = mpsc::unbounded_channel();
         let (tell, mut told) = mpsc::unbounded_channel();
-        let following = tokio::spawn(follow_files(client, "/w".to_owned(), true, asked, tell));
+        let there = there();
+        let following = tokio::spawn(follow_files(client, there.clone(), true, asked, tell));
         let (method, params) = subscribed(&conn).await;
-        assert_eq!((method.as_str(), &params["path"], &params["recursive"]), ("fs/watch", &json!("/w"), &json!(true)));
+        assert_eq!((method.as_str(), &params["path"], &params["recursive"]), ("fs/watch", &json!(there), &json!(true)));
         let id = params["watchId"].as_str().unwrap().to_owned();
         let (method, params) = subscribed(&conn).await;
         assert_eq!((method.as_str(), &params["feedId"]), ("feed/subscribe", &json!(format!("fs:{id}"))));
@@ -660,6 +679,40 @@ mod tests {
         assert_eq!(answered(&conn, json!({})).await.0, "feed/unsubscribe");
         assert_eq!(answered(&conn, json!({})).await, ("fs/unwatch".to_owned(), json!({ "watchId": id })), "the small watch has done its work");
         assert_eq!(told.recv().await, Some(None), "nobody knows what is in it");
+    }
+
+    /// The core goes on watching such a folder under its old name, and answers as if nothing had happened.
+    #[tokio::test]
+    async fn a_folder_that_went_with_the_one_above_it_is_told_when_somebody_asks_again() {
+        let gone = format!("{}/coy-no-such-folder/demo", there());
+        let above = format!("{}/coy-no-such-folder", there());
+        let ended = async |conn: &mixdog_app_server_client::mock::MockConn| {
+            assert_eq!(answered(conn, json!({})).await.0, "feed/unsubscribe");
+            assert_eq!(answered(conn, json!({})).await.0, "fs/unwatch");
+        };
+
+        let (client, conn, _) = connected().await;
+        let (again, asked) = mpsc::unbounded_channel();
+        let (tell, mut told) = mpsc::unbounded_channel();
+        tokio::spawn(follow_files(client, gone.clone(), true, asked, tell));
+        assert_eq!((subscribed(&conn).await.1["path"].clone(), subscribed(&conn).await.0.as_str()), (json!(gone), "feed/subscribe"));
+        again.send(()).unwrap();
+        ended(&conn).await;
+        assert_eq!([refused(&conn).await, refused(&conn).await], [json!(gone), json!(above)]);
+        assert_eq!((subscribed(&conn).await.1["path"].clone(), subscribed(&conn).await.0.as_str()), (json!(there()), "feed/subscribe"));
+        assert_eq!(refused(&conn).await, json!(gone));
+        assert_eq!(told.recv().await, Some(None));
+
+        let (client, conn, _) = connected().await;
+        let (_again, asked) = mpsc::unbounded_channel();
+        let (tell, mut told) = mpsc::unbounded_channel();
+        tokio::spawn(follow_repository(client, gone.clone(), asked, tell));
+        assert_eq!((subscribed(&conn).await.1["path"].clone(), subscribed(&conn).await.0.as_str()), (json!(gone), "feed/subscribe"));
+        assert_eq!(answered(&conn, json!({ "repository": false })).await.0, "git/status");
+        ended(&conn).await;
+        assert_eq!(refused(&conn).await, json!(above));
+        assert_eq!((subscribed(&conn).await.1["path"].clone(), subscribed(&conn).await.0.as_str()), (json!(there()), "feed/subscribe"));
+        assert_eq!(told.recv().await.unwrap().unwrap_err(), Trouble::Missing, "and not that it is in no repository");
     }
 
     #[test]
