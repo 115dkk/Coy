@@ -165,7 +165,8 @@ async function lab(options) {
       clientName: 'lab',
     });
   try {
-    await phone.open({ before: await screen.picture('before') });
+    const before = await screen.picture('before');
+    await phone.open({ before });
     core = await start();
     const { id: provider } = await core.call('account/saveCustomProvider', {
       input: { schemaVersion: 2, name: 'Scripted', protocol: 'openai-chat', baseURL: model.baseURL, auth: 'none' },
@@ -202,7 +203,7 @@ async function lab(options) {
     await delay(1000);
     await screen.picture('paired');
     await screen.press('Return');
-    await until('the way back to the own desktop', async () => !(await screen.covered()));
+    await screen.back('the way back to the own desktop', before, 15_000);
     const state = await until('the phone in the list', async () => {
       const now = await reach();
       return now.phones.length && now;
@@ -248,8 +249,7 @@ async function lab(options) {
     const { client } = core;
     core = undefined;
     await client.close();
-    await until('the own desktop after the core was killed', async () => !(await screen.covered()), 15_000);
-    await screen.picture('after-the-kill');
+    await screen.back('the own desktop after the core was killed', before, 15_000);
     if (unheard) throw unheard;
   } catch (error) {
     failure = error;
