@@ -9,7 +9,7 @@ use std::time::Duration;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable, WindowExt, v_flex};
+use gpui_kit::component::{Disableable, v_flex};
 use gpui_kit::*;
 use mixdog_app_server_client::engine::Client;
 use mixdog_app_server_client::{CallOptions, ClientError, ConnectionStatus, ProtocolClient};
@@ -17,6 +17,7 @@ use mixdog_protocol::config::keys;
 use serde_json::{Value, json};
 
 use crate::account::error_text;
+use crate::confirm::{Question, ask};
 use crate::connection::Core;
 use crate::idle;
 use crate::strings::{t, t_with};
@@ -275,21 +276,9 @@ impl SessionsGroup {
             "A session is deleted for good {{days}} days after it was archived. Those archived longer ago are deleted the next time nobody uses the computer. This cannot be undone.",
             &[("days", coy_i18n::Arg::Int(days))],
         );
-        let (ok, cancel) = (t(cx, "Turn on"), t(cx, "Cancel"));
         let group = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let group = group.clone();
-            alert
-                .confirm()
-                .title(title.clone())
-                .description(about.clone())
-                .ok_text(ok.clone())
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(cancel.clone())
-                .on_ok(move |_, _, cx| {
-                    let _ = group.update(cx, |group, cx| group.delete_after(days, cx));
-                    true
-                })
+        ask(Question { title, about, confirm: t(cx, "Turn on"), look: ButtonVariant::Danger }, window, cx, move |_, cx| {
+            let _ = group.update(cx, |group, cx| group.delete_after(days, cx));
         });
     }
 }

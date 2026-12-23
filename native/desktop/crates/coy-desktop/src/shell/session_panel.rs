@@ -2,6 +2,7 @@
 //! an open one.
 
 use super::*;
+use crate::confirm::{Question, ask};
 use crate::sessions;
 use gpui_kit::assets::IconName as Lucide;
 
@@ -274,22 +275,11 @@ impl Shell {
     }
 
     fn delete_session(&mut self, thread: String, title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        let question = t_with(cx, "Delete {{name}} permanently? This cannot be undone.", &[("name", Arg::Str(&title))]);
-        let (title, ok, cancel) = (t(cx, "Delete"), t(cx, "Delete"), t(cx, "Cancel"));
+        let about = t_with(cx, "Delete {{name}} permanently? This cannot be undone.", &[("name", Arg::Str(&title))]);
+        let delete = t(cx, "Delete");
         let shell = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (shell, thread) = (shell.clone(), thread.clone());
-            alert
-                .confirm()
-                .title(title.clone())
-                .description(question.clone())
-                .ok_text(ok.clone())
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(cancel.clone())
-                .on_ok(move |_, _, cx| {
-                    let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::delete(client, thread.clone()), cx));
-                    true
-                })
+        ask(Question { title: delete.clone(), about, confirm: delete, look: ButtonVariant::Danger }, window, cx, move |_, cx| {
+            let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::delete(client, thread), cx));
         });
     }
 }
