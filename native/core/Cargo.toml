@@ -105,6 +105,7 @@ members = [
     "crates/mixdog-repl",
     "crates/mixdog-tui-widgets",
     "crates/mixdog-tui",
+    "crates/mixdog-ultracode",
     "crates/mixdog-office-author",
     "crates/mixdog-xlsx-formula",
     "crates/mixdog-pdf",
@@ -122,6 +123,8 @@ exclude = [
     "crates/mixdog-graph",
     "crates/mixdog-secure-desktop",
     "vendor/ast-grep-core",
+    "vendor/boa_engine",
+    "vendor/boa_parser",
     "vendor/fancy-regex",
     "vendor/icu_collator",
     "vendor/regress",
@@ -321,6 +324,7 @@ mixdog-entry = { path = "crates/mixdog-entry" }
 mixdog-repl = { path = "crates/mixdog-repl" }
 mixdog-tui-widgets = { path = "crates/mixdog-tui-widgets" }
 mixdog-tui = { path = "crates/mixdog-tui" }
+mixdog-ultracode = { path = "crates/mixdog-ultracode" }
 mixdog-office-author = { path = "crates/mixdog-office-author" }
 mixdog-cli = { path = "crates/mixdog-cli" }
 mixdog-xlsx-formula = { path = "crates/mixdog-xlsx-formula" }
@@ -463,6 +467,7 @@ zlib-rs = "0.6" # already in the tree as flate2's backend; strategies flate2 doe
 zip = { version = "9", default-features = false, features = ["deflate"] } # WP-SVC-MISC: tidy engine archives
 oem_cp = { version = "2", default-features = false, features = ["alloc"] } # CP437 entry names of ZIPs without the UTF-8 flag, as zip 2 decoded them
 zeroize = "1" # s2b-scaffold: mixdog-ssh (1.9.1 already in the lock and the workspace-hack)
+boa_engine = { version = "=0.22.0", default-features = false, features = ["fuzz"] } # not in Codex: the JavaScript engine of ultracode scripts. `fuzz` is its bound on the instructions of a whole run
 # WP-WEBRTC: sans-I/O WebRTC stack and its async layer (same release, pinned together), libvpx
 # VP8 encoder (prebuilt static libvpx, checksum-verified at build), pure-Rust JPEG decoder.
 webrtc = "=0.21.1" # not in Codex
@@ -508,3 +513,7 @@ rtc-ice = { path = "vendor/rtc-ice" }
 # rtc-sctp 0.21.1 whose association reports its counters and congestion state, with a 400 ms RTO floor and fair queueing
 # across streams (native/core/vendor/rtc-sctp/MIXDOG.md).
 rtc-sctp = { path = "vendor/rtc-sctp" }
+# boa_engine 0.22.0 that accepts the ICU4X release icu_collator above needs, and whose limits also end an async function
+# (native/core/vendor/boa_engine/MIXDOG.md); boa_parser 0.22.0 for the first of the two.
+boa_engine = { path = "vendor/boa_engine" }
+boa_parser = { path = "vendor/boa_parser" }
