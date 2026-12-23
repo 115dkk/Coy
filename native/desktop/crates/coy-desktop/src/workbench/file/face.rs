@@ -7,7 +7,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::component::{h_flex, v_flex};
 
 use super::*;
-use crate::fonts::CodeText;
+use crate::fonts::{CodeText, Fonts};
 use crate::transcript::markdown_text;
 use crate::widgets::{self, Look};
 use crate::workbench::links;
@@ -193,7 +193,7 @@ impl FileDocument {
             .bordered(false)
             .h(relative(1.))
             .code_font(cx)
-            .text_size(app.font_code)
+            .text_size(even_size(app.font_code, cx))
             .line_height(line_height(cx))
             .gutter_style(gutter)
             .context_menu(menu)
@@ -222,6 +222,20 @@ impl FileDocument {
         let diff = Diff::new(state).header_visible(false).hunk_separator(DiffHunkSeparator::Simple);
         div().size_full().code_font(cx).text_size(app.font_code).line_height(line_height(cx)).child(diff).into_any_element()
     }
+}
+
+/// The size of the code font at which its characters are so wide that many of them add up without rounding. The editor adds up a few hundred
+/// to find out whether they all have one width, and allows a hundredth of a point. At 13 points it misses that by a thousandth, and from then
+/// on lays out every long line as a whole and each line that it wraps, which takes seconds in a file of a megabyte.
+fn even_size(size: Pixels, cx: &App) -> Pixels {
+    let (text, font) = (cx.text_system(), font(Fonts::global(cx).code.clone()));
+    text.ch_advance(text.resolve_font(&font), px(1.)).map_or(size, |one| px(even(size.into(), one.into())))
+}
+
+/// `size`, or the nearest one at which a character that takes the part `one` of it is a number of sixteenths wide.
+fn even(size: f32, one: f32) -> f32 {
+    let wide = (size * one * 16.).round() / 16.;
+    if wide > 0. { wide / one } else { size }
 }
 
 /// A link in a page is meant from the file on that it stands in, or from the top of the project when it begins with a slash.
@@ -292,6 +306,23 @@ mod tests {
     use std::prelude::v1::test;
 
     use super::*;
+
+    /// As the editor does it (`CellWidths::detect` of the Kit).
+    #[test]
+    fn many_characters_add_up_at_an_even_size() {
+        let off = |size: f32| {
+            let wide = size * 0.6;
+            let (sum, worst) = (0..=380).fold((0_f32, 0_f32), |(sum, worst), at| (sum + wide, worst.max((sum - wide * at as f32).abs())));
+            assert!(sum > 0.);
+            worst
+        };
+        assert!(off(13.) > 0.01, "the editor's own check would do");
+        for size in 9..=32 {
+            let even = even(size as f32, 0.6);
+            assert!(off(even) < 0.001 && (even - size as f32).abs() < 0.06, "{size} {even} {}", off(even));
+        }
+        assert_eq!(even(13., 0.), 13.);
+    }
 
     #[test]
     fn a_link_of_a_page_is_meant_from_its_file_on() {

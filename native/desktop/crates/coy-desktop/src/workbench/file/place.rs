@@ -23,8 +23,9 @@ pub fn says(rope: &Rope, text: &str) -> bool {
 /// From this many bytes on a line is wrapped always.
 const LONG: usize = 10_000;
 
-/// Whether a line is too long to be drawn as one. The editor lays out the whole of it, however little is in view, and for a file that a tool has
-/// put into a single line that takes minutes. Of a wrapped line it lays out the rows in view.
+/// Whether a line is too long to be drawn as one. Unless all of its characters have one width, which Hangul and Latin letters do not, the
+/// editor lays out the whole of it, however little is in view, and for a file that a tool has put into a single line that takes minutes. Of a
+/// wrapped line it lays out the rows in view.
 pub fn has_long_line<'a>(chunks: impl IntoIterator<Item = &'a str>) -> bool {
     let mut length = 0;
     chunks.into_iter().any(|chunk| {
