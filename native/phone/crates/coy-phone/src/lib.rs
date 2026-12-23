@@ -22,8 +22,8 @@ use tokio::runtime::Runtime;
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
 pub use rows::{Agent, Ending, Failure, NoticeTone, RowContent, RowItem, ToolState, Verdict};
 pub use types::{
-    Answer, Choice, Closing, ConversationState, CoreInfo, Doing, Lasting, LinkProblem, LinkState, PhoneFailure, PhoneUpdate, Project, Question, QuestionAnswer,
-    Request, RequestKind, RowEdit, SessionEdit, SessionItem, WaitingMessage,
+    Answer, Choice, Closing, ConversationState, CoreInfo, Doing, Lasting, LinkProblem, LinkState, NewTask, PhoneFailure, PhoneUpdate, Project, Question,
+    QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, WaitingMessage,
 };
 
 uniffi::setup_scaffolding!();
@@ -246,6 +246,18 @@ impl CoreConnection {
         run(async move { connection.send(&session, &text).await }).await
     }
 
+    /// Switches ultracode for the next turn.
+    pub async fn set_ultracode(&self, session: String, on: bool) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.set_ultracode(&session, on).await }).await
+    }
+
+    /// Stops a run shown above the message field.
+    pub async fn stop_run(&self, session: String, run_id: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.stop_run(&session, &run_id).await }).await
+    }
+
     /// Stops the running turn. The answer is a message that nothing had come of yet: it goes back into the field.
     pub async fn stop(&self, session: String) -> Result<Option<String>, PhoneFailure> {
         let connection = self.connection.clone();
@@ -260,9 +272,11 @@ impl CoreConnection {
     }
 
     /// Starts a task with its first message, in a folder of the core or in none, and answers its session.
-    pub async fn start_task(&self, folder: Option<String>, text: String) -> Result<SessionItem, PhoneFailure> {
+    pub async fn start_task(&self, task: NewTask) -> Result<SessionItem, PhoneFailure> {
         let connection = self.connection.clone();
-        Ok(run(async move { connection.start_task(coy_phone_core::NewTask { folder, text }).await }).await?.into())
+        Ok(run(async move { connection.start_task(coy_phone_core::NewTask { folder: task.folder, text: task.text, ultracode: task.ultracode }).await })
+            .await?
+            .into())
     }
 
     /// Answers a request, and returns once the core has taken it. While there is no connection the answer waits for one.

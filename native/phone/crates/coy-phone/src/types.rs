@@ -25,7 +25,7 @@ pub enum PhoneUpdate {
     Conversation {
         session: String,
         edits: Vec<RowEdit>,
-        state: Option<ConversationState>,
+        state: Option<Box<ConversationState>>,
     },
     /// The session was deleted or archived, and its conversation is not followed any more.
     ConversationEnded {
@@ -153,6 +153,51 @@ pub struct ConversationState {
     pub effort: Option<String>,
     /// How full the model's context is, of a hundred.
     pub context_percent: Option<u32>,
+    /// None when the session cannot have ultracode.
+    pub ultracode: Option<bool>,
+    pub runs: Vec<Run>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RunState {
+    Running,
+    Done,
+    Failed,
+    Stopped,
+}
+
+/// One line above the message field, for as long as the run goes on.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Run {
+    pub id: String,
+    pub name: String,
+    pub state: RunState,
+    pub phase: Option<String>,
+    pub done: u32,
+    pub failed: u32,
+    pub all: u32,
+    /// When the run began (epoch ms).
+    pub since: i64,
+}
+
+impl From<core::Run> for Run {
+    fn from(run: core::Run) -> Self {
+        let state = match run.state {
+            core::RunState::Running => RunState::Running,
+            core::RunState::Done => RunState::Done,
+            core::RunState::Stopped => RunState::Stopped,
+            core::RunState::Failed => RunState::Failed,
+        };
+        Self { id: run.id, name: run.name, state, phase: run.phase, done: run.done, failed: run.failed, all: run.all, since: run.since }
+    }
+}
+
+/// The first message and the settings chosen for a new conversation.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NewTask {
+    pub folder: Option<String>,
+    pub text: String,
+    pub ultracode: Option<bool>,
 }
 
 /// What the running turn does.
@@ -327,7 +372,7 @@ impl From<core::Update> for PhoneUpdate {
                     }
                     core::Edit::Replace { at, item } => RowEdit::Replace { at: place(at), item: Box::new(RowItem::of(&item)) },
                 };
-                Self::Conversation { session, edits: edits.into_iter().map(edit).collect(), state: state.map(Into::into) }
+                Self::Conversation { session, edits: edits.into_iter().map(edit).collect(), state: state.map(|state| Box::new(state.into())) }
             }
             core::Update::ConversationEnded { session } => Self::ConversationEnded { session },
             core::Update::GivenBack { session, text } => Self::GivenBack { session, text },
@@ -381,6 +426,8 @@ impl From<Box<core::ConversationState>> for ConversationState {
             waiting: state.queued.into_iter().map(|waiting| WaitingMessage { name: waiting.id, text: waiting.text }).collect(),
             model,
             effort,
+            ultracode: state.ultracode,
+            runs: state.runs.into_iter().map(Into::into).collect(),
             context_percent: state.context.map(|context| u32::try_from(context.percent()).unwrap_or(0)),
         }
     }

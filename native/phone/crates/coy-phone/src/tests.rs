@@ -63,6 +63,7 @@ async fn core(net: &MockNetwork, items: Value) -> (Arc<MockConn>, JoinHandle<()>
                     }
                     "initialized" => continue,
                     "app/subscribe" => json!({ "subscription": subscription }),
+                    "ultracode/list" => json!({"runs":[]}),
                     "thread/list" => json!({ "data": [session()] }),
                     "thread/resume" => json!({ "thread": session(), "subscription": subscription }),
                     other => panic!("{other}"),
@@ -180,4 +181,19 @@ async fn a_keystore_error_is_typed_and_does_not_run_on_the_callers_thread() {
     let signer = Arc::new(Locked(std::thread::current().id()));
     let result = PhonePairing::begin(String::new(), signer, "Pocket".into(), String::new()).await;
     assert!(matches!(result, Err(ReachFailure::Key { why }) if why == "locked"));
+}
+
+#[test]
+fn a_runs_progress_reaches_the_strip() {
+    let run = Run::from(coy_phone_core::Run {
+        id: "r".into(),
+        name: "Check".into(),
+        state: coy_phone_core::RunState::Running,
+        phase: Some("Read".into()),
+        done: 1,
+        failed: 2,
+        all: 5,
+        since: 7,
+    });
+    assert_eq!((run.state, run.phase, run.done, run.failed, run.all, run.since), (RunState::Running, Some("Read".into()), 1, 2, 5, 7));
 }

@@ -38,6 +38,9 @@ pub(crate) const METHODS: &[&str] = &[
     "turn/interrupt",
     "project/list",
     "op/status",
+    "thread/setUltracode",
+    "ultracode/list",
+    "ultracode/stop",
     "blob/read",
     "blob/put",
 ];
@@ -50,6 +53,8 @@ const OPTIONAL_METHODS: &[&str] = &["agent/getLeadHomeRoute"];
 const NOTIFICATIONS: &[&str] = &[
     "app/snapshot",
     "serverRequest/resolved",
+    "thread/ultracode/updated",
+    "ultracode/run/updated",
     "thread/snapshot",
     "thread/started",
     "thread/summary/updated",
@@ -187,6 +192,8 @@ pub struct Project {
 pub struct NewTask {
     /// The folder on the core to work in; `None` for a task of no project.
     pub folder: Option<String>,
+    /// None leaves the switch at the core's setting for new tasks.
+    pub ultracode: Option<bool>,
     pub text: String,
 }
 
@@ -310,6 +317,29 @@ impl Connection {
         }
     }
 
+    /// Sets the switch for the next turn. The feed tells all devices where it stands.
+    pub async fn set_ultracode(&self, session: &str, on: bool) -> Result<(), PhoneError> {
+        let gate = self.inner.gate(session);
+        let _turn = gate.lock().await;
+        self.inner.client().await?.call_raw("thread/setUltracode", json!({"threadId": session, "on":on}), CallOptions::default()).await?;
+        Ok(())
+    }
+
+    /// Waits for the current list, for a caller that needs it before the next update.
+    pub async fn refresh_runs(&self, session: &str) -> Result<(), PhoneError> {
+        self.inner.model.list_runs(session).await?;
+        Ok(())
+    }
+
+    /// Stops a run shown in this conversation. The core takes only a run id, so check the session here.
+    pub async fn stop_run(&self, session: &str, run: &str) -> Result<(), PhoneError> {
+        if !self.inner.model.runs(session).iter().any(|known| known.id == run && known.state == coy_presentation::RunState::Running) {
+            return Err(PhoneError::Refused { code: Some("notRunning".into()), message: "No such run in this session.".into() });
+        }
+        self.inner.client().await?.call_raw("ultracode/stop", json!({"runId":run}), CallOptions::default()).await?;
+        Ok(())
+    }
+
     /// Stops the running turn. What it has done stays. A message that nothing has come of yet leaves the conversation and is
     /// answered, to go back into the field.
     pub async fn stop(&self, session: &str) -> Result<Option<String>, PhoneError> {
@@ -344,6 +374,9 @@ impl Connection {
     pub async fn start_task(&self, task: NewTask) -> Result<Session, PhoneError> {
         let name = self.inner.remember();
         let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {}, "initialInput": input(&name, &task.text) });
+        if let Some(on) = task.ultracode {
+            params["draft"]["ultracode"] = json!(on);
+        }
         if let Some(folder) = &task.folder {
             params["projectPath"] = json!(folder);
             params["draft"]["projectPath"] = json!(folder);
@@ -539,6 +572,8 @@ impl Inner {
             queued: self.model.queued(session),
             route: self.model.route(session),
             context: self.model.context(session),
+            ultracode: self.model.ultracode(session),
+            runs: self.model.runs(session).iter().filter(|run| run.state == coy_presentation::RunState::Running).map(|run| crate::Run::of(run)).collect(),
         })
     }
 
@@ -577,12 +612,23 @@ impl Inner {
                 None => opened.is_ok(),
             }
         };
+        if opened.is_ok() && !left {
+            // A missing list must not keep the conversation from opening. Its feed also tells of each step.
+            self.list_runs(session);
+        }
         if left {
             // It was closed while it was being opened.
             let _ = self.model.close(session).await;
         }
         self.touched.notify_one();
         opened
+    }
+
+    fn list_runs(&self, session: &str) {
+        let (model, session) = (self.model.clone(), session.to_owned());
+        self.runtime.spawn(async move {
+            let _ = model.list_runs(&session).await;
+        });
     }
 
     async fn subscribe(&self, session: &str) -> Result<(), PhoneError> {
@@ -751,7 +797,14 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
             Ok(ClientEvent::ServerRequestResolved(done)) => lock(&inner.asked).resolve(&done.request_id),
             Ok(ClientEvent::Status(status)) => {
                 match &status {
-                    ConnectionStatus::Ready { .. } => abandon(reading.replace(read())),
+                    ConnectionStatus::Ready { .. } => {
+                        abandon(reading.replace(read()));
+                        for open in &lock(&inner.open).list {
+                            if open.there {
+                                inner.list_runs(&open.session);
+                            }
+                        }
+                    }
                     ConnectionStatus::Reconnecting { .. } => lock(&inner.asked).anew(),
                     ConnectionStatus::Closed { reason } => {
                         inner.end(Closed::of(reason, options.connector.failure()));

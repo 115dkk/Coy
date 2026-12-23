@@ -9,6 +9,7 @@ use tokio::sync::watch;
 
 use crate::connection::Inner;
 use crate::{LinkState, Request, Session};
+use coy_presentation::{Progress, RunState};
 
 /// One edit of a list, to be made in the order they come.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,6 +61,41 @@ pub struct ConversationState {
     /// The model that the next turn runs on.
     pub route: Option<Route>,
     pub context: Option<ContextUse>,
+    /// None when the session cannot have ultracode.
+    pub ultracode: Option<bool>,
+    pub runs: Vec<Run>,
+}
+
+/// One line above the message field, for as long as the run goes on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Run {
+    pub id: String,
+    pub name: String,
+    pub state: RunState,
+    pub phase: Option<String>,
+    pub done: u32,
+    pub failed: u32,
+    pub all: u32,
+    /// When the run began (epoch ms).
+    pub since: i64,
+}
+
+impl Run {
+    pub(crate) fn of(run: &coy_presentation::Run) -> Self {
+        let progress = Progress::of_run(run);
+        let phase =
+            run.phases.iter().find(|phase| Progress::of_phase(phase).working > 0).or_else(|| run.phases.iter().rev().find(|phase| !phase.agents.is_empty()));
+        Self {
+            id: run.id.clone(),
+            name: run.name.clone(),
+            state: run.state,
+            phase: phase.map(|p| p.title.clone()).filter(|t| !t.trim().is_empty()),
+            done: progress.done,
+            failed: progress.failed,
+            all: progress.all,
+            since: run.started_at,
+        }
+    }
 }
 
 /// An open conversation as the app was last told of it.
@@ -166,10 +202,24 @@ impl Updates {
             let told = self.conversations.entry(session.clone()).or_insert_with(|| Told { opening, ..Told::default() });
             let ops = match batch.delta(&session) {
                 _ if fresh => told.mirror.reorder(model.rows(&session)),
-                Some(delta) => told.mirror.apply(model, &session, &delta),
+                Some(mut delta) => {
+                    // Desktop cards carry a copy of the run. On the phone it belongs to the strip alone.
+                    if batch.runs && !delta.structure {
+                        delta.updated.retain(|id| {
+                            let Some(next) = model.row(&session, id).filter(|row| row.run().is_some()) else { return true };
+                            let Some(previous) = told.mirror.rows().iter().find(|row| row.id() == id) else { return true };
+                            let mut shown = (*next).clone();
+                            if let Row::ToolCall { card, .. } = &mut shown {
+                                card.run = previous.run().cloned().map(Box::new);
+                            }
+                            &shown != previous.as_ref()
+                        });
+                    }
+                    told.mirror.apply(model, &session, &delta)
+                }
                 None => Vec::new(),
             };
-            let state = (fresh || batch.lanes || batch.everything).then(|| self.inner.state_of(&session)).flatten();
+            let state = (fresh || batch.lanes || batch.runs || batch.everything).then(|| self.inner.state_of(&session)).flatten();
             let state = state.filter(|state| told.state.as_ref() != Some(state));
             if state.is_some() {
                 told.state.clone_from(&state);

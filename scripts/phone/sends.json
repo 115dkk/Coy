@@ -27,10 +27,12 @@
       "window",
       "window.lastItems"
     ],
+    "thread/setUltracode": ["on", "opId", "threadId"],
     "thread/start": [
       "draft",
       "draft.projectPath",
       "draft.route",
+      "draft.ultracode",
       "initialInput",
       "initialInput.options",
       "initialInput.options.clientSubmissionId",
@@ -54,7 +56,9 @@
       "input.prompt",
       "opId",
       "threadId"
-    ]
+    ],
+    "ultracode/list": ["threadId"],
+    "ultracode/stop": ["opId", "runId"]
   },
   "optionalFields": {}
 }

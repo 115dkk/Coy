@@ -28,6 +28,9 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   show <session>          a conversation
   say <session> <text>    sends a message and shows its turn until that ends
   new <folder> <text>     starts a task in a folder of the core (\"-\" for none) and shows its first turn
+  ultracode <session> on|off
+  stop-run <session> <run>
+  new <folder> <text> [--ultracode on|off]
   stop <session>          stops the running turn
 
 What is asked meanwhile is answered on stdin, a line for each: allow, always, or deny with a reason;
@@ -39,7 +42,9 @@ enum Command {
     List,
     Show(String),
     Say(String, String),
-    New(Option<String>, String),
+    New(Option<String>, String, Option<bool>),
+    Switch(String, bool),
+    StopRun(String, String),
     Stop(String),
 }
 
@@ -69,6 +74,15 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
     if host.is_some() && core.is_some() {
         return None;
     }
+    let switch = |word: &str| match word {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    };
+    let ultracode = match option("--ultracode") {
+        Some(value) => Some(switch(&value)?),
+        None => None,
+    };
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let action = match args[..] {
         ["hosts"] if host.is_none() && core.is_none() && name.is_none() => Action::Hosts,
@@ -78,7 +92,9 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
             ["list"] => Command::List,
             ["show", session] => Command::Show(session.into()),
             ["say", session, text] => Command::Say(session.into(), text.into()),
-            ["new", folder, text] => Command::New(Some(folder.to_owned()).filter(|folder| folder != "-"), text.into()),
+            ["new", folder, text] => Command::New(Some(folder.to_owned()).filter(|folder| folder != "-"), text.into(), ultracode),
+            ["ultracode", session, on] => Command::Switch(session.into(), switch(on)?),
+            ["stop-run", session, run] => Command::StopRun(session.into(), run.into()),
             ["stop", session] => Command::Stop(session.into()),
             _ => return None,
         }),
@@ -183,9 +199,15 @@ impl Screen {
                 }
                 Ok(())
             }
-            Command::New(folder, text) => {
+            Command::Switch(session, on) => self.phone.set_ultracode(&session, on).await,
+            Command::StopRun(session, run) => {
+                self.phone.open(&session).await?;
+                self.phone.refresh_runs(&session).await?;
+                self.phone.stop_run(&session, &run).await
+            }
+            Command::New(folder, text, ultracode) => {
                 let phone = self.phone.clone();
-                let session = self.meanwhile("", async move { phone.start_task(NewTask { folder, text }).await }).await?;
+                let session = self.meanwhile("", async move { phone.start_task(NewTask { folder, text, ultracode }).await }).await?;
                 eprintln!("session {}", session.id);
                 self.open(&session.id).await?;
                 self.turn(&session.id, "").await
@@ -258,6 +280,12 @@ impl Screen {
                 }
                 if let Some(state) = state {
                     self.working = state.working;
+                    if let Some(on) = state.ultracode {
+                        eprintln!("ultracode: {on}");
+                    }
+                    for run in state.runs {
+                        eprintln!("{run:?}");
+                    }
                 }
             }
             Update::ConversationEnded { .. } => return Err(PhoneError::Protocol("the session was deleted or archived".into())),

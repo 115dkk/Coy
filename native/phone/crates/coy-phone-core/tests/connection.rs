@@ -94,6 +94,7 @@ impl Core {
                 Some(name) if name == method => return frame,
                 None if method.is_empty() => return frame,
                 Some("initialized") => {}
+                Some("ultracode/list") => self.answer(&frame, json!({"runs":[]})),
                 Some("app/subscribe") => self.answer(&frame, json!({ "subscription": subscription("snapshot", 1) })),
                 Some("thread/list") => self.answer(&frame, json!({ "data": self.threads })),
                 Some("op/status") if frame["params"]["opIds"] == json!([]) => self.answer(&frame, json!({ "ops": [] })),
@@ -557,7 +558,7 @@ async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_i
     let (net, phone, mut app, mut core) = online().await;
     let starting = {
         let phone = phone.clone();
-        tokio::spawn(async move { phone.start_task(NewTask { folder: Some("/w/app".into()), text: "Fix it".into() }).await })
+        tokio::spawn(async move { phone.start_task(NewTask { ultracode: Some(true), folder: Some("/w/app".into()), text: "Fix it".into() }).await })
     };
     let route = core.asked("agent/getLeadHomeRoute").await;
     let chosen = json!({ "provider": "a", "model": "b", "effort": "high" });
@@ -566,6 +567,7 @@ async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_i
     assert_eq!(first["params"]["draft"]["route"], chosen);
     let params = &first["params"];
     assert_eq!((&params["kind"], &params["projectPath"], &params["draft"]["projectPath"]), (&json!("task"), &json!("/w/app"), &json!("/w/app")));
+    assert_eq!(params["draft"]["ultracode"], true);
     assert_eq!(params["initialInput"]["prompt"], "Fix it");
     core.conn.server_close(1006, "gone");
     let mut core = Core::greet(&net).await;
@@ -580,7 +582,7 @@ async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_i
 
     let starting = {
         let phone = phone.clone();
-        tokio::spawn(async move { phone.start_task(NewTask { folder: None, text: "Think".into() }).await })
+        tokio::spawn(async move { phone.start_task(NewTask { ultracode: None, folder: None, text: "Think".into() }).await })
     };
     let route = core.asked("agent/getLeadHomeRoute").await;
     core.refuse(&route, json!({ "reason": "forbidden" }));
@@ -716,4 +718,52 @@ async fn a_message_comes_back_once_to_the_phone_that_sent_it() {
     core.tell("a", 6, "item/started", json!({ "item": agent("last", "") }));
     app.until("the row after all that", |app| app.rows.iter().any(|row| row.id() == "last")).await;
     assert_eq!(app.back, ["first"]);
+}
+
+fn run(state: &str) -> Value {
+    json!({"id":"r", "name":"Check", "description":"", "state":"running", "startedAt":7, "phases":[{"title":"Read","agents":[{"label":"one","index":0,"state":state},{"label":"two","index":1,"state":"running"},{"label":"three","index":2,"state":"failed"}]}], "outputTokens":0, "log":[],"agents":{"queued":0,"running":1,"done":1,"kept":0,"failed":1}})
+}
+
+#[tokio::test]
+async fn a_run_counts_up_without_sending_the_rows_again() {
+    let (_net, phone, mut app, mut core) = reading().await;
+    let call = core.asked("ultracode/list").await;
+    assert_eq!(call["params"]["threadId"], "a");
+    let card = json!({"type":"toolCall","id":"c","name":"ultracode","input":{"action":"run"},"meta":{"status":"completed"},"run":{"toolMeta":{"code":"ultracode","missing":[],"runId":"r"},"result":"Started"}});
+    core.tell("a", 2, "item/completed", json!({"item":card}));
+    app.until("the run's card", |app| app.rows.len() == 2).await;
+    core.answer(&call, json!({"runs":[run("running")]}));
+    for done in 0..=1 {
+        if done == 1 {
+            core.tell("a", 4, "ultracode/run/updated", json!({"threadId":"a","run":run("done")}));
+        } else {
+            core.tell("a", 3, "thread/ultracode/updated", json!({"value":true}));
+        }
+        loop {
+            if let Some(Update::Conversation { edits, state, .. }) = soon("the count", app.updates.next()).await {
+                assert!(edits.is_empty(), "a step sent the rows");
+                let state = state.unwrap();
+                if state.runs.is_empty() || state.ultracode != Some(true) {
+                    continue;
+                }
+                let line = &state.runs[0];
+                assert_eq!((line.phase.as_deref(), line.done, line.failed, line.all, line.since), (Some("Read"), done, 1, 3, 7));
+                break;
+            }
+        }
+    }
+    let setting = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.set_ultracode("a", false).await }
+    });
+    let call = core.asked("thread/setUltracode").await;
+    assert_eq!(call["params"]["on"], false);
+    core.answer(&call, json!({}));
+    setting.await.unwrap().unwrap();
+    assert!(phone.stop_run("b", "r").await.is_err());
+    let stop = tokio::spawn(async move { phone.stop_run("a", "r").await });
+    let call = core.asked("ultracode/stop").await;
+    assert_eq!(call["params"]["runId"], "r");
+    core.answer(&call, json!({}));
+    stop.await.unwrap().unwrap();
 }
