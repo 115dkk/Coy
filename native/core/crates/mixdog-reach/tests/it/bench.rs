@@ -178,6 +178,8 @@ impl mixdog_reach::Core for Around {
         if let Some(refusal) = self.refuses_settings.lock().unwrap().clone() {
             return Err(refusal);
         }
+        // A real store yields while the disk writes. Another caller can arrive in the meantime.
+        tokio::task::yield_now().await;
         self.stored.lock().unwrap().push(settings);
         Ok(())
     }

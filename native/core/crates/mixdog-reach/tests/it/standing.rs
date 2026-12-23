@@ -71,6 +71,26 @@ async fn a_port_that_is_taken_is_tried_again() {
     assert!(connect(&bench, &phone).await.works().await);
 }
 
+#[tokio::test]
+async fn changing_the_port_and_turning_access_off_keep_both_changes() {
+    for off_first in [true, false] {
+        let bench = Bench::new(Given::default()).await;
+        bench.listening().await;
+        let port = free_port();
+        let off = bench.gateway.write(Some(false), None);
+        let change = bench.gateway.write(None, Some(port));
+        if off_first {
+            tokio::try_join!(biased; off, change).unwrap();
+        } else {
+            tokio::try_join!(biased; change, off).unwrap();
+        }
+        let state = bench.gateway.read();
+        assert_eq!((state.enabled, state.port), (false, port));
+        assert_eq!(bench.around.stored.lock().unwrap().last(), Some(&Settings { enabled: false, port }));
+        bench.state(|state| state.listener.state == Listening::Off).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_port_takes_the_place_of_the_old_one() {
     let phone = Known::new("a");

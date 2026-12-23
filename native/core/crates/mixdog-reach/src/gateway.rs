@@ -268,6 +268,7 @@ pub(crate) struct Inner {
     file: PhonesFile,
     /// Orders the writes of the file.
     writes: Gate,
+    settings_writes: Gate,
     live: Mutex<Live>,
     want: watch::Sender<Want>,
     heard: watch::Sender<Heard>,
@@ -328,6 +329,7 @@ impl Gateway {
             screen,
             file,
             writes: Gate::new(),
+            settings_writes: Gate::new(),
             live: Mutex::new(live),
             want: watch::Sender::new(want),
             heard: watch::Sender::new(Heard::default()),
@@ -355,6 +357,7 @@ impl Gateway {
         if port.is_some_and(|port| port < LOWEST_PORT) {
             return Err(ReachError::Port);
         }
+        let _turn = self.inner.settings_turn().await?;
         let settings = {
             let live = self.inner.live();
             let settings = Settings { enabled: enabled.unwrap_or(live.settings.enabled), port: port.unwrap_or(live.settings.port) };
@@ -588,6 +591,11 @@ impl Inner {
         self.writes.enter(&CancellationToken::new()).await.map_err(|_| ReachError::Stopping)
     }
 
+    // A partial write needs the previous writer's result, including when pairing turns access on.
+    async fn settings_turn(&self) -> Result<mixdog_rt::GateGuard, ReachError> {
+        self.settings_writes.enter(&CancellationToken::new()).await.map_err(|_| ReachError::Stopping)
+    }
+
     /// Opens or closes the port as the settings and the pairing want it. A pairing keeps the port it began with, which its code
     /// names; another one in the settings has to wait for its end.
     fn steer(&self, live: &mut Live, again: bool) {
@@ -736,6 +744,7 @@ impl Inner {
 
     /// A phone was paired, so access goes on. When the setting cannot be stored it is on until the core ends.
     pub(crate) async fn enable(&self) {
+        let Ok(_turn) = self.settings_turn().await else { return };
         let settings = Settings { enabled: true, ..self.live().settings };
         if let Err(error) = self.core.store_settings(settings).await {
             tracing::warn!(%error, "phone access is on, but the setting could not be stored");
