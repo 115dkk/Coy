@@ -47,9 +47,16 @@ impl PluginAdmin {
                         return fail("expected a Git repository");
                     }
                     let (root, _stage, commit) = store.acquire(&source)?;
-                    validate_plugin(&root)?;
-                    let (_, doc) = manifest(lane, &root);
-                    let candidate = Entry { version: text(&doc, "version").map(str::to_owned), revision: commit.clone(), ..Entry::default() };
+                    // A manifest in the checkout may still be a link placeholder.
+                    let tree = Tree::open(&root, false)?;
+                    let mut version = None;
+                    for name in crate::plugins::MANIFEST_FILES {
+                        if let Some(doc) = tree.document(Path::new(""), name, 0)? {
+                            version = text(&doc, "version").map(str::to_owned);
+                            break;
+                        }
+                    }
+                    let candidate = Entry { version, revision: commit.clone(), ..Entry::default() };
                     if !candidate.newer(entry) {
                         return Ok(false);
                     }

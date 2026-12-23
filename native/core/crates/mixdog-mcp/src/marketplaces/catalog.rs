@@ -73,18 +73,15 @@ impl Entry {
         Ok(Origin { url: Some(url), reference, sha, path })
     }
 
-    pub fn inspect(&mut self, root: &Path, commit: Option<String>) -> Result<()> {
-        let path = self.origin()?.path;
-        let folder = inside(root, &path)?;
-        if !folder.is_dir() {
-            return fail("plugin source directory does not exist");
-        }
-        let manifest = merged(&folder, &self.spec)?;
+    pub fn inspect(&mut self, tree: &Tree, commit: Option<String>) -> Result<(PathBuf, usize)> {
+        let (path, hops) = tree.folder(&self.origin()?.path)?;
+        let manifest = merged(tree.document(&path, MANIFEST, hops)?, &self.spec)?;
         self.version = text(&manifest, "version").map(str::to_owned);
         self.description = self.description.take().or_else(|| text(&manifest, "description").map(str::to_owned));
-        self.revision = git::revision(root, &path).or_else(|| commit.clone());
+        // A sibling's files may change without changing the plugin's own tree ID.
+        self.revision = if hops > 0 || tree.linked(&path) { commit.clone() } else { git::revision(&tree.root, &path).or_else(|| commit.clone()) };
         self.commit = commit;
-        Ok(())
+        Ok((path, hops))
     }
 
     pub fn newer(&self, installed: &Value) -> bool {
@@ -95,8 +92,7 @@ impl Entry {
     }
 }
 
-pub(super) fn merged(folder: &Path, spec: &Value) -> Result<Value> {
-    let manifest = document(folder, MANIFEST)?;
+pub(super) fn merged(manifest: Option<Value>, spec: &Value) -> Result<Value> {
     let mut result = manifest.clone().unwrap_or_else(|| spec.clone());
     if !result.is_object() {
         return fail("plugin manifest must be an object");
@@ -147,7 +143,7 @@ pub(super) fn merged(folder: &Path, spec: &Value) -> Result<Value> {
         if let Some(value) = result.get(key) {
             for item in value.as_array().map(Vec::as_slice).unwrap_or(std::slice::from_ref(value)) {
                 if let Some(path) = item.as_str() {
-                    inside(folder, &relative(path)?)?;
+                    relative(path)?;
                 }
             }
         }
@@ -161,6 +157,7 @@ pub(super) fn parse(root: &Path, source: String, local: bool, commit: Option<Str
     identifier(id)?;
     required(&doc["owner"], "name").map_err(|_| PluginAdminError("marketplace needs owner.name".into()))?;
     let plugins = doc["plugins"].as_array().ok_or_else(|| PluginAdminError("marketplace needs a plugins array".into()))?;
+    let tree = Tree::open(root, local)?;
     let mut seen = HashSet::new();
     let plugins = plugins
         .iter()
@@ -189,7 +186,7 @@ pub(super) fn parse(root: &Path, source: String, local: bool, commit: Option<Str
                     entry.spec["source"] = json!(format!("{}/{name}", base.trim_end_matches('/')));
                 }
                 if entry.origin()?.url.is_none() {
-                    entry.inspect(root, commit.clone())?;
+                    entry.inspect(&tree, commit.clone())?;
                 }
                 Ok(())
             };
@@ -197,5 +194,13 @@ pub(super) fn parse(root: &Path, source: String, local: bool, commit: Option<Str
             entry
         })
         .collect();
-    Ok(Market { id: id.into(), source, local, commit, description: text(&doc, "description").map(str::to_owned), plugins, ..Market::default() })
+    Ok(Market {
+        id: id.into(),
+        source,
+        local,
+        commit,
+        description: text(&doc, "description").or_else(|| text(&doc["metadata"], "description")).map(str::to_owned),
+        plugins,
+        ..Market::default()
+    })
 }

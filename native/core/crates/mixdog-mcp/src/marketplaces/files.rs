@@ -1,6 +1,7 @@
 //! Read untrusted trees without resolving a path through a link. Only the selected subtree is staged.
 #![allow(clippy::disallowed_types, reason = "bounded streaming file copies run on the maintenance lane")]
 use super::*;
+use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::io::Write;
@@ -98,18 +99,157 @@ impl Drop for Stage {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Directory,
+    File,
+    Link,
+}
+
+// Git writes links as text. Only the tree listing distinguishes them from ordinary files.
+pub(super) struct Tree {
+    pub root: PathBuf,
+    paths: Option<HashMap<PathBuf, Kind>>,
+}
+
+pub(super) struct Folder {
+    pub tree: Tree,
+    pub path: PathBuf,
+    pub hops: usize,
+}
+
+impl Tree {
+    pub fn open(root: &Path, local: bool) -> Result<Self> {
+        let mut tree = Self { root: root.to_owned(), paths: None };
+        check(root)?;
+        if !local {
+            let file = inside(&root.join(".git"), Path::new("plugin-paths"))?;
+            // Checkouts from before link support have no inventory and contain no links.
+            if let Some(meta) = check(&file)? {
+                if !meta.is_file() || meta.len() > 8 * 1024 * 1024 {
+                    return fail("invalid Git path inventory");
+                }
+                let mut paths = HashMap::new();
+                for line in fs::read_to_string(file).map_err(io)?.lines() {
+                    let Some((mode, path)) = line.split_once('\t') else { return fail("invalid Git path inventory") };
+                    let kind = match mode {
+                        "120000" => Kind::Link,
+                        "040000" => Kind::Directory,
+                        "100644" | "100755" => Kind::File,
+                        _ => return fail("invalid Git path inventory"),
+                    };
+                    paths.insert(relative(path)?, kind);
+                }
+                tree.paths = Some(paths);
+            }
+        }
+        Ok(tree)
+    }
+
+    fn kind(&self, path: &Path) -> Option<Kind> {
+        if let Some(paths) = &self.paths {
+            return paths.get(path).copied();
+        }
+        let meta = fs::symlink_metadata(self.root.join(path)).ok()?;
+        if meta.is_symlink() {
+            return Some(Kind::Link);
+        }
+        #[cfg(windows)]
+        if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
+            return None;
+        }
+        if meta.is_dir() { Some(Kind::Directory) } else { meta.is_file().then_some(Kind::File) }
+    }
+
+    fn target(&self, path: &Path) -> Option<String> {
+        if self.paths.is_none() {
+            let path = fs::read_link(self.root.join(path)).ok()?;
+            let text = path.to_str()?;
+            return Some(if cfg!(windows) { text.replace('\\', "/") } else { text.to_owned() });
+        }
+        let file = inside(&self.root, path).ok()?;
+        let mut text = String::new();
+        fs::File::open(file).ok()?.take(4097).read_to_string(&mut text).ok()?;
+        (text.len() <= 4096).then_some(text)
+    }
+
+    // Expand each link before handling the next component, including a following `..`.
+    fn walk(&self, mut path: PathBuf, suffix: &str, hops: &mut usize) -> Option<PathBuf> {
+        if suffix.starts_with('/') || suffix.is_empty() {
+            return None;
+        }
+        for part in suffix.split('/') {
+            if !path.as_os_str().is_empty() && self.kind(&path)? != Kind::Directory {
+                return None;
+            }
+            match part {
+                "" | "." => continue,
+                ".." => {
+                    if !path.pop() {
+                        return None;
+                    }
+                }
+                _ => {
+                    component(part).ok()?;
+                    path.push(part);
+                    if self.kind(&path)? == Kind::Link {
+                        *hops += 1;
+                        if *hops > 8 {
+                            return None;
+                        }
+                        let target = self.target(&path)?;
+                        path.pop();
+                        path = self.walk(path, &target, hops)?;
+                    }
+                }
+            }
+        }
+        Some(path)
+    }
+
+    pub fn folder(&self, path: &Path) -> Result<(PathBuf, usize)> {
+        let mut hops = 0;
+        let path = if path.as_os_str().is_empty() {
+            PathBuf::new()
+        } else {
+            self.walk(PathBuf::new(), &path.to_string_lossy().replace('\\', "/"), &mut hops)
+                .ok_or_else(|| PluginAdminError("plugin source directory is missing or its link cannot be resolved inside the repository".into()))?
+        };
+        if !inside(&self.root, &path)?.is_dir() {
+            return fail("plugin source is not a directory");
+        }
+        Ok((path, hops))
+    }
+
+    pub fn document(&self, folder: &Path, name: &str, mut hops: usize) -> Result<Option<Value>> {
+        let Some(path) = self.walk(folder.to_owned(), name, &mut hops) else { return Ok(None) };
+        document(&self.root, &path.to_string_lossy().replace('\\', "/"))
+    }
+
+    pub fn linked(&self, folder: &Path) -> bool {
+        self.paths.as_ref().is_some_and(|paths| paths.iter().any(|(p, k)| *k == Kind::Link && p.starts_with(folder)))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct CopyBudget {
     bytes: u64,
     entries: u32,
+    ancestors: Vec<PathBuf>,
 }
 impl CopyBudget {
-    pub(super) fn copy(&mut self, from: &Path, to: &Path, depth: usize) -> Result<()> {
-        if depth > 64 || to.starts_with(from) {
+    pub fn copy(&mut self, folder: &Folder, to: &Path) -> Result<()> {
+        self.directory(&folder.tree, &folder.path, to, folder.hops)
+    }
+
+    fn directory(&mut self, tree: &Tree, from: &Path, to: &Path, hops: usize) -> Result<()> {
+        let full = inside(&tree.root, from)?;
+        if self.ancestors.len() > 64 || to.starts_with(&full) {
             return fail("recursive or excessively deep plugin directory");
         }
+        self.ancestors.push(from.to_owned());
         fs::create_dir(to).map_err(io)?;
-        for item in fs::read_dir(from).map_err(io)? {
+        for item in fs::read_dir(full).map_err(io)? {
             let item = item.map_err(io)?;
             let name = item.file_name();
             let text = name.to_str().unwrap_or_default();
@@ -121,11 +261,26 @@ impl CopyBudget {
             if self.entries > 50_000 {
                 return fail("too many plugin files");
             }
-            let source = item.path();
+            let mut next = hops;
+            let path = from.join(&name);
+            let kind = tree.kind(&path);
+            if tree.paths.is_some() && kind.is_none() {
+                continue;
+            }
+            let path = if kind == Some(Kind::Link) {
+                let Some(target) = tree.walk(from.to_owned(), text, &mut next) else { continue };
+                if self.ancestors.iter().any(|ancestor| ancestor.starts_with(&target)) {
+                    continue;
+                }
+                target
+            } else {
+                path
+            };
+            let source = inside(&tree.root, &path)?;
             let dest = to.join(name);
             let meta = check(&source)?.ok_or_else(|| PluginAdminError("plugin file disappeared".into()))?;
             if meta.is_dir() {
-                self.copy(&source, &dest, depth + 1)?;
+                self.directory(tree, &path, &dest, next)?;
                 continue;
             }
             let remaining = 256 * 1024 * 1024 - self.bytes;
@@ -145,6 +300,7 @@ impl CopyBudget {
                 output.set_permissions(fs::Permissions::from_mode(0o600 | (meta.permissions().mode() & 0o100))).map_err(io)?;
             }
         }
+        self.ancestors.pop();
         Ok(())
     }
 }

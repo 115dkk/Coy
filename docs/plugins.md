@@ -26,17 +26,29 @@ To browse first, use `plugins/addMarketplace` with `source` instead. `plugins/li
 {"id":2,"method":"plugins/installMarketplacePlugin","params":{"opId":"install-gpt-1","marketplace":"115dkk-gpt","plugin":"gpt-harness"}}
 ```
 
-Coy reads `.claude-plugin/marketplace.json`. It accepts relative directories (including `./`), `github`, `url`, and `git-subdir` entries. A Git entry can specify `ref` and a full 40-character lowercase commit `sha`. The commit takes precedence. Other sources, including npm, archive and command, are listed but cannot be installed. Coy does not run package installers, repository hooks or checkout filters, or fetch submodules. Git must work without a prompt. SSH requires an already trusted host. Coy does not use your Git credential helpers or SSH config for these downloads.
+Coy reads `.claude-plugin/marketplace.json`. It accepts relative directories (including `./`), `github`, `url`, and `git-subdir` entries. A Git entry can specify `ref` and a full 40-character lowercase commit `sha`. The commit takes precedence. Other sources, including npm, archive and command, are listed but cannot be installed. Coy does not run package installers, repository hooks or checkout filters, or fetch submodules.
 
-Coy rejects links and unsafe file names. The marketplace file and each plugin manifest are limited to 2 MiB. Git packs and expanded trees are each limited to 256 MiB. A plugin may contain up to 50,000 entries. Only the selected plugin folder is installed, without `.git`. A new managed install does not start an MCP server during the copy. Use `plugins/reloadPlugins` to connect servers in existing sessions, or open a new session.
+Git uses your system and global settings, including your credential helper, proxy and certificates. Sign in with Git first if the repository is private. Coy cannot prompt for a password or a key passphrase. SSH uses your configuration and requires an already trusted host. Coy disables agent and port forwarding.
 
-Coy reads a local marketplace where it is. It does not change that directory. It installs a separate copy of the plugin. A standalone local plugin, by contrast, stays in its original directory as before.
+Only the selected plugin folder is installed, without `.git`. A relative symbolic link can share a file or folder with another plugin in the same repository. Coy installs a copy of the target, not a link. It skips absolute links, links that leave the repository, broken links, cycles and chains longer than eight links. If the plugin's source folder itself cannot be resolved, the catalog gives a reason. Git paths with names Coy cannot safely copy across platforms are left out of the checkout.
+
+The marketplace file and each plugin manifest are limited to 2 MiB. Git packs and expanded trees are each limited to 256 MiB. The installed copy, including the contents of links, is limited to 256 MiB and 50,000 entries. Coy reads a local marketplace where it is and copies from it under the same link rules, using the marketplace folder as the boundary. A standalone local plugin stays in its original directory; Coy does not copy it.
+
+## What loads from a Claude plugin
+
+For an enabled plugin, Coy reads:
+
+- Skills: `SKILL.md` files under `skills/` and under directories named by the manifest's `skills` path or list.
+- Hooks: `hooks/hooks.json` and the Claude manifest's `hooks` declarations, either inline or in relative `./…json` files.
+- MCP servers: `.mcp.json` and the manifest's `mcpServers` object, file path or list. A new managed install does not start servers during the copy. Use `plugins/reloadPlugins` to connect them in existing sessions, or open a new session.
+
+Coy does **not** register slash commands from `commands/`, subagents from `agents/`, language servers from `lspServers`, output styles or themes. Copying their files or listing them in the manifest does not activate them. A plugin that supplies only these components can install successfully without adding anything you can use.
 
 ## Check for updates
 
 `plugins/refreshMarketplaces` checks all marketplaces, or just the one named by `marketplace`. A refresh alone does not replace installed plugins. `plugins/pluginsStatus` shows the installed `version`, `commit`, `marketplace` and `updateAvailable`. Use the installed plugin's `id`, not its display title, as `plugin` in `plugins/updatePlugin`.
 
-A version in `plugin.json` takes precedence over one in the entry. Any different version counts, even a lower number. If there is no version, Coy compares Git revisions. It uses the subdirectory's tree ID when available, otherwise the repository commit. Uncommitted changes in a local folder without a new version are not detected automatically. Update manually to copy them.
+A version in `plugin.json` takes precedence over one in the entry. Any different version counts, even a lower number. If there is no version, Coy compares Git revisions. It uses the subdirectory's tree ID when available, otherwise the repository commit. A linked source or a plugin containing Git links uses the commit because a shared file can change outside the subdirectory. Uncommitted changes in a local folder without a new version are not detected automatically. Update manually to copy them.
 
 Automatic updates are off by default. Send `plugins/setAutoUpdate` with `enabled` and either a `marketplace` or the installed `plugin` ID for a standalone Git plugin. Coy checks while the core is idle, starting about two minutes after startup. It remembers the last check across restarts and waits at least a day between rounds. A turn that starts during a download can defer installation. A failed download or copy leaves the old plugin available. Look at `updateError` and try a manual update, or wait for the next round.
 

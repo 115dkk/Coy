@@ -112,9 +112,105 @@ async fn links_cannot_turn_a_selected_subdirectory_into_an_external_copy() {
     market(&root, json!([{"name":"p","source":"./sub"}]));
     fs::create_dir_all(root.join("sub")).unwrap();
     std::os::unix::fs::symlink(&r.base, root.join("sub/out")).unwrap();
-    assert!(r.call("plugins/addPlugin", json!({"source":root})).await.is_err());
-    assert!(!r.base.join("data/plugins/registry.json").exists());
-    assert_eq!(fs::read_dir(r.base.join("data/plugins/installed")).unwrap().count(), 0);
+    use std::os::unix::fs::symlink;
+    write(&root, "other/skills/shared/SKILL.md", json!("shared"));
+    write(&root, "other/.claude-plugin/plugin.json", json!({"name":"p","skills":"./skills"}));
+    symlink("../other/skills", root.join("sub/skills")).unwrap();
+    symlink("../other/.claude-plugin", root.join("sub/.claude-plugin")).unwrap();
+    symlink("skills/shared/SKILL.md", root.join("sub/file")).unwrap();
+    symlink("../../data", root.join("sub/escape")).unwrap();
+    symlink("b", root.join("sub/a")).unwrap();
+    symlink("a", root.join("sub/b")).unwrap();
+    symlink(".", root.join("sub/loop")).unwrap();
+    symlink("missing", root.join("sub/broken")).unwrap();
+    let result = r.call("plugins/addPlugin", json!({"source":root})).await.unwrap();
+    let folder = Path::new(result["plugin"]["root"].as_str().unwrap());
+    for file in ["file", "skills/shared/SKILL.md"] {
+        assert_eq!(fs::read_to_string(folder.join(file)).unwrap(), "\"shared\"");
+        assert!(!folder.join(file).is_symlink());
+    }
+    for name in ["out", "escape", "a", "b", "loop", "broken"] {
+        assert!(fs::symlink_metadata(folder.join(name)).is_err());
+    }
+    assert!(root.join("sub/skills").is_symlink());
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn linked_sources_have_a_bounded_chain_and_a_reason_when_unavailable() {
+    let (_temp, r) = registry();
+    let root = r.base.join("catalog");
+    write(
+        &root,
+        ".claude-plugin/marketplace.json",
+        json!({"name":"example","owner":{"name":"test"},"metadata":{"description":"from metadata"},"plugins":[
+            {"name":"eight","source":"./link8"},{"name":"nine","source":"./link9"},{"name":"out","source":"./outside"}
+        ]}),
+    );
+    write(&root, "link0/shared", json!(42));
+    for i in 1..=9 {
+        std::os::unix::fs::symlink(format!("link{}", i - 1), root.join(format!("link{i}"))).unwrap();
+    }
+    std::os::unix::fs::symlink("..", root.join("outside")).unwrap();
+    let result = r.call("plugins/addMarketplace", json!({"source":root})).await.unwrap();
+    assert_eq!(result["marketplace"]["description"], "from metadata");
+    let rows = result["marketplace"]["plugins"].as_array().unwrap();
+    assert_eq!(rows[0]["installable"], true);
+    assert!(rows[1..].iter().all(|row| row["reason"].is_string()));
+    let result = r.call("plugins/installMarketplacePlugin", json!({"marketplace":"example","plugin":"eight"})).await.unwrap();
+    assert!(Path::new(result["plugin"]["root"].as_str().unwrap()).join("shared").is_file());
+}
+
+// GitRunner's default checkout is the real Git implementation. No legacy run calls are needed.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "downloads public marketplaces and plugins using Git"]
+async fn real_marketplaces() {
+    let (_temp, r) = registry();
+    let cases: &[(&str, &[(&str, &str)])] = &[
+        ("anthropics/claude-plugins-official", &[("agent-sdk-dev", "path"), ("aikido", "url")]),
+        ("anthropics/skills", &[("document-skills", "path")]),
+        ("anthropics/claude-code", &[("code-review", "git-subdir")]),
+        ("obra/superpowers-marketplace", &[("superpowers", "url")]),
+        ("wshobson/agents", &[]),
+        ("115dkk/agent-skills", &[("115dkk-skills", "path")]),
+        ("115dkk/good-korean-claude", &[("good-korean-claude", "path")]),
+        ("115dkk/gpt-harness", &[("gpt-harness", "path")]),
+    ];
+    let mut failures = Vec::new();
+    for (source, _) in cases {
+        if let Err(e) = r.call("plugins/addMarketplace", json!({"source":source})).await {
+            failures.push(format!("{source}: {e}"));
+        }
+    }
+    let list = r.call("plugins/listMarketplaces", json!({})).await.unwrap();
+    let markets = list["marketplaces"].as_array().unwrap();
+    for market in markets {
+        let entries = market["plugins"].as_array().unwrap();
+        let available = entries.iter().filter(|e| e["installable"] == true).count();
+        let mut reasons = std::collections::BTreeMap::new();
+        for entry in entries.iter().filter(|e| e["installable"] != true) {
+            *reasons.entry(entry["reason"].as_str().unwrap()).or_insert(0) += 1;
+        }
+        println!("{}: {} entries, {available} installable, {reasons:?}", market["source"], entries.len());
+    }
+    for (source, installs) in cases {
+        let Some(market) = markets.iter().find(|m| m["source"] == *source) else { continue };
+        for (name, kind) in *installs {
+            match r.call("plugins/installMarketplacePlugin", json!({"marketplace":market["id"],"plugin":name})).await {
+                Ok(reply) => {
+                    let plugin = &reply["plugin"];
+                    let spec = &plugin["pluginSource"];
+                    let actual = if spec.is_string() { "path" } else { spec["source"].as_str().unwrap() };
+                    assert_eq!(actual, *kind);
+                    assert!(Path::new(plugin["root"].as_str().unwrap()).join(".claude-plugin/plugin.json").is_file());
+                    println!("installed {source}: {name} ({kind})");
+                }
+                Err(e) => failures.push(format!("{source}/{name}: {e}")),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    assert_eq!(markets.len(), cases.len());
 }
 
 /// Set the three COY_TEST_* paths to trusted, local checkouts. Only edit the installed copies:

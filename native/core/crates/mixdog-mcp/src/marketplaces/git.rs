@@ -102,13 +102,51 @@ fn pack_size(root: &Path) -> std::io::Result<u64> {
     Ok(bytes)
 }
 
-/// Only called in a new, private staging directory. Keep the pack on disk rather than letting
-/// Git unpack it into unbounded loose objects; check the aggregate both during and after fetch.
-fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+const ACCESS: &str = "Repository not found or access denied. Check the URL and sign in with Git.";
+const NETWORK: &str = "Cannot reach the Git host. Check the address, network and proxy settings.";
+const MISSING_REF: &str = "Git branch or tag not found. Check the requested ref or commit.";
+const NO_GIT: &str = "Git was not found. Install Git and make sure it is on PATH.";
+
+fn spawn_error(e: std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::NotFound { NO_GIT.into() } else { "Could not start Git. Check the Git installation.".into() }
+}
+
+fn failure(stderr: impl Read) -> &'static str {
+    // Even a URL in Git's own diagnostics can contain a credential.
+    let mut bytes = Vec::new();
+    let _ = stderr.take(4096).read_to_end(&mut bytes);
+    let line = String::from_utf8_lossy(&bytes).lines().next().unwrap_or_default().to_ascii_lowercase();
+    let has = |patterns: &[&str]| patterns.iter().any(|s| line.contains(s));
+    if has(&["couldn't find remote ref", "not our ref", "unadvertised object", "remote branch"]) {
+        MISSING_REF
+    } else if has(&["could not resolve", "failed to connect", "connection refused", "connection timed out", "network is unreachable", "no route to host"]) {
+        NETWORK
+    } else if (line.contains("repository") && line.contains("not found"))
+        || has(&[
+            "authentication failed",
+            "permission denied",
+            "could not read username",
+            "could not read password",
+            "terminal prompts disabled",
+            "error: 401",
+            "error: 403",
+            "error: 404",
+            "access denied",
+        ])
+    {
+        ACCESS
+    } else if line.contains("host key verification failed") {
+        "SSH host key verification failed. Verify the host in your SSH configuration."
+    } else {
+        "Git failed. Check the repository address and your Git settings."
+    }
+}
+
+fn git_command(root: &Path, args: &[&str], ssh: Option<&str>) -> Command {
     let mut command = Command::new("git");
     for (key, _) in std::env::vars_os() {
         let name = key.to_string_lossy().to_ascii_uppercase();
-        if name.starts_with("GIT_") && name != "GIT_SSL_CAINFO" && name != "GIT_SSL_CAPATH" || name == "SSH_ASKPASS" {
+        if name.starts_with("GIT_") && name != "GIT_SSL_CAINFO" && name != "GIT_SSL_CAPATH" {
             command.env_remove(key);
         }
     }
@@ -117,19 +155,41 @@ fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .stdin(Stdio::null())
         .env("GIT_DIR", ".git")
         .env("GIT_WORK_TREE", ".")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
+        .env("LC_ALL", "C")
+        .env("GCM_INTERACTIVE", "never")
+        .env("SSH_ASKPASS_REQUIRE", "never")
         .env("GIT_ALLOW_PROTOCOL", "https:ssh")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ATTR_NOSYSTEM", "1")
-        .env("GIT_SSH_COMMAND", "ssh -F none -oBatchMode=yes -oStrictHostKeyChecking=yes -oClearAllForwardings=yes -oForwardAgent=no")
+        .env_remove("GIT_ASKPASS")
+        .env_remove("SSH_ASKPASS")
         .args([
             "-c",
-            "credential.helper=",
+            "credential.interactive=false",
+            "-c",
+            "core.askPass=",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.symlinks=false",
+            "-c",
+            "core.attributesFile=.git/disabled-attributes",
+            "-c",
+            "core.pager=",
+            "-c",
+            "submodule.recurse=false",
+            "-c",
+            "fetch.writeCommitGraph=false",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
+            "-c",
+            "init.defaultObjectFormat=sha1",
             "-c",
             "core.hooksPath=.git/disabled-hooks",
             "-c",
-            "http.followRedirects=false",
+            "http.followRedirects=initial",
             "-c",
             "fetch.fsckObjects=true",
             "-c",
@@ -138,13 +198,33 @@ fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
             "core.protectHFS=true",
             "-c",
             "core.protectNTFS=true",
-        ])
-        .args(args);
-    // Use private files instead of waiting on a pipe. An untrusted server can write arbitrarily
-    // much progress/error text. Never include that text in a reply or let it fill a pipe.
-    let output = root.join(".git/plugin-output");
-    let capture = matches!(args[0], "rev-parse" | "ls-tree");
-    command.stdout(if capture { Stdio::from(fs::File::create_new(&output).map_err(io)?) } else { Stdio::null() }).stderr(Stdio::null());
+        ]);
+    if let Some(ssh) = ssh {
+        command.env("GIT_SSH_COMMAND", format!("{ssh} -oBatchMode=yes -oStrictHostKeyChecking=yes -oClearAllForwardings=yes -oForwardAgent=no"));
+    }
+    command.args(args);
+    command
+}
+
+/// Keep the pack on disk so we can check its size during and after fetch.
+fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    let ssh = if args[0] == "fetch" {
+        let bytes = run(root, &["config", "--default", "ssh", "--get", "core.sshCommand"])?;
+        Some(String::from_utf8(bytes).map_err(|_| "Invalid Git SSH command")?)
+    } else {
+        None
+    };
+    let mut command = git_command(root, args, ssh.as_deref().map(str::trim_end));
+    // A pipe can block on progress output or a helper that keeps it open.
+    let git = root.join(".git");
+    let output = git.join("plugin-output");
+    let errors = if args[0] == "init" { root.join("init-error") } else { git.join("plugin-error") };
+    let capture = matches!(args[0], "config" | "rev-parse" | "ls-tree");
+    if args[0] == "update-index" {
+        command.stdin(fs::File::open(git.join("plugin-index")).map_err(io)?);
+    }
+    command.stdout(if capture { Stdio::from(fs::File::create_new(&output).map_err(io)?) } else { Stdio::null() });
+    command.stderr(fs::File::create_new(&errors).map_err(io)?);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -167,7 +247,7 @@ fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         // CREATE_NO_WINDOW | CREATE_SUSPENDED; Containment resumes it inside its job.
         command.creation_flags(0x0800_0000 | 0x0000_0004);
     }
-    let mut child = command.spawn().map_err(io)?;
+    let mut child = command.spawn().map_err(spawn_error)?;
     drop(command);
     let start = Instant::now();
     let result = (|| {
@@ -183,12 +263,15 @@ fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
             if args[0] == "fetch" && pack_size(root).map_err(io)? > MAX_BYTES {
                 return Err("Git pack exceeds 256 MiB".into());
             }
+            if fs::metadata(&errors).map_err(io)?.len() > MAX_INVENTORY {
+                return Err("Git produced too much diagnostic output".into());
+            }
             if capture && fs::metadata(&output).map_err(io)?.len() > MAX_INVENTORY {
                 return Err("Git tree listing exceeds 8 MiB".into());
             }
             if let Some(status) = status {
                 if !status.success() {
-                    return Err(format!("git {} failed ({status})", args[0]));
+                    return Err(failure(fs::File::open(&errors).map_err(io)?).into());
                 }
                 break;
             }
@@ -205,37 +288,48 @@ fn run(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         let _ = child.kill();
         let _ = child.wait();
     }
+    let _ = fs::remove_file(errors);
     result
 }
 
 /// Validate the *expanded* tree (including repeated blobs) before Git writes any plugin file.
-fn inventory(bytes: &[u8]) -> Result<String, String> {
+#[derive(Default)]
+struct Inventory {
+    trees: String,
+    paths: String,
+    index: String,
+}
+
+fn inventory(bytes: &[u8]) -> Result<Inventory, String> {
     let bad = "invalid Git tree listing";
-    let mut trees = String::new();
+    let mut listing = Inventory::default();
     let mut remaining = MAX_BYTES;
     for (index, record) in std::str::from_utf8(bytes).map_err(|_| bad)?.split_terminator('\0').enumerate() {
         if index >= 50_000 {
             return Err("Git checkout exceeds 50,000 entries".into());
         }
         let (fields, path) = record.split_once('\t').ok_or(bad)?;
-        for (depth, part) in path.split('/').enumerate() {
-            if depth > 64 {
-                return Err("Git checkout is too deep".into());
-            }
-            component(part).map_err(|e| e.0)?;
+        // Do not let a nonportable filename in an unrelated directory block checkout.
+        if path.split('/').any(|part| component(part).is_err()) {
+            continue;
+        }
+        if path.split('/').count() > 65 {
+            return Err("Git checkout is too deep".into());
         }
         let mut fields = fields.split_ascii_whitespace();
-        let (mode, _kind, hash, size) = (fields.next(), fields.next(), fields.next().filter(|s| oid(s)).ok_or(bad)?, fields.next().ok_or(bad)?);
+        let (mode, _kind, hash, size) = (fields.next().ok_or(bad)?, fields.next(), fields.next().filter(|s| oid(s)).ok_or(bad)?, fields.next().ok_or(bad)?);
         match mode {
-            Some("040000") => trees.push_str(&format!("{hash}\t{path}\n")),
-            Some("100644" | "100755") => {
+            "040000" => listing.trees.push_str(&format!("{hash}\t{path}\n")),
+            "100644" | "100755" | "120000" => {
+                listing.index.push_str(&format!("{mode} {hash}\t{path}\0"));
                 remaining = remaining.checked_sub(size.parse().map_err(|_| bad)?).ok_or("Git checkout exceeds 256 MiB")?;
             }
-            Some("160000") => {} // A gitlink. No submodule is fetched or initialized.
-            _ => return Err(format!("unsupported Git entry (links are not allowed): {path}")),
+            "160000" => continue, // Never initialize submodules.
+            _ => return Err("unsupported Git entry".into()),
         }
+        listing.paths.push_str(&format!("{mode}\t{path}\n"));
     }
-    Ok(trees)
+    Ok(listing)
 }
 
 pub(super) fn checkout(source: &str, reference: Option<&str>, sha: Option<&str>, dest: &Path) -> Result<String, String> {
@@ -248,13 +342,23 @@ pub(super) fn checkout(source: &str, reference: Option<&str>, sha: Option<&str>,
     if !oid(commit) || sha.is_some_and(|expected| expected != commit) {
         return Err("Git commit does not match the requested sha".into());
     }
-    let trees = inventory(&run(dest, &["ls-tree", "-rltz", "--full-tree", commit, "--"])?)?;
-    fs::write(dest.join(".git/plugin-trees"), trees).map_err(io)?;
+    run(dest, &["update-ref", "--no-deref", "--", "HEAD", commit])?;
+    materialize(dest, commit)?;
+    Ok(commit.to_owned())
+}
+
+fn materialize(dest: &Path, commit: &str) -> Result<(), String> {
+    let listing = inventory(&run(dest, &["ls-tree", "-rltz", "--full-tree", commit, "--"])?)?;
+    fs::write(dest.join(".git/plugin-trees"), listing.trees).map_err(io)?;
+    fs::write(dest.join(".git/plugin-paths"), listing.paths).map_err(io)?;
+    let index = dest.join(".git/plugin-index");
+    fs::write(&index, listing.index).map_err(io)?;
     fs::create_dir_all(dest.join(".git/info")).map_err(io)?;
     fs::write(dest.join(".git/info/attributes"), "* -filter -text -ident -working-tree-encoding\n").map_err(io)?;
-    run(dest, &["update-ref", "--no-deref", "--", "HEAD", commit])?;
-    run(dest, &["read-tree", "--reset", "-u", "HEAD"])?;
-    Ok(commit.to_owned())
+    run(dest, &["update-index", "-z", "--index-info"])?;
+    fs::remove_file(index).map_err(io)?;
+    run(dest, &["checkout-index", "--all"])?;
+    Ok(())
 }
 
 /// Never launch Git in a user's folder. Ignore linked worktrees, redirects and unusual ref
@@ -334,10 +438,103 @@ mod tests {
         let big = format!("100644 blob {COMMIT} 200000000\tfile\0");
         assert!(inventory(big.as_bytes()).is_ok());
         assert!(inventory(big.repeat(2).as_bytes()).is_err());
-        for bad in ["120000 blob", "100644 blob"] {
-            let path = if bad == "120000 blob" { "link" } else { "sub/CON.txt" };
-            assert!(inventory(format!("{bad} {COMMIT} 3\t{path}\0").as_bytes()).is_err());
+        let link = format!("120000 blob {COMMIT} 3\tlink\0");
+        assert!(inventory(link.as_bytes()).unwrap().paths.contains("120000\tlink\n"));
+        assert!(inventory(format!("100644 blob {COMMIT} 3\tsub/CON.txt\0").as_bytes()).unwrap().index.is_empty());
+    }
+
+    #[test]
+    fn checkout_uses_personal_settings_without_prompts_or_repository_programs() {
+        let command = git_command(Path::new("."), &["fetch"], Some("ssh -i personal"));
+        let args: Vec<_> = command.get_args().map(|s| s.to_str().unwrap()).collect();
+        for key in [
+            "core.symlinks=false",
+            "core.fsmonitor=false",
+            "core.hooksPath=.git/disabled-hooks",
+            "fetch.fsckObjects=true",
+            "http.followRedirects=initial",
+            "submodule.recurse=false",
+            "core.askPass=",
+        ] {
+            assert!(args.windows(2).any(|pair| pair == ["-c", key]), "{key}");
         }
+        assert!(!args.iter().any(|s| s.starts_with("credential.helper=")));
+        let env = |key: &str| command.get_envs().find(|(k, _)| *k == key).and_then(|(_, v)| v?.to_str());
+        for key in ["GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "SSH_ASKPASS"] {
+            assert_eq!(env(key), None);
+        }
+        assert_eq!(env("GIT_ASKPASS"), None);
+        assert_eq!(env("GIT_TERMINAL_PROMPT"), Some("0"));
+        assert_eq!(env("GCM_INTERACTIVE"), Some("never"));
+        assert_eq!(env("GIT_ALLOW_PROTOCOL"), Some("https:ssh"));
+        assert_eq!(env("GIT_SSH_COMMAND"), Some("ssh -i personal -oBatchMode=yes -oStrictHostKeyChecking=yes -oClearAllForwardings=yes -oForwardAgent=no"));
+    }
+
+    #[test]
+    fn diagnostics_are_fixed_messages_from_the_first_line_only() {
+        for (line, message) in [
+            ("remote: Repository not found.", ACCESS),
+            ("fatal: could not read Username for 'private': terminal prompts disabled", ACCESS),
+            ("fatal: Authentication failed for private", ACCESS),
+            ("fatal: unable to access private: Could not resolve host: private", NETWORK),
+            ("ssh: connect to host private port 22: Connection refused", NETWORK),
+            ("fatal: couldn't find remote ref private", MISSING_REF),
+        ] {
+            assert_eq!(failure(line.as_bytes()), message);
+        }
+        let fallback = failure(&b""[..]);
+        assert_eq!(failure(&b"private\nfatal: Authentication failed"[..]), fallback);
+        let bytes = format!("{}Authentication failed", "x".repeat(4096));
+        let mut input = bytes.as_bytes();
+        assert_eq!(failure(&mut input), fallback);
+        assert_eq!(input, b"Authentication failed");
+        assert_eq!(spawn_error(std::io::ErrorKind::NotFound.into()), NO_GIT);
+    }
+
+    #[test]
+    fn git_links_are_text_until_the_selected_plugin_is_copied() {
+        use super::super::files::{CopyBudget, Folder, Tree};
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("checkout");
+        fs::create_dir(&root).unwrap();
+        run(&root, &["init", "--quiet", "--template=", "--", "."]).unwrap();
+        // Construct the tree without requiring permission to create links on Windows.
+        let git = |args: &[&str]| {
+            let output = git_command(&root, args, None).output().unwrap();
+            assert!(output.status.success());
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        };
+        for (mode, path, content) in [
+            ("120000", "CLAUDE.md", "AGENTS.md"),
+            ("100644", "AGENTS.md", "guide"),
+            ("120000", "alias", "plugins/one"),
+            ("120000", "plugins/one/shared", "../two/skills"),
+            ("100644", "plugins/two/skills/SKILL.md", "shared skill"),
+            ("120000", "plugins/one/file", "../../CLAUDE.md"),
+            ("120000", "plugins/one/cycle", "cycle"),
+            ("120000", "plugins/one/parent", ".."),
+            ("120000", "plugins/one/out", "../../../outside"),
+            ("120000", "plugins/one/abs", "/outside"),
+            ("120000", "plugins/one/unlisted", "../../extra"),
+            ("120000", "plugins/one/private", "../../.git/HEAD"),
+        ] {
+            fs::write(root.join(".git/blob"), content).unwrap();
+            let hash = git(&["hash-object", "-w", "--no-filters", ".git/blob"]);
+            git(&["update-index", "--add", "--cacheinfo", mode, &hash, path]);
+        }
+        let hash = git(&["write-tree"]);
+        git(&["read-tree", "--empty"]);
+        materialize(&root, &hash).unwrap();
+        assert!(!root.join("CLAUDE.md").is_symlink());
+        assert_eq!(fs::read_to_string(root.join("CLAUDE.md")).unwrap(), "AGENTS.md");
+        fs::write(root.join("extra"), "not in the Git tree").unwrap();
+        let tree = Tree::open(&root, false).unwrap();
+        let (path, hops) = tree.folder(Path::new("alias")).unwrap();
+        let dest = temp.path().join("installed");
+        CopyBudget::default().copy(&Folder { tree, path, hops }, &dest).unwrap();
+        assert_eq!(fs::read_to_string(dest.join("file")).unwrap(), "guide");
+        assert_eq!(fs::read_to_string(dest.join("shared/SKILL.md")).unwrap(), "shared skill");
+        assert_eq!(fs::read_dir(dest).unwrap().count(), 2);
     }
 
     #[test]

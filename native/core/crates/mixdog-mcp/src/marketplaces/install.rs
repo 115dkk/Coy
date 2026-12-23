@@ -27,15 +27,13 @@ fn capabilities(lane: &Lane, root: &Path) -> BTreeSet<String> {
 impl Store<'_> {
     pub(super) fn standalone(&self, source: &Source, root: &Path, commit: Option<String>, current: Option<&Value>) -> Result<Value> {
         let id = current.and_then(|v| text(v, "id")).map(str::to_owned).unwrap_or_else(|| stable_id_for_source(&source.display_source));
-        let mut entry = json!({"id":id,"source":source.display_source,"url":source.url,"sourceType":"git","commit":commit,"revision":commit,
+        let entry = json!({"id":id,"source":source.display_source,"url":source.url,"sourceType":"git","commit":commit,"revision":commit,
             "ref":source.display_source.split_once('#').map(|p|p.1),"name":display_name_from_url(&source.display_source)});
-        validate_plugin(root)?;
-        let (_, doc) = manifest(self.lane, root);
-        entry["version"] = doc["version"].clone();
-        self.stage(root, entry, None, current)
+        let folder = Folder { tree: Tree::open(root, false)?, path: PathBuf::new(), hops: 0 };
+        self.stage(&folder, entry, None, current)
     }
 
-    pub(super) fn resolve(&self, market: &Market, entry: &mut Entry) -> Result<(PathBuf, Option<Stage>)> {
+    pub(super) fn resolve(&self, market: &Market, entry: &mut Entry) -> Result<(Folder, Option<Stage>)> {
         let origin = entry.origin()?;
         let (base, stage, commit) = if let Some(url) = origin.url {
             let stage = Stage::new(self.lane, &self.admin.base_dir().join("marketplaces"))?;
@@ -47,8 +45,9 @@ impl Store<'_> {
         } else {
             (self.root(market), None, market.commit.clone())
         };
-        entry.inspect(&base, commit)?;
-        Ok((inside(&base, &entry.origin()?.path)?, stage))
+        let tree = Tree::open(&base, market.local && stage.is_none())?;
+        let (path, hops) = entry.inspect(&tree, commit)?;
+        Ok((Folder { tree, path, hops }, stage))
     }
 
     pub(super) fn install(&mut self, id: &str, name: &str, current: Option<&Value>) -> Result<Value> {
@@ -63,7 +62,7 @@ impl Store<'_> {
         self.install_resolved(index, item, entry, &root, current)
     }
 
-    pub(super) fn install_resolved(&mut self, index: usize, item: usize, entry: Entry, root: &Path, current: Option<&Value>) -> Result<Value> {
+    pub(super) fn install_resolved(&mut self, index: usize, item: usize, entry: Entry, root: &Folder, current: Option<&Value>) -> Result<Value> {
         let market = &self.state.marketplaces[index];
         let id = &market.id;
         let name = &entry.name;
@@ -78,15 +77,16 @@ impl Store<'_> {
         self.stage(root, record, Some(&entry.spec), current)
     }
 
-    fn stage(&self, source: &Path, mut record: Value, spec: Option<&Value>, current: Option<&Value>) -> Result<Value> {
+    fn stage(&self, source: &Folder, mut record: Value, spec: Option<&Value>, current: Option<&Value>) -> Result<Value> {
         let id = clean_field(&record, "id");
         identifier(&id)?;
         let root = self.admin.install_root().join(&id);
         let staged = Stage::new(self.lane, &self.admin.install_root())?;
-        CopyBudget::default().copy(source, &staged.0, 0)?;
+        CopyBudget::default().copy(source, &staged.0)?;
         if let Some(spec) = spec {
-            let merged = catalog::merged(&staged.0, spec)?;
-            if document(&staged.0, MANIFEST)?.as_ref() != Some(&merged) {
+            let doc = document(&staged.0, MANIFEST)?;
+            let merged = catalog::merged(doc.clone(), spec)?;
+            if doc.as_ref() != Some(&merged) {
                 write_manifest(&staged.0, &merged)?;
             }
         }
