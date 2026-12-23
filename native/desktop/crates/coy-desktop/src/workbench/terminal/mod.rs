@@ -27,10 +27,10 @@ use std::time::Duration;
 use coy_i18n::Arg;
 use coy_terminal::find::Query;
 use coy_terminal::{Fair, Mode, Palette, Screen, Size, Span, View};
-use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle};
-use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -116,6 +116,24 @@ fn start(folder: &Folder, source: Source, window: &mut Window, cx: &mut App) {
 pub fn open_job(folder: &Folder, thread: &str, task: &str, command: &str, window: &mut Window, cx: &mut App) {
     let job = Job { thread: thread.to_owned().into(), task: task.to_owned().into(), command: jobs::one_line(command).into() };
     start(folder, Source::Job(job), window, cx);
+}
+
+/// The button that shows what a background command prints, for the row of the conversation that tells of it; none for an agent's work, and
+/// for a command that has no name yet or that nobody knows any more.
+pub fn output_button(job: &coy_presentation::Job, command: &str, app: &AppTheme, cx: &App) -> Option<AnyElement> {
+    if job.agent.is_some() || job.id.is_empty() || job.state.is_none() {
+        return None;
+    }
+    let (task, command, label) = (job.id.clone(), command.to_owned(), t(cx, "Show output"));
+    let button = Button::new("show-output").ghost().with_size(px(14. / 0.75)).size(px(24.)).tooltip(label.clone()).accessibility_label(label);
+    let button = button.icon(Icon::new(gpui_kit::assets::IconName::ArrowUpRight).text_color(app.icon_muted));
+    let button = button.on_click(move |_, window, cx| {
+        cx.stop_propagation();
+        let Some(folder) = super::here(cx) else { return };
+        let Some(thread) = folder.thread().map(str::to_owned) else { return };
+        open_job(&folder, &thread, &task, &command, window, cx);
+    });
+    Some(button.into_any_element())
 }
 
 /// Shows the terminal of `folder` that was used last, or a new one (Ctrl+`).
@@ -322,7 +340,8 @@ impl TerminalDocument {
     }
 
     fn write(&self, bytes: Vec<u8>) {
-        if let Some(Follows::Shell(session)) = &self.follows {
+        // What is typed without a connection does not run some time later, when nobody thinks of it any more. The window says that there is none.
+        if let Some(Follows::Shell(session)) = self.follows.as_ref().filter(|_| self.connected) {
             session.write(bytes);
         }
     }
@@ -601,7 +620,14 @@ impl TerminalDocument {
             }
             State::Gone if is_job => (t(cx, "Output is no longer available."), app.text_muted, None),
             State::Gone => (t(cx, "Coy was restarted, and what ran here has ended."), app.text_muted, again("Restart", self, cx)),
-            State::Failed(trouble) => (trouble.words(cx), app.danger, again("Try again", self, cx)),
+            State::Failed(trouble) => {
+                let words = match trouble {
+                    Trouble::Missing => t(cx, "The folder is not there any more, so no terminal can start in it."),
+                    Trouble::Said(_) => t(cx, "The terminal could not be started."),
+                    _ => trouble.words(cx),
+                };
+                (words, app.danger, again("Try again", self, cx))
+            }
             State::Runs if is_job => {
                 let stop = widgets::button("stop", t(cx, "Stop"), Look::Plain, true, app).on_click(cx.listener(|this, _, _, cx| this.stop_job(cx)));
                 (t(cx, "Running"), app.text_muted, Some(stop))

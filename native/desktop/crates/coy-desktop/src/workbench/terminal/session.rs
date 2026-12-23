@@ -36,6 +36,10 @@ const OFTEN: Duration = Duration::from_millis(8);
 /// The core forgets after half a minute that somebody looks at a terminal, unless it is told again.
 const LOOKS: Duration = Duration::from_secs(10);
 
+/// How soon a connection is tried once more, and how long that wait gets.
+const AGAIN: Duration = Duration::from_millis(500);
+const LONGEST: Duration = Duration::from_secs(5);
+
 /// What is typed goes as one message up to this length. A longer paste is cut into such pieces and each waits until the program has room.
 const TYPED: usize = 4 * 1024;
 const PASTED: usize = 16 * 1024;
@@ -169,15 +173,32 @@ impl Session {
         let (tell, told) = mpsc::unbounded_channel();
         let flow = Arc::new(Flow::default());
         let size = screen.lock().size();
-        let (own, follower) = (hub.clone(), Follower::new(id, size, tell, flow.clone()));
+        let (own, mut follower) = (hub.clone(), Follower::new(id, size, tell, flow.clone()));
         hub.spawn(async move {
-            match own.client().await {
-                Ok(client) => {
-                    tokio::spawn(write(client.clone(), follower.id.clone(), to_type));
-                    follow(client, follower, begin, asked).await;
+            let mut asked = asked;
+            let mut start = Start { begin, shown: false };
+            let mut wait = AGAIN;
+            let client = loop {
+                let error = match own.client().await {
+                    Ok(client) => break client,
+                    Err(error) => error,
+                };
+                // Coy's core is not there yet, or not any more: the window says so and tries it once more, as its own connection does.
+                log::debug!("the terminals are not connected: {error}");
+                follower.news(News::Connected(false));
+                let rest = tokio::time::sleep(wait);
+                tokio::pin!(rest);
+                loop {
+                    tokio::select! {
+                        _ = &mut rest => break,
+                        ask = asked.recv() => if !start.learn(ask, &mut follower) { return },
+                    }
                 }
-                Err(error) => follower.news(News::Failed(Trouble::of(&error))),
-            }
+                wait = (wait * 2).min(LONGEST);
+            };
+            follower.news(News::Connected(true));
+            tokio::spawn(write(client.clone(), follower.id.clone(), to_type));
+            follow(client, follower, start, asked).await;
         });
         let (_parse, news) = parse_in(screen, told, flow, typed.clone(), cx);
         (Session { asks, typed, _parse }, news)
@@ -443,15 +464,38 @@ async fn subscribe(client: &Client, follower: &mut Follower) -> Result<(), Clien
     Ok(())
 }
 
-async fn begin(client: &Client, follower: &mut Follower, begin: Begin) {
-    match run(client, follower, &begin).await {
-        Ok(true) => follower.news(News::Begun),
-        Ok(false) => follower.news(News::Gone),
-        Err(error) => follower.news(News::Failed(Trouble::of(&error))),
-    }
+/// Starts the program or finds it, and tells how that went. What comes back is still to be done: the connection was lost over it.
+async fn begin(client: &Client, follower: &mut Follower, begin: Begin) -> Option<Begin> {
+    let error = match run(client, follower, &begin).await {
+        Ok(true) => {
+            follower.news(News::Begun);
+            return None;
+        }
+        Ok(false) => {
+            follower.news(News::Gone);
+            return None;
+        }
+        Err(error) => error,
+    };
+    let trouble = match (Trouble::of(&error), &begin) {
+        // To begin a second time under the same id is to find what began the first time.
+        (Trouble::Unreachable | Trouble::Unknown, _) => {
+            follower.news(News::Connected(false));
+            return Some(begin);
+        }
+        // The core has one code for all that can go wrong there, and mostly it is the folder.
+        (Trouble::Said(_), Begin::New { cwd, .. }) => match call(client, "projectFs/stat", json!({ "root": cwd, "rel": "" })).await {
+            Err(error) if Trouble::of(&error) == Trouble::Missing => Trouble::Missing,
+            _ => Trouble::of(&error),
+        },
+        (trouble, _) => trouble,
+    };
+    log::info!("a terminal did not begin: {error}");
+    follower.news(News::Failed(trouble));
+    None
 }
 
-/// Starts the program or finds it. `false` when it is to be found and is not there.
+/// `false` when it is to be found and is not there.
 async fn run(client: &Client, follower: &mut Follower, begin: &Begin) -> Result<bool, ClientError> {
     (follower.place, follower.ended, follower.before) = (None, false, None);
     match begin {
@@ -492,14 +536,35 @@ async fn again(client: &Client, follower: &mut Follower, heard: bool) {
     }
 }
 
+/// What is to be done once there is a connection.
+#[derive(Debug, PartialEq)]
+struct Start {
+    begin: Begin,
+    shown: bool,
+}
+
+impl Start {
+    /// Takes what is asked for before that. `false` when nobody wants it any more.
+    fn learn(&mut self, ask: Option<Ask>, follower: &mut Follower) -> bool {
+        match ask {
+            None | Some(Ask::Close) => return false,
+            Some(Ask::Resize(size)) => follower.size = size,
+            Some(Ask::Shown(shown)) => self.shown = shown,
+            Some(Ask::New { cwd, profile, size }) => (follower.size, self.begin) = (size, Begin::New { cwd, profile }),
+        }
+        true
+    }
+}
+
 /// Follows a terminal until nobody asks any more.
-async fn follow(client: Arc<Client>, mut follower: Follower, how: Begin, mut asked: mpsc::UnboundedReceiver<Ask>) {
+async fn follow(client: Arc<Client>, mut follower: Follower, start: Start, mut asked: mpsc::UnboundedReceiver<Ask>) {
     let mut events = client.events();
     let holding = tokio::spawn(hold(client.clone(), follower.id.clone(), follower.flow.held.subscribe()));
-    let mut shown = false;
+    let mut shown = start.shown;
     let mut look = tokio::time::interval(LOOKS);
     look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    begin(&client, &mut follower, how).await;
+    let mut waits = begin(&client, &mut follower, start.begin).await;
+    look_at(&client, &follower.id, shown);
     loop {
         tokio::select! {
             biased;
@@ -521,7 +586,7 @@ async fn follow(client: Arc<Client>, mut follower: Follower, how: Begin, mut ask
                 }
                 Some(Ask::New { cwd, profile, size }) => {
                     follower.size = size;
-                    begin(&client, &mut follower, Begin::New { cwd, profile }).await;
+                    waits = begin(&client, &mut follower, Begin::New { cwd, profile }).await;
                     look_at(&client, &follower.id, shown);
                 }
             },
@@ -535,7 +600,15 @@ async fn follow(client: Arc<Client>, mut follower: Follower, how: Begin, mut ask
                     }
                 }
                 Ok(ClientEvent::Status(ConnectionStatus::Ready { .. })) => {
-                    again(&client, &mut follower, false).await;
+                    match waits.take() {
+                        Some(how) => {
+                            waits = begin(&client, &mut follower, how).await;
+                            if waits.is_some() {
+                                continue;
+                            }
+                        }
+                        None => again(&client, &mut follower, false).await,
+                    }
                     if !follower.ended {
                         // The core has forgotten both with the connection.
                         look_at(&client, &follower.id, shown);
@@ -675,6 +748,19 @@ mod tests {
         assert_eq!(follower.take("process/outputDelta", "older", 9, &output("z")), Then::GoOn, "of the program before this one");
         let sizes = vec![(0, Size { columns: 80, lines: 24 })];
         assert_eq!(all(&mut told), [Told::Anew { text: "$ ".into(), sizes }, wrote("a"), wrote("b"), wrote("c"), wrote("d")]);
+    }
+
+    #[test]
+    fn what_is_asked_before_there_is_a_connection_is_kept() {
+        let (mut follower, _told) = follower();
+        let mut start = Start { begin: Begin::Found, shown: false };
+        let size = Size { columns: 100, lines: 40 };
+        assert!(start.learn(Some(Ask::Shown(true)), &mut follower));
+        assert!(start.learn(Some(Ask::Resize(size)), &mut follower));
+        assert_eq!((&start.begin, start.shown, follower.size), (&Begin::Found, true, size));
+        assert!(start.learn(Some(Ask::New { cwd: "/w".into(), profile: String::new(), size }), &mut follower));
+        assert_eq!(start.begin, Begin::New { cwd: "/w".into(), profile: String::new() });
+        assert!(!start.learn(Some(Ask::Close), &mut follower) && !start.learn(None, &mut follower));
     }
 
     #[test]
