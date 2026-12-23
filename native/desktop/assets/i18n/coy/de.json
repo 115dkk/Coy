@@ -7,6 +7,7 @@
   "An import from Mixdog is not finished": "Import aus Mixdog noch nicht abgeschlossen",
   "Another version of Coy is running": "Eine andere Version von Coy läuft",
   "Auto mode": "Automatischer Modus",
+  "Background task output": "Ausgabe der Hintergrundaufgabe",
   "Block the call": "Aufruf blockieren",
   "Block unless I asked": "Ohne meinen Auftrag blockieren",
   "Bring over your Mixdog sessions and settings": "Sitzungen und Einstellungen aus Mixdog importieren",
@@ -23,6 +24,7 @@
   "Coy's and Mixdog's folders must be separate; neither may contain the other.": "Coy und Mixdog benötigen getrennte Ordner. Keiner der beiden Ordner darf im anderen liegen.",
   "Coy's own update did not finish": "Das Update von Coy wurde nicht abgeschlossen",
   "Daybreak is not available for this model and account.": "Daybreak ist für dieses Modell und dieses Konto nicht verfügbar.",
+  "Ended with an error": "Mit Fehler beendet",
   "Facts about your machines, repositories and services.": "Angaben zu Ihren Computern, Repositorys und Diensten.",
   "Files have already moved into Coy. Finish the import instead.": "Es wurden bereits Dateien nach Coy verschoben. Schließen Sie den Import ab.",
   "Finish import": "Import abschließen",
@@ -60,6 +62,7 @@
   "Quit Mixdog, then try again. If it is closed, check that Coy can read Mixdog's folder.": "Beenden Sie Mixdog und versuchen Sie es erneut. Falls Mixdog bereits beendet ist, prüfen Sie, ob Coy den Mixdog-Ordner lesen kann.",
   "Quit the Coy program that is running, then try again.": "Beenden Sie die laufende Instanz von Coy und versuchen Sie es erneut.",
   "Ready to bring over": "Bereit zum Import",
+  "Reply from {{agent}}": "Antwort von {{agent}}",
   "Schedules, webhooks and bots, paused until you turn them on": "Zeitpläne, Webhooks und Bots (bleiben pausiert, bis Sie sie aktivieren)",
   "Search fonts": "Schriftarten suchen",
   "Sessions and the files they use": "Sitzungen und die darin verwendeten Dateien",
@@ -84,6 +87,7 @@
   "There is no unfinished import": "Kein offener Import vorhanden",
   "These come over:": "Folgendes wird importiert:",
   "This Mixdog is newer than Coy": "Die installierte Version von Mixdog ist neuer als die von Coy",
+  "This agent is turned off.": "Dieser Agent ist deaktiviert.",
   "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.": "App: {{app}}, Kern im Hintergrund: {{core}}. Sobald der Kern seine Arbeit abgeschlossen hat und beendet ist, kann die App ihren eigenen Kern starten.",
   "Try again. Mixdog's folder was not changed.": "Versuchen Sie es erneut. Der Mixdog-Ordner wurde nicht verändert.",
   "Update Coy, then try again. Nothing was copied.": "Aktualisieren Sie Coy und versuchen Sie es erneut. Es wurde nichts kopiert.",
@@ -93,5 +97,6 @@
   "When a check fails": "Wenn eine Prüfung fehlschlägt",
   "Your Mixdog data is already in Coy": "Ihre Mixdog-Daten sind bereits in Coy vorhanden",
   "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy fügt Ihre Anweisungen für das Modell nach den Standardanweisungen ein. In neuen Unterhaltungen gelten Änderungen sofort. In einer offenen Unterhaltung werden sie wirksam, sobald die Unterhaltung komprimiert wird oder Sie das Modell wechseln.",
-  "{{days}}d": "{{days}} Tg."
+  "{{days}}d": "{{days}} Tg.",
+  "{{matches}} in {{files}}": "{{matches}} in {{files}}"
 }

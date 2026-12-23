@@ -1,6 +1,9 @@
 use std::{sync::Arc, time::Duration};
 
-use coy_presentation::{Activity, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, NullReducer, PresentationModel, Queued, Remedy, Route, Row, Tone};
+use coy_presentation::{
+    Activity, Agent, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, Job, JobState, NullReducer, PresentationModel, Queued, Remedy, Route, Row, Tone,
+    ToolCard,
+};
 use mixdog_app_server_client::{
     ClientError, ConnectOptions, Json, ProtocolClient, Target, connect,
     engine::Client,
@@ -517,4 +520,180 @@ async fn an_open_session_says_how_full_its_context_is_and_that_it_is_compacted()
     peer.send("t", 5, "thread/runtime/updated", runtime(Json::Null));
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.activity("t"), None);
+}
+
+/// The calls and cards of work beside the turn, as a core sends them.
+mod work {
+    use super::*;
+
+    pub const SPAWNED: &str =
+        "agent task: task_1\nstatus: running\ntype: spawn\ntarget: settings-page\nnotification: completion will be delivered automatically.";
+    pub const BEGUN: &str =
+        "background task\ntask_id: task-2\nlabel: cargo build\nstatus: running\nstarted: 2026-12-22T22:49:01.533Z\nstarted in the background; still running.";
+
+    pub fn call(id: &str, tool: &str, input: Json, result: &str, at: i64) -> Json {
+        let mut run = json!({"startedAt":at,"count":1,"completedCount":0,"live":true});
+        if !result.is_empty() {
+            (run["result"], run["completedAt"], run["completedCount"]) = (json!(result), json!(at + 30), json!(1));
+        }
+        json!({"type":"toolCall","id":id,"name":tool,"input":input,"run":run})
+    }
+
+    pub fn spawn(result: &str) -> Json {
+        let input = json!({"action":"spawn","agent":"front-worker","tag":"settings-page","prompt":"# Draw the page again\n\nKeep the **spacing**."});
+        call("spawn", "agent", input, result, 1_000)
+    }
+
+    pub fn told(id: &str, surface: &str, task: &str, status: &str, result: &str, more: Json) -> Json {
+        let mut input = json!({"type":"result","status":status,"task_id":task,"surface":surface});
+        input.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({"type":"toolCall","id":id,"name":surface,"input":input,"run":{"result":result,"isError":status == "failed","startedAt":9_000,"completedAt":9_000,"count":1,"completedCount":1}})
+    }
+
+    pub fn agents(status: &str, more: Json) -> Json {
+        let mut job = json!({"task_id":"task_1","type":"spawn","status":status,"tag":"settings-page","sessionId":"sess_9","agent":"front-worker",
+            "startedAt":"1970-01-01T00:00:01.000Z","finishedAt":null,"error":null,"worker_stage":"requesting"});
+        job.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({"agentWorkers":[],"agentJobs":[job],"agentScope":{"sessionId":"t"}})
+    }
+}
+
+impl Peer {
+    fn card(&self, id: &str) -> Box<ToolCard> {
+        match self.model.row("t", id).as_deref() {
+            Some(Row::ToolCall { card, .. }) => card.clone(),
+            other => panic!("{id}: {other:?}"),
+        }
+    }
+
+    fn job(&self, id: &str) -> Job {
+        *self.card(id).job.expect("work beside the turn")
+    }
+}
+
+#[tokio::test]
+async fn an_agents_card_follows_its_work_from_the_call_to_the_answer() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([])).await;
+    peer.send("t", 2, "item/started", json!({"item":work::spawn("")}));
+    assert_eq!(peer.change().await.inserted, ["spawn"]);
+    let card = peer.card("spawn");
+    assert_eq!((card.summary_text.as_str(), card.summary_is_prose), ("Draw the page again Keep the spacing.", true));
+    assert_eq!(peer.job("spawn").state, Some(JobState::Running));
+
+    // The agent has a session before the call has its answer, and the answer names the job.
+    peer.send("t", 3, "item/completed", json!({"item":work::spawn(work::SPAWNED)}));
+    assert_eq!(peer.change().await.updated, ["spawn"]);
+    peer.send("t", 4, "thread/agents/updated", json!({"threadId":"t","value":work::agents("running", json!({}))}));
+    assert_eq!(peer.change().await.updated, ["spawn"]);
+    let job = peer.job("spawn");
+    let agent = Agent { name: "Front Worker".into(), tag: "settings-page".into(), session: Some("sess_9".into()) };
+    assert_eq!((job.id.as_str(), job.state, job.agent.clone()), ("task_1", Some(JobState::Running), Some(agent.clone())));
+    assert_eq!(job.elapsed_ms(4_000), Some(3_000));
+
+    // A step of the agent changes nothing that the card shows: the next change is the approval it waits for.
+    peer.send("t", 5, "thread/agents/updated", json!({"threadId":"t","value":work::agents("running", json!({"worker_stage":"tool_running"}))}));
+    peer.send("t", 6, "thread/agents/updated", json!({"threadId":"t","value":work::agents("running", json!({"awaitingUser":"approval"}))}));
+    assert_eq!(peer.change().await.updated, ["spawn"]);
+    assert!(peer.job("spawn").waits);
+
+    let over = json!({"finishedAt":"1970-01-01T00:00:06.500Z"});
+    peer.send("t", 7, "thread/agents/updated", json!({"threadId":"t","value":work::agents("completed", over)}));
+    peer.change().await;
+    let job = peer.job("spawn");
+    assert_eq!((job.state, job.waits, job.elapsed_ms(99_000)), (Some(JobState::Done), false, Some(5_500)));
+
+    peer.send("t", 8, "item/completed", json!({"item":work::told("report", "agent", "task_1", "completed", "Done.\n\n- one", json!({"tag":"settings-page"}))}));
+    assert_eq!(peer.change().await.inserted, ["report"]);
+    let (card, job) = (peer.card("report"), peer.job("report"));
+    assert_eq!((card.summary_text.as_str(), card.displayed_result_body_text.as_str()), ("Done. one", "Done.\n\n- one"));
+    assert_eq!((job.report, job.elapsed_ms(0), job.agent), (true, Some(5_500), Some(agent)), "the report knows whose it is and how long it took");
+}
+
+#[tokio::test]
+async fn work_of_a_session_that_is_opened_again_is_joined_from_its_cards() {
+    let mut peer = Peer::open().await;
+    let nameless = json!({"action":"spawn","agent":"reviewer","prompt":"Read the change"});
+    let failed = json!({"tag":"spawn","error":"agent spawn: agent \"reviewer\" is turned off"});
+    peer.snapshot(json!([
+        work::spawn(work::SPAWNED),
+        work::call("off", "agent", nameless, "agent task: task_3\nstatus: running\ntype: spawn", 2_000),
+        work::call("send", "agent", json!({"action":"send","tag":"settings-page","message":"One more thing"}), "agent task: task_4\nstatus: running", 3_000),
+        work::call(
+            "queued",
+            "agent",
+            json!({"action":"send","tag":"settings-page","message":"And this"}),
+            "agent message queued\ntarget: settings-page sess_9",
+            4_000
+        ),
+        work::call("status", "agent", json!({"action":"list"}), "agents: 1", 5_000),
+        work::told("report", "agent", "task_1", "completed", "Done.", json!({"tag":"settings-page"})),
+        work::told("refused", "agent", "task_3", "failed", "agent spawn: agent \"reviewer\" is turned off", failed),
+        work::call("asking", "agent", json!({"action":"spawn","agent":"worker","prompt":"Go"}), "", 6_000),
+    ]))
+    .await;
+    let job = peer.job("spawn");
+    assert_eq!((job.state, job.elapsed_ms(99_000)), (Some(JobState::Done), Some(8_000)));
+    // The core that runs now does not list it, and no card says how it ended.
+    assert_eq!(peer.job("send").state, None);
+    assert_eq!(peer.job("asking").state, Some(JobState::Running), "a call on its way has no job yet that could be lost");
+    let sent = peer.job("send").agent.unwrap();
+    assert_eq!((sent.name.as_str(), sent.session.as_deref()), ("Front Worker", Some("sess_9")), "one tag is one agent in one session");
+    assert_eq!((peer.job("queued").state, peer.card("status").job), (None, None));
+    let refused = peer.job("refused");
+    assert_eq!((refused.state, refused.agent.unwrap()), (Some(JobState::Failed), Agent { name: "Reviewer".into(), ..Agent::default() }));
+    assert!(refused.failure.unwrap().summary.contains("is turned off"));
+    assert_eq!(peer.card("refused").summary_text, "", "the failure is told in short beside the name");
+    assert!(peer.card("refused").displayed_result_body_text.contains("is turned off"), "and in full in the opened card");
+    assert_eq!(peer.job("off").failure.map(|it| it.summary), Some("agent spawn: agent \"reviewer\" is turned off".into()));
+}
+
+#[tokio::test]
+async fn a_command_in_the_background_says_when_it_has_ended() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([])).await;
+    let listed = |jobs: Json, finished: Json| json!({"threadId":"t","value":{"count":1,"jobs":jobs,"finished":finished}});
+    peer.send("t", 2, "item/completed", json!({"item":work::call("build", "shell", json!({"command":"cargo build","background":true}), work::BEGUN, 1_000)}));
+    peer.change().await;
+    assert_eq!((peer.job("build").state, peer.job("build").agent), (Some(JobState::Running), None));
+    assert_eq!(peer.card("build").displayed_result_body_text, "", "where its log lies is for the model");
+    let ended = json!({"taskId":"task-2","command":"cargo build","startedAt":1_000,"status":"completed","exitCode":0,"finishedAt":5_000});
+    peer.send("t", 3, "thread/shellJobs/updated", listed(json!([]), json!([ended])));
+    assert_eq!(peer.change().await.updated, ["build"]);
+    let job = peer.job("build");
+    assert_eq!((job.state, job.exit, job.elapsed_ms(9_000)), (Some(JobState::Done), Some(0), Some(4_000)));
+    peer.send(
+        "t",
+        4,
+        "item/completed",
+        json!({"item":work::told("output", "shell", "task-2", "completed", "exit code: 0, duration: 4.0s\n[stdout]\nbuilt", json!({}))}),
+    );
+    peer.change().await;
+    assert_eq!(peer.card("output").summary_text, "cargo build", "the output names its command");
+    assert_eq!(peer.job("output").exit, Some(0));
+    // The same without the state: a session that is opened again.
+    let output = work::told("output", "shell", "task-2", "failed", "exit code: 2, duration: 4.0s\n[stderr]\nno", json!({}));
+    peer.send(
+        "t",
+        5,
+        "thread/snapshot",
+        json!({"thread":summary("Title"),"items":[work::call("build", "shell", json!({"command":"cargo build"}), work::BEGUN, 1_000), output]}),
+    );
+    peer.change().await;
+    let job = peer.job("build");
+    assert_eq!((job.state, job.exit, job.elapsed_ms(99_000)), (Some(JobState::Failed), Some(2), Some(8_000)));
+}
+
+/// The two kinds of items that the protocol has for this work and no core sends: they get the same card.
+#[tokio::test]
+async fn an_agents_work_as_an_item_of_its_own_is_the_same_card() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([
+        {"type":"subAgentActivity","id":"a","agent":"worker","threadId":"sess_1","meta":{"status":"inProgress","label":"Reads the code"}},
+        {"type":"agentJob","id":"b","tag":"docs","taskId":"task_7","meta":{"status":"completed"}},
+    ]))
+    .await;
+    assert_eq!(peer.card("a").summary_text, "Reads the code");
+    assert_eq!(peer.job("a").agent.unwrap(), Agent { name: "Worker".into(), tag: String::new(), session: Some("sess_1".into()) });
+    assert_eq!((peer.job("b").state, peer.job("b").agent.unwrap().tag), (Some(JobState::Done), "docs".into()));
 }

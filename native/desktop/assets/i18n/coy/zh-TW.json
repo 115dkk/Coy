@@ -7,6 +7,7 @@
   "An import from Mixdog is not finished": "從 Mixdog 匯入資料的作業尚未完成",
   "Another version of Coy is running": "另一個版本的 Coy 正在執行",
   "Auto mode": "自動模式",
+  "Background task output": "背景工作輸出",
   "Block the call": "封鎖呼叫",
   "Block unless I asked": "除非我要求，否則封鎖",
   "Bring over your Mixdog sessions and settings": "從 Mixdog 匯入工作階段和設定",
@@ -23,6 +24,7 @@
   "Coy's and Mixdog's folders must be separate; neither may contain the other.": "Coy 和 Mixdog 必須使用不同的資料夾，且任一資料夾都不能放在另一個裡面。",
   "Coy's own update did not finish": "Coy 更新未完成",
   "Daybreak is not available for this model and account.": "此模型和帳戶無法使用 Daybreak。",
+  "Ended with an error": "因錯誤而結束",
   "Facts about your machines, repositories and services.": "你使用的電腦、儲存庫和服務的相關資訊。",
   "Files have already moved into Coy. Finish the import instead.": "已有檔案移至 Coy。請完成匯入。",
   "Finish import": "完成匯入",
@@ -60,6 +62,7 @@
   "Quit Mixdog, then try again. If it is closed, check that Coy can read Mixdog's folder.": "請結束 Mixdog 後再試一次。如果已經結束，請確認 Coy 能否讀取 Mixdog 的資料夾。",
   "Quit the Coy program that is running, then try again.": "請結束正在執行的 Coy 後再試一次。",
   "Ready to bring over": "已準備好匯入",
+  "Reply from {{agent}}": "來自 {{agent}} 的回覆",
   "Schedules, webhooks and bots, paused until you turn them on": "排程、Webhook 和機器人（暫停執行，需手動開啟）",
   "Search fonts": "搜尋字型",
   "Sessions and the files they use": "工作階段及其使用的檔案",
@@ -84,6 +87,7 @@
   "There is no unfinished import": "沒有未完成的匯入作業",
   "These come over:": "將匯入下列項目：",
   "This Mixdog is newer than Coy": "Mixdog 的版本比 Coy 新",
+  "This agent is turned off.": "此代理已停用。",
   "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.": "應用程式版本為 {{app}}，背景執行的核心版本為 {{core}}。等核心完成工作並結束執行後，應用程式就能啟動自己的核心。",
   "Try again. Mixdog's folder was not changed.": "請再試一次。Mixdog 的資料夾未變更。",
   "Update Coy, then try again. Nothing was copied.": "請更新 Coy 後再試一次。未複製任何資料。",
@@ -93,5 +97,6 @@
   "When a check fails": "檢查失敗時",
   "Your Mixdog data is already in Coy": "Coy 已有您的 Mixdog 資料",
   "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy 會把你在這裡輸入的指令加在預設指令之後，一併傳給模型。變更會在新對話中立即生效。已開啟的對話則會在壓縮對話或切換模型時套用變更。",
-  "{{days}}d": "{{days}} 天"
+  "{{days}}d": "{{days}} 天",
+  "{{matches}} in {{files}}": "在 {{files}} 中找到 {{matches}}"
 }

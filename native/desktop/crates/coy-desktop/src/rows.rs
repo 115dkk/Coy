@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use coy_i18n::{Arg, Strings};
-use coy_presentation::{Row, SessionChange, ToolCard};
+use coy_presentation::{Failure, Job, JobState, Row, SessionChange, ToolCard};
 use mixdog_protocol::{CompactionStatus, ItemStatus, TurnEndStatus};
 
 use crate::notices;
@@ -26,7 +26,7 @@ pub enum Shape {
     TurnEnd,
     /// What the core tells the person, in the colour of its weight.
     Notice,
-    /// Sub-agent activity, status, room and job rows: one quiet line.
+    /// Status and room rows: one quiet line.
     Line,
 }
 
@@ -40,7 +40,7 @@ pub fn shape(row: &Row) -> Shape {
         Row::Notice { notice, .. } if notices::is_route_change(notice) => Shape::Divider,
         Row::Notice { .. } => Shape::Notice,
         Row::TurnEnd { .. } => Shape::TurnEnd,
-        Row::SubAgentActivity { .. } | Row::StatusRow { .. } | Row::RoomRow { .. } | Row::AgentJob { .. } => Shape::Line,
+        Row::StatusRow { .. } | Row::RoomRow { .. } => Shape::Line,
     }
 }
 
@@ -194,7 +194,6 @@ pub fn line_text(row: &Row) -> String {
             .join(" · ")
     };
     match row {
-        Row::SubAgentActivity { agent, .. } => words(Some(agent)),
         Row::StatusRow { kind, .. } => {
             if meta.label.is_some() {
                 words(None)
@@ -203,7 +202,6 @@ pub fn line_text(row: &Row) -> String {
             }
         }
         Row::RoomRow { text, .. } => text.lines().next().unwrap_or_default().to_owned(),
-        Row::AgentJob { tag, task_id, .. } => words(tag.as_deref().or(task_id.as_deref())),
         _ => words(None),
     }
 }
@@ -216,9 +214,22 @@ pub enum ToolState {
     /// The tool did its work, and the command it ran ended with an error code.
     Warned,
     Failed,
+    /// Work beside the turn that ended with the core it ran in.
+    Unknown,
 }
 
 pub fn tool_state(card: &ToolCard) -> ToolState {
+    // A call that has started work beside the turn is over at once: the card says how the work stands.
+    if let Some(job) = &card.job {
+        return match job.state {
+            Some(JobState::Running) => ToolState::Running,
+            Some(JobState::Done) if job.exit.is_some_and(|code| code != 0) => ToolState::Warned,
+            Some(JobState::Done) => ToolState::Done,
+            Some(JobState::Cancelled | JobState::Failed) if job.exit.is_some() => ToolState::Warned,
+            Some(JobState::Cancelled | JobState::Failed) => ToolState::Failed,
+            None => ToolState::Unknown,
+        };
+    }
     let status = card.terminal_status.to_ascii_lowercase();
     if card.pending || status == "running" || status == "pending" || status.is_empty() && card.displayed_result_body_text.is_empty() {
         ToolState::Running
@@ -230,6 +241,32 @@ pub fn tool_state(card: &ToolCard) -> ToolState {
     } else {
         ToolState::Done
     }
+}
+
+/// How work beside the turn stands, and how long it took: `작업 중 · 12초`, `실패 · …`.
+pub fn job_outcome(strings: &Strings, job: &Job, now_ms: i64) -> Option<String> {
+    let state = match job.state? {
+        JobState::Running if job.waits => strings.t("Waiting for approval"),
+        JobState::Running => strings.t(if job.agent.is_some() { "Working" } else { "Running" }),
+        JobState::Cancelled => strings.t("Cancelled"),
+        JobState::Failed if job.exit.is_none() => strings.t("Failed"),
+        // A command ends with its code, whatever the code says.
+        JobState::Done | JobState::Failed => match job.exit {
+            Some(code) => strings.t_with("Exit {{code}}", &[("code", Arg::Str(&code.to_string()))]).into(),
+            None => strings.t("Completed"),
+        },
+    };
+    let why = job.failure.as_deref().map(|failure| job_failure(strings, failure));
+    let time = job.elapsed_ms(now_ms).map(|ms| elapsed(strings, ms)).filter(|time| !time.is_empty() && why.is_none());
+    Some([Some(state.into_owned()), why, time].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} "))
+}
+
+/// Why an agent did not do its work. That one is turned off is the core's own sentence, which no catalog has.
+fn job_failure(strings: &Strings, failure: &Failure) -> String {
+    if failure.summary.starts_with("agent ") && failure.summary.contains("is turned off") {
+        return strings.t("This agent is turned off.").into_owned();
+    }
+    notices::failure(strings, &Failure { recovery: String::new(), ..failure.clone() })
 }
 
 /// The code a command ended with, from the card's detail line (`Exit 2`).
@@ -252,7 +289,7 @@ pub fn tool_has_body(card: &ToolCard) -> bool {
 #[cfg(test)]
 mod tests {
     use coy_i18n::Locale;
-    use coy_presentation::RowMeta;
+    use coy_presentation::{Agent, RowMeta};
 
     use super::*;
 
@@ -272,6 +309,7 @@ mod tests {
             pending,
             aggregate: false,
             running_since: None,
+            job: None,
         }
     }
 
@@ -285,8 +323,6 @@ mod tests {
         let status = |change| Row::StatusRow { meta: meta(None), kind: "statusdone".into(), change };
         assert_eq!(shape(&status(None)), Shape::Line);
         assert_eq!(shape(&status(Some(SessionChange::Inherited))), Shape::Divider);
-        let agent = Row::SubAgentActivity { meta: meta(None), agent: "worker".into(), thread_id: None };
-        assert_eq!(shape(&agent), Shape::Line);
         assert_eq!(shape(&Row::AgentMessage { meta: meta(None), text: "hi".into() }), Shape::Agent);
         assert!(!starts_open(&reasoning));
     }
@@ -373,8 +409,7 @@ mod tests {
         let mut labelled = meta(None);
         labelled.label = Some("Reviewing".into());
         labelled.detail = Some("3 files".into());
-        let agent = Row::SubAgentActivity { meta: labelled, agent: "worker".into(), thread_id: None };
-        assert_eq!(line_text(&agent), "worker · Reviewing · 3 files");
+        assert_eq!(line_text(&Row::StatusRow { meta: labelled, kind: "statusdone".into(), change: None }), "Reviewing · 3 files");
         let status = Row::StatusRow { meta: meta(None), kind: "model-switch".into(), change: None };
         assert_eq!(line_text(&status), "model-switch");
     }
@@ -410,5 +445,34 @@ mod tests {
         let ended = |detail: &str| ToolCard { detail_line: detail.into(), ..card("completed", false, "", "x") };
         assert_eq!(tool_state(&ended("Exit 3 \u{b7} 12 lines")), ToolState::Warned, "the tool worked, the command did not");
         assert_eq!((tool_state(&ended("2 lines")), tool_outcome(&ended("Finished"))), (ToolState::Done, None));
+    }
+
+    #[test]
+    fn work_beside_the_turn_says_how_it_stands() {
+        let (en, ko) = (Strings::new(Locale::En), Strings::new(Locale::Ko));
+        let command = |state, exit| Job { state, exit, started: Some(1_000), ended: Some(13_000), ..Job::default() };
+        let agent = |state| Job { agent: Some(Agent::default()), ..command(Some(state), None) };
+        let shown = |job: &Job| {
+            let card = ToolCard { job: Some(Box::new(job.clone())), ..card("running", false, "", "x") };
+            (tool_state(&card), job_outcome(&en, job, 6_000).unwrap_or_default())
+        };
+        let said = |state, words: &str| (state, words.to_owned());
+        assert_eq!(shown(&agent(JobState::Running)), said(ToolState::Running, "Working \u{b7} 5s"));
+        assert_eq!(shown(&Job { waits: true, ..agent(JobState::Running) }), said(ToolState::Running, "Waiting for approval \u{b7} 5s"));
+        assert_eq!(shown(&agent(JobState::Done)), said(ToolState::Done, "Completed \u{b7} 12s"));
+        assert_eq!(shown(&agent(JobState::Cancelled)), said(ToolState::Failed, "Cancelled \u{b7} 12s"));
+        assert_eq!(shown(&command(Some(JobState::Running), None)), said(ToolState::Running, "Running \u{b7} 5s"));
+        assert_eq!(shown(&command(Some(JobState::Done), Some(0))), said(ToolState::Done, "Exit 0 \u{b7} 12s"));
+        assert_eq!(
+            shown(&command(Some(JobState::Failed), Some(2))),
+            said(ToolState::Warned, "Exit 2 \u{b7} 12s"),
+            "the command did not do what it should, the tool did"
+        );
+        assert_eq!(shown(&command(None, None)), said(ToolState::Unknown, ""));
+
+        let failed = |summary: &str| Job { failure: Some(Box::new(Failure { summary: summary.into(), ..Failure::default() })), ..agent(JobState::Failed) };
+        let why = |summary: &str| job_outcome(&ko, &failed(summary), 6_000).unwrap();
+        assert_eq!(why("Provider authentication failed."), "실패 \u{b7} 프로바이더 인증에 실패했습니다.");
+        assert_eq!(why("agent spawn: agent \"reviewer\" is turned off"), "실패 \u{b7} 꺼져 있는 에이전트입니다.");
     }
 }

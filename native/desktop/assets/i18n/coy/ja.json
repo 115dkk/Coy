@@ -7,6 +7,7 @@
   "An import from Mixdog is not finished": "Mixdog からのインポートが完了していません",
   "Another version of Coy is running": "別のバージョンの Coy が実行中です",
   "Auto mode": "自動モード",
+  "Background task output": "バックグラウンドタスクの出力",
   "Block the call": "呼び出しをブロック",
   "Block unless I asked": "依頼していなければブロック",
   "Bring over your Mixdog sessions and settings": "Mixdog のセッションと設定をインポート",
@@ -23,6 +24,7 @@
   "Coy's and Mixdog's folders must be separate; neither may contain the other.": "Coy と Mixdog には別々のフォルダーが必要です。一方のフォルダーをもう一方の中に置くことはできません。",
   "Coy's own update did not finish": "Coy の更新が完了していません",
   "Daybreak is not available for this model and account.": "このモデルとアカウントでは Daybreak を使用できません。",
+  "Ended with an error": "エラーで終了",
   "Facts about your machines, repositories and services.": "使用しているマシン、リポジトリ、サービスに関する情報です。",
   "Files have already moved into Coy. Finish the import instead.": "すでに一部のファイルを Coy に移動しました。インポートを完了してください。",
   "Finish import": "インポートを完了",
@@ -60,6 +62,7 @@
   "Quit Mixdog, then try again. If it is closed, check that Coy can read Mixdog's folder.": "Mixdog を終了してから、もう一度試してください。すでに終了している場合は、Coy が Mixdog のフォルダーを読み取れるか確認してください。",
   "Quit the Coy program that is running, then try again.": "実行中の Coy を終了してから、もう一度試してください。",
   "Ready to bring over": "インポートの準備ができました",
+  "Reply from {{agent}}": "{{agent}} からの応答",
   "Schedules, webhooks and bots, paused until you turn them on": "スケジュール、Webhook、ボット（手動でオンにするまで一時停止）",
   "Search fonts": "フォントを検索",
   "Sessions and the files they use": "セッションと各セッションで使用するファイル",
@@ -84,6 +87,7 @@
   "There is no unfinished import": "未完了のインポートはありません",
   "These come over:": "次の項目をインポートします:",
   "This Mixdog is newer than Coy": "Mixdog のバージョンが Coy より新しいです",
+  "This agent is turned off.": "このエージェントは無効になっています。",
   "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.": "このアプリはバージョン {{app}}、バックグラウンドで実行中のコアは {{core}} です。コアが処理を終えて停止すると、このアプリ用のコアを起動できます。",
   "Try again. Mixdog's folder was not changed.": "もう一度試してください。Mixdog のフォルダーは変更されていません。",
   "Update Coy, then try again. Nothing was copied.": "Coy を更新してから、もう一度試してください。データは何もコピーされていません。",
@@ -93,5 +97,6 @@
   "When a check fails": "チェックに失敗した場合",
   "Your Mixdog data is already in Coy": "Mixdog のデータはすでに Coy にあります",
   "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy は標準の指示に続けて、ここで入力した指示をモデルに送ります。新しい会話には変更がすぐに反映されます。進行中の会話では、会話の圧縮時またはモデルの切り替え時に反映されます。",
-  "{{days}}d": "{{days}}日"
+  "{{days}}d": "{{days}}日",
+  "{{matches}} in {{files}}": "{{files}}で{{matches}}"
 }

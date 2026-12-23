@@ -7,6 +7,7 @@
   "An import from Mixdog is not finished": "Chưa nhập xong dữ liệu từ Mixdog",
   "Another version of Coy is running": "Một phiên bản Coy khác đang chạy",
   "Auto mode": "Chế độ tự động",
+  "Background task output": "Đầu ra của tác vụ nền",
   "Block the call": "Chặn lần gọi",
   "Block unless I asked": "Chặn nếu tôi không yêu cầu",
   "Bring over your Mixdog sessions and settings": "Nhập các phiên và cài đặt từ Mixdog",
@@ -23,6 +24,7 @@
   "Coy's and Mixdog's folders must be separate; neither may contain the other.": "Coy và Mixdog phải dùng hai thư mục riêng biệt. Không thư mục nào được nằm trong thư mục kia.",
   "Coy's own update did not finish": "Coy chưa cập nhật xong",
   "Daybreak is not available for this model and account.": "Daybreak không khả dụng cho mô hình và tài khoản này.",
+  "Ended with an error": "Đã kết thúc với lỗi",
   "Facts about your machines, repositories and services.": "Thông tin về máy tính, kho lưu trữ và dịch vụ của bạn.",
   "Files have already moved into Coy. Finish the import instead.": "Một số tệp đã được chuyển sang Coy. Hãy hoàn tất việc nhập dữ liệu.",
   "Finish import": "Hoàn tất nhập dữ liệu",
@@ -60,6 +62,7 @@
   "Quit Mixdog, then try again. If it is closed, check that Coy can read Mixdog's folder.": "Hãy thoát Mixdog rồi thử lại. Nếu đã thoát, hãy kiểm tra xem Coy có đọc được thư mục của Mixdog không.",
   "Quit the Coy program that is running, then try again.": "Hãy thoát ứng dụng Coy đang chạy rồi thử lại.",
   "Ready to bring over": "Sẵn sàng nhập dữ liệu",
+  "Reply from {{agent}}": "Phản hồi từ {{agent}}",
   "Schedules, webhooks and bots, paused until you turn them on": "Lịch, webhook và bot (tạm dừng cho đến khi bạn bật lại)",
   "Search fonts": "Tìm phông chữ",
   "Sessions and the files they use": "Các phiên và những tệp được dùng trong từng phiên",
@@ -84,6 +87,7 @@
   "There is no unfinished import": "Không có lần nhập nào còn dang dở",
   "These come over:": "Các mục sẽ được nhập:",
   "This Mixdog is newer than Coy": "Phiên bản Mixdog mới hơn phiên bản Coy",
+  "This agent is turned off.": "Agent này đang tắt.",
   "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.": "Phiên bản ứng dụng: {{app}}. Phiên bản chương trình chạy nền: {{core}}. Khi chương trình này làm xong việc và dừng lại, ứng dụng có thể khởi động chương trình nền riêng.",
   "Try again. Mixdog's folder was not changed.": "Hãy thử lại. Thư mục của Mixdog không thay đổi.",
   "Update Coy, then try again. Nothing was copied.": "Hãy cập nhật Coy rồi thử lại. Chưa có dữ liệu nào được sao chép.",
@@ -93,5 +97,6 @@
   "When a check fails": "Khi kiểm tra thất bại",
   "Your Mixdog data is already in Coy": "Dữ liệu của bạn từ Mixdog đã có trong Coy",
   "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy thêm chỉ dẫn của bạn cho mô hình vào sau các chỉ dẫn mặc định. Mọi thay đổi đều có hiệu lực ngay trong cuộc trò chuyện mới. Với cuộc trò chuyện đang mở, thay đổi có hiệu lực khi cuộc trò chuyện được nén hoặc khi bạn đổi mô hình.",
-  "{{days}}d": "{{days}} ngày"
+  "{{days}}d": "{{days}} ngày",
+  "{{matches}} in {{files}}": "{{matches}} trong {{files}}"
 }

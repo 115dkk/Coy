@@ -29,6 +29,8 @@ use crate::tool_words;
 use crate::widgets::{Look, action};
 use crate::working_mark::WorkingMark;
 
+mod agent_card;
+
 /// The reading column: 768px of text plus the pane and text insets on each side (12-transcript.css `--pane-column`).
 pub const COLUMN: f32 = 768.0 + 2.0 * (24.0 + 16.0);
 /// The inset rows and the composer's typed text share.
@@ -133,6 +135,8 @@ impl TranscriptView {
 pub enum TranscriptEvent {
     /// An attachment of a message was clicked: its id.
     OpenAttachment(String),
+    /// The session of a sub-agent is asked for: its id.
+    OpenSession(String),
     /// How much of the account's limits is used is asked for, where a turn failed because one is spent.
     ShowUsage,
     /// Daybreak is asked for, where a request was taken for an attack.
@@ -171,16 +175,24 @@ pub struct RowView {
     copied: Option<Task<()>>,
 }
 
+/// The Markdown a row shows, now or once it is opened.
+fn markdown_of(row: &Row) -> Option<String> {
+    match row {
+        Row::AgentMessage { text, .. } => Some(text.clone()),
+        Row::Reasoning { .. } => Some(rows::reasoning_text(row)),
+        // What a sub-agent answered.
+        Row::ToolCall { card, .. } if card.job.as_ref().is_some_and(|job| job.report && job.agent.is_some()) => Some(card.displayed_result_body_text.clone()),
+        _ => None,
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64
+}
+
 impl RowView {
     pub fn new(row: Arc<Row>, transcript: WeakEntity<TranscriptView>, cx: &mut Context<Self>) -> Self {
-        let markdown = match row.as_ref() {
-            Row::AgentMessage { text, .. } => Some(cx.new(|cx| TextViewState::markdown(text, cx))),
-            Row::Reasoning { .. } => {
-                let text = rows::reasoning_text(&row);
-                Some(cx.new(|cx| TextViewState::markdown(&text, cx)))
-            }
-            _ => None,
-        };
+        let markdown = markdown_of(&row).map(|text| cx.new(|cx| TextViewState::markdown(&text, cx)));
         let open = rows::starts_open(&row);
         RowView { row, transcript, open, markdown, tool_tick: None, foot: TurnFoot::default(), daybreak: None, copied: None }
     }
@@ -207,15 +219,8 @@ impl RowView {
 
     /// A newer value of the same row: Markdown that extends the last text is appended, not parsed again.
     pub fn set_row(&mut self, row: Arc<Row>, cx: &mut Context<Self>) {
-        if let Some(markdown) = &self.markdown {
-            let text = match row.as_ref() {
-                Row::AgentMessage { text, .. } => Some(text.clone()),
-                Row::Reasoning { .. } => Some(rows::reasoning_text(&row)),
-                _ => None,
-            };
-            if let Some(text) = text {
-                markdown.update(cx, |state, cx| state.set_text(&text, cx));
-            }
+        if let (Some(markdown), Some(text)) = (&self.markdown, markdown_of(&row)) {
+            markdown.update(cx, |state, cx| state.set_text(&text, cx));
         }
         self.tool_tick = None;
         self.row = row;
@@ -225,6 +230,19 @@ impl RowView {
     fn toggle(&mut self, cx: &mut Context<Self>) {
         self.open = !self.open;
         cx.notify();
+    }
+
+    /// Has the row drawn again in a second.
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        self.tool_tick.get_or_insert_with(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let _ = this.update(cx, |view, cx| {
+                    view.tool_tick = None;
+                    cx.notify();
+                });
+            })
+        });
     }
 
     /// The person's message: what was attached, then the text, if there is any.
@@ -314,33 +332,25 @@ impl RowView {
     }
 
     fn tool(&mut self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
-        let Row::ToolCall { card, verdict, .. } = self.row.as_ref() else { return div().into_any_element() };
+        let row = self.row.clone();
+        let Row::ToolCall { name, card, verdict, .. } = row.as_ref() else { return div().into_any_element() };
+        if card.job.as_ref().is_some_and(|job| job.agent.is_some()) {
+            return self.agent_card(app, cx);
+        }
         let strings = cx.global::<I18n>().0;
         let state = rows::tool_state(card);
-        let outcome = if card.running_since.is_some() {
+        let outcome = if let Some(job) = &card.job {
+            self.keep_time(job, cx);
+            rows::job_outcome(&strings, job, now_ms())
+        } else if card.running_since.is_some() {
             // Only a rendered running row schedules its next refresh. Replacing the row drops the task.
-            self.tool_tick.get_or_insert_with(|| {
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(Duration::from_secs(1)).await;
-                    let _ = this.update(cx, |view, cx| {
-                        view.tool_tick = None;
-                        cx.notify();
-                    });
-                })
-            });
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-            card.running_elapsed(now.as_millis() as i64)
+            self.tick(cx);
+            card.running_elapsed(now_ms()).map(|text| tool_words::outcome(&strings, name, &text))
         } else {
-            rows::tool_outcome(card).filter(|_| state != ToolState::Running).map(|text| tool_words::outcome(&strings, text))
+            rows::tool_outcome(card).filter(|_| state != ToolState::Running).map(|text| tool_words::outcome(&strings, name, text))
         };
         let has_body = rows::tool_has_body(card);
         let open = self.open && has_body;
-        let mark = match state {
-            ToolState::Running => WorkingMark::new(app.status_running).into_any_element(),
-            ToolState::Failed => Icon::new(IconName::CircleX).size(px(14.)).text_color(app.danger).into_any_element(),
-            ToolState::Warned => Icon::new(IconName::TriangleAlert).size(px(14.)).text_color(app.warning).into_any_element(),
-            ToolState::Done => Icon::new(IconName::Check).size(px(14.)).text_color(app.text_muted).into_any_element(),
-        };
         let header = h_flex()
             .id("tool-header")
             .w_full()
@@ -352,34 +362,19 @@ impl RowView {
             .text_size(app.font_code)
             .line_height(app.line_ui)
             .child(Icon::new(IconName::SquareTerminal).size(px(14.)).text_color(app.icon_muted).flex_none())
-            .child(div().flex_none().text_color(app.text_muted).child(tool_words::header(&strings, &card.label_text)))
+            .child(div().flex_none().text_color(app.text_muted).child(tool_words::header(&strings, name, &card.label_text)))
             .child(
                 div()
                     .min_w_0()
                     .flex_1()
                     .truncate()
                     .text_color(app.text_soft)
-                    .map(|line| if card.summary_is_prose { line } else { line.code_font(cx) })
-                    .child(card.summary_text.clone()),
+                    .map(|line| if card.summary_is_prose || tool_words::does_several(name) { line } else { line.code_font(cx) })
+                    .child(tool_words::summary(&strings, name, &card.summary_text)),
             )
-            .when_some(outcome, |line, outcome| {
-                // A failure's first line is the part that gives way (up to 60% of the row), so the command stays readable.
-                line.child(
-                    div()
-                        .min_w_0()
-                        .max_w(relative(0.6))
-                        .truncate()
-                        .text_size(app.font_meta)
-                        .text_color(if state == ToolState::Failed { app.danger } else { app.text_muted })
-                        .child(outcome),
-                )
-            })
-            .child(div().flex_none().child(mark))
-            .when(has_body, |line| {
-                line.cursor_pointer()
-                    .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)).text_color(app.icon_muted).flex_none())
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle(cx)))
-            });
+            .children(outcome.map(|outcome| outcome_line(outcome, state, app)))
+            .children(state_mark(state, app).map(|mark| div().flex_none().child(mark)))
+            .when(has_body, |line| line.cursor_pointer().child(fold_mark(open, app)).on_click(cx.listener(|this, _, _, cx| this.toggle(cx))));
         v_flex()
             .w_full()
             .overflow_hidden()
@@ -536,17 +531,38 @@ impl RowView {
     }
 
     fn line(&self, app: &AppTheme) -> AnyElement {
-        let icon = matches!(self.row.as_ref(), Row::SubAgentActivity { .. } | Row::AgentJob { .. }).then_some(IconName::Bot);
         h_flex()
             .w_full()
             .min_h(px(24.))
             .gap(px(6.))
             .text_size(app.font_meta)
             .text_color(app.text_muted)
-            .when_some(icon, |line, icon| line.child(Icon::new(icon).size(px(14.)).text_color(app.icon_muted).flex_none()))
             .child(div().min_w_0().truncate().child(rows::line_text(&self.row)))
             .into_any_element()
     }
+}
+
+/// What a card says at the end of its header. A failure's first line is the part that gives way (up to 60% of the row), so the
+/// command stays readable.
+fn outcome_line(outcome: String, state: ToolState, app: &AppTheme) -> Div {
+    let line = div().max_w(relative(0.6)).truncate().text_size(app.font_meta).child(outcome);
+    if state == ToolState::Failed { line.min_w_0().text_color(app.danger) } else { line.flex_none().text_color(app.text_muted) }
+}
+
+/// The mark of how a card's work stands; none for work that nobody can tell of any more.
+fn state_mark(state: ToolState, app: &AppTheme) -> Option<AnyElement> {
+    let icon = |icon: IconName, ink: Hsla| Some(Icon::new(icon).size(px(14.)).text_color(ink).into_any_element());
+    match state {
+        ToolState::Running => Some(WorkingMark::new(app.status_running).into_any_element()),
+        ToolState::Failed => icon(IconName::CircleX, app.danger),
+        ToolState::Warned => icon(IconName::TriangleAlert, app.warning),
+        ToolState::Done => icon(IconName::Check, app.text_muted),
+        ToolState::Unknown => None,
+    }
+}
+
+fn fold_mark(open: bool, app: &AppTheme) -> Icon {
+    Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)).text_color(app.icon_muted).flex_none()
 }
 
 /// The Markdown of a reply, its code in the code font.

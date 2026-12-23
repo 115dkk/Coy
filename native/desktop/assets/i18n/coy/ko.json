@@ -7,6 +7,7 @@
   "An import from Mixdog is not finished": "Mixdog 데이터 가져오기가 끝나지 않았습니다",
   "Another version of Coy is running": "다른 버전의 Coy가 실행 중입니다",
   "Auto mode": "자동 모드",
+  "Background task output": "백그라운드 작업 출력",
   "Block the call": "호출 차단",
   "Block unless I asked": "요청하지 않았으면 차단",
   "Bring over your Mixdog sessions and settings": "Mixdog 세션과 설정 가져오기",
@@ -23,6 +24,7 @@
   "Coy's and Mixdog's folders must be separate; neither may contain the other.": "Coy와 Mixdog은 서로 다른 폴더를 사용해야 합니다. 한 폴더 안에 다른 폴더가 있어서는 안 됩니다.",
   "Coy's own update did not finish": "Coy 업데이트가 끝나지 않았습니다",
   "Daybreak is not available for this model and account.": "이 모델이나 계정에서는 Daybreak를 사용할 수 없습니다.",
+  "Ended with an error": "오류로 끝남",
   "Facts about your machines, repositories and services.": "사용 중인 컴퓨터, 저장소, 서비스에 관한 정보입니다.",
   "Files have already moved into Coy. Finish the import instead.": "이미 파일을 Coy로 옮겼습니다. 가져오기를 마쳐 주세요.",
   "Finish import": "가져오기 마치기",
@@ -60,6 +62,7 @@
   "Quit Mixdog, then try again. If it is closed, check that Coy can read Mixdog's folder.": "Mixdog을 종료한 뒤 다시 시도해 주세요. 이미 종료했다면 Coy가 Mixdog 폴더를 읽을 수 있는지 확인해 주세요.",
   "Quit the Coy program that is running, then try again.": "실행 중인 Coy를 종료한 뒤 다시 시도해 주세요.",
   "Ready to bring over": "가져오기 준비 완료",
+  "Reply from {{agent}}": "{{agent}}의 답변",
   "Schedules, webhooks and bots, paused until you turn them on": "스케줄, 웹훅, 봇(직접 켜기 전까지 일시 중지)",
   "Search fonts": "글꼴 검색",
   "Sessions and the files they use": "세션과 각 세션에서 사용하는 파일",
@@ -84,6 +87,7 @@
   "There is no unfinished import": "완료되지 않은 가져오기 작업이 없습니다",
   "These come over:": "가져올 항목:",
   "This Mixdog is newer than Coy": "Mixdog이 Coy보다 새 버전입니다",
+  "This agent is turned off.": "꺼져 있는 에이전트입니다.",
   "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.": "앱 버전은 {{app}}, 백그라운드에서 실행 중인 코어 버전은 {{core}}입니다. 코어가 작업을 마치고 종료되면 앱에 맞는 코어를 시작할 수 있습니다.",
   "Try again. Mixdog's folder was not changed.": "다시 시도해 주세요. Mixdog 폴더는 변경되지 않았습니다.",
   "Update Coy, then try again. Nothing was copied.": "Coy를 업데이트한 뒤 다시 시도해 주세요. 복사된 데이터는 없습니다.",
@@ -93,5 +97,6 @@
   "When a check fails": "검사 실패 시",
   "Your Mixdog data is already in Coy": "Mixdog 데이터가 이미 Coy에 있습니다",
   "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "여기에 작성한 지침을 Coy의 기본 지침 뒤에 붙여 모델에 전달합니다. 변경 사항은 새 대화에 바로 적용됩니다. 열려 있는 대화에는 대화를 압축하거나 모델을 바꿀 때 적용됩니다.",
-  "{{days}}d": "{{days}}일"
+  "{{days}}d": "{{days}}일",
+  "{{matches}} in {{files}}": "{{files}}에서 {{matches}}"
 }

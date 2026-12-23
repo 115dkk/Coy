@@ -7,6 +7,7 @@
   "An import from Mixdog is not finished": "Импорт из Mixdog не завершён",
   "Another version of Coy is running": "Запущена другая версия Coy",
   "Auto mode": "Автоматический режим",
+  "Background task output": "Вывод фоновой задачи",
   "Block the call": "Заблокировать вызов",
   "Block unless I asked": "Блокировать без моей просьбы",
   "Bring over your Mixdog sessions and settings": "Импорт сессий и настроек из Mixdog",
@@ -23,6 +24,7 @@
   "Coy's and Mixdog's folders must be separate; neither may contain the other.": "Для Coy и Mixdog нужны отдельные папки. Ни одна из них не должна находиться внутри другой.",
   "Coy's own update did not finish": "Обновление Coy не завершено",
   "Daybreak is not available for this model and account.": "Daybreak недоступен для этой модели и этого аккаунта.",
+  "Ended with an error": "Завершено с ошибкой",
   "Facts about your machines, repositories and services.": "Сведения о ваших компьютерах, репозиториях и сервисах.",
   "Files have already moved into Coy. Finish the import instead.": "Часть файлов уже перемещена в Coy. Завершите импорт.",
   "Finish import": "Завершить импорт",
@@ -60,6 +62,7 @@
   "Quit Mixdog, then try again. If it is closed, check that Coy can read Mixdog's folder.": "Завершите работу Mixdog и попробуйте ещё раз. Если Mixdog уже закрыт, проверьте, может ли Coy читать содержимое папки Mixdog.",
   "Quit the Coy program that is running, then try again.": "Завершите работу запущенного экземпляра Coy и попробуйте ещё раз.",
   "Ready to bring over": "Всё готово к импорту",
+  "Reply from {{agent}}": "Ответ от {{agent}}",
   "Schedules, webhooks and bots, paused until you turn them on": "Расписания, вебхуки и боты (приостановлены, пока вы их не включите)",
   "Search fonts": "Поиск шрифтов",
   "Sessions and the files they use": "Сессии и файлы, которые в них используются",
@@ -84,6 +87,7 @@
   "There is no unfinished import": "Нет незавершённых импортов",
   "These come over:": "Будут импортированы:",
   "This Mixdog is newer than Coy": "Версия Mixdog новее версии Coy",
+  "This agent is turned off.": "Этот агент отключён.",
   "This app is {{app}}, but the core running in the background is {{core}}. It can finish its work and stop, so that this app can start its own.": "Версия приложения: {{app}}, версия фонового ядра: {{core}}. Когда ядро выполнит текущие задачи и остановится, приложение сможет запустить своё ядро.",
   "Try again. Mixdog's folder was not changed.": "Попробуйте ещё раз. Папка Mixdog не изменилась.",
   "Update Coy, then try again. Nothing was copied.": "Обновите Coy и попробуйте ещё раз. Ничего не скопировано.",
@@ -93,5 +97,6 @@
   "When a check fails": "Если проверка не удалась",
   "Your Mixdog data is already in Coy": "Ваши данные из Mixdog уже есть в Coy",
   "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.": "Coy добавляет ваши инструкции для модели после стандартных. В новых беседах изменения действуют сразу. В открытой беседе они вступают в силу при сжатии беседы или смене модели.",
-  "{{days}}d": "{{days}} дн."
+  "{{days}}d": "{{days}} дн.",
+  "{{matches}} in {{files}}": "{{matches}} ({{files}})"
 }
