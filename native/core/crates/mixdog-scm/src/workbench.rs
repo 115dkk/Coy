@@ -86,9 +86,10 @@ impl Scm {
             let text = out.stdout_text();
             // Source, line, pattern and path of each. A pattern that takes back an earlier one begins with "!".
             let fields: Vec<&str> = text.split('\0').collect();
-            let answers = fields.chunks_exact(4);
+            let (answers, _) = fields.as_chunks::<4>();
             let answered = answers.len();
-            ignored.extend(answers.filter(|answer| !answer[2].is_empty() && !answer[2].starts_with('!')).map(|answer| answer[3].to_owned()));
+            let ignores = |pattern: &str| !pattern.is_empty() && !pattern.starts_with('!');
+            ignored.extend(answers.iter().filter(|[_, _, pattern, _]| ignores(pattern)).map(|[_, _, _, path]| (*path).to_owned()));
             if matches!(out.code, Some(0 | 1)) {
                 break;
             }

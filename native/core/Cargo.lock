@@ -7833,7 +7833,6 @@ dependencies = [
  "bytes",
  "crossbeam-channel",
  "flate2",
- "gix",
  "grep",
  "http-body-util",
  "hyper",

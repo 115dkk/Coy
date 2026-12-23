@@ -8,6 +8,7 @@ use std::io;
 use std::io::Read;
 use std::io::Write;
 use std::path::Path;
+use std::path::PathBuf;
 
 use crate::pathguard::canonical;
 
@@ -19,11 +20,9 @@ pub fn exclude(folder: &Path) -> io::Result<()> {
     if !folder.join(MARKER).is_file() {
         return Ok(());
     }
-    // Follows the `.git` file of a linked worktree and of a submodule. Both name the work tree with `..` or by a link.
-    let Ok(repo) = gix::discover(folder) else { return Ok(()) };
-    let Some(root) = repo.workdir().and_then(|root| canonical(root).ok()) else { return Ok(()) };
     let folder = canonical(folder)?;
-    let Some(below) = folder.strip_prefix(&root).ok().and_then(Path::to_str) else { return Ok(()) };
+    let Some(repository) = folder.ancestors().find_map(Repository::at) else { return Ok(()) };
+    let Some(below) = folder.strip_prefix(repository.root).ok().and_then(Path::to_str) else { return Ok(()) };
     let below = if cfg!(windows) { below.replace('\\', "/") } else { below.to_owned() };
     let path = if below.is_empty() { MARKER.to_owned() } else { format!("{below}/{MARKER}") };
     // The file has a rule on each line, and no way to write a name with a line end in it.
@@ -32,11 +31,11 @@ pub fn exclude(folder: &Path) -> io::Result<()> {
     }
     let mut rule = format!("/{}", escaped(&path));
 
-    let info = repo.common_dir().join("info");
+    let info = repository.common.join("info");
     let file = info.join("exclude");
     let writable = |path: &Path| fs::metadata(path).map_or(true, |meta| !meta.permissions().readonly());
     // A link leads to a file that the person shares between repositories.
-    if ![repo.common_dir(), &info, &file].into_iter().all(writable) || file.is_symlink() {
+    if ![&repository.common, &info, &file].into_iter().all(|path| writable(path)) || file.is_symlink() {
         return Ok(());
     }
     fs::create_dir_all(&info)?;
@@ -45,12 +44,7 @@ pub fn exclude(folder: &Path) -> io::Result<()> {
     file.try_lock()?;
     let mut old = Vec::new();
     file.read_to_end(&mut old)?;
-    if old.split(|byte| *byte == b'\n').any(|line| line.trim_ascii_end() == rule.as_bytes()) {
-        return Ok(());
-    }
-    // Last, since a large repository takes its time here.
-    let Ok(index) = repo.index_or_empty() else { return Ok(()) };
-    if index.entry_index_by_path(path.as_str().into()).is_ok() {
+    if old.split(|byte| *byte == b'\n').any(|line| line.trim_ascii_end() == rule.as_bytes()) || repository.tracks(&path) {
         return Ok(());
     }
     if !old.is_empty() && !old.ends_with(b"\n") {
@@ -58,6 +52,46 @@ pub fn exclude(folder: &Path) -> io::Result<()> {
     }
     rule.push('\n');
     file.write_all(rule.as_bytes())
+}
+
+/// Where Git keeps what belongs to a work tree. `gix`, which knows all this, would come into every program that shares a dependency
+/// with this crate, the desktop's and the phone's among them.
+struct Repository<'a> {
+    root: &'a Path,
+    /// This work tree's own folder, with its index.
+    own: PathBuf,
+    /// What all work trees of the repository share.
+    common: PathBuf,
+}
+
+impl<'a> Repository<'a> {
+    fn at(root: &'a Path) -> Option<Self> {
+        let git = root.join(".git");
+        // A linked worktree and a submodule have a file that names the folder.
+        let own = match fs::read_to_string(&git) {
+            Ok(text) => root.join(text.strip_prefix("gitdir:")?.trim()),
+            Err(_) => git,
+        };
+        if !own.join("HEAD").exists() {
+            return None;
+        }
+        let common = fs::read_to_string(own.join("commondir")).map_or_else(|_| own.clone(), |text| own.join(text.trim()));
+        Some(Self { root, own, common })
+    }
+
+    /// Whether the index has an entry of this name: a length, perhaps two bytes more, the name and a zero. The names of a shortened index
+    /// (version 4) are not found, and no harm comes of it: Git goes on tracking a file that a rule excludes.
+    fn tracks(&self, path: &str) -> bool {
+        let Ok(index) = fs::read(self.own.join("index")) else { return false };
+        let name = [path.as_bytes(), b"\0"].concat();
+        let length = |at: usize| Some(u16::from_be_bytes([*index.get(at)?, *index.get(at + 1)?]) & 0x0fff);
+        let expected = u16::try_from(path.len()).ok().map(|length| length.min(0x0fff));
+        index
+            .windows(name.len())
+            .enumerate()
+            .filter(|(_, window)| *window == name)
+            .any(|(at, _)| [2, 4].into_iter().any(|before| at.checked_sub(before).and_then(length) == expected))
+    }
 }
 
 /// `path` as a pattern that names itself alone.
@@ -74,8 +108,6 @@ fn escaped(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use super::*;
 
     fn git(cwd: &Path, args: &[&str]) -> String {
@@ -164,6 +196,10 @@ mod tests {
         git(&repo, &["add", "."]);
         exclude(&repo).unwrap();
         assert_eq!(fs::read(&file).unwrap(), before);
+        // Another project's marker that ends alike is not this one's.
+        mark(&repo.join("below"));
+        exclude(&repo.join("below")).unwrap();
+        assert!(fs::read_to_string(&file).unwrap().ends_with("\n/below/.coy/project.id\n"));
         exclude(dir.path()).unwrap();
     }
 }
