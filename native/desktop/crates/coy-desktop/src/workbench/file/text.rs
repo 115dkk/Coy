@@ -257,7 +257,7 @@ mod tests {
         let raw = format!("a\r\n{long}\r\nb\r\n");
         let paper = Paper::new(raw.as_str().into()).drawn();
         assert!(paper.is_cut() && paper.text.len() < raw.len() && *paper.raw == *raw);
-        assert_eq!(paper.meant([0..paper.text.len()]), [raw.replace("\r\n", "\n")]);
+        assert_eq!(paper.meant(std::iter::once(0..paper.text.len())), [raw.replace("\r\n", "\n")]);
         assert_eq!(paper.meant([0..1, paper.text.len() - 2..paper.text.len()]), ["a", "b\n"]);
         assert_eq!((paper.whole().is_cut(), paper.whole().to_disk(&paper.whole().text)), (false, raw));
         assert!(!Paper::new("a\nb".into()).drawn().is_cut());

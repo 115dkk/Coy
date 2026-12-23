@@ -114,7 +114,7 @@ pub(crate) mod tests {
         assert_eq!(time_in(&Strings::new(Locale::En), i64::MAX, &chrono::Utc), None);
     }
 
-    /// The strings that stand in a table, which `coy-i18n`'s look through the sources for `t(cx, "…")` does not see.
+    /// The strings that stand in a table, which `coy-i18n` does not see when it looks through the sources for calls of `t`.
     #[test]
     fn the_words_kept_in_tables_are_in_the_catalogs() {
         use crate::{account, import_gate, import_view, onboarding};
