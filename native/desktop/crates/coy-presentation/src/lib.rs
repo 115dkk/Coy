@@ -56,6 +56,8 @@ struct State {
     contexts: HashMap<String, ContextUse>,
     handed_back: HashMap<String, Vec<HandedBack>>,
     undos: HashMap<String, Arc<PendingUndoState>>,
+    /// Whether ultracode is on, for the threads that can have it.
+    ultracode_on: HashMap<String, bool>,
     pending: Pending,
 }
 
@@ -95,6 +97,15 @@ impl State {
             None => self.undos.remove(thread_id),
         };
         true
+    }
+
+    /// Whether the thread's switch for ultracode has moved, or come or gone.
+    fn set_ultracode(&mut self, thread_id: &str, on: Option<bool>) -> bool {
+        let before = match on {
+            Some(on) => self.ultracode_on.insert(thread_id.into(), on),
+            None => self.ultracode_on.remove(thread_id),
+        };
+        before != on
     }
 
     /// Whether what waits in the thread has changed.
@@ -170,6 +181,11 @@ impl PresentationModel {
     /// How full the context of an open thread is; a change of it comes as `lanes_changed`.
     pub fn context(&self, thread_id: &str) -> Option<ContextUse> {
         self.state.lock().unwrap().contexts.get(thread_id).copied()
+    }
+
+    /// Whether ultracode is on in an open thread, `None` for one that cannot have it; a change of it comes as `lanes_changed`.
+    pub fn ultracode(&self, thread_id: &str) -> Option<bool> {
+        self.state.lock().unwrap().ultracode_on.get(thread_id).copied()
     }
 
     /// The prompts that the core has given back in an open thread since this was last asked, whoever sent them; that there are
@@ -393,6 +409,7 @@ impl ThreadObserver for PresentationModel {
         change.lanes_changed |= state.set_context(thread_id, ContextUse::read(&params["state"]["context"]));
         change.lanes_changed |= state.hand_back(thread_id, &params["state"]["promptRestore"]);
         change.lanes_changed |= state.set_undo(thread_id, &params["state"]["pendingUndo"]);
+        change.lanes_changed |= state.set_ultracode(thread_id, params["state"]["ultracode"].as_bool());
         if let Ok(summary) = ThreadSummary::deserialize(&params["thread"]) {
             let lane = Lane::from(summary);
             change.lanes_changed |= state.lanes.get(thread_id) != Some(&lane);
@@ -430,6 +447,9 @@ impl ThreadObserver for PresentationModel {
         if method == "thread/pendingUndo/updated" {
             change.lanes_changed |= state.set_undo(thread_id, &p["value"]);
         }
+        if method == "thread/ultracode/updated" {
+            change.lanes_changed |= state.set_ultracode(thread_id, p["value"].as_bool());
+        }
         if let Some(lane) = state.lanes.get_mut(thread_id) {
             match method {
                 "thread/status/changed" => {
@@ -465,6 +485,7 @@ impl ThreadObserver for PresentationModel {
         state.contexts.remove(thread_id);
         state.handed_back.remove(thread_id);
         state.undos.remove(thread_id);
+        state.ultracode_on.remove(thread_id);
         if let Some(thread) = state.threads.remove(thread_id) {
             change.removed.extend(thread.into_rows().into_keys());
         }

@@ -1,5 +1,5 @@
 //! The Settings page (SettingsView.tsx, 17-settings.css, settings.css): Mixdog's category list and panel, in the main
-//! area. Model instructions and Auto mode are Coy's own; those of Mixdog's that are missing come later and are not shown.
+//! area. Model instructions, Auto mode and Ultracode are Coy's own; those of Mixdog's that are missing come later and are not shown.
 
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -22,6 +22,7 @@ use crate::prefs::Prefs;
 use crate::providers::{PanelMode, ProvidersPanel};
 use crate::strings::t;
 use crate::theme::{self, AppTheme};
+use crate::ultracode_settings::UltracodePanel;
 use crate::usage::UsagePanel;
 use crate::widgets;
 
@@ -33,6 +34,7 @@ pub enum Category {
     Usage,
     Layers,
     AutoMode,
+    Ultracode,
     Mcp,
     Agents,
     Extensions,
@@ -42,12 +44,13 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 11] = [
+    pub const ALL: [Category; 12] = [
         Category::General,
         Category::Providers,
         Category::Usage,
         Category::Layers,
         Category::AutoMode,
+        Category::Ultracode,
         Category::Mcp,
         Category::Agents,
         Category::Extensions,
@@ -63,6 +66,7 @@ impl Category {
             Category::Usage => "Usage",
             Category::Layers => "Model instructions",
             Category::AutoMode => "Auto mode",
+            Category::Ultracode => "Ultracode",
             Category::Mcp => "MCP",
             Category::Agents => "Agents",
             Category::Extensions => "Skills and plugins",
@@ -79,6 +83,7 @@ impl Category {
             Category::Usage => gpui_kit::assets::IconName::Gauge,
             Category::Layers => gpui_kit::assets::IconName::ScrollText,
             Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
+            Category::Ultracode => gpui_kit::assets::IconName::Network,
             Category::Mcp => gpui_kit::assets::IconName::Plug,
             Category::Agents => gpui_kit::assets::IconName::Bot,
             Category::Extensions => gpui_kit::assets::IconName::Blocks,
@@ -149,6 +154,8 @@ pub struct SettingsView {
     /// Made when it is first shown.
     auto_mode: Option<Entity<AutoModePanel>>,
     /// Made when it is first shown.
+    ultracode: Option<Entity<UltracodePanel>>,
+    /// Made when it is first shown.
     mcp: Option<Entity<McpPanel>>,
     /// Made when it is first shown.
     agents: Option<Entity<AgentsPanel>>,
@@ -179,6 +186,7 @@ impl SettingsView {
             usage: None,
             layers: None,
             auto_mode: None,
+            ultracode: None,
             mcp: None,
             agents: None,
             extensions: None,
@@ -191,6 +199,9 @@ impl SettingsView {
     pub fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
         self.core = core.clone();
         if let Some(panel) = &self.auto_mode {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
+        }
+        if let Some(panel) = &self.ultracode {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
         }
         if let Some(panel) = &self.agents {
@@ -225,6 +236,9 @@ impl SettingsView {
         if let Some(panel) = &self.auto_mode {
             panel.update(cx, |panel, cx| panel.section_changed(window, cx));
         }
+        if let Some(panel) = &self.ultracode {
+            panel.update(cx, |panel, cx| panel.read(window, cx));
+        }
         if let Some(panel) = &self.general {
             panel.update(cx, |panel, cx| panel.section_changed(cx));
         }
@@ -237,6 +251,9 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
         }
         if let Some(panel) = &self.agents {
+            panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
+        }
+        if let Some(panel) = &self.ultracode {
             panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
         }
         if let Some(panel) = &self.auto_mode {
@@ -278,6 +295,19 @@ impl SettingsView {
         self.auto_mode.insert(panel).clone()
     }
 
+    fn ultracode(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<UltracodePanel> {
+        if let Some(panel) = &self.ultracode {
+            return panel.clone();
+        }
+        let core = self.core.clone();
+        let place = Place::new(self.scroll.clone());
+        let panel = cx.new(|cx| UltracodePanel::new(core, place, window, cx));
+        Self::follow(&panel, cx);
+        let (models, names) = self.models.clone();
+        panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
+        self.ultracode.insert(panel).clone()
+    }
+
     fn agents(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<AgentsPanel> {
         if let Some(panel) = &self.agents {
             return panel.clone();
@@ -303,6 +333,9 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.read(cx));
         }
         if let (Category::Agents, Some(panel)) = (category, &self.agents) {
+            panel.update(cx, |panel, cx| panel.shown(cx));
+        }
+        if let (Category::Ultracode, Some(panel)) = (category, &self.ultracode) {
             panel.update(cx, |panel, cx| panel.shown(cx));
         }
         if let (Category::Usage, Some(panel)) = (category, &self.usage) {
@@ -466,6 +499,7 @@ impl Render for SettingsView {
             }
             Category::Layers => self.layers(cx).into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
+            Category::Ultracode => self.ultracode(window, cx).into_any_element(),
             Category::Mcp => {
                 let core = self.core.clone();
                 self.mcp.get_or_insert_with(|| cx.new(|_| McpPanel::new(core))).clone().into_any_element()
@@ -555,7 +589,20 @@ mod tests {
     fn the_categories_stand_in_mixdogs_order_with_coys_own_after_the_providers() {
         assert_eq!(
             Category::ALL.map(Category::label),
-            ["General", "Providers", "Usage", "Model instructions", "Auto mode", "MCP", "Agents", "Skills and plugins", "Notifications", "Appearance", "About"]
+            [
+                "General",
+                "Providers",
+                "Usage",
+                "Model instructions",
+                "Auto mode",
+                "Ultracode",
+                "MCP",
+                "Agents",
+                "Skills and plugins",
+                "Notifications",
+                "Appearance",
+                "About"
+            ]
         );
         assert_eq!(APPEARANCES.map(|(appearance, _)| appearance), [Appearance::System, Appearance::Dark, Appearance::Light]);
     }

@@ -52,6 +52,7 @@ pub mod strings;
 pub mod theme;
 pub mod tool_words;
 pub mod transcript;
+pub mod ultracode_settings;
 pub mod usage;
 pub mod verdict;
 pub mod widgets;

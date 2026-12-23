@@ -584,6 +584,25 @@ async fn an_open_session_says_how_full_its_context_is_and_that_it_is_compacted()
     assert_eq!(peer.model.activity("t"), None);
 }
 
+#[tokio::test]
+async fn an_open_session_says_whether_ultracode_is_on_and_one_without_the_switch_says_nothing() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([])).await;
+    assert_eq!(peer.model.ultracode("t"), None, "a sub-agent's session cannot have it");
+    let stands = |on: bool| json!({"thread":summary("Title"),"items":[],"state":{"ultracode":on}});
+    peer.send("t", 2, "thread/snapshot", stands(false));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.ultracode("t"), Some(false));
+    // The word in a message turned it on.
+    peer.send("t", 3, "thread/ultracode/updated", json!({"threadId":"t","value":true}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.ultracode("t"), Some(true));
+    peer.send("t", 4, "thread/ultracode/updated", json!({"threadId":"t","value":true}));
+    peer.send("t", 5, "thread/ultracode/updated", json!({"threadId":"t","value":false}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.ultracode("t"), Some(false), "what changes nothing is no change");
+}
+
 /// The calls and cards of work beside the turn, as a core sends them.
 mod work {
     use super::*;

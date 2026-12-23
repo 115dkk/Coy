@@ -183,9 +183,10 @@ impl Core {
         position: String,
         folder: Option<String>,
         route: Option<Value>,
+        ultracode: Option<bool>,
     ) -> Result<(ThreadSummary, Prompt), NoBranch> {
         let mine = targets(&client, &thread).await?;
-        let new = Core::start_thread(client.clone(), folder, route).await?;
+        let new = Core::start_thread(client.clone(), folder, route, ultracode).await?;
         let branch = new.id.0.clone();
         let done = async {
             let copied = client.call_raw("thread/fork", json!({ "threadId": thread, "intoThreadId": branch }), CallOptions::default()).await?;

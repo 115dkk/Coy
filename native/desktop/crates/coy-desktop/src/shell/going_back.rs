@@ -344,7 +344,8 @@ impl Shell {
         });
         let typed = |shell: &Self, thread: &str, cx: &App| shell.composer_of(thread).map(|composer| composer.read(cx).text(cx));
         let before = typed(self, &thread, cx);
-        let branching = core.spawn(Core::branch_off(core.client.clone(), thread.clone(), point.position, folder, on.as_ref().map(RoutePick::value)));
+        let (route, ultracode) = (on.as_ref().map(RoutePick::value), self.ultracode_in(&thread));
+        let branching = core.spawn(Core::branch_off(core.client.clone(), thread.clone(), point.position, folder, route, ultracode));
         self.doing(&thread, Doing::Branch, cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(branch) = branching.await else { return };
