@@ -59,6 +59,46 @@ async fn a_removed_phone_is_out_at_once_and_stays_out() {
     assert_eq!(bench.gateway.remove(&removed.id).await, Err(ReachError::NoSuchPhone));
 }
 
+#[tokio::test]
+async fn a_failed_removal_can_be_repeated() {
+    after_disk_repair(true).await;
+}
+
+#[tokio::test]
+async fn stopping_retries_a_failed_removal() {
+    after_disk_repair(false).await;
+}
+
+#[allow(clippy::disallowed_methods, reason = "the test puts the original file back when the disk works again")]
+async fn after_disk_repair(repeat: bool) {
+    let phone = Known::new("a");
+    let given = Given::knowing(&[&phone]);
+    let secrets = given.secrets.clone();
+    let bench = Bench::new(given).await;
+    bench.listening().await;
+    let folder = bench.file().parent().unwrap().to_owned();
+    let aside = folder.with_extension("aside");
+    std::fs::rename(&folder, &aside).unwrap();
+    std::fs::write(&folder, "").unwrap();
+    assert!(matches!(bench.gateway.remove(&phone.id).await, Err(ReachError::Storage(_))));
+    let failed = serde_json::to_value(bench.gateway.read()).unwrap();
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::rename(&aside, &folder).unwrap();
+    if repeat {
+        assert!(bench.gateway.remove(&phone.id).await.unwrap().problem.is_none());
+        assert!(!read(&bench.file()).unwrap().contains(&phone.id));
+    }
+    bench.gateway.stop().await;
+    let phones = Some(read(&bench.file()).unwrap());
+    let mut again = Bench::new(Given { secrets, has_key: false, phones, ..Given::default() }).await;
+    again.host = bench.host;
+    again.listening().await;
+    assert!(again.gateway.read().phones.is_empty());
+    assert!(is_refused(&again, &phone).await);
+    assert_eq!(failed["problem"]["reason"], "phonesUnwritten");
+    assert!(!failed["problem"]["detail"].as_str().unwrap().is_empty());
+}
+
 /// A phone that does not listen, and so does not hear that it has to go, keeps neither its socket nor its place in the hub.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_phone_that_does_not_read_is_cut_off() {

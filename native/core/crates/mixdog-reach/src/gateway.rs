@@ -248,6 +248,9 @@ struct Live {
     generations: u64,
     /// A phone was seen since the file was written.
     seen: bool,
+    // Removal takes effect without waiting for an earlier write. That write must not clear a later removal.
+    removals: u64,
+    unwritten: Option<String>,
     pairing: Option<UnderWay>,
     /// The code that is shown now, while nobody has used it.
     waiting: Option<Waiting>,
@@ -300,8 +303,20 @@ impl Gateway {
             tracing::error!(?standing, "the list of paired phones cannot be used; no phone is let in");
         }
         let want = Want { port: settings.enabled.then_some(settings.port), again: 0 };
-        let live =
-            Live { settings, phones, standing, connections: Vec::new(), generations: 0, seen: false, pairing: None, waiting: None, want, stopping: false };
+        let live = Live {
+            settings,
+            phones,
+            standing,
+            connections: Vec::new(),
+            generations: 0,
+            seen: false,
+            removals: 0,
+            unwritten: None,
+            pairing: None,
+            waiting: None,
+            want,
+            stopping: false,
+        };
         let state = state_of(&live, &Listener::default());
         let inner = Arc::new(Inner {
             strangers: Strangers::new(options.strangers, options.strangers_of_one),
@@ -363,9 +378,9 @@ impl Gateway {
         let name = clean_name(name).ok_or(ReachError::Name)?;
         let inner = &self.inner;
         let _turn = inner.turn().await?;
-        let mut phones = inner.live().phones.clone();
+        let (mut phones, removals) = inner.live().snapshot();
         phones.iter_mut().find(|phone| phone.id.as_str() == id).ok_or(ReachError::NoSuchPhone)?.name.clone_from(&name);
-        inner.file.store(phones, false).await.map_err(|error| ReachError::Storage(error.to_string()))?;
+        inner.store(phones, false, removals).await?;
         if let Some(phone) = inner.live().phones.iter_mut().find(|phone| phone.id.as_str() == id) {
             phone.name = name;
         }
@@ -462,6 +477,7 @@ impl Gateway {
         for task in tasks {
             let _ = task.await;
         }
+        self.inner.note_seen().await;
         self.inner.publish();
     }
 }
@@ -493,6 +509,10 @@ impl Drop for Reserved {
 }
 
 impl Live {
+    fn snapshot(&self) -> (Vec<Phone>, u64) {
+        (self.phones.clone(), self.removals)
+    }
+
     /// Starts closing the connections `which` picks. Nothing more of them is served from here on.
     fn close(&self, which: impl Fn(&Connection) -> bool, code: CloseCode) {
         for connection in self.connections.iter().filter(|connection| which(connection)) {
@@ -527,7 +547,7 @@ fn state_of(live: &Live, listener: &Listener) -> ReachState {
         listener: listener.clone(),
         phones: phones.collect(),
         problem: match &live.standing {
-            Standing::Good => None,
+            Standing::Good => live.unwritten.as_ref().map(|detail| Problem { reason: PhonesProblem::PhonesUnwritten, detail: detail.clone() }),
             Standing::Damaged(detail) => Some(Problem { reason: PhonesProblem::PhonesDamaged, detail: detail.clone() }),
             Standing::Unusable(detail) => Some(Problem { reason: PhonesProblem::PhonesUnreadable, detail: detail.clone() }),
         },
@@ -654,15 +674,33 @@ impl Inner {
             let mut live = self.live();
             let before = live.phones.len();
             live.phones.retain(|phone| phone.id.as_str() != id);
-            if live.phones.len() == before {
+            if live.phones.len() != before {
+                live.close(|connection| connection.association.as_str() == id, CloseCode::PolicyViolation);
+                live.removals += 1;
+                live.unwritten = Some("the removal has not yet been written".to_owned());
+                self.publish_of(&live);
+                // Even if the caller leaves while waiting for the file, the removal must reach it.
+                self.seen.notify_one();
+            } else if live.unwritten.is_none() {
                 return Err(ReachError::NoSuchPhone);
             }
-            live.close(|connection| connection.association.as_str() == id, CloseCode::PolicyViolation);
-            self.publish_of(&live);
         }
         let _turn = self.turn().await?;
-        let phones = self.live().phones.clone();
-        self.file.store(phones, false).await.map_err(|error| ReachError::Storage(error.to_string()))
+        let (phones, removals) = self.live().snapshot();
+        self.store(phones, false, removals).await
+    }
+
+    async fn store(&self, phones: Vec<Phone>, set_aside: bool, removals: u64) -> Result<(), ReachError> {
+        let result = self.file.store(phones, set_aside).await;
+        let mut live = self.live();
+        if live.removals == removals && live.unwritten.is_some() {
+            live.unwritten = result.as_ref().err().map(ToString::to_string);
+            if live.unwritten.is_some() {
+                self.seen.notify_one();
+            }
+            self.publish_of(&live);
+        }
+        result.map_err(|error| ReachError::Storage(error.to_string()))
     }
 
     /// Takes back a phone that never heard that it was paired.
@@ -678,13 +716,13 @@ impl Inner {
         let id = AssociationId::random().map_err(|error| ReachError::Storage(error.to_string()))?;
         let phone = Phone { id: id.clone(), key: key.clone(), name: name.to_owned(), model: model.to_owned(), paired_at: now_ms(), last_seen_at: None };
         let _turn = self.turn().await?;
-        let (phones, set_aside) = {
+        let (phones, set_aside, removals) = {
             let live = self.live();
             may_pair(&live)?;
             let others = live.phones.iter().filter(|other| other.key != phone.key).cloned();
-            (others.chain([phone.clone()]).collect(), matches!(live.standing, Standing::Damaged(_)))
+            (others.chain([phone.clone()]).collect(), matches!(live.standing, Standing::Damaged(_)), live.removals)
         };
-        self.file.store(phones, set_aside).await.map_err(|error| ReachError::Storage(error.to_string()))?;
+        self.store(phones, set_aside, removals).await?;
         let mut live = self.live();
         let live = &mut *live;
         let replaced = |id: &AssociationId| live.phones.iter().any(|other| other.key == phone.key && other.id == *id);
@@ -778,18 +816,18 @@ impl Inner {
         self.seen.notify_one();
     }
 
-    /// Writes when the phones were last seen, if that changed.
+    /// A failed removal needs another turn even when no phone has connected since.
     async fn note_seen(&self) {
         let Ok(_turn) = self.turn().await else { return };
-        let phones = {
+        let (phones, removals) = {
             let mut live = self.live();
-            if !std::mem::take(&mut live.seen) || live.standing != Standing::Good {
+            if (!std::mem::take(&mut live.seen) && live.unwritten.is_none()) || live.standing != Standing::Good {
                 return;
             }
-            live.phones.clone()
+            live.snapshot()
         };
-        if let Err(error) = self.file.store(phones, false).await {
-            tracing::warn!(%error, "when the phones were last seen could not be stored");
+        if let Err(error) = self.store(phones, false, removals).await {
+            tracing::warn!(%error, "the list of phones could not be stored");
         }
     }
 }
@@ -814,7 +852,7 @@ async fn watch_over(inner: Arc<Inner>, generation: u64, sink: ConnectionWriter, 
     inner.live().connections.retain(|connection| connection.generation != generation);
 }
 
-/// Writes when phones were last seen, seldom, and once more when the gateway stops.
+/// Space out writes, even when the disk keeps refusing them.
 async fn keep_noting(inner: Arc<Inner>) {
     loop {
         tokio::select! {
@@ -827,7 +865,6 @@ async fn keep_noting(inner: Arc<Inner>) {
         }
         inner.note_seen().await;
     }
-    inner.note_seen().await;
 }
 
 /// The port, open while somebody has a reason to connect. Whatever fails is reported and tried again.
