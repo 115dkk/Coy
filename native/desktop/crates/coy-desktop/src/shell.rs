@@ -63,7 +63,7 @@ struct Tab {
     place: Chosen,
     /// The route picked for a new task; without one it starts on the default route.
     route: Option<RoutePick>,
-    /// The first prompt of a new task, from when it is sent until the task has a session.
+    /// The first prompt of a new task, from when it is sent until the core has taken it.
     first: Option<First>,
     /// The model has had this tab's thread as a lane: a lane that goes later (archived, deleted, lost) takes the tab.
     opened: bool,
@@ -73,7 +73,7 @@ struct Tab {
 enum First {
     /// It waits until it is known where the task works.
     Waits(Prompt),
-    /// The thread is being started.
+    /// The thread is being started, and the prompt sent to it.
     Goes,
 }
 
@@ -755,7 +755,7 @@ impl Shell {
                 None => (tab.place.place.clone(), tab.route.as_ref().map(RoutePick::label).or_else(|| self.default_route.clone())),
             };
             let (default, models, names) = (self.default_route.clone(), self.models.clone(), self.provider_names.clone());
-            let draft = tab.thread_id.is_none();
+            let (draft, starting) = (tab.thread_id.is_none(), tab.first.is_some());
             let blocked = blocked.clone();
             tab.composer.update(cx, |composer, cx| {
                 composer.set_blocked(blocked, cx);
@@ -766,6 +766,7 @@ impl Shell {
                     picker.set_models(models, names, cx);
                 });
                 composer.set_running(running, cx);
+                composer.set_starting(starting, cx);
                 composer.set_queued(queued, cx);
                 composer.set_context(context, cx);
             });
@@ -1070,6 +1071,10 @@ impl Shell {
         {
             composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         }
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| &tab.composer == composer) {
+            tab.first = None;
+        }
+        self.sync_composers(cx);
         self.report(result, cx);
     }
 
@@ -1222,7 +1227,6 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(index) = self.tabs.iter().position(|tab| tab.composer == composer) else { return };
-        self.tabs[index].first = None;
         let Some(core) = self.core.clone() else { return self.sent(&composer, None, None, prompt, window, cx) };
         let summary = match started {
             Some(Ok(summary)) => summary,

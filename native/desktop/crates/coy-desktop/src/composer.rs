@@ -160,6 +160,8 @@ pub struct Composer {
     recent: Rc<Vec<String>>,
     picker: Entity<ModelPicker>,
     running: Option<Running>,
+    /// The task is still being started for its first prompt.
+    starting: bool,
     queued: Vec<Queued>,
     /// How full the session's context is.
     context: Option<ContextUse>,
@@ -206,6 +208,7 @@ impl Composer {
             recent: Rc::default(),
             picker,
             running: None,
+            starting: false,
             queued: Vec::new(),
             context: None,
             context_open: false,
@@ -534,6 +537,14 @@ impl Composer {
         }
     }
 
+    /// Whether the task that the first prompt went to is still being started. A folder on a slow disk can hold that up for long.
+    pub fn set_starting(&mut self, starting: bool, cx: &mut Context<Self>) {
+        if self.starting != starting {
+            self.starting = starting;
+            cx.notify();
+        }
+    }
+
     pub fn set_context(&mut self, context: Option<ContextUse>, cx: &mut Context<Self>) {
         if self.context != context {
             self.context = context;
@@ -668,15 +679,20 @@ impl Composer {
         (!tiles.is_empty()).then(|| h_flex().w_full().flex_wrap().gap(px(10.)).px(px(16.)).pt(px(14.)).children(tiles))
     }
 
-    /// What the running turn is doing, beside the project chip. The mark's steps draw the time anew; a turn that waits for the
-    /// person stands still.
+    /// What the running turn is doing, or that the task is being started, beside the project chip. The mark's steps draw the time
+    /// anew; a turn that waits for the person stands still.
     fn status(&self, app: &AppTheme, cx: &App) -> Option<Div> {
-        let running = self.running.as_ref().filter(|_| self.blocked.is_none())?;
+        let running = self.running.as_ref();
+        if self.blocked.is_some() || (running.is_none() && !self.starting) {
+            return None;
+        }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let line = running.line(&cx.global::<I18n>().0, i64::try_from(now.as_millis()).unwrap_or(i64::MAX));
-        let mark = match running.waits_for {
-            Some(_) if !running.stopping => Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element(),
-            _ => WorkingMark::new(app.status_running).with_size(Size::XSmall).into_any_element(),
+        let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
+        let line = running.map_or_else(|| t(cx, "Starting session"), |running| running.line(&cx.global::<I18n>().0, now).into());
+        let mark = if running.is_some_and(|running| running.waits_for.is_some() && !running.stopping) {
+            Icon::new(IconName::TriangleAlert).size(px(12.)).text_color(app.status_needs_you).into_any_element()
+        } else {
+            WorkingMark::new(app.status_running).with_size(Size::XSmall).into_any_element()
         };
         Some(h_flex().min_w_0().gap(px(6.)).text_size(app.font_meta).text_color(app.text_muted).child(mark).child(div().min_w_0().truncate().child(line)))
     }
