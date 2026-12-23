@@ -31,6 +31,8 @@ const SHIPS_NOTHING = [
   /^(?!NOTICE\.md$)[^/]+\.md$/,
   /^(\.[^/]+|biome\.json|dprint\.json|package(-lock)?\.json)$/,
   /^native\/(\.config\/|rustfmt\.toml$)/,
+  // The experiment with Servo (ADR 0002). This line goes when a program that ships links the engine.
+  /^native\/coy-engine\//,
   // Tests, and the crates that only tests and measurements link.
   /^native\/.+\/([a-z0-9_]+_)?(tests|benches|examples)(\/|\.rs$)/,
   /^native\/core\/crates\/(mixdog-(alloc-report|core-replays|core-session-replays|testkit)|mixdog-rt\/feature-off)\//,
