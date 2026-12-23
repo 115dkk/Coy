@@ -902,7 +902,8 @@ async fn keep_listening(inner: Arc<Inner>) {
                         |stream, from: SocketAddr| {
                             let stranger = inner.strangers.admit(from.ip());
                             let entering = receive(Arc::clone(&inner), stream, stranger, Arc::clone(&tls), Instant::now());
-                            mixdog_rt::spawn("reach.enter", TaskClass::Control, entering);
+                            // A stranger can make TLS sign a handshake. Keep that off the desktop's two threads.
+                            mixdog_rt::spawn("reach.enter", TaskClass::Work, entering);
                         },
                     )
                 });
@@ -988,7 +989,7 @@ async fn receive(inner: Arc<Inner>, stream: TcpStream, stranger: Stranger, tls: 
         Ok(Ok(Entered::Phone { key, read, write })) => {
             drop(stranger);
             if !cut.is_cancelled() {
-                inner.let_in(&key, read, write, cut);
+                mixdog_rt::spawn("reach.attach", TaskClass::Control, async move { inner.let_in(&key, read, write, cut) });
             }
         }
         Ok(Ok(Entered::Pairing { key, socket })) => ceremony::greet(&inner, socket, key, deadline, stranger).await,

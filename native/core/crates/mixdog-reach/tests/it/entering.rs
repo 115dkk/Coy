@@ -67,6 +67,27 @@ async fn an_unknown_key_fails_the_handshake() {
     nobody_reached_the_core(&bench);
 }
 
+/// The inline test runtime puts both classes on the same threads. Use the core's own executors here.
+#[tokio::test]
+async fn a_strangers_handshake_stays_off_the_desktops_threads() {
+    let (runtime, tokens) = mixdog_rt::exec::boot(mixdog_rt::exec::RtConfig::for_cores(4)).unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let port = crate::bench::free_port();
+    let (gateway, host) = crate::bench::without_phones(data.path().to_owned(), port, tokens.durability_io).await;
+    let phone = Known::new("a");
+    let tls = TlsConnector::from(Arc::new(config(&phone.key, host, Alpn::Phone)));
+    for _ in 0..100 {
+        let tcp = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+        let mut stream = tls.connect(tls::server_name(), tcp).await.unwrap();
+        assert!(verdict(&mut stream).await.is_some());
+    }
+    gateway.stop().await;
+    let tasks = runtime.diagnostics().tasks;
+    let entry = tasks.iter().find(|row| row.task == "reach.enter").unwrap();
+    println!("100 unknown keys: {:?} in {:?}, {:?} per attempt", entry.poll.sum, entry.class, entry.poll.sum / 100);
+    assert_eq!(entry.class, mixdog_rt::TaskClass::Work);
+}
+
 /// The same client gets a connection with TLS 1.3 and with a key, and loses it by one of the two.
 #[tokio::test(flavor = "multi_thread")]
 async fn tls_1_2_and_a_client_without_a_key_are_refused() {

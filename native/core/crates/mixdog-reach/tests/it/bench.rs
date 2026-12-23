@@ -440,3 +440,55 @@ pub async fn until(what: &str, mut done: impl FnMut() -> bool) {
     }
     panic!("{what} never happened");
 }
+
+/// MockCore installs the inline runtime. A test of the real executors needs no server behind a closed door.
+struct NoServer;
+
+#[async_trait]
+impl mixdog_reach::Core for NoServer {
+    fn attach_peer(&self, _: u64, _: &str, _: &str, _: &str) {
+        unreachable!()
+    }
+    fn connect_peer(&self, _: ConnectionId, _: &str, _: u64) {
+        unreachable!()
+    }
+    fn detach_peer(&self, _: u64, _: &str) {
+        unreachable!()
+    }
+    fn serve(&self, _: AcceptedConnection) {
+        unreachable!()
+    }
+    fn addresses(&self) -> Vec<IpAddr> {
+        Vec::new()
+    }
+    fn host_name(&self) -> String {
+        unreachable!()
+    }
+    async fn store_settings(&self, _: Settings) -> Result<(), String> {
+        unreachable!()
+    }
+    fn pairing_updated(&self, _: PairingUpdate) {
+        unreachable!()
+    }
+}
+
+pub async fn without_phones(data: PathBuf, port: u16, io: mixdog_rt::DurabilityIo) -> (Gateway, KeyDigest) {
+    use base64::Engine as _;
+    let key = SoftwareKey::generate().unwrap();
+    let secrets = Arc::new(MemoryStore::default());
+    secrets.set(mixdog_reach::ACCOUNT, &base64::engine::general_purpose::STANDARD.encode(key.to_pkcs8())).await.unwrap();
+    let gateway = Gateway::open(GatewayIn {
+        data,
+        settings: Settings { enabled: true, port },
+        core_version: VERSION.to_owned(),
+        core: Arc::new(NoServer),
+        hub: ConnectionHub::new(Limits::default()).unwrap(),
+        secrets,
+        io,
+        screen: StandIn::new().0,
+        options: quick(),
+    })
+    .await;
+    gateway.watch().wait_for(|state| state.listener.state == mixdog_reach::state::Listening::Listening).await.unwrap();
+    (gateway, key.public_key().digest())
+}
