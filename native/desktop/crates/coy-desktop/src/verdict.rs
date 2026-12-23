@@ -20,7 +20,7 @@ fn next(decision: AutoModeDecision) -> &'static str {
 }
 
 /// The judge failure's cause (`JudgeFailure::cause` in the core's policy) as a sentence for the person.
-fn failure(cause: &str) -> Option<&'static str> {
+pub fn failure(cause: &str) -> Option<&'static str> {
     Some(match cause {
         "timeout" => "It did not answer in time.",
         "provider refused the request" => "Its provider refused the request.",
