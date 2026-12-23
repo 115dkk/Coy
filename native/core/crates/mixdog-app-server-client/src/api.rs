@@ -100,6 +100,12 @@ pub struct TransportHalves {
 pub trait Connector: Send + Sync {
     /// Re-resolves credentials on every call (the discovery token may have changed). `Err` if no socket could be opened.
     async fn open(&self, target: &Target) -> Result<TransportHalves, String>;
+    /// The version to name at `initialize` on the socket opened last, in place of `ConnectOptions::client_info`'s: a gateway that lets
+    /// a client in by another rule than an equal version tells it the core's, which an update changes between two sockets. `None`
+    /// names the client's own. Rust-side only (api.ts has no such gateway).
+    fn version(&self) -> Option<String> {
+        None
+    }
 }
 
 #[async_trait]

@@ -1337,7 +1337,11 @@ impl Driver {
     }
 
     async fn handshake(&mut self) -> Result<(), ClientError> {
-        let params = InitializeParams { client_info: self.inner.opts.client_info.clone(), capabilities: Some(self.inner.opts.capabilities.clone()) };
+        let mut client_info = self.inner.opts.client_info.clone();
+        if let Some(version) = self.inner.opts.connector.version() {
+            client_info.version = version;
+        }
+        let params = InitializeParams { client_info, capabilities: Some(self.inner.opts.capabilities.clone()) };
         let result = match self.rpc_inline("initialize", to_json(&params), None).await {
             Ok(r) => r,
             Err(e) => {
@@ -1637,6 +1641,38 @@ mod tests {
         conn.server_send(&json!({ "id": init["id"], "result": result }));
         conn.next_sent().await; // initialized
         (Arc::new(connecting.await.unwrap().unwrap()), net, conn)
+    }
+
+    /// A way to a core through a gateway that tells the core's version on each socket.
+    struct Gateway(Arc<MockNetwork>, Mutex<Vec<&'static str>>);
+
+    #[async_trait]
+    impl Connector for Gateway {
+        async fn open(&self, target: &Target) -> Result<TransportHalves, String> {
+            self.1.lock().unwrap().remove(0);
+            self.0.open(target).await
+        }
+        fn version(&self) -> Option<String> {
+            Some(self.1.lock().unwrap()[0].to_owned())
+        }
+    }
+
+    #[tokio::test]
+    async fn each_socket_names_the_version_its_gateway_told() {
+        let (reference, _, _) = ready(None).await;
+        let net = Arc::new(MockNetwork::default());
+        let gateway = Arc::new(Gateway(net.clone(), Mutex::new(vec!["before", "1.0.0", "1.1.0"])));
+        let options = ConnectOptions::new(Target { id: "pc".into() }, gateway, reference.inner.opts.client_info.clone());
+        let connecting = tokio::spawn(connect(options));
+        for version in ["1.0.0", "1.1.0"] {
+            let conn = net.accept().await;
+            let init: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+            assert_eq!(init["params"]["clientInfo"]["version"], version);
+            conn.server_send(&json!({ "id": init["id"], "result": reference.server() }));
+            conn.next_sent().await; // initialized
+            conn.server_close(1006, "updated");
+        }
+        drop(connecting);
     }
 
     async fn next_notification(events: &mut broadcast::Receiver<ClientEvent>) -> RpcNotification {
