@@ -6,6 +6,7 @@
 //! of the constructor alone. One tokio runtime serves them all. A call runs on it and not on the coroutine that waits for it: a coroutine
 //! that is cancelled, because its screen was left, takes back no message that is on its way.
 
+mod reach;
 mod rows;
 mod types;
 
@@ -18,6 +19,7 @@ use mixdog_app_server_client::discovery::Endpoint;
 use mixdog_app_server_client::ws::{FixedEndpoint, WsConnector};
 use tokio::runtime::Runtime;
 
+pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
 pub use rows::{Agent, Ending, Failure, NoticeTone, RowContent, RowItem, ToolState, Verdict};
 pub use types::{
     Answer, Choice, Closing, ConversationState, CoreInfo, Doing, Lasting, LinkProblem, LinkState, PhoneFailure, PhoneUpdate, Project, Question, QuestionAnswer,
@@ -81,7 +83,7 @@ pub struct CoreRef {
     pub name: String,
 }
 
-/// The way to a core over a port of the phone itself. For development: `adb reverse` lays the port of a PC's core there. The three
+/// The way to a core over a port of the phone itself. For development: `adb reverse` lays the port of a host's core there. The three
 /// are in that core's discovery file (`daemon.json`: `core.rpc.port`, `endpoints.session.token`, `core.version`).
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct LoopbackEndpoint {
@@ -123,6 +125,10 @@ impl CoreConnection {
             device: settings.device,
             version: settings.app_version,
         });
+        Self::observe(connection, updates, observer)
+    }
+
+    fn observe(connection: Connection, updates: Updates, observer: Arc<dyn PhoneObserver>) -> Arc<Self> {
         let connection = Arc::new(connection);
         let told = Arc::downgrade(&connection);
         // A thread of its own that lives as long as the connection: the Java side is called from here alone, and never while a worker
@@ -160,6 +166,33 @@ impl CoreConnection {
     pub fn over_loopback(core: CoreRef, endpoint: LoopbackEndpoint, settings: PhoneSettings, observer: Arc<dyn PhoneObserver>) -> Arc<Self> {
         let connector = WsConnector::new(Arc::new(FixedEndpoint(Endpoint { port: endpoint.port, token: endpoint.token })));
         Self::start(core, Arc::new(Loopback { connector, version: endpoint.version }), settings, observer)
+    }
+
+    #[uniffi::constructor]
+    pub async fn to_host(
+        id: String,
+        hosts: Arc<Hosts>,
+        signer: Arc<dyn KeystoreSigner>,
+        settings: PhoneSettings,
+        observer: Arc<dyn PhoneObserver>,
+    ) -> Result<Arc<Self>, ReachFailure> {
+        let _ = mixdog_js::set_default_locale(&settings.locale);
+        RUNTIME
+            .spawn_blocking(move || {
+                let (connection, updates) = Connection::to_host(&id, hosts.store.clone(), reach::key(signer)?, settings.device, settings.app_version)?;
+                Ok(Self::observe(connection, updates, observer))
+            })
+            .await?
+    }
+
+    pub fn network_changed(&self) {
+        self.connection.network_changed();
+    }
+
+    /// A numeric socket address, with brackets around an IPv6 address.
+    pub fn add_hint(&self, endpoint: String) -> Result<(), ReachFailure> {
+        self.connection.add_hint(endpoint.parse().map_err(|_| ReachFailure::Address)?);
+        Ok(())
     }
 
     /// Which core this is.
