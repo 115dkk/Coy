@@ -27,7 +27,7 @@ use crate::{Answer, Closed, LinkState, PhoneError, Request, Session, Sessions};
 
 /// Every required call the phone makes of the core. A phone comes as the origin `relay`, to which not every method is open.
 #[cfg(test)]
-pub(crate) const METHODS: [&str; 10] = [
+pub(crate) const METHODS: &[&str] = &[
     "initialize",
     "app/subscribe",
     "thread/list",
@@ -38,7 +38,54 @@ pub(crate) const METHODS: [&str; 10] = [
     "turn/interrupt",
     "project/list",
     "op/status",
+    "blob/read",
+    "blob/put",
 ];
+
+// A refusal leaves a new task on the host's default route. See the scripted new-task test.
+#[cfg(test)]
+const OPTIONAL_METHODS: &[&str] = &["agent/getLeadHomeRoute"];
+
+#[cfg(test)]
+const NOTIFICATIONS: &[&str] = &[
+    "app/snapshot",
+    "serverRequest/resolved",
+    "thread/snapshot",
+    "thread/started",
+    "thread/summary/updated",
+    "thread/deleted",
+    "thread/archived",
+    "thread/unarchived",
+    "thread/unlisted",
+    "thread/route/updated",
+    "thread/runtime/updated",
+    "thread/context/updated",
+    "thread/queue/changed",
+    "thread/promptRestore",
+    "thread/pendingUndo/updated",
+    "thread/status/changed",
+    "thread/name/updated",
+    "thread/agents/updated",
+    "thread/shellJobs/updated",
+    "thread/historyReset",
+    "item/started",
+    "item/completed",
+    "item/agentMessage/delta",
+    "item/reasoning/textDelta",
+    "item/reasoning/summaryTextDelta",
+];
+
+#[cfg(test)]
+const REQUESTS: &[&str] = &[
+    "item/browser/requestApproval",
+    "item/computer/requestApproval",
+    "item/permissions/requestApproval",
+    "item/tool/requestApproval",
+    "item/tool/requestUserInput",
+];
+
+#[cfg(test)]
+const ERRORS: &[&str] = &["clientOutdated", "serverOutdated", "inflightLimit", "queueFull", "windowFull", "blobCorrupt", "blobNotFound", "domainError"];
 
 /// How many sessions one call reads. The core ends a page early that would grow too large.
 const READ: usize = 50;
@@ -753,11 +800,75 @@ mod tests {
             let spec = mixdog_app_protocol::client_method_spec(method).unwrap_or_else(|| panic!("{method} is no method of the core"));
             assert!(spec.origins.contains(&mixdog_protocol::Origin::Relay), "{method} is closed to a phone");
         }
-        // And there is no other call in this crate.
-        let source = include_str!("connection.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
-        for call in source.split("client.call_").skip(1) {
-            let method = call.split('"').nth(1).unwrap();
-            assert!(method == "agent/getLeadHomeRoute" || METHODS.contains(&method), "{method} is not in the list above");
+    }
+
+    #[test]
+    fn the_contract_names_every_message_the_readers_use() {
+        use proc_macro2::{TokenStream, TokenTree};
+        use std::{collections::HashSet, fs, path::Path};
+
+        // Look through every module, including macro arguments, not just today's match arms. This sees literal wire names and
+        // the protocol's variant identifiers, not computed names, aliases from another crate or generated code. The engine's
+        // implicit subscriptions, calls and error policy are listed by hand. Search and diff are desktop-only entry points.
+        fn collect(tokens: TokenStream, words: &mut HashSet<String>) {
+            for token in tokens {
+                match token {
+                    TokenTree::Group(group) => collect(group.stream(), words),
+                    TokenTree::Ident(name) => {
+                        words.insert(format!("::{name}"));
+                    }
+                    TokenTree::Literal(value) => {
+                        if let Ok(text) = serde_json::from_str::<String>(&value.to_string()) {
+                            words.insert(text);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        fn read(dir: &Path, words: &mut HashSet<String>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    read(&path, words);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    let source = fs::read_to_string(path).unwrap();
+                    collect(source.parse().unwrap(), words);
+                }
+            }
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut words = HashSet::new();
+        read(&root.join("phone/crates/coy-phone-core/src"), &mut words);
+        read(&root.join("desktop/crates/coy-presentation/src"), &mut words);
+        let table: Json = serde_json::from_str(include_str!("../../../../core/crates/mixdog-app-protocol/schema/method_table.json")).unwrap();
+        for (group, listed) in [("serverRequests", REQUESTS), ("serverNotifications", NOTIFICATIONS), ("clientMethods", METHODS)] {
+            for row in table[group].as_array().unwrap() {
+                let name = row["method"].as_str().unwrap();
+                // These last two are ordinary strings too (job states and notice tones).
+                if words.contains(name) && !matches!(name, "search/updated" | "search/completed" | "review/diff/get" | "error" | "warning") {
+                    assert!(listed.contains(&name) || OPTIONAL_METHODS.contains(&name), "{name} is missing from {group}");
+                }
+            }
+        }
+        // The method table doesn't name the Rust variants. Read them from the same macro declarations that produce it.
+        for (file, listed) in [("server_requests", REQUESTS), ("notifications", NOTIFICATIONS)] {
+            let source = fs::read_to_string(root.join(format!("core/crates/mixdog-app-protocol/src/{file}.rs"))).unwrap();
+            let mut count = 0;
+            for line in source.lines() {
+                let Some((variant, rest)) = line.trim().split_once(" => \"") else { continue };
+                let name = rest.split('"').next().unwrap();
+                if listed.contains(&name) {
+                    count += 1;
+                } else if words.contains(&format!("::{variant}")) {
+                    assert!(matches!(name, "error" | "warning"), "{variant} ({name}) is missing from {file}");
+                }
+            }
+            assert_eq!(count, listed.len(), "not every entry in {file} was found");
+        }
+        let errors: Json = serde_json::from_str(include_str!("../../../../core/crates/mixdog-app-protocol/schema/error_data.json")).unwrap();
+        for reason in ERRORS {
+            assert!(errors["oneOf"].as_array().unwrap().iter().any(|v| v["properties"]["reason"]["enum"][0] == *reason), "unknown reason {reason}");
         }
     }
 }
