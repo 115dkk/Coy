@@ -654,6 +654,39 @@ impl Composer {
         self.input.read(cx).value().to_string()
     }
 
+    /// Names files at the cursor, as the list after "@" writes them.
+    pub fn write_files<'a>(&mut self, paths: impl Iterator<Item = &'a str>, window: &mut Window, cx: &mut Context<Self>) {
+        let words = paths.map(|path| mentions::file_mention(path) + " ").collect::<String>();
+        self.write(&words, |before| if before.is_empty() || before.ends_with(char::is_whitespace) { "" } else { " " }, window, cx);
+    }
+
+    /// Writes lines at the cursor that stand by themselves, and goes on below them.
+    pub fn write_lines(&mut self, lines: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let ahead = |before: &str| match before {
+            "" => "",
+            before if before.ends_with("\n\n") => "",
+            before if before.ends_with('\n') => "\n",
+            _ => "\n\n",
+        };
+        self.write(&format!("{}\n\n", lines.trim_end()), ahead, window, cx);
+    }
+
+    /// Writes `words` at the cursor, or where text is selected behind it, after what `ahead` puts between them and the text before.
+    fn write(&mut self, words: &str, ahead: impl Fn(&str) -> &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |state, cx| {
+            if state.is_composing() {
+                state.unmark_text(window, cx);
+            }
+            let at = state.selected_range().end;
+            let words = format!("{}{words}", ahead(state.value().get(..at).unwrap_or_default()));
+            let end = at + words.len();
+            state.set_selected_range(at..at, cx);
+            state.replace(words, window, cx);
+            state.set_selected_range(end..end, cx);
+        });
+        self.text_changed(cx);
+    }
+
     pub fn set_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |state, cx| state.set_value(text, window, cx));
     }

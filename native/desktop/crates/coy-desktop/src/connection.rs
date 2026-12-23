@@ -464,7 +464,7 @@ impl Core {
 
     /// Runs `future` on the client's runtime. The answer is a future any executor can await; `None` when the runtime
     /// stopped first.
-    pub fn spawn<F, T>(&self, future: F) -> impl Future<Output = Option<T>> + Send + 'static
+    pub fn spawn<F, T>(&self, future: F) -> impl Future<Output = Option<T>> + Send + 'static + use<F, T>
     where
         F: Future<Output = T> + Send + 'static,
         T: Send + 'static,

@@ -45,9 +45,7 @@ mod tests {
         assert_eq!(path("Undo2"), IconName::Undo2.path());
         let mut named = 0;
         let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-        let folders = [src.to_owned(), format!("{src}/pairing_screen"), format!("{src}/shell"), format!("{src}/transcript")];
-        let files = folders.into_iter().flat_map(|folder| std::fs::read_dir(folder).unwrap());
-        for file in files.map(|entry| entry.unwrap().path()).filter(|file| file.is_file()) {
+        for file in crate::sources(src.as_ref()) {
             // `Lucide` is the name of the same icons where the Kit's own are in use too.
             let source = std::fs::read_to_string(file).unwrap().replace("Lucide::", "assets::IconName::");
             for rest in source.split("assets::IconName::").skip(1) {

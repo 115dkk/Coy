@@ -218,6 +218,9 @@ impl TranscriptView {
         canvas(measure, |_, _, _, _| {}).absolute().size_full()
     }
 
+    /// Ctrl+F in the conversation: its bar to find with goes here.
+    pub fn find(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
+
     /// The reply of the turn that the row `end` ends.
     fn reply(&self, end: &str) -> Option<String> {
         let rows = self.mirror.rows();

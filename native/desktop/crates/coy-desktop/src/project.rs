@@ -60,7 +60,7 @@ fn parent(folder: &str, home: Option<&Path>) -> Option<String> {
 }
 
 /// Two ways to write one folder are one project. Windows takes both slashes and does not tell capitals from small letters.
-fn identity(folder: &str, windows: bool) -> String {
+pub(crate) fn identity(folder: &str, windows: bool) -> String {
     let folder = if windows { folder.replace('/', "\\").to_lowercase() } else { folder.to_owned() };
     let trimmed = folder.trim_end_matches(if windows { '\\' } else { '/' });
     if trimmed.is_empty() { folder } else { trimmed.to_owned() }

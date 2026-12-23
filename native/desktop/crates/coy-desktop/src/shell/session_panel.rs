@@ -48,46 +48,19 @@ fn offers(working: bool, cx: &App) -> Vec<Offer> {
     ]
 }
 
-/// A 28px button of the panel's title band.
-fn band_button(id: &'static str, icon: impl Into<Icon>, label: SharedString, app: &AppTheme) -> Stateful<Div> {
-    div()
-        .id(id)
-        .size(px(28.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(app.radius_md)
-        .cursor_pointer()
-        .text_color(app.icon_muted)
-        .hover(|style| style.bg(app.hover).text_color(app.text))
-        .child(icon.into().size(px(16.)))
-        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-}
-
 impl Shell {
     pub(super) fn side_panel(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.panel_sessions().len();
         let list = if self.in_archive { "archived-sessions" } else { "session-list" };
         let theme = app.clone();
-        v_flex()
-            .w(px(SIDE_PANEL_WIDTH))
-            .h_full()
-            .flex_none()
-            .px(px(8.))
-            .pb(px(8.))
-            .border_r_1()
-            .border_color(app.border_structure)
-            .bg(app.side_panel)
-            .child(self.panel_band(app, cx))
-            .child(match count {
-                0 => div().px(px(12.)).py(px(12.)).text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "No sessions.")).into_any_element(),
-                _ => uniform_list(list, count, cx.processor(move |this, range, _, cx| this.session_lines(range, &theme, cx)))
-                    .flex_1()
-                    .min_h_0()
-                    .pt(px(4.))
-                    .into_any_element(),
-            })
+        v_flex().size_full().child(self.panel_band(app, cx)).child(match count {
+            0 => div().px(px(12.)).py(px(12.)).text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "No sessions.")).into_any_element(),
+            _ => uniform_list(list, count, cx.processor(move |this, range, _, cx| this.session_lines(range, &theme, cx)))
+                .flex_1()
+                .min_h_0()
+                .pt(px(4.))
+                .into_any_element(),
+        })
     }
 
     fn panel_band(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -99,7 +72,7 @@ impl Shell {
                 cx.notify();
             })
         };
-        let band = h_flex().h(px(PANEL_BAND)).flex_none().pr(px(4.));
+        let band = h_flex().h(px(BAND)).flex_none().pr(px(4.));
         if self.in_archive {
             let back = band_button("leave-archive", IconName::ArrowLeft, t(cx, "Back"), app).on_click(show(false));
             return band.gap(px(4.)).child(back).child(title(t(cx, "Archived sessions")));

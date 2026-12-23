@@ -82,10 +82,9 @@ mod tests {
     #[test]
     fn every_question_is_asked_here() {
         let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-        let folders = [src.to_owned(), format!("{src}/shell"), format!("{src}/transcript")];
-        let files = folders.into_iter().flat_map(|folder| std::fs::read_dir(folder).unwrap()).map(|entry| entry.unwrap().path());
+        let files = crate::sources(src.as_ref());
         let mut past: Vec<String> = Vec::new();
-        for file in files.filter(|file| file.is_file() && !file.ends_with("confirm.rs")) {
+        for file in files.into_iter().filter(|file| !file.ends_with("confirm.rs")) {
             let opened = std::fs::read_to_string(&file).unwrap().matches("open_alert_dialog(").count();
             past.extend(std::iter::repeat_n(file.file_name().unwrap().to_string_lossy().into_owned(), opened));
         }

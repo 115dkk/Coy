@@ -58,4 +58,12 @@ pub mod usage;
 pub mod verdict;
 pub mod widgets;
 pub mod wizard;
+pub mod workbench;
 pub mod working_mark;
+
+/// Every source file of the app, for the tests that look through them.
+#[cfg(test)]
+fn sources(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let paths = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path());
+    paths.flat_map(|path| if path.is_dir() { sources(&path) } else { vec![path] }).collect()
+}

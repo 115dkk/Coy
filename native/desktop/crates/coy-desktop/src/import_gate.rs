@@ -11,6 +11,7 @@ use std::thread;
 use serde::{Deserialize, Serialize};
 
 use crate::fonts::FontPrefs;
+use crate::workbench::BenchPrefs;
 
 /// Mixdog's home folder under the user's home, the import's default source.
 pub const MIXDOG_HOME_FOLDER: &str = ".mixdog"; // brand-keep: Mixdog's home, read only by the import
@@ -188,6 +189,9 @@ pub struct DesktopPrefs {
     /// snapshot repeats a session's last one, also to the next run of the app. Written only when there are some.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub prompts_back: Vec<String>,
+    /// The workbench beside the conversation. Written only when something was set there.
+    #[serde(skip_serializing_if = "BenchPrefs::is_plain")]
+    pub workbench: BenchPrefs,
     /// Keys this version does not know, kept across saves.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,

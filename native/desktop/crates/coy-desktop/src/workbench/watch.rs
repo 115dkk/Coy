@@ -1,0 +1,494 @@
+//! What changes in a folder while it is looked at: the files (`fs/watch`) and what Git says of them (`git/watch`). There is one watch of
+//! each kind for a folder, whoever looks at it. [`files`] and [`repository`] give the entity that has it; a view keeps that entity while
+//! it is shown and lets go of it when it is not, and with the last holder the watch ends in the core.
+//!
+//! A watch can be lost: with the connection, with the folder, or because the system has no more of them. It is then made again when the
+//! connection is back or the window comes to the front, and whoever holds it hears [`Change::Anything`], since nobody knows what happened
+//! meanwhile. So one rule is enough for a view: read when you begin to hold it, and read again what a change touches.
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use gpui_kit::*;
+use mixdog_app_server_client::{CallOptions, ClientEvent, ConnectionStatus, ProtocolClient, RpcNotification, engine::Client};
+use serde_json::{Value, json};
+use tokio::sync::{broadcast::error::RecvError, mpsc};
+
+use super::folder::{FilePath, Folder, FolderId};
+use super::fs::{Answer, GitStatus, Trouble};
+use crate::connection::Core;
+
+/// What happened to the files.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Change {
+    /// These were made, written, renamed or removed.
+    Files(Rc<HashSet<FilePath>>),
+    /// Something may have, and nobody can say what.
+    Anything,
+}
+
+impl Change {
+    /// Whether `path` may say something else now, or be gone: it or a folder on the way to it changed.
+    pub fn touches(&self, path: &FilePath) -> bool {
+        match self {
+            Change::Files(changed) => changed.iter().any(|changed| path.is_within(changed) && !changed.as_str().is_empty() || path == changed),
+            Change::Anything => true,
+        }
+    }
+
+    /// Whether the list of what is in `folder` may be another now.
+    pub fn lists_anew(&self, folder: &FilePath) -> bool {
+        match self {
+            Change::Files(changed) => changed.iter().any(|changed| changed == folder || changed.parent() == folder.as_str()),
+            Change::Anything => true,
+        }
+    }
+}
+
+/// The files of a folder, watched. It emits each [`Change`].
+pub struct Files {
+    folder: Folder,
+    all: bool,
+    following: Option<Following>,
+}
+
+impl EventEmitter<Change> for Files {}
+
+/// What Git says of a folder, kept up to date. Observe it.
+pub struct Repository {
+    folder: Folder,
+    known: Known,
+    /// The folder as Git names it, whose repository's paths begin at `root`.
+    real: Option<Arc<str>>,
+    following: Option<Following>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Known {
+    /// Nothing yet.
+    Reading,
+    /// The folder is in no repository.
+    None,
+    /// Git was asked and did not answer.
+    Failed(Trouble),
+    Status(Arc<GitStatus>),
+}
+
+impl Repository {
+    pub fn known(&self) -> &Known {
+        &self.known
+    }
+
+    pub fn status(&self) -> Option<&Arc<GitStatus>> {
+        if let Known::Status(status) = &self.known { Some(status) } else { None }
+    }
+
+    /// How the workbench names a file that Git names from the root of the repository on.
+    pub fn path(&self, git_path: &str) -> FilePath {
+        let root = self.status().map(|status| status.root.as_str()).unwrap_or_default();
+        path_of(&self.folder, self.real.as_deref(), root, git_path)
+    }
+}
+
+/// Git follows the links on the way to a folder, and the person and the agent do not: a file is named by their way to it.
+fn path_of(folder: &Folder, real: Option<&str>, root: &str, git_path: &str) -> FilePath {
+    let whole = format!("{}/{git_path}", root.trim_end_matches('/'));
+    let below = real.map(|real| FilePath::new(&Folder::new(real.to_owned(), None), &whole)).filter(|path| !path.is_elsewhere());
+    FilePath::new(folder, below.as_ref().map_or(&whole, |path| path.as_str()))
+}
+
+/// A task that follows one thing in the core until it is dropped.
+struct Following {
+    /// Asks it to look again. Its end ends the watch in the core.
+    again: mpsc::UnboundedSender<()>,
+    _hear: Task<()>,
+}
+
+/// The watches that somebody holds.
+#[derive(Default)]
+struct Watches {
+    core: Option<Core>,
+    files: HashMap<(FolderId, bool), WeakEntity<Files>>,
+    repositories: HashMap<FolderId, WeakEntity<Repository>>,
+}
+
+impl Global for Watches {}
+
+/// The watch of the files in a folder and all that are below it.
+pub fn files(folder: &Folder, cx: &mut App) -> Entity<Files> {
+    watched(folder.clone(), true, cx)
+}
+
+/// The watch that hears of `path`: that of its folder, or for a file elsewhere one of the folder that it lies in.
+pub fn files_with(folder: &Folder, path: &FilePath, cx: &mut App) -> Entity<Files> {
+    if !path.is_elsewhere() {
+        return files(folder, cx);
+    }
+    let parent = if path.parent().is_empty() { "/" } else { path.parent() };
+    watched(Folder::new(parent.to_owned(), folder.thread()), false, cx)
+}
+
+fn watched(folder: Folder, all: bool, cx: &mut App) -> Entity<Files> {
+    let key = (folder.id(), all);
+    if let Some(files) = cx.default_global::<Watches>().files.get(&key).and_then(WeakEntity::upgrade) {
+        return files;
+    }
+    let files = cx.new(|_| Files { folder, all, following: None });
+    let watches = cx.global_mut::<Watches>();
+    watches.files.retain(|_, files| files.upgrade().is_some());
+    watches.files.insert(key, files.downgrade());
+    files.update(cx, Files::follow);
+    files
+}
+
+/// What Git says of a folder.
+pub fn repository(folder: &Folder, cx: &mut App) -> Entity<Repository> {
+    let key = folder.id();
+    if let Some(repository) = cx.default_global::<Watches>().repositories.get(&key).and_then(WeakEntity::upgrade) {
+        return repository;
+    }
+    let repository = cx.new(|_| Repository { folder: folder.clone(), known: Known::Reading, real: None, following: None });
+    let watches = cx.global_mut::<Watches>();
+    watches.repositories.retain(|_, repository| repository.upgrade().is_some());
+    watches.repositories.insert(key, repository.downgrade());
+    repository.update(cx, Repository::follow);
+    repository
+}
+
+/// The connection is there, or gone: every watch is made again on the new one.
+pub(super) fn set_core(core: Option<Core>, cx: &mut App) {
+    cx.default_global::<Watches>().core = core;
+    for files in held(|watches| watches.files.values().cloned().collect(), cx) {
+        files.update(cx, Files::follow);
+    }
+    for repository in held(|watches| watches.repositories.values().cloned().collect(), cx) {
+        repository.update(cx, Repository::follow);
+    }
+}
+
+/// The window is in front again: what could not be watched is looked at.
+pub(super) fn look_again(cx: &mut App) {
+    for files in held(|watches| watches.files.values().cloned().collect(), cx) {
+        files.read(cx).following.iter().for_each(Following::again);
+    }
+    for repository in held(|watches| watches.repositories.values().cloned().collect(), cx) {
+        repository.read(cx).following.iter().for_each(Following::again);
+    }
+}
+
+fn held<T: 'static>(all: impl FnOnce(&Watches) -> Vec<WeakEntity<T>>, cx: &mut App) -> Vec<Entity<T>> {
+    all(cx.default_global::<Watches>()).iter().filter_map(WeakEntity::upgrade).collect()
+}
+
+impl Following {
+    fn again(&self) {
+        let _ = self.again.send(());
+    }
+}
+
+impl Files {
+    fn follow(&mut self, cx: &mut Context<Self>) {
+        // The old watch ends before the new one begins to be made.
+        self.following = None;
+        let Some(core) = cx.global::<Watches>().core.clone() else { return };
+        let (again, asked) = mpsc::unbounded_channel();
+        let (tell, mut told) = mpsc::unbounded_channel();
+        drop(core.spawn(follow_files(core.client.clone(), self.folder.path().to_owned(), self.all, asked, tell)));
+        let _hear = cx.spawn(async move |this, cx| {
+            while let Some(first) = told.recv().await {
+                let mut paths = Some(HashSet::new());
+                for batch in std::iter::once(first).chain(std::iter::from_fn(|| told.try_recv().ok())) {
+                    match (&mut paths, batch) {
+                        (Some(paths), Some(batch)) => paths.extend(batch),
+                        _ => paths = None,
+                    }
+                }
+                let heard = this.update(cx, |this, cx| {
+                    let change = match paths {
+                        Some(paths) => Change::Files(Rc::new(paths.iter().map(|path| FilePath::new(&this.folder, path)).collect())),
+                        None => Change::Anything,
+                    };
+                    cx.emit(change);
+                });
+                if heard.is_err() {
+                    break;
+                }
+            }
+        });
+        self.following = Some(Following { again, _hear });
+    }
+}
+
+impl Repository {
+    fn follow(&mut self, cx: &mut Context<Self>) {
+        self.following = None;
+        let Some(core) = cx.global::<Watches>().core.clone() else { return };
+        let (again, asked) = mpsc::unbounded_channel();
+        let (tell, mut told) = mpsc::unbounded_channel();
+        drop(core.spawn(follow_repository(core.client.clone(), self.folder.path().to_owned(), asked, tell)));
+        let _hear = cx.spawn(async move |this, cx| {
+            while let Some(first) = told.recv().await {
+                let Some(answer) = std::iter::once(first).chain(std::iter::from_fn(|| told.try_recv().ok())).last() else { break };
+                let heard = this.update(cx, |this, cx| {
+                    let (known, real) = match answer {
+                        Ok((status, real)) if status.repository => (Known::Status(Arc::new(status)), real),
+                        Ok(_) | Err(Trouble::NoRepository) => (Known::None, None),
+                        Err(trouble) => (Known::Failed(trouble), None),
+                    };
+                    if this.known != known {
+                        (this.known, this.real) = (known, real);
+                        cx.notify();
+                    }
+                });
+                if heard.is_err() {
+                    break;
+                }
+            }
+        });
+        self.following = Some(Following { again, _hear });
+    }
+}
+
+/// The absolute paths of a batch; `None` for anything.
+type Batch = Option<Vec<String>>;
+
+/// What a batch does to its watch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum After {
+    Holds,
+    /// The folder went, or another came in its place, which the watch does not see.
+    Gone,
+    /// The core has ended it, because somebody wants to have the folder for himself.
+    Lost,
+}
+
+/// What a notification says of the watch `id` of `folder`; `None` when it is about something else.
+fn batch_of(notification: &RpcNotification, id: &str, folder: &str) -> Option<(Batch, After)> {
+    let params = notification.params.as_ref().filter(|params| notification.method == "fs/changed" && params["watchId"] == id)?;
+    let paths: Vec<String> = params["changedPaths"].as_array().into_iter().flatten().filter_map(|path| path.as_str().map(str::to_owned)).collect();
+    let kind = params["kind"].as_str().unwrap_or_default();
+    Some(match kind {
+        "lost" => (None, After::Lost),
+        "overflow" => (None, After::Holds),
+        "removed" | "renamed" if paths.iter().any(|path| path == folder.trim_end_matches(['/', '\\'])) => (None, After::Gone),
+        _ => (Some(paths), After::Holds),
+    })
+}
+
+/// Watches a folder until nobody asks any more.
+async fn follow_files(client: Arc<Client>, path: String, all: bool, mut asked: mpsc::UnboundedReceiver<()>, tell: mpsc::UnboundedSender<Batch>) {
+    static MADE: AtomicU64 = AtomicU64::new(0);
+    let mut events = client.events();
+    let mut watch: Option<String> = None;
+    let mut make = true;
+    // Whoever begins to hold a watch reads for itself, so the first one tells nothing.
+    let mut tells = false;
+    loop {
+        if std::mem::take(&mut make) {
+            let id = format!("coy-desktop-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed));
+            let params = json!({ "watchId": id, "path": path, "recursive": all });
+            match open(&client, "fs/watch", params, format!("fs:{id}")).await {
+                Ok(()) => watch = Some(id),
+                Err(error) => log::info!("a folder cannot be watched: {error}"),
+            }
+            if std::mem::replace(&mut tells, true) && tell.send(None).is_err() {
+                break;
+            }
+        }
+        tokio::select! {
+            question = asked.recv() => match question {
+                Some(()) => make = watch.is_none(),
+                None => break,
+            },
+            event = events.recv() => match event {
+                Ok(ClientEvent::Notification(notification)) => {
+                    let Some((batch, after)) = watch.as_deref().and_then(|id| batch_of(&notification, id, &path)) else { continue };
+                    if after != After::Holds {
+                        close(&client, watch.take().map(|id| ("fs/unwatch", json!({ "watchId": id }), format!("fs:{id}")))).await;
+                        // The answer to that says that something happened.
+                        make = after == After::Gone;
+                        if make {
+                            continue;
+                        }
+                    }
+                    if tell.send(batch).is_err() {
+                        break;
+                    }
+                }
+                // The watch went with the connection that it was made on.
+                Ok(ClientEvent::Status(ConnectionStatus::Ready { .. })) => (watch, make) = (None, true),
+                Err(RecvError::Lagged(_)) => if tell.send(None).is_err() { break },
+                Err(RecvError::Closed) => return,
+                Ok(_) => {}
+            }
+        }
+    }
+    close(&client, watch.map(|id| ("fs/unwatch", json!({ "watchId": id }), format!("fs:{id}")))).await;
+}
+
+/// The status that a notification brings on this feed, still as it came.
+fn status_of<'a>(notification: &'a RpcNotification, root: &str) -> Option<&'a Value> {
+    let params = notification.params.as_ref()?;
+    match notification.method.as_str() {
+        "feed/snapshot" if params["feedId"].as_str()?.strip_prefix("git:") == Some(root) => Some(&params["state"]),
+        "git/status/updated" if params["key"] == root => Some(&params["value"]),
+        _ => None,
+    }
+}
+
+type Told = Answer<(GitStatus, Option<Arc<str>>)>;
+
+async fn status(client: &Client, folder: &str) -> Answer<GitStatus> {
+    let answer = client.call_raw("git/status", json!({ "cwd": folder }), CallOptions::default()).await.map_err(|error| Trouble::of(&error))?;
+    serde_json::from_value(answer).map_err(|error| Trouble::Said(error.to_string().into()))
+}
+
+/// Follows what Git says of a folder until nobody asks any more.
+async fn follow_repository(client: Arc<Client>, folder: String, mut asked: mpsc::UnboundedReceiver<()>, tell: mpsc::UnboundedSender<Told>) {
+    let mut events = client.events();
+    // The root that the feed is named by, while there is one.
+    let mut watch: Option<String> = None;
+    let mut make = true;
+    let mut real: Option<Arc<str>> = None;
+    loop {
+        if std::mem::take(&mut make) {
+            let read = status(&client, &folder).await;
+            if let Ok(status) = &read
+                && status.repository
+                && watch.is_none()
+            {
+                real = real_path(&folder).await;
+                match open(&client, "git/watch", json!({ "cwd": folder }), format!("git:{}", status.root)).await {
+                    Ok(()) => watch = Some(status.root.clone()),
+                    Err(error) => log::info!("a repository cannot be watched: {error}"),
+                }
+            }
+            if tell.send(read.map(|status| (status, real.clone()))).is_err() {
+                break;
+            }
+        }
+        tokio::select! {
+            question = asked.recv() => match question {
+                Some(()) => make = watch.is_none(),
+                None => break,
+            },
+            event = events.recv() => match event {
+                Ok(ClientEvent::Notification(notification)) => {
+                    let Some(value) = watch.as_deref().and_then(|root| status_of(&notification, root)) else { continue };
+                    match serde_json::from_value::<GitStatus>(value.clone()) {
+                        Ok(status) => if tell.send(Ok((status, real.clone()))).is_err() { break },
+                        // Too long for a notification.
+                        Err(_) => make = true,
+                    }
+                }
+                Ok(ClientEvent::Status(ConnectionStatus::Ready { .. })) => (watch, make) = (None, true),
+                Err(RecvError::Lagged(_)) => make = true,
+                Err(RecvError::Closed) => return,
+                Ok(_) => {}
+            }
+        }
+    }
+    close(&client, watch.map(|root| ("git/unwatch", json!({ "cwd": folder }), format!("git:{root}")))).await;
+}
+
+/// Where the links on the way to `folder` lead.
+async fn real_path(folder: &str) -> Option<Arc<str>> {
+    let folder = folder.to_owned();
+    let real = tokio::task::spawn_blocking(move || std::fs::canonicalize(folder)).await.ok()?.ok()?;
+    Some(real.to_string_lossy().trim_start_matches(r"\\?\").into())
+}
+
+/// Makes a watch and hears its feed: the client hands on what comes on a feed only when it was asked for by its name.
+async fn open(client: &Client, method: &str, params: Value, feed: String) -> Result<(), mixdog_app_server_client::ClientError> {
+    client.call_raw(method, params, CallOptions::default()).await?;
+    client.call_raw("feed/subscribe", json!({ "feedId": feed }), CallOptions::default()).await.map(drop)
+}
+
+/// Ends a watch: first the feed, so that the client looks for nothing more on it.
+async fn close(client: &Client, watch: Option<(&'static str, Value, String)>) {
+    let Some((method, params, feed)) = watch else { return };
+    for (method, params) in [("feed/unsubscribe", json!({ "feedId": feed })), (method, params)] {
+        if let Err(error) = client.call_raw(method, params, CallOptions::default()).await {
+            log::debug!("{method}: {error}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // GPUI has a `test` of its own among the names that come with `super::*`.
+    use std::prelude::v1::test;
+
+    use super::*;
+    use crate::connection::tests::{answered, connected};
+
+    fn notification(method: &str, params: Value) -> RpcNotification {
+        serde_json::from_value(json!({ "method": method, "params": params })).unwrap()
+    }
+
+    #[test]
+    fn a_change_touches_a_file_by_every_folder_on_its_way() {
+        let folder = Folder::new("/w/demo", None);
+        let path = |path: &str| FilePath::new(&folder, path);
+        let change = |paths: &[&str]| Change::Files(Rc::new(paths.iter().map(|it| path(it)).collect()));
+        assert!(change(&["/w/demo/src/a.rs"]).touches(&path("src/a.rs")));
+        assert!(change(&["/w/demo/src"]).touches(&path("src/a.rs")), "the folder was renamed or removed");
+        assert!(!change(&["/w/demo/src/b.rs", "/w/demo/sr"]).touches(&path("src/a.rs")));
+        assert!(change(&["/w/demo/src/a.rs"]).lists_anew(&path("src")) && !change(&["/w/demo/src/a.rs"]).lists_anew(&path("")));
+        assert!(change(&["/w/demo/a.rs"]).lists_anew(&path("")) && change(&["/w/demo/src"]).lists_anew(&path("src")));
+        assert!(Change::Anything.touches(&path("x")) && Change::Anything.lists_anew(&path("x")));
+    }
+
+    #[test]
+    fn a_file_of_a_repository_is_named_by_the_way_that_the_person_went() {
+        let path =
+            |folder: &str, real: Option<&str>, root: &str, file: &str| path_of(&Folder::new(folder.to_owned(), None), real, root, file).as_str().to_owned();
+        assert_eq!(path("/w/demo", Some("/w/demo"), "/w/demo", "src/a.rs"), "src/a.rs");
+        assert_eq!(path("/w/demo/sub", Some("/w/demo/sub"), "/w/demo", "sub/b.txt"), "b.txt", "the repository begins higher up");
+        assert_eq!(path("/w/demo/sub", Some("/w/demo/sub"), "/w/demo", "a.rs"), "/w/demo/a.rs");
+        assert_eq!(path("/link", Some("/w/demo"), "/w/demo", "src/a.rs"), "src/a.rs", "the folder is a link");
+        assert_eq!(path("/w/demo", None, "/w/demo", "a.rs"), "a.rs");
+    }
+
+    #[test]
+    fn a_batch_belongs_to_its_watch() {
+        let changed = |kind: &str, paths: Value| notification("fs/changed", json!({ "watchId": "w1", "changedPaths": paths, "kind": kind }));
+        assert_eq!(batch_of(&changed("modified", json!(["/w/a"])), "w1", "/w"), Some((Some(vec!["/w/a".to_owned()]), After::Holds)));
+        assert_eq!(batch_of(&changed("modified", json!(["/w/a"])), "w2", "/w"), None);
+        assert_eq!(batch_of(&changed("overflow", json!([])), "w1", "/w"), Some((None, After::Holds)));
+        assert_eq!(batch_of(&changed("lost", json!([])), "w1", "/w"), Some((None, After::Lost)));
+        assert_eq!(batch_of(&changed("removed", json!(["/w", "/w/a"])), "w1", "/w/"), Some((None, After::Gone)));
+        let snapshot = notification("feed/snapshot", json!({ "feedId": "git:/w", "state": { "repository": true } }));
+        assert!(status_of(&snapshot, "/w").is_some() && status_of(&snapshot, "/w2").is_none());
+        assert!(status_of(&notification("feed/snapshot", json!({ "feedId": "fs:/w", "state": {} })), "/w").is_none());
+    }
+
+    /// The method and the params of the next call, which is answered as a subscription.
+    async fn subscribed(conn: &mixdog_app_server_client::mock::MockConn) -> (String, Value) {
+        answered(conn, json!({ "subscription": { "id": "s", "mode": "snapshot", "epoch": "e", "startSeq": 1, "liveSeq": 1 } })).await
+    }
+
+    #[tokio::test]
+    async fn a_watch_begins_with_its_feed_and_ends_with_its_holder() {
+        let (client, conn, _) = connected().await;
+        let (again, asked) = mpsc::unbounded_channel();
+        let (tell, mut told) = mpsc::unbounded_channel();
+        let following = tokio::spawn(follow_files(client, "/w".to_owned(), true, asked, tell));
+        let (method, params) = subscribed(&conn).await;
+        assert_eq!((method.as_str(), &params["path"], &params["recursive"]), ("fs/watch", &json!("/w"), &json!(true)));
+        let id = params["watchId"].as_str().unwrap().to_owned();
+        let (method, params) = subscribed(&conn).await;
+        assert_eq!((method.as_str(), &params["feedId"]), ("feed/subscribe", &json!(format!("fs:{id}"))));
+        // There is nothing to look at again while the watch holds.
+        again.send(()).unwrap();
+        let changed = json!({ "watchId": id, "changedPaths": ["/w/a"], "kind": "modified" });
+        conn.server_send(&json!({ "method": "fs/changed", "params": changed, "feed": { "id": format!("fs:{id}"), "epoch": "e", "seq": 1 } }));
+        assert_eq!(told.recv().await, Some(Some(vec!["/w/a".to_owned()])));
+        drop(again);
+        assert_eq!(answered(&conn, json!({})).await.0, "feed/unsubscribe");
+        assert_eq!(answered(&conn, json!({})).await, ("fs/unwatch".to_owned(), json!({ "watchId": id })));
+        following.await.unwrap();
+    }
+}
