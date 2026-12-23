@@ -12,6 +12,7 @@ pub mod awake;
 pub mod bridge;
 pub mod commands;
 pub mod composer;
+pub mod confirm;
 pub mod connection;
 pub mod copy_button;
 pub mod font_settings;

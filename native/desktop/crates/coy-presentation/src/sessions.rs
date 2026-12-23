@@ -132,11 +132,15 @@ impl Queued {
 /// waited in the queue and cannot go to the model (the snapshot's `state.promptRestore`, then `thread/promptRestore`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct HandedBack {
+    /// The hand-back's own name: a snapshot repeats the thread's last one under it.
+    pub id: String,
     /// The names its senders gave the prompts, or the queue's own.
     pub ids: Vec<String>,
     /// The words of all of them, without what was attached.
     #[serde(default)]
     pub text: String,
+    /// The device it is for, by the title its client gave itself.
+    pub device: String,
 }
 
 /// The route an open thread runs on (its snapshot's `state.route`, then `thread/route/updated`): the selected provider

@@ -1,7 +1,7 @@
 //! The prompts this window has sent, for as long as the core may still give one back: another device stopped its turn before
 //! anything came of it, or it waited in the queue and cannot go to the model. The core then tells every window of the thread, by
 //! the names the prompts went under and without what was attached to them (`thread/promptRestore`), so the window that sent one
-//! knows it here and puts it back as it was, once.
+//! knows it here and puts it back as it was, once. Of a prompt that an earlier run of the app sent, its words alone come back.
 
 use std::collections::VecDeque;
 
@@ -9,12 +9,13 @@ use coy_presentation::HandedBack;
 use mixdog_app_server_client::engine::new_op_id;
 
 use crate::attachments::{self, Prompt};
+use crate::connection::DEVICE;
 
 /// The oldest prompt is forgotten when there are more, or when more is attached to them all.
 const PROMPTS: usize = 128;
 const ATTACHED_BYTES: usize = 64 * 1024 * 1024;
 
-/// Each prompt under its name; `None` once it is back in the field, or on its way there.
+/// Each prompt under its name; `None` once it is back in the field, or on its way there, whoever sent it.
 #[derive(Default)]
 pub struct Outbox(VecDeque<(String, Option<Prompt>)>);
 
@@ -33,15 +34,21 @@ impl Outbox {
         self.0.iter().filter_map(|(_, prompt)| prompt.as_ref()).flat_map(|prompt| &prompt.attachments).map(|it| it.size()).sum()
     }
 
-    /// Takes a prompt out because this window asks the core for it, so that what the core tells of it to all is no news.
+    /// Takes a prompt out because this window asks the core for it, so that what the core tells of it to all is no news: not of one
+    /// that this run did not send either.
     pub fn take(&mut self, name: &str) -> Option<Prompt> {
-        self.0.iter_mut().find(|(sent, _)| sent == name)?.1.take()
+        if let Some((_, prompt)) = self.0.iter_mut().find(|(sent, _)| sent == name) {
+            return prompt.take();
+        }
+        self.0.push_back((name.to_owned(), None));
+        None
     }
 
-    /// Remembers a prompt again that was asked for and did not come.
+    /// Remembers a prompt again that was asked for and did not come. One without its content is not known here any more.
     pub fn keep(&mut self, name: &str, prompt: Option<Prompt>) {
-        if let Some((_, sent)) = self.0.iter_mut().find(|(sent, _)| sent == name) {
-            *sent = prompt;
+        match self.0.iter_mut().find(|(sent, _)| sent == name) {
+            Some((_, sent)) if prompt.is_some() => *sent = prompt,
+            _ => self.0.retain(|(sent, _)| sent != name),
         }
     }
 
@@ -55,8 +62,13 @@ impl Outbox {
         Some(if all { prompt } else { answer })
     }
 
-    /// What the core gives back unasked, when this window sent it and does not have it back yet.
+    /// What the core gives back unasked, when this window sent it and does not have it back yet. The words are all there is of one
+    /// that is for this device and not known here: an earlier run sent it, or it was forgotten.
     pub fn offered(&mut self, offer: &HandedBack) -> Option<Prompt> {
+        if !self.0.iter().any(|(sent, _)| offer.ids.contains(sent)) {
+            let words = Prompt { text: attachments::shown(&offer.text), attachments: Vec::new() };
+            return Some(words).filter(|words| offer.device == DEVICE && !words.is_empty());
+        }
         let (mut prompt, all) = self.mine(&offer.ids)?;
         // Beside another window's prompts, whose words are in the offer alone.
         if !all {
@@ -82,7 +94,11 @@ mod tests {
     }
 
     fn offer(ids: &[&String], text: &str) -> HandedBack {
-        HandedBack { ids: ids.iter().map(|id| id.to_string()).collect(), text: text.into() }
+        HandedBack { id: "restore-1".into(), ids: ids.iter().map(|id| id.to_string()).collect(), text: text.into(), device: "Phone".into() }
+    }
+
+    fn for_this_device(ids: &[&String], text: &str) -> HandedBack {
+        HandedBack { device: DEVICE.into(), ..offer(ids, text) }
     }
 
     #[test]
@@ -99,6 +115,26 @@ mod tests {
         let mine = outbox.send(prompt("mine"));
         let beside = outbox.offered(&offer(&[&"of-another-window".into(), &mine], "theirs\nmine\n[Pasted text #1 +1 lines]")).unwrap();
         assert_eq!((beside.text.as_str(), beside.attachments.len()), ("theirs\nmine", 1), "no words are lost");
+    }
+
+    #[test]
+    fn the_words_of_a_prompt_from_an_earlier_run_come_back() {
+        let (mut outbox, earlier) = (Outbox::default(), "coy-desktop-earlier".to_owned());
+        let back = outbox.offered(&for_this_device(&[&earlier], "look at this\n[Pasted text #1 +1 lines]")).unwrap();
+        assert_eq!((back.text.as_str(), back.attachments.len()), ("look at this", 0));
+        assert!(outbox.offered(&offer(&[&earlier], "look at this")).is_none(), "it is for another device");
+        assert!(outbox.offered(&for_this_device(&[&earlier], "[Image #1]")).is_none(), "nothing is left of it");
+
+        // Its own button takes it out of the queue, and the core tells that to all, this device among them.
+        assert!(outbox.take(&earlier).is_none(), "the answer brings it");
+        assert!(outbox.offered(&for_this_device(&[&earlier], "look at this")).is_none(), "and nothing else");
+        // It had left the queue. Another device may still stop its turn.
+        outbox.keep(&earlier, None);
+        assert!(outbox.offered(&for_this_device(&[&earlier], "look at this")).is_some());
+
+        let mine = outbox.send(prompt("mine"));
+        assert_eq!(outbox.offered(&for_this_device(&[&mine], "mine")).unwrap().attachments.len(), 1, "this run has all of it");
+        assert!(outbox.offered(&for_this_device(&[&mine], "mine")).is_none(), "once");
     }
 
     #[test]

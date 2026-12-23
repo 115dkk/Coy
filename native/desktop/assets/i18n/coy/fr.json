@@ -122,6 +122,7 @@
   "The core stopped: {{reason}}": "Le noyau de l’application s’est arrêté : {{reason}}",
   "The first judge gave no verdict on {{tool}}, so the second one decides. {{cause}}": "Le premier juge n'a pas rendu de verdict sur {{tool}} ; le second décide. {{cause}}",
   "The first judge lets plain calls through. Only what it flags goes to the second judge, who decides.": "Le premier juge laisse passer les appels ordinaires. Seuls ceux qu'il signale vont au second juge, qui décide.",
+  "The folder “{{name}}” is gone, so the task was not started. Choose where it works, then send the message again.": "Le dossier « {{name}} » n’existe plus : la tâche n’a pas été démarrée. Choisissez où elle doit travailler, puis renvoyez le message.",
   "The import can no longer be abandoned": "Il n’est plus possible d’abandonner l’importation",
   "The import could not start": "Impossible de lancer l’importation",
   "The import failed": "Échec de l’importation",

@@ -16,7 +16,9 @@ use mixdog_protocol::auto_mode::{DENIAL_ANSWER, FIRST_JUDGE_CRITERIA, FIRST_JUDG
 use mixdog_protocol::message_class::is_typed;
 use mixdog_services::bots::live::LiveSurface;
 use mixdog_services::decisions::{Decisions, Question};
-use mixdog_tools::policy::{AutoModeRules, AutoModeSettings, Denial, FirstJudge, Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, Screening};
+use mixdog_tools::policy::{
+    AutoModeRules, AutoModeSettings, Denial, FirstJudge, Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, JudgeNotice, Screening,
+};
 use serde_json::{Value, json};
 
 use super::compose_parts::LateDirectory;
@@ -75,10 +77,11 @@ impl JudgeContext for LateDirectory {
         directory.handle(thread).map(|h| recent_user_text(&h.turn_messages_snapshot())).unwrap_or_default()
     }
 
-    async fn notice(&self, thread: &ThreadId, text: String) {
+    async fn notice(&self, thread: &ThreadId, notice: JudgeNotice) {
         if let Some(directory) = self.directory() {
             let surface = DirectoryLiveSurface::new(directory);
-            let _ = surface.notice(thread.as_str(), json!({"text":text, "tone":"warn"})).await;
+            let JudgeNotice { code, tool, cause, text } = notice;
+            let _ = surface.notice(thread.as_str(), json!({"text":text, "tone":"warn", "code":code, "params":{"tool":tool, "cause":cause}})).await;
         }
     }
 }
@@ -356,8 +359,17 @@ impl AutoModeJudge {
 
     /// A yes or no needs no long thought: without an effort of the person's, the least the model offers.
     fn least_effort(&self, provider: &str, model: &str) -> Option<String> {
-        let row = self.facts.effort_meta(provider, model).unwrap_or_else(|| self.facts.model_meta(provider, model));
-        mixdog_ai::effort::coerce_effort_for(provider, &row, "minimal", self.facts.effort_rejection(provider, model).as_ref())
+        let config = (self.config)();
+        // The efforts a person wrote down for a model of their own endpoint are in the configuration only.
+        let endpoint = config.get("providers").and_then(|providers| providers.get(provider));
+        let own = endpoint.and_then(|endpoint| endpoint.get("modelOverrides")?.get(model)?.get("reasoning")?.get("levels"));
+        let row = match own {
+            Some(levels) => json!({ "id": model, "reasoningLevels": levels, "customReasoning": true }),
+            None => self.facts.effort_meta(provider, model).unwrap_or_else(|| self.facts.model_meta(provider, model)),
+        };
+        let rejected = self.facts.effort_rejection(provider, model);
+        // Such a model's effort is only ever lowered to one it has, so the least is found from below.
+        ["minimal", "low", "medium", "high"].iter().find_map(|effort| mixdog_ai::effort::coerce_effort_for(provider, &row, effort, rejected.as_ref()))
     }
 }
 
@@ -392,32 +404,33 @@ impl Judge for AutoModeJudge {
 
 #[cfg(test)]
 mod tests {
+    use mixdog_ai::registry::providers::{ProviderBuilder, ProviderRegistry};
+    use mixdog_core_api::domain::mock::{MockAttempt, MockProvider};
+    use mixdog_core_api::domain::provider::{ErrorResponse, ProviderAdapter};
+
     use super::*;
+    use crate::run_host::compaction_world::tests::facts_in;
+
+    struct Builder(Arc<MockProvider>);
+    #[async_trait]
+    impl ProviderBuilder for Builder {
+        async fn build(&self, id: &str, _: &Value) -> Result<Arc<dyn ProviderAdapter>, String> {
+            assert_eq!(id, "openrouter");
+            Ok(self.0.clone())
+        }
+        async fn custom_key_ids(&self, _: &str) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn available(&self, _: &str) -> bool {
+            true
+        }
+        async fn oauth_credentials_usable(&self, _: &str) -> Result<bool, String> {
+            Ok(false)
+        }
+    }
 
     #[tokio::test]
     async fn one_request_to_the_selected_provider_and_no_retry_on_quota() {
-        use crate::run_host::compaction_world::tests::facts_in;
-        use mixdog_ai::registry::providers::{ProviderBuilder, ProviderRegistry};
-        use mixdog_core_api::domain::mock::{MockAttempt, MockProvider};
-        use mixdog_core_api::domain::provider::{ErrorResponse, ProviderAdapter};
-
-        struct Builder(Arc<MockProvider>);
-        #[async_trait]
-        impl ProviderBuilder for Builder {
-            async fn build(&self, id: &str, _: &Value) -> Result<Arc<dyn ProviderAdapter>, String> {
-                assert_eq!(id, "openrouter");
-                Ok(self.0.clone())
-            }
-            async fn custom_key_ids(&self, _: &str) -> Result<Vec<String>, String> {
-                Ok(Vec::new())
-            }
-            fn available(&self, _: &str) -> bool {
-                true
-            }
-            async fn oauth_credentials_usable(&self, _: &str) -> Result<bool, String> {
-                Ok(false)
-            }
-        }
         let provider = Arc::new(MockProvider::new([
             MockAttempt::Body(b"t:no\ndone\n".to_vec()),
             MockAttempt::Body(b"t:{\"decision\":\"hard_deny\",\"rule\":\"no posts\",\"reason\":\"public\"}\ndone\n".to_vec()),
@@ -472,6 +485,18 @@ mod tests {
         );
         assert!(state.contains("\"recipient\"") && !state.contains("no public posts"));
         assert_eq!(provider.attempts.load(std::sync::atomic::Ordering::Relaxed), 3, "no chat request");
+    }
+
+    #[tokio::test]
+    async fn the_first_judge_thinks_as_little_as_its_model_can() {
+        let dir = tempfile::tempdir().unwrap();
+        let facts = facts_in(dir.path(), Arc::new(ProviderRegistry::new(Arc::new(Builder(Arc::new(MockProvider::new([]))))))).await;
+        let config = json!({"providers": {"custom-1": {"modelOverrides": {"mine": {"reasoning": {"levels": ["medium", "low", "high"]}}, "plain": {}}}}});
+        let judge = AutoModeJudge::new(Arc::new(move || config.as_object().unwrap().clone()), facts);
+        assert_eq!(judge.least_effort("custom-1", "mine").as_deref(), Some("low"), "levels the person wrote down");
+        assert_eq!(judge.least_effort("custom-1", "plain"), None);
+        assert_eq!(judge.least_effort("xai", "grok-4.6").as_deref(), Some("low"), "levels the provider has");
+        assert_eq!(judge.least_effort("mimo-oauth", "mimo").as_deref(), Some("minimal"));
     }
 
     fn denial(rule: &str, reason: &str, details: &str) -> Denial {

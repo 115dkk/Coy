@@ -122,6 +122,7 @@
   "The core stopped: {{reason}}": "Il nucleo si è arrestato: {{reason}}",
   "The first judge gave no verdict on {{tool}}, so the second one decides. {{cause}}": "Il primo giudice non ha dato un verdetto su {{tool}}, quindi decide il secondo. {{cause}}",
   "The first judge lets plain calls through. Only what it flags goes to the second judge, who decides.": "Il primo giudice lascia passare le chiamate normali. Solo quelle che segnala vanno al secondo giudice, che decide.",
+  "The folder “{{name}}” is gone, so the task was not started. Choose where it works, then send the message again.": "La cartella «{{name}}» non esiste più, quindi l’attività non è stata avviata. Scegli dove deve lavorare e invia di nuovo il messaggio.",
   "The import can no longer be abandoned": "Non è più possibile abbandonare l’importazione",
   "The import could not start": "Impossibile avviare l’importazione",
   "The import failed": "Importazione non riuscita",
