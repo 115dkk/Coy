@@ -1,0 +1,548 @@
+package dev.dkk115.coy.ui.conversation
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import dev.dkk115.coy.R
+import dev.dkk115.coy.model.Agent
+import dev.dkk115.coy.model.Cell
+import dev.dkk115.coy.model.Content
+import dev.dkk115.coy.model.Ending
+import dev.dkk115.coy.model.Row
+import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Tone
+import dev.dkk115.coy.model.ToolState
+import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.ui.parts.Act
+import dev.dkk115.coy.ui.parts.BesideLine
+import dev.dkk115.coy.ui.parts.Glyph
+import dev.dkk115.coy.ui.parts.Icons
+import dev.dkk115.coy.ui.parts.InnerShape
+import dev.dkk115.coy.ui.parts.Look
+import dev.dkk115.coy.ui.parts.Pressable
+import dev.dkk115.coy.ui.parts.WorkingMark
+import dev.dkk115.coy.ui.parts.largeText
+import dev.dkk115.coy.ui.parts.rememberNow
+import dev.dkk115.coy.ui.theme.Coy
+import dev.dkk115.coy.ui.theme.LocalMotion
+import dev.dkk115.coy.ui.theme.Type
+import dev.dkk115.coy.words.CoreText
+import dev.dkk115.coy.words.clock
+import dev.dkk115.coy.words.counted
+import dev.dkk115.coy.words.elapsed
+import dev.dkk115.coy.words.text
+
+/** The room above a cell, by what stands before it: a turn begins with air, and the parts of an answer belong together. */
+fun gapAbove(before: Cell?, cell: Cell): Int = when {
+    before == null -> 8
+    cell is Cell.Bubble -> if (before is Cell.Bubble) 8 else 28
+    cell is Cell.Prose && before is Cell.Prose && !cell.starts -> gapAbove(cell.block)
+    cell is Cell.Break || before is Cell.Break -> 24
+    cell is Cell.End -> 4
+    before is Cell.Bubble -> 18
+    cell is Cell.Steps || cell is Cell.Helper -> 6
+    before is Cell.Steps || before is Cell.Helper -> 10
+    else -> 12
+}
+
+@Composable
+fun CellView(cell: Cell, onStep: (Row) -> Unit, onOpen: (SessionRef) -> Unit, modifier: Modifier = Modifier) {
+    when (cell) {
+        is Cell.Bubble -> Bubble(cell.text, cell.attached, modifier)
+        is Cell.Prose -> BlockView(cell.block, modifier)
+        is Cell.Steps -> Steps(cell, onStep, modifier)
+        is Cell.Helper -> Helper(cell, onStep, onOpen, modifier)
+        is Cell.End -> End(cell, modifier)
+        is Cell.Break -> Break(cell.content, modifier)
+        is Cell.Notice -> Notice(cell.notice, modifier)
+        is Cell.Line -> Text(cell.text, modifier.fillMaxWidth(), color = Coy.colors.muted, style = Type.meta)
+    }
+}
+
+/** More of a message than this is folded: the person knows what they wrote. */
+private const val BUBBLE_LINES = 12
+
+/** What the person wrote, on the right. */
+@Composable
+fun Bubble(text: String, attached: List<String>, modifier: Modifier = Modifier, under: (@Composable () -> Unit)? = null) {
+    val colors = Coy.colors
+    var whole by rememberSaveable { mutableStateOf(false) }
+    var cut by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.End) {
+        attached.forEach { name ->
+            Row(
+                Modifier.background(colors.plate, InnerShape).padding(horizontal = 12.dp, vertical = 7.dp),
+                Arrangement.spacedBy(6.dp),
+                Alignment.CenterVertically,
+            ) {
+                Glyph(Icons.File, size = 16.dp, tint = colors.muted)
+                Text(name, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (text.isNotEmpty()) {
+            Share(0.86f) {
+                Column(Modifier.background(colors.bubble, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    SelectionContainer {
+                        Text(
+                            text,
+                            style = Type.reading.copy(lineHeight = Type.title.lineHeight),
+                            maxLines = if (whole) Int.MAX_VALUE else BUBBLE_LINES,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { cut = it.hasVisualOverflow },
+                        )
+                    }
+                    if (cut || whole) {
+                        Act(text(if (whole) R.string.show_less else R.string.show_more), { whole = !whole }, Modifier.align(Alignment.End), Look.Bare)
+                    }
+                }
+            }
+        }
+        under?.invoke()
+    }
+}
+
+/** Gives its content at most this part of the width, and only as much as it needs. */
+@Composable
+private fun Share(part: Float, content: @Composable () -> Unit) {
+    Layout(content) { measurables, constraints ->
+        val placed = measurables.single().measure(Constraints(maxWidth = (constraints.maxWidth * part).toInt()))
+        layout(placed.width, placed.height) { placed.place(0, 0) }
+    }
+}
+
+/** A message that the conversation does not show by itself yet. */
+@Composable
+fun OutgoingBubble(one: Outgoing, onAgain: () -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = Coy.colors
+    Bubble(one.text, emptyList(), modifier) {
+        val said =
+            when (one.state) {
+                Outgoing.State.Waiting -> if (one.task) R.string.starts_later else R.string.sends_later
+                Outgoing.State.Going -> if (one.task) R.string.starting else R.string.sending
+                Outgoing.State.Arrived -> null
+                Outgoing.State.Refused -> if (one.task) R.string.start_refused else R.string.send_refused
+                Outgoing.State.Unsure -> if (one.task) R.string.start_unsure else R.string.send_unsure
+            } ?: return@Bubble
+        Row(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(5.dp)) {
+            BesideLine(Type.meta) {
+                when {
+                    one.stuck -> Glyph(Icons.Alert, size = 15.dp, tint = colors.warning)
+                    one.state == Outgoing.State.Waiting -> Glyph(Icons.Clock, size = 15.dp, tint = colors.muted)
+                    else -> WorkingMark(size = 12.dp, color = colors.muted)
+                }
+            }
+            Text(text(said), color = if (one.stuck) colors.warning else colors.muted, style = Type.meta)
+        }
+        if (one.stuck || one.state == Outgoing.State.Waiting) {
+            FlowRow(Modifier.offset(x = 16.dp), Arrangement.End) {
+                Act(text(R.string.back_to_field), onBack, look = Look.Bare)
+                if (one.stuck) Act(text(if (one.task) R.string.start_again else R.string.send_again), onAgain, look = Look.Bare)
+            }
+        }
+    }
+}
+
+/** What the agent did, as one line: a tap opens the steps, and each step opens what came of it. */
+@Composable
+private fun Steps(cell: Cell.Steps, onStep: (Row) -> Unit, modifier: Modifier) {
+    val single = cell.rows.singleOrNull()
+    if (single != null) return Step(single, { onStep(single) }, modifier)
+    var open by rememberSaveable { mutableStateOf(false) }
+    val colors = Coy.colors
+    val state = text(if (open) R.string.show_less else R.string.show_more)
+    val name = if (cell.tools > 0) counted(R.plurals.steps, cell.tools) else text(R.string.thought)
+    val troubled = !cell.running && cell.rows.any { (it.content as? Content.Tool)?.state == ToolState.Failed }
+    Column(modifier.fillMaxWidth()) {
+        StepLine(
+            icon = if (cell.tools > 0) Icons.Terminal else Icons.Thought,
+            what = name,
+            about = "",
+            mono = false,
+            // The step below it shows that it runs, or the line above the field: marks that turn everywhere say nothing.
+            running = cell.running && open,
+            onClick = { open = !open },
+            Modifier.semantics { stateDescription = state },
+            end = {
+                if (troubled) Glyph(Icons.Alert, size = 15.dp, tint = colors.warning)
+                Glyph(Icons.Unfold, Modifier.rotate(if (open) 180f else 0f), 17.dp, colors.muted)
+            },
+        )
+        val running = cell.rows.lastOrNull { (it.content as? Content.Tool)?.state == ToolState.Running || (it.content as? Content.Thought)?.running == true }
+        // While the steps are closed the one that runs now is what the person wants to know.
+        if (!open && running != null) Guided { Step(running, { onStep(running) }) }
+        val steps = @Composable { Guided { cell.rows.forEach { row -> Step(row, { onStep(row) }) } } }
+        if (LocalMotion.current) {
+            AnimatedVisibility(
+                open,
+                enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+                exit =
+                    fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+            ) { steps() }
+        } else if (open) {
+            steps()
+        }
+    }
+}
+
+/** The lines within belong to the one above. */
+@Composable
+private fun Guided(content: @Composable () -> Unit) {
+    val ink = Coy.colors.borderMuted
+    Column(
+        Modifier.fillMaxWidth().drawBehind { drawRect(ink, Offset(8.dp.toPx(), 0f), Size(1.dp.toPx(), size.height)) }.padding(start = 22.dp),
+    ) { content() }
+}
+
+@Composable
+private fun Step(row: Row, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val resources = LocalResources.current
+    val core = remember(resources) { CoreText(resources) }
+    val colors = Coy.colors
+    when (val content = row.content) {
+        is Content.Thought -> {
+            StepLine(
+                Icons.Thought,
+                text(if (content.running) R.string.work_thinking else R.string.thought),
+                if (content.running) "" else content.line.orEmpty(),
+                mono = false,
+                running = content.running,
+                onClick,
+                modifier,
+            )
+        }
+
+        is Content.Tool -> {
+            val words = remember(content, core) { Triple(core.header(content), core.summary(content), core.outcome(content)) }
+            StepLine(
+                content.icon,
+                words.first,
+                words.second,
+                mono = !content.prose,
+                running = content.state == ToolState.Running,
+                onClick,
+                modifier,
+                note =
+                    when {
+                        content.blocked != null -> {
+                            text(R.string.blocked) to colors.warning
+                        }
+
+                        content.state == ToolState.Failed -> {
+                            text(R.string.failed) to colors.danger
+                        }
+
+                        content.state == ToolState.Warned -> {
+                            words.third?.let { it.substringBefore(CoreText.DOT) to colors.warning }
+                        }
+
+                        content.state == ToolState.Running && content.runningSince != null -> {
+                            resources.elapsed(rememberNow() - content.runningSince) to colors.muted
+                        }
+
+                        else -> {
+                            null
+                        }
+                    },
+            )
+        }
+
+        else -> {}
+    }
+}
+
+internal val Content.Tool.icon: ImageVector
+    get() {
+        val name = CoreText.plain(name)
+        return when {
+            CoreText.isShell(name) || name == "powershell" -> Icons.Terminal
+            name in setOf("read", "list", "ls", "view_image") -> Icons.File
+            name in setOf("edit", "write", "apply_patch", "multi_edit", "notebook_edit") -> Icons.Pencil
+            name.startsWith("web") || name == "fetch" || name.startsWith("browser") -> Icons.Globe
+            name in setOf("agent", "bridge") -> Icons.Agent
+            this.name.startsWith("mcp__") -> Icons.Plug
+            else -> Icons.Terminal
+        }
+    }
+
+@Composable
+private fun StepLine(
+    icon: ImageVector,
+    what: String,
+    about: String,
+    mono: Boolean,
+    running: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** How it stands, in a word or two. */
+    note: Pair<String, Color>? = null,
+    end: (@Composable () -> Unit)? = null,
+) {
+    val colors = Coy.colors
+    val large = largeText
+    Pressable(onClick, modifier.fillMaxWidth(), shape = InnerShape, says = text(R.string.details)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 6.dp),
+            Arrangement.spacedBy(8.dp),
+            if (large) Alignment.Top else Alignment.CenterVertically,
+        ) {
+            BesideLine(Type.body, Modifier.widthIn(min = 18.dp)) {
+                if (running) WorkingMark(size = 15.dp, color = colors.muted) else Glyph(icon, size = 17.dp, tint = colors.muted)
+            }
+            // What it did keeps its place, and what it was about gives way.
+            val second =
+                @Composable { place: Modifier ->
+                    Text(
+                        about,
+                        place,
+                        color = colors.muted.copy(alpha = 0.86f),
+                        style = if (mono) Type.code else Type.body,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            val noted = @Composable { if (note != null) Text(note.first, color = note.second, style = Type.meta, maxLines = if (large) 2 else 1) }
+            if (large) {
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(what, color = colors.muted, style = Type.body)
+                    if (about.isNotEmpty()) second(Modifier)
+                    noted()
+                }
+            } else {
+                Text(what, color = colors.muted, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (about.isNotEmpty()) second(Modifier.weight(1f, fill = false))
+                noted()
+            }
+            if (end != null) BesideLine(Type.body) { Row(verticalAlignment = Alignment.CenterVertically) { end() } }
+        }
+    }
+}
+
+/** Work that another agent does. Its session can be opened, so it is a card and no line. */
+@Composable
+private fun Helper(cell: Cell.Helper, onStep: (Row) -> Unit, onOpen: (SessionRef) -> Unit, modifier: Modifier) {
+    val resources = LocalResources.current
+    val core = remember(resources) { CoreText(resources) }
+    val colors = Coy.colors
+    val tool = cell.tool
+    val agent: Agent = cell.agent
+    val outcome = remember(tool, core) { core.outcome(tool) }
+    Pressable(
+        { agent.session?.let(onOpen) ?: onStep(cell.row) },
+        modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        plate = colors.plate.copy(alpha = colors.plate.alpha * 0.7f),
+        says = text(if (agent.session != null) R.string.open_session else R.string.details),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            if (tool.state == ToolState.Running) WorkingMark(size = 17.dp, color = colors.muted) else Glyph(Icons.Agent, tint = colors.muted)
+            Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+                Text(listOfNotNull(agent.name, agent.tag).joinToString(CoreText.AND), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val state =
+                    when {
+                        tool.state == ToolState.Running && tool.runningSince != null -> {
+                            text(R.string.working) + CoreText.AND + resources.elapsed(rememberNow() - tool.runningSince)
+                        }
+
+                        tool.state == ToolState.Running -> {
+                            text(R.string.working)
+                        }
+
+                        else -> {
+                            outcome ?: tool.summary
+                        }
+                    }
+                Text(
+                    state,
+                    color =
+                        if (tool.state ==
+                            ToolState.Failed
+                        ) {
+                            colors.danger
+                        } else {
+                            colors.muted
+                        },
+                    style = Type.meta,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Glyph(Icons.Right, size = 18.dp, tint = colors.muted)
+        }
+    }
+}
+
+/** The end of a turn: how long it worked and when it was done, and the whole answer to be copied. */
+@Composable
+private fun End(cell: Cell.End, modifier: Modifier) {
+    val resources = LocalResources.current
+    val colors = Coy.colors
+    val end = cell.end
+    val time = resources.elapsed(end.workedMs)
+    val words =
+        when (end.ending) {
+            Ending.Done -> {
+                if (!cell.worked) {
+                    null
+                } else if (time.isEmpty()) {
+                    text(R.string.turn_complete)
+                } else {
+                    text(R.string.turn_worked, time)
+                }
+            }
+
+            Ending.Stopped -> {
+                if (time.isEmpty()) text(R.string.turn_cancelled) else text(R.string.turn_cancelled_after, time)
+            }
+
+            Ending.Failed -> {
+                null
+            }
+        }
+    Column(modifier.fillMaxWidth()) {
+        end.failure?.let { failure ->
+            val core = remember(resources) { CoreText(resources) }
+            val (what, how) = remember(failure, core) { core.failure(failure) }
+            val plate = Modifier.padding(top = 8.dp).background(colors.plate, RoundedCornerShape(14.dp))
+            Column(
+                modifier =
+                    Modifier.fillMaxWidth().then(plate).padding(
+                        start = 14.dp,
+                        end = 14.dp,
+                        top = 12.dp,
+                        bottom =
+                            if (failure.details ==
+                                null
+                            ) {
+                                12.dp
+                            } else {
+                                4.dp
+                            },
+                    ),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BesideLine(Type.entry) { Glyph(Icons.Stopped, size = 19.dp, tint = colors.danger) }
+                    Column(Modifier.weight(1f)) {
+                        Text(what, style = Type.entry)
+                        how?.let { Text(it, style = Type.body) }
+                        failure.details?.let { Raw(it) }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val at = cell.at?.let { resources.clock(it) }
+            val changed = end.changedFiles.takeIf { it > 0 }?.let { counted(R.plurals.files_changed, it) }
+            Text(
+                listOfNotNull(words, changed, at).joinToString(CoreText.AND),
+                Modifier.weight(1f).padding(vertical = 6.dp),
+                color = colors.muted,
+                style = Type.meta,
+            )
+            // The icon ends where the text does, and not the room around it for the finger.
+            if (cell.reply.isNotEmpty()) CopyAct(text(R.string.copy_response), Modifier.offset(x = 14.dp)) { cell.reply }
+        }
+    }
+}
+
+/** What a provider said in its own words, for whoever wants to know. */
+@Composable
+private fun Raw(details: String) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    if (open) {
+        SelectionContainer { Text(details, Modifier.padding(top = 6.dp), color = Coy.colors.muted, style = Type.code) }
+    } else {
+        Act(text(R.string.details), { open = true }, Modifier.offset(x = (-16).dp), Look.Bare)
+    }
+}
+
+@Composable
+private fun Break(content: Content, modifier: Modifier) {
+    val colors = Coy.colors
+    val words =
+        when (content) {
+            is Content.Compacted -> {
+                text(
+                    if (content.running) {
+                        R.string.compacting
+                    } else if (content.failed) {
+                        R.string.failed
+                    } else {
+                        R.string.compacted
+                    },
+                )
+            }
+
+            is Content.ModelChanged -> {
+                text(R.string.switched_to, content.model)
+            }
+
+            Content.Forked -> {
+                text(R.string.session_forked)
+            }
+
+            else -> {
+                return
+            }
+        }
+    Row(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).height(1.dp).background(colors.borderMuted))
+        Text(words, Modifier.widthIn(max = 260.dp), color = colors.muted, style = Type.meta, textAlign = TextAlign.Center)
+        Box(Modifier.weight(1f).height(1.dp).background(colors.borderMuted))
+    }
+}
+
+@Composable
+private fun Notice(notice: Content.Notice, modifier: Modifier) {
+    val resources = LocalResources.current
+    val colors = Coy.colors
+    val words = remember(notice, resources) { CoreText(resources).notice(notice) }
+    val (icon, ink) =
+        when (notice.tone) {
+            Tone.Error -> Icons.Stopped to colors.danger
+            Tone.Warning -> Icons.Alert to colors.warning
+            Tone.Info -> Icons.Thought to colors.muted
+        }
+    Row(modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        BesideLine(Type.body) { Glyph(icon, size = 17.dp, tint = ink) }
+        Text(words, color = if (notice.tone == Tone.Info) colors.muted else colors.text, style = Type.body)
+    }
+}

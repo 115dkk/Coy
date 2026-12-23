@@ -1,0 +1,271 @@
+package dev.dkk115.coy.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.dkk115.coy.CoyApp
+import dev.dkk115.coy.R
+import dev.dkk115.coy.core.LocalNetwork
+import dev.dkk115.coy.core.RefusedException
+import dev.dkk115.coy.model.Ask
+import dev.dkk115.coy.model.Cells
+import dev.dkk115.coy.model.Fate
+import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.homeOf
+import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.store.giveBack
+import dev.dkk115.coy.store.take
+import dev.dkk115.coy.store.unseen
+import dev.dkk115.coy.ui.conversation.ConversationScreen
+import dev.dkk115.coy.ui.conversation.Talk
+import dev.dkk115.coy.ui.conversation.TalkActions
+import dev.dkk115.coy.ui.home.HomeActions
+import dev.dkk115.coy.ui.home.HomeScreen
+import dev.dkk115.coy.ui.parts.rememberLeave
+import dev.dkk115.coy.ui.request.RequestActions
+import dev.dkk115.coy.ui.request.RequestScreen
+import dev.dkk115.coy.ui.task.Folders
+import dev.dkk115.coy.ui.task.NewTaskActions
+import dev.dkk115.coy.ui.task.NewTaskSheet
+import dev.dkk115.coy.ui.task.Start
+import dev.dkk115.coy.words.text
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+// Between the state that lives as long as the app and the screens, which know only what they are given.
+
+/** Runs [call]; a computer that says no has told the person so elsewhere, or there is nothing they could do. */
+private fun CoyApp.asking(call: suspend () -> Unit) {
+    scope.launch {
+        try {
+            call()
+        } catch (_: RefusedException) {
+        }
+    }
+}
+
+@Composable
+internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, onNewTask: () -> Unit, modifier: Modifier = Modifier) {
+    val computers by app.cores.computers.collectAsStateWithLifecycle()
+    val fates by app.cores.fates.collectAsStateWithLifecycle()
+    val outgoing by app.outbox.all.collectAsStateWithLifecycle()
+    val home = remember(computers, fates, outgoing) { homeOf(computers, fates, outgoing) }
+    val trouble by app.computers.trouble.collectAsStateWithLifecycle()
+    val network = rememberLeave(LocalNetwork.PERMISSION) { app.network.look() }
+    val go = if (wide) places::goFromHome else places::go
+    val actions =
+        remember(app, places, wide, network) {
+            HomeActions(
+                open = { go(Place.Talk(it)) },
+                request = { go(Place.Asked(it)) },
+                decide = { ref, decision -> app.cores.decide(ref, decision) },
+                newTask = onNewTask,
+                openStarting = { go(Place.Starting(it)) },
+                older = { app.cores.computers.value.filter { it.more && it.there }.forEach { computer -> app.asking { app.cores.more(computer.id) } } },
+                connectAgain = app.cores::again,
+                settings = { go(Place.Settings) },
+                connect = { places.go(Place.Pairing) },
+                allowNetwork = network.ask,
+                troubleRead = app.computers::forgetTrouble,
+            )
+        }
+    HomeScreen(
+        home,
+        actions,
+        modifier,
+        chosen = (places.stack.lastOrNull { it is Place.Talk } as? Place.Talk)?.ref.takeIf { wide },
+        trouble,
+        network.refusedForGood,
+    )
+}
+
+@Composable
+internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boolean) {
+    DisposableEffect(ref) {
+        app.cores.follow(ref)
+        onDispose { app.cores.leave(ref) }
+    }
+    // A long conversation takes longer to read than a frame lasts. The cells of what did not change are kept.
+    val read =
+        remember(ref) {
+            val cells = Cells()
+            app.cores.conversation(ref).map { it to cells.of(it) }.flowOn(Dispatchers.Default)
+        }
+    val shown by read.collectAsStateWithLifecycle(null)
+    val computers by app.cores.computers.collectAsStateWithLifecycle()
+    val fates by app.cores.fates.collectAsStateWithLifecycle()
+    val outgoing by app.outbox.all.collectAsStateWithLifecycle()
+    val conversation = shown?.first
+    LaunchedEffect(conversation) { conversation?.let(app.outbox::saw) }
+    val computer = computers.find { it.id == ref.computer }
+    val session = computer?.sessions?.find { it.ref == ref }
+    val resources = LocalResources.current
+    val talk =
+        Talk(
+            title =
+                conversation?.about?.title?.ifEmpty { null } ?: session?.title?.ifEmpty { null }?.lineSequence()?.first() ?: resources.text(R.string.new_task),
+            computer = computer,
+            folder = session?.folder,
+            several = computers.size > 1,
+            conversation = conversation,
+            cells = shown?.second.orEmpty(),
+            outgoing = remember(outgoing, conversation) { conversation?.let { unseen(outgoing, it) }.orEmpty() },
+            asks =
+                remember(
+                    computer?.answerable,
+                    fates,
+                ) { computer?.answerable.orEmpty().filter { it.session == ref }.map { Ask(it, session, fates[it.ref]) } },
+        )
+    val field = remember(ref) { app.drafts.message(ref) }
+    val actions =
+        remember(app, places, ref, back) {
+            TalkActions(
+                back = places::back.takeIf { back },
+                send = { app.outbox.send(ref, field.take().trim()) },
+                stop = { app.asking { app.cores.stop(ref)?.let(field::giveBack) } },
+                decide = { request, decision -> app.cores.decide(request, decision) },
+                request = { places.go(Place.Asked(it)) },
+                open = { places.go(Place.Talk(it)) },
+                again = app.outbox::again,
+                takeBack = { id -> app.outbox.takeBack(id)?.let(field::giveBack) },
+                openAgain = { app.cores.openAgain(ref) },
+            )
+        }
+    ConversationScreen(talk, field, actions)
+}
+
+/** A task that has no session yet. Its message stands where it will stand, so the screen does not change when the session comes. */
+@Composable
+internal fun StartingRoute(app: CoyApp, places: Places, id: String, onNewTask: () -> Unit, back: Boolean) {
+    val outgoing by app.outbox.all.collectAsStateWithLifecycle()
+    val computers by app.cores.computers.collectAsStateWithLifecycle()
+    val task = outgoing.find { it.id == id }
+    if (task == null) {
+        // It was taken back, or is from before the app was ended and has started since.
+        LaunchedEffect(id) { places.drop(Place.Starting(id)) }
+        return
+    }
+    val talk =
+        Talk(
+            title = task.text.lineSequence().first(),
+            computer = computers.find { it.id == task.computer },
+            folder = task.folder,
+            several = computers.size > 1,
+            conversation = null,
+            cells = emptyList(),
+            outgoing = listOf(task).filter { it.state != Outgoing.State.Arrived || it.session != null },
+        )
+    val actions =
+        TalkActions(
+            back = places::back.takeIf { back },
+            again = app.outbox::again,
+            takeBack = {
+                app.outbox.takeBack(it)?.let { text ->
+                    app.drafts.task().giveBack(text)
+                    places.drop(Place.Starting(id))
+                    onNewTask()
+                }
+            },
+        )
+    ConversationScreen(talk, null, actions)
+}
+
+/** How long the answer stays in sight before the screen goes back to where the person came from. */
+private const val ANSWER_SEEN_MS = 700L
+
+@Composable
+internal fun AskedRoute(app: CoyApp, places: Places, ref: RequestRef) {
+    val computers by app.cores.computers.collectAsStateWithLifecycle()
+    val fates by app.cores.fates.collectAsStateWithLifecycle()
+    val computer = computers.find { it.id == ref.computer }
+    val request = computer?.answerable?.find { it.ref == ref }
+    // What was asked stays to be read when it is settled elsewhere while somebody looks at it.
+    var last by remember { mutableStateOf<Ask?>(null) }
+    val ask = request?.let { Ask(it, computer.sessions.find { session -> session.ref == it.session }, fates[ref]) }
+    if (ask != null && ask != last) last = ask
+    val shown = ask ?: last
+    if (shown == null) {
+        LaunchedEffect(ref) { places.drop(Place.Asked(ref)) }
+        return
+    }
+    val mine = shown.fate is Fate.Taken || (request == null && shown.fate is Fate.Going)
+    LaunchedEffect(mine) {
+        if (mine) {
+            delay(ANSWER_SEEN_MS)
+            places.drop(Place.Asked(ref))
+        }
+    }
+    val actions =
+        remember(app, places, ref) {
+            RequestActions(
+                back = places::back,
+                decide = { app.cores.decide(ref, it) },
+                open = { session ->
+                    // The conversation is where most requests are opened from: then it lies right below.
+                    if (places.stack.getOrNull(places.stack.lastIndex - 1) == Place.Talk(session)) places.back() else places.go(Place.Talk(session))
+                },
+                words = { app.drafts.answer(ref, it) },
+            )
+        }
+    RequestScreen(shown, open = request != null || mine, computer, actions)
+}
+
+@Composable
+internal fun NewTaskRoute(app: CoyApp, onClose: () -> Unit, onStarted: (String) -> Unit) {
+    val computers by app.cores.computers.collectAsStateWithLifecycle()
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    var folder by rememberSaveable { mutableStateOf<String?>(null) }
+    val open = computers.filter { it.link !is Link.Ended }
+    val computer = open.find { it.id == chosen } ?: open.find { it.there } ?: open.firstOrNull()
+    if (computer == null) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
+    var folders by remember(computer.id) { mutableStateOf<Folders>(Folders.Reading) }
+    val scope = rememberCoroutineScope()
+    val read = {
+        if (folders !is Folders.Known) {
+            folders = Folders.Reading
+            scope.launch {
+                folders =
+                    try {
+                        Folders.Known(app.cores.folders(computer.id))
+                    } catch (_: RefusedException) {
+                        Folders.Failed
+                    }
+            }
+        }
+    }
+    val field = remember { app.drafts.task() }
+    NewTaskSheet(
+        field,
+        Start(computer, folder),
+        computers,
+        folders,
+        NewTaskActions(
+            computer = {
+                // The folders of one computer are not those of another.
+                if (it != computer.id) folder = null
+                chosen = it
+            },
+            folder = { folder = it },
+            folders = { read() },
+            start = { onStarted(app.outbox.start(computer.id, folder, field.take().trim())) },
+            close = onClose,
+        ),
+    )
+}

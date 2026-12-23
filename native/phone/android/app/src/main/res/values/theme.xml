@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The colours of the first picture, before any code runs: the sheet of the app's own light and dark look. -->
+    <color name="sheet">#FCFCFC</color>
+    <color name="icon_ground">#18181B</color>
+
+    <style name="Coy" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/sheet</item>
+        <item name="android:windowSplashScreenBackground">@color/sheet</item>
+    </style>
+</resources>

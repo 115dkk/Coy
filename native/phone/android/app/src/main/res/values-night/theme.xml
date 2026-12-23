@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sheet">#111113</color>
+
+    <style name="Coy" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/sheet</item>
+        <item name="android:windowSplashScreenBackground">@color/sheet</item>
+    </style>
+</resources>

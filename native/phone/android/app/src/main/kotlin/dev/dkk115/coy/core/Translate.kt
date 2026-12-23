@@ -1,0 +1,251 @@
+package dev.dkk115.coy.core
+
+import dev.dkk115.coy.model.About
+import dev.dkk115.coy.model.Asks
+import dev.dkk115.coy.model.Blocked
+import dev.dkk115.coy.model.Content
+import dev.dkk115.coy.model.Decision
+import dev.dkk115.coy.model.End
+import dev.dkk115.coy.model.Given
+import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.Option
+import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.model.Row
+import dev.dkk115.coy.model.Session
+import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Tone
+import dev.dkk115.coy.model.Trouble
+import dev.dkk115.coy.model.Waiting
+import dev.dkk115.coy.model.WaitsFor
+import dev.dkk115.coy.model.Work
+import dev.dkk115.coy.model.Agent as ModelAgent
+import dev.dkk115.coy.model.Doing as ModelDoing
+import dev.dkk115.coy.model.Ending as ModelEnding
+import dev.dkk115.coy.model.Failure as ModelFailure
+import dev.dkk115.coy.model.Lasting as ModelLasting
+import dev.dkk115.coy.model.Question as ModelQuestion
+import dev.dkk115.coy.model.Request as ModelRequest
+import dev.dkk115.coy.model.ToolState as ModelToolState
+
+// The types of the Rust library in those of the app. Nothing outside this package knows the former, so that a screen can be shown
+// with a state that somebody made up.
+
+internal fun LinkState.toModel(): Link = when (this) {
+    is LinkState.Connecting -> if (problem.isKeyGone()) Link.Ended(End.KeyGone) else Link.Connecting(attempt.place(), problem?.toModel())
+    is LinkState.Online -> Link.Online(core.version)
+    is LinkState.Reconnecting -> if (problem.isKeyGone()) Link.Ended(End.KeyGone) else Link.Reconnecting(attempt.place(), problem?.toModel())
+    is LinkState.Closed -> Link.Ended(why.toModel())
+}
+
+/** No try that follows can go better. */
+private fun LinkProblem?.isKeyGone() = this is LinkProblem.Signer && PhoneKey.isGone(why)
+
+/** Why a connection could not even be made. */
+internal fun Exception.toEnd(): End = when {
+    this !is ReachFailure.Key -> End.Failed
+    PhoneKey.isGone(why) -> End.KeyGone
+    else -> End.KeyBusy
+}
+
+private fun LinkProblem.toModel(): Trouble = when (this) {
+    LinkProblem.NoNetwork -> Trouble.NoNetwork
+    LinkProblem.Unreachable -> Trouble.Unreachable
+    is LinkProblem.Signer -> Trouble.Key
+    is LinkProblem.Other -> Trouble.Other
+}
+
+private fun Closing.toModel(): End = when (this) {
+    Closing.Removed -> End.Removed
+    is Closing.Contract -> if (ours < oldest) End.AppTooOld else End.ComputerTooOld(coreVersion)
+    is Closing.OtherVersion -> End.OtherVersion(core, app)
+    Closing.ByApp -> End.Closed
+    is Closing.Failed -> End.Failed
+}
+
+internal fun SessionItem.toModel(computer: String): Session {
+    val named = title.isNotBlank()
+    return Session(
+        ref = SessionRef(computer, id),
+        title = if (named) title.trim() else preview.trim(),
+        begins = if (named && preview.trim() != title.trim()) preview.trim() else "",
+        folder = folder,
+        activeAt = activeAt,
+        working = working,
+        waitsFor =
+            when {
+                hasQuestion -> WaitsFor.Answer
+                needsApproval -> WaitsFor.Approval
+                else -> null
+            },
+    )
+}
+
+internal fun Request.toModel(computer: String): ModelRequest = ModelRequest(
+    ref = RequestRef(computer, id),
+    session = SessionRef(computer, session),
+    asks =
+        when (val kind = kind) {
+            is RequestKind.Tool -> Asks.Leave(kind.tool, kind.target?.ifBlank { null }, kind.lasting?.toModel())
+            is RequestKind.Questions -> Asks.Questions(kind.questions.map { it.toModel() })
+            is RequestKind.AtTheCore -> Asks.AtTheComputer(kind.what)
+        },
+    reason = reason?.trim()?.ifEmpty { null },
+    folder = folder,
+    askedAt = askedAt,
+    until = expiresAt,
+)
+
+private fun Lasting.toModel(): ModelLasting = when (this) {
+    Lasting.SESSION -> ModelLasting.Session
+    Lasting.AGENT -> ModelLasting.Agent
+    Lasting.ALWAYS -> ModelLasting.Always
+}
+
+private fun Question.toModel(): ModelQuestion = ModelQuestion(
+    text = question,
+    header = header?.ifBlank { null },
+    options = options.map { Option(it.label, it.description?.ifBlank { null }) },
+    several = several,
+    recommended = recommended?.place(),
+)
+
+internal fun Decision.toCore(): Answer = when (this) {
+    Decision.Allow -> Answer.Allow
+    Decision.AllowLasting -> Answer.AllowAlways
+    is Decision.Deny -> Answer.Deny(reason?.trim()?.ifEmpty { null })
+    is Decision.Answers -> if (answers.all { it == null }) Answer.Dismiss else Answer.Answers(answers.map { it?.toCore() })
+    Decision.Dismiss -> Answer.Dismiss
+}
+
+private fun Given.toCore() = QuestionAnswer(picked, words)
+
+internal fun ConversationState.toModel(): About = About(
+    title = title.trim(),
+    working = working,
+    doing = doing?.toModel()?.takeIf { working },
+    waiting = waiting.map { Waiting(it.name, it.text) },
+    model = model,
+)
+
+/** The core's words for what a turn does, as the desktop reads them (`Running::phrase` in composer.rs). */
+private fun Doing.toModel(): ModelDoing {
+    val work =
+        when {
+            what == "reconnecting" && retry != null -> {
+                when (retry) {
+                    "rate_limited" -> Work.RateLimited
+                    "overloaded" -> Work.Overloaded
+                    "server_error" -> Work.ServerError
+                    "auth" -> Work.SignInRefused
+                    "policy" -> Work.SafetyRefused
+                    "first_response_timeout" -> Work.NoAnswerYet
+                    "stalled" -> Work.Stalled
+                    else -> Work.Reconnecting
+                }
+            }
+
+            what == "compacting" -> {
+                Work.Compacting
+            }
+
+            quiet -> {
+                Work.StillThinking
+            }
+
+            what == "tool-use" || what == "responding" -> {
+                Work.Working
+            }
+
+            else -> {
+                Work.Thinking
+            }
+        }
+    return ModelDoing(work, since, waitingSince)
+}
+
+internal fun RowItem.toModel(computer: String): Row = Row(id, at, content.toModel(computer))
+
+private fun RowContent.toModel(computer: String): Content = when (this) {
+    is RowContent.Person -> {
+        Content.Person(text, sentAs, attached)
+    }
+
+    is RowContent.Reply -> {
+        Content.Reply(text)
+    }
+
+    is RowContent.Thought -> {
+        Content.Thought(line?.ifBlank { null }, text, running)
+    }
+
+    is RowContent.Tool -> {
+        Content.Tool(
+            name = name,
+            label = label,
+            summary = summary,
+            prose = summaryIsProse,
+            state = state.toModel(),
+            outcome = outcome?.ifBlank { null },
+            body = body?.ifBlank { null },
+            runningSince = runningSince,
+            blocked = verdict?.let { Blocked(it.hard, it.rule, it.reason) },
+            agent =
+                agent?.let { agent ->
+                    ModelAgent(agent.name, agent.tag, agent.session?.let { SessionRef(computer, it) })
+                },
+        )
+    }
+
+    is RowContent.TurnEnd -> {
+        Content.TurnEnd(
+            ending =
+                when (ending) {
+                    Ending.DONE -> ModelEnding.Done
+                    Ending.STOPPED -> ModelEnding.Stopped
+                    Ending.FAILED -> ModelEnding.Failed
+                },
+            workedMs = workedMs.toLong(),
+            tools = tools?.toInt(),
+            changedFiles = changedFiles.place(),
+            failure = failure?.let { ModelFailure(it.summary, it.recovery, it.details) },
+        )
+    }
+
+    is RowContent.Compacted -> {
+        Content.Compacted(running, failed)
+    }
+
+    is RowContent.ModelChanged -> {
+        Content.ModelChanged(model)
+    }
+
+    RowContent.Forked -> {
+        Content.Forked
+    }
+
+    is RowContent.Notice -> {
+        Content.Notice(
+            tone =
+                when (tone) {
+                    NoticeTone.INFO -> Tone.Info
+                    NoticeTone.WARNING -> Tone.Warning
+                    NoticeTone.ERROR -> Tone.Error
+                },
+            text = text,
+            code = code,
+            names = params,
+        )
+    }
+
+    is RowContent.Line -> {
+        Content.Line(text)
+    }
+}
+
+private fun ToolState.toModel(): ModelToolState = when (this) {
+    ToolState.RUNNING -> ModelToolState.Running
+    ToolState.DONE -> ModelToolState.Done
+    ToolState.WARNED -> ModelToolState.Warned
+    ToolState.FAILED -> ModelToolState.Failed
+    ToolState.UNKNOWN -> ModelToolState.Unknown
+}
