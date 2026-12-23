@@ -66,7 +66,8 @@ pub struct Limits {
     pub loop_iterations: u64,
     /// Function calls inside one another.
     pub recursion: usize,
-    /// Instructions of the whole run, which end what the two bounds above let through. A release build does about 250 million a second.
+    /// Instructions of the whole run. Without a bound here, since the process of a run has a clock for what the two bounds above let
+    /// through, and that one starts anew with each thing the script asks for.
     pub instructions: usize,
 }
 
@@ -83,7 +84,7 @@ impl Default for Limits {
             log_bytes: 1 << 20,
             loop_iterations: 1_000_000,
             recursion: 512,
-            instructions: 500_000_000,
+            instructions: usize::MAX,
         }
     }
 }
