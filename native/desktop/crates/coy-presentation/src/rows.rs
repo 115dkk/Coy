@@ -280,7 +280,8 @@ impl Row {
         &self.meta().id
     }
 
-    /// The row of an item, as the item alone has it: how work beside the turn stands, the thread's state says.
+    /// The row of an item, as the item alone has it: how work beside the turn stands, the thread's state says. `None` for one that
+    /// has nothing for a person.
     pub fn read(value: &Json) -> Option<Self> {
         let item = ThreadItem::deserialize(value).ok()?;
         let id = item.id().to_string();
@@ -370,8 +371,13 @@ impl Row {
             ThreadItem::StatusRow { meta, kind, .. } => match Notice::read(&meta).filter(|_| kind == "notice") {
                 Some(notice) => Self::Notice { meta: common(meta), notice },
                 None => {
-                    let change = SessionChange::read(&meta);
-                    Self::StatusRow { meta: common(meta), kind, change }
+                    let (change, meta) = (SessionChange::read(&meta), common(meta));
+                    // The core keeps notes for itself in such rows too, as the times of a loop (`loopdone`).
+                    let words = [&meta.label, &meta.detail].into_iter().flatten().any(|text| !text.trim().is_empty());
+                    if change.is_none() && !words {
+                        return None;
+                    }
+                    Self::StatusRow { meta, kind, change }
                 }
             },
             ThreadItem::RoomRow { meta, room, text, .. } => Self::RoomRow { meta: common(meta), room, text: inline(text).unwrap_or_default() },
@@ -414,6 +420,8 @@ impl Row {
 #[derive(Default)]
 pub(crate) struct Transcript {
     rows: IndexMap<String, Arc<Row>>,
+    /// The items that have no row, and the row that each stands after: the core may name one of them as the last item that stays.
+    unseen: HashMap<String, Option<String>>,
     board: Board,
 }
 
@@ -428,11 +436,14 @@ impl Transcript {
 
     pub fn snapshot(&mut self, params: &Json, runs: Option<&Runs>, change: &mut ChangeSet) {
         change.reset = true;
-        let mut next = IndexMap::new();
-        for row in params["items"].as_array().into_iter().flatten().filter_map(Row::read) {
-            next.insert(row.id().to_owned(), Arc::new(row));
+        let old = std::mem::take(&mut self.rows);
+        self.unseen.clear();
+        for item in params["items"].as_array().into_iter().flatten() {
+            match Row::read(item) {
+                Some(row) => drop(self.rows.insert(row.id().to_owned(), Arc::new(row))),
+                None => self.pass_over(item),
+            }
         }
-        let old = std::mem::replace(&mut self.rows, next);
         self.board.read_agents(&params["state"]["agents"]);
         self.board.read_commands(&params["state"]["shellJobs"]);
         self.settle_jobs(true);
@@ -450,7 +461,7 @@ impl Transcript {
     pub fn apply(&mut self, method: &str, p: &Json, runs: Option<&Runs>, change: &mut ChangeSet) {
         match method {
             "item/started" | "item/completed" => {
-                let Some(row) = Row::read(&p["item"]) else { return };
+                let Some(row) = Row::read(&p["item"]) else { return self.pass_over(&p["item"]) };
                 let (id, has_job) = (row.id().to_owned(), row.job().is_some());
                 let old = self.rows.insert(id.clone(), Arc::new(row));
                 let told = if has_job { self.settle_jobs(false) } else { self.follow_runs(runs) };
@@ -474,7 +485,8 @@ impl Transcript {
                 }
             }
             "thread/historyReset" => {
-                let keep = p["fromItemId"].as_str().and_then(|id| self.rows.get_index_of(id)).map_or(0, |i| i + 1);
+                let place = |id: &str| self.rows.get_index_of(id).or_else(|| self.rows.get_index_of(self.unseen.get(id)?.as_ref()?));
+                let keep = p["fromItemId"].as_str().and_then(place).map_or(0, |i| i + 1);
                 change.removed.extend(self.rows.drain(keep..).map(|(id, _)| id));
             }
             "item/agentMessage/delta" | "item/reasoning/textDelta" | "item/reasoning/summaryTextDelta" => {
@@ -497,6 +509,13 @@ impl Transcript {
             }
             _ => {}
         }
+    }
+
+    /// Notes where an item stands that has no row.
+    fn pass_over(&mut self, item: &Json) {
+        let Some(id) = item["id"].as_str().filter(|id| !self.rows.contains_key(*id)) else { return };
+        let after = self.rows.last().map(|(id, _)| id.clone());
+        self.unseen.entry(id.to_owned()).or_insert(after);
     }
 
     /// Gives every card about a run how that stands, and names the rows it changed.

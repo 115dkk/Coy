@@ -201,7 +201,7 @@ async fn a_notice_and_a_failed_turn_say_what_happened() {
     let Row::Notice { notice, .. } = row("notice").as_ref().clone() else { panic!("notice") };
     assert_eq!((notice.tone, notice.text.as_str(), notice.code.as_deref()), (Tone::Warning, "Opus unavailable", Some("route-switched")));
     assert_eq!(notice.params.into_iter().collect::<Vec<_>>(), [("from".to_owned(), "Opus".to_owned())]);
-    assert!(matches!(row("empty").as_ref(), Row::StatusRow { .. }));
+    assert!(peer.model.row("t", "empty").is_none(), "a notice without words is no row");
     let failure = |id: &str| match row(id).as_ref() {
         Row::TurnEnd { failure, .. } => failure.as_deref().map(|it| (it.summary.clone(), it.recovery.clone(), it.details.clone())),
         _ => panic!("turn end"),
@@ -259,6 +259,29 @@ async fn snapshots_streaming_completion_and_history_reset_share_unchanged_rows()
     assert_eq!(peer.change().await.removed, ["c", "a"]);
     assert_eq!(peer.model.rows("t").len(), 1);
     assert_eq!(peer.client.store().thread("t").unwrap().state, Json::Null);
+}
+
+/// The core keeps the times of a loop in a status row, when its last work beside the turn ends between turns.
+#[tokio::test]
+async fn a_status_row_without_words_is_not_shown_and_keeps_its_place() {
+    let mut peer = Peer::open().await;
+    let done = |id: &str| json!({"type":"statusRow","id":id,"kind":"loopdone","meta":{"ext":{"loopStartedAt":1000,"loopSettledAt":4000,"loopTurnId":"1"}}});
+    let said = json!({"type":"statusRow","id":"said","kind":"statusdone","meta":{"label":"Auto-clear complete"}});
+    let first = peer.snapshot(json!([done("d0"), agent("a", "one"), said, done("d1"), agent("b", "two")])).await;
+    let shown = |peer: &Peer| peer.model.rows("t").iter().map(|row| row.id().to_owned()).collect::<Vec<_>>();
+    assert_eq!((first.inserted, shown(&peer)), (vec!["a".into(), "said".into(), "b".into()], vec!["a".to_owned(), "said".into(), "b".into()]));
+    // One that comes while the session is open is told of as little.
+    peer.send("t", 2, "item/completed", json!({"item":done("d2")}));
+    peer.send("t", 3, "item/completed", json!({"item":agent("c", "three")}));
+    assert_eq!(peer.change().await.inserted, ["c"]);
+    // Going back to the message after it names it as the last row that stays.
+    peer.send("t", 4, "thread/historyReset", json!({"fromItemId":"d2"}));
+    assert_eq!(peer.change().await.removed, ["c"]);
+    peer.send("t", 5, "thread/historyReset", json!({"fromItemId":"d1"}));
+    assert_eq!(peer.change().await.removed, ["b"]);
+    assert_eq!(shown(&peer), ["a", "said"]);
+    peer.send("t", 6, "thread/historyReset", json!({"fromItemId":"d0"}));
+    assert_eq!(peer.change().await.removed, ["a", "said"]);
 }
 
 #[tokio::test]
