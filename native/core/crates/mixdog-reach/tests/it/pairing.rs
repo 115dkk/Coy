@@ -342,9 +342,11 @@ async fn a_phone_may_ping_while_the_person_compares() {
     let mut phone = Dialled::new(&bench, &invitation).await;
     let compares = phone.reveal(&invitation).await;
     compared(&mut screen).await;
-    // As many as in the ten minutes a person may take, one every fifteen seconds.
-    for _ in 0..40 {
-        phone.socket.send(Message::Ping(Default::default())).await.unwrap();
+    // As many as in the ten minutes a person may take, one every fifteen seconds. Each is answered.
+    for n in 0..40u8 {
+        phone.socket.send(Message::Ping(vec![n].into())).await.unwrap();
+        let answer = soon("the host's answer to a ping", phone.socket.next()).await.unwrap().unwrap();
+        assert_eq!(answer, Message::Pong(vec![n].into()));
     }
     screen.press(FromScreen::Matches).await;
     assert!(phone.answer(compares).await.is_ok());
@@ -454,6 +456,18 @@ async fn a_code_names_the_port_that_is_open() {
     bench.gateway.cancel_pairing(&id).unwrap();
     screen.end();
     bench.state(|state| state.listener.addresses == [format!("192.168.0.7:{later}")]).await;
+}
+
+/// A new port that turns out to be taken, and a pairing started before anybody knows: it waits for what comes of the new port and
+/// does not take the old one's success for it. One thread, so that nothing happens between the two calls.
+#[tokio::test]
+async fn a_pairing_does_not_start_on_the_last_ports_word() {
+    let bench = Bench::new(Given::default()).await;
+    bench.listening().await;
+    let other = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = other.local_addr().unwrap().port();
+    bench.gateway.write(None, Some(port)).await.unwrap();
+    assert_eq!(bench.gateway.start_pairing(look()).await, Err(ReachError::Listener(format!("another program has port {port}"))));
 }
 
 #[tokio::test(flavor = "multi_thread")]

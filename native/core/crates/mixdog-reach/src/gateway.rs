@@ -720,11 +720,11 @@ impl Inner {
             let mut live = self.live();
             let live = &mut *live;
             let digest = key.digest();
-            if !live.is_open_to_phones() || !live.knows(&digest) {
+            let known = if live.is_open_to_phones() { live.phones.iter_mut().find(|phone| phone.has_key(&digest)) } else { None };
+            let Some(phone) = known else {
                 tracing::info!("a phone that was removed or shut out while it connected is not let in");
                 return;
-            }
-            let Some(phone) = live.phones.iter_mut().find(|phone| phone.has_key(&digest)) else { return };
+            };
             let (association, name) = (phone.id.clone(), phone.name.clone());
             if live.connections.iter().filter(|other| other.association == association).count() >= MOST_SOCKETS {
                 tracing::debug!("a phone connects faster than its last connections are gone");
