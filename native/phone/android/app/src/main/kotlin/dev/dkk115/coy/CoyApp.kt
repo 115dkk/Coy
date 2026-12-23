@@ -23,6 +23,7 @@ import dev.dkk115.coy.store.Looks
 import dev.dkk115.coy.store.Outbox
 import dev.dkk115.coy.store.PhoneGate
 import dev.dkk115.coy.store.Remembered
+import dev.dkk115.coy.telling.GIVE_UP_MS
 import dev.dkk115.coy.telling.Looking
 import dev.dkk115.coy.telling.Notifications
 import dev.dkk115.coy.telling.PhoneLock
@@ -84,7 +85,10 @@ open class CoyApp : Application() {
 
     /** What the connections are held for while the app is not in sight. */
     val stay: StateFlow<Stay?> by lazy {
-        combine(combine(cores.computers, outbox.all, pairer.state, ::Triple), combine(always, inSight, minutes(), ::Triple)) { _, _ -> stayNow() }
+        combine(
+            combine(cores.computers, cores.fates, outbox.all, pairer.state) { _, _, _, _ -> },
+            combine(always, inSight, minutes(), ::Triple),
+        ) { _, _ -> stayNow() }
             .stateIn(scope, SharingStarted.Eagerly, null)
     }
 
@@ -99,6 +103,7 @@ open class CoyApp : Application() {
     private fun stayNow() = stayFor(
         cores.computers.value,
         outbox.all.value,
+        deciding = cores.isDeciding(GIVE_UP_MS),
         pairing = pairer.state.value.let { it is Pairing.Comparing || it is Pairing.Reaching },
         always.value,
         inSight.value,

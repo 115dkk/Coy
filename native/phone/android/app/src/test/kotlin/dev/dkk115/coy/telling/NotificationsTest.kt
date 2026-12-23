@@ -23,6 +23,7 @@ import dev.dkk115.coy.core.PhoneFailure
 import dev.dkk115.coy.core.PhoneUpdate
 import dev.dkk115.coy.core.Request
 import dev.dkk115.coy.core.RequestKind
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -114,6 +115,27 @@ class NotificationsTest {
     }
 
     @Test
+    fun `an answer that waits for the connection says so, and holds the app until it has arrived`() {
+        core.sessions(cut(0, 1, session("a", "Release")))
+        away()
+        asks("npm test")
+        core.away()
+        settle()
+        shadowOf(app).clearStartedServices()
+        val held = CompletableDeferred<Unit>()
+        core.onAnswer = { held.await() }
+        hanging().single().actions[1].actionIntent.send()
+        settle()
+        val words = hanging().single().words()
+        assertTrue(words, "Will be delivered when connected" in words && "Allowed" !in words)
+        assertTrue("it stays until there is something to say", hanging().single().timeoutAfter == 0L)
+        assertNotNull("nothing else goes on there", shadowOf(app).nextStartedService)
+        held.complete(Unit)
+        settle()
+        assertTrue(hanging().single().words(), hanging().single().words().startsWith("Allowed"))
+    }
+
+    @Test
     fun `what does not fit on its one line is opened and not allowed`() {
         away()
         for (long in listOf("git fetch && npm ci && npm test && rm -rf ~/work", "ls\nrm -rf ~/work")) {
@@ -132,6 +154,7 @@ class NotificationsTest {
         away()
         asks("npm test")
         assertEquals(listOf("View in full"), hanging().single().buttons())
+        assertEquals("also when the app is ended before the phone locks", Notification.VISIBILITY_SECRET, hanging().single().visibility)
         shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceLocked(true)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         settle()
@@ -158,8 +181,6 @@ class NotificationsTest {
         asks("npm test")
         val intent = shadowOf(hanging().single().contentIntent).savedIntent
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        rule.activityRule.scenario.onActivity { it.startActivity(intent) }
-        rule.runOnUiThread { Robolectric.buildActivity(MainActivity::class.java, intent) }
         rule.activityRule.scenario.onActivity { activity ->
             MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java).apply { isAccessible = true }.invoke(activity, intent)
         }
