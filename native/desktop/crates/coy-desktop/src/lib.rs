@@ -15,6 +15,7 @@ pub mod composer;
 pub mod confirm;
 pub mod connection;
 pub mod copy_button;
+pub mod drafts;
 pub mod extensions;
 pub mod find_bar;
 pub mod font_settings;

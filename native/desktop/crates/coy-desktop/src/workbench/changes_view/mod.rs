@@ -158,7 +158,6 @@ impl ChangesView {
         let hears = vec![
             cx.subscribe_in(&message, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
-                    // Nobody tells a side view that the window closes.
                     this.keeping = Some(cx.spawn(async move |this, cx| {
                         cx.background_executor().timer(PAUSE).await;
                         let _ = this.update(cx, |this, cx| this.keep_message(cx));
@@ -174,6 +173,12 @@ impl ChangesView {
                 BranchEvent::Closed => this.focus.focus(window, cx),
             }),
             cx.observe(&branches, |_, _, cx| cx.notify()),
+            // What was typed in the last moment before the window or the program ends.
+            cx.on_release(Self::keep_message),
+            cx.on_app_quit(|this, cx| {
+                this.keep_message(cx);
+                std::future::ready(())
+            }),
             // Without a mark nobody would see that the list has the keys.
             cx.on_focus(&focus, window, |this, _, cx| {
                 if this.marked_at().is_none() {
@@ -570,7 +575,7 @@ impl ChangesView {
     }
 
     /// The message outlives the window, for somebody thought about it.
-    fn keep_message(&mut self, cx: &mut Context<Self>) {
+    fn keep_message(&mut self, cx: &mut App) {
         self.keeping = None;
         let typed = self.message.read(cx).value().to_string();
         let kept = BenchPrefs::get(cx).commit_messages.get(self.folder.path());

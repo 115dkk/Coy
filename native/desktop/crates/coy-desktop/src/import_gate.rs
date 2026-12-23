@@ -231,7 +231,12 @@ impl DesktopPrefs {
         temp.push(".tmp-");
         temp.push(std::process::id().to_string());
         let bytes = serde_json::to_vec_pretty(self)?;
-        let mut file = fs::File::create_new(&temp)?;
+        // The messages of commits that were not made yet are in it, which are nobody else's business.
+        let mut making = fs::OpenOptions::new();
+        making.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut making, 0o600);
+        let mut file = making.open(&temp)?;
         let written = file.write_all(&bytes);
         drop(file);
         let result = written.and_then(|()| fs::rename(&temp, path));

@@ -140,6 +140,8 @@ impl RouteLabel {
 
 pub enum ComposerEvent {
     Send(Prompt),
+    /// The text or what is attached is another now.
+    Edited,
     /// Stop the running turn.
     Stop,
     /// Take a queued prompt back into the field, by its id.
@@ -528,6 +530,7 @@ impl Composer {
             }
             state.insert(back.text, window, cx);
         });
+        cx.emit(ComposerEvent::Edited);
         cx.notify();
     }
 
@@ -562,13 +565,13 @@ impl Composer {
         let (mut paths, mut refused) = (Vec::new(), None);
         for taken in taken {
             match taken {
-                Ok(Taken::Attached(attachment)) => refused = self.attach(attachment).err().or(refused),
+                Ok(Taken::Attached(attachment)) => refused = self.attach(attachment, cx).err().or(refused),
                 Ok(Taken::Path(path)) => paths.push(path),
                 Err(refusal) => refused = Some(refusal),
             }
         }
         if let Some(long) = attachments::long_text(&attachments::lines_of(&paths)) {
-            refused = self.attach(long).err().or(refused);
+            refused = self.attach(long, cx).err().or(refused);
             paths.clear();
         }
         self.refusal = refused.map(|refusal| refusal.text(&cx.global::<I18n>().0).into());
@@ -584,14 +587,16 @@ impl Composer {
         cx.notify();
     }
 
-    fn attach(&mut self, attachment: Attachment) -> Result<(), Refusal> {
+    fn attach(&mut self, attachment: Attachment, cx: &mut Context<Self>) -> Result<(), Refusal> {
         attachments::admit(&self.attachments, &attachment)?;
         self.attachments.push(attachment);
+        cx.emit(ComposerEvent::Edited);
         Ok(())
     }
 
     fn text_changed(&mut self, cx: &mut Context<Self>) {
         self.not_run = None;
+        cx.emit(ComposerEvent::Edited);
         cx.notify();
     }
 
@@ -655,6 +660,7 @@ impl Composer {
     fn detach(&mut self, index: usize, cx: &mut Context<Self>) {
         self.attachments.remove(index);
         self.refusal = None;
+        cx.emit(ComposerEvent::Edited);
         cx.notify();
     }
 
@@ -697,6 +703,13 @@ impl Composer {
 
     pub fn set_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |state, cx| state.set_value(text, window, cx));
+        cx.emit(ComposerEvent::Edited);
+    }
+
+    /// All that is in the field and has not been sent.
+    pub fn unsent(&self, cx: &App) -> Prompt {
+        let here = Prompt { text: self.text(cx), attachments: self.attachments.clone(), lost: false };
+        self.coming_back.iter().rev().cloned().fold(here, |later, prompt| prompt.before(later))
     }
 
     /// Nothing typed, nothing attached and nothing on its way back.

@@ -26,6 +26,7 @@ use crate::auto_mode;
 use crate::awake::{Awake, Work};
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Attachment, Begin, Core, DEVICE, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
+use crate::drafts::{Drafts, Owner};
 use crate::fonts::{self, CodeText};
 use crate::import_gate::{self, Gate};
 use crate::import_view::{ImportEvent, ImportView};
@@ -51,6 +52,7 @@ use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
 mod going_back;
+mod kept;
 mod rail;
 mod runs;
 mod session_panel;
@@ -73,6 +75,8 @@ struct Tab {
     opened: bool,
     /// The run of ultracode that the session's agent works for.
     works_for: Option<WorksFor>,
+    /// What is kept of the prompt that was not sent yet.
+    kept: kept::KeptPrompt,
 }
 
 /// A first prompt on its way.
@@ -180,7 +184,8 @@ impl Shell {
         cx.on_system_notification_response(move |response, cx| {
             let _ = handle.update(cx, |_, window, cx| this.update(cx, |shell, cx| shell.answer_notification(&response.tag, window, cx)));
         });
-        let place = project::started_in();
+        // What was begun last goes on where it was to work.
+        let place = project::started_in().or_else(|| cx.default_global::<Drafts>().last_place());
         let bench = cx.new(|cx| Workbench::new(window, cx));
         let mut subscriptions = Self::follow_bench(&bench, window, cx);
         subscriptions.extend([
@@ -189,6 +194,12 @@ impl Shell {
             cx.observe_self(Self::tell_screen),
             cx.observe_self(Self::keep_awake),
             cx.observe_global::<crate::prefs::Prefs>(Self::keep_awake),
+            // The program ends with its window, or with the person's session on this computer.
+            cx.on_release(Self::keep_prompts),
+            cx.on_app_quit(|shell, cx| {
+                shell.keep_prompts(cx);
+                std::future::ready(())
+            }),
         ]);
         let mut shell = Shell {
             bench,
@@ -489,6 +500,11 @@ impl Shell {
                 }
             }
             LinkEvent::App(notification) => {
+                if notification.method == "thread/deleted"
+                    && let Some(thread) = notification.params.as_ref().and_then(|params| params["threadId"].as_str())
+                {
+                    self.forget_prompt(thread, cx);
+                }
                 if self.sessions.apply(&notification) {
                     cx.notify();
                 }
@@ -731,6 +747,7 @@ impl Shell {
         for index in ready {
             self.start_task(index, window, cx);
         }
+        self.bring_new_prompts(window, cx);
         self.sync_composers(cx);
         cx.notify();
     }
@@ -855,8 +872,10 @@ impl Shell {
             ComposerEvent::Send(prompt) => {
                 if let Some(index) = this.tabs.iter().position(|tab| &tab.composer == composer) {
                     this.send(index, prompt.clone(), window, cx);
+                    this.keep_prompt(composer, cx);
                 }
             }
+            ComposerEvent::Edited => this.keep_prompt_soon(composer, cx),
             ComposerEvent::Stop => {
                 if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
                     this.stop(thread, composer.clone(), window, cx);
@@ -898,6 +917,10 @@ impl Shell {
         }));
         let strip = composer.read(cx).runs().clone();
         self._subscriptions.push(Self::follow_strip(&strip, window, cx));
+        let kept = match &thread_id {
+            Some(thread) => self.bring_prompt(&Owner::Session(thread.clone()), &composer, window, cx),
+            None => Default::default(),
+        };
         let transcript = match (&thread_id, &self.core) {
             (Some(thread), Some(core)) => Some(Self::make_transcript(thread.clone(), core, window, cx)),
             _ => None,
@@ -912,6 +935,7 @@ impl Shell {
             first: None,
             opened: false,
             works_for: None,
+            kept,
         }
     }
 
@@ -981,6 +1005,7 @@ impl Shell {
         if self.listing == Listing::Read {
             self.check_folders(window, cx);
         }
+        self.bring_new_prompts(window, cx);
         self.sync_composers(cx);
         cx.notify();
     }
@@ -1069,6 +1094,7 @@ impl Shell {
         if index >= self.tabs.len() {
             return;
         }
+        self.let_prompt_go(index, cx);
         let tab = self.tabs.remove(index);
         self.clicked = None;
         if let (true, Some(thread), Some(core)) = (unsubscribe, tab.thread_id, self.core.clone()) {
@@ -1148,6 +1174,8 @@ impl Shell {
             return composer.update(cx, |composer, cx| composer.take_back(prompt, window, cx));
         };
         tab.first = Some(First::Goes);
+        self.keep_prompt(&composer, cx);
+        let tab = &mut self.tabs[index];
         let folder = tab.place.place.as_ref().and_then(Place::folder).map(str::to_owned);
         // On the model that the composer shows. Without a route the core would take its main model, which need not be the one that
         // new tasks were set to start on.
@@ -1349,6 +1377,8 @@ impl Shell {
         let tab = &mut self.tabs[index];
         tab.thread_id = Some(thread.clone());
         tab.transcript = Some(transcript);
+        // What was typed since is the session's.
+        self.keep_prompt(&composer, cx);
         let model = core.model.clone();
         let client = core.client.clone();
         let first = prompt.clone();
