@@ -1,0 +1,65 @@
+[package]
+name = "mixdog-reach"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+description = "The Remote gateway: paired phones reach the core over TLS with pinned keys, and a pairing makes a phone one of them"
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+# The pairing screen's stand-in (`screen::stand_in`), for the tests that pair a phone. Never in a product build.
+test-support = []
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[dependencies]
+async-trait = { workspace = true }
+base64 = { workspace = true }
+futures = { workspace = true, features = ["std"] }
+mixdog-app-protocol = { workspace = true }
+mixdog-app-server-transport = { workspace = true }
+mixdog-core-api = { workspace = true }
+mixdog-reach-wire = { workspace = true }
+mixdog-rt = { workspace = true }
+mixdog-secrets = { workspace = true }
+mixdog-spawn = { workspace = true, features = ["core"] }
+mixdog-statefile = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+socket2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "sync", "time"] }
+tokio-rustls = { workspace = true, features = ["ring"] }
+tokio-tungstenite = { workspace = true, features = ["handshake"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Networking_WinSock"] }
+
+[dev-dependencies]
+# The real server behind the gateway, over the mock core.
+mixdog-app-server = { workspace = true, features = ["replay-controls"] }
+mixdog-core-api = { workspace = true, features = ["mock"] }
+mixdog-protocol = { workspace = true }
+mixdog-reach = { path = ".", features = ["test-support"] }
+mixdog-rt = { workspace = true, features = ["test-support", "virtual-clock"] }
+mixdog-secrets = { workspace = true, features = ["count-work", "test-support"] }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "test-util"] }
+# Every workspace crate this crate's tests build, with its test-only features, so a test build has one feature set
+# whatever packages are selected (<build-tools>\unify-test-features.py).
+mixdog-fsio = { workspace = true, features = ["elide-syncs"] }
+mixdog-image-egress = { workspace = true, features = ["test-support"] }
+mixdog-js = { workspace = true, features = ["prefilter-probe"] }
+mixdog-spawn = { workspace = true, features = ["core", "core-test", "lease-clock", "scripted-shell"] }

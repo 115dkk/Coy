@@ -50,6 +50,7 @@ workspace-members = [
   "mixdog-browser-rules",
   "mixdog-js",
   "mixdog-protocol",
+  "mixdog-reach-wire",
   "mixdog-rt",
   "mixdog-termtext",
   "mixdog-tui-style",
