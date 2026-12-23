@@ -147,7 +147,7 @@ class StoresTest {
     }
 
     @Test
-    fun `what waited goes out after the app was killed, and what was on its way does not go twice`() = runTest {
+    fun `what was on its way when the app was killed goes again under its name, and in its order`() = runTest {
         val cores = cores()
         val before = outbox(cores)
         before.send(a, "waits")
@@ -166,11 +166,45 @@ class StoresTest {
         assertEquals(listOf(Outgoing.State.Unsure, Outgoing.State.Waiting), after.all.value.map { it.state })
         again.online()
         runCurrent()
-        assertEquals(listOf("send b later"), again.asked.filter { it.startsWith("send") })
-        assertEquals("the person can send it again", "waits", after.all.value.first().text)
-        after.again(after.all.value.first().id)
+        assertEquals(listOf("send a waits", "send b later"), again.asked.filter { it.startsWith("send") })
+        assertEquals("the computer runs one name once", core.names.single(), again.names.first())
+        assertTrue(after.all.value.all { it.state == Outgoing.State.Arrived })
+    }
+
+    @Test
+    fun `a message that nobody knows about is sent under its name until the computer says something`() = runTest {
+        val cores = cores()
+        val box = outbox(cores)
+        core.online()
+        core.onSend = { _, _ -> throw PhoneFailure.Unknown("n") }
+        val id = box.send(a, "one")
+        box.send(a, "two")
         runCurrent()
-        assertEquals(listOf("send b later", "send a waits"), again.asked.filter { it.startsWith("send") })
+        assertEquals("the second waits for the first", listOf("send a one"), sent())
+        assertEquals(Outgoing.State.Unsure, box.all.value.first().state)
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertTrue("it has tried again", core.names.size > 1)
+        core.onSend = { _, _ -> }
+        box.again(id)
+        runCurrent()
+        assertEquals("all of it was one message", 2, core.names.distinct().size)
+        assertTrue(box.all.value.all { it.state == Outgoing.State.Arrived })
+    }
+
+    @Test
+    fun `the same words are another message, and so is one that was refused`() = runTest {
+        val cores = cores()
+        val box = outbox(cores)
+        core.online()
+        core.onSend = { _, _ -> throw PhoneFailure.Refused(null, "no") }
+        val id = box.send(a, "one")
+        runCurrent()
+        box.send(a, "one")
+        runCurrent()
+        box.again(id)
+        runCurrent()
+        assertEquals(3, core.names.distinct().size)
     }
 
     @Test
@@ -189,7 +223,7 @@ class StoresTest {
         held.complete(Unit)
         runCurrent()
         assertEquals(Outgoing.State.Waiting, box.all.value.single().state)
-        core.onSend = { _, _ -> "coy-phone-1" }
+        core.onSend = { _, _ -> }
         core.online()
         runCurrent()
         assertEquals(Outgoing.State.Arrived, box.all.value.single().state)
@@ -210,31 +244,30 @@ class StoresTest {
     }
 
     @Test
-    fun `a message is shown once, whether its row or its name comes first`() = runTest {
+    fun `a message is shown once, whether its row or its answer comes first`() = runTest {
         val cores = cores()
         val box = outbox(cores)
         core.online()
         cores.follow(a)
-        core.rows("a", rowsAt(0, 0, person("1", "Go", "coy-phone-0")), state = state())
-        val name = CompletableDeferred<String>()
-        core.onSend = { _, _ -> name.await() }
+        core.rows("a", rowsAt(0, 0, person("1", "Go", "another")), state = state())
+        val answer = CompletableDeferred<Unit>()
+        core.onSend = { _, _ -> answer.await() }
         box.send(a, "Go")
         runCurrent()
         fun shown() = unseen(box.all.value, cores.conversation(a).value).map { it.text }
         assertEquals("the same words from before are another message", listOf("Go"), shown())
-        core.rows("a", rowsAt(1, 0, person("2", "Go", "coy-phone-7")))
+        core.rows("a", rowsAt(1, 0, person("2", "Go", core.names.last())))
         assertEquals("the row came before the answer", emptyList<String>(), shown())
-        name.complete("coy-phone-7")
-        runCurrent()
-        assertEquals(emptyList<String>(), shown())
         box.saw(cores.conversation(a).value)
         assertTrue(box.all.value.isEmpty())
+        answer.complete(Unit)
+        runCurrent()
 
-        core.onSend = { _, _ -> "coy-phone-8" }
+        core.onSend = { _, _ -> }
         box.send(a, "And more")
         runCurrent()
         assertEquals("until the core shows it, it is shown from here", listOf("And more"), shown())
-        core.rows("a", state = state(working = true, waiting = listOf(WaitingMessage("coy-phone-8", "And more"))))
+        core.rows("a", state = state(working = true, waiting = listOf(WaitingMessage(core.names.last(), "And more"))))
         assertEquals("it waits for the running turn", emptyList<String>(), shown())
     }
 

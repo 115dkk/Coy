@@ -31,6 +31,7 @@
     <string name="book_damaged_why">Die Datei war beschädigt. Die Liste wurde neu angelegt. Verbinden Sie Ihre Computer erneut.</string>
     <string name="book_newer_why">Die Computerliste wurde mit einer neueren Version der App gespeichert. Diese Version kann sie nicht lesen.</string>
     <string name="cancel">Abbrechen</string>
+    <string name="change_cut">Die Änderung ist zu lang, um sie ganz anzuzeigen. Den Rest sehen Sie am Computer.</string>
     <string name="close">Schließen</string>
     <string name="compacted">Unterhaltung komprimiert</string>
     <string name="compacting">Unterhaltung wird komprimiert</string>
@@ -427,6 +428,7 @@
     <string name="dismiss">Ohne Antwort schließen</string>
     <string name="dismissed">Ohne Antwort geschlossen</string>
     <string name="edit_files">Dateien bearbeiten</string>
+    <string name="enter_secret">Geheimen Wert eingeben</string>
     <string name="failed">Fehlgeschlagen</string>
     <plurals name="files_changed">
         <item quantity="one">%1$d Datei geändert</item>
@@ -575,6 +577,7 @@
     <string name="stop">Stopp</string>
     <string name="switched_to">Zu %1$s gewechselt</string>
     <string name="system">System</string>
+    <string name="takeover">Ein Schritt, den Sie selbst ausführen müssen</string>
     <string name="text_size">Schriftgröße</string>
     <string name="text_size_sample">So groß ist die Schrift in Unterhaltungen. Die hier gewählte Größe gilt zusätzlich zur Schriftgröße des Smartphones.</string>
     <string name="thought">Gedanke</string>

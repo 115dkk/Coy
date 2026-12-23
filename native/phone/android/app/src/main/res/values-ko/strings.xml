@@ -31,6 +31,7 @@
     <string name="book_damaged_why">파일이 손상되어 목록을 새로 만들었습니다. 컴퓨터를 다시 연결하세요.</string>
     <string name="book_newer_why">이 앱보다 새 버전에서 저장한 컴퓨터 목록이어서 읽을 수 없습니다.</string>
     <string name="cancel">취소</string>
+    <string name="change_cut">변경 내용이 길어서 일부만 표시합니다. 나머지는 컴퓨터에서 확인하세요.</string>
     <string name="close">닫기</string>
     <string name="compacted">대화 압축 완료</string>
     <string name="compacting">대화 압축 중…</string>
@@ -399,6 +400,7 @@
     <string name="dismiss">답하지 않고 닫기</string>
     <string name="dismissed">답하지 않고 닫았습니다</string>
     <string name="edit_files">파일 편집</string>
+    <string name="enter_secret">비밀 값 입력</string>
     <string name="failed">실패</string>
     <plurals name="files_changed">
         <item quantity="other">파일 %1$d개 변경됨</item>
@@ -540,6 +542,7 @@
     <string name="stop">중지</string>
     <string name="switched_to">%1$s(으)로 전환</string>
     <string name="system">시스템</string>
+    <string name="takeover">직접 조작해야 하는 단계</string>
     <string name="text_size">글자 크기</string>
     <string name="text_size_sample">대화는 이 크기로 보입니다. 휴대폰 설정에서 정한 글자 크기에 더해집니다.</string>
     <string name="thought">깊이 있게 고민함</string>

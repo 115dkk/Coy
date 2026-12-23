@@ -16,6 +16,7 @@
   "book_damaged": "无法读取电脑列表",
   "book_damaged_why": "列表文件已损坏，已创建新列表。请重新连接电脑。",
   "book_newer_why": "电脑列表由较新版本的应用保存，当前版本无法读取。",
+  "change_cut": "更改内容过长，仅显示一部分。其余内容请在电脑上查看。",
   "computer_choice": "选择要使用的电脑",
   "computer_must_update": "请更新 {{computer}} 上的 Coy",
   "computer_must_update_why": "此应用无法连接到 Coy {{version}}。",
@@ -143,6 +144,7 @@
   "steps": {
     "other": "使用了 {{count}} 个工具"
   },
+  "takeover": "需要你亲自操作的步骤",
   "text_size": "文字大小",
   "text_size_sample": "对话中的文字会以这个大小显示。你可以在手机设定的字号基础上进一步调整。",
   "to_end": "跳到底部",

@@ -8,9 +8,12 @@ class FakeCore {
     val asked = ArrayList<String>()
     val answers = ArrayList<Pair<String, Answer>>()
 
+    /** The names of the messages and tasks that came, each time they came. */
+    val names = ArrayList<String>()
+
     /** What it answers with; a test holds an answer back by leaving it open. */
     var onAnswer: suspend (String) -> Unit = {}
-    var onSend: suspend (String, String) -> String = { _, _ -> "coy-phone-${asked.size}" }
+    var onSend: suspend (String, String) -> Unit = { _, _ -> }
     var onStart: suspend (String?, String) -> SessionItem = { folder, text -> session("new", title = text, folder = folder) }
     var onOpen: suspend (String) -> Unit = {}
 
@@ -66,15 +69,36 @@ class FakeCore {
             asked += "refresh"
         }
 
-        override suspend fun send(session: String, text: String): String {
-            asked += "send $session $text"
-            return onSend(session, text)
+        override suspend fun send(session: String, message: Message): String {
+            asked += "send $session ${message.text}"
+            names += message.name
+            onSend(session, message.text)
+            return message.name
         }
 
-        override suspend fun startTask(folder: String?, text: String): SessionItem {
-            asked += "start $folder $text"
-            return onStart(folder, text)
+        override suspend fun startTask(task: NewTask): SessionItem {
+            asked += "start ${task.folder} ${task.text}"
+            names += task.name
+            return onStart(task.folder, task.text)
         }
+
+        override suspend fun archive(session: String) = Unit
+
+        override suspend fun unarchive(session: String) = Unit
+
+        override suspend fun models() = emptyList<Provider>()
+
+        override suspend fun newTaskModel(): ModelChoice? = null
+
+        override suspend fun setModel(session: String, choice: ModelChoice) = Unit
+
+        override suspend fun setUltracode(session: String, on: Boolean) = Unit
+
+        override suspend fun stopRun(session: String, runId: String) = Unit
+
+        override suspend fun takeBack(session: String, name: String): String? = null
+
+        override suspend fun thumbnail(reference: String): ByteArray? = null
 
         override suspend fun stop(session: String): String? = null
 
@@ -104,9 +128,10 @@ class FakeCore {
 
         fun row(at: Int, row: RowItem) = RowEdit.Replace(at.toUInt(), row)
 
-        fun request(id: String, session: String, at: Long = 0) = Request(id, session, RequestKind.Tool("bash", "ls", Lasting.SESSION), null, "/w", at, null)
+        fun request(id: String, session: String, at: Long = 0) =
+            Request(id, session, RequestKind.Tool("bash", "ls", Lasting.SESSION, null), null, "/w", at, null)
 
         fun state(working: Boolean = false, waiting: List<WaitingMessage> = emptyList()) =
-            ConversationState("A title", working, null, waiting, null, null, null)
+            ConversationState("A title", working, null, waiting, null, null, null, null, null, emptyList())
     }
 }

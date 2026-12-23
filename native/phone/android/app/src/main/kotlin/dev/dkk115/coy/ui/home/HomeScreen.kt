@@ -289,7 +289,7 @@ private fun AskCard(ask: Ask, home: Home, actions: HomeActions, modifier: Modifi
                     Text(remember(now, resources) { resources.ago(request.askedAt, now) }, color = colors.muted, style = Type.meta)
                 }
                 when (asks) {
-                    is Asks.Leave -> asks.target?.let { Target(it, lines = 2) { whole -> legible = whole } }
+                    is Asks.Leave -> asks.target?.let { Target(it, lines = 2, change = asks.change) { whole -> legible = whole } }
                     is Asks.Questions -> Text(asks.questions[0].text, style = Type.entry, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     is Asks.AtTheComputer -> Text(asks.about(), style = Type.entry, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }

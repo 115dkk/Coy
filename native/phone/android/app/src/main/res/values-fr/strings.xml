@@ -31,6 +31,7 @@
     <string name="book_damaged_why">Le fichier était endommagé. Une nouvelle liste a été créée. Reconnectez vos ordinateurs.</string>
     <string name="book_newer_why">La liste des ordinateurs a été enregistrée avec une version plus récente de l’application. Cette version ne peut pas la lire.</string>
     <string name="cancel">Annuler</string>
+    <string name="change_cut">La modification est trop longue pour être affichée en entier. Consultez la suite sur l’ordinateur.</string>
     <string name="close">Fermer</string>
     <string name="compacted">Conversation compactée</string>
     <string name="compacting">Compactage de la conversation</string>
@@ -455,6 +456,7 @@
     <string name="dismiss">Fermer sans répondre</string>
     <string name="dismissed">Fermé sans répondre</string>
     <string name="edit_files">Modifier des fichiers</string>
+    <string name="enter_secret">Saisir une valeur secrète</string>
     <string name="failed">Échec</string>
     <plurals name="files_changed">
         <item quantity="one">%1$d fichier modifié</item>
@@ -610,6 +612,7 @@
     <string name="stop">Arrêter</string>
     <string name="switched_to">Passé à %1$s</string>
     <string name="system">Système</string>
+    <string name="takeover">Une étape que vous devez effectuer vous-même</string>
     <string name="text_size">Taille du texte</string>
     <string name="text_size_sample">Voici la taille du texte dans les conversations. Ce réglage s’ajoute à celui du téléphone.</string>
     <string name="thought">Réflexion</string>

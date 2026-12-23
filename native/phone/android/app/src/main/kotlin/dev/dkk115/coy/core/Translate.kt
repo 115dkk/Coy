@@ -3,10 +3,13 @@ package dev.dkk115.coy.core
 import dev.dkk115.coy.model.About
 import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Blocked
+import dev.dkk115.coy.model.ChangedLine
+import dev.dkk115.coy.model.ChangedPart
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Given
+import dev.dkk115.coy.model.Handing
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Option
 import dev.dkk115.coy.model.RequestRef
@@ -19,10 +22,12 @@ import dev.dkk115.coy.model.Waiting
 import dev.dkk115.coy.model.WaitsFor
 import dev.dkk115.coy.model.Work
 import dev.dkk115.coy.model.Agent as ModelAgent
+import dev.dkk115.coy.model.Change as ModelChange
 import dev.dkk115.coy.model.Doing as ModelDoing
 import dev.dkk115.coy.model.Ending as ModelEnding
 import dev.dkk115.coy.model.Failure as ModelFailure
 import dev.dkk115.coy.model.Lasting as ModelLasting
+import dev.dkk115.coy.model.LineKind as ModelLineKind
 import dev.dkk115.coy.model.Question as ModelQuestion
 import dev.dkk115.coy.model.Request as ModelRequest
 import dev.dkk115.coy.model.ToolState as ModelToolState
@@ -85,15 +90,39 @@ internal fun Request.toModel(computer: String): ModelRequest = ModelRequest(
     session = SessionRef(computer, session),
     asks =
         when (val kind = kind) {
-            is RequestKind.Tool -> Asks.Leave(kind.tool, kind.target?.ifBlank { null }, kind.lasting?.toModel())
-            is RequestKind.Questions -> Asks.Questions(kind.questions.map { it.toModel() })
-            is RequestKind.AtTheCore -> Asks.AtTheComputer(kind.what)
+            is RequestKind.Tool -> {
+                Asks.Leave(kind.tool, kind.target?.ifBlank { null }, kind.lasting?.toModel(), kind.change?.toModel())
+            }
+
+            is RequestKind.Questions -> {
+                Asks.Questions(kind.questions.map { it.toModel() })
+            }
+
+            is RequestKind.AtTheCore -> {
+                when (val what = kind.what) {
+                    CoreOnly.Secret -> Asks.AtTheComputer(Handing.Secret)
+                    CoreOnly.Takeover -> Asks.AtTheComputer(Handing.Takeover)
+                    is CoreOnly.Other -> Asks.AtTheComputer(Handing.Other, what.word)
+                }
+            }
         },
     reason = reason?.trim()?.ifEmpty { null },
     folder = folder,
     askedAt = askedAt,
     until = expiresAt,
 )
+
+private fun Change.toModel(): ModelChange = ModelChange(
+    path = path,
+    parts = hunks.filter { it.lines.isNotEmpty() }.map { hunk -> ChangedPart(hunk.path, !hunk.relative, hunk.lines.map { it.toModel() }) },
+    cut = cut,
+)
+
+private fun ChangeLine.toModel(): ChangedLine = when (kind) {
+    LineKind.ADDED -> ChangedLine(ModelLineKind.Added, new?.toInt(), text)
+    LineKind.REMOVED -> ChangedLine(ModelLineKind.Removed, old?.toInt(), text)
+    LineKind.CONTEXT -> ChangedLine(ModelLineKind.Same, new?.toInt(), text)
+}
 
 private fun Lasting.toModel(): ModelLasting = when (this) {
     Lasting.SESSION -> ModelLasting.Session
@@ -167,7 +196,7 @@ internal fun RowItem.toModel(computer: String): Row = Row(id, at, content.toMode
 
 private fun RowContent.toModel(computer: String): Content = when (this) {
     is RowContent.Person -> {
-        Content.Person(text, sentAs, attached)
+        Content.Person(text, sentAs, attached.map { it.name })
     }
 
     is RowContent.Reply -> {

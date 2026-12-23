@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -18,7 +19,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -26,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -130,28 +131,32 @@ fun RequestScreen(ask: Ask, open: Boolean, computer: Computer?, actions: Request
             },
         )
         Hairline()
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Edge, vertical = 18.dp),
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = Edge, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), Arrangement.spacedBy(20.dp)) {
-                when (val asks = request.asks) {
-                    is Asks.Leave -> {
-                        Leave(asks)
-                    }
+            val column = Modifier.widthIn(max = 640.dp).fillMaxWidth()
+            when (val asks = request.asks) {
+                is Asks.Leave -> {
+                    item { Box(column.padding(bottom = if (asks.change == null) 20.dp else 8.dp)) { Leave(asks) } }
+                    // It can have two thousand lines.
+                    asks.change?.let { change(it, column) }
+                }
 
-                    is Asks.AtTheComputer -> {
-                        Text(asks.about(), style = Type.title)
-                    }
+                is Asks.AtTheComputer -> {
+                    item { Text(asks.about(), column.padding(bottom = 20.dp), style = Type.title) }
+                }
 
-                    is Asks.Questions -> {
-                        asks.questions.forEachIndexed { place, question ->
+                is Asks.Questions -> {
+                    itemsIndexed(asks.questions) { place, question ->
+                        Box(column.padding(bottom = 20.dp)) {
                             QuestionPart(question, place, asks.questions.size, picks, actions.words(place), enabled = fate == null || fate == Fate.Failed)
                         }
                     }
                 }
-                About(ask, actions)
             }
+            item { Box(column) { About(ask, actions) } }
         }
         Hairline()
         Column(

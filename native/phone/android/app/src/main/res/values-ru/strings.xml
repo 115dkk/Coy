@@ -31,6 +31,7 @@
     <string name="book_damaged_why">Файл был повреждён, поэтому создан новый список. Подключите компьютеры заново.</string>
     <string name="book_newer_why">Список компьютеров сохранён в более новой версии приложения. Эта версия не может его прочитать.</string>
     <string name="cancel">Отмена</string>
+    <string name="change_cut">Изменение слишком большое, поэтому показана только часть. Остальное смотрите на компьютере.</string>
     <string name="close">Закрыть</string>
     <string name="compacted">Беседа сжата</string>
     <string name="compacting">Сжатие беседы</string>
@@ -483,6 +484,7 @@
     <string name="dismiss">Закрыть без ответа</string>
     <string name="dismissed">Закрыто без ответа</string>
     <string name="edit_files">Редактирование файлов</string>
+    <string name="enter_secret">Ввести секретное значение</string>
     <string name="failed">Сбой</string>
     <plurals name="files_changed">
         <item quantity="one">Изменён %1$d файл</item>
@@ -645,6 +647,7 @@
     <string name="stop">Стоп</string>
     <string name="switched_to">Переключено на %1$s</string>
     <string name="system">Система</string>
+    <string name="takeover">Шаг, который нужно выполнить вам</string>
     <string name="text_size">Размер текста</string>
     <string name="text_size_sample">Так выглядит текст в беседах. Его размер можно менять с учётом настроек телефона.</string>
     <string name="thought">Обдумано</string>

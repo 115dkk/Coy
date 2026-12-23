@@ -31,6 +31,7 @@
     <string name="book_damaged_why">El archivo estaba dañado y se creó una lista nueva. Vuelve a conectar tus equipos.</string>
     <string name="book_newer_why">La lista de equipos se guardó con una versión más reciente de la app. Esta versión no puede leerla.</string>
     <string name="cancel">Cancelar</string>
+    <string name="change_cut">El cambio es demasiado largo para mostrarlo completo. Consulta el resto en el equipo.</string>
     <string name="close">Cerrar</string>
     <string name="compacted">Conversación compactada</string>
     <string name="compacting">Compactando conversación</string>
@@ -455,6 +456,7 @@
     <string name="dismiss">Cerrar sin responder</string>
     <string name="dismissed">Cerrada sin responder</string>
     <string name="edit_files">Editar archivos</string>
+    <string name="enter_secret">Introducir un valor secreto</string>
     <string name="failed">Falló</string>
     <plurals name="files_changed">
         <item quantity="one">%1$d archivo modificado</item>
@@ -610,6 +612,7 @@
     <string name="stop">Detener</string>
     <string name="switched_to">Cambiado a %1$s</string>
     <string name="system">Sistema</string>
+    <string name="takeover">Un paso que debes hacer tú</string>
     <string name="text_size">Tamaño del texto</string>
     <string name="text_size_sample">Así se ven las conversaciones. Este ajuste se suma al tamaño del texto del teléfono.</string>
     <string name="thought">Pensado</string>

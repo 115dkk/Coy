@@ -31,6 +31,7 @@
     <string name="book_damaged_why">O arquivo estava danificado, então uma nova lista foi criada. Conecte seus computadores novamente.</string>
     <string name="book_newer_why">A lista de computadores foi salva por uma versão mais recente do app. Esta versão não consegue ler a lista.</string>
     <string name="cancel">Cancelar</string>
+    <string name="change_cut">A alteração é longa demais para ser exibida por inteiro. Veja o restante no computador.</string>
     <string name="close">Fechar</string>
     <string name="compacted">Conversa compactada</string>
     <string name="compacting">Compactando a conversa</string>
@@ -455,6 +456,7 @@
     <string name="dismiss">Fechar sem responder</string>
     <string name="dismissed">Fechado sem resposta</string>
     <string name="edit_files">Editar arquivos</string>
+    <string name="enter_secret">Inserir um valor secreto</string>
     <string name="failed">Falhou</string>
     <plurals name="files_changed">
         <item quantity="one">%1$d arquivo alterado</item>
@@ -610,6 +612,7 @@
     <string name="stop">Parar</string>
     <string name="switched_to">Alterado para %1$s</string>
     <string name="system">Sistema</string>
+    <string name="takeover">Uma etapa que você precisa fazer</string>
     <string name="text_size">Tamanho do texto</string>
     <string name="text_size_sample">O texto das conversas aparece assim. Você pode ajustar o tamanho a partir do que já definiu no celular.</string>
     <string name="thought">Pensado</string>

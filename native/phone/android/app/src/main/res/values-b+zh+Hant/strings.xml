@@ -31,6 +31,7 @@
     <string name="book_damaged_why">清單檔案已損毀，因此已建立新清單。請重新連接電腦。</string>
     <string name="book_newer_why">電腦清單是由較新版本的應用程式儲存的，目前的版本無法讀取。</string>
     <string name="cancel">取消</string>
+    <string name="change_cut">變更內容過長，僅顯示一部分。其餘內容請在電腦上查看。</string>
     <string name="close">關閉</string>
     <string name="compacted">對話已壓縮</string>
     <string name="compacting">正在壓縮對話</string>
@@ -399,6 +400,7 @@
     <string name="dismiss">不回答，直接關閉</string>
     <string name="dismissed">已關閉，未回答</string>
     <string name="edit_files">編輯檔案</string>
+    <string name="enter_secret">輸入機密值</string>
     <string name="failed">失敗</string>
     <plurals name="files_changed">
         <item quantity="other">已變更 %1$d 個檔案</item>
@@ -540,6 +542,7 @@
     <string name="stop">停止</string>
     <string name="switched_to">已切換到 %1$s</string>
     <string name="system">系統</string>
+    <string name="takeover">需要你親自操作的步驟</string>
     <string name="text_size">文字大小</string>
     <string name="text_size_sample">對話中的文字會以這個大小顯示。你可以依照手機設定的文字大小再做調整。</string>
     <string name="thought">思考</string>

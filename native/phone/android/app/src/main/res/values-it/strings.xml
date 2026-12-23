@@ -31,6 +31,7 @@
     <string name="book_damaged_why">Il file era danneggiato, quindi è stato creato un nuovo elenco. Ricollega i tuoi computer.</string>
     <string name="book_newer_why">L’elenco dei computer è stato salvato con una versione più recente dell’app. Questa versione non può leggerlo.</string>
     <string name="cancel">Annulla</string>
+    <string name="change_cut">La modifica è troppo lunga per essere mostrata per intero. Vedi il resto sul computer.</string>
     <string name="close">Chiudi</string>
     <string name="compacted">Conversazione compattata</string>
     <string name="compacting">Compattazione della conversazione</string>
@@ -455,6 +456,7 @@
     <string name="dismiss">Chiudi senza rispondere</string>
     <string name="dismissed">Chiuso senza risposta</string>
     <string name="edit_files">Modifica file</string>
+    <string name="enter_secret">Inserisci un valore segreto</string>
     <string name="failed">Non riuscito</string>
     <plurals name="files_changed">
         <item quantity="one">%1$d file modificato</item>
@@ -610,6 +612,7 @@
     <string name="stop">Ferma</string>
     <string name="switched_to">Passato a %1$s</string>
     <string name="system">Sistema</string>
+    <string name="takeover">Un passaggio che devi eseguire tu</string>
     <string name="text_size">Dimensione del testo</string>
     <string name="text_size_sample">Nelle conversazioni il testo appare così. Puoi regolarne la dimensione partendo da quella impostata sul telefono.</string>
     <string name="thought">Pensato</string>

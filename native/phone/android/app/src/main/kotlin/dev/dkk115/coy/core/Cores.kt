@@ -45,8 +45,7 @@ enum class Refusal {
     Refused,
 }
 
-/** [name]: the one that a message went under, when nobody can tell whether it arrived. */
-class RefusedException(val why: Refusal, message: String?, val name: String? = null) : Exception(message)
+class RefusedException(val why: Refusal, message: String?) : Exception(message)
 
 /** How a connection is made: it tells its news to the observer it is given. */
 typealias Way = suspend (PhoneObserver) -> CoreConnectionInterface
@@ -392,16 +391,24 @@ class Cores(
         }
     }
 
-    /** Sends a message and answers the name it went under. While there is no connection it waits for one. */
-    suspend fun send(ref: SessionRef, text: String): String = asking { connection(ref.computer).send(ref.session, text) }
+    /**
+     * Sends a message under a [name] that the app has made for it. The computer runs one name once: a message that may have arrived can be
+     * sent again under the same.
+     */
+    suspend fun send(ref: SessionRef, name: String, text: String) {
+        asking { connection(ref.computer).send(ref.session, Message(files = emptyList(), name = name, text = text)) }
+    }
 
     /** Stops the running turn. The answer is a message that nothing had come of yet. */
     suspend fun stop(ref: SessionRef): String? = asking { connection(ref.computer).stop(ref.session) }
 
     suspend fun folders(computer: String): List<Folder> = asking { connection(computer).projects().map { Folder(it.path, it.name) } }
 
-    suspend fun startTask(computer: String, folder: String?, text: String): SessionRef =
-        asking { SessionRef(computer, connection(computer).startTask(folder, text).id) }
+    /** Starts a task with its first message, whose [name] says the same as in [send]. */
+    suspend fun startTask(computer: String, folder: String?, name: String, text: String): SessionRef = asking {
+        val task = NewTask(model = null, files = emptyList(), name = name, folder = folder, text = text, ultracode = null)
+        SessionRef(computer, connection(computer).startTask(task).id)
+    }
 
     suspend fun refresh(computer: String) = asking { connection(computer).refreshSessions() }
 
@@ -414,12 +421,15 @@ class Cores(
         throw RefusedException(
             when (failure) {
                 is PhoneFailure.Lost -> Refusal.Lost
+
                 is PhoneFailure.Closed -> Refusal.Closed
+
                 is PhoneFailure.Unknown -> Refusal.Unsure
-                is PhoneFailure.NotAsked, is PhoneFailure.WrongAnswer, is PhoneFailure.Refused, is PhoneFailure.Protocol -> Refusal.Refused
+
+                is PhoneFailure.NotAsked, is PhoneFailure.WrongAnswer, is PhoneFailure.Refused, is PhoneFailure.Protocol, is PhoneFailure.File,
+                -> Refusal.Refused
             },
             failure.message,
-            (failure as? PhoneFailure.Unknown)?.name,
         )
     }
 

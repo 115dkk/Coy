@@ -16,6 +16,7 @@
   "book_damaged": "No se pudo leer la lista de equipos",
   "book_damaged_why": "El archivo estaba dañado y se creó una lista nueva. Vuelve a conectar tus equipos.",
   "book_newer_why": "La lista de equipos se guardó con una versión más reciente de la app. Esta versión no puede leerla.",
+  "change_cut": "El cambio es demasiado largo para mostrarlo completo. Consulta el resto en el equipo.",
   "computer_choice": "Equipo en el que trabajar",
   "computer_must_update": "Actualiza Coy en {{computer}}",
   "computer_must_update_why": "Esta app no puede conectarse a Coy {{version}}.",
@@ -157,6 +158,7 @@
     "many": "Se usaron {{count}} de herramientas",
     "other": "Se usaron {{count}} herramientas"
   },
+  "takeover": "Un paso que debes hacer tú",
   "text_size": "Tamaño del texto",
   "text_size_sample": "Así se ven las conversaciones. Este ajuste se suma al tamaño del texto del teléfono.",
   "to_end": "Ir al final",

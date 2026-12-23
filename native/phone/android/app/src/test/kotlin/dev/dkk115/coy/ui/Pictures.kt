@@ -234,6 +234,8 @@ class Pictures(private val name: String, private val held: Held) {
                 "talk-code" to talk("고맙습니다! Danke.") { talkCode() },
                 "talk-opening" to talk { talkOpening() },
                 "request-command" to request { requestCommand() },
+                "request-edit" to request { requestEdit() },
+                "request-takeover" to request { requestTakeover() },
                 "request-question" to request { requestQuestion() },
                 "request-questions" to request { requestQuestions() },
                 "request-computer" to request { requestAtTheComputer() },

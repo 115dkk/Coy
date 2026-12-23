@@ -31,6 +31,7 @@
     <string name="book_damaged_why">列表文件已损坏，已创建新列表。请重新连接电脑。</string>
     <string name="book_newer_why">电脑列表由较新版本的应用保存，当前版本无法读取。</string>
     <string name="cancel">取消</string>
+    <string name="change_cut">更改内容过长，仅显示一部分。其余内容请在电脑上查看。</string>
     <string name="close">关闭</string>
     <string name="compacted">对话已压缩</string>
     <string name="compacting">正在压缩对话</string>
@@ -399,6 +400,7 @@
     <string name="dismiss">不回答，直接关闭</string>
     <string name="dismissed">已关闭，未回答</string>
     <string name="edit_files">编辑文件</string>
+    <string name="enter_secret">输入机密值</string>
     <string name="failed">失败</string>
     <plurals name="files_changed">
         <item quantity="other">已更改 %1$d 个文件</item>
@@ -540,6 +542,7 @@
     <string name="stop">停止</string>
     <string name="switched_to">已切换到 %1$s</string>
     <string name="system">系统</string>
+    <string name="takeover">需要你亲自操作的步骤</string>
     <string name="text_size">文字大小</string>
     <string name="text_size_sample">对话中的文字会以这个大小显示。你可以在手机设定的字号基础上进一步调整。</string>
     <string name="thought">思考</string>

@@ -16,6 +16,7 @@
   "book_damaged": "Computerliste nicht lesbar",
   "book_damaged_why": "Die Datei war beschädigt. Die Liste wurde neu angelegt. Verbinden Sie Ihre Computer erneut.",
   "book_newer_why": "Die Computerliste wurde mit einer neueren Version der App gespeichert. Diese Version kann sie nicht lesen.",
+  "change_cut": "Die Änderung ist zu lang, um sie ganz anzuzeigen. Den Rest sehen Sie am Computer.",
   "computer_choice": "Computer für die Aufgabe",
   "computer_must_update": "Coy auf {{computer}} aktualisieren",
   "computer_must_update_why": "Diese App kann keine Verbindung zu Coy {{version}} herstellen.",
@@ -150,6 +151,7 @@
     "one": "{{count}} Tool verwendet",
     "other": "{{count}} Tools verwendet"
   },
+  "takeover": "Ein Schritt, den Sie selbst ausführen müssen",
   "text_size": "Schriftgröße",
   "text_size_sample": "So groß ist die Schrift in Unterhaltungen. Die hier gewählte Größe gilt zusätzlich zur Schriftgröße des Smartphones.",
   "to_end": "Zum Ende",

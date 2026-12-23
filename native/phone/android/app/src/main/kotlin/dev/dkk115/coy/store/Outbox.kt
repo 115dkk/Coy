@@ -9,8 +9,10 @@ import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.SessionRef
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +29,7 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.seconds
 
 /** A message, or a new task with its first message, that the person has sent and that the conversation does not show yet. */
 data class Outgoing(
@@ -40,10 +43,8 @@ data class Outgoing(
     val text: String,
     val at: Long,
     val state: State,
-    /** The name that the core knows the message by, once it has one. */
-    val name: String? = null,
-    /** The names of the messages that were there before: none of them is this one. */
-    val before: Set<String> = emptySet(),
+    /** What the computer knows the message by. It runs one name once, so this one can be sent as often as it takes. */
+    val name: String,
 ) {
     enum class State {
         /** There is no connection. It goes out by itself once there is one, and can be taken back until then. */
@@ -58,7 +59,7 @@ data class Outgoing(
         /** The computer did not take it. */
         Refused,
 
-        /** Nobody can tell whether the computer has it. */
+        /** Nobody can tell whether the computer has it. It is sent again, under its name, as soon as the computer is there. */
         Unsure,
     }
 
@@ -71,8 +72,8 @@ data class Outgoing(
 /**
  * What the person has sent, until the conversation shows it. It is on disk, so that a word that was typed outlives the app.
  *
- * A message is given to a connection only while that stands. What waits here can be taken back, and is known not to have run when the app was
- * ended meanwhile. One that had been given away is not sent a second time by itself: the turn could run twice.
+ * A message is given to a connection only while that stands, so what waits here can be taken back and has not run. Its name is on disk before
+ * it goes: one that had been given away when the app was ended goes out once more under that name, and runs once.
  */
 class Outbox(
     private val file: File,
@@ -91,27 +92,34 @@ class Outbox(
 
     init {
         scope.launch { box.collect { withContext(disk) { write(it) } } }
-        box.value.filter { it.state == Outgoing.State.Waiting }.forEach(::carry)
+        box.value.filter { it.state == Outgoing.State.Waiting || it.state == Outgoing.State.Unsure }.forEach(::carry)
     }
 
     /** Sends a message, now or when there is a connection. */
-    fun send(ref: SessionRef, text: String): String = put(ref.computer, ref.session, null, text, namesIn(cores.conversation(ref).value))
+    fun send(ref: SessionRef, text: String): String = put(ref.computer, ref.session, null, text)
 
     /** Starts a task, now or when there is a connection. */
-    fun start(computer: String, folder: String?, text: String): String = put(computer, null, folder, text, emptySet())
+    fun start(computer: String, folder: String?, text: String): String = put(computer, null, folder, text)
 
-    private fun put(computer: String, session: String?, folder: String?, text: String, before: Set<String>): String {
-        val one = Outgoing(UUID.randomUUID().toString(), computer, session, folder, session == null, text, now(), Outgoing.State.Waiting, before = before)
+    private fun put(computer: String, session: String?, folder: String?, text: String): String {
+        val one = Outgoing(newName(), computer, session, folder, session == null, text, now(), Outgoing.State.Waiting, name = newName())
         box.update { it + one }
         carry(one)
         return one.id
     }
 
-    /** Sends once more what did not arrive. */
+    private fun newName() = UUID.randomUUID().toString()
+
+    /**
+     * Sends once more, at once. What was refused has not run and is another message now: the computer would answer the old name as it did
+     * before. What may have arrived keeps its name.
+     */
     fun again(id: String) {
         val one = box.value.find { it.id == id && it.stuck } ?: return
-        change(id) { copy(state = Outgoing.State.Waiting, name = null, at = now()) }
-        carry(one)
+        val next = if (one.state == Outgoing.State.Refused) one.copy(name = newName(), state = Outgoing.State.Waiting, at = now()) else one
+        change(id) { next }
+        jobs.remove(id)?.cancel()
+        carry(next)
     }
 
     /** Takes a message out that has not gone, and answers its text; null when it is too late for that. */
@@ -140,49 +148,61 @@ class Outbox(
     fun saw(conversation: Conversation) {
         if (conversation.state != Reading.Open) return
         val open = unseen(box.value, conversation).mapTo(HashSet()) { it.id }
-        box.update { all -> all.filterNot { it.ref == conversation.ref && !it.task && it.id !in open && it.state != Outgoing.State.Waiting } }
+        val seen = box.value.filter { it.ref == conversation.ref && !it.task && it.id !in open }
+        if (seen.isEmpty()) return
+        box.update { all -> all.filterNot { one -> seen.any { it.id == one.id } } }
+        // It has arrived, whatever came of the answer to it.
+        seen.forEach { jobs.remove(it.id)?.cancel() }
     }
 
     private fun change(id: String, how: Outgoing.() -> Outgoing) = box.update { all -> all.map { if (it.id == id) it.how() else it } }
 
     private fun carry(one: Outgoing) {
-        jobs[one.id] =
-            scope.launch {
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
                 val turn = one.ref?.let { turns.getOrPut(it, ::Mutex) } ?: Mutex()
                 turn.withLock {
-                    do {
+                    var pause = FIRST_PAUSE
+                    while (true) {
                         cores.computers.first { all -> all.any { it.id == one.computer && it.there } }
                         change(one.id) { copy(state = Outgoing.State.Going) }
-                        // It has to be known before it goes: an app that is ended now must not send it again.
+                        // Its name has to be known before it goes: an app that is ended now must send it under the same.
                         withContext(disk) { write(box.value) }
-                    } while (!deliver(one))
+                        val state = deliver(one)
+                        if (state != Outgoing.State.Waiting && state != Outgoing.State.Unsure) break
+                        // Lost with the connection, which says itself when it is back. One that is there and does not answer is given time.
+                        if (state == Outgoing.State.Unsure) {
+                            delay(pause)
+                            pause = (pause * 2).coerceAtMost(LONGEST_PAUSE)
+                        }
+                    }
                 }
-                jobs.remove(one.id)
             }
+        jobs[one.id] = job
+        job.invokeOnCompletion { jobs.remove(one.id, job) }
+        job.start()
     }
 
-    /** False when the connection ended before the computer did anything: then it waits for the next one. */
-    private suspend fun deliver(one: Outgoing): Boolean {
-        try {
-            val ref = one.ref
-            if (ref == null) {
-                val started = cores.startTask(one.computer, one.folder, one.text)
-                change(one.id) { copy(state = Outgoing.State.Arrived, session = started.session) }
-            } else {
-                val name = cores.send(ref, one.text)
-                change(one.id) { copy(state = Outgoing.State.Arrived, name = name) }
-            }
-        } catch (refused: RefusedException) {
-            val state =
+    private suspend fun deliver(one: Outgoing): Outgoing.State {
+        val state =
+            try {
+                val ref = one.ref
+                if (ref == null) {
+                    val started = cores.startTask(one.computer, one.folder, one.name, one.text)
+                    change(one.id) { copy(session = started.session) }
+                } else {
+                    cores.send(ref, one.name, one.text)
+                }
+                Outgoing.State.Arrived
+            } catch (refused: RefusedException) {
                 when (refused.why) {
                     Refusal.Lost -> Outgoing.State.Waiting
                     Refusal.Unsure -> Outgoing.State.Unsure
                     Refusal.Closed, Refusal.Refused -> Outgoing.State.Refused
                 }
-            change(one.id) { copy(state = state, name = refused.name) }
-            return state != Outgoing.State.Waiting
-        }
-        return true
+            }
+        change(one.id) { copy(state = state) }
+        return state
     }
 
     private fun read(): List<Outgoing> = try {
@@ -231,43 +251,24 @@ class Outbox(
                     getBoolean("refused") -> Outgoing.State.Refused
                     else -> Outgoing.State.Unsure
                 },
-            name = text("name"),
+            name = text("name") ?: getString("id"),
         )
     }
-}
 
-/** The clocks of a phone and of a computer do not agree better than this. */
-private const val CLOCKS_APART = 120_000L
+    private companion object {
+        val FIRST_PAUSE = 3.seconds
+        val LONGEST_PAUSE = 60.seconds
+    }
+}
 
 /** The names of the messages that a conversation shows, those that wait among them. */
 private fun namesIn(conversation: Conversation): Set<String> =
     conversation.rows.flatMapTo(HashSet()) { (it.content as? Content.Person)?.sentAs.orEmpty() } + conversation.about?.waiting.orEmpty().map { it.name }
 
-/**
- * The messages to a conversation that it does not show by itself.
- *
- * A message is told by its name, which this app learns only once the core has answered, while its row may come before that. Until then it is
- * told by its text, among the messages that were not there when it was sent.
- */
+/** The messages to a conversation that it does not show by itself. */
 fun unseen(all: List<Outgoing>, conversation: Conversation): List<Outgoing> {
     val mine = all.filter { it.ref == conversation.ref }
     if (mine.isEmpty()) return mine
     val names = namesIn(conversation)
-    class Shown(val text: String, val names: List<String>, val at: Long?)
-    val shown =
-        conversation.rows.mapNotNullTo(ArrayList()) { row -> (row.content as? Content.Person)?.let { Shown(it.text.trim(), it.sentAs, row.at) } }
-    conversation.about?.waiting.orEmpty().mapTo(shown) { Shown(it.text.trim(), listOf(it.name), null) }
-    val claimed = mine.mapNotNullTo(HashSet()) { it.name }
-    return mine.filter { one ->
-        if (one.name != null) return@filter one.name !in names
-        if (one.state == Outgoing.State.Waiting || one.state == Outgoing.State.Refused) return@filter true
-        val found =
-            shown.firstOrNull { row ->
-                row.text == one.text.trim() &&
-                    row.names.none { it in claimed || it in one.before } &&
-                    (row.at == null || row.at >= one.at - CLOCKS_APART)
-            }
-        found?.names?.let(claimed::addAll)
-        found == null
-    }
+    return mine.filter { it.name !in names }
 }

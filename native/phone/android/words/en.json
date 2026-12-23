@@ -16,6 +16,7 @@
   "book_damaged": "The list of your computers couldn’t be read",
   "book_damaged_why": "The file was damaged, so the list starts anew. Connect your computers again.",
   "book_newer_why": "A newer version of this app saved the list of your computers, and this one can’t read it.",
+  "change_cut": "The change is too long to be shown whole. See the rest on the computer.",
   "computer_choice": "Computer to work on",
   "computer_must_update": "Update Coy on {{computer}}",
   "computer_must_update_why": "This app cannot connect to Coy {{version}}.",
@@ -150,6 +151,7 @@
     "one": "Used {{count}} tool",
     "other": "Used {{count}} tools"
   },
+  "takeover": "A step that you have to do yourself",
   "text_size": "Text size",
   "text_size_sample": "Conversations are shown at this size, on top of the text size set for the phone.",
   "to_end": "Jump to the end",

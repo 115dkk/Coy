@@ -16,6 +16,7 @@
   "book_damaged": "연결한 컴퓨터 목록을 읽을 수 없습니다",
   "book_damaged_why": "파일이 손상되어 목록을 새로 만들었습니다. 컴퓨터를 다시 연결하세요.",
   "book_newer_why": "이 앱보다 새 버전에서 저장한 컴퓨터 목록이어서 읽을 수 없습니다.",
+  "change_cut": "변경 내용이 길어서 일부만 표시합니다. 나머지는 컴퓨터에서 확인하세요.",
   "computer_choice": "작업할 컴퓨터",
   "computer_must_update": "{{computer}}의 Coy를 업데이트하세요",
   "computer_must_update_why": "이 앱은 Coy {{version}} 버전에 연결할 수 없습니다.",
@@ -143,6 +144,7 @@
   "steps": {
     "other": "도구 {{count}}개 사용"
   },
+  "takeover": "직접 조작해야 하는 단계",
   "text_size": "글자 크기",
   "text_size_sample": "대화는 이 크기로 보입니다. 휴대폰 설정에서 정한 글자 크기에 더해집니다.",
   "to_end": "맨 아래로",

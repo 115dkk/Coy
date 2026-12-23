@@ -26,6 +26,7 @@
   "deny": "Approval: Deny",
   "details": "Details",
   "edit_files": "Edit files",
+  "enter_secret": "Enter a secret",
   "failed": "Failed",
   "files_changed": "Turn changes: {{count}} files changed",
   "folder": "Folder",
