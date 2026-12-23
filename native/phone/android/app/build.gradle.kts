@@ -195,7 +195,7 @@ fun JavaExec.ktlint(vararg options: String) {
     classpath = ktlint
     mainClass = "com.pinterest.ktlint.Main"
     workingDir = rootDir
-    args(*options, "app/src/**/*.kt", "**/*.gradle.kts", "!**/build/**")
+    args(*options, "*/src/**/*.kt", "**/*.gradle.kts", "!**/build/**")
     // It reaches into the compiler, which is closed to it otherwise.
     jvmArgs("--add-opens=java.base/java.lang=ALL-UNNAMED")
 }
