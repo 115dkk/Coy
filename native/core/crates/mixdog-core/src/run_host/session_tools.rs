@@ -123,6 +123,7 @@ const STANDALONE_ORDER: &[&str] = &[
     "react",
     "goal",
     "agent",
+    "ultracode",
 ];
 
 pub fn internal_tools(pool: &[Arc<dyn Tool>]) -> Tools {

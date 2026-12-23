@@ -4994,6 +4994,8 @@
     "request thread/setProgressHint /threadId",
     "request thread/setToolMode /opId",
     "request thread/setToolMode /threadId",
+    "request thread/setUltracode /opId",
+    "request thread/setUltracode /threadId",
     "request thread/setWorkflow /opId",
     "request thread/setWorkflow /threadId",
     "request thread/setWorkflow /workflowId",

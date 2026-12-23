@@ -3183,6 +3183,7 @@ impl Rig {
             new_tools: Arc::new(KeepHeader),
             surface: mixdog_core_base::surface::SurfaceGeneration::default(),
             new_route: Arc::new(NoRoute),
+            ultracode: Arc::new(|| mixdog_core_config::config::ultracode::Ultracode::read(&Value::Null)),
             draft_settings: Arc::new(NoDraftSettings),
             empty_surface: Arc::new(NoEmptySurface),
             task_workspace: Arc::new(FixedTaskWorkspace("/tasks")),

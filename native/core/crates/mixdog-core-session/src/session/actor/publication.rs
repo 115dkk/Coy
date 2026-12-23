@@ -145,6 +145,10 @@ impl SessionActor {
                         if header.set.contains_key("toolMode") {
                             notes.push(self.runtime_note());
                         }
+                        if header.set.contains_key(ULTRACODE) {
+                            let value = ultracode_on(&*self.acked.header);
+                            notes.push(Note::new("thread/ultracode/updated", &ThreadSectionParams { thread_id: thread.clone(), value }));
+                        }
                         if WORKFLOW_KEYS.iter().any(|key| header.set.contains_key(*key) || header.unset.iter().any(|unset| unset.as_str() == *key)) {
                             notes.push(self.workflow_note());
                         }

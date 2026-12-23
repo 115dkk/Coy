@@ -4404,6 +4404,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             let thread_deletions = thread_deletions.clone();
             let transcript_files = transcript_files.clone();
             let task_workspace: Arc<dyn mixdog_core_session::session::TaskWorkspace> = agents.clone();
+            let ultracode_config = config.clone();
             let agent_names = agent_names.clone();
             let new_place = late_new_place.clone();
             let gateway_usage = gateway_usage.clone();
@@ -4586,6 +4587,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
                 task_workspace, // `thread/start` of `kind: task` begins in it (Node `taskWorkspace()`, `AgentDefinitions::task_workspace`)
                 empty_surface: surface_host.clone(), // `thread/clear` with `rebuildPrompt` rebuilds the emptied thread's surface and prompt through it
                 new_route: late_new_route.clone(), // `thread/start` settles its route first (the draft's pick, else the default) and seats it once created
+                ultracode: Arc::new(move || mixdog_core_config::config::ultracode::Ultracode::now(&ultracode_config)),
                 draft_settings: late_draft_settings.clone(), // the new task's draft workflow and mode, through `thread/setWorkflow` / `thread/setOrchestrationMode` (bound below)
                 snapshots: Arc::new(crate::compose_browser_engine::EngineTurnSnapshots::new(
                     Arc::new(mixdog_core_session::session::secret_input::SettlingSavedLogins::new(

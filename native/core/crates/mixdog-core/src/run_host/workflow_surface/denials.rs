@@ -155,7 +155,7 @@ pub fn feature_disallowed_tools_for(config: &Map<String, Value>, facts: &Feature
 const HARNESS_TOOL_GROUPS: [(&str, usize, &[&str]); 5] = [
     ("files", 0, &["find", "grep", "glob", "list", "read", "code_graph", "explore", "apply_patch", "edit"]),
     ("execution", 1, &["shell", "task", "todo", "goal", "Skill", "setup"]),
-    ("agents", 2, &["agent", "session", "ask_user", "handoff_user", "react"]),
+    ("agents", 2, &["agent", "ultracode", "session", "ask_user", "handoff_user", "react"]),
     (
         "extensions",
         3,

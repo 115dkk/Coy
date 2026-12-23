@@ -23,6 +23,8 @@ use mixdog_protocol::MaybeBlob;
 use mixdog_protocol::OrchestrationMode;
 use mixdog_protocol::ThreadItem;
 use mixdog_protocol::ToolApprovalResult;
+use mixdog_store::agent_mode::can_ultracode;
+use mixdog_store::agent_mode::ultracode_on;
 use mixdog_store::schema::blob::Slot;
 use mixdog_store::schema::record::ApprovalPhase;
 use mixdog_store::schema::record::Header;
@@ -1251,6 +1253,7 @@ impl SessionState {
         state.approvals.get_or_insert_with(Default::default);
         state.queued = Some(self.queued_rows());
         state.prompt_history_list = Some(self.prompt_history.clone());
+        state.ultracode = can_ultracode(&*self.header).then(|| ultracode_on(&*self.header));
         if storage != StorageState::Ok {
             state.runtime.get_or_insert_with(ThreadRuntime::default).storage = Some(storage);
         }

@@ -197,6 +197,8 @@ crate::notification_definitions! {
     ThreadPendingUndoUpdated => "thread/pendingUndo/updated" (ThreadSectionParams<Option<PendingUndoState>>) @thread,
     /// Section `undoScope`: what an undo preview's token covers on the thread moved.
     ThreadUndoScopeUpdated => "thread/undoScope/updated" (ThreadSectionParams<String>) @thread,
+    /// Section `ultracode`: the session's switch moved.
+    ThreadUltracodeUpdated => "thread/ultracode/updated" (ThreadSectionParams<bool>) @thread,
     ThreadProviderAccountChanged => "thread/providerAccount/changed" (ThreadSectionParams<Option<ProviderAccountChange>>) @thread,
     ThreadPromptHistoryUpdated => "thread/promptHistory/updated" (ThreadSectionParams<PromptHistoryChange>) @thread,
     ThreadRemoteUpdated => "thread/remote/updated" (ThreadSectionParams<bool>) @thread,

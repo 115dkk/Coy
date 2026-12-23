@@ -1,5 +1,7 @@
 //! Creating threads: the created links, a new thread's record, and the start of a thread from a request.
 
+use mixdog_core_api::call::Caller;
+
 use super::*;
 
 impl DirInner {
@@ -148,7 +150,7 @@ impl SessionDirectory {
         attempt: Option<(&super::super::new_task::StepCell, bool)>,
     ) -> Result<Arc<SessionHandle>, CoreError> {
         let control = params.kind == ThreadStartKind::Control;
-        let mut header = self.start_header(params).await?;
+        let mut header = self.start_header(params, matches!(req.ctx.caller, Caller::Connection(_))).await?;
         // `createSession`'s tool surface and `seedToolSurface`, for the id it will have.
         // A new task's address is given (`client.create` at the reserved address).
         let reserved = id.is_some();
@@ -230,8 +232,8 @@ impl SessionDirectory {
     }
 
     /// The header a `thread/start` begins with, before its tools are composed: its stamps, its cwd and classification, and the
-    /// session's options.
-    pub(super) async fn start_header(&self, params: &ThreadStartParams) -> Result<Header, CoreError> {
+    /// session's options. `person`: a client asked for it, not a schedule or a tool inside the core.
+    pub(super) async fn start_header(&self, params: &ThreadStartParams, person: bool) -> Result<Header, CoreError> {
         let now = self.inner.deps.clock.now_ms();
         let mut header = Header::new();
         header.insert("createdAt".into(), json!(now));
@@ -276,6 +278,12 @@ impl SessionDirectory {
         }
         // Node's `sessionOptions` always applies: with no options a Lead is `full`, denied the goal tools.
         super::super::session_options::write_header(&params.session.clone().unwrap_or_default(), &mut header);
+        // Only a person's own new task takes the setting: nobody is there to see what a schedule's would spend.
+        let ultracode =
+            params.draft.as_ref().and_then(|draft| draft.ultracode).unwrap_or_else(|| person && !control && (self.inner.deps.ultracode)().new_tasks);
+        if ultracode && can_ultracode(&header) {
+            header.insert(ULTRACODE.into(), json!(true));
+        }
         Ok(header)
     }
 

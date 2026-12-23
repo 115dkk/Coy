@@ -75,7 +75,7 @@ pub struct SessionClassPolicy {
 
 /// Lead and Bot eager defaults. `agent` stays deferred in solo mode and `edit`/`apply_patch` follow the model's dialect,
 /// both decided where the surface is built.
-pub const LEAD_EAGER_TOOLS: [&str; 19] = [
+pub const LEAD_EAGER_TOOLS: [&str; 20] = [
     "explore",
     "find",
     "glob",
@@ -88,6 +88,7 @@ pub const LEAD_EAGER_TOOLS: [&str; 19] = [
     "shell",
     "task",
     "agent",
+    "ultracode",
     "ask_user",
     "web_search",
     "web_fetch",
@@ -986,7 +987,7 @@ mod tests {
     /// `shell`, `task`, `explore` and `web_fetch` to its earlier core; everything else, connectors included, is deferred.
     #[test]
     fn the_default_loading_table_yields_the_approved_sets_per_class() {
-        let lead = "read edit apply_patch shell task grep glob find list code_graph agent todo Skill ask_user web_search web_fetch explore load_tool call_tool";
+        let lead = "read edit apply_patch shell task grep glob find list code_graph agent ultracode todo Skill ask_user web_search web_fetch explore load_tool call_tool";
         let agent = "read edit apply_patch shell task grep glob find list code_graph todo Skill web_search web_fetch explore load_tool call_tool";
         let deferred = "session goal memory recall media office visualize setup terminal handoff_user worktree tidy browser computer browser_devtools react mcp__srv__tool";
         for (class, expected) in [(SessionClass::Lead, lead), (SessionClass::Bot, lead), (SessionClass::Agent, agent), (SessionClass::ReadOnlyAgent, agent)] {

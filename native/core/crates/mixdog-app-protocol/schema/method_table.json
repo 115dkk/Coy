@@ -1617,6 +1617,30 @@
     },
     {
       "class": "C2",
+      "method": "thread/setUltracode",
+      "mutation": {
+        "domain": "thread",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "thread",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "ThreadSetUltracodeParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
       "method": "thread/setWorkflow",
       "mutation": {
         "domain": "thread",
@@ -13484,6 +13508,11 @@
       "delivery": "thread",
       "method": "thread/undoScope/updated",
       "params": "ThreadSectionParams<String>"
+    },
+    {
+      "delivery": "thread",
+      "method": "thread/ultracode/updated",
+      "params": "ThreadSectionParams<bool>"
     },
     {
       "delivery": "thread",

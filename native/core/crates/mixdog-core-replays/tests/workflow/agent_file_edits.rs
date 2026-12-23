@@ -242,3 +242,20 @@ async fn an_idle_session_follows_the_switch_at_its_next_turn_both_ways() {
     let denied = surface.feature_denied(Some(&header)).await.unwrap();
     assert_eq!(stage_tool_availability(&mut header, &denied, &file_write, &[], 3).expect("closed again").removed, ["edit"]);
 }
+
+/// The `ultracode` tool is a coding Lead's whose switch is on: any other session, and one that may only read, is denied it, and
+/// before a session exists the setting for new tasks decides.
+#[tokio::test]
+async fn only_a_lead_with_the_switch_on_is_offered_ultracode() {
+    let world = world().await;
+    let surface = surface(&world);
+    let denied = async |header: Option<Value>| {
+        let header = header.map(|header| header.as_object().cloned().unwrap());
+        surface.feature_denied(header.as_ref()).await.unwrap().iter().any(|name| name == "ultracode")
+    };
+    assert!(denied(None).await, "new tasks start without it");
+    assert!(denied(Some(json!({ "id": "sess_a", "sessionMode": "coding" }))).await);
+    assert!(!denied(Some(json!({ "id": "sess_a", "sessionMode": "coding", "ultracode": true }))).await);
+    assert!(denied(Some(json!({ "id": "sess_a", "sessionMode": "coding", "ultracode": true, "toolMode": "readonly" }))).await);
+    assert!(denied(Some(json!({ "id": "sess_room_abc123", "sessionMode": "coding", "ultracode": true }))).await);
+}

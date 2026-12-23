@@ -657,6 +657,7 @@ impl SessionActor {
             let originals_missing = super::super::staged_originals::drop_missing(&mut params.input, &missing);
             if typed {
                 self.deps.turn_starts.person_typed(&self.id);
+                self.ultracode_by_word(&params.input);
             }
             return Ok(Plan { kind: PlanKind::StartRun(params.input, originals_missing, op_ref, typed), value, after: None, prompt: user_prompt });
         }
@@ -714,8 +715,18 @@ impl SessionActor {
         }
         if typed {
             self.deps.turn_starts.person_typed(&self.id);
+            self.ultracode_by_word(&params.input);
         }
         Ok(Plan { kind: PlanKind::Records(records, Vec::new()), value, after: None, prompt: user_prompt })
+    }
+
+    /// The word in a message a person typed turns ultracode on, before the message's turn builds its prompt and tools. Nothing but
+    /// the switch turns it off again.
+    fn ultracode_by_word(&mut self, input: &TurnInput) {
+        let header = &self.projected.header;
+        if can_ultracode(&**header) && !ultracode_on(&**header) && (self.deps.ultracode)().turned_on_by(&display_text(input)) {
+            self.accept_header(Some(HeaderChange { set: Header::from_iter([(ULTRACODE.to_owned(), json!(true))]), ..Default::default() }));
+        }
     }
 
     /// A submission as the queue entry it waits as (`entry-shape.mjs`), before what its submitter adds.

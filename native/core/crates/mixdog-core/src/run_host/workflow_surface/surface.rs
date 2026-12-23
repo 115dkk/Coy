@@ -8,6 +8,7 @@ use mixdog_core_agents::agents::AgentDefinitions;
 use mixdog_core_api::domain::tool::Tool;
 use mixdog_core_config::config::Config;
 use mixdog_core_config::config::harness::HarnessMeta;
+use mixdog_core_config::config::ultracode::Ultracode;
 use mixdog_core_config::tool_modules::adopted_stored_agent;
 use mixdog_core_config::workflow::WorkflowPaths;
 use mixdog_core_config::workflow::ids::active_workflow_id;
@@ -22,9 +23,11 @@ use mixdog_core_session::session::thread_switches::WorkflowTarget;
 use mixdog_rt::InteractiveIo;
 use mixdog_store::agent_mode::is_agent_owner;
 use mixdog_store::agent_mode::session_mode_of;
+use mixdog_store::agent_mode::ultracode_on;
 use mixdog_store::schema::record::Header;
 use mixdog_tools::policy::surface::SessionClass;
 use mixdog_tools::policy::surface::ToolLoading;
+use mixdog_tools::policy::surface::ULTRACODE_TOOL;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
@@ -38,6 +41,7 @@ use super::denials::extend_with_harness_disabled;
 use super::denials::feature_disallowed_tools;
 use super::denials::live_denied_tools;
 use super::instructions::OrchestrationTexts;
+use crate::run_host::surface_host::thread_mode;
 use crate::run_host::tool_pool::model_surface::SurfaceInputs;
 use crate::run_host::tool_pool::model_surface::model_internal_tools;
 
@@ -180,6 +184,10 @@ impl RunWorkflowSurface {
             feature_only.extend(self.file_write_tools.iter().cloned());
         }
         let class = session_class(session, no_file_edits);
+        // The other classes are denied it by their policy.
+        if class == SessionClass::Lead && !self.offers_ultracode(session) {
+            feature_only.push(ULTRACODE_TOOL.to_owned());
+        }
         let harness = meta.disabled_tools_for(class).to_vec();
         Ok((feature_only, harness, class))
     }
@@ -191,6 +199,15 @@ impl RunWorkflowSurface {
         let (mut denied, harness, _) = self.feature_denied_parts(session).await?;
         extend_with_harness_disabled(&mut denied, &harness);
         Ok(denied)
+    }
+
+    /// Whether the head has the `ultracode` tool: its switch is on (with no session yet, a new task's would be), and it may change
+    /// something, which the agents of a run may.
+    fn offers_ultracode(&self, session: Option<&Header>) -> bool {
+        match session {
+            Some(header) => ultracode_on(header) && thread_mode(header) != "readonly",
+            None => Ultracode::now(&self.config).new_tasks,
+        }
     }
 
     async fn file_edits_denied(&self, session: Option<&Header>) -> Result<bool, SurfaceFailure> {

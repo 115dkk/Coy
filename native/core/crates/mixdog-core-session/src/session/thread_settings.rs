@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use mixdog_app_protocol::v2::params::ThreadSetCwdParams;
 use mixdog_app_protocol::v2::params::ThreadSetEffortParams;
 use mixdog_app_protocol::v2::params::ThreadSetToolModeParams;
+use mixdog_app_protocol::v2::params::ThreadSetUltracodeParams;
 use mixdog_app_protocol::v2::thread::ThreadMetadataUpdateParams;
 use mixdog_app_protocol::v2::thread::ThreadOpParams;
 use mixdog_app_protocol::v2::thread::ThreadReadStateUpdateParams;
@@ -31,6 +32,8 @@ use mixdog_core_base::support::wrong_method;
 use mixdog_core_domains::domains::ai_admin::route_service::RouteService;
 use mixdog_core_ports::ports::threads::ThreadState;
 use mixdog_rt::CancellationToken;
+use mixdog_store::agent_mode::ULTRACODE;
+use mixdog_store::agent_mode::can_ultracode;
 use mixdog_store::schema::record::Header;
 use mixdog_store::session_text::is_session_preview_noise;
 use mixdog_store::session_text::session_message_text;
@@ -58,8 +61,9 @@ pub const UNARCHIVE: &str = "thread/unarchive";
 pub const SET_CWD: &str = "thread/setCwd";
 pub const SET_EFFORT: &str = "thread/setEffort";
 pub const SET_TOOL_MODE: &str = "thread/setToolMode";
+pub const SET_ULTRACODE: &str = "thread/setUltracode";
 /// The methods the service answers.
-pub const METHODS: &[&str] = &[READ_STATE_UPDATE, METADATA_UPDATE, ARCHIVE, UNARCHIVE, SET_CWD, SET_EFFORT, SET_TOOL_MODE];
+pub const METHODS: &[&str] = &[READ_STATE_UPDATE, METADATA_UPDATE, ARCHIVE, UNARCHIVE, SET_CWD, SET_EFFORT, SET_TOOL_MODE, SET_ULTRACODE];
 
 const DOMAIN: &str = "thread";
 /// `Number.MAX_SAFE_INTEGER`.
@@ -801,6 +805,23 @@ impl ThreadSettings {
         self.parts.surface.bump();
         Ok(json!(mode))
     }
+
+    /// Turns the session's ultracode switch. Its next turn takes the prompt section and the tool from the header, so nothing is
+    /// staged; a turn or a run at work goes on as it is.
+    async fn set_ultracode(&self, thread: &ThreadId, on: bool) -> Result<Value, CoreError> {
+        self.open(thread).await?;
+        let refused = self
+            .update_header(thread, &[ULTRACODE], |header| {
+                let can = can_ultracode(header);
+                let moved = can && header.get(ULTRACODE).and_then(Value::as_bool).unwrap_or(false) != on;
+                (!can, moved.then(|| (Map::from_iter([(ULTRACODE.to_owned(), json!(on))]), Vec::new())))
+            })
+            .await?;
+        if refused && on {
+            return Err(failed(DOMAIN, "Only a coding session has ultracode."));
+        }
+        Ok(json!(on))
+    }
 }
 
 #[async_trait]
@@ -857,6 +878,11 @@ impl DomainService for ThreadSettings {
                 let thread = thread_of(params.thread_id)?;
                 let mode = normalize_tool_mode(&params.mode);
                 ops.run(&req, None, || self.set_tool_mode(&thread, &params.mode), || async { Ok(json!(mode)) }).await
+            }
+            SET_ULTRACODE => {
+                let params: ThreadSetUltracodeParams = decode(&req)?;
+                let thread = thread_of(params.thread_id)?;
+                ops.run(&req, None, || self.set_ultracode(&thread, params.on), || async { Ok(json!(params.on)) }).await
             }
             other => Err(wrong_method("thread settings", other)),
         }

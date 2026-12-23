@@ -693,6 +693,15 @@ crate::client_request_definitions! {
         mutation: op(Thread),
         origins: [Local, Ssh, Relay],
     },
+    /// Turns ultracode on or off for a session: its head may then run scripts that conduct sub-agents (ADR 0022).
+    ThreadSetUltracode => "thread/setUltracode" {
+        params: ThreadSetUltracodeParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Thread),
+        origins: [Local, Ssh, Relay],
+    },
     /// Today's session configure action `setWorkflow`.
     ThreadSetWorkflow => "thread/setWorkflow" {
         params: ThreadSetWorkflowParams,

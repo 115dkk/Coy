@@ -1793,4 +1793,5 @@ mod steer;
 mod thread_operations;
 mod thread_start;
 mod turn_review;
+mod ultracode_switch;
 mod usage;

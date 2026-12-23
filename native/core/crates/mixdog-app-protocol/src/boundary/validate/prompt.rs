@@ -43,7 +43,7 @@ const SUBMIT_OPTION_KEYS: &[&str] = &[
     "pastedTexts",
     "kickoff",
 ];
-const NEW_TASK_DRAFT_KEYS: &[&str] = &["projectPath", "route", "workflowId", "orchestrationMode", "worktree", "title"];
+const NEW_TASK_DRAFT_KEYS: &[&str] = &["projectPath", "route", "workflowId", "orchestrationMode", "ultracode", "worktree", "title"];
 /// The choice of the desktop (`confirmLarge`, `branch`, `create`, `fromDefault`), or the intent of a launch (`mode`, `name`:
 /// `--worktree [name]`, `--no-worktree`, or neither, as the terminal UI starts its session).
 const NEW_TASK_WORKTREE_KEYS: &[&str] = &["confirmLarge", "branch", "create", "fromDefault", "mode", "name"];
@@ -349,6 +349,9 @@ fn new_task_draft(value: &Value, path: &str) -> Checked {
     }
     if present(input, "orchestrationMode").is_some_and(|mode| !matches!(mode.as_str(), Some("none" | "focused" | "balanced" | "swarm"))) {
         return Err(invalid(&at("orchestrationMode"), "orchestrationMode is invalid."));
+    }
+    if present(input, "ultracode").is_some_and(|on| !on.is_boolean()) {
+        return Err(invalid(&at("ultracode"), "ultracode is invalid."));
     }
     // A blank draft name is no name; any other is held to a rename's rules.
     if let Some(title) = present(input, "title").filter(|title| title.as_str().is_none_or(|text| !js_trim(text).is_empty())) {

@@ -59,6 +59,15 @@ fn names(value: &Value) -> Option<Option<Vec<String>>> {
     Some((!names.is_empty()).then_some(names))
 }
 
+/// Whether `message` has `ultracode` as a word of its own, in any case, or its Korean name. A Korean ending is not part of an
+/// English word, so `ultracode로` names it and `ultracoded` does not.
+fn names_ultracode(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    let part_of_a_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let alone = |(at, word): (usize, &str)| !lower[..at].ends_with(part_of_a_word) && !lower[at + word.len()..].starts_with(part_of_a_word);
+    message.contains("울트라코드") || lower.match_indices("ultracode").any(alone)
+}
+
 impl Ultracode {
     /// The settings the value of the section holds.
     pub fn read(section: &Value) -> Ultracode {
@@ -75,6 +84,16 @@ impl Ultracode {
 
     pub fn of(doc: &super::Doc) -> Ultracode {
         Ultracode::read(doc.get(SECTION).unwrap_or(&Value::Null))
+    }
+
+    /// The settings as they are now.
+    pub fn now(config: &super::Config) -> Ultracode {
+        Ultracode::read(&config.get(SECTION).unwrap_or_default())
+    }
+
+    /// Whether a message a person typed turns ultracode on.
+    pub fn turned_on_by(&self, message: &str) -> bool {
+        self.word && names_ultracode(message)
     }
 
     /// What the prompt of a head on this route says while ultracode is on. The guide goes to every model but Claude, which knows
@@ -97,6 +116,18 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn the_word_alone_turns_it_on_and_a_word_around_it_does_not() {
+        let settings = Ultracode::read(&Value::Null);
+        for message in ["ultracode", "Use UltraCode: check all", "이건 ultracode로 해줘", "울트라코드로 돌려줘", "ultracoded, then ultracode."] {
+            assert!(settings.turned_on_by(message), "{message}");
+        }
+        for message in ["", "ultra code", "ultracoded", "my_ultracode", "ultracode2", "code"] {
+            assert!(!settings.turned_on_by(message), "{message}");
+        }
+        assert!(!Ultracode::read(&json!({ "word": false })).turned_on_by("ultracode"));
+    }
 
     #[test]
     fn a_missing_or_malformed_value_is_its_default_and_leaves_the_others() {

@@ -548,6 +548,8 @@ pub struct SessionDeps {
     pub new_tools: Arc<dyn NewThreadTools>,
     /// The route a `thread/start` thread begins on (its draft's pick, else the config's default).
     pub new_route: Arc<dyn NewThreadRoute>,
+    /// The ultracode settings as they are now: what a new task starts with, and whether the word in a message turns it on.
+    pub ultracode: Arc<dyn Fn() -> mixdog_core_config::config::ultracode::Ultracode + Send + Sync>,
     /// The draft's workflow and orchestration mode a new task applies before its route.
     pub draft_settings: Arc<dyn DraftSettings>,
     /// The tool surface and prompt an emptied thread (`thread/clear` with `rebuildPrompt`) are composed again with.

@@ -5856,6 +5856,14 @@
     },
     {
       "list": "actions",
+      "name": "setUltracode",
+      "target": {
+        "kind": "method",
+        "target": "thread/setUltracode"
+      }
+    },
+    {
+      "list": "actions",
       "name": "setWebSearchEnabled",
       "target": {
         "kind": "method",

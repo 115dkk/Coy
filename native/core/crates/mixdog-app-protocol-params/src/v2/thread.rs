@@ -69,6 +69,9 @@ pub struct NewTaskDraft {
     pub workflow_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orchestration_mode: Option<OrchestrationMode>,
+    /// The task's ultracode switch; absent takes the setting for new tasks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ultracode: Option<bool>,
     /// Today's `DesktopNewTaskWorktree`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<JsonValue>,
@@ -384,6 +387,9 @@ pub struct ThreadState {
     /// taken under another value is stale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo_scope: Option<String>,
+    /// The session's ultracode switch (`thread/ultracode/updated`); absent for a session that cannot have ultracode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ultracode: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_account_change: Option<ProviderAccountChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

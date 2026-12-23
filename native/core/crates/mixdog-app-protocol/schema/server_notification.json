@@ -6129,6 +6129,13 @@
           ]
         },
         "todo": true,
+        "ultracode": {
+          "description": "The session's ultracode switch (`thread/ultracode/updated`); absent for a session that cannot have ultracode.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "undoScope": {
           "description": "What an undo preview's token covers on the thread, as one opaque value (`thread/undoScope/updated`): a preview taken under another value is stale.",
           "type": [
@@ -9177,6 +9184,25 @@
         },
         "params": {
           "$ref": "#/definitions/ThreadSectionParams_for_String"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Section `ultracode`: the session's switch moved.",
+      "properties": {
+        "method": {
+          "enum": [
+            "thread/ultracode/updated"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadSectionParams_for_Boolean"
         }
       },
       "required": [

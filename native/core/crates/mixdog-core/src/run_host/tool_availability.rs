@@ -18,8 +18,8 @@ use super::tool_pool::model_surface::workflow_disallows_agent_tool;
 use super::tool_surface::clean;
 use super::workflow_surface::denials::reaction_disabled;
 
-/// `FEATURE_GATED_TOOL_NAMES`: every tool a settings gate of `featureDisallowedToolsFor` can deny.
-pub const FEATURE_GATED_TOOL_NAMES: [&str; 15] = [
+/// `FEATURE_GATED_TOOL_NAMES`: every tool a settings gate of `featureDisallowedToolsFor`, or a session's own switch, can deny.
+pub const FEATURE_GATED_TOOL_NAMES: [&str; 16] = [
     "web_search",
     "web_fetch",
     "memory",
@@ -35,6 +35,7 @@ pub const FEATURE_GATED_TOOL_NAMES: [&str; 15] = [
     "visualize",
     "explore",
     "react",
+    "ultracode",
 ];
 
 /// What moved: the tools a gate opened and the ones it closed, among those the thread can show.

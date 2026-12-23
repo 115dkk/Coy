@@ -11031,6 +11031,13 @@
             "null"
           ]
         },
+        "ultracode": {
+          "description": "The task's ultracode switch; absent takes the setting for new tasks.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "workflowId": {
           "type": [
             "string",
@@ -22277,6 +22284,29 @@
       ],
       "type": "object"
     },
+    "ThreadSetUltracodeParams": {
+      "additionalProperties": false,
+      "description": "Params of `thread/setUltracode`.",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "on",
+        "opId"
+      ],
+      "type": "object"
+    },
     "ThreadSetWorkflowParams": {
       "additionalProperties": false,
       "description": "Params of `thread/setWorkflow`.",
@@ -22575,6 +22605,13 @@
           ]
         },
         "todo": true,
+        "ultracode": {
+          "description": "The session's ultracode switch (`thread/ultracode/updated`); absent for a session that cannot have ultracode.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "undoScope": {
           "description": "What an undo preview's token covers on the thread, as one opaque value (`thread/undoScope/updated`): a preview taken under another value is stale.",
           "type": [
@@ -30348,6 +30385,12 @@
     "thread/setToolMode": {
       "params": {
         "$ref": "#/definitions/ThreadSetToolModeParams"
+      },
+      "result": true
+    },
+    "thread/setUltracode": {
+      "params": {
+        "$ref": "#/definitions/ThreadSetUltracodeParams"
       },
       "result": true
     },

@@ -8014,6 +8014,13 @@
             "null"
           ]
         },
+        "ultracode": {
+          "description": "The task's ultracode switch; absent takes the setting for new tasks.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "workflowId": {
           "type": [
             "string",
@@ -13981,6 +13988,29 @@
       ],
       "type": "object"
     },
+    "ThreadSetUltracodeParams": {
+      "additionalProperties": false,
+      "description": "Params of `thread/setUltracode`.",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "on",
+        "opId"
+      ],
+      "type": "object"
+    },
     "ThreadSetWorkflowParams": {
       "additionalProperties": false,
       "description": "Params of `thread/setWorkflow`.",
@@ -17743,6 +17773,29 @@
         },
         "params": {
           "$ref": "#/definitions/ThreadSetToolModeParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Turns ultracode on or off for a session: its head may then run scripts that conduct sub-agents (ADR 0022).",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "thread/setUltracode"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadSetUltracodeParams"
         }
       },
       "required": [

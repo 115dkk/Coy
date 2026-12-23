@@ -126,6 +126,7 @@ const SECTIONS: &[(&str, Section)] = &[
     ("thread/pendingUndo/updated", Section::Field { key: "pendingUndo", field: "pendingUndo" }),
     ("thread/providerAccount/changed", Section::Field { key: "providerAccountChange", field: "providerAccountChange" }),
     ("thread/remote/updated", Section::Field { key: "remoteEnabled", field: "remoteEnabled" }),
+    ("thread/ultracode/updated", Section::Field { key: "ultracode", field: "ultracode" }),
     // The setup tool's desktop request (`{ id, at }`, Node's session store `setupUiRequest`), held by the thread until a window
     // claims it or its claim window ends; a snapshot carries it as a replay does.
     ("thread/setupUiRequest/updated", Section::Field { key: "setupUiRequest", field: "setupUiRequest" }),
