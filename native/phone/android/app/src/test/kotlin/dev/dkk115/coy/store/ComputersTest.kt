@@ -12,14 +12,18 @@ import dev.dkk115.coy.core.Paired
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.Trouble
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -34,10 +38,14 @@ class ComputersTest {
 
     private fun TestScope.cores() = Cores(backgroundScope, mayUseNetwork = { network })
 
-    private fun TestScope.start(cores: Cores) = Computers(book, cores, kept, backgroundScope).also {
+    private fun TestScope.start(cores: Cores) = Computers(book, cores, kept, backgroundScope, Remembered(folder.root), now = {
+        9_000
+    }, disk = StandardTestDispatcher(testScheduler)).also {
         it.start()
         runCurrent()
     }
+
+    @get:Rule val folder = TemporaryFolder()
 
     private fun one(id: String, association: String = "$id-1", name: String = id) = Paired(id, association, name, pairedAt = 5, lastOnline = 7)
 
@@ -68,6 +76,53 @@ class ComputersTest {
         assertEquals("Release", computer.sessions.single().title)
         assertEquals("over the new way", 2, core.told.size)
         assertTrue("disconnect" in core.asked)
+    }
+
+    @Test
+    fun `the list is there with the first frame, and the computer's own takes its place`() = runTest {
+        book.paired["a"] = one("a", name = "Office")
+        start(cores())
+        val core = book.cores.getValue("a")
+        core.online()
+        core.sessions(add(0, session("s", "Release", folder = "/w", at = 5, working = true), session("t", "Fonts", at = 4)))
+        advanceTimeBy(1_100)
+        runCurrent()
+        book.cores.clear()
+
+        val cores = cores()
+        val again = Computers(book, cores, kept, backgroundScope, Remembered(folder.root))
+        again.start()
+        val shown = cores.computers.value.single()
+        assertEquals("before anything has run", listOf("Release" to true, "Fonts" to false), shown.sessions.map { it.title to it.working })
+        assertEquals("/w", shown.sessions[0].folder)
+        assertEquals("it is not there, whatever was so before", Link.Connecting(), shown.link)
+        assertEquals("and was when this was written", 9_000L, shown.lastThere)
+        runCurrent()
+        val next = book.cores.getValue("a")
+        next.online()
+        assertEquals("the connection alone says nothing", 2, cores.computers.value.single().sessions.size)
+        next.sessions(add(0, session("t", "Fonts", at = 6)))
+        assertEquals(listOf("Fonts"), cores.computers.value.single().sessions.map { it.title })
+    }
+
+    @Test
+    fun `what was known of a computer goes with it`() = runTest {
+        for (removed in listOf(true, false)) {
+            book.paired["a"] = one("a")
+            val computers = start(cores())
+            book.cores.getValue("a").online()
+            book.cores.getValue("a").sessions(add(0, session("s", "Release")))
+            computers.keep()
+            assertEquals(1, folder.root.listFiles().orEmpty().size)
+            // By the person, or because the file does not know it any more.
+            if (removed) computers.remove("a") else book.paired.clear()
+            runCurrent()
+            val cores = cores()
+            start(cores)
+            assertTrue(cores.computers.value.isEmpty())
+            assertEquals(0, folder.root.listFiles().orEmpty().size)
+            book.cores.clear()
+        }
     }
 
     @Test

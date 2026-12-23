@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.core.BookTrouble
+import dev.dkk115.coy.markdown.plainWords
 import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Computer
@@ -220,9 +221,11 @@ private fun Entries(home: Home, actions: HomeActions, chosen: SessionRef?, troub
         val (strange, over) = home.computers.filter { it.isOver() }.partition { it.link == Link.Ended(End.KeyGone) }
         if (strange.isNotEmpty()) {
             item("key") {
+                // One may have been connected again since, and then it is not all of them.
+                val all = strange.size == home.computers.size
                 Notice(
-                    text(R.string.key_gone),
-                    text(R.string.key_gone_why),
+                    text(if (all) R.string.key_gone else R.string.must_connect_anew),
+                    listOfNotNull(strange.joinToString { it.name }.takeIf { !all }, text(R.string.key_gone_why)).joinToString("\n"),
                     moving().then(noted),
                     text(R.string.connect_computer),
                     actions.connect,
@@ -289,7 +292,7 @@ private fun AskCard(ask: Ask, home: Home, actions: HomeActions, modifier: Modifi
                     Text(remember(now, resources) { resources.ago(request.askedAt, now) }, color = colors.muted, style = Type.meta)
                 }
                 when (asks) {
-                    is Asks.Leave -> asks.target?.let { Target(it, lines = 2) { whole -> legible = whole } }
+                    is Asks.Leave -> asks.target?.let { Target(it, lines = 2, change = asks.change) { whole -> legible = whole } }
                     is Asks.Questions -> Text(asks.questions[0].text, style = Type.entry, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     is Asks.AtTheComputer -> Text(asks.about(), style = Type.entry, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -381,7 +384,7 @@ private fun WorkingEntry(session: Session, home: Home, core: CoreText, chosen: B
 private fun RecentEntry(session: Session, home: Home, chosen: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val resources = LocalResources.current
     val now = rememberNow(everyMs = 30_000)
-    val said = session.said?.let(::plain) ?: session.begins
+    val said = session.said?.let(::plainWords) ?: session.begins
     val under = listOfNotNull(session.place(home), said.ifEmpty { null }?.replace('\n', ' ')).joinToString(CoreText.AND)
     Entry(
         session.name(),
@@ -396,16 +399,6 @@ private fun RecentEntry(session: Session, home: Home, chosen: Boolean, onClick: 
         lines = 2,
     )
 }
-
-/** The first sentence or two of an answer without the marks of Markdown. */
-private fun plain(markdown: String): String = markdown
-    .lineSequence()
-    .map { it.trim().trimStart('#', '>', '-', '*', ' ') }
-    .filter { it.isNotEmpty() && !it.startsWith("```") && !it.startsWith("|") }
-    .joinToString(" ")
-    .replace("**", "")
-    .replace("`", "")
-    .take(240)
 
 @Composable
 private fun Starting(task: Outgoing, computer: Computer?, onClick: () -> Unit, modifier: Modifier) {

@@ -25,7 +25,14 @@ fn unavailable(error: impl std::fmt::Display) -> IdentityError {
 
 /// The key of this PC. `has_phones`: phones are paired with it, so it cannot be a first use when there is none.
 pub(crate) async fn load_or_make(store: &dyn SecretStore, has_phones: bool) -> Result<SoftwareKey, IdentityError> {
-    if let Some(kept) = store.get(ACCOUNT).await.map_err(unavailable)? {
+    let kept = match store.get(ACCOUNT).await {
+        Ok(kept) => kept,
+        // A computer without a keyring (a server, WSL) and without the private file that stands in for one: the first use makes that file. With
+        // phones paired the key was kept somewhere, and a keyring that is only missing now may be back later.
+        Err(error) if error.no_provider => None,
+        Err(error) => return Err(unavailable(error)),
+    };
+    if let Some(kept) = kept {
         let der = STANDARD.decode(kept.trim()).map_err(|_| unavailable("the secret store holds something else than a key"))?;
         return SoftwareKey::from_pkcs8(&der).map_err(unavailable);
     }
@@ -93,6 +100,38 @@ mod tests {
         async fn delete(&self, _: &str) -> Result<(), SecretError> {
             Ok(())
         }
+    }
+
+    /// A computer without a keyring: reading says so until the private file is there.
+    #[derive(Default)]
+    struct NoKeyring(MemoryStore);
+
+    #[async_trait]
+    impl SecretStore for NoKeyring {
+        async fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
+            match self.0.get(account).await? {
+                None => Err(SecretError { no_provider: true, ..SecretError::new("[keychain] no provider") }),
+                kept => Ok(kept),
+            }
+        }
+
+        async fn set(&self, account: &str, value: &str) -> Result<(), SecretError> {
+            self.0.set(account, value).await
+        }
+
+        async fn delete(&self, account: &str) -> Result<(), SecretError> {
+            self.0.delete(account).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_computer_without_a_keyring_keeps_the_key_in_the_private_file() {
+        let store = NoKeyring::default();
+        let first = load_or_make(&store, false).await.unwrap();
+        assert_eq!(load_or_make(&store, true).await.unwrap().public_key(), first.public_key());
+        store.delete(ACCOUNT).await.unwrap();
+        assert_eq!(load_or_make(&store, true).await.unwrap_err(), IdentityError::Lost);
+        assert_eq!(store.0.get(ACCOUNT).await, Ok(None));
     }
 
     #[tokio::test]

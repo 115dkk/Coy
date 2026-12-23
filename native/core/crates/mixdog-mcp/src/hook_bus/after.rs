@@ -97,7 +97,7 @@ mod tests {
 fn home_dir() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
-fn expand_home(requested: &str) -> PathBuf {
+pub(super) fn expand_home(requested: &str) -> PathBuf {
     let home = home_dir();
     let rest = requested.strip_prefix("~/").or_else(|| if cfg!(windows) { requested.strip_prefix("~\\") } else { None });
     match (requested, rest, home) {

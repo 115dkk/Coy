@@ -1,4 +1,5 @@
 {
+  "add_computer": "コンピューターを追加",
   "allow_agent_means": "今後、このエージェントからの同じ種類のリクエストは、確認せずに許可します。",
   "allow_always_means": "すべてのセッションで、同じ種類のリクエストを確認せずに許可します。",
   "allow_session_means": "このセッションでは、同じ種類のリクエストを次回から確認せずに許可します。",
@@ -15,6 +16,12 @@
   "book_damaged": "コンピューターの一覧を読み込めませんでした",
   "book_damaged_why": "ファイルが破損していたため、一覧を作り直しました。コンピューターをもう一度接続してください。",
   "book_newer_why": "コンピューターの一覧は、このアプリより新しいバージョンで保存されたため読み込めません。",
+  "change_cut": "変更が長いため、一部だけを表示しています。残りはコンピューターで確認してください。",
+  "channel_ended": "完了したタスク",
+  "channel_failed": "失敗したタスク",
+  "channel_questions": "質問",
+  "channel_requests": "許可のリクエスト",
+  "channel_staying": "接続状態",
   "computer_choice": "作業するコンピューター",
   "computer_must_update": "{{computer}} の Coy を更新してください",
   "computer_must_update_why": "このアプリは Coy {{version}} に接続できません。",
@@ -23,6 +30,7 @@
   "computers": {
     "other": "コンピューター{{count}}台"
   },
+  "computers_name": "コンピューター",
   "connect_again": "再接続",
   "connect_computer": "コンピューターを接続",
   "connection_failed": "{{computer}} に接続できません",
@@ -35,6 +43,7 @@
   "deny_with_reason": "理由を添えて拒否",
   "dismiss": "回答せずに閉じる",
   "dismissed": "回答せずに閉じました",
+  "first_connected": "初回接続日",
   "folder_choice": "作業フォルダー",
   "folders_failed": "プロジェクトを読み込めませんでした",
   "folders_none": "このコンピューターにはまだプロジェクトがありません",
@@ -43,22 +52,37 @@
   "hours_ago": {
     "other": "{{count}}時間前"
   },
+  "keep_connected": "接続を維持",
+  "keep_connected_why": "実行中のタスクがなくても接続を維持し、新しいリクエストをすぐにお知らせします。バッテリーの消費量が増えます。",
   "key_gone": "すべてのコンピューターとの接続が解除されました",
   "key_gone_why": "このスマートフォンに保存されていた接続キーがなくなりました。コンピューターをもう一度接続してください。会話やタスクはコンピューターに残っています。",
   "last_connected": "最終接続：{{ago}}",
+  "last_there": "最終接続",
   "later_messages": "このターンの終了後に送信",
   "loading": "読み込み中",
   "local_network": "ローカルネットワークへのアクセスを許可してください",
   "local_network_off": "ローカルネットワークへのアクセスが許可されていません",
   "local_network_settings": "スマートフォンの設定で、Coy の「付近のデバイス」を許可してください。許可しないとコンピューターに接続できません。",
   "local_network_why": "同じネットワーク上のコンピューターに接続するときにだけ使用します。許可しないとコンピューターに接続できません。",
+  "lock": "アプリのロック",
+  "lock_needs": "先にスマートフォンの画面ロックを設定してください",
+  "lock_turn_off": "アプリのロックをオフにする",
+  "lock_turn_on": "アプリのロックをオンにする",
+  "lock_why": "アプリを開くときは、指紋認証や顔認証、またはスマートフォンの画面ロックを解除する方法で本人確認を行います。アプリを離れて1分経つと、再度確認が必要です。最近使ったアプリの一覧には内容を表示しません。スマートフォンのロック中は通知の内容も非表示になります。",
+  "locked": "Coy はロックされています",
   "message_hint": "メッセージ",
   "minutes_ago": {
     "other": "{{count}}分前"
   },
   "must_connect_anew": "再接続が必要です",
   "no_network": "スマートフォンがネットワークに接続されていません",
+  "note_ended": "タスクが完了しました",
+  "note_failed": "タスクが失敗しました",
+  "note_question": "回答待ちの質問があります",
+  "note_request": "許可待ちのリクエストがあります",
   "notify_allow": "通知をオンにする",
+  "notify_choose": "受け取る通知を選ぶ",
+  "notify_off": "スマートフォンの設定で Coy の通知がオフになっています",
   "notify_offer": "タスクが終了したときや、確認が必要なときに通知を受け取れます。",
   "older_tasks": "以前のタスクを表示",
   "opening": "会話を開いています",
@@ -108,6 +132,9 @@
     "other": "回答のない{{count}}件については、エージェントが判断します。"
   },
   "reason_hint": "エージェントに伝える理由",
+  "remove_computer": "このスマートフォンから削除",
+  "remove_computer_ask": "このコンピューターを削除しますか？",
+  "remove_computer_what": "このスマートフォンから、{{computer}} の接続情報と会話の一覧、未送信の下書きを削除します。コンピューターには通知されないため、コンピューターの Coy でも「設定」›「スマートフォン」からこのスマートフォンを削除してください。",
   "request_answerable_until": "{{time}} まで回答できます",
   "request_over": "このリクエストは処理済みです",
   "request_over_why": "別の端末で回答済みか、回答期限が過ぎています。",
@@ -127,14 +154,28 @@
   "start_unsure": "タスクが始まったか確認できません",
   "starting": "開始中",
   "starts_later": "接続時に開始します",
+  "staying_connected": "{{computer}} に接続済みです",
+  "staying_pairing": "コンピューターで数字を確認すると接続されます",
+  "staying_several": {
+    "other": "コンピューター{{count}}台に接続済みです"
+  },
+  "staying_waits": {
+    "other": "回答待ちのリクエスト{{count}}件"
+  },
+  "staying_working": {
+    "other": "タスク{{count}}件を実行中"
+  },
   "steps": {
     "other": "ツールを{{count}}個使用"
   },
+  "takeover": "ご自身での操作が必要な手順",
   "text_size": "文字サイズ",
   "text_size_sample": "会話の文字はこの大きさで表示されます。スマートフォンの設定を基準に、文字の大きさを調整できます。",
   "to_end": "一番下へ",
+  "unlock": "ロックを解除",
   "unreachable_why": "コンピューターの電源が入っていて、スマートフォンと同じネットワークに接続されているか確認してください。",
   "use_of_computer": "画面、マウス、キーボードの使用",
+  "version_there": "Coy のバージョン",
   "waiting_for_you": "回答待ち",
   "welcome": "コンピューターの Coy をスマートフォンから",
   "welcome_what": "Coy はコンピューターで作業するコーディングエージェントです。このアプリから会話を続けたり、新しいタスクを依頼したり、リクエストに答えたりできます。",

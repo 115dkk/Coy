@@ -874,7 +874,7 @@ pub fn refresh_rule_variants(
     let allow: Option<Vec<String>> = session
         .get("schemaAllowedTools")
         .and_then(Value::as_array)
-        .filter(|_| !(owner_is_agent && !policy.hidden_agent(agent.as_deref())))
+        .filter(|_| !owner_is_agent || policy.hidden_agent(agent.as_deref()) || agent.as_deref().is_some_and(|id| id.contains(':')))
         .map(|a| a.iter().map(lowered).collect());
     let text = |key: &str| session.get(key).filter(|v| truthy_text(Some(v))).map(mixdog_js::value_to_string).unwrap_or_default();
     let (provider, model) = (text("provider"), text("model"));

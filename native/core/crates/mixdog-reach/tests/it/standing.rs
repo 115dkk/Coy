@@ -2,6 +2,7 @@
 //! failing ends anything, and none of them failing lets anybody in.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use mixdog_reach::ReachError;
@@ -36,7 +37,13 @@ async fn the_state_is_what_a_client_reads() {
     let state = bench.state(|state| state.listener.state == Listening::Listening).await;
     let listed = json!({ "id": phone.id, "name": "내 휴대폰", "model": "SM-F966N", "pairedAt": 5, "connected": false });
     let listener = json!({ "state": "listening", "addresses": [format!("192.168.0.7:{}", bench.port)] });
-    assert_eq!(serde_json::to_value(&state).unwrap(), json!({ "enabled": true, "port": bench.port, "listener": listener, "phones": [listed] }));
+    let mut expected = json!({ "enabled": true, "port": bench.port, "listener": listener, "phones": [listed] });
+    #[cfg(not(windows))]
+    assert_eq!(state.listener.firewall, None);
+    if let Some(firewall) = state.listener.firewall {
+        expected["listener"]["firewall"] = json!(firewall);
+    }
+    assert_eq!(serde_json::to_value(&state).unwrap(), expected);
 
     bench.around.addresses.lock().unwrap().push("10.8.0.2".parse().unwrap());
     bench.gateway.network_changed();
@@ -112,15 +119,26 @@ async fn a_new_port_takes_the_place_of_the_old_one() {
     }
 }
 
-/// Settings that cannot be written are not in force either: the next start would not have them.
 #[tokio::test(flavor = "multi_thread")]
-async fn settings_that_cannot_be_stored_change_nothing() {
-    let bench = Bench::new(Given::default()).await;
+async fn access_is_off_even_when_the_settings_cannot_be_stored() {
+    let phone = Known::new("stolen");
+    let mut given = Given::knowing(&[&phone]);
+    given.options.seen_every = std::time::Duration::from_millis(30);
+    let bench = Bench::new(given).await;
     bench.listening().await;
+    let mut rpc = connect(&bench, &phone).await;
     *bench.around.refuses_settings.lock().unwrap() = Some("the disk is full".to_owned());
     assert_eq!(bench.gateway.write(Some(false), None).await, Err(ReachError::Storage("the disk is full".to_owned())));
-    assert!(bench.gateway.read().enabled);
-    assert!(TcpStream::connect(bench.address()).await.is_ok());
+    assert!(!bench.gateway.read().enabled);
+    assert_eq!(bench.gateway.read().problem.unwrap().reason, PhonesProblem::SettingsUnwritten);
+    assert_eq!(rpc.end().await, Some(1001));
+    bench.state(|s| s.listener.state == Listening::Off).await;
+    assert!(TcpStream::connect(bench.address()).await.is_err());
+    assert!(bench.gateway.write(Some(true), Some(free_port())).await.is_err());
+    assert!(!bench.gateway.read().enabled);
+    *bench.around.refuses_settings.lock().unwrap() = None;
+    bench.state(|s| s.problem.is_none()).await;
+    assert_eq!(bench.around.stored.lock().unwrap().last(), Some(&Settings { enabled: false, port: bench.port }));
 }
 
 /// A torn list neither stops the core nor forgets the phones without a word: it says so, lets nobody in, and is kept.
@@ -322,4 +340,110 @@ async fn a_phone_goes_by_the_name_the_person_gives_it() {
     assert!(read(&bench.file()).unwrap().contains("회사 휴대폰"));
     assert_eq!(bench.gateway.rename(&phone.id, " \u{200b} ").await, Err(ReachError::Name));
     assert_eq!(bench.gateway.rename("0123456789abcdef0123456789abcdef", "b").await, Err(ReachError::NoSuchPhone));
+}
+
+/// The Linux store: a keyring that wins whenever it is there and has the account, and a private file for when there is none
+/// (`mixdog-secrets/src/fallback.rs`).
+#[derive(Default)]
+struct Linux {
+    keyring_is_there: AtomicBool,
+    keyring: MemoryStore,
+    file: MemoryStore,
+}
+
+#[async_trait]
+impl SecretStore for Linux {
+    async fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
+        if self.keyring_is_there.load(Ordering::SeqCst)
+            && let Some(kept) = self.keyring.get(account).await?
+        {
+            return Ok(Some(kept));
+        }
+        match self.file.get(account).await? {
+            None if !self.keyring_is_there.load(Ordering::SeqCst) => Err(SecretError { no_provider: true, ..SecretError::new("[keychain] no provider") }),
+            kept => Ok(kept),
+        }
+    }
+
+    async fn set(&self, account: &str, value: &str) -> Result<(), SecretError> {
+        if self.keyring_is_there.load(Ordering::SeqCst) { self.keyring.set(account, value).await } else { self.file.set(account, value).await }
+    }
+
+    async fn delete(&self, account: &str) -> Result<(), SecretError> {
+        self.file.delete(account).await
+    }
+}
+
+/// A keyring that becomes available again must not silently replace the key in the private file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_returning_keyring_with_a_different_key_reports_key_lost() {
+    use base64::Engine as _;
+    use mixdog_reach_wire::{Signer as _, SoftwareKey};
+    let old = SoftwareKey::generate().unwrap();
+    let secrets = Arc::new(Linux::default());
+    secrets.keyring.set(mixdog_reach::ACCOUNT, &base64::engine::general_purpose::STANDARD.encode(old.to_pkcs8())).await.unwrap();
+    let phone = Known::new("paired with the file key");
+    let over_ssh = Bench::new(Given { secrets: secrets.clone(), ..Given::knowing(&[&phone]) }).await;
+    over_ssh.listening().await;
+    assert_ne!(over_ssh.host, old.public_key().digest());
+    over_ssh.gateway.rename(&phone.id, "phone").await.unwrap();
+    over_ssh.gateway.stop().await;
+    let phones = read(&over_ssh.file());
+    secrets.keyring_is_there.store(true, Ordering::SeqCst);
+    let desktop = Bench::new(Given { secrets, has_key: false, phones, ..Given::default() }).await;
+    let state = desktop.state(|s| s.listener.state != Listening::Off).await;
+    assert_eq!(state.listener.reason, Some(ListenerFailure::KeyLost));
+    assert!(TcpStream::connect(desktop.address()).await.is_err());
+    desktop.gateway.remove(&phone.id).await.unwrap();
+    desktop.listening().await;
+}
+
+#[tokio::test]
+async fn a_damaged_list_does_not_authorize_making_another_key() {
+    let bench = Bench::new(Given { has_key: false, phones: Some("{".into()), ..Given::default() }).await;
+    let state = bench.state(|s| s.listener.state != Listening::Off).await;
+    assert_eq!(state.listener.reason, Some(ListenerFailure::KeyLost));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_start_hears_the_end_of_a_pairing_that_never_comes_up() {
+    let secrets = Arc::new(Slow::default());
+    let mut bench = Bench::new(Given { enabled: false, secrets: secrets.clone(), has_key: false, ..Given::default() }).await;
+    let gateway = bench.gateway.clone();
+    let first = tokio::spawn(async move { gateway.start_pairing(crate::pairing::look()).await });
+    crate::bench::until("the first start", || bench.gateway.is_pairing()).await;
+    let second = bench.gateway.start_pairing(crate::pairing::look()).await;
+    assert!(second.is_ok(), "{second:?}");
+    secrets.answer.store(true, Ordering::SeqCst);
+    assert!(matches!(first.await.unwrap(), Err(ReachError::Listener(_))));
+    let word = mixdog_rt::time::timeout(std::time::Duration::from_secs(2), bench.updates.recv()).await;
+    let update = word.unwrap().unwrap();
+    assert_eq!(update.pairing_id, *second.as_ref().unwrap());
+    assert_eq!(update.state, mixdog_reach::state::PairingState::Ended);
+    assert_eq!(update.reason, Some(mixdog_reach::state::PairingEnd::Screen));
+    assert_eq!(bench.gateway.cancel_pairing(&second.unwrap()), Err(ReachError::NoSuchPairing));
+}
+
+/// A secret store that thinks for a while and then says no.
+#[derive(Default)]
+struct Slow {
+    answer: AtomicBool,
+}
+
+#[async_trait]
+impl SecretStore for Slow {
+    async fn get(&self, _: &str) -> Result<Option<String>, SecretError> {
+        while !self.answer.load(Ordering::SeqCst) {
+            mixdog_rt::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        Err(SecretError::new("[keychain] locked"))
+    }
+
+    async fn set(&self, _: &str, _: &str) -> Result<(), SecretError> {
+        Err(SecretError::new("[keychain] locked"))
+    }
+
+    async fn delete(&self, _: &str) -> Result<(), SecretError> {
+        Ok(())
+    }
 }

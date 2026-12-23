@@ -16,6 +16,7 @@ use windows_sys::Win32::System::StationsAndDesktops::{
 };
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
+use windows_sys::Win32::UI::Input::Ime::ImmDisableIME;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetCursorPos, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, USER_DEFAULT_SCREEN_DPI, WS_CLIPSIBLINGS, WS_POPUP, WS_VISIBLE,
@@ -24,6 +25,15 @@ use windows_sys::core::{BOOL, w};
 
 use super::{Handle, Monitor, Seen};
 use crate::pairing_screen::backdrop::Picture;
+
+/// Lets no input method load into this program, before its first window: on a desktop of its own some show a black screen or never come
+/// to rest (https://keepass.info/help/kb/sec_desk.html), and nothing is written here.
+pub fn no_input_method() {
+    // All ones: every thread of the program.
+    if unsafe { ImmDisableIME(u32::MAX) } == 0 {
+        log::warn!("the input method could not be switched off");
+    }
+}
 
 /// A desktop this program opened.
 struct Opened(HDESK);

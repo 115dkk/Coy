@@ -42,6 +42,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -207,7 +208,9 @@ private fun Writing(field: TextFieldState, start: Start, several: Boolean, actio
 @Composable
 private fun Chip(icon: ImageVector, name: String, says: String, onClick: () -> Unit) {
     val colors = Coy.colors
-    Pressable(onClick, Modifier.border(1.dp, colors.border, RoundedCornerShape(12.dp)), RoundedCornerShape(12.dp), says = says) {
+    val shape = RoundedCornerShape(12.dp)
+    // Heard alone, the name does not say what is chosen here.
+    Pressable(onClick, Modifier.border(1.dp, colors.border, shape).semantics { contentDescription = "$says, $name" }, shape) {
         Row(Modifier.heightIn(min = TouchSize).padding(start = 12.dp, end = 8.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
             Glyph(icon, size = 18.dp, tint = colors.muted)
             Text(name, Modifier.widthIn(max = 200.dp).weight(1f, fill = false), style = Type.button, maxLines = 1, overflow = TextOverflow.Ellipsis)

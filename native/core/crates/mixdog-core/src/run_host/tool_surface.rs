@@ -924,6 +924,19 @@ impl ToolSurface<'_> {
     /// roster that listed it is rewritten once (as an exposure change rewrites it). A session with nothing removed keeps its
     /// roster, so the cached prefix holds.
     fn apply_repaired(&self, session: &mut Value, mode: &str, extra: &[Value], options: &ApplyOptions, retired: bool, as_stored: bool) {
+        // A plugin worker already has a closed set of tools. Do not add bridge tools or a second catalog.
+        if session.get("agent").and_then(Value::as_str).is_some_and(|id| id.contains(':')) && session["schemaAllowedTools"].is_array() {
+            let tools = self
+                .surface_catalog(session, extra, options)
+                .into_iter()
+                .filter(|doc| {
+                    let name = tool_name(doc);
+                    permitted_by_session_policy(session, &name) && (as_stored || self.available(session, &name))
+                })
+                .collect();
+            session["tools"] = Value::Array(tools);
+            return;
+        }
         let provider = options.provider.clone().filter(|p| !p.is_empty()).unwrap_or_else(|| clean(session.get("provider")));
         let route = session.get("wireRoute").cloned();
         // The pinned wire route decides a gateway's mode (it names its own provider, so a surface

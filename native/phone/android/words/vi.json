@@ -1,4 +1,5 @@
 {
+  "add_computer": "Thêm máy tính",
   "allow_agent_means": "Từ giờ, Coy sẽ tự động cho phép các yêu cầu cùng loại của agent này mà không hỏi lại bạn.",
   "allow_always_means": "Coy sẽ tự động cho phép các yêu cầu cùng loại trong mọi phiên mà không hỏi bạn.",
   "allow_session_means": "Trong phiên này, Coy sẽ cho phép các yêu cầu cùng loại mà không hỏi lại bạn.",
@@ -15,6 +16,12 @@
   "book_damaged": "Không thể đọc danh sách máy tính",
   "book_damaged_why": "Tệp đã bị hỏng nên ứng dụng đã tạo danh sách mới. Hãy kết nối lại các máy tính của bạn.",
   "book_newer_why": "Danh sách máy tính được lưu bằng phiên bản ứng dụng mới hơn nên phiên bản này không đọc được.",
+  "change_cut": "Thay đổi quá dài nên chỉ hiển thị một phần. Xem phần còn lại trên máy tính.",
+  "channel_ended": "Tác vụ đã hoàn tất",
+  "channel_failed": "Tác vụ không thành công",
+  "channel_questions": "Câu hỏi",
+  "channel_requests": "Yêu cầu cấp phép",
+  "channel_staying": "Trạng thái kết nối",
   "computer_choice": "Máy tính để làm việc",
   "computer_must_update": "Cập nhật Coy trên {{computer}}",
   "computer_must_update_why": "Ứng dụng này không thể kết nối với Coy {{version}}.",
@@ -23,6 +30,7 @@
   "computers": {
     "other": "{{count}} máy tính"
   },
+  "computers_name": "Máy tính",
   "connect_again": "Kết nối lại",
   "connect_computer": "Kết nối máy tính",
   "connection_failed": "Không thể kết nối với {{computer}}",
@@ -35,6 +43,7 @@
   "deny_with_reason": "Từ chối và nêu lý do",
   "dismiss": "Đóng mà không trả lời",
   "dismissed": "Đã đóng mà không trả lời",
+  "first_connected": "Kết nối lần đầu",
   "folder_choice": "Thư mục làm việc",
   "folders_failed": "Không thể tải danh sách dự án",
   "folders_none": "Máy tính này chưa có dự án nào",
@@ -43,22 +52,37 @@
   "hours_ago": {
     "other": "{{count}} giờ trước"
   },
+  "keep_connected": "Duy trì kết nối",
+  "keep_connected_why": "Ứng dụng vẫn giữ kết nối khi không có tác vụ nào đang chạy. Bạn sẽ nhận được yêu cầu mới ngay, nhưng điện thoại sẽ tốn pin hơn.",
   "key_gone": "Đã ngắt kết nối với tất cả máy tính",
   "key_gone_why": "Khóa kết nối không còn trên điện thoại này. Hãy kết nối lại các máy tính của bạn. Các cuộc trò chuyện và tác vụ vẫn còn trên máy tính.",
   "last_connected": "Kết nối lần cuối: {{ago}}",
+  "last_there": "Kết nối lần cuối",
   "later_messages": "Tin nhắn chờ gửi sau lượt này",
   "loading": "Đang tải",
   "local_network": "Cho phép truy cập mạng cục bộ",
   "local_network_off": "Ứng dụng chưa được phép dùng mạng cục bộ",
   "local_network_settings": "Trong phần cài đặt của điện thoại, hãy cấp quyền “Thiết bị ở gần” cho Coy. Nếu không có quyền này, ứng dụng không thể kết nối với máy tính của bạn.",
   "local_network_why": "Ứng dụng chỉ dùng quyền này để kết nối với máy tính của bạn trong cùng mạng. Nếu bạn không cho phép, ứng dụng sẽ không kết nối được với máy tính.",
+  "lock": "Khóa ứng dụng",
+  "lock_needs": "Hãy thiết lập khóa màn hình điện thoại trước",
+  "lock_turn_off": "Tắt khóa ứng dụng",
+  "lock_turn_on": "Bật khóa ứng dụng",
+  "lock_why": "Để mở ứng dụng, hãy dùng vân tay, khuôn mặt hoặc cách bạn thường dùng để mở khóa màn hình điện thoại. Nếu rời ứng dụng từ một phút trở lên, bạn sẽ phải mở khóa lại. Nội dung được ẩn trong danh sách ứng dụng gần đây và trong thông báo khi điện thoại bị khóa.",
+  "locked": "Coy đang bị khóa",
   "message_hint": "Tin nhắn",
   "minutes_ago": {
     "other": "{{count}} phút trước"
   },
   "must_connect_anew": "Cần kết nối lại",
   "no_network": "Điện thoại chưa kết nối mạng",
+  "note_ended": "Tác vụ đã hoàn tất",
+  "note_failed": "Tác vụ không thành công",
+  "note_question": "Có câu hỏi đang chờ bạn trả lời",
+  "note_request": "Có yêu cầu đang chờ bạn cho phép",
   "notify_allow": "Bật thông báo",
+  "notify_choose": "Chọn thông báo muốn nhận",
+  "notify_off": "Thông báo của Coy đã bị tắt trong phần cài đặt của điện thoại",
   "notify_offer": "Bạn có thể nhận thông báo khi tác vụ kết thúc hoặc cần bạn xác nhận.",
   "older_tasks": "Xem các tác vụ trước",
   "opening": "Đang mở cuộc trò chuyện",
@@ -108,6 +132,9 @@
     "other": "Còn {{count}} câu hỏi bạn chưa trả lời. Agent sẽ tự quyết định."
   },
   "reason_hint": "Giải thích cho agent lý do bạn từ chối",
+  "remove_computer": "Xóa khỏi điện thoại này",
+  "remove_computer_ask": "Xóa máy tính này?",
+  "remove_computer_what": "Thông tin kết nối với {{computer}}, danh sách cuộc trò chuyện trên máy tính đó và các bản nháp chưa gửi sẽ bị xóa khỏi điện thoại này. Máy tính sẽ không nhận được thông báo. Bạn cũng cần xóa điện thoại này trong mục Cài đặt › Điện thoại của Coy trên máy tính.",
   "request_answerable_until": "Có thể trả lời đến {{time}}",
   "request_over": "Yêu cầu này đã được xử lý",
   "request_over_why": "Đã có câu trả lời từ thiết bị khác hoặc đã hết thời gian trả lời.",
@@ -127,14 +154,28 @@
   "start_unsure": "Không thể xác nhận tác vụ đã bắt đầu hay chưa",
   "starting": "Đang bắt đầu",
   "starts_later": "Sẽ bắt đầu khi kết nối lại",
+  "staying_connected": "Đã kết nối với {{computer}}",
+  "staying_pairing": "Xác nhận số trên máy tính để kết nối",
+  "staying_several": {
+    "other": "Đã kết nối với {{count}} máy tính"
+  },
+  "staying_waits": {
+    "other": "{{count}} yêu cầu chờ bạn trả lời"
+  },
+  "staying_working": {
+    "other": "{{count}} tác vụ đang chạy"
+  },
   "steps": {
     "other": "Đã dùng {{count}} công cụ"
   },
+  "takeover": "Bước bạn cần tự thực hiện",
   "text_size": "Cỡ chữ",
   "text_size_sample": "Đây là cỡ chữ trong các cuộc trò chuyện. Bạn có thể điều chỉnh thêm từ cỡ chữ đã đặt trên điện thoại.",
   "to_end": "Xuống cuối",
+  "unlock": "Mở khóa",
   "unreachable_why": "Kiểm tra xem máy tính có đang bật và dùng chung mạng với điện thoại không.",
   "use_of_computer": "Sử dụng màn hình, chuột và bàn phím",
+  "version_there": "Phiên bản Coy",
   "waiting_for_you": "Chờ bạn trả lời",
   "welcome": "Dùng Coy trên máy tính từ điện thoại",
   "welcome_what": "Coy là agent lập trình chạy trên máy tính của bạn. Tại đây, bạn có thể tiếp tục trò chuyện, giao tác vụ mới và trả lời các yêu cầu của agent.",

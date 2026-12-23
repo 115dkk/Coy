@@ -8138,6 +8138,190 @@
     },
     {
       "class": "C1",
+      "method": "plugins/listMarketplaces",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsListMarketplacesParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C1",
+      "method": "plugins/listClaudePlugins",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsListClaudePluginsParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "plugins/addMarketplace",
+      "mutation": {
+        "domain": "plugins",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "plugins",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsAddMarketplaceParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "plugins/refreshMarketplaces",
+      "mutation": {
+        "domain": "plugins",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "plugins",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsRefreshMarketplacesParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "plugins/removeMarketplace",
+      "mutation": {
+        "domain": "plugins",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "plugins",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsRemoveMarketplaceParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "plugins/installMarketplacePlugin",
+      "mutation": {
+        "domain": "plugins",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "plugins",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsInstallMarketplacePluginParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "plugins/setAutoUpdate",
+      "mutation": {
+        "domain": "plugins",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "plugins",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsSetAutoUpdateParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "plugins/acknowledgePluginUpdate",
+      "mutation": {
+        "domain": "plugins",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "plugins",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "PluginsAcknowledgePluginUpdateParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
+      "class": "C1",
       "method": "tools/toolsStatus",
       "mutation": {
         "kind": "none"

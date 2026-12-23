@@ -106,8 +106,11 @@ for (const [label, workflow] of Object.entries({ 'ci.yml': gate, 'release.yml': 
     const uploads = new Map();
     for (const [name, job] of Object.entries(workflow.jobs)) {
       for (const step of stepsOf(job)) {
+        // A job of a matrix uploads one for each of its legs, which another job may name whole.
+        const keys = (job.strategy?.matrix?.include ?? []).flatMap(({ key }) => key ?? []);
+        const legs = keys.map((key) => step.with?.name?.replaceAll('${{ matrix.key }}', key));
         if (step.uses?.startsWith('actions/upload-artifact@'))
-          uploads.set(name, [...(uploads.get(name) ?? []), step.with.name]);
+          uploads.set(name, [...(uploads.get(name) ?? []), step.with.name, ...legs]);
       }
     }
     for (const [name, job] of Object.entries(workflow.jobs)) {
@@ -123,11 +126,11 @@ for (const [label, workflow] of Object.entries({ 'ci.yml': gate, 'release.yml': 
   });
 }
 
-test('the release gates the exact build commit and only publishes after the build, desktop and bundle jobs pass', () => {
-  const { main_gate: wait, gate: call, build, desktop, bundle, publish } = release.jobs;
+test('the release gates the exact build commit and only publishes after the build, desktop, bundle and phone-lab jobs pass', () => {
+  const { main_gate: wait, gate: call, build, desktop, bundle, publish, 'phone-lab': lab } = release.jobs;
   assert.equal(call.uses, './.github/workflows/ci.yml');
   assert.equal(call.with.ref, '${{ needs.plan.outputs.sha }}');
-  for (const job of [build, desktop, bundle]) {
+  for (const job of [build, desktop, bundle, lab]) {
     assert.equal(stepsOf(job).find((step) => step.uses?.startsWith('actions/checkout@')).with.ref, call.with.ref);
   }
   // A new tag is on main's tip, whose own run of ci.yml is waited for; the commit of any other publication gets a run here.
@@ -138,7 +141,7 @@ test('the release gates the exact build commit and only publishes after the buil
   assert.equal(waiting.env.SHA, call.with.ref);
   assert.deepEqual(gate.on.push.branches, ['main']);
   for (const job of [build, desktop]) assert.equal(job.if, "needs.plan.outputs.build == 'true'");
-  assert.deepEqual(needsOf(publish).sort(), ['build', 'bundle', 'desktop', 'gate', 'main_gate', 'plan']);
+  assert.deepEqual(needsOf(publish).sort(), ['build', 'bundle', 'desktop', 'gate', 'main_gate', 'phone-lab', 'plan']);
   assert.equal(
     publish.if,
     [
@@ -146,9 +149,11 @@ test('the release gates the exact build commit and only publishes after the buil
       "github.event_name != 'pull_request'",
       publishes,
       "(needs.main_gate.outputs.passed == 'true' || needs.gate.result == 'success')",
-      ...['build', 'desktop', 'bundle'].map((job) => `needs.${job}.result == 'success'`),
+      ...['build', 'desktop', 'bundle', 'phone-lab'].map((job) => `needs.${job}.result == 'success'`),
     ].join(' && ')
   );
+  // A phone is paired with the bundle that is published, not with a build of its own.
+  assert.ok(needsOf(lab).includes('bundle'));
   // The bundle packs what the two build jobs made, from checkouts stamped with one version.
   assert.deepEqual(needsOf(bundle).sort(), ['build', 'desktop', 'plan']);
   for (const job of [build, desktop]) {
@@ -551,6 +556,7 @@ test('CI path filters select consumers of shared inputs and both sides of a rena
     'native/phone/android/app/src/main/kotlin/dev/dkk115/coy/MainActivity.kt',
     'native/phone/contract/v1.json',
     'scripts/phone/contract.mjs',
+    '.github/actions/phone-lab-app/action.yml',
     'native/core/crates/mixdog-reach/src/gateway.rs',
     'native/core/crates/mixdog-app-server-transport/src/websocket.rs',
     'native/desktop/crates/coy-presentation/src/lib.rs',

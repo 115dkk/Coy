@@ -8,7 +8,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     future::Future,
     pin::Pin,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     task::Poll,
 };
 
@@ -198,9 +198,24 @@ pub struct Inner {
     status: watch::Sender<ConnectionStatus>,
     events: broadcast::Sender<ClientEvent>,
     store_changes: broadcast::Sender<StoreChange>,
-    /// Held from a request with blob fields until its frame is the driver's, so that such requests go in the order they were made.
-    /// Its one permit goes to whoever has waited longest.
-    prompts: Semaphore,
+    /// Held from a request with blob fields until its frame is the driver's, so that such requests of a thread go in the order they were
+    /// made. The one permit of a thread goes to whoever has waited longest; a picture on its way to one conversation holds up no other.
+    /// Requests that name no thread have a line of their own. A line is gone when nobody stands in it.
+    prompts: Mutex<HashMap<String, Weak<Semaphore>>>,
+}
+
+impl Inner {
+    fn line_of(&self, params: &Json) -> Arc<Semaphore> {
+        let thread = params.get("threadId").and_then(Json::as_str).unwrap_or_default();
+        let mut lines = self.prompts.lock().unwrap_or_else(PoisonError::into_inner);
+        lines.retain(|_, line| line.strong_count() > 0);
+        if let Some(line) = lines.get(thread).and_then(Weak::upgrade) {
+            return line;
+        }
+        let line = Arc::new(Semaphore::new(1));
+        lines.insert(thread.to_owned(), Arc::downgrade(&line));
+        line
+    }
 }
 
 // ───────────── driver ─────────────
@@ -298,7 +313,7 @@ pub async fn connect(options: ConnectOptions) -> Result<Client, ClientError> {
         pulse: watch::channel(0).0,
         events: broadcast::channel(1024).0,
         store_changes: broadcast::channel(1024).0,
-        prompts: Semaphore::new(1),
+        prompts: Mutex::default(),
     });
     let mut driver = Driver {
         inner: inner.clone(),
@@ -345,10 +360,10 @@ impl ProtocolClient for Client {
             let op_id = options.op_id.or(given).unwrap_or_else(|| self.inner.opts.new_op_id.as_ref().map_or_else(new_op_id, |f| f()));
             obj.insert("opId".into(), Json::String(op_id));
         }
-        // What goes ahead of one prompt takes a moment, in which a second prompt must not pass it.
+        // What goes ahead of one prompt takes a moment, in which a second prompt to the same thread must not pass it.
         let in_order = match mixdog_app_protocol::boundary::blob_fields::fields(method) {
             [] => None,
-            _ => Some(self.inner.prompts.acquire().await.map_err(|_| ClientError::ClientClosed)?),
+            _ => Some(self.inner.line_of(&params).acquire_owned().await.map_err(|_| ClientError::ClientClosed)?),
         };
         let limit = self.inner.lock().server.as_ref().map_or(u64::MAX, |server| server.limits.max_inbound_frame_bytes);
         let params = crate::oversize::fit(self, method, params, limit).await?;
@@ -1828,6 +1843,26 @@ mod tests {
         for call in calls {
             call.await.unwrap().unwrap();
         }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_picture_on_its_way_to_one_thread_holds_up_no_other() {
+        let (client, _net, conn) = ready(None).await;
+        let calls = [("t1", B64.encode(vec![7; 500_000])), ("t2", "c21hbGw=".to_owned())].map(|(thread, data)| {
+            let params = json!({ "threadId": thread, "input": { "prompt": [{ "type": "image", "mimeType": "image/png", "data": data }] } });
+            let client = client.clone();
+            tokio::spawn(async move { client.call_raw("turn/start", params, CallOptions::default()).await })
+        });
+        // The first part of the picture is on the wire and stays without an answer.
+        let first: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+        assert_eq!(first["method"], "blob/put");
+        let other: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+        assert_eq!((&other["method"], &other["params"]["threadId"]), (&json!("turn/start"), &json!("t2")));
+        conn.server_send(&json!({ "id": other["id"], "result": {} }));
+        let [picture, small] = calls;
+        small.await.unwrap().unwrap();
+        assert_eq!(client.inner.prompts.lock().unwrap().values().filter(|line| line.strong_count() > 0).count(), 1);
+        picture.abort();
     }
 
     #[tokio::test(flavor = "current_thread")]

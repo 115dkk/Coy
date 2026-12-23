@@ -1,17 +1,21 @@
 // What a person at the PC sees and presses, for the phone lab. Everything is read from pictures of the screen, as eyes would, and
 // pressed as fingers would: the pairing screen gives its code and its digits to nobody else.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { until } from './until.mjs';
+
+const READER = fileURLToPath(new URL('read-screen.py', import.meta.url));
 
 class PcScreen {
   constructor(evidence) {
     this.evidence = evidence;
     this.pictures = 0;
-    this.env = process.env;
+    // The threads of the text reader only stand in each other's way on a small machine.
+    this.env = { ...process.env, OMP_THREAD_LIMIT: '1' };
   }
 
   next(name) {
@@ -19,16 +23,43 @@ class PcScreen {
     return join(this.evidence, `${String(this.pictures).padStart(2, '0')}-pc-${name}.png`);
   }
 
+  /** Waits until the person's own desktop is there again, with what is on it: a desktop that has the input can still be black. */
+  async back(what, before, ms) {
+    await until(what, async () => !(await this.covered()), ms);
+    const looksAlike = async () => {
+      const picture = await this.picture('own-desktop');
+      // A picture of one colour is next to nothing as a PNG, and there is no need to know what a runner's desktop shows.
+      if (statSync(picture).size * 10 > statSync(before).size) return true;
+      await delay(1000);
+      return false;
+    };
+    await until(`${what}, with something on it`, looksAlike, ms);
+  }
+
   read(program, args) {
-    return execFileSync(program, args, { env: this.env, maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] })
+    return execFileSync(program, args, { env: this.env, maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'inherit'] })
       .toString()
       .trim();
   }
 
-  /** The six digits on the picture: the only line of nothing but digits. */
+  /** What a camera sees that is held at the square on the right of the card: the QR code, and later the digits. */
+  square(picture) {
+    return picture.replace(/\.png$/, '-square.png');
+  }
+
+  look(what, picture) {
+    const python = process.env.COY_LAB_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
+    return this.read(python, [READER, what, picture, this.square(picture)]);
+  }
+
+  /** The words of the QR code on the picture, or nothing. */
+  code(picture) {
+    return this.look('code', picture);
+  }
+
+  /** The six digits on the picture, or nothing. */
   digits(picture) {
-    const lines = this.read('tesseract', [picture, '-', '--psm', '11', '-l', 'eng']).split(/\r?\n/);
-    return lines.map((line) => line.replace(/\s/g, '')).find((line) => /^\d{6}$/.test(line));
+    return this.look('digits', picture);
   }
 }
 
@@ -42,7 +73,7 @@ export class X11Screen extends PcScreen {
   async open() {
     let number = 90;
     while (existsSync(`/tmp/.X11-unix/X${number}`)) number += 1;
-    this.env = { ...process.env, DISPLAY: `:${number}` };
+    this.env.DISPLAY = `:${number}`;
     delete this.env.WAYLAND_DISPLAY;
     this.start('Xvfb', [`:${number}`, '-screen', '0', '1920x1080x24', '-nolisten', 'tcp', '-noreset']);
     for (let tries = 0; !existsSync(`/tmp/.X11-unix/X${number}`); tries += 1) {
@@ -65,9 +96,14 @@ export class X11Screen extends PcScreen {
     return { DISPLAY: this.env.DISPLAY };
   }
 
-  /** X11 has one desktop for everybody. */
-  async desktop() {
-    return 'Default';
+  /** Whether the pairing screen is up, and where. X11 has one desktop for everybody: it is a window over all others there. */
+  async covered() {
+    try {
+      const window = this.read('xdotool', ['search', '--onlyvisible', '--class', 'coy.desktop']).split('\n').at(-1);
+      return window && `window ${window}`;
+    } catch {
+      return '';
+    }
   }
 
   async picture(name) {
@@ -83,15 +119,6 @@ export class X11Screen extends PcScreen {
     }
   }
 
-  /** The words of the QR code on the picture, or nothing. */
-  code(picture) {
-    try {
-      return this.read('zbarimg', ['--quiet', '--raw', '-Sdisable', '-Sqrcode.enable', picture]);
-    } catch {
-      return '';
-    }
-  }
-
   async close() {
     for (const child of this.children) child.kill();
   }
@@ -101,7 +128,8 @@ export class X11Screen extends PcScreen {
 export class WindowsScreen extends PcScreen {
   async open() {
     const script = fileURLToPath(new URL('windows-screen.ps1', import.meta.url));
-    this.child = spawn('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', script], {
+    const flags = ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass'];
+    this.child = spawn('powershell', [...flags, '-File', script], {
       stdio: ['pipe', 'pipe', 'inherit'],
     });
     this.answers = createInterface({ input: this.child.stdout })[Symbol.asyncIterator]();
@@ -124,9 +152,10 @@ export class WindowsScreen extends PcScreen {
     return this.answer('ok');
   }
 
-  /** The name of the desktop that has the input: `Default` for the person's own. */
-  desktop() {
-    return this.ask('desktop');
+  /** Whether the pairing screen is up, and where: on a desktop of its own, apart from every other program. */
+  async covered() {
+    const desktop = await this.ask('desktop');
+    return desktop !== 'Default' && `desktop ${desktop}`;
   }
 
   async picture(name) {
@@ -140,12 +169,6 @@ export class WindowsScreen extends PcScreen {
       await this.ask(`press ${key}`);
       await delay(150);
     }
-  }
-
-  code(picture) {
-    const read =
-      'import sys, zxingcpp\nfrom PIL import Image\nprint(*(c.text for c in zxingcpp.read_barcodes(Image.open(sys.argv[1]))))';
-    return this.read('python', ['-c', read, picture]);
   }
 
   async close() {

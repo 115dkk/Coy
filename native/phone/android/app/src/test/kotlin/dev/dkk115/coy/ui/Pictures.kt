@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.core.view.children
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -32,10 +33,20 @@ import dev.dkk115.coy.ui.home.HomeScreen
 import dev.dkk115.coy.ui.pairing.PairingActions
 import dev.dkk115.coy.ui.pairing.PairingScreen
 import dev.dkk115.coy.ui.pairing.Sight
+import dev.dkk115.coy.ui.parts.LinkWords
 import dev.dkk115.coy.ui.parts.LocalClock
 import dev.dkk115.coy.ui.request.RequestActions
+import dev.dkk115.coy.ui.request.RequestAwaited
 import dev.dkk115.coy.ui.request.RequestScreen
+import dev.dkk115.coy.ui.settings.AboutScreen
+import dev.dkk115.coy.ui.settings.ComputerActions
+import dev.dkk115.coy.ui.settings.ComputerFacts
+import dev.dkk115.coy.ui.settings.ComputerScreen
+import dev.dkk115.coy.ui.settings.Licence
+import dev.dkk115.coy.ui.settings.LicenceScreen
+import dev.dkk115.coy.ui.settings.SettingsActions
 import dev.dkk115.coy.ui.settings.SettingsScreen
+import dev.dkk115.coy.ui.settings.read
 import dev.dkk115.coy.ui.task.Folders
 import dev.dkk115.coy.ui.task.NewTaskActions
 import dev.dkk115.coy.ui.task.NewTaskSheet
@@ -156,6 +167,24 @@ class Pictures(private val name: String, private val held: Held) {
             if (wide) Panes({ HomeScreen(home, HomeActions()) }) { Beside() } else HomeScreen(home, HomeActions())
         }
 
+        private fun settings(locked: Boolean = false, lockable: Boolean = true, several: Boolean = false): Screen = { shown, _ ->
+            val lines =
+                remember {
+                    shown.lines().let { if (several) it else it.take(1) }
+                }
+            SettingsScreen(lines, Look(), locked, lockable, "0.1.0", notes = lockable, stays = locked, SettingsActions())
+        }
+
+        private fun licence(which: Licence): Screen = { _, _ ->
+            val resources = LocalResources.current
+            LicenceScreen(which.title, remember { which.read(resources) }, {})
+        }
+
+        private fun computer(asks: Boolean = false, facts: Shown.() -> ComputerFacts): Screen = { shown, _ ->
+            val state = remember { shown.facts() }
+            ComputerScreen(state, remember { TextFieldState(state.name) }, ComputerActions(), asks = asks)
+        }
+
         /** Home with something at its top that only its caller knows. */
         private fun noted(trouble: BookTrouble? = null, networkRefused: Boolean = false, state: Shown.() -> Home): Screen = { shown, wide ->
             val home = remember { shown.state() }
@@ -201,6 +230,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "home-removed" to home { ended(Closing.Removed) },
                 "home-old-app" to home { ended(Closing.Contract(1u, 2u, 3u, "2.0.0")) },
                 "home-key-gone" to home { keyGone() },
+                "home-key-gone-one" to home { keyGone(pc = false) },
                 "home-hindered" to noted { hindered() },
                 "home-hindered-for-good" to noted(networkRefused = true) { hindered() },
                 "home-damaged" to noted(BookTrouble.Damaged) { calm() },
@@ -213,10 +243,13 @@ class Pictures(private val name: String, private val held: Held) {
                 "talk-code" to talk("고맙습니다! Danke.") { talkCode() },
                 "talk-opening" to talk { talkOpening() },
                 "request-command" to request { requestCommand() },
+                "request-edit" to request { requestEdit() },
+                "request-takeover" to request { requestTakeover() },
                 "request-question" to request { requestQuestion() },
                 "request-questions" to request { requestQuestions() },
                 "request-computer" to request { requestAtTheComputer() },
                 "request-decided" to request { requestDecided() },
+                "request-awaited" to { shown, _ -> RequestAwaited(remember { shown.connecting().computers.first() }, {}) },
                 "request-over" to request(open = false) { requestCommand() },
                 "task-new" to task({ "" }, null) { several() },
                 "task-typed" to task({ task }, "/home/mina/work/shop-api") { busy() },
@@ -225,7 +258,18 @@ class Pictures(private val name: String, private val held: Held) {
                     Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
                     StepSheet((talk.cells[1] as Cell.Steps).rows[1]) {}
                 },
-                "settings" to { _, _ -> SettingsScreen(Look(), "0.1.0", {}, {}) },
+                "settings" to settings(),
+                "settings-many" to settings(locked = true, several = true),
+                "settings-no-lock" to settings(lockable = false),
+                "computer" to computer { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
+                "computer-away" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected) },
+                "computer-removed" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected, mustPair = true) },
+                "computer-removing" to computer(asks = true) { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
+                "about" to { _, _ -> AboutScreen("0.1.0", {}, {}) },
+                "licence" to licence(Licence.Parts),
+                "licence-crates" to licence(Licence.Crates),
+                "licence-mozilla" to licence(Licence.Mozilla),
+                "locked" to { _, _ -> LockScreen({}) },
                 "welcome" to { _, _ -> WelcomeScreen({}) },
                 "welcome-damaged" to { _, _ -> WelcomeScreen({}, trouble = BookTrouble.Damaged) },
                 "welcome-newer" to { _, _ -> WelcomeScreen({}, trouble = BookTrouble.Newer) },

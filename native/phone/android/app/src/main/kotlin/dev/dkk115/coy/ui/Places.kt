@@ -7,6 +7,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.ui.settings.Licence
 
 /** Where the person can be in the app. */
 sealed interface Place {
@@ -20,6 +21,13 @@ sealed interface Place {
     data class Asked(val ref: RequestRef) : Place
 
     data object Settings : Place
+
+    /** One computer in the settings. */
+    data class AComputer(val id: String) : Place
+
+    data object About : Place
+
+    data class License(val which: Licence) : Place
 
     /** Where one more computer is connected. */
     data object Pairing : Place
@@ -68,26 +76,32 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
         /** Kept as words, so that an app that was ended opens where it was left. */
         val Saver =
             listSaver<Places, List<String>>(
-                save = { places -> places.stack.map { it.words() } },
+                save = { places -> places.stack.map(::wordsOf) },
                 restore = { saved ->
                     val places = saved.mapNotNull(::place).ifEmpty { listOf(Place.Home) }
                     Places(mutableStateListOf<Place>().apply { addAll(places) })
                 },
             )
 
-        private fun Place.words(): List<String> = when (this) {
+        fun wordsOf(place: Place): List<String> = when (place) {
             Place.Home -> listOf("home")
             Place.Settings -> listOf("settings")
             Place.Pairing -> listOf("pairing")
-            is Place.Talk -> listOf("talk", ref.computer, ref.session)
-            is Place.Starting -> listOf("starting", id)
-            is Place.Asked -> listOf("asked", ref.computer, ref.id)
+            is Place.AComputer -> listOf("computer", place.id)
+            Place.About -> listOf("about")
+            is Place.License -> listOf("licence", place.which.name)
+            is Place.Talk -> listOf("talk", place.ref.computer, place.ref.session)
+            is Place.Starting -> listOf("starting", place.id)
+            is Place.Asked -> listOf("asked", place.ref.computer, place.ref.id)
         }
 
-        private fun place(words: List<String>): Place? = when (words.firstOrNull()) {
+        fun place(words: List<String>): Place? = when (words.firstOrNull()) {
             "home" -> Place.Home
             "settings" -> Place.Settings
             "pairing" -> Place.Pairing
+            "computer" -> Place.AComputer(words[1])
+            "about" -> Place.About
+            "licence" -> Licence.entries.find { it.name == words[1] }?.let(Place::License)
             "talk" -> Place.Talk(SessionRef(words[1], words[2]))
             "starting" -> Place.Starting(words[1])
             "asked" -> Place.Asked(RequestRef(words[1], words[2]))
@@ -98,3 +112,6 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
 
 @Composable
 fun rememberPlaces(): Places = rememberSaveable(saver = Places.Saver) { Places() }
+
+/** A place as words, to be kept or handed over. */
+fun Place.words(): List<String> = Places.wordsOf(this)

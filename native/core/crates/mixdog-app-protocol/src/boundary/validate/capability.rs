@@ -211,10 +211,18 @@ const CAPABILITIES: &[(&str, &str, &[&str])] = &[
     ("memory/memoryControl", "memoryControl", &[]),
     ("memory/recall", "recall", &["query"]),
     ("model/list", "listProviderModels", &[]),
+    ("plugins/acknowledgePluginUpdate", "acknowledgePluginUpdate", &["plugin"]),
+    ("plugins/addMarketplace", "addMarketplace", &["source"]),
     ("plugins/addPlugin", "addPlugin", &["source"]),
+    ("plugins/installMarketplacePlugin", "installMarketplacePlugin", &["marketplace", "plugin"]),
+    ("plugins/listClaudePlugins", "listClaudePlugins", &[]),
+    ("plugins/listMarketplaces", "listMarketplaces", &[]),
     ("plugins/pluginsStatus", "pluginsStatus", &[]),
+    ("plugins/refreshMarketplaces", "refreshMarketplaces", &[]),
     ("plugins/reloadPlugins", "reloadPlugins", &[]),
+    ("plugins/removeMarketplace", "removeMarketplace", &["marketplace"]),
     ("plugins/removePlugin", "removePlugin", &["plugin"]),
+    ("plugins/setAutoUpdate", "setPluginAutoUpdate", &["enabled"]),
     ("plugins/setPluginEnabled", "setPluginEnabled", &["plugin", "enabled"]),
     ("plugins/updatePlugin", "updatePlugin", &["plugin"]),
     ("project/clearProjectUndoSnapshots", "clearProjectUndoSnapshots", &["projectPath", "expectedRepositoryRoot", "expectedBytes"]),
@@ -339,6 +347,12 @@ pub fn check(method: &str, given: Option<&Value>) -> Option<Result<(), ErrorData
         }
     }
     match capability {
+        "setPluginAutoUpdate" => {
+            let selected = |key| params.get(key).is_some_and(|value| !value.is_null());
+            if selected("marketplace") == selected("plugin") {
+                return refuse("/marketplace", "Specify exactly one of marketplace and plugin.");
+            }
+        }
         "retryFailedTurn" => {
             if let Err(expected) = required_session_id(params.get("threadId")) {
                 return refuse("/threadId", expected);

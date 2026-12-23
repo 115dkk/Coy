@@ -52,6 +52,8 @@ impl Reach {
 }
 
 struct Host {
+    events: Arc<crate::domain_seams::remote::SectionEvents>,
+    cleanup: Arc<mixdog_rt::Gate>,
     registry: Arc<DeviceRegistry>,
     server: AppServer,
     outgoing: Arc<Outgoing>,
@@ -70,11 +72,22 @@ impl mixdog_reach::Core for Host {
     fn detach_peer(&self, generation: u64, peer_id: &str) {
         self.registry.detach_peer_in(generation, peer_id);
     }
-    fn serve(&self, accepted: AcceptedConnection) {
-        crate::server::spawn_drive(self.server.clone(), accepted);
+    fn association_ended(&self, id: &str, connections: Vec<ConnectionId>) {
+        let (id, events, cleanup) = (id.to_owned(), self.events.clone(), self.cleanup.clone());
+        mixdog_rt::spawn("reach.unpair", TaskClass::Work, async move {
+            // Two removals must not overwrite each other's notification changes.
+            let Ok(_guard) = cleanup.enter(&mixdog_rt::CancellationToken::new()).await else { return };
+            events.association_ended(&id, connections).await;
+        });
     }
-    fn addresses(&self) -> Vec<IpAddr> {
-        mixdog_core_domains::domains::desktop_residual_b::interface_addresses().into_iter().filter_map(|(_, address, _)| address.parse().ok()).collect()
+    fn serve(&self, accepted: AcceptedConnection) {
+        crate::server::spawn_gateway_drive(self.server.clone(), accepted);
+    }
+    fn interfaces(&self) -> Vec<(IpAddr, u8)> {
+        mixdog_core_domains::domains::desktop_residual_b::interface_networks()
+            .into_iter()
+            .filter_map(|(_, address, _, prefix)| Some((address.parse().ok()?, prefix)))
+            .collect()
     }
     fn host_name(&self) -> String {
         crate::domain_seams::remote::host_name()
@@ -93,6 +106,8 @@ impl mixdog_reach::Core for Host {
 pub(crate) async fn open(core: &ComposedCore, running: &Running, lifecycle: &Arc<Lifecycle>) -> Result<Arc<Gateway>, ServingError> {
     let reach = core.reach();
     let host = Host {
+        events: core.remote().events.clone(),
+        cleanup: Arc::new(mixdog_rt::Gate::new()),
         registry: core.remote().registry.clone(),
         server: running.server.clone(),
         outgoing: running.outgoing.clone(),

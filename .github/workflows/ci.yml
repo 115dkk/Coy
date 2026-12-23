@@ -173,7 +173,7 @@ jobs:
           # takes fonts and words from the desktop. The lab behind it runs the gateway (mixdog-reach) and the pairing screen, so
           # they select it too; it takes the desktop app and coyd from their own jobs, which it therefore selects.
           PHONE_CORE_CRATES='mixdog-(app-protocol|app-protocol-host|app-protocol-params|app-server-client|app-wire|brand|js|protocol|reach-wire|rt|termtext|tui-style|view-model)'
-          PHONE_RE="^(native/phone/|scripts/phone/|native/core/crates/(${PHONE_CORE_CRATES}|mixdog-(reach|app-server-transport))/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/desktop/crates/coy-presentation/|native/desktop/crates/coy-desktop/src/pairing_screen|native/desktop/assets/(fonts|i18n)/|native/rustfmt\.toml$|${TOOLCHAIN}|${WORKFLOW})"
+          PHONE_RE="^(native/phone/|scripts/phone/|\.github/actions/phone-lab-|native/core/crates/(${PHONE_CORE_CRATES}|mixdog-(reach|app-server-transport))/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/desktop/crates/coy-presentation/|native/desktop/crates/coy-desktop/src/pairing_screen|native/desktop/assets/(fonts|i18n)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/(rust-crates-phone-NOTICE|MPL-2\.0)\.txt$|${TOOLCHAIN}|${WORKFLOW})"
           flag phone "$PHONE_RE"
           flag desktop "^(native/desktop/|native/core/crates/${DESKTOP_CORE_CRATES}/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-desktop-NOTICE\.txt$|${WORKFLOW})|${PHONE_RE}"
           flag graph "^(native/mixdog-graph/|${ICON}|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-graph-NOTICE\.txt$|${STANDALONE_NEXTEST_INPUTS})"
@@ -1052,12 +1052,13 @@ jobs:
           toolchain: ${{ steps.rust-pin.outputs.version }}
           components: clippy
           targets: aarch64-linux-android,x86_64-linux-android
-      # What the build names: the NDK in scripts/phone/build-android.mjs, the rest in the app's build.gradle.kts.
+      # What the build names: the NDK in scripts/phone/build-android.mjs, the rest in the app's build.gradle.kts. `yes` answers the licences
+      # and is not part of a pipeline: it fails when sdkmanager stops reading, and with pipefail the step would fail with it.
       - name: Install the parts of the Android SDK
         run: |
           ndk=$(node --input-type=module -e "import('./scripts/phone/build-android.mjs').then((build) => console.log(build.NDK))")
           for attempt in 1 2 3; do
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" "platforms;android-37.2" "build-tools;37.0.0" > sdk.log 2>&1 && break
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" "platforms;android-37.2" "build-tools;37.0.0" < <(yes 2> /dev/null) > sdk.log 2>&1 && break
             tail -n 20 sdk.log
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep $((attempt * 10))
@@ -1086,6 +1087,12 @@ jobs:
           key: phone-gradle-${{ hashFiles('native/phone/android/gradle/libs.versions.toml', 'native/phone/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             phone-gradle-
+      # Robolectric asks for Java 21 to play the Android the app is built for; the runner's own is 17.
+      - name: Use Java 21
+        run: |
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
       # The format of the phone's Rust is checked with the core's, in `changes`.
       - name: Clippy
         working-directory: native/phone
@@ -1097,19 +1104,37 @@ jobs:
       # understands is found here and not on somebody's phone.
       - name: Check the contract with the core
         run: node scripts/phone/contract.mjs --check
+      - name: Check the notice of the app's crates against the lockfile
+        run: |
+          cargo fetch --locked --manifest-path native/phone/Cargo.toml
+          node scripts/rust-crates-notice.mjs --set phone --check
       - name: Check, test and build the app
         working-directory: native/phone/android
-        run: ./gradlew --no-daemon :app:ktlint :app:testDebugUnitTest :app:assembleRelease :operator:assembleDebug
+        # Maven Central refuses a runner now and then. Only what could not be fetched is tried again, never a test.
+        run: |
+          for attempt in 1 2 3 4; do
+            ./gradlew --no-daemon :app:ktlint :app:testDebugUnitTest :app:assembleRelease :operator:assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle.log" && exit 0
+            grep -qE 'Could not (resolve|find|GET|HEAD|download)|was not found in any of the following sources' "$RUNNER_TEMP/gradle.log" || exit 1
+            sleep $((attempt * 45))
+          done
+          exit 1
       - name: Sign the app with a key of this run
         run: |
           mkdir -p "$RUNNER_TEMP/app"
-          keytool -genkeypair -keystore "$RUNNER_TEMP/run.p12" -storepass of-this-run -alias run -keyalg EC -groupname secp256r1 -validity 30 -dname "CN=Coy, a run of CI"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/run.p12" -storepass of-this-run -alias run -keyalg EC -groupname secp256r1 -validity 30 -dname "CN=Coy from a run of CI"
           for abi in arm64-v8a x86_64; do
             "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign --ks "$RUNNER_TEMP/run.p12" --ks-pass pass:of-this-run --out "$RUNNER_TEMP/app/coy-$abi.apk" "native/phone/android/app/build/outputs/apk/release/app-$abi-release-unsigned.apk"
           done
           rm "$RUNNER_TEMP/run.p12"
-          cp native/phone/android/operator/build/outputs/apk/debug/operator-debug.apk "$RUNNER_TEMP/operator.apk"
-          ls -l "$RUNNER_TEMP/app" "$RUNNER_TEMP/operator.apk"
+          ls -l "$RUNNER_TEMP/app"
+      # The operator reads and touches the screen of the lab's emulator; the software phone is the phone's core in a console.
+      # Neither is part of the app.
+      - name: Make the lab's own parts
+        run: |
+          (cd native/phone && cargo build --locked -p coy-soft-phone)
+          mkdir -p "$RUNNER_TEMP/lab"
+          strip --strip-debug -o "$RUNNER_TEMP/lab/coy-soft-phone" native/phone/target/debug/coy-soft-phone
+          cp native/phone/android/operator/build/outputs/apk/debug/operator-debug.apk "$RUNNER_TEMP/lab/operator.apk"
       - name: Keep what failed
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -1125,12 +1150,11 @@ jobs:
           path: ${{ runner.temp }}/app/*.apk
           if-no-files-found: error
           retention-days: 14
-      # It reads and touches the screen of the lab's emulator, and is no part of the app.
-      - name: Hand the lab its operator
+      - name: Hand the lab its parts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: phone-lab-operator-${{ env.GATE_KEY }}
-          path: ${{ runner.temp }}/operator.apk
+          name: phone-lab-parts-${{ env.GATE_KEY }}
+          path: ${{ runner.temp }}/lab
           if-no-files-found: error
           retention-days: 1
       - name: Keep the compiled dependencies
@@ -1151,6 +1175,39 @@ jobs:
             ~/.gradle/wrapper
             ~/.m2/repository
           key: ${{ steps.gradle.outputs.cache-primary-key }}
+
+  # The whole way from the phone to the PC with the programs a person has (scripts/phone/lab.mjs): a phone is paired over the real
+  # pairing screen, starts a task, gives leave, finds the core again, and is thrown out. Once with the software phone, which shows
+  # the PC's side to be right, and once with the app in an emulator. The pictures of both screens are kept.
+  phone-lab:
+    needs: [changes, phone, desktop, mixdogd-linux]
+    if: needs.changes.outputs.phone == 'true'
+    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - uses: ./.github/actions/phone-lab-app
+        with:
+          key: ${{ env.GATE_KEY }}
+          run: ${{ github.run_id }}
+          evidence: ${{ runner.temp }}/evidence
+      - name: Keep what was seen
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: phone-lab-evidence-${{ env.GATE_KEY }}
+          overwrite: true
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+          retention-days: 14
 
   core-build-linux:
     name: core-build (linux)
@@ -2018,7 +2075,7 @@ jobs:
   # request may skip a job its change did not select, and must pass every job it did.
   complete:
     if: always()
-    needs: [changes, runtime, runtime-slow, computer-backend, spawn, packages, patch, graph, secure-desktop, desktop, phone, core-build-linux, mixdogd-linux, core-tests-linux, core-tests-windows, core-doctests, core-entry, core-pg, core-lint]
+    needs: [changes, runtime, runtime-slow, computer-backend, spawn, packages, patch, graph, secure-desktop, desktop, phone, phone-lab, core-build-linux, mixdogd-linux, core-tests-linux, core-tests-windows, core-doctests, core-entry, core-pg, core-lint]
     timeout-minutes: 5
     runs-on: ubuntu-22.04
     steps:
@@ -2036,6 +2093,7 @@ jobs:
           SECURE_DESKTOP: ${{ needs.secure-desktop.result }}
           DESKTOP: ${{ needs.desktop.result }}
           PHONE: ${{ needs.phone.result }}
+          PHONE_LAB: ${{ needs.phone-lab.result }}
           CORE_BUILD_LINUX: ${{ needs.core-build-linux.result }}
           MIXDOGD_LINUX: ${{ needs.mixdogd-linux.result }}
           CORE_TESTS_LINUX: ${{ needs.core-tests-linux.result }}
@@ -2054,6 +2112,7 @@ jobs:
           SEL_SECURE_DESKTOP: ${{ needs.changes.outputs.secure_desktop == 'true' }}
           SEL_DESKTOP: ${{ needs.changes.outputs.desktop == 'true' }}
           SEL_PHONE: ${{ needs.changes.outputs.phone == 'true' }}
+          SEL_PHONE_LAB: ${{ needs.changes.outputs.phone == 'true' }}
           SEL_CORE_BUILD_LINUX: ${{ needs.changes.outputs.core_build == 'true' }}
           SEL_MIXDOGD_LINUX: ${{ needs.changes.outputs.mixdogd_linux == 'true' }}
           SEL_CORE_TESTS_LINUX: ${{ needs.changes.outputs.core == 'true' }}
@@ -2082,6 +2141,7 @@ jobs:
           gate secure-desktop "$SEL_SECURE_DESKTOP" "$SECURE_DESKTOP"
           gate desktop "$SEL_DESKTOP" "$DESKTOP"
           gate phone "$SEL_PHONE" "$PHONE"
+          gate phone-lab "$SEL_PHONE_LAB" "$PHONE_LAB"
           gate core-build-linux "$SEL_CORE_BUILD_LINUX" "$CORE_BUILD_LINUX"
           gate mixdogd-linux "$SEL_MIXDOGD_LINUX" "$MIXDOGD_LINUX"
           gate core-tests-linux "$SEL_CORE_TESTS_LINUX" "$CORE_TESTS_LINUX"

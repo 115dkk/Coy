@@ -45,8 +45,7 @@ enum class Refusal {
     Refused,
 }
 
-/** [name]: the one that a message went under, when nobody can tell whether it arrived. */
-class RefusedException(val why: Refusal, message: String?, val name: String? = null) : Exception(message)
+class RefusedException(val why: Refusal, message: String?) : Exception(message)
 
 /** How a connection is made: it tells its news to the observer it is given. */
 typealias Way = suspend (PhoneObserver) -> CoreConnectionInterface
@@ -97,8 +96,19 @@ class Cores(
     /** What has become of the decisions made here, for as long as the requests are there. */
     val fates: StateFlow<Map<RequestRef, Fate>> = decided.asStateFlow()
 
+    /** When the decisions that are still on their way were made. */
+    private val decidedAt = ConcurrentHashMap<RequestRef, Long>()
+
+    /** Whether a decision of the last [ms] has not arrived yet. */
+    fun isDeciding(ms: Long): Boolean = decided.value.any { (ref, fate) -> fate is Fate.Going && now() - (decidedAt[ref] ?: 0) < ms }
+
     /** Told of a message that comes back because another device stopped its turn before anything came of it. Set it before [add]. */
     var onGivenBack: (SessionRef, String) -> Unit = { _, _ -> }
+
+    /** Shows what an earlier run of the app knew of a computer. The way to it comes with [add]. */
+    fun expect(computer: Computer) = shown.update { all ->
+        if (all.any { it.id == computer.id }) all else all + computer.copy(link = Link.Connecting(), known = false)
+    }
 
     /**
      * Knows a computer from now on and stays connected to it. [lastThere]: when it was last seen, by an earlier run of the app. [anew]: the
@@ -112,21 +122,24 @@ class Cores(
                 there?.also { it.way = way } ?: Held(way, local).also { held[id] = it }
             }
         shown.update { all -> if (all.any { it.id == id }) all else all + Computer(id, name, lastThere = lastThere) }
-        change(id) { copy(name = name) }
+        change(id) { copy(name = name, lastThere = listOfNotNull(this.lastThere, lastThere).maxOrNull()) }
         one.broken.clear()
         connect(id, one)
     }
+
+    /** It is shown from memory alone: nobody has said how it is reached. */
+    fun isExpected(id: String): Boolean = synchronized(held) { id !in held }
 
     fun rename(id: String, name: String) = change(id) { copy(name = name) }
 
     /** Forgets a computer and everything that it told. */
     fun remove(id: String) {
-        val gone = synchronized(held) { held.remove(id) } ?: return
-        gone.generation++
+        val gone = synchronized(held) { held.remove(id) }
+        gone?.let { it.generation++ }
         shown.update { all -> all.filter { it.id != id } }
         decided.update { all -> all.filterKeys { it.computer != id } }
         followed.keys.filter { it.computer == id }.forEach { followed.remove(it) }
-        gone.connection?.let { end(it) }
+        gone?.connection?.let { end(it) }
     }
 
     /** The app is in front again: whoever waits for the next try makes it now. */
@@ -392,16 +405,24 @@ class Cores(
         }
     }
 
-    /** Sends a message and answers the name it went under. While there is no connection it waits for one. */
-    suspend fun send(ref: SessionRef, text: String): String = asking { connection(ref.computer).send(ref.session, text) }
+    /**
+     * Sends a message under a [name] that the app has made for it. The computer runs one name once: a message that may have arrived can be
+     * sent again under the same.
+     */
+    suspend fun send(ref: SessionRef, name: String, text: String) {
+        asking { connection(ref.computer).send(ref.session, Message(files = emptyList(), name = name, text = text)) }
+    }
 
     /** Stops the running turn. The answer is a message that nothing had come of yet. */
     suspend fun stop(ref: SessionRef): String? = asking { connection(ref.computer).stop(ref.session) }
 
     suspend fun folders(computer: String): List<Folder> = asking { connection(computer).projects().map { Folder(it.path, it.name) } }
 
-    suspend fun startTask(computer: String, folder: String?, text: String): SessionRef =
-        asking { SessionRef(computer, connection(computer).startTask(folder, text).id) }
+    /** Starts a task with its first message, whose [name] says the same as in [send]. */
+    suspend fun startTask(computer: String, folder: String?, name: String, text: String): SessionRef = asking {
+        val task = NewTask(model = null, files = emptyList(), name = name, folder = folder, text = text, ultracode = null)
+        SessionRef(computer, connection(computer).startTask(task).id)
+    }
 
     suspend fun refresh(computer: String) = asking { connection(computer).refreshSessions() }
 
@@ -414,26 +435,30 @@ class Cores(
         throw RefusedException(
             when (failure) {
                 is PhoneFailure.Lost -> Refusal.Lost
+
                 is PhoneFailure.Closed -> Refusal.Closed
+
                 is PhoneFailure.Unknown -> Refusal.Unsure
-                is PhoneFailure.NotAsked, is PhoneFailure.WrongAnswer, is PhoneFailure.Refused, is PhoneFailure.Protocol -> Refusal.Refused
+
+                is PhoneFailure.NotAsked, is PhoneFailure.WrongAnswer, is PhoneFailure.Refused, is PhoneFailure.Protocol, is PhoneFailure.File,
+                -> Refusal.Refused
             },
             failure.message,
-            (failure as? PhoneFailure.Unknown)?.name,
         )
     }
 
     /**
      * Gives the person's decision on a request, once: false when there is one already that is on its way or has arrived. Whoever calls
-     * this twice in the same moment gets false the second time.
+     * this twice in the same moment gets false the second time. [heard] is told what became of it, also when the request is gone by then.
      */
-    fun decide(ref: RequestRef, decision: Decision): Boolean {
+    fun decide(ref: RequestRef, decision: Decision, heard: (Fate) -> Unit = {}): Boolean {
         var mine = false
         decided.update { all ->
             mine = all[ref].let { it == null || it == Fate.Failed }
             if (mine) all + (ref to Fate.Going(decision)) else all
         }
         if (!mine) return false
+        decidedAt[ref] = now()
         scope.launch {
             val fate =
                 try {
@@ -447,9 +472,11 @@ class Cores(
                 } catch (_: RefusedException) {
                     Fate.Failed
                 }
+            decidedAt -= ref
             val asked = shown.value.any { computer -> computer.requests.any { it.ref == ref } }
             // Once the request is gone from the list nobody asks what became of it.
             decided.update { all -> if (asked) all + (ref to fate) else all - ref }
+            heard(fate)
         }
         return true
     }

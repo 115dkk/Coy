@@ -211,6 +211,7 @@ const OVERRIDE_ARGS = {
   goalControl: [{ action: 'set', objective: 'ship it' }],
   listProviderModels: [{ providerId: 'p' }],
   setFast: [true],
+  setPluginAutoUpdate: ['market', undefined, true],
   setRoute: [{ provider: 'p', model: 'm', applyToCurrentSession: true, keepMainModel: true }],
 };
 

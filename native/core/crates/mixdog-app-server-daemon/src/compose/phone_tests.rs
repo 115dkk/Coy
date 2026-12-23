@@ -149,6 +149,8 @@ fn a_paired_phone_recovers_its_task_and_an_approval_until_removed() {
             let mut phone = Phone::connect(&invitation, key.clone()).await;
             phone.send(1, "reach/read", json!({})).await;
             assert_eq!(phone.answer().await["error"]["data"]["reason"], "permissionDenied");
+            phone.send(5, "remoteAccess/deliverScreenControllerKey", json!({})).await;
+            assert_eq!(phone.answer().await["error"]["data"]["reason"], "permissionDenied");
             phone.send(2, "agent/getLeadHomeRoute", json!({})).await;
             let route = phone.answer().await;
             assert_eq!(route["result"]["model"], "test-model", "{route}");
@@ -176,6 +178,9 @@ fn a_paired_phone_recovers_its_task_and_an_approval_until_removed() {
             again.send(4, "op/status", json!({"scope":format!("thread:{thread}"),"opIds":["0190f3c2-7a31-7c00-8000-000000000522"],"fence":true})).await;
             let status = again.answer().await;
             assert_eq!(status["result"]["ops"][0]["state"], "applied", "{status}");
+            let device = format!("notifications.devices.{}", paired.association_id);
+            core.real.config.write(&device, json!({"scope":"off"}), mixdog_protocol::ConfigWriteMode::Replace).await.unwrap();
+            assert!(core.real.config.get(&device).is_some());
             let removed = call(&mut pc, 4, "reach/phone/remove", json!({"opId":"0190f3c2-7a31-7c00-8000-000000000523","id":paired.association_id})).await;
             assert_eq!(removed["result"]["phones"], json!([]), "{removed}");
             tokio::time::timeout(Duration::from_secs(5), async {
@@ -188,7 +193,24 @@ fn a_paired_phone_recovers_its_task_and_an_approval_until_removed() {
             })
             .await
             .unwrap();
+            mixdog_rt::time::timeout(Duration::from_secs(5), async {
+                while core.real.config.get(&device).is_some() {
+                    mixdog_rt::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("the removed phone's notification entry was cleared");
+            let gateway = core.reach().get().unwrap();
+            let (checked, observed) = tokio::sync::oneshot::channel();
+            let checked = std::sync::Mutex::new(Some(checked));
+            core.on_final_barrier(
+                "phone listener",
+                Arc::new(move || {
+                    let _ = checked.lock().unwrap().take().unwrap().send(gateway.read().listener.state);
+                }),
+            );
             serving.lifecycle.stop(crate::lifecycle::StopMode::Force, crate::lifecycle::StopReason::Quit, None).unwrap();
+            assert_eq!(observed.await.unwrap(), mixdog_reach::state::Listening::Off);
             serving.lifecycle.state().wait_for(|s| matches!(s, mixdog_core_api::CoreState::Stopped)).await.unwrap();
         },
     );

@@ -1,14 +1,20 @@
 package dev.dkk115.coy.ui
 
+import dev.dkk115.coy.core.Attachment
+import dev.dkk115.coy.core.Change
+import dev.dkk115.coy.core.ChangeLine
 import dev.dkk115.coy.core.Closing
 import dev.dkk115.coy.core.ConversationState
 import dev.dkk115.coy.core.CoreInfo
+import dev.dkk115.coy.core.CoreOnly
 import dev.dkk115.coy.core.Cores
 import dev.dkk115.coy.core.Doing
 import dev.dkk115.coy.core.Ending
 import dev.dkk115.coy.core.Failure
 import dev.dkk115.coy.core.FakeCore
+import dev.dkk115.coy.core.Hunk
 import dev.dkk115.coy.core.Lasting
+import dev.dkk115.coy.core.LineKind
 import dev.dkk115.coy.core.LinkProblem
 import dev.dkk115.coy.core.LinkState
 import dev.dkk115.coy.core.NoticeTone
@@ -27,15 +33,18 @@ import dev.dkk115.coy.core.ToolState
 import dev.dkk115.coy.core.Verdict
 import dev.dkk115.coy.core.WaitingMessage
 import dev.dkk115.coy.model.Ask
+import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Cells
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.Fate
+import dev.dkk115.coy.model.Handing
 import dev.dkk115.coy.model.Home
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.homeOf
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.ui.conversation.Talk
+import dev.dkk115.coy.ui.settings.ComputerLine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -131,15 +140,47 @@ class Shown(private val korean: Boolean) {
     private fun approval(id: String = "r1", session: String = "notes", minutes: Long = 2) = Request(
         id,
         session,
-        RequestKind.Tool("bash", command, Lasting.SESSION),
+        RequestKind.Tool("bash", command, Lasting.SESSION, null),
         say("노트를 확인했으니 시험판으로 게시합니다.", "Die Notizen sind geprüft und werden als Vorabversion veröffentlicht."),
         "/home/mina/work/coy",
         NOW - minutes * MINUTE,
         null,
     )
 
+    private fun line(kind: LineKind, old: Int?, new: Int?, text: String) = ChangeLine(kind, old?.toUInt(), new?.toUInt(), text)
+
+    /** An edit of one place whose lines are numbered, and one of which the core knows no more than the words. */
+    private val edit =
+        Change(
+            "src/settings/fonts.rs",
+            listOf(
+                Hunk(
+                    "src/settings/fonts.rs",
+                    false,
+                    listOf(
+                        line(LineKind.CONTEXT, 96, 96, "impl FontChoice {"),
+                        line(LineKind.CONTEXT, 97, 97, "    pub fn load(settings: &Settings) -> Self {"),
+                        line(LineKind.REMOVED, 98, null, "        let family = settings.get(\"font.family\").unwrap_or(\"Pretendard\").to_owned();"),
+                        line(LineKind.ADDED, null, 98, "        let family = settings.get(\"font.family\").filter(|name| installed(name));"),
+                        line(LineKind.ADDED, null, 99, "        let family = family.unwrap_or(DEFAULT_FAMILY).to_owned();"),
+                        line(LineKind.CONTEXT, 99, 100, "        Self { family, size: settings.size() }"),
+                        line(LineKind.CONTEXT, 100, 101, "    }"),
+                    ),
+                ),
+                Hunk(
+                    "src/settings/mod.rs",
+                    true,
+                    listOf(
+                        line(LineKind.REMOVED, 1, null, "const FAMILY: &str = \"Pretendard\";"),
+                        line(LineKind.ADDED, null, 1, "pub(crate) const DEFAULT_FAMILY: &str = \"Pretendard\";"),
+                    ),
+                ),
+            ),
+            cut = true,
+        )
+
     private fun edit() =
-        Request("r3", "fonts", RequestKind.Tool("edit", "src/settings/fonts.rs", Lasting.ALWAYS), null, "/home/mina/work/coy", NOW - MINUTE, null)
+        Request("r3", "fonts", RequestKind.Tool("edit", "src/settings/fonts.rs", Lasting.ALWAYS, edit), null, "/home/mina/work/coy", NOW - MINUTE, null)
 
     private fun question(id: String = "q1", session: String = "flaky") = Request(
         id,
@@ -279,12 +320,19 @@ class Shown(private val korean: Boolean) {
         return homeNow()
     }
 
-    /** The key by which two computers knew the phone is lost. */
-    fun keyGone(): Home {
+    /** The key by which two computers knew the phone is lost. [pc]: neither of them has been connected again since. */
+    fun keyGone(pc: Boolean = true): Home {
         several()
-        for (core in listOf(pc, laptop)) core.away(1, LinkProblem.Signer(PhoneKey.GONE))
+        for (core in listOfNotNull(this.pc.takeIf { pc }, laptop)) core.away(1, LinkProblem.Signer(PhoneKey.GONE))
         return homeNow()
     }
+
+    val name get() = say("회사 PC", "Büro-PC")
+    val gone get() = say("회사 PC에 연결할 수 없습니다", "Keine Verbindung zu Büro-PC möglich")
+    val advice get() = say("컴퓨터가 켜져 있고 같은 네트워크에 있는지 확인하세요.", "Prüfen Sie, ob der Computer eingeschaltet und im selben Netzwerk ist.")
+    val firstConnected get() = say("12월 23일", "23. Dez.")
+
+    fun lines() = listOf(ComputerLine("a", name, say("연결됨", "Verbunden")), ComputerLine("b", say("집 노트북", "Laptop zu Hause"), gone))
 
     val paired get() = Paired("pc", "a1", computer.name, NOW)
 
@@ -303,7 +351,7 @@ class Shown(private val korean: Boolean) {
 
     fun starting(): Home {
         val home = calm()
-        fun task(state: Outgoing.State, text: String) = Outgoing("t$state", "pc", null, null, true, text, NOW, state)
+        fun task(state: Outgoing.State, text: String) = Outgoing("t$state", "pc", null, null, true, text, NOW, state, name = "t$state")
         return home.copy(
             starting =
                 listOf(
@@ -316,7 +364,7 @@ class Shown(private val korean: Boolean) {
     fun homeNow() = homeOf(cores.computers.value, cores.fates.value, emptyList())
 
     private fun person(id: String, text: String, vararg attached: String) =
-        RowItem(id, NOW - 6 * MINUTE, RowContent.Person(text, listOf("n$id"), attached.toList()))
+        RowItem(id, NOW - 6 * MINUTE, RowContent.Person(text, listOf("n$id"), attached.map { Attachment(it, "", null) }))
 
     private fun reply(id: String, text: String) = RowItem(id, NOW - 2 * MINUTE, RowContent.Reply(text))
 
@@ -357,7 +405,7 @@ class Shown(private val korean: Boolean) {
         RowItem(id, NOW - 2 * MINUTE, RowContent.TurnEnd(ending, ms.toULong(), null, files.toUInt(), failure))
 
     private fun state(working: Boolean, doing: Doing? = null, waiting: List<WaitingMessage> = emptyList()) =
-        ConversationState(sessions[0].title, working, doing, waiting, "Claude Opus 5.6", null, 34u)
+        ConversationState(sessions[0].title, working, doing, waiting, null, "Claude Opus 5.6", null, 34u, null, emptyList())
 
     private fun talk(rows: List<RowItem>, state: ConversationState, outgoing: List<Outgoing> = emptyList()): Talk {
         listed()
@@ -523,7 +571,7 @@ class Shown(private val korean: Boolean) {
         pc.sessions(SessionEdit.Splice(0u, 0u, sessions))
         talk(listOf(person("u1", ask)) + steps + listOf(reply("a1", answer), end("e1")), state(working = false))
         pc.away(attempt = 3)
-        fun out(id: String, state: Outgoing.State, text: String) = Outgoing(id, "pc", "notes", null, false, text, NOW, state)
+        fun out(id: String, state: Outgoing.State, text: String) = Outgoing(id, "pc", "notes", null, false, text, NOW, state, name = id)
         return talkNow(
             listOf(
                 out("o1", Outgoing.State.Refused, say("날짜는 빼 주세요", "Bitte ohne Datum")),
@@ -635,11 +683,16 @@ class Shown(private val korean: Boolean) {
                     "bash",
                     "gh release create v1.4.0-pre.3 \\\n  --prerelease \\\n  --title \"Coy 1.4.0-pre.3\" \\\n  --notes-file out/notes-ko.md \\\n  dist/coy-linux-x64.tar.zst dist/coy-windows-x64.zip dist/SHA256SUMS",
                     Lasting.SESSION,
+                    null,
                 ),
             expiresAt = NOW + 28 * MINUTE,
         ),
         "notes",
     )
+
+    fun requestEdit() = ask(edit(), "fonts")
+
+    fun requestTakeover() = requestAtTheComputer().run { copy(request = request.copy(asks = Asks.AtTheComputer(Handing.Takeover))) }
 
     fun requestQuestion() = ask(question(), "flaky")
 
@@ -649,7 +702,7 @@ class Shown(private val korean: Boolean) {
         Request(
             "c1",
             "fonts",
-            RequestKind.AtTheCore("computer"),
+            RequestKind.AtTheCore(CoreOnly.Other("computer")),
             say("설치 창의 단추를 눌러야 합니다.", "Eine Schaltfläche im Installationsfenster muss gedrückt werden."),
             null,
             NOW - MINUTE,

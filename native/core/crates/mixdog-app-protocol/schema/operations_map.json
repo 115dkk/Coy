@@ -5016,6 +5016,70 @@
     },
     {
       "list": "actions",
+      "name": "listMarketplaces",
+      "target": {
+        "kind": "method",
+        "target": "plugins/listMarketplaces"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "listClaudePlugins",
+      "target": {
+        "kind": "method",
+        "target": "plugins/listClaudePlugins"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "addMarketplace",
+      "target": {
+        "kind": "method",
+        "target": "plugins/addMarketplace"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "refreshMarketplaces",
+      "target": {
+        "kind": "method",
+        "target": "plugins/refreshMarketplaces"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "removeMarketplace",
+      "target": {
+        "kind": "method",
+        "target": "plugins/removeMarketplace"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "installMarketplacePlugin",
+      "target": {
+        "kind": "method",
+        "target": "plugins/installMarketplacePlugin"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "setPluginAutoUpdate",
+      "target": {
+        "kind": "method",
+        "target": "plugins/setAutoUpdate"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "acknowledgePluginUpdate",
+      "target": {
+        "kind": "method",
+        "target": "plugins/acknowledgePluginUpdate"
+      }
+    },
+    {
+      "list": "actions",
       "name": "reloadPlugins",
       "target": {
         "kind": "method",

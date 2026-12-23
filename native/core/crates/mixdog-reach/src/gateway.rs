@@ -68,11 +68,11 @@ use crate::settings::Settings;
 use crate::state::Listener;
 use crate::state::ListenerFailure;
 use crate::state::Listening;
-use crate::state::PairingUpdate;
 use crate::state::PhoneState;
 use crate::state::PhonesProblem;
 use crate::state::Problem;
 use crate::state::ReachState;
+use crate::state::{PairingEnd, PairingState, PairingUpdate};
 use crate::strangers::Stranger;
 use crate::strangers::Strangers;
 
@@ -140,12 +140,15 @@ pub trait Core: Send + Sync {
     /// The connection is over: `detach_peer_in`.
     fn detach_peer(&self, generation: u64, peer_id: &str);
 
-    /// Hands the connection to the server that drives it (`spawn_drive`). The server then says when the connection has
+    /// Schedule cleanup without waiting. The registry may already have detached these connections.
+    fn association_ended(&self, id: &str, connections: Vec<ConnectionId>);
+
+    /// Hands the connection to the server that drives it (`spawn_gateway_drive`). The server then says when the connection has
     /// initialized: [`Gateway::initialized`].
     fn serve(&self, accepted: AcceptedConnection);
 
-    /// The addresses of this PC's interfaces, of every kind.
-    fn addresses(&self) -> Vec<IpAddr>;
+    /// Up interfaces and their prefix lengths. Zero means unknown.
+    fn interfaces(&self) -> Vec<(IpAddr, u8)>;
 
     /// What a phone is to call this PC.
     fn host_name(&self) -> String;
@@ -248,6 +251,7 @@ struct Live {
     settings_problem: Option<Problem>,
     phones: Vec<Phone>,
     standing: Standing,
+    host: Option<KeyDigest>,
     connections: Vec<Connection>,
     generations: u64,
     /// A phone was seen since the file was written.
@@ -259,6 +263,7 @@ struct Live {
     /// The code that is shown now, while nobody has used it.
     waiting: Option<Waiting>,
     want: Want,
+    draining: bool,
     stopping: bool,
 }
 
@@ -277,6 +282,7 @@ pub(crate) struct Inner {
     want: watch::Sender<Want>,
     heard: watch::Sender<Heard>,
     state: watch::Sender<ReachState>,
+    interfaces: watch::Sender<Vec<(IpAddr, u8)>>,
     strangers: Strangers,
     seen: Notify,
     pub(crate) stop: CancellationToken,
@@ -303,7 +309,7 @@ impl Gateway {
     pub async fn open(given: GatewayIn) -> Self {
         let GatewayIn { data, settings, core_version, core, hub, secrets, io, screen, options } = given;
         let file = PhonesFile::new(&data, io);
-        let (phones, standing) = file.load().await;
+        let (phones, standing, host) = file.load().await;
         if standing != Standing::Good {
             tracing::error!(?standing, "the list of paired phones cannot be used; no phone is let in");
         }
@@ -313,6 +319,7 @@ impl Gateway {
         let live = Live {
             settings,
             settings_problem,
+            host: host.filter(|_| !phones.is_empty()),
             phones,
             standing,
             connections: Vec::new(),
@@ -323,11 +330,13 @@ impl Gateway {
             pairing: None,
             waiting: None,
             want,
+            draining: false,
             stopping: false,
         };
         let state = state_of(&live, &Listener::default());
         core.phone_access(state.enabled && !state.phones.is_empty());
         let inner = Arc::new(Inner {
+            interfaces: watch::Sender::new(Vec::new()),
             strangers: Strangers::new(options.strangers, options.strangers_of_one),
             core,
             options,
@@ -366,15 +375,28 @@ impl Gateway {
             return Err(ReachError::Port);
         }
         let _turn = self.inner.settings_turn().await?;
-        let settings = {
+        let (settings, previous) = {
             let live = self.inner.live();
             let settings = Settings { enabled: enabled.unwrap_or(live.settings.enabled), port: port.unwrap_or(live.settings.port) };
             if live.pairing.is_some() && settings.port != live.settings.port {
                 return Err(ReachError::PairingUnderWay);
             }
-            settings
+            (settings, live.settings)
         };
-        self.inner.core.store_settings(settings).await.map_err(ReachError::Storage)?;
+        let disabling = previous.enabled && !settings.enabled;
+        if disabling {
+            // A simultaneous port change still needs a successful write.
+            self.inner.apply(Settings { enabled: false, ..previous });
+        }
+        if let Err(detail) = self.inner.core.store_settings(settings).await {
+            if disabling {
+                let mut live = self.inner.live();
+                live.settings_problem = Some(Problem { reason: PhonesProblem::SettingsUnwritten, detail: detail.clone() });
+                self.inner.publish_of(&live);
+                self.inner.seen.notify_one();
+            }
+            return Err(ReachError::Storage(detail));
+        }
         self.inner.apply(settings);
         Ok(self.read())
     }
@@ -400,8 +422,7 @@ impl Gateway {
         Ok(self.read())
     }
 
-    /// `reach/phone/remove`. The phone is out when this returns, even when it fails: then the file still names it, and it would be
-    /// back after the core's next start.
+    /// `reach/phone/remove`. The phone is out when this returns, even when saving the new list fails.
     pub async fn remove(&self, id: &str) -> Result<ReachState, ReachError> {
         self.inner.remove(id).await?;
         Ok(self.read())
@@ -414,9 +435,9 @@ impl Gateway {
         }
         let id = uuid::Uuid::new_v4().to_string();
         let cancel = self.inner.stop.child_token();
-        let reserved = {
+        let mut reserved = {
             let mut live = self.inner.live();
-            if live.stopping {
+            if live.stopping || live.draining {
                 return Err(ReachError::Stopping);
             }
             if let Some(under_way) = &live.pairing {
@@ -424,15 +445,29 @@ impl Gateway {
             }
             may_pair(&live)?;
             live.pairing = Some(UnderWay { id: id.clone(), cancel: cancel.clone() });
-            Reserved { inner: Arc::clone(&self.inner), id: id.clone() }
+            Reserved { inner: Arc::clone(&self.inner), id: id.clone(), starting: true }
         };
-        let host = self.inner.listening().await?;
-        if self.inner.invitation_addresses().is_empty() {
-            return Err(ReachError::NoAddress);
+        let opening = async {
+            let host = self.inner.listening().await?;
+            self.inner.readdress();
+            if self.inner.invitation_addresses().is_empty() {
+                return Err(ReachError::NoAddress);
+            }
+            let link = self.inner.screen.open().await.map_err(ReachError::Screen)?;
+            Ok((host, link))
+        };
+        let (host, link) = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(ReachError::Stopping),
+            opened = opening => opened?,
+        };
+        let mut tasks = self.tasks.lock().unwrap_or_else(PoisonError::into_inner);
+        if cancel.is_cancelled() {
+            return Err(ReachError::Stopping);
         }
-        let link = self.inner.screen.open().await.map_err(ReachError::Screen)?;
         let ceremony = Ceremony::new(Arc::clone(&self.inner), id.clone(), host, link, cancel);
         let running = mixdog_rt::spawn("reach.pairing", TaskClass::Work, async move {
+            reserved.starting = false;
             let end = ceremony.run(look).await;
             // First the place, then the word: whoever hears of the end may start the next pairing.
             let inner = Arc::clone(&reserved.inner);
@@ -441,7 +476,6 @@ impl Gateway {
                 inner.core.pairing_updated(end);
             }
         });
-        let mut tasks = self.tasks.lock().unwrap_or_else(PoisonError::into_inner);
         tasks.retain(|task| !task.is_finished());
         tasks.push(running);
         Ok(id)
@@ -476,6 +510,15 @@ impl Gateway {
         }
     }
 
+    /// A drain can be cancelled. Keep the phones connected to observe the running turns.
+    pub fn draining(&self, draining: bool) {
+        let mut live = self.inner.live();
+        live.draining = draining;
+        if draining && let Some(pairing) = &live.pairing {
+            pairing.cancel.cancel();
+        }
+    }
+
     /// The gateway's part in the core's stop, before the hub closes: no new connection, the phones told to go, the pairing's
     /// screen gone, the file written. Resolves when that is done.
     pub async fn stop(&self) {
@@ -489,7 +532,7 @@ impl Gateway {
         for task in tasks {
             let _ = task.await;
         }
-        self.inner.note_seen().await;
+        self.inner.flush().await;
         self.inner.publish();
     }
 }
@@ -505,6 +548,7 @@ fn may_pair(live: &Live) -> Result<(), ReachError> {
 
 /// The place of the one pairing. Dropped, it is free, and the port closes unless access is on.
 struct Reserved {
+    starting: bool,
     inner: Arc<Inner>,
     id: String,
 }
@@ -513,9 +557,19 @@ impl Drop for Reserved {
     fn drop(&mut self) {
         let mut live = self.inner.live();
         if live.pairing.as_ref().is_some_and(|under_way| under_way.id == self.id) {
+            let cancelled = live.pairing.as_ref().is_some_and(|p| p.cancel.is_cancelled());
             live.pairing = None;
             live.waiting = None;
             self.inner.steer(&mut live, false);
+            drop(live);
+            if self.starting {
+                self.inner.core.pairing_updated(PairingUpdate {
+                    pairing_id: self.id.clone(),
+                    state: PairingState::Ended,
+                    phone: None,
+                    reason: Some(if cancelled { PairingEnd::Cancelled } else { PairingEnd::Screen }),
+                });
+            }
         }
     }
 }
@@ -663,7 +717,7 @@ impl Inner {
     }
 
     pub(crate) fn invitation_addresses(&self) -> Vec<IpAddr> {
-        invitation_addresses(self.core.addresses())
+        invitation_addresses(self.interfaces.borrow().iter().map(|&(ip, _)| ip))
     }
 
     /// The addresses with the port, as a person reads them.
@@ -672,24 +726,48 @@ impl Inner {
     }
 
     fn readdress(&self) {
-        let live = self.live();
+        if self.heard.borrow().listener.state != Listening::Listening {
+            return;
+        }
+        let interfaces = self.core.interfaces();
+        let mut live = self.live();
+        if *self.interfaces.borrow() == interfaces {
+            return;
+        }
+        self.interfaces.send_replace(interfaces);
         self.heard.send_if_modified(|heard| {
             let Some(port) = heard.of.port.filter(|_| heard.listener.state == Listening::Listening) else { return false };
-            heard.listener.addresses = self.addresses_at(port);
+            let addresses = self.addresses_at(port);
+            if addresses == heard.listener.addresses {
+                return false;
+            }
+            heard.listener.addresses = addresses;
+            // Taking the code and accepting a phone's hello are mutually exclusive.
+            if let Some(waiting) = live.waiting.take() {
+                let _ = waiting.arrived.send(None);
+            }
             true
         });
         self.publish_of(&live);
     }
 
-    /// The port a code has to name.
-    pub(crate) fn port(&self) -> u16 {
-        let live = self.live();
-        live.want.port.unwrap_or(live.settings.port)
+    /// Register the secret under the same lock as a network change. A code generated
+    /// against an old snapshot must not become valid after that change.
+    pub(crate) fn offer<T>(&self, make: impl FnOnce(u16, Vec<IpAddr>) -> Result<(Waiting, T), String>) -> Result<T, String> {
+        let mut live = self.live();
+        let (waiting, invitation) = make(live.want.port.unwrap_or(live.settings.port), self.invitation_addresses())?;
+        live.waiting = Some(waiting);
+        Ok(invitation)
     }
 
-    /// Lets phones try the code of `waiting`, or none any more.
-    pub(crate) fn wait_for_phone(&self, waiting: Option<Waiting>) {
-        self.live().waiting = waiting;
+    pub(crate) fn withdraw_code(&self) {
+        self.live().waiting = None;
+    }
+
+    fn association_ended(&self, live: &Live, id: &str) {
+        let connections = live.connections.iter().filter(|c| c.association.as_str() == id).map(|c| c.id).collect();
+        live.close(|c| c.association.as_str() == id, CloseCode::PolicyViolation);
+        self.core.association_ended(id, connections);
     }
 
     async fn remove(&self, id: &str) -> Result<(), ReachError> {
@@ -698,7 +776,7 @@ impl Inner {
             let before = live.phones.len();
             live.phones.retain(|phone| phone.id.as_str() != id);
             if live.phones.len() != before {
-                live.close(|connection| connection.association.as_str() == id, CloseCode::PolicyViolation);
+                self.association_ended(&live, id);
                 live.removals += 1;
                 live.unwritten = Some("the removal has not yet been written".to_owned());
                 self.publish_of(&live);
@@ -714,7 +792,22 @@ impl Inner {
     }
 
     async fn store(&self, phones: Vec<Phone>, set_aside: bool, removals: u64) -> Result<(), ReachError> {
-        let result = self.file.store(phones, set_aside).await;
+        let mut host = self.live().host;
+        if phones.is_empty() {
+            host = None;
+        } else if host.is_none() {
+            // A pre-digest list can be edited with access off, before the listener has read the key.
+            // A missing or locked key must not prevent a removal.
+            if let Ok(key) = identity::load_or_make(&*self.secrets, true).await {
+                let mut live = self.live();
+                host = Some(*live.host.get_or_insert_with(|| key.public_key().digest()));
+            }
+        }
+        let removal = {
+            let live = self.live();
+            live.removals == removals && live.unwritten.is_some()
+        };
+        let result = self.file.store(phones, set_aside, host, removal).await;
         let mut live = self.live();
         if live.removals == removals && live.unwritten.is_some() {
             live.unwritten = result.as_ref().err().map(ToString::to_string);
@@ -748,9 +841,10 @@ impl Inner {
         self.store(phones, set_aside, removals).await?;
         let mut live = self.live();
         let live = &mut *live;
-        let replaced = |id: &AssociationId| live.phones.iter().any(|other| other.key == phone.key && other.id == *id);
-        live.close(|connection| replaced(&connection.association), CloseCode::PolicyViolation);
-        live.phones.retain(|other| other.key != phone.key);
+        if let Some(at) = live.phones.iter().position(|other| other.key == phone.key) {
+            let old = live.phones.remove(at);
+            self.association_ended(live, old.id.as_str());
+        }
         live.phones.push(phone);
         live.standing = Standing::Good;
         self.publish_of(live);
@@ -843,6 +937,23 @@ impl Inner {
         self.seen.notify_one();
     }
 
+    async fn flush(&self) {
+        self.note_seen().await;
+        let Ok(_turn) = self.settings_turn().await else { return };
+        let settings = {
+            let live = self.live();
+            if live.settings.enabled || !matches!(live.settings_problem.as_ref().map(|p| p.reason), Some(PhonesProblem::SettingsUnwritten)) {
+                return;
+            }
+            live.settings
+        };
+        if self.core.store_settings(settings).await.is_ok() {
+            self.apply(settings);
+        } else {
+            self.seen.notify_one();
+        }
+    }
+
     /// A failed removal needs another turn even when no phone has connected since.
     async fn note_seen(&self) {
         let Ok(_turn) = self.turn().await else { return };
@@ -890,7 +1001,7 @@ async fn keep_noting(inner: Arc<Inner>) {
             () = inner.stop.cancelled() => break,
             () = mixdog_rt::time::sleep(inner.options.seen_every) => {}
         }
-        inner.note_seen().await;
+        inner.flush().await;
     }
 }
 
@@ -910,15 +1021,30 @@ async fn keep_listening(inner: Arc<Inner>) {
             tokio::select! { () = inner.stop.cancelled() => {}, _ = wants.changed() => {} }
             continue;
         };
-        let opened = open(&inner, &mut identity, port).await;
+        let opened = tokio::select! {
+            () = inner.stop.cancelled() => break,
+            opened = open(&inner, &mut identity, port) => opened,
+        };
         match opened {
             Ok((host, tls, listeners)) => {
+                inner.interfaces.send_replace(inner.core.interfaces());
                 hear(want, Some(host), Listener { state: Listening::Listening, addresses: inner.addresses_at(port), ..Listener::default() });
+                #[cfg(windows)]
+                let mut firewall = std::pin::pin!(crate::firewall::watch(port, |answer| {
+                    let live = inner.live();
+                    inner.heard.send_modify(|heard| heard.listener.firewall = answer);
+                    inner.publish_of(&live);
+                }));
+                #[cfg(not(windows))]
+                let mut firewall = std::future::pending::<()>();
                 let accepting = listeners.iter().map(|listener| {
                     listen::accept_all(
                         || listener.accept(),
                         |stream, from: SocketAddr| {
-                            let stranger = inner.strangers.admit(from.ip());
+                            if !crate::addresses::local_source(from.ip(), &inner.interfaces.borrow()) {
+                                return;
+                            }
+                            let Some(stranger) = inner.strangers.admit(from.ip()) else { return };
                             let entering = receive(Arc::clone(&inner), stream, stranger, Arc::clone(&tls), Instant::now());
                             // A stranger can make TLS sign a handshake. Keep that off the desktop's two threads.
                             mixdog_rt::spawn("reach.enter", TaskClass::Work, entering);
@@ -930,6 +1056,7 @@ async fn keep_listening(inner: Arc<Inner>) {
                     tokio::select! {
                         () = inner.stop.cancelled() => break,
                         _ = &mut accepting => break,
+                        () = &mut firewall => unreachable!("the firewall watch lives with the listener"),
                         _ = wants.changed() => {
                             let next = *wants.borrow_and_update();
                             if next.port != Some(port) {
@@ -944,7 +1071,7 @@ async fn keep_listening(inner: Arc<Inner>) {
                 }
             }
             Err((reason, detail)) => {
-                let failed = Listener { state: Listening::Failed, reason: Some(reason), detail: Some(detail), addresses: Vec::new() };
+                let failed = Listener { state: Listening::Failed, reason: Some(reason), detail: Some(detail), ..Listener::default() };
                 // Once for each failure, not for each attempt.
                 if inner.heard.borrow().listener != failed {
                     tracing::warn!(?reason, detail = failed.detail, "phones cannot connect; it is tried again");
@@ -968,16 +1095,27 @@ async fn open(inner: &Arc<Inner>, identity: &mut Option<(KeyDigest, Arc<Tls>)>, 
     let (host, tls) = match identity {
         Some((host, tls)) => (*host, Arc::clone(tls)),
         None => {
-            let has_phones = !inner.live().phones.is_empty();
+            let has_phones = {
+                let live = inner.live();
+                !live.phones.is_empty() || live.standing != Standing::Good
+            };
             let key = identity::load_or_make(&*inner.secrets, has_phones).await.map_err(|error| {
                 let reason = if error == IdentityError::Lost { ListenerFailure::KeyLost } else { ListenerFailure::KeyUnavailable };
                 (reason, error.to_string())
             })?;
+            let digest = key.public_key().digest();
+            {
+                let mut live = inner.live();
+                if !live.phones.is_empty() && live.host.is_some_and(|expected| digest != expected) {
+                    return Err((ListenerFailure::KeyLost, IdentityError::Lost.to_string()));
+                }
+                live.host = Some(digest);
+            }
             let key: Arc<dyn Signer> = Arc::new(key);
             let system = |error: tls::TlsError| (ListenerFailure::System, error.to_string());
             let phones = tls::server_config(Arc::clone(&key), Arc::new(Known(Arc::downgrade(inner)))).map_err(system)?;
             let pairing = tls::pairing_server_config(Arc::clone(&key)).map_err(system)?;
-            let made = (key.public_key().digest(), Arc::new(Tls { phones: Arc::new(phones), pairing: Arc::new(pairing) }));
+            let made = (digest, Arc::new(Tls { phones: Arc::new(phones), pairing: Arc::new(pairing) }));
             identity.insert(made).clone()
         }
     };

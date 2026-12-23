@@ -69,7 +69,7 @@ class CutTest(private val font: Float) {
             core.rows("a", rowsAt(0, 0, person("p", "Go on")), state = state(working = true))
             settle()
         }
-        core.tell(PhoneUpdate.Requests(listOf(Request("r", "a", RequestKind.Tool("shell", command, null), "It makes the release.", "/w", 0, null))))
+        core.tell(PhoneUpdate.Requests(listOf(Request("r", "a", RequestKind.Tool("shell", command, null, null), "It makes the release.", "/w", 0, null))))
         settle()
         still()
     }

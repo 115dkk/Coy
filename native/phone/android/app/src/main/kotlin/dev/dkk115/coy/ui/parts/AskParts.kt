@@ -1,5 +1,6 @@
 package dev.dkk115.coy.ui.parts
 
+import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -25,10 +27,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.model.Asks
+import dev.dkk115.coy.model.Change
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.Given
+import dev.dkk115.coy.model.Handing
 import dev.dkk115.coy.model.Request
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
@@ -72,14 +76,34 @@ fun Asks.answeredByTap(): Boolean = this is Asks.Questions && questions.size == 
 /** What can only be allowed at the computer. The core has a word for the one kind that a person would not understand by it. */
 @Composable
 @ReadOnlyComposable
-fun Asks.AtTheComputer.about(): String = if (what == "computer") text(R.string.use_of_computer) else what
+fun Asks.AtTheComputer.about(): String = about(LocalResources.current)
+
+fun Asks.AtTheComputer.about(resources: Resources): String = when (what) {
+    Handing.Secret -> resources.text(R.string.enter_secret)
+    Handing.Takeover -> resources.text(R.string.takeover)
+    Handing.Other -> if (word == "computer") resources.text(R.string.use_of_computer) else word
+}
 
 /** The command, the file or the address that a request is about. [onLaidOut] is told whether all of it can be read. */
 @Composable
-fun Target(target: String, lines: Int, modifier: Modifier = Modifier, onLaidOut: (whole: Boolean) -> Unit = {}) {
+fun Target(target: String, lines: Int, modifier: Modifier = Modifier, change: Change? = null, onLaidOut: (whole: Boolean) -> Unit = {}) {
     val shown = remember(target) { withoutDisguise(target) }
     Box(modifier.fillMaxWidth().clip(InnerShape).background(Coy.colors.layer1).padding(horizontal = 12.dp, vertical = 9.dp)) {
-        Text(shown, style = Type.code, maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { onLaidOut(!it.hasVisualOverflow) })
+        Column {
+            Text(shown, style = Type.code, maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { onLaidOut(!it.hasVisualOverflow) })
+            if (change != null && change.added + change.removed > 0) Extent(change)
+        }
+    }
+}
+
+/** How much an edit changes: whether it is a line or half of the file. What it changes stands on the page of the request. */
+@Composable
+fun Extent(change: Change) {
+    val colors = Coy.colors
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val more = if (change.cut) "…" else ""
+        if (change.added > 0) Text("+${change.added}$more", color = colors.success, style = Type.code)
+        if (change.removed > 0) Text("\u2212${change.removed}$more", color = colors.danger, style = Type.code)
     }
 }
 

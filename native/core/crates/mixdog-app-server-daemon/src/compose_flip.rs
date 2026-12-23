@@ -2123,7 +2123,15 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     } else {
         mixdog_rt::app_version().to_owned()
     };
-    let plugins_announce = crate::domain_seams::plugin_announce::plugins_announce(b.data_dir.clone(), b.tokens.durability_io);
+    let agent_list_changed = Arc::new(tokio::sync::Notify::new());
+    let plugins_announce: Arc<dyn Fn() + Send + Sync> = {
+        let announce = crate::domain_seams::plugin_announce::plugins_announce(b.data_dir.clone(), b.tokens.durability_io);
+        let changed = agent_list_changed.clone();
+        Arc::new(move || {
+            announce();
+            changed.notify_one();
+        })
+    };
     let late_threads = Arc::new(LateThreads(late.clone()));
     let late_headers = Arc::new(LateHeaders(late.clone()));
     let secret = secret_input();
@@ -2602,7 +2610,6 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         hidden: mixdog_core_config::config::hidden_agents::hidden_agents(),
     });
     // A saved, archived or restored definition also wakes the `agents` section (the pushed `listAgents`).
-    let agent_list_changed = Arc::new(tokio::sync::Notify::new());
     let agent_effects: Arc<dyn mixdog_core_agents::agents::AgentEffects> = Arc::new(mixdog_core_agents::agents::section::AnnouncingEffects {
         inner: Arc::new(crate::domain_seams::agent_effects::DaemonAgentEffects::new(agent_profile.clone(), agent_channels.clone(), route_setter.clone())),
         changed: agent_list_changed.clone(),
@@ -3061,6 +3068,18 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // The core's one FolderWatcher (`FolderWatcher::new(sink)` takes ONE `ChangeSink`): the sink fans out to every watch owner, each of which keeps only
     // its own watch ids (`bridge_files` keeps `mcp.bridge`; the skills watch, the transcript watcher and `git/watch` likewise).
     let skills_watch = Arc::new(mixdog_mcp::skills_watch::SkillsWatch::new());
+    // The same registry and component watches drive both lists in open sessions.
+    let mut changes = skills_watch.subscribe();
+    let changed = agent_list_changed.clone();
+    let stop = b.cancel.clone();
+    drop(mixdog_rt::spawn("plugin-agent-list", mixdog_rt::TaskClass::Work, async move {
+        loop {
+            tokio::select! {
+                () = stop.cancelled() => break,
+                result = changes.changed() => if result.is_err() { break } else { changed.notify_one(); },
+            }
+        }
+    }));
     let transcript_sink = mixdog_services::memory::transcript::watcher::TranscriptSink::default();
     let git_watch_sink = Arc::new(mixdog_scm::service::GitWatchSink::default()); // bound to the SCM service once it exists (step 11)
     let core_watcher = Arc::new(
@@ -4708,20 +4727,34 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     {
         use futures::FutureExt;
         let late = late.clone();
-        maintenance_schedule.register_idle_probe(Arc::new(move || {
-            let late = late.clone();
-            async move {
-                const IN_FLIGHT_STAGES: [&str; 5] = ["connecting", "requesting", "streaming", "tool_running", "cancelling"];
-                use mixdog_core_session::session::agent_registry::LiveSessions;
-                // Unbound must never read as idle (cleanup would run with no live-session view): `verify_bound` makes it unreachable.
-                let directory = late.directory().expect("session directory bound (compose::verify_bound)");
-                !LiveSessions::loaded(&*directory).into_iter().any(|id| {
-                    let stage = LiveSessions::runtime_stage(&*directory, &id).unwrap_or_default();
-                    LiveSessions::running(&*directory, &id) || IN_FLIGHT_STAGES.contains(&stage.as_str())
-                })
-            }
-            .boxed()
-        }));
+        let idle: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(move || {
+            const IN_FLIGHT_STAGES: [&str; 5] = ["connecting", "requesting", "streaming", "tool_running", "cancelling"];
+            use mixdog_core_session::session::agent_registry::LiveSessions;
+            // Unbound must never read as idle (cleanup would run with no live-session view): `verify_bound` makes it unreachable.
+            let directory = late.directory().expect("session directory bound (compose::verify_bound)");
+            !LiveSessions::loaded(&*directory).into_iter().any(|id| {
+                let stage = LiveSessions::runtime_stage(&*directory, &id).unwrap_or_default();
+                LiveSessions::running(&*directory, &id) || IN_FLIGHT_STAGES.contains(&stage.as_str())
+            })
+        });
+        let probe = idle.clone();
+        maintenance_schedule.register_idle_probe(Arc::new(move || futures::future::ready(probe()).boxed()));
+        let plugins = pre.plugins.clone();
+        let clock = now_ms.clone();
+        use mixdog_core_base::maintenance::TaskOptions;
+        maintenance_schedule.register_task(
+            "plugin-updates",
+            Arc::new(move || {
+                let (plugins, idle, now) = (plugins.clone(), idle.clone(), clock());
+                async move { plugins.check_updates(now, idle).await }.boxed()
+            }),
+            TaskOptions {
+                initial_delay: std::time::Duration::from_secs(120),
+                interval: std::time::Duration::from_secs(900),
+                on_error: Some(Arc::new(|e| tracing::warn!("plugin updates: {e}"))),
+            },
+            now_ms(),
+        );
     }
     let worktree_task = worktree_maintenance.start(&maintenance_schedule, &now_ms, b.log.line_log(), worktree_stop.clone());
     let maintenance_loop = maintenance_schedule.start(mixdog_core_base::maintenance::DEFAULT_TICK, now_ms.clone(), maintenance_stop.clone());
@@ -5779,6 +5812,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             config: config.clone(),
             bots: route_bots.clone(),
             definitions: mcp.agents.clone(),
+            catalog: b.catalog.clone(),
             registry: agent_registry.clone(),
             sessions: agent_sessions.clone(),
             directory: directory.clone(),

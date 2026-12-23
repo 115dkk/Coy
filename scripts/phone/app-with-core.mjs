@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Runs the Android app's screens on this machine against a core that really runs, with a model that a script plays: starts a task, allows
 // what it asks for, reads the answer and writes again (native/phone/android, RealCoreTest). There is no device in it.
-// Usage: node scripts/phone/app-with-core.mjs --core <coyd> --library <folder of the host's libcoy_phone.so> [--pictures <folder>] [-- <gradle options>]
+// Usage: node scripts/phone/app-with-core.mjs --core <coyd> --library <folder of the host's libcoy_phone.so> [--pair] [--pictures <folder>] [-- <gradle options>]
+//   --pair: over the gateway in place of the loopback port. The app reads the code that the core shows, both show the digits, and at the
+//   end the core throws the phone out. The script plays the pairing screen, as the program that the core starts for it.
 //   The library: cargo build -p coy-phone --lib in native/phone. ANDROID_HOME as for every build of the app.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { startCore } from '../rust-core/lib/core-session.mjs';
@@ -44,9 +46,71 @@ async function model(request, response) {
   response.end('data: [DONE]\n\n');
 }
 
+/**
+ * The pairing screen as the core knows it (`screen.rs` of mixdog-reach): lines of JSON in and out. It goes on by itself, writes down what a
+ * person would read, and says that the numbers match once the test has compared them.
+ */
+function screen(meeting) {
+  return `#!${process.execPath}
+const { existsSync, readFileSync, renameSync, writeFileSync } = require('node:fs');
+const at = (name) => ${JSON.stringify(meeting)} + '/' + name;
+const say = (type) => process.stdout.write(JSON.stringify({ type }) + '\\n');
+const leave = (name, text) => { writeFileSync(at(name + '.new'), text); renameSync(at(name + '.new'), at(name)); };
+let compares = false;
+setInterval(() => say('alive'), 1000);
+setInterval(() => {
+  if (compares && existsSync(at('verdict'))) { compares = false; say(readFileSync(at('verdict'), 'utf8').trim()); }
+}, 50);
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const told = JSON.parse(line);
+  if (told.type === 'look') say('ready');
+  if (told.type === 'intro') say('start');
+  if (told.type === 'code') leave('invitation', told.invitation);
+  if (told.type === 'compare') { leave('digits', told.code); compares = true; }
+  if (told.type === 'ended') say(told.reason === 'different' ? 'leave' : 'newCode');
+  if (told.type === 'paired') say('leave');
+  if (told.type === 'bye') process.exit(0);
+}).on('close', () => process.exit(0));
+`;
+}
+
+/** A port that nobody listens on: another core of this machine may have the usual one. */
+async function freePort() {
+  const server = createServer().listen(0);
+  await once(server, 'listening');
+  const { port } = server.address();
+  server.close();
+  await once(server, 'close');
+  return port;
+}
+
+/** The core within a bundle, where it looks for the pairing screen: `coy-desktop` at the top, itself under `core/`. */
+function bundle(core, root, meeting) {
+  const folder = join(root, 'bundle', 'core');
+  mkdirSync(folder, { recursive: true });
+  mkdirSync(meeting);
+  // The core is large, and reads what it runs JavaScript with from a file beside itself.
+  for (const name of [basename(core), 'js-runtime.json'].filter((name) => existsSync(join(dirname(core), name)))) {
+    try {
+      linkSync(join(dirname(core), name), join(folder, name));
+    } catch {
+      copyFileSync(join(dirname(core), name), join(folder, name));
+    }
+  }
+  const program = join(root, 'bundle', 'coy-desktop');
+  writeFileSync(program, screen(meeting));
+  chmodSync(program, 0o755);
+  return join(folder, basename(core));
+}
+
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { core: { type: 'string' }, library: { type: 'string' }, pictures: { type: 'string' } },
+  options: {
+    core: { type: 'string' },
+    library: { type: 'string' },
+    pair: { type: 'boolean' },
+    pictures: { type: 'string' },
+  },
 });
 if (!values.core || !values.library)
   throw new Error('name the core with --core and the folder of the library with --library');
@@ -66,8 +130,9 @@ const ask = {
   timeout: 60,
 };
 const hooks = { hooks: { PreToolUse: [{ matcher: '*', hooks: [ask] }] } };
+const meeting = join(root, 'meeting');
 const core = await startCore({
-  staged: resolve(values.core),
+  staged: values.pair ? bundle(resolve(values.core), root, meeting) : resolve(values.core),
   root,
   readyTimeoutMs: 60_000,
   prepare: ({ dataDir }) => writeFileSync(join(dataDir, 'hooks.json'), JSON.stringify(hooks)),
@@ -79,6 +144,19 @@ try {
   const { id } = await core.call('account/saveCustomProvider', { input: { ...provider, baseURL } });
   await core.call('config/completeOnboarding', { payload: {} });
   await core.call('route/set', { route: { provider: id, model: 'm', keepMainModel: false } });
+  let leaving;
+  if (values.pair) {
+    // The access stays on after the pairing: without it the core listens for the pairing alone.
+    await core.call('reach/write', { enabled: true, port: await freePort() });
+    const look = { theme: 'dark', locale: 'ko', reducedMotion: true };
+    await core.call('reach/pairing/start', { look });
+    leaving = setInterval(async () => {
+      if (!existsSync(join(meeting, 'remove'))) return;
+      clearInterval(leaving);
+      const { phones } = await core.call('reach/read', {});
+      await core.call('reach/phone/remove', { id: phones[0].id });
+    }, 100);
+  }
   const { core: told, endpoints } = core.discovery;
   const gradle = spawn(
     join(APP, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew'),
@@ -87,12 +165,14 @@ try {
       '--tests=*RealCoreTest*',
       `-PrealCore=${told.rpc.port} ${endpoints.session.token} ${told.version}`,
       `-PrealLibrary=${resolve(values.library)}`,
+      ...(values.pair ? [`-PrealPairing=${meeting}`] : []),
       ...(values.pictures ? [`-Ppictures=${resolve(values.pictures)}`] : []),
       ...positionals,
     ],
     { cwd: APP, stdio: 'inherit' }
   );
   [code] = await once(gradle, 'close');
+  clearInterval(leaving);
 } finally {
   await core.stop();
   played.closeAllConnections();

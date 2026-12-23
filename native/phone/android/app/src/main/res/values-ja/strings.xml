@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Made by scripts/phone/strings.mjs from native/phone/android/words and the desktop's catalogs. Change those, not this. -->
 <resources>
+    <string name="about">情報</string>
+    <string name="add_computer">コンピューターを追加</string>
     <string name="allow">許可</string>
     <string name="allow_agent">このエージェントに許可</string>
     <string name="allow_agent_means">今後、このエージェントからの同じ種類のリクエストは、確認せずに許可します。</string>
@@ -29,6 +31,12 @@
     <string name="book_damaged_why">ファイルが破損していたため、一覧を作り直しました。コンピューターをもう一度接続してください。</string>
     <string name="book_newer_why">コンピューターの一覧は、このアプリより新しいバージョンで保存されたため読み込めません。</string>
     <string name="cancel">キャンセル</string>
+    <string name="change_cut">変更が長いため、一部だけを表示しています。残りはコンピューターで確認してください。</string>
+    <string name="channel_ended">完了したタスク</string>
+    <string name="channel_failed">失敗したタスク</string>
+    <string name="channel_questions">質問</string>
+    <string name="channel_requests">許可のリクエスト</string>
+    <string name="channel_staying">接続状態</string>
     <string name="close">閉じる</string>
     <string name="compacted">会話を圧縮しました</string>
     <string name="compacting">会話を圧縮中</string>
@@ -40,8 +48,10 @@
     <plurals name="computers">
         <item quantity="other">コンピューター%1$d台</item>
     </plurals>
+    <string name="computers_name">コンピューター</string>
     <string name="connect_again">再接続</string>
     <string name="connect_computer">コンピューターを接続</string>
+    <string name="connected">接続済み</string>
     <string name="connecting">接続中…</string>
     <string name="connection_failed">%1$s に接続できません</string>
     <string name="connection_failed_why">コンピューターで Coy が起動していることを確認してから、もう一度接続してください。</string>
@@ -395,10 +405,12 @@
     <string name="dismiss">回答せずに閉じる</string>
     <string name="dismissed">回答せずに閉じました</string>
     <string name="edit_files">ファイルを編集</string>
+    <string name="enter_secret">シークレットの値を入力</string>
     <string name="failed">失敗</string>
     <plurals name="files_changed">
         <item quantity="other">%1$d 件のファイルを変更</item>
     </plurals>
+    <string name="first_connected">初回接続日</string>
     <string name="folder">フォルダー</string>
     <string name="folder_choice">作業フォルダー</string>
     <string name="folders_failed">プロジェクトを読み込めませんでした</string>
@@ -411,28 +423,46 @@
     </plurals>
     <string name="hours_short">%1$s時間</string>
     <string name="just_now">たった今</string>
+    <string name="keep_connected">接続を維持</string>
+    <string name="keep_connected_why">実行中のタスクがなくても接続を維持し、新しいリクエストをすぐにお知らせします。バッテリーの消費量が増えます。</string>
     <string name="key_gone">すべてのコンピューターとの接続が解除されました</string>
     <string name="key_gone_why">このスマートフォンに保存されていた接続キーがなくなりました。コンピューターをもう一度接続してください。会話やタスクはコンピューターに残っています。</string>
     <string name="last_connected">最終接続：%1$s</string>
+    <string name="last_there">最終接続</string>
     <string name="later_messages">このターンの終了後に送信</string>
+    <string name="licenses">ライセンス</string>
     <string name="light">ライト</string>
     <string name="loading">読み込み中</string>
     <string name="local_network">ローカルネットワークへのアクセスを許可してください</string>
     <string name="local_network_off">ローカルネットワークへのアクセスが許可されていません</string>
     <string name="local_network_settings">スマートフォンの設定で、Coy の「付近のデバイス」を許可してください。許可しないとコンピューターに接続できません。</string>
     <string name="local_network_why">同じネットワーク上のコンピューターに接続するときにだけ使用します。許可しないとコンピューターに接続できません。</string>
+    <string name="lock">アプリのロック</string>
+    <string name="lock_needs">先にスマートフォンの画面ロックを設定してください</string>
+    <string name="lock_turn_off">アプリのロックをオフにする</string>
+    <string name="lock_turn_on">アプリのロックをオンにする</string>
+    <string name="lock_why">アプリを開くときは、指紋認証や顔認証、またはスマートフォンの画面ロックを解除する方法で本人確認を行います。アプリを離れて1分経つと、再度確認が必要です。最近使ったアプリの一覧には内容を表示しません。スマートフォンのロック中は通知の内容も非表示になります。</string>
+    <string name="locked">Coy はロックされています</string>
     <string name="message_hint">メッセージ</string>
     <plurals name="minutes_ago">
         <item quantity="other">%1$d分前</item>
     </plurals>
     <string name="minutes_short">%1$s分</string>
     <string name="must_connect_anew">再接続が必要です</string>
+    <string name="name">名前</string>
     <string name="network_request">ネットワークリクエスト</string>
     <string name="new_task">新規タスク</string>
     <string name="no_network">スマートフォンがネットワークに接続されていません</string>
     <string name="no_project">プロジェクトなし</string>
     <string name="not_now">今はしない</string>
+    <string name="note_ended">タスクが完了しました</string>
+    <string name="note_failed">タスクが失敗しました</string>
+    <string name="note_question">回答待ちの質問があります</string>
+    <string name="note_request">許可待ちのリクエストがあります</string>
+    <string name="notifications">通知</string>
     <string name="notify_allow">通知をオンにする</string>
+    <string name="notify_choose">受け取る通知を選ぶ</string>
+    <string name="notify_off">スマートフォンの設定で Coy の通知がオフになっています</string>
     <string name="notify_offer">タスクが終了したときや、確認が必要なときに通知を受け取れます。</string>
     <string name="ok">OK</string>
     <string name="older_tasks">以前のタスクを表示</string>
@@ -489,11 +519,16 @@
     <string name="recent">最近</string>
     <string name="recommended">推奨</string>
     <string name="reconnecting">再接続中…</string>
+    <string name="remove">削除</string>
+    <string name="remove_computer">このスマートフォンから削除</string>
+    <string name="remove_computer_ask">このコンピューターを削除しますか？</string>
+    <string name="remove_computer_what">このスマートフォンから、%1$s の接続情報と会話の一覧、未送信の下書きを削除します。コンピューターには通知されないため、コンピューターの Coy でも「設定」›「スマートフォン」からこのスマートフォンを削除してください。</string>
     <string name="request_answerable_until">%1$s まで回答できます</string>
     <string name="request_over">このリクエストは処理済みです</string>
     <string name="request_over_why">別の端末で回答済みか、回答期限が過ぎています。</string>
     <string name="request_whole">全体を表示</string>
     <string name="run_command">コマンドの実行</string>
+    <string name="save">保存</string>
     <string name="seconds_short">%1$s秒</string>
     <string name="send">送信</string>
     <string name="send_again">再送信</string>
@@ -515,12 +550,24 @@
     <string name="start_unsure">タスクが始まったか確認できません</string>
     <string name="starting">開始中</string>
     <string name="starts_later">接続時に開始します</string>
+    <string name="staying_connected">%1$s に接続済みです</string>
+    <string name="staying_pairing">コンピューターで数字を確認すると接続されます</string>
+    <plurals name="staying_several">
+        <item quantity="other">コンピューター%1$d台に接続済みです</item>
+    </plurals>
+    <plurals name="staying_waits">
+        <item quantity="other">回答待ちのリクエスト%1$d件</item>
+    </plurals>
+    <plurals name="staying_working">
+        <item quantity="other">タスク%1$d件を実行中</item>
+    </plurals>
     <plurals name="steps">
         <item quantity="other">ツールを%1$d個使用</item>
     </plurals>
     <string name="stop">停止</string>
     <string name="switched_to">%1$s に変更</string>
     <string name="system">システム</string>
+    <string name="takeover">ご自身での操作が必要な手順</string>
     <string name="text_size">文字サイズ</string>
     <string name="text_size_sample">会話の文字はこの大きさで表示されます。スマートフォンの設定を基準に、文字の大きさを調整できます。</string>
     <string name="thought">思考</string>
@@ -530,8 +577,11 @@
     <string name="turn_cancelled_after">%1$s 後にキャンセル</string>
     <string name="turn_complete">完了</string>
     <string name="turn_worked">%1$s 作業しました</string>
+    <string name="unlock">ロックを解除</string>
     <string name="unreachable_why">コンピューターの電源が入っていて、スマートフォンと同じネットワークに接続されているか確認してください。</string>
     <string name="use_of_computer">画面、マウス、キーボードの使用</string>
+    <string name="version">バージョン</string>
+    <string name="version_there">Coy のバージョン</string>
     <string name="waiting_answer">回答を待っています</string>
     <string name="waiting_approval">承認待ち</string>
     <string name="waiting_for_you">回答待ち</string>

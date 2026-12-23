@@ -139,6 +139,7 @@ async fn a_pending_gateway_usage_batch_is_written_when_a_stop_step_wedged() {
     let (_unwedge, hold) = mpsc::channel();
     let ample = Duration::from_secs(3600);
     let budgets = ReleaseBudgets {
+        stop_gateway: ample,
         final_barriers: ample,
         close_connections: ample,
         close_ext_host: ample,

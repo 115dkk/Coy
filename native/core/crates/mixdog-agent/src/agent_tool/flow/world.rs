@@ -93,6 +93,10 @@ pub trait SpawnWorld: Send + Sync {
     /// the store is read on an io lane here, so the read can fail to run (`Err`), which says
     /// nothing about the agent's route.
     async fn route_candidates(&self, config: &Obj, agent: &str) -> Result<Vec<Value>, String>;
+    /// Resolve plugin aliases before looking up a route or recording the worker's identity.
+    async fn spawn_defaults(&self, _args: &mut Value, _caller: &str) -> Result<(), String> {
+        Ok(())
+    }
     /// An agent has a definition (not deleted). The definition files are read on an io lane.
     async fn agent_defined(&self, agent: &str) -> Result<bool, String>;
     /// `isAgentDisabled(config, agent)`.

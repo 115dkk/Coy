@@ -37,7 +37,7 @@ const fn page(category: Category, name: &'static str, aliases: &'static [&'stati
 }
 
 /// The first match is the one marked, so what cannot be taken back is not at the top.
-pub const ALL: [Entry; 19] = [
+pub const ALL: [Entry; 20] = [
     Entry { command: Command::NewTask, name: "new", aliases: &["clear"], about: "Start a fresh chat" },
     Entry { command: Command::Project, name: "project", aliases: &["projects"], about: "Select project" },
     Entry { command: Command::Model, name: "model", aliases: &[], about: "Switch model for subsequent turns" },
@@ -52,6 +52,7 @@ pub const ALL: [Entry; 19] = [
     page(Category::Providers, "providers", &[], "Manage auth, API keys, OAuth, and local endpoints"),
     page(Category::Layers, "instructions", &[], "Model instructions"),
     page(Category::AutoMode, "automode", &["auto-mode"], "Auto mode"),
+    page(Category::Phone, "phone", &[], "Connect a phone, or remove one"),
     page(Category::Mcp, "mcp", &[], "Manage MCP servers and tools"),
     page(Category::Agents, "agents", &[], "Sub-agents"),
     page(Category::Extensions, "skills", &["plugins"], "Skills and plugins"),
@@ -66,8 +67,12 @@ fn word(text: &str) -> Option<&str> {
 }
 
 /// The word while it is typed: a space after it ends it, and the list with it.
+///
+/// A command of a plugin has the plugin's name before its own, as in `/demo:db:migrate`. The core reads it, so it is a prompt here.
 pub fn being_typed(text: &str) -> Option<&str> {
-    word(text).filter(|_| !text.ends_with(char::is_whitespace))
+    let word = text.trim().strip_prefix('/')?;
+    let named = word.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'));
+    (named && !text.ends_with(char::is_whitespace)).then_some(word)
 }
 
 /// The commands that a word may become, for the list above the field: by the start of a name or of another name for it.
@@ -97,7 +102,17 @@ mod tests {
         assert_eq!(parse("/config"), Some(Ok(Command::Settings)));
         assert_eq!(parse("/usage"), Some(Ok(Command::Page(Category::Usage))));
         assert_eq!(parse("/compcat"), Some(Err("compcat".to_owned())), "a mistyped one does not go to the model");
-        for prompt in ["/", "compact", "/home/user/main.rs", "/etc is full", "/compact 는 무엇을 하나요?", "a /compact", "/압축"] {
+        for prompt in [
+            "/",
+            "compact",
+            "/home/user/main.rs",
+            "/etc is full",
+            "/demo:db:migrate",
+            "/demo:db:migrate main",
+            "/compact 는 무엇을 하나요?",
+            "a /compact",
+            "/압축",
+        ] {
             assert_eq!(parse(prompt), None, "{prompt}");
         }
     }

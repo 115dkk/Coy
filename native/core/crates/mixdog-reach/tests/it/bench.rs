@@ -140,6 +140,7 @@ pub struct Around {
     server: AppServer,
     /// What the device registry and the server were told, in order.
     pub told: Mutex<Vec<String>>,
+    pub ended: Mutex<Vec<String>>,
     pub stored: Mutex<Vec<Settings>>,
     /// In words, why the config section cannot be written.
     pub refuses_settings: Mutex<Option<String>>,
@@ -161,13 +162,16 @@ impl mixdog_reach::Core for Around {
         self.told.lock().unwrap().push(format!("detach {generation} {peer_id}"));
     }
 
+    fn association_ended(&self, id: &str, _: Vec<ConnectionId>) {
+        self.ended.lock().unwrap().push(id.to_owned());
+    }
     fn serve(&self, accepted: AcceptedConnection) {
         self.told.lock().unwrap().push(format!("serve {:?} as {:?}", accepted.origin, accepted.authenticated_relay_credential));
         tokio::spawn(drive(self.server.clone(), accepted));
     }
 
-    fn addresses(&self) -> Vec<IpAddr> {
-        self.addresses.lock().unwrap().clone()
+    fn interfaces(&self) -> Vec<(IpAddr, u8)> {
+        self.addresses.lock().unwrap().iter().map(|&ip| (ip, 0)).collect()
     }
 
     fn host_name(&self) -> String {
@@ -192,17 +196,21 @@ impl mixdog_reach::Core for Around {
 /// One connection's life, as the daemon drives it.
 async fn drive(server: AppServer, accepted: AcceptedConnection) {
     let AcceptedConnection { id, authenticated_relay_credential, mut inbound, sink, .. } = accepted;
-    let handle = server.open_with_replay_principal(id, Arc::new(sink.clone()), authenticated_relay_credential.map(Arc::from));
-    while let Some(message) = inbound.recv().await {
-        match handle.on_message(message) {
-            Inbound::Continue => {}
-            Inbound::Pause(resume) => resume.await,
-            Inbound::Close(code) => {
-                sink.close(code);
-                break;
+    let closed = sink.closed();
+    let handle = server.open_gateway(id, Arc::new(sink.clone()), authenticated_relay_credential.map(Arc::from), closed.clone());
+    let pump = async {
+        while let Some(message) = inbound.recv().await {
+            match handle.on_message(message) {
+                Inbound::Continue => {}
+                Inbound::Pause(resume) => resume.await,
+                Inbound::Close(code) => {
+                    sink.close(code);
+                    break;
+                }
             }
         }
-    }
+    };
+    tokio::select! {biased; () = closed.cancelled() => {}, () = pump => {}}
 }
 
 fn server_config() -> ServerConfig {
@@ -331,6 +339,7 @@ impl Bench {
             server,
             told: Mutex::default(),
             stored: Mutex::default(),
+            ended: Mutex::default(),
             refuses_settings: Mutex::default(),
             addresses: Mutex::new(vec!["127.0.0.1".parse().unwrap(), "192.168.0.7".parse().unwrap()]),
             updates: updates_in,
@@ -455,10 +464,13 @@ impl mixdog_reach::Core for NoServer {
     fn detach_peer(&self, _: u64, _: &str) {
         unreachable!()
     }
+    fn association_ended(&self, _: &str, _: Vec<ConnectionId>) {
+        unreachable!()
+    }
     fn serve(&self, _: AcceptedConnection) {
         unreachable!()
     }
-    fn addresses(&self) -> Vec<IpAddr> {
+    fn interfaces(&self) -> Vec<(IpAddr, u8)> {
         Vec::new()
     }
     fn host_name(&self) -> String {

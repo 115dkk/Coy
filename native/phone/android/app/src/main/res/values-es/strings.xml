@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Made by scripts/phone/strings.mjs from native/phone/android/words and the desktop's catalogs. Change those, not this. -->
 <resources>
+    <string name="about">Acerca de</string>
+    <string name="add_computer">Añadir un equipo</string>
     <string name="allow">Permitir</string>
     <string name="allow_agent">Permitir para este agente</string>
     <string name="allow_agent_means">Si este agente vuelve a hacer una solicitud de este tipo, se permitirá sin preguntarte.</string>
@@ -29,6 +31,12 @@
     <string name="book_damaged_why">El archivo estaba dañado y se creó una lista nueva. Vuelve a conectar tus equipos.</string>
     <string name="book_newer_why">La lista de equipos se guardó con una versión más reciente de la app. Esta versión no puede leerla.</string>
     <string name="cancel">Cancelar</string>
+    <string name="change_cut">El cambio es demasiado largo para mostrarlo completo. Consulta el resto en el equipo.</string>
+    <string name="channel_ended">Tareas finalizadas</string>
+    <string name="channel_failed">Tareas fallidas</string>
+    <string name="channel_questions">Preguntas</string>
+    <string name="channel_requests">Solicitudes de permiso</string>
+    <string name="channel_staying">Estado de la conexión</string>
     <string name="close">Cerrar</string>
     <string name="compacted">Conversación compactada</string>
     <string name="compacting">Compactando conversación</string>
@@ -42,8 +50,10 @@
         <item quantity="many">%1$d de equipos</item>
         <item quantity="other">%1$d equipos</item>
     </plurals>
+    <string name="computers_name">Equipos</string>
     <string name="connect_again">Volver a conectar</string>
     <string name="connect_computer">Conectar un equipo</string>
+    <string name="connected">Conectado</string>
     <string name="connecting">Conectando…</string>
     <string name="connection_failed">No se puede conectar a %1$s</string>
     <string name="connection_failed_why">Comprueba que Coy esté en marcha en el equipo y vuelve a conectarte.</string>
@@ -451,12 +461,14 @@
     <string name="dismiss">Cerrar sin responder</string>
     <string name="dismissed">Cerrada sin responder</string>
     <string name="edit_files">Editar archivos</string>
+    <string name="enter_secret">Introducir un valor secreto</string>
     <string name="failed">Falló</string>
     <plurals name="files_changed">
         <item quantity="one">%1$d archivo modificado</item>
         <item quantity="many">%1$d archivos modificados</item>
         <item quantity="other">%1$d archivos modificados</item>
     </plurals>
+    <string name="first_connected">Primera conexión</string>
     <string name="folder">Carpeta</string>
     <string name="folder_choice">Carpeta de trabajo</string>
     <string name="folders_failed">No se pudieron cargar los proyectos</string>
@@ -471,16 +483,26 @@
     </plurals>
     <string name="hours_short">%1$s h</string>
     <string name="just_now">Ahora mismo</string>
+    <string name="keep_connected">Mantener la conexión</string>
+    <string name="keep_connected_why">La conexión se mantiene aunque no haya tareas en curso. Así recibes las solicitudes al instante, pero se consume más batería.</string>
     <string name="key_gone">Se desconectaron todos los equipos</string>
     <string name="key_gone_why">La clave de conexión ya no está en este teléfono. Vuelve a conectar tus equipos. Tus conversaciones y tareas siguen en ellos.</string>
     <string name="last_connected">Última conexión: %1$s</string>
+    <string name="last_there">Última conexión</string>
     <string name="later_messages">Al terminar este turno</string>
+    <string name="licenses">Licencias</string>
     <string name="light">Claro</string>
     <string name="loading">Cargando</string>
     <string name="local_network">Permitir el acceso a la red local</string>
     <string name="local_network_off">La app no tiene permiso para usar la red local</string>
     <string name="local_network_settings">En los ajustes del teléfono, concede a Coy el permiso «Dispositivos cercanos». Sin él, la app no puede conectarse a tus equipos.</string>
     <string name="local_network_why">La app solo usa este permiso para conectarse a tus equipos en la misma red. Sin él, no puede conectarse a ellos.</string>
+    <string name="lock">Bloqueo de la app</string>
+    <string name="lock_needs">Primero configura el bloqueo de pantalla del teléfono</string>
+    <string name="lock_turn_off">Desactivar el bloqueo de la app</string>
+    <string name="lock_turn_on">Activar el bloqueo de la app</string>
+    <string name="lock_why">Para abrir la app, usa la huella, el reconocimiento facial o el método de desbloqueo del teléfono. Si pasas un minuto fuera de la app, tendrás que volver a desbloquearla. El contenido se oculta en la lista de apps recientes y, cuando el teléfono está bloqueado, también en las notificaciones.</string>
+    <string name="locked">Coy está bloqueado</string>
     <string name="message_hint">Mensaje</string>
     <plurals name="minutes_ago">
         <item quantity="one">hace %1$d min</item>
@@ -489,12 +511,20 @@
     </plurals>
     <string name="minutes_short">%1$s min</string>
     <string name="must_connect_anew">Es necesario volver a conectarse</string>
+    <string name="name">Nombre</string>
     <string name="network_request">Solicitud de red</string>
     <string name="new_task">Nueva tarea</string>
     <string name="no_network">Este teléfono no tiene conexión a la red</string>
     <string name="no_project">Sin proyecto</string>
     <string name="not_now">Ahora no</string>
+    <string name="note_ended">Tarea finalizada</string>
+    <string name="note_failed">La tarea ha fallado</string>
+    <string name="note_question">Hay una pregunta pendiente de respuesta</string>
+    <string name="note_request">Hay una solicitud pendiente de aprobación</string>
+    <string name="notifications">Notificaciones</string>
     <string name="notify_allow">Activar notificaciones</string>
+    <string name="notify_choose">Elegir qué notificaciones recibir</string>
+    <string name="notify_off">Las notificaciones de Coy están desactivadas en los ajustes del teléfono</string>
     <string name="notify_offer">Puedes recibir avisos cuando una tarea termine o necesite tu intervención.</string>
     <string name="ok">OK</string>
     <string name="older_tasks">Ver tareas anteriores</string>
@@ -555,11 +585,16 @@
     <string name="recent">Recientes</string>
     <string name="recommended">Recomendado</string>
     <string name="reconnecting">Reconectando…</string>
+    <string name="remove">Quitar</string>
+    <string name="remove_computer">Eliminar de este teléfono</string>
+    <string name="remove_computer_ask">¿Eliminar este equipo?</string>
+    <string name="remove_computer_what">Se eliminarán de este teléfono la conexión con %1$s, la lista de conversaciones de ese equipo y tus borradores sin enviar. El equipo no recibirá ningún aviso. Allí, abre Configuración › Teléfono en Coy y elimina también este teléfono.</string>
     <string name="request_answerable_until">Hora límite para responder: %1$s</string>
     <string name="request_over">Esta solicitud ya está resuelta</string>
     <string name="request_over_why">Se respondió desde otro dispositivo o se agotó el tiempo.</string>
     <string name="request_whole">Ver solicitud completa</string>
     <string name="run_command">Ejecutar un comando</string>
+    <string name="save">Guardar</string>
     <string name="seconds_short">%1$s s</string>
     <string name="send">Enviar</string>
     <string name="send_again">Enviar de nuevo</string>
@@ -583,6 +618,23 @@
     <string name="start_unsure">No se sabe si se inició la tarea</string>
     <string name="starting">Iniciando</string>
     <string name="starts_later">Se iniciará cuando haya conexión</string>
+    <string name="staying_connected">Conexión con %1$s</string>
+    <string name="staying_pairing">Confirma los números en el equipo para conectarte</string>
+    <plurals name="staying_several">
+        <item quantity="one">Conexión con %1$d equipo</item>
+        <item quantity="many">Conexión con %1$d de equipos</item>
+        <item quantity="other">Conexión con %1$d equipos</item>
+    </plurals>
+    <plurals name="staying_waits">
+        <item quantity="one">%1$d solicitud pendiente</item>
+        <item quantity="many">%1$d de solicitudes pendientes</item>
+        <item quantity="other">%1$d solicitudes pendientes</item>
+    </plurals>
+    <plurals name="staying_working">
+        <item quantity="one">%1$d tarea en curso</item>
+        <item quantity="many">%1$d de tareas en curso</item>
+        <item quantity="other">%1$d tareas en curso</item>
+    </plurals>
     <plurals name="steps">
         <item quantity="one">Se usó %1$d herramienta</item>
         <item quantity="many">Se usaron %1$d de herramientas</item>
@@ -591,6 +643,7 @@
     <string name="stop">Detener</string>
     <string name="switched_to">Cambiado a %1$s</string>
     <string name="system">Sistema</string>
+    <string name="takeover">Un paso que debes hacer tú</string>
     <string name="text_size">Tamaño del texto</string>
     <string name="text_size_sample">Así se ven las conversaciones. Este ajuste se suma al tamaño del texto del teléfono.</string>
     <string name="thought">Pensado</string>
@@ -600,8 +653,11 @@
     <string name="turn_cancelled_after">Cancelado tras %1$s</string>
     <string name="turn_complete">Completar</string>
     <string name="turn_worked">Trabajó durante %1$s</string>
+    <string name="unlock">Desbloquear</string>
     <string name="unreachable_why">Comprueba que el equipo esté encendido y conectado a la misma red que el teléfono.</string>
     <string name="use_of_computer">Uso de la pantalla, el ratón y el teclado</string>
+    <string name="version">Versión</string>
+    <string name="version_there">Versión de Coy</string>
     <string name="waiting_answer">Esperando tu respuesta</string>
     <string name="waiting_approval">Esperando aprobación</string>
     <string name="waiting_for_you">Esperando tu respuesta</string>

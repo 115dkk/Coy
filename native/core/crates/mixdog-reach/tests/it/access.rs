@@ -14,6 +14,8 @@ use mixdog_reach_wire::contract;
 use mixdog_reach_wire::tls;
 use mixdog_reach_wire::tls::Alpn;
 use serde_json::json;
+use tokio::io::AsyncReadExt as _;
+use tokio::io::AsyncWriteExt as _;
 use tokio::net::TcpStream;
 
 use crate::bench::Bench;
@@ -27,6 +29,7 @@ use crate::phone::config;
 use crate::phone::connect;
 use crate::phone::open;
 use crate::phone::secure;
+use crate::phone::soon;
 use crate::phone::upgrade;
 use crate::phone::verdict;
 
@@ -56,6 +59,7 @@ async fn a_removed_phone_is_out_at_once_and_stays_out() {
     let state = bench.gateway.remove(&removed.id).await.unwrap();
     assert_eq!(state.phones.iter().map(|phone| phone.name.as_str()).collect::<Vec<_>>(), ["b"]);
     assert_eq!(out.end().await, Some(REMOVED));
+    assert_eq!(bench.around.ended.lock().unwrap().as_slice(), std::slice::from_ref(&removed.id));
     assert!(is_refused(&bench, &removed).await);
     assert!(other.works().await, "the other phone hears nothing of it");
     assert!(!read(&bench.file()).unwrap().contains(&removed.id), "nor does a later start of the core let it in");
@@ -103,6 +107,25 @@ async fn after_disk_repair(repeat: bool) {
 }
 
 /// A phone that does not listen, and so does not hear that it has to go, keeps neither its socket nor its place in the hub.
+/// The phone does not wait for the verdict: its request is on the way when the gateway refuses it. A socket that is closed with that
+/// unread is reset, and on Windows the reset takes the reason back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_phone_hears_why_before_its_socket_ends() {
+    let (known, stranger) = (Known::new("a"), Known::new("b"));
+    let bench = Bench::new(Given::knowing(&[&known])).await;
+    bench.listening().await;
+    for _ in 0..5 {
+        let mut stream = secure(bench.address(), config(&stranger.key, bench.host, Alpn::Phone)).await.unwrap();
+        let host = tls::peer(stream.get_ref().1, Alpn::Phone).unwrap();
+        // It may be too late for all of it.
+        let _ = stream.write_all(&[b'x'; 16 * 1024]).await;
+        let error = verdict(&mut stream).await.expect("a reason");
+        assert!(tls::refused(&host, &error), "{error}");
+        let (mut socket, _) = stream.into_inner();
+        assert_eq!(soon("the end of the socket", socket.read(&mut [0; 1])).await.map_err(|error| error.kind()), Ok(0), "an end, no reset");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_phone_that_does_not_read_is_cut_off() {
     let phone = Known::new("a");
@@ -306,4 +329,51 @@ async fn the_gateway_ends_with_the_core() {
     assert_eq!(rpc.end().await, Some(GOING_AWAY));
     assert!(TcpStream::connect(bench.address()).await.is_err());
     assert_eq!(bench.gateway.start_pairing(crate::pairing::look()).await, Err(ReachError::Stopping));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gateway_phone_cannot_enroll_a_controller_key() {
+    let phone = Known::new("a");
+    let bench = Bench::new(Given::knowing(&[&phone])).await;
+    bench.listening().await;
+    let mut rpc = connect(&bench, &phone).await;
+    let answer = rpc.call(1, "remoteAccess/deliverScreenControllerKey", json!({})).await;
+    assert_eq!(answer["error"]["data"]["reason"], "permissionDenied", "{answer}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_that_waited_is_dropped_when_its_phone_is_removed() {
+    use mixdog_core_api::Reply;
+    use mixdog_reach::Options;
+    use std::sync::{Arc, Mutex};
+    let phone = Known::new("stolen");
+    let bench = Bench::new(Given { options: Options { farewell: Options::default().farewell, ..quick() }, ..Given::knowing(&[&phone]) }).await;
+    bench.listening().await;
+    let started: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (release, gate) = std::sync::mpsc::channel();
+    let gate = Mutex::new(gate);
+    let seen = started.clone();
+    bench.mock.directory().insert(ThreadId::from("t1")).set_handler(Arc::new(move |request| {
+        let op = request.params["opId"].as_str().unwrap().to_owned();
+        seen.lock().unwrap().push(op.clone());
+        if op == "op-1" {
+            // The worker's other tasks move to another thread meanwhile. The one that reads the second request can be next in line here.
+            tokio::task::block_in_place(|| {
+                let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(5));
+            });
+        }
+        Ok(Reply::Value(json!({ "kind": "started", "turnId": op })))
+    }));
+    let mut rpc = connect(&bench, &phone).await;
+    for (id, op) in [(1, "op-1"), (2, "op-2")] {
+        rpc.send(id, "turn/start", json!({ "threadId": "t1", "opId": op, "input": { "prompt": "x" } })).await;
+    }
+    until("the first turn", || started.lock().unwrap().len() == 1).await;
+    until("the second turn is queued", || bench.mock.requests_in_flight() == 2).await;
+    bench.gateway.remove(&phone.id).await.unwrap();
+    release.send(()).unwrap();
+    // Leave the close unanswered. The server must not wait for the socket to go away.
+    until("the running turn finished", || bench.mock.requests_in_flight() == 0).await;
+    assert_eq!(*started.lock().unwrap(), ["op-1"]);
+    drop(rpc);
 }

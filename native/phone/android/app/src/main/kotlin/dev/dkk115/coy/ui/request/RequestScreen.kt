@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -18,7 +19,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -26,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -78,9 +79,11 @@ import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.TopBar
 import dev.dkk115.coy.ui.parts.TouchSize
+import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.about
 import dev.dkk115.coy.ui.parts.calmTaps
 import dev.dkk115.coy.ui.parts.name
+import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.Action
@@ -129,28 +132,32 @@ fun RequestScreen(ask: Ask, open: Boolean, computer: Computer?, actions: Request
             },
         )
         Hairline()
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Edge, vertical = 18.dp),
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = Edge, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), Arrangement.spacedBy(20.dp)) {
-                when (val asks = request.asks) {
-                    is Asks.Leave -> {
-                        Leave(asks)
-                    }
+            val column = Modifier.widthIn(max = 640.dp).fillMaxWidth()
+            when (val asks = request.asks) {
+                is Asks.Leave -> {
+                    item { Box(column.padding(bottom = if (asks.change == null) 20.dp else 8.dp)) { Leave(asks) } }
+                    // It can have two thousand lines.
+                    asks.change?.let { change(it, column) }
+                }
 
-                    is Asks.AtTheComputer -> {
-                        Text(asks.about(), style = Type.title)
-                    }
+                is Asks.AtTheComputer -> {
+                    item { Text(asks.about(), column.padding(bottom = 20.dp), style = Type.title) }
+                }
 
-                    is Asks.Questions -> {
-                        asks.questions.forEachIndexed { place, question ->
+                is Asks.Questions -> {
+                    itemsIndexed(asks.questions) { place, question ->
+                        Box(column.padding(bottom = 20.dp)) {
                             QuestionPart(question, place, asks.questions.size, picks, actions.words(place), enabled = fate == null || fate == Fate.Failed)
                         }
                     }
                 }
-                About(ask, actions)
             }
+            item { Box(column) { About(ask, actions) } }
         }
         Hairline()
         Column(
@@ -172,6 +179,22 @@ fun RequestScreen(ask: Ask, open: Boolean, computer: Computer?, actions: Request
     }
 }
 
+/** The computer has not told yet what waits there. */
+@Composable
+fun RequestAwaited(computer: Computer, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxSize().background(Coy.colors.sheet).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        TopBar(computer.name, text(R.string.back), onBack, under = { LinkLine(computer, lines = 2) })
+        Hairline()
+        // Until it is there, the line under its name says what is waited for.
+        if (computer.there) {
+            Row(Modifier.fillMaxWidth().padding(top = 48.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                WorkingMark(color = Coy.colors.muted)
+                Text(text(R.string.loading), color = Coy.colors.muted, style = Type.body)
+            }
+        }
+    }
+}
+
 @Composable
 private fun Leave(asks: Asks.Leave) {
     val target = asks.target
@@ -180,7 +203,7 @@ private fun Leave(asks: Asks.Leave) {
         // Every word of it can be read without scrolling sideways: this is what the person puts their name to.
         SelectionContainer {
             Text(
-                target,
+                remember(target) { withoutDisguise(target) },
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Coy.colors.layer1).padding(14.dp),
                 style = Type.code.copy(fontSize = Type.body.fontSize, lineHeight = Type.body.lineHeight),
             )

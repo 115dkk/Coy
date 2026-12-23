@@ -27,6 +27,8 @@ pub const DESCRIPTION_MAX: usize = 1024;
 pub const WHEN_TO_USE_MAX: usize = 1024;
 /// A skill's selection text is cut at this many characters in the model's listing.
 pub const TRIGGER_LISTING_MAX: usize = 100;
+/// Bound the space installed plugins can add to a prompt, not the settings list.
+pub const PLUGIN_LISTING_BYTES: usize = 16 * 1024;
 /// The feature name of the bundled script runtime.
 pub const FEATURE_JS_RUNTIME: &str = "jsRuntime";
 
@@ -71,7 +73,7 @@ pub struct SkillDocument {
 }
 
 /// Splits `---` frontmatter from the body.
-fn split_frontmatter(markdown: &str) -> Result<(&str, &str), SkillDocumentError> {
+pub(crate) fn split_frontmatter(markdown: &str) -> Result<(&str, &str), SkillDocumentError> {
     let text = markdown.strip_prefix('\u{feff}').unwrap_or(markdown);
     let is_fence = |line: &str| line.trim_end_matches(['\r']).trim_end_matches([' ', '\t']) == "---";
     let first_end = text.find('\n').ok_or(SkillDocumentError::NoFrontmatter)?;
@@ -208,6 +210,7 @@ pub struct SkillRoot {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Skill {
+    pub claude: Option<Box<crate::claude_components::ClaudeSkill>>,
     pub name: String,
     pub description: String,
     pub when_to_use: String,
@@ -231,6 +234,10 @@ pub fn source_key(source: SkillSource, plugin: Option<&str>) -> String {
 }
 
 impl Skill {
+    pub fn user_invocable(&self) -> bool {
+        self.claude.as_ref().is_none_or(|c| c.user_invocable)
+    }
+
     pub fn source_key(&self) -> String {
         source_key(self.source, self.plugin.as_deref())
     }
@@ -251,7 +258,7 @@ pub fn entry_key(entry: &str) -> String {
     js_trim(entry).to_lowercase()
 }
 
-fn required_features(frontmatter: &Value) -> Vec<String> {
+pub(crate) fn required_features(frontmatter: &Value) -> Vec<String> {
     let raw = frontmatter.get("metadata").and_then(|m| m.get("requires"));
     let items: Vec<String> = match raw {
         Some(Value::Array(list)) => list.iter().map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned)).collect(),
@@ -307,6 +314,17 @@ pub fn collect_skills(lane: &InLane<MaintenanceIo>, data_dir: &Path, roots: &[Sk
     let mut seen = HashSet::new();
     let mut skills = Vec::new();
     for root in roots {
+        if root.source == SkillSource::Plugin
+            && let Some(id) = &root.plugin
+            && let Some(plugin) = crate::claude_components::Plugin::at(lane, &root.dir, id)
+        {
+            for skill in plugin.skills(lane, data_dir) {
+                if seen.insert((skill.source_key(), skill.name.clone())) {
+                    skills.push(skill);
+                }
+            }
+            continue;
+        }
         let mut files = Vec::new();
         skill_files(&root.dir, &mut files);
         for file in files {
@@ -320,6 +338,7 @@ pub fn collect_skills(lane: &InLane<MaintenanceIo>, data_dir: &Path, roots: &[Sk
                 continue;
             }
             skills.push(Skill {
+                claude: None,
                 requires: required_features(&document.frontmatter),
                 tool_dependencies: read_skill_tool_dependencies(lane, data_dir, &file, &document.frontmatter),
                 user_only: model_invocation_disabled(&document.frontmatter),
@@ -515,7 +534,7 @@ pub fn compact_manifest_text(value: &str, max: usize) -> String {
     format!("{trimmed}...")
 }
 
-/// The compact skill manifest for the prompt: every skill, one line each, sorted by name. The line
+/// The compact skill manifest for the prompt: one line per skill, sorted by name. The line
 /// carries the skill's trigger, or its description when it has none, cut at
 /// [`TRIGGER_LISTING_MAX`]. A skill with linked tools is followed by ` [tools: …]`.
 pub fn build_manifest(skills: &[&Skill]) -> String {
@@ -538,12 +557,18 @@ pub fn build_manifest(skills: &[&Skill]) -> String {
         },
         "<available_skills>".to_owned(),
     ];
+    let mut budget = PLUGIN_LISTING_BYTES;
     for skill in list {
         let selection = if skill.when_to_use.is_empty() { &skill.description } else { &skill.when_to_use };
         let trigger = compact_manifest_text(selection, TRIGGER_LISTING_MAX);
         let name = js_trim(&skill.name);
         let head = if trigger.is_empty() { format!("- {name}") } else { format!("- {name}: {trigger}") };
-        lines.push(format!("{head}{}", suffix(skill)));
+        let line = format!("{head}{}", suffix(skill));
+        if skill.source == SkillSource::Plugin {
+            let Some(left) = budget.checked_sub(line.len() + 1) else { continue };
+            budget = left;
+        }
+        lines.push(line);
     }
     lines.push("</available_skills>".to_owned());
     lines.join("\n")
@@ -650,6 +675,7 @@ mod tests {
             plugin: None,
             requires: vec![FEATURE_JS_RUNTIME.to_owned()],
             tool_dependencies: SkillToolDependencies::none(),
+            claude: None,
             user_only: false,
         };
         let mut gate = SkillGate::default();
@@ -675,6 +701,7 @@ mod tests {
             plugin: None,
             requires: Vec::new(),
             tool_dependencies: SkillToolDependencies::none(),
+            claude: None,
             user_only,
         };
         let mut gate = SkillGate::default();
@@ -697,6 +724,7 @@ mod tests {
             plugin: None,
             requires: Vec::new(),
             tool_dependencies: SkillToolDependencies::none(),
+            claude: None,
             user_only: false,
         };
         let skills: Vec<Skill> = (0..200).map(make).collect();
@@ -743,6 +771,7 @@ mod tests {
                 source: crate::skill_deps::DependencySource::Declaration,
                 issues: Vec::new(),
             },
+            claude: None,
             user_only: false,
         };
         assert_eq!(skill.requires, vec!["browser"]);

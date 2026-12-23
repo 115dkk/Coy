@@ -3,6 +3,8 @@
 //! modify), then the legacy rule file — is what the tool policy's `PreToolHook` asks for.
 
 pub mod after;
+pub(crate) mod claude;
+mod claude_dispatch;
 pub mod config;
 pub mod output;
 pub mod rules;
@@ -39,16 +41,13 @@ use self::output::handler_timeout;
 use self::output::parse_handler_output;
 use self::output::run_failure;
 use self::rules::Subject;
-use self::rules::dedupe_key;
 use self::rules::if_condition_passes;
 use self::runners::CommandContext;
 use self::runners::CommandRunner;
 use crate::hook_runner::run_mcp_tool_handler;
-use crate::hooks::HookGroup;
 use crate::hooks::HookHandler;
 use crate::hooks::NO_MATCHER_EVENTS;
 use crate::hooks::SUPPORTED_HANDLER_TYPES;
-use crate::hooks::match_field;
 use crate::hub::McpHub;
 
 /// Receives the hook bus's observer events (`tool:before`, `tool:deny`, `hook:error`, …).
@@ -145,6 +144,7 @@ struct SharedLoaded {
 #[derive(Default)]
 struct CacheState {
     configs: HashMap<LoadKey, Arc<HookConfig>>,
+    pre_context: HashMap<(String, String), Vec<String>>,
     sources: Arc<Mutex<SourceCache>>,
     inflight: HashMap<LoadKey, watch::Receiver<Option<Result<SharedLoaded, String>>>>,
     #[cfg(test)]
@@ -309,7 +309,7 @@ fn has_matching_handlers(config: &HookConfig, event: &str, field: Option<&str>) 
     let Some(groups) = config.events.get(event) else { return false };
     let no_matcher = NO_MATCHER_EVENTS.contains(&event);
     let value = field.unwrap_or_default();
-    groups.iter().any(|group| !group.handlers.is_empty() && (no_matcher || group.matcher.fires(value)))
+    groups.iter().any(|group| !group.handlers.is_empty() && (no_matcher || group.claude || group.matcher.fires(value)))
 }
 
 impl HookBus {
@@ -436,28 +436,15 @@ impl HookBus {
         Ok(loaded)
     }
 
-    fn select_handlers<'a>(&self, config: &'a HookConfig, event: &str, payload: &Value) -> Vec<&'a HookHandler> {
-        if config.disabled || !config.standard {
-            return Vec::new();
-        }
-        let Some(groups) = config.events.get(event) else { return Vec::new() };
-        let field = match_field(event, payload);
-        let mut seen = std::collections::HashSet::new();
-        let mut handlers = Vec::new();
-        let fires = |group: &&HookGroup| NO_MATCHER_EVENTS.contains(&event) || group.matcher.fires(field.unwrap_or_default());
-        for group in groups.iter().filter(fires) {
-            handlers.extend(group.handlers.iter().filter(|handler| seen.insert(dedupe_key(handler))));
-        }
-        handlers
-    }
-
     /// The handler's `if` condition, the supported-type check and the trust gate for project
     /// hooks: its type when it may run. `None`: it does not.
-    fn admitted<'h>(&self, handler: &'h HookHandler, event: &str, payload: &Value) -> Option<&'h str> {
+    fn admitted<'h>(&self, handler: &'h HookHandler, event: &str, payload: &Value, claude: bool) -> Option<&'h str> {
         let tool_name = payload.get("tool_name").and_then(Value::as_str).unwrap_or_default();
         let error_name = if tool_name.is_empty() { event } else { tool_name };
         let tool_input = payload.get("tool_input").unwrap_or(&Value::Null);
-        if !if_condition_passes(handler.raw.get("if"), event, tool_name, tool_input) {
+        let condition = handler.raw.get("if");
+        let passes = if claude { claude::condition(condition, event, payload) } else { if_condition_passes(condition, event, tool_name, tool_input) };
+        if !passes {
             return None;
         }
         let kind = js_trim(handler.raw.get("type").and_then(Value::as_str).unwrap_or_default());
@@ -531,50 +518,11 @@ impl HookBus {
         }
     }
 
-    /// Runs the standard handlers of `event` in order and folds their verdicts. Once a denial
-    /// lands on an event that can be denied, the remaining handlers do not run. The session's
-    /// transcript is exported only once a handler is admitted to run.
-    async fn run_event(&self, event: &str, payload: &Value, loaded: &SharedLoaded) -> Aggregate {
-        let handlers = self.select_handlers(&loaded.config, event, payload);
-        let session_id = payload.get("session_id").and_then(Value::as_str).filter(|id| !id.is_empty());
-        let transcripts = session_id.zip(self.transcripts.get());
-        let mut exported: Option<Value> = None;
-        let mut agg = Aggregate { handlers_run: handlers.len(), ..Aggregate::default() };
-        let short_circuit = output::EXIT2_BLOCK_EVENTS.contains(&event) || output::TOP_LEVEL_DECISION_EVENTS.contains(&event);
-        let error_name = payload.get("tool_name").and_then(Value::as_str).filter(|n| !n.is_empty()).unwrap_or(event);
-        for handler in handlers {
-            let Some(kind) = self.admitted(handler, event, payload) else { continue };
-            if let (None, Some((id, export))) = (&exported, transcripts) {
-                exported = Some(with_transcript_path(payload, export.transcript_path(id).await));
-            }
-            let Some(run) = self.run_one(handler, kind, event, exported.as_ref().unwrap_or(payload), loaded).await else { continue };
-            let kind = rules::shell_count_for(handler);
-            let what = ["command", "url"]
-                .iter()
-                .find_map(|k| handler.raw.get(*k).and_then(Value::as_str).filter(|s| !s.is_empty()))
-                .or_else(|| handler.raw.get("type").and_then(Value::as_str))
-                .unwrap_or_default();
-            if let Some(failure) = run_failure(&run, &kind, what) {
-                self.emit("hook:error", json!({"name": error_name, "error": failure}));
-                if event == "PreToolUse" {
-                    agg.fail_closed(&failure);
-                    return agg;
-                }
-                continue;
-            }
-            agg.fold(parse_handler_output(&run, event));
-            if agg.blocked && short_circuit {
-                break;
-            }
-        }
-        agg
-    }
-
     /// Runs every handler of `event` for `cwd`, building the JSON payload only when an observer or
     /// at least one matching handler needs it, and moving (rather than cloning) the payload into
     /// the observer when no handler matches. A configuration that cannot be read is reported and
     /// decides nothing.
-    async fn dispatch_lazy(&self, event: &str, cwd: &Path, match_value: Option<&str>, build: impl FnOnce() -> Value) -> Dispatched {
+    async fn dispatch_lazy(&self, event: &str, cwd: &Path, match_value: Option<&str>, common: &HookCommon, build: impl FnOnce() -> Value) -> Dispatched {
         let loaded = self.load_raw(cwd).await;
         let has_handlers = loaded.as_ref().is_ok_and(|loaded| has_matching_handlers(&loaded.config, event, match_value));
         if self.observer.is_none() && !has_handlers {
@@ -603,7 +551,8 @@ impl HookBus {
                 return Dispatched::default();
             }
         };
-        let agg = self.run_event(event, &payload, &loaded).await;
+        let mut agg = self.run_event(event, &payload, &loaded, common, false).await;
+        agg.additional_context.append(&mut agg.claude_context);
         Dispatched {
             blocked: agg.blocked,
             prevent_continuation: agg.prevent_continuation,
@@ -623,8 +572,11 @@ impl HookBus {
     /// problem never changes the result.
     pub async fn post_tool(&self, call: &ToolCall<'_>, result: &Value) -> Dispatched {
         let mut dispatched = self
-            .dispatch_lazy("PostToolUse", call.cwd, Some(call.name), || build_payload_owned("PostToolUse", call, (!result.is_null()).then(|| result.clone())))
+            .dispatch_lazy("PostToolUse", call.cwd, Some(call.name), call.common, || {
+                build_payload_owned("PostToolUse", call, (!result.is_null()).then(|| result.clone()))
+            })
             .await;
+        self.take_pre_context(call, &mut dispatched.additional_context);
         dispatched.updated_tool_output = dispatched.updated_tool_output.map(after::normalize_updated_tool_output);
         dispatched
     }
@@ -633,8 +585,11 @@ impl HookBus {
     /// observer nor a matching `PostToolUse` handler needs it.
     pub(crate) async fn post_tool_text(&self, call: &ToolCall<'_>, result: &str) -> Dispatched {
         let mut dispatched = self
-            .dispatch_lazy("PostToolUse", call.cwd, Some(call.name), || build_payload_owned("PostToolUse", call, Some(Value::String(result.to_owned()))))
+            .dispatch_lazy("PostToolUse", call.cwd, Some(call.name), call.common, || {
+                build_payload_owned("PostToolUse", call, Some(Value::String(result.to_owned())))
+            })
             .await;
+        self.take_pre_context(call, &mut dispatched.additional_context);
         dispatched.updated_tool_output = dispatched.updated_tool_output.map(after::normalize_updated_tool_output);
         dispatched
     }
@@ -642,7 +597,8 @@ impl HookBus {
     /// `PostToolUseFailure`: the call failed; `error` is the text the model sees. Nothing it
     /// decides changes the outcome.
     pub async fn post_failure(&self, call: &ToolCall<'_>, error: &str) {
-        self.dispatch_lazy("PostToolUseFailure", call.cwd, Some(call.name), || {
+        self.take_pre_context(call, &mut Vec::new());
+        self.dispatch_lazy("PostToolUseFailure", call.cwd, Some(call.name), call.common, || {
             build_payload_owned("PostToolUseFailure", call, Some(Value::String(error.to_owned())))
         })
         .await;
@@ -663,8 +619,10 @@ impl HookBus {
             return None;
         }
         Some(
-            self.dispatch_lazy("PostToolBatch", batch.cwd, None, || Value::Object(base_payload("PostToolBatch", batch.session_id, batch.cwd, batch.common)))
-                .await,
+            self.dispatch_lazy("PostToolBatch", batch.cwd, None, batch.common, || {
+                Value::Object(base_payload("PostToolBatch", batch.session_id, batch.cwd, batch.common))
+            })
+            .await,
         )
     }
 
@@ -674,7 +632,7 @@ impl HookBus {
     pub async fn subagent(&self, stop: bool, session_id: &str, agent_type: Option<&str>, cwd: &Path, common: &HookCommon) {
         let event = if stop { "SubagentStop" } else { "SubagentStart" };
         let field = agent_type.filter(|a| !a.is_empty());
-        self.dispatch_lazy(event, cwd, field, || {
+        self.dispatch_lazy(event, cwd, field, common, || {
             let mut payload = base_payload(event, session_id, cwd, common);
             payload.insert("agent_type".into(), field.map_or(Value::Null, |a| json!(a)));
             Value::Object(payload)
@@ -687,7 +645,7 @@ impl HookBus {
     /// block already made in the turn.
     pub async fn subagent_stop(&self, session_id: &str, agent_type: &str, cwd: &Path, common: &HookCommon, stop_hook_active: bool) -> Dispatched {
         let field = (!agent_type.is_empty()).then_some(agent_type);
-        self.dispatch_lazy("SubagentStop", cwd, field, || {
+        self.dispatch_lazy("SubagentStop", cwd, field, common, || {
             let mut payload = base_payload("SubagentStop", session_id, cwd, common);
             payload.insert("agent_type".into(), field.map_or(Value::Null, |a| json!(a)));
             payload.insert("stop_hook_active".into(), json!(stop_hook_active));
@@ -703,7 +661,7 @@ impl HookBus {
     pub async fn compact(&self, post: bool, session_id: &str, trigger: &str, cwd: &Path, common: &HookCommon) {
         let event = if post { "PostCompact" } else { "PreCompact" };
         let trigger = if trigger.is_empty() { "auto" } else { trigger };
-        self.dispatch_lazy(event, cwd, Some(trigger), || {
+        self.dispatch_lazy(event, cwd, Some(trigger), common, || {
             let mut payload = base_payload(event, session_id, cwd, common);
             payload.insert("trigger".into(), json!(trigger));
             Value::Object(payload)
@@ -715,7 +673,7 @@ impl HookBus {
     /// session's `cwd` is its new one. No matcher field. The caller does not wait for it (Node's
     /// `void hooks.dispatch(..)`); what the handlers decide changes nothing.
     pub async fn cwd_changed(&self, session_id: &str, cwd: &Path, common: &HookCommon) {
-        self.dispatch_lazy("CwdChanged", cwd, None, || Value::Object(base_payload("CwdChanged", session_id, cwd, common))).await;
+        self.dispatch_lazy("CwdChanged", cwd, None, common, || Value::Object(base_payload("CwdChanged", session_id, cwd, common))).await;
     }
 
     /// `SessionStart` (`session-start-hook.mjs` `dispatchSessionStart`, after a runtime built its
@@ -724,7 +682,7 @@ impl HookBus {
     /// add (`additionalContext`), which the caller puts before the first user turn. Best-effort:
     /// nothing else the handlers decide changes the creation.
     pub async fn session_start(&self, session_id: &str, source: &str, model: Option<&str>, cwd: &Path, common: &HookCommon) -> Vec<String> {
-        self.dispatch_lazy("SessionStart", cwd, Some(source), || {
+        self.dispatch_lazy("SessionStart", cwd, Some(source), common, || {
             let mut payload = base_payload("SessionStart", session_id, cwd, common);
             payload.insert("source".into(), json!(source));
             // `model: rt.route.model`: a route with no model serializes no key.
@@ -742,7 +700,7 @@ impl HookBus {
     /// parts). No matcher field. The caller reads `blocked` / `reason` (the turn is refused) and
     /// `additional_context` (it rides the turn as its context).
     pub async fn user_prompt_submit(&self, session_id: &str, prompt: &Value, cwd: &Path, common: &HookCommon) -> Dispatched {
-        self.dispatch_lazy("UserPromptSubmit", cwd, None, || {
+        self.dispatch_lazy("UserPromptSubmit", cwd, None, common, || {
             let mut payload = base_payload("UserPromptSubmit", session_id, cwd, common);
             payload.insert("prompt".into(), prompt.clone());
             Value::Object(payload)
@@ -756,7 +714,7 @@ impl HookBus {
     /// turn. The caller reads `blocked` / `reason`: a block with a reason continues the turn, unless a
     /// handler answered `continue: false` (`prevent_continuation`), which ends it.
     pub async fn stop(&self, session_id: &str, cwd: &Path, common: &HookCommon, stop_hook_active: bool) -> Dispatched {
-        self.dispatch_lazy("Stop", cwd, None, || {
+        self.dispatch_lazy("Stop", cwd, None, common, || {
             let mut payload = base_payload("Stop", session_id, cwd, common);
             payload.insert("stop_hook_active".into(), json!(stop_hook_active));
             Value::Object(payload)
@@ -768,7 +726,7 @@ impl HookBus {
     /// `error_type` is its class ([`crate::hooks::stop_failure_type`]) and the event's matcher
     /// field. The caller does not wait for it (Node's `void hooks.dispatch(..)`).
     pub async fn stop_failure(&self, session_id: &str, error_type: &str, cwd: &Path, common: &HookCommon) {
-        self.dispatch_lazy("StopFailure", cwd, Some(error_type), || {
+        self.dispatch_lazy("StopFailure", cwd, Some(error_type), common, || {
             let mut payload = base_payload("StopFailure", session_id, cwd, common);
             payload.insert("error_type".into(), json!(error_type));
             Value::Object(payload)
@@ -780,7 +738,7 @@ impl HookBus {
     /// a session): `reason` is `clear`, `exit` or `other` ([`crate::hooks::session_end_reason`])
     /// and the event's matcher field. What the handlers decide changes nothing.
     pub async fn session_end(&self, session_id: &str, reason: &str, cwd: &Path, common: &HookCommon) {
-        self.dispatch_lazy("SessionEnd", cwd, Some(reason), || {
+        self.dispatch_lazy("SessionEnd", cwd, Some(reason), common, || {
             let mut payload = base_payload("SessionEnd", session_id, cwd, common);
             payload.insert("reason".into(), json!(reason));
             Value::Object(payload)
@@ -849,14 +807,7 @@ impl HookBus {
         if loaded.config.disabled {
             return None;
         }
-        if has_matching_handlers(&loaded.config, "PreToolUse", Some(input.name)) {
-            let payload = build_payload_owned("PreToolUse", input, None);
-            let agg = self.run_event("PreToolUse", &payload, &loaded).await;
-            if let Some(decision) = self.standard_decision(&agg, input) {
-                return Some(decision);
-            }
-        }
-        self.legacy_decision(&loaded.config, input)
+        self.check_pre(input, &loaded, false).await
     }
 
     fn policy_check_failed(&self, input: &ToolCall<'_>, message: &str) -> Outcome {
@@ -976,6 +927,47 @@ mod payload_tests {
         let unknown = ToolCall { common: &HookCommon::default(), ..call };
         let bare = build_payload("PreToolUse", &unknown, None);
         assert!(bare.get("provider").is_none() && bare.get("model").is_none(), "a session with no route names none: {bare}");
+    }
+
+    #[tokio::test]
+    async fn only_claude_groups_see_split_edits_and_a_manifest_change_applies_on_the_next_call() {
+        #[derive(Default)]
+        struct Inspect(Mutex<Vec<(String, Value)>>);
+        #[async_trait]
+        impl PromptRunner for Inspect {
+            async fn run(&self, prompt: &str, payload: &Value, _: Duration, _: &CancellationToken) -> Result<String, String> {
+                self.0.lock().unwrap().push((prompt.into(), payload.clone()));
+                Ok(if prompt == "claude" { json!({"ok":false,"reason":payload["tool_input"]["new_string"]}).to_string() } else { "yes".into() })
+            }
+        }
+        let tokens = mixdog_rt::testing::tokens();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("plugins/example");
+        std::fs::create_dir_all(root.join(".claude-plugin")).unwrap();
+        std::fs::write(dir.path().join("plugins/registry.json"), json!({"plugins":[{"id":"p", "root":root,"enabled":true}]}).to_string()).unwrap();
+        let native = json!({"hooks":{"PreToolUse":[{"matcher":"edit", "hooks":[{"type":"prompt", "prompt":"native"}]}]}});
+        std::fs::write(dir.path().join("hooks.json"), native.to_string()).unwrap();
+        let manifest = root.join(".claude-plugin/plugin.json");
+        let plugin =
+            json!({"name":"p", "hooks":{"PreToolUse":[{"matcher":"Write|Edit", "hooks":[{"type":"prompt", "prompt":"claude", "if":"Edit(**/*.md)"}]}]}});
+        std::fs::write(&manifest, plugin.to_string()).unwrap();
+        let inspect = Arc::new(Inspect::default());
+        let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, Arc::new(NoProcesses), None, Some(inspect.clone()), None);
+        let args = json!({"file_path":"a.md", "edits":[{"before":1,"text":"first"}, {"lines":[1,2],"text":"second"}]});
+        let common = HookCommon::default();
+        let call = ToolCall { session_id: "s", call_id: "c", name: "edit", args: &args, cwd: dir.path(), common: &common };
+        let outcome = bus.before_tool(&call).await.unwrap();
+        assert_eq!((outcome.action, outcome.reason.as_deref()), ("deny", Some("first\nsecond")));
+        {
+            let seen = inspect.0.lock().unwrap();
+            assert_eq!(seen.len(), 3);
+            assert_eq!(seen[0].1["tool_input"], args);
+            assert_eq!(seen[1].1["tool_name"], "Edit");
+            assert_eq!(seen[2].1["tool_input"]["file_path"], json!(dir.path().join("a.md")));
+        }
+        std::fs::write(&manifest, r#"{"name":"p"}"#).unwrap();
+        assert!(bus.before_tool(&call).await.is_none());
+        assert_eq!(inspect.0.lock().unwrap().len(), 4);
     }
 
     #[tokio::test]
@@ -1117,8 +1109,11 @@ mod payload_tests {
         let dir = tempfile::tempdir().unwrap();
         let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, Arc::new(NoProcesses), None, None, None);
 
-        let dispatched =
-            bus.dispatch_lazy("PostToolUse", dir.path(), Some("read"), || panic!("payload must not be built without observer or matching handlers")).await;
+        let dispatched = bus
+            .dispatch_lazy("PostToolUse", dir.path(), Some("read"), &HookCommon::default(), || {
+                panic!("payload must not be built without observer or matching handlers")
+            })
+            .await;
         assert_eq!(dispatched, Dispatched::default());
 
         let observer = Arc::new(RecordingObserver(Mutex::new(Vec::new())));
@@ -1130,7 +1125,7 @@ mod payload_tests {
             None,
             Some(Arc::clone(&observer) as Arc<dyn HookObserver>),
         );
-        let dispatched = observed.dispatch_lazy("PostToolUse", dir.path(), Some("read"), || json!({"tool_name": "read"})).await;
+        let dispatched = observed.dispatch_lazy("PostToolUse", dir.path(), Some("read"), &HookCommon::default(), || json!({"tool_name": "read"})).await;
         assert_eq!(dispatched, Dispatched::default());
         let events = observer.0.lock().unwrap();
         assert_eq!(events.as_slice(), &[("PostToolUse".to_owned(), json!({"tool_name": "read"}))]);

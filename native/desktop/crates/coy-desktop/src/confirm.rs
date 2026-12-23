@@ -1,6 +1,8 @@
 //! The question before something is lost or lasts: a session is deleted, a server removed, deletion by age turned on. All of them are
 //! asked here, so that the keys mean the same in each. The focus starts on Cancel, Tab moves it, Escape cancels, and Enter presses the
 //! button that has it. The Kit's own buttons of an alert dialog will not do: there Enter confirms wherever the focus is.
+//!
+//! A new name for a session or a phone is asked for here too: there Enter in the field means it.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -8,6 +10,7 @@ use std::rc::Rc;
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::*;
 
 use crate::strings::t;
@@ -76,6 +79,41 @@ pub fn ask_which(choice: Choice, window: &mut Window, cx: &mut App, act: impl Fn
     });
 }
 
+/// Asks for another name in the place of `name`, and runs `act` with it. A blank one changes nothing.
+pub fn ask_name(title: SharedString, name: SharedString, window: &mut Window, cx: &mut App, act: impl Fn(String, &mut Window, &mut App) + 'static) {
+    let field = cx.new(|cx| InputState::new(window, cx).default_value(name));
+    field.update(cx, |field, cx| {
+        field.select_all(window, cx);
+        field.focus(window, cx);
+    });
+    let (ok, cancel) = (t(cx, "Rename"), t(cx, "Cancel"));
+    let named = field.clone();
+    let rename = Rc::new(move |window: &mut Window, cx: &mut App| {
+        let name = named.read(cx).value().trim().to_owned();
+        if !name.is_empty() {
+            act(name, window, cx);
+        }
+    });
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let (pressed, entered, field) = (rename.clone(), rename.clone(), field.clone());
+        let buttons = DialogFooter::new().child(Button::new("cancel").label(cancel.clone()).on_click(|_, window, cx| window.close_dialog(cx))).child(
+            Button::new("rename").label(ok.clone()).primary().on_click(move |_, window, cx| {
+                window.close_dialog(cx);
+                pressed(window, cx);
+            }),
+        );
+        // The dialog takes Enter before the buttons see it. Only in the name field does it rename; else it goes on to the button.
+        alert.title(title.clone()).child(Input::new(&field)).footer(buttons).on_ok(move |_, window, cx| {
+            if field.focus_handle(cx).is_focused(window) {
+                entered(window, cx);
+                return true;
+            }
+            cx.propagate();
+            false
+        })
+    });
+}
+
 #[cfg(test)]
 mod tests {
     /// In a dialog of the Kit that is opened past `ask`, Enter confirms while the focus is on Cancel.
@@ -88,7 +126,6 @@ mod tests {
             let opened = std::fs::read_to_string(&file).unwrap().matches("open_alert_dialog(").count();
             past.extend(std::iter::repeat_n(file.file_name().unwrap().to_string_lossy().into_owned(), opened));
         }
-        // It asks for a session's name, and Enter in the name field is meant to rename.
-        assert_eq!(past, ["session_panel.rs"]);
+        assert!(past.is_empty(), "{past:?}");
     }
 }

@@ -78,6 +78,9 @@ impl SkillPort for CatalogSkillPort {
             SkillLoad::Refused(refusal) => SkillLookup::Refused(refusal.to_string()),
             SkillLoad::NotFound => SkillLookup::NotFound,
             SkillLoad::Loaded(resource) => {
+                if by_user.is_some() && !resource.skill.user_invocable() {
+                    return Ok(SkillLookup::Refused(format!("Skill {name} is not user-invocable.")));
+                }
                 let user_only = self.catalog.user_only(&resource.skill);
                 if user_only && by_user.is_none() && !self.invocations.invoked(thread).await?.contains(&resource.skill.name) {
                     return Ok(SkillLookup::Refused(SkillRefusal::UserOnly(name.to_owned()).to_string()));
@@ -86,7 +89,13 @@ impl SkillPort for CatalogSkillPort {
                 if let Some(turn) = by_user.filter(|_| user_only) {
                     self.invocations.record(thread, &resource.skill.name, turn).await?;
                 }
-                SkillLookup::Loaded(LoadedSkill { content: resource.body, dir: Some(resource.dir), source: resource.skill.source.name().to_owned(), notice })
+                SkillLookup::Loaded(LoadedSkill {
+                    claude: resource.skill.claude.map(|c| Box::new(c.template)),
+                    content: resource.body,
+                    dir: Some(resource.dir),
+                    source: resource.skill.source.name().to_owned(),
+                    notice,
+                })
             }
         })
     }

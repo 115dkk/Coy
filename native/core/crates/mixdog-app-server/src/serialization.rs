@@ -134,6 +134,30 @@ impl KeyedQueues {
         Self { keys: Arc::new(Sharded::with_shards(shards)) }
     }
 
+    /// Release queued request guards even when the active call will not finish soon.
+    /// Never take a cell lock under its shard lock: retirement takes them in the opposite order.
+    pub(crate) fn discard_cancelled(&self) {
+        for shard in self.keys.shards() {
+            let cells: Vec<_> = shard.iter().map(|(key, cell)| (key.clone(), cell.clone())).collect();
+            drop(shard);
+            for (key, cell) in cells {
+                let mut state = lock(&cell.state);
+                if state.retired || state.waiting.is_empty() {
+                    continue;
+                }
+                if !state.waiting.iter().any(|job| job.cancel.is_cancelled()) {
+                    continue;
+                }
+                let (cancelled, kept): (VecDeque<_>, VecDeque<_>) = state.waiting.drain(..).partition(|job| job.cancel.is_cancelled());
+                state.waiting = kept;
+                let step = self.advance(&key, &mut state);
+                drop(state);
+                drop(cancelled);
+                self.act(&key, &cell, step);
+            }
+        }
+    }
+
     /// Queues `run` under `key`. `cancel` is the owning connection's token: a job whose token
     /// is cancelled before it starts is dropped unrun.
     pub(crate) fn enqueue(&self, key: QueueKey, access: Access, cancel: CancellationToken, run: BoxFuture) {
@@ -145,7 +169,14 @@ impl KeyedQueues {
             if state.retired {
                 continue;
             }
-            state.waiting.push_back(job.take().expect("a job is queued once"));
+            let job = job.take().expect("a job is queued once");
+            if job.cancel.is_cancelled() {
+                let step = self.advance(&key, &mut state);
+                drop(state);
+                self.act(&key, &cell, step);
+                return;
+            }
+            state.waiting.push_back(job);
             let step = self.advance(&key, &mut state);
             drop(state);
             break (cell, step);

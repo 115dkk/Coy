@@ -133,14 +133,14 @@ _Avoid_: rule (a rule list belongs to auto mode), prompt layer (a layer is alway
 ### Remote
 
 **Reach**:
-How a phone gets to the PC without a developer server: the core's embedded listener plus one reach mode.
+How a phone gets to the PC without a developer server: a direct connection to the core's Remote gateway, first on the local network.
 
 **Reach mode**:
 One of `auto` (PCP, then UPnP IGD mappings), `forward` (a port the user forwarded) or `fixed` (a static or VPN address).
 _Avoid_: tunnel, relay mode
 
 **Address list**:
-The PC-signed list of candidate addresses that reaches the phone only over pinned TLS; the phone dials all of them at once.
+The candidate addresses the phone tries for a PC. The first list comes from the QR code. The PC's pinned key, not the address, identifies it.
 _Avoid_: route advertisement, endpoint list
 
 **Pairing ceremony**:
@@ -148,14 +148,17 @@ The one-time enrollment of a phone: QR, a six-digit comparison code built by com
 _Avoid_: claim, login
 
 **Association**:
-The stored result of a pairing ceremony on each side: keys, address list and settings for one PC and one phone.
+The stored result of pairing one PC and one phone. Each side remembers the other's public key. The association ID identifies the phone across connections.
 
 **Standalone relay**:
 A relay the user runs themselves for networks where no reach mode works (CGNAT); it forwards ciphertext only.
 _Avoid_: cloud relay, the relay (upstream's developer relay no longer exists)
 
 **Remote gateway**:
-The core module that attaches a Reach connection to the app server as a Relay-origin connection whose principal is the device's certificate.
+The core module that checks a phone's key and attaches its connection to the app server with the Relay origin and the association ID as principal. No relay server is involved.
+
+**Phone contract**:
+The number the phone names when opening a connection. It identifies the protocol surface the phone needs, independently of the version of either program.
 
 **Phone core**:
 The Rust library inside the Android app, bound with UniFFI, that dials the address list, checks the pinned TLS and runs the protocol client.

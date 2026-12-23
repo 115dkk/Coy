@@ -35,6 +35,7 @@ pub mod onboarding;
 pub mod outbox;
 pub mod pairing_screen;
 pub mod palette;
+pub mod phone_settings;
 pub mod plugins;
 pub mod prefs;
 pub mod project;

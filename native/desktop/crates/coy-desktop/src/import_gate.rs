@@ -185,6 +185,9 @@ pub struct DesktopPrefs {
     /// Whether a conversation goes without the dots that stand for the person's messages. Written only when it does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_message_rail: bool,
+    /// Whether the page Plugins no longer says what Claude Code has on this computer. Written only when it does not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hide_claude_plugins: bool,
     /// The last prompts of this device that the core gave back unasked, by the names of the hand-backs, the newest last: every
     /// snapshot repeats a session's last one, also to the next run of the app. Written only when there are some.
     #[serde(skip_serializing_if = "Vec::is_empty")]

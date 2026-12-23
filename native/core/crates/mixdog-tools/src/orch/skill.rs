@@ -1,6 +1,9 @@
 //! `Skill`: loads a skill's SKILL.md. The result is a short stub; the full body arrives once as
 //! an injected user message flagged `skill`, and an unchanged repeat load is body-free.
 
+mod claude;
+pub use claude::ClaudeTemplate;
+
 use std::sync::Arc;
 
 use crate::orch::util::JsStr;
@@ -52,6 +55,7 @@ impl ArmNotice {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct LoadedSkill {
+    pub claude: Option<Box<ClaudeTemplate>>,
     pub content: String,
     /// The skill's directory, for `<base-dir>` and `${COY_SKILL_DIR}`.
     pub dir: Option<String>,
@@ -129,7 +133,16 @@ impl Tool for SkillTool {
             }
             SkillLookup::Loaded(skill) => skill,
         };
-        let body = result_envelope(&name, &skill.content, skill.dir.as_deref());
+        let content = match skill.claude {
+            Some(template) => template.render(
+                &skill.content,
+                args.get("args").and_then(JsonValue::as_str).unwrap_or_default(),
+                skill.dir.as_deref().unwrap_or_default(),
+                ctx.thread_id.as_str(),
+            ),
+            None => skill.content,
+        };
+        let body = result_envelope(&name, &content, skill.dir.as_deref());
         let already = !ctx.options.outside_context && self.skills.body_present(&ctx.thread_id, &body).await?;
         let head = stub(&name, &skill.source);
         let (text, follow_up) = if already {
@@ -174,6 +187,7 @@ mod tests {
         async fn load(&self, _: &ThreadId, _: &str, _: &AbsPath, _: Option<&TurnId>) -> Result<SkillLookup, PortError> {
             self.loaded.clone()?;
             Ok(SkillLookup::Loaded(LoadedSkill {
+                claude: None,
                 content: "# Deck guide".to_owned(),
                 dir: Some("/skills/deck-guide".to_owned()),
                 source: "global".to_owned(),

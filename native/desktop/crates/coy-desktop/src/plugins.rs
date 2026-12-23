@@ -1,7 +1,17 @@
 //! Settings, Plugins (PluginsPanel of extension-panels.tsx, plugin-info.tsx): folders that bring skills, MCP servers and hooks. The core
 //! keeps the list of them, and copies one from a Git address to its own folder; one in a folder of the person's own stays there.
 //! What a plugin brings may run programs, which the page says where one is added.
+//!
+//! Here are the installed plugins, one of them opened, and the form to add one. The marketplaces that plugins come from
+//! (docs/adr/0025) have files of their own.
 
+pub mod catalogue;
+pub mod claude;
+mod long_list;
+pub mod marketplaces;
+pub mod words;
+
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use coy_i18n::Arg;
@@ -11,11 +21,13 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use mixdog_protocol::SectionName;
 use serde_json::{Value, json};
 
 use crate::account::error_text;
 use crate::confirm::{Question, ask};
-use crate::extensions::{self, Answer, Extensions, Words, at_hand, button, fact, folder_name, head, is_escape, line, opener, section, text, title};
+use crate::extensions::{self, Answer, Extensions, Phase, Words, at_hand, button, fact, folder_name, head, is_escape, line, opener, section, text, title};
+use crate::fonts::CodeText;
 use crate::mcp::{State, reason_lines};
 use crate::provider_model::Tone;
 use crate::settings::Place;
@@ -23,6 +35,11 @@ use crate::skills::{Skill, Source, back_button, folder_link};
 use crate::strings::{I18n, local_time, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
+
+use self::catalogue::Catalogue;
+use self::claude::{Bring, Found};
+use self::marketplaces::added;
+use self::words::{NO_MARKETPLACE, told, told_of};
 
 /// An MCP server that a plugin brings.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +61,16 @@ pub struct Plugin {
     gone: bool,
     /// It stands in a folder of the person's own, which the core reads there.
     local: bool,
+    /// The marketplace that it was installed from.
+    marketplace: Option<String>,
+    /// A newer version was seen where it comes from.
+    outdated: bool,
+    /// Why the last update failed, in the core's words.
+    update_error: Option<String>,
+    /// Hooks and servers that an update brought, until the person has said that they know: `hook:Stop`, `mcp:search`.
+    added: Vec<String>,
+    /// Coy updates it by itself. Only for one from a Git address of its own: the others go with their marketplace.
+    auto_update: bool,
     author: String,
     homepage: String,
     license: String,
@@ -53,6 +80,8 @@ pub struct Plugin {
     updated: String,
     /// The SKILL.md files in it, whether they hold a skill or not.
     skill_files: i64,
+    commands: i64,
+    agents: i64,
     hooks: bool,
     servers: Vec<Server>,
     /// Its plugin.json cannot be read.
@@ -87,6 +116,11 @@ impl Plugin {
             enabled: row["enabled"] != false,
             gone: false,
             local,
+            marketplace: Some(text(row, "marketplace")).filter(|id| !id.is_empty()),
+            outdated: row["updateAvailable"] == true,
+            update_error: Some(text(row, "updateError")).filter(|error| !error.is_empty()),
+            added: texts("added"),
+            auto_update: row["autoUpdate"] == true,
             author: text(row, "author"),
             homepage: text(row, "homepage"),
             license: text(row, "license"),
@@ -94,6 +128,8 @@ impl Plugin {
             root: text(row, "root").into(),
             updated: text(row, "updatedAt"),
             skill_files: row["skillCount"].as_i64().unwrap_or_default(),
+            commands: row["commandCount"].as_i64().unwrap_or_default(),
+            agents: row["agentCount"].as_i64().unwrap_or_default(),
             hooks: row["hooks"] == true,
             servers: row["mcpServers"].as_array().into_iter().flatten().map(server).collect(),
             damaged: row["invalid"] == true,
@@ -130,43 +166,10 @@ impl Plugin {
             let counts = [("read", Arg::Str(read.as_str())), ("all", Arg::Str(all.as_str()))];
             problems.push(t_with(cx, "Skills read: {{read}} of {{all}}. Each SKILL.md needs a name of its own and a description at the top.", &counts));
         }
-        if !self.searched.is_empty() && self.mcp_problems.is_empty() {
+        if !self.searched.is_empty() && self.mcp_problems.is_empty() && (self.commands, self.agents) == (0, 0) {
             problems.push(t_with(cx, "No skills or MCP server found. Searched: {{paths}}", &[("paths", Arg::Str(&self.searched.join(", ")))]));
         }
         problems
-    }
-}
-
-/// What is told when the core does not take a source: a catalog key where Coy has words, else the core's text.
-#[derive(Debug, PartialEq)]
-enum Refusal {
-    Words(&'static str),
-    NoGit,
-    Text(String),
-}
-
-impl Refusal {
-    fn words(self, cx: &App) -> SharedString {
-        match self {
-            Refusal::Words(key) => t(cx, key),
-            Refusal::NoGit => t_with(cx, "{{name}} was not found. Install it, then check again.", &[("name", Arg::Str("Git"))]),
-            Refusal::Text(text) => text.into(),
-        }
-    }
-}
-
-fn refusal(message: &str) -> Refusal {
-    match message {
-        _ if message.starts_with("plugin source must be") || message == "plugin Git URL is invalid" => Refusal::Words(SOURCES),
-        _ if message.starts_with("plugin Git URLs must use") => Refusal::Words("The address must begin with https:// or ssh://."),
-        _ if message.starts_with("plugin Git URLs must not contain") => Refusal::Words("The address must not hold a user name or password."),
-        _ if message.contains("program not found") => Refusal::NoGit,
-        _ if message.contains("timed out after") => Refusal::Words("The server did not respond in time."),
-        // Git says first where it copies to, in the system's language: a folder with that in its name, which is gone by now.
-        _ => {
-            let said: Vec<&str> = message.lines().map(str::trim).filter(|line| !line.is_empty() && !line.contains(".tmp-")).collect();
-            Refusal::Text(said.iter().map(|line| line.strip_prefix("fatal: ").unwrap_or(line)).collect::<Vec<_>>().join("\n"))
-        }
     }
 }
 
@@ -175,8 +178,15 @@ fn is_path(source: &str) -> bool {
     source.starts_with(['/', '~', '.', '\\']) || source.as_bytes().get(1) == Some(&b':')
 }
 
-const SOURCES: &str = "Enter a Git address that ends in .git, owner/name for GitHub, or a folder on this computer.";
 const WARNING: &str = "The hooks and MCP servers of a plugin are programs. They run on this computer with your permissions, from the moment it is added. Add only plugins you trust.";
+
+/// What may stand in the field, and what it means.
+const EXAMPLES: [(&str, &str); 4] = [
+    ("owner/repo", "A repository on GitHub"),
+    ("owner/repo#branch", "One of its branches or tags"),
+    ("https://example.com/x.git", "Any other Git address"),
+    (if cfg!(windows) { r"C:\Users\me\plugins" } else { "/home/me/plugins" }, "A folder on this computer"),
+];
 
 /// The sources that are being added, each with the number it was sent under. Copying a repository may take minutes, in which the
 /// person can leave the form and add another.
@@ -211,35 +221,62 @@ enum View {
     Adding(Form),
     /// The plugin with that id.
     Opened(String),
+    Marketplace(Box<Catalogue>),
+    /// What Claude Code has on this computer.
+    Claude,
 }
 
 pub struct PluginsPanel {
     lists: Entity<Extensions>,
+    scroll: ScrollHandle,
     place: Place,
+    /// The same for a marketplace that a plugin is opened from, and the marketplace meanwhile.
+    within: Place,
+    behind: Option<Box<Catalogue>>,
     /// Has the keys while a plugin is open.
     focus: FocusHandle,
     /// It takes the keys once the view that has come is drawn.
     refocus: bool,
+    /// The search of the marketplace takes them.
+    search_first: bool,
+    /// Nothing had the keys when the page was drawn the last time.
+    lost: bool,
     view: View,
     adding: Adding,
-    /// The plugins that are being updated, by their ids.
-    updating: Vec<String>,
+    /// Why a plugin could not be installed or updated, by the key that it waited under, until it is tried again.
+    failed: BTreeMap<String, SharedString>,
+    /// When the person had the marketplaces looked through, in this run of the app.
+    checked: Option<i64>,
+    /// Claude Code's lists were asked for since the page was opened, and what they said.
+    looked: bool,
+    found: Found,
+    bring: Option<Bring>,
     /// What was done, until something else is.
     done: Option<SharedString>,
     _subscription: Subscription,
 }
 
 impl PluginsPanel {
-    pub fn new(lists: Entity<Extensions>, place: Place, cx: &mut Context<Self>) -> Self {
+    /// `scroll` moves the page.
+    pub fn new(lists: Entity<Extensions>, scroll: ScrollHandle, cx: &mut Context<Self>) -> Self {
         PluginsPanel {
             _subscription: cx.observe(&lists, |_, _, cx| cx.notify()),
             lists,
-            place,
+            place: Place::new(scroll.clone()),
+            within: Place::new(scroll.clone()),
+            scroll,
+            behind: None,
             focus: cx.focus_handle(),
             refocus: false,
+            search_first: false,
+            lost: false,
             view: View::List,
             adding: Adding::default(),
-            updating: Vec::new(),
+            failed: BTreeMap::new(),
+            checked: None,
+            looked: false,
+            found: Found::default(),
+            bring: None,
             done: None,
         }
     }
@@ -248,10 +285,18 @@ impl PluginsPanel {
         self.lists.read(cx).plugins.as_ref()?.iter().find(|plugin| plugin.id == id).cloned()
     }
 
-    /// The skills of `plugin` that the core has read.
-    fn skills(&self, plugin: &Plugin, cx: &App) -> Vec<Skill> {
+    /// The skills and the commands of `plugin` that the core has read.
+    fn skills(&self, plugin: &Plugin, cx: &App) -> (Vec<Skill>, Vec<Skill>) {
         let from = Source::Plugin(plugin.id.clone());
-        self.lists.read(cx).skills.iter().flatten().filter(|skill| skill.source == from).cloned().collect()
+        let (commands, skills) = self.lists.read(cx).skills.iter().flatten().filter(|skill| skill.source == from).cloned().partition(Skill::is_command);
+        (skills, commands)
+    }
+
+    /// The agents of `plugin`, each with what it is for.
+    fn agents(&self, plugin: &Plugin, cx: &App) -> Vec<(SharedString, SharedString)> {
+        let section = self.lists.read(cx).core().and_then(|core| core.section(SectionName::Agents, None));
+        let rows = section.as_ref().and_then(Value::as_array).into_iter().flatten().filter(|row| row["plugin"] == plugin.id.as_str());
+        rows.map(|row| (text(row, "id").into(), text(row, "description").into())).collect()
     }
 
     // ── from one view to another ──
@@ -259,6 +304,8 @@ impl PluginsPanel {
     /// The panel comes on the screen: what is open has the keys. The list leaves them to the page, whose first control is above it.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         self.refocus = !matches!(self.view, View::List);
+        self.looked = false;
+        self.failed.clear();
         cx.notify();
     }
 
@@ -270,13 +317,50 @@ impl PluginsPanel {
             (View::List, _) => self.place.open(),
             _ => self.place.go_on(),
         }
-        (self.view, self.done, self.refocus) = (view, None, true);
+        (self.view, self.behind) = (view, None);
+        self.arrived(cx);
+    }
+
+    fn arrived(&mut self, cx: &mut Context<Self>) {
+        (self.done, self.refocus, self.search_first) = (None, true, false);
         self.lists.update(cx, |lists, cx| lists.clear_error(cx));
         cx.notify();
     }
 
+    /// The button that had the keys waits for the core or is gone, so that nobody hears Escape. A row of a marketplace that was scrolled
+    /// off the screen still has them.
+    fn keys_are_lost(&self, window: &Window, cx: &App) -> bool {
+        let in_a_row = matches!(&self.view, View::Marketplace(open) if open.has_keys(window));
+        let heard = window.focused(cx).is_some_and(|focused| focused.is_rendered(window));
+        !matches!(self.view, View::List) && self.focus.is_rendered(window) && !heard && !in_a_row
+    }
+
+    /// Opens a plugin. One that is opened from a marketplace leads back to it.
+    fn open_plugin(&mut self, id: &str, cx: &mut Context<Self>) {
+        let view = View::Opened(id.to_owned());
+        if !matches!(self.view, View::Marketplace(_)) {
+            return self.turn(view, cx);
+        }
+        self.within.open();
+        if let View::Marketplace(left) = std::mem::replace(&mut self.view, view) {
+            self.behind = Some(left);
+        }
+        self.arrived(cx);
+    }
+
+    fn back(&mut self, cx: &mut Context<Self>) {
+        match self.behind.take() {
+            Some(marketplace) => {
+                self.within.close();
+                self.view = View::Marketplace(marketplace);
+                self.arrived(cx);
+            }
+            None => self.turn(View::List, cx),
+        }
+    }
+
     fn open_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let source = cx.new(|cx| InputState::new(window, cx).placeholder("https://github.com/owner/plugin.git"));
+        let source = cx.new(|cx| InputState::new(window, cx).placeholder("owner/repo"));
         let _subscription = cx.subscribe_in(&source, window, |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::Change => cx.notify(),
             InputEvent::PressEnter { .. } => this.add(window, cx),
@@ -313,7 +397,8 @@ impl PluginsPanel {
     // ── changes ──
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let connected = self.lists.read(cx).core().is_some();
+        let lists = self.lists.read(cx);
+        let (connected, known) = (lists.core().is_some(), lists.marketplaces.clone().unwrap_or_default());
         let View::Adding(form) = &mut self.view else { return };
         let source = form.source.read(cx).value().trim().to_owned();
         if source.is_empty() || form.sent.is_some() || !connected {
@@ -334,11 +419,14 @@ impl PluginsPanel {
                 });
                 return;
             }
-            let (key, params) = (format!("add {number}"), json!({ "source": source }));
-            let asked = this.update(cx, |panel, cx| panel.lists.update(cx, |lists, cx| lists.change(&key, None, "plugins/addPlugin", params, cx)));
+            // One that is here already is known to the core only by the address that it was added with.
+            let here = known.from(&source);
+            let address = here.map_or(&source, |marketplace| &marketplace.source);
+            let (key, params) = (format!("add {number}"), json!({ "source": address }));
+            let asked = this.update(cx, |panel, cx| panel.lists.update(cx, |lists, cx| lists.queue(&key, None, "plugins/addPlugin", params, cx)));
             let Ok(asked) = asked else { return };
             let answer = asked.await;
-            let _ = this.update_in(cx, |panel, window, cx| panel.added(number, &source, answer, window, cx));
+            let _ = this.update_in(cx, |panel, window, cx| panel.added(number, &source, here.is_some(), answer, window, cx));
         })
         .detach();
     }
@@ -351,25 +439,21 @@ impl PluginsPanel {
         }
     }
 
-    fn added(&mut self, number: usize, source: &str, answer: Answer, window: &mut Window, cx: &mut Context<Self>) {
+    /// `known`: its marketplace was here before.
+    fn added(&mut self, number: usize, source: &str, known: bool, answer: Answer, window: &mut Window, cx: &mut Context<Self>) {
         match answer {
             Some(Ok(answer)) => {
                 self.adding.answered(number);
-                // Who left the form meanwhile finds the plugin in the list.
+                // Who left the form meanwhile finds the plugin or the marketplace in the list.
                 if self.sent_from(number).is_some() {
                     let here = at_hand(&self.focus, window, cx);
-                    self.turn(View::Opened(answer["plugin"]["id"].as_str().unwrap_or_default().to_owned()), cx);
+                    self.show_added(&answer, known, window, cx);
                     self.refocus = here;
                 }
                 cx.notify();
             }
             Some(Err(error)) => {
-                let detail = match refusal(&error_text(&error)) {
-                    // The help over the field says already what may stand in it.
-                    Refusal::Words(SOURCES) if is_path(source) => format!("{}: {source}", t(cx, "Not found")).into(),
-                    refusal => refusal.words(cx),
-                };
-                self.not_added(number, source, detail, cx);
+                self.not_added(number, source, told_of(&error_text(&error), source, cx), cx);
             }
             None => {
                 self.adding.answered(number);
@@ -377,6 +461,28 @@ impl PluginsPanel {
                     form.sent = None;
                 }
                 cx.notify();
+            }
+        }
+    }
+
+    /// What was added comes on the screen: a plugin, or a marketplace to choose from.
+    fn show_added(&mut self, answer: &Value, known: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let marketplace = answer["marketplace"]["id"].as_str().unwrap_or_default();
+        match answer["action"].as_str() {
+            Some("selectPlugin") => {
+                self.open_marketplace(marketplace, true, window, cx);
+                self.done = (!known).then(|| t(cx, "The marketplace was added. Now install the plugins that you want."));
+            }
+            Some("noInstallablePlugins") => {
+                self.open_marketplace(marketplace, false, window, cx);
+                self.lists.update(cx, |lists, cx| lists.fail(t(cx, "The marketplace was added, but Coy cannot install any of its plugins."), None, cx));
+            }
+            action => {
+                self.turn(View::Opened(answer["plugin"]["id"].as_str().unwrap_or_default().to_owned()), cx);
+                if action == Some("installed") && !known {
+                    let named = [("name", Arg::Str(marketplace))];
+                    self.done = Some(t_with(cx, "The plugin was installed. Its marketplace {{name}} was added too.", &named));
+                }
             }
         }
     }
@@ -396,23 +502,27 @@ impl PluginsPanel {
         self.lists.update(cx, |lists, cx| lists.switch(id, on, "plugins/setPluginEnabled", json!({ "plugin": id, "enabled": on }), cx));
     }
 
-    fn update(&mut self, plugin: &Plugin, cx: &mut Context<Self>) {
-        self.done = None;
-        let asked = self.lists.update(cx, |lists, cx| lists.change(&plugin.id, None, "plugins/updatePlugin", json!({ "plugin": plugin.id }), cx));
-        let (id, title) = (plugin.id.clone(), plugin.title.clone());
-        self.updating.push(id.clone());
+    /// Fetches the newest version of the plugin `id`, or reads one in the person's own folder anew.
+    fn update(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some((title, address)) = self.plugin(id, cx).map(|plugin| (plugin.title, plugin.address)) else { return };
+        // Above a list of rows it stays: they would move away under the pointer.
+        if matches!(self.view, View::Opened(_)) {
+            self.done = None;
+        }
+        let key = update_key(id);
+        self.failed.remove(&key);
+        let asked = self.lists.update(cx, |lists, cx| lists.queue(&key, None, "plugins/updatePlugin", json!({ "plugin": id }), cx));
+        let id = id.to_owned();
         cx.spawn(async move |this, cx| {
             let answer = asked.await;
             let _ = this.update(cx, |panel, cx| {
-                panel.updating.retain(|updating| *updating != id);
                 match answer {
                     Some(Ok(_)) if matches!(&panel.view, View::Opened(open) if *open == id) => {
                         panel.done = Some(t_with(cx, "{{name}} plugin updated.", &[("name", Arg::Str(&title))]));
                     }
                     Some(Err(error)) => {
                         let summary = t_with(cx, "Couldn't update {{name}}.", &[("name", Arg::Str(&title))]);
-                        let detail = refusal(&error_text(&error)).words(cx);
-                        panel.lists.update(cx, |lists, cx| lists.fail(summary, Some(detail), cx));
+                        panel.failed.insert(key, format!("{summary} {}", told_of(&error_text(&error), &address, cx)).into());
                     }
                     _ => {}
                 }
@@ -421,6 +531,40 @@ impl PluginsPanel {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Whether the core has something to do for the plugin `id`: one thing after the other.
+    fn busy(&self, id: &str, cx: &App) -> bool {
+        let lists = self.lists.read(cx);
+        lists.changing(id) || lists.changing(&update_key(id))
+    }
+
+    fn update_all(&mut self, ids: &[String], cx: &mut Context<Self>) {
+        for id in ids {
+            if !self.busy(id, cx) {
+                self.update(id, cx);
+            }
+        }
+    }
+
+    /// The person knows what the last update brought.
+    fn acknowledge(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.done = None;
+        let asked = self.lists.update(cx, |lists, cx| lists.queue(&added_key(id), None, "plugins/acknowledgePluginUpdate", json!({ "plugin": id }), cx));
+        self.tell_failure(asked, "The setting could not be saved.", cx);
+    }
+
+    /// Tells above the list when `asked` fails.
+    fn tell_failure(&self, asked: Task<Answer>, summary: &'static str, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            if let Some(Err(error)) = asked.await {
+                let _ = this.update(cx, |panel, cx| {
+                    let why = told(&error_text(&error), cx);
+                    panel.lists.update(cx, |lists, cx| lists.fail(t(cx, summary), Some(why), cx));
+                });
+            }
+        })
+        .detach();
     }
 
     fn remove(&mut self, plugin: &Plugin, window: &mut Window, cx: &mut Context<Self>) {
@@ -448,7 +592,8 @@ impl PluginsPanel {
             let _ = this.update(cx, |panel, cx| {
                 if let Some(Err(error)) = answer {
                     let summary = t_with(cx, "Couldn't remove {{name}}.", &[("name", Arg::Str(&title))]);
-                    panel.lists.update(cx, |lists, cx| lists.fail(summary, Some(error_text(&error).into()), cx));
+                    let why = told(&error_text(&error), cx);
+                    panel.lists.update(cx, |lists, cx| lists.fail(summary, Some(why), cx));
                 }
             });
         })
@@ -469,23 +614,87 @@ impl PluginsPanel {
             let waiting = if lists.core().is_some() { "Loading plugins…" } else { "Not connected" };
             return widgets::card(vec![div().py(px(20.)).child(widgets::muted(t(cx, waiting), app)).into_any_element()], app).into_any_element();
         };
-        let about = t(cx, "A plugin is a folder that brings skills, MCP servers and hooks together.");
+        let none = plugins.is_empty() && lists.marketplaces.as_ref().is_some_and(|known| known.all.is_empty());
         let running = self.adding.running.iter().map(|(_, source)| {
             let words = h_flex().w_full().min_w_0().gap(px(8.)).child(div().flex_none().child(t(cx, "Installing…")));
             words.text_size(app.font_meta).text_color(app.text_muted).child(div().min_w_0().truncate().child(source.clone()))
         });
         let running: Vec<_> = running.collect();
+        let claude = self.claude_line(app, cx);
+        if none {
+            return v_flex().w_full().gap(px(16.)).children(running).child(self.first(claude, app, cx)).into_any_element();
+        }
+        let about = t(cx, "A plugin is a folder that brings skills, MCP servers and hooks together.");
         let mut rows: Vec<_> = plugins.iter().enumerate().map(|(at, plugin)| self.row(plugin, at + 1 == plugins.len(), app, cx)).collect();
         if rows.is_empty() {
             rows.push(div().py(px(20.)).child(widgets::muted(t(cx, "No plugins."), app)).into_any_element());
         }
         let top = h_flex().w_full().gap(px(24.)).child(widgets::muted(about, app).flex_1().min_w_0()).child(self.add_button(app, cx));
-        v_flex().w_full().gap(px(16.)).child(top).children(running).child(widgets::card(rows, app)).into_any_element()
+        let updates = self.updates(&plugins, app, cx);
+        let installed = v_flex().w_full().gap(px(16.)).child(top).children(running).children(claude).children(updates).child(widgets::card(rows, app));
+        v_flex().w_full().gap(px(32.)).child(installed).children(self.marketplaces(app, cx)).into_any_element()
+    }
+
+    /// What a person sees who has no plugin yet.
+    fn first(&self, claude: Option<Div>, app: &AppTheme, cx: &mut Context<Self>) -> Div {
+        let about = "A plugin gives Coy more to work with: skills, tools, and steps that run by themselves. Add one by its address, or add a marketplace, which is a list of plugins to choose from.";
+        let words = v_flex().gap(px(4.)).child(title(t(cx, "No plugins yet"), app)).child(widgets::muted(t(cx, about), app));
+        let start = v_flex().w_full().py(px(20.)).gap(px(14.)).child(words).child(h_flex().child(self.add_button(app, cx)));
+        let rows = [Some(start), claude.map(|claude| v_flex().w_full().py(px(12.)).border_t_1().border_color(app.border_muted).child(claude))];
+        widgets::card(rows.into_iter().flatten().map(IntoElement::into_any_element).collect(), app)
+    }
+
+    /// How many plugins have a newer version, and the button for all of them.
+    fn updates(&self, plugins: &[Plugin], app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
+        let ids: Vec<String> = plugins.iter().filter(|plugin| self.outdated(plugin, cx)).map(|plugin| plugin.id.clone()).collect();
+        if ids.is_empty() {
+            return None;
+        }
+        let lists = self.lists.read(cx);
+        let ready = lists.core().is_some() && ids.iter().any(|id| !self.busy(id, cx));
+        let runs = ids.iter().any(|id| lists.changing(&update_key(id)));
+        let words = t_with(cx, "{{count}} updates available", &[("count", Arg::Int(ids.len() as i64))]);
+        let all = button("update-all", t(cx, if runs && !ready { "Updating…" } else { "Update all" }), Look::Plain, ready, app)
+            .when(ready, |button| button.on_click(cx.listener(move |this, _, _, cx| this.update_all(&ids, cx))));
+        Some(h_flex().w_full().gap(px(12.)).child(title(words, app).flex_1().min_w_0()).child(all))
+    }
+
+    /// What an update brought that runs by itself. It stays until the person has answered.
+    fn added_notice(&self, plugin: &Plugin, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
+        if plugin.added.is_empty() {
+            return None;
+        }
+        let lists = self.lists.read(cx);
+        let ready = lists.core().is_some() && !lists.changing(&added_key(&plugin.id));
+        let on = lists.on(&plugin.id, plugin.enabled);
+        let (known, off) = (plugin.id.clone(), plugin.id.clone());
+        let know = button(SharedString::from(format!("know-{known}")), t(cx, "OK"), Look::Plain, ready, app)
+            .when(ready, |button| button.on_click(cx.listener(move |this, _, _, cx| this.acknowledge(&known, cx))));
+        let turn_off = on.then(|| {
+            let ready = lists.core().is_some() && !self.busy(&plugin.id, cx);
+            button(SharedString::from(format!("turn-off-{off}")), t(cx, "Turn off"), Look::Plain, ready, app)
+                .when(ready, |button| button.on_click(cx.listener(move |this, _, _, cx| this.switch(&off, false, cx))))
+        });
+        let words = widgets::muted(added(&plugin.added, cx), app).text_color(app.warning);
+        let buttons = h_flex().gap(px(8.)).child(know).children(turn_off);
+        Some(widgets::warning_plate(app).flex().flex_col().gap(px(8.)).child(words).child(buttons))
+    }
+
+    /// Why the plugin gets no updates, or why the last one failed.
+    fn update_trouble(&self, plugin: &Plugin, cx: &App) -> Option<SharedString> {
+        if let Some(failed) = self.failed.get(&update_key(&plugin.id)) {
+            return Some(failed.clone());
+        }
+        if self.orphan(plugin, cx) {
+            return Some(t(cx, NO_MARKETPLACE));
+        }
+        let why = told_of(plugin.update_error.as_ref()?, &plugin.address, cx);
+        Some(t_with(cx, "The last update did not work. {{reason}}", &[("reason", Arg::Str(&why))]))
     }
 
     fn on_switch(&self, plugin: &Plugin, cx: &mut Context<Self>) -> Switch {
         let lists = self.lists.read(cx);
-        let idle = lists.core().is_some() && !lists.changing(&plugin.id);
+        let idle = lists.core().is_some() && !self.busy(&plugin.id, cx);
         let id = plugin.id.clone();
         Switch::new(SharedString::from(format!("plugin-on-{id}")))
             .checked(lists.on(&plugin.id, plugin.enabled))
@@ -494,12 +703,14 @@ impl PluginsPanel {
             .on_change(cx.listener(move |this, on: &bool, _, cx| this.switch(&id, *on, cx)))
     }
 
-    /// What the plugin brings, in one line.
+    /// Where the plugin is from and what it brings, in one line.
     fn brings(&self, plugin: &Plugin, skills: usize, cx: &App) -> String {
-        let mut brings = Vec::new();
-        let count = if plugin.enabled { skills as i64 } else { plugin.skill_files };
-        if count > 0 {
-            brings.push(t_with(cx, "{{count}} skills", &[("count", Arg::Int(count))]));
+        let mut brings: Vec<SharedString> = plugin.marketplace.iter().map(|id| t_with(cx, "From {{name}}", &[("name", Arg::Str(id))])).collect();
+        let skills = if plugin.enabled { skills as i64 } else { plugin.skill_files };
+        for (count, key) in [(skills, "{{count}} skills"), (plugin.commands, "{{count}} commands"), (plugin.agents, "{{count}} agents")] {
+            if count > 0 {
+                brings.push(t_with(cx, key, &[("count", Arg::Int(count))]));
+            }
         }
         if !plugin.servers.is_empty() {
             let names = plugin.servers.iter().map(|server| server.name.as_str()).collect::<Vec<_>>().join(", ");
@@ -513,7 +724,7 @@ impl PluginsPanel {
 
     fn row(&self, plugin: &Plugin, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let on = self.lists.read(cx).on(&plugin.id, plugin.enabled) && !plugin.gone;
-        let skills = self.skills(plugin, cx).len();
+        let skills = self.skills(plugin, cx).0.len();
         let name = title(&plugin.title, app).min_w_0().truncate().when(!on, |name| name.text_color(app.text_muted));
         let version = Some(&plugin.version).filter(|version| !version.is_empty()).map(|version| widgets::muted(version, app).flex_none());
         let lines = [plugin.description.clone(), self.brings(plugin, skills, cx)];
@@ -523,55 +734,86 @@ impl PluginsPanel {
             widgets::muted(format!("{}: {}", server.name, t(cx, words)), app).text_color(ink)
         });
         let trouble: Vec<_> = trouble.collect();
+        let (outdated, phase) = (self.outdated(plugin, cx), self.lists.read(cx).phase(&update_key(&plugin.id)));
+        let news = outdated.then(|| widgets::pill(t(cx, "Update available"), Tone::Neutral, app));
+        let failed = self.failed.get(&update_key(&plugin.id)).map(|failed| widgets::muted(failed.clone(), app).text_color(app.danger));
         let id = plugin.id.clone();
         let opens = opener(SharedString::from(format!("plugin-{id}")), app)
-            .child(h_flex().w_full().min_w_0().gap(px(8.)).child(name).children(version))
+            .child(h_flex().w_full().min_w_0().gap(px(8.)).child(name).children(version).children(news))
             .children(lines.into_iter().filter(|line| !line.is_empty()).map(|line| widgets::muted(line, app).truncate()))
             .children(plugin.problems(skills, cx).into_iter().map(|problem| widgets::muted(problem, app).text_color(app.warning)))
             .children(trouble)
-            .on_click(cx.listener(move |this, _, _, cx| this.turn(View::Opened(id.clone()), cx)));
-        line(opens, Some(self.on_switch(plugin, cx).into_any_element()), last, app).into_any_element()
+            .children(failed)
+            .on_click(cx.listener(move |this, _, _, cx| this.open_plugin(&id, cx)));
+        let update = outdated.then(|| {
+            let (id, ready) = (plugin.id.clone(), !self.busy(&plugin.id, cx) && self.lists.read(cx).core().is_some());
+            button(SharedString::from(format!("update-{id}")), t(cx, updating(phase, "Update")), Look::Plain, ready, app)
+                .when(ready, |button| button.on_click(cx.listener(move |this, _, _, cx| this.update(&id, cx))))
+        });
+        let controls = h_flex().gap(px(12.)).children(update).child(self.on_switch(plugin, cx));
+        v_flex()
+            .w_full()
+            .when(!last, |row| row.border_b_1().border_color(app.border_muted))
+            .child(line(opens, Some(controls.into_any_element()), true, app))
+            .children(self.added_notice(plugin, app, cx).map(|notice| div().w_full().pb(px(12.)).child(notice)))
+            .into_any_element()
     }
 
     fn opened(&self, plugin: &Plugin, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let lists = self.lists.read(cx);
-        let idle = lists.core().is_some() && !lists.changing(&plugin.id);
-        let skills = self.skills(plugin, cx);
-        let (renew, remove) = (plugin.clone(), plugin.clone());
+        let idle = lists.core().is_some() && !self.busy(&plugin.id, cx);
+        let (skills, commands) = self.skills(plugin, cx);
+        let (renew, remove) = (plugin.id.clone(), plugin.clone());
         // One in the person's own folder has no newer version to fetch: the core reads the folder anew.
-        let label = match plugin.local {
-            _ if self.updating.contains(&plugin.id) => "Updating…",
-            true => "Reload",
-            false => "Update",
-        };
-        let update = (!plugin.gone).then(|| {
+        let label = updating(lists.phase(&update_key(&plugin.id)), if plugin.local { "Reload" } else { "Update" });
+        let update = (!plugin.gone && !self.orphan(plugin, cx)).then(|| {
             button("update-plugin", t(cx, label), Look::Plain, idle, app)
                 .when(idle, |button| button.on_click(cx.listener(move |this, _, _, cx| this.update(&renew, cx))))
         });
+        let news = self.outdated(plugin, cx).then(|| widgets::pill(t(cx, "Update available"), Tone::Neutral, app));
         let remove = button("remove-plugin", t(cx, "Remove"), Look::Danger, idle, app)
             .when(idle, |button| button.on_click(cx.listener(move |this, _, window, cx| this.remove(&remove, window, cx))));
         let top = h_flex()
             .w_full()
             .gap(px(8.))
-            .child(back_button(cx.listener(|this, _, _, cx| this.turn(View::List, cx)), app, cx))
-            .child(head(&plugin.title, app).flex_1())
+            .child(back_button(cx.listener(|this, _, _, cx| this.back(cx)), app, cx))
+            .child(h_flex().flex_1().min_w_0().gap(px(8.)).child(head(&plugin.title, app)).children(news))
             .children(update)
             .child(remove)
             .child(self.on_switch(plugin, cx));
-        let problems = plugin.problems(skills.len(), cx).into_iter().map(|problem| {
-            div().w_full().px(px(10.)).py(px(8.)).rounded(app.radius_md).bg(app.warning_wash).child(widgets::muted(problem, app).text_color(app.warning))
-        });
-        let mut page = v_flex().w_full().gap(px(16.)).child(top).children(problems);
+        let problems = plugin.problems(skills.len(), cx).into_iter().chain(self.update_trouble(plugin, cx));
+        let problems: Vec<_> = problems.map(|problem| widgets::warning_notice(problem, app)).collect();
+        let mut page = v_flex().w_full().gap(px(16.)).child(top).children(self.added_notice(plugin, app, cx)).children(problems);
         if plugin.gone {
             return page.into_any_element();
         }
-        page = page.child(widgets::card(vec![self.facts(plugin, app, cx).into_any_element()], app));
-        if !skills.is_empty() {
-            let rows = skills.iter().enumerate().map(|(at, skill)| {
-                let words = v_flex().min_w_0().flex_1().gap(px(4.)).child(title(&skill.name, app).truncate());
-                line(words.py(px(6.)).child(widgets::muted(skill.about(cx), app)), None, at + 1 == skills.len(), app).into_any_element()
+        // One from a Git address has a switch of its own. The others go with their marketplace.
+        let alone = !plugin.local && plugin.marketplace.is_none();
+        let facts = self.facts(plugin, app, cx).when(alone, |facts| facts.border_b_1().border_color(app.border_muted));
+        let by_itself = alone.then(|| {
+            let key = format!("updates of plugin {}", plugin.id);
+            let lists = self.lists.read(cx);
+            let (id, label) = (plugin.id.clone(), t(cx, "Update automatically"));
+            let switch = Switch::new("plugin-updates")
+                .checked(lists.on(&key, plugin.auto_update))
+                .accessibility_label(&label)
+                .disabled(lists.core().is_none() || lists.changing(&key))
+                .on_change(cx.listener(move |this, on: &bool, _, cx| this.auto_update(&key, json!({ "plugin": id, "enabled": on }), *on, cx)));
+            widgets::setting(label, Some(t(cx, "Once a day, while no task runs.")), switch, true, app)
+        });
+        page = page.child(widgets::card([facts.into_any_element()].into_iter().chain(by_itself).collect(), app));
+        let named = |skills: Vec<Skill>| skills.into_iter().map(|skill| (SharedString::from(&skill.name), skill.about(cx))).collect::<Vec<_>>();
+        for (heading, brought) in [("Skills", named(skills)), ("Commands", named(commands)), ("Agents", self.agents(plugin, cx))] {
+            if brought.is_empty() {
+                continue;
+            }
+            let last = brought.len() - 1;
+            let rows = brought.into_iter().enumerate().map(|(at, (name, about))| {
+                let words = v_flex().min_w_0().flex_1().gap(px(4.)).child(title(name, app).truncate());
+                let about = (!about.is_empty()).then(|| widgets::muted(about, app).line_clamp(3).text_ellipsis());
+                line(words.py(px(6.)).children(about), None, at == last, app).into_any_element()
             });
-            page = page.child(widgets::group(t(cx, "Skills"), None, rows.collect(), app).gap(px(10.)));
+            page = page.child(widgets::group(t(cx, heading), None, rows.collect(), app).gap(px(10.)));
         }
         if !plugin.servers.is_empty() {
             page = page.child(widgets::group(t(cx, "MCP servers"), None, self.servers(plugin, app, cx), app).gap(px(10.)));
@@ -611,7 +853,7 @@ impl PluginsPanel {
         rows
     }
 
-    fn facts(&self, plugin: &Plugin, app: &AppTheme, cx: &App) -> Div {
+    fn facts(&self, plugin: &Plugin, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let mut facts = Vec::new();
         let mut add = |name: &str, value: &str| {
             if !value.is_empty() {
@@ -627,6 +869,14 @@ impl PluginsPanel {
         add("Source", &plugin.address);
         if !plugin.projects.is_empty() {
             add("Applies to", &plugin.projects.join(", "));
+        }
+        if let Some(marketplace) = &plugin.marketplace {
+            let id = marketplace.clone();
+            let link = div().id("marketplace").max_w_full().truncate().child(id.clone()).when(!self.orphan(plugin, cx), |link| {
+                let link = link.cursor_pointer().text_color(app.accent_ink).tab_index(0).focus_visible(|link| link.underline());
+                link.hover(|link| link.underline()).on_click(cx.listener(move |this, _, window, cx| this.open_marketplace(&id, false, window, cx)))
+            });
+            facts.push(fact(t(cx, "Marketplace"), h_flex().child(link), app));
         }
         // The plugin writes it: only a page of the web is opened.
         if ["https://", "http://"].iter().any(|scheme| plugin.homepage.starts_with(scheme)) {
@@ -657,44 +907,106 @@ impl PluginsPanel {
         let browse = button("browse-plugin", t(cx, "Browse…"), Look::Plain, !waits, app)
             .when(!waits, |button| button.on_click(cx.listener(|this, _, window, cx| this.pick_folder(window, cx))));
         let field = h_flex().w_full().gap(px(8.)).child(widgets::field(&form.source, app).flex_1().min_w_0()).child(browse);
-        let warning = div().w_full().px(px(10.)).py(px(8.)).rounded(app.radius_md).bg(app.warning_wash);
-        let warned = warning.child(widgets::muted(t(cx, WARNING), app).text_color(app.warning));
-        let source = section(t(cx, "Source"), vec![(t(cx, SOURCES), app.text_muted)], true, app).child(field).child(warned);
+        let examples = EXAMPLES.map(|(example, meaning)| {
+            let example = div().w(px(220.)).flex_none().text_size(app.font_code).text_color(app.text_soft).code_font(cx).child(example);
+            // In a narrow window the meaning goes below its example.
+            h_flex().w_full().flex_wrap().gap_x(px(12.)).child(example).child(widgets::muted(t(cx, meaning), app).flex_1().min_w(px(180.)))
+        });
+        let examples = v_flex().w_full().gap(px(4.)).pb(px(4.)).children(examples);
+        let about = t(cx, "The address of a plugin, or of a marketplace, which is a list of plugins. Coy finds out which of the two it is.");
+        let source = section(t(cx, "Source"), vec![(about, app.text_muted)], true, app);
+        let source = source.child(field).child(examples).child(widgets::warning_notice(t(cx, WARNING), app));
         let problem = form.problem.clone().map(|(summary, detail)| widgets::error_notice(summary, detail, app));
         v_flex().w_full().gap(px(16.)).child(top).children(problem).child(widgets::card(vec![source.into_any_element()], app)).into_any_element()
+    }
+}
+
+/// The key under which a plugin waits for the core to forget what its update brought, apart from that of its switch.
+fn added_key(id: &str) -> String {
+    format!("added {id}")
+}
+
+/// The key under which a plugin is updated. While it is switched or removed, nothing is updated.
+fn update_key(id: &str) -> String {
+    format!("update {id}")
+}
+
+/// The words on the button that updates a plugin.
+fn updating(phase: Phase, idle: &'static str) -> &'static str {
+    match phase {
+        Phase::Idle => idle,
+        Phase::Waiting => "Waiting…",
+        Phase::Running => "Updating…",
     }
 }
 
 impl Render for PluginsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
-        // The plugin that is open was removed.
-        if let View::Opened(id) = &self.view
-            && self.lists.read(cx).plugins.is_some()
-            && self.plugin(id, cx).is_none()
-        {
-            self.place.close();
-            (self.view, self.done, self.refocus) = (View::List, None, at_hand(&self.focus, window, cx));
+        self.look_at_claude(cx);
+        // The plugin or the marketplace that is open was removed.
+        let lists = self.lists.read(cx);
+        let gone = match &self.view {
+            View::Opened(id) => lists.plugins.is_some() && self.plugin(id, cx).is_none(),
+            View::Marketplace(open) => lists.marketplaces.is_some() && self.market(&open.id, cx).is_none(),
+            _ => false,
+        };
+        if gone {
+            // A word about it stays: it may be why the removal went wrong halfway.
+            let (here, error) = (at_hand(&self.focus, window, cx), lists.error.clone());
+            self.back(cx);
+            self.refocus = here;
+            self.lists.update(cx, |lists, _| lists.error = error);
         }
         self.place.drawn();
+        self.within.drawn();
         if std::mem::take(&mut self.refocus) {
-            let focus = if let View::Adding(form) = &self.view { form.source.focus_handle(cx) } else { self.focus.clone() };
+            let focus = match &self.view {
+                View::Adding(form) => form.source.focus_handle(cx),
+                View::Marketplace(open) if self.search_first => open.search.focus_handle(cx),
+                View::Marketplace(open) => open.left_at().unwrap_or_else(|| self.focus.clone()),
+                _ => self.focus.clone(),
+            };
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        } else {
+            // A question or a menu that has just come takes the keys before it is drawn: only what is lost for two frames is lost.
+            let lost = self.keys_are_lost(window, cx);
+            if lost && self.lost {
+                let focus = self.focus.clone();
+                window.defer(cx, move |window, cx| window.focus(&focus, cx));
+            } else if lost {
+                cx.on_next_frame(window, |_, _, cx| cx.notify());
+            }
+            self.lost = lost && !self.lost;
+        }
+        if let View::Marketplace(open) = &self.view
+            && let Some(marketplace) = self.market(&open.id, cx)
+        {
+            let shown = self.catalogue(&marketplace, &app, window, cx);
+            return self.page(shown, &app, cx);
         }
         let shown = match &self.view {
             View::Adding(form) => self.form(form, &app, cx),
+            View::Claude => self.claude(&app, cx),
             View::Opened(id) => match self.plugin(id, cx) {
                 Some(plugin) => self.opened(&plugin, &app, cx),
                 None => self.list(&app, cx),
             },
-            View::List => self.list(&app, cx),
+            View::List | View::Marketplace(_) => self.list(&app, cx),
         };
-        let error = self.lists.read(cx).error.clone().map(|(summary, detail)| widgets::error_notice(summary, detail, &app));
-        let done = self.done.clone().map(|done| widgets::success_notice(done, &app));
+        self.page(shown, &app, cx)
+    }
+}
+
+impl PluginsPanel {
+    /// `shown` below what went wrong and what was done.
+    fn page(&self, shown: AnyElement, app: &AppTheme, cx: &mut Context<Self>) -> Div {
+        let error = self.lists.read(cx).error.clone().map(|(summary, detail)| widgets::error_notice(summary, detail, app));
+        let done = self.done.clone().map(|done| widgets::success_notice(done, app));
         let page = v_flex().w_full().gap(px(16.)).track_focus(&self.focus).on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
             if is_escape(event) && !matches!(this.view, View::List) {
                 cx.stop_propagation();
-                this.turn(View::List, cx);
+                this.back(cx);
             }
         }));
         page.children(error).children(done).child(shown)
@@ -706,7 +1018,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{Adding, Plugin, Refusal, SOURCES, State, WARNING, is_path, refusal};
+    use super::{Adding, EXAMPLES, Phase, Plugin, State, WARNING, is_path, updating};
 
     fn row() -> Value {
         json!({ "id": "team-tools-a6e8", "name": "team-tools", "title": "팀 도구 모음", "version": "1.4.2", "description": "이슈를 찾습니다.", "author": "Coy Team",
@@ -745,15 +1057,27 @@ mod tests {
     }
 
     #[test]
-    fn a_source_that_is_not_taken_is_told_in_plain_words() {
-        assert_eq!(refusal("plugin source must be a Git URL, owner/repo, or existing local path"), Refusal::Words(SOURCES));
-        assert_eq!(refusal("plugin Git URLs must use HTTPS or SSH"), Refusal::Words("The address must begin with https:// or ssh://."));
-        assert_eq!(refusal("git: program not found"), Refusal::NoGit);
-        let git = "Cloning into '/data/plugins/installed/none.tmp-1'...\nfatal: repository 'https://x/none.git/' not found";
-        assert_eq!(refusal(git), Refusal::Text("repository 'https://x/none.git/' not found".into()));
-        let german = "Klone nach '/data/plugins/installed/none.tmp-1' ...\nSchwerwiegend: Repository nicht gefunden\n\nBitte prüfen";
-        assert_eq!(refusal(german), Refusal::Text("Schwerwiegend: Repository nicht gefunden\nBitte prüfen".into()));
-        assert_eq!(refusal("disk full"), Refusal::Text("disk full".into()));
+    fn a_plugin_from_a_marketplace_says_what_its_last_update_was_like() {
+        assert_eq!(
+            Plugin::read(&row()).map(|plugin| (plugin.marketplace, plugin.outdated, plugin.update_error, plugin.added, plugin.commands)),
+            Some((None, false, None, vec![], 0)),
+            "a core that does not count the commands"
+        );
+        let mut updated = row();
+        updated.as_object_mut().unwrap().extend(
+            json!({ "sourceType": "marketplace", "sourceUrl": "acme/tools", "marketplace": "tools", "updateAvailable": true, "updateError": "Git timed out",
+                "added": ["hook:Stop", "mcp:search"], "autoUpdate": false, "commandCount": 3, "agentCount": 2 })
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+        let updated = Plugin::read(&updated).unwrap();
+        assert_eq!((updated.marketplace.as_deref(), updated.outdated, updated.local), (Some("tools"), true, false));
+        assert_eq!(
+            (updated.update_error.as_deref(), updated.added.as_slice()),
+            (Some("Git timed out"), ["hook:Stop".to_owned(), "mcp:search".into()].as_slice())
+        );
+        assert_eq!((updated.commands, updated.agents), (3, 2));
     }
 
     #[test]
@@ -781,14 +1105,11 @@ mod tests {
     #[test]
     fn the_words_kept_in_tables_are_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
-        let refused = ["plugin Git URLs must use HTTPS or SSH", "plugin Git URLs must not contain credentials", "git timed out after 1ms"].map(refusal);
-        let refused = refused.into_iter().map(|refusal| match refusal {
-            Refusal::Words(key) => key,
-            other => panic!("{other:?}"),
-        });
+        let examples = EXAMPLES.into_iter().map(|(_, meaning)| meaning);
+        let phases = [Phase::Waiting, Phase::Running].map(|phase| updating(phase, "Update"));
         let facts = ["Description", "Version", "Author", "License", "Updated", "Source", "Applies to"];
-        let others = [SOURCES, WARNING, "Loading plugins…", "Not connected", "Reload", "Update", "Updating…", "Close", "Cancel", "Installing…", "Install"];
-        for text in refused.chain(facts).chain(others) {
+        let others = [WARNING, "Loading plugins…", "Not connected", "Reload", "Update", "Updating…", "Close", "Cancel", "Installing…", "Install"];
+        for text in examples.chain(phases).chain(facts).chain(others) {
             assert_ne!(ko.t(text), text);
         }
     }

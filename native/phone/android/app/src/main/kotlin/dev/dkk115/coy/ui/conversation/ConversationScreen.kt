@@ -462,6 +462,7 @@ private fun AskPanel(ask: Ask, talk: Talk, actions: TalkActions) {
                                     ends =
                                         (place.positionInParent().y + place.size.height).roundToInt()
                                 },
+                                asks.change,
                             ) { whole ->
                                 uncut = whole
                             }
