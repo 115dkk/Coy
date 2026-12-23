@@ -75,6 +75,11 @@ runs:
         echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name lab --package "$image" --device pixel_7
         "$ANDROID_HOME/emulator/emulator" -accel-check
         "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x lab
+    - name: Which camera the app reads (for one run only)
+      shell: bash
+      env:
+        EVIDENCE: ${{ inputs.evidence }}
+      run: node scripts/phone/probe-camera.mjs "$EVIDENCE/software-phone/03-pc-code-square.png" "$EVIDENCE/probe" lab/coy-x86_64.apk lab/operator.apk
     - name: The app
       shell: bash
       env:

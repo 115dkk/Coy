@@ -61,7 +61,7 @@ export class Emulator {
   async start({ minutes = 8 } = {}) {
     const log = createWriteStream(join(this.evidence, 'emulator.txt'));
     const args = ['-avd', this.device, '-port', '5554', '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot'];
-    args.push('-gpu', 'swiftshader_indirect', '-camera-back', `imagefile:${this.camera}`, '-camera-front', 'none');
+    args.push('-gpu', 'swiftshader_indirect', '-camera-back', this.back ?? `imagefile:${this.camera}`, '-camera-front', 'none');
     this.child = spawn(join(this.sdk, 'emulator', 'emulator'), args, { stdio: ['ignore', 'pipe', 'pipe'] });
     this.child.stdout.pipe(log);
     this.child.stderr.pipe(log);
