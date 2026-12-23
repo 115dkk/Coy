@@ -1302,7 +1302,6 @@ impl Shell {
         let strings = cx.global::<I18n>().0;
         let can_answer = self.may_answer(approval);
         let plate = approval::plate(&strings, approval);
-        let verdict = self.verdict_of(approval);
         let buttons = approval::choices(&strings, approval).into_iter().enumerate().map(|(index, choice)| {
             let approval = approval.clone();
             let decision = choice.decision.clone();
@@ -1349,12 +1348,6 @@ impl Shell {
             .text_color(app.text)
             .child(div().text_size(app.font_body).line_height(px(22.)).font_weight(fonts::TITLE).child(approval::title(&strings, approval)))
             .child(div().text_color(app.text_muted).child(approval::text(&strings, approval)))
-            // The auto-mode verdict's place: its rule and reason, once the core sends one (ADR 0017, decision 6).
-            .when_some(verdict, |card, verdict| {
-                card.child(
-                    div().text_size(app.font_meta).text_color(app.text_muted).child(format!("{} · {} · {}", verdict.rule, verdict.decision, verdict.reason)),
-                )
-            })
             .when(plate.is_some() || preview.is_some(), |card| {
                 card.child(
                     v_flex()
@@ -1397,19 +1390,6 @@ impl Shell {
                 )
             })
             .child(h_flex().w_full().justify_end().gap(px(8.)).children(buttons))
-    }
-
-    /// The auto-mode verdict on the tool call an approval asks about: the presentation model's tool row carries it (always
-    /// `None` until the core sends one).
-    fn verdict_of(&self, approval: &Approval) -> Option<coy_presentation::AutoVerdict> {
-        let model = &self.core.as_ref()?.model;
-        let item = approval.envelope.item_id.as_ref()?.to_string();
-        let thread = approval.envelope.thread_id.as_str();
-        let row = model.row(thread, &format!("call:{item}")).or_else(|| model.row(thread, &item))?;
-        match row.as_ref() {
-            coy_presentation::Row::ToolCall { verdict, .. } => verdict.clone(),
-            _ => None,
-        }
     }
 
     fn conversation(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {

@@ -62,9 +62,34 @@ pub struct ModelChoice {
     pub parameters: Parameters,
     /// The values of [`DAYBREAK`] that turn it on.
     pub daybreak: Vec<String>,
+    pub answers: Answers,
+}
+
+/// What a model answers with. A task runs on one that writes; auto mode's first judge may be one that only gives a probability.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Answers {
+    #[default]
+    Words,
+    Probability,
+    Either,
 }
 
 impl ModelChoice {
+    /// A model of which no more is known than its names.
+    pub fn plain(provider: &str, id: &str, name: Option<&str>) -> ModelChoice {
+        ModelChoice {
+            provider: provider.to_owned(),
+            provider_name: None,
+            id: id.to_owned(),
+            name: name.unwrap_or(id).to_owned(),
+            efforts: Vec::new(),
+            effort: None,
+            parameters: Parameters::default(),
+            daybreak: Vec::new(),
+            answers: Answers::Words,
+        }
+    }
+
     fn read(row: &Value) -> Option<ModelChoice> {
         if row["hidden"] == true {
             return None;
@@ -86,6 +111,7 @@ impl ModelChoice {
             effort,
             parameters: parameters(&row["savedModelParameters"]).unwrap_or_default(),
             daybreak: daybreak.filter_map(|option| option["value"].as_str()).filter(|value| daybreak_name(value).is_some()).map(str::to_owned).collect(),
+            answers: Answers::Words,
         })
     }
 
@@ -303,6 +329,8 @@ pub struct ModelPicker {
     daybreak_open: bool,
     /// In the composer, whose lists open upwards and offer to make a route the default for new tasks.
     in_composer: bool,
+    /// What the button says while no model is chosen.
+    unset: &'static str,
     _subscription: Subscription,
 }
 
@@ -335,6 +363,7 @@ impl ModelPicker {
             efforts_open: false,
             daybreak_open: false,
             in_composer: true,
+            unset: "Select model",
             _subscription: subscription,
         }
     }
@@ -342,6 +371,11 @@ impl ModelPicker {
     /// A picker on a settings page: the lists open below it, and a pick is that setting's alone.
     pub fn for_settings(window: &mut Window, cx: &mut Context<Self>) -> Self {
         ModelPicker { in_composer: false, ..Self::new(window, cx) }
+    }
+
+    /// `words` stand on the button while no model is chosen, for a setting that then means something.
+    pub fn while_unset(self, words: &'static str) -> Self {
+        ModelPicker { unset: words, ..self }
     }
 
     fn anchor(&self) -> Anchor {
@@ -647,8 +681,12 @@ impl ModelPicker {
                 let model = self.model_at(at)?;
                 let chosen = self.route.as_ref().is_some_and(|route| model.is(route));
                 let marked = self.marked == Some(at) && !self.among_providers(cx);
-                let daybreak = (!model.daybreak.is_empty()).then(|| div().flex_none().text_size(app.font_micro).text_color(app.text_muted).child("Daybreak"));
-                let row = self.row_with(("model", at), SharedString::from(model.name.clone()), daybreak, chosen, marked, app);
+                let more = match model.answers {
+                    Answers::Words => (!model.daybreak.is_empty()).then(|| SharedString::new_static("Daybreak")),
+                    Answers::Probability | Answers::Either => Some(t(cx, "Probability")),
+                };
+                let more = more.map(|words| div().flex_none().text_size(app.font_micro).text_color(app.text_muted).child(words));
+                let row = self.row_with(("model", at), SharedString::from(model.name.clone()), more, chosen, marked, app);
                 Some(row.on_click(cx.listener(move |this, _, _, cx| this.pick_line(at, cx))).into_any_element())
             }
         });
@@ -750,7 +788,7 @@ impl ModelPicker {
             .when_some(provider.filter(|_| model.is_some()), |line, provider| line.child(div().flex_none().text_color(app.text_muted).child(provider)))
             .child(div().min_w_0().truncate().text_color(app.text).font_weight(fonts::TITLE).child(match model {
                 Some(model) => SharedString::from(model),
-                None => t(cx, "Select model"),
+                None => t(cx, self.unset),
             }));
         Popover::new("model-popover")
             .anchor(self.anchor())
