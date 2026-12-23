@@ -2,7 +2,7 @@
 //!
 //! A [`Connection`] is that to one core, and it keeps it: it connects again whenever it ends. A phone may know several cores and
 //! have a connection to each; they share nothing. How a core is reached is known to the [`Connector`] alone, and what it can do is
-//! what it says when it is greeted ([`CoreInfo`]): nothing here takes it for a PC.
+//! what it says when it is greeted ([`CoreInfo`]): it may even run on this device.
 //!
 //! Over a connection a person sees the sessions, opens conversations, sends messages, stops a turn, starts a task and answers what
 //! is asked. What changes comes from one [`Updates`] as edits of the lists an app shows, so an app needs no other state than those.
@@ -12,6 +12,7 @@
 mod connection;
 mod error;
 mod link;
+pub mod reach;
 mod requests;
 mod sessions;
 mod updates;

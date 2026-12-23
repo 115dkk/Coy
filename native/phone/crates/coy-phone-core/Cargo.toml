@@ -14,10 +14,16 @@ coy-presentation.workspace = true
 mixdog-app-protocol.workspace = true
 mixdog-app-server-client.workspace = true
 mixdog-protocol.workspace = true
+mixdog-reach-wire.workspace = true
+tempfile.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# std's file locks do not cover Android on this toolchain.
+rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 async-trait.workspace = true
