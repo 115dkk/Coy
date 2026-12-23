@@ -305,7 +305,7 @@ fn handed_back(answer: &Value) -> Vec<Attachment> {
     let bytes = |value: &Value| value.as_str().and_then(|data| STANDARD.decode(data).ok());
     let name = |value: &Value| SharedString::from(value["filename"].as_str().unwrap_or("image").to_owned());
     let mut pictures: Vec<&Value> = answer["pastedImages"].as_object().into_iter().flat_map(|table| table.values()).collect();
-    pictures.sort_by_key(|entry| entry["order"].as_u64());
+    pictures.sort_by_key(|entry| (entry["order"].as_u64(), entry["id"].as_u64()));
     let pictures = pictures.into_iter().filter_map(|entry| picture(name(entry), bytes(&entry["content"])?).ok());
     let documents = answer["content"].as_array().into_iter().flatten().filter_map(|part| {
         let mime = document_mime(part["filename"].as_str()?)?;

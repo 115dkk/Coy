@@ -47,6 +47,7 @@ use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
+mod going_back;
 mod session_panel;
 
 /// The side panel's width (`DESKTOP_SIDEBAR_DEFAULT_WIDTH`).
@@ -138,6 +139,7 @@ pub struct Shell {
     /// Sessions whose turn was told to stop and has not ended yet.
     stopping: HashSet<String>,
     outbox: Outbox,
+    going_back: going_back::GoingBack,
     /// The last failure of a request this window made, shown under the banner until the next one succeeds.
     notice: Option<SharedString>,
     mode: coy_theme::Mode,
@@ -197,6 +199,7 @@ impl Shell {
             questions: HashMap::new(),
             stopping: HashSet::new(),
             outbox: Outbox::default(),
+            going_back: Default::default(),
             notice: None,
             mode,
             in_front: window.is_window_active(),
@@ -263,6 +266,7 @@ impl Shell {
             }
         }
         self.answering.clear();
+        self.going_back.forget();
         self.notice = None;
         self.wizard = None;
         if let Some(settings) = &self.settings {
@@ -547,6 +551,7 @@ impl Shell {
                     }
                 }
             }
+            self.take_all_undone(&core, window, cx);
         }
         if batch.approvals {
             let approvals = core.model.approvals();
@@ -756,7 +761,9 @@ impl Shell {
             };
             let (default, models, names) = (self.default_route.clone(), self.models.clone(), self.provider_names.clone());
             let draft = tab.thread_id.is_none();
-            let blocked = blocked.clone();
+            let thread = tab.thread_id.as_deref();
+            let blocked = blocked.clone().or_else(|| self.undoing(thread?, cx));
+            let locked = thread.and_then(|thread| self.locked(thread, cx));
             tab.composer.update(cx, |composer, cx| {
                 composer.set_blocked(blocked, cx);
                 composer.set_draft(draft, cx);
@@ -771,7 +778,10 @@ impl Shell {
             });
             if let Some(transcript) = &tab.transcript {
                 let program = tab.composer.read(cx).picker().read(cx).daybreak_to_offer();
-                transcript.update(cx, |transcript, cx| transcript.set_daybreak(program, cx));
+                transcript.update(cx, |transcript, cx| {
+                    transcript.set_daybreak(program, cx);
+                    transcript.set_locked(locked, cx);
+                });
             }
         }
     }
@@ -833,6 +843,12 @@ impl Shell {
                 this.open_attachment(thread, id.clone(), cx);
             }
             TranscriptEvent::ShowUsage => this.show_settings(Category::Usage, cx),
+            TranscriptEvent::GoBack(point) => this.go_back(transcript.read(cx).thread_id().to_owned(), point.clone(), false, window, cx),
+            TranscriptEvent::BranchOff(point) => this.branch_off(transcript.read(cx).thread_id().to_owned(), point.clone(), window, cx),
+            TranscriptEvent::ChangeTurn { end, checkpoint, again } => {
+                let thread = transcript.read(cx).thread_id().to_owned();
+                this.change_turn(thread, end.clone(), checkpoint.clone(), *again, window, cx);
+            }
             TranscriptEvent::Daybreak => {
                 if let Some(tab) = this.tabs.iter().find(|tab| tab.transcript.as_ref() == Some(transcript)) {
                     let picker = tab.composer.read(cx).picker().clone();
@@ -1518,6 +1534,7 @@ impl Shell {
     /// why and offers Reconnect, which runs the start path again. A core of another version can be stopped from here.
     fn banner(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let (spinning, title, detail) = match &self.state.status {
+            LinkStatus::Ready if self.branching() => return Some(banner_pill(app, true, t(cx, "Opening…"), None, None)),
             LinkStatus::Ready => return self.notice.clone().map(|notice| banner_pill(app, false, notice, None, None)),
             LinkStatus::Connecting => (true, t(cx, "Connecting…"), None),
             LinkStatus::Reconnecting { attempt } => {
@@ -1670,6 +1687,7 @@ impl Shell {
             let approvals = self.core.as_ref()?.model.approvals();
             approvals.into_iter().find(|approval| approval.thread_id() == thread)
         });
+        let undo = tab.thread_id.as_deref().and_then(|thread| self.undo_band(thread, app, cx));
         let transcript = tab.transcript.clone().filter(|view| !view.read(cx).is_empty());
         let empty_line = t(cx, "Start a fresh chat");
         let composer = tab.composer.clone();
@@ -1707,6 +1725,7 @@ impl Shell {
                                 None => self.approval_card(&approval, app, cx).into_any_element(),
                             }))
                         })
+                        .children(undo)
                         .child(tab.composer.clone()),
                 ),
             )

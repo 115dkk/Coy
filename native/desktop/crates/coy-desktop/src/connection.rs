@@ -698,6 +698,70 @@ mod tests {
         assert_eq!((prompt.text.as_str(), names), ("first", vec!["one".to_owned()]));
     }
 
+    /// Its next call, which is refused with this code.
+    async fn turned_down(conn: &MockConn, code: &str) -> (String, Value) {
+        let call = sent(conn).await;
+        let data = json!({ "reason": "domainError", "domain": "x", "code": code, "message": code });
+        conn.server_send(&json!({ "id": call["id"], "error": { "code": -32600, "message": "domainError", "data": data } }));
+        (call["method"].as_str().unwrap().to_owned(), call["params"].clone())
+    }
+
+    #[tokio::test]
+    async fn a_new_task_from_a_message_is_a_copy_cut_there_and_one_that_fails_is_deleted() {
+        let (client, conn, _) = connected().await;
+        let branch = || {
+            let (client, route) = (client.clone(), json!({ "provider": "p", "model": "m" }));
+            tokio::spawn(Core::branch_off(client, "sess_a".into(), "a1".into(), Some("/w".into()), Some(route)))
+        };
+        let target = |position: &str, text: &str| json!({ "position": position, "text": text });
+        let mine = json!({ "data": [target("a2", "later"), target("a1", "this one")] });
+        let summary =
+            json!({ "id": "sess_b", "title": "", "preview": "", "updatedAt": 1, "messageCount": 0, "cwd": "/w", "classification": {}, "projectPath": "/w" });
+
+        let branching = branch();
+        assert_eq!(answered(&conn, mine.clone()).await.1["threadId"], "sess_a");
+        let (_, start) = answered(&conn, json!({ "thread": summary })).await;
+        assert_eq!((&start["projectPath"], &start["draft"]["route"]["model"]), (&json!("/w"), &json!("m")), "where it is and what it runs on");
+        let (fork, params) = answered(&conn, json!({ "thread": summary, "compacted": false })).await;
+        assert_eq!((fork.as_str(), &params["threadId"], &params["intoThreadId"]), ("thread/fork", &json!("sess_a"), &json!("sess_b")));
+        assert_eq!(answered(&conn, json!({ "data": [target("b2", "later"), target("b1", "this one")] })).await.1["threadId"], "sess_b");
+        let (rewind, params) = answered(&conn, json!({ "text": "this one", "removed": 4, "messages": 4 })).await;
+        assert_eq!(
+            (rewind.as_str(), &params["threadId"], &params["itemId"]),
+            ("thread/rewind", &json!("sess_b"), &json!("b1")),
+            "the copy goes back, by its own name"
+        );
+        let (new, prompt) = branching.await.unwrap().unwrap();
+        assert_eq!((new.id.as_str(), prompt.text.as_str()), ("sess_b", "this one"));
+
+        let branching = branch();
+        answered(&conn, mine).await;
+        answered(&conn, json!({ "thread": summary })).await;
+        turned_down(&conn, "turnRunning").await;
+        let (delete, params) = answered(&conn, json!(true)).await;
+        assert_eq!((delete.as_str(), &params["threadId"]), ("thread/delete", &json!("sess_b")));
+        assert!(branching.await.unwrap().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_turns_files_that_changed_meanwhile_are_read_once_more_and_not_again() {
+        let (client, conn, _) = connected().await;
+        let files = |revision: i64| json!({ "status": "ready", "revision": revision, "canUndo": true, "canReapply": false, "files": [] });
+        let changing = tokio::spawn(Core::change_turn(client.clone(), "sess_a".into(), "c1".into(), false));
+        let (read, params) = answered(&conn, files(1)).await;
+        assert_eq!((read.as_str(), &params["scope"], &params["checkpointId"]), ("review/diff/get", &json!("turn"), &json!("c1")));
+        let (undo, params) = turned_down(&conn, "staleRevision").await;
+        assert_eq!((undo.as_str(), &params["revision"], &params["file"]), ("thread/revertTurnChanges", &json!(1), &Value::Null));
+        answered(&conn, files(2)).await;
+        assert_eq!(turned_down(&conn, "staleRevision").await.1["revision"], 2);
+        assert!(changing.await.unwrap().is_err());
+
+        // It can be taken back and not brought again: nothing is asked of the core for that.
+        let changing = tokio::spawn(Core::change_turn(client, "sess_a".into(), "c1".into(), true));
+        answered(&conn, files(2)).await;
+        assert!(changing.await.unwrap().is_err());
+    }
+
     #[tokio::test]
     async fn the_desktop_shows_the_cores_notifications_and_says_what_is_on_screen() {
         let (client, conn, hello) = connected().await;

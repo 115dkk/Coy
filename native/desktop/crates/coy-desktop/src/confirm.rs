@@ -22,28 +22,47 @@ pub struct Question {
 
 /// Asks, and runs `act` once the person has pressed the button that goes ahead.
 pub fn ask(question: Question, window: &mut Window, cx: &mut App, act: impl FnOnce(&mut Window, &mut App) + 'static) {
+    let Question { title, about, confirm, look } = question;
+    ask_which(Choice { title, about, more: None, ways: vec![(confirm, look)] }, window, cx, move |_, window, cx| act(window, cx));
+}
+
+/// Draws what stands below the sentence of a question.
+pub type More = Rc<dyn Fn(&mut App) -> AnyElement>;
+
+/// A question with more than one way to go ahead.
+pub struct Choice {
+    pub title: SharedString,
+    pub about: SharedString,
+    pub more: Option<More>,
+    /// What each button says, and how it looks.
+    pub ways: Vec<(SharedString, ButtonVariant)>,
+}
+
+/// Asks, and runs `act` with the place of the way that the person has pressed.
+pub fn ask_which(choice: Choice, window: &mut Window, cx: &mut App, act: impl FnOnce(usize, &mut Window, &mut App) + 'static) {
     let cancel = t(cx, "Cancel");
     // The first answer takes it: the buttons are still there while the dialog fades out.
     let act = Rc::new(Cell::new(Some(act)));
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let press = |goes_ahead: bool| {
+    window.open_alert_dialog(cx, move |alert, _, cx| {
+        let press = |way: Option<usize>| {
             let act = act.clone();
             move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                 let Some(act) = act.take() else { return };
                 window.close_dialog(cx);
-                if goes_ahead {
-                    act(window, cx);
+                if let Some(way) = way {
+                    act(way, window, cx);
                 }
             }
         };
         // The focus starts on the first of them.
-        let buttons = DialogFooter::new()
-            .child(Button::new("cancel").label(cancel.clone()).on_click(press(false)))
-            .child(Button::new("confirm").label(question.confirm.clone()).with_variant(question.look).on_click(press(true)));
+        let ways = choice.ways.iter().enumerate();
+        let ways = ways.map(|(at, (label, look))| Button::new(("confirm", at)).label(label.clone()).with_variant(*look).on_click(press(Some(at))));
+        let buttons = DialogFooter::new().child(Button::new("cancel").label(cancel.clone()).on_click(press(None))).children(ways);
         let act = act.clone();
         alert
-            .title(question.title.clone())
-            .description(question.about.clone())
+            .title(choice.title.clone())
+            .description(choice.about.clone())
+            .children(choice.more.as_ref().map(|more| more(cx)))
             .footer(buttons)
             // The dialog takes Enter before the buttons see it. It goes on to the one with the focus.
             .on_ok(|_, _, cx| {
