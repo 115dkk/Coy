@@ -38,6 +38,20 @@ pub(super) struct Origin<'a> {
 pub(super) fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key)?.as_str().filter(|s| !s.trim().is_empty())
 }
+/// A repository of GitHub has one name here, however its address was typed, so that it is not added twice.
+pub(super) fn one_name(source: String) -> String {
+    let (address, reference) = source.split_once('#').map_or((source.as_str(), None), |(address, r)| (address, Some(r)));
+    let Some((host, path)) = address.strip_prefix("https://").and_then(|rest| rest.split_once('/')) else { return source };
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    if !matches!(host.to_ascii_lowercase().as_str(), "github.com" | "www.github.com") || path.split('/').filter(|part| !part.is_empty()).count() != 2 {
+        return source;
+    }
+    match reference {
+        Some(r) => format!("{path}#{r}"),
+        None => path.to_owned(),
+    }
+}
 fn required<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
     text(value, key).ok_or_else(|| PluginAdminError(format!("missing or invalid {key}")))
 }
@@ -203,4 +217,25 @@ pub(super) fn parse(root: &Path, source: String, local: bool, commit: Option<Str
         plugins,
         ..Market::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_repository_of_github_has_one_name() {
+        for (typed, name) in [
+            ("owner/repo", "owner/repo"),
+            ("https://github.com/owner/repo", "owner/repo"),
+            ("https://GitHub.com/owner/repo.git", "owner/repo"),
+            ("https://github.com/owner/repo.git/#v1", "owner/repo#v1"),
+            ("https://github.com/owner/repo/tree/main", "https://github.com/owner/repo/tree/main"),
+            ("https://example.com/owner/repo.git", "https://example.com/owner/repo.git"),
+            ("git@github.com:owner/repo.git", "git@github.com:owner/repo.git"),
+            ("/home/me/market", "/home/me/market"),
+        ] {
+            assert_eq!(one_name(typed.into()), name, "{typed}");
+        }
+    }
 }

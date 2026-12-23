@@ -10,10 +10,10 @@ fn source(value: &Value) -> Option<String> {
         _ => return None,
     };
     git::validate(address, text(spec, "ref"), None).ok()?;
-    Some(match text(spec, "ref") {
+    Some(catalog::one_name(match text(spec, "ref") {
         Some(r) => format!("{address}#{r}"),
         None => address.into(),
-    })
+    }))
 }
 
 pub(super) fn list(root: &Path) -> Result<Value> {
@@ -49,5 +49,11 @@ mod tests {
             assert_eq!(result["plugins"][0]["version"], "one");
             assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 2);
         }
+        std::fs::write(
+            d.path().join("known_marketplaces.json"),
+            json!({"catalog":{"source":{"source":"git","url":"https://github.com/owner/repo.git"}}}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(list(d.path()).unwrap()["marketplaces"][0]["source"], "owner/repo");
     }
 }

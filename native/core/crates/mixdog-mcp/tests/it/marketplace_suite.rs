@@ -67,6 +67,8 @@ async fn idle_update_preserves_old_version_on_error_and_reports_additions_until_
     write(&root, "hooks/hooks.json", json!({"hooks":{"Stop":[{"hooks":[{"type":"command","command":"never run"}]}]}}));
     write(&root, ".mcp.json", json!({"mcpServers":{"new":{"command":"never run"}}}));
     let list = r.call("plugins/refreshMarketplaces", json!({})).await.unwrap();
+    // Looking by hand is told, and does not put off the round that installs (`tick(3, …)` below).
+    assert!(list["lastCheck"].as_i64().is_some_and(|at| at > 1_000_000_000_000));
     assert_eq!(list["marketplaces"][0]["plugins"][0]["updateAvailable"], true);
     assert_eq!(list["status"]["plugins"][0]["updateAvailable"], true);
     let tick = |time, idle| r.service.check_updates(time, Arc::new(move || idle));

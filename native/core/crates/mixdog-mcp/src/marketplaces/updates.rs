@@ -27,13 +27,14 @@ impl PluginAdmin {
             return Ok(false);
         }
         self.transaction(lane, idle, |store| {
-            if store.state.last_check.is_some_and(|t| now >= t && now.saturating_sub(t) < 86_400_000) || !idle() {
+            if store.state.last_round.is_some_and(|t| now >= t && now.saturating_sub(t) < 86_400_000) || !idle() {
                 return Ok(false);
             }
             let entries = self.load_registry(lane)?;
             if !store.state.marketplaces.iter().any(|m| m.auto_update) && !entries.iter().any(|p| p["autoUpdate"] == true) {
                 return Ok(false);
             }
+            store.state.last_round = Some(now);
             store.state.last_check = Some(now);
             store.save()?;
             let mut changed = store.refresh(None, true)?;

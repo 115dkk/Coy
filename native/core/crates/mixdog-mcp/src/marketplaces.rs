@@ -64,8 +64,12 @@ pub(super) fn validate_plugin(root: &Path) -> Result<()> {
 #[serde(rename_all = "camelCase")]
 struct State {
     marketplaces: Vec<Market>,
+    /// The last time that all of them were looked at, by the person or by itself.
     #[serde(default)]
     last_check: Option<i64>,
+    /// The last round that installs what it finds. Looking by hand must not put it off.
+    #[serde(default)]
+    last_round: Option<i64>,
 }
 
 struct Store<'a> {
@@ -124,6 +128,11 @@ impl PluginAdmin {
                         return fail("marketplace cannot be empty");
                     }
                     store.refresh(market, false)?;
+                    if market.is_none() {
+                        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+                        store.state.last_check = Some(since.as_millis() as i64);
+                        store.save()?;
+                    }
                 }
                 "plugins/installMarketplacePlugin" => {
                     let plugin = store.install(market.unwrap_or_default(), plugin.unwrap_or_default(), None)?;
@@ -240,7 +249,7 @@ impl Store<'_> {
             let plugin = self.standalone(&source, &root, commit, None)?;
             return Ok(json!({"plugin":plugin}));
         }
-        let market = catalog::parse(&root, source.display_source, source.local, commit)?;
+        let market = catalog::parse(&root, catalog::one_name(source.display_source), source.local, commit)?;
         let id = market.id.clone();
         let index = self.record(market, stage)?;
         let entries = &self.state.marketplaces[index].plugins;
