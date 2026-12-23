@@ -1,7 +1,7 @@
 //! The small pieces the Settings page, the first-run wizard and the import screen share (17-settings.css,
 //! 21-onboarding.css): action buttons, status pills, setting groups and rows, text fields and notices.
 
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -44,6 +44,15 @@ pub fn action(id: impl Into<ElementId>, label: impl Into<SharedString>, look: Lo
         })
         .map(|button| if enabled { button.cursor_pointer() } else { button.opacity(0.6) })
         .child(label)
+}
+
+/// An [`action`] that Tab reaches and Enter presses.
+pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, look: Look, enabled: bool, app: &AppTheme) -> Stateful<Div> {
+    let ring = app.border_strong;
+    action(id, label, look, enabled, app)
+        .border_1()
+        .border_color(transparent_black())
+        .when(enabled, |button| button.tab_index(0).focus_visible(move |style| style.border_color(ring)))
 }
 
 /// A status pill (`.settings-status`): a neutral plate whose dot alone is green when healthy; warning and danger
@@ -147,6 +156,32 @@ pub fn setting(title: SharedString, help: Option<SharedString>, control: impl In
         )
         .child(div().flex_none().child(control))
         .into_any_element()
+}
+
+/// A part of a form on a card: its title with a line of help, and below them what the caller adds; a hairline under every part but
+/// the last.
+pub fn section(title: SharedString, help: Option<SharedString>, last: bool, app: &AppTheme) -> Div {
+    let title = div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(title);
+    let head = v_flex().gap(px(4.)).child(title).children(help.map(|help| muted(help, app)));
+    v_flex().w_full().py(px(14.)).gap(px(8.)).when(!last, |section| section.border_b_1().border_color(app.border_muted)).child(head)
+}
+
+/// A field of several lines on the page's plate; a click beside the text goes to it too.
+pub fn text_plate(id: &'static str, state: &Entity<TextareaState>, app: &AppTheme) -> Stateful<Div> {
+    let field = Textarea::new(state).appearance(false).bordered(false).text_size(app.font_ui).line_height(app.line_ui);
+    let state = state.clone();
+    div()
+        .id(id)
+        .w_full()
+        .px(px(10.))
+        .py(px(6.))
+        .rounded(app.radius_md)
+        .bg(app.bg_base)
+        .border_1()
+        .border_color(app.border)
+        .cursor_text()
+        .on_click(move |_, window, cx| state.update(cx, |state, cx| state.focus(window, cx)))
+        .child(field)
 }
 
 /// A text field on the page's plate (`.settings-form-controls input`).

@@ -254,12 +254,12 @@ impl SettingsView {
         .detach();
     }
 
-    fn layers(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<LayersPanel> {
+    fn layers(&mut self, cx: &mut Context<Self>) -> Entity<LayersPanel> {
         if let Some(panel) = &self.layers {
             return panel.clone();
         }
         let core = self.core.clone();
-        let panel = cx.new(|cx| LayersPanel::new(core, window, cx));
+        let panel = cx.new(|cx| LayersPanel::new(core, cx));
         Self::follow(&panel, cx);
         let (models, names) = self.models.clone();
         panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
@@ -464,7 +464,7 @@ impl Render for SettingsView {
                 let core = self.core.clone();
                 self.usage.get_or_insert_with(|| cx.new(|cx| UsagePanel::new(core, cx))).clone().into_any_element()
             }
-            Category::Layers => self.layers(window, cx).into_any_element(),
+            Category::Layers => self.layers(cx).into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
             Category::Mcp => {
                 let core = self.core.clone();

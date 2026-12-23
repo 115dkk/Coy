@@ -27,6 +27,7 @@ pub mod layers;
 pub mod mcp;
 pub mod mentions;
 pub mod model_picker;
+pub mod model_scope;
 pub mod notices;
 pub mod notifications;
 pub mod onboarding;
