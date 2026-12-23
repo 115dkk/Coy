@@ -256,9 +256,10 @@ async function lab(options) {
     await screen.press('Return');
     const code = await until('the code on the screen', async () => screen.code(await screen.picture('code')));
     const onPhone = await phone.pair(code);
-    await delay(1500);
-    const compared = await screen.picture('digits');
-    assert.equal(screen.digits(compared), onPhone, `the PC shows the digits of the phone (${compared})`);
+    const onScreen = await until('the digits on the screen', async () => screen.digits(await screen.picture('digits')));
+    assert.equal(onScreen, onPhone, 'the PC shows the digits of the phone');
+    // The buttons take no key in the first moment here either.
+    await delay(1000);
     // Nothing has the focus at this step: the person goes to "They match" with the keys and presses it.
     await screen.press('Tab', 'Tab', 'Tab', 'Return');
     await phone.paired();

@@ -11,7 +11,8 @@ class PcScreen {
   constructor(evidence) {
     this.evidence = evidence;
     this.pictures = 0;
-    this.env = process.env;
+    // The threads of the text reader only stand in each other's way on a small machine.
+    this.env = { ...process.env, OMP_THREAD_LIMIT: '1' };
   }
 
   next(name) {
@@ -25,10 +26,18 @@ class PcScreen {
       .trim();
   }
 
-  /** The six digits on the picture: the only line of nothing but digits. */
+  /**
+   * The six digits on the picture, or nothing. They stand alone in the square at the right of the card, where the QR code was. The
+   * reader gets only that square: in a whole screen that is mostly empty it finds no text at all.
+   */
   digits(picture) {
-    const lines = this.read('tesseract', [picture, '-', '--psm', '11', '-l', 'eng']).split(/\r?\n/);
-    return lines.map((line) => line.replace(/\s/g, '')).find((line) => /^\d{6}$/.test(line));
+    const [width, height, x, y] = [300, 300, 70, -163];
+    const square = picture.replace(/\.png$/, '-square.png');
+    this.cut(picture, square, { width, height, x, y });
+    return this.read('tesseract', [square, '-', '--psm', '6', '-l', 'eng'])
+      .split(/\r?\n/)
+      .map((line) => line.replace(/\s/g, ''))
+      .find((line) => /^\d{6}$/.test(line));
   }
 }
 
@@ -42,7 +51,7 @@ export class X11Screen extends PcScreen {
   async open() {
     let number = 90;
     while (existsSync(`/tmp/.X11-unix/X${number}`)) number += 1;
-    this.env = { ...process.env, DISPLAY: `:${number}` };
+    this.env.DISPLAY = `:${number}`;
     delete this.env.WAYLAND_DISPLAY;
     this.start('Xvfb', [`:${number}`, '-screen', '0', '1920x1080x24', '-nolisten', 'tcp', '-noreset']);
     for (let tries = 0; !existsSync(`/tmp/.X11-unix/X${number}`); tries += 1) {
@@ -90,6 +99,12 @@ export class X11Screen extends PcScreen {
     } catch {
       return '';
     }
+  }
+
+  /** Cuts out a part of the picture, `x` and `y` from its middle. */
+  cut(picture, to, { width, height, x, y }) {
+    const at = [x + width / 2, y + height / 2].map((n) => (n < 0 ? n : `+${n}`)).join('');
+    this.read('convert', [picture, '-gravity', 'center', '-crop', `${width}x${height}${at}`, '+repage', to]);
   }
 
   async close() {
@@ -146,6 +161,13 @@ export class WindowsScreen extends PcScreen {
     const read =
       'import sys, zxingcpp\nfrom PIL import Image\nprint(*(c.text for c in zxingcpp.read_barcodes(Image.open(sys.argv[1]))))';
     return this.read('python', ['-c', read, picture]);
+  }
+
+  cut(picture, to, { width, height, x, y }) {
+    const cut =
+      'import sys\nfrom PIL import Image\nfile, to, w, h, x, y = sys.argv[1], sys.argv[2], *map(int, sys.argv[3:])\n' +
+      'image = Image.open(file)\nx, y = x + image.width // 2, y + image.height // 2\nimage.crop((x, y, x + w, y + h)).save(to)';
+    this.read('python', ['-c', cut, picture, to, ...[width, height, x, y].map(String)]);
   }
 
   async close() {
