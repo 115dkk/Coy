@@ -61,7 +61,7 @@ const LINES: &str = "DiffLines";
 /// Why a part of a file cannot be changed by itself.
 const NOT_TEXT: &str = "Coy cannot change a part of this file, because it is not UTF-8 text.";
 const TOO_LARGE: &str = "This file is too large to change a part of it here.";
-const CHANGED: &str = "This part has changed in the meantime. Look at it again.";
+pub(super) const CHANGED: &str = "This part has changed in the meantime. Look at it again.";
 pub fn open(folder: &Folder, of: DiffOf, at: Option<Spot>, core: Option<Core>, window: &mut Window, cx: &mut App) -> AnyDocument {
     static BOUND: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     if BOUND.set(()).is_ok() {
@@ -584,7 +584,7 @@ impl DiffDocument {
                     Ok(why) => why.map(|why| (t(cx, why), None)),
                     Err(Trouble::Changed(_) | Trouble::ChangedKind) => Some((t(cx, CHANGED), None)),
                     Err(Trouble::TooLong) => Some((t(cx, TOO_LARGE), None)),
-                    Err(trouble) => Some((trouble.words(cx), None)),
+                    Err(trouble) => Some((trouble.words(cx), trouble.detail())),
                 };
                 this.read(cx);
                 cx.notify();

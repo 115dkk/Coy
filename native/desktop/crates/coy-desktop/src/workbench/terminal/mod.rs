@@ -540,6 +540,8 @@ impl TerminalDocument {
     /// The program is started once more in the same terminal.
     fn start_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let profile = match &self.source {
+            // It is not on this computer any more, and the button says that it starts the usual one.
+            Source::Shell { .. } if self.state == State::Failed(Trouble::NoShell) => String::new(),
             Source::Shell { profile } => profile.clone(),
             Source::Known => String::new(),
             Source::Job(_) => return,
@@ -713,10 +715,11 @@ impl TerminalDocument {
             State::Failed(trouble) => {
                 let words = match trouble {
                     Trouble::Missing if !is_job => t(cx, "The folder is not there any more, so no terminal can start in it."),
-                    Trouble::Said(_) if !is_job => t(cx, "The terminal could not be started."),
+                    Trouble::Refused | Trouble::System(_) if !is_job => t(cx, "The terminal could not be started."),
                     _ => trouble.words(cx),
                 };
-                (words, app.danger, again("Try again", self, cx))
+                let way = if *trouble == Trouble::NoShell { "Start the default shell" } else { "Try again" };
+                (words, app.danger, again(way, self, cx))
             }
             State::Runs if is_job => {
                 let stop = widgets::button("stop", t(cx, "Stop"), Look::Plain, true, app).on_click(cx.listener(|this, _, window, cx| {

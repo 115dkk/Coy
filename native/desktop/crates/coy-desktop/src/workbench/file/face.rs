@@ -128,6 +128,7 @@ impl FileDocument {
                 .into_any_element()
         };
         let compares = self.face == Face::Difference;
+        let detail = self.trouble.as_ref().filter(|_| !matches!(sheet.clash, Some(Clash::Text(_)))).and_then(Trouble::detail);
         let (words, buttons, urgent) = match (&sheet.clash, &self.trouble, sheet.read_only) {
             (Some(Clash::Text(_)), ..) => {
                 let compare = (!compares).then(|| button("compare", "Compare", Self::compare));
@@ -167,7 +168,14 @@ impl FileDocument {
             .text_size(app.font_meta)
             .line_height(app.line_meta)
             .text_color(if urgent { app.text } else { app.text_muted })
-            .child(h_flex().flex_1().min_w(px(220.)).gap(px(8.)).children(mark).child(div().min_w_0().child(words)))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w(px(220.))
+                    .gap(px(8.))
+                    .children(mark)
+                    .child(v_flex().min_w_0().child(words).children(detail.map(|detail| div().text_color(app.text_muted).code_font(cx).child(detail)))),
+            )
             .children((!buttons.is_empty()).then(|| h_flex().flex_wrap().gap(px(6.)).children(buttons)));
         Some(bar.into_any_element())
     }

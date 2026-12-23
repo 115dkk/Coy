@@ -239,20 +239,46 @@ pub enum Refusal {
     Unmerged,
     NoCommit,
     NoRemote,
+    /// There are several, and nobody said which one is meant.
+    WhichRemote,
     /// The branch follows none on the remote yet.
     NoUpstream,
     SignIn,
+    /// The remote cannot be reached, or there is none at its address. In Git's words.
+    NoAnswer(SharedString),
     /// Git does not know whose commits these are.
     WhoAreYou,
     /// The remote has commits that are not here.
     RemoteIsAhead,
     Conflicts,
+    /// Those of a stash, after which there is nothing to continue or to abort.
+    StashConflicts,
+    /// Files that are not committed would be written over, so nothing was done.
+    InTheWay,
+    /// There is nothing for the commit, or it is not staged.
+    NothingToCommit,
+    /// Another command of Git has the repository.
+    Locked,
+    /// A merge or the like has to come to its end first.
+    UnderWay,
+    /// It has come to its end by now.
+    NothingUnderWay,
+    /// A part of a file is not what it was when it was shown.
+    ChangedSince,
+    /// No branch can have the name.
+    BadBranchName,
+    /// The branch is checked out here or elsewhere, and cannot be deleted.
+    InUse,
+    BranchIsGone,
+    CommitIsGone,
     /// The changes of the stash do not fit onto what is there.
     StashDoesNotFit,
     /// Somebody else has taken it away since it was looked at.
     StashIsGone,
     /// The switch was refused after the changes were put away, and they did not come back.
     LeftInStash,
+    /// The branch was switched, and the changes came along, but not all that was staged is.
+    NotStagedAgain,
     /// The core has no record of the project.
     NotKnown,
     /// What was to be saved first could not be.
@@ -266,8 +292,9 @@ impl Refusal {
         data.and_then(Refusal::told).unwrap_or_else(|| Refusal::Other(Trouble::of(error)))
     }
 
-    /// From what the core says of it. Git has no codes, so what it prints is looked at, by the commands in it where it has some: they are
-    /// the same in every language that it speaks. What is not known here is shown as Git wrote it.
+    /// From what the core says of it. Git has no codes, so what it prints is looked at, by the commands in it where it has some; the core has
+    /// it speak English, whatever the system speaks. It is what Git says on both of its outputs, and after a stash that is the whole
+    /// status, so what is sure comes first here. What is not known is shown as Git wrote it ([`Trouble::Git`]).
     fn told(data: &Value) -> Option<Refusal> {
         let message = data["message"].as_str().unwrap_or_default();
         let says = |words: &str| message.contains(words);
@@ -279,17 +306,37 @@ impl Refusal {
             "WORKTREE_BUSY_JOBS" => Refusal::Working,
             "WORKTREE_BRANCH_OCCUPIED" => Refusal::Elsewhere(data["detail"]["path"].as_str().unwrap_or_default().to_owned()),
             "WORKTREE_PROJECT_UNKNOWN" => Refusal::NotKnown,
+            "WORKTREE_MISSING" => Refusal::Other(Trouble::Missing),
+            "WORKTREE_DISK_INSUFFICIENT" => Refusal::Other(Trouble::Full),
             "NO_REMOTE" => Refusal::NoRemote,
+            "AMBIGUOUS_REMOTE" => Refusal::WhichRemote,
             "GIT_AUTH_REQUIRED" => Refusal::SignIn,
             "SEQUENCER_CONFLICT" => Refusal::Conflicts,
-            _ if says("no commits yet") || says("do not have the initial commit") => Refusal::NoCommit,
+            "OPERATION_IN_PROGRESS" => Refusal::UnderWay,
+            "NO_OPERATION" => Refusal::NothingUnderWay,
+            "DIRTY_WORKTREE" => Refusal::InTheWay,
+            "PATCH_NOT_APPLIED" => Refusal::ChangedSince,
+            "COMMIT_NOT_FOUND" | "COMMIT_AMBIGUOUS" => Refusal::CommitIsGone,
+            _ if says("no commits yet") || says("do not have the initial commit") || says("nothing to amend") => Refusal::NoCommit,
             _ if says("git branch -D ") => Refusal::Unmerged,
             _ if says("git config --global user.") || says("empty ident name") => Refusal::WhoAreYou,
             _ if says("(fetch first)") || says("(non-fast-forward)") || says("git push --help") => Refusal::RemoteIsAhead,
             _ if says("git branch --set-upstream-to") => Refusal::NoUpstream,
-            _ if says("Automatic merge failed") || says("unmerged files") || says("unresolved conflict") => Refusal::Conflicts,
-            // Git says why on its other output, which the core does not pass on.
-            _ if says("Command failed: git stash") => Refusal::StashDoesNotFit,
+            _ if says("CONFLICT (") || says("Automatic merge failed") || says("unmerged files") || says("unresolved conflict") => Refusal::Conflicts,
+            _ if says(" would be overwritten by ") => Refusal::InTheWay,
+            // It goes on with the rest, and what is in the way of a new file is not looked at before.
+            _ if says("could not restore untracked files from stash") && !only_the_marker(message) => Refusal::StashDoesNotFit,
+            _ if says(".lock': File exists") => Refusal::Locked,
+            _ if says("patch does not apply") || says("patch failed:") => Refusal::ChangedSince,
+            _ if says("is not a valid branch name") => Refusal::BadBranchName,
+            _ if says("a branch named '") && says("already exists") => Refusal::Other(Trouble::Taken),
+            _ if says("cannot delete branch '") => Refusal::InUse,
+            _ if says("error: branch '") && says("' not found") => Refusal::BranchIsGone,
+            _ if says("log for 'stash' only has ") || says("is not a valid reference") || says("No stash entries found") => Refusal::StashIsGone,
+            _ if says("unable to access '") || says("Could not read from remote repository") || says("Could not resolve host") => {
+                Refusal::NoAnswer(message.trim().to_owned().into())
+            }
+            _ if says("nothing to commit") || says("no changes added to commit") || says("nothing added to commit") => Refusal::NothingToCommit,
             _ => return None,
         })
     }
@@ -298,10 +345,15 @@ impl Refusal {
     pub fn words(&self, cx: &App) -> (SharedString, Option<SharedString>) {
         match self {
             Refusal::Elsewhere(path) => (t_with(cx, "This branch is already checked out in {{path}}.", &[("path", Arg::Str(path))]), None),
-            Refusal::Other(Trouble::Said(said)) => (t(cx, "Git could not do it."), Some(said.clone())),
-            Refusal::Other(trouble) => (trouble.words(cx), None),
+            Refusal::Other(trouble) => (trouble.words(cx), trouble.detail()),
+            Refusal::NoAnswer(said) => (t(cx, self.key()), Some(said.clone())),
             _ => (t(cx, self.key()), None),
         }
+    }
+
+    /// Whether it says that files have conflicts, which is no longer true once they are resolved.
+    pub fn is_of_conflicts(&self) -> bool {
+        matches!(self, Refusal::Conflicts | Refusal::StashConflicts)
     }
 
     fn key(&self) -> &'static str {
@@ -311,14 +363,30 @@ impl Refusal {
             Refusal::Unmerged => "This branch has commits that are in no other branch. Merge it first, or delete it in the terminal.",
             Refusal::NoCommit => "There is no commit yet. Make the first one.",
             Refusal::NoRemote => "This repository has no remote. Add one in the terminal: git remote add origin <address>",
+            Refusal::WhichRemote => "This repository has several remotes. Say in the terminal which one this branch belongs to: git push -u <remote> <branch>",
             Refusal::NoUpstream => "This branch is not on the remote yet. Push it first.",
             Refusal::SignIn => "The remote needs you to sign in. Do it once with Git in the terminal, then try again.",
+            Refusal::NoAnswer(_) => "The remote does not answer. Check the network connection and the address of the remote.",
             Refusal::WhoAreYou => "Git needs your name and your email address for the commit.",
             Refusal::RemoteIsAhead => "The remote has commits that are not here. Pull them first.",
             Refusal::Conflicts => "There are conflicts. Resolve them, then continue or abort.",
+            Refusal::StashConflicts => "The stash was applied, and some files have conflicts now. Resolve them, then stage the files. The stash was kept.",
+            Refusal::InTheWay => "Files here have changes that would be overwritten, so nothing was done. Commit or stash them, then try again.",
+            Refusal::NothingToCommit => "There is nothing to commit. Stage the changes first.",
+            Refusal::Locked => {
+                "Another Git command is working in this repository. Try again in a moment. If none is running, delete the file index.lock in the .git folder."
+            }
+            Refusal::UnderWay => "A merge or a similar operation is not finished. Continue or abort it first.",
+            Refusal::NothingUnderWay => "There is no operation to continue or abort any more.",
+            Refusal::ChangedSince => super::super::diff::CHANGED,
+            Refusal::BadBranchName => "This name cannot be used for a branch.",
+            Refusal::InUse => "This branch is checked out, so it cannot be deleted. Switch to another branch first.",
+            Refusal::BranchIsGone => "This branch is no longer there.",
+            Refusal::CommitIsGone => "This commit is no longer there.",
             Refusal::StashDoesNotFit => "The stash does not fit the files as they are now. It was kept.",
             Refusal::StashIsGone => "This stash is no longer there. Look at the list again.",
             Refusal::LeftInStash => "The branch was not switched. Your changes are still in the stash.",
+            Refusal::NotStagedAgain => "The branch was switched, but some changes that were staged are no longer staged. Look at them before you commit.",
             Refusal::NotKnown => "Project is not available.",
             Refusal::NotSaved => "The changes could not be saved, so nothing was committed.",
             Refusal::Elsewhere(_) | Refusal::Other(_) => unreachable!("it has words of its own"),
@@ -326,7 +394,7 @@ impl Refusal {
     }
 }
 
-/// How an act went: how many of its calls were made, and why it ended before the last.
+/// How an act went: how many of its calls were made, and why it ended before the last, or what did not come out as it was.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outcome {
     pub done: usize,
@@ -386,24 +454,13 @@ pub(super) async fn call(client: &Client, method: &str, params: Value) -> Result
 
 async fn run(client: &Arc<Client>, folder: &Folder, act: &Act) -> Outcome {
     let outcome = steps(client, folder, act).await;
-    // Without a remote Git fetches nothing and says nothing, and of a pull it says only that the branch follows none.
-    let unsure = match (act, &outcome.refused) {
-        (Act::Fetch, None) => true,
-        (Act::Pull | Act::Sync, Some(Refusal::NoUpstream)) => call(client, "git/fetch", json!({ "cwd": folder.path() })).await.is_ok(),
-        _ => false,
-    };
-    if unsure && !has_remote(client, folder).await {
+    // Of a pull without any remote Git says only that the branch follows none. A fetch knows better.
+    if matches!((act, &outcome.refused), (Act::Pull | Act::Sync, Some(Refusal::NoUpstream)))
+        && call(client, "git/fetch", json!({ "cwd": folder.path() })).await == Err(Refusal::NoRemote)
+    {
         return Outcome { done: 0, refused: Some(Refusal::NoRemote) };
     }
     outcome
-}
-
-/// The core looks for remotes once a minute, and the person may have added one just now, as we told them to. Then it has branches after a
-/// fetch. When nobody knows, there is one.
-async fn has_remote(client: &Client, folder: &Folder) -> bool {
-    let ask = async |method| call(client, method, json!({ "cwd": folder.path() })).await;
-    let any = |branches: Value| branches.as_array().is_some_and(|branches| branches.iter().any(|branch| branch["remote"] == true));
-    ask("git/branches").await.map_or(true, any) || ask("git/status").await.map_or(true, |status| status["remote"] != false)
 }
 
 /// The act as it can be done now. What was meant by its place, or by there being nothing else, is looked at once more: a question may have
@@ -449,6 +506,7 @@ async fn steps(client: &Arc<Client>, folder: &Folder, act: &Act) -> Outcome {
     let stashes = async || call(client, "git/stashList", json!({ "cwd": cwd })).await.ok().and_then(|list| list.as_array().map(Vec::len));
     let mut stashed = false;
     let mut staged = Staged::default();
+    let mut whole = true;
     let steps = act.steps(folder);
     let all = steps.len();
     for (done, step) in steps.into_iter().enumerate() {
@@ -475,9 +533,13 @@ async fn steps(client: &Arc<Client>, folder: &Folder, act: &Act) -> Outcome {
             // it did, and then nothing is moved about.
             if stashed && step_is_switch(act, done) && !matches!(refusal, Refusal::Other(Trouble::Unreachable | Trouble::Unknown)) {
                 match call(client, "git/stashPop", json!({ "cwd": cwd })).await {
-                    Ok(_) => staged.put_back(client, &cwd).await,
+                    // Why it was not switched is what the person has to know first.
+                    Ok(_) => drop(staged.put_back(client, &cwd).await),
                     Err(_) => refusal = Refusal::LeftInStash,
                 }
+            }
+            if refusal == Refusal::Conflicts && matches!(method, "git/stashApply" | "git/stashPop") {
+                refusal = Refusal::StashConflicts;
             }
             return Outcome { done, refused: Some(refusal) };
         }
@@ -486,14 +548,14 @@ async fn steps(client: &Arc<Client>, folder: &Folder, act: &Act) -> Outcome {
         }
         if method == "git/stashPop" {
             stashed = false;
-            staged.put_back(client, &cwd).await;
+            whole = staged.put_back(client, &cwd).await;
         }
     }
     if stashed {
         // It does nothing in a folder that is no project of the core. The act was done also when this fails.
         let _ = call(client, "project/touch", json!({ "path": cwd })).await;
     }
-    Outcome { done: all, refused: None }
+    Outcome { done: all, refused: (!whole).then_some(Refusal::NotStagedAgain) }
 }
 
 /// Stages all that has changed, but not the core's marker, wherever in the repository there is one: only when Git follows it already.
@@ -516,7 +578,11 @@ fn comes_back(act: &Act) -> bool {
 /// A stash was applied but for the marker of the project, which is there again since. Git puts new files back last and goes on after one that
 /// is in the way, so nothing else is missing.
 fn all_but_the_marker(refusal: &Refusal) -> bool {
-    let Refusal::Other(Trouble::Said(said)) = refusal else { return false };
+    matches!(refusal, Refusal::Other(Trouble::Git(said)) if only_the_marker(said))
+}
+
+/// Git says that something is in the way of a stash, and it is the marker alone.
+fn only_the_marker(said: &str) -> bool {
     let mut in_the_way = said.lines().filter_map(|line| line.trim().strip_suffix(" already exists, no checkout")).peekable();
     in_the_way.peek().is_some() && in_the_way.all(is_marker)
 }
@@ -543,6 +609,7 @@ mod tests {
 
     use super::*;
     use crate::connection::tests::{connected, sent};
+    use crate::strings::tests::untranslated;
 
     fn steps(act: Act) -> Vec<(&'static str, Value)> {
         act.steps(&Folder::new("/w/demo", None)).into_iter().map(|step| (step.method, step.params)).collect()
@@ -550,7 +617,11 @@ mod tests {
 
     #[test]
     fn a_stash_that_only_lacks_the_marker_was_applied() {
-        let said = |text: &str| all_but_the_marker(&Refusal::Other(Trouble::Said(text.to_owned().into())));
+        let said = |text: &str| {
+            let data = json!({ "reason": "domainError", "domain": "git", "code": "COMMAND_FAILED", "message": text });
+            let error = json!({ "code": -32600, "message": "domainError", "data": data });
+            all_but_the_marker(&Refusal::of(&ClientError::Rpc(serde_json::from_value(error).unwrap())))
+        };
         let end = "error: could not restore untracked files from stash";
         assert!(said(&format!(".coy/project.id already exists, no checkout\n{end}")));
         assert!(said(&format!("sub/.coy/project.id already exists, no checkout\n{end}")));
@@ -643,14 +714,96 @@ mod tests {
             failed("There is no tracking information for the current branch.\n\n    git branch --set-upstream-to=<remote>/<branch> main"),
             Some(Refusal::NoUpstream)
         );
-        assert_eq!(failed("Command failed: git stash apply stash@{0}"), Some(Refusal::StashDoesNotFit));
-        assert_eq!(failed("fatal: something else"), None);
+        assert_eq!(failed("the hook says no"), None);
         assert_eq!(told("NO_REMOTE", "No Git remote is configured"), Some(Refusal::NoRemote));
         assert_eq!(told("WORKTREE_UNSUPPORTED_REPO", "The repository has no commits yet; commit once first."), Some(Refusal::NoCommit));
         let dirty = json!({ "code": "WORKTREE_DIRTY", "message": "x", "detail": { "type": "worktreeDirty", "count": 1, "files": ["src/a.rs"] } });
         assert_eq!(Refusal::told(&dirty), Some(Refusal::Dirty(vec!["src/a.rs".into()])));
+        for (code, refusal) in [
+            ("PATCH_NOT_APPLIED", Refusal::ChangedSince),
+            ("OPERATION_IN_PROGRESS", Refusal::UnderWay),
+            ("NO_OPERATION", Refusal::NothingUnderWay),
+            ("AMBIGUOUS_REMOTE", Refusal::WhichRemote),
+            ("COMMIT_NOT_FOUND", Refusal::CommitIsGone),
+            ("SEQUENCER_CONFLICT", Refusal::Conflicts),
+        ] {
+            assert_eq!(told(code, "x"), Some(refusal), "{code}");
+        }
         let elsewhere = json!({ "code": "WORKTREE_BRANCH_OCCUPIED", "detail": { "path": "/w/other" } });
         assert_eq!(Refusal::told(&elsewhere), Some(Refusal::Elsewhere("/w/other".into())));
+    }
+
+    /// What Git says on its two outputs, as the core gave it on 2026-12-23. After a stash that is the whole status, too.
+    #[test]
+    fn what_git_prints_is_known_by_what_is_sure() {
+        let failed = |message: &str| Refusal::told(&json!({ "reason": "domainError", "domain": "git", "code": "COMMAND_FAILED", "message": message }));
+        let status =
+            "On branch main\nChanges not staged for commit:\n\tmodified:   a.rs\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")";
+        let after = |said: &str| failed(&format!("{said}\n{status}"));
+        assert_eq!(after("Auto-merging a.rs\nCONFLICT (content): Merge conflict in a.rs"), Some(Refusal::Conflicts));
+        let in_the_way = "error: Your local changes to the following files would be overwritten by merge:\n\ta.rs\nAborting";
+        assert_eq!(after(in_the_way), Some(Refusal::InTheWay));
+        assert_eq!(after("new.txt already exists, no checkout\nerror: could not restore untracked files from stash"), Some(Refusal::StashDoesNotFit));
+        for (said, refusal) in [
+            (status, Refusal::NothingToCommit),
+            ("On branch main\nnothing to commit, working tree clean", Refusal::NothingToCommit),
+            ("fatal: You have nothing to amend.", Refusal::NoCommit),
+            ("You do not have the initial commit yet", Refusal::NoCommit),
+            ("error: Committing is not possible because you have unmerged files.\nfatal: Exiting because of an unresolved conflict.", Refusal::Conflicts),
+            ("fatal: Unable to create '/w/.git/index.lock': File exists.\n\nAnother git process seems to be running", Refusal::Locked),
+            ("error: patch failed: a.rs:1\nerror: a.rs: patch does not apply", Refusal::ChangedSince),
+            ("fatal: 'a b' is not a valid branch name", Refusal::BadBranchName),
+            ("fatal: a branch named 'main' already exists", Refusal::Other(Trouble::Taken)),
+            ("error: cannot delete branch 'main' used by worktree at '/w'", Refusal::InUse),
+            ("error: branch 'nope' not found", Refusal::BranchIsGone),
+            ("fatal: log for 'stash' only has 2 entries", Refusal::StashIsGone),
+        ] {
+            assert_eq!(failed(said), Some(refusal), "{said}");
+        }
+        let nowhere = "fatal: '/x.git' does not appear to be a git repository\nfatal: Could not read from remote repository.";
+        assert_eq!(failed(nowhere), Some(Refusal::NoAnswer(nowhere.into())));
+        let unreachable = "fatal: unable to access 'https://x/': Could not resolve host: x";
+        assert_eq!(failed(unreachable), Some(Refusal::NoAnswer(unreachable.into())));
+    }
+
+    #[tokio::test]
+    async fn a_pull_without_a_remote_says_so() {
+        let data = |code: &str, message: &str| json!({ "reason": "domainError", "domain": "git", "code": code, "message": message });
+        let follows_none = data("COMMAND_FAILED", "There is no tracking information\n\n    git branch --set-upstream-to=<remote>/<branch> main");
+        for (fetch, refusal) in [(Err(data("NO_REMOTE", "x")), Refusal::NoRemote), (Ok(json!("")), Refusal::NoUpstream)] {
+            let (client, conn, _) = connected().await;
+            let pulling = tokio::spawn(async move { run(&client, &Folder::new("/w/demo", None), &Act::Pull).await });
+            for (method, answer) in [("git/pull", Err(follows_none.clone())), ("git/fetch", fetch)] {
+                let call = sent(&conn).await;
+                assert_eq!(call["method"], method);
+                conn.server_send(&match answer {
+                    Ok(result) => json!({ "id": call["id"], "result": result }),
+                    Err(data) => json!({ "id": call["id"], "error": { "code": -32600, "message": "domainError", "data": data } }),
+                });
+            }
+            assert_eq!(pulling.await.unwrap(), Outcome { done: 0, refused: Some(refusal) });
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stash_with_conflicts_leaves_nothing_to_continue() {
+        let stashes: Vec<Stash> = serde_json::from_value(json!([{ "ref": "stash@{0}", "message": "WIP" }])).unwrap();
+        let core = |method: &str, _: &Value| match method {
+            "git/stashList" => Ok(json!([{ "ref": "stash@{0}", "message": "WIP" }])),
+            _ => Err(json!({ "reason": "domainError", "domain": "git", "code": "COMMAND_FAILED", "message": "CONFLICT (content): Merge conflict in a" })),
+        };
+        assert_eq!(played(Act::StashApply(ThisStash::of(&stashes, 0).unwrap()), core).await.1.refused, Some(Refusal::StashConflicts));
+    }
+
+    #[tokio::test]
+    async fn what_is_not_staged_again_is_told_of() {
+        let stashed = std::cell::Cell::new(false);
+        let core = |method: &str, params: &Value| match method {
+            "git/applyPatch" => Err(json!({ "reason": "domainError", "domain": "git", "code": "PATCH_NOT_APPLIED", "message": "x" })),
+            _ => repository(method, params, &stashed),
+        };
+        let outcome = played(Act::NewBranch { name: "free".into(), at: None, carry: true }, core).await.1;
+        assert_eq!(outcome, Outcome { done: 3, refused: Some(Refusal::NotStagedAgain) });
     }
 
     /// Does it with a core that answers a call with what `core` makes of its method and its params: the calls in their order, and how it went.
@@ -784,23 +937,36 @@ mod tests {
     }
 
     #[test]
-    fn every_refusal_has_words_in_the_catalogs() {
+    fn every_refusal_has_words_in_every_catalog() {
         use Refusal::*;
-        let strings = coy_i18n::Strings::new(coy_i18n::Locale::Ko);
         let all = [
             Dirty(Vec::new()),
             Working,
             Unmerged,
             NoCommit,
             NoRemote,
+            WhichRemote,
             NoUpstream,
             SignIn,
+            NoAnswer("".into()),
             WhoAreYou,
             RemoteIsAhead,
             Conflicts,
+            StashConflicts,
+            InTheWay,
+            NothingToCommit,
+            Locked,
+            UnderWay,
+            NothingUnderWay,
+            ChangedSince,
+            BadBranchName,
+            InUse,
+            BranchIsGone,
+            CommitIsGone,
             StashDoesNotFit,
             StashIsGone,
             LeftInStash,
+            NotStagedAgain,
             NotKnown,
             NotSaved,
         ];
@@ -813,8 +979,7 @@ mod tests {
             Act::Amend(String::new()),
             Act::NewBranch { name: String::new(), at: None, carry: false },
         ];
-        let keys = all.iter().map(Refusal::key).chain(acts.iter().map(Act::doing));
-        let english: Vec<_> = keys.filter(|key| strings.t(key) == *key).collect();
-        assert!(english.is_empty(), "{english:?}");
+        let missing = untranslated(all.iter().map(Refusal::key).chain(acts.iter().map(Act::doing)));
+        assert!(missing.is_empty(), "{missing:#?}");
     }
 }

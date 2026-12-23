@@ -9,6 +9,8 @@ use unicode_normalization::UnicodeNormalization;
 
 /// How many results the core is asked for at most.
 pub const MOST: usize = 2_000;
+/// How many files of a folder the core looks through (`TEXT_MAX_FILES`).
+pub const FILES: usize = 50_000;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Asked {
@@ -42,27 +44,6 @@ impl Asked {
             "query": query, "regex": regex, "matchCase": self.match_case, "wholeWord": self.whole_word,
             "include": self.include, "exclude": self.exclude, "maxResults": MOST,
         })
-    }
-}
-
-/// What an answer is good for when it comes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Late {
-    /// It is shown, also for another question than the one that is typed by now: that one follows soon.
-    Holds,
-    /// Something else was asked meanwhile, or the files were written, and the person waits for what holds now.
-    Again,
-    /// Nothing is looked for any more.
-    Void,
-}
-
-/// `again`: whether another search was held back until this answer. `spent`: whether what was found has been replaced since, which this
-/// answer may not know yet.
-pub fn late(answered: &Asked, now: &Asked, again: bool, spent: bool) -> Late {
-    match () {
-        () if now.is_empty() => Late::Void,
-        () if again && (spent || answered != now) => Late::Again,
-        () => Late::Holds,
     }
 }
 
@@ -108,12 +89,26 @@ pub struct FileHits {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
 pub struct Outcome {
     pub files: Vec<FileHits>,
     #[serde(rename = "matchCount")]
     pub count: usize,
     #[serde(rename = "limitHit")]
     pub stopped: bool,
+    /// The folder has more files than the core looks through ([`FILES`]).
+    #[serde(rename = "filesLimitHit")]
+    pub more_files: bool,
+    /// So many of those that were to be looked in were left out for their size, over 2 MB.
+    #[serde(rename = "skippedLarge")]
+    pub too_large: usize,
+}
+
+impl Outcome {
+    /// Something may be in files that nobody looked in.
+    pub fn left_out(&self) -> bool {
+        self.more_files || self.too_large > 0
+    }
 }
 
 /// A line of the list.
@@ -239,23 +234,6 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_to_a_question_that_was_taken_back_is_not_shown() {
-        let [a, b, none] = ["a", "b", ""].map(|query| Asked { query: query.into(), ..Asked::default() });
-        assert_eq!(late(&a, &a, false, false), Late::Holds);
-        assert_eq!(late(&a, &none, false, false), Late::Void, "asked for a, emptied, answer to a");
-        assert_eq!(late(&a, &b, true, false), Late::Again, "asked for a, asked for b, answer to a");
-        assert_eq!(late(&a, &a, true, false), Late::Holds, "typed back to what was asked");
-        assert_eq!(late(&a, &b, false, false), Late::Holds, "b is still being typed");
-    }
-
-    #[test]
-    fn an_answer_from_before_a_replacement_does_not_offer_it_once_more() {
-        let a = Asked { query: "a".into(), ..Asked::default() };
-        assert_eq!(late(&a, &a, true, true), Late::Again, "asked, replaced, answer from before");
-        assert_eq!(late(&a, &a, false, true), Late::Holds, "the answer from after");
-    }
-
-    #[test]
     fn a_question_says_the_beginning_of_a_long_text() {
         assert_eq!(short("한글", 2), "한글");
         assert_eq!(short("한글\tab", 3), "한글 …");
@@ -291,10 +269,12 @@ mod tests {
         );
         let answer: Outcome = serde_json::from_value(json!({
             "files": [{"relPath": "a.rs", "matches": [{"line": 4, "column": 2, "endColumn": 3, "preview": " 가", "matchText": "가"}]}],
-            "matchCount": 1, "limitHit": true
+            "matchCount": 1, "limitHit": true, "filesLimitHit": false, "skippedLarge": 3
         }))
         .unwrap();
-        assert_eq!(answer, Outcome { files: vec![FileHits { path: "a.rs".into(), hits: vec![hit(4, 2, " 가", "가")] }], count: 1, stopped: true });
+        let files = vec![FileHits { path: "a.rs".into(), hits: vec![hit(4, 2, " 가", "가")] }];
+        assert_eq!(answer, Outcome { files, count: 1, stopped: true, more_files: false, too_large: 3 });
+        assert!(answer.left_out() && !Outcome::default().left_out());
         assert_eq!(Outcome::default().files, []);
     }
 

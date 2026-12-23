@@ -123,7 +123,8 @@ impl FilesView {
             this.trouble = None;
             cx.notify();
         });
-        Some(trouble(self.trouble.clone()?, None, None, close, app, cx).mt(px(6.)).into_any_element())
+        let (words, detail) = self.trouble.clone()?;
+        Some(trouble(words, detail, None, close, app, cx).mt(px(6.)).into_any_element())
     }
 
     fn head(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {

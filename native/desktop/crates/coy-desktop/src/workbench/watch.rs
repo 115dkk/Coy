@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use gpui_kit::*;
-use mixdog_app_server_client::{CallOptions, ClientEvent, ConnectionStatus, ProtocolClient, RpcNotification, engine::Client};
+use mixdog_app_server_client::{CallOptions, ClientError, ClientEvent, ConnectionStatus, ProtocolClient, RpcNotification, engine::Client};
 use serde_json::{Value, json};
 use tokio::sync::{broadcast::error::RecvError, mpsc};
 
@@ -441,7 +441,7 @@ type Told = Answer<(GitStatus, Option<Arc<str>>)>;
 
 async fn status(client: &Client, folder: &str) -> Answer<GitStatus> {
     let answer = client.call_raw("git/status", json!({ "cwd": folder }), CallOptions::default()).await.map_err(|error| Trouble::of(&error))?;
-    serde_json::from_value(answer).map_err(|error| Trouble::Said(error.to_string().into()))
+    serde_json::from_value(answer).map_err(|error| Trouble::unread("git/status", &error))
 }
 
 /// Follows what Git says of a folder until nobody asks any more.
@@ -501,9 +501,10 @@ async fn follow_repository(client: Arc<Client>, folder: String, mut asked: mpsc:
                     }
                     let Some(value) = watch.as_deref().and_then(|root| status_of(&notification, root)) else { continue };
                     match serde_json::from_value::<GitStatus>(value.clone()) {
-                        Ok(status) => if tell.send(Ok((status, real.clone()))).is_err() { break },
-                        // Too long for a notification.
-                        Err(_) => make = true,
+                        Ok(status) if status.repository => if tell.send(Ok((status, real.clone()))).is_err() { break },
+                        // It was too long for a notification, or there is no repository any more. The feed says that also when the core was
+                        // kept from looking, by a connection that was lost, and then nothing corrects it until something changes.
+                        _ => make = true,
                     }
                 }
                 Ok(ClientEvent::Status(ConnectionStatus::Ready { .. })) => (watch, near, make) = (None, Near::default(), true),
@@ -525,9 +526,17 @@ async fn real_path(folder: &str) -> Option<Arc<str>> {
 }
 
 /// Makes a watch and hears its feed: the client hands on what comes on a feed only when it was asked for by its name.
-async fn open(client: &Client, method: &str, params: Value, feed: String) -> Result<(), mixdog_app_server_client::ClientError> {
-    client.call_raw(method, params, CallOptions::default()).await?;
-    client.call_raw("feed/subscribe", json!({ "feedId": feed }), CallOptions::default()).await.map(drop)
+async fn open(client: &Client, method: &str, params: Value, feed: String) -> Result<(), ClientError> {
+    let subscribed = async || {
+        client.call_raw(method, params.clone(), CallOptions::default()).await?;
+        client.call_raw("feed/subscribe", json!({ "feedId": feed }), CallOptions::default()).await.map(drop)
+    };
+    match subscribed().await {
+        // The core may be taking away the feed of somebody else who has just gone, as when two windows lose their connections, and this one with
+        // it. The next one is there to stay.
+        Err(ClientError::Rpc(error)) if error.data.as_ref().is_some_and(|data| data["path"] == "feedId") => subscribed().await,
+        answer => answer,
+    }
 }
 
 /// Ends a watch: first the feed, so that the client looks for nothing more on it.
@@ -614,11 +623,28 @@ mod tests {
         assert_eq!(subscribed(&conn).await.0, "git/watch");
         assert_eq!(subscribed(&conn).await, ("feed/subscribe".to_owned(), json!({ "feedId": "git:/w/demo" })), "named by the root");
         assert!(told.recv().await.unwrap().unwrap().0.repository);
+        // After a lost connection the feed says that there is none, and there is.
+        let feed = json!({ "id": "git:/w/demo", "epoch": "e", "seq": 1 });
+        conn.server_send(&json!({ "method": "feed/snapshot", "params": { "feedId": "git:/w/demo", "state": is(false, "") }, "feed": feed }));
+        assert_eq!(answered(&conn, is(true, "/w/demo")).await.0, "git/status");
+        assert!(told.recv().await.unwrap().unwrap().0.repository);
         again.send(()).unwrap();
         assert_eq!(answered(&conn, is(false, "")).await.0, "git/status");
         assert_eq!(answered(&conn, json!({})).await.0, "feed/unsubscribe");
         assert_eq!(answered(&conn, json!({})).await.0, "git/unwatch");
         assert!(!told.recv().await.unwrap().unwrap().0.repository);
+    }
+
+    #[tokio::test]
+    async fn a_feed_that_goes_with_somebody_else_is_asked_for_once_more() {
+        let (client, conn, _) = connected().await;
+        let opening = tokio::spawn(async move { open(&client, "git/watch", json!({ "cwd": "/w" }), "git:/w".into()).await.is_ok() });
+        assert_eq!(answered(&conn, json!({})).await.0, "git/watch");
+        let call = crate::connection::tests::sent(&conn).await;
+        let data = json!({ "reason": "invalidParams", "path": "feedId", "expected": "the id of a live scoped feed" });
+        conn.server_send(&json!({ "id": call["id"], "error": { "code": -32602, "message": "invalidParams", "data": data } }));
+        assert_eq!((answered(&conn, json!({})).await.0, subscribed(&conn).await.0), ("git/watch".to_owned(), "feed/subscribe".to_owned()));
+        assert!(opening.await.unwrap());
     }
 
     #[tokio::test]

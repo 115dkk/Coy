@@ -27,91 +27,179 @@ pub enum Trouble {
     Unreachable,
     /// It was lost after a change was sent, and nobody knows whether it was made.
     Unknown,
+    /// It is gone, or the folder that it lies in.
     Missing,
     /// There is something with that name.
     Taken,
+    /// The person may not write there.
     Denied,
+    /// It leads out of the project. The core says the same when the system keeps it from reading.
+    Outside,
+    /// The disk can only be read.
+    ReadOnlyDisk,
+    BadName,
+    LongName,
     NotAFile,
     NotAFolder,
-    /// The disk is full.
+    /// The disk is full, or what the person may use of it.
     Full,
     /// The core writes no text of this length ([`WRITTEN`]).
     TooLong,
     /// Another program holds it, or the core has too much to do. It can be tried again.
     Busy,
+    /// The core has forgotten what it was to go on with.
+    Expired,
     /// The file has changed since it was read. This is what it says now.
     Changed(Arc<str>),
     /// The file has changed since, and not to a text.
     ChangedKind,
+    /// The core could not put away what the file says before it writes over it, so it wrote nothing.
+    NoSafetyCopy,
+    /// It was written in part, and what the file said could not be brought back.
+    Damaged {
+        /// The files that this is true of, where several were written at once.
+        files: Vec<String>,
+        because: Box<Trouble>,
+    },
     NoRepository,
     /// Git is not installed.
     NoGit,
-    /// The core did not take it, and gave no reason that a person could read.
+    /// Git did not come to an end.
+    Slow,
+    /// What Git says is more than the core hands on.
+    TooMuch,
+    /// A file of a commit that is larger than the core hands on.
+    TooLarge,
+    /// The shell that was asked for is not installed.
+    NoShell,
+    /// The core did not take it, and gave no reason that a person could do something with. The log has it.
     Refused,
-    /// In the words of the core or of Git, in English.
-    Said(SharedString),
+    /// The system refused in a way that has no name here, in its own words, which are English.
+    System(SharedString),
+    /// So did Git.
+    Git(SharedString),
 }
 
 pub type Answer<T> = Result<T, Trouble>;
 
 impl Trouble {
     pub fn of(error: &ClientError) -> Trouble {
-        let said = || account::reason(error).map_or(Trouble::Refused, |words| Trouble::Said(words.into()));
+        let refused = || {
+            log::info!("the core refused: {}", account::error_text(error));
+            Trouble::Refused
+        };
         match error {
             ClientError::ConnectionLost | ClientError::ClientClosed | ClientError::Connector(_) | ClientError::OpNotApplied(_) => Trouble::Unreachable,
             ClientError::OpOutcomeUnknown { .. } => Trouble::Unknown,
             ClientError::Rpc(body) => match error.error_data() {
-                Some(ErrorData::PermissionDenied { .. }) => Trouble::Denied,
+                Some(ErrorData::PermissionDenied { .. }) => Trouble::Outside,
                 Some(ErrorData::PreconditionFailed { actual, .. }) => actual.as_str().map_or(Trouble::ChangedKind, |now| Trouble::Changed(now.into())),
                 Some(ErrorData::CapabilityUnavailable { capability, .. }) if capability.contains("git") => Trouble::NoGit,
                 Some(ErrorData::QueueFull { .. }) => Trouble::Busy,
-                _ => body.data.as_ref().and_then(|data| Trouble::coded(data["code"].as_str()?)).unwrap_or_else(said),
+                _ => body.data.as_ref().and_then(Trouble::told).unwrap_or_else(refused),
             },
-            _ => Trouble::Said(account::error_text(error).into()),
+            _ => refused(),
         }
     }
 
-    /// Of the code of a `domainError`: the system's own for a call that failed there, else the core's.
-    fn coded(code: &str) -> Option<Trouble> {
+    /// An answer that is not what was asked for.
+    pub fn unread(method: &str, error: &serde_json::Error) -> Trouble {
+        log::warn!("{method}: {error}");
+        Trouble::Refused
+    }
+
+    /// By the code of a `domainError` and what stands with it.
+    fn told(data: &Value) -> Option<Trouble> {
+        let message = data["message"].as_str().unwrap_or_default();
+        let trouble = Trouble::coded(data["code"].as_str()?, message)?;
+        // That it was not brought back has no code of its own.
+        let listed = message.split_once("Not restored: ").map(|(_, files)| files.trim_end_matches('.'));
+        if listed.is_none() && !message.trim_end_matches('.').ends_with("could not be restored") {
+            return Some(trouble);
+        }
+        let files = listed.and_then(|files| serde_json::from_str(files).ok()).unwrap_or_default();
+        Some(Trouble::Damaged { files, because: Box::new(trouble) })
+    }
+
+    /// The code is the system's own for a call that failed there, else the core's.
+    fn coded(code: &str, message: &str) -> Option<Trouble> {
+        let said = || SharedString::from(message.trim().to_owned());
         Some(match code {
-            "ENOENT" | "notFound" | "pathMissing" => Trouble::Missing,
+            // A folder on the way is a file by now.
+            "ENOENT" | "ENOTDIR" | "notFound" | "pathMissing" | "CWD_NOT_FOUND" => Trouble::Missing,
             "EEXIST" | "ENOTEMPTY" | "alreadyExists" => Trouble::Taken,
-            "EACCES" | "EPERM" | "EROFS" | "permissionDenied" => Trouble::Denied,
+            "EACCES" | "EPERM" => Trouble::Denied,
+            "permissionDenied" => Trouble::Outside,
+            "EROFS" => Trouble::ReadOnlyDisk,
+            "EINVAL" => Trouble::BadName,
+            "ENAMETOOLONG" => Trouble::LongName,
             "EISDIR" | "notAFile" => Trouble::NotAFile,
-            "ENOTDIR" | "notADirectory" => Trouble::NotAFolder,
+            "notADirectory" => Trouble::NotAFolder,
             "ENOSPC" => Trouble::Full,
-            "EBUSY" | "EAGAIN" | "EMFILE" | "busy" | "overloaded" => Trouble::Busy,
+            "tooLarge" | "RECOVERY_BATCH_LIMIT" => Trouble::TooLong,
+            "EBUSY" | "EAGAIN" | "EMFILE" | "busy" | "overloaded" | "RECOVERY_BUSY" => Trouble::Busy,
+            "expired" => Trouble::Expired,
             "changed" => Trouble::ChangedKind,
+            "RECOVERY_STORAGE" | "RECOVERY_CAPACITY" => Trouble::NoSafetyCopy,
             "NOT_A_REPOSITORY" => Trouble::NoRepository,
+            "GIT_TIMEOUT" => Trouble::Slow,
+            "OUTPUT_TOO_LARGE" => Trouble::TooMuch,
+            "FILE_TOO_LARGE" => Trouble::TooLarge,
+            "UNKNOWN_PROFILE" => Trouble::NoShell,
+            "COMMAND_FAILED" => Trouble::Git(said()),
+            "io" | "IO_ERROR" => Trouble::System(said()),
+            // The system has more names than those that say something to a person.
+            code if code.len() > 2 && code.starts_with('E') && code.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()) => Trouble::System(said()),
             _ => return None,
         })
     }
 
-    /// One sentence for the person. A path is not in it: the place that shows it knows what it is about.
+    /// One sentence for the person, which says what they can do where there is something. A path is not in it: the place that shows it knows
+    /// what it is about. What stands below it in another's words is [`Trouble::detail`].
     pub fn words(&self, cx: &App) -> SharedString {
+        t(cx, self.key())
+    }
+
+    /// What the system or Git said, in English, where that says more than the sentence.
+    pub fn detail(&self) -> Option<SharedString> {
         match self {
-            Trouble::Said(words) => words.clone(),
-            _ => t(cx, self.key()),
+            Trouble::System(said) | Trouble::Git(said) => Some(said.clone()).filter(|said| !said.is_empty()),
+            Trouble::Damaged { because, .. } => because.detail(),
+            _ => None,
         }
     }
 
-    fn key(&self) -> &'static str {
+    pub(super) fn key(&self) -> &'static str {
         match self {
             Trouble::Unreachable => "Not connected",
             Trouble::Unknown => "The connection was lost. It is not known whether the change was made.",
             Trouble::Missing => "It is not there any more.",
             Trouble::Taken => "There is already something with that name.",
-            Trouble::Denied => "The system does not allow it.",
+            Trouble::Denied => "The system does not allow it. Check the permissions of the file and its folder.",
+            Trouble::Outside => "It is outside of the project folder, or the system does not allow Coy to open it.",
+            Trouble::ReadOnlyDisk => "The disk is read-only, so nothing can be written to it.",
+            Trouble::BadName => "This name cannot be used for a file.",
+            Trouble::LongName => "This name is too long. Choose a shorter one.",
             Trouble::NotAFile => "This is not a file.",
             Trouble::NotAFolder => "This is not a folder.",
-            Trouble::Full => "The disk is full.",
+            Trouble::Full => "The disk is full, or your share of it is used up. Free some space, then try again.",
             Trouble::TooLong => "The text is too long to be saved here.",
             Trouble::Busy => "It is in use at the moment. Try again.",
+            Trouble::Expired => "It took too long. Try again.",
             Trouble::Changed(_) | Trouble::ChangedKind => "File changed on disk.",
+            Trouble::NoSafetyCopy => {
+                "Coy could not keep a copy of the earlier text in its own folder, so nothing was written. Check the free space and the permissions there."
+            }
+            Trouble::Damaged { .. } => "It was written only in part, and the earlier text could not be brought back. Check the file and save it again.",
             Trouble::NoRepository => "The selected project is not a Git repository.",
             Trouble::NoGit => "Git is not installed on this computer.",
+            Trouble::Slow => "Git took too long and was stopped. Try again.",
+            Trouble::TooMuch => "This change is too large to display here.",
+            Trouble::TooLarge => "This file is larger than 20 MB, so it is not shown here.",
+            Trouble::NoShell => "This shell is not installed on this computer.",
             Trouble::Refused => "Coy could not do it.",
-            Trouble::Said(_) => unreachable!("it has words of its own"),
+            Trouble::System(_) => "The system could not do it.",
+            Trouble::Git(_) => "Git could not do it.",
         }
     }
 }
@@ -212,6 +300,13 @@ impl Disk {
     pub fn call(&self, method: &'static str, params: Value) -> impl Future<Output = Answer<Value>> + Send + 'static + use<> {
         let client = self.core.client.clone();
         self.run(async move { call(&client, method, params).await })
+    }
+
+    /// Looks for a text in all files. It alone does not work on when it is dropped: the core ends the search, which can take seconds.
+    pub fn search(&self, options: Value) -> impl Future<Output = Answer<Value>> + Send + 'static + use<> {
+        let (client, params) = (self.core.client.clone(), json!({ "root": self.folder.path(), "options": options }));
+        let answer = self.core.spawn_while_wanted(async move { call(&client, "projectFs/searchText", params).await });
+        async move { answer.await.unwrap_or(Err(Trouble::Unreachable)) }
     }
 
     fn typed<T: DeserializeOwned + Send + 'static>(&self, method: &'static str, params: Value) -> impl Future<Output = Answer<T>> + Send + 'static + use<T> {
@@ -332,7 +427,7 @@ async fn call(client: &Client, method: &str, params: Value) -> Answer<Value> {
 }
 
 fn read<T: DeserializeOwned>(method: &str, answer: Value) -> Answer<T> {
-    serde_json::from_value(answer).map_err(|error| Trouble::Said(format!("{method}: {error}").into()))
+    serde_json::from_value(answer).map_err(|error| Trouble::unread(method, &error))
 }
 
 /// Reads a text window by window. The core holds the file as it was at the first, and forgets it when many others are read meanwhile:
@@ -340,7 +435,7 @@ fn read<T: DeserializeOwned>(method: &str, answer: Value) -> Answer<T> {
 async fn read_text(client: &Client, params: Value) -> Answer<Content> {
     for again in [true, false] {
         match read_windows(client, &params).await {
-            Err(Trouble::Said(_)) if again => {}
+            Err(Trouble::Expired | Trouble::Refused) if again => {}
             answer => return answer,
         }
     }
@@ -395,7 +490,10 @@ async fn read_picture(client: &Client, mut params: Value) -> Answer<Picture> {
         }
         version = part["version"].clone();
         let data = part["data"].as_str().unwrap_or_default();
-        let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|error| Trouble::Said(error.to_string().into()))?;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|error| {
+            log::warn!("a picture came broken: {error}");
+            Trouble::Refused
+        })?;
         picture.mime = part["mime"].as_str().unwrap_or_default().to_owned();
         let last = bytes.is_empty();
         picture.bytes.extend(bytes);
@@ -474,27 +572,82 @@ impl GitFile {
 mod tests {
     use super::*;
     use crate::connection::tests::{answered, connected, sent};
+    use crate::strings::tests::untranslated;
 
     fn refused(data: Value) -> Trouble {
         Trouble::of(&ClientError::Rpc(serde_json::from_value(json!({ "code": -32600, "message": "x", "data": data })).unwrap()))
     }
 
+    /// Every code of a failed write and of Git that the core has for the workbench, and what is made of it. The names of the errors are the same
+    /// on every system.
+    fn codes() -> Vec<(&'static str, Trouble)> {
+        use Trouble::*;
+        let said = |code: &str| SharedString::from(format!("{code}: at '/w/x'"));
+        vec![
+            ("ENOSPC", Full),
+            ("EACCES", Denied),
+            ("EPERM", Denied),
+            ("EROFS", ReadOnlyDisk),
+            ("EINVAL", BadName),
+            ("ENAMETOOLONG", LongName),
+            ("ENOENT", Missing),
+            ("ENOTDIR", Missing),
+            ("EEXIST", Taken),
+            ("alreadyExists", Taken),
+            ("EBUSY", Busy),
+            ("EMFILE", Busy),
+            ("changed", ChangedKind),
+            ("RECOVERY_STORAGE", NoSafetyCopy),
+            ("io", System(said("io"))),
+            ("NOT_A_REPOSITORY", NoRepository),
+            ("COMMAND_FAILED", Git(said("COMMAND_FAILED"))),
+            ("OUTPUT_TOO_LARGE", TooMuch),
+            ("FILE_TOO_LARGE", TooLarge),
+            ("CWD_NOT_FOUND", Missing),
+            ("UNKNOWN_PROFILE", NoShell),
+            // And those that come with older calls, or seldom.
+            ("notAFile", NotAFile),
+            ("notADirectory", NotAFolder),
+            ("tooLarge", TooLong),
+            ("expired", Expired),
+            ("GIT_TIMEOUT", Slow),
+            ("EIO", System(said("EIO"))),
+            ("somethingNew", Refused),
+        ]
+    }
+
+    fn coded(code: &str, message: &str) -> Trouble {
+        refused(json!({ "reason": "domainError", "domain": "workspace", "code": code, "message": message }))
+    }
+
     #[test]
-    fn a_refusal_of_the_core_is_one_trouble() {
-        let coded = |code: &str| refused(json!({ "reason": "domainError", "domain": "workspace", "code": code, "message": format!("{code}: at '/w/x'") }));
-        assert_eq!(coded("ENOENT"), Trouble::Missing);
-        assert_eq!(coded("EEXIST"), Trouble::Taken);
-        assert_eq!(coded("notAFile"), Trouble::NotAFile);
-        assert_eq!(coded("NOT_A_REPOSITORY"), Trouble::NoRepository);
-        assert_eq!(coded("somethingNew"), Trouble::Said("somethingNew: at '/w/x'".into()));
-        assert_eq!(refused(json!({ "reason": "permissionDenied", "method": "projectFs/readText", "origin": "local" })), Trouble::Denied);
+    fn every_code_of_the_core_is_one_trouble() {
+        for (code, trouble) in codes() {
+            assert_eq!(coded(code, &format!("{code}: at '/w/x'")), trouble, "{code}");
+        }
+        assert_eq!(refused(json!({ "reason": "permissionDenied", "method": "projectFs/readText", "origin": "local" })), Trouble::Outside);
         assert_eq!(refused(json!({ "reason": "preconditionFailed", "expected": "a", "actual": "b" })), Trouble::Changed("b".into()));
-        assert_eq!(Trouble::of(&ClientError::ConnectionLost), Trouble::Unreachable);
-        assert_eq!(
-            refused(json!({ "reason": "invalidParams", "path": "x.params", "expected": "missing field `root`" })),
-            Trouble::Said("missing field `root`".into())
-        );
+        assert_eq!(refused(json!({ "reason": "capabilityUnavailable", "capability": "git", "detail": "notFound" })), Trouble::NoGit);
+        assert_eq!(refused(json!({ "reason": "invalidParams", "path": "x.params", "expected": "missing field `root`" })), Trouble::Refused);
         assert_eq!(refused(json!({ "reason": "methodNotFound", "method": "nope" })), Trouble::Refused);
+        assert_eq!(Trouble::of(&ClientError::ConnectionLost), Trouble::Unreachable);
+    }
+
+    #[test]
+    fn the_words_of_others_stand_below_and_only_where_they_say_more() {
+        let of = |code: &str| coded(code, "why not").detail();
+        assert_eq!([of("COMMAND_FAILED"), of("io")], [Some("why not".into()), Some("why not".into())]);
+        assert!(["ENOSPC", "RECOVERY_STORAGE", "somethingNew", "OUTPUT_TOO_LARGE", "UNKNOWN_PROFILE"].iter().all(|code| of(code).is_none()));
+        assert_eq!(coded("COMMAND_FAILED", " \n").detail(), None);
+    }
+
+    #[test]
+    fn a_file_that_did_not_get_its_text_back_is_told_of() {
+        let one = coded("ENOSPC", "Save failed: No space left on device (os error 28). The original could not be restored.");
+        assert_eq!(one, Trouble::Damaged { files: Vec::new(), because: Box::new(Trouble::Full) });
+        let of_many = "Workspace edit failed: Input/output error. Not restored: [\"src/a.rs\", \"설정.md\"].";
+        let because = Box::new(Trouble::System(of_many.into()));
+        assert_eq!(coded("io", of_many), Trouble::Damaged { files: vec!["src/a.rs".into(), "설정.md".into()], because });
     }
 
     /// The core counts as JavaScript does, and reads and writes with the same measure here.
@@ -519,28 +672,11 @@ mod tests {
     }
 
     #[test]
-    fn every_trouble_has_words_in_the_catalogs() {
+    fn every_trouble_has_words_in_every_catalog() {
         use Trouble::*;
-        let strings = coy_i18n::Strings::new(coy_i18n::Locale::Ko);
-        let all = [
-            Unreachable,
-            Unknown,
-            Missing,
-            Taken,
-            Denied,
-            NotAFile,
-            NotAFolder,
-            Full,
-            TooLong,
-            Busy,
-            Changed("".into()),
-            ChangedKind,
-            NoRepository,
-            NoGit,
-            Refused,
-        ];
-        let english: Vec<_> = all.iter().map(Trouble::key).filter(|key| strings.t(key) == *key).collect();
-        assert!(english.is_empty(), "{english:?}");
+        let others = [Unreachable, Unknown, Outside, Changed("".into()), Damaged { files: Vec::new(), because: Box::new(Full) }, NoGit];
+        let missing = untranslated(codes().iter().map(|(_, trouble)| trouble).chain(&others).map(Trouble::key));
+        assert!(missing.is_empty(), "{missing:#?}");
     }
 
     #[test]

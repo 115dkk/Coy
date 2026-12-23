@@ -8,7 +8,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 
-use super::results::{Hit, cut};
+use super::results::{FILES, Hit, cut};
 use super::*;
 use crate::fonts::{self, CodeText};
 use crate::search_field::{clear_button, plate, switch};
@@ -40,6 +40,20 @@ fn marked(hit: &Hit, instead: Option<&str>, app: &AppTheme) -> (String, Vec<(Ran
     let gone = HighlightStyle { strikethrough: Some(StrikethroughStyle { thickness: px(1.), color: None }), ..wash(app.danger.opacity(0.18)) };
     let come = found.end..found.end + instead.len();
     (text, [(found, gone), (come, wash(app.success.opacity(0.22)))].into_iter().filter(|(range, _)| !range.is_empty()).collect())
+}
+
+/// What was not looked in although it was asked for, so that nobody takes the list for all there is.
+fn left_out(outcome: &Outcome, cx: &App) -> Vec<SharedString> {
+    let more = outcome.more_files.then(|| {
+        let words = "Only the first {{count}} files of this folder were searched. List folders in .gitignore that need no search to reach the others.";
+        t_with(cx, words, &[("count", Arg::Int(FILES as i64))])
+    });
+    let large = match outcome.too_large {
+        0 => None,
+        1 => Some(t(cx, "1 file over 2 MB was not searched.")),
+        count => Some(t_with(cx, "{{count}} files over 2 MB were not searched.", &[("count", Arg::Int(count as i64))])),
+    };
+    more.into_iter().chain(large).collect()
 }
 
 impl SearchView {
@@ -117,29 +131,29 @@ impl SearchView {
                 () => busy.then(|| line().child(working()).child(t(cx, "Searching…")).into_any_element()),
             };
         };
+        if let Some(fault) = &answered.no_pattern {
+            return Some(widgets::error_notice(t(cx, "This is not a regular expression."), Some(fault.clone()), app).into_any_element());
+        }
+        let note = |words: SharedString| line().pt(px(0.)).child(div().min_w_0().child(words));
         match &answered.outcome {
-            Err(Trouble::Said(fault)) if answered.no_pattern => {
-                Some(widgets::error_notice(t(cx, "This is not a regular expression."), Some(fault.clone()), app).into_any_element())
-            }
             Err(trouble) => Some(says(trouble.words(cx), None, app).into_any_element()),
             Ok(outcome) if outcome.files.is_empty() && busy => Some(line().child(working()).child(t(cx, "Searching…")).into_any_element()),
             Ok(outcome) if outcome.files.is_empty() => {
-                let where_not = t(
-                    cx,
-                    "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched. In a very large folder only 20,000 files are.",
-                );
+                let where_not = t(cx, "Files that Git ignores and folders such as node_modules are not searched.");
                 let none = says(t(cx, "No results found."), None, app).pb(px(4.));
-                Some(v_flex().w_full().child(none).child(line().py(px(0.)).child(div().min_w_0().child(where_not))).into_any_element())
+                // What was left out comes first: it is about this search.
+                let left_out = left_out(outcome, cx).into_iter().map(|words| note(words).text_color(app.warning));
+                Some(v_flex().w_full().child(none).children(left_out).child(note(where_not)).into_any_element())
             }
             Ok(outcome) => {
                 let count = format!("{} \u{b7} {}", results(outcome.count, cx), files(outcome.files.len(), cx));
                 let count = line().child(div().min_w_0().truncate().child(count)).children(busy.then(working));
                 let stopped = outcome.stopped.then(|| {
                     let count = Arg::Int(outcome.count as i64);
-                    let words = t_with(cx, "Only the first {{count}} results are listed. Narrow the search to see the others.", &[("count", count)]);
-                    line().pt(px(0.)).text_color(app.warning).child(div().min_w_0().child(words))
+                    t_with(cx, "Only the first {{count}} results are listed. Narrow the search to see the others.", &[("count", count)])
                 });
-                Some(v_flex().w_full().child(count).children(stopped).into_any_element())
+                let notes = stopped.into_iter().chain(left_out(outcome, cx)).map(|words| note(words).text_color(app.warning));
+                Some(v_flex().w_full().child(count).children(notes).into_any_element())
             }
         }
     }

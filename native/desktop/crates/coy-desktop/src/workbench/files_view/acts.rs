@@ -232,7 +232,7 @@ impl FilesView {
 
     fn fail(&mut self, failed: &str, name: &str, trouble: &Trouble, cx: &mut Context<Self>) {
         let failed = t_with(cx, failed, &[("name", coy_i18n::Arg::Str(name))]);
-        self.trouble = Some(format!("{failed} {}", trouble.words(cx)).into());
+        self.trouble = Some((format!("{failed} {}", trouble.words(cx)).into(), trouble.detail()));
         cx.notify();
     }
 

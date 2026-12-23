@@ -95,8 +95,15 @@ pub fn local_time(strings: &Strings, at_ms: i64) -> Option<LocalTime> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Which of these texts a catalog does not have, for a test of texts that are chosen by what they stand for.
+    pub(crate) fn untranslated<'a>(keys: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+        let all = Locale::ALL.into_iter().filter(|locale| *locale != Locale::En).map(Strings::new).collect::<Vec<_>>();
+        let missing = |key: &'a str| all.iter().filter(move |strings| strings.t(key) == key).map(move |strings| format!("{}: {key}", strings.locale().tag()));
+        keys.into_iter().flat_map(missing).collect()
+    }
 
     #[test]
     fn a_time_is_read_on_the_zones_clock() {

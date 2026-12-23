@@ -88,8 +88,8 @@ struct FilesView {
     naming: Option<Naming>,
     /// The change that is under way, one after another.
     acting: Option<Task<()>>,
-    /// What did not work.
-    trouble: Option<SharedString>,
+    /// What did not work, and what the system said to it.
+    trouble: Option<(SharedString, Option<SharedString>)>,
     /// The folder that something is held over.
     target: Option<(FilePath, Instant)>,
     opening: Option<Task<()>>,

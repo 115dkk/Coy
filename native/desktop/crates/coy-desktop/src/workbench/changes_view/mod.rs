@@ -238,7 +238,7 @@ impl ChangesView {
             Known::Status(status) => {
                 self.without_git = false;
                 // They can be resolved in the diff or by another program, and then this is no longer true.
-                if self.trouble == Some(Refusal::Conflicts) && !status.files.iter().any(|file| file.conflicted) {
+                if self.trouble.as_ref().is_some_and(Refusal::is_of_conflicts) && !status.files.iter().any(|file| file.conflicted) {
                     self.trouble = None;
                 }
             }
@@ -468,8 +468,10 @@ impl ChangesView {
                     this.keep_message(cx);
                 }
                 let refused = match outcome.refused {
-                    // Git says that on its other output, which the core does not pass on.
-                    Some(Refusal::Other(Trouble::Said(_)) | Refusal::StashDoesNotFit) if conflicts && !had_conflicts => Some(Refusal::Conflicts),
+                    // Git has another word for it than those that are known here.
+                    Some(Refusal::Other(Trouble::Git(_))) if conflicts && !had_conflicts => {
+                        Some(if matches!(act, Act::StashApply(_)) { Refusal::StashConflicts } else { Refusal::Conflicts })
+                    }
                     refused => refused,
                 };
                 match refused {

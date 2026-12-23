@@ -55,22 +55,24 @@ impl Staged {
         Staged { whole: Which::staged(whole), parts }
     }
 
-    /// Stages it again. What cannot be stays there as a change that is not staged.
-    pub async fn put_back(&self, client: &Client, cwd: &Value) {
+    /// Stages it again. What cannot be stays there as a change that is not staged, and then the answer is `false`.
+    pub async fn put_back(&self, client: &Client, cwd: &Value) -> bool {
         let ask = async |method: &str, mut params: Value| {
             params["cwd"] = cwd.clone();
             call(client, method, params).await.is_ok()
         };
+        let mut all = true;
         for paths in self.whole.lists() {
-            ask("git/stage", json!({ "paths": paths })).await;
+            all &= ask("git/stage", json!({ "paths": paths })).await;
         }
         for Part { names, path, patch } in &self.parts {
             // Git stages a new file by itself when it comes back, with all that is in it.
             for paths in names.lists() {
                 ask("git/unstage", json!({ "paths": paths })).await;
             }
-            ask("git/applyPatch", json!({ "path": pattern(path), "patch": patch, "reverse": false })).await;
+            all &= ask("git/applyPatch", json!({ "path": pattern(path), "patch": patch, "reverse": false })).await;
         }
+        all
     }
 }
 

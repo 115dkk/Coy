@@ -2,9 +2,9 @@
 //! left out, what was found by file with the found part marked in its line, and something else in its place. It looks while one types. The
 //! last search stays with the folder.
 //!
-//! The core answers a question in one piece and takes none back: with one of 50 000 files that lasts half a second, so only one is
-//! asked at a time, and the newest after it (`results::Late`). It looks in 20 000 files at most, and in none over 2 MB, and does not say
-//! when it left some out (`textsearch.rs`, `walk.rs`, tried on 2026-12-23): where nothing is found, the view says what is not looked in.
+//! The core answers a question in one piece, which can take seconds. It ends when nobody waits for it any more, so another question, a view that
+//! is closed and another folder drop the one before (`Disk::search`). It looks in 50 000 files at most and in none over 2 MB, and says when
+//! it left some out, which the view says too, whatever was found (`textsearch.rs`, `walk.rs`, tried on 2026-12-23).
 //!
 //! `results.rs` knows the list, `replace.rs` makes the new texts, `draw.rs` draws.
 
@@ -29,7 +29,7 @@ use crate::search_field::{FieldEvent, SearchField, focus_message};
 use crate::session_search::SessionSearch;
 use crate::strings::{t, t_with};
 use replace::Rule;
-use results::{Asked, FileHits, Late, Outcome, Row, place, row_of, rows};
+use results::{Asked, FileHits, Outcome, Row, place, row_of, rows};
 
 mod draw;
 pub mod replace;
@@ -58,8 +58,8 @@ struct Answered {
     asked: Asked,
     outcome: Answer<Outcome>,
     took: Duration,
-    /// What was typed is no pattern, and the outcome says why.
-    no_pattern: bool,
+    /// What was typed is no pattern, and why.
+    no_pattern: Option<SharedString>,
 }
 
 struct SearchView {
@@ -78,8 +78,10 @@ struct SearchView {
     /// The pause before the core is asked.
     due: Option<Task<()>>,
     searching: Option<Task<()>>,
-    /// Something else was asked while the core still searched.
+    /// The files have changed while the core still searched.
     again: bool,
+    /// The view was closed over a search, which is begun again when it is seen.
+    given_up: bool,
     answered: Option<Answered>,
     /// What is listed was replaced, in part at least, and is looked for anew. Replaced twice, `foo` for `foobar` would give `foobarbar`.
     spent: bool,
@@ -183,6 +185,7 @@ impl SearchView {
             due: None,
             searching: None,
             again: false,
+            given_up: false,
             answered: None,
             spent: false,
             rule: None,
@@ -239,28 +242,24 @@ impl SearchView {
         cx.notify();
     }
 
+    /// Asks the core. A search that is under way ends with this.
     fn search(&mut self, cx: &mut Context<Self>) {
-        self.due = None;
+        (self.due, self.again, self.given_up) = (None, false, false);
         cx.notify();
         let asked = self.asked(cx);
         if asked.is_empty() {
-            (self.answered, self.again) = (None, false);
+            (self.answered, self.searching) = (None, None);
             return self.lay_out(None, cx);
         }
         // A pattern that is none yet, as while it is typed, need not go to the core.
         if let Some(fault) = Rule::fault(&asked) {
-            (self.searching, self.again) = (None, false);
-            self.answered = Some(Answered { asked, outcome: Err(Trouble::Said(fault.into())), took: Duration::ZERO, no_pattern: true });
+            self.searching = None;
+            self.answered = Some(Answered { asked, outcome: Err(Trouble::Refused), took: Duration::ZERO, no_pattern: Some(fault.into()) });
             return self.lay_out(None, cx);
         }
         let Some(core) = self.core.clone() else { return };
-        if self.searching.is_some() {
-            self.again = true;
-            return;
-        }
-        let params = json!({ "root": self.folder.path(), "options": asked.options() });
         let (disk, whole) = (Disk::new(core, self.folder.clone()), FilePath::new(&self.folder, ""));
-        let searching = disk.call("projectFs/searchText", params);
+        let searching = disk.search(asked.options());
         let begun = std::time::Instant::now();
         self.searching = Some(cx.spawn(async move |this, cx| {
             let answer = searching.await;
@@ -273,16 +272,14 @@ impl SearchView {
             {
                 outcome = Err(trouble);
             }
-            let _ = this.update(cx, |this, cx| this.answer(Answered { asked, outcome, took, no_pattern: false }, cx));
+            let _ = this.update(cx, |this, cx| this.answer(Answered { asked, outcome, took, no_pattern: None }, cx));
         }));
     }
 
     fn answer(&mut self, answered: Answered, cx: &mut Context<Self>) {
         self.searching = None;
-        match results::late(&answered.asked, &self.asked(cx), std::mem::take(&mut self.again), self.spent) {
-            Late::Holds => {}
-            Late::Again => return self.search(cx),
-            Late::Void => return cx.notify(),
+        if std::mem::take(&mut self.again) {
+            self.search_changed(cx);
         }
         let same = self.answered.as_ref().is_some_and(|before| before.asked == answered.asked);
         let kept = self.marked.filter(|_| same).and_then(|row| place(self.files(), *self.rows.get(row)?));
@@ -454,25 +451,26 @@ impl SearchView {
     }
 
     fn replace_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.can_replace(cx) && self.outcome().is_some_and(|outcome| !outcome.stopped) {
-            self.ask_to_replace(self.files().to_vec(), window, cx);
-        }
+        let Some(outcome) = self.outcome().filter(|outcome| !outcome.stopped && self.can_replace(cx)) else { return };
+        let left_out = outcome.left_out();
+        self.ask_to_replace(self.files().to_vec(), left_out, window, cx);
     }
 
     fn replace_file(&mut self, file: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(file) = self.files().get(file).filter(|_| self.can_replace(cx)).cloned() {
-            self.ask_to_replace(vec![file], window, cx);
+            self.ask_to_replace(vec![file], false, window, cx);
         }
     }
 
     fn replace_one(&mut self, file: usize, hit: usize, window: &mut Window, cx: &mut Context<Self>) {
         let hit = self.files().get(file).filter(|_| self.can_replace(cx)).and_then(|file| Some((file.path.clone(), file.hits.get(hit)?.clone())));
         if let Some((path, hit)) = hit {
-            self.ask_to_replace(vec![FileHits { path, hits: vec![hit] }], window, cx);
+            self.ask_to_replace(vec![FileHits { path, hits: vec![hit] }], false, window, cx);
         }
     }
 
-    fn ask_to_replace(&mut self, files: Vec<FileHits>, window: &mut Window, cx: &mut Context<Self>) {
+    /// `left_out`: whoever says "all" may think of files that nobody looked in.
+    fn ask_to_replace(&mut self, files: Vec<FileHits>, left_out: bool, window: &mut Window, cx: &mut Context<Self>) {
         let with = self.replacement.read(cx).text().clone();
         // What the person says yes to is this, whatever is found and typed until then.
         let Some(rule) = self.answered.as_ref().and_then(|answered| Rule::new(&answered.asked, &with)) else { return };
@@ -506,7 +504,8 @@ impl SearchView {
             (Some(_), false) => vec![(t(cx, "Save and replace"), ButtonVariant::Danger)],
         };
         let saves = kept.is_some().then(|| ways.len() - 1);
-        let about = [Some(t_with(cx, about, &args)), kept].into_iter().flatten().collect::<Vec<_>>().join("\n");
+        let left_out = left_out.then(|| t(cx, "Files that were not searched stay as they are."));
+        let about = [Some(t_with(cx, about, &args)), left_out, kept].into_iter().flatten().collect::<Vec<_>>().join("\n");
         let choice = Choice { title: t(cx, "Replace in files"), about: about.into(), more: None, ways };
         let this = cx.entity().downgrade();
         ask_which(choice, window, cx, move |way, window, cx| {
@@ -563,16 +562,21 @@ impl SearchView {
         let listed = |file: &FileHits| change.touches(&FilePath::new(&self.folder, &file.path));
         let quick = self.answered.as_ref().is_some_and(|answered| answered.took < QUICK);
         if quick && self.due.is_none() && self.replacing.is_none() && self.files().iter().any(listed) {
-            self.due = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(SETTLED).await;
-                let _ = this.update(cx, |this, cx| this.search(cx));
-            }));
+            // One that is under way goes on to its end first. Else none would ever get there while something is written all the time.
+            if self.searching.is_some() { self.again = true } else { self.search_changed(cx) }
         }
+    }
+
+    fn search_changed(&mut self, cx: &mut Context<Self>) {
+        self.due = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SETTLED).await;
+            let _ = this.update(cx, |this, cx| this.search(cx));
+        }));
     }
 }
 
 fn read(answer: Value) -> Answer<Outcome> {
-    let mut outcome = Outcome::deserialize(answer).map_err(|error| Trouble::Said(error.to_string().into()))?;
+    let mut outcome = Outcome::deserialize(answer).map_err(|error| Trouble::unread("projectFs/searchText", &error))?;
     // Nobody looks for what is in the core's own marker, and nobody means it when they replace all.
     let ours = |file: &mut FileHits| is_marker(&file.path);
     outcome.count = outcome.count.saturating_sub(outcome.files.extract_if(.., ours).map(|file| file.hits.len()).sum());
@@ -637,9 +641,24 @@ async fn write_down<W: Future<Output = Answer<Value>>>(batch: Vec<Ready>, write:
         Err(trouble) => trouble,
     };
     // These are found before anything is written, and are about a single file, which the core does not name.
-    let of_one = matches!(trouble, Trouble::Changed(_) | Trouble::ChangedKind | Trouble::Denied | Trouble::Missing | Trouble::NotAFile | Trouble::NotAFolder);
+    let of_one = matches!(
+        trouble,
+        Trouble::Changed(_)
+            | Trouble::ChangedKind
+            | Trouble::Denied
+            | Trouble::Outside
+            | Trouble::ReadOnlyDisk
+            | Trouble::Missing
+            | Trouble::NotAFile
+            | Trouble::NotAFolder
+    );
     let alone = batch.len() == 1;
     for file in batch {
+        let trouble = match &trouble {
+            // The others have their text again.
+            Trouble::Damaged { files, because } if !files.is_empty() && !files.contains(&file.path) => because.as_ref(),
+            trouble => trouble,
+        };
         let answer = if of_one && !alone { write(vec![sent(&file)]).await.map(drop) } else { Err(trouble.clone()) };
         match answer {
             Ok(()) => (done.results, done.files) = (done.results + file.results, done.files + 1),
@@ -669,7 +688,9 @@ fn told(replaced: &Replaced, cx: &App) -> Told {
         }
         Left::Trouble(trouble) => trouble.words(cx),
     };
-    let about = replaced.left.iter().map(|(path, left)| About { name: path.clone(), tag: Some(why(left).to_string()) });
+    let said = |left: &Left| if let Left::Trouble(trouble) = left { trouble.detail() } else { None };
+    let tag = |left: &Left| [Some(why(left)), said(left)].into_iter().flatten().collect::<Vec<_>>().join("\n");
+    let about = replaced.left.iter().map(|(path, left)| About { name: path.clone(), tag: Some(tag(left)) });
     Told { line: line.to_string(), about: about.collect() }
 }
 
@@ -691,15 +712,20 @@ impl SideView for SearchView {
             let hears = cx.subscribe(&files, |this, _, change: &watch::Change, cx| this.files_changed(change, cx));
             (files, hears)
         });
+        if !shown {
+            // Nobody waits for it any more, and the core ends it.
+            self.given_up |= self.searching.take().is_some() || self.due.take().is_some();
+            return;
+        }
         // The files may have changed while nobody looked, and what was asked last may have gone with the connection.
-        if shown && (!self.is_current(cx) || self.answered.as_ref().is_some_and(|answered| answered.took < QUICK)) {
+        if self.given_up || !self.is_current(cx) || self.answered.as_ref().is_some_and(|answered| answered.took < QUICK) {
             self.search(cx);
         }
     }
 
     fn set_core(&mut self, core: Option<Core>, _: &mut Window, cx: &mut Context<Self>) {
         self.core = core;
-        (self.searching, self.again) = (None, false);
+        self.searching = None;
         if self.watch.is_some() {
             self.search(cx);
         }
@@ -719,7 +745,7 @@ mod tests {
         let outcome = read(json!({ "files": [file("src/b.rs"), file("a.rs"), file("src/a.rs")], "matchCount": 3, "limitHit": true })).unwrap();
         assert_eq!(outcome.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["a.rs", "src/a.rs", "src/b.rs"]);
         assert!(outcome.stopped && outcome.count == 3);
-        assert!(matches!(read(json!({ "files": 1 })), Err(Trouble::Said(_))));
+        assert_eq!(read(json!({ "files": 1 })), Err(Trouble::Refused));
     }
 
     fn ready(path: &str) -> Ready {
