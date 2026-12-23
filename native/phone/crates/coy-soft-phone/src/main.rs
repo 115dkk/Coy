@@ -32,7 +32,7 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
 
 What is asked meanwhile is answered on stdin, a line for each: allow, always, or deny with a reason;
 for a question its options by number, or words of your own.
---store: the folder for hosts and the software key (default .coy-soft-phone).
+--store: the folder for hosts and the software key (default .coy-soft-phone in your home folder).
 --core: the discovery file of the core, the one of this machine's core when it is not named.";
 
 enum Command {
@@ -53,7 +53,7 @@ struct Options {
     host: Option<String>,
     core: Option<String>,
     device: String,
-    store: PathBuf,
+    store: Option<PathBuf>,
     action: Action,
 }
 
@@ -83,13 +83,7 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
             _ => return None,
         }),
     };
-    Some(Options {
-        core,
-        host,
-        action,
-        store: store.unwrap_or_else(|| ".coy-soft-phone".into()).into(),
-        device: name.or(device).unwrap_or_else(|| "Soft phone".into()),
-    })
+    Some(Options { core, host, action, store: store.map(PathBuf::from), device: name.or(device).unwrap_or_else(|| "Soft phone".into()) })
 }
 
 #[tokio::main]
@@ -109,13 +103,14 @@ async fn main() -> ExitCode {
 
 async fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     let Options { core, host, device, store, action } = options;
+    let store = || store.or_else(|| std::env::home_dir().map(|home| home.join(".coy-soft-phone"))).ok_or("name a folder with --store");
     let command = match action {
-        Action::Hosts => return direct::list(&store),
-        Action::Pair(invitation) => return direct::pair(&store, &invitation, &device).await,
+        Action::Hosts => return direct::list(&store()?),
+        Action::Pair(invitation) => return direct::pair(&store()?, &invitation, &device).await,
         Action::Use(command) => command,
     };
     let (phone, updates) = if let Some(id) = host {
-        direct::connect(&store, &id, device)?
+        direct::connect(&store()?, &id, device)?
     } else {
         let core = core.map_or_else(local::LocalCore::here, |file| local::LocalCore::new(file.into()));
         Connection::start(ConnectionOptions {
@@ -328,4 +323,25 @@ fn options(questions: &[Question], line: &str) -> Option<Vec<Option<QuestionAnsw
         Some(Some(QuestionAnswer { selected: vec![option.label.clone()], text: None }))
     };
     questions.iter().zip(&words).map(pick).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_and_store_apply_to_every_command_but_discovery_is_a_different_way_in() {
+        let args = |line: &str| parse(line.split_whitespace().map(str::to_owned).collect());
+        for command in ["list", "show a", "say a hello", "new - hello", "stop a"] {
+            let options = args(&format!("{command} --host one --store folder")).unwrap();
+            assert_eq!(options.host.as_deref(), Some("one"));
+            assert_eq!(options.store, Some("folder".into()));
+            assert!(matches!(options.action, Action::Use(_)));
+        }
+        assert!(args("--host one --core file list").is_none());
+        assert!(matches!(args("hosts --store folder").unwrap().action, Action::Hosts));
+        let pair = args("pair invitation --name Pocket --store folder").unwrap();
+        assert!(matches!(pair.action, Action::Pair(_)));
+        assert_eq!(pair.device, "Pocket");
+    }
 }
