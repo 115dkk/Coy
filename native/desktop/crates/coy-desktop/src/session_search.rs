@@ -15,7 +15,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::connection::Core;
 use crate::found::{self, Needle};
 use crate::prompt_rail;
-use crate::search_field::{FieldEvent, SearchField, clear_button, plate, switch};
+use crate::search_field::{FieldEvent, SearchField, clear_button, focus_message, plate, reached, switch};
 use crate::shell::Shell;
 use crate::strings::{self, I18n, t};
 use crate::theme::AppTheme;
@@ -47,13 +47,6 @@ pub struct Answered {
     pub hits: Option<Vec<Said>>,
 }
 
-pub enum SearchEvent {
-    /// What was said is asked for.
-    Ask,
-    /// The person is done here, and the message field gets the keys.
-    Leave,
-}
-
 pub struct SessionSearch {
     /// Made when it is first drawn.
     field: Option<Entity<SearchField>>,
@@ -61,6 +54,8 @@ pub struct SessionSearch {
     needles: Vec<Needle>,
     /// The archived sessions are looked through as well.
     archived: bool,
+    /// They are all that is listed, so there is nothing to include.
+    pub in_archive: bool,
     asking: Option<Task<()>>,
     answered: Option<Answered>,
     /// The line that the arrows stand on: the titles are counted first, then what was said.
@@ -70,23 +65,22 @@ pub struct SessionSearch {
     _typing: Option<Subscription>,
 }
 
-impl EventEmitter<SearchEvent> for SessionSearch {}
-
 struct Kept(Entity<SessionSearch>);
 
 impl Global for Kept {}
 
 impl SessionSearch {
-    /// The one of the window, and whether it is new: nobody hears of it then.
-    pub fn of(cx: &mut App) -> (Entity<SessionSearch>, bool) {
+    /// The one of the window.
+    pub fn of(cx: &mut App) -> Entity<SessionSearch> {
         if let Some(Kept(search)) = cx.try_global::<Kept>() {
-            return (search.clone(), false);
+            return search.clone();
         }
         let search = cx.new(|_| SessionSearch {
             field: None,
             typed: SharedString::default(),
             needles: Vec::new(),
             archived: false,
+            in_archive: false,
             asking: None,
             answered: None,
             marked: None,
@@ -95,7 +89,7 @@ impl SessionSearch {
             _typing: None,
         });
         cx.set_global(Kept(search.clone()));
-        (search, true)
+        search
     }
 
     /// The words to find; none while nothing is typed.
@@ -156,8 +150,8 @@ impl SessionSearch {
                 cx.notify();
             }
             FieldEvent::Enter { .. } if self.marked.is_some() => in_shell(window, cx, Shell::open_marked),
-            FieldEvent::Enter { .. } => cx.emit(SearchEvent::Ask),
-            FieldEvent::Escape if self.typed.is_empty() => cx.emit(SearchEvent::Leave),
+            FieldEvent::Enter { .. } => in_shell(window, cx, |shell, _, cx| shell.search_said(cx)),
+            FieldEvent::Escape if self.typed.is_empty() => window.defer(cx, focus_message),
             FieldEvent::Escape => field.update(cx, |field, cx| field.set_text("", window, cx)),
             FieldEvent::Move(by) => {
                 let by = *by;
@@ -189,11 +183,15 @@ impl Render for SessionSearch {
             }
         };
         let archive = gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Archive).size(px(14.));
-        let archived = switch("search-archived", archive, t(cx, "Include archived sessions"), self.archived, &app).on_click(cx.listener(|this, _, _, cx| {
-            (this.archived, this.marked) = (!this.archived, None);
-            cx.notify();
-        }));
-        let after = clear_button(&field, &app, cx).into_iter().chain([archived.into_any_element()]);
+        let archived = (!self.in_archive).then(|| {
+            let archived = switch("search-archived", archive, t(cx, "Include archived sessions"), self.archived, &app);
+            let archived = reached(archived, &app).on_click(cx.listener(|this, _, _, cx| {
+                (this.archived, this.marked) = (!this.archived, None);
+                cx.notify();
+            }));
+            archived.into_any_element()
+        });
+        let after = clear_button(&field, &app, cx).into_iter().chain(archived);
         plate(&field, Some(IconName::Search), after, &app)
     }
 }

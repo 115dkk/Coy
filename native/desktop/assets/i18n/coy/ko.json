@@ -83,7 +83,7 @@
   "Facts about your machines, repositories and services.": "사용 중인 컴퓨터, 저장소, 서비스에 관한 정보입니다.",
   "Files changed since then": "이 메시지 이후에 바뀐 파일",
   "Files have already moved into Coy. Finish the import instead.": "이미 파일을 Coy로 옮겼습니다. 가져오기를 마쳐 주세요.",
-  "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched.": "Git이 무시하는 파일, 2MB가 넘는 파일, node_modules 같은 폴더는 검색하지 않습니다.",
+  "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched. In a very large folder only 20,000 files are.": "Git이 무시하는 파일, 2MB가 넘는 파일, node_modules 같은 폴더는 검색하지 않습니다. 파일이 아주 많은 폴더에서는 2만 개까지만 검색합니다.",
   "Files that were changed since then stay as they are.": "이 메시지 이후에 바뀐 파일은 그대로 둡니다.",
   "Files with a reason beside them stay as they are.": "옆에 이유가 적힌 파일은 그대로 둡니다.",
   "Finish import": "가져오기 마치기",

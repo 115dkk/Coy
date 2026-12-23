@@ -41,6 +41,13 @@ pub struct SearchField {
 
 impl EventEmitter<FieldEvent> for SearchField {}
 
+/// Gives the message field the keys. Not while the shell is busy.
+pub fn focus_message(window: &mut Window, cx: &mut App) {
+    if let Some(shell) = Shell::of(window, cx) {
+        shell.update(cx, |shell, cx| shell.focus_message(window, cx));
+    }
+}
+
 impl SearchField {
     pub fn new(placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>) -> SearchField {
         let label = placeholder.clone();
@@ -57,11 +64,7 @@ impl SearchField {
         // Another view stands where it was, and it still has the keys: no shortcut would work then until something is clicked.
         let _gone = cx.on_focus_lost(window, |this, window, cx| {
             if this.has_keys(window, cx) {
-                window.defer(cx, |window, cx| {
-                    if let Some(shell) = Shell::of(window, cx) {
-                        shell.update(cx, |shell, cx| shell.focus_message(window, cx));
-                    }
-                });
+                window.defer(cx, focus_message);
             }
         });
         SearchField { input, label, text: SharedString::default(), hands: Palette::default(), _drawn, _gone }
@@ -171,6 +174,13 @@ pub fn clear_button(field: &Entity<SearchField>, app: &AppTheme, cx: &App) -> Op
         });
     });
     typed.then(|| button.into_any_element())
+}
+
+/// A button that Tab reaches and Enter presses. A click on it leaves the keys where they are: whoever types goes on typing.
+pub fn reached(button: Stateful<Div>, app: &AppTheme) -> Stateful<Div> {
+    let ring = app.border_strong;
+    let button = button.border_1().border_color(transparent_black()).tab_index(0).focus_visible(move |style| style.border_color(ring));
+    button.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
 /// A switch beside a field, which stays pressed while it is on.

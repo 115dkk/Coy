@@ -4,7 +4,7 @@
 use super::*;
 use crate::confirm::{Question, ask};
 use crate::found::{self, Needle};
-use crate::session_search::{SearchEvent, SessionSearch};
+use crate::session_search::SessionSearch;
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
@@ -64,7 +64,8 @@ fn offers(working: bool, cx: &App) -> Vec<Offer> {
 
 impl Shell {
     pub(super) fn side_panel(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
-        let search = self.session_search(cx);
+        let search = SessionSearch::of(cx);
+        search.update(cx, |search, _| search.in_archive = self.in_archive);
         let typed = !search.read(cx).needles().is_empty();
         let listed: Rc<Vec<String>> = Rc::new(self.panel_sessions(cx).into_iter().map(|session| session.id.0.clone()).collect());
         let list = if self.in_archive { "archived-sessions" } else { "session-list" };
@@ -82,24 +83,6 @@ impl Shell {
                 .into_any_element(),
         };
         v_flex().size_full().child(self.panel_band(app, cx)).child(div().w_full().flex_none().pb(px(4.)).child(search)).child(sessions).children(said)
-    }
-
-    /// The field over the sessions, with what is looked for in it.
-    fn session_search(&self, cx: &mut Context<Self>) -> Entity<SessionSearch> {
-        let (search, new) = SessionSearch::of(cx);
-        if new {
-            cx.observe(&search, |_, _, cx| cx.notify()).detach();
-            cx.subscribe(&search, |shell, search, event: &SearchEvent, cx| match event {
-                SearchEvent::Ask => {
-                    if let Some(core) = shell.core.clone() {
-                        search.update(cx, |search, cx| search.ask(&core, cx));
-                    }
-                }
-                SearchEvent::Leave => shell.bench.update(cx, |_, cx| cx.emit(workbench::WorkbenchEvent::Conversation)),
-            })
-            .detach();
-        }
-        search
     }
 
     fn panel_band(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -123,7 +106,7 @@ impl Shell {
 
     /// The sessions that the panel lists now: those whose title has what is looked for, the archived ones after the others.
     fn panel_sessions(&self, cx: &mut Context<Self>) -> Vec<&ThreadSummary> {
-        let search = self.session_search(cx);
+        let search = SessionSearch::of(cx);
         let search = search.read(cx);
         let mut sessions = if self.in_archive { self.sessions.archived() } else { self.sessions.listed() };
         if search.needles().is_empty() {
@@ -141,7 +124,7 @@ impl Shell {
         let model = self.core.as_ref().map(|core| core.model.clone());
         let lanes = model.as_ref().map(|model| model.lanes()).unwrap_or_default();
         let approvals = model.as_ref().map(|model| model.approvals()).unwrap_or_default();
-        let search = self.session_search(cx);
+        let search = SessionSearch::of(cx);
         let (needles, marked) = (search.read(cx).needles().to_vec(), search.read(cx).marked);
         let listed: Vec<_> = listed.iter().filter_map(|id| self.sessions.get(id)).collect();
         // While all of them work in one place, its name on every line would tell nothing.

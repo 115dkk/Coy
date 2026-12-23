@@ -131,11 +131,19 @@ pub struct Goal {
     pub window: AnyWindowHandle,
 }
 
-/// The goals in sessions that are being opened, by the session.
+/// The goal in a session that is being opened, with that session. There is one at most, that of the last click: one whose session never came
+/// would move the conversation when it is opened much later for something else.
 #[derive(Default)]
-struct Goals(HashMap<String, Goal>);
+struct Expected(Option<(String, Goal)>);
 
-impl Global for Goals {}
+impl Global for Expected {}
+
+/// Whether the view is put back to the `place` that the person was led to, now that the conversation has grown under it: at its end the list
+/// follows what comes, and takes the place along. One beyond the end is where the list was as near to it as it could be. Past the place the
+/// person has gone on.
+fn is_led_away(place: ListOffset, now: ListOffset, follows: bool) -> bool {
+    follows && (now.item_ix, now.offset_in_item) <= (place.item_ix, place.offset_in_item + px(1.))
+}
 
 #[derive(Default)]
 pub(super) struct Finding {
@@ -152,9 +160,16 @@ pub(super) struct Finding {
     pub(super) laid_out: Rc<RefCell<HashSet<usize>>>,
     goal: Option<Goal>,
     lit: Option<Task<()>>,
+    /// Where the view was led, by the row at its top and how far into that; `None` once the person goes on from there.
+    stays: Option<(String, Pixels)>,
 }
 
 impl Finding {
+    /// The person scrolls, or is done here.
+    pub(super) fn let_go(&mut self) {
+        self.stays = None;
+    }
+
     /// The places, each by the row that it is in.
     fn places(&self) -> Vec<usize> {
         self.found.iter().enumerate().flat_map(|(at, found)| std::iter::repeat_n(at, found.places.len())).collect()
@@ -171,12 +186,12 @@ impl Finding {
 impl TranscriptView {
     /// Has the conversation of a session go to a message, now or once it is loaded.
     pub fn expect(thread: &str, goal: Goal, cx: &mut App) {
-        cx.default_global::<Goals>().0.insert(thread.to_owned(), goal);
+        cx.default_global::<Expected>().0 = Some((thread.to_owned(), goal));
     }
 
     /// Goes to the message that is expected here, if there is one.
     pub fn go_to_goal(&mut self, cx: &mut Context<Self>) {
-        if let Some(goal) = cx.default_global::<Goals>().0.remove(&self.thread_id) {
+        if let Some((_, goal)) = cx.default_global::<Expected>().0.take_if(|(thread, _)| *thread == self.thread_id) {
             self.finding.goal = Some(goal);
         }
         if self.mirror.is_empty() {
@@ -197,7 +212,7 @@ impl TranscriptView {
         let places: Vec<_> = texts.iter().flat_map(|(part, text)| found::marks(text, &goal.words).into_iter().map(|range| (*part, range))).collect();
         let first = (!places.is_empty()).then_some(0);
         self.rail.update(cx, |rail, _| rail.leave_end());
-        self.scroller.update(cx, |scroller, cx| scroller.scroll_to_item(at, cx));
+        self.lead_to(ListOffset { item_ix: at, offset_in_item: px(0.) }, cx);
         self.rows[at].update(cx, |row, cx| {
             row.mark(places, None, cx);
             row.reveal(first, cx);
@@ -235,13 +250,14 @@ impl TranscriptView {
         match event {
             BarEvent::Typed => {
                 self.finding.needle = Needle::new(&bar.read(cx).typed(cx));
-                self.finding.current = None;
-                self.finding.found = Arc::default();
+                (self.finding.current, self.finding.found) = (None, Arc::default());
+                self.finding.let_go();
                 self.look_anew(cx);
             }
             BarEvent::Step(by) => self.step_to(*by, cx),
             BarEvent::Close => {
                 self.finding.shown = false;
+                self.finding.let_go();
                 self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(0..1, cx));
                 (self.finding.found, self.finding.current, self.finding.looking) = (Arc::default(), None, None);
                 self.show_places(cx);
@@ -361,6 +377,26 @@ impl TranscriptView {
         Some(ListOffset { item_ix: at, offset_in_item: offset.max(Pixels::ZERO) })
     }
 
+    /// Scrolls the conversation, which stays there although it grows.
+    fn lead_to(&mut self, top: ListOffset, cx: &mut Context<Self>) {
+        self.finding.stays = self.mirror.rows().get(top.item_ix).map(|row| (row.id().to_owned(), top.offset_in_item));
+        self.scroller.update(cx, |scroller, cx| scroller.scroll_to_offset(top, cx));
+    }
+
+    /// The rows have changed: the list is not to follow them away from where the view was led.
+    pub(super) fn hold_place(&mut self, cx: &mut Context<Self>) {
+        let Some((row, offset)) = &self.finding.stays else { return };
+        let place = self.mirror.rows().iter().position(|other| other.id() == row).map(|item_ix| ListOffset { item_ix, offset_in_item: *offset });
+        let (now, follows) = (self.scroller.read(cx).logical_scroll_top(), self.scroller.read(cx).is_following_tail());
+        match place {
+            Some(place) if is_led_away(place, now, follows) => {
+                self.scroller.update(cx, |scroller, cx| scroller.scroll_to_offset(place, cx));
+            }
+            Some(_) if !follows => {}
+            _ => self.finding.let_go(),
+        }
+    }
+
     /// Goes to the next place, or to the one before.
     fn step_to(&mut self, by: isize, cx: &mut Context<Self>) {
         let top = self.scroller.read(cx).logical_scroll_top().item_ix;
@@ -372,11 +408,8 @@ impl TranscriptView {
         self.finding.current = Some((id, nth));
         self.rail.update(cx, |rail, _| rail.leave_end());
         let seen = self.finding.laid_out.borrow().contains(&at);
-        self.scroller.update(cx, |scroller, cx| {
-            // A conversation that is followed to its end would go on there.
-            let top = if seen { scroller.logical_scroll_top() } else { ListOffset { item_ix: at, offset_in_item: px(0.) } };
-            scroller.scroll_to_offset(top, cx);
-        });
+        let top = if seen { self.scroller.read(cx).logical_scroll_top() } else { ListOffset { item_ix: at, offset_in_item: px(0.) } };
+        self.lead_to(top, cx);
         self.show_places(cx);
         let opened = self.rows[at].update(cx, |row, cx| row.reveal(Some(nth), cx));
         if opened {
@@ -490,10 +523,7 @@ impl RowView {
                 return;
             };
             // The list is busy with this frame.
-            window.defer(cx, move |_, cx| {
-                let scroller = transcript.read(cx).scroller.clone();
-                scroller.update(cx, |scroller, cx| scroller.scroll_to_offset(top, cx));
-            });
+            window.defer(cx, move |_, cx| transcript.update(cx, |view, cx| view.lead_to(top, cx)));
         };
         Some(canvas(reach, |_, _, _, _| {}).absolute().top_0().left_0().w_full().h_0())
     }
@@ -564,6 +594,16 @@ mod tests {
         assert_eq!(finding.current_place(), Some(0));
         finding.found = look(vec![own("z", "b")]);
         assert_eq!(finding.current_place(), None, "it says something else now");
+    }
+
+    #[test]
+    fn a_growing_conversation_does_not_take_the_place_along() {
+        let at = |item_ix, offset| ListOffset { item_ix, offset_in_item: px(offset) };
+        assert!(is_led_away(at(4, 120.), at(4, 120.4), true), "it was shown at the end, which the list follows");
+        assert!(is_led_away(at(6, 0.), at(4, 120.), true), "there was not enough below it yet");
+        assert!(!is_led_away(at(4, 120.), at(4, 120.), false), "nothing takes it along");
+        assert!(!is_led_away(at(4, 120.), at(4, 300.), true), "the person went on to the end");
+        assert!(!is_led_away(at(4, 120.), at(9, 0.), true));
     }
 
     #[test]

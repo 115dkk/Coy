@@ -92,6 +92,7 @@ impl TranscriptView {
         let prompts = prompt_rail::of(mirror.rows(), cx);
         let rail = cx.new(|cx| PromptRail::new(scroller.clone(), prompts, cx));
         cx.subscribe(&rail, |view, _, RailEvent::Landed(row), cx| {
+            view.finding.let_go();
             if let Some(row) = view.rows.get(*row) {
                 row.update(cx, |row, cx| row.tint(cx));
             }
@@ -206,6 +207,7 @@ impl TranscriptView {
                 cx,
             );
         }
+        self.hold_place(cx);
         self.show_wanted_run(cx);
         self.rows_changed(cx);
         cx.notify();
@@ -305,6 +307,7 @@ impl Render for TranscriptView {
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 if event.delta.pixel_delta(px(1.)).y != px(0.) {
                     this.rail.update(cx, |rail, _| rail.scrolled());
+                    this.finding.let_go();
                 }
             }))
             .child(self.keep_place(cx))

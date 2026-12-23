@@ -83,7 +83,7 @@
   "Facts about your machines, repositories and services.": "使用しているマシン、リポジトリ、サービスに関する情報です。",
   "Files changed since then": "その後に変更されたファイル",
   "Files have already moved into Coy. Finish the import instead.": "すでに一部のファイルを Coy に移動しました。インポートを完了してください。",
-  "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched.": "Git が無視するファイル、2 MB を超えるファイル、node_modules などのフォルダーは検索対象外です。",
+  "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched. In a very large folder only 20,000 files are.": "Git が無視するファイル、2 MB を超えるファイル、node_modules などのフォルダーは検索対象外です。ファイル数が非常に多いフォルダーでは、2 万ファイルまでを検索します。",
   "Files that were changed since then stay as they are.": "その後に変更されたファイルは現在の状態のまま残ります。",
   "Files with a reason beside them stay as they are.": "横に理由が表示されているファイルは現在の状態のまま残ります。",
   "Finish import": "インポートを完了",

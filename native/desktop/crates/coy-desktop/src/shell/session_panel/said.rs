@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::commands::{self, Command};
-use crate::palette::Pick;
 use crate::session_search::Said;
 use crate::strings::local_time;
 use crate::transcript::Goal;
@@ -35,6 +34,13 @@ impl Shell {
         self.core.clone()
     }
 
+    /// Asks the core for what is typed over the sessions.
+    pub(crate) fn search_said(&mut self, cx: &mut Context<Self>) {
+        if let Some(core) = &self.core {
+            SessionSearch::of(cx).update(cx, |search, cx| search.ask(core, cx));
+        }
+    }
+
     /// Whether a passage is shown: a session that is in no list is a sub-agent's, or gone.
     fn lists(&self, hit: &Said, search: &SessionSearch) -> bool {
         let listed = self.sessions.get(&hit.thread).is_some_and(|session| session.agent_session != Some(true) && session.parent_thread_id.is_none());
@@ -45,7 +51,7 @@ impl Shell {
     /// The sessions of the panel and, once it was asked for, what was said, in the order in which they stand.
     fn found(&self, cx: &mut Context<Self>) -> (Vec<String>, Vec<Said>) {
         let titles = self.panel_sessions(cx).into_iter().map(|session| session.id.0.clone()).collect();
-        let search = self.session_search(cx);
+        let search = SessionSearch::of(cx);
         let search = search.read(cx);
         let hits = search.answered().and_then(|answered| answered.hits.as_ref());
         (titles, hits.into_iter().flatten().filter(|hit| self.lists(hit, search)).cloned().collect())
@@ -54,7 +60,7 @@ impl Shell {
     /// The arrows go over the titles and on into what was said. Above the first line is the field.
     pub(crate) fn mark_session(&mut self, by: isize, cx: &mut Context<Self>) {
         let (titles, hits) = self.found(cx);
-        self.session_search(cx).update(cx, |search, cx| {
+        SessionSearch::of(cx).update(cx, |search, cx| {
             search.marked = moved(search.marked, by, titles.len() + hits.len());
             match search.marked {
                 Some(at) if at < titles.len() => search.titles.scroll_to_item(at, ScrollStrategy::Nearest),
@@ -66,13 +72,13 @@ impl Shell {
     }
 
     pub(crate) fn open_marked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(at) = self.session_search(cx).read(cx).marked else { return };
+        let Some(at) = SessionSearch::of(cx).read(cx).marked else { return };
         let (titles, hits) = self.found(cx);
         if let Some(thread) = titles.get(at) {
             return self.open_session(thread.clone(), window, cx);
         }
         if let Some(hit) = hits.get(at - titles.len()) {
-            let words = self.session_search(cx).read(cx).needles().to_vec();
+            let words = SessionSearch::of(cx).read(cx).needles().to_vec();
             self.go_to_said(hit, self.title_of(&hit.thread, cx), words, window, cx);
         }
     }
@@ -90,12 +96,7 @@ impl Shell {
             }
             let label = t(cx, "Search in what was said");
             let ask = button("search-said", label, Look::Plain, self.core.is_some(), app).w_full();
-            let ask = ask.when(self.core.is_some(), |ask| {
-                ask.on_click(cx.listener(|this, _, _, cx| {
-                    let (search, core) = (this.session_search(cx), this.core.clone());
-                    core.into_iter().for_each(|core| search.update(cx, |search, cx| search.ask(&core, cx)));
-                }))
-            });
+            let ask = ask.when(self.core.is_some(), |ask| ask.on_click(cx.listener(|this, _, _, cx| this.search_said(cx))));
             return div().w_full().flex_none().p(px(4.)).pt(px(8.)).child(ask).into_any_element();
         };
         let Some(hits) = &answered.hits else {
@@ -139,7 +140,7 @@ impl Shell {
                 let about = about.join(" \u{b7} ");
                 line.child(div().w_full().truncate().text_size(app.font_micro).line_height(app.line_meta).text_color(app.text_muted).child(about))
             })
-            .child(div().w_full().line_clamp(3).text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_soft).child(marked(
+            .child(div().w_full().line_clamp(3).text_ellipsis().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_soft).child(marked(
                 hit.snippet.clone().into(),
                 needles,
                 app,
@@ -206,18 +207,13 @@ impl Shell {
             Command::Page(category) => return self.show_settings(category, cx),
             _ => self.show_page(Page::Sessions, cx),
         }
-        let written = composer.read(cx).text(cx);
         // The list of the projects belongs to an empty field.
-        if command == Command::Project && !written.is_empty() {
+        if command == Command::Project && !composer.read(cx).text(cx).is_empty() {
             return self.pick_folder(composer, window, cx);
         }
         composer.update(cx, |composer, cx| {
             composer.focus(window, cx);
-            // The field takes a command for what is written in it, and is empty afterwards.
-            composer.take(Pick::Command(command), window, cx);
-            if !written.is_empty() {
-                composer.set_text(written, window, cx);
-            }
+            composer.give(command, false, window, cx);
         });
         if command == Command::Archived {
             self.bench.update(cx, |bench, cx| {

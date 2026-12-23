@@ -83,7 +83,7 @@
   "Facts about your machines, repositories and services.": "Thông tin về máy tính, kho lưu trữ và dịch vụ của bạn.",
   "Files changed since then": "Các tệp đã thay đổi từ lúc đó",
   "Files have already moved into Coy. Finish the import instead.": "Một số tệp đã được chuyển sang Coy. Hãy hoàn tất việc nhập dữ liệu.",
-  "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched.": "Không tìm trong các tệp mà Git bỏ qua, các tệp lớn hơn 2 MB và các thư mục như node_modules.",
+  "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched. In a very large folder only 20,000 files are.": "Không tìm trong các tệp mà Git bỏ qua, các tệp lớn hơn 2 MB và các thư mục như node_modules. Trong thư mục rất lớn, chỉ tìm trong 20.000 tệp.",
   "Files that were changed since then stay as they are.": "Các tệp đã thay đổi từ lúc đó sẽ được giữ nguyên như hiện tại.",
   "Files with a reason beside them stay as they are.": "Các tệp có ghi lý do bên cạnh sẽ được giữ nguyên như hiện tại.",
   "Finish import": "Hoàn tất nhập dữ liệu",

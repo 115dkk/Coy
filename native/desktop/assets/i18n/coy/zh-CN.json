@@ -83,7 +83,7 @@
   "Facts about your machines, repositories and services.": "你使用的计算机、仓库和服务的相关信息。",
   "Files changed since then": "此后修改过的文件",
   "Files have already moved into Coy. Finish the import instead.": "已有文件移入 Coy。请完成导入。",
-  "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched.": "搜索会跳过 Git 忽略的文件、超过 2 MB 的文件和 node_modules 等文件夹。",
+  "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched. In a very large folder only 20,000 files are.": "搜索会跳过 Git 忽略的文件、超过 2 MB 的文件和 node_modules 等文件夹。文件夹很大时，只搜索其中 20,000 个文件。",
   "Files that were changed since then stay as they are.": "此后修改过的文件将保持现状。",
   "Files with a reason beside them stay as they are.": "旁边注明原因的文件将保持现状。",
   "Finish import": "完成导入",

@@ -83,7 +83,7 @@
   "Facts about your machines, repositories and services.": "Сведения о ваших компьютерах, репозиториях и сервисах.",
   "Files changed since then": "Файлы, изменённые с тех пор",
   "Files have already moved into Coy. Finish the import instead.": "Часть файлов уже перемещена в Coy. Завершите импорт.",
-  "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched.": "Поиск пропускает файлы, которые игнорирует Git, файлы больше 2 МБ и папки вроде node_modules.",
+  "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched. In a very large folder only 20,000 files are.": "Поиск пропускает файлы, которые игнорирует Git, файлы больше 2 МБ и папки вроде node_modules. В очень больших папках поиск идёт только по 20 000 файлов.",
   "Files that were changed since then stay as they are.": "Файлы, изменённые с тех пор, останутся в текущем состоянии.",
   "Files with a reason beside them stay as they are.": "Файлы, рядом с которыми указана причина, останутся в текущем состоянии.",
   "Finish import": "Завершить импорт",

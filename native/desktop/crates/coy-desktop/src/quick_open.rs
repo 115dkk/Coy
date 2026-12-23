@@ -255,7 +255,10 @@ impl QuickOpen {
         self.marked = before.and_then(|choice| self.lines.iter().position(|line| line.choice == choice)).unwrap_or(0);
         if let Some(secondary) = self.owed.filter(|_| !self.waits) {
             self.owed = None;
-            self.enter(secondary, window, cx);
+            // Not once it was put away: it is there for a moment more while it goes.
+            if self.field.read(cx).has_keys(window, cx) {
+                self.enter(secondary, window, cx);
+            }
         }
         cx.notify();
     }

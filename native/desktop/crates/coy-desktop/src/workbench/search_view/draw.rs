@@ -11,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder;
 use super::results::{Hit, cut};
 use super::*;
 use crate::fonts::{self, CodeText};
-use crate::search_field::{clear_button, plate, switch};
+use crate::search_field::{clear_button, plate, reached, switch};
 use crate::theme::AppTheme;
 use crate::widgets;
 use crate::workbench::DraggedFile;
@@ -47,7 +47,7 @@ fn marked(hit: &Hit, instead: Option<&str>, app: &AppTheme) -> (String, Vec<(Ran
 impl SearchView {
     fn head(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let toggle = |id, icon: Lucide, label: SharedString, on: bool| {
-            let button = band_button(id, Icon::new(icon), label, app).aria_selected(on);
+            let button = reached(band_button(id, Icon::new(icon), label, app), app).aria_selected(on);
             button.when(on, |button| button.bg(app.pressed).text_color(app.text))
         };
         let replace = toggle("search-replace", Lucide::Replace, t(cx, "Replace"), self.replaces).on_click(cx.listener(|this, _, window, cx| {
@@ -66,9 +66,10 @@ impl SearchView {
             }));
         let some = !self.rows.is_empty();
         let label = t(cx, if self.all_folded() { "Expand all" } else { "Collapse all" });
-        let fold = band_button("search-fold", Icon::new(Lucide::ListCollapse), label, app).on_click(cx.listener(|this, _, _, cx| this.fold_all(cx)));
+        let fold = band_button("search-fold", Icon::new(Lucide::ListCollapse), label, app);
+        let fold = reached(fold, app).on_click(cx.listener(|this, _, _, cx| this.fold_all(cx)));
         let again = band_button("search-again", Icon::new(Lucide::RefreshCw), t(cx, "Search again"), app);
-        let again = again.on_click(cx.listener(|this, _, _, cx| this.search_after(Duration::ZERO, cx)));
+        let again = reached(again, app).on_click(cx.listener(|this, _, _, cx| this.search_after(Duration::ZERO, cx)));
         let buttons = [some.then_some(fold), self.answered.is_some().then_some(again), Some(replace), Some(choose)];
         band(t(cx, "Search"), buttons.into_iter().flatten().map(IntoElement::into_any_element), app)
     }
@@ -80,7 +81,7 @@ impl SearchView {
                 change(&mut this.switches);
                 this.search_after(Duration::ZERO, cx);
             });
-            switch(id, face, t(cx, label), on, app).on_click(click).into_any_element()
+            reached(switch(id, face, t(cx, label), on, app), app).on_click(click).into_any_element()
         };
         let Asked { match_case, whole_word, regex, .. } = self.switches;
         let switches = [
@@ -95,7 +96,7 @@ impl SearchView {
             let can = known && self.can_replace(cx);
             let label = t(cx, if known || self.outcome().is_none() { "Replace all" } else { "Narrow the search to replace all." });
             let all = switch("replace-all", Icon::new(Lucide::ReplaceAll).size(px(15.)), label, false, app);
-            let all = if can { all.on_click(cx.listener(|this, _, window, cx| this.replace_all(window, cx))) } else { all.opacity(0.4) };
+            let all = if can { reached(all, app).on_click(cx.listener(|this, _, window, cx| this.replace_all(window, cx))) } else { all.opacity(0.4) };
             plate(&self.replacement, None, [all.into_any_element()], app)
         });
         let files = self.chooses_files.then(|| [&self.include, &self.exclude].map(|field| plate(field, None, [], app)));
@@ -120,13 +121,16 @@ impl SearchView {
             };
         };
         match &answered.outcome {
-            Err(Trouble::Said(fault)) if answered.asked.regex => {
+            Err(Trouble::Said(fault)) if answered.no_pattern => {
                 Some(widgets::error_notice(t(cx, "This is not a regular expression."), Some(fault.clone()), app).into_any_element())
             }
             Err(trouble) => Some(says(trouble.words(cx), None, app).into_any_element()),
             Ok(outcome) if outcome.files.is_empty() && busy => Some(line().child(working()).child(t(cx, "Searching…")).into_any_element()),
             Ok(outcome) if outcome.files.is_empty() => {
-                let where_not = t(cx, "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched.");
+                let where_not = t(
+                    cx,
+                    "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched. In a very large folder only 20,000 files are.",
+                );
                 let none = says(t(cx, "No results found."), None, app).pb(px(4.));
                 Some(v_flex().w_full().child(none).child(line().py(px(0.)).child(div().min_w_0().child(where_not))).into_any_element())
             }
@@ -172,10 +176,13 @@ impl SearchView {
             .hover(|style| style.bg(if marked { app.row_selected } else { app.row_hover }))
     }
 
-    /// The button at the end of a row, seen while the pointer or the mark is on it.
+    /// The button at the end of a row, seen while the pointer or the mark is on it. From the marked row Tab leads to it.
     fn put(&self, at: usize, label: SharedString, app: &AppTheme) -> Stateful<Div> {
         let button = band_button(("put", at), Icon::new(Lucide::Replace), label, app).size(px(22.));
-        if self.marked == Some(at) { button } else { button.invisible().group_hover("result", |style| style.visible()) }
+        if self.marked == Some(at) {
+            return reached(button, app).track_focus(&self.put_focus);
+        }
+        button.invisible().group_hover("result", |style| style.visible())
     }
 
     fn file_line(&self, at: usize, file: usize, replaces: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {

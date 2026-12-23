@@ -83,7 +83,7 @@
   "Facts about your machines, repositories and services.": "Informações sobre suas máquinas, repositórios e serviços.",
   "Files changed since then": "Arquivos alterados desde então",
   "Files have already moved into Coy. Finish the import instead.": "Alguns arquivos já foram movidos para o Coy. Conclua a importação.",
-  "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched.": "A pesquisa exclui arquivos ignorados pelo Git, arquivos maiores que 2 MB e pastas como node_modules.",
+  "Files that Git ignores, files over 2 MB and folders such as node_modules are not searched. In a very large folder only 20,000 files are.": "A pesquisa exclui arquivos ignorados pelo Git, arquivos maiores que 2 MB e pastas como node_modules. Em pastas muito grandes, só 20.000 arquivos são pesquisados.",
   "Files that were changed since then stay as they are.": "Os arquivos alterados desde então ficarão como estão.",
   "Files with a reason beside them stay as they are.": "Os arquivos com um motivo indicado ao lado ficarão como estão.",
   "Finish import": "Concluir importação",

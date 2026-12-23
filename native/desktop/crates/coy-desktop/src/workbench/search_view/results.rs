@@ -45,6 +45,36 @@ impl Asked {
     }
 }
 
+/// What an answer is good for when it comes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Late {
+    /// It is shown, also for another question than the one that is typed by now: that one follows soon.
+    Holds,
+    /// Something else was asked meanwhile, and the person waits for that.
+    Again,
+    /// Nothing is looked for any more.
+    Void,
+}
+
+/// `again`: whether another search was held back until this answer.
+pub fn late(answered: &Asked, now: &Asked, again: bool) -> Late {
+    match () {
+        () if now.is_empty() => Late::Void,
+        () if again && answered != now => Late::Again,
+        () => Late::Holds,
+    }
+}
+
+/// The beginning of a text, in one line.
+pub fn short(text: &str, most: usize) -> String {
+    let visible = |c: char| if c.is_control() { ' ' } else { c };
+    let mut short: String = text.chars().take(most).map(visible).collect();
+    if text.chars().nth(most).is_some() {
+        short.push('…');
+    }
+    short
+}
+
 /// The same characters as in the core's `textsearch::escape_literal`, for both the request and the replacement.
 pub(super) fn escape_literal(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -205,6 +235,23 @@ mod tests {
 
     fn hit(line: usize, column: usize, preview: &str, text: &str) -> Hit {
         Hit { line, column, end_column: column + text.encode_utf16().count(), preview: preview.into(), text: text.into() }
+    }
+
+    #[test]
+    fn an_answer_to_a_question_that_was_taken_back_is_not_shown() {
+        let [a, b, none] = ["a", "b", ""].map(|query| Asked { query: query.into(), ..Asked::default() });
+        assert_eq!(late(&a, &a, false), Late::Holds);
+        assert_eq!(late(&a, &none, false), Late::Void, "asked for a, emptied, answer to a");
+        assert_eq!(late(&a, &b, true), Late::Again, "asked for a, asked for b, answer to a");
+        assert_eq!(late(&a, &a, true), Late::Holds, "typed back to what was asked");
+        assert_eq!(late(&a, &b, false), Late::Holds, "b is still being typed");
+    }
+
+    #[test]
+    fn a_question_says_the_beginning_of_a_long_text() {
+        assert_eq!(short("한글", 2), "한글");
+        assert_eq!(short("한글\tab", 3), "한글 …");
+        assert_eq!(short("", 2), "");
     }
 
     #[test]
