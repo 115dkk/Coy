@@ -62,8 +62,9 @@ async fn an_unknown_key_fails_the_handshake() {
     let bench = Bench::new(Given::knowing(&[&known])).await;
     bench.listening().await;
     let mut stream = secure(bench.address(), config(&stranger.key, bench.host, Alpn::Phone)).await.unwrap();
+    let host = tls::peer(stream.get_ref().1, Alpn::Phone).unwrap();
     let error = verdict(&mut stream).await.expect("the host says why");
-    assert!(tls::refused(&error), "{error}");
+    assert!(tls::refused(&host, &error), "{error}");
     nobody_reached_the_core(&bench);
 }
 

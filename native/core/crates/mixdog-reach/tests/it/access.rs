@@ -37,7 +37,10 @@ const REMOVED: u16 = 1008;
 
 async fn is_refused(bench: &Bench, phone: &Known) -> bool {
     match secure(bench.address(), config(&phone.key, bench.host, Alpn::Phone)).await {
-        Ok(mut stream) => verdict(&mut stream).await.is_some_and(|error| tls::refused(&error)),
+        Ok(mut stream) => {
+            let host = tls::peer(stream.get_ref().1, Alpn::Phone).unwrap();
+            verdict(&mut stream).await.is_some_and(|error| tls::refused(&host, &error))
+        }
         Err(_) => false,
     }
 }

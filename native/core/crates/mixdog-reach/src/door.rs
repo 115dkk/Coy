@@ -96,7 +96,7 @@ pub(crate) async fn enter(
     let config = open(alpn).ok_or(Refused::Closed)?;
     let stream = start.into_stream(config).await?;
     stranger.reached(Progress::Handshake);
-    let key = tls::peer(stream.get_ref().1, alpn)?;
+    let key = tls::peer(stream.get_ref().1, alpn)?.into_key();
     match alpn {
         Alpn::Phone => {
             stranger.proved();

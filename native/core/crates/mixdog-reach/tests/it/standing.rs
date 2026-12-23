@@ -135,7 +135,7 @@ async fn a_torn_list_of_phones_lets_nobody_in_and_says_so() {
     assert!(state.phones.is_empty());
     // The door is closed without a word. "Your key is unknown" would make the phone forget a pairing that may yet be good.
     let error = secure(bench.address(), config(&phone.key, bench.host, Alpn::Phone)).await.unwrap_err();
-    assert!(!tls::refused(&error), "{error}");
+    assert!(matches!(error.kind(), std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset), "{error}");
     bench.gateway.stop().await;
     assert_eq!(read(&bench.file()), Some(torn), "nothing was written over it");
 }
@@ -157,18 +157,16 @@ async fn a_closed_door_does_not_end_a_pairing() {
         std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             let _ = dialled.send(runtime.block_on(async move {
-                let error = match secure(address, config).await {
-                    Ok(stream) => match crate::phone::upgrade(stream, "/phone", &crate::phone::CONTRACT).await {
-                        Ok((socket, _)) => {
-                            assert_eq!(crate::phone::Rpc { socket }.end().await, None, "closed without a word");
-                            None
-                        }
-                        Err(tokio_tungstenite::tungstenite::Error::Io(error)) => Some(error),
-                        Err(error) => panic!("{error}"),
-                    },
-                    Err(error) => Some(error),
-                };
-                error.is_some_and(|error| tls::refused(&error))
+                let Ok(stream) = secure(address, config).await else { return false };
+                let host = tls::peer(stream.get_ref().1, Alpn::Phone).unwrap();
+                match crate::phone::upgrade(stream, "/phone", &crate::phone::CONTRACT).await {
+                    Ok((socket, _)) => {
+                        assert_eq!(crate::phone::Rpc { socket }.end().await, None, "closed without a word");
+                        false
+                    }
+                    Err(tokio_tungstenite::tungstenite::Error::Io(error)) => tls::refused(&host, &error),
+                    Err(error) => panic!("{error}"),
+                }
             }));
         });
         signs.reached().await;
@@ -311,7 +309,8 @@ async fn a_removal_that_cannot_be_stored_is_told_and_holds_until_the_next_start(
     assert_eq!(rpc.end().await, Some(1008));
     assert!(bench.gateway.read().phones.is_empty());
     let mut stream = secure(bench.address(), config(&phone.key, bench.host, Alpn::Phone)).await.unwrap();
-    assert!(tls::refused(&verdict(&mut stream).await.unwrap()));
+    let host = tls::peer(stream.get_ref().1, Alpn::Phone).unwrap();
+    assert!(tls::refused(&host, &verdict(&mut stream).await.unwrap()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
