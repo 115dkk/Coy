@@ -1,0 +1,169 @@
+// An Android emulator as the phone lab uses it: started with a picture before its camera, looked at and touched through the lab's
+// operator (native/phone/android/operator), which sees what a screen reader sees and puts touches where a finger would.
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { copyFileSync, createWriteStream, renameSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+const OPERATOR = 'dev.dkk115.coy.operator';
+
+/** What the operator tells of one thing on the screen, as the lab names it. */
+const words = (node) => [node.text, node.says].filter(Boolean).join(' ');
+const middle = ([left, top, right, bottom]) => ({ x: (left + right) / 2, y: (top + bottom) / 2 });
+
+/** The node to put a finger on for something that is read: the smallest one around it that takes taps, or it itself. */
+export function tappable(nodes, node) {
+  const [left, top, right, bottom] = node.box;
+  const around = nodes.filter(
+    ({ box, takesTaps, app }) =>
+      takesTaps && app === node.app && box[0] <= left && box[1] <= top && box[2] >= right && box[3] >= bottom
+  );
+  const size = ({ box }) => (box[2] - box[0]) * (box[3] - box[1]);
+  return around.sort((a, b) => size(a) - size(b))[0] ?? node;
+}
+
+export class Emulator {
+  /**
+   * @param {object} options
+   * @param {string} options.sdk       the Android SDK's folder
+   * @param {string} options.device    the virtual device, made beforehand
+   * @param {string} options.evidence  where the pictures and the logs go
+   * @param {string} options.camera    a picture file; what it holds when the camera opens is what the camera sees
+   */
+  constructor({ sdk, device, evidence, camera }) {
+    Object.assign(this, { sdk, device, evidence, camera, pictures: 0 });
+    this.serial = 'emulator-5554';
+  }
+
+  async adb(...args) {
+    const program = join(this.sdk, 'platform-tools', 'adb');
+    const { stdout } = await run(program, ['-s', this.serial, ...args], { maxBuffer: 1 << 28, encoding: 'buffer' });
+    return stdout;
+  }
+
+  async shell(...args) {
+    return (await this.adb('shell', ...args)).toString().trim();
+  }
+
+  async start({ minutes = 8 } = {}) {
+    const log = createWriteStream(join(this.evidence, 'emulator.txt'));
+    const args = ['-avd', this.device, '-port', '5554', '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot'];
+    args.push('-gpu', 'swiftshader_indirect', '-camera-back', `imagefile:${this.camera}`, '-camera-front', 'none');
+    this.child = spawn(join(this.sdk, 'emulator', 'emulator'), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    this.child.stdout.pipe(log);
+    this.child.stderr.pipe(log);
+    const gone = once(this.child, 'exit').then(([code]) => {
+      throw new Error(`the emulator ended (${code}); emulator.txt says why`);
+    });
+    gone.catch(() => {});
+    const booted = async () => {
+      for (const end = Date.now() + minutes * 60_000; Date.now() < end; await delay(2000)) {
+        const done = await this.shell('getprop', 'sys.boot_completed').catch(() => '');
+        if (done === '1') return;
+      }
+      throw new Error(`the emulator had not started after ${minutes} minutes`);
+    };
+    await Promise.race([booted(), gone]);
+    // Nothing moves for its own sake, so that what is read stands still.
+    for (const scale of ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'])
+      await this.shell('settings', 'put', 'global', scale, '0');
+    await this.shell('settings', 'put', 'system', 'screen_off_timeout', '1800000');
+    await this.shell('input', 'keyevent', 'KEYCODE_WAKEUP');
+    await this.shell('wm', 'dismiss-keyguard');
+  }
+
+  /** Puts another picture before the camera. It is replaced whole: a camera that reads it meanwhile has the old one. */
+  showToCamera(picture) {
+    copyFileSync(picture, `${this.camera}.new`);
+    renameSync(`${this.camera}.new`, this.camera);
+  }
+
+  async operate(apk) {
+    await this.adb('install', '-r', '-g', apk);
+    const program = join(this.sdk, 'platform-tools', 'adb');
+    this.operator = spawn(program, ['-s', this.serial, 'shell', 'am', 'instrument', '-w', `${OPERATOR}/.Operator`]);
+    const port = (await this.adb('forward', 'tcp:0', 'localabstract:coy-operator')).toString().trim();
+    for (let tries = 1; ; tries += 1) {
+      await delay(1000);
+      this.line = connect(Number(port), '127.0.0.1');
+      this.answers = createInterface({ input: this.line })[Symbol.asyncIterator]();
+      this.line.on('error', () => {});
+      try {
+        await this.ask({ do: 'look' });
+        return;
+      } catch (error) {
+        // adb takes the connection before the operator listens, and then closes it.
+        if (tries === 20) throw new Error(`the operator does not answer: ${error.message}`);
+      }
+    }
+  }
+
+  async ask(what) {
+    this.line.write(`${JSON.stringify(what)}\n`);
+    const { value, done } = await this.answers.next();
+    if (done) throw new Error('the line to the operator ended');
+    const answer = JSON.parse(value);
+    if (answer.error) throw new Error(answer.error);
+    return answer;
+  }
+
+  async look() {
+    return (await this.ask({ do: 'look' })).nodes;
+  }
+
+  /** The first thing on the screen that says `what` (a text it has in it, or an expression), as soon as it is there. */
+  async see(what, { seconds = 30, where = () => true } = {}) {
+    const says = typeof what === 'string' ? (text) => text.includes(what) : (text) => what.test(text);
+    let nodes = [];
+    for (const end = Date.now() + seconds * 1000; Date.now() < end; await delay(250)) {
+      nodes = await this.look().catch(() => []);
+      const found = nodes.find((node) => says(words(node)) && where(node));
+      if (found) return { ...found, words: words(found), nodes };
+    }
+    const seen = nodes.map(words).filter(Boolean).join(' | ');
+    throw new Error(`"${what}" was not on the phone's screen within ${seconds} s. It showed: ${seen}`);
+  }
+
+  async tap(what, options) {
+    const seen = await this.see(what, options);
+    // A card that has just come takes no touch in its first moment, as a person's finger would not be meant for it.
+    await delay(600);
+    const { nodes, ...node } = await this.see(what, options);
+    await this.ask({ do: 'tap', ...middle(tappable(nodes, node).box) });
+    return seen.words;
+  }
+
+  /** Types into the field that is on the screen. */
+  async type(text) {
+    const field = (await this.look()).find(({ takesText }) => takesText);
+    if (!field) throw new Error('there is no field to type into');
+    const { done } = await this.ask({ do: 'type', node: field.node, text });
+    if (!done) throw new Error('the field did not take the text');
+  }
+
+  async picture(name) {
+    this.pictures += 1;
+    const file = join(this.evidence, `${String(this.pictures).padStart(2, '0')}-phone-${name}.png`);
+    writeFileSync(file, await this.adb('exec-out', 'screencap', '-p'));
+    return file;
+  }
+
+  /** Takes the network away from the phone, or gives it back. */
+  async network(on) {
+    for (const way of ['wifi', 'data']) await this.shell('svc', way, on ? 'enable' : 'disable');
+  }
+
+  async close() {
+    const log = await this.adb('logcat', '-d', '-t', '4000').catch(() => Buffer.alloc(0));
+    writeFileSync(join(this.evidence, 'logcat.txt'), log);
+    this.line?.destroy();
+    this.operator?.kill();
+    await this.adb('emu', 'kill').catch(() => {});
+    this.child?.kill();
+  }
+}
