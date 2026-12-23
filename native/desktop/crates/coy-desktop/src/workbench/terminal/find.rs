@@ -10,7 +10,7 @@ use coy_terminal::find::{Finder, Match, Query};
 use coy_terminal::{HISTORY, Screen, Span};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, h_flex};
+use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -19,7 +19,7 @@ use super::TerminalDocument;
 use crate::strings::t;
 use crate::theme::AppTheme;
 
-/// How many matches are counted.
+/// How many matches are counted, the newest.
 const MOST: usize = 10_000;
 /// How many rows are read before the terminal gets a chance to draw.
 const PAGE: i32 = 500;
@@ -31,6 +31,8 @@ pub struct Search {
     pub bar: Entity<FindBar>,
     finder: Option<Finder>,
     matches: Vec<Match>,
+    /// There are older ones than those.
+    more: bool,
     current: Option<usize>,
     /// What the grid said when it was read.
     stamp: Option<u64>,
@@ -44,7 +46,7 @@ impl Search {
         let Some(finder) = &self.finder else { return Vec::new() };
         let size = screen.size();
         let top = -(screen.offset() as i32);
-        let (page, _) = screen.page(top..top + size.lines as i32);
+        let page = screen.near(top..top + size.lines as i32);
         let current = self.current.and_then(|at| self.matches.get(at));
         let mut spans = Vec::new();
         for found in finder.matches(&page) {
@@ -66,6 +68,15 @@ impl Search {
 fn nearest(matches: &[Match], end: i32) -> Option<usize> {
     let above = matches.partition_point(|found| found.start.line.0 < end);
     if above > 0 { Some(above - 1) } else { (!matches.is_empty()).then_some(0) }
+}
+
+/// Adds what was found on the next page towards the end, and lets the oldest go beyond [`MOST`]: a person looks for what came last.
+/// Answers whether any went.
+fn newest(matches: &mut Vec<Match>, page: Vec<Match>) -> bool {
+    matches.extend(page);
+    let over = matches.len().saturating_sub(MOST);
+    matches.drain(..over);
+    over > 0
 }
 
 /// Which of `count` matches the one is that was gone to, after the grid was read once more. New ones come at the end, so its number stays
@@ -91,9 +102,11 @@ impl TerminalDocument {
                     Some(text) => Query { text, pattern: false, ..self.sought.clone() },
                     None => self.sought.clone(),
                 };
-                let bar = cx.new(|cx| FindBar::new(query, window, cx));
+                let narrow = self.narrow;
+                let bar = cx.new(|cx| FindBar::new(query, narrow, window, cx));
                 let _hears = cx.subscribe_in(&bar, window, |this, _, wants: &Wants, window, cx| this.wanted(wants.clone(), window, cx));
-                self.search = Some(Search { bar: bar.clone(), finder: None, matches: Vec::new(), current: None, stamp: None, reads: None, _hears });
+                self.search =
+                    Some(Search { bar: bar.clone(), finder: None, matches: Vec::new(), more: false, current: None, stamp: None, reads: None, _hears });
                 let query = bar.read(cx).query().clone();
                 self.wanted(Wants::Query(query), window, cx);
                 bar
@@ -108,7 +121,7 @@ impl TerminalDocument {
         match wants {
             Wants::Query(query) => {
                 self.sought = query.clone();
-                (search.finder, search.stamp, search.current) = (Finder::new(&query), None, None);
+                (search.finder, search.stamp, search.current, search.more) = (Finder::new(&query), None, None, false);
                 search.matches.clear();
                 self.read_all(Duration::ZERO, cx);
             }
@@ -129,7 +142,7 @@ impl TerminalDocument {
         if let Some(found) = search.current.and_then(|at| search.matches.get(at)) {
             self.screen.lock().reveal(found.start);
         }
-        let found = Found { current: search.current, count: search.matches.len(), more: search.matches.len() >= MOST };
+        let found = Found { current: search.current, count: search.matches.len(), more: search.more };
         search.bar.update(cx, |bar, cx| bar.set_found(found, cx));
         cx.notify();
     }
@@ -158,16 +171,15 @@ impl TerminalDocument {
                     let screen = screen.lock();
                     (screen.stamp(), Some(-(screen.history() as i32)))
                 };
-                let mut matches = Vec::new();
-                while let Some(start) = from.filter(|_| matches.len() < MOST) {
+                let (mut matches, mut more) = (Vec::new(), false);
+                while let Some(start) = from {
                     let (page, next) = screen.lock().page(start..start + PAGE);
-                    matches.extend(finder.matches(&page));
+                    more |= newest(&mut matches, finder.matches(&page));
                     from = next;
                 }
-                matches.truncate(MOST);
-                (stamp, matches)
+                (stamp, matches, more)
             });
-            let (stamp, matches) = reading.await;
+            let (stamp, matches, more) = reading.await;
             let _ = this.update(cx, |this, cx| {
                 let (end, full) = {
                     let screen = this.screen.lock();
@@ -176,15 +188,15 @@ impl TerminalDocument {
                 let Some(search) = &mut this.search else { return };
                 let first = search.stamp.replace(stamp).is_none();
                 search.current = match search.current.filter(|_| !first) {
-                    Some(at) => kept(at, search.matches.len(), matches.len(), full),
+                    Some(at) => kept(at, search.matches.len(), matches.len(), full || more),
                     None => nearest(&matches, end),
                 };
-                (search.matches, search.reads) = (matches, None);
+                (search.matches, search.more, search.reads) = (matches, more, None);
                 if first {
                     this.go_to_match(cx);
                 } else {
                     let search = this.search.as_ref().expect("it was there a moment ago");
-                    let found = Found { current: search.current, count: search.matches.len(), more: search.matches.len() >= MOST };
+                    let found = Found { current: search.current, count: search.matches.len(), more: search.more };
                     search.bar.update(cx, |bar, cx| bar.set_found(found, cx));
                 }
                 this.look_again(cx);
@@ -217,13 +229,18 @@ pub struct FindBar {
     input: Entity<InputState>,
     query: Query,
     found: Found,
+    /// The terminal has no room for it in one row.
+    narrow: bool,
     _hears: Subscription,
 }
+
+/// What the bar takes in one row, with the longest words that it says.
+pub const ROW: Pixels = px(430.);
 
 impl EventEmitter<Wants> for FindBar {}
 
 impl FindBar {
-    pub fn new(query: Query, window: &mut Window, cx: &mut Context<Self>) -> FindBar {
+    pub fn new(query: Query, narrow: bool, window: &mut Window, cx: &mut Context<Self>) -> FindBar {
         let placeholder = t(cx, "Find");
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(query.text.clone()));
         let _hears = cx.subscribe(&input, |this, input, event: &InputEvent, cx| match event {
@@ -235,7 +252,7 @@ impl FindBar {
             InputEvent::PressEnter { shift, .. } => cx.emit(if *shift { Wants::Down } else { Wants::Up }),
             _ => {}
         });
-        FindBar { input, query, found: Found::default(), _hears }
+        FindBar { input, query, found: Found::default(), narrow, _hears }
     }
 
     pub fn query(&self) -> &Query {
@@ -247,6 +264,17 @@ impl FindBar {
             input.focus(window, cx);
             input.select_all(window, cx);
         });
+    }
+
+    /// Whether what is typed goes into its field.
+    pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
+        self.input.focus_handle(cx).is_focused(window)
+    }
+
+    pub fn set_narrow(&mut self, narrow: bool, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.narrow, narrow) != narrow {
+            cx.notify();
+        }
     }
 
     pub fn set_found(&mut self, found: Found, cx: &mut Context<Self>) {
@@ -292,6 +320,12 @@ impl Render for FindBar {
                 .text_color(if on { app.text } else { app.text_muted })
                 .when(on, |button| button.bg(app.pressed))
                 .hover(|style| style.bg(app.hover).text_color(app.text))
+                .border_1()
+                .border_color(transparent_black())
+                .tab_index(0)
+                .focus_visible(|style| style.border_color(app.border_strong))
+                // A click leaves the keys to the field.
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                 .child(sign)
                 .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -303,29 +337,36 @@ impl Render for FindBar {
             let button = band_button(id, icon, t(cx, label), &app).size(px(24.));
             button.on_click(cx.listener(move |_, _, _, cx| cx.emit(wants.clone())))
         };
-        h_flex()
-            .id("terminal-find")
-            .occlude()
-            .on_action(cx.listener(|_, _: &Escape, _, cx| cx.emit(Wants::Close)))
-            .h(px(36.))
-            .pl(px(4.))
-            .pr(px(6.))
+        let field = Input::new(&self.input).appearance(false).bordered(false).h(px(28.)).text_size(app.font_ui);
+        let words = says.map(|(words, none)| {
+            let ink = if none { app.danger } else { app.text_muted };
+            div().flex_none().px(px(4.)).whitespace_nowrap().text_size(app.font_meta).text_color(ink).child(words)
+        });
+        let ways = h_flex()
+            .flex_none()
             .gap(px(2.))
-            .rounded(app.radius_lg)
-            .bg(app.popup_bg)
-            .border_1()
-            .border_color(app.border)
-            .shadow_md()
-            .child(div().w(px(180.)).child(Input::new(&self.input).appearance(false).bordered(false).h(px(28.)).text_size(app.font_ui)))
-            .children(says.map(|(words, none)| {
-                let ink = if none { app.danger } else { app.text_muted };
-                div().flex_none().px(px(4.)).whitespace_nowrap().text_size(app.font_meta).text_color(ink).child(words)
-            }))
             .child(switch("case", "Aa", "Match case", self.query.case, |query| query.case = !query.case))
             .child(switch("pattern", ".*", "Use regular expression", self.query.pattern, |query| query.pattern = !query.pattern))
             .child(step("up", Icon::new(IconName::ChevronUp), "Previous match", Wants::Up))
             .child(step("down", Icon::new(IconName::ChevronDown), "Next match", Wants::Down))
-            .child(step("close", Icon::new(IconName::Close), "Close", Wants::Close))
+            .child(step("close", Icon::new(IconName::Close), "Close", Wants::Close));
+        let bar = div()
+            .id("terminal-find")
+            .occlude()
+            .on_action(cx.listener(|_, _: &Escape, _, cx| cx.emit(Wants::Close)))
+            .pl(px(4.))
+            .pr(px(6.))
+            .py(px(3.))
+            .rounded(app.radius_lg)
+            .bg(app.popup_bg)
+            .border_1()
+            .border_color(app.border)
+            .shadow_md();
+        if self.narrow {
+            let field = h_flex().w_full().child(div().flex_1().min_w_0().child(field)).children(words);
+            return bar.w_full().child(v_flex().w_full().gap(px(2.)).child(field).child(h_flex().w_full().justify_end().child(ways)));
+        }
+        bar.child(h_flex().gap(px(2.)).child(div().w(px(180.)).child(field)).children(words).child(ways))
     }
 }
 
@@ -353,6 +394,20 @@ mod tests {
         assert_eq!(kept(2, 9, 9, true), Some(2));
         assert_eq!(kept(2, 9, 7, true), Some(0), "two have left at the top");
         assert_eq!((kept(8, 9, 3, false), kept(8, 9, 0, false)), (Some(2), None));
+    }
+
+    #[test]
+    fn of_too_many_the_newest_are_kept() {
+        let page =
+            |from: i32| (from..from + 500).map(|line| Match { start: Point::new(Line(line), Column(0)), end: Point::new(Line(line), Column(0)) }).collect();
+        let mut matches = Vec::new();
+        let mut more = false;
+        for at in 0..24 {
+            more |= newest(&mut matches, page(at * 500));
+            assert_eq!(more, at >= 20, "{at}");
+        }
+        assert_eq!((matches.len(), matches[0].start.line, matches[MOST - 1].start.line), (MOST, Line(2_000), Line(11_999)));
+        assert_eq!(nearest(&matches, 12_000), Some(MOST - 1));
     }
 
     #[test]

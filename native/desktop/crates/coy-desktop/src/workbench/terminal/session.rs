@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use coy_terminal::{Event, Fair, Screen, Size};
+use coy_terminal::{Event, Fair, Screen, Size, paste};
 use gpui_kit::{App, AppContext, BackgroundExecutor, Task};
 use mixdog_app_server_client::{CallOptions, ClientError, ClientEvent, ConnectionStatus, ProtocolClient, engine::Client};
 use serde_json::{Value, json};
@@ -43,6 +43,9 @@ const LONGEST: Duration = Duration::from_secs(5);
 /// What is typed goes as one message up to this length. A longer paste is cut into such pieces and each waits until the program has room.
 const TYPED: usize = 4 * 1024;
 const PASTED: usize = 16 * 1024;
+
+/// Ctrl+C as a program hears it: the byte of old, and as the Kitty protocol writes it.
+const INTERRUPTS: [&[u8]; 2] = [b"\x03", b"\x1b[99;5u"];
 
 /// How a terminal is to be had.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,6 +76,11 @@ impl End {
         self.code == Some(0)
     }
 
+    /// Of a program that ended while nobody listened the core tells neither code nor signal, and that is no failure.
+    pub fn has_failed(&self) -> bool {
+        self.signal.is_some() || self.code.is_some_and(|code| code != 0)
+    }
+
     fn read(params: &Value) -> End {
         End { code: params["code"].as_i64().and_then(|code| i32::try_from(code).ok()), signal: params["signal"].as_str().map(str::to_owned) }
     }
@@ -83,6 +91,8 @@ impl End {
 pub enum News {
     /// The grid says something else.
     Drawn,
+    /// It has begun anew with what the program wrote before, and it has the size that the program has in the core.
+    Anew,
     Title(Option<String>),
     Bell,
     /// The program has put this on the clipboard.
@@ -267,7 +277,7 @@ async fn parse(
             Some(Told::Anew { text, sizes }) => {
                 hear(screen.lock().replay(&text, &sizes));
                 flow.went(text.len());
-                let _ = news.send(News::Drawn);
+                let _ = news.send(News::Anew);
             }
             Some(Told::Output(bytes)) => {
                 for piece in bytes.chunks(PIECE) {
@@ -362,6 +372,9 @@ struct Follower {
     place: Option<Place>,
     /// What a terminal that was found had written by then, and the core's list of the sizes that it was written at.
     before: Option<(String, Value)>,
+    /// The program was started for this terminal just now. What it has written meanwhile was never read by anybody, so it is not a replay:
+    /// a question in it, such as where the cursor is, still waits for its answer.
+    fresh: bool,
     /// The core's own last line, until it is known whether it is that.
     last: Vec<u8>,
     ended: bool,
@@ -378,7 +391,7 @@ enum Then {
 impl Follower {
     fn new(id: String, size: Size, tell: mpsc::UnboundedSender<Told>, flow: Arc<Flow>) -> Follower {
         let feed = format!("process:{id}");
-        Follower { id, feed, size, tell, flow, place: None, before: None, last: Vec::new(), ended: false }
+        Follower { id, feed, size, tell, flow, place: None, before: None, fresh: false, last: Vec::new(), ended: false }
     }
 
     fn news(&self, news: News) {
@@ -414,7 +427,12 @@ impl Follower {
             let text = if ended { std::str::from_utf8(without_last_line(text.as_bytes()).0).unwrap_or(text) } else { text };
             // The sizes hold for what follows on the same beginning.
             let sizes = self.before.take().filter(|(before, _)| text.starts_with(before.as_str())).map_or(Value::Null, |(_, sizes)| sizes);
-            self.anew(text, &sizes);
+            if std::mem::take(&mut self.fresh) && !ended {
+                self.anew("", &Value::Null);
+                self.output(text.as_bytes().to_vec());
+            } else {
+                self.anew(text, &sizes);
+            }
             self.place = Some(Place { epoch: epoch.to_owned(), seq });
             if ended {
                 self.end(End::default());
@@ -497,12 +515,13 @@ async fn begin(client: &Client, follower: &mut Follower, begin: Begin) -> Option
 
 /// `false` when it is to be found and is not there.
 async fn run(client: &Client, follower: &mut Follower, begin: &Begin) -> Result<bool, ClientError> {
-    (follower.place, follower.ended, follower.before) = (None, false, None);
+    (follower.place, follower.ended, follower.before, follower.fresh) = (None, false, None, false);
     match begin {
         Begin::New { cwd, profile } => {
             let Size { columns, lines } = follower.size;
             let options = json!({ "cwd": cwd, "profile": profile, "cols": columns, "rows": lines });
-            call(client, "terminal/ensure", json!({ "tabId": follower.id, "options": options })).await?;
+            let answer = call(client, "terminal/ensure", json!({ "tabId": follower.id, "options": options })).await?;
+            follower.fresh = answer["spawned"] == true;
         }
         Begin::Found => {
             // Nobody may have listened to it yet, and only this makes the core tell what it writes.
@@ -648,26 +667,44 @@ async fn hold(client: Arc<Client>, id: String, mut held: watch::Receiver<bool>) 
 
 /// What waits to be sent, in its order.
 #[derive(Default)]
-struct Outbox(VecDeque<Vec<u8>>);
+struct Outbox {
+    pieces: VecDeque<Vec<u8>>,
+    /// The program has heard that a paste begins and not yet that it ends.
+    pasting: bool,
+}
 
 impl Outbox {
+    fn next(&mut self) -> Option<Vec<u8>> {
+        let piece = self.pieces.pop_front()?;
+        self.pasting = (self.pasting || piece.starts_with(paste::BEGINS)) && !piece.ends_with(paste::ENDS);
+        Some(piece)
+    }
+
     fn put(&mut self, bytes: Vec<u8>) {
-        // Whoever presses Ctrl+C wants an end to what is still being pasted.
-        if bytes == [3] {
-            self.0.clear();
+        // Whoever presses Ctrl+C wants an end to what is still being pasted. The program has to hear of that end, or it takes all that is
+        // typed from then on for more of the paste.
+        if INTERRUPTS.contains(&bytes.as_slice()) {
+            self.pieces.clear();
+            if std::mem::take(&mut self.pasting) {
+                self.pieces.push_back(paste::ENDS.to_vec());
+            }
         }
         if bytes.len() <= TYPED {
-            return self.0.push_back(bytes);
+            return self.pieces.push_back(bytes);
         }
         let mut rest = bytes.as_slice();
         while !rest.is_empty() {
             let mut end = rest.len().min(PASTED);
+            // Not within the mark at its end.
+            if (1..paste::ENDS.len()).contains(&(rest.len() - end)) {
+                end -= paste::ENDS.len();
+            }
             // Not within a character.
             while end < rest.len() && end > 1 && rest[end] & 0xc0 == 0x80 {
                 end -= 1;
             }
             let (piece, after) = rest.split_at(end);
-            self.0.push_back(piece.to_vec());
+            self.pieces.push_back(piece.to_vec());
             rest = after;
         }
     }
@@ -677,7 +714,7 @@ async fn write(client: Arc<Client>, id: String, mut typed: mpsc::UnboundedReceiv
     let mut out = Outbox::default();
     let base64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
     loop {
-        let Some(bytes) = out.0.pop_front() else {
+        let Some(bytes) = out.next() else {
             let Some(bytes) = typed.recv().await else { return };
             out.put(bytes);
             continue;
@@ -698,8 +735,9 @@ async fn write(client: Arc<Client>, id: String, mut typed: mpsc::UnboundedReceiv
         loop {
             tokio::select! {
                 written = &mut writing => {
+                    // A lost connection is waited for. This is a program that has ended, and the next one has heard of no paste.
                     if written.is_err() {
-                        out.0.clear();
+                        out = Outbox::default();
                     }
                     break;
                 }
@@ -715,6 +753,8 @@ async fn write(client: Arc<Client>, id: String, mut typed: mpsc::UnboundedReceiv
 #[cfg(test)]
 mod tests {
     use std::prelude::v1::test;
+
+    use coy_terminal::Mode;
 
     use super::*;
 
@@ -793,6 +833,19 @@ mod tests {
     }
 
     #[test]
+    fn what_a_new_program_asked_before_it_was_heard_is_answered() {
+        let (mut follower, mut told) = follower();
+        let sizes = vec![(0, Size { columns: 80, lines: 24 })];
+        let snapshot = json!({ "state": { "text": "\u{1b}[6n" } });
+        follower.fresh = true;
+        follower.take("feed/snapshot", "e", 1, &snapshot);
+        assert_eq!(all(&mut told), [Told::Anew { text: String::new(), sizes: sizes.clone() }, wrote("\u{1b}[6n")]);
+        // One more is what was read already.
+        follower.take("feed/snapshot", "e", 1, &snapshot);
+        assert_eq!(all(&mut told), [Told::Anew { text: "\u{1b}[6n".into(), sizes }]);
+    }
+
+    #[test]
     fn the_sizes_of_a_replay_are_counted_in_the_units_of_utf_16() {
         let now = Size { columns: 100, lines: 30 };
         let grids = json!([{ "at": 0, "cols": 80, "rows": 24 }, { "at": 3, "cols": 90, "rows": 24 }, { "at": 5, "cols": 100, "rows": 30 }]);
@@ -806,11 +859,37 @@ mod tests {
     fn ctrl_c_takes_the_rest_of_a_paste_back() {
         let mut out = Outbox::default();
         out.put("\u{ac00}".repeat(PASTED).into_bytes());
-        assert!(out.0.len() > 2 && out.0.iter().all(|piece| piece.len() <= PASTED && std::str::from_utf8(piece).is_ok()));
+        assert!(out.pieces.len() > 2 && out.pieces.iter().all(|piece| piece.len() <= PASTED && std::str::from_utf8(piece).is_ok()));
         out.put(b"ls\r".to_vec());
-        assert_eq!(out.0.back().map(Vec::as_slice), Some(&b"ls\r"[..]));
+        assert_eq!(out.pieces.back().map(Vec::as_slice), Some(&b"ls\r"[..]));
         out.put(vec![3]);
-        assert_eq!(out.0, [vec![3]]);
+        assert_eq!(out.pieces, [vec![3]]);
+    }
+
+    #[test]
+    fn a_program_hears_the_end_of_a_paste_that_was_taken_back() {
+        let rest = |out: &mut Outbox| std::iter::from_fn(|| out.next()).collect::<Vec<_>>();
+        let paste = |length: usize| paste::bytes(&"x".repeat(length), Mode::BRACKETED_PASTE);
+        for interrupt in INTERRUPTS {
+            let mut out = Outbox::default();
+            out.put(paste(5 * PASTED));
+            assert!(out.next().unwrap().starts_with(paste::BEGINS));
+            out.put(interrupt.to_vec());
+            assert_eq!(rest(&mut out), [paste::ENDS, interrupt]);
+            // One that has not begun, or is over, needs no end.
+            out.put(paste(5 * PASTED));
+            out.put(interrupt.to_vec());
+            assert_eq!(rest(&mut out), [interrupt]);
+        }
+        for length in 2 * PASTED - 14..2 * PASTED + 2 {
+            let mut out = Outbox::default();
+            out.put(paste(length));
+            let pieces = rest(&mut out);
+            assert!(pieces.last().unwrap().ends_with(paste::ENDS) && pieces.iter().all(|piece| piece.len() <= PASTED), "{length}");
+            assert_eq!(pieces.concat(), paste(length));
+            out.put(vec![3]);
+            assert_eq!(rest(&mut out), [vec![3]]);
+        }
     }
 
     #[test]

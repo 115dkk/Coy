@@ -21,7 +21,7 @@ use super::super::folder::FilePath;
 use super::super::fs::Disk;
 use super::super::keys::Find;
 use super::hub::board;
-use super::{Copy, Paste, State, TerminalDocument};
+use super::{Copy, Goes, Paste, State, TerminalDocument};
 use crate::confirm::{self, Choice};
 use crate::fonts::CodeText;
 use crate::strings::t;
@@ -113,8 +113,13 @@ fn quoted(path: &str, windows: bool) -> String {
 impl TerminalDocument {
     /// Something was typed: the program gets it, and the view goes to where it shows.
     fn typed(&mut self, bytes: Vec<u8>, window: &mut Window, cx: &mut Context<Self>) {
-        if bytes.is_empty() || !self.takes_keys() {
+        if bytes.is_empty() {
             return;
+        }
+        match self.goes() {
+            Goes::ToTheProgram => {}
+            Goes::Kept => return self.ahead.push(bytes),
+            Goes::Nowhere => return,
         }
         {
             let mut screen = self.screen.lock();
@@ -126,8 +131,24 @@ impl TerminalDocument {
     }
 
     pub(super) fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Keystroke { key: name, modifiers, .. } = &event.keystroke;
+        let typed_in = self.focus.is_focused(window);
+        // Tab goes on to what can be pressed here, where no program wants it.
+        if name == "tab" && !(modifiers.control || modifiers.alt || modifiers.platform) && !(typed_in && self.goes() != Goes::Nowhere) {
+            cx.stop_propagation();
+            return if modifiers.shift { window.focus_prev(cx) } else { window.focus_next(cx) };
+        }
         // The field that finds has keys of its own.
-        if !self.focus.is_focused(window) || event.prefer_character_input {
+        if !typed_in {
+            if name == "escape" && !modifiers.modified() {
+                cx.stop_propagation();
+                self.search = None;
+                self.focus.focus(window, cx);
+                cx.notify();
+            }
+            return;
+        }
+        if event.prefer_character_input {
             return;
         }
         let mode = self.mode();
@@ -142,7 +163,7 @@ impl TerminalDocument {
                 Own::Paste => self.paste(window, cx),
             };
         }
-        if !self.takes_keys() {
+        if self.goes() == Goes::Nowhere {
             // There is one thing to do, and it is on the button below.
             let again = matches!(self.state, State::Ended(_) | State::Gone | State::Failed(_));
             if again && event.keystroke.key == "enter" && !event.keystroke.modifiers.modified() {
@@ -165,6 +186,11 @@ impl TerminalDocument {
     }
 
     // The clipboard.
+
+    /// What is typed goes into the field that finds, and so does what is pasted.
+    pub(super) fn is_finding(&self, window: &Window, cx: &App) -> bool {
+        self.search.as_ref().is_some_and(|search| search.bar.read(cx).has_keys(window, cx))
+    }
 
     pub(super) fn copy(&mut self, cx: &mut Context<Self>) {
         let selected = self.screen.lock().selected();
@@ -194,7 +220,7 @@ impl TerminalDocument {
     }
 
     fn take_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        if text.is_empty() || !self.takes_keys() {
+        if text.is_empty() || self.goes() == Goes::Nowhere {
             return;
         }
         let mode = self.mode();
@@ -233,12 +259,14 @@ impl TerminalDocument {
         });
     }
 
+    /// A program that fills the screen draws all of it, and what a background command printed is there to be read.
+    pub(super) fn can_clear(&self) -> bool {
+        !self.is_job() && !self.mode().contains(Mode::ALT_SCREEN)
+    }
+
     pub(super) fn clear(&mut self, cx: &mut Context<Self>) {
-        self.screen.lock().clear_history();
-        // The shell draws its line anew at the top. A program that fills the screen draws itself.
-        if self.takes_keys() {
-            self.write(vec![0x0c]);
-        }
+        self.screen.lock().clear();
+        self.look_again(cx);
         cx.notify();
     }
 
@@ -381,6 +409,13 @@ impl TerminalDocument {
         }
     }
 
+    /// Something else may stand under the pointer now, though it did not move.
+    pub(super) fn link_again(&mut self, cx: &mut Context<Self>) {
+        if self.pointer.is_on_link() {
+            self.look_for_link(true, cx);
+        }
+    }
+
     fn select_to(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
         let Some((row, column, right)) = self.drawn.as_ref().map(|drawn| drawn.cell(at)) else { return };
         let mut screen = self.screen.lock();
@@ -460,6 +495,7 @@ impl TerminalDocument {
             self.write(bytes);
         } else {
             self.screen.lock().scroll(Scroll::Lines(lines));
+            self.link_again(cx);
             cx.notify();
         }
     }
@@ -522,7 +558,7 @@ impl TerminalDocument {
             }))
             .separator()
             .item(PopupMenuItem::new(t(cx, "Find")).action(Box::new(Find)));
-        if self.takes_keys() {
+        if self.can_clear() {
             let this = cx.weak_entity();
             menu = menu.item(PopupMenuItem::new(t(cx, "Clear")).on_click(move |_, _, cx| {
                 let _ = this.update(cx, Self::clear);
@@ -569,7 +605,7 @@ impl EntityInputHandler for TerminalDocument {
     }
 
     fn replace_and_mark_text_in_range(&mut self, _: Option<Range<usize>>, text: &str, _: Option<Range<usize>>, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.takes_keys() {
+        if self.goes() == Goes::Nowhere {
             return;
         }
         if self.composing.is_none() {

@@ -148,6 +148,10 @@ fn speed() {
         black_box(screen.view());
     }
     println!("200x60 view: {:?}", start.elapsed() / 100);
+    let start = Instant::now();
+    screen.resize(Size { columns: 150, lines: 60 });
+    println!("another width for {} lines: {:?}", screen.history(), start.elapsed());
+    screen.resize(Size { columns: 200, lines: 60 });
     assert_eq!(screen.history(), HISTORY);
     let finder = Finder::new(&Query { text: "설정".to_owned(), ..Query::default() }).unwrap();
     let start = Instant::now();

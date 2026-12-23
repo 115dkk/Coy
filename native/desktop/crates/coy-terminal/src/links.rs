@@ -83,7 +83,7 @@ pub fn target(address: &str) -> Option<Target> {
         return None;
     }
     let (host, path) = rest.split_once('/')?;
-    if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+    if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") && !own_name().is_some_and(|own| host.eq_ignore_ascii_case(own)) {
         return None;
     }
     let (path, line) = if let Some((path, fragment)) = path.split_once('#') {
@@ -115,6 +115,15 @@ pub fn target(address: &str) -> Option<Target> {
         path.insert(0, '/');
     }
     Some(Target::File { path, line, column: None })
+}
+
+/// What this computer is called, where the system says so without being asked through a library. Programs write it into links to files.
+fn own_name() -> Option<&'static str> {
+    static NAME: LazyLock<Option<String>> = LazyLock::new(|| {
+        let name = if cfg!(windows) { std::env::var("COMPUTERNAME").ok() } else { std::fs::read_to_string("/proc/sys/kernel/hostname").ok() };
+        name.map(|name| name.trim().to_owned()).filter(|name| !name.is_empty())
+    });
+    NAME.as_deref()
 }
 
 fn drive(path: &str) -> bool {
@@ -211,6 +220,10 @@ mod tests {
     fn only_local_file_links_and_the_web_can_be_opened() {
         assert_eq!(target("file:///a%20b#L12"), Some(file("/a b", Some(12), None)));
         assert_eq!(target("file://localhost/w/a.rs#9"), Some(file("/w/a.rs", Some(9), None)));
+        // As `ls --hyperlink` writes it.
+        if let Some(host) = own_name() {
+            assert_eq!(target(&format!("file://{host}/w/a.rs")), Some(file("/w/a.rs", None, None)));
+        }
         for address in ["file://other/a", "file:////host/a", "file:///%00", "javascript:test", "ssh://a", "http://"] {
             assert_eq!(target(address), None);
         }

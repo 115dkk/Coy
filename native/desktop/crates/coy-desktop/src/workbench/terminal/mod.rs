@@ -28,6 +28,7 @@ use coy_i18n::Arg;
 use coy_terminal::find::Query;
 use coy_terminal::{Fair, Mode, Palette, Screen, Size, Span, View};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
+use gpui_kit::component::input as input_field;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle};
 use gpui_kit::component::{Icon, IconName, Sizable, h_flex, v_flex};
@@ -231,6 +232,46 @@ enum State {
     Failed(Trouble),
 }
 
+/// Where what is typed goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Goes {
+    ToTheProgram,
+    /// The program is about to be there. Whoever opens a terminal types at once, so it is kept until then.
+    Kept,
+    Nowhere,
+}
+
+fn goes(state: &State, is_job: bool, connected: bool) -> Goes {
+    match state {
+        _ if is_job => Goes::Nowhere,
+        State::Runs => Goes::ToTheProgram,
+        State::Waits if connected => Goes::Kept,
+        _ => Goes::Nowhere,
+    }
+}
+
+/// How a document gets at its output.
+#[derive(Debug, PartialEq, Eq)]
+enum Way {
+    Follow(Job),
+    Start(Begin),
+}
+
+fn way(source: &Source, state: &State, folder: &str) -> Way {
+    match source {
+        Source::Job(job) => Way::Follow(job.clone()),
+        // Of a program that began once, no second one is started behind a person's back.
+        _ if *state == State::Runs => Way::Start(Begin::Found),
+        Source::Known => Way::Start(Begin::Found),
+        Source::Shell { profile } => Way::Start(Begin::New { cwd: folder.to_owned(), profile: profile.clone() }),
+    }
+}
+
+/// Whether an end is to be told as a failure. What a person stopped is none.
+fn went_wrong(end: &End) -> bool {
+    end.has_failed() && end.signal.as_deref() != Some(jobs::STOPPED)
+}
+
 /// What brings the output, as long as it is held.
 enum Follows {
     Shell(Session),
@@ -245,7 +286,11 @@ pub struct TerminalDocument {
     follows: Option<Follows>,
     hears: Option<Task<()>>,
     state: State,
+    /// There is a core to begin with.
+    has_core: bool,
     connected: bool,
+    /// What was typed before the program was there.
+    ahead: Vec<Vec<u8>>,
     /// What the program calls its window.
     title: Option<SharedString>,
     mark: Option<Mark>,
@@ -256,6 +301,8 @@ pub struct TerminalDocument {
     /// The size that fits into the document, and the task that takes it over once an edge is let go.
     fits: Option<Size>,
     fitting: Option<Task<()>>,
+    /// There is no room for the bar that finds in one row.
+    narrow: bool,
     drawn: Option<Drawn>,
     /// What the input method is composing. The program gets it when it is finished.
     composing: Option<String>,
@@ -285,13 +332,16 @@ impl TerminalDocument {
     fn new(folder: Folder, id: SharedString, source: Source, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) -> TerminalDocument {
         static SERIAL: AtomicU64 = AtomicU64::new(1);
         let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
-        cx.default_global::<Opened>().0.borrow_mut().push(Named { serial, folder: folder.id(), shell: SharedString::default() });
+        let board = board(cx);
+        let has_core = core.is_some();
+        board.update(cx, |board, cx| board.set_core(core, cx));
+        // The core has it already when it is one that nobody showed.
+        let shell = board.read(cx).tab(&id).map(|tab| SharedString::from(tab.shell.clone())).unwrap_or_default();
+        cx.default_global::<Opened>().0.borrow_mut().push(Named { serial, folder: folder.id(), shell });
         let opened = cx.global::<Opened>().0.clone();
         let palette = colors::palette(AppTheme::global(cx));
         let screen = Arc::new(Fair::new(Screen::new(FIRST, palette.clone())));
         let focus = cx.focus_handle();
-        let board = board(cx);
-        board.update(cx, |board, cx| board.set_core(core, cx));
         let hears = vec![
             cx.observe_in(&board, window, Self::told),
             cx.on_focus(&focus, window, |this, window, cx| this.typed_in(true, window, cx)),
@@ -308,7 +358,9 @@ impl TerminalDocument {
             follows: None,
             hears: None,
             state: State::Waits,
+            has_core,
             connected: true,
+            ahead: Vec::new(),
             title: None,
             mark: None,
             shown: false,
@@ -317,6 +369,7 @@ impl TerminalDocument {
             palette,
             fits: None,
             fitting: None,
+            narrow: false,
             drawn: None,
             composing: None,
             lit: true,
@@ -334,9 +387,17 @@ impl TerminalDocument {
         self.screen.lock().mode()
     }
 
+    fn is_job(&self) -> bool {
+        matches!(self.source, Source::Job(_))
+    }
+
     /// Whether what is typed goes to a program.
     fn takes_keys(&self) -> bool {
         self.state == State::Runs && matches!(self.follows, Some(Follows::Shell(_)))
+    }
+
+    fn goes(&self) -> Goes {
+        goes(&self.state, self.is_job(), self.has_core && self.connected)
     }
 
     fn write(&self, bytes: Vec<u8>) {
@@ -361,13 +422,10 @@ impl TerminalDocument {
         }
         let board = board(cx);
         let (Some(core), Some(hub)) = (board.read(cx).core().cloned(), board.read(cx).hub().cloned()) else { return };
-        let begin = match &self.source {
-            // Of a program that began once, no second one is started behind a person's back.
-            _ if self.state == State::Runs => Begin::Found,
-            Source::Known => Begin::Found,
-            Source::Shell { profile } => Begin::New { cwd: self.folder.path().to_owned(), profile: profile.clone() },
-            Source::Job(job) => {
-                let (following, news) = jobs::Following::begin(&core, job, self.screen.clone(), cx);
+        let begin = match way(&self.source, &self.state, self.folder.path()) {
+            Way::Start(begin) => begin,
+            Way::Follow(job) => {
+                let (following, news) = jobs::Following::begin(&core, &job, self.screen.clone(), cx);
                 self.follows = Some(Follows::Job { _following: following });
                 return self.follow(news, window, cx);
             }
@@ -390,11 +448,11 @@ impl TerminalDocument {
 
     fn hear(&mut self, news: News, window: &mut Window, cx: &mut Context<Self>) {
         match news {
-            News::Drawn => {
-                if self.shown {
-                    self.look_again(cx);
-                    cx.notify();
-                }
+            News::Drawn => self.has_drawn(cx),
+            // The program may have another size than there is room for here: it was open in a window of another size.
+            News::Anew => {
+                self.settle_size(window, cx);
+                self.has_drawn(cx);
             }
             News::Title(title) => {
                 self.title = title.map(SharedString::from);
@@ -402,14 +460,20 @@ impl TerminalDocument {
             }
             News::Bell => self.happened(Mark::News, cx),
             News::Copy(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-            News::Begun => self.stands(State::Runs, cx),
+            News::Begun => {
+                self.stands(State::Runs, cx);
+                for bytes in std::mem::take(&mut self.ahead) {
+                    self.write(bytes);
+                }
+                self.wake(window, cx);
+            }
             News::Ended(end) => {
-                let (well, typed_in) = (end.is_well(), self.is_typed_in(window));
+                let (well, wrong, typed_in) = (end.is_well(), went_wrong(&end), self.is_typed_in(window));
                 self.composing = None;
                 self.stands(State::Ended(end), cx);
-                self.happened(if well { Mark::News } else { Mark::Failed }, cx);
+                self.happened(if wrong { Mark::Failed } else { Mark::News }, cx);
                 // Whoever says `exit` wants to have done with it.
-                if well && typed_in && !matches!(self.source, Source::Job(_)) {
+                if well && typed_in && !self.is_job() {
                     cx.emit(DocumentEvent::Close);
                 }
             }
@@ -420,13 +484,27 @@ impl TerminalDocument {
             News::Failed(trouble) => self.stands(State::Failed(trouble), cx),
             News::Connected(connected) => {
                 self.connected = connected;
+                if !connected {
+                    self.ahead.clear();
+                }
                 cx.notify();
             }
         }
     }
 
+    fn has_drawn(&mut self, cx: &mut Context<Self>) {
+        if self.shown {
+            self.look_again(cx);
+            self.link_again(cx);
+            cx.notify();
+        }
+    }
+
     fn stands(&mut self, state: State, cx: &mut Context<Self>) {
         self.state = state;
+        if self.goes() == Goes::Nowhere {
+            self.ahead.clear();
+        }
         cx.emit(DocumentEvent::Changed);
         cx.notify();
     }
@@ -480,6 +558,16 @@ impl TerminalDocument {
 
     /// The room is another now. The first one begins the program, the others wait until the edge rests.
     fn fit(&mut self, fits: Size, cells: &Cells, window: &mut Window, cx: &mut Context<Self>) {
+        let narrow = cells.width * (fits.columns as f32) < find::ROW;
+        if std::mem::replace(&mut self.narrow, narrow) != narrow {
+            // Nothing that is said while the window draws makes it draw once more.
+            cx.defer_in(window, |this, _, cx| {
+                if let Some(search) = &this.search {
+                    search.bar.update(cx, |bar, cx| bar.set_narrow(this.narrow, cx));
+                }
+                cx.notify();
+            });
+        }
         if self.drawn.as_ref().is_none_or(|drawn| drawn.cells != *cells) {
             let (width, height) = cells.pixels();
             self.screen.lock().set_cell(width, height);
@@ -603,9 +691,9 @@ impl TerminalDocument {
 
     /// What stands below the grid: why nothing more comes, and what can be done about it.
     fn foot(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<Div> {
-        let is_job = matches!(self.source, Source::Job(_));
+        let is_job = self.is_job();
         let again = |label: &str, this: &Self, cx: &mut Context<Self>| {
-            (!matches!(this.source, Source::Job(_))).then(|| {
+            (!this.is_job()).then(|| {
                 let button = widgets::button("start-again", t(cx, label), Look::Plain, true, app);
                 button.on_click(cx.listener(|this, _, window, cx| {
                     this.focus.focus(window, cx);
@@ -615,21 +703,25 @@ impl TerminalDocument {
         };
         let (words, ink, button) = match &self.state {
             State::Ended(end) => {
-                let ink = if end.is_well() || end.signal.as_deref() == Some(jobs::STOPPED) { app.text_muted } else { app.danger };
+                let ink = if went_wrong(end) { app.danger } else { app.text_muted };
                 (ended(end, cx), ink, again("Restart", self, cx))
             }
             State::Gone if is_job => (t(cx, "Output is no longer available."), app.text_muted, None),
             State::Gone => (t(cx, "Coy was restarted, and what ran here has ended."), app.text_muted, again("Restart", self, cx)),
             State::Failed(trouble) => {
                 let words = match trouble {
-                    Trouble::Missing => t(cx, "The folder is not there any more, so no terminal can start in it."),
-                    Trouble::Said(_) => t(cx, "The terminal could not be started."),
+                    Trouble::Missing if !is_job => t(cx, "The folder is not there any more, so no terminal can start in it."),
+                    Trouble::Said(_) if !is_job => t(cx, "The terminal could not be started."),
                     _ => trouble.words(cx),
                 };
                 (words, app.danger, again("Try again", self, cx))
             }
             State::Runs if is_job => {
-                let stop = widgets::button("stop", t(cx, "Stop"), Look::Plain, true, app).on_click(cx.listener(|this, _, _, cx| this.stop_job(cx)));
+                let stop = widgets::button("stop", t(cx, "Stop"), Look::Plain, true, app).on_click(cx.listener(|this, _, window, cx| {
+                    // The button goes with the command.
+                    this.focus.focus(window, cx);
+                    this.stop_job(cx);
+                }));
                 (t(cx, "Running"), app.text_muted, Some(stop))
             }
             _ => return None,
@@ -709,7 +801,7 @@ impl Document for TerminalDocument {
     }
 
     fn menu(&mut self, menu: PopupMenu, _: &mut Window, cx: &mut Context<Self>) -> PopupMenu {
-        if matches!(self.source, Source::Job(_)) {
+        if !self.can_clear() {
             return menu;
         }
         let this = cx.weak_entity();
@@ -765,7 +857,10 @@ impl Document for TerminalDocument {
         if before != now || self.follows.is_none() || now.is_none() {
             (self.follows, self.hears) = (None, None);
         }
-        self.connected = true;
+        (self.has_core, self.connected) = (now.is_some(), true);
+        if !self.has_core {
+            self.ahead.clear();
+        }
         self.begin(window, cx);
         cx.notify();
     }
@@ -807,8 +902,18 @@ impl Render for TerminalDocument {
             .when(self.pointer.is_on_link(), |view| view.cursor_pointer())
             .when(!self.pointer.is_on_link() && !self.pointer.is_theirs(), |view| view.cursor(CursorStyle::IBeam))
             .on_action(cx.listener(|this, _: &Find, window, cx| this.find(window, cx)))
-            .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(cx)))
-            .on_action(cx.listener(|this, _: &Paste, window, cx| this.paste(window, cx)))
+            .on_action(cx.listener(|this, _: &Copy, window, cx| {
+                if this.is_finding(window, cx) {
+                    return window.dispatch_action(Box::new(input_field::Copy), cx);
+                }
+                this.copy(cx);
+            }))
+            .on_action(cx.listener(|this, _: &Paste, window, cx| {
+                if this.is_finding(window, cx) {
+                    return window.dispatch_action(Box::new(input_field::Paste), cx);
+                }
+                this.paste(window, cx);
+            }))
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))
             .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, window, cx| this.modifiers(event.modifiers, window, cx)))
@@ -820,7 +925,7 @@ impl Render for TerminalDocument {
             }))
             .child(grid)
             .children(foot)
-            .children(bar.map(|bar| div().absolute().top(px(8.)).right(px(18.)).child(bar)))
+            .children(bar.map(|bar| div().absolute().top(px(8.)).right(px(18.)).when(self.narrow, |place| place.left(px(12.))).child(bar)))
     }
 }
 
@@ -877,6 +982,37 @@ mod tests {
         let open = [named(1, "/a", "bash"), named(2, "/a", "bash"), named(3, "/b", "bash"), named(4, "/a", "fish"), named(5, "/a", "bash"), named(6, "/a", "")];
         let names: Vec<_> = (1..=7).map(|serial| numbered(&open, serial)).collect();
         assert_eq!(names, ["bash", "bash 2", "bash", "fish", "bash 3", "", ""]);
+    }
+
+    #[test]
+    fn what_is_typed_while_the_program_begins_is_kept_for_it() {
+        assert_eq!(goes(&State::Waits, false, true), Goes::Kept);
+        assert_eq!(goes(&State::Waits, false, false), Goes::Nowhere, "it would run some time later, when nobody thinks of it");
+        assert_eq!(goes(&State::Runs, false, true), Goes::ToTheProgram);
+        assert_eq!((goes(&State::Waits, true, true), goes(&State::Runs, true, true)), (Goes::Nowhere, Goes::Nowhere));
+        for ended in [State::Gone, State::Ended(End::default()), State::Failed(Trouble::Missing)] {
+            assert_eq!(goes(&ended, false, true), Goes::Nowhere);
+        }
+    }
+
+    #[test]
+    fn a_new_connection_follows_what_ran_and_starts_nothing_twice() {
+        let job = Job { thread: "s".into(), task: "t".into(), command: "npm run dev".into() };
+        let shell = Source::Shell { profile: "zsh".into() };
+        for state in [State::Waits, State::Runs] {
+            assert_eq!(way(&Source::Job(job.clone()), &state, "/w"), Way::Follow(job.clone()), "{state:?}");
+        }
+        assert_eq!(way(&shell, &State::Waits, "/w"), Way::Start(Begin::New { cwd: "/w".into(), profile: "zsh".into() }));
+        assert_eq!(way(&shell, &State::Runs, "/w"), Way::Start(Begin::Found));
+        assert_eq!(way(&Source::Known, &State::Waits, "/w"), Way::Start(Begin::Found));
+    }
+
+    #[test]
+    fn only_a_failure_is_told_as_one() {
+        let end = |code, signal: Option<&str>| End { code, signal: signal.map(str::to_owned) };
+        assert!(went_wrong(&end(Some(3), None)) && went_wrong(&end(None, Some("SIGKILL"))));
+        assert!(!went_wrong(&end(Some(0), None)) && !went_wrong(&end(None, Some(jobs::STOPPED))));
+        assert!(!went_wrong(&End::default()), "it ended while nobody listened, and nobody knows how");
     }
 
     #[test]

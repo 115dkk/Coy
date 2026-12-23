@@ -21,6 +21,9 @@ pub type Fair<T> = alacritty_terminal::sync::FairMutex<T>;
 /// How many lines above the screen are kept.
 pub const HISTORY: usize = 10_000;
 
+/// How many cells of a line [`Screen::near`] reads before and behind the rows that it is asked for: more than any address or path has.
+const NEAR: usize = 4_096;
+
 /// The size of a grid. It has two columns and one line at least.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Size {
@@ -280,6 +283,26 @@ impl Screen {
         self.stamp = self.stamp.wrapping_add(1);
     }
 
+    /// Forgets all but the line that is being written, which goes to the top. The program is told nothing: it may be one that takes what is
+    /// typed for its input. One that fills the screen keeps it, because only it could draw it anew.
+    pub fn clear(&mut self) {
+        if self.mode().contains(Mode::ALT_SCREEN) {
+            return;
+        }
+        self.scroll(Scroll::Bottom);
+        self.deselect();
+        let mut above = self.term.grid().cursor.point.line.0;
+        while above > 0 && self.wraps(above - 1) {
+            above -= 1;
+        }
+        let whole = Line(0)..Line(self.term.screen_lines() as i32);
+        let grid = self.term.grid_mut();
+        grid.scroll_up(&whole, above as usize);
+        grid.cursor.point.line -= above;
+        grid.saved_cursor.point.line = Line((grid.saved_cursor.point.line.0 - above).max(0));
+        self.clear_history();
+    }
+
     // The selection. A cell is named by its row in the view, from 0, and its column; both are held within the grid.
 
     pub fn cell(&self, row: i32, column: usize) -> Point {
@@ -371,7 +394,7 @@ impl Screen {
             }
             return Some((target, self.spans(start, end, false)));
         }
-        let (page, _) = self.page(at.line.0..at.line.0 + 1);
+        let page = self.near(at.line.0..at.line.0 + 1);
         let line = page.lines.first()?;
         for link in links::find(&line.text) {
             let (start, end) = line.points(link.range);
@@ -386,13 +409,24 @@ impl Screen {
     /// further on both sides. The second value is where the next page begins, `None` at the end of the grid. Lines above the screen are
     /// negative; the first is `-history()`.
     pub fn page(&self, rows: Range<i32>) -> (Page, Option<i32>) {
+        self.read(rows, i32::MAX)
+    }
+
+    /// The text around some rows, for what is asked while the window draws or the pointer moves. It is a [`Screen::page`], but of a line
+    /// that goes on and on (a program may write a megabyte without a break) it has only what is near.
+    pub fn near(&self, rows: Range<i32>) -> Page {
+        self.read(rows, (NEAR / self.term.columns()).max(1) as i32).0
+    }
+
+    fn read(&self, rows: Range<i32>, reach: i32) -> (Page, Option<i32>) {
         let top = self.term.topmost_line().0;
         let bottom = self.term.screen_lines() as i32;
         let mut row = rows.start.clamp(top, bottom);
         let end = rows.end.min(bottom);
+        let (first, last) = (row.saturating_sub(reach), end.saturating_add(reach));
         let mut page = Page::default();
         if row < end {
-            while row > top && self.wraps(row - 1) {
+            while row > top.max(first) && self.wraps(row - 1) {
                 row -= 1;
             }
         }
@@ -418,7 +452,7 @@ impl Screen {
                     line.text.extend(marks);
                 }
                 row += 1;
-                if row == bottom || !self.wraps(row - 1) {
+                if row == bottom || row >= last || !self.wraps(row - 1) {
                     break;
                 }
             }
@@ -613,6 +647,40 @@ mod tests {
         screen.clear_history();
         assert_eq!(screen.history(), 0);
         assert_eq!(screen.view().rows[0].runs[0].text, "6");
+    }
+
+    #[test]
+    fn clearing_keeps_the_line_that_is_written_and_the_place_in_it() {
+        let mut screen = sample(8, 4);
+        screen.feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n$ echo a long one\x1b[A\x1b[5C");
+        screen.scroll(Scroll::Top);
+        screen.select_all();
+        screen.clear();
+        let text = |screen: &Screen| screen.view().rows.iter().flat_map(|row| &row.runs).map(|run| run.text.clone()).collect::<Vec<_>>();
+        assert_eq!((screen.history(), screen.offset(), screen.selected()), (0, 0, None));
+        assert_eq!(text(&screen), ["$ echo a", "long on", "e"], "the space at the seam is no letter");
+        // What the program writes next goes on where it was.
+        assert_eq!(screen.view().next, Some((1, 6)));
+        screen.feed(b"ONE\r\n$");
+        assert_eq!(text(&screen), ["$ echo a", "long ON", "E", "$"]);
+
+        screen.feed(b"\x1b[?1049h\x1b[Hfull\r\nscreen");
+        screen.clear();
+        assert_eq!(text(&screen), ["full", "screen"]);
+    }
+
+    #[test]
+    fn a_line_without_end_is_read_only_near_the_rows_that_are_asked_for() {
+        let mut screen = sample(80, 24);
+        screen.feed("x yz ".repeat(200_000).as_bytes());
+        screen.feed(b"see https://coy.dev/docs now");
+        assert_eq!(screen.history(), HISTORY);
+        let size = |page: Page| page.lines.iter().map(|line| line.text.len()).sum::<usize>();
+        assert!(size(screen.page(0..24).0) > 800_000, "a page has whole lines");
+        assert!(size(screen.near(0..24)) < 20_000);
+        assert!(size(screen.near(-5_000..-4_976)) < 20_000);
+        let end = screen.view().next.unwrap();
+        assert_eq!(screen.link(screen.cell(end.0 as i32, end.1 - 8)).unwrap().0, Target::Web("https://coy.dev/docs".into()));
     }
 
     #[test]

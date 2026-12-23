@@ -2,13 +2,14 @@
 
 use crate::Mode;
 
+/// What stands before and behind a paste for a program that asked for it. Until it has read the second, everything is pasted to it.
+pub const BEGINS: &[u8] = b"\x1b[200~";
+pub const ENDS: &[u8] = b"\x1b[201~";
+
 /// The bytes that a paste sends. A program that asked for it gets the text between marks, and the text cannot end them itself.
 pub fn bytes(text: &str, mode: Mode) -> Vec<u8> {
     let bracketed = mode.contains(Mode::BRACKETED_PASTE);
-    let mut out = String::with_capacity(text.len() + 12);
-    if bracketed {
-        out.push_str("\x1b[200~");
-    }
+    let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
@@ -23,10 +24,7 @@ pub fn bytes(text: &str, mode: Mode) -> Vec<u8> {
             _ => (),
         }
     }
-    if bracketed {
-        out.push_str("\x1b[201~");
-    }
-    out.into_bytes()
+    if bracketed { [BEGINS, out.as_bytes(), ENDS].concat() } else { out.into_bytes() }
 }
 
 /// Whether a shell would run lines of this before the person has seen them: it has several, and the program takes no marks. One line with
