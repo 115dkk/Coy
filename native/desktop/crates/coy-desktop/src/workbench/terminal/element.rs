@@ -110,7 +110,6 @@ pub struct Ready {
     hitbox: Hitbox,
     /// The glyphs of each run of each row.
     lines: Vec<Vec<ShapedLine>>,
-    found: Vec<(Span, bool)>,
     link: Vec<Span>,
     composing: Option<Composing>,
 }
@@ -164,10 +163,9 @@ impl Element for Grid {
         let snap = |length: Pixels| px((f32::from(length) * cells.scale).round() / cells.scale);
         let origin = point(snap(bounds.origin.x + px(PAD_X)), snap(bounds.origin.y + px(PAD_TOP)));
         let fits = fits(bounds.size, &cells);
-        let (view, found, link) = self.0.update(cx, |document, cx| {
+        let (view, link) = self.0.update(cx, |document, cx| {
             document.fit(fits, &cells, window, cx);
-            let (view, found) = document.look();
-            (view, found, document.link().to_vec())
+            (document.look(cx), document.link().to_vec())
         });
         let shaped = |run: &Run| glyphs(&run.text, run.bold, run.italic, ink(run.ink), &cells, window);
         let lines = view.rows.iter().map(|row| row.runs.iter().map(shaped).collect()).collect();
@@ -178,7 +176,7 @@ impl Element for Grid {
             // What does not fit at the end of the line is drawn from further left on.
             Composing { row, column: column.min(view.size.columns.saturating_sub(wide)), cells: wide, line }
         });
-        Ready { view, cells, origin, hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal), lines, found, link, composing }
+        Ready { view, cells, origin, hitbox: window.insert_hitbox(bounds, HitboxBehavior::Normal), lines, link, composing }
     }
 
     fn paint(
@@ -191,7 +189,7 @@ impl Element for Grid {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let Ready { view, cells, origin, hitbox, lines, found, link, composing } = ready;
+        let Ready { view, cells, origin, hitbox, lines, link, composing } = ready;
         let origin = *origin;
         let app = AppTheme::global(cx).clone();
         let selection = cx.theme().selection;
@@ -218,9 +216,6 @@ impl Element for Grid {
                 let wash = |span: &Span, color: Hsla, window: &mut Window| {
                     window.paint_quad(fill(cells.bounds(origin, span.row, span.columns.start, span.columns.len()), color));
                 };
-                for (span, current) in found.iter() {
-                    wash(span, app.warning.opacity(if *current { 0.55 } else { 0.25 }), window);
-                }
                 view.selected.iter().for_each(|span| wash(span, selection, window));
             });
             window.paint_layer(|window| {

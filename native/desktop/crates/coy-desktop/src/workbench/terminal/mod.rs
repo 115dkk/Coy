@@ -649,14 +649,16 @@ impl TerminalDocument {
 
     // What is drawn.
 
-    fn look(&mut self) -> (View, Vec<(Span, bool)>) {
+    fn look(&mut self, cx: &App) -> View {
         let screen = self.screen.lock();
-        let mut view = screen.view();
+        let found = self.search.as_ref().map(|search| search.in_view(&screen)).unwrap_or_default();
+        let app = AppTheme::global(cx);
+        let marks: Vec<_> = found.into_iter().map(|(span, current)| (span, colors::found(app, current))).collect();
+        let mut view = screen.marked(&marks);
         // Nothing can be typed there.
         view.cursor = view.cursor.filter(|_| self.takes_keys());
-        let found = self.search.as_ref().map(|search| search.in_view(&screen)).unwrap_or_default();
         self.steady = view.cursor.as_ref().is_none_or(|cursor| cursor.blinks == Some(false));
-        (view, found)
+        view
     }
 
     fn link(&self) -> &[Span] {

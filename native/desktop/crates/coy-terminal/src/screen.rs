@@ -237,8 +237,13 @@ impl Screen {
 
     /// What is to be drawn: the rows that can be seen now.
     pub fn view(&self) -> View {
+        self.marked(&[])
+    }
+
+    /// The same with some spans of it on another ground, each on its own: what was found. They come row by row, from the left to the right.
+    pub fn marked(&self, marks: &[(Span, Rgb)]) -> View {
         let selected = self.selection_range().map(|range| self.spans(range.start, range.end, range.is_block)).unwrap_or_default();
-        crate::view::build(&self.term, &self.palette, self.size(), selected, self.blink_set)
+        crate::view::build(&self.term, &self.palette, self.size(), selected, self.blink_set, marks)
     }
 
     // The history.

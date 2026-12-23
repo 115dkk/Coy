@@ -33,6 +33,11 @@ fn blue(app: &AppTheme) -> Hsla {
     if is_blue { accent } else { Hsla { h: 214. / 360., s: app.danger.s, l: app.danger.l, a: 1. } }
 }
 
+/// The ground of a match, and a stronger one for that which was gone to. The grid chooses inks that can be read on them.
+pub fn found(app: &AppTheme, current: bool) -> Rgb {
+    over(app.warning.opacity(if current { 0.55 } else { 0.25 }), app.sheet)
+}
+
 /// A colour that lets the ground through, as it is seen on it.
 fn over(ink: Hsla, ground: Hsla) -> Rgb {
     let Rgba { r, g, b, .. } = Rgba::from(ground.blend(ink));
@@ -69,6 +74,15 @@ mod tests {
             for at in (1..7).chain(8..15) {
                 assert!(contrast(palette.ansi[at], palette.ground) >= READABLE, "{at} in {mode:?} is {:?}", palette.ansi[at]);
             }
+        }
+    }
+
+    #[test]
+    fn a_match_and_the_one_that_is_shown_can_be_told_apart() {
+        for mode in [Mode::Light, Mode::Dark] {
+            let app = theme(mode);
+            let (any, current) = (found(&app, false), found(&app, true));
+            assert!(contrast(any, palette(&app).ground) >= 1.3 && contrast(any, current) >= 1.4, "{mode:?}");
         }
     }
 

@@ -86,6 +86,12 @@ fn kept(at: usize, before: usize, count: usize, full: bool) -> Option<usize> {
     (count > 0).then(|| at.min(count - 1))
 }
 
+/// Whether all of it is to be read again: something has come since, and somebody looks at it. A program that prints behind another tab
+/// would have it read four times a second for nobody.
+fn reads_again(shown: bool, reading: bool, read: Option<u64>, now: u64) -> bool {
+    shown && !reading && read != Some(now)
+}
+
 fn step(current: Option<usize>, count: usize, by: isize) -> Option<usize> {
     let current = current?;
     (count > 0).then(|| (current as isize + by).rem_euclid(count as isize) as usize)
@@ -149,7 +155,8 @@ impl TerminalDocument {
 
     /// Something has come since it was read: it is read once more, when the terminal rests or a moment later.
     pub(super) fn look_again(&mut self, cx: &mut Context<Self>) {
-        let stale = self.search.as_ref().is_some_and(|search| search.reads.is_none() && search.stamp != Some(self.screen.lock().stamp()));
+        let Some(search) = &self.search else { return };
+        let stale = reads_again(self.shown, search.reads.is_some(), search.stamp, self.screen.lock().stamp());
         if stale {
             self.read_all(RESTS, cx);
         }
@@ -231,6 +238,8 @@ pub struct FindBar {
     found: Found,
     /// The terminal has no room for it in one row.
     narrow: bool,
+    /// Of its two switches.
+    switches: [FocusHandle; 2],
     _hears: Subscription,
 }
 
@@ -252,7 +261,7 @@ impl FindBar {
             InputEvent::PressEnter { shift, .. } => cx.emit(if *shift { Wants::Down } else { Wants::Up }),
             _ => {}
         });
-        FindBar { input, query, found: Found::default(), narrow, _hears }
+        FindBar { input, query, found: Found::default(), narrow, switches: std::array::from_fn(|_| cx.focus_handle().tab_index(0).tab_stop(true)), _hears }
     }
 
     pub fn query(&self) -> &Query {
@@ -266,9 +275,9 @@ impl FindBar {
         });
     }
 
-    /// Whether what is typed goes into its field.
+    /// Whether the keys are in it, in the field or on a switch, and not in the terminal.
     pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
-        self.input.focus_handle(cx).is_focused(window)
+        self.input.focus_handle(cx).is_focused(window) || self.switches.iter().any(|switch| switch.is_focused(window))
     }
 
     pub fn set_narrow(&mut self, narrow: bool, cx: &mut Context<Self>) {
@@ -304,7 +313,8 @@ impl Render for FindBar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let says = self.says(cx);
-        let switch = |id: &'static str, sign: &'static str, label: &str, on: bool, change: fn(&mut Query)| {
+        let [case, pattern] = &self.switches;
+        let switch = |id: &'static str, focus: &FocusHandle, sign: &'static str, label: &str, on: bool, change: fn(&mut Query)| {
             let label = t(cx, label);
             div()
                 .id(id)
@@ -322,7 +332,7 @@ impl Render for FindBar {
                 .hover(|style| style.bg(app.hover).text_color(app.text))
                 .border_1()
                 .border_color(transparent_black())
-                .tab_index(0)
+                .track_focus(focus)
                 .focus_visible(|style| style.border_color(app.border_strong))
                 // A click leaves the keys to the field.
                 .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
@@ -345,8 +355,8 @@ impl Render for FindBar {
         let ways = h_flex()
             .flex_none()
             .gap(px(2.))
-            .child(switch("case", "Aa", "Match case", self.query.case, |query| query.case = !query.case))
-            .child(switch("pattern", ".*", "Use regular expression", self.query.pattern, |query| query.pattern = !query.pattern))
+            .child(switch("case", case, "Aa", "Match case", self.query.case, |query| query.case = !query.case))
+            .child(switch("pattern", pattern, ".*", "Use regular expression", self.query.pattern, |query| query.pattern = !query.pattern))
             .child(step("up", Icon::new(IconName::ChevronUp), "Previous match", Wants::Up))
             .child(step("down", Icon::new(IconName::ChevronDown), "Next match", Wants::Down))
             .child(step("close", Icon::new(IconName::Close), "Close", Wants::Close));
@@ -408,6 +418,13 @@ mod tests {
         }
         assert_eq!((matches.len(), matches[0].start.line, matches[MOST - 1].start.line), (MOST, Line(2_000), Line(11_999)));
         assert_eq!(nearest(&matches, 12_000), Some(MOST - 1));
+    }
+
+    #[test]
+    fn nothing_is_read_again_for_a_tab_that_nobody_sees() {
+        assert!(reads_again(true, false, Some(1), 2) && reads_again(true, false, None, 2));
+        assert!(!reads_again(true, true, Some(1), 2) && !reads_again(true, false, Some(2), 2));
+        assert!(!reads_again(false, false, Some(1), 2));
     }
 
     #[test]

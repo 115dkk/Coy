@@ -116,7 +116,8 @@ impl Paint<'_> {
         (self.palette.color(index, self.colors), (index < 16 || index == 256) && self.colors[index].is_none())
     }
 
-    fn cell(&mut self, cell: &Cell) -> (Rgb, Rgb) {
+    /// The ink and the ground of a cell. One that is marked has the ground of the mark, and an ink that can be read on it, whoever chose it.
+    fn cell(&mut self, cell: &Cell, mark: Option<Rgb>) -> (Rgb, Rgb) {
         let (fg, bg) = if cell.flags.contains(Flags::INVERSE) { (cell.bg, cell.fg) } else { (cell.fg, cell.bg) };
         let (mut ink, adjust) = self.color(fg);
         let ground = self.color(bg).0;
@@ -126,10 +127,14 @@ impl Paint<'_> {
         if cell.flags.contains(Flags::DIM) {
             ink = ink.mix(ground, 0.4);
         }
+        if let Some(mark) = mark {
+            return (*self.adjusted.entry((ink, mark)).or_insert_with(|| readable(ink, mark, READABLE)), mark);
+        }
         (ink, ground)
     }
 
-    fn row(&mut self, cells: &[Cell]) -> Row {
+    /// `marks` are those of this row, from the left to the right.
+    fn row(&mut self, cells: &[Cell], mut marks: &[(Span, Rgb)]) -> Row {
         let mut row = Row::default();
         let mut join = false;
         let mut previous = None;
@@ -139,11 +144,15 @@ impl Paint<'_> {
                 continue;
             }
             let width = if flags.contains(Flags::WIDE_CHAR) { 2.min(cells.len() - column) } else { 1 };
-            let key = (cell.fg, cell.bg, flags & (Flags::DIM | Flags::INVERSE));
+            while marks.first().is_some_and(|(span, _)| span.columns.end <= column) {
+                marks = &marks[1..];
+            }
+            let mark = marks.first().filter(|(span, _)| span.columns.contains(&column)).map(|(_, ground)| *ground);
+            let key = (cell.fg, cell.bg, flags & (Flags::DIM | Flags::INVERSE), mark);
             let (ink, ground) = match previous {
                 Some((last, colors)) if key == last => colors,
                 _ => {
-                    let colors = self.cell(cell);
+                    let colors = self.cell(cell, mark);
                     previous = Some((key, colors));
                     colors
                 }
@@ -211,11 +220,12 @@ fn underline(flags: Flags) -> Option<Underline> {
     }
 }
 
-pub(crate) fn build<T>(term: &Term<T>, palette: &Palette, size: Size, selected: Vec<Span>, blink_set: bool) -> View {
+pub(crate) fn build<T>(term: &Term<T>, palette: &Palette, size: Size, selected: Vec<Span>, blink_set: bool, marks: &[(Span, Rgb)]) -> View {
     let grid = term.grid();
     let offset = grid.display_offset();
     let mut paint = Paint { palette, colors: term.colors(), adjusted: HashMap::new() };
-    let rows = (0..size.lines).map(|row| paint.row(&grid[Line(row as i32 - offset as i32)][..])).collect();
+    let marks_of = |row: usize| &marks[marks.partition_point(|(span, _)| span.row < row)..marks.partition_point(|(span, _)| span.row <= row)];
+    let rows = (0..size.lines).map(|row| paint.row(&grid[Line(row as i32 - offset as i32)][..], marks_of(row))).collect();
     let mut point = grid.cursor.point;
     let row = point.line.0 as usize + offset;
     let next = (row < size.lines).then_some((row, point.column.0));
@@ -231,7 +241,7 @@ pub(crate) fn build<T>(term: &Term<T>, palette: &Palette, size: Size, selected: 
             under.push(cell.c);
             under.extend(cell.zerowidth().unwrap_or_default());
         }
-        let under_ink = readable(paint.cell(cell).1, ink, READABLE);
+        let under_ink = readable(paint.cell(cell, None).1, ink, READABLE);
         let style = term.cursor_style();
         let shape = match style.shape {
             CursorShape::Block => Some(Shape::Block),
@@ -248,6 +258,7 @@ pub(crate) fn build<T>(term: &Term<T>, palette: &Palette, size: Size, selected: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::palette::contrast;
     use crate::screen::sample;
 
     #[test]
@@ -279,6 +290,24 @@ mod tests {
         let row = &screen.view().rows[0];
         assert_eq!(row.fills, [Fill { column: 0, cells: 20, ink: Rgb(10, 10, 10) }]);
         assert_eq!(row.runs.iter().map(|r| r.ink).collect::<Vec<_>>(), [Rgb(16, 16, 16), Rgb(5, 5, 5), Rgb(7, 7, 7)]);
+    }
+
+    #[test]
+    fn a_marked_match_can_be_read_in_every_colour_that_a_program_may_have_given_it() {
+        let mut screen = sample(30, 2);
+        screen.feed("\x1b[31mred\x1b[2mdim\x1b[0;38;2;150;110;40mown\x1b[0;44m한\x1b[0m plain\r\n\x1b[31mred".as_bytes());
+        let ground = Rgb(148, 107, 34);
+        let marks = [(Span { row: 0, columns: 1..11 }, ground), (Span { row: 0, columns: 13..15 }, Rgb(77, 58, 26))];
+        let view = screen.marked(&marks);
+        let row = &view.rows[0];
+        assert_eq!(row.fills, [Fill { column: 1, cells: 10, ink: ground }, Fill { column: 13, cells: 2, ink: Rgb(77, 58, 26) }]);
+        for run in row.runs.iter().filter(|run| (1..11).contains(&run.column)) {
+            assert!(contrast(run.ink, ground) >= READABLE, "{} has {:.1}", run.text, contrast(run.ink, ground));
+        }
+        let runs: Vec<_> = row.runs.iter().map(|run| (run.column, run.text.as_str())).collect();
+        assert_eq!(runs, [(0, "r"), (1, "eddim"), (6, "own"), (9, "한"), (12, "plain")], "ink that can be read there already is not changed");
+        assert_eq!(view.rows[1], screen.view().rows[1]);
+        assert_eq!(row.runs[0].ink, screen.view().rows[0].runs[0].ink, "what is not marked stays as it is");
     }
 
     #[test]
