@@ -1,0 +1,102 @@
+package dev.dkk115.coy.model
+
+import dev.dkk115.coy.markdown.Block
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ModelTest {
+    private val ref = SessionRef("pc", "s")
+
+    private fun session(id: String, at: Long, working: Boolean = false) = Session(SessionRef("pc", id), id, "", null, at, working, null)
+
+    private fun request(id: String, session: String, at: Long) =
+        Request(RequestRef("pc", id), SessionRef("pc", session), Asks.Leave("bash", "ls", null), null, null, at, null)
+
+    private fun Home.names() = Triple(waiting.map { it.request.ref.id }, working.map { it.title }, recent.map { it.title })
+
+    @Test
+    fun `every session stands in one group, by what the person has to do with it`() {
+        val computer =
+            Computer(
+                "pc",
+                "PC",
+                Link.Online("1"),
+                sessions = listOf(session("old", 1), session("asks", 5, working = true), session("runs", 3, working = true), session("new", 9)),
+                known = true,
+                requests = listOf(request("second", "asks", 20), request("first", "asks", 10)),
+            )
+        val home = homeOf(listOf(computer), emptyMap(), emptyList())
+        assertEquals(Triple(listOf("first", "second"), listOf("runs"), listOf("new", "old")), home.names())
+        val answered = homeOf(listOf(computer), mapOf(RequestRef("pc", "first") to Fate.Taken(Decision.Allow)), emptyList())
+        assertEquals("the other request keeps it waiting", Triple(listOf("second"), listOf("runs"), listOf("new", "old")), answered.names())
+        val both = homeOf(listOf(computer), computer.requests.associate { it.ref to Fate.Taken(Decision.Allow) }, emptyList())
+        assertEquals("with its answers it goes to those that work", Triple(emptyList<String>(), listOf("asks", "runs"), listOf("new", "old")), both.names())
+    }
+
+    @Test
+    fun `several computers make one list, the newest first`() {
+        fun computer(id: String, vararg at: Long) =
+            Computer(id, id, sessions = at.map { Session(SessionRef(id, "$it"), "$id$it", "", null, it, false, null) }, known = true)
+        assertEquals(listOf("b4", "a3", "b2", "a1"), homeOf(listOf(computer("a", 3, 1), computer("b", 4, 2)), emptyMap(), emptyList()).recent.map { it.title })
+    }
+
+    private fun tool(id: String, state: ToolState = ToolState.Done, agent: Agent? = null) =
+        Row(id, null, Content.Tool("bash", "Ran 1 command", "ls", false, state, null, null, null, agent = agent))
+
+    private fun talk(working: Boolean, vararg rows: Row) = Conversation(ref, rows.toList(), About("", working, null, emptyList(), null), Reading.Open)
+
+    @Test
+    fun `steps between two parts of an answer are one cell, and an agent has its own`() {
+        val cells =
+            Cells().of(
+                talk(
+                    false,
+                    Row("u", null, Content.Person("Go")),
+                    Row("t", null, Content.Thought("x", "x", false)),
+                    tool("1"),
+                    tool("2"),
+                    Row("a", null, Content.Reply("One\n\nTwo")),
+                    tool("3"),
+                    tool("4", agent = Agent("Worker", null, null)),
+                    tool("5"),
+                    Row("b", null, Content.Reply("Three")),
+                    Row("e", null, Content.TurnEnd(Ending.Done, 5, null, 0, null)),
+                ),
+            )
+        val kinds = cells.map { it::class.simpleName }
+        assertEquals(listOf("Bubble", "Steps", "Prose", "Prose", "Steps", "Helper", "Steps", "Prose", "End"), kinds)
+        assertEquals(2, (cells[1] as Cell.Steps).tools)
+        with(cells.last() as Cell.End) {
+            assertEquals("One\n\nTwo\n\nThree", reply)
+            assertTrue(worked)
+        }
+        assertEquals("a list needs different keys", cells.size, cells.map { it.key }.toSet().size)
+    }
+
+    @Test
+    fun `an answer that grows changes its last cell alone`() {
+        val cells = Cells()
+        val earlier = Row("a", null, Content.Reply("Before"))
+        val before = cells.of(talk(true, earlier, Row("b", null, Content.Reply("One\n\nTwo\n\nThr"))))
+        val after = cells.of(talk(true, earlier, Row("b", null, Content.Reply("One\n\nTwo\n\nThree\n\nFo"))))
+        assertEquals(listOf("a/0", "b/0", "b/1", "b/2", "b/3"), after.map { it.key })
+        for (same in 0..1) assertSame(before[same], after[same])
+        assertEquals(before[2], after[2])
+        assertEquals("Three", ((after[3] as Cell.Prose).block as Block.Paragraph).words.text)
+    }
+
+    @Test
+    fun `a turn that only answered does not say that it worked`() {
+        val cells = Cells().of(talk(false, Row("a", null, Content.Reply("Hi")), Row("e", null, Content.TurnEnd(Ending.Done, 5_000, null, 0, null))))
+        assertEquals(false, (cells.last() as Cell.End).worked)
+    }
+
+    @Test
+    fun `the name of a folder is the last part of its path`() {
+        assertEquals("coy", folderName("/home/me/coy/"))
+        assertEquals("coy", folderName("C:\\Users\\me\\coy"))
+        assertEquals("/", folderName("/"))
+    }
+}
