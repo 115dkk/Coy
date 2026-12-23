@@ -25,6 +25,8 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   pair <invitation> [--name <name>]   compare the code at the host, then remember it
   hosts                   the paired hosts and their ids
 
+  archive <session>
+  unarchive <session>
   list                    the sessions, the most recent first
   show <session>          a conversation
   say <session> <text>    sends a message and shows its turn until that ends
@@ -44,6 +46,7 @@ for a question its options by number, or words of your own.
 enum Command {
     List,
     Show(String),
+    Archive(String, bool),
     Say(String, Message),
     New(NewTask),
     Switch(String, bool),
@@ -94,6 +97,7 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
         ["pair", invitation] if host.is_none() && core.is_none() => Action::Pair(invitation.to_string()),
         _ if name.is_some() => return None,
         _ => Action::Use(match args[..] {
+            [action @ ("archive" | "unarchive"), session] => Command::Archive(session.into(), action == "archive"),
             ["list"] => Command::List,
             ["show", session] => Command::Show(session.into()),
             ["say", session, text] => Command::Say(session.into(), Message { name: submission, text: text.into() }),
@@ -188,6 +192,8 @@ impl Screen {
                 }
                 Ok(())
             }
+            Command::Archive(session, true) => self.phone.archive(&session).await,
+            Command::Archive(session, false) => self.phone.unarchive(&session).await,
             Command::Show(session) => {
                 self.open(&session).await?;
                 self.printer.all(&self.rows);

@@ -56,6 +56,8 @@ pub struct Sessions {
 #[derive(Default)]
 pub(crate) struct SessionList {
     index: SessionIndex,
+    /// Hide the row, not its summary. A refusal then reveals even edits that arrived meanwhile.
+    pub(crate) hiding: std::collections::HashSet<String>,
     cursor: Option<String>,
     known: bool,
     /// What the feed told while a page was on its way: it may be newer than the page, so it is told again on top of it.
@@ -73,6 +75,10 @@ impl SessionList {
 
     pub fn upsert(&mut self, summary: ThreadSummary) {
         self.index.upsert(summary);
+    }
+
+    pub fn archived(&mut self, session: &str, archived: bool) {
+        self.index.set_archived(session, archived);
     }
 
     pub fn listed(&self) -> usize {
@@ -109,7 +115,13 @@ impl SessionList {
     }
 
     pub fn view(&self, lanes: &[Lane], asked: &[Approval]) -> Sessions {
-        let items = self.index.listed().into_iter().map(|summary| Session::of(summary, lanes, asked)).collect();
+        let items = self
+            .index
+            .listed()
+            .into_iter()
+            .filter(|summary| !self.hiding.contains(summary.id.as_str()))
+            .map(|summary| Session::of(summary, lanes, asked))
+            .collect();
         Sessions { items, more: self.cursor.is_some(), known: self.known }
     }
 }

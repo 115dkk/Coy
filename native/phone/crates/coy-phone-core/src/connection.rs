@@ -42,6 +42,8 @@ pub(crate) const METHODS: &[&str] = &[
     "ultracode/list",
     "ultracode/stop",
     "thread/queue/delete",
+    "thread/archive",
+    "thread/unarchive",
     "blob/read",
     "blob/put",
 ];
@@ -287,6 +289,33 @@ impl Connection {
         self.inner.lists().0
     }
 
+    /// Hides the session at once. A refusal puts it back in its current place.
+    pub async fn archive(&self, session: &str) -> Result<(), PhoneError> {
+        self.set_archived(session, true).await
+    }
+
+    /// Returns an archived conversation to the list.
+    pub async fn unarchive(&self, session: &str) -> Result<(), PhoneError> {
+        self.set_archived(session, false).await
+    }
+
+    async fn set_archived(&self, session: &str, archived: bool) -> Result<(), PhoneError> {
+        let gate = self.inner.gate(session);
+        let _turn = gate.lock().await;
+        let _pending = if archived {
+            lock(&self.inner.list).hiding.insert(session.to_owned());
+            self.inner.touched.notify_one();
+            Some(Hiding(&self.inner, session))
+        } else {
+            None
+        };
+        let method = if archived { "thread/archive" } else { "thread/unarchive" };
+        self.inner.client().await?.call_raw(method, json!({"threadId":session}), CallOptions::default()).await?;
+        lock(&self.inner.list).archived(session, archived);
+        self.inner.touched.notify_one();
+        Ok(())
+    }
+
     /// Reads the list anew, as far as it was read.
     pub async fn refresh_sessions(&self) -> Result<(), PhoneError> {
         let client = self.inner.client().await?;
@@ -477,6 +506,15 @@ impl Drop for Connection {
         if let Some(client) = self.inner.end(Closed::ByApp) {
             self.inner.runtime.spawn(async move { client.close().await });
         }
+    }
+}
+
+/// Cancellation also ends the temporary change to the list.
+struct Hiding<'a>(&'a Inner, &'a str);
+impl Drop for Hiding<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.list).hiding.remove(self.1);
+        self.0.touched.notify_one();
     }
 }
 

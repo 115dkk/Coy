@@ -228,6 +228,18 @@ impl CoreConnection {
         run(async move { connection.more_sessions().await }).await
     }
 
+    /// Hides this session at once and restores it if the core refuses.
+    pub async fn archive(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.archive(&session).await }).await
+    }
+
+    /// Brings an archived session back to the list.
+    pub async fn unarchive(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.unarchive(&session).await }).await
+    }
+
     /// Opens a conversation, whose rows are told from now on until [`CoreConnection::close_conversation`].
     pub async fn open_conversation(&self, session: String) -> Result<(), PhoneFailure> {
         let connection = self.connection.clone();

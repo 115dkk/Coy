@@ -814,3 +814,37 @@ async fn take_back_uses_the_cores_count_when_a_turn_has_just_begun() {
         assert_eq!(taking.await.unwrap(), Ok((count == 1).then(|| "go on".into())));
     }
 }
+
+#[tokio::test]
+async fn a_refused_archive_reveals_the_latest_summary() {
+    let (_net, phone, mut app, mut core) = online().await;
+    let archive = || {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.archive("a").await })
+    };
+    let pending = archive();
+    let call = core.asked("thread/archive").await;
+    assert_eq!(call["params"]["threadId"], "a");
+    app.until("hidden before the answer", |app| app.sessions.is_empty()).await;
+    core.tell("app", 1, "thread/summary/updated", json!({"thread":summary("a",2,json!({"title":"new"}))}));
+    core.tell("app", 2, "thread/started", json!({"thread":summary("b",1,json!({}))}));
+    app.until("the next summary", |app| app.sessions.contains(&"b".into())).await;
+    assert_eq!(app.sessions, ["b"]);
+    core.refuse(&call, json!({"reason":"domainError","domain":"session"}));
+    assert!(pending.await.unwrap().is_err());
+    assert_eq!(phone.sessions().items[0].title, "new");
+    app.until("back", |app| app.sessions == ["new", "b"]).await;
+    let pending = archive();
+    let call = core.asked("thread/archive").await;
+    core.answer(&call, json!({}));
+    pending.await.unwrap().unwrap();
+    app.until("archived", |app| app.sessions == ["b"]).await;
+    let undo = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.unarchive("a").await }
+    });
+    let call = core.asked("thread/unarchive").await;
+    core.answer(&call, json!({}));
+    undo.await.unwrap().unwrap();
+    app.until("restored", |app| app.sessions == ["new", "b"]).await;
+}
