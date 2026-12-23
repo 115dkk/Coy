@@ -50,17 +50,18 @@ impl Asked {
 pub enum Late {
     /// It is shown, also for another question than the one that is typed by now: that one follows soon.
     Holds,
-    /// Something else was asked meanwhile, and the person waits for that.
+    /// Something else was asked meanwhile, or the files were written, and the person waits for what holds now.
     Again,
     /// Nothing is looked for any more.
     Void,
 }
 
-/// `again`: whether another search was held back until this answer.
-pub fn late(answered: &Asked, now: &Asked, again: bool) -> Late {
+/// `again`: whether another search was held back until this answer. `spent`: whether what was found has been replaced since, which this
+/// answer may not know yet.
+pub fn late(answered: &Asked, now: &Asked, again: bool, spent: bool) -> Late {
     match () {
         () if now.is_empty() => Late::Void,
-        () if again && answered != now => Late::Again,
+        () if again && (spent || answered != now) => Late::Again,
         () => Late::Holds,
     }
 }
@@ -240,11 +241,18 @@ mod tests {
     #[test]
     fn an_answer_to_a_question_that_was_taken_back_is_not_shown() {
         let [a, b, none] = ["a", "b", ""].map(|query| Asked { query: query.into(), ..Asked::default() });
-        assert_eq!(late(&a, &a, false), Late::Holds);
-        assert_eq!(late(&a, &none, false), Late::Void, "asked for a, emptied, answer to a");
-        assert_eq!(late(&a, &b, true), Late::Again, "asked for a, asked for b, answer to a");
-        assert_eq!(late(&a, &a, true), Late::Holds, "typed back to what was asked");
-        assert_eq!(late(&a, &b, false), Late::Holds, "b is still being typed");
+        assert_eq!(late(&a, &a, false, false), Late::Holds);
+        assert_eq!(late(&a, &none, false, false), Late::Void, "asked for a, emptied, answer to a");
+        assert_eq!(late(&a, &b, true, false), Late::Again, "asked for a, asked for b, answer to a");
+        assert_eq!(late(&a, &a, true, false), Late::Holds, "typed back to what was asked");
+        assert_eq!(late(&a, &b, false, false), Late::Holds, "b is still being typed");
+    }
+
+    #[test]
+    fn an_answer_from_before_a_replacement_does_not_offer_it_once_more() {
+        let a = Asked { query: "a".into(), ..Asked::default() };
+        assert_eq!(late(&a, &a, true, true), Late::Again, "asked, replaced, answer from before");
+        assert_eq!(late(&a, &a, false, true), Late::Holds, "the answer from after");
     }
 
     #[test]

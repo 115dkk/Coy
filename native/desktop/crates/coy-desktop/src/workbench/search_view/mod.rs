@@ -277,7 +277,7 @@ impl SearchView {
 
     fn answer(&mut self, answered: Answered, cx: &mut Context<Self>) {
         self.searching = None;
-        match results::late(&answered.asked, &self.asked(cx), std::mem::take(&mut self.again)) {
+        match results::late(&answered.asked, &self.asked(cx), std::mem::take(&mut self.again), self.spent) {
             Late::Holds => {}
             Late::Again => return self.search(cx),
             Late::Void => return cx.notify(),
