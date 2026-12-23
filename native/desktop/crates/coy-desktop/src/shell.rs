@@ -419,8 +419,8 @@ impl Shell {
             settings.update(cx, |settings, cx| settings.set_models(models, names, cx));
             self.settings = Some(settings);
         }
-        if let Some(settings) = self.settings.as_ref().filter(|_| page == Page::Settings && self.page != page) {
-            settings.update(cx, |settings, cx| settings.entered(cx));
+        if let Some(settings) = self.settings.as_ref().filter(|_| self.page != page) {
+            settings.update(cx, |settings, cx| if page == Page::Settings { settings.entered(cx) } else { settings.left(cx) });
         }
         self.page = page;
         cx.notify();
@@ -476,6 +476,11 @@ impl Shell {
                     self.show_notification(shown, window, cx);
                 }
             }
+            LinkEvent::App(notification) if notification.method.starts_with("reach/") => {
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.told(&notification, window, cx));
+                }
+            }
             LinkEvent::App(notification) => {
                 if self.sessions.apply(&notification) {
                     cx.notify();
@@ -483,6 +488,9 @@ impl Shell {
             }
             LinkEvent::Relist => {
                 self.relist(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.reread(window, cx));
+                }
                 self.list_all_runs();
             }
         }
