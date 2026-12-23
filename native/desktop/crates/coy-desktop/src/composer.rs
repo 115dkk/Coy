@@ -196,7 +196,7 @@ impl Composer {
                 this.text_changed(cx);
             }
             if matches!(event, InputEvent::Focus | InputEvent::Blur) {
-                this.palette.focused = matches!(event, InputEvent::Focus);
+                this.palette.focus(matches!(event, InputEvent::Focus));
                 this.follow_list(cx);
             }
             if let InputEvent::PressEnter { secondary, shift } = event {
@@ -213,7 +213,13 @@ impl Composer {
             this.follow_text(cx);
         });
         let mentions = cx.new(|_| Mentions::default());
-        let found = cx.observe(&mentions, |_, _, cx| cx.notify());
+        let found = cx.observe_in(&mentions, window, |this, _, window, cx| {
+            let listing = this.listing(cx);
+            if let Some(pick) = this.palette.settle(listing.as_ref()) {
+                this.take(pick, window, cx);
+            }
+            cx.notify();
+        });
         let picker = cx.new(|cx| ModelPicker::new(window, cx));
         Composer {
             input,
@@ -369,27 +375,36 @@ impl Composer {
         }
     }
 
-    pub(crate) fn point(&mut self, line: &Pick, cx: &mut Context<Self>) {
-        if self.palette.point(line) {
+    pub(crate) fn point(&mut self, line: &Pick, at: usize, cx: &mut Context<Self>) {
+        if self.palette.point(line, at) {
             cx.notify();
         }
     }
 
-    /// The marked line, when a key that takes it was pressed. The key goes no further while the lines answer what was typed before.
-    fn marked(&mut self, cx: &mut Context<Self>) -> Option<Pick> {
+    /// The marked line, when a key that takes it was pressed. The key goes no further while the lines answer what was typed before,
+    /// and takes its line once they answer this. One that ends what is `composed` belongs to the input method.
+    fn marked(&mut self, composed: bool, cx: &mut Context<Self>) -> Option<Pick> {
         let listing = self.listing(cx)?;
         let line = self.palette.marked(&listing.lines);
         if line.is_some() || listing.waits {
             cx.stop_propagation();
         }
-        line.filter(|_| !listing.waits).map(|line| line.pick.clone())
+        if composed {
+            return None;
+        }
+        if listing.waits {
+            self.palette.owe();
+            cx.notify();
+            return None;
+        }
+        line.map(|line| line.pick.clone())
     }
 
     fn enter(&mut self, enter: &Enter, window: &mut Window, cx: &mut Context<Self>) {
         if enter.shift || enter.secondary {
             return;
         }
-        if let Some(pick) = self.marked(cx).filter(|_| !self.palette.ends_a_composition()) {
+        if let Some(pick) = self.marked(self.palette.ends_a_composition(), cx) {
             self.take(pick, window, cx);
         }
     }
@@ -397,7 +412,12 @@ impl Composer {
     /// Tab writes a command out, and takes any other line as Enter does.
     fn tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let composing = self.input.read(cx).is_composing();
-        match self.marked(cx).filter(|_| !composing) {
+        // The line that adds the folder to the projects is not marked by itself. Tab goes to it, and not out of the field.
+        let unmarked = |listing: &Listing| !listing.waits && self.palette.marked(&listing.lines).is_none();
+        if !composing && self.listing(cx).is_some_and(|listing| unmarked(&listing)) {
+            return self.mark(1, cx);
+        }
+        match self.marked(composing, cx) {
             Some(Pick::Command(command)) => {
                 if let Some(entry) = commands::ALL.iter().find(|entry| entry.command == command) {
                     self.write_mention(format!("/{}", entry.name), window, cx);
@@ -415,6 +435,12 @@ impl Composer {
             Pick::Skill(name) => self.write_mention(format!("${name}"), window, cx),
             Pick::Place(place) => cx.emit(ComposerEvent::Place(place)),
             Pick::Folder => cx.emit(ComposerEvent::PickFolder),
+            // The list stays: the files come into it.
+            Pick::AddProject => {
+                self.palette.unmark();
+                self.mentions.update(cx, |mentions, cx| mentions.add_project(cx));
+                return self.focus(window, cx);
+            }
         }
         self.palette.put_away();
         self.focus(window, cx);
@@ -440,6 +466,7 @@ impl Composer {
     /// The session or the project whose files and skills are offered.
     pub fn set_work(&mut self, core: Option<&Core>, thread: Option<&String>, project: Option<&str>, cx: &mut Context<Self>) {
         if self.mentions.update(cx, |mentions, _| mentions.set_work(core, thread, project)) {
+            self.palette.unmark();
             self.follow_list(cx);
         }
     }
@@ -905,7 +932,10 @@ impl Render for Composer {
                     .child(send),
             );
         let queue = self.queue(&app, cx);
-        let list = self.listing(cx).map(|listing| self.palette.draw(&listing, &app, cx));
+        let list = self.listing(cx).map(|listing| {
+            self.palette.drawn(&listing);
+            self.palette.draw(&listing, &app, cx)
+        });
         let card = div().relative().w_full().child(self.palette.measure()).children(list).child(card);
         let chip = project::chip(&cx.entity(), self.place.as_ref(), &self.recent, self.draft, &app, cx);
         let band = h_flex().h(px(46.)).items_center().justify_between().gap(px(12.)).child(div().min_w_0().child(chip));

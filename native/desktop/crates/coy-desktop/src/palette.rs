@@ -32,6 +32,8 @@ pub enum Pick {
     Place(Place),
     /// The system's dialog asks for a folder.
     Folder,
+    /// The folder of the session becomes a project of the core's, so that its files can be searched.
+    AddProject,
 }
 
 pub struct Line {
@@ -49,7 +51,7 @@ pub struct Line {
     pub chip: Option<&'static str>,
 }
 
-/// What stands in the list when it has no line.
+/// What stands below the lines, or in place of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Note {
     pub words: &'static str,
@@ -63,7 +65,7 @@ pub struct Listing {
     pub label: &'static str,
     pub lines: Vec<Line>,
     pub note: Option<Note>,
-    /// The lines answer what was typed before: none may be taken yet.
+    /// The lines answer what was typed before: none may be taken yet, and a key that takes one is owed it ([`Palette::owe`]).
     pub waits: bool,
 }
 
@@ -115,6 +117,12 @@ const PADDING: f32 = 4.;
 const GAP: f32 = 8.;
 const TABS: f32 = 44.;
 
+/// The marked line and where in the list it last stood.
+struct Mark {
+    line: Pick,
+    at: usize,
+}
+
 /// The state of the list, whichever it is.
 #[derive(Default)]
 pub struct Palette {
@@ -127,9 +135,12 @@ pub struct Palette {
     /// The projects are asked for by a command: no sign stands in the field.
     projects: bool,
     /// The field has the keys.
-    pub focused: bool,
-    /// The marked line, the first one when that is not there. Lines that come later do not move the mark to another.
-    marked: Option<Pick>,
+    focused: bool,
+    /// Without one, and when its line has gone, the first line is the marked one. Lines that come later do not move the mark to
+    /// another once it was drawn ([`Palette::drawn`]).
+    marked: Option<Mark>,
+    /// Enter or Tab was pressed while the lines still answered what was typed before: it takes its line when they answer this.
+    owed: bool,
     scroll: ScrollHandle,
     hands: Hands,
     /// Where the card with the field begins, as it was last drawn.
@@ -139,6 +150,12 @@ pub struct Palette {
 impl Palette {
     pub fn pressed(&mut self) {
         self.hands.pressed();
+        self.owed = false;
+    }
+
+    /// The field has the keys, or has them no longer.
+    pub fn focus(&mut self, focused: bool) {
+        (self.focused, self.owed) = (focused, false);
     }
 
     /// Follows the field: its text, the cursor (`None` while text is selected) and whether a syllable is being composed. True when
@@ -151,7 +168,7 @@ impl Palette {
         self.projects &= text.is_empty();
         self.token = cursor.and_then(|cursor| find(&text, cursor));
         (self.text, self.cursor, self.away) = (text, cursor, false);
-        self.mark(None);
+        self.unmark();
         true
     }
 
@@ -166,11 +183,11 @@ impl Palette {
 
     pub fn show_projects(&mut self) {
         self.projects = true;
-        self.mark(None);
+        self.unmark();
     }
 
     pub fn put_away(&mut self) {
-        (self.away, self.projects) = (true, false);
+        (self.away, self.projects, self.owed) = (true, false, false);
     }
 
     /// The Enter that is pressed now belongs to the input method.
@@ -178,28 +195,29 @@ impl Palette {
         self.hands.end_a_composition(Instant::now())
     }
 
-    fn mark(&mut self, line: Option<Pick>) {
-        if line.is_none() {
-            self.scroll.scroll_to_top_of_item(0);
-        }
-        self.marked = line;
+    /// The list begins anew, at its top.
+    pub fn unmark(&mut self) {
+        self.scroll.scroll_to_top_of_item(0);
+        (self.marked, self.owed) = (None, false);
     }
 
     /// The pointer moved over a line; true when another was marked.
-    pub fn point(&mut self, line: &Pick) -> bool {
-        let other = self.marked.as_ref() != Some(line);
+    pub fn point(&mut self, line: &Pick, at: usize) -> bool {
+        let other = self.marked.as_ref().is_none_or(|mark| mark.line != *line);
         if other {
-            self.marked = Some(line.clone());
+            (self.marked, self.owed) = (Some(Mark { line: line.clone(), at }), false);
         }
         other
     }
 
-    fn marked_at(&self, lines: &[Line]) -> usize {
-        lines.iter().position(|line| Some(&line.pick) == self.marked.as_ref()).unwrap_or(0)
+    fn marked_at(&self, lines: &[Line]) -> Option<usize> {
+        let there = self.marked.as_ref().and_then(|mark| lines.iter().position(|line| line.pick == mark.line));
+        // An Enter that sends a message with a mere "@" at its end must not make a project of the folder: the person steps to that line.
+        there.or_else(|| lines.iter().position(|line| line.pick != Pick::AddProject))
     }
 
     pub fn marked<'a>(&self, lines: &'a [Line]) -> Option<&'a Line> {
-        lines.get(self.marked_at(lines))
+        lines.get(self.marked_at(lines)?)
     }
 
     /// Moves the mark, around the ends of the list, and has it seen.
@@ -207,13 +225,47 @@ impl Palette {
         if lines.is_empty() {
             return;
         }
-        let at = (self.marked_at(lines) as isize + by).rem_euclid(lines.len() as isize) as usize;
-        self.marked = Some(lines[at].pick.clone());
-        // The headings lie among the lines. The one over the marked line is seen with it: on the way down it is already, for it is
-        // smaller than the line.
+        let from = self.marked_at(lines).map_or(if by > 0 { -1 } else { 0 }, |at| at as isize);
+        let at = (from + by).rem_euclid(lines.len() as isize) as usize;
+        (self.marked, self.owed) = (Some(Mark { line: lines[at].pick.clone(), at }), false);
+        // The heading over the marked line is seen with it: on the way down it is already, for it is smaller than the line.
+        self.see(at, lines, by < 0 || at == 0);
+    }
+
+    /// Scrolls to a line. The headings lie among the lines.
+    fn see(&self, at: usize, lines: &[Line], with_heading: bool) {
         let headings = lines[..=at].iter().filter(|line| line.heading.is_some()).count();
-        let to_heading = lines[at].heading.is_some() && (by < 0 || at == 0);
-        self.scroll.scroll_to_item(at + headings - usize::from(to_heading));
+        self.scroll.scroll_to_item(at + headings - usize::from(with_heading && lines[at].heading.is_some()));
+    }
+
+    /// The person is about to see this list. An Enter may be on its way to the marked line from now on, so it keeps the mark, and is
+    /// seen, when lines come that stand above it.
+    pub fn drawn(&mut self, listing: &Listing) {
+        let Some(at) = self.marked_at(&listing.lines).filter(|_| !listing.waits) else { return };
+        let line = &listing.lines[at].pick;
+        if self.marked.as_ref().is_some_and(|mark| mark.line == *line && mark.at != at) {
+            self.see(at, &listing.lines, false);
+        }
+        self.marked = Some(Mark { line: line.clone(), at });
+    }
+
+    /// Enter or Tab was pressed, and the lines do not answer yet what was typed. The next key, or another line, makes it forgotten.
+    pub fn owe(&mut self) {
+        self.owed = true;
+    }
+
+    /// The line that an owed key takes, once the lines may be taken. None when the one that the person had stepped to is not among
+    /// them any more, and when there is none: the key was not meant to send the message.
+    pub fn settle(&mut self, listing: Option<&Listing>) -> Option<Pick> {
+        let Some(listing) = listing else {
+            self.owed = false;
+            return None;
+        };
+        if listing.waits || !std::mem::take(&mut self.owed) {
+            return None;
+        }
+        let line = self.marked(&listing.lines)?;
+        self.marked.as_ref().is_none_or(|mark| mark.line == line.pick).then(|| line.pick.clone())
     }
 
     /// Notes where the card begins that this is a child of.
@@ -230,7 +282,7 @@ impl Palette {
         let mut rows: Vec<AnyElement> = Vec::new();
         for (at, line) in listing.lines.iter().enumerate() {
             rows.extend(line.heading.map(|words| heading(words, app, cx).into_any_element()));
-            rows.push(self.line(at, line, at == marked, app, cx).into_any_element());
+            rows.push(self.line(at, line, marked == Some(at), app, cx).into_any_element());
         }
         rows.extend(listing.note.map(|note| note_line(note, app, cx).into_any_element()));
         // The border and the padding stay in their place while the lines move.
@@ -284,14 +336,17 @@ impl Palette {
             .text_size(app.font_ui)
             .line_height(app.line_ui)
             .when(marked, |row| row.bg(app.pressed))
-            .children(line.icon.clone().map(|icon| icon.size(px(14.)).flex_none().text_color(app.icon_muted)))
+            .children(match &line.icon {
+                Some(_) if marked && self.owed => Some(WorkingMark::new(app.status_running).with_size(px(14.)).into_any_element()),
+                icon => icon.clone().map(|icon| icon.size(px(14.)).flex_none().text_color(app.icon_muted).into_any_element()),
+            })
             .child(if line.about.is_some() { name.w(px(NAME)).flex_none().font_weight(fonts::LABEL) } else { name.flex_1() })
             .children(line.about.clone().map(|about| div().min_w_0().flex_1().truncate().text_color(app.text_muted).child(about)))
             .children(line.chip.map(|chip| div().flex_none().text_size(app.font_micro).text_color(app.text_muted).child(t(cx, chip))))
             // The field keeps the keys.
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             // Not when the lines move under a pointer that rests.
-            .on_mouse_move(cx.listener(move |this, _, _, cx| this.point(&pointed, cx)))
+            .on_mouse_move(cx.listener(move |this, _, _, cx| this.point(&pointed, at, cx)))
             .on_click(cx.listener(move |this, _, window, cx| this.take(pick.clone(), window, cx)))
     }
 }
@@ -315,14 +370,16 @@ fn heading(words: &'static str, app: &AppTheme, cx: &App) -> Div {
 
 fn note_line(note: Note, app: &AppTheme, cx: &App) -> Div {
     h_flex()
-        .h(px(LINE))
+        .min_h(px(LINE))
         .flex_none()
         .px(px(10.))
+        .py(px(6.))
         .gap(px(8.))
         .text_size(app.font_ui)
+        .line_height(app.line_ui)
         .text_color(app.text_muted)
         .when(note.working, |line| line.child(WorkingMark::new(app.status_running).with_size(Size::XSmall)))
-        .child(t(cx, note.words))
+        .child(div().min_w_0().child(t(cx, note.words)))
 }
 
 #[cfg(test)]
@@ -331,7 +388,7 @@ mod tests {
 
     use gpui_kit::SharedString;
 
-    use super::{HEADING, Hands, LINE, Line, Palette, Pick, seen};
+    use super::{HEADING, Hands, LINE, Line, Listing, Palette, Pick, seen};
     use crate::mentions::token_at;
 
     fn lines(names: &[&str]) -> Vec<Line> {
@@ -363,10 +420,76 @@ mod tests {
         assert_eq!(marked(&palette, &shown), "c", "a line that comes later moves no mark");
         palette.step(1, &shown);
         assert_eq!(marked(&palette, &shown), "a");
-        assert!(palette.point(&Pick::File("b".into())) && !palette.point(&Pick::File("b".into())));
+        assert!(palette.point(&Pick::File("b".into()), 1) && !palette.point(&Pick::File("b".into()), 1));
         assert_eq!(marked(&palette, &lines(&["x", "y"])), "x", "the marked line has gone");
         assert!(palette.marked(&[]).is_none());
         palette.step(1, &[]);
+    }
+
+    fn listing(names: &[&str], waits: bool) -> Listing {
+        Listing { lines: lines(names), waits, ..Listing::default() }
+    }
+
+    #[test]
+    fn the_line_that_was_seen_as_marked_stays_marked() {
+        let mut palette = Palette::default();
+        palette.drawn(&listing(&["old"], true));
+        palette.drawn(&listing(&["src/main.rs", "src/domain.rs"], false));
+        let later = listing(&["docs/manual.md", "src/main.rs", "src/domain.rs"], false);
+        assert_eq!(marked(&palette, &later.lines), "src/main.rs", "the Enter that is on its way was meant for it");
+        palette.drawn(&later);
+        assert_eq!(palette.marked.as_ref().unwrap().at, 1);
+        palette.unmark();
+        assert_eq!(marked(&palette, &later.lines), "docs/manual.md", "the next letter begins anew");
+    }
+
+    #[test]
+    fn a_key_that_was_pressed_too_early_takes_its_line_when_the_answer_comes() {
+        let file = |name: &str| Some(Pick::File(name.into()));
+        let (old, new) = (listing(&["old"], true), listing(&["a", "b"], false));
+        let mut palette = Palette::default();
+        assert_eq!(palette.settle(Some(&new)), None, "nothing was pressed");
+        palette.owe();
+        palette.drawn(&old);
+        assert_eq!(palette.settle(Some(&old)), None);
+        assert_eq!((palette.settle(Some(&new)), palette.settle(Some(&new))), (file("a"), None), "once");
+
+        palette.owe();
+        assert_eq!(palette.settle(Some(&listing(&[], false))), None);
+        assert_eq!(palette.settle(Some(&new)), None, "nothing was found, and what comes later is no answer to that Enter");
+        for forget in [Palette::pressed, Palette::put_away, Palette::unmark, |palette: &mut Palette| palette.focus(false)] {
+            palette.owe();
+            forget(&mut palette);
+            assert_eq!(palette.settle(Some(&new)), None);
+        }
+        palette.owe();
+        assert_eq!((palette.settle(None), palette.settle(Some(&new))), (None, None), "the list has gone");
+
+        for (line, taken) in [("b", file("b")), ("old", None)] {
+            palette.point(&Pick::File(line.into()), 0);
+            palette.owe();
+            assert_eq!(palette.settle(Some(&new)), taken, "what was stepped to, or nothing");
+        }
+    }
+
+    #[test]
+    fn a_folder_becomes_a_project_only_when_the_person_steps_to_that_line() {
+        let add = || Line { pick: Pick::AddProject, ..lines(&["add"]).remove(0) };
+        let mut palette = Palette::default();
+        let alone = Listing { lines: vec![add()], ..Listing::default() };
+        palette.drawn(&alone);
+        assert!(palette.marked(&alone.lines).is_none(), "an Enter is the field's");
+        palette.owe();
+        assert_eq!(palette.settle(Some(&alone)), None);
+        for by in [1, -1] {
+            palette.unmark();
+            palette.step(by, &alone.lines);
+            assert_eq!(palette.marked(&alone.lines).unwrap().pick, Pick::AddProject);
+        }
+        palette.unmark();
+        let mut both = lines(&["a"]);
+        both.push(add());
+        assert_eq!(marked(&palette, &both), "a");
     }
 
     #[test]
@@ -391,7 +514,7 @@ mod tests {
         assert_eq!(palette.token(), None);
         follow(&mut palette, "see @mai");
         assert_eq!(palette.token().unwrap().query, "mai");
-        palette.focused = false;
+        palette.focus(false);
         assert_eq!(palette.token(), None);
     }
 

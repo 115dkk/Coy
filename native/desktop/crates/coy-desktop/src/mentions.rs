@@ -11,7 +11,7 @@ use std::time::Duration;
 use coy_presentation::Row;
 use coy_presentation::search::{self, FileSearch, Match};
 use gpui_kit::component::{Icon, IconName};
-use gpui_kit::{App, AppContext, Context, Task};
+use gpui_kit::{App, AppContext, Context, SharedString, Task};
 use mixdog_app_protocol::error::ErrorData;
 use mixdog_app_server_client::{CallOptions, ClientError, ClientEvent, ConnectionStatus, ProtocolClient, engine::Client};
 use mixdog_view_model::display::skill_mentions::{is_in_markdown_code, is_reserved_mention_name};
@@ -126,8 +126,7 @@ fn files_named(text: &str) -> Vec<String> {
 
 // ── the files ──
 
-/// The file by which the core knows a project again, and its folder. They appear when the project is first searched, and are nobody's
-/// work.
+/// The file by which the core knows a project again, and its folder. They appear when a folder becomes a project, and are nobody's work.
 const MARKER: [&str; 2] = [".coy/project.id", ".coy/"];
 /// How many of the files that were named or changed lately stand over the others.
 const RECENT: usize = 5;
@@ -137,6 +136,8 @@ const FOUND: u32 = 100;
 const DATED: usize = 500;
 /// For how long nothing may be typed before the core is asked (`MENTION_SEARCH_DEBOUNCE_MS`).
 const PAUSE: Duration = Duration::from_millis(120);
+/// For how long the lines wait for the recent files, which stand over the others. git can take seconds in a large project.
+const HEAD_START: Duration = Duration::from_millis(300);
 
 /// `path` as it is written inside the project; `None` when it lies elsewhere. Windows does not tell capitals from small letters.
 fn inside(project: &str, path: &str) -> Option<String> {
@@ -232,28 +233,53 @@ fn file_line(row: FileRow, heading: Option<&'static str>) -> Line {
 
 // ── the search ──
 
-/// What the core found for `query`; `None` when it could not search.
+/// What is asked of a search.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Question {
+    query: String,
+    /// The person said that the folder shall become a project.
+    add: bool,
+}
+
+/// What came of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Found {
+    Files(Vec<String>),
+    /// The folder is no project of the core's: it never was one, or the person took it out of them.
+    NoProject,
+    Failed,
+}
+
 struct Answer {
     query: String,
-    files: Option<Vec<String>>,
+    found: Found,
 }
 
 /// Searches `project` for what is asked, until nobody asks any more.
-async fn search_files(client: Arc<Client>, project: String, mut asked: watch::Receiver<String>, answers: mpsc::UnboundedSender<Answer>) {
+async fn search_files(client: Arc<Client>, project: String, mut asked: watch::Receiver<Question>, answers: mpsc::UnboundedSender<Answer>) {
     let mut events = client.events();
     let mut open: Option<FileSearch> = None;
     let mut ask = true;
-    // The core does not search here. It is not asked again with every letter.
-    let mut refused = false;
+    // Why the core does not search here. It is not asked again with every letter.
+    let mut refused: Option<Found> = None;
     loop {
         if std::mem::take(&mut ask) {
-            let query = asked.borrow_and_update().clone();
-            if !refused && let Err(error) = ask_for(&client, &project, &mut open, &query).await {
-                log::warn!("the files of a project could not be searched: {error}");
-                refused = true;
+            let question = asked.borrow_and_update().clone();
+            if question.add {
+                refused.take_if(|why| *why == Found::NoProject);
             }
-            if refused {
-                let _ = answers.send(Answer { query, files: None });
+            if refused.is_none()
+                && let Err(error) = ask_for(&client, &project, &mut open, &question).await
+            {
+                refused = Some(if is_no_project(&error) && !question.add {
+                    Found::NoProject
+                } else {
+                    log::warn!("the files of a project could not be searched: {error}");
+                    Found::Failed
+                });
+            }
+            if let Some(found) = refused.clone() {
+                let _ = answers.send(Answer { query: question.query, found });
             }
         }
         tokio::select! {
@@ -267,11 +293,11 @@ async fn search_files(client: Arc<Client>, project: String, mut asked: watch::Re
             event = events.recv() => match event {
                 Ok(ClientEvent::Notification(notification)) => {
                     if let Some((search, files)) = open.as_ref().and_then(|search| Some((search, search.read(&notification)?))) {
-                        let _ = answers.send(Answer { query: search.asked().unwrap_or_default().to_owned(), files: Some(files) });
+                        let _ = answers.send(Answer { query: search.asked().unwrap_or_default().to_owned(), found: Found::Files(files) });
                     }
                 }
                 // The search went with the connection it was opened on.
-                Ok(ClientEvent::Status(ConnectionStatus::Ready { .. })) => (open, ask, refused) = (None, true, false),
+                Ok(ClientEvent::Status(ConnectionStatus::Ready { .. })) => (open, ask, refused) = (None, true, None),
                 // The answer may be among what was missed.
                 Err(RecvError::Lagged(_)) => ask = true,
                 Err(RecvError::Closed) => return,
@@ -289,14 +315,14 @@ async fn search_files(client: Arc<Client>, project: String, mut asked: watch::Re
     }
 }
 
-/// Asks the core for `query`, in a search of its own that is opened first when there is none or when the core has lost it.
-async fn ask_for(client: &Client, project: &str, open: &mut Option<FileSearch>, query: &str) -> Result<(), ClientError> {
+/// Asks the core a question, in a search of its own that is opened first when there is none or when the core has lost it.
+async fn ask_for(client: &Client, project: &str, open: &mut Option<FileSearch>, question: &Question) -> Result<(), ClientError> {
     for lost in [false, true] {
         let search = match open {
             Some(search) => search,
-            None => open.insert(open_search(client, project).await?),
+            None => open.insert(open_search(client, project, question.add).await?),
         };
-        match client.call_raw("search/update", search.ask(query), CallOptions::default()).await {
+        match client.call_raw("search/update", search.ask(&question.query), CallOptions::default()).await {
             Err(ClientError::Rpc(_)) if !lost => *open = None,
             answer => return answer.map(drop),
         }
@@ -304,26 +330,40 @@ async fn ask_for(client: &Client, project: &str, open: &mut Option<FileSearch>, 
     Ok(())
 }
 
-/// The core searches projects alone, and does not take a folder for one because a task works in it: one that it refuses is made a
-/// project first, as Mixdog does when a folder is chosen.
-async fn open_search(client: &Client, project: &str) -> Result<FileSearch, ClientError> {
+/// The core searches projects alone, and does not take a folder for one because a task works in it. To make it one writes a file into
+/// it, and brings it back into a list that the person may have taken it out of: only when they say so (`add`).
+async fn open_search(client: &Client, project: &str, add: bool) -> Result<FileSearch, ClientError> {
     static OPENED: AtomicU64 = AtomicU64::new(0);
     let search = FileSearch::new(format!("coy-desktop-{}-{}", std::process::id(), OPENED.fetch_add(1, Ordering::Relaxed)));
-    let start = |folder: &str| {
+    let start = async |folder: &str| {
         let params = json!({ "sessionId": search.id(), "roots": [folder], "limit": FOUND, "includeDirectories": true });
-        client.call_raw("search/start", params, CallOptions::default())
+        client.call_raw("search/start", params, CallOptions::default()).await.map(drop)
     };
-    match start(project).await {
-        Err(error) if is_no_project(&error) => {
-            let made = client.call_raw("project/create", json!({ "path": project }), CallOptions::default()).await?;
-            // It is known by its real path, and a link to it stays refused.
-            start(made["project"]["path"].as_str().unwrap_or(project)).await?;
-        }
-        answer => drop(answer?),
+    let mut started = start(project).await;
+    // A project is known by its real path, and a link to it is refused.
+    if started.as_ref().is_err_and(is_no_project)
+        && let Some(real) = real_path(project).await
+    {
+        started = start(&real).await;
     }
+    if add && started.as_ref().is_err_and(is_no_project) {
+        let made = client.call_raw("project/create", json!({ "path": project }), CallOptions::default()).await?;
+        started = start(made["project"]["path"].as_str().unwrap_or(project)).await;
+    }
+    started?;
     // The client hands on what comes on a feed only when it was asked for by this name.
     client.call_raw("feed/subscribe", json!({ "feedId": search.feed() }), CallOptions::default()).await?;
     Ok(search)
+}
+
+/// Where a path with links on the way leads; `None` when it has none.
+async fn real_path(folder: &str) -> Option<String> {
+    let path = folder.to_owned();
+    let real = tokio::task::spawn_blocking(move || std::fs::canonicalize(path)).await.ok()?.ok()?;
+    let real = real.to_str()?;
+    // Windows writes such a path with a sign of its own before it, and the core without.
+    let real = real.strip_prefix(r"\\?\").unwrap_or(real);
+    (real != folder).then(|| real.to_owned())
 }
 
 fn is_no_project(error: &ClientError) -> bool {
@@ -385,17 +425,34 @@ fn skill_rows<'a>(skills: &'a [Skill], query: &str) -> Vec<(&'a Skill, Range<usi
 
 // ── what the lists show ──
 
+/// The line that makes the folder a project, and what the person has to know of it.
+const ADD_PROJECT: &str = "Add this folder to your projects";
+const ADD_WRITES: &str = "Coy can then search its files, and puts a small file into it: .coy/project.id";
+
 /// The files of one list, from the "@" on until it goes.
 struct Files {
     /// The search ends with it.
-    asked: watch::Sender<String>,
-    query: String,
+    asked: watch::Sender<Question>,
+    question: Question,
     /// The query that `found` answers; `None` before the first answer.
     answered: Option<String>,
-    found: Vec<String>,
-    failed: bool,
-    recent: Recent,
-    _tasks: [Task<()>; 2],
+    found: Found,
+    /// `None` until they are read.
+    recent: Option<Recent>,
+    /// [`HEAD_START`] is over: the lines wait no longer for the recent files.
+    late: bool,
+    _tasks: [Task<()>; 3],
+}
+
+impl Files {
+    /// Has the core asked what `change` makes of the last question, when that is another.
+    fn ask(&mut self, change: impl FnOnce(&mut Question)) {
+        let before = self.question.clone();
+        change(&mut self.question);
+        if self.question != before {
+            let _ = self.asked.send(self.question.clone());
+        }
+    }
 }
 
 /// The files and skills that a composer offers.
@@ -450,13 +507,10 @@ impl Mentions {
     fn ask(&mut self, query: &str, cx: &mut Context<Self>) {
         let (Some(core), Some(project)) = (self.core.clone(), self.project.clone()) else { return };
         if let Some(files) = &mut self.files {
-            if files.query != query {
-                files.query = query.to_owned();
-                let _ = files.asked.send(query.to_owned());
-            }
-            return;
+            return files.ask(|question| question.query = query.to_owned());
         }
-        let (asked, questions) = watch::channel(query.to_owned());
+        let question = Question { query: query.to_owned(), add: false };
+        let (asked, questions) = watch::channel(question.clone());
         let (answer, mut answers) = mpsc::unbounded_channel();
         drop(core.spawn(search_files(core.client.clone(), project.clone(), questions, answer)));
         let answered = cx.spawn(async move |this, cx| {
@@ -479,27 +533,36 @@ impl Mentions {
             let recent = looking.await;
             let _ = this.update(cx, |mentions, cx| {
                 if let Some(files) = &mut mentions.files {
-                    files.recent = recent;
+                    files.recent = Some(recent);
                     cx.notify();
                 }
             });
         });
-        self.files = Some(Files {
-            asked,
-            query: query.to_owned(),
-            answered: None,
-            found: Vec::new(),
-            failed: false,
-            recent: Recent::default(),
-            _tasks: [answered, recent],
+        let late = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HEAD_START).await;
+            let _ = this.update(cx, |mentions, cx| {
+                if let Some(files) = &mut mentions.files {
+                    files.late = true;
+                    cx.notify();
+                }
+            });
         });
+        let _tasks = [answered, recent, late];
+        self.files = Some(Files { asked, question, answered: None, found: Found::Files(Vec::new()), recent: None, late: false, _tasks });
+    }
+
+    /// The person wants the folder to be a project, so that its files are found.
+    pub fn add_project(&mut self, cx: &mut Context<Self>) {
+        if let Some(files) = &mut self.files {
+            (files.found, files.answered) = (Found::Files(Vec::new()), None);
+            files.ask(|question| question.add = true);
+            cx.notify();
+        }
     }
 
     fn answered(&mut self, answer: Answer, cx: &mut Context<Self>) {
         if let Some(files) = &mut self.files {
-            files.failed = answer.files.is_none();
-            files.found = answer.files.unwrap_or_default();
-            files.answered = Some(answer.query);
+            (files.found, files.answered) = (answer.found, Some(answer.query));
             cx.notify();
         }
     }
@@ -530,15 +593,26 @@ impl Mentions {
     pub fn listing(&self, token: &Token, cx: &App) -> Listing {
         match token.kind {
             Kind::Skill => self.skill_listing(&token.query, cx),
-            _ => self.file_listing(&token.query),
+            _ => self.file_listing(&token.query, |words| t(cx, words)),
         }
     }
 
-    fn file_listing(&self, query: &str) -> Listing {
+    fn file_listing(&self, query: &str, say: impl Fn(&str) -> SharedString) -> Listing {
         let label = "Project files";
+        let searching = Note { words: "Searching project files…", working: true };
         let Some(files) = &self.files else { return Listing { label, ..Listing::default() } };
-        let waits = files.answered.as_deref() != Some(query);
-        let rows = file_rows(&files.recent, &files.found, query);
+        // The recent files stand over the others. Those that came first would move from under the hand.
+        if files.recent.is_none() && !files.late {
+            return Listing { label, note: Some(searching), waits: true, ..Listing::default() };
+        }
+        let none = Recent::default();
+        let (found, no_project) = match &files.found {
+            Found::Files(found) => (found.as_slice(), false),
+            found => (&[][..], *found == Found::NoProject),
+        };
+        // The letters that follow change nothing about a folder that is not searched.
+        let waits = !no_project && files.answered.as_deref() != Some(query);
+        let rows = file_rows(files.recent.as_ref().unwrap_or(&none), found, query);
         // One heading would part nothing.
         let parted = rows.first().is_some_and(|row| row.recent.is_some());
         let mut last = None;
@@ -549,10 +623,23 @@ impl Mentions {
             last = Some(heading);
             lines.push(file_line(row, first.then_some(heading)));
         }
+        if no_project {
+            lines.push(Line {
+                pick: Pick::AddProject,
+                heading: parted.then_some("Project"),
+                icon: Some(Icon::from(IconName::Plus)),
+                name: say(ADD_PROJECT),
+                faint: 0..0,
+                matched: 0..0,
+                about: None,
+                chip: None,
+            });
+        }
         let note = match () {
+            () if no_project => Some(Note { words: ADD_WRITES, working: false }),
             () if !lines.is_empty() => None,
-            () if waits => Some(Note { words: "Searching project files…", working: true }),
-            () if files.failed => Some(Note { words: "Search failed.", working: false }),
+            () if waits => Some(searching),
+            () if files.found == Found::Failed => Some(Note { words: "Search failed.", working: false }),
             () => Some(Note { words: "No matching files.", working: false }),
         };
         Listing { label, lines, note, waits }
@@ -730,7 +817,7 @@ mod tests {
             "No skills are on.",
             "No matching skills.",
         ];
-        let others = ["Project files", "Recent work", "Project", "Mentioned", "Changed", "Skills", "Commands", "Select project"];
+        let others = ["Project files", "Recent work", "Project", "Mentioned", "Changed", "Skills", "Commands", "Select project", ADD_PROJECT, ADD_WRITES];
         for words in BUILT_IN.iter().map(|(_, about)| *about).chain(notes).chain(others) {
             assert_ne!(ko.t(words), words);
         }
@@ -744,19 +831,24 @@ mod tests {
         call["method"].as_str().unwrap().to_owned()
     }
 
+    fn question(query: &str) -> Question {
+        Question { query: query.to_owned(), add: false }
+    }
+
+    async fn next(answers: &mut mpsc::UnboundedReceiver<Answer>) -> Answer {
+        tokio::time::timeout(Duration::from_secs(5), answers.recv()).await.expect("an answer").unwrap()
+    }
+
     #[tokio::test]
-    async fn a_folder_that_is_no_project_is_made_one_and_searched_until_the_list_goes() {
+    async fn a_project_is_searched_until_the_list_goes() {
         let (client, conn, _) = connected().await;
-        let (asked, questions) = watch::channel(String::new());
+        let (asked, questions) = watch::channel(question(""));
         let (answer, mut answers) = mpsc::unbounded_channel();
         let searching = tokio::spawn(search_files(client, "/w/app".to_owned(), questions, answer));
-        assert_eq!(refused(&conn, "PROJECT_UNAVAILABLE").await, "search/start");
-        let (made, params) = answered(&conn, json!({ "project": { "path": "/disk/app" } })).await;
-        assert_eq!((made.as_str(), &params["path"]), ("project/create", &json!("/w/app")));
         let subscription = json!({ "subscription": { "id": "s", "mode": "snapshot", "epoch": "e", "startSeq": 1 } });
         let (start, params) = answered(&conn, subscription.clone()).await;
         let id = params["sessionId"].clone();
-        assert_eq!((start.as_str(), &params["roots"]), ("search/start", &json!(["/disk/app"])), "/w/app is a link to it");
+        assert_eq!((start.as_str(), &params["roots"]), ("search/start", &json!(["/w/app"])));
         let feed = json!(format!("search:{}", id.as_str().unwrap()));
         let (listen, params) = answered(&conn, subscription).await;
         assert_eq!((listen.as_str(), &params["feedId"]), ("feed/subscribe", &feed));
@@ -766,13 +858,13 @@ mod tests {
             json!({ "method": "search/updated", "params": { "sessionId": id, "query": query, "files": files }, "feed": { "id": feed, "epoch": "e", "seq": seq } })
         };
         // Two letters are typed, and the first question is answered late.
-        asked.send("m".to_owned()).unwrap();
-        asked.send("ma".to_owned()).unwrap();
+        asked.send(question("m")).unwrap();
+        asked.send(question("ma")).unwrap();
         assert_eq!(answered(&conn, json!({})).await.1["query"], "ma");
         conn.server_send(&found("m", 1));
         conn.server_send(&found("ma", 2));
-        let answer = answers.recv().await.unwrap();
-        assert_eq!((answer.query.as_str(), answer.files), ("ma", Some(vec!["ma.rs".to_owned()])));
+        let answer = next(&mut answers).await;
+        assert_eq!((answer.query.as_str(), answer.found), ("ma", Found::Files(vec!["ma.rs".to_owned()])));
         drop(asked);
         assert_eq!(answered(&conn, json!({})).await, ("feed/unsubscribe".to_owned(), json!({ "feedId": feed })));
         assert_eq!(answered(&conn, json!({})).await, ("search/stop".to_owned(), json!({ "sessionId": id })));
@@ -780,27 +872,63 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_folder_that_the_core_refuses_is_asked_for_once() {
+    async fn a_folder_becomes_a_project_only_when_the_person_says_so() {
         let (client, conn, _) = connected().await;
-        let (asked, questions) = watch::channel("a".to_owned());
+        let (asked, questions) = watch::channel(question("a"));
+        let (answer, mut answers) = mpsc::unbounded_channel();
+        tokio::spawn(search_files(client, "/w/app".to_owned(), questions, answer));
+        assert_eq!(refused(&conn, "PROJECT_UNAVAILABLE").await, "search/start");
+        assert_eq!(next(&mut answers).await.found, Found::NoProject);
+        asked.send(question("ab")).unwrap();
+        let answer = next(&mut answers).await;
+        assert_eq!((answer.query.as_str(), answer.found), ("ab", Found::NoProject));
+
+        // The next that the core hears is this.
+        asked.send(Question { add: true, ..question("ab") }).unwrap();
+        assert_eq!(refused(&conn, "PROJECT_UNAVAILABLE").await, "search/start");
+        let (made, params) = answered(&conn, json!({ "project": { "path": "/disk/app" } })).await;
+        assert_eq!((made.as_str(), &params["path"]), ("project/create", &json!("/w/app")));
+        let (start, params) = answered(&conn, json!({ "subscription": { "id": "s", "mode": "snapshot", "epoch": "e", "startSeq": 1 } })).await;
+        assert_eq!((start.as_str(), &params["roots"]), ("search/start", &json!(["/disk/app"])), "under the name that the core gives it");
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_cannot_become_a_project_is_asked_for_once() {
+        let (client, conn, _) = connected().await;
+        let add = |query: &str| Question { add: true, ..question(query) };
+        let (asked, questions) = watch::channel(add("a"));
         let (answer, mut answers) = mpsc::unbounded_channel();
         let searching = tokio::spawn(search_files(client.clone(), "/gone".to_owned(), questions, answer));
         assert_eq!(refused(&conn, "PROJECT_UNAVAILABLE").await, "search/start");
         assert_eq!(refused(&conn, "pathMissing").await, "project/create");
-        for query in ["a", "ab"] {
-            asked.send(query.to_owned()).unwrap();
-            // The answer to "a" may come once more: it was asked twice.
-            while answers.recv().await.unwrap().query != query {}
-        }
+        assert_eq!(next(&mut answers).await.found, Found::Failed);
+        asked.send(add("ab")).unwrap();
+        assert_eq!(next(&mut answers).await.query, "ab");
         drop(asked);
         searching.await.unwrap();
         assert!(tokio::time::timeout(Duration::from_millis(50), conn.next_sent()).await.is_err(), "nothing more was asked");
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_link_to_a_project_is_searched_where_it_leads() {
+        let folder = tempfile::tempdir().unwrap();
+        let (real, link) = (folder.path().canonicalize().unwrap().join("app"), folder.path().join("link"));
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let (client, conn, _) = connected().await;
+        let (_asked, questions) = watch::channel(question(""));
+        let (answer, _answers) = mpsc::unbounded_channel();
+        tokio::spawn(search_files(client, link.to_str().unwrap().to_owned(), questions, answer));
+        assert_eq!(refused(&conn, "PROJECT_UNAVAILABLE").await, "search/start");
+        let (start, params) = answered(&conn, json!({})).await;
+        assert_eq!((start.as_str(), &params["roots"]), ("search/start", &json!([real.to_str().unwrap()])));
+    }
+
     #[tokio::test]
     async fn a_search_that_the_core_lost_is_opened_again_once_and_a_failure_is_told() {
         let (client, conn, _) = connected().await;
-        let (_asked, questions) = watch::channel("a".to_owned());
+        let (_asked, questions) = watch::channel(question("a"));
         let (answer, mut answers) = mpsc::unbounded_channel();
         tokio::spawn(search_files(client, "/w/app".to_owned(), questions, answer));
         let subscription = json!({ "subscription": { "id": "s", "mode": "snapshot", "epoch": "e", "startSeq": 1 } });
@@ -809,7 +937,54 @@ mod tests {
             assert_eq!(answered(&conn, subscription.clone()).await.0, "feed/subscribe");
             assert_eq!(refused(&conn, "gone").await, "search/update");
         }
-        let answer = answers.recv().await.unwrap();
-        assert_eq!((answer.query.as_str(), answer.files), ("a", None));
+        let answer = next(&mut answers).await;
+        assert_eq!((answer.query.as_str(), answer.found), ("a", Found::Failed));
+    }
+
+    /// The list of files while `query` stands in the field, as far as the answers have come.
+    fn listing(query: &str, change: impl FnOnce(&mut Files)) -> Listing {
+        let _tasks = [Task::ready(()), Task::ready(()), Task::ready(())];
+        let (asked, _) = watch::channel(question(query));
+        let mut files = Files { asked, question: question(query), answered: None, found: Found::Files(Vec::new()), recent: None, late: false, _tasks };
+        change(&mut files);
+        Mentions { files: Some(files), ..Mentions::default() }.file_listing(query, |words| words.to_owned().into())
+    }
+
+    fn picks(listing: &Listing) -> Vec<&str> {
+        listing.lines.iter().map(|line| if let Pick::File(path) = &line.pick { path } else { "+" }).collect()
+    }
+
+    fn found(files: &mut Files, paths: &[&str]) {
+        (files.found, files.answered) = (Found::Files(paths.iter().map(|path| (*path).to_owned()).collect()), Some(files.question.query.clone()));
+    }
+
+    #[test]
+    fn an_enter_takes_the_line_that_was_seen_though_git_answers_after_the_search() {
+        let quick = listing("ma", |files| found(files, &["src/main.rs"]));
+        assert!(quick.lines.is_empty() && quick.waits, "git has a moment to answer first");
+        let mut palette = crate::palette::Palette::default();
+        let shown = listing("ma", |files| (found(files, &["src/main.rs"]), files.late = true).0);
+        palette.drawn(&shown);
+        let later = listing("ma", |files| {
+            found(files, &["src/main.rs"]);
+            (files.recent, files.late) = (Some(Recent { named: Vec::new(), changed: vec!["docs/manual.md".to_owned()] }), true);
+        });
+        assert_eq!((picks(&shown), picks(&later)), (vec!["src/main.rs"], vec!["docs/manual.md", "src/main.rs"]));
+        assert!(!shown.waits && !later.waits);
+        assert_eq!(palette.marked(&later.lines).unwrap().pick, Pick::File("src/main.rs".to_owned()));
+    }
+
+    #[test]
+    fn a_folder_that_is_no_project_shows_its_recent_files_and_the_line_that_adds_it() {
+        let refused = |files: &mut Files| (files.found, files.answered) = (Found::NoProject, Some(String::new()));
+        let alone = listing("con", |files| (refused(files), files.recent = Some(Recent::default())).0);
+        assert_eq!((picks(&alone), alone.waits, alone.lines[0].heading), (vec!["+"], false, None), "a letter more is no reason to wait");
+        assert_eq!(alone.note, Some(Note { words: ADD_WRITES, working: false }));
+        let with_recent = listing("con", |files| {
+            refused(files);
+            files.recent = Some(Recent { named: Vec::new(), changed: vec!["src/config.rs".to_owned()] });
+        });
+        assert_eq!(picks(&with_recent), ["src/config.rs", "+"]);
+        assert_eq!(with_recent.lines[1].heading, Some("Project"));
     }
 }
