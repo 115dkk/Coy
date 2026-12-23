@@ -1110,7 +1110,14 @@ jobs:
           node scripts/rust-crates-notice.mjs --set phone --check
       - name: Check, test and build the app
         working-directory: native/phone/android
-        run: ./gradlew --no-daemon :app:ktlint :app:testDebugUnitTest :app:assembleRelease :operator:assembleDebug
+        # Maven Central refuses a runner now and then. Only what could not be fetched is tried again, never a test.
+        run: |
+          for attempt in 1 2 3 4; do
+            ./gradlew --no-daemon :app:ktlint :app:testDebugUnitTest :app:assembleRelease :operator:assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle.log" && exit 0
+            grep -qE 'Could not (resolve|find|GET|HEAD|download)|was not found in any of the following sources' "$RUNNER_TEMP/gradle.log" || exit 1
+            sleep $((attempt * 45))
+          done
+          exit 1
       - name: Sign the app with a key of this run
         run: |
           mkdir -p "$RUNNER_TEMP/app"
