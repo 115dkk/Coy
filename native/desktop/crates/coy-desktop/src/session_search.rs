@@ -1,6 +1,7 @@
 //! Finding a session again (SessionSearchDialog.tsx, session-search.ts): by its title, with every letter that is typed, and by what was
-//! said in it, once that is asked for with Enter or the button. The core knows the best passage of each session (`thread/search`), not who
-//! said it: the message is read for that. `shell/session_panel.rs` draws what was found and goes there.
+//! said in it, once that is asked for with Enter or the button. The core knows the best passage of each session and who said it
+//! (`thread/search`); its message is read for when that was, and to show it where the conversation does not reach back to it.
+//! `shell/session_panel.rs` draws what was found and goes there.
 
 use std::sync::Arc;
 
@@ -26,8 +27,11 @@ use crate::workbench::side::reachable;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Said {
     pub thread: String,
-    /// The message, as its row in the conversation is called; `None` in a session that the core has written down before it kept that.
+    /// The message, as its row in the conversation is called; `None` in a session that the core has written down before it kept that. Of a
+    /// reply in several parts it is the first.
     pub item: Option<String>,
+    /// The person said it, or the agent.
+    pub own: Option<bool>,
     /// The passage, in one line.
     pub snippet: String,
     pub message: Option<Message>,
@@ -42,10 +46,29 @@ pub struct Message {
     pub text: String,
 }
 
+/// Why a search finds nothing, whatever was said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsearchable {
+    TooCommon,
+    TooShort,
+}
+
 /// What came of a question.
 pub struct Answered {
     /// `None` when the core could not search.
     pub hits: Option<Vec<Said>>,
+    pub why: Option<Unsearchable>,
+}
+
+impl Answered {
+    /// What is said when there is nothing to show.
+    pub fn nothing(&self) -> &'static str {
+        match self.why {
+            None => "No results found.",
+            Some(Unsearchable::TooCommon) => "These words are so common that they are not searched for. Type a rarer one.",
+            Some(Unsearchable::TooShort) => "This is too short to be searched for. Type a longer word.",
+        }
+    }
 }
 
 pub struct SessionSearch {
@@ -123,19 +146,19 @@ impl SessionSearch {
         if self.needles.is_empty() {
             return;
         }
-        let asking = core.spawn(search_said(core.client.clone(), self.typed.to_string()));
+        let asking = core.spawn(search_said(core.client.clone(), self.typed.to_string(), self.needles.clone()));
         (self.answered, self.marked) = (None, None);
         self.asking = Some(cx.spawn(async move |this, cx| {
-            let hits = match asking.await {
-                Some(Ok(hits)) => Some(hits),
+            let answered = match asking.await {
+                Some(Ok(answered)) => answered,
                 Some(Err(error)) => {
                     log::warn!("thread/search: {error}");
-                    None
+                    Answered { hits: None, why: None }
                 }
-                None => None,
+                None => Answered { hits: None, why: None },
             };
             let _ = this.update(cx, |this, cx| {
-                (this.asking, this.answered) = (None, Some(Answered { hits }));
+                (this.asking, this.answered) = (None, Some(answered));
                 cx.notify();
             });
         }));
@@ -198,28 +221,45 @@ impl Render for SessionSearch {
 }
 
 /// The best passage of each session, in the order of the core, each with its message.
-async fn search_said(client: Arc<Client>, typed: String) -> Result<Vec<Said>, ClientError> {
+async fn search_said(client: Arc<Client>, typed: String, words: Vec<Needle>) -> Result<Answered, ClientError> {
     // The core compares the letters as they are, and what is typed on a Mac may come in parts.
     let query: String = typed.trim().nfc().collect();
-    let answer = client.call_raw("thread/search", json!({ "query": query }), CallOptions::default()).await?;
+    let answer = client.call_raw("thread/search", json!({ "query": query, "includeReason": true }), CallOptions::default()).await?;
     let mut hits = passages(&answer);
     for hit in &mut hits {
         let Some(item) = &hit.item else { continue };
         let params = json!({ "threadId": hit.thread, "itemIds": [item] });
         match client.call_raw("thread/items/read", params, CallOptions::default()).await {
-            Ok(answer) => hit.message = message(&answer["items"][0]),
+            Ok(answer) => hit.message = of_hit(message(&answer["items"][0]), hit, &words),
             Err(error) => log::debug!("thread/items/read: {error}"),
         }
     }
-    Ok(hits)
+    Ok(Answered { hits: Some(hits), why: unsearchable(&answer) })
+}
+
+fn unsearchable(answer: &Value) -> Option<Unsearchable> {
+    match answer["reason"].as_str()? {
+        "tooCommon" => Some(Unsearchable::TooCommon),
+        "tooShort" => Some(Unsearchable::TooShort),
+        _ => None,
+    }
+}
+
+/// What is shown of a hit whose conversation does not reach back to it: the message, or the passage alone when that stands in a later part
+/// of the reply than the one that was read.
+fn of_hit(read: Option<Message>, hit: &Said, words: &[Needle]) -> Option<Message> {
+    let (own, at) = read.as_ref().map_or((hit.own, None), |read| (Some(read.own), read.at));
+    read.filter(|read| !found::marks(&read.text, words).is_empty()).or_else(|| Some(Message { own: own?, at, text: hit.snippet.clone() }))
 }
 
 fn passages(answer: &Value) -> Vec<Said> {
-    let hits = answer.as_array().into_iter().flatten();
+    let hits = answer["hits"].as_array().into_iter().flatten();
     let said = |hit: &Value| {
         let snippet = hit["snippet"].as_str()?.trim();
-        let item = hit["position"].as_str().and_then(item_of).map(str::to_owned);
-        (!snippet.is_empty()).then(|| Said { thread: hit["sessionId"].as_str().unwrap_or_default().to_owned(), item, snippet: plain(snippet), message: None })
+        let thread = hit["sessionId"].as_str().unwrap_or_default().to_owned();
+        let item = hit["itemId"].as_str().filter(|item| !item.is_empty()).map(str::to_owned);
+        let own = hit["role"].as_str().map(|role| role == "user");
+        (!snippet.is_empty()).then(|| Said { thread, item, own, snippet: plain(snippet), message: None })
     };
     hits.filter_map(said).collect()
 }
@@ -232,13 +272,6 @@ fn plain(passage: &str) -> String {
         if at % 2 == 1 { plain.push_str(part) } else { plain.push_str(&part.replace("**", "")) }
     }
     plain
-}
-
-/// The message that a position in the history names (`h1:0:<item>`). The core calls a position opaque, and has no other name for a hit;
-/// one that is written in another way names none, and its session opens at its end.
-fn item_of(position: &str) -> Option<&str> {
-    let (_, item) = position.strip_prefix("h1:")?.split_once(':')?;
-    Some(item).filter(|item| !item.is_empty())
 }
 
 fn message(item: &Value) -> Option<Message> {
@@ -292,16 +325,34 @@ mod tests {
 
     #[test]
     fn a_hit_names_its_session_its_message_and_the_passage() {
-        let answer = json!([
-            { "sessionId": "s1", "snippet": "설정 화면의 간격", "rank": 0.1, "position": "h1:0:01a2-b" },
-            { "sessionId": "s2", "snippet": "older", "rank": 0.1 },
+        let answer = json!({ "hits": [
+            { "sessionId": "s1", "snippet": "설정 화면의 간격", "rank": 0.1, "role": "user", "position": "h1:0:01a2-b", "itemId": "01a2-b" },
+            { "sessionId": "s2", "snippet": "older", "rank": 0.1, "role": "assistant" },
             { "sessionId": "s3", "snippet": " ", "rank": 0.1 },
-            { "sessionId": "s4", "snippet": "written otherwise", "position": "h2/7" },
-        ]);
+        ] });
         let hits = passages(&answer);
-        let shown: Vec<_> = hits.iter().map(|hit| (hit.thread.as_str(), hit.item.as_deref(), hit.snippet.as_str())).collect();
-        assert_eq!(shown, [("s1", Some("01a2-b"), "설정 화면의 간격"), ("s2", None, "older"), ("s4", None, "written otherwise")]);
+        let shown: Vec<_> = hits.iter().map(|hit| (hit.thread.as_str(), hit.item.as_deref(), hit.own, hit.snippet.as_str())).collect();
+        assert_eq!(shown, [("s1", Some("01a2-b"), Some(true), "설정 화면의 간격"), ("s2", None, Some(false), "older")]);
         assert!(passages(&json!({ "error": 1 })).is_empty());
+    }
+
+    #[test]
+    fn an_empty_answer_says_why() {
+        let nothing = |answer: Value| Answered { hits: Some(passages(&answer)), why: unsearchable(&answer) }.nothing();
+        let keys = [json!({ "hits": [] }), json!({ "hits": [], "reason": "tooCommon" }), json!({ "hits": [], "reason": "tooShort" })].map(nothing);
+        assert!(keys[0] != keys[1] && keys[1] != keys[2]);
+        let missing = crate::strings::tests::untranslated(keys);
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+
+    #[test]
+    fn the_passage_stands_in_for_a_part_that_does_not_have_the_words() {
+        let hit = Said { thread: "s".into(), item: Some("a".into()), own: Some(false), snippet: "the cluster is up".into(), message: None };
+        let read = |text: &str| Message { own: false, at: Some(7), text: text.into() };
+        let words = found::words("cluster");
+        assert_eq!(of_hit(Some(read("a cluster")), &hit, &words), Some(read("a cluster")));
+        assert_eq!(of_hit(Some(read("I will look")), &hit, &words), Some(read("the cluster is up")));
+        assert_eq!(of_hit(None, &hit, &words), Some(Message { at: None, ..read("the cluster is up") }), "the reply began with a call");
     }
 
     #[test]

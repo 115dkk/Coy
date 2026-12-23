@@ -106,7 +106,7 @@ impl Shell {
         let heading =
             div().px(px(12.)).pt(px(10.)).pb(px(4.)).flex_none().text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "In the conversations"));
         if hits.is_empty() {
-            let none = t(cx, "Nothing was found. Very short and very common words are not searched for.");
+            let none = t(cx, answered.nothing());
             return v_flex().w_full().flex_1().min_h_0().child(heading).child(line(none)).into_any_element();
         }
         let (marked, scroll) = (search.marked.and_then(|marked| marked.checked_sub(titles)), search.passages.clone());
@@ -118,7 +118,9 @@ impl Shell {
 
     fn said_line(&self, at: usize, hit: Said, chosen: bool, needles: &[Needle], app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
         let title = self.title_of(&hit.thread, cx);
-        let who = hit.message.as_ref().map(|message| t(cx, if message.own { "You" } else { "Agent" }));
+        // The message knows better: another agent can write in the person's place.
+        let own = hit.message.as_ref().map(|message| message.own).or(hit.own);
+        let who = own.map(|own| t(cx, if own { "You" } else { "Agent" }));
         let when = hit.message.as_ref().and_then(|message| local_time(&cx.global::<I18n>().0, message.at?)).map(|time| time.full);
         let archived = self.sessions.is_archived(&hit.thread).then(|| t(cx, "Archived").to_string());
         let about: Vec<String> = who.map(|who| who.to_string()).into_iter().chain(when).chain(archived).collect();

@@ -120,6 +120,22 @@ fn row_of(rows: &[Arc<Row>], item: &str) -> Option<usize> {
     rows.iter().position(|row| row.id() == item).or_else(|| rows.iter().position(|row| part(row.id())))
 }
 
+/// The row of a reply that has most of the words, from the one at `at` on. A reply that was shown in parts around its tools is named by the
+/// first of them.
+fn part_with(rows: &[Arc<Row>], at: usize, words: &[Needle]) -> usize {
+    let is_own = |row: &Row| matches!(row, Row::UserMessage { .. });
+    if is_own(&rows[at]) {
+        return at;
+    }
+    let count = |row: &Row| match row {
+        Row::AgentMessage { text, .. } => words.iter().filter(|word| word.is_in(text)).count(),
+        _ => 0,
+    };
+    let parts = rows.iter().enumerate().skip(at).take_while(|(_, row)| !is_own(row));
+    let most = parts.map(|(at, row)| (count(row), at)).reduce(|best, next| if next.0 > best.0 { next } else { best });
+    most.map_or(at, |(_, at)| at)
+}
+
 /// A message that a search in the sessions has found, for its conversation to go to.
 #[derive(Clone)]
 pub struct Goal {
@@ -207,6 +223,7 @@ impl TranscriptView {
             }
             return;
         };
+        let at = part_with(self.mirror.rows(), at, &goal.words);
         let drawn = self.rows[at].read(cx).drawn(cx);
         let texts = parts(&self.mirror.rows()[at], &cx.global::<I18n>().0, drawn.as_ref());
         let places: Vec<_> = texts.iter().flat_map(|(part, text)| found::marks(text, &goal.words).into_iter().map(|range| (*part, range))).collect();
@@ -604,6 +621,15 @@ mod tests {
         assert!(!is_led_away(at(4, 120.), at(4, 120.), false), "nothing takes it along");
         assert!(!is_led_away(at(4, 120.), at(4, 300.), true), "the person went on to the end");
         assert!(!is_led_away(at(4, 120.), at(9, 0.), true));
+    }
+
+    #[test]
+    fn the_part_of_a_reply_is_found_that_has_the_words() {
+        let reply = |id: &str, text: &str| Arc::new(Row::AgentMessage { meta: meta(id), text: text.into() });
+        let rows =
+            [own("u", "x"), reply("a", "I look"), tool("t", "ls", "staging"), reply("b", "staging"), reply("c", "the staging cluster"), own("v", "staging")];
+        let part = |at, words: &str| part_with(&rows, at, &found::words(words));
+        assert_eq!([part(1, "staging cluster"), part(1, "staging"), part(1, "nobody"), part(0, "staging"), part(4, "look")], [4, 3, 1, 0, 4]);
     }
 
     #[test]
