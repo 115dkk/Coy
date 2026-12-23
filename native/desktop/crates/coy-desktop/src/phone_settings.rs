@@ -29,7 +29,14 @@ use crate::strings::{I18n, elapsed, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 
-use state::{Ask, LASTS, Notice, PORTS, Page, Refusal, Remedy, Step, Weight, beside, port_of};
+use state::{Ask, Notice, PORTS, Page, Refusal, Remedy, Step, Weight, beside, port_of};
+
+/// The pages of Windows' settings that Microsoft names for this (https://learn.microsoft.com/windows/apps/develop/launch/launch-settings):
+/// the firewall is behind the first, and whether a network is private behind the second.
+const WINDOWS_PAGES: [(&str, &str, &str); 2] = [
+    ("open-windows-security", "Open Windows Security", "ms-settings:windowsdefender"),
+    ("open-network-settings", "Open network settings", "ms-settings:network-status"),
+];
 
 const UNREAD: &str = "Couldn't load settings.";
 
@@ -70,6 +77,15 @@ pub struct PhonePanel {
     window: AnyWindowHandle,
     _ticking: Task<()>,
     _subscriptions: [Subscription; 2],
+}
+
+/// What a step may change that the page has to follow.
+struct Before {
+    /// The field of the port holds something that is not saved.
+    typed: bool,
+    step: Step,
+    alarm: Option<Instant>,
+    answer: Option<Instant>,
 }
 
 /// The code by which the core refuses, and its words.
@@ -225,20 +241,32 @@ impl PhonePanel {
 
     /// Everything that happens to the page goes through here: the step itself, the calls that it asks for, and the fields after it.
     fn change(&mut self, window: &mut Window, cx: &mut Context<Self>, step: impl FnOnce(&mut Page) -> Vec<Ask>) {
-        let (typed, before, alarm) = (self.port_unsaved(cx), self.page.step().clone(), self.page.alarm_at());
-        for ask in step(&mut self.page) {
+        let before = Before { typed: self.port_unsaved(cx), step: self.page.step().clone(), alarm: self.page.alarm_at(), answer: self.page.answer_due() };
+        let asks = step(&mut self.page);
+        self.changed(&before, asks, window, cx);
+    }
+
+    fn changed(&mut self, before: &Before, asks: Vec<Ask>, window: &mut Window, cx: &mut Context<Self>) {
+        for ask in asks {
             self.send(ask, window, cx);
         }
-        if !typed {
+        if !before.typed {
             self.show_port(window, cx);
         }
         self.offer_port(window, cx);
         // The button that had the focus has gone with its step.
-        self.refocus |= *self.page.step() != before;
-        if alarm.is_none() && self.page.alarm_at().is_some() {
+        self.refocus |= *self.page.step() != before.step;
+        if let Some(due) = self.page.alarm_at().filter(|due| Some(*due) != before.alarm) {
             cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(LASTS + Duration::from_millis(50)).await;
+                cx.background_executor().timer(due.saturating_duration_since(Instant::now()) + Duration::from_millis(50)).await;
                 let _ = this.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
+        }
+        if let Some(due) = self.page.answer_due().filter(|due| Some(*due) != before.answer) {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(due.saturating_duration_since(Instant::now())).await;
+                let _ = this.update_in(cx, |panel, window, cx| panel.change(window, cx, |page| page.waited(due.max(Instant::now()))));
             })
             .detach();
         }
@@ -357,6 +385,8 @@ impl PhonePanel {
             Remedy::SaveSettings | Remedy::KeepSettings => self.change(window, cx, Page::save_settings),
             Remedy::StoreAgain => self.change(window, cx, Page::store_again),
             Remedy::RemoveAll => self.ask_remove_all(window, cx),
+            // It has two buttons, each with a page of its own.
+            Remedy::Firewall => {}
         }
     }
 
@@ -388,6 +418,9 @@ impl PhonePanel {
             }
             Remedy::SaveSettings | Remedy::StoreAgain => h_flex().child(button("Save again", Look::Plain, connected, cx)),
             Remedy::KeepSettings => h_flex().child(button("Save these settings", Look::Plain, connected, cx)),
+            Remedy::Firewall => h_flex().flex_wrap().gap(px(8.)).children(
+                WINDOWS_PAGES.map(|(id, label, page)| widgets::button(id, t(cx, label), Look::Plain, true, app).on_click(move |_, _, cx| cx.open_url(page))),
+            ),
             Remedy::RemoveAll => h_flex().child(button("Remove all phones…", Look::Danger, connected && !self.page.phones().is_empty(), cx)),
         });
         let message = notice.detail.clone().map(|detail| {
@@ -690,7 +723,7 @@ mod tests {
     use mixdog_app_server_client::ClientError;
     use serde_json::json;
 
-    use super::{Refusal, STEPS, UNREAD, last_there, model_beside, refusal};
+    use super::{Refusal, STEPS, UNREAD, WINDOWS_PAGES, last_there, model_beside, refusal};
 
     const NOW: u64 = 1_790_000_000_000;
 
@@ -731,7 +764,15 @@ mod tests {
     #[test]
     fn the_page_is_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
-        for text in STEPS.into_iter().chain([UNREAD, "Phone", "Connect a phone", "Connect another phone", "Save again", "Loading…", "Not connected"]) {
+        for text in STEPS.into_iter().chain(WINDOWS_PAGES.map(|(_, label, _)| label)).chain([
+            UNREAD,
+            "Phone",
+            "Connect a phone",
+            "Connect another phone",
+            "Save again",
+            "Loading…",
+            "Not connected",
+        ]) {
             assert_ne!(ko.t(text), text);
         }
         assert!(ko.t(STEPS[2]).contains(&*ko.t("They match")), "the step names the button by what is written on it");
