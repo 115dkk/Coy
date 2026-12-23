@@ -9,7 +9,7 @@ You need the Android app and a desktop build with **Settings → Phone**. The co
 ## Connect for the first time
 
 1. Put the phone and PC on the same trusted home network. A wired PC is fine. Guest Wi-Fi often keeps devices apart.
-2. On the PC, open **Settings → Phone** and choose to connect a phone. If Windows asks about the firewall, allow the core on your private network. You do not need to allow public networks.
+2. On the PC, open **Settings → Phone** and choose to connect a phone. On Windows the page opens Coy's port first, before the QR code. If Windows asks about the firewall, allow Coy on your private network, then press **Continue** on the page. You do not need to allow public networks. If Windows does not ask, just continue.
 3. Coy covers all monitors. On Windows it switches to a separate desktop. If you did not ask to connect a phone, press **Esc** to return. Otherwise continue to the QR code. Do not send anyone a picture of it or share your screen while pairing.
 4. Scan the code with Coy on the phone. It lasts two minutes. If it expires, ask for a new one on the PC.
 5. Compare all six digits on the phone with those on the PC. Confirm **on the PC** only if both numbers match and it is your phone. If they differ, say so and start over. A phone name alone proves nothing.
@@ -26,7 +26,7 @@ If Coy says it could not save the list, **the phone could come back after a rest
 
 - Check that the PC is awake, access is on and both devices are on the same network. If the PC's address or port changed, try pairing again.
 - Coy listens on **TCP 22690** unless you change the port in **Settings → Phone**. If another program uses it, choose a free port from 1024 through 65535. The listener opens for pairing even when access is off. You do not need a router port forward.
-- On Windows, press **Esc** if a firewall question is hidden behind the pairing screen. Allow `core\coyd.exe` from the folder you actually use on your private network, then try again. Windows can ask again when you unpack a new version in a different folder. An allowed port does not guarantee a route from your phone. On Linux, check the firewall for the same TCP port on your home network.
+- On Windows, **Settings → Phone** says when the firewall keeps phones out, and has buttons that open the right settings. Allow `core\coyd.exe` from the folder you actually use on your private network, then try again. Windows can ask again when you unpack a new version in a different folder. An allowed port does not guarantee a route from your phone. On Linux, check the firewall for the same TCP port on your home network.
 - If Coy cannot open its secret store, unlock it. If the PC's key is lost, remove the old pairings and pair again.
 
 ## What stays on the PC
