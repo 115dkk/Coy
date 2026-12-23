@@ -29,7 +29,8 @@ pub mod surface;
 
 pub use action::GrantKey;
 pub use auto_mode::{
-    AutoModeRules, AutoModeSettings, Denial, FirstJudge, Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, JudgeFailurePolicy, Screening,
+    AutoModeRules, AutoModeSettings, Denial, FirstJudge, Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, JudgeFailurePolicy, JudgeNotice,
+    Screening,
 };
 pub use card::CardEnricher;
 pub use card::OutboundCard;
