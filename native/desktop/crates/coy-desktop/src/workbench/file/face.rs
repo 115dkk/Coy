@@ -134,9 +134,10 @@ impl FileDocument {
                 let ways = [button("theirs", "Use the version on disk", Self::ask_for_theirs), button("mine", "Keep my version", Self::keep_mine)];
                 (t(cx, "The file was changed on disk while you were editing it."), compare.into_iter().chain(ways).collect(), true)
             }
-            (Some(Clash::Other), ..) => {
+            (Some(Clash::Other), trouble, _) => {
                 let way = button("theirs", "Use the version on disk", Self::ask_for_theirs);
-                (t(cx, "The file on disk is no longer a text file."), vec![way], true)
+                let words = trouble.as_ref().map(|trouble| format!("{} {}", t(cx, "Couldn't save this file."), trouble.words(cx)).into());
+                (words.unwrap_or_else(|| t(cx, "The file on disk is no longer a text file.")), vec![way], true)
             }
             (Some(Clash::Gone) | None, Some(trouble), _) => {
                 let words = format!("{} {}", t(cx, "Couldn't save this file."), trouble.words(cx));

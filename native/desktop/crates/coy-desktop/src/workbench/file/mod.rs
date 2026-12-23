@@ -208,6 +208,8 @@ struct FileDocument {
     /// Something changed while a text was read or written.
     read_after: bool,
     saving: Option<Task<()>>,
+    /// The person wants the next write to take the place of what is no text.
+    replaces: bool,
     /// It takes a while: without a connection it waits for the next one.
     saves_slowly: bool,
     /// Who wants to know whether the next write arrives.
@@ -248,6 +250,7 @@ impl FileDocument {
             reading: None,
             read_after: false,
             saving: None,
+            replaces: false,
             saves_slowly: false,
             waiting: Vec::new(),
             comparing: None,
@@ -458,10 +461,12 @@ impl FileDocument {
         let Some(sheet) = &self.sheet else { return };
         if matches!(sheet.clash, Some(Clash::Text(_) | Clash::Other)) {
             let this = cx.entity().downgrade();
-            let choice = self.which_one(true, cx);
+            // With what is no text there is nothing to compare.
+            let compares = sheet.theirs().is_some();
+            let choice = self.which_one(compares, cx);
             return confirm::ask_which(choice, window, cx, move |way, window, cx| {
                 let _ = this.update(cx, |this, cx| match way {
-                    0 => this.compare(window, cx),
+                    0 if compares => this.compare(window, cx),
                     _ => drop(this.save_over(window, cx)),
                 });
             });
@@ -482,6 +487,7 @@ impl FileDocument {
     }
 
     fn save_over(&mut self, window: &mut Window, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
+        self.replaces = true;
         self.keep_mine(window, cx);
         self.write(window, cx)
     }
@@ -504,8 +510,11 @@ impl FileDocument {
                 let _ = tell.send(saved);
             })
         };
-        let gone = match &self.sheet {
-            Some(sheet) if sheet.read_only.is_none() && matches!(sheet.clash, None | Some(Clash::Gone)) => sheet.clash.is_some(),
+        let replaces = std::mem::take(&mut self.replaces);
+        let (gone, replaces) = match self.sheet.as_ref().filter(|sheet| sheet.read_only.is_none()).map(|sheet| &sheet.clash) {
+            Some(None) => (false, false),
+            Some(Some(Clash::Gone)) => (true, false),
+            Some(Some(Clash::Other)) if replaces => (true, true),
             _ => return answer(false),
         };
         let (Some(core), Some(sheet)) = (self.core.clone(), &mut self.sheet) else {
@@ -536,19 +545,27 @@ impl FileDocument {
             });
         })
         .detach();
-        self.saving = Some(cx.spawn_in(window, async move |this, cx| {
-            let next = cx
-                .background_spawn(async move {
-                    let text: Arc<str> = text.to_string().into();
-                    let raw: Arc<str> = paper.to_disk(&text).into();
-                    Paper { text, ends: Paper::new(raw.clone()).ends, raw }
-                })
-                .await;
+        // All of it beside the window: a text of some megabytes is gone through and copied several times until it is on its way.
+        let writing = cx.background_spawn(async move {
+            let text: Arc<str> = text.to_string().into();
+            let raw: Arc<str> = paper.to_disk(&text).into();
+            let next = Paper { text, ends: Paper::new(raw.clone()).ends, raw };
             let written = if !can_be_written(&next.raw) || !can_be_written(&before) {
                 // Before anything is made: an empty file would be all that is left of it.
                 Err(Trouble::TooLong)
             } else if gone {
-                match disk.create(&FilePath::new(&home, path.parent()), path.name(), false).await {
+                let made = async {
+                    // The core writes over nothing but the text that it is told, so what is no text goes into the bin first. A folder of that
+                    // name is not what the person was asked about.
+                    if replaces {
+                        if disk.facts(&path).await?.is_folder {
+                            return Err(Trouble::NotAFile);
+                        }
+                        disk.trash(&path).await?;
+                    }
+                    disk.create(&FilePath::new(&home, path.parent()), path.name(), false).await
+                };
+                match made.await {
                     // One that is back already is not written over: it says something else than nothing.
                     Ok(()) | Err(Trouble::Taken) => {
                         let file =
@@ -560,6 +577,10 @@ impl FileDocument {
             } else {
                 disk.write(&path, next.raw.to_string(), &before).await.map(drop)
             };
+            (next, written)
+        });
+        self.saving = Some(cx.spawn_in(window, async move |this, cx| {
+            let (next, written) = writing.await;
             answer(written.is_ok());
             let _ = this.update_in(cx, |this, window, cx| this.wrote(next, written, window, cx));
         }));
@@ -592,7 +613,7 @@ impl FileDocument {
     /// The person's changes hold: the next write goes over what the disk says now.
     fn keep_mine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = &mut self.sheet else { return };
-        if let Some(Clash::Text(theirs)) = sheet.clash.take() {
+        if let Some(Clash::Text(theirs)) = sheet.clash.take_if(|clash| matches!(clash, Clash::Text(_))) {
             (sheet.paper, sheet.encoding) = (theirs.paper, theirs.encoding);
         }
         self.settle(window, cx);
@@ -664,8 +685,7 @@ impl FileDocument {
                 let width = this.difference.as_ref().map_or(px(0.), |before| before.width);
                 let _draws = cx.observe(&state, |_, _, cx| cx.notify());
                 this.difference = Some(Difference { state, words, width, _draws });
-                // The keys stay where they are when nobody asked for it.
-                if anew { cx.notify() } else { this.show(Face::Difference, window, cx) }
+                if anew { cx.notify() } else { this.turn_to(Face::Difference, window, cx) }
             });
         }));
     }

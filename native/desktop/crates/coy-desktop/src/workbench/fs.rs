@@ -166,11 +166,14 @@ pub enum ReadOnly {
 /// reads a file of over a megabyte the core calls it read-only, as advice to an editor; it writes such a file all the same, so this is the
 /// one limit here, for the editor, for a part of a diff and for a replacement.
 pub const WRITTEN: usize = 4_194_304;
+/// The largest file that the core reads (`VIEW_MAX`). It would write a larger one, of Hangul for example, and then neither show it nor write it
+/// ever again. The mark at the front of a file counts, too.
+const READ: usize = 10_485_760 - "\u{feff}".len();
 
-/// Whether the core writes a text of this length, or compares with it.
+/// Whether the core writes a text of this length, or compares with it, and can read it afterwards.
 pub fn can_be_written(text: &str) -> bool {
     // No text has more of these units than it has bytes.
-    text.len() <= WRITTEN || text.encode_utf16().count() <= WRITTEN
+    text.len() <= WRITTEN || text.len() <= READ && text.encode_utf16().count() <= WRITTEN
 }
 
 /// The file by which the core knows a project again. It comes into the person's folder when their first session begins there, and is
@@ -498,7 +501,8 @@ mod tests {
     #[test]
     fn a_text_is_written_up_to_the_length_that_the_core_takes() {
         assert!(can_be_written(&"a".repeat(WRITTEN)) && !can_be_written(&"a".repeat(WRITTEN + 1)));
-        assert!(can_be_written(&"가".repeat(WRITTEN)), "three bytes each, and one unit");
+        assert!(can_be_written(&"é".repeat(WRITTEN)), "two bytes each, and one unit");
+        assert!(can_be_written(&"가".repeat(READ / 3)) && !can_be_written(&"가".repeat(READ / 3 + 1)), "the file could not be read any more");
         assert!(!can_be_written(&"\u{1f600}".repeat(WRITTEN / 2 + 1)), "two units each");
     }
 
