@@ -96,7 +96,15 @@ impl WorkspaceService {
             .collect::<Vec<_>>();
         let mut resolved = Vec::new();
         for root in roots {
-            resolved.push(self.catalog.resolve(root).await?);
+            resolved.push(match self.catalog.resolve(root).await {
+                // A person at this computer searches the folder they work in as they read its files (`root_of`): registering it as a
+                // project first would write a file into it. A paired phone is held to the projects.
+                Err(_) if req.ctx.origin != mixdog_protocol::Origin::Relay => {
+                    let (folder, given) = (crate::pathguard::absolute_local_path(root)?, root.to_owned());
+                    run_fallible(self.lanes.interactive, &req.ctx.cancel, move || crate::catalog::canonical_directory(&folder, &given)).await?
+                }
+                project => project?,
+            });
         }
         let roots = resolved;
         let config = SessionConfig {

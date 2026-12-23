@@ -18,6 +18,7 @@ use mixdog_protocol::ThreadSummary;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::composer::{Composer, ComposerEvent};
+use crate::palette::{Line, Pick};
 use crate::strings::t;
 use crate::theme::AppTheme;
 
@@ -263,6 +264,28 @@ pub fn recent<'a>(newest_first: impl IntoIterator<Item = &'a ThreadSummary>, kno
 fn offered(place: Option<&Place>, recent: &[String]) -> Vec<String> {
     let new = place.and_then(Place::folder).filter(|folder| !recent.iter().any(|known| same(known, folder)));
     new.map(str::to_owned).into_iter().chain(recent.iter().cloned()).collect()
+}
+
+/// The same choice as lines of the list over the message field, for a new task.
+pub fn lines(place: Option<&Place>, recent: &[String], cx: &App) -> Vec<Line> {
+    let home = std::env::home_dir().filter(|_| cfg!(not(windows)));
+    let line = |pick, icon: IconName, name: SharedString, about| Line {
+        pick,
+        heading: None,
+        icon: Some(Icon::new(icon)),
+        faint: 0..0,
+        matched: 0..0,
+        name,
+        about,
+        chip: None,
+    };
+    let folders = offered(place, recent).into_iter().map(|folder| {
+        let (name, parent) = (SharedString::from(name(&folder)), parent(&folder, home.as_deref()).map(SharedString::from));
+        line(Pick::Place(Place::Folder(folder)), IconName::Folder, name, parent)
+    });
+    let none = line(Pick::Place(Place::NoProject), IconName::Minus, t(cx, "No project"), None);
+    let other = line(Pick::Folder, IconName::FolderOpen, t(cx, "Choose a folder…"), None);
+    folders.chain([none, other]).collect()
 }
 
 /// The button over the message field: the project of the task, and for a new one the menu that changes it.

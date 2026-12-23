@@ -2,15 +2,25 @@
 //! has. A line that begins with `/` and one word is a command, known or not: a mistyped one must not reach the model as text.
 //! A path is not one, for it has a second `/` or stands before more than a word.
 
+use crate::settings::Category;
+
 /// What a command does; each has its button as well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     Compact,
     NewTask,
+    /// Where the new task works.
+    Project,
     Model,
     Effort,
     Daybreak,
+    /// How full the context is.
+    Context,
+    /// The archived sessions.
+    Archived,
     Settings,
+    /// A page of the settings.
+    Page(Category),
 }
 
 pub struct Entry {
@@ -20,14 +30,30 @@ pub struct Entry {
     pub about: &'static str,
 }
 
+const fn page(category: Category, name: &'static str, aliases: &'static [&'static str], about: &'static str) -> Entry {
+    Entry { command: Command::Page(category), name, aliases, about }
+}
+
 /// The first match is the one marked, so what cannot be taken back is not at the top.
-pub const ALL: [Entry; 6] = [
+pub const ALL: [Entry; 18] = [
     Entry { command: Command::NewTask, name: "new", aliases: &["clear"], about: "Start a fresh chat" },
+    Entry { command: Command::Project, name: "project", aliases: &["projects"], about: "Select project" },
     Entry { command: Command::Model, name: "model", aliases: &[], about: "Switch model for subsequent turns" },
     Entry { command: Command::Effort, name: "effort", aliases: &[], about: "Set reasoning effort for the current model" },
     Entry { command: Command::Daybreak, name: "daybreak", aliases: &[], about: "Broader access for defensive cybersecurity work" },
     Entry { command: Command::Compact, name: "compact", aliases: &[], about: "Compact older conversation context" },
+    Entry { command: Command::Context, name: "context", aliases: &[], about: "Context usage" },
+    Entry { command: Command::Archived, name: "archived", aliases: &["archive"], about: "Archived sessions" },
     Entry { command: Command::Settings, name: "settings", aliases: &["setting", "config"], about: "Open settings" },
+    page(Category::Usage, "usage", &[], "Show token usage and subscription quota"),
+    page(Category::Providers, "providers", &[], "Manage auth, API keys, OAuth, and local endpoints"),
+    page(Category::Layers, "instructions", &[], "Model instructions"),
+    page(Category::AutoMode, "automode", &["auto-mode"], "Auto mode"),
+    page(Category::Mcp, "mcp", &[], "Manage MCP servers and tools"),
+    page(Category::Agents, "agents", &[], "Sub-agents"),
+    page(Category::Extensions, "skills", &["plugins"], "Skills and plugins"),
+    page(Category::Notifications, "notifications", &[], "Notifications"),
+    page(Category::Appearance, "theme", &["appearance", "fonts"], "Change the app color theme"),
 ];
 
 /// The word after the `/`, when the text is a command as far as it goes: `Some("")` for a lone `/`.
@@ -36,11 +62,14 @@ fn word(text: &str) -> Option<&str> {
     word.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_').then_some(word)
 }
 
-/// The commands the text may become, for the list above the field: by the start of a name or of another name for it.
-pub fn matching(text: &str) -> Vec<&'static Entry> {
-    // A space after the word ends it, and the list with it.
-    let Some(typed) = word(text).filter(|_| !text.ends_with(char::is_whitespace)) else { return Vec::new() };
-    let typed = typed.to_ascii_lowercase();
+/// The word while it is typed: a space after it ends it, and the list with it.
+pub fn being_typed(text: &str) -> Option<&str> {
+    word(text).filter(|_| !text.ends_with(char::is_whitespace))
+}
+
+/// The commands that a word may become, for the list above the field: by the start of a name or of another name for it.
+pub fn matching(word: &str) -> Vec<&'static Entry> {
+    let typed = word.to_ascii_lowercase();
     ALL.iter().filter(|entry| entry.name.starts_with(&typed) || entry.aliases.iter().any(|alias| alias.starts_with(&typed))).collect()
 }
 
@@ -55,13 +84,15 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
 mod tests {
     use coy_i18n::{Locale, Strings};
 
-    use super::{ALL, Command, matching, parse};
+    use super::{ALL, Command, being_typed, matching, parse};
+    use crate::settings::Category;
 
     #[test]
     fn a_line_of_one_word_after_a_slash_is_a_command() {
         assert_eq!(parse("/compact"), Some(Ok(Command::Compact)));
         assert_eq!(parse(" /Clear \n"), Some(Ok(Command::NewTask)));
         assert_eq!(parse("/config"), Some(Ok(Command::Settings)));
+        assert_eq!(parse("/usage"), Some(Ok(Command::Page(Category::Usage))));
         assert_eq!(parse("/compcat"), Some(Err("compcat".to_owned())), "a mistyped one does not go to the model");
         for prompt in ["/", "compact", "/home/user/main.rs", "/etc is full", "/compact 는 무엇을 하나요?", "a /compact", "/압축"] {
             assert_eq!(parse(prompt), None, "{prompt}");
@@ -70,13 +101,20 @@ mod tests {
 
     #[test]
     fn the_list_follows_what_is_typed() {
-        let names = |text: &str| matching(text).iter().map(|entry| entry.name).collect::<Vec<_>>();
+        let names = |text: &str| being_typed(text).map(matching).unwrap_or_default().iter().map(|entry| entry.name).collect::<Vec<_>>();
         assert_eq!(names("/"), ALL.map(|entry| entry.name));
-        assert_eq!(names("/c"), ["new", "compact", "settings"], "clear and config are other names");
+        assert_eq!(names("/c"), ["new", "compact", "context", "settings"], "clear and config are other names");
         assert_eq!(names("/mo"), ["model"]);
+        assert_eq!(names("/Arch"), ["archived"]);
         for none in ["", "/x", "/model ", "/home/", "text"] {
             assert!(names(none).is_empty(), "{none}");
         }
+    }
+
+    #[test]
+    fn no_two_commands_share_a_name() {
+        let names: Vec<_> = ALL.iter().flat_map(|entry| entry.aliases.iter().copied().chain([entry.name])).collect();
+        assert_eq!(names.iter().collect::<std::collections::HashSet<_>>().len(), names.len());
     }
 
     #[test]
@@ -86,6 +124,7 @@ mod tests {
             "Unknown command: /{{name}}",
             "Start the task with a message before running this command.",
             "Daybreak is not available for this model and account.",
+            "The project is set when a task starts. Start a new task to work in another one.",
         ]) {
             assert_ne!(ko.t(text), text);
         }

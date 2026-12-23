@@ -80,7 +80,7 @@ impl Prompt {
 }
 
 /// Whether the person wrote it. A routine, another agent and Coy itself also speak to the model by such rows.
-fn is_own(details: &UserRowDetails) -> bool {
+pub fn is_own(details: &UserRowDetails) -> bool {
     details.from_agent.is_none() && matches!(details.source, None | Some(MessageSource::Import | MessageSource::Steering))
 }
 
@@ -649,7 +649,7 @@ mod tests {
         RowMeta { id: id.into(), turn_id: None, status: None, label: None, detail: None, at: None }
     }
     fn user(id: &str, text: &str) -> Arc<Row> {
-        Arc::new(Row::UserMessage { meta: meta(id), text: text.into(), details: Default::default() })
+        Arc::new(Row::UserMessage { meta: meta(id), text: text.into(), details: Default::default(), position: None })
     }
     fn agent(id: &str) -> Arc<Row> {
         Arc::new(Row::AgentMessage { meta: meta(id), text: "Done.".into() })
@@ -773,7 +773,7 @@ mod tests {
     fn a_message_lands_under_the_top_as_far_as_the_room_above_it_reaches() {
         let rows = [user("u1", "First"), user("u2", "Second"), agent("a"), user("u3", "While it worked")];
         let landings: Vec<_> = prompts(&rows, &Strings::new(Locale::En)).iter().map(|prompt| (prompt.room, prompt.landing())).collect();
-        assert_eq!(landings, [(24., 20.), (36., 20.), (8., 8.)]);
+        assert_eq!(landings, [(24., 20.), (20., 20.), (8., 8.)]);
     }
 
     #[test]

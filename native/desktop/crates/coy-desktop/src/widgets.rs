@@ -2,12 +2,13 @@
 //! 21-onboarding.css): action buttons, status pills, setting groups and rows, text fields and notices.
 
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::fonts;
 use crate::provider_model::{Notice, Status, Tone};
+use crate::rewind::Told;
 use crate::strings::{I18n, t};
 use crate::theme::AppTheme;
 
@@ -178,6 +179,26 @@ pub fn error_notice(summary: impl Into<SharedString>, detail: Option<SharedStrin
         .line_height(app.line_meta)
         .child(div().text_color(app.danger).child(summary.into()))
         .when_some(detail, |notice, detail| notice.child(div().text_color(app.text_muted).child(detail)))
+}
+
+/// What did not happen, and below it the files or the work that it is about. Buttons stand at its right, on the first line.
+pub fn told(told: &Told, app: &AppTheme) -> Div {
+    let about = told.about.iter().map(|it| {
+        let tag = it.tag.clone().map(|tag| div().flex_none().text_color(app.text_muted).child(tag));
+        // A path that is too long gives way, and its reason does not.
+        h_flex().w_full().gap(px(8.)).child(div().min_w_0().truncate().text_color(app.text_soft).child(it.name.clone())).children(tag)
+    });
+    let line = div().text_color(app.text).child(told.line.clone());
+    h_flex()
+        .w_full()
+        .items_start()
+        .gap(px(8.))
+        .text_size(app.font_meta)
+        .line_height(app.line_meta)
+        .child(div().h(px(24.)).flex().items_center().flex_none().child(Icon::new(IconName::TriangleAlert).size(px(14.)).text_color(app.warning)))
+        .child(v_flex().flex_1().min_w_0().child(div().min_h(px(24.)).flex().items_center().child(line)).children(
+            (!told.about.is_empty()).then(|| v_flex().id("about").w_full().max_h(px(120.)).overflow_y_scroll().gap(px(2.)).pb(px(4.)).children(about)),
+        ))
 }
 
 /// A success line (`.settings-success`).

@@ -47,6 +47,7 @@ use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
+mod going_back;
 mod session_panel;
 
 /// The side panel's width (`DESKTOP_SIDEBAR_DEFAULT_WIDTH`).
@@ -138,6 +139,7 @@ pub struct Shell {
     /// Sessions whose turn was told to stop and has not ended yet.
     stopping: HashSet<String>,
     outbox: Outbox,
+    going_back: going_back::GoingBack,
     /// The last failure of a request this window made, shown under the banner until the next one succeeds.
     notice: Option<SharedString>,
     mode: coy_theme::Mode,
@@ -197,6 +199,7 @@ impl Shell {
             questions: HashMap::new(),
             stopping: HashSet::new(),
             outbox: Outbox::default(),
+            going_back: Default::default(),
             notice: None,
             mode,
             in_front: window.is_window_active(),
@@ -263,6 +266,7 @@ impl Shell {
             }
         }
         self.answering.clear();
+        self.going_back.forget();
         self.notice = None;
         self.wizard = None;
         if let Some(settings) = &self.settings {
@@ -397,8 +401,20 @@ impl Shell {
             settings.update(cx, |settings, cx| settings.set_models(models, names, cx));
             self.settings = Some(settings);
         }
+        if let Some(settings) = self.settings.as_ref().filter(|_| page == Page::Settings && self.page != page) {
+            settings.update(cx, |settings, cx| settings.entered(cx));
+        }
         self.page = page;
         cx.notify();
+    }
+
+    /// Shows the open conversation, whose composer gets the keys back from Settings.
+    fn show_conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let composer = self.tabs.get(self.active).filter(|_| self.page == Page::Settings).map(|tab| tab.composer.clone());
+        self.show_page(Page::Sessions, cx);
+        if let Some(composer) = composer {
+            composer.update(cx, |composer, cx| composer.focus(window, cx));
+        }
     }
 
     fn on_link(&mut self, generation: u64, event: LinkEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -467,8 +483,8 @@ impl Shell {
     fn answer_notification(&mut self, thread: &str, window: &mut Window, cx: &mut Context<Self>) {
         window.activate_window();
         if self.sessions.get(thread).is_some() {
-            self.page = Page::Sessions;
             self.show_session(thread.to_owned(), window, cx);
+            self.show_conversation(window, cx);
         }
     }
 
@@ -547,6 +563,7 @@ impl Shell {
                     }
                 }
             }
+            self.take_all_undone(&core, window, cx);
         }
         if batch.approvals {
             let approvals = core.model.approvals();
@@ -756,8 +773,16 @@ impl Shell {
             };
             let (default, models, names) = (self.default_route.clone(), self.models.clone(), self.provider_names.clone());
             let (draft, starting) = (tab.thread_id.is_none(), tab.first.is_some());
-            let blocked = blocked.clone();
+            let thread = tab.thread_id.as_deref();
+            let blocked = blocked.clone().or_else(|| self.undoing(thread?, cx));
+            let locked = thread.and_then(|thread| self.locked(thread, cx));
+            // The project that a session names. The folder that another client's session works in is not taken for one.
+            let project = match &tab.thread_id {
+                Some(thread) => self.sessions.get(thread).and_then(|session| session.project_path.clone()),
+                None => place.as_ref().and_then(Place::folder).map(str::to_owned),
+            };
             tab.composer.update(cx, |composer, cx| {
+                composer.set_work(self.core.as_ref(), tab.thread_id.as_ref(), project.as_deref(), cx);
                 composer.set_blocked(blocked, cx);
                 composer.set_draft(draft, cx);
                 composer.set_place(place, recent.clone(), cx);
@@ -772,7 +797,10 @@ impl Shell {
             });
             if let Some(transcript) = &tab.transcript {
                 let program = tab.composer.read(cx).picker().read(cx).daybreak_to_offer();
-                transcript.update(cx, |transcript, cx| transcript.set_daybreak(program, cx));
+                transcript.update(cx, |transcript, cx| {
+                    transcript.set_daybreak(program, cx);
+                    transcript.set_locked(locked, cx);
+                });
             }
         }
     }
@@ -798,7 +826,12 @@ impl Shell {
             ComposerEvent::PickFolder => this.pick_folder(composer.clone(), window, cx),
             ComposerEvent::Place(place) => this.set_place(composer, place.clone(), window, cx),
             ComposerEvent::NewTask => this.new_task(window, cx),
-            ComposerEvent::Settings => this.show_page(Page::Settings, cx),
+            ComposerEvent::Archived => {
+                this.in_archive = true;
+                cx.notify();
+            }
+            ComposerEvent::Settings(None) => this.show_page(Page::Settings, cx),
+            ComposerEvent::Settings(Some(category)) => this.show_settings(*category, cx),
             ComposerEvent::Compact => {
                 if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
                     this.change_session(|client| Core::compact(client, thread), cx);
@@ -834,6 +867,12 @@ impl Shell {
                 this.open_attachment(thread, id.clone(), cx);
             }
             TranscriptEvent::ShowUsage => this.show_settings(Category::Usage, cx),
+            TranscriptEvent::GoBack(point) => this.go_back(transcript.read(cx).thread_id().to_owned(), point.clone(), false, window, cx),
+            TranscriptEvent::BranchOff(point) => this.branch_off(transcript.read(cx).thread_id().to_owned(), point.clone(), window, cx),
+            TranscriptEvent::ChangeTurn { end, checkpoint, again } => {
+                let thread = transcript.read(cx).thread_id().to_owned();
+                this.change_turn(thread, end.clone(), checkpoint.clone(), *again, window, cx);
+            }
             TranscriptEvent::Daybreak => {
                 if let Some(tab) = this.tabs.iter().find(|tab| tab.transcript.as_ref() == Some(transcript)) {
                     let picker = tab.composer.read(cx).picker().clone();
@@ -1392,7 +1431,7 @@ impl Shell {
                 cell("rail-sessions", self.page == Page::Sessions)
                     .child(Icon::new(gpui_kit::assets::IconName::MessageSquare).size(px(20.)))
                     .tooltip(move |window, cx| Tooltip::new(sessions_label.clone()).build(window, cx))
-                    .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Sessions, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.show_conversation(window, cx))),
             )
             .child(div().flex_1())
             .child(
@@ -1521,6 +1560,10 @@ impl Shell {
     /// The core link's state (ConnectionStatusBanner.tsx `CoreLinkStatus`): hidden while ready; Connection lost says
     /// why and offers Reconnect, which runs the start path again. A core of another version can be stopped from here.
     fn banner(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let under_way = self.under_way().filter(|_| self.state.status == LinkStatus::Ready);
+        if let Some(words) = under_way {
+            return Some(banner_pill(app, true, t(cx, words), None, None));
+        }
         let (spinning, title, detail) = match &self.state.status {
             LinkStatus::Ready => return self.notice.clone().map(|notice| banner_pill(app, false, notice, None, None)),
             LinkStatus::Connecting => (true, t(cx, "Connecting…"), None),
@@ -1674,6 +1717,7 @@ impl Shell {
             let approvals = self.core.as_ref()?.model.approvals();
             approvals.into_iter().find(|approval| approval.thread_id() == thread)
         });
+        let undo = tab.thread_id.as_deref().and_then(|thread| self.undo_band(thread, app, cx));
         let transcript = tab.transcript.clone().filter(|view| !view.read(cx).is_empty());
         let empty_line = t(cx, "Start a fresh chat");
         let composer = tab.composer.clone();
@@ -1711,6 +1755,7 @@ impl Shell {
                                 None => self.approval_card(&approval, app, cx).into_any_element(),
                             }))
                         })
+                        .children(undo)
                         .child(tab.composer.clone()),
                 ),
             )

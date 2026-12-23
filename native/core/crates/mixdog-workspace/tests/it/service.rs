@@ -1346,6 +1346,29 @@ async fn search_session_ends_with_the_last_query_and_stop_frees_the_index() {
     call(&env, "search/stop", json!({ "sessionId": "q1" })).await.unwrap();
 }
 
+/// The person at this computer searches any folder, and nothing is written into it for that. A paired phone searches projects only.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_that_is_no_project_is_searched_from_this_computer_alone() {
+    let env = env();
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("notes.md"), "hi").unwrap();
+    let start = |origin: Origin, id: &str, folder: &std::path::Path| {
+        let ctx = CallContext::connection(ConnectionId(1), origin, CancellationToken::new());
+        CoreRequest { ctx, ..request("search/start", json!({ "sessionId": id, "roots": [folder.to_string_lossy()] })) }
+    };
+    assert!(unavailable(&env.service.call(start(Origin::Relay, "phone", folder.path())).await.map(drop)));
+    let Reply::Subscribe(sub) = env.service.call(start(Origin::Local, "here", folder.path())).await.unwrap() else { panic!("search/start must subscribe") };
+    let conn = MockConnection::new(ConnectionId(1), env.limits);
+    let attached = subscribe(&sub.feed, SubscriptionId::from("s1"), sub.window, None, &conn).unwrap();
+    conn.send_control_release(bytes::Bytes::from_static(b"ok"), attached.release).unwrap();
+    call(&env, "search/update", json!({ "sessionId": "here", "query": "notes" })).await.unwrap();
+    conn.drain_text_until(|texts| texts.iter().any(|f| f.contains("search/updated") && f.contains("notes.md"))).await;
+    call(&env, "search/stop", json!({ "sessionId": "here" })).await.unwrap();
+    let names: Vec<_> = std::fs::read_dir(folder.path()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    assert_eq!(names, ["notes.md"]);
+    assert!(env.service.call(start(Origin::Local, "gone", &folder.path().join("gone"))).await.is_err());
+}
+
 /// `git ls-files` through the git CLI: the test stand-in for WP-SCM's gix implementation.
 pub struct GitCli;
 

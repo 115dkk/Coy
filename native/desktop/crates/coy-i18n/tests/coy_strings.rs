@@ -34,6 +34,21 @@ fn every_language_has_the_strings_only_coy_has() {
     }
 }
 
+/// Two branches that add the same string leave it twice when they are joined, and the last one wins without a word.
+#[test]
+fn no_string_is_in_a_catalog_twice() {
+    for locale in translated() {
+        let file = format!("coy/{}.json", locale.tag());
+        let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/i18n").join(&file)).unwrap();
+        // A line for each.
+        let mut lines: Vec<&str> = text.lines().filter_map(|line| line.trim_start().split_once("\": ")).map(|(key, _)| key).collect();
+        assert_eq!(lines.len(), text.lines().count() - 2, "{file}: a line without a string of its own");
+        lines.sort_unstable();
+        let twice: Vec<&[&str]> = lines.windows(2).filter(|pair| pair[0] == pair[1]).collect();
+        assert!(twice.is_empty(), "{file}: {twice:?}");
+    }
+}
+
 fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
