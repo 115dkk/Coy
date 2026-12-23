@@ -58,7 +58,7 @@ impl Folder {
 fn works_in<'a>(cwd: &'a str, project: Option<&'a str>, windows: bool) -> Option<&'a str> {
     let Some(project) = project else { return Some(cwd).filter(|cwd| !cwd.is_empty()) };
     let from_project = settle(project, cwd, windows);
-    let elsewhere = !cwd.is_empty() && (from_project.starts_with('/') || has_drive(&from_project));
+    let elsewhere = !cwd.is_empty() && (from_project.starts_with('/') || has_drive(&from_project, windows));
     Some(if elsewhere { cwd } else { project })
 }
 
@@ -89,7 +89,7 @@ impl FilePath {
 
     /// It lies outside the folder.
     pub fn is_elsewhere(&self) -> bool {
-        self.0.starts_with('/') || has_drive(&self.0)
+        self.0.starts_with('/') || has_drive(&self.0, cfg!(windows))
     }
 
     /// Where it is on the disk, as the system writes it.
@@ -101,16 +101,12 @@ impl FilePath {
 
     /// It is `other` or lies in it.
     pub fn is_within(&self, other: &FilePath) -> bool {
-        let (path, other) = (self.key(), other.key());
-        if other.is_empty() {
-            return !self.is_elsewhere();
-        }
-        path.strip_prefix(&other).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        if other.0.is_empty() { !self.is_elsewhere() } else { below(&self.0, &other.0, cfg!(windows)).is_some() }
     }
 
     /// What it is called after `from`, which it is or lies in, was renamed to `to`; `None` when that does not touch it.
     pub fn renamed(&self, from: &FilePath, to: &FilePath) -> Option<FilePath> {
-        (!from.0.is_empty() && self.is_within(from)).then(|| FilePath(format!("{}{}", to.0, &self.0[from.0.len()..]).into()))
+        renamed(&self.0, &from.0, &to.0, cfg!(windows)).map(|path| FilePath(path.into()))
     }
 
     /// Windows does not tell capitals from small letters.
@@ -133,9 +129,35 @@ impl Hash for FilePath {
     }
 }
 
-fn has_drive(path: &str) -> bool {
+/// What is left of `path` below `folder`, which are written in the same way: nothing for the folder itself, `None` when it does not lie in
+/// it. They are compared name by name, because a name in small letters can be longer than the one that was written.
+fn below<'a>(path: &'a str, folder: &str, windows: bool) -> Option<&'a str> {
+    let same = |one: &str, other: &str| one == other || windows && one.to_lowercase() == other.to_lowercase();
+    let mut rest = Some(path);
+    for name in folder.trim_end_matches('/').split('/') {
+        let (first, after) = rest?.split_once('/').map_or((rest?, None), |(first, after)| (first, Some(after)));
+        if !same(first, name) {
+            return None;
+        }
+        rest = after;
+    }
+    Some(rest.unwrap_or_default())
+}
+
+fn renamed(path: &str, from: &str, to: &str, windows: bool) -> Option<String> {
+    if from.is_empty() {
+        return None;
+    }
+    Some(match below(path, from, windows)? {
+        "" => to.to_owned(),
+        rest => format!("{to}/{rest}"),
+    })
+}
+
+/// On Linux a colon is a character as any other.
+fn has_drive(path: &str, windows: bool) -> bool {
     let bytes = path.as_bytes();
-    bytes.len() > 1 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+    windows && bytes.len() > 1 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
 /// `path` from `folder` on when it lies in it, else absolute, without `.` and `..` and with slashes. A link is not followed: the tree and
@@ -143,31 +165,23 @@ fn has_drive(path: &str) -> bool {
 fn settle(folder: &str, path: &str, windows: bool) -> String {
     let slashes = |path: &str| if windows { path.trim_start_matches(r"\\?\").replace('\\', "/") } else { path.to_owned() };
     let (folder, path) = (slashes(folder), slashes(path));
-    let absolute = |path: &str| path.starts_with('/') || windows && has_drive(path);
+    let absolute = |path: &str| path.starts_with('/') || has_drive(path, windows);
     let whole = if absolute(&path) { path } else { format!("{}/{path}", folder.trim_end_matches('/')) };
-    let (whole, folder) = (without_dots(&whole), without_dots(&folder));
-    let same = |one: &str, other: &str| if windows { one.to_lowercase() == other.to_lowercase() } else { one == other };
-    let inside = whole.get(..folder.len()).filter(|start| same(start, &folder)).map(|_| &whole[folder.len()..]);
-    match inside {
-        Some("") => String::new(),
-        // The root of a drive keeps its slash.
-        Some(rest) if folder.ends_with('/') => rest.to_owned(),
-        Some(rest) if rest.starts_with('/') => rest[1..].to_owned(),
-        _ => whole,
-    }
+    let (whole, folder) = (without_dots(&whole, windows), without_dots(&folder, windows));
+    below(&whole, &folder, windows).map_or(whole.clone(), str::to_owned)
 }
 
 /// An absolute path without `.`, `..` and slashes that say nothing.
-fn without_dots(path: &str) -> String {
+fn without_dots(path: &str, windows: bool) -> String {
     // A share of Windows (`//server/share`) keeps both of its slashes.
-    let start = if path.starts_with("//") && !path.starts_with("///") { "//" } else { "/" };
+    let start = if windows && path.starts_with("//") && !path.starts_with("///") { "//" } else { "/" };
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {
         match part {
             "" | "." => {}
             ".." => {
                 // Nothing lies over the root.
-                if parts.last().is_some_and(|last| !has_drive(last)) {
+                if parts.last().is_some_and(|last| !has_drive(last, windows)) {
                     parts.pop();
                 }
             }
@@ -175,7 +189,7 @@ fn without_dots(path: &str) -> String {
         }
     }
     match parts.first() {
-        Some(drive) if has_drive(drive) => {
+        Some(drive) if has_drive(drive, windows) => {
             if parts.len() == 1 {
                 format!("{drive}/")
             } else {
@@ -201,6 +215,7 @@ mod tests {
         assert_eq!(on_linux("/w/demo2/a"), "/w/demo2/a", "a name that only begins alike");
         assert_eq!(on_linux("/../../etc/hosts"), "/etc/hosts");
         assert_eq!(on_linux(r"a\b.txt"), r"a\b.txt", "a name on Linux may have one");
+        assert_eq!((on_linux("a:b.txt").as_str(), on_linux("/c:/x").as_str()), ("a:b.txt", "/c:/x"), "and a colon");
         assert_eq!(settle("/", "etc/hosts", false), "etc/hosts");
 
         let on_windows = |path| settle(r"C:\Work\Demo", path, true);
@@ -228,6 +243,19 @@ mod tests {
         assert_eq!((main.on_disk(&folder).as_str(), path("/etc/hosts").on_disk(&folder).as_str()), ("/w/demo/src/deep/main.rs", "/etc/hosts"));
         #[cfg(unix)]
         assert_eq!(path("").on_disk(&folder), "/w/demo");
+    }
+
+    /// In small letters the Kelvin sign (three bytes) is a `k`, and a capital I with a dot has a byte more.
+    #[test]
+    fn a_name_that_changes_its_length_in_small_letters_is_cut_where_it_ends() {
+        assert_eq!(renamed("\u{212a}elvin/a.rs", "kelvin", "lib", true).as_deref(), Some("lib/a.rs"));
+        assert_eq!(renamed("kelvin/\u{ac00}.rs", "\u{212a}ELVIN", "lib", true).as_deref(), Some("lib/\u{ac00}.rs"));
+        assert_eq!(renamed("\u{130}zmir/\u{ac00}.rs", "i\u{307}ZMIR", "lib", true).as_deref(), Some("lib/\u{ac00}.rs"));
+        assert_eq!(renamed("\u{212a}elvin", "kelvin", "lib", true).as_deref(), Some("lib"));
+        assert_eq!(renamed("\u{212a}elvin/a.rs", "kelvin", "lib", false), None, "on Linux they are two");
+        assert_eq!(renamed("src2/a.rs", "src", "lib", true), None);
+        assert_eq!(settle("C:\\\u{212a}elvin", "c:\\KELVIN\\\u{ac00}.rs", true), "\u{ac00}.rs");
+        assert_eq!(settle("C:\\\u{130}zmir", "c:\\i\u{307}zmir", true), "");
     }
 
     #[test]

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use coy_i18n::Arg;
 use coy_presentation::mirror::{Mirror, RowOp, ThreadDelta};
-use coy_presentation::{PresentationModel, Remedy, Row, Tone};
+use coy_presentation::{PresentationModel, Remedy, Row, Tone, ToolFile};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::{TextView, TextViewState, TextViewStyle};
@@ -20,6 +20,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use mixdog_protocol::ItemStatus;
 use mixdog_protocol::item::{AttachmentKind, MessageAttachment};
 
 use crate::attachments::{self, Thumbnails};
@@ -34,6 +35,7 @@ use crate::strings::{self, I18n, t, t_with};
 use crate::theme::AppTheme;
 use crate::tool_words;
 use crate::widgets::{Look, action};
+use crate::workbench::{self, DiffOf, DocumentKey, FilePath, Open, Spot, links};
 use crate::working_mark::WorkingMark;
 
 mod agent_card;
@@ -336,7 +338,8 @@ pub struct RowView {
 /// The Markdown a row shows, now or once it is opened.
 fn markdown_of(row: &Row) -> Option<String> {
     match row {
-        Row::AgentMessage { text, .. } => Some(text.clone()),
+        // An answer that still comes stays as it is, so that what is added to it need not be read from the start.
+        Row::AgentMessage { meta, text } => Some(if meta.status == Some(ItemStatus::InProgress) { text.clone() } else { links::linked(text).into_owned() }),
         Row::Reasoning { .. } => Some(rows::reasoning_text(row)),
         // What a sub-agent answered.
         Row::ToolCall { card, .. } if card.job.as_ref().is_some_and(|job| job.report && job.agent.is_some()) => Some(card.displayed_result_body_text.clone()),
@@ -475,7 +478,7 @@ impl RowView {
 
     fn agent(&self, app: &AppTheme, cx: &App) -> AnyElement {
         let Some(markdown) = &self.markdown else { return div().into_any_element() };
-        div().w_full().text_color(app.text).text_size(app.font_reply).line_height(app.line_prose).child(markdown_text(markdown, cx)).into_any_element()
+        div().w_full().text_color(app.text).text_size(app.font_reply).line_height(app.line_prose).child(said(markdown, cx)).into_any_element()
     }
 
     fn reasoning(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -510,7 +513,7 @@ impl RowView {
                         .text_size(app.font_ui)
                         .line_height(app.line_body)
                         .text_color(app.text_muted)
-                        .children(self.markdown.as_ref().map(|markdown| markdown_text(markdown, cx))),
+                        .children(self.markdown.as_ref().map(|markdown| said(markdown, cx))),
                 )
             })
             .into_any_element()
@@ -558,11 +561,14 @@ impl RowView {
                 div()
                     .min_w_0()
                     .flex_1()
-                    // What was found in it may stand where the line is cut off.
-                    .when(!self.marks.shows(Part::Summary), |line| line.truncate())
                     .text_color(app.text_soft)
                     .map(|line| if card.summary_is_prose || tool_words::does_several(name) { line } else { line.code_font(cx) })
-                    .child(self.marks.text(Part::Summary, tool_words::summary(&strings, name, &card.summary_text), app)),
+                    // What was found in it may stand where the line is cut off.
+                    .child(opens(
+                        card.file.as_ref(),
+                        self.marks.text(Part::Summary, tool_words::summary(&strings, name, &card.summary_text), app),
+                        self.marks.shows(Part::Summary),
+                    )),
             )
             .children(outcome.map(|outcome| outcome_line(outcome, state, app)))
             .children(state_mark(state, app).map(|mark| div().flex_none().child(mark)))
@@ -731,6 +737,21 @@ fn tool_icon(tool: &str) -> Icon {
     if tool_words::is_ultracode(tool) { Icon::new(gpui_kit::assets::IconName::Network) } else { Icon::new(IconName::SquareTerminal) }
 }
 
+/// What a call was about, and with a click the file that it names, at the line that was read. The rest of the header opens the card.
+/// It is one line, unless the `whole` of it is to be seen.
+fn opens(file: Option<&ToolFile>, words: AnyElement, whole: bool) -> AnyElement {
+    let words = div().when(!whole, |words| words.truncate()).child(words);
+    let Some(file) = file.cloned() else { return words.into_any_element() };
+    let words = words.id("open-file").max_w_full().cursor_pointer().hover(|style| style.underline()).on_click(move |event, window, cx| {
+        cx.stop_propagation();
+        let Some(folder) = workbench::here(cx) else { return };
+        let key = DocumentKey::file(FilePath::new(&folder, &file.path));
+        let how = if event.click_count() > 1 { Open::keep(key) } else { Open::glance(key) };
+        workbench::open(&folder, how.at(file.line.map(Spot::line)), window, cx);
+    });
+    h_flex().w_full().child(words).into_any_element()
+}
+
 /// What a card says at the end of its header. A failure's first line is the part that gives way (up to 60% of the row), so the
 /// command stays readable.
 fn outcome_line(outcome: String, state: ToolState, app: &AppTheme) -> Div {
@@ -752,6 +773,11 @@ fn state_mark(state: ToolState, app: &AppTheme) -> Option<AnyElement> {
 
 fn fold_mark(open: bool, app: &AppTheme) -> Icon {
     Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size(px(14.)).text_color(app.icon_muted).flex_none()
+}
+
+/// What an agent wrote. The files that it names open beside the conversation.
+fn said(markdown: &Entity<TextViewState>, cx: &App) -> TextView {
+    markdown_text(markdown, cx).on_link_click(|url, event, window, cx| links::follow(url, event, window, cx))
 }
 
 /// The Markdown of a reply, or of another text that is read, its code in the code font. A code block has a line above the code for its language and its copy button.
