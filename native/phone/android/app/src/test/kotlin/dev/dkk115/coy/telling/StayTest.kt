@@ -39,6 +39,8 @@ class StayTest {
         assertNull("nothing works and nothing waits", stay(computer()))
         assertNotNull("a message is on its way", stay(computer(), outgoing = listOf(message(Outgoing.State.Going))))
         assertNull("one that waits for a computer that is away may wait for days", stay(computer(), outgoing = listOf(message(Outgoing.State.Waiting))))
+        val gone = computer(link = Link.Reconnecting(9), lastThere = 0)
+        assertNull("nor does one hold it for ever of which nobody knows whether it arrived", stay(gone, outgoing = listOf(message(Outgoing.State.Unsure))))
         assertNotNull("the person is at the computer with the digits", stay(pairing = true))
     }
 
