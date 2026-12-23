@@ -2,7 +2,7 @@
 //!
 //! The child is contained from its first instruction and cannot outlive its owner:
 //! - Windows: created inside a kill-on-close job that allows no breakaway (`crate::winspawn`), inheriting exactly its
-//!   three standard handles. A child that has to put something back first ends itself ([`OwnedCommand::ends_itself`]).
+//!   three standard handles.
 //! - Unix: the leader of a session of its own, which the warden ends with the owner however the owner ends
 //!   (`crate::warden`), and so its process group is the owner's to kill. The group is signalled only
 //!   while the leader is unreaped, under the lock its reaper takes, so no signal can reach a reused pid. Every descriptor
@@ -41,8 +41,6 @@ pub struct OwnedCommand {
     memory: Option<Memory>,
     #[cfg(windows)]
     desktop: Option<String>,
-    #[cfg(windows)]
-    ends_itself: bool,
 }
 
 /// The most memory a child may take. An allocation past it fails, which ends a program that does not expect it.
@@ -67,8 +65,6 @@ impl OwnedCommand {
             memory: None,
             #[cfg(windows)]
             desktop: None,
-            #[cfg(windows)]
-            ends_itself: false,
         }
     }
 
@@ -76,14 +72,6 @@ impl OwnedCommand {
     #[cfg(windows)]
     pub fn desktop(mut self, name: &str) -> Self {
         self.desktop = Some(format!(r"WinSta0\{name}"));
-        self
-    }
-
-    /// The child is not killed with its owner. It learns of the owner's end by the end of its standard input, puts back what it has to,
-    /// and ends. Only for a program that does so by itself, whatever it is busy with: nothing else would end it then.
-    #[cfg(windows)]
-    pub fn ends_itself(mut self) -> Self {
-        self.ends_itself = true;
         self
     }
 
@@ -488,24 +476,8 @@ mod sys {
             observe,
         )?;
         drop((child_input, child_output, child_errors));
-        if command.ends_itself {
-            lend_job(&containment, &process)?;
-        }
         let pid = process.id();
         Ok((Process(process), Owner { pid, containment }, OwnedPipes { input, output, errors }))
-    }
-
-    /// Gives the child a handle of its own to the job it is in. A job ends its members when nobody holds it any more, so this one now
-    /// lasts until the child has ended.
-    fn lend_job(containment: &Containment, process: &winspawn::WinProcess) -> io::Result<()> {
-        use std::os::windows::io::AsRawHandle;
-        use windows_sys::Win32::Foundation::DUPLICATE_SAME_ACCESS;
-        use windows_sys::Win32::Foundation::DuplicateHandle;
-        use windows_sys::Win32::System::Threading::GetCurrentProcess;
-        let mut lent = std::ptr::null_mut();
-        // SAFETY: both processes and the job are held open here; the new handle belongs to the child, which never hears of it.
-        let given = unsafe { DuplicateHandle(GetCurrentProcess(), containment.job(), process.as_raw_handle().cast(), &mut lent, 0, 0, DUPLICATE_SAME_ACCESS) };
-        if given == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
 
     impl Owner {
