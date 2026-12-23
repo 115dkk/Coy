@@ -688,6 +688,7 @@
   "{{name}} and its list of plugins will be removed.": "{{name}} とそのプラグイン一覧が削除されます。",
   "{{name}} and its list of plugins will be removed. The plugins that you installed from it stay, but get no more updates.": "{{name}} とそのプラグイン一覧が削除されます。ここからインストールしたプラグインは残りますが、今後は更新されません。",
   "{{name}} (staged)": "{{name}}（ステージ済み）",
+  "{{name}} copy": "{{name}} のコピー",
   "{{name}} has unsaved changes, which would not be in the commit.": "{{name}} に未保存の変更があります。保存しないと、これらの変更はコミットに含まれません。",
   "{{name}} is open with unsaved changes. It stays as it is unless you save it first.": "{{name}} は開いていて、変更が保存されていません。先に保存しないと、このファイルは置き換えの対象から外れます。",
   "{{name}} was changed on disk, too": "{{name}} はディスク上でも変更されています",

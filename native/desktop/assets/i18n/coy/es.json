@@ -688,6 +688,7 @@
   "{{name}} and its list of plugins will be removed.": "Se eliminarán {{name}} y su lista de plugins.",
   "{{name}} and its list of plugins will be removed. The plugins that you installed from it stay, but get no more updates.": "Se eliminarán {{name}} y su lista de plugins. Los plugins que instalaste desde este catálogo seguirán instalados, pero dejarán de recibir actualizaciones.",
   "{{name}} (staged)": "{{name}} (preparado)",
+  "{{name}} copy": "{{name}} copia",
   "{{name}} has unsaved changes, which would not be in the commit.": "{{name}} tiene cambios sin guardar. Si no los guardas, esos cambios no se incluirán en el commit.",
   "{{name}} is open with unsaved changes. It stays as it is unless you save it first.": "{{name}} está abierto y tiene cambios sin guardar. Si no lo guardas primero, se omitirá al reemplazar el texto.",
   "{{name}} was changed on disk, too": "{{name}} también se modificó en el disco",

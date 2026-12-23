@@ -124,6 +124,18 @@ pub fn go_along(editor: &mut EditorState, step: &Step, to: &str, window: &mut Wi
     Place { selections: selections.collect(), top }.restore(editor, cx);
 }
 
+/// Gives the last line an end, unless it has one or there is none. The cursor stays where it is, also at the end of that line.
+pub fn end_last_line(editor: &mut EditorState, window: &mut Window, cx: &mut Context<EditorState>) {
+    let (end, last) = (editor.text().len(), editor.text().chunks().filter(|chunk| !chunk.is_empty()).last());
+    if last.is_none_or(|last| last.ends_with('\n')) {
+        return;
+    }
+    let place = Place::of(editor);
+    editor.set_selected_range(end..end, cx);
+    editor.replace("\n", window, cx);
+    place.restore(editor, cx);
+}
+
 /// Puts the cursor at a place, and the line into the middle of the view when it is not in it.
 pub fn go_to(editor: &mut EditorState, at: &Spot, line_height: Pixels, window: &mut Window, cx: &mut Context<EditorState>) {
     let text = editor.text();

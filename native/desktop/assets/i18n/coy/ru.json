@@ -688,6 +688,7 @@
   "{{name}} and its list of plugins will be removed.": "Каталог {{name}} и его список плагинов будут удалены.",
   "{{name}} and its list of plugins will be removed. The plugins that you installed from it stay, but get no more updates.": "Каталог {{name}} и его список плагинов будут удалены. Установленные из него плагины останутся, но больше не будут получать обновления.",
   "{{name}} (staged)": "{{name}} (в индексе)",
+  "{{name}} copy": "{{name}} копия",
   "{{name}} has unsaved changes, which would not be in the commit.": "В файле {{name}} есть несохранённые изменения. Если их не сохранить, они не войдут в коммит.",
   "{{name}} is open with unsaved changes. It stays as it is unless you save it first.": "Файл {{name}} открыт и содержит несохранённые изменения. Если сначала не сохранить файл, Coy пропустит его при замене.",
   "{{name}} was changed on disk, too": "Файл {{name}} на диске тоже изменился",

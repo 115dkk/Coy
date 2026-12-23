@@ -254,7 +254,13 @@ impl FilesView {
 
     fn duplicate(&mut self, path: &FilePath, window: &mut Window, cx: &mut Context<Self>) {
         let Some(disk) = self.disk() else { return };
-        let (folder, copying) = (self.tree.parent(path), disk.copy_into(path, &self.tree.parent(path)));
+        let folder = self.tree.parent(path);
+        let entries = self.told.get(&folder).map(|told| told.entries.clone()).unwrap_or_default();
+        let is_folder = entries.iter().any(|entry| entry.name == path.name() && entry.is_folder);
+        // All of our languages put the word behind the name.
+        let word = t_with(cx, "{{name}} copy", &[("name", coy_i18n::Arg::Str(""))]);
+        let names = names::of_copy(path.name(), is_folder, &word, entries.iter().map(|entry| entry.name.as_str()));
+        let copying = disk.copy_into(path, &folder, names);
         let (tell, mut told) = tokio::sync::oneshot::channel();
         let doing = async move { copying.await.map(|name| drop(tell.send(name))) };
         self.act(Box::pin(doing), "Couldn't copy {{name}}.", path.clone(), window, cx, move |this, _, cx| {

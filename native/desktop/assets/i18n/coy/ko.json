@@ -688,6 +688,7 @@
   "{{name}} and its list of plugins will be removed.": "{{name}} 마켓플레이스와 플러그인 목록을 제거합니다.",
   "{{name}} and its list of plugins will be removed. The plugins that you installed from it stay, but get no more updates.": "{{name}} 마켓플레이스와 플러그인 목록을 제거합니다. 여기에서 설치한 플러그인은 그대로 남지만 더 이상 업데이트되지 않습니다.",
   "{{name}} (staged)": "{{name}}(스테이징됨)",
+  "{{name}} copy": "{{name}} 사본",
   "{{name}} has unsaved changes, which would not be in the commit.": "{{name}}에 저장하지 않은 변경 사항이 있습니다. 저장하지 않으면 커밋에 포함되지 않습니다.",
   "{{name}} is open with unsaved changes. It stays as it is unless you save it first.": "{{name}}에 저장하지 않은 변경 사항이 있습니다. 먼저 저장하지 않으면 이 파일은 바꾸지 않습니다.",
   "{{name}} was changed on disk, too": "{{name}} 파일이 디스크에서도 변경되었습니다",

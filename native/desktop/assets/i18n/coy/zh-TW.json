@@ -688,6 +688,7 @@
   "{{name}} and its list of plugins will be removed.": "將移除 {{name}} 及其外掛清單。",
   "{{name}} and its list of plugins will be removed. The plugins that you installed from it stay, but get no more updates.": "將移除 {{name}} 及其外掛清單。你從這個市集安裝的外掛會保留，但不再接收更新。",
   "{{name}} (staged)": "{{name}}（已暫存）",
+  "{{name}} copy": "{{name}} 副本",
   "{{name}} has unsaved changes, which would not be in the commit.": "{{name}} 有未儲存的變更。如果不儲存，這次提交就不會包含這些變更。",
   "{{name}} is open with unsaved changes. It stays as it is unless you save it first.": "{{name}} 已開啟，且有未儲存的變更。如果不先儲存，取代時會略過這個檔案。",
   "{{name}} was changed on disk, too": "磁碟上的 {{name}} 也有變更",

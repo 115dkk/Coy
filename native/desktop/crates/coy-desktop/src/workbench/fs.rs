@@ -386,10 +386,10 @@ impl Disk {
         self.done("projectFs/move", self.at_with(path, json!({ "targetDirRel": folder.as_str() })))
     }
 
-    /// Copies it into a folder, under another name when its own is taken. The answer is the name.
-    pub fn copy_into(&self, path: &FilePath, folder: &FilePath) -> impl Future<Output = Answer<String>> + Send + 'static + use<> {
-        let copying = self.call("projectFs/copy", self.at_with(path, json!({ "targetDirRel": folder.as_str() })));
-        async move { copying.await.map(|answer| answer["name"].as_str().unwrap_or_default().to_owned()) }
+    /// Copies it into a folder, under the first of these names that is not taken. The answer is the name.
+    pub fn copy_into(&self, path: &FilePath, folder: &FilePath, names: Vec<String>) -> impl Future<Output = Answer<String>> + Send + 'static + use<> {
+        let (client, params) = (self.core.client.clone(), self.at_with(path, json!({ "targetDirRel": folder.as_str() })));
+        self.run(async move { copy(&client, params, names).await })
     }
 
     /// Puts it into the system's bin.
@@ -492,6 +492,17 @@ async fn read_windows(client: &Client, file: &Value) -> Answer<Content> {
         _ => (!can_be_written(&text)).then_some(ReadOnly::Size),
     };
     Ok(Content::Text(Text { text: text.into(), mtime_ms: window.mtime_ms, encoding: window.encoding, read_only }))
+}
+
+async fn copy(client: &Client, mut params: Value, names: Vec<String>) -> Answer<String> {
+    for name in names {
+        params["name"] = json!(name);
+        match call(client, "projectFs/copy", params.clone()).await {
+            Err(Trouble::Taken) => {}
+            answer => return answer.map(|_| name),
+        }
+    }
+    Err(Trouble::Taken)
 }
 
 async fn ignored(client: &Client, mut params: Value, before: &str, names: &[String]) -> Answer<HashSet<String>> {
@@ -769,6 +780,18 @@ mod tests {
         // What the core calls read-only for its size alone is written all the same.
         let text = Text { text: "가나".into(), mtime_ms: 5.0, encoding: "utf8".into(), read_only: None };
         assert_eq!(reading.await.unwrap(), Ok(Content::Text(text)));
+    }
+
+    #[tokio::test]
+    async fn a_copy_takes_the_next_name_when_one_is_taken() {
+        let (client, conn, _) = connected().await;
+        let copying = tokio::spawn(async move { copy(&client, json!({ "root": "/w", "rel": "a" }), vec!["a copy".into(), "a copy 2".into()]).await });
+        let first = sent(&conn).await;
+        let data = json!({ "reason": "domainError", "domain": "workspace", "code": "alreadyExists", "message": "taken" });
+        conn.server_send(&json!({ "id": first["id"], "error": { "code": -32600, "message": "domainError", "data": data } }));
+        let (_, second) = answered(&conn, json!({ "name": "a copy 2" })).await;
+        assert_eq!((&first["params"]["name"], &second["name"]), (&json!("a copy"), &json!("a copy 2")));
+        assert_eq!(copying.await.unwrap(), Ok("a copy 2".to_owned()));
     }
 
     #[tokio::test]

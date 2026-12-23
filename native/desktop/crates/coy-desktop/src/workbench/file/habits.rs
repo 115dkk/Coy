@@ -1,9 +1,11 @@
 //! How a file wants to be edited: with tabs or spaces, how many, and whether a long line goes on in the next one. The project says it in
-//! its settings (`projectFs/readEditorSettings`), and what the file itself does counts more, unless the project forbids to look.
-//! The core tells nothing of line ends or of a last empty line, so both stay as the file has them.
+//! its settings (`projectFs/readEditorSettings`), and what the file itself does counts more, unless the project forbids to look. A file with
+//! lines keeps the ends that they have (`text.rs`); the settings decide for one that has none yet.
 
 use gpui_kit::component::input::TabSize;
 use serde_json::Value;
+
+use super::text::Ends;
 
 /// How many lines say enough.
 const LOOKED_AT: usize = 5_000;
@@ -13,6 +15,10 @@ pub struct Habits {
     pub hard_tabs: bool,
     pub width: usize,
     pub wraps: bool,
+    /// How the lines of a new file end.
+    pub ends: Ends,
+    /// The last line gets an end when the file is saved.
+    pub ends_last_line: bool,
 }
 
 impl Habits {
@@ -23,11 +29,20 @@ impl Habits {
         let spaces = known("insertSpaces").and_then(Value::as_bool).unwrap_or(true);
         let wraps = known("wordWrap").and_then(Value::as_str).is_some_and(|wrap| wrap != "off");
         let looks = known("detectIndentation").and_then(Value::as_bool).unwrap_or(true);
-        match indentation(text).filter(|_| looks) {
-            Some(Indentation::Tabs) => Habits { hard_tabs: true, width, wraps },
-            Some(Indentation::Spaces(width)) => Habits { hard_tabs: false, width, wraps },
-            None => Habits { hard_tabs: !spaces, width, wraps },
-        }
+        let ends = match known("eol").and_then(Value::as_str) {
+            Some("\r\n") => Ends::CrLf,
+            // A carriage return alone is what no program has written for twenty years, and the editor does not take it for the end of a line.
+            Some("\n" | "\r") => Ends::Lf,
+            _ if cfg!(windows) => Ends::CrLf,
+            _ => Ends::Lf,
+        };
+        let ends_last_line = known("insertFinalNewline").and_then(Value::as_bool).unwrap_or(false);
+        let (hard_tabs, width) = match indentation(text).filter(|_| looks) {
+            Some(Indentation::Tabs) => (true, width),
+            Some(Indentation::Spaces(width)) => (false, width),
+            None => (!spaces, width),
+        };
+        Habits { hard_tabs, width, wraps, ends, ends_last_line }
     }
 
     pub fn tab(self) -> TabSize {
@@ -93,7 +108,11 @@ mod tests {
         assert_eq!(habits(json!({ "tabSize": 2, "insertSpaces": false }), "a\nb\n"), (true, 2));
         assert_eq!(habits(json!({ "tabSize": 3, "detectIndentation": false }), "a\n\tb\n"), (false, 3));
         assert_eq!(habits(json!({ "tabSize": 99 }), ""), (false, 16));
-        assert_eq!(Habits::of(None, ""), Habits { hard_tabs: false, width: 4, wraps: false });
+        let own = if cfg!(windows) { Ends::CrLf } else { Ends::Lf };
+        assert_eq!(Habits::of(None, ""), Habits { hard_tabs: false, width: 4, wraps: false, ends: own, ends_last_line: false });
+        let ends = |eol: &str| Habits::of(Some(&json!({ "eol": eol, "insertFinalNewline": true })), "").ends;
+        assert_eq!([ends("\n"), ends("\r\n"), ends("auto")], [Ends::Lf, Ends::CrLf, own]);
+        assert!(Habits::of(Some(&json!({ "insertFinalNewline": true })), "").ends_last_line);
         assert!(Habits::of(Some(&json!({ "wordWrap": "bounded" })), "").wraps && !Habits::of(Some(&json!({ "wordWrap": "off" })), "").wraps);
     }
 }

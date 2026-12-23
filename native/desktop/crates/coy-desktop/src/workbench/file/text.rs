@@ -44,6 +44,16 @@ impl Paper {
         Paper { text: raw.replace("\r\n", "\n").into(), raw, ends, cuts: Arc::default() }
     }
 
+    /// One that has no line end yet gets these with its first.
+    pub fn ending(self, ends: Ends) -> Paper {
+        if ends == Ends::Mixed || self.raw.contains('\n') { self } else { Paper { ends, ..self } }
+    }
+
+    /// What the disk says once `text` is written.
+    pub fn saying(&self, text: Arc<str>) -> Paper {
+        Paper { text: text.clone(), ..Paper::new(self.to_disk(&text).into()) }.ending(self.ends)
+    }
+
     /// As it can be drawn.
     pub fn drawn(self) -> Paper {
         match long::cut(&self.text) {
@@ -58,7 +68,7 @@ impl Paper {
 
     /// Again with all that there is, for whoever writes over it or compares with it.
     pub fn whole(&self) -> Paper {
-        if self.is_cut() { Paper::new(self.raw.clone()) } else { self.clone() }
+        if self.is_cut() { Paper::new(self.raw.clone()).ending(self.ends) } else { self.clone() }
     }
 
     /// What some parts of the text in the editor stand for.
@@ -229,6 +239,16 @@ mod tests {
             assert_eq!(paper.to_disk(&paper.text), raw, "{raw:?}");
             assert!(!paper.text.contains("\r\n") || raw.contains("\r\r\n"), "{raw:?}");
         }
+    }
+
+    #[test]
+    fn a_file_without_lines_gets_the_ends_of_the_project_and_one_with_lines_keeps_its_own() {
+        let new = Paper::new("".into()).ending(Ends::CrLf);
+        let once = new.saying("a".into());
+        assert_eq!((&*once.raw, &*once.saying("a\nb\n".into()).raw), ("a", "a\r\nb\r\n"), "also after it was saved with one line");
+        assert_eq!(&*new.emptied().saying("a\nb".into()).raw, "a\r\nb");
+        let own = |raw: &str, ends| Paper::new(raw.into()).ending(ends).saying(format!("{}c\n", raw.replace("\r\n", "\n")).into()).raw;
+        assert_eq!([&*own("a\nb\n", Ends::CrLf), &*own("a\r\nb\r\n", Ends::Lf)], ["a\nb\nc\n", "a\r\nb\r\nc\r\n"]);
     }
 
     #[test]

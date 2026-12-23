@@ -91,6 +91,7 @@ struct Sheet {
     paper: Paper,
     encoding: String,
     read_only: Option<ReadOnly>,
+    habits: Habits,
     unsaved: bool,
     wrapping: Wrapping,
     /// The disk says something else than what the person's changes were made on.
@@ -364,6 +365,7 @@ impl FileDocument {
     fn hear_text(&mut self, ready: ReadyText, window: &mut Window, cx: &mut Context<Self>) {
         self.shows = Shows::Text;
         let Some(sheet) = &mut self.sheet else { return self.lay_out(ready, window, cx) };
+        sheet.habits = ready.habits;
         let text = sheet.editor.read(cx).text();
         // The editor has a long line whole when the person has made it.
         let mine = match () {
@@ -420,7 +422,7 @@ impl FileDocument {
                 }
             }),
         ];
-        self.sheet = Some(Sheet { editor, paper, encoding, read_only, unsaved: false, wrapping, clash: None, sent: None, _hears });
+        self.sheet = Some(Sheet { editor, paper, encoding, read_only, habits, unsaved: false, wrapping, clash: None, sent: None, _hears });
         self.go(window, cx);
         if self.focus.is_focused(window) {
             self.pass_focus(window, cx);
@@ -541,6 +543,10 @@ impl FileDocument {
             cx.notify();
             return answer(true);
         }
+        // A syllable that is being composed would end with this.
+        if sheet.habits.ends_last_line && !sheet.editor.read(cx).is_composing() {
+            sheet.editor.update(cx, |editor, cx| place::end_last_line(editor, window, cx));
+        }
         self.read_after |= self.reading.take().is_some();
         let (text, paper, encoding) = (sheet.editor.read(cx).text().clone(), sheet.paper.clone(), sheet.encoding.clone());
         if gone {
@@ -562,8 +568,7 @@ impl FileDocument {
         // All of it beside the window: a text of some megabytes is gone through and copied several times until it is on its way.
         let writing = cx.background_spawn(async move {
             let text: Arc<str> = text.to_string().into();
-            let raw: Arc<str> = paper.to_disk(&text).into();
-            let next = Paper { text, ..Paper::new(raw) };
+            let next = paper.saying(text);
             let written = if !can_be_written(&next.raw) || !can_be_written(&before) {
                 // Before anything is made: an empty file would be all that is left of it.
                 Err(Trouble::TooLong)
@@ -887,10 +892,10 @@ impl Ready {
     fn of(answer: Answer<Content>, before: Option<Arc<str>>, settings: Option<Value>, name: &str) -> Ready {
         match answer {
             Ok(Content::Text(text)) => {
-                let paper = Paper::new(text.text).drawn();
+                let habits = Habits::of(settings.as_ref(), &text.text);
+                let paper = Paper::new(text.text).ending(habits.ends).drawn();
                 let step = before.filter(|before| *before != paper.text).map(|before| Step::between(&before, &paper.text));
                 let language = if paper.text.len() > language::COLOURED { language::PLAIN } else { language::language(name, &paper.text) };
-                let habits = Habits::of(settings.as_ref(), &paper.text);
                 Ready::Text(Box::new(ReadyText { paper, step, encoding: text.encoding, read_only: text.read_only, habits, language }))
             }
             Ok(Content::Binary) => Ready::Binary,

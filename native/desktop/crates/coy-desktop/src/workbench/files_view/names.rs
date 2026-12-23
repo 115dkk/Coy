@@ -1,5 +1,7 @@
 //! What a person may call a file, and where one can be moved. The core has the last word; this says it while they are typing.
 
+use std::collections::HashSet;
+
 use crate::workbench::folder::FilePath;
 
 /// What Windows keeps for its devices, with any ending.
@@ -40,6 +42,20 @@ pub fn stem(name: &str, is_folder: bool) -> usize {
     name.rfind('.').filter(|at| *at > 0 && !is_folder).unwrap_or(name.len())
 }
 
+/// The names that a copy may have, the best first: `설정 사본.md`, `설정 사본 2.md` and so on, without those that are taken. `word` is what the
+/// person's language puts behind a name. A copy of a copy is a further copy of the same file.
+pub fn of_copy<'a>(name: &str, is_folder: bool, word: &str, others: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    /// The core is asked for one after another, so there is an end to it.
+    const TRIED: usize = 20;
+    let (own, ending) = name.split_at(stem(name, is_folder));
+    let without_number = own.rsplit_once(' ').filter(|(_, number)| number.parse::<usize>().is_ok()).map(|(own, _)| own);
+    let copied = without_number.and_then(|own| own.strip_suffix(word)).or_else(|| own.strip_suffix(word));
+    let own = copied.filter(|own| !own.is_empty()).unwrap_or(own);
+    let taken: HashSet<String> = others.into_iter().map(str::to_lowercase).collect();
+    let called = |number: usize| if number == 1 { format!("{own}{word}{ending}") } else { format!("{own}{word} {number}{ending}") };
+    (1..).map(called).filter(|name| !taken.contains(&name.to_lowercase())).take(TRIED).collect()
+}
+
 /// Whether something can be moved into a folder: not into itself, and not to where it is.
 pub fn can_move(path: &FilePath, into: &FilePath) -> bool {
     !path.as_str().is_empty() && !path.is_elsewhere() && !into.is_within_or_is(path) && path.parent() != into.as_str()
@@ -58,6 +74,16 @@ impl Within for FilePath {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_is_called_so_in_the_language_of_the_person() {
+        let first = |name: &str, is_folder, others: &[&str]| of_copy(name, is_folder, " 사본", others.iter().copied()).swap_remove(0);
+        assert_eq!([first("설정.md", false, &[]), first("설정.md", false, &["설정 사본.md"])], ["설정 사본.md", "설정 사본 2.md"]);
+        assert_eq!(first("설정 사본.md", false, &["설정.md", "설정 사본.md"]), "설정 사본 2.md");
+        assert_eq!(first("설정 사본 2.md", false, &["설정 사본.md", "설정 사본 2.md"]), "설정 사본 3.md");
+        assert_eq!([first("a.b", true, &[]), first(".env", false, &[]), first("표 2.md", false, &[])], ["a.b 사본", ".env 사본", "표 2 사본.md"]);
+        assert_eq!(of_copy("A.md", false, " copy", ["a COPY.md"])[..2], ["A copy 2.md", "A copy 3.md"]);
+    }
     use crate::workbench::folder::Folder;
 
     const TAKEN: Option<&str> = Some("There is already something with that name.");
