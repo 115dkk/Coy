@@ -489,18 +489,35 @@ impl KeptFacts {
         matches!(self.session, KeptSession::None) || self.blocks
     }
 
-    /// The facts as read of `session`; `None` once the published header they were read from is gone (the session published
-    /// another or left memory), so they are read again.
-    fn facts(&self, registry: &super::AgentRegistry, st: &State, session: &str) -> Option<Facts> {
-        let row = match &self.session {
-            KeptSession::None => None,
-            KeptSession::Read(row) => Some(row.clone()),
-            KeptSession::Published(published) => {
-                let header = published.header.upgrade()?;
-                Some(if published.overlay { Arc::new(registry.overlaid(st, session, &header)) } else { header })
-            }
+    /// These facts with what they were read from held; `None` once the published header they were read from is gone (the session
+    /// published another or left memory), so they are read again.
+    fn hold(&self) -> Option<Reading> {
+        let (session, overlay) = match &self.session {
+            KeptSession::None => (None, false),
+            KeptSession::Read(row) => (Some(row.clone()), false),
+            KeptSession::Published(published) => (Some(published.header.upgrade()?), published.overlay),
         };
-        Some(Facts { session: row, blocks: self.blocks })
+        Some(Reading { session, overlay, blocks: self.blocks })
+    }
+}
+
+/// The facts of one tag as a pass read them. The registry's overlay is laid over only when somebody takes them: it copies the
+/// session's header, tool list and prompt included, and a pass reads every agent there is and lists the few of one session.
+struct Reading {
+    session: Option<Arc<Row>>,
+    overlay: bool,
+    blocks: bool,
+}
+
+impl Reading {
+    fn of(facts: Facts) -> Self {
+        Self { session: facts.session, overlay: false, blocks: facts.blocks }
+    }
+
+    /// The facts as read of `session`.
+    fn facts(&self, registry: &super::AgentRegistry, st: &State, session: &str) -> Facts {
+        let laid_over = |header: &Arc<Row>| if self.overlay { Arc::new(registry.overlaid(st, session, header)) } else { header.clone() };
+        Facts { session: self.session.as_ref().map(laid_over), blocks: self.blocks }
     }
 }
 
@@ -911,7 +928,7 @@ pub(super) struct TagPass {
     /// The one reading of this pass for each tag whose kept facts it read or read again, by tag, with the session it was
     /// read for: what the pass selects tags by (the memos' `lists_for` and unbinding) and the rows it answers come from this
     /// reading, held strongly until the pass ends, whatever the session publishes meanwhile.
-    held: HashMap<String, (String, Facts)>,
+    held: HashMap<String, (String, Reading)>,
 }
 
 impl super::AgentRegistry {
@@ -992,7 +1009,7 @@ impl super::AgentRegistry {
         drop(views);
         let mut held = HashMap::new();
         for (tag, session, kept) in kept {
-            match kept.facts(self, st, &session) {
+            match kept.hold() {
                 Some(read) => {
                     held.insert(tag, (session, read));
                 }
@@ -1004,7 +1021,7 @@ impl super::AgentRegistry {
             .map(|tag| {
                 let session = st.tags.get(&tag).cloned().unwrap_or_default();
                 let (memo, read) = self.memo(st, &tag, &session, now);
-                held.insert(tag.clone(), (session, read));
+                held.insert(tag.clone(), (session, Reading::of(read)));
                 (tag, memo)
             })
             .collect();
@@ -1048,12 +1065,12 @@ impl super::AgentRegistry {
     pub(super) fn facts_of(&self, st: &State, pass: &TagPass, tag: &str, session: &str, now: f64) -> Facts {
         if !pass.unstamped.contains(session) {
             if let Some((_, read)) = pass.held.get(tag).filter(|(read_for, _)| read_for == session) {
-                return read.clone();
+                return read.facts(self, st, session);
             }
             // A memo the pass holds no reading of keeps its row strongly: it reads the same every time.
             let kept = st.views(now).facts.memo.get(tag).filter(|m| m.session_id == session && m.from <= now && now < m.until).map(|m| m.facts.clone());
-            if let Some(read) = kept.and_then(|kept| kept.facts(self, st, session)) {
-                return read;
+            if let Some(read) = kept.and_then(|kept| kept.hold()) {
+                return read.facts(self, st, session);
             }
         }
         self.tag_facts(st, tag, session, now)
