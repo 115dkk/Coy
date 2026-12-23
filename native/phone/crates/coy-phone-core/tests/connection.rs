@@ -555,7 +555,11 @@ async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_i
         let phone = phone.clone();
         tokio::spawn(async move { phone.start_task(NewTask { folder: Some("/w/app".into()), text: "Fix it".into() }).await })
     };
+    let route = core.asked("agent/getLeadHomeRoute").await;
+    let chosen = json!({ "provider": "a", "model": "b", "effort": "high" });
+    core.answer(&route, chosen.clone());
     let first = core.asked("thread/start").await;
+    assert_eq!(first["params"]["draft"]["route"], chosen);
     let params = &first["params"];
     assert_eq!((&params["kind"], &params["projectPath"], &params["draft"]["projectPath"]), (&json!("task"), &json!("/w/app"), &json!("/w/app")));
     assert_eq!(params["initialInput"]["prompt"], "Fix it");
@@ -574,6 +578,8 @@ async fn a_new_task_is_one_request_with_its_message_and_one_task_however_often_i
         let phone = phone.clone();
         tokio::spawn(async move { phone.start_task(NewTask { folder: None, text: "Think".into() }).await })
     };
+    let route = core.asked("agent/getLeadHomeRoute").await;
+    core.refuse(&route, json!({ "reason": "forbidden" }));
     let call = core.asked("thread/start").await;
     assert!(call["params"].get("projectPath").is_none() && call["params"]["draft"] == json!({}));
     core.refuse(&call, json!({ "reason": "domainError", "domain": "route", "message": "No model is chosen." }));

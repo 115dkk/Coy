@@ -24,7 +24,7 @@ use crate::sessions::{PAGE, SessionList, shown};
 use crate::updates::{ConversationState, Updates};
 use crate::{Answer, Closed, LinkState, PhoneError, Request, Session, Sessions};
 
-/// Every call the phone makes of the core. A phone comes as the origin `relay`, to which not every method is open.
+/// Every required call the phone makes of the core. A phone comes as the origin `relay`, to which not every method is open.
 #[cfg(test)]
 pub(crate) const METHODS: [&str; 10] = [
     "initialize",
@@ -276,6 +276,17 @@ impl Connection {
             params["draft"]["projectPath"] = json!(folder);
         }
         let client = self.inner.client().await?;
+        // Without a route the core uses Main's model, which need not be the one chosen for new tasks. Older hosts
+        // do not open this read to the Relay origin. A lost connection is not a refusal.
+        loop {
+            match client.call_raw("agent/getLeadHomeRoute", json!({}), CallOptions::default()).await {
+                Ok(route) if route.is_object() => params["draft"]["route"] = route,
+                Ok(_) | Err(ClientError::Rpc(_)) => {}
+                Err(ClientError::ConnectionLost) => continue,
+                Err(error) => return Err(error.into()),
+            }
+            break;
+        }
         let answer = loop {
             match client.call_raw("thread/start", params.clone(), CallOptions::default()).await {
                 // The core knows a new task by the name of its message and answers the one it has, so it may be asked again also when
@@ -710,7 +721,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_method_the_phone_calls_is_open_to_a_phone() {
+    fn every_method_the_phone_needs_is_open_to_a_phone() {
         for method in METHODS {
             let spec = mixdog_app_protocol::client_method_spec(method).unwrap_or_else(|| panic!("{method} is no method of the core"));
             assert!(spec.origins.contains(&mixdog_protocol::Origin::Relay), "{method} is closed to a phone");
@@ -719,7 +730,7 @@ mod tests {
         let source = include_str!("connection.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
         for call in source.split("client.call_").skip(1) {
             let method = call.split('"').nth(1).unwrap();
-            assert!(METHODS.contains(&method), "{method} is not in the list above");
+            assert!(method == "agent/getLeadHomeRoute" || METHODS.contains(&method), "{method} is not in the list above");
         }
     }
 }
