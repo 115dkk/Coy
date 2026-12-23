@@ -33,7 +33,6 @@ pub use screen::PairingScreen;
 pub use screen::ScreenProgram;
 pub use settings::DEFAULT_PORT;
 pub use settings::LOWEST_PORT;
-pub use settings::SECTION;
 pub use settings::Settings;
 pub use state::PairingUpdate;
 pub use state::ReachState;

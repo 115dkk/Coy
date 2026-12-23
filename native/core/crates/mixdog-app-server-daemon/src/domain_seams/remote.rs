@@ -236,7 +236,7 @@ impl RemoteEvents for SectionEvents {
 
 /// `os.hostname()`.
 #[cfg(unix)]
-fn host_name() -> String {
+pub(crate) fn host_name() -> String {
     let mut buffer = [0u8; 256];
     // SAFETY: the buffer is 256 bytes and gethostname writes at most that many.
     let status = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
@@ -327,7 +327,7 @@ pub async fn start_remote(remote: &BuiltRemote, publisher: Arc<dyn StatePublishe
 
 /// `os.hostname()`.
 #[cfg(windows)]
-fn host_name() -> String {
+pub(crate) fn host_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_default()
 }
 /// §F steps 1 and 2. `Err` is the relay URL's sentence (`COY_RELAY_URL is invalid`, …).

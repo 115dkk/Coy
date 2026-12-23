@@ -150,8 +150,11 @@ pub trait Core: Send + Sync {
     /// What a phone is to call this PC.
     fn host_name(&self) -> String;
 
-    /// Writes the config section `reach`. An error is in words.
+    /// Writes the private settings file. An error is in words.
     async fn store_settings(&self, settings: Settings) -> Result<(), String>;
+
+    /// A change to the no-clients grace. This is synchronous with state publication.
+    fn phone_access(&self, _on: bool) {}
 
     /// `reach/pairing/updated`.
     fn pairing_updated(&self, update: PairingUpdate);
@@ -160,8 +163,8 @@ pub trait Core: Send + Sync {
 pub struct GatewayIn {
     /// The core's data folder.
     pub data: PathBuf,
-    /// The config section as it is now.
-    pub settings: Settings,
+    /// What the private settings file held.
+    pub settings: Result<Settings, String>,
     pub core_version: String,
     pub core: Arc<dyn Core>,
     pub hub: ConnectionHub,
@@ -242,6 +245,7 @@ struct UnderWay {
 
 struct Live {
     settings: Settings,
+    settings_problem: Option<Problem>,
     phones: Vec<Phone>,
     standing: Standing,
     connections: Vec<Connection>,
@@ -303,9 +307,12 @@ impl Gateway {
         if standing != Standing::Good {
             tracing::error!(?standing, "the list of paired phones cannot be used; no phone is let in");
         }
+        let settings_problem = settings.as_ref().err().map(|detail| Problem { reason: PhonesProblem::SettingsUnreadable, detail: detail.clone() });
+        let settings = settings.unwrap_or_default();
         let want = Want { port: settings.enabled.then_some(settings.port), again: 0 };
         let live = Live {
             settings,
+            settings_problem,
             phones,
             standing,
             connections: Vec::new(),
@@ -319,6 +326,7 @@ impl Gateway {
             stopping: false,
         };
         let state = state_of(&live, &Listener::default());
+        core.phone_access(state.enabled && !state.phones.is_empty());
         let inner = Arc::new(Inner {
             strangers: Strangers::new(options.strangers, options.strangers_of_one),
             core,
@@ -371,7 +379,8 @@ impl Gateway {
         Ok(self.read())
     }
 
-    /// The config section changed, by whichever way. Another port waits for the end of a pairing that is under way.
+    /// Simulate a settings change during pairing.
+    #[cfg(feature = "test-support")]
     pub fn apply(&self, settings: Settings) {
         self.inner.apply(settings);
     }
@@ -537,7 +546,7 @@ impl Live {
 fn state_of(live: &Live, listener: &Listener) -> ReachState {
     let connected = |phone: &Phone| live.connections.iter().any(|connection| connection.association == phone.id && !connection.sink.is_closed());
     let phones = live.phones.iter().map(|phone| PhoneState {
-        id: phone.id.clone(),
+        id: phone.id.to_string(),
         name: phone.name.clone(),
         model: phone.model.clone(),
         paired_at: phone.paired_at,
@@ -549,11 +558,11 @@ fn state_of(live: &Live, listener: &Listener) -> ReachState {
         port: live.settings.port,
         listener: listener.clone(),
         phones: phones.collect(),
-        problem: match &live.standing {
+        problem: live.settings_problem.clone().or_else(|| match &live.standing {
             Standing::Good => live.unwritten.as_ref().map(|detail| Problem { reason: PhonesProblem::PhonesUnwritten, detail: detail.clone() }),
             Standing::Damaged(detail) => Some(Problem { reason: PhonesProblem::PhonesDamaged, detail: detail.clone() }),
             Standing::Unusable(detail) => Some(Problem { reason: PhonesProblem::PhonesUnreadable, detail: detail.clone() }),
-        },
+        }),
     }
 }
 
@@ -580,6 +589,10 @@ impl Inner {
     fn publish_of(&self, live: &Live) {
         let state = state_of(live, &self.heard.borrow().listener);
         self.state.send_if_modified(|last| {
+            let holds = |s: &ReachState| s.enabled && !s.phones.is_empty();
+            if holds(last) != holds(&state) {
+                self.core.phone_access(holds(&state));
+            }
             let changed = *last != state;
             *last = state;
             changed
@@ -612,7 +625,7 @@ impl Inner {
 
     pub(crate) fn apply(&self, settings: Settings) {
         let mut live = self.live();
-        if live.settings == settings {
+        if live.settings_problem.take().is_none() && live.settings == settings {
             return;
         }
         live.settings = settings;
@@ -746,10 +759,13 @@ impl Inner {
     pub(crate) async fn enable(&self) {
         let Ok(_turn) = self.settings_turn().await else { return };
         let settings = Settings { enabled: true, ..self.live().settings };
-        if let Err(error) = self.core.store_settings(settings).await {
-            tracing::warn!(%error, "phone access is on, but the setting could not be stored");
-        }
+        let failed = self.core.store_settings(settings).await.err();
         self.apply(settings);
+        if let Some(detail) = failed {
+            let mut live = self.live();
+            live.settings_problem = Some(Problem { reason: PhonesProblem::SettingsUnwritten, detail });
+            self.publish_of(&live);
+        }
     }
 
     /// The configuration for a client that dials for `alpn`, while that is open.

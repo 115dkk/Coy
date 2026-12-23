@@ -385,7 +385,7 @@ impl Ceremony {
         }
         mixdog_rt::spawn("reach.part", TaskClass::Work, phone.part());
         self.inner.enable().await;
-        self.tell(PairingState::Paired, Some(PairedPhone { id, name: described.name().to_owned(), model: described.model().to_owned() }));
+        self.tell(PairingState::Paired, Some(PairedPhone { id: id.to_string(), name: described.name().to_owned(), model: described.model().to_owned() }));
         self.show(ToScreen::Paired { phone: described });
         Ok(())
     }

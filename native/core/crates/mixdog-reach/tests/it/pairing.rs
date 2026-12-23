@@ -196,7 +196,7 @@ async fn a_phone_is_paired_and_connects() {
     let mut rpc = connect(&bench, &known).await;
     assert!(rpc.works().await);
     let state = bench.gateway.read();
-    assert!(state.enabled && state.phones.len() == 1 && state.phones[0].id == paired.association_id && state.phones[0].paired_at > 0);
+    assert!(state.enabled && state.phones.len() == 1 && state.phones[0].id == paired.association_id.as_str() && state.phones[0].paired_at > 0);
     assert!(read(&bench.file()).unwrap().contains(&known.id));
 
     screen.press(FromScreen::Leave).await;
@@ -625,7 +625,7 @@ async fn a_phone_is_in_the_list_once() {
     let paired = dialled.answer(compares).await.unwrap();
     assert_eq!(before.end().await, Some(1008));
     let phones = bench.gateway.read().phones;
-    assert_eq!(phones.iter().map(|phone| (&phone.id, phone.name.as_str())).collect::<Vec<_>>(), [(&paired.association_id, "내 휴대폰")]);
+    assert_eq!(phones.iter().map(|phone| (&phone.id, phone.name.as_str())).collect::<Vec<_>>(), [(&paired.association_id.to_string(), "내 휴대폰")]);
 }
 
 /// The first pairing after the list was damaged keeps the damaged one beside the new one.

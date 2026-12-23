@@ -259,12 +259,8 @@ fn read_lines(output: impl io::Read, lines: &mpsc::Sender<FromScreen>) {
 
 /// Reads the program's errors to their end, so that it never waits for room to write one.
 fn log_lines(errors: impl io::Read) {
-    let mut errors = io::BufReader::new(errors);
-    let mut line = Vec::new();
-    while errors.by_ref().take(4096).read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
-        tracing::debug!(target: "pairing_screen", "{}", String::from_utf8_lossy(&line).trim_end());
-        line.clear();
-    }
+    // A crashing screen may repeat its input in a diagnostic. No diagnostic belongs in a log.
+    let _ = io::copy(&mut { errors }, &mut io::sink());
 }
 
 /// A screen without a program, for tests: what the core shows arrives in [`StandInScreen::shown`], and [`StandInScreen::press`]

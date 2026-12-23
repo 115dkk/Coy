@@ -1101,7 +1101,7 @@ pub fn network_signature(addresses: &[(&str, &str, bool)]) -> String {
 /// `networkSignature` read. An adapter that joins (a Wi-Fi card, a VPN, a dock) adds a row even where the routing table's answer stays
 /// the same.
 #[cfg(unix)]
-fn interface_addresses() -> Vec<(String, String, bool)> {
+pub fn interface_addresses() -> Vec<(String, String, bool)> {
     use std::ffi::CStr;
     use std::net::Ipv4Addr;
     use std::net::Ipv6Addr;
@@ -1166,7 +1166,7 @@ fn adapter_buffer() -> Option<Vec<u64>> {
 }
 
 #[cfg(windows)]
-fn interface_addresses() -> Vec<(String, String, bool)> {
+pub fn interface_addresses() -> Vec<(String, String, bool)> {
     use std::ffi::CStr;
     use std::net::Ipv4Addr;
     use std::net::Ipv6Addr;
@@ -1221,7 +1221,7 @@ fn interface_addresses() -> Vec<(String, String, bool)> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn interface_addresses() -> Vec<(String, String, bool)> {
+pub fn interface_addresses() -> Vec<(String, String, bool)> {
     Vec::new()
 }
 
