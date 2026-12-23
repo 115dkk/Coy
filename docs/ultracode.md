@@ -70,7 +70,7 @@ return checked
 
 A script has no files, no network and no clock. It reaches the world only through its agents, and what they do passes the same hooks, approvals and [auto mode](auto-mode.md) as the calls of other sub-agents. The guide with all functions is `native/core/crates/mixdog-protocol/src/ultracode/guide.md`.
 
-Each script runs in a process of its own (`coyd ultracode-worker` in a process list), which gets nothing from Coy but the script and the answers of its agents. It may use 512 MiB of memory and compute for 60 seconds without asking for an agent. Waiting for agents costs nothing and has no limit. A script that needs more, or that nests calls until the engine gives up, ends its own run with that reason and nothing else. What its agents had answered is kept.
+Each script runs in a process of its own (`coyd ultracode-worker` in a process list), which gets nothing from Coy but the script and the answers of its agents. It may use 512 MiB of memory and compute for 60 seconds without asking for an agent. One call of a function may go round a loop a million times. Waiting for agents costs nothing and has no limit. A script that needs more, or that nests calls until the engine gives up, ends its own run with that reason and nothing else. What its agents had answered is kept.
 
 ## The agents
 
@@ -90,12 +90,12 @@ A run goes on in the background. The model can do something else meanwhile, and 
 
 Each run has a folder, `ultracode/<run id>/` in Coy's data folder, which only you can read:
 
-| File            | What it holds                                                    |
-| --------------- | ---------------------------------------------------------------- |
-| `script.js`     | the script                                                       |
-| `run.json`      | how the run stands: its phases, agents, log, times, budget       |
-| `journal.jsonl` | the answer of every agent, one line each                         |
-| `result.json`   | the whole result, when it has one                                |
+| File            | What it holds                                              |
+| --------------- | ---------------------------------------------------------- |
+| `script.js`     | the script                                                 |
+| `run.json`      | how the run stands: its phases, agents, log, times, budget |
+| `journal.jsonl` | the answer of every agent, one line each                   |
+| `result.json`   | the whole result, when it has one                          |
 
 Values the session keeps secret, such as a password typed into a page, are replaced in all four.
 

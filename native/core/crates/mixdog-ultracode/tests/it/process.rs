@@ -29,7 +29,7 @@ use crate::support::source;
 
 const WORKER: fn() -> String = || mixdog_testkit::bin_exe!("ultracode_worker");
 
-/// Computes in native code for longer than anybody waits: no loop and no instruction of the script's is counted.
+/// Computes in native code for longer than anybody waits: no loop of the script's is counted.
 const ENDLESS: &str = "const found = /^(\\w+\\s?)*:$/.exec('the agent wrote one ordinary line of prose here and no colon')";
 
 async fn ends(body: &str, engine: &Engine) -> RunError {
@@ -59,7 +59,9 @@ async fn a_script_that_eats_memory_ends_its_run_and_nothing_else() {
 #[tokio::test]
 async fn a_script_that_computes_without_asking_for_anything_is_ended() {
     let engine = engine().computing(Duration::from_secs(1));
-    for body in [ENDLESS, "return new Array(4294967295).indexOf(1)", &format!("await agent('a')\n{ENDLESS}")] {
+    // The last computes in small steps, none of which is a loop of its own.
+    let steps = "const next = () => Promise.resolve().then(next)\nawait next()";
+    for body in [ENDLESS, "return new Array(4294967295).indexOf(1)", &format!("await agent('a')\n{ENDLESS}"), steps] {
         assert_eq!(ends(body, &engine).await, RunError::Computed { seconds: 1 }, "{body}");
     }
     // Its schemas are as much its own as its code is, and each of these doubles the work of the one before.
