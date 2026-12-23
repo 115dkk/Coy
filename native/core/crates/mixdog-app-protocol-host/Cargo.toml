@@ -18,7 +18,6 @@ schemars = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ts-rs = { workspace = true, optional = true, features = ["serde-json-impl", "no-serde-warnings"] }
-mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
 
 [dev-dependencies]
 # Every workspace crate this crate's tests build, with its test-only features, so a test build has one feature set

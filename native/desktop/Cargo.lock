@@ -4535,7 +4535,6 @@ dependencies = [
  "mixdog-app-wire",
  "mixdog-js",
  "mixdog-protocol",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -4546,7 +4545,6 @@ version = "0.0.0"
 dependencies = [
  "mixdog-app-wire",
  "mixdog-protocol",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -4557,7 +4555,6 @@ version = "0.0.0"
 dependencies = [
  "mixdog-app-wire",
  "mixdog-protocol",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -4574,7 +4571,6 @@ dependencies = [
  "mixdog-brand",
  "mixdog-protocol",
  "mixdog-rt",
- "mixdog-workspace-hack",
  "rand 0.9.5",
  "serde",
  "serde_json",
@@ -4591,7 +4587,6 @@ version = "0.0.0"
 dependencies = [
  "mixdog-js",
  "mixdog-protocol",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -4599,9 +4594,6 @@ dependencies = [
 [[package]]
 name = "mixdog-brand"
 version = "0.0.0"
-dependencies = [
- "mixdog-workspace-hack",
-]
 
 [[package]]
 name = "mixdog-core-api"
@@ -4676,7 +4668,6 @@ name = "mixdog-protocol"
 version = "0.0.0"
 dependencies = [
  "mixdog-js",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4688,7 +4679,6 @@ version = "0.0.0"
 dependencies = [
  "arc-swap",
  "libc",
- "mixdog-workspace-hack",
  "tokio",
  "tokio-util",
  "windows-sys 0.61.2",
@@ -4743,7 +4733,6 @@ name = "mixdog-termtext"
 version = "0.0.0"
 dependencies = [
  "mixdog-js",
- "mixdog-workspace-hack",
  "unicode-normalization",
  "unicode-segmentation",
 ]
@@ -4753,7 +4742,6 @@ name = "mixdog-tui-style"
 version = "0.0.0"
 dependencies = [
  "mixdog-js",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -4766,7 +4754,6 @@ dependencies = [
  "mixdog-protocol",
  "mixdog-termtext",
  "mixdog-tui-style",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]

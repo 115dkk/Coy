@@ -27,7 +27,6 @@ chrono = { workspace = true, optional = true }
 # (`enable_all`), regardless of what other crates in the build enable.
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "net", "macros"] }
 tokio-util = { workspace = true }
-mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
