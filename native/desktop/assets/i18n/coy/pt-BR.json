@@ -600,7 +600,6 @@
   "This is only the start. The whole result is in {{file}}.": "Só o início é exibido. O resultado completo está em {{file}}.",
   "This marketplace has no plugins.": "Este catálogo não tem plugins.",
   "This marketplace is already in Coy.": "Este catálogo já está no Coy.",
-  "This is the picture as it is now. The earlier one cannot be shown.": "Esta é a imagem atual. Não é possível exibir a anterior.",
   "This part has changed in the meantime. Look at it again.": "Esta parte mudou desde então. Confira de novo.",
   "This repository has no remote. Add one in the terminal: git remote add origin <address>": "Este repositório não tem um remoto. Adicione um pelo terminal: git remote add origin <endereço>",
   "This stash is no longer there. Look at the list again.": "Este stash não está mais na lista. Confira a lista de novo.",

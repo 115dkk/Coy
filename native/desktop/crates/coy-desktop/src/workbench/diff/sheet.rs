@@ -482,7 +482,7 @@ mod tests {
 
     #[test]
     fn a_file_without_lines_is_in_the_list_all_the_same() {
-        let sheet = Sheet::of(&reading(vec![change("새 그림.png", What::Picture), change("b", What::TooLarge)]), &Opened::default(), true);
+        let sheet = Sheet::of(&reading(vec![change("새 그림.png", What::Picture("".into())), change("b", What::TooLarge)]), &Opened::default(), true);
         assert_eq!(sheet.files.iter().map(|file| file.path().to_string()).collect::<Vec<_>>(), ["새 그림.png", "b"]);
         assert_eq!((sheet.file("b"), in_all(&sheet)), (Some(1), 0));
     }

@@ -40,7 +40,7 @@ const MOST_POINTS: u64 = 220_000_000;
 /// kilobytes can have, shows the first and stands still.
 const MOST_POINTS_MOVING: u64 = 80_000_000;
 
-fn format(name: &str) -> Option<ImageFormat> {
+pub fn format(name: &str) -> Option<ImageFormat> {
     let ending = name.rsplit_once('.')?.1.to_lowercase();
     ENDINGS.iter().find(|(known, _)| *known == ending).map(|(_, format)| *format)
 }
@@ -54,12 +54,19 @@ pub fn is_drawn(name: &str) -> bool {
     format(name) == Some(ImageFormat::Svg)
 }
 
-struct Drawn {
-    image: Arc<RenderImage>,
+pub struct Drawn {
+    pub image: Arc<RenderImage>,
     /// Its own, which is not that of `image` when that had to be made smaller.
-    width: u32,
-    height: u32,
+    pub width: u32,
+    pub height: u32,
     bytes: usize,
+}
+
+impl Drawn {
+    /// Its size, in points and in bytes.
+    pub fn about(&self) -> SharedString {
+        format!("{} × {} · {}", self.width, self.height, bytes(self.bytes)).into()
+    }
 }
 
 pub struct Picture {
@@ -91,7 +98,7 @@ impl Picture {
         }));
         self.reading = Some(cx.spawn_in(window, async move |this, cx| {
             let answer = read.await;
-            let drawn = cx.background_spawn(async move { answer.and_then(|picture| draw(format, picture.bytes, svg)) }).await;
+            let drawn = cx.background_spawn(async move { answer.and_then(|picture| draw(format, picture, svg)) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 // Without a connection what was seen last is still there to be looked at.
                 if matches!(drawn, Err(Trouble::Unreachable | Trouble::Busy)) && matches!(this.shows, Some(Ok(_))) {
@@ -113,8 +120,7 @@ impl Picture {
 
     /// Its size, in points and in bytes.
     pub fn about(&self) -> Option<SharedString> {
-        let Some(Ok(drawn)) = &self.shows else { return None };
-        Some(format!("{} × {} · {}", drawn.width, drawn.height, bytes(drawn.bytes)).into())
+        if let Some(Ok(drawn)) = &self.shows { Some(drawn.about()) } else { None }
     }
 
     /// Whether it is larger than the room, so that it has two sizes to be seen in.
@@ -159,7 +165,7 @@ pub fn draw_for_page(format: ImageFormat, bytes: Vec<u8>, svg: SvgRenderer) -> A
     draw(format, bytes, svg).map(|drawn| drawn.image)
 }
 
-fn draw(format: ImageFormat, bytes: Vec<u8>, svg: SvgRenderer) -> Answer<Drawn> {
+pub fn draw(format: ImageFormat, bytes: Vec<u8>, svg: SvgRenderer) -> Answer<Drawn> {
     let length = bytes.len();
     let points = points(&bytes).unwrap_or(0);
     if points > MOST_POINTS {

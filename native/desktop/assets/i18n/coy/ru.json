@@ -600,7 +600,6 @@
   "This is only the start. The whole result is in {{file}}.": "Показано только начало. Полный результат — в файле {{file}}.",
   "This marketplace has no plugins.": "В этом каталоге нет плагинов.",
   "This marketplace is already in Coy.": "Этот каталог уже есть в Coy.",
-  "This is the picture as it is now. The earlier one cannot be shown.": "Так изображение выглядит сейчас. Показать предыдущую версию нельзя.",
   "This part has changed in the meantime. Look at it again.": "За это время фрагмент изменился. Проверьте его ещё раз.",
   "This repository has no remote. Add one in the terminal: git remote add origin <address>": "Для этого репозитория не настроен удалённый репозиторий. Добавьте его в терминале: git remote add origin <адрес>",
   "This stash is no longer there. Look at the list again.": "Этого stash больше нет. Проверьте список ещё раз.",

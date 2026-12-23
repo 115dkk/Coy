@@ -600,7 +600,6 @@
   "This is only the start. The whole result is in {{file}}.": "冒頭のみ表示しています。結果の全文は {{file}} にあります。",
   "This marketplace has no plugins.": "このマーケットプレイスにプラグインはありません。",
   "This marketplace is already in Coy.": "このマーケットプレイスはすでに Coy に追加されています。",
-  "This is the picture as it is now. The earlier one cannot be shown.": "これは現在の画像です。以前の画像は表示できません。",
   "This part has changed in the meantime. Look at it again.": "この部分はその後変更されました。もう一度確認してください。",
   "This repository has no remote. Add one in the terminal: git remote add origin <address>": "このリポジトリにはリモートがありません。ターミナルで次のコマンドを実行して追加してください: git remote add origin <アドレス>",
   "This stash is no longer there. Look at the list again.": "このスタッシュはもうありません。一覧をもう一度確認してください。",

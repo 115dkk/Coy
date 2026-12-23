@@ -37,7 +37,7 @@ mod face;
 mod find;
 mod habits;
 mod language;
-mod picture;
+pub(super) mod picture;
 mod place;
 mod text;
 
@@ -756,7 +756,7 @@ impl FileDocument {
             picture::InPage::Data(format, bytes) => Some(cx.background_spawn(async move { picture::draw_for_page(format, bytes, svg) })),
             picture::InPage::File(format, path) => self.disk().map(|disk| {
                 let read = disk.picture(&FilePath::new(&self.folder, format!("{}/{path}", self.path.parent()).trim_start_matches('/')));
-                cx.background_spawn(async move { picture::draw_for_page(format, read.await?.bytes, svg) })
+                cx.background_spawn(async move { picture::draw_for_page(format, read.await?, svg) })
             }),
             picture::InPage::Elsewhere => None,
         };

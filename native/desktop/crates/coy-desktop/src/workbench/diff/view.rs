@@ -19,7 +19,7 @@ use super::super::{BenchPrefs, with_keys};
 use super::conflict::Keep;
 use super::patch::{Band, Side};
 use super::sheet::Note;
-use super::source::{Change, What};
+use super::source::What;
 use super::{AskAboutThis, DiffDocument, LINES, NOT_TEXT, NextChange, PreviousChange, Told};
 use crate::fonts;
 use crate::strings::{t, t_with};
@@ -197,7 +197,7 @@ impl DiffDocument {
         let words =
             |words: SharedString| div().w(self.bounds.size.width).px(px(18.)).py(px(12.)).text_size(app.font_ui).text_color(app.text_muted).child(words);
         let line = match &change.what {
-            What::Picture => return self.pictures(file, &change, app, cx),
+            What::Picture(_) => return self.pictures(file, &change, app, cx),
             What::Binary => t(cx, "Binary file. Its changes cannot be shown."),
             What::TooLarge => t(cx, "This change is too large to display here."),
             What::Empty => t(cx, "The file is empty."),
@@ -212,44 +212,6 @@ impl DiffDocument {
             },
         };
         words(line).into_any_element()
-    }
-
-    /// The picture as it is now. The core gives the earlier one as text alone, in which a picture does not survive.
-    fn pictures(&mut self, file: usize, change: &Change, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
-        let Some(path) = self.paths.get(file).cloned() else { return Empty.into_any_element() };
-        // What is on the disk is what the diff is of only when nothing came after it.
-        let is_it = match self.staged() {
-            Some(false) => true,
-            Some(true) => self.git_file(file).is_some_and(|listed| !listed.file.is_unstaged()),
-            None => false,
-        };
-        let shown = (is_it && change.became != Became::Deleted).then(|| self.picture(&path, cx)).flatten();
-        let words = match (change.became, shown.is_some()) {
-            (Became::New | Became::Added, _) => "A new picture.",
-            (Became::Deleted, _) => "The picture was deleted.",
-            (_, true) => "This is the picture as it is now. The earlier one cannot be shown.",
-            _ => "The picture changed. It cannot be shown as it was then.",
-        };
-        let plate = shown.map(|picture| {
-            div()
-                .p(px(12.))
-                .rounded(app.radius_lg)
-                .border_1()
-                .border_color(app.border_muted)
-                .bg(app.bg_layer_1)
-                .child(img(picture).max_w(px(480.)).max_h(px(360.)).object_fit(ObjectFit::ScaleDown))
-        });
-        v_flex()
-            .w(self.bounds.size.width)
-            .items_start()
-            .gap(px(12.))
-            .px(px(18.))
-            .py(px(12.))
-            .text_size(app.font_ui)
-            .text_color(app.text_muted)
-            .child(t(cx, words))
-            .children(plate)
-            .into_any_element()
     }
 
     /// The files of the diff, each a way to its head.
@@ -666,8 +628,8 @@ mod tests {
             "Discard this part",
             "A new picture.",
             "The picture was deleted.",
-            "This is the picture as it is now. The earlier one cannot be shown.",
-            "The picture changed. It cannot be shown as it was then.",
+            "Before",
+            "After",
             "Show in one column",
             "Side by side",
             "Use the upper part",

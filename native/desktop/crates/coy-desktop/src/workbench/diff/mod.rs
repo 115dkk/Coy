@@ -3,7 +3,7 @@
 //!
 //! - `patch.rs` and `conflict.rs` take patches and marked files apart and put them together again, without a window.
 //! - `source.rs` asks the core, `sheet.rs` makes of its answer what the viewer takes. Both run beside the window.
-//! - `view.rs` draws the head, the bands over the hunks and what stands in place of lines.
+//! - `view.rs` draws the head, the bands over the hunks and what stands in place of lines, `pictures.rs` the pictures among that.
 //!
 //! While it is shown it follows the disk, for the agent changes files all the time. It is read anew when Git or the folder says that
 //! something changed, and is only touched when the patch is another one then; the lines that are being read stay where they are.
@@ -31,11 +31,13 @@ use crate::connection::Core;
 use crate::strings::{t, t_with};
 use conflict::Keep;
 use patch::Side;
+use pictures::Pictures;
 use sheet::{Opened, Sheet, side, side_of};
 use source::{Change, Listed, Reading, Source, What};
 
 mod conflict;
 mod patch;
+mod pictures;
 mod sheet;
 mod source;
 mod view;
@@ -147,9 +149,9 @@ pub(super) struct DiffDocument {
     doing: Option<Task<()>>,
     trouble: Option<(SharedString, Option<SharedString>)>,
     files_open: bool,
-    pictures: HashMap<FilePath, Option<Arc<Image>>>,
+    pictures: Pictures,
     focus: FocusHandle,
-    _hears: [Subscription; 2],
+    _hears: [Subscription; 3],
 }
 
 /// A reading, and how the workbench names each of its files.
@@ -208,9 +210,9 @@ impl DiffDocument {
             doing: None,
             trouble: None,
             files_open: false,
-            pictures: HashMap::new(),
+            pictures: Pictures::default(),
             focus: cx.focus_handle(),
-            _hears: [hears, draws],
+            _hears: [hears, draws, cx.on_release(pictures::release)],
         }
     }
 
@@ -407,8 +409,8 @@ impl DiffDocument {
         // To give back the lines of a large one takes a while too.
         cx.background_spawn(async move { drop(before) }).detach();
         if !Arc::ptr_eq(&self.read, &read.reading) {
+            self.pictures.compare(&self.read, &read.reading, cx);
             (self.read, self.paths) = (read.reading.clone(), read.paths.clone());
-            self.pictures.clear();
             cx.emit(DocumentEvent::Changed);
         }
         self.told = Told::Known;
@@ -630,26 +632,6 @@ impl DiffDocument {
         cx.notify();
     }
 
-    /// The picture as it is on the disk, asked for when it is first to be seen.
-    fn picture(&mut self, path: &FilePath, cx: &mut Context<Self>) -> Option<Arc<Image>> {
-        if let Some(known) = self.pictures.get(path) {
-            return known.clone();
-        }
-        let picture = self.disk()?.picture(path);
-        self.pictures.insert(path.clone(), None);
-        let path = path.clone();
-        cx.spawn(async move |this, cx| {
-            let Ok(picture) = picture.await else { return };
-            let Some(format) = ImageFormat::from_mime_type(&picture.mime) else { return };
-            let _ = this.update(cx, |this, cx| {
-                this.pictures.insert(path, Some(Arc::new(Image::from_bytes(format, picture.bytes))));
-                cx.notify();
-            });
-        })
-        .detach();
-        None
-    }
-
     fn open_file(&self, file: usize, line: Option<usize>, window: &mut Window, cx: &mut App) {
         if let Some(path) = self.paths.get(file) {
             super::open(&self.folder, Open::keep(DocumentKey::file(path.clone())).at(line.map(Spot::line)), window, cx);
@@ -731,6 +713,12 @@ impl Document for DiffDocument {
         hears.extend(files.as_ref().map(|files| {
             cx.subscribe(files, |this, _, change: &watch::Change, cx| {
                 // Git tells of the rest: which files there are, and how many lines changed. A line that is written anew changes neither.
+                let written = this.read.changes.iter().zip(this.paths.iter()).filter(|(shown, path)| shown.what.is_picture() && change.touches(path));
+                let written: Vec<_> = written.map(|(shown, _)| shown.name.clone()).collect();
+                if !written.is_empty() {
+                    written.iter().for_each(|name| this.pictures.touched(name));
+                    cx.notify();
+                }
                 if this.paths.iter().chain(this.one_file()).any(|path| change.touches(path)) {
                     this.read(cx);
                 }
@@ -747,6 +735,7 @@ impl Document for DiffDocument {
             self.told = Told::Lost;
         }
         (self.core, self.reading, self.doing) = (core, None, None);
+        self.pictures.try_again();
         self.read(cx);
         cx.notify();
     }

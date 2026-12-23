@@ -274,14 +274,9 @@ pub fn is_marker(path: &str) -> bool {
     path.strip_suffix(MARKER).is_some_and(|before| before.is_empty() || before.ends_with('/'))
 }
 
-pub struct Picture {
-    pub mime: String,
-    pub bytes: Vec<u8>,
-}
-
 /// How many characters are read at a time. One of them takes six bytes of an answer at most, and the client takes none over 16 MB.
 const WINDOW: usize = 1_000_000;
-/// How many bytes of a picture (`RANGE_MAX`).
+/// How many bytes are read at a time (`RANGE_MAX`).
 const RANGE: u64 = 4 << 20;
 
 /// The files of a folder, by way of the core. Each call gives a future that any executor can await, and works on when it is dropped.
@@ -392,9 +387,9 @@ impl Disk {
     }
 
     /// The bytes of a picture, by what its name ends with.
-    pub fn picture(&self, path: &FilePath) -> impl Future<Output = Answer<Picture>> + Send + 'static + use<> {
+    pub fn picture(&self, path: &FilePath) -> impl Future<Output = Answer<Vec<u8>>> + Send + 'static + use<> {
         let (client, params) = (self.core.client.clone(), self.at(path));
-        self.run(async move { read_picture(&client, params).await })
+        self.run(async move { in_parts(&client, "projectFs/previewRange", params).await?.ok_or(Trouble::Missing) })
     }
 
     /// How the project wants the file edited, as the core gives it (`editorcfg.rs`).
@@ -417,9 +412,9 @@ impl Disk {
     /// A file as a commit has it (`rev` is its hash, `HEAD`, or `:0` for what is staged), named from the root of the repository on; `None` when
     /// it has none of that name. Over 20 MB it is [`Trouble::TooLarge`].
     pub fn committed(&self, rev: &str, path: &str) -> impl Future<Output = Answer<Option<Vec<u8>>>> + Send + 'static + use<> {
-        let params = json!({ "cwd": self.folder.path(), "rev": rev, "path": path, "encoding": "base64", "length": RANGE });
+        let params = json!({ "cwd": self.folder.path(), "rev": rev, "path": path, "encoding": "base64" });
         let client = self.core.client.clone();
-        self.run(async move { read_committed(&client, params).await })
+        self.run(async move { in_parts(&client, "git/showFile", params).await })
     }
 
     fn done(&self, method: &'static str, params: Value) -> impl Future<Output = Answer<()>> + Send + 'static + use<> {
@@ -488,37 +483,13 @@ async fn read_windows(client: &Client, file: &Value) -> Answer<Content> {
     Ok(Content::Text(Text { text: text.into(), mtime_ms: window.mtime_ms, encoding: window.encoding, read_only }))
 }
 
-async fn read_picture(client: &Client, mut params: Value) -> Answer<Picture> {
-    let mut picture = Picture { mime: String::new(), bytes: Vec::new() };
-    let mut version = Value::Null;
-    loop {
-        (params["offset"], params["length"]) = (json!(picture.bytes.len()), json!(RANGE));
-        let part = call(client, "projectFs/previewRange", params.clone()).await?;
-        if !version.is_null() && version != part["version"] {
-            return Err(Trouble::Busy);
-        }
-        version = part["version"].clone();
-        let data = part["data"].as_str().unwrap_or_default();
-        let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|error| {
-            log::warn!("a picture came broken: {error}");
-            Trouble::Refused
-        })?;
-        picture.mime = part["mime"].as_str().unwrap_or_default().to_owned();
-        let last = bytes.is_empty();
-        picture.bytes.extend(bytes);
-        if last || picture.bytes.len() as u64 >= part["size"].as_u64().unwrap_or_default() {
-            return Ok(picture);
-        }
-    }
-}
-
-/// Reads a file of a commit in parts, for the client takes no message over 16 MB. When `HEAD` moves meanwhile, it begins again.
-async fn read_committed(client: &Client, mut params: Value) -> Answer<Option<Vec<u8>>> {
+/// Reads a file in parts, for the client takes no message over 16 MB; `None` when there is none. When it changes meanwhile, it begins again.
+async fn in_parts(client: &Client, method: &'static str, mut params: Value) -> Answer<Option<Vec<u8>>> {
     const ROUNDS: usize = 5;
     let (mut bytes, mut version, mut begun) = (Vec::new(), Value::Null, 1);
     loop {
-        params["offset"] = json!(bytes.len());
-        let part = call(client, "git/showFile", params.clone()).await?;
+        (params["offset"], params["length"]) = (json!(bytes.len()), json!(RANGE));
+        let part = call(client, method, params.clone()).await?;
         if part.is_null() {
             return Ok(None);
         }
@@ -532,7 +503,7 @@ async fn read_committed(client: &Client, mut params: Value) -> Answer<Option<Vec
         }
         version = part["version"].clone();
         let more = base64::engine::general_purpose::STANDARD.decode(part["data"].as_str().unwrap_or_default()).map_err(|error| {
-            log::warn!("git/showFile: {error}");
+            log::warn!("{method}: {error}");
             Trouble::Refused
         })?;
         let last = more.is_empty();
@@ -771,6 +742,23 @@ mod tests {
         // What the core calls read-only for its size alone is written all the same.
         let text = Text { text: "가나".into(), mtime_ms: 5.0, encoding: "utf8".into(), read_only: None };
         assert_eq!(reading.await.unwrap(), Ok(Content::Text(text)));
+    }
+
+    /// `HEAD` moves between two parts. What was read of the other version must not become part of this one.
+    #[tokio::test]
+    async fn a_file_that_changes_while_it_is_read_is_read_from_the_beginning() {
+        let (client, conn, _) = connected().await;
+        let reading = tokio::spawn(async move { in_parts(&client, "git/showFile", json!({ "path": "a.png" })).await });
+        let part = |data: &str, version: &str| {
+            let data = base64::engine::general_purpose::STANDARD.encode(data);
+            json!({ "encoding": "base64", "size": 4, "version": version, "offset": 0, "data": data })
+        };
+        let mut offsets = Vec::new();
+        for answer in [part("ab", "1"), part("CD", "2"), part("AB", "2"), part("CD", "2")] {
+            offsets.push(answered(&conn, answer).await.1["offset"].clone());
+        }
+        assert_eq!(offsets, [0, 2, 0, 2]);
+        assert_eq!(reading.await.unwrap(), Ok(Some(b"ABCD".to_vec())));
     }
 
     #[test]

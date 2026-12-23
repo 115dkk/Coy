@@ -600,7 +600,6 @@
   "This is only the start. The whole result is in {{file}}.": "這裡只顯示開頭部分。完整結果請見 {{file}}。",
   "This marketplace has no plugins.": "這個市集沒有外掛。",
   "This marketplace is already in Coy.": "Coy 中已有這個外掛市集。",
-  "This is the picture as it is now. The earlier one cannot be shown.": "這是目前的圖片。無法顯示先前的版本。",
   "This part has changed in the meantime. Look at it again.": "這部分的內容已變更。請再檢查一次。",
   "This repository has no remote. Add one in the terminal: git remote add origin <address>": "這個儲存庫尚未設定遠端儲存庫。請在終端機中執行以下指令新增：git remote add origin <位址>",
   "This stash is no longer there. Look at the list again.": "這筆儲藏已不存在。請再檢查一次清單。",

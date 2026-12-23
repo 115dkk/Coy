@@ -41,7 +41,8 @@ pub enum What {
     Lines(Arc<Section>),
     /// The file as it is, with the marks that Git put into it.
     Conflict(Arc<str>, Vec<Conflict>),
-    Picture,
+    /// With what tells one version of it from another.
+    Picture(Arc<str>),
     Binary,
     TooLarge,
     /// A new or a deleted file without a text in it.
@@ -126,7 +127,7 @@ impl Source {
                     let marks = conflicts(&text.text);
                     What::Conflict(text.text, marks)
                 }
-                Ok(Content::Binary) => binary(&file.path),
+                Ok(Content::Binary) => binary(&file.path, ""),
                 Ok(Content::TooLarge) => What::TooLarge,
                 // One side deleted it.
                 Err(Trouble::Missing) => What::Conflict("".into(), Vec::new()),
@@ -157,7 +158,7 @@ impl Source {
                 let section = patch::as_new(&listed.file.path, &text.text);
                 if section.counts().0 > LINES { What::TooLarge } else { What::Lines(Arc::new(section)) }
             }
-            Content::Binary => binary(&listed.file.path),
+            Content::Binary => binary(&listed.file.path, ""),
             Content::TooLarge => What::TooLarge,
         })
     }
@@ -295,7 +296,7 @@ async fn named(mut files: Vec<Named>, from: &impl Patches) -> Answer<(Vec<Change
                 Change { undone: file.state.as_deref() == Some("reverted"), became: file.change(What::Nothing).became, ..change }
             }
             None if lines(file) > LINES => file.change(What::TooLarge),
-            None if file.binary => file.change(binary(&file.path)),
+            None if file.binary => file.change(binary(&file.path, "")),
             None => file.change(What::Nothing),
         });
     }
@@ -326,8 +327,9 @@ fn belongs(file: &GitFile, staged: bool) -> bool {
     if staged { file.is_staged() } else { file.is_unstaged() }
 }
 
-fn binary(name: &str) -> What {
-    if is_picture(name) { What::Picture } else { What::Binary }
+/// `version` is another one when the file is.
+fn binary(name: &str, version: &str) -> What {
+    if is_picture(name) { What::Picture(version.into()) } else { What::Binary }
 }
 
 /// A file of a commit, or all of them. For this call alone the core does not begin at the root of the repository but in the folder, and a
@@ -360,7 +362,8 @@ fn of_section(section: Section) -> Change {
     };
     let counts = section.counts();
     let what = if section.binary {
-        binary(&name)
+        // Git names both versions there.
+        binary(&name, section.head.lines().find(|line| line.starts_with("index ")).unwrap_or_default())
     } else if section.combined {
         What::Raw(section.head.as_str().into())
     } else if counts.0 + counts.1 > LINES {
@@ -431,7 +434,10 @@ mod tests {
         let renamed = change("diff --git a/src/old.rs b/src/new.rs\nsimilarity index 100%\nrename from src/old.rs\nrename to src/new.rs\n");
         assert_eq!((renamed.became, renamed.old_name.as_deref(), renamed.what), (Became::Renamed, Some("src/old.rs"), What::Nothing));
         assert_eq!(change("diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n").what, What::Nothing);
-        assert_eq!(change("diff --git a/p.png b/p.png\nindex 1..2 100644\nBinary files a/p.png and b/p.png differ\n").what, What::Picture);
+        assert_eq!(
+            change("diff --git a/p.png b/p.png\nindex 1..2 100644\nBinary files a/p.png and b/p.png differ\n").what,
+            What::Picture("index 1..2 100644".into())
+        );
         assert_eq!(change("diff --git a/p.bin b/p.bin\nindex 1..2 100644\nBinary files a/p.bin and b/p.bin differ\n").what, What::Binary);
         assert_eq!(change("diff --git a/e b/e\nnew file mode 100644\nindex 0000000..e69de29\n").what, What::Empty);
         let gone = change("diff --git a/g b/g\ndeleted file mode 100644\nindex 2..0\n--- a/g\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n");

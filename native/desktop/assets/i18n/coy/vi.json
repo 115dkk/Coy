@@ -600,7 +600,6 @@
   "This is only the start. The whole result is in {{file}}.": "Đây chỉ là phần đầu. Xem toàn bộ kết quả trong {{file}}.",
   "This marketplace has no plugins.": "Danh mục này không có plugin nào.",
   "This marketplace is already in Coy.": "Danh mục này đã có trong Coy.",
-  "This is the picture as it is now. The earlier one cannot be shown.": "Đây là ảnh hiện tại. Không thể hiển thị ảnh trước đó.",
   "This part has changed in the meantime. Look at it again.": "Phần này vừa thay đổi. Hãy xem lại.",
   "This repository has no remote. Add one in the terminal: git remote add origin <address>": "Kho lưu trữ này chưa có kho từ xa. Hãy thêm kho từ xa trong terminal: git remote add origin <địa chỉ>",
   "This stash is no longer there. Look at the list again.": "Stash này không còn nữa. Hãy xem lại danh sách.",

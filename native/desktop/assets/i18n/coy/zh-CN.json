@@ -600,7 +600,6 @@
   "This is only the start. The whole result is in {{file}}.": "这里只显示开头部分。完整结果见 {{file}}。",
   "This marketplace has no plugins.": "此插件市场中没有插件。",
   "This marketplace is already in Coy.": "Coy 中已有此插件市场。",
-  "This is the picture as it is now. The earlier one cannot be shown.": "这是当前的图片。无法显示之前的版本。",
   "This part has changed in the meantime. Look at it again.": "这部分内容已发生变化。请再检查一次。",
   "This repository has no remote. Add one in the terminal: git remote add origin <address>": "此仓库未配置远程仓库。请在终端中运行以下命令添加：git remote add origin <地址>",
   "This stash is no longer there. Look at the list again.": "此贮藏已不存在。请再检查一次列表。",
