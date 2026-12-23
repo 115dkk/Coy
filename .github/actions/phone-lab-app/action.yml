@@ -79,7 +79,12 @@ runs:
       shell: bash
       env:
         EVIDENCE: ${{ inputs.evidence }}
-      run: node scripts/phone/probe-camera.mjs "$EVIDENCE/software-phone/03-pc-code-square.png" "$EVIDENCE/probe" lab/coy-x86_64.apk lab/operator.apk
+      run: |
+        sudo apt-get install -y -qq gdb libxcb-cursor0 libnss3 libxcomposite1 libxi6 libxtst6 > /dev/null
+        old='system-images;android-36;default;x86_64'
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "$old" < <(yes 2> /dev/null) > /dev/null 2>&1
+        echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name lab36 --package "$old" --device pixel_7
+        xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/phone/probe-camera.mjs "$EVIDENCE/software-phone/03-pc-code-square.png" "$EVIDENCE/probe" lab/coy-x86_64.apk lab/operator.apk
     - name: The app
       shell: bash
       env:
