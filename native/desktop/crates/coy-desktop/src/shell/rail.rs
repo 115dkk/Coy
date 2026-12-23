@@ -22,7 +22,8 @@ impl Shell {
                     cell.text_color(app.text)
                         .child(div().absolute().top(px(4.)).bottom(px(4.)).left(px(6.)).right(px(6.)).rounded(app.radius_md).bg(app.rail_tile_active))
                 })
-                .when(!active, |cell| cell.hover(|style| style.text_color(app.text)))
+                // The active one has this too: without it an icon forgets to look whether the pointer has left, and stays bright.
+                .hover(|style| style.text_color(app.text))
                 .child(icon)
                 .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
         };

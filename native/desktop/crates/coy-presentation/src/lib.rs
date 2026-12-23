@@ -37,7 +37,7 @@ pub use changes::{ChangeReceiver, ChangeSet};
 pub use diff::{DiffFile, DiffScope};
 pub use jobs::{Agent, Job, JobState};
 use rows::Transcript;
-pub use rows::{Failure, Notice, Remedy, Row, RowMeta, SessionChange, Tone, ToolCard};
+pub use rows::{Failure, Notice, Remedy, Row, RowMeta, SessionChange, Tone, ToolCard, ToolFile};
 use sessions::Pending;
 pub use sessions::{Activity, Approval, ApprovalKind, Choice, ContextUse, HandedBack, Lane, Question, Queued, Route};
 use ultracode::Runs;

@@ -82,7 +82,12 @@ impl RowView {
             .py(px(6.))
             .border_t_1()
             .border_color(app.border_muted)
-            .children(changes.files[..shown].iter().map(|file| file_line(file, app, cx)))
+            .children(
+                changes.files[..shown]
+                    .iter()
+                    .enumerate()
+                    .map(|(at, file)| self.file_line(at, file, changes.root.as_deref(), checkpoint_id.as_deref(), app, cx)),
+            )
             // Its words stand where the files' names do.
             .children(toggle.map(|toggle| h_flex().ml(px(-6.)).child(toggle)));
         let card = v_flex().w_full().overflow_hidden().rounded(app.radius_lg).border_1().border_color(app.border_muted).child(header).child(files);
@@ -113,28 +118,51 @@ fn counts(added: u64, removed: u64, app: &AppTheme) -> Div {
     h_flex().flex_none().gap(px(6.)).text_size(app.font_meta).children(count("+", added, app.success)).children(count("\u{2212}", removed, app.danger))
 }
 
-/// A file: its name, the folder it lies in, which gives way first, and what became of it.
-fn file_line(file: &TurnEndChangeFile, app: &AppTheme, cx: &App) -> Div {
-    let (name, folder) = rows::file_and_folder(&file.path);
-    let undone = file.state == Some(TurnEndChangeState::Reverted);
-    let mut folder = div().min_w_0().truncate().text_color(app.text_muted).child(folder.to_owned());
-    folder.style().flex_shrink = Some(100.);
-    h_flex()
-        .w_full()
-        .min_h(px(24.))
-        .gap(px(8.))
-        .text_size(app.font_code)
-        .line_height(app.line_ui)
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_color(if undone { app.text_muted } else { app.text_soft })
-                .when(undone, |name| name.line_through())
-                .child(name.to_owned()),
-        )
-        .child(folder)
-        .child(div().flex_1())
-        .child(counts(file.additions, file.deletions, app))
-        .children(undone.then(|| div().flex_none().text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "Undone"))))
+impl RowView {
+    /// A file: its name, the folder it lies in, which gives way first, and what became of it. A click shows what the turn did to it.
+    fn file_line(&self, at: usize, file: &TurnEndChangeFile, root: Option<&str>, checkpoint: Option<&str>, app: &AppTheme, cx: &App) -> impl IntoElement {
+        let (name, folder) = rows::file_and_folder(&file.path);
+        let undone = file.state == Some(TurnEndChangeState::Reverted);
+        let ink = if undone { app.text_muted } else { app.text_soft };
+        let mut folder = div().min_w_0().truncate().text_color(app.text_muted).child(folder.to_owned());
+        folder.style().flex_shrink = Some(100.);
+        let path = match root {
+            Some(root) if !file.path.starts_with('/') => format!("{}/{}", root.trim_end_matches(['/', '\\']), file.path),
+            _ => file.path.clone(),
+        };
+        let (transcript, checkpoint) = (self.transcript.clone(), checkpoint.map(|checkpoint| SharedString::from(checkpoint.to_owned())));
+        h_flex()
+            .id(("changed-file", at))
+            .group("changed-file")
+            .w_full()
+            .min_h(px(24.))
+            .gap(px(8.))
+            .text_size(app.font_code)
+            .line_height(app.line_ui)
+            .cursor_pointer()
+            .on_click(move |event, window, cx| {
+                let Some(here) = workbench::here(cx) else { return };
+                let path = FilePath::new(&here, &path);
+                let thread = transcript.read_with(cx, |transcript, _| SharedString::from(transcript.thread_id().to_owned())).ok();
+                // Without a checkpoint nothing says what the turn did, and the file is what there is to be seen.
+                let (key, spot) = match thread.zip(checkpoint.clone()) {
+                    Some((thread, checkpoint)) => (DocumentKey::Diff { of: DiffOf::Turn { thread, checkpoint } }, Some(Spot::file(path))),
+                    None => (DocumentKey::file(path), None),
+                };
+                let how = if event.click_count() > 1 { Open::keep(key) } else { Open::glance(key) };
+                workbench::open(&here, how.at(spot), window, cx);
+            })
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(ink)
+                    .map(|name| if undone { name.line_through() } else { name.group_hover("changed-file", |style| style.underline()) })
+                    .child(name.to_owned()),
+            )
+            .child(folder)
+            .child(div().flex_1())
+            .child(counts(file.additions, file.deletions, app))
+            .children(undone.then(|| div().flex_none().text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "Undone"))))
+    }
 }

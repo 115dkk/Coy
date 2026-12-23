@@ -29,6 +29,7 @@ pub mod folder;
 pub mod fs;
 pub mod keys;
 mod layout;
+pub mod links;
 mod makers;
 mod pane;
 mod prefs;
@@ -158,7 +159,7 @@ pub(crate) fn toggle_pane(window: &mut Window, cx: &mut App) {
 
 pub(crate) fn widen_pane(window: &mut Window, cx: &mut App) {
     later(window, cx, |workbench, window, cx| {
-        let Some(pane) = workbench.pane_here().filter(|pane| pane.read(cx).open) else { return };
+        let Some(pane) = workbench.pane_here().filter(|pane| pane.read(cx).open && workbench.visible) else { return };
         pane.update(cx, |pane, _| pane.wide = !pane.wide);
         workbench.settle(window, cx);
         // The conversation that had them is gone.
@@ -179,7 +180,8 @@ pub(crate) fn close_document(window: &mut Window, cx: &mut App) {
 pub(crate) fn step_document(by: isize, window: &mut Window, cx: &mut App) {
     later(window, cx, move |workbench, window, cx| {
         let Some(pane) = workbench.pane_here().filter(|pane| !pane.read(cx).is_empty()) else { return };
-        let hidden = !pane.read(cx).open;
+        let hidden = !pane.read(cx).open || !workbench.visible;
+        workbench.come(cx);
         // The first press brings back what was there.
         pane.update(cx, |pane, cx| {
             pane.open = true;
@@ -347,10 +349,15 @@ impl Workbench {
             cx.emit(WorkbenchEvent::Conversation);
         }
         self.set_side((!hides).then_some(side));
-        if !self.visible {
+        self.come(cx);
+        self.settle(window, cx);
+    }
+
+    /// The settings give way to what is asked for.
+    fn come(&mut self, cx: &mut Context<Self>) {
+        if !std::mem::replace(&mut self.visible, true) {
             cx.emit(WorkbenchEvent::Come);
         }
-        self.settle(window, cx);
     }
 
     fn side_has_focus(&self, window: &Window, cx: &App) -> bool {
@@ -359,9 +366,7 @@ impl Workbench {
     }
 
     fn show_side(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.visible {
-            cx.emit(WorkbenchEvent::Come);
-        }
+        self.come(cx);
         self.set_side(Some(side));
         self.settle(window, cx);
         if let Some(view) = self.told.as_ref().and_then(|told| self.views.get(told)) {
@@ -378,6 +383,7 @@ impl Workbench {
     fn open(&mut self, folder: &Folder, open: Open, window: &mut Window, cx: &mut Context<Self>) {
         let core = self.core.clone();
         let pane = self.panes.entry(folder.id()).or_insert_with(|| cx.new(|cx| Pane::new(folder.clone(), core, window, cx))).clone();
+        self.come(cx);
         // What it lies over would hide the document.
         self.side_over = None;
         pane.update(cx, |pane, cx| pane.open(open, window, cx));
@@ -394,8 +400,11 @@ impl Workbench {
         let core = self.core.clone();
         let pane = self.panes.entry(folder.id()).or_insert_with(|| cx.new(|cx| Pane::new(folder, core, window, cx))).clone();
         let had_focus = pane.read(cx).has_focus(window, cx);
+        // From the settings the person comes back to it, open or not.
+        let visible = self.visible;
+        self.come(cx);
         let open = pane.update(cx, |pane, _| {
-            pane.open = !pane.open;
+            pane.open = !pane.open || !visible;
             pane.open
         });
         self.settle(window, cx);
