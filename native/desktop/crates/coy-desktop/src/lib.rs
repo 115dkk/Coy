@@ -4,6 +4,7 @@
 //! catalogs (`coy-i18n`).
 
 pub mod account;
+pub mod agents;
 pub mod approval;
 pub mod assets;
 pub mod attachments;

@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::ProtocolClient;
 
+use crate::agents::AgentsPanel;
 use crate::auto_mode::AutoModePanel;
 use crate::connection::Core;
 use crate::font_settings::FontsPanel;
@@ -32,19 +33,21 @@ pub enum Category {
     Layers,
     AutoMode,
     Mcp,
+    Agents,
     Notifications,
     Appearance,
     About,
 }
 
 impl Category {
-    pub const ALL: [Category; 9] = [
+    pub const ALL: [Category; 10] = [
         Category::General,
         Category::Providers,
         Category::Usage,
         Category::Layers,
         Category::AutoMode,
         Category::Mcp,
+        Category::Agents,
         Category::Notifications,
         Category::Appearance,
         Category::About,
@@ -58,6 +61,7 @@ impl Category {
             Category::Layers => "Model instructions",
             Category::AutoMode => "Auto mode",
             Category::Mcp => "MCP",
+            Category::Agents => "Agents",
             Category::Notifications => "Notifications",
             Category::Appearance => "Appearance",
             Category::About => "About",
@@ -72,6 +76,7 @@ impl Category {
             Category::Layers => gpui_kit::assets::IconName::ScrollText,
             Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
             Category::Mcp => gpui_kit::assets::IconName::Plug,
+            Category::Agents => gpui_kit::assets::IconName::Bot,
             Category::Notifications => gpui_kit::assets::IconName::Bell,
             Category::Appearance => gpui_kit::assets::IconName::Palette,
             Category::About => gpui_kit::assets::IconName::Heart,
@@ -96,6 +101,8 @@ pub struct SettingsView {
     auto_mode: Option<Entity<AutoModePanel>>,
     /// Made when it is first shown.
     mcp: Option<Entity<McpPanel>>,
+    /// Made when it is first shown.
+    agents: Option<Entity<AgentsPanel>>,
     notifications: Entity<NotificationsPanel>,
     /// Made when the Appearance page is first shown.
     fonts: Option<Entity<FontsPanel>>,
@@ -119,6 +126,7 @@ impl SettingsView {
             layers: None,
             auto_mode: None,
             mcp: None,
+            agents: None,
             notifications,
             fonts: None,
             models: Default::default(),
@@ -128,6 +136,9 @@ impl SettingsView {
     pub fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
         self.core = core.clone();
         if let Some(panel) = &self.auto_mode {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
+        }
+        if let Some(panel) = &self.agents {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
         }
         if let Some(panel) = &self.general {
@@ -165,6 +176,9 @@ impl SettingsView {
     pub fn set_models(&mut self, models: Models, names: Names, cx: &mut Context<Self>) {
         self.models = (models.clone(), names.clone());
         if let Some(panel) = &self.layers {
+            panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
+        }
+        if let Some(panel) = &self.agents {
             panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
         }
         if let Some(panel) = &self.auto_mode {
@@ -206,11 +220,26 @@ impl SettingsView {
         self.auto_mode.insert(panel).clone()
     }
 
+    fn agents(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<AgentsPanel> {
+        if let Some(panel) = &self.agents {
+            return panel.clone();
+        }
+        let core = self.core.clone();
+        let panel = cx.new(|cx| AgentsPanel::new(core, window, cx));
+        Self::follow(&panel, cx);
+        let (models, names) = self.models.clone();
+        panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
+        self.agents.insert(panel).clone()
+    }
+
     pub fn show(&mut self, category: Category, cx: &mut Context<Self>) {
         self.category = category;
         // They are files, which another program may have changed.
         if let (Category::Layers, Some(panel)) = (category, &self.layers) {
             panel.update(cx, |panel, cx| panel.read(cx));
+        }
+        if let (Category::Agents, Some(panel)) = (category, &self.agents) {
+            panel.update(cx, |panel, cx| panel.shown(cx));
         }
         if let (Category::Usage, Some(panel)) = (category, &self.usage) {
             panel.update(cx, |panel, cx| panel.ask(false, cx));
@@ -365,6 +394,7 @@ impl Render for SettingsView {
                 let core = self.core.clone();
                 self.mcp.get_or_insert_with(|| cx.new(|_| McpPanel::new(core))).clone().into_any_element()
             }
+            Category::Agents => self.agents(window, cx).into_any_element(),
             Category::Notifications => self.notifications.clone().into_any_element(),
             Category::Appearance => v_flex()
                 .gap(px(16.))
@@ -411,7 +441,7 @@ mod tests {
     fn the_categories_stand_in_mixdogs_order_with_coys_own_after_the_providers() {
         assert_eq!(
             Category::ALL.map(Category::label),
-            ["General", "Providers", "Usage", "Model instructions", "Auto mode", "MCP", "Notifications", "Appearance", "About"]
+            ["General", "Providers", "Usage", "Model instructions", "Auto mode", "MCP", "Agents", "Notifications", "Appearance", "About"]
         );
         assert_eq!(APPEARANCES.map(|(appearance, _)| appearance), [Appearance::System, Appearance::Dark, Appearance::Light]);
     }
