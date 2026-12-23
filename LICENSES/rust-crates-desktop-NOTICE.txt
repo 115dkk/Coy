@@ -1046,6 +1046,8 @@ pxfm 0.2.2 [BSD-3-Clause OR Apache-2.0]
 qoi 0.4.1 [MIT/Apache-2.0]
     Copyright (c) 2022 Ivan Smirnov
     Copyright(c) 2021 Dominic Szablewski
+qrcodegen 1.8.0 [MIT]
+    Copyright (c) Project Nayuki. (MIT License)
 quick-error 2.0.1 [MIT/Apache-2.0]
     Copyright (c) 2015 The quick-error Developers
 quick-xml 0.41.0 [MIT]
@@ -4858,7 +4860,33 @@ The alpha value remains unchanged from the previous pixel.
 8-bit alpha channel value
 
 ====================================================================================================
-Text 40: LICENSE of rcgen 0.14.12
+Text 40: src/lib.rs:1 of qrcodegen 1.8.0
+Shared (apart from copyright lines) by: qrcodegen 1.8.0
+====================================================================================================
+
+QR Code generator library (Rust)
+
+Copyright (c) Project Nayuki. (MIT License)
+https://www.nayuki.io/page/qr-code-generator-library
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+- The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+- The Software is provided "as is", without warranty of any kind, express or
+  implied, including but not limited to the warranties of merchantability,
+  fitness for a particular purpose and noninfringement. In no event shall the
+  authors or copyright holders be liable for any claim, damages or other
+  liability, whether in an action of contract, tort or otherwise, arising from,
+  out of or in connection with the Software or the use or other dealings in the
+  Software.
+
+====================================================================================================
+Text 41: LICENSE of rcgen 0.14.12
 Shared (apart from copyright lines) by: rcgen 0.14.12
 ====================================================================================================
 
@@ -5078,7 +5106,7 @@ Apache License, version 2.0
    END OF TERMS AND CONDITIONS
 
 ====================================================================================================
-Text 41: src/unicode_tables/LICENSE-UNICODE of regex-syntax 0.8.12
+Text 42: src/unicode_tables/LICENSE-UNICODE of regex-syntax 0.8.12
 Shared (apart from copyright lines) by: regex-syntax 0.8.12
 ====================================================================================================
 
@@ -5141,7 +5169,7 @@ use or other dealings in these Data Files or Software without prior
 written authorization of the copyright holder.
 
 ====================================================================================================
-Text 42: LICENSE of ring 0.17.14
+Text 43: LICENSE of ring 0.17.14
 Shared (apart from copyright lines) by: ring 0.17.14
 ====================================================================================================
 
@@ -5156,7 +5184,7 @@ See src/polyfill/once_cell/LICENSE-APACHE and src/polyfill/once_cell/LICENSE-MIT
 for the license to code that was sourced from the once_cell project.
 
 ====================================================================================================
-Text 43: LICENSE-BoringSSL of ring 0.17.14
+Text 44: LICENSE-BoringSSL of ring 0.17.14
 Shared (apart from copyright lines) by: ring 0.17.14
 ====================================================================================================
 
@@ -5433,7 +5461,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 44: src/polyfill/once_cell/LICENSE-MIT of ring 0.17.14
+Text 45: src/polyfill/once_cell/LICENSE-MIT of ring 0.17.14
 Shared (apart from copyright lines) by: ring 0.17.14
 ====================================================================================================
 
@@ -5462,7 +5490,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 45: third_party/fiat/LICENSE of ring 0.17.14
+Text 46: third_party/fiat/LICENSE of ring 0.17.14
 Shared (apart from copyright lines) by: ring 0.17.14
 ====================================================================================================
 
@@ -5483,7 +5511,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ====================================================================================================
-Text 46: LICENSE of rustls-webpki 0.103.17
+Text 47: LICENSE of rustls-webpki 0.103.17
 Shared (apart from copyright lines) by: rustls-webpki 0.103.17
 ====================================================================================================
 
@@ -5508,7 +5536,7 @@ The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 
 ====================================================================================================
-Text 47: src/alg_tests.rs:1 of rustls-webpki 0.103.17
+Text 48: src/alg_tests.rs:1 of rustls-webpki 0.103.17
 Shared (apart from copyright lines) by: rustls-webpki 0.103.17, untrusted 0.9.0
 ====================================================================================================
 
@@ -5527,7 +5555,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ====================================================================================================
-Text 48: src/common.rs:1 of ryu 1.0.23
+Text 49: src/common.rs:1 of ryu 1.0.23
 Shared (apart from copyright lines) by: ryu 1.0.23
 ====================================================================================================
 
@@ -5552,7 +5580,7 @@ is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
 KIND, either express or implied.
 
 ====================================================================================================
-Text 49: LICENSE.md of schannel 0.1.31
+Text 50: LICENSE.md of schannel 0.1.31
 Shared (apart from copyright lines) by: schannel 0.1.31
 ====================================================================================================
 
@@ -5566,7 +5594,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 50: LICENSE of sha1_smol 1.0.1
+Text 51: LICENSE of sha1_smol 1.0.1
 Shared (apart from copyright lines) by: sha1_smol 1.0.1
 ====================================================================================================
 
@@ -5632,7 +5660,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 51: LICENSE of tiny-keccak 2.0.2
+Text 52: LICENSE of tiny-keccak 2.0.2
 Shared (apart from copyright lines) by: tiny-keccak 2.0.2
 ====================================================================================================
 
@@ -5759,7 +5787,7 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 
 ====================================================================================================
-Text 52: LICENSE of tiny-skia 0.12.0
+Text 53: LICENSE of tiny-skia 0.12.0
 Shared (apart from copyright lines) by: tiny-skia 0.12.0, tiny-skia-path 0.12.0
 ====================================================================================================
 
@@ -5795,14 +5823,14 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 53: LICENSE of typenum 1.20.1
+Text 54: LICENSE of typenum 1.20.1
 Shared (apart from copyright lines) by: typenum 1.20.1
 ====================================================================================================
 
 MIT OR Apache-2.0
 
 ====================================================================================================
-Text 54: LICENSE-UNICODE of unicode-ident 1.0.27
+Text 55: LICENSE-UNICODE of unicode-ident 1.0.27
 Shared (apart from copyright lines) by: unicode-ident 1.0.27, unicode-normalization 0.1.26
 ====================================================================================================
 
@@ -5847,7 +5875,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 ====================================================================================================
-Text 55: LICENSE.txt of untrusted 0.9.0
+Text 56: LICENSE.txt of untrusted 0.9.0
 Shared (apart from copyright lines) by: untrusted 0.9.0
 ====================================================================================================
 
@@ -5866,7 +5894,7 @@ Shared (apart from copyright lines) by: untrusted 0.9.0
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ====================================================================================================
-Text 56: protocols/COPYING of wayland-protocols 0.32.13
+Text 57: protocols/COPYING of wayland-protocols 0.32.13
 Shared (apart from copyright lines) by: wayland-protocols 0.32.13
 ====================================================================================================
 
@@ -5905,7 +5933,7 @@ The above is the version of the MIT "Expat" License used by X.org:
     http://cgit.freedesktop.org/xorg/xserver/tree/COPYING
 
 ====================================================================================================
-Text 57: plasma-wayland-protocols/COPYING.LIB of wayland-protocols-plasma 0.3.12
+Text 58: plasma-wayland-protocols/COPYING.LIB of wayland-protocols-plasma 0.3.12
 Shared (apart from copyright lines) by: wayland-protocols-plasma 0.3.12
 ====================================================================================================
 
@@ -6418,7 +6446,7 @@ if necessary.  Here is a sample; alter the names:
 That's all there is to it!
 
 ====================================================================================================
-Text 58: LICENSE of webpki-roots 1.0.12
+Text 59: LICENSE of webpki-roots 1.0.12
 Shared (apart from copyright lines) by: webpki-roots 1.0.12
 ====================================================================================================
 
@@ -6485,7 +6513,7 @@ of Data, including for example machine learning models and models'
 insights.
 
 ====================================================================================================
-Text 59: license-mit of windows 0.62.2
+Text 60: license-mit of windows 0.62.2
 Shared (apart from copyright lines) by: windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.101.0, windows-registry 0.6.1, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.61.2, windows-threading 0.2.1
 ====================================================================================================
 
@@ -6512,7 +6540,7 @@ Shared (apart from copyright lines) by: windows 0.62.2, windows-collections 0.3.
     SOFTWARE
 
 ====================================================================================================
-Text 60: LICENSE of xxhash-rust 0.8.21
+Text 61: LICENSE of xxhash-rust 0.8.21
 Shared (apart from copyright lines) by: xxhash-rust 0.8.21
 ====================================================================================================
 
@@ -6541,7 +6569,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 61: LICENSE of zruntime 0.2.5
+Text 62: LICENSE of zruntime 0.2.5
 Shared (apart from copyright lines) by: zruntime 0.2.5
 ====================================================================================================
 
@@ -6578,7 +6606,7 @@ benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
 Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 
 ====================================================================================================
-Text 62: LICENSE of zstd 0.13.6
+Text 63: LICENSE of zstd 0.13.6
 Shared (apart from copyright lines) by: zstd 0.13.6, zstd-safe 7.4.2, zstd-sys 2.2.0+zstd.1.6.0
 ====================================================================================================
 
@@ -6612,7 +6640,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 63: LICENSE.BSD-2-Clause of zstd-sys 2.2.0+zstd.1.6.0
+Text 64: LICENSE.BSD-2-Clause of zstd-sys 2.2.0+zstd.1.6.0
 Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
 ====================================================================================================
 
@@ -6647,7 +6675,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 64: LICENSE.BSD-3-Clause of zstd-sys 2.2.0+zstd.1.6.0
+Text 65: LICENSE.BSD-3-Clause of zstd-sys 2.2.0+zstd.1.6.0
 Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
 ====================================================================================================
 
@@ -6685,7 +6713,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 65: zstd/LICENSE of zstd-sys 2.2.0+zstd.1.6.0
+Text 66: zstd/LICENSE of zstd-sys 2.2.0+zstd.1.6.0
 Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
 ====================================================================================================
 
@@ -6721,7 +6749,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 66: src/bindings_zdict.rs:1 of zstd-sys 2.2.0+zstd.1.6.0
+Text 67: src/bindings_zdict.rs:1 of zstd-sys 2.2.0+zstd.1.6.0
 Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
 ====================================================================================================
 
@@ -6760,7 +6788,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 67: zstd/lib/legacy/zstd_v01.c:1151 of zstd-sys 2.2.0+zstd.1.6.0
+Text 68: zstd/lib/legacy/zstd_v01.c:1151 of zstd-sys 2.2.0+zstd.1.6.0
 Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
 ====================================================================================================
 
