@@ -7,7 +7,8 @@
 //! thing that is attached, which is written once and not with every letter. A thread of its own writes, one draft after another; a file is made
 //! beside its place and then takes it, so that a crash leaves the text of before or the new one.
 //!
-//! Two new tasks of one folder have two drafts: nothing is ever written over that somebody else has in a field.
+//! Two new tasks of one folder have two drafts, and a second window of Coy, which is a program of its own, sees nothing of what the first one has
+//! in its fields: each holds a lock on its drafts, which the system takes away when the program ends in whatever way.
 
 use std::collections::HashMap;
 use std::fs;
@@ -94,19 +95,13 @@ impl Found {
     }
 }
 
-struct Known {
-    id: String,
-    draft: Draft,
-    /// It stands in a field of this window.
-    held: bool,
-}
-
 /// The drafts of the program.
 #[derive(Default)]
 pub struct Drafts {
     /// `None` without a home folder: nothing is kept then.
     folder: Option<PathBuf>,
-    known: Vec<Known>,
+    /// Those that stand in a field of this window, each with its lock.
+    held: HashMap<String, fs::File>,
     writer: Option<mpsc::Sender<Job>>,
 }
 
@@ -126,75 +121,79 @@ impl Drafts {
     }
 
     fn of(folder: PathBuf) -> Drafts {
-        let known = read(&folder);
         let (writer, jobs) = mpsc::channel();
         let own = folder.clone();
         let started = std::thread::Builder::new().name("drafts".into()).spawn(move || write(&own, jobs));
-        Drafts { folder: Some(folder), known, writer: started.inspect_err(|error| log::warn!("drafts are not kept: {error}")).ok().map(|_| writer) }
+        let writer = started.inspect_err(|error| log::warn!("drafts are not kept: {error}")).ok().map(|_| writer);
+        Drafts { folder: Some(folder), held: HashMap::new(), writer }
     }
 
-    /// The newest draft of `owner` that stands in no field, for one. Of a new task that also is one that did not know yet where it would work.
+    /// The newest draft of `owner` that stands in no field, here or in another window, for one. Of a new task that also is one that did not
+    /// know yet where it would work.
     pub fn take(&mut self, owner: &Owner) -> Option<Found> {
         let folder = self.folder.clone()?;
-        let newest = |owner: &Owner| {
-            let own = self.known.iter().enumerate().filter(|(_, known)| !known.held && known.draft.owner == *owner);
-            own.max_by_key(|(_, known)| known.draft.at).map(|(at, _)| at)
-        };
-        let at = newest(owner).or_else(|| if matches!(owner, Owner::NewTask(_)) { newest(&Owner::Somewhere) } else { None })?;
-        let known = &mut self.known[at];
-        known.held = true;
-        let Draft { text, attached, .. } = known.draft.clone();
-        Some(Found { folder: folder.join(&known.id), id: known.id.clone(), text, attached })
+        let mut there = read(&folder);
+        there.retain(|(id, draft)| {
+            !self.held.contains_key(id) && (draft.owner == *owner || draft.owner == Owner::Somewhere && matches!(owner, Owner::NewTask(_)))
+        });
+        there.sort_by_key(|(_, draft)| (draft.owner == *owner, draft.at));
+        while let Some((id, _)) = there.pop() {
+            let Some(lock) = lock(&folder, &id) else { continue };
+            // Another window may have written or sent it before it let go.
+            let Some(Draft { text, attached, .. }) = read_one(&folder.join(&id)) else { continue };
+            self.held.insert(id.clone(), lock);
+            return Some(Found { folder: folder.join(&id), id, text, attached });
+        }
+        None
     }
 
     /// Where the new task was to work whose draft is the newest.
     pub fn last_place(&self) -> Option<Place> {
-        let newest = self.known.iter().filter(|known| matches!(known.draft.owner, Owner::NewTask(_))).max_by_key(|known| known.draft.at)?;
-        match &newest.draft.owner {
-            Owner::NewTask(Some(folder)) => Some(Place::Folder(folder.clone())),
-            _ => Some(Place::NoProject),
-        }
+        let places = read(self.folder.as_ref()?).into_iter().filter_map(|(_, draft)| match draft.owner {
+            Owner::NewTask(Some(folder)) => Some((draft.at, Place::Folder(folder))),
+            Owner::NewTask(None) => Some((draft.at, Place::NoProject)),
+            _ => None,
+        });
+        places.max_by_key(|(at, _)| *at).map(|(_, place)| place)
     }
 
     /// Keeps what stands in a field, under the name that it was kept under before, or under a new one.
     pub fn keep(&mut self, id: Option<String>, owner: Owner, prompt: Prompt) -> Option<String> {
         self.writer.as_ref()?;
         let id = id.unwrap_or_else(new_id);
+        if !self.held.contains_key(&id)
+            && let Some(lock) = self.folder.as_ref().and_then(|folder| lock(folder, &id))
+        {
+            self.held.insert(id.clone(), lock);
+        }
         // The writer finds names for what is attached.
         let draft = Draft { owner, text: prompt.text, attached: Vec::new(), at: chrono::Utc::now().timestamp_millis() };
-        match self.known.iter_mut().find(|known| known.id == id) {
-            Some(known) => (known.draft, known.held) = (draft.clone(), true),
-            None => self.known.push(Known { id: id.clone(), draft: draft.clone(), held: true }),
-        }
         self.tell(Job::Keep(id.clone(), draft, prompt.attachments));
         Some(id)
     }
 
     /// It was sent, or the field is empty.
     pub fn forget(&mut self, id: &str) {
-        self.known.retain(|known| known.id != id);
+        self.held.remove(id);
         self.tell(Job::Forget(id.to_owned()));
     }
 
-    /// The session is gone, and its draft with it.
+    /// The session is gone, and its draft with it. Another window that has it in a field hears of that by itself.
     pub fn forget_session(&mut self, thread: &str) {
+        let Some(folder) = self.folder.clone() else { return };
+        self.flush();
         let owner = Owner::Session(thread.to_owned());
-        for id in self.known.iter().filter(|known| known.draft.owner == owner).map(|known| known.id.clone()).collect::<Vec<_>>() {
-            self.forget(&id);
+        for (id, _) in read(&folder).into_iter().filter(|(_, draft)| draft.owner == owner) {
+            if self.held.contains_key(&id) || lock(&folder, &id).is_some() {
+                self.forget(&id);
+            }
         }
     }
 
-    /// The field that it stood in is closed. Its files are read anew when it is taken once more, for the names of what is attached are the
-    /// writer's.
+    /// The field that it stood in is closed. It is there for the next one that asks, in this window or another.
     pub fn let_go(&mut self, id: &str) {
         self.flush();
-        let Some(folder) = &self.folder else { return };
-        if let Some(at) = self.known.iter().position(|known| known.id == id) {
-            match read_one(&folder.join(id)) {
-                Some(draft) => (self.known[at].draft, self.known[at].held) = (draft, false),
-                None => drop(self.known.remove(at)),
-            }
-        }
+        self.held.remove(id);
     }
 
     /// Waits until everything is on the disk.
@@ -219,10 +218,25 @@ fn new_id() -> String {
     format!("{:x}-{:x}-{:x}", chrono::Utc::now().timestamp_millis(), std::process::id(), MADE.fetch_add(1, Ordering::Relaxed))
 }
 
-fn read(folder: &Path) -> Vec<Known> {
+/// All that are on the disk, each with its name.
+fn read(folder: &Path) -> Vec<(String, Draft)> {
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
-    let known = |entry: fs::DirEntry| Some(Known { id: entry.file_name().into_string().ok()?, draft: read_one(&entry.path())?, held: false });
-    entries.filter_map(known).collect()
+    entries.filter(|entry| entry.path().is_dir()).filter_map(|entry| Some((entry.file_name().into_string().ok()?, read_one(&entry.path())?))).collect()
+}
+
+fn lock_of(folder: &Path, id: &str) -> PathBuf {
+    folder.join(format!("{id}.lock"))
+}
+
+/// Holds a draft for this window until the file is dropped. `None` while another one holds it.
+fn lock(folder: &Path, id: &str) -> Option<fs::File> {
+    let locked = make_folder(folder).and_then(|()| own_file(&lock_of(folder, id)));
+    let file = locked.inspect_err(|error| log::warn!("drafts: one cannot be held: {error}")).ok()?;
+    match file.try_lock() {
+        Err(fs::TryLockError::WouldBlock) => None,
+        // On a disk that knows no locks everybody has it.
+        Ok(()) | Err(fs::TryLockError::Error(_)) => Some(file),
+    }
 }
 
 /// `None` for one that cannot be read. It stays where it is: it may be of a later version.
@@ -249,6 +263,7 @@ fn write(folder: &Path, jobs: mpsc::Receiver<Job>) {
                     Err(error) if error.kind() != io::ErrorKind::NotFound => log::warn!("drafts: one stays though it is done: {error}"),
                     _ => {}
                 }
+                let _ = fs::remove_file(lock_of(folder, &id));
             }
             Job::Tell(done) => drop(done.send(())),
         }
@@ -296,14 +311,19 @@ fn make_folder(folder: &Path) -> io::Result<()> {
     making.create(folder)
 }
 
-/// Writes a file that nobody else can read, and puts it into its place in one step.
-fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let beside = path.with_extension("new");
+/// An empty file that nobody else can read.
+fn own_file(path: &Path) -> io::Result<fs::File> {
     let mut opening = fs::OpenOptions::new();
     opening.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut opening, 0o600);
-    let mut file = opening.open(&beside)?;
+    opening.open(path)
+}
+
+/// Writes a file that nobody else can read, and puts it into its place in one step.
+fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let beside = path.with_extension("new");
+    let mut file = own_file(&beside)?;
     file.write_all(bytes)?;
     // After a power cut the name could stand for an empty file otherwise.
     file.sync_data()?;
@@ -337,6 +357,9 @@ mod tests {
         let id = one.keep(None, owner.clone(), prompt("반쯤 쓴", vec![log.clone()]));
         assert_eq!(one.keep(id.clone(), owner.clone(), prompt("반쯤 쓴 글", vec![log])), id);
         one.flush();
+        let mut second = drafts(&folder);
+        assert!(second.take(&owner).is_none(), "it stands in a field of another window");
+        drop(one);
 
         let mut next = drafts(&folder);
         assert!(next.take(&Owner::Session("sess_b".into())).is_none());
@@ -363,6 +386,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         one.flush();
+        drop(one);
         let mut next = drafts(&folder);
         assert_eq!(next.last_place(), Some(Place::Folder("/w/a".into())));
         let texts: Vec<_> = std::iter::from_fn(|| next.take(&in_a("a"))).map(|found| found.text).collect();
@@ -396,6 +420,7 @@ mod tests {
         let files: Vec<_> = fs::read_dir(&own).unwrap().flatten().map(|entry| entry.path()).filter(|path| !path.ends_with(DRAFT)).collect();
         assert_eq!((files.len(), fs::read(&files[0]).unwrap()), (1, "b".repeat(2_000).into_bytes()));
         fs::remove_file(&files[0]).unwrap();
+        drop(one);
         let back = drafts(&folder).take(&owner).unwrap().prompt();
         assert_eq!((back.attachments.len(), back.lost), (0, true));
     }
