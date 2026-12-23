@@ -43,6 +43,7 @@ use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
 use crate::theme::{self, AppTheme};
 use crate::transcript::{COLUMN, TranscriptEvent, TranscriptView};
+use crate::ultracode_settings;
 use crate::wizard::{WizardEvent, WizardView};
 use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
@@ -51,6 +52,7 @@ use mixdog_protocol::SectionName;
 mod going_back;
 mod runs;
 mod session_panel;
+mod ultracode_switch;
 
 /// The side panel's width (`DESKTOP_SIDEBAR_DEFAULT_WIDTH`).
 const SIDE_PANEL_WIDTH: f32 = 280.0;
@@ -66,6 +68,8 @@ struct Tab {
     place: Chosen,
     /// The route picked for a new task; without one it starts on the default route.
     route: Option<RoutePick>,
+    /// Whether a new task starts with ultracode; without a press it does as the setting says.
+    ultracode: Option<bool>,
     /// The first prompt of a new task, from when it is sent until the core has taken it.
     first: Option<First>,
     /// The model has had this tab's thread as a lane: a lane that goes later (archived, deleted, lost) takes the tab.
@@ -136,6 +140,7 @@ pub struct Shell {
     connected: Vec<(String, usize)>,
     /// Routes picked for open sessions that the core has not answered yet.
     picked: HashMap<String, RoutePick>,
+    switches: ultracode_switch::Switches,
     /// Approvals answered here and not yet resolved by the core.
     answering: HashSet<String>,
     /// The cards of the pending questions, by their requests: each keeps what was picked in it.
@@ -201,6 +206,7 @@ impl Shell {
             provider_names: Names::default(),
             connected: Vec::new(),
             picked: HashMap::new(),
+            switches: Default::default(),
             answering: HashSet::new(),
             questions: HashMap::new(),
             stopping: HashSet::new(),
@@ -274,6 +280,7 @@ impl Shell {
         }
         self.answering.clear();
         self.going_back.forget();
+        self.switches.forget();
         self.notice = None;
         self.wizard = None;
         if let Some(settings) = &self.settings {
@@ -317,9 +324,9 @@ impl Shell {
                 };
                 // What a page of Settings shows of the configuration.
                 let config = match &change {
-                    Some(StoreChange::Section { section: SectionName::Config, key }) => {
-                        key.as_deref().is_some_and(|key| [auto_mode::SECTION, notifications::SECTION, retention::SECTION].contains(&key))
-                    }
+                    Some(StoreChange::Section { section: SectionName::Config, key }) => key
+                        .as_deref()
+                        .is_some_and(|key| [auto_mode::SECTION, notifications::SECTION, retention::SECTION, ultracode_settings::SECTION].contains(&key)),
                     Some(_) => false,
                     None => true,
                 };
@@ -337,8 +344,12 @@ impl Shell {
                     if onboarding {
                         shell.check_onboarding(window, cx);
                     }
-                    if let Some(settings) = shell.settings.as_ref().filter(|_| config) {
-                        settings.update(cx, |settings, cx| settings.config_changed(window, cx));
+                    if config {
+                        if let Some(settings) = &shell.settings {
+                            settings.update(cx, |settings, cx| settings.config_changed(window, cx));
+                        }
+                        // A new task's composer shows whether it starts with ultracode.
+                        shell.sync_composers(cx);
                     }
                 });
                 if updated.is_err() {
@@ -792,6 +803,7 @@ impl Shell {
             let thread = tab.thread_id.as_deref();
             let blocked = blocked.clone().or_else(|| self.undoing(thread?, cx));
             let locked = thread.and_then(|thread| self.locked(thread, cx));
+            let ultracode = self.ultracode_of(tab);
             // The project that a session names. The folder that another client's session works in is not taken for one.
             let project = match &tab.thread_id {
                 Some(thread) => self.sessions.get(thread).and_then(|session| session.project_path.clone()),
@@ -810,6 +822,7 @@ impl Shell {
                 composer.set_starting(starting, cx);
                 composer.set_queued(queued, cx);
                 composer.set_context(context, cx);
+                composer.set_ultracode(ultracode, cx);
             });
             if let Some(transcript) = &tab.transcript {
                 let program = tab.composer.read(cx).picker().read(cx).daybreak_to_offer();
@@ -841,6 +854,7 @@ impl Shell {
             }
             ComposerEvent::PickFolder => this.pick_folder(composer.clone(), window, cx),
             ComposerEvent::Place(place) => this.set_place(composer, place.clone(), window, cx),
+            ComposerEvent::Ultracode => this.switch_ultracode(composer, cx),
             ComposerEvent::NewTask => this.new_task(window, cx),
             ComposerEvent::Archived => {
                 this.in_archive = true;
@@ -873,7 +887,17 @@ impl Shell {
             (Some(thread), Some(core)) => Some(Self::make_transcript(thread.clone(), core, window, cx)),
             _ => None,
         };
-        Tab { thread_id, transcript, composer, place: Chosen::default(self.place.clone()), route: None, first: None, opened: false, works_for: None }
+        Tab {
+            thread_id,
+            transcript,
+            composer,
+            place: Chosen::default(self.place.clone()),
+            route: None,
+            ultracode: None,
+            first: None,
+            opened: false,
+            works_for: None,
+        }
     }
 
     fn make_transcript(thread: String, core: &Core, window: &Window, cx: &mut Context<Self>) -> Entity<TranscriptView> {
@@ -1109,7 +1133,9 @@ impl Shell {
         tab.first = Some(First::Goes);
         let folder = tab.place.place.as_ref().and_then(Place::folder).map(str::to_owned);
         let route = tab.route.as_ref().map(RoutePick::value);
-        let starting = core.spawn(Core::start_thread(core.client.clone(), folder, route));
+        // The person has seen how it starts, so that is what the core is told.
+        let ultracode = self.ultracode_of_new(&self.tabs[index]);
+        let starting = core.spawn(Core::start_thread(core.client.clone(), folder, route, ultracode));
         cx.spawn_in(window, async move |this, cx| {
             let started = starting.await;
             let _ = this.update_in(cx, |shell, window, cx| shell.thread_started(composer, started, prompt, window, cx));

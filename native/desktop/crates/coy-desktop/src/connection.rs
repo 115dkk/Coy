@@ -493,8 +493,13 @@ impl Core {
     }
 
     /// `thread/start` for a new task in `folder` (the composer's project chip), on `route` when one was picked for it, else on
-    /// the Lead's home route.
-    pub async fn start_thread(client: Arc<Client>, folder: Option<String>, route: Option<Value>) -> Result<ThreadSummary, ClientError> {
+    /// the Lead's home route. `ultracode`: whether it starts with it, as the setting for new tasks says when `None`.
+    pub async fn start_thread(
+        client: Arc<Client>,
+        folder: Option<String>,
+        route: Option<Value>,
+        ultracode: Option<bool>,
+    ) -> Result<ThreadSummary, ClientError> {
         let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {} });
         if let Some(folder) = folder {
             params["projectPath"] = json!(folder);
@@ -502,6 +507,9 @@ impl Core {
         }
         if let Some(route) = route {
             params["draft"]["route"] = route;
+        }
+        if let Some(on) = ultracode {
+            params["draft"]["ultracode"] = json!(on);
         }
         let answer = client.call_raw("thread/start", params, CallOptions::default()).await?;
         serde_json::from_value(answer["thread"].clone()).map_err(|error| ClientError::ProtocolViolation(format!("thread/start: {error}")))
@@ -711,7 +719,7 @@ pub(crate) mod tests {
         let (client, conn, _) = connected().await;
         let branch = || {
             let (client, route) = (client.clone(), json!({ "provider": "p", "model": "m" }));
-            tokio::spawn(Core::branch_off(client, "sess_a".into(), "a1".into(), Some("/w".into()), Some(route)))
+            tokio::spawn(Core::branch_off(client, "sess_a".into(), "a1".into(), Some("/w".into()), Some(route), Some(true)))
         };
         let target = |position: &str, text: &str| json!({ "position": position, "text": text });
         let mine = json!({ "data": [target("a2", "later"), target("a1", "this one")] });
@@ -722,6 +730,7 @@ pub(crate) mod tests {
         assert_eq!(answered(&conn, mine.clone()).await.1["threadId"], "sess_a");
         let (_, start) = answered(&conn, json!({ "thread": summary })).await;
         assert_eq!((&start["projectPath"], &start["draft"]["route"]["model"]), (&json!("/w"), &json!("m")), "where it is and what it runs on");
+        assert_eq!(start["draft"]["ultracode"], true, "and with ultracode as it had it");
         let (fork, params) = answered(&conn, json!({ "thread": summary, "compacted": false })).await;
         assert_eq!((fork.as_str(), &params["threadId"], &params["intoThreadId"]), ("thread/fork", &json!("sess_a"), &json!("sess_b")));
         assert_eq!(answered(&conn, json!({ "data": [target("b2", "later"), target("b1", "this one")] })).await.1["threadId"], "sess_b");

@@ -14,6 +14,8 @@ pub enum Command {
     Model,
     Effort,
     Daybreak,
+    /// The switch for ultracode.
+    Ultracode,
     /// How full the context is.
     Context,
     /// The archived sessions.
@@ -35,12 +37,13 @@ const fn page(category: Category, name: &'static str, aliases: &'static [&'stati
 }
 
 /// The first match is the one marked, so what cannot be taken back is not at the top.
-pub const ALL: [Entry; 18] = [
+pub const ALL: [Entry; 19] = [
     Entry { command: Command::NewTask, name: "new", aliases: &["clear"], about: "Start a fresh chat" },
     Entry { command: Command::Project, name: "project", aliases: &["projects"], about: "Select project" },
     Entry { command: Command::Model, name: "model", aliases: &[], about: "Switch model for subsequent turns" },
     Entry { command: Command::Effort, name: "effort", aliases: &[], about: "Set reasoning effort for the current model" },
     Entry { command: Command::Daybreak, name: "daybreak", aliases: &[], about: "Broader access for defensive cybersecurity work" },
+    Entry { command: Command::Ultracode, name: "ultracode", aliases: &[], about: "Turn ultracode on or off" },
     Entry { command: Command::Compact, name: "compact", aliases: &[], about: "Compact older conversation context" },
     Entry { command: Command::Context, name: "context", aliases: &[], about: "Context usage" },
     Entry { command: Command::Archived, name: "archived", aliases: &["archive"], about: "Archived sessions" },
@@ -124,6 +127,7 @@ mod tests {
             "Unknown command: /{{name}}",
             "Start the task with a message before running this command.",
             "Daybreak is not available for this model and account.",
+            "Ultracode is not available in this session.",
             "The project is set when a task starts. Start a new task to work in another one.",
         ]) {
             assert_ne!(ko.t(text), text);
