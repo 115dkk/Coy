@@ -164,3 +164,20 @@ async fn a_reply_that_streams_comes_in_no_more_updates_than_a_screen_shows() {
     assert!(count <= most, "{count} updates in {:?}", began.elapsed());
     answering.abort();
 }
+
+#[tokio::test]
+async fn a_keystore_error_is_typed_and_does_not_run_on_the_callers_thread() {
+    struct Locked(std::thread::ThreadId);
+    impl KeystoreSigner for Locked {
+        fn public_key(&self) -> Result<Vec<u8>, KeyFailure> {
+            assert_ne!(self.0, std::thread::current().id());
+            Err(KeyFailure::Failed { why: "locked".to_owned() })
+        }
+        fn sign(&self, _: Vec<u8>) -> Result<Vec<u8>, KeyFailure> {
+            panic!("no public key")
+        }
+    }
+    let signer = Arc::new(Locked(std::thread::current().id()));
+    let result = PhonePairing::begin(String::new(), signer, "Pocket".into(), String::new()).await;
+    assert!(matches!(result, Err(ReachFailure::Key { why }) if why == "locked"));
+}

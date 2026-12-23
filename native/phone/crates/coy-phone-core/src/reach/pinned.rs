@@ -112,3 +112,39 @@ impl Connector for PinnedConnector {
         self.state().failure.clone()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reach::{Address, AssociationId, SoftwareKey};
+
+    #[tokio::test(start_paused = true)]
+    async fn successes_then_invitation_order_then_only_eight_recent_hints() {
+        let folder = tempfile::tempdir().unwrap();
+        let hosts = Hosts::open(folder.path()).unwrap().0;
+        let addr = |port| SocketAddr::from(([127, 0, 0, 1], port));
+        let addresses =
+            [(1, None), (2, Some(20)), (3, None), (4, Some(40))].into_iter().map(|(port, last_worked)| Address { endpoint: addr(port), last_worked }).collect();
+        let host = Association {
+            id: AssociationId::random().unwrap(),
+            host: SoftwareKey::generate().unwrap().public_key().digest(),
+            name: None,
+            host_name: None,
+            addresses,
+            paired_at: 1,
+            last_online: None,
+        };
+        let connector = PinnedConnector::new(host, hosts, Arc::new(SoftwareKey::generate().unwrap()));
+        for port in 5..=13 {
+            connector.add_hint(addr(port));
+        }
+        let ports = || connector.state().addresses().iter().map(SocketAddr::port).collect::<Vec<_>>();
+        assert_eq!(ports(), [4, 2, 1, 3, 13, 12, 11, 10, 9, 8, 7, 6]);
+        tokio::time::advance(Duration::from_secs(3599)).await;
+        connector.add_hint(addr(8));
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert_eq!(ports(), [4, 2, 1, 3, 8]);
+        connector.state().discard(addr(8));
+        assert_eq!(ports(), [4, 2, 1, 3]);
+    }
+}

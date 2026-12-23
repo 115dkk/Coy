@@ -293,10 +293,16 @@ async fn silence_probes_after_twenty_seconds_and_a_network_change_probes_at_once
             advance(20 * SECOND).await;
         }
         assert!(matches!(socket.next().await, Some(Ok(Message::Ping(_)))));
-        assert_eq!(before.elapsed(), if network { Duration::ZERO } else { 20 * SECOND });
+        // Tokio rounds deadlines up to a timer tick. A real socket can also take another poll to become readable.
+        let quiet = if network { Duration::ZERO } else { 20 * SECOND };
+        assert!((quiet..=quiet + Duration::from_millis(2)).contains(&before.elapsed()));
         // No further read or flush at the host: tungstenite's automatic pong stays queued.
-        advance(if network { 3 * SECOND } else { 10 * SECOND }).await;
+        let patience = if network { 3 * SECOND } else { 10 * SECOND };
+        advance(patience - SECOND).await;
+        assert!(!read.is_finished());
+        advance(SECOND).await;
         assert!(matches!(read.await.unwrap(), TransportEvent::Closed { .. }));
+        assert!(before.elapsed() <= quiet + patience + Duration::from_millis(4));
         tokio::time::resume();
     }
 }
