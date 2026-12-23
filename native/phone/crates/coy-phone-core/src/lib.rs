@@ -1,0 +1,32 @@
+//! The phone's core (docs/adr/0001, docs/adr/0010), without a language binding.
+//!
+//! A [`Connection`] is that to one core, and it keeps it: it connects again whenever it ends. A phone may know several cores and
+//! have a connection to each; they share nothing. How a core is reached is known to the [`Connector`] alone, and what it can do is
+//! what it says when it is greeted ([`CoreInfo`]): it may even run on this device.
+//!
+//! Over a connection a person sees the sessions, opens conversations, sends messages, stops a turn, starts a task and answers what
+//! is asked. What changes comes from one [`Updates`] as edits of the lists an app shows, so an app needs no other state than those.
+//!
+//! The rows are the desktop's own (`coy-presentation`), and so are the marks in the list of sessions and the cards' choices.
+
+mod change;
+mod connection;
+mod error;
+mod link;
+pub mod reach;
+mod requests;
+mod sessions;
+mod updates;
+
+pub use change::{Change, ChangeLine, Hunk, LineKind};
+pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, Project, Provider};
+pub use coy_presentation as presentation;
+pub use coy_presentation::prompt::{FileRefusal, PromptFile};
+pub use coy_presentation::{Activity, ContextUse, Question, Queued, Route, Row, RunState};
+pub use error::PhoneError;
+pub use link::{Abilities, Closed, CoreInfo, LinkProblem, LinkState};
+pub use mixdog_app_server_client::{Connector, Target, TransportClosed, TransportEvent, TransportHalves, TransportReader, TransportWriter};
+pub use mixdog_protocol::{ApprovalRemember, QuestionAnswer};
+pub use requests::{Answer, CoreOnly, Request, RequestKind};
+pub use sessions::{Session, Sessions};
+pub use updates::{ConversationState, Edit, Run, Update, Updates};

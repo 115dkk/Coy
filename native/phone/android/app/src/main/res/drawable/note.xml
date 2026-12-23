@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark for the bar at the top of the phone, which draws it in a colour of its own. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="54"
+    android:viewportHeight="54">
+    <group
+        android:translateX="-27"
+        android:translateY="-27">
+        <path
+            android:pathData="M65.38,41.36A17,17 0 1 0 65.38,66.64"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="6.8"
+            android:strokeLineCap="round" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M65.900,49.750a4.250,4.250 0 1 0 0.010,0z" />
+    </group>
+</vector>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- It instruments itself: that gives it the eyes of a screen reader and touches for every app, without a word of theirs. -->
+    <instrumentation
+        android:name=".Operator"
+        android:targetPackage="dev.dkk115.coy.operator" />
+
+    <application
+        android:allowBackup="false"
+        android:label="Coy lab operator" />
+</manifest>

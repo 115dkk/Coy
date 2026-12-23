@@ -2,11 +2,8 @@
 //! an open one.
 
 use super::*;
-use crate::confirm::{Question, ask};
-use crate::sessions;
+use crate::confirm::{Question, ask, ask_name};
 use gpui_kit::assets::IconName as Lucide;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::dialog::DialogFooter;
 
 /// A row and the 1px between it and the next: every line of the list has this height.
 const LINE: f32 = 37.0;
@@ -127,8 +124,8 @@ impl Shell {
             .iter()
             .map(|summary| {
                 let lane = lanes.iter().find(|lane| lane.thread_id == summary.id.as_str());
-                let project = project::folder_of(summary).filter(|_| named).map(project::name);
-                self.session_line(summary, project, lane, sessions::marks(summary, lane, &approvals), app, cx).into_any_element()
+                let project = listing::folder_of(summary).filter(|_| named).map(project::name);
+                self.session_line(summary, project, lane, listing::marks(summary, lane, &approvals), app, cx).into_any_element()
             })
             .collect()
     }
@@ -139,7 +136,7 @@ impl Shell {
         summary: &ThreadSummary,
         project: Option<String>,
         lane: Option<&Lane>,
-        marks: sessions::Marks,
+        marks: listing::Marks,
         app: &AppTheme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -158,7 +155,7 @@ impl Shell {
         };
         let offers =
             if self.in_archive { vec![Offer { label: t(cx, "Restore"), act: Self::restore_session, enabled: true }] } else { offers(marks.working, cx) };
-        let place = project::folder_of(summary).map_or_else(|| t(cx, "No project"), |folder| SharedString::from(folder.to_owned()));
+        let place = listing::folder_of(summary).map_or_else(|| t(cx, "No project"), |folder| SharedString::from(folder.to_owned()));
         let restore = self.in_archive.then(|| {
             let (thread, title) = (id.clone(), title.clone());
             band_button("restore", Lucide::ArchiveRestore, t(cx, "Restore"), app).on_click(cx.listener(move |this, _, window, cx| {
@@ -224,7 +221,7 @@ impl Shell {
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let lanes = self.core.as_ref().map(|core| core.model.lanes()).unwrap_or_default();
         let lane = lanes.iter().find(|lane| lane.thread_id == thread);
-        let working = self.sessions.get(thread).is_some_and(|summary| sessions::marks(summary, lane, &[]).working);
+        let working = self.sessions.get(thread).is_some_and(|summary| listing::marks(summary, lane, &[]).working);
         session_menu(cx.entity().downgrade(), thread.to_owned(), title, offers(working, cx), t(cx, "Delete…"))
     }
 
@@ -257,38 +254,10 @@ impl Shell {
 
     /// Asks for a session's name. A blank one changes nothing.
     pub(super) fn rename_session(&mut self, thread: String, title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        let name = cx.new(|cx| InputState::new(window, cx).default_value(title));
-        name.update(cx, |name, cx| {
-            name.select_all(window, cx);
-            name.focus(window, cx);
-        });
-        let (title, ok, cancel) = (t(cx, "Rename session"), t(cx, "Rename"), t(cx, "Cancel"));
         let shell = cx.entity().downgrade();
-        let field = name.clone();
-        let rename: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| {
-            let name = field.read(cx).value().trim().to_owned();
-            if !name.is_empty() {
-                let thread = thread.clone();
-                let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::rename(client, thread, name), cx));
-            }
-        });
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (pressed, entered, field) = (rename.clone(), rename.clone(), name.clone());
-            let buttons = DialogFooter::new().child(Button::new("cancel").label(cancel.clone()).on_click(|_, window, cx| window.close_dialog(cx))).child(
-                Button::new("rename").label(ok.clone()).primary().on_click(move |_, window, cx| {
-                    window.close_dialog(cx);
-                    pressed(cx);
-                }),
-            );
-            // The dialog takes Enter before the buttons see it. Only in the name field does it rename; else it goes on to the button.
-            alert.title(title.clone()).child(Input::new(&name)).footer(buttons).on_ok(move |_, window, cx| {
-                if field.focus_handle(cx).is_focused(window) {
-                    entered(cx);
-                    return true;
-                }
-                cx.propagate();
-                false
-            })
+        ask_name(t(cx, "Rename session"), title, window, cx, move |name, _, cx| {
+            let thread = thread.clone();
+            let _ = shell.update(cx, |shell, cx| shell.change_session(|client| Core::rename(client, thread, name), cx));
         });
     }
 

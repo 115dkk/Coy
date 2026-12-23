@@ -1,0 +1,83 @@
+name: The phone lab with the app
+description: >-
+  The whole way from the phone to the PC on Linux with the programs a person has (scripts/phone/lab.mjs), once with the software phone,
+  which shows the PC's side to be right, and once with the app in an emulator. The checkout and Node.js 22 have to be there.
+inputs:
+  key:
+    description: "The gate key at the end of the names of the run's artifacts, or * for the only one in it"
+    required: true
+  run:
+    description: "The run of ci.yml that built the programs"
+    required: true
+  token:
+    description: "Only for another run than this one: a token that reads its artifacts"
+    default: ""
+  evidence:
+    description: "The folder for the pictures of both screens and the logs"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install what the PC's screen needs
+      shell: bash
+      run: |
+        for attempt in 1 2 3; do
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-x11-0 libfreetype6 mesa-vulkan-drivers xvfb openbox xdotool imagemagick python3-venv && break
+          if [ "$attempt" -eq 3 ]; then exit 1; fi
+          sleep $((attempt * 10))
+        done
+    - uses: ./.github/actions/phone-lab-eyes
+    - name: Install the package the lab reads the core with, and build its process helper
+      shell: bash
+      run: |
+        rm -rf ci-node-subset node_modules
+        node scripts/ci/lock-subset.mjs ci-node-subset ws
+        for attempt in 1 2 3; do
+          npm ci --prefix ci-node-subset --ignore-scripts --prefer-offline --no-audit --no-fund && break
+          if [ "$attempt" -eq 3 ]; then exit 1; fi
+          echo "npm ci failed (attempt ${attempt}/3)" >&2
+          sleep $((attempt * 10))
+        done
+        cp -R ci-node-subset/node_modules node_modules
+        cargo build --release --locked --manifest-path scripts/rust-core/tree-helper/Cargo.toml
+    - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      with:
+        pattern: "{mixdogd-dev,phone-lab-desktop,phone-lab-parts,phone-app}-${{ inputs.key }}"
+        merge-multiple: true
+        path: lab
+        run-id: ${{ inputs.run }}
+        github-token: ${{ inputs.token }}
+    - name: The software phone
+      shell: bash
+      env:
+        EVIDENCE: ${{ inputs.evidence }}
+      run: |
+        chmod +x lab/coyd lab/coy-desktop lab/coy-soft-phone
+        node scripts/phone/lab.mjs --coyd lab/coyd --desktop lab/coy-desktop --phone lab/coy-soft-phone --evidence "$EVIDENCE/software-phone"
+    # The emulator needs the machine's virtualization, which hosted runners have and only root may use at first.
+    - name: Make an Android phone
+      shell: bash
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+        # Not Android 17: the camera driver of its images (37.0 and 37.2) asks emulator 37.3 something and waits for the answer for ever.
+        image='system-images;android-36;default;x86_64'
+        for attempt in 1 2 3; do
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install platform-tools emulator "$image" < <(yes 2> /dev/null) > sdk.log 2>&1 && break
+          tail -n 20 sdk.log
+          if [ "$attempt" -eq 3 ]; then exit 1; fi
+          sleep $((attempt * 10))
+        done
+        # Left to themselves, the program that makes the phone and the one that runs it look for it in two folders.
+        export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+        echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+        mkdir -p "$ANDROID_AVD_HOME"
+        echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name lab --package "$image" --device pixel_7
+        "$ANDROID_HOME/emulator/emulator" -accel-check
+        "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x lab
+    - name: The app
+      shell: bash
+      env:
+        EVIDENCE: ${{ inputs.evidence }}
+      run: node scripts/phone/lab.mjs --coyd lab/coyd --desktop lab/coy-desktop --app lab/coy-x86_64.apk --operator lab/operator.apk --device lab --evidence "$EVIDENCE/app"

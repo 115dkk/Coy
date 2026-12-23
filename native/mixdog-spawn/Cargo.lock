@@ -1324,7 +1324,6 @@ dependencies = [
  "mixdog-app-wire",
  "mixdog-js",
  "mixdog-protocol",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -1335,7 +1334,6 @@ version = "0.0.0"
 dependencies = [
  "mixdog-app-wire",
  "mixdog-protocol",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -1346,7 +1344,6 @@ version = "0.0.0"
 dependencies = [
  "mixdog-app-wire",
  "mixdog-protocol",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -1357,7 +1354,6 @@ version = "0.0.0"
 dependencies = [
  "mixdog-js",
  "mixdog-protocol",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -1410,7 +1406,6 @@ name = "mixdog-protocol"
 version = "0.0.0"
 dependencies = [
  "mixdog-js",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1422,7 +1417,6 @@ version = "0.0.0"
 dependencies = [
  "arc-swap",
  "libc",
- "mixdog-workspace-hack",
  "tokio",
  "tokio-util",
  "windows-sys 0.61.2",

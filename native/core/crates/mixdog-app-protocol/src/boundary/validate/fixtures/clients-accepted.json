@@ -170,6 +170,17 @@
     "case": "required fields"
   },
   {
+    "client": "tui",
+    "method": "thread/name/set",
+    "params": {
+      "opId": "0190f3c2-7a31-7c00-8000-000000000231",
+      "threadId": "threadId-1",
+      "title": "title-1"
+    },
+    "source": "native/core/crates/mixdog-app-server-client/src/engine.rs:thread/name/set",
+    "case": "required fields"
+  },
+  {
     "client": "phone",
     "method": "ui/screenSessions/changed",
     "params": {},
@@ -7956,7 +7967,7 @@
     "case": "session action setToolMode"
   },
   {
-    "client": "coy",
+    "client": "desktop",
     "method": "thread/setUltracode",
     "params": {
       "threadId": "thread-1",
@@ -8936,14 +8947,76 @@
     "case": "session action deleteProjectInstruction"
   },
   {
-    "client": "coy",
+    "client": "desktop",
     "method": "autoMode/models",
     "params": {},
     "source": "native/core/crates/mixdog-services/src/decisions/service.rs:autoMode/models",
     "case": "no fields"
   },
   {
-    "client": "coy",
+    "client": "desktop",
+    "method": "reach/read",
+    "params": {},
+    "source": "native/core/crates/mixdog-app-server-daemon/src/reach.rs:reach/read",
+    "case": "phone settings"
+  },
+  {
+    "client": "desktop",
+    "method": "reach/write",
+    "params": {
+      "enabled": false,
+      "opId": "0190f3c2-7a31-7c00-8000-000000000511"
+    },
+    "source": "native/core/crates/mixdog-app-server-daemon/src/reach.rs:reach/write",
+    "case": "phone settings"
+  },
+  {
+    "client": "desktop",
+    "method": "reach/pairing/start",
+    "params": {
+      "look": {
+        "theme": "dark",
+        "locale": "en",
+        "reducedMotion": false
+      },
+      "opId": "0190f3c2-7a31-7c00-8000-000000000512"
+    },
+    "source": "native/core/crates/mixdog-app-server-daemon/src/reach.rs:reach/pairing/start",
+    "case": "phone settings"
+  },
+  {
+    "client": "desktop",
+    "method": "reach/pairing/cancel",
+    "params": {
+      "pairingId": "pair-1",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000513"
+    },
+    "source": "native/core/crates/mixdog-app-server-daemon/src/reach.rs:reach/pairing/cancel",
+    "case": "phone settings"
+  },
+  {
+    "client": "desktop",
+    "method": "reach/phone/rename",
+    "params": {
+      "id": "phone-1",
+      "name": "Pixel",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000514"
+    },
+    "source": "native/core/crates/mixdog-app-server-daemon/src/reach.rs:reach/phone/rename",
+    "case": "phone settings"
+  },
+  {
+    "client": "desktop",
+    "method": "reach/phone/remove",
+    "params": {
+      "id": "phone-1",
+      "opId": "0190f3c2-7a31-7c00-8000-000000000515"
+    },
+    "source": "native/core/crates/mixdog-app-server-daemon/src/reach.rs:reach/phone/remove",
+    "case": "phone settings"
+  },
+  {
+    "client": "desktop",
     "method": "ultracode/list",
     "params": {
       "threadId": "thread-1"
@@ -8952,7 +9025,7 @@
     "case": "a run of the session"
   },
   {
-    "client": "coy",
+    "client": "desktop",
     "method": "ultracode/read",
     "params": {
       "runId": "ultra_m1x2y3_1"
@@ -8961,7 +9034,7 @@
     "case": "a run of the session"
   },
   {
-    "client": "coy",
+    "client": "desktop",
     "method": "ultracode/stop",
     "params": {
       "runId": "ultra_m1x2y3_1",
@@ -8971,14 +9044,14 @@
     "case": "a run of the session"
   },
   {
-    "client": "coy",
+    "client": "desktop",
     "method": "instructions/listPromptLayers",
     "params": {},
     "source": "native/core/crates/mixdog-session-view/src/action_tables.rs:listPromptLayers",
     "case": "session action listPromptLayers"
   },
   {
-    "client": "coy",
+    "client": "desktop",
     "method": "instructions/savePromptLayer",
     "params": {
       "input": {
@@ -8992,7 +9065,7 @@
     "case": "session action savePromptLayer"
   },
   {
-    "client": "coy",
+    "client": "desktop",
     "method": "instructions/deletePromptLayer",
     "params": {
       "id": "짧게 답하기",
@@ -9002,7 +9075,7 @@
     "case": "session action deletePromptLayer"
   },
   {
-    "client": "coy",
+    "client": "desktop",
     "method": "instructions/matchPromptLayer",
     "params": {
       "families": [

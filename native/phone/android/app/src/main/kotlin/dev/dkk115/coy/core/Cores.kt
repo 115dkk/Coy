@@ -1,0 +1,489 @@
+package dev.dkk115.coy.core
+
+import dev.dkk115.coy.model.Computer
+import dev.dkk115.coy.model.Content
+import dev.dkk115.coy.model.Conversation
+import dev.dkk115.coy.model.Decision
+import dev.dkk115.coy.model.End
+import dev.dkk115.coy.model.Fate
+import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.Reading
+import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.model.Session
+import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Trouble
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/** A folder on a computer that tasks are started in. */
+data class Folder(val path: String, val name: String)
+
+/** Why something that was asked of a computer did not happen. */
+enum class Refusal {
+    /** The connection ended meanwhile, and nothing has happened there. */
+    Lost,
+
+    /** This computer is not connected to any more. */
+    Closed,
+
+    /** Nobody can tell whether it arrived. */
+    Unsure,
+
+    /** The computer said no. */
+    Refused,
+}
+
+class RefusedException(val why: Refusal, message: String?) : Exception(message)
+
+/** How a connection is made: it tells its news to the observer it is given. */
+typealias Way = suspend (PhoneObserver) -> CoreConnectionInterface
+
+/**
+ * Owns the connections to all computers. Everything that they tell ends up in [computers] and in the [conversation]s as plain state that
+ * nobody changes any more, and everything that a person does goes through here.
+ *
+ * The news come on a thread of each connection's own. What a person does, and [scope], are on the main thread. Both only ever replace
+ * whole values.
+ *
+ * [note] is given what the core said when something did not happen, in its own words: for the log, since no screen shows them.
+ * [mayUseNetwork]: whether the phone lets the app speak to the computers of its own network.
+ */
+class Cores(
+    private val scope: CoroutineScope,
+    private val note: (String) -> Unit = {},
+    private val mayUseNetwork: () -> Boolean = { true },
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    /** [local]: it is reached over the phone's own network. */
+    private class Held(var way: Way, val local: Boolean) {
+        /** Counts the connections made. News of an older one say nothing any more. */
+        @Volatile var generation = 0
+
+        /** Null until it is made. It may have told that it stands before that. */
+        val made = MutableStateFlow<CoreConnectionInterface?>(null)
+        val connection: CoreConnectionInterface? get() = made.value
+
+        /** When its lists last had to be read anew, because they would have been wrong. */
+        val broken = ArrayDeque<Long>()
+
+        @Volatile lateinit var mirror: Mirror
+    }
+
+    private class Followed(val state: MutableStateFlow<Conversation>, var followers: Int = 0, var leaving: Job? = null) {
+        @Volatile var opened = false
+    }
+
+    private val held = LinkedHashMap<String, Held>()
+    private val followed = ConcurrentHashMap<SessionRef, Followed>()
+
+    private val shown = MutableStateFlow<List<Computer>>(emptyList())
+    val computers: StateFlow<List<Computer>> = shown.asStateFlow()
+
+    private val decided = MutableStateFlow<Map<RequestRef, Fate>>(emptyMap())
+
+    /** What has become of the decisions made here, for as long as the requests are there. */
+    val fates: StateFlow<Map<RequestRef, Fate>> = decided.asStateFlow()
+
+    /** When the decisions that are still on their way were made. */
+    private val decidedAt = ConcurrentHashMap<RequestRef, Long>()
+
+    /** Whether a decision of the last [ms] has not arrived yet. */
+    fun isDeciding(ms: Long): Boolean = decided.value.any { (ref, fate) -> fate is Fate.Going && now() - (decidedAt[ref] ?: 0) < ms }
+
+    /** Told of a message that comes back because another device stopped its turn before anything came of it. Set it before [add]. */
+    var onGivenBack: (SessionRef, String) -> Unit = { _, _ -> }
+
+    /** Shows what an earlier run of the app knew of a computer. The way to it comes with [add]. */
+    fun expect(computer: Computer) = shown.update { all ->
+        if (all.any { it.id == computer.id }) all else all + computer.copy(link = Link.Connecting(), known = false)
+    }
+
+    /**
+     * Knows a computer from now on and stays connected to it. [lastThere]: when it was last seen, by an earlier run of the app. [anew]: the
+     * phone was connected with it once more, so there is another way to one that may be known already.
+     */
+    fun add(id: String, name: String, lastThere: Long? = null, local: Boolean = false, anew: Boolean = false, way: Way) {
+        val one =
+            synchronized(held) {
+                val there = held[id]
+                if (there != null && !anew) return
+                there?.also { it.way = way } ?: Held(way, local).also { held[id] = it }
+            }
+        shown.update { all -> if (all.any { it.id == id }) all else all + Computer(id, name, lastThere = lastThere) }
+        change(id) { copy(name = name, lastThere = listOfNotNull(this.lastThere, lastThere).maxOrNull()) }
+        one.broken.clear()
+        connect(id, one)
+    }
+
+    /** It is shown from memory alone: nobody has said how it is reached. */
+    fun isExpected(id: String): Boolean = synchronized(held) { id !in held }
+
+    fun rename(id: String, name: String) = change(id) { copy(name = name) }
+
+    /** Forgets a computer and everything that it told. */
+    fun remove(id: String) {
+        val gone = synchronized(held) { held.remove(id) }
+        gone?.let { it.generation++ }
+        shown.update { all -> all.filter { it.id != id } }
+        decided.update { all -> all.filterKeys { it.computer != id } }
+        followed.keys.filter { it.computer == id }.forEach { followed.remove(it) }
+        gone?.connection?.let { end(it) }
+    }
+
+    /** The app is in front again: whoever waits for the next try makes it now. */
+    fun wake() {
+        connections().forEach { it.wake() }
+        shown.value.filter { (it.link as? Link.Ended)?.why == End.KeyBusy }.forEach { again(it.id) }
+        synchronized(held) { held.toMap() }.forEach { (id, one) -> change(id) { copy(link = one.seen(link)) } }
+    }
+
+    /** A connection that the phone does not let through looks like a computer that is switched off. Here the person hears which it is. */
+    private fun Held.seen(link: Link): Link {
+        val hindered = local && !mayUseNetwork()
+        return when (link) {
+            is Link.Connecting -> link.copy(trouble = link.trouble.unless(hindered))
+            is Link.Reconnecting -> link.copy(trouble = link.trouble.unless(hindered))
+            is Link.Online, is Link.Ended -> link
+        }
+    }
+
+    private fun Trouble?.unless(hindered: Boolean) = when {
+        this == Trouble.NoNetwork -> this
+        hindered -> Trouble.LocalNetwork
+        else -> takeIf { it != Trouble.LocalNetwork }
+    }
+
+    /** The phone has another network, or has one again. */
+    fun networkChanged() = connections().forEach { it.networkChanged() }
+
+    /** Connects again to a computer that is not tried any more. */
+    fun again(id: String) {
+        val one = synchronized(held) { held[id] } ?: return
+        if (shown.value.find { it.id == id }?.link !is Link.Ended) return
+        one.broken.clear()
+        connect(id, one)
+    }
+
+    private fun connections() = synchronized(held) { held.values.mapNotNull { it.connection } }
+
+    private fun connect(id: String, one: Held) {
+        val generation = ++one.generation
+        val mirror = Mirror(id)
+        one.mirror = mirror
+        val before = one.connection
+        one.made.value = null
+        change(id) { copy(link = one.seen(Link.Connecting())) }
+        // What is followed is told anew by the new connection.
+        val open = followed.filterKeys { it.computer == id }
+        open.values.forEach { it.opened = false }
+        scope.launch {
+            before?.let { end(it) }
+            val told = Told(id, one, mirror, generation)
+            val connection =
+                try {
+                    one.way(told)
+                } catch (stopped: CancellationException) {
+                    throw stopped
+                } catch (failure: Exception) {
+                    note("no connection: $failure")
+                    if (one.generation == generation) change(id) { copy(link = Link.Ended(failure.toEnd())) }
+                    return@launch
+                }
+            if (one.generation != generation) return@launch end(connection)
+            one.made.value = connection
+            followed.keys.filter { it.computer == id }.forEach { open(it) }
+        }
+    }
+
+    private fun end(connection: CoreConnectionInterface) {
+        scope.launch {
+            try {
+                connection.disconnect()
+            } catch (_: PhoneFailure) {
+                // It is over either way.
+            }
+            (connection as? AutoCloseable)?.close()
+        }
+    }
+
+    private fun change(id: String, how: Computer.() -> Computer) = shown.update { all -> all.map { if (it.id == id) it.how() else it } }
+
+    /** Takes the news of one connection in. Throwing from here ends that connection, which is meant when the lists would be wrong. */
+    private inner class Told(val id: String, val one: Held, val mirror: Mirror, val generation: Int) : PhoneObserver {
+        override fun updated(update: PhoneUpdate) {
+            if (one.generation != generation) return
+            try {
+                take(update)
+            } catch (failure: Throwable) {
+                // Whatever it was, the library ends the connection for it and says no more, not even that it has ended.
+                note("the news could not be taken in: $failure")
+                scope.launch { readAnew(id, one, generation) }
+                throw ObserverFailure.Failed(failure.message.orEmpty())
+            }
+        }
+
+        private fun take(update: PhoneUpdate) {
+            when (update) {
+                is PhoneUpdate.Link -> {
+                    mirror.take(update.state)
+                    // The library would go on trying, with a key that is not there.
+                    if ((mirror.link as? Link.Ended)?.why == End.KeyGone) scope.launch { giveUp(one, generation) }
+                    change(id) {
+                        val left = link is Link.Online && mirror.link !is Link.Online
+                        copy(
+                            link = one.seen(mirror.link),
+                            lastThere =
+                                if (left) {
+                                    now()
+                                } else if (mirror.link is Link.Online) {
+                                    null
+                                } else {
+                                    lastThere
+                                },
+                        )
+                    }
+                }
+
+                is PhoneUpdate.Sessions -> {
+                    mirror.take(update)
+                    // Until the core has told its list an empty one says nothing, and what was there before stays.
+                    if (mirror.known) change(id) { copy(sessions = glimpsed(sessions), known = true, more = mirror.more) }
+                }
+
+                is PhoneUpdate.Requests -> {
+                    mirror.take(update)
+                    val there = mirror.requests.mapTo(HashSet()) { it.ref }
+                    decided.update { all -> all.filterKeys { it.computer != id || it in there } }
+                    change(id) { copy(requests = mirror.requests) }
+                }
+
+                is PhoneUpdate.Conversation -> {
+                    converse(update)
+                }
+
+                is PhoneUpdate.ConversationEnded -> {
+                    mirror.closes(update.session)
+                    followed[SessionRef(id, update.session)]?.state?.update { it.copy(state = Reading.Gone) }
+                }
+
+                is PhoneUpdate.GivenBack -> {
+                    onGivenBack(SessionRef(id, update.session), update.text)
+                }
+            }
+        }
+
+        private fun converse(update: PhoneUpdate.Conversation) {
+            val open = mirror.take(update) ?: return
+            val ref = SessionRef(id, update.session)
+            followed[ref]?.state?.value = Conversation(ref, open.rows, open.about, Reading.Open)
+            // The list of sessions knows less than the conversation: what the agent does now, and what it said last.
+            if (update.state != null) change(id) { copy(sessions = glimpsed(sessions)) }
+        }
+
+        private fun glimpsed(before: List<Session>): List<Session> {
+            val known = before.associateBy { it.ref }
+            return mirror.sessions.map { session ->
+                val open = followed[session.ref]?.takeIf { it.opened }?.state?.value?.takeIf { it.state == Reading.Open }
+                val old = known[session.ref]
+                when {
+                    open != null -> session.copy(doing = open.about?.doing.takeIf { session.working }, said = lastWords(open).takeIf { !session.working })
+                    old != null && old.activeAt == session.activeAt && !session.working -> session.copy(said = old.said)
+                    else -> session
+                }
+            }
+        }
+    }
+
+    private fun lastWords(conversation: Conversation): String? =
+        conversation.rows.asReversed().firstNotNullOfOrNull { row -> (row.content as? Content.Reply)?.text?.takeIf { it.isNotBlank() } }
+
+    /** The lists of a connection would have been wrong, so another one tells them from the beginning. Not for ever: that would help nobody. */
+    private fun readAnew(id: String, one: Held, generation: Int) {
+        if (one.generation != generation) return
+        val time = now()
+        one.broken.addLast(time)
+        while (time - one.broken.first() > BROKEN_WITHIN.inWholeMilliseconds) one.broken.removeFirst()
+        if (one.broken.size > BROKEN_AT_MOST) {
+            one.generation++
+            change(id) { copy(link = Link.Ended(End.Failed), lastThere = lastThere ?: time) }
+        } else {
+            connect(id, one)
+        }
+    }
+
+    /** Ends a connection that cannot come to stand any more. */
+    private fun giveUp(one: Held, generation: Int) {
+        if (one.generation != generation) return
+        one.generation++
+        val connection = one.connection ?: return
+        one.made.value = null
+        end(connection)
+    }
+
+    /** The connection to a computer, once it is made; it need not stand yet. */
+    private suspend fun connection(computer: String): CoreConnectionInterface {
+        val one = synchronized(held) { held[computer] } ?: throw RefusedException(Refusal.Closed, null)
+        val (made) =
+            combine(one.made, shown) { made, all -> made to all.find { it.id == computer }?.link }
+                .first { (made, link) -> made != null || link == null || link is Link.Ended }
+        return made ?: throw RefusedException(Refusal.Closed, null)
+    }
+
+    /** A conversation as it is known now, from the moment somebody [follow]s it. */
+    fun conversation(ref: SessionRef): StateFlow<Conversation> = one(ref).state
+
+    private fun one(ref: SessionRef) = followed.getOrPut(ref) { Followed(MutableStateFlow(Conversation(ref))) }
+
+    /** Somebody looks at the conversation until they [leave]. */
+    fun follow(ref: SessionRef) {
+        val it = one(ref)
+        it.followers++
+        it.leaving?.cancel()
+        it.leaving = null
+        if (!it.opened) open(ref)
+    }
+
+    /**
+     * It is followed a little longer: whoever goes back to the list for a moment finds it as they left it, and the core has not to send all
+     * of it again.
+     */
+    fun leave(ref: SessionRef) {
+        val it = followed[ref] ?: return
+        it.followers = (it.followers - 1).coerceAtLeast(0)
+        if (it.followers > 0) return
+        it.leaving?.cancel()
+        it.leaving =
+            scope.launch {
+                delay(LINGER)
+                it.opened = false
+                synchronized(held) { held[ref.computer] }?.let { one ->
+                    one.mirror.closes(ref.session)
+                    one.connection?.closeConversation(ref.session)
+                }
+                // The rows stay, to be read while the conversation is opened the next time.
+                it.state.update { conversation -> conversation.copy(state = Reading.Opening) }
+            }
+    }
+
+    /** Opens a conversation again that could not be opened. */
+    fun openAgain(ref: SessionRef) {
+        val it = followed[ref] ?: return
+        it.opened = false
+        open(ref)
+    }
+
+    private fun open(ref: SessionRef) {
+        val it = one(ref)
+        val one = synchronized(held) { held[ref.computer] } ?: return
+        val connection = one.connection ?: return
+        it.opened = true
+        it.state.update { conversation -> conversation.copy(state = Reading.Opening) }
+        one.mirror.opens(ref.session)
+        scope.launch {
+            try {
+                connection.openConversation(ref.session)
+            } catch (_: PhoneFailure.Closed) {
+                // The computer says why it is away.
+                it.opened = false
+            } catch (failure: PhoneFailure) {
+                note("${failure::class.simpleName}: ${failure.message}")
+                it.opened = false
+                it.state.update { conversation -> conversation.copy(state = Reading.Refused) }
+            }
+        }
+    }
+
+    /**
+     * Sends a message under a [name] that the app has made for it. The computer runs one name once: a message that may have arrived can be
+     * sent again under the same.
+     */
+    suspend fun send(ref: SessionRef, name: String, text: String) {
+        asking { connection(ref.computer).send(ref.session, Message(files = emptyList(), name = name, text = text)) }
+    }
+
+    /** Stops the running turn. The answer is a message that nothing had come of yet. */
+    suspend fun stop(ref: SessionRef): String? = asking { connection(ref.computer).stop(ref.session) }
+
+    suspend fun folders(computer: String): List<Folder> = asking { connection(computer).projects().map { Folder(it.path, it.name) } }
+
+    /** Starts a task with its first message, whose [name] says the same as in [send]. */
+    suspend fun startTask(computer: String, folder: String?, name: String, text: String): SessionRef = asking {
+        val task = NewTask(model = null, files = emptyList(), name = name, folder = folder, text = text, ultracode = null)
+        SessionRef(computer, connection(computer).startTask(task).id)
+    }
+
+    suspend fun refresh(computer: String) = asking { connection(computer).refreshSessions() }
+
+    suspend fun more(computer: String) = asking { connection(computer).moreSessions() }
+
+    private inline fun <T> asking(call: () -> T): T = try {
+        call()
+    } catch (failure: PhoneFailure) {
+        note("${failure::class.simpleName}: ${failure.message}")
+        throw RefusedException(
+            when (failure) {
+                is PhoneFailure.Lost -> Refusal.Lost
+
+                is PhoneFailure.Closed -> Refusal.Closed
+
+                is PhoneFailure.Unknown -> Refusal.Unsure
+
+                is PhoneFailure.NotAsked, is PhoneFailure.WrongAnswer, is PhoneFailure.Refused, is PhoneFailure.Protocol, is PhoneFailure.File,
+                -> Refusal.Refused
+            },
+            failure.message,
+        )
+    }
+
+    /**
+     * Gives the person's decision on a request, once: false when there is one already that is on its way or has arrived. Whoever calls
+     * this twice in the same moment gets false the second time. [heard] is told what became of it, also when the request is gone by then.
+     */
+    fun decide(ref: RequestRef, decision: Decision, heard: (Fate) -> Unit = {}): Boolean {
+        var mine = false
+        decided.update { all ->
+            mine = all[ref].let { it == null || it == Fate.Failed }
+            if (mine) all + (ref to Fate.Going(decision)) else all
+        }
+        if (!mine) return false
+        decidedAt[ref] = now()
+        scope.launch {
+            val fate =
+                try {
+                    connection(ref.computer).answer(ref.id, decision.toCore())
+                    Fate.Taken(decision)
+                } catch (_: PhoneFailure.NotAsked) {
+                    Fate.TooLate
+                } catch (failure: PhoneFailure) {
+                    note("${failure::class.simpleName}: ${failure.message}")
+                    Fate.Failed
+                } catch (_: RefusedException) {
+                    Fate.Failed
+                }
+            decidedAt -= ref
+            val asked = shown.value.any { computer -> computer.requests.any { it.ref == ref } }
+            // Once the request is gone from the list nobody asks what became of it.
+            decided.update { all -> if (asked) all + (ref to fate) else all - ref }
+            heard(fate)
+        }
+        return true
+    }
+
+    companion object {
+        private val LINGER = 20.seconds
+        private val BROKEN_WITHIN = 5.minutes
+        private const val BROKEN_AT_MOST = 3
+    }
+}

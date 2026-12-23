@@ -7,6 +7,7 @@ mod closing;
 mod control;
 mod dispatch;
 mod errors;
+mod gateway_close;
 mod handshake;
 mod host;
 mod lane_pushes;

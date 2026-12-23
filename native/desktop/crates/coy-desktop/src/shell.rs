@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use coy_i18n::Arg;
-use coy_presentation::{Approval, ApprovalKind, Lane};
+use coy_presentation::listing::{self, SessionIndex};
+use coy_presentation::{Approval, ApprovalKind, Lane, mirror};
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::{ClientError, engine::Client};
@@ -23,7 +23,6 @@ use crate::approval::{self, PlateIcon};
 use crate::attachments::{self, Prompt, Thumbnails};
 use crate::auto_mode;
 use crate::awake::{Awake, Work};
-use crate::bridge;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Attachment, Begin, Core, DEVICE, Link, LinkEvent, LinkState, LinkStatus, SHOW_NOTIFICATION};
 use crate::fonts::{self, CodeText};
@@ -38,7 +37,6 @@ use crate::provider_model::ProviderPage;
 use crate::question::{self, LONGEST_ANSWER, QuestionCard};
 use crate::retention;
 use crate::run_strip::WorksFor;
-use crate::sessions::SessionIndex;
 use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
 use crate::theme::{self, AppTheme};
@@ -420,8 +418,8 @@ impl Shell {
             settings.update(cx, |settings, cx| settings.set_models(models, names, cx));
             self.settings = Some(settings);
         }
-        if let Some(settings) = self.settings.as_ref().filter(|_| page == Page::Settings && self.page != page) {
-            settings.update(cx, |settings, cx| settings.entered(cx));
+        if let Some(settings) = self.settings.as_ref().filter(|_| self.page != page) {
+            settings.update(cx, |settings, cx| if page == Page::Settings { settings.entered(cx) } else { settings.left(cx) });
         }
         self.page = page;
         cx.notify();
@@ -477,6 +475,11 @@ impl Shell {
                     self.show_notification(shown, window, cx);
                 }
             }
+            LinkEvent::App(notification) if notification.method.starts_with("reach/") => {
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.told(&notification, window, cx));
+                }
+            }
             LinkEvent::App(notification) => {
                 if self.sessions.apply(&notification) {
                     cx.notify();
@@ -484,6 +487,9 @@ impl Shell {
             }
             LinkEvent::Relist => {
                 self.relist(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.reread(window, cx));
+                }
                 self.list_all_runs();
             }
         }
@@ -545,7 +551,7 @@ impl Shell {
                 while let Some(more) = changes.try_recv() {
                     queued.push(more);
                 }
-                let batch = bridge::coalesce(queued);
+                let batch = mirror::coalesce(queued);
                 if this.update_in(cx, |shell, window, cx| shell.apply_batch(batch, window, cx)).is_err() {
                     break;
                 }
@@ -553,7 +559,7 @@ impl Shell {
         })
     }
 
-    fn apply_batch(&mut self, batch: bridge::Batch, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_batch(&mut self, batch: mirror::Batch, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone() else { return };
         for tab in &self.tabs {
             let (Some(thread), Some(transcript)) = (&tab.thread_id, &tab.transcript) else { continue };

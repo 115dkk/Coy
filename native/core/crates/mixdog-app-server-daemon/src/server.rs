@@ -614,17 +614,33 @@ pub(crate) fn server_config(limits: Limits, defaults_separation: mixdog_app_prot
     }
 }
 pub(crate) fn spawn_drive(server: AppServer, accepted: AcceptedConnection) {
-    mixdog_rt::spawn("server.connection", TaskClass::Control, drive(server, accepted));
+    mixdog_rt::spawn("server.connection", TaskClass::Control, drive(server, accepted, false));
+}
+pub(crate) fn spawn_gateway_drive(server: AppServer, accepted: AcceptedConnection) {
+    mixdog_rt::spawn("server.connection", TaskClass::Control, drive(server, accepted, true));
 }
 /// One connection's life: its requests go to the server in arrival order until it closes.
-async fn drive(server: AppServer, accepted: AcceptedConnection) {
+async fn drive(server: AppServer, accepted: AcceptedConnection, gateway: bool) {
     let AcceptedConnection { id, origin, authenticated_relay_credential, mut inbound, sink } = accepted;
     let opened = std::time::Instant::now();
     let kind = connection_kind(&origin);
     server.log_connection(&format!("connection open id={} {kind}", id.0));
     let principal = authenticated_relay_credential.map(Arc::<str>::from);
-    let handle = server.open_with_replay_principal(id, Arc::new(sink.clone()), principal);
-    if let Some(code) = pump(&mut inbound, |message| handle.on_message(message), is_control).await {
+    let closed = sink.closed();
+    let sent = Arc::new(sink.clone());
+    let handle = if gateway { server.open_gateway(id, sent, principal, closed.clone()) } else { server.open_with_replay_principal(id, sent, principal) };
+    let pumping = pump(&mut inbound, |message| handle.on_message(message), is_control);
+    let code = if gateway {
+        // Nothing more of a phone that is closed is read, whether or not it answers the close.
+        tokio::select! {
+            biased;
+            () = closed.cancelled() => None,
+            code = pumping => code,
+        }
+    } else {
+        pumping.await
+    };
+    if let Some(code) = code {
         sink.close(code);
     }
     server.log_connection(&close_line(id.0, &kind, sink.close_code(), opened.elapsed(), handle.subscription_count()));

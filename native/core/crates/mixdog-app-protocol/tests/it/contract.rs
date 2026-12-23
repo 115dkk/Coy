@@ -1197,3 +1197,82 @@ fn schema_and_typescript_goldens_match() {
     }
     assert!(stale.is_empty(), "stale golden files (run `npm run protocol:codegen` from the repo root): {stale:?}");
 }
+
+#[test]
+fn reach_is_local_and_only_the_screen_can_confirm() {
+    use mixdog_app_protocol::common::Origin;
+    let names = ["reach/read", "reach/write", "reach/pairing/start", "reach/pairing/cancel", "reach/phone/rename", "reach/phone/remove"];
+    let rows: Vec<_> = CLIENT_METHODS.iter().filter(|row| row.method.starts_with("reach/")).collect();
+    assert_eq!(rows.len(), names.len());
+    for row in rows {
+        assert!(names.contains(&row.method));
+        assert_eq!(row.origins, [Origin::Local], "{}", row.method);
+    }
+    assert!(CLIENT_METHODS.iter().find(|r| r.method == "agent/getLeadHomeRoute").unwrap().origins.contains(&Origin::Relay));
+    fn walk(root: &Value, node: &Value) {
+        if let Some(reference) = node["$ref"].as_str() {
+            walk(root, root.pointer(&reference[1..]).unwrap());
+        }
+        if let Some(fields) = node["properties"].as_object() {
+            for field in fields.keys() {
+                assert!(
+                    matches!(
+                        field.as_str(),
+                        "enabled"
+                            | "port"
+                            | "listener"
+                            | "state"
+                            | "reason"
+                            | "detail"
+                            | "addresses"
+                            | "phones"
+                            | "firewall"
+                            | "problem"
+                            | "id"
+                            | "name"
+                            | "model"
+                            | "pairedAt"
+                            | "lastSeenAt"
+                            | "connected"
+                            | "opId"
+                            | "pairingId"
+                            | "look"
+                            | "theme"
+                            | "locale"
+                            | "reducedMotion"
+                            | "phone"
+                    ),
+                    "unexpected reach field {field}"
+                );
+            }
+        }
+        if let Some(obj) = node.as_object() {
+            for child in obj.values() {
+                walk(root, child);
+            }
+        }
+        if let Some(arr) = node.as_array() {
+            for child in arr {
+                walk(root, child);
+            }
+        }
+    }
+    let read = |file: &str| -> Value { serde_json::from_slice(&std::fs::read(crate_dir().join("schema").join(file)).unwrap()).unwrap() };
+    let calls = read("client_methods.json");
+    for name in names {
+        let row = &calls["methods"][name];
+        assert!(row.is_object());
+        walk(&calls, row);
+    }
+    let feed = read("server_notification.json");
+    let mut count = 0;
+    for row in feed["oneOf"].as_array().unwrap() {
+        let name = row["properties"]["method"]["enum"][0].as_str().unwrap_or_default();
+        if name.starts_with("reach/") {
+            assert!(matches!(name, "reach/updated" | "reach/pairing/updated"));
+            count += 1;
+            walk(&feed, &row["properties"]["params"]);
+        }
+    }
+    assert_eq!(count, 2);
+}

@@ -1,0 +1,38 @@
+[package]
+name = "coy-phone"
+description = "The phone's core as the Android app calls it: records, enums, suspend functions and one observer, bound with UniFFI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# The library the app loads, and one for the tests.
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+# The generator of the Kotlin (scripts/phone/build-android.mjs), which runs on the host alone.
+bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
+
+[lints]
+workspace = true
+
+[dependencies]
+coy-phone-core.workspace = true
+mixdog-app-server-client.workspace = true
+mixdog-js.workspace = true
+mixdog-protocol.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+# Pinned: the library, the generator and the Kotlin it writes have to be of one version. Without `tokio`, which would bring a
+# runtime of its own beside ours, and without `cargo-metadata`, which only the generator needs.
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
+
+[dev-dependencies]
+serde_json.workspace = true

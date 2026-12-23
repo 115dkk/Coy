@@ -1,0 +1,6 @@
+[bindings.kotlin]
+package_name = "dev.dkk115.coy.core"
+cdylib_name = "coy_phone"
+# The cleaner of Android's own library, and records that nobody changes after the core has told them.
+android = true
+generate_immutable_records = true

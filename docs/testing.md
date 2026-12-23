@@ -132,6 +132,19 @@ The tests need no network. The tracked tests that run `node` need it on the sear
 `tests/pptx_script.rs` also reads `node_modules/pptxgenjs` and `jszip` of the repository root: it returns early (a pass)
 without them, so run `npm ci` at the root before a run you want to count.
 
+### The phone
+
+`native/phone` is a workspace of its own (`cargo test --workspace` there): the phone's core against a scripted core, and its face for
+Kotlin. The software phone, `coy-soft-phone`, is the same core in a console, and a script drives it against a real `coyd` with a
+scripted model. It starts a task, cuts the connection in the middle of the turn and again while a request is on the screen, answers
+the request, stops a turn, and compares what the phone showed with what a second one reads afterwards. It takes seconds.
+
+```sh
+(cd native/phone && cargo build -p coy-soft-phone)
+cargo build --release --manifest-path scripts/rust-core/tree-helper/Cargo.toml
+node scripts/rust-core/soft-phone.mjs --coyd <coyd> --phone native/phone/target/debug/coy-soft-phone
+```
+
 ### Nextest profiles
 
 The list at the top of `native/core/.config/nextest.toml` is the one place that says where every test runs. In short:

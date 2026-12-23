@@ -1294,6 +1294,7 @@ dependencies = [
  "gpui-kit",
  "image",
  "indexmap",
+ "libc",
  "log",
  "mixdog-app-protocol",
  "mixdog-app-server-client",
@@ -1301,6 +1302,9 @@ dependencies = [
  "mixdog-protocol",
  "mixdog-rt",
  "mixdog-view-model",
+ "qrcodegen",
+ "raw-window-handle",
+ "rqrr",
  "serde",
  "serde_json",
  "sys-locale",
@@ -1339,6 +1343,7 @@ dependencies = [
 name = "coy-presentation"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "indexmap",
  "mixdog-app-protocol",
  "mixdog-app-server-client",
@@ -2202,6 +2207,34 @@ dependencies = [
  "pin-project-lite",
  "slab",
 ]
+
+[[package]]
+name = "g2gen"
+version = "1.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c5a7e0eb46f83a20260b850117d204366674e85d3a908d90865c78df9a6b1dfc"
+dependencies = [
+ "g2poly",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "g2p"
+version = "1.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "539e2644c030d3bf4cd208cb842d2ce2f80e82e6e8472390bcef83ceba0d80ad"
+dependencies = [
+ "g2gen",
+ "g2poly",
+]
+
+[[package]]
+name = "g2poly"
+version = "1.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "312d2295c7302019c395cfb90dacd00a82a2eabd700429bba9c7a3f38dbbe11b"
 
 [[package]]
 name = "generic-array"
@@ -4305,6 +4338,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lru"
+version = "0.18.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef9ac18847474e638e3702b76c65d4eb93428471a74778ef0f1be711717f89b5"
+dependencies = [
+ "hashbrown 0.17.2",
+]
+
+[[package]]
 name = "lru-slab"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4535,7 +4577,6 @@ dependencies = [
  "mixdog-app-wire",
  "mixdog-js",
  "mixdog-protocol",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -4546,7 +4587,6 @@ version = "0.0.0"
 dependencies = [
  "mixdog-app-wire",
  "mixdog-protocol",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -4557,7 +4597,6 @@ version = "0.0.0"
 dependencies = [
  "mixdog-app-wire",
  "mixdog-protocol",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -4574,7 +4613,6 @@ dependencies = [
  "mixdog-brand",
  "mixdog-protocol",
  "mixdog-rt",
- "mixdog-workspace-hack",
  "rand 0.9.5",
  "serde",
  "serde_json",
@@ -4591,7 +4629,6 @@ version = "0.0.0"
 dependencies = [
  "mixdog-js",
  "mixdog-protocol",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -4599,9 +4636,6 @@ dependencies = [
 [[package]]
 name = "mixdog-brand"
 version = "0.0.0"
-dependencies = [
- "mixdog-workspace-hack",
-]
 
 [[package]]
 name = "mixdog-core-api"
@@ -4676,7 +4710,6 @@ name = "mixdog-protocol"
 version = "0.0.0"
 dependencies = [
  "mixdog-js",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4688,7 +4721,6 @@ version = "0.0.0"
 dependencies = [
  "arc-swap",
  "libc",
- "mixdog-workspace-hack",
  "tokio",
  "tokio-util",
  "windows-sys 0.61.2",
@@ -4743,7 +4775,6 @@ name = "mixdog-termtext"
 version = "0.0.0"
 dependencies = [
  "mixdog-js",
- "mixdog-workspace-hack",
  "unicode-normalization",
  "unicode-segmentation",
 ]
@@ -4753,7 +4784,6 @@ name = "mixdog-tui-style"
 version = "0.0.0"
 dependencies = [
  "mixdog-js",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -4766,7 +4796,6 @@ dependencies = [
  "mixdog-protocol",
  "mixdog-termtext",
  "mixdog-tui-style",
- "mixdog-workspace-hack",
  "serde",
  "serde_json",
 ]
@@ -6115,6 +6144,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
+
+[[package]]
 name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6639,6 +6674,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "rqrr"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d084c50c5cfa397a081850da329566c8667b0b6c4e81da16abff1fef27de93b"
+dependencies = [
+ "g2p",
+ "lru",
 ]
 
 [[package]]

@@ -507,6 +507,13 @@ test('an archive with the entry tests selects core-entry and the Linux dev daemo
   assert.deepEqual([other.core, other.core_entry, other.mixdogd_linux], [true, false, false]);
 });
 
+test('the dev daemon is built for whoever asks for it, without the archive and the tests', () => {
+  const asked = select(['native/phone/crates/coy-phone/src/lib.rs'], { daemon: true });
+  assert.deepEqual([asked.core, asked.core_entry, asked.mixdogd_linux], [false, false, true]);
+  assert.deepEqual(JSON.parse(asked.mixdogd_matrix_linux).include, [{ os: 'linux', runner: 'ubuntu-22.04', exe: '' }]);
+  assert.deepEqual(legsOf(asked), []);
+});
+
 test('a crate that includes another crate test module is selected without a Cargo dependency', () => {
   file('native/core/crates/delta/src/shared.rs', '#[path = "../../alpha/tests/it.rs"] mod shared;');
   assert.deepEqual(packages(select(['native/core/crates/alpha/tests/it.rs'])), ['alpha', 'delta']);

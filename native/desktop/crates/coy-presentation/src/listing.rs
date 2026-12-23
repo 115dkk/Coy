@@ -1,11 +1,12 @@
-//! The Sessions panel's list, without a window: every session `thread/list` names, kept current from the app feed's
-//! thread events, newest first, with the waiting marks its summary, its open lane and the pending approvals give it.
+//! The list of sessions: every session `thread/list` names, kept current from the app feed's thread events, newest first,
+//! with the waiting marks its summary, its open lane and the pending approvals give it.
 
-use coy_presentation::{Approval, ApprovalKind, Lane};
 use indexmap::IndexMap;
 use mixdog_app_server_client::RpcNotification;
 use mixdog_protocol::{ThreadActiveFlag, ThreadStatus, ThreadSummary};
 use serde::Deserialize;
+
+use crate::{Approval, ApprovalKind, Lane};
 
 #[derive(Default)]
 pub struct SessionIndex {
@@ -80,6 +81,13 @@ impl SessionIndex {
         listed.sort_by_key(|thread| std::cmp::Reverse(thread.activity_at.unwrap_or(thread.updated_at).max(thread.updated_at)));
         listed
     }
+}
+
+/// The folder of a session's project. A session that the core does not call a task, though it names no project, is another
+/// client's: it works in the folder it says.
+pub fn folder_of(session: &ThreadSummary) -> Option<&str> {
+    let stated = session.project_path.as_deref();
+    stated.or_else(|| (session.classification != "task").then_some(session.cwd.as_str())).filter(|folder| !folder.trim().is_empty())
 }
 
 /// A session's status marks (session-status.css): needs you outranks running.

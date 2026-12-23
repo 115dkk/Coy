@@ -196,6 +196,9 @@ pub enum ApprovalKind {
     Computer,
 }
 
+/// The lasting choices in the order in which a card prefers them (`LASTING_ORDER`): it offers the first that the request has.
+const LASTING_ORDER: [ApprovalRemember; 3] = [ApprovalRemember::Always, ApprovalRemember::Agent, ApprovalRemember::Session];
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Approval {
     pub id: RequestId,
@@ -213,6 +216,11 @@ pub struct Approval {
 impl Approval {
     pub fn thread_id(&self) -> &str {
         self.envelope.surface_thread_id.as_ref().unwrap_or(&self.envelope.thread_id).as_str()
+    }
+
+    /// How long an answer can hold beyond this once, as the card offers it.
+    pub fn lasting(&self) -> Option<ApprovalRemember> {
+        LASTING_ORDER.into_iter().find(|scope| self.remember.contains(scope))
     }
 
     /// The card a server request shows, outside the model (a preview, a test): it has no reply address to answer to.

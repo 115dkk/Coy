@@ -1,0 +1,308 @@
+package dev.dkk115.coy.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.core.view.children
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import dev.dkk115.coy.core.BookTrouble
+import dev.dkk115.coy.core.Closing
+import dev.dkk115.coy.core.Folder
+import dev.dkk115.coy.core.LinkProblem
+import dev.dkk115.coy.core.Pairing
+import dev.dkk115.coy.core.PairingEnd
+import dev.dkk115.coy.model.Ask
+import dev.dkk115.coy.model.Cell
+import dev.dkk115.coy.model.Home
+import dev.dkk115.coy.ui.conversation.ConversationScreen
+import dev.dkk115.coy.ui.conversation.StepSheet
+import dev.dkk115.coy.ui.conversation.Talk
+import dev.dkk115.coy.ui.conversation.TalkActions
+import dev.dkk115.coy.ui.home.HomeActions
+import dev.dkk115.coy.ui.home.HomeScreen
+import dev.dkk115.coy.ui.pairing.PairingActions
+import dev.dkk115.coy.ui.pairing.PairingScreen
+import dev.dkk115.coy.ui.pairing.Sight
+import dev.dkk115.coy.ui.parts.LinkWords
+import dev.dkk115.coy.ui.parts.LocalClock
+import dev.dkk115.coy.ui.request.RequestActions
+import dev.dkk115.coy.ui.request.RequestAwaited
+import dev.dkk115.coy.ui.request.RequestScreen
+import dev.dkk115.coy.ui.settings.AboutScreen
+import dev.dkk115.coy.ui.settings.ComputerActions
+import dev.dkk115.coy.ui.settings.ComputerFacts
+import dev.dkk115.coy.ui.settings.ComputerScreen
+import dev.dkk115.coy.ui.settings.Licence
+import dev.dkk115.coy.ui.settings.LicenceScreen
+import dev.dkk115.coy.ui.settings.SettingsActions
+import dev.dkk115.coy.ui.settings.SettingsScreen
+import dev.dkk115.coy.ui.settings.read
+import dev.dkk115.coy.ui.task.Folders
+import dev.dkk115.coy.ui.task.NewTaskActions
+import dev.dkk115.coy.ui.task.NewTaskSheet
+import dev.dkk115.coy.ui.task.Start
+import dev.dkk115.coy.ui.theme.CoyTheme
+import dev.dkk115.coy.ui.theme.LocalMotion
+import dev.dkk115.coy.ui.theme.Look
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+
+/** A screen in the state that [Shown] tells; true on a tablet. */
+typealias Screen = @Composable (Shown, Boolean) -> Unit
+
+/** A phone in somebody's hand, as they have set it. */
+data class Held(val size: String, val language: String, val dark: Boolean, val font: Float) {
+    private val screen =
+        when (size) {
+            "small" -> "w360dp-h640dp-xhdpi"
+            "large" -> "w412dp-h915dp-xhdpi"
+            else -> "w1280dp-h800dp-land-hdpi"
+        }
+    val qualifiers =
+        "${if (language == "ko") "ko-rKR" else "de-rDE"}-$screen".replace(
+            Regex("^([^-]+-[^-]+)-(w\\d+dp-h\\d+dp)(-land)?-(.*)$"),
+            "$1-$2$3-${if (dark) "night" else "notnight"}-$4",
+        )
+
+    override fun toString() = "$size-$language-${if (dark) "dark" else "light"}-${(font * 100).toInt()}"
+}
+
+/**
+ * Every screen in every state, as a picture. Those that are the hardest to get right are drawn on each run, so that a state that breaks a
+ * screen fails here. `-Ppictures=<folder>` draws them all and keeps them to be looked at.
+ */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@Config(sdk = [37])
+class Pictures(private val name: String, private val held: Held) {
+    private val rule = createAndroidComposeRule<ComponentActivity>()
+
+    /** The phone has to be set before the activity starts. */
+    @get:Rule
+    val chain: TestRule =
+        RuleChain
+            .outerRule { base, _ ->
+                object : Statement() {
+                    override fun evaluate() {
+                        RuntimeEnvironment.setQualifiers(held.qualifiers)
+                        RuntimeEnvironment.setFontScale(held.font)
+                        base.evaluate()
+                    }
+                }
+            }.around(rule)
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    fun picture() {
+        val only = System.getProperty("coy.picture")
+        if (!only.isNullOrEmpty()) assumeTrue(Regex(only).containsMatchIn("$name-$held"))
+        val shown = Shown(held.language == "ko")
+        val screen = SCREENS.getValue(name)
+        rule.setContent {
+            CompositionLocalProvider(LocalMotion provides false, LocalClock provides { Shown.NOW }) {
+                CoyTheme { screen(shown, held.size == "tablet") }
+            }
+        }
+        rule.waitForIdle()
+        // A screen that stands still is now and then captured without what is on it, though it is all there. Drawing it anew helps.
+        redraw(rule.activity.window.decorView)
+        shadowOf(Looper.getMainLooper()).idle()
+        val kept = System.getProperty("coy.pictures")
+        val file = if (kept != null) File(kept, "$name-$held.png") else File.createTempFile("picture", ".png")
+        try {
+            captureScreenRoboImage(file.path)
+            assertTrue("$name-$held has nothing on it", colours(file) > 1)
+        } finally {
+            if (kept == null) file.delete()
+        }
+    }
+
+    private fun redraw(view: View) {
+        view.invalidate()
+        if (view is ViewGroup) view.children.forEach(::redraw)
+    }
+
+    private fun colours(file: File): Int {
+        val map = BitmapFactory.decodeFile(file.path)
+        val row = IntArray(map.width)
+        return (0 until map.height step 4)
+            .flatMapTo(HashSet()) { y ->
+                map.getPixels(row, 0, map.width, 0, y, map.width, 1)
+                row.asIterable()
+            }.size
+            .also { map.recycle() }
+    }
+
+    companion object {
+        /** What is open beside the list on a tablet, and alone on a phone. */
+        @Composable
+        private fun Open(shown: Shown, wide: Boolean, chosen: Boolean = true, content: @Composable () -> Unit) {
+            if (!wide) return content()
+            val home = remember { shown.homeNow() }
+            Panes({ HomeScreen(home, HomeActions(), chosen = shown.home.takeIf { chosen }) }, content)
+        }
+
+        private fun home(state: Shown.() -> Home): Screen = { shown, wide ->
+            val home = remember { shown.state() }
+            if (wide) Panes({ HomeScreen(home, HomeActions()) }) { Beside() } else HomeScreen(home, HomeActions())
+        }
+
+        private fun settings(locked: Boolean = false, lockable: Boolean = true, several: Boolean = false): Screen = { shown, _ ->
+            val lines =
+                remember {
+                    shown.lines().let { if (several) it else it.take(1) }
+                }
+            SettingsScreen(lines, Look(), locked, lockable, "0.1.0", notes = lockable, stays = locked, SettingsActions())
+        }
+
+        private fun licence(which: Licence): Screen = { _, _ ->
+            val resources = LocalResources.current
+            LicenceScreen(which.title, remember { which.read(resources) }, {})
+        }
+
+        private fun computer(asks: Boolean = false, facts: Shown.() -> ComputerFacts): Screen = { shown, _ ->
+            val state = remember { shown.facts() }
+            ComputerScreen(state, remember { TextFieldState(state.name) }, ComputerActions(), asks = asks)
+        }
+
+        /** Home with something at its top that only its caller knows. */
+        private fun noted(trouble: BookTrouble? = null, networkRefused: Boolean = false, state: Shown.() -> Home): Screen = { shown, wide ->
+            val home = remember { shown.state() }
+            val list = @Composable { HomeScreen(home, HomeActions(), trouble = trouble, networkRefused = networkRefused) }
+            if (wide) Panes(list) { Beside() } else list()
+        }
+
+        private fun pairing(sight: Sight = Sight.On, refused: Boolean = false, notes: Boolean = false, state: Shown.() -> Pairing): Screen = { shown, _ ->
+            PairingScreen(remember { shown.state() }, sight, refused, notes, PairingActions()) { SeenCode(it) }
+        }
+
+        private fun talk(typed: String = "", state: Shown.() -> Talk): Screen = { shown, wide ->
+            val field = remember { TextFieldState(typed) }
+            val talk = remember { shown.state() }
+            Open(shown, wide) { ConversationScreen(talk, field, TalkActions(back = {}.takeIf { !wide })) }
+        }
+
+        private fun request(open: Boolean = true, state: Shown.() -> Ask): Screen = { shown, wide ->
+            val fields = remember { List(3) { TextFieldState() } }
+            val ask = remember { shown.state() }
+            Open(shown, wide, chosen = false) { RequestScreen(ask, open, shown.computer, RequestActions(words = fields::get)) }
+        }
+
+        private fun task(typed: Shown.() -> String, folder: String?, state: Shown.() -> Home): Screen = { shown, wide ->
+            val home = remember { shown.state() }
+            home { home }(shown, wide)
+            val field = remember { TextFieldState(shown.typed()) }
+            NewTaskSheet(field, Start(home.computers[0], folder), home.computers, Folders.Known(listOf(Folder("/home/mina/work/coy", "coy"))), NewTaskActions())
+        }
+
+        val SCREENS: Map<String, Screen> =
+            linkedMapOf(
+                "home-busy" to home { busy() },
+                "home-calm" to home { calm() },
+                "home-several" to home { several() },
+                "home-away" to home { away() },
+                "home-no-network" to home { away(1, LinkProblem.NoNetwork) },
+                "home-decided" to home { decided() },
+                "home-starting" to home { starting() },
+                "home-empty" to home { empty() },
+                "home-connecting" to home { connecting() },
+                "home-loading" to home { loading() },
+                "home-removed" to home { ended(Closing.Removed) },
+                "home-old-app" to home { ended(Closing.Contract(1u, 2u, 3u, "2.0.0")) },
+                "home-key-gone" to home { keyGone() },
+                "home-key-gone-one" to home { keyGone(pc = false) },
+                "home-hindered" to noted { hindered() },
+                "home-hindered-for-good" to noted(networkRefused = true) { hindered() },
+                "home-damaged" to noted(BookTrouble.Damaged) { calm() },
+                "talk-done" to talk { talkDone() },
+                "talk-working" to talk { talkWorking() },
+                "talk-asked" to talk { talkAsked() },
+                "talk-question" to talk { talkAsking() },
+                "talk-away" to talk { talkAway() },
+                "talk-failed" to talk { talkFailed() },
+                "talk-code" to talk("고맙습니다! Danke.") { talkCode() },
+                "talk-opening" to talk { talkOpening() },
+                "request-command" to request { requestCommand() },
+                "request-edit" to request { requestEdit() },
+                "request-takeover" to request { requestTakeover() },
+                "request-question" to request { requestQuestion() },
+                "request-questions" to request { requestQuestions() },
+                "request-computer" to request { requestAtTheComputer() },
+                "request-decided" to request { requestDecided() },
+                "request-awaited" to { shown, _ -> RequestAwaited(remember { shown.connecting().computers.first() }, {}) },
+                "request-over" to request(open = false) { requestCommand() },
+                "task-new" to task({ "" }, null) { several() },
+                "task-typed" to task({ task }, "/home/mina/work/shop-api") { busy() },
+                "step" to { shown, wide ->
+                    val talk = remember { shown.talkDone() }
+                    Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
+                    StepSheet((talk.cells[1] as Cell.Steps).rows[1]) {}
+                },
+                "settings" to settings(),
+                "settings-many" to settings(locked = true, several = true),
+                "settings-no-lock" to settings(lockable = false),
+                "computer" to computer { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
+                "computer-away" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected) },
+                "computer-removed" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected, mustPair = true) },
+                "computer-removing" to computer(asks = true) { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
+                "about" to { _, _ -> AboutScreen("0.1.0", {}, {}) },
+                "licence" to licence(Licence.Parts),
+                "licence-crates" to licence(Licence.Crates),
+                "licence-mozilla" to licence(Licence.Mozilla),
+                "locked" to { _, _ -> LockScreen({}) },
+                "welcome" to { _, _ -> WelcomeScreen({}) },
+                "welcome-damaged" to { _, _ -> WelcomeScreen({}, trouble = BookTrouble.Damaged) },
+                "welcome-newer" to { _, _ -> WelcomeScreen({}, trouble = BookTrouble.Newer) },
+                "pair-scanning" to pairing { Pairing.Scanning() },
+                "pair-other" to pairing { Pairing.Scanning(other = true) },
+                "pair-camera" to pairing(Sight.Asks) { Pairing.Scanning() },
+                "pair-camera-refused" to pairing(Sight.Refused) { Pairing.Scanning() },
+                "pair-camera-broken" to pairing(Sight.Broken) { Pairing.Scanning() },
+                "pair-network" to pairing { Pairing.NeedsNetwork },
+                "pair-network-refused" to pairing(refused = true) { Pairing.NeedsNetwork },
+                "pair-reaching" to pairing { Pairing.Reaching },
+                "pair-comparing" to pairing { Pairing.Comparing("482913") },
+                "pair-done" to pairing { Pairing.Done(paired) },
+                "pair-done-notes" to pairing(notes = true) { Pairing.Done(paired) },
+                *PairingEnd.entries.map { "pair-over-${it.name.lowercase()}" to pairing { Pairing.Over(it) } }.toTypedArray(),
+            )
+
+        /** Each on every phone and tablet, light and dark, in Korean and German, with text of the usual size and of twice that. */
+        private val every =
+            listOf("small", "large", "tablet").flatMap { size ->
+                listOf("ko", "de").flatMap { language ->
+                    listOf(true, false).flatMap { dark -> listOf(1f, 2f).map { font -> Held(size, language, dark, font) } }
+                }
+            }
+
+        /** What goes wrong goes wrong here first: the least room for the longest words, and the most room. */
+        private val corners = listOf(Held("small", "de", dark = true, font = 2f), Held("tablet", "ko", dark = false, font = 1f))
+
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}")
+        fun all(): List<Array<Any>> {
+            val phones = if (System.getProperty("coy.pictures") == null) corners else every
+            return SCREENS.keys.flatMap { screen -> phones.map { arrayOf<Any>(screen, it) } }
+        }
+    }
+}

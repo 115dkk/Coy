@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Print name=value lines for ci.yml. Test and lint the selected crates on Linux and Windows.
-// Usage: node scripts/ci/core-select.mjs --changed <paths> [--all]
+// Usage: node scripts/ci/core-select.mjs --changed <paths> [--all] [--daemon]
 //          [--metadata <cargo metadata json>] [--root <repository root>]
+//   --daemon: build the Linux dev daemon also when no crate of the core is selected (the phone lab runs it).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -616,7 +617,7 @@ function devStoreKey({ root, crates, stage, sourceOf, devTestSource }) {
   return hash.digest('hex').slice(0, 40);
 }
 
-export function selectCore({ root, changed, all = false, metadata, stage }) {
+export function selectCore({ root, changed, all = false, daemon = false, metadata, stage }) {
   const crates = readWorkspace({ root, metadata });
   const byName = new Map(crates.map((crate) => [crate.name, crate]));
   const owner = ownerOf(crates);
@@ -685,8 +686,9 @@ export function selectCore({ root, changed, all = false, metadata, stage }) {
     core_entry: entry,
     core_tests: tests,
     core_build: core,
-    mixdogd_linux: entry,
-    mixdogd_matrix_linux: JSON.stringify({ include: entry ? [{ ...LINUX, exe: '' }] : [] }),
+    // The entry scenarios drive this coyd, and so does the phone lab, which asks for it (`daemon`) when no crate of the core changed.
+    mixdogd_linux: entry || daemon,
+    mixdogd_matrix_linux: JSON.stringify({ include: entry || daemon ? [{ ...LINUX, exe: '' }] : [] }),
     test_matrix_linux: JSON.stringify({ include: partitions }),
     ...(stage
       ? {
@@ -704,10 +706,11 @@ export function selectCore({ root, changed, all = false, metadata, stage }) {
 }
 
 function parseArgs(argv) {
-  const out = { all: false };
+  const out = { all: false, daemon: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--all') out.all = true;
+    else if (arg === '--daemon') out.daemon = true;
     else if (arg === '--changed') out.changed = argv[++i];
     else if (arg === '--metadata') out.metadata = argv[++i];
     else if (arg === '--root') out.root = argv[++i];
@@ -724,6 +727,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     root,
     changed,
     all: args.all,
+    daemon: args.daemon,
     metadata: args.metadata ? JSON.parse(readFileSync(args.metadata, 'utf8')) : undefined,
     stage: execFileSync('git', ['ls-files', '-s', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 })
       .split('\0')

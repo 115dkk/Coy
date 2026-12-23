@@ -28,6 +28,9 @@ Full license texts live in `LICENSES/`:
   closure of the native binaries with its version, licence expression and
   copyright lines, followed by the licence texts those crates carry beyond MIT
   and Apache-2.0 (see the Rust crates section below).
+- `LICENSES/rust-crates-phone-NOTICE.txt` — the same for the Rust crates in the
+  Android app's library. Those under the Mozilla Public License (UniFFI) do not
+  carry its text, which is in `LICENSES/MPL-2.0.txt`.
 - `LICENSES/libvpx-BSD-3-Clause.txt` — the libvpx licence and patent grant
   for the prebuilt libvpx linked into the native binaries.
 - Texts for the code ported or embedded in the Rust core, named in the Ported
@@ -289,6 +292,23 @@ licensed under the Apache License 2.0 and carries no NOTICE file.
 Statement of changes (Apache-2.0 section 4(b)): only colour values are taken,
 mapped onto Mixdog's theme roles; no upstream file is distributed. Full
 license text: `LICENSES/Apache-2.0.txt`.
+
+### Windows UAC Remote Controller — 115dkk
+
+<https://github.com/115dkk/Windows_UAC_Remote_Controller>
+
+The TLS configuration, the public key form and the pairing's commitment and
+six digits of `native/core/crates/mixdog-reach-wire/` come from the crates
+`secure-channel` and `service-protocol` of that repository, and the exclusive
+bind on Windows of `native/core/crates/mixdog-reach/` from `windows-port-owner`.
+It is licensed under the GPL-2.0-or-later; its sole author, the owner of 115dkk,
+relicensed these crates to Apache-2.0 for inclusion in Coy on 2026-12-20
+(`docs/adr/0004-uac-crates-relicensed-to-apache-for-coy.md`). Each file that
+carries such code names its source in its first lines.
+
+Statement of changes (Apache-2.0 section 4(b)): reworked for a host that knows
+many phones instead of one enrolled peer, for keys without a role, and for
+Coy's own messages and names.
 
 ### shiguredo_libvpx 2026.2.0-canary.3 — Shiguredo (libvpx-rs authors)
 

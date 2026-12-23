@@ -45,6 +45,8 @@ members = [
     "crates/mixdog-workspace",
     "crates/mixdog-scm",
     "crates/mixdog-remote",
+    "crates/mixdog-reach-wire",
+    "crates/mixdog-reach",
     "crates/mixdog-exthost",
     "crates/mixdog-graph-host",
     "crates/mixdog-search-host",
@@ -285,6 +287,8 @@ mixdog-services = { path = "crates/mixdog-services" }
 mixdog-workspace = { path = "crates/mixdog-workspace" }
 mixdog-scm = { path = "crates/mixdog-scm" }
 mixdog-remote = { path = "crates/mixdog-remote" }
+mixdog-reach-wire = { path = "crates/mixdog-reach-wire" }
+mixdog-reach = { path = "crates/mixdog-reach" }
 mixdog-exthost = { path = "crates/mixdog-exthost" }
 mixdog-graph-host = { path = "crates/mixdog-graph-host" }
 mixdog-search-host = { path = "crates/mixdog-search-host" }
@@ -434,6 +438,7 @@ h2 = "0.4.21" # error types of reqwest's HTTP/2 failures (transport fault mappin
 similar = "2.7.0"
 strum = "0.27.2"
 strum_macros = "0.28.0"
+subtle = { version = "2.6", default-features = false } # already in the rustls graph: the comparison of a pairing's secret
 tempfile = "3.23.0"
 thiserror = "2.0.17"
 tiktoken = { version = "5.7.3", default-features = false, features = ["vocab-o200k_base"] } # not in Codex (the Context view counts GPT text with the published vocabulary)

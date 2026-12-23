@@ -1,0 +1,344 @@
+//! The phone's core as the Android app calls it (docs/adr/0001): what `coy-phone-core` does, in types that UniFFI carries into
+//! Kotlin. A call is a `suspend` function there. What changes comes to a [`PhoneObserver`] as edits of the lists that the app shows,
+//! and there is nothing else to ask for.
+//!
+//! Each core that the phone knows has a [`CoreConnection`] of its own, with an observer of its own. How a core is reached is a matter
+//! of the constructor alone. One tokio runtime serves them all. A call runs on it and not on the coroutine that waits for it: a coroutine
+//! that is cancelled, because its screen was left, takes back no message that is on its way.
+
+mod reach;
+mod rows;
+mod types;
+
+use std::future::Future;
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
+
+use coy_phone_core::{Connection, ConnectionOptions, Connector, Target, TransportHalves, Updates};
+use mixdog_app_server_client::discovery::Endpoint;
+use mixdog_app_server_client::ws::{FixedEndpoint, WsConnector};
+use tokio::runtime::Runtime;
+
+pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
+pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, ToolState, Verdict};
+pub use types::{
+    Answer, Change, ChangeLine, Choice, Closing, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal, Hunk, Lasting, LineKind, LinkProblem, LinkState,
+    Message, Model, ModelChoice, NewTask, PhoneFailure, PhoneUpdate, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit,
+    Run, RunState, SessionEdit, SessionItem, WaitingMessage,
+};
+
+uniffi::setup_scaffolding!();
+
+/// Two threads: one may be busy with a long conversation while the other keeps the connection.
+static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
+    tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("coy-phone").enable_all().build().expect("the system starts two threads")
+});
+
+/// Runs `work` to its end on the runtime, whoever waits for it.
+async fn run<T: Send + 'static>(work: impl Future<Output = Result<T, coy_phone_core::PhoneError>> + Send + 'static) -> Result<T, PhoneFailure> {
+    match RUNTIME.spawn(work).await {
+        Ok(done) => Ok(done?),
+        Err(error) => Err(PhoneFailure::Protocol { why: error.to_string() }),
+    }
+}
+
+/// The app's side: it is told of every change.
+#[uniffi::export(foreign)]
+pub trait PhoneObserver: Send + Sync {
+    /// Takes in one update. The calls come one after the other and in order, so a list that applies the edits is always the one that
+    /// is meant. They come from one native thread of the connection's own, which may wait here: what happens meanwhile comes as fewer,
+    /// larger updates. JNA makes a new Java thread of it for each call, unless the app has it stay attached before it first uses this
+    /// library (`Native.setCallbackThreadInitializer` for each callback of the generated `vtable`, with a `CallbackThreadInitializer`
+    /// that does not detach). An exception ends the connection, since the app's lists would be wrong from then on.
+    fn updated(&self, update: PhoneUpdate) -> Result<(), ObserverFailure>;
+}
+
+/// The observer threw something.
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum ObserverFailure {
+    #[error("the observer failed: {why}")]
+    Failed { why: String },
+}
+
+impl From<uniffi::UnexpectedUniFFICallbackError> for ObserverFailure {
+    fn from(error: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        Self::Failed { why: error.reason }
+    }
+}
+
+/// What the app says of itself.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PhoneSettings {
+    /// What the core calls this device, as the person knows it.
+    pub device: String,
+    pub app_version: String,
+    /// The person's locale (a BCP 47 tag). Android tells it to nobody but the Java side. The first connection of the process decides:
+    /// a change takes effect when the app starts again.
+    pub locale: String,
+}
+
+/// Which core a connection is to: the id the app keeps it under, and the name the person knows it by.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CoreRef {
+    pub id: String,
+    pub name: String,
+}
+
+/// The way to a core over a port of the phone itself. For development: `adb reverse` lays the port of a host's core there. The three
+/// are in that core's discovery file (`daemon.json`: `core.rpc.port`, `endpoints.session.token`, `core.version`).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LoopbackEndpoint {
+    pub port: u16,
+    pub token: String,
+    pub version: String,
+}
+
+struct Loopback {
+    connector: WsConnector,
+    version: String,
+}
+
+#[async_trait::async_trait]
+impl Connector for Loopback {
+    async fn open(&self, target: &Target) -> Result<TransportHalves, String> {
+        self.connector.open(target).await
+    }
+
+    fn version(&self) -> Option<String> {
+        Some(self.version.clone())
+    }
+}
+
+/// The connection to one core. It connects by itself, again and again, until [`CoreConnection::disconnect`] or until the app lets go of it.
+#[derive(uniffi::Object)]
+pub struct CoreConnection {
+    connection: Arc<Connection>,
+}
+
+impl CoreConnection {
+    fn start(core: CoreRef, connector: Arc<dyn Connector>, settings: PhoneSettings, observer: Arc<dyn PhoneObserver>) -> Arc<Self> {
+        // Refused when another connection of this process, or something it called, was first.
+        let _ = mixdog_js::set_default_locale(&settings.locale);
+        let _on_runtime = RUNTIME.enter();
+        let (connection, updates) = Connection::start(ConnectionOptions {
+            core: coy_phone_core::CoreRef { id: core.id, name: core.name },
+            connector,
+            device: settings.device,
+            version: settings.app_version,
+        });
+        Self::observe(connection, updates, observer)
+    }
+
+    fn observe(connection: Connection, updates: Updates, observer: Arc<dyn PhoneObserver>) -> Arc<Self> {
+        let connection = Arc::new(connection);
+        let told = Arc::downgrade(&connection);
+        // A thread of its own that lives as long as the connection: the Java side is called from here alone, and never while a worker
+        // of the runtime waits for it.
+        let tell = move || {
+            if RUNTIME.block_on(tell(updates, &*observer)).is_err()
+                && let Some(connection) = told.upgrade()
+            {
+                RUNTIME.block_on(connection.close());
+            }
+        };
+        std::thread::Builder::new().name("coy-phone-updates".to_owned()).spawn(tell).expect("the system starts a thread");
+        Arc::new(Self { connection })
+    }
+}
+
+/// The least time between two updates of a conversation. A reply streams in more pieces than a screen has frames, and each would
+/// carry its row as it is by then into Kotlin; what comes in this time is one.
+const BEAT: Duration = Duration::from_millis(30);
+
+async fn tell(mut updates: Updates, observer: &dyn PhoneObserver) -> Result<(), ObserverFailure> {
+    while let Some(update) = updates.next().await {
+        let streams = matches!(update, coy_phone_core::Update::Conversation { .. });
+        observer.updated(update.into())?;
+        if streams {
+            tokio::time::sleep(BEAT).await;
+        }
+    }
+    Ok(())
+}
+
+#[uniffi::export]
+impl CoreConnection {
+    #[uniffi::constructor]
+    pub fn over_loopback(core: CoreRef, endpoint: LoopbackEndpoint, settings: PhoneSettings, observer: Arc<dyn PhoneObserver>) -> Arc<Self> {
+        let connector = WsConnector::new(Arc::new(FixedEndpoint(Endpoint { port: endpoint.port, token: endpoint.token })));
+        Self::start(core, Arc::new(Loopback { connector, version: endpoint.version }), settings, observer)
+    }
+
+    #[uniffi::constructor]
+    pub async fn to_host(
+        id: String,
+        hosts: Arc<Hosts>,
+        signer: Arc<dyn KeystoreSigner>,
+        settings: PhoneSettings,
+        observer: Arc<dyn PhoneObserver>,
+    ) -> Result<Arc<Self>, ReachFailure> {
+        let _ = mixdog_js::set_default_locale(&settings.locale);
+        RUNTIME
+            .spawn_blocking(move || {
+                let (connection, updates) = Connection::to_host(&id, hosts.store.clone(), reach::key(signer)?, settings.device, settings.app_version)?;
+                Ok(Self::observe(connection, updates, observer))
+            })
+            .await?
+    }
+
+    pub fn network_changed(&self) {
+        self.connection.network_changed();
+    }
+
+    /// A numeric socket address, with brackets around an IPv6 address.
+    pub fn add_hint(&self, endpoint: String) -> Result<(), ReachFailure> {
+        self.connection.add_hint(endpoint.parse().map_err(|_| ReachFailure::Address)?);
+        Ok(())
+    }
+
+    /// Which core this is.
+    pub fn core(&self) -> CoreRef {
+        let core = self.connection.core();
+        CoreRef { id: core.id.clone(), name: core.name.clone() }
+    }
+
+    /// Tries to connect at once in place of waiting for the next try: the network is back, the app is in front again.
+    pub fn wake(&self) {
+        self.connection.wake();
+    }
+
+    /// Ends the connection for good. The observer hears of it last.
+    pub async fn disconnect(&self) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move {
+            connection.close().await;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Reads the list of sessions anew.
+    pub async fn refresh_sessions(&self) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.refresh_sessions().await }).await
+    }
+
+    /// Reads older sessions into the list.
+    pub async fn more_sessions(&self) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.more_sessions().await }).await
+    }
+
+    /// Hides this session at once and restores it if the core refuses.
+    pub async fn archive(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.archive(&session).await }).await
+    }
+
+    /// Brings an archived session back to the list.
+    pub async fn unarchive(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.unarchive(&session).await }).await
+    }
+
+    /// Opens a conversation, whose rows are told from now on until [`CoreConnection::close_conversation`].
+    pub async fn open_conversation(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.open(&session).await }).await
+    }
+
+    /// Stops following a conversation. Its work goes on.
+    pub fn close_conversation(&self, session: String) {
+        self.connection.close_conversation(&session);
+    }
+
+    /// Sends a message and answers the name it went under, which its row has too (`sent_as`). While there is no connection it waits
+    /// for one. Repeating it with the same UUID is safe even after the app exits.
+    pub async fn send(&self, session: String, message: Message) -> Result<String, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.send(&session, message.into()).await }).await
+    }
+
+    /// Switches ultracode for the next turn.
+    pub async fn set_ultracode(&self, session: String, on: bool) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.set_ultracode(&session, on).await }).await
+    }
+
+    /// Stops a run shown above the message field.
+    pub async fn stop_run(&self, session: String, run_id: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.stop_run(&session, &run_id).await }).await
+    }
+
+    /// Reads the small picture named on a message row. None when no preview is available.
+    pub async fn thumbnail(&self, reference: String) -> Result<Option<Vec<u8>>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.thumbnail(&reference).await }).await
+    }
+
+    /// Takes a waiting message back by name. None means it has already left the queue.
+    pub async fn take_back(&self, session: String, name: String) -> Result<Option<String>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.take_back(&session, &name).await }).await
+    }
+
+    /// Stops the running turn. The answer is a message that nothing had come of yet: it goes back into the field.
+    pub async fn stop(&self, session: String) -> Result<Option<String>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.stop(&session).await }).await
+    }
+
+    /// Providers and their models in picker order.
+    pub async fn models(&self) -> Result<Vec<Provider>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.models().await }).await?.into_iter().map(Into::into).collect())
+    }
+
+    /// The choice for a new task, if the host lets a phone read it.
+    pub async fn new_task_model(&self) -> Result<Option<ModelChoice>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.new_task_model().await }).await?.map(Into::into))
+    }
+
+    /// Changes this conversation alone, leaving the default alone.
+    pub async fn set_model(&self, session: String, choice: ModelChoice) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.set_model(&session, choice.into()).await }).await
+    }
+
+    /// The projects of the core, to start a task in.
+    pub async fn projects(&self) -> Result<Vec<Project>, PhoneFailure> {
+        let connection = self.connection.clone();
+        let projects = run(async move { connection.projects().await }).await?;
+        Ok(projects.into_iter().map(|project| Project { path: project.path, name: project.name }).collect())
+    }
+
+    /// Starts a task with its first message, in a folder of the core or in none, and answers its session.
+    pub async fn start_task(&self, task: NewTask) -> Result<SessionItem, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move {
+            connection
+                .start_task(coy_phone_core::NewTask {
+                    model: task.model.map(Into::into),
+                    files: task.files.into_iter().map(Into::into).collect(),
+                    name: task.name,
+                    folder: task.folder,
+                    text: task.text,
+                    ultracode: task.ultracode,
+                })
+                .await
+        })
+        .await?
+        .into())
+    }
+
+    /// Answers a request, and returns once the core has taken it. While there is no connection the answer waits for one.
+    pub async fn answer(&self, request: String, answer: Answer) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.answer(&request, answer.into()).await }).await
+    }
+}
+
+#[cfg(test)]
+mod tests;
