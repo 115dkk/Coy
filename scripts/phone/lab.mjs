@@ -221,7 +221,8 @@ async function lab(options) {
     assert.equal(readFileSync(join(folder, 'made.txt'), 'utf8').trim(), 'made', 'the command ran once');
 
     say('4. the core stops and starts again');
-    await core.stop();
+    // As the desktop app does it. The phone is still connected.
+    await core.stop({ reason: 'userStop' });
     core = await start();
     await phone.readsAll();
 
@@ -259,7 +260,7 @@ async function lab(options) {
     throw error;
   } finally {
     // A core that does not stop is a failure of its own, unless it only follows from the first one.
-    await core?.stop().catch((error) => {
+    await core?.stop({ reason: 'userStop' }).catch((error) => {
       if (!failure) throw error;
     });
     model.close();

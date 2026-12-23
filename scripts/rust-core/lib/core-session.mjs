@@ -35,7 +35,8 @@ export function isolatedPaths(root) {
 /** The core's environment: the parent's, minus what could leave the box, plus the nine isolation variables. */
 export function isolatedEnv(paths, extra = {}, parent = process.env) {
   const env = {};
-  for (const [name, value] of Object.entries(parent)) if (!name.toUpperCase().startsWith(ENV_PREFIX) && !DROP.test(name)) env[name] = value;
+  for (const [name, value] of Object.entries(parent))
+    if (!name.toUpperCase().startsWith(ENV_PREFIX) && !DROP.test(name)) env[name] = value;
   return {
     ...env,
     COY_DATA_DIR: paths.dataDir,
@@ -327,11 +328,12 @@ export async function startCore({
       tail: () => tail.join('\n') || '(no output)',
       call: (method, params) => client.call(method, params),
       /**
-       * `POST /mgmt/stop` (the core's own stop, as `coyd ctl stop --when-idle --reason quit`), then the exit.
+       * `POST /mgmt/stop` (the core's own stop, as `coyd ctl stop --when-idle --reason quit`), then the exit. A core puts `quit`
+       * off while another client is attached; `userStop`, which the desktop app asks for, it does not.
        * Every step has a deadline (`timeoutMs`); on any failure the child this call started is ended by its own
        * handle and the failure is thrown with the core's output tail. A clean answer is the `{ code, signal }` of the exit.
        */
-      async stop({ timeoutMs = 15_000 } = {}) {
+      async stop({ timeoutMs = 15_000, reason = 'quit' } = {}) {
         try {
           if (client) {
             const closing = client;
@@ -341,7 +343,7 @@ export async function startCore({
           const response = await fetch(`http://127.0.0.1:${doc.core.control.port}/mgmt/stop`, {
             method: 'POST',
             headers: { authorization: `Bearer ${doc.endpoints.session.token}`, 'content-type': 'application/json' },
-            body: JSON.stringify({ mode: 'whenIdle', reason: 'quit' }),
+            body: JSON.stringify({ mode: 'whenIdle', reason }),
             signal: AbortSignal.timeout(timeoutMs),
           });
           if (!response.ok) throw new Error(`/mgmt/stop answered ${response.status}: ${await response.text()}`);
