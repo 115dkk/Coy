@@ -391,11 +391,10 @@ impl SearchView {
         }
     }
 
-    /// One result is seen with what comes in its place. There is nothing to ask.
-    fn replace_one(&mut self, file: usize, hit: usize, cx: &mut Context<Self>) {
+    fn replace_one(&mut self, file: usize, hit: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(file) = self.files().get(file).filter(|_| self.can_replace(cx)) {
             let one = FileHits { path: file.path.clone(), hits: vec![file.hits[hit].clone()] };
-            self.replace(vec![one], cx);
+            self.ask_to_replace(vec![one], window, cx);
         }
     }
 

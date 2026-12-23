@@ -219,9 +219,9 @@ impl SearchView {
         let (text, washes) = marked(found, instead.as_deref(), app);
         let put = replaces.then(|| {
             let put = self.put(at, t(cx, "Replace this result"), app);
-            put.on_click(cx.listener(move |this, _, _, cx| {
+            put.on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                this.replace_one(file, hit, cx);
+                this.replace_one(file, hit, window, cx);
             }))
         });
         let number = div().flex_none().text_size(app.font_micro).text_color(app.text_time).child(found.line.to_string());
