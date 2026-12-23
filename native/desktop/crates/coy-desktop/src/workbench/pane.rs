@@ -6,7 +6,7 @@
 //! dock.
 
 use std::cell::Cell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -24,6 +24,7 @@ use gpui_kit::*;
 
 use super::document::{AnyDocument, Closing, DocumentEvent, DocumentKey, Mark, Open};
 use super::folder::{FilePath, Folder};
+use super::fs::{Disk, Entry};
 use super::side::{BAND, band_button, reachable};
 use super::{Workbench, keys, makers, terminal};
 use crate::confirm;
@@ -287,16 +288,47 @@ impl Pane {
 
     /// What was called `from` is called `to` now, and so are the documents about it.
     pub(super) fn renamed(&mut self, from: &FilePath, to: &FilePath, window: &mut Window, cx: &mut Context<Self>) {
+        let folders: HashSet<FilePath> = self.replaced(from, to, cx).iter().map(|path| FilePath::new(&self.folder, path.parent())).collect();
+        let Some(disk) = self.core.clone().filter(|_| !folders.is_empty()).map(|core| Disk::new(core, self.folder.clone())) else {
+            return self.rename_pages(from, to, &HashSet::new(), window, cx);
+        };
+        // A text that goes on without its file gets a name that nothing on the disk has: under another file's name it would be that file, with
+        // changes that nobody made.
+        let (from, to, folder) = (from.clone(), to.clone(), self.folder.clone());
+        let listing: Vec<_> = folders.into_iter().map(|folder| (disk.list(&folder), folder)).collect();
+        cx.spawn_in(window, async move |this, cx| {
+            let mut there = HashSet::new();
+            for (list, parent) in listing {
+                let path = |entry: Entry| FilePath::new(&folder, &below(&parent, &entry.name));
+                there.extend(list.await.unwrap_or_default().into_iter().map(path).map(same_name));
+            }
+            let _ = this.update_in(cx, |this, window, cx| this.rename_pages(&from, &to, &there, window, cx));
+        })
+        .detach();
+    }
+
+    /// The files that are open with something unsaved and lose their place when `from` is called `to`.
+    fn replaced(&self, from: &FilePath, to: &FilePath, cx: &App) -> Vec<FilePath> {
+        let goes = |page: &Entity<Page>| {
+            let key = &page.read(cx).key;
+            let moved = self.pages.iter().any(|other| other != page && other.read(cx).key.renamed(from, to).as_ref() == Some(key));
+            (moved || *key == DocumentKey::file(to.clone())) && key.renamed(from, to).is_none() && page.read(cx).document.holds_changes(cx)
+        };
+        self.pages.iter().filter(|page| goes(page)).filter_map(|page| page.read(cx).key.path().cloned()).collect()
+    }
+
+    /// `there` are the files that lie beside those which lose their place.
+    fn rename_pages(&mut self, from: &FilePath, to: &FilePath, there: &HashSet<String>, window: &mut Window, cx: &mut Context<Self>) {
         for page in self.pages.clone() {
             let key = page.read(cx).key.clone();
             if let Some(new) = key.renamed(from, to) {
                 // One tab for a file: what it took the place of goes.
                 if let Some(replaced) = self.page(&new, cx).filter(|other| *other != page) {
-                    self.make_way(&replaced, window, cx);
+                    self.make_way(&replaced, there, window, cx);
                 }
                 rename(&page, new, window, cx);
             } else if key == DocumentKey::file(to.clone()) && page.read(cx).document.holds_changes(cx) {
-                self.make_way(&page, window, cx);
+                self.make_way(&page, there, window, cx);
             }
         }
         self.redraw(cx);
@@ -305,11 +337,12 @@ impl Pane {
 
     /// The file of this page is in the bin, and another one has its name. A text that was not saved is nowhere else: it goes on as a file
     /// that is not there yet, and can be saved by a name of its own.
-    fn make_way(&mut self, page: &Entity<Page>, window: &mut Window, cx: &mut Context<Self>) {
+    fn make_way(&mut self, page: &Entity<Page>, there: &HashSet<String>, window: &mut Window, cx: &mut Context<Self>) {
         let (key, unsaved) = (page.read(cx).key.clone(), page.read(cx).document.holds_changes(cx));
         match key.path().filter(|_| unsaved) {
             Some(path) => {
-                let aside = aside(&self.folder, path, &t(cx, "Unsaved"), |path| self.page(&DocumentKey::file(path.clone()), cx).is_some());
+                let is_open = |path: &FilePath| self.page(&DocumentKey::file(path.clone()), cx).is_some();
+                let aside = aside(&self.folder, path, &t(cx, "Unsaved"), |path| is_open(path) || there.contains(&same_name(path.clone())));
                 rename(page, DocumentKey::file(aside), window, cx);
             }
             None => self.remove(page, window, cx),
@@ -500,7 +533,17 @@ fn rename(page: &Entity<Page>, key: DocumentKey, window: &mut Window, cx: &mut A
     document.renamed(&key, window, cx);
 }
 
-/// A name beside `path` that no document has: `main (unsaved).rs`.
+/// The way to a name in a folder. Of the top the folder has no name, and one that lies elsewhere begins with a slash.
+fn below(parent: &FilePath, name: &str) -> String {
+    if parent.as_str().is_empty() { name.to_owned() } else { format!("{}/{name}", parent.as_str()) }
+}
+
+/// By this two names are compared that may be one on the disk: some systems do not tell capitals apart.
+fn same_name(path: FilePath) -> String {
+    path.as_str().to_lowercase()
+}
+
+/// A name beside `path` that nothing has: `main (unsaved).rs`.
 fn aside(folder: &Folder, path: &FilePath, word: &str, taken: impl Fn(&FilePath) -> bool) -> FilePath {
     let name = path.name();
     let (stem, ending) = name.split_at(name.rfind('.').filter(|at| *at > 0).unwrap_or(name.len()));
@@ -1035,5 +1078,9 @@ mod tests {
         assert_eq!(name("src/main.rs", &["src/main (unsaved).rs"]), "src/main (unsaved 2).rs");
         assert_eq!((name("Makefile", &[]), name(".env", &[])), ("Makefile (unsaved)".into(), ".env (unsaved)".into()));
         assert_eq!(name("/etc/app/a.toml", &[]), "/etc/app/a (unsaved).toml");
+        // Beside what the disk has, in whatever capitals.
+        let there = ["src/Main (Unsaved).rs", "src/MAIN (unsaved 2).rs"].map(|name| same_name(path(name)));
+        assert_eq!(aside(&folder, &path("src/main.rs"), "unsaved", |name| there.contains(&same_name(name.clone()))).name(), "main (unsaved 3).rs");
+        assert_eq!([below(&path(""), "a"), below(&path("src"), "a"), below(&path("/etc"), "a")], ["a", "src/a", "/etc/a"]);
     }
 }
