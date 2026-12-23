@@ -1,5 +1,6 @@
 {
   "\"{{file}}\" goes back to its staged or last committed version. The changes made since are lost.": "“{{file}}”将恢复到已暂存的版本或上次提交的版本。此后的更改将丢失。",
+  "1 unresolved conflict": "1 个未解决的冲突",
   "A Git operation is under way.": "正在执行 Git 操作。",
   "A change counts from the next turn.": "更改从下一轮对话开始生效。",
   "A change to the guide or a directive applies from the next message.": "对指南或附加指令的更改从下一条消息开始生效。",
@@ -367,6 +368,7 @@
   "This branch has commits that are in no other branch. Merge it first, or delete it in the terminal.": "此分支中有其他分支都没有的提交。请先合并此分支，或在终端中删除它。",
   "This branch is not on the remote yet. Push it first.": "远程仓库中还没有此分支。请先推送此分支。",
   "This change is too large to display here.": "这项更改太大，无法在这里显示。",
+  "This file is too large to change a part of it here.": "此文件太大，无法在这里只修改其中的一部分。",
   "This folder is not a Git repository. The command git init makes it one.": "此文件夹不是 Git 仓库。运行 git init 命令即可将其初始化为 Git 仓库。",
   "This is not a file.": "这不是文件。",
   "This is not a folder.": "这不是文件夹。",

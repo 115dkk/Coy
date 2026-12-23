@@ -1,5 +1,6 @@
 {
   "\"{{file}}\" goes back to its staged or last committed version. The changes made since are lost.": "「{{file}}」はステージ済みの状態または直近のコミット時の状態に戻ります。それ以降の変更は失われます。",
+  "1 unresolved conflict": "未解決の競合 1 件",
   "A Git operation is under way.": "Git の操作が進行中です。",
   "A change counts from the next turn.": "変更は次のターンから反映されます。",
   "A change to the guide or a directive applies from the next message.": "ガイドや追加指示の変更は、次のメッセージから反映されます。",
@@ -367,6 +368,7 @@
   "This branch has commits that are in no other branch. Merge it first, or delete it in the terminal.": "このブランチには他のどのブランチにもないコミットがあります。先にマージするか、ターミナルでブランチを削除してください。",
   "This branch is not on the remote yet. Push it first.": "このブランチはまだリモートにありません。先にプッシュしてください。",
   "This change is too large to display here.": "変更が大きすぎるため、ここには表示できません。",
+  "This file is too large to change a part of it here.": "このファイルは大きすぎるため、ここでは一部分だけを変更することはできません。",
   "This folder is not a Git repository. The command git init makes it one.": "このフォルダーは Git リポジトリではありません。git init コマンドで Git リポジトリにできます。",
   "This is not a file.": "ファイルではありません。",
   "This is not a folder.": "フォルダーではありません。",

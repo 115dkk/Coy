@@ -1,5 +1,6 @@
 {
   "\"{{file}}\" goes back to its staged or last committed version. The changes made since are lost.": "“{{file}}” sẽ trở về phiên bản trong vùng chờ hoặc phiên bản ở lần commit gần nhất. Mọi thay đổi sau đó sẽ bị mất.",
+  "1 unresolved conflict": "1 xung đột chưa giải quyết",
   "A Git operation is under way.": "Một thao tác Git đang diễn ra.",
   "A change counts from the next turn.": "Thay đổi có hiệu lực từ lượt tiếp theo.",
   "A change to the guide or a directive applies from the next message.": "Thay đổi trong hướng dẫn hoặc chỉ dẫn riêng có hiệu lực từ tin nhắn tiếp theo.",
@@ -367,6 +368,7 @@
   "This branch has commits that are in no other branch. Merge it first, or delete it in the terminal.": "Nhánh này có những commit không có ở bất kỳ nhánh nào khác. Hãy hợp nhất nhánh này trước hoặc xóa nhánh trong terminal.",
   "This branch is not on the remote yet. Push it first.": "Nhánh này chưa có trên kho từ xa. Hãy đẩy nhánh lên trước.",
   "This change is too large to display here.": "Thay đổi này quá lớn nên không thể hiển thị ở đây.",
+  "This file is too large to change a part of it here.": "Tệp này quá lớn nên không thể chỉ sửa một phần của tệp ở đây.",
   "This folder is not a Git repository. The command git init makes it one.": "Thư mục này không phải là kho lưu trữ Git. Lệnh git init sẽ biến thư mục này thành kho lưu trữ Git.",
   "This is not a file.": "Đây không phải là tệp.",
   "This is not a folder.": "Đây không phải là thư mục.",

@@ -634,7 +634,7 @@ impl Render for DiffDocument {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{CHANGED, NOT_TEXT};
+    use super::super::{CHANGED, NOT_TEXT, TOO_LARGE};
 
     /// They are chosen by what they stand for, so the look through the sources does not find them.
     #[test]
@@ -657,6 +657,7 @@ mod tests {
             "Next change",
             CHANGED,
             NOT_TEXT,
+            TOO_LARGE,
             "What this turn changed is no longer kept.",
             "This turn changed no files.",
         ];

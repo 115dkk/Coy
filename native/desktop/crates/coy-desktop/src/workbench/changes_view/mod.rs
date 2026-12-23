@@ -529,7 +529,14 @@ impl ChangesView {
                 self.who = Some(Who { fields, act, _hears: hears });
                 self.trouble = Some(Refusal::WhoAreYou);
             }
-            (_, refusal) => self.trouble = Some(refusal),
+            (_, refusal) => {
+                // It says that the changes are there, so there they are to be seen.
+                if refusal == Refusal::LeftInStash {
+                    self.closed.remove(&Group::Stashes);
+                    self.lay_out(cx);
+                }
+                self.trouble = Some(refusal);
+            }
         }
     }
 
@@ -922,6 +929,7 @@ impl ChangesView {
         let free = self.doing.is_none();
         let rest = match conflicts {
             0 => t(cx, "All conflicts resolved"),
+            1 => t(cx, "1 unresolved conflict"),
             count => t_with(cx, "{{count}} unresolved conflicts", &[("count", Arg::Int(count as i64))]),
         };
         let ready = free && conflicts == 0;

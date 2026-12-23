@@ -1,5 +1,6 @@
 {
   "\"{{file}}\" goes back to its staged or last committed version. The changes made since are lost.": "„{{file}}“ wird auf die vorgemerkte Version oder die Version im letzten Commit zurückgesetzt. Alle späteren Änderungen gehen verloren.",
+  "1 unresolved conflict": "1 ungelöster Konflikt",
   "A Git operation is under way.": "Ein Git-Vorgang läuft.",
   "A change counts from the next turn.": "Änderungen gelten ab dem nächsten Durchgang.",
   "A change to the guide or a directive applies from the next message.": "Änderungen am Leitfaden oder an einer Vorgabe gelten ab der nächsten Nachricht.",
@@ -367,6 +368,7 @@
   "This branch has commits that are in no other branch. Merge it first, or delete it in the terminal.": "Dieser Branch enthält Commits, die in keinem anderen Branch vorhanden sind. Führen Sie ihn zuerst mit einem anderen Branch zusammen oder löschen Sie ihn im Terminal.",
   "This branch is not on the remote yet. Push it first.": "Dieser Branch ist noch nicht im Remote-Repository. Pushen Sie ihn zuerst.",
   "This change is too large to display here.": "Diese Änderung ist zu groß, um sie hier anzuzeigen.",
+  "This file is too large to change a part of it here.": "Diese Datei ist zu groß, um hier einzelne Abschnitte zu ändern.",
   "This folder is not a Git repository. The command git init makes it one.": "Dieser Ordner ist kein Git-Repository. Mit dem Befehl git init machen Sie ihn zu einem Git-Repository.",
   "This is not a file.": "Das ist keine Datei.",
   "This is not a folder.": "Das ist kein Ordner.",

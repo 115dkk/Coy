@@ -1,5 +1,6 @@
 {
   "\"{{file}}\" goes back to its staged or last committed version. The changes made since are lost.": "Файл «{{file}}» вернётся к версии из индекса или последнего коммита. Все последующие изменения будут потеряны.",
+  "1 unresolved conflict": "1 неразрешённый конфликт",
   "A Git operation is under way.": "Выполняется операция Git.",
   "A change counts from the next turn.": "Изменения вступят в силу со следующего хода.",
   "A change to the guide or a directive applies from the next message.": "Изменения в руководстве или указаниях вступают в силу со следующего сообщения.",
@@ -367,6 +368,7 @@
   "This branch has commits that are in no other branch. Merge it first, or delete it in the terminal.": "В этой ветке есть коммиты, которых нет ни в одной другой ветке. Сначала слейте её с другой веткой или удалите её в терминале.",
   "This branch is not on the remote yet. Push it first.": "Этой ветки ещё нет в удалённом репозитории. Сначала отправьте её.",
   "This change is too large to display here.": "Изменение слишком большое, чтобы показать его здесь.",
+  "This file is too large to change a part of it here.": "Этот файл слишком большой, чтобы изменить здесь отдельный фрагмент.",
   "This folder is not a Git repository. The command git init makes it one.": "Эта папка не является репозиторием Git. Команда git init сделает её репозиторием.",
   "This is not a file.": "Это не файл.",
   "This is not a folder.": "Это не папка.",

@@ -1,5 +1,6 @@
 {
   "\"{{file}}\" goes back to its staged or last committed version. The changes made since are lost.": "「{{file}}」會還原為已暫存的版本或上次提交的版本。之後的變更都會遺失。",
+  "1 unresolved conflict": "1 個未解決的衝突",
   "A Git operation is under way.": "正在執行 Git 操作。",
   "A change counts from the next turn.": "變更會從下一回合開始生效。",
   "A change to the guide or a directive applies from the next message.": "指南或額外指令的變更會從下一則訊息開始生效。",
@@ -367,6 +368,7 @@
   "This branch has commits that are in no other branch. Merge it first, or delete it in the terminal.": "這個分支有其他分支都沒有的提交。請先合併這個分支，或在終端機中刪除它。",
   "This branch is not on the remote yet. Push it first.": "遠端儲存庫還沒有這個分支。請先推送這個分支。",
   "This change is too large to display here.": "這項變更太大，無法在這裡顯示。",
+  "This file is too large to change a part of it here.": "這個檔案太大，無法在這裡只修改其中的一部分。",
   "This folder is not a Git repository. The command git init makes it one.": "這個資料夾不是 Git 儲存庫。執行 git init 指令即可將它初始化為 Git 儲存庫。",
   "This is not a file.": "這不是檔案。",
   "This is not a folder.": "這不是資料夾。",
