@@ -399,9 +399,9 @@ impl Connection {
     }
 
     /// Waits for the current list, for a caller that needs it before the next update.
-    pub async fn refresh_runs(&self, session: &str) -> Result<(), PhoneError> {
+    pub async fn refresh_runs(&self, session: &str) -> Result<Vec<crate::Run>, PhoneError> {
         self.inner.model.list_runs(session).await?;
-        Ok(())
+        Ok(self.inner.running(session))
     }
 
     /// Stops a run shown in this conversation. The core takes only a run id, so check the session here.
@@ -725,6 +725,10 @@ impl Inner {
         (open.list.iter().filter(|open| open.there).map(|open| (open.session.clone(), open.count)).collect(), ended)
     }
 
+    fn running(&self, session: &str) -> Vec<crate::Run> {
+        self.model.runs(session).iter().filter(|run| run.state == coy_presentation::RunState::Running).map(|run| crate::Run::of(run)).collect()
+    }
+
     pub fn state_of(&self, session: &str) -> Option<ConversationState> {
         let lane = self.model.lanes().into_iter().find(|lane| lane.thread_id == session)?;
         Some(ConversationState {
@@ -735,7 +739,7 @@ impl Inner {
             route: self.model.route(session),
             context: self.model.context(session),
             ultracode: self.model.ultracode(session),
-            runs: self.model.runs(session).iter().filter(|run| run.state == coy_presentation::RunState::Running).map(|run| crate::Run::of(run)).collect(),
+            runs: self.running(session),
         })
     }
 

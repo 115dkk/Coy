@@ -33,15 +33,16 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   show <session>          a conversation
   say <session> <text>    sends a message and shows its turn until that ends
   new <folder> <text>     starts a task in a folder of the core (\"-\" for none) and shows its first turn
+  runs <session>          the current run strip, oldest first
   ultracode <session> on|off
   stop-run <session> <run>
-  new <folder> <text> [--ultracode on|off] [--model <provider>/<id> [--effort <effort>]]
   thumbnail <reference>   writes image bytes to stdout
   take-back <session> <name>   prints the waiting message if it came back
   stop <session>          stops the running turn
 
 What is asked meanwhile is answered on stdin, a line for each: allow, always, or deny with a reason;
 for a question its options by number, or words of your own.
+For new: [--ultracode on|off] [--model <provider>/<id> [--effort <effort>]]
 --file <mime>=<path>: attach a file to say or new. Repeat for each file.
 --submission <uuid>: the saved name for say or new. A retry uses the same one.
 --store: the folder for hosts and the software key (default .coy-soft-phone in your home folder).
@@ -56,6 +57,7 @@ enum Command {
     Models,
     SetModel(String, coy_phone_core::ModelChoice),
     Switch(String, bool),
+    Runs(String),
     StopRun(String, String),
     Thumbnail(String),
     TakeBack(String, String),
@@ -97,7 +99,7 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
         Some(value) => Some(switch(&value)?),
         None => None,
     };
-    let submission = option("--submission").unwrap_or_else(mixdog_app_server_client::engine::new_op_id);
+    let submission = option("--submission");
     let effort = option("--effort");
     let model = match option("--model") {
         Some(value) => {
@@ -114,6 +116,15 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
         files.push(coy_phone_core::PromptFile { path: path.into(), name, mime: mime.into() });
     }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // Do not quietly discard a file or start work on a different model from the one the person asked for.
+    let command = args.first().copied()?;
+    if (ultracode.is_some() && command != "new")
+        || (model.is_some() && !matches!(command, "new" | "set-model"))
+        || ((!files.is_empty() || submission.is_some()) && !matches!(command, "new" | "say"))
+    {
+        return None;
+    }
+    let submission = || submission.unwrap_or_else(mixdog_app_server_client::engine::new_op_id);
     let action = match args[..] {
         ["hosts"] if host.is_none() && core.is_none() && name.is_none() => Action::Hosts,
         ["pair", invitation] if host.is_none() && core.is_none() => Action::Pair(invitation.to_string()),
@@ -124,16 +135,17 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
             ["set-model", session] => Command::SetModel(session.into(), model?),
             ["list"] => Command::List,
             ["show", session] => Command::Show(session.into()),
-            ["say", session, text] => Command::Say(session.into(), Message { files, name: submission, text: text.into() }),
+            ["say", session, text] => Command::Say(session.into(), Message { files, name: submission(), text: text.into() }),
             ["new", folder, text] => Command::New(NewTask {
                 model,
                 files,
-                name: submission,
+                name: submission(),
                 folder: Some(folder.to_owned()).filter(|folder| folder != "-"),
                 text: text.into(),
                 ultracode,
             }),
             ["ultracode", session, on] => Command::Switch(session.into(), switch(on)?),
+            ["runs", session] => Command::Runs(session.into()),
             ["stop-run", session, run] => Command::StopRun(session.into(), run.into()),
             ["thumbnail", reference] => Command::Thumbnail(reference.into()),
             ["take-back", session, name] => Command::TakeBack(session.into(), name.into()),
@@ -238,6 +250,7 @@ impl Screen {
                 Ok(())
             }
             Command::Say(session, message) => {
+                eprintln!("submission {}", message.name);
                 self.open(&session).await?;
                 self.printer.skip(&self.rows);
                 let (phone, to) = (self.phone.clone(), session.clone());
@@ -265,12 +278,21 @@ impl Screen {
                 Ok(())
             }
             Command::Switch(session, on) => self.phone.set_ultracode(&session, on).await,
+            Command::Runs(session) => {
+                // A one-shot command cannot wait for a change: a quiet run might never send another step.
+                self.phone.open(&session).await?;
+                for run in self.phone.refresh_runs(&session).await? {
+                    println!("{run:?}");
+                }
+                Ok(())
+            }
             Command::StopRun(session, run) => {
                 self.phone.open(&session).await?;
                 self.phone.refresh_runs(&session).await?;
                 self.phone.stop_run(&session, &run).await
             }
             Command::New(task) => {
+                eprintln!("submission {}", task.name);
                 let phone = self.phone.clone();
                 let session = self.meanwhile("", async move { phone.start_task(task).await }).await?;
                 eprintln!("session {}", session.id);
@@ -345,6 +367,9 @@ impl Screen {
                 }
                 if let Some(state) = state {
                     self.working = state.working;
+                    for waiting in state.queued {
+                        eprintln!("waiting {}: {}", waiting.id, waiting.text);
+                    }
                     if let Some(on) = state.ultracode {
                         eprintln!("ultracode: {on}");
                     }
@@ -423,9 +448,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_saved_submission_and_its_files_and_settings_go_to_the_right_command() {
+        let args = |line: &str| parse(line.split_whitespace().map(str::to_owned).collect());
+        let name = "4f0e4504-17a9-4e89-9f76-79415a3554cc";
+        let files = format!("--submission {name} --file image/png=dir/one.png --file text/plain=two.txt");
+        let Action::Use(Command::Say(_, message)) = args(&format!("say a hello {files}")).unwrap().action else { panic!() };
+        assert_eq!(message.name, name);
+        assert_eq!(message.files.iter().map(|file| file.name.as_str()).collect::<Vec<_>>(), ["one.png", "two.txt"]);
+        let Action::Use(Command::New(task)) = args(&format!("new - hello {files} --ultracode off --model p/a/b --effort high")).unwrap().action else {
+            panic!()
+        };
+        assert_eq!(task.files, message.files);
+        assert_eq!(task.name, name);
+        assert_eq!(task.ultracode, Some(false));
+        let choice = task.model.unwrap();
+        assert_eq!((choice.provider.as_str(), choice.model.as_str(), choice.effort.as_deref()), ("p", "a/b", Some("high")));
+        for bad in ["list --file text/plain=a", "new - x --effort high", "say a hello --model p/a", "show a --ultracode on"] {
+            assert!(args(bad).is_none());
+        }
+    }
+
+    #[test]
     fn host_and_store_apply_to_every_command_but_discovery_is_a_different_way_in() {
         let args = |line: &str| parse(line.split_whitespace().map(str::to_owned).collect());
-        for command in ["list", "show a", "say a hello", "new - hello", "stop a"] {
+        for command in [
+            "list",
+            "show a",
+            "say a hello",
+            "new - hello",
+            "stop a",
+            "take-back a n",
+            "archive a",
+            "unarchive a",
+            "thumbnail ref",
+            "models",
+            "set-model a --model p/m",
+            "ultracode a on",
+            "runs a",
+            "stop-run a r",
+        ] {
             let options = args(&format!("{command} --host one --store folder")).unwrap();
             assert_eq!(options.host.as_deref(), Some("one"));
             assert_eq!(options.store, Some("folder".into()));
