@@ -155,6 +155,11 @@ impl Skill {
         answer["skills"].as_array().into_iter().flatten().filter_map(Skill::read).collect()
     }
 
+    /// A command that a plugin brings. The core lists it among the skills, by the plugin's name and its own.
+    pub fn is_command(&self) -> bool {
+        matches!(self.source, Source::Plugin(_)) && self.name.contains(':')
+    }
+
     fn is_on(&self) -> bool {
         !matches!(self.state, State::Off { .. })
     }
@@ -930,6 +935,8 @@ mod tests {
         let theirs = skill("global:pdf", json!({}));
         assert_eq!(theirs.description, "Writes notes.", "a skill of the person's own with the name of Coy's keeps its own words");
         assert!(!skill("global:a", json!({ "state": "off", "offBy": "name" })).is_on());
+        let command = skill("plugin:team-1a2b:notes", json!({ "name": "team:db:migrate", "argumentHint": "[branch]", "userInvocable": true }));
+        assert!(command.is_command() && !command.editable && !hidden.is_command(), "a skill of a plugin has its bare name");
         assert!(Skill::read(&json!({ "key": "global:", "sourceKey": "global", "name": "" })).is_none());
     }
 

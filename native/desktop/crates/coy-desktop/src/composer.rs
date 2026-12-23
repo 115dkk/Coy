@@ -378,7 +378,7 @@ impl Composer {
                     about: Some(t(cx, entry.about)),
                     chip: None,
                 };
-                let lines: Vec<_> = offered.map(line).collect();
+                let lines: Vec<_> = offered.map(line).chain(self.mentions.read(cx).plugin_commands(&token.query, cx)).collect();
                 (!lines.is_empty()).then(|| Listing { label: "Commands", lines, ..Listing::default() })
             }
             Kind::Command => None,
@@ -453,7 +453,7 @@ impl Composer {
         match pick {
             Pick::Command(command) => return self.run(command, window, cx),
             Pick::File(path) => self.write_mention(mentions::file_mention(&path), window, cx),
-            Pick::Skill(name) => self.write_mention(format!("${name}"), window, cx),
+            Pick::Skill(name) => self.write_mention(name, window, cx),
             Pick::Place(place) => cx.emit(ComposerEvent::Place(place)),
             Pick::Folder => cx.emit(ComposerEvent::PickFolder),
         }

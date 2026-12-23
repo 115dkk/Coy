@@ -266,13 +266,13 @@ impl PluginsPanel {
             let none = t(cx, "No marketplaces. Add the address of one to choose plugins from its list.");
             rows.push(div().py(px(16.)).child(widgets::muted(none, app)).into_any_element());
         }
-        let checked = self.checked.max(known.last_check).and_then(|at| local_time(&cx.global::<I18n>().0, at));
-        let checked = checked.map(|at| widgets::muted(t_with(cx, "Last checked: {{time}}", &[("time", Arg::Str(&at.full))]), app));
+        let checked = self.checked.max(known.last_check).and_then(|at| checked_at(at, chrono::Utc::now().timestamp_millis(), cx));
+        let checked = checked.map(|at| widgets::muted(t_with(cx, "Last checked: {{time}}", &[("time", Arg::Str(&at))]), app).min_w_0().truncate());
         let ready = connected && !checking;
         let check = button("check-updates", t(cx, if checking { "Checking…" } else { "Check for updates" }), Look::Plain, ready, app)
             .when(ready, |button| button.on_click(cx.listener(|this, _, _, cx| this.refresh(None, cx))));
         let heading = title(t(cx, "Marketplaces"), app).text_size(app.font_body).font_weight(crate::fonts::TITLE);
-        let heading = h_flex().w_full().min_h(px(28.)).gap(px(12.)).child(heading.flex_1().min_w_0());
+        let heading = h_flex().w_full().min_h(px(28.)).gap(px(12.)).child(heading.flex_none()).child(div().flex_1());
         let heading = heading.when(any, |heading| heading.children(checked).child(check));
         let about = "A marketplace is a list of plugins that somebody publishes. With automatic updates on, Coy updates the plugins that you installed from it once a day, while no task runs.";
         let head = v_flex().w_full().gap(px(4.)).child(heading).child(widgets::muted(t(cx, about), app));
@@ -308,6 +308,13 @@ impl PluginsPanel {
             .on_change(cx.listener(move |this, on: &bool, _, cx| this.set_auto_update(&id, *on, cx)));
         h_flex().gap(px(8.)).when(named, |row| row.child(widgets::muted(label, app))).child(switch)
     }
+}
+
+/// When the last check was, today without the date.
+fn checked_at(at: i64, now: i64, cx: &App) -> Option<String> {
+    let [at, now] = [at, now].map(|at| local_time(&cx.global::<I18n>().0, at));
+    let (at, now) = (at?, now?);
+    Some(if at.full.split(' ').next() == now.full.split(' ').next() { at.time } else { at.full })
 }
 
 /// How many plugins a marketplace has, and how many of them are installed.

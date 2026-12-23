@@ -17,7 +17,7 @@ use serde_json::json;
 use super::long_list::LongList;
 use super::marketplaces::{Entry, Marketplace, counts, refresh_key, removal_key};
 use super::words::told;
-use super::{PluginsPanel, View, WARNING};
+use super::{PluginsPanel, View, WARNING, update_key};
 use crate::account::error_text;
 use crate::extensions::{Phase, button, head, search_field, title};
 use crate::skills::back_button;
@@ -54,6 +54,10 @@ impl Catalogue {
     /// The row from which a plugin was opened, to come back to.
     pub fn left_at(&self) -> Option<FocusHandle> {
         self.handles.get(self.keys_at.as_ref()?).cloned()
+    }
+
+    pub fn has_keys(&self, window: &Window) -> bool {
+        self.focused(window).is_some()
     }
 
     fn focused(&self, window: &Window) -> Option<&String> {
@@ -304,13 +308,15 @@ impl PluginsPanel {
     fn entry(&mut self, marketplace: &Marketplace, entry: &Entry, last: bool, roomy: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let View::Marketplace(open) = &mut self.view else { return div().into_any_element() };
         let handle = open.handle(&entry.name, cx);
-        let key = install_key(&marketplace.id, &entry.name);
+        let keys: Vec<String> = [install_key(&marketplace.id, &entry.name)].into_iter().chain(entry.installed.as_deref().map(update_key)).collect();
         let lists = self.lists.read(cx);
-        let phase = [Some(&key), entry.installed.as_ref()].into_iter().flatten().map(|key| lists.phase(key)).find(|phase| *phase != Phase::Idle);
-        let failure = [Some(&key), entry.installed.as_ref()].into_iter().flatten().find_map(|key| self.failed.get(key)).cloned();
+        let phase = keys.iter().map(|key| lists.phase(key)).find(|phase| *phase != Phase::Idle);
+        let failure = keys.iter().find_map(|key| self.failed.get(key)).cloned();
         let faint = entry.obstacle.is_some();
         let name = title(&entry.name, app).min_w_0().truncate().when(faint, |name| name.text_color(app.text_muted));
-        let about = [&entry.version, &entry.category].into_iter().filter(|text| !text.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
+        // In a narrow window the name needs the room.
+        let category = roomy.then_some(&entry.category);
+        let about = [Some(&entry.version), category].into_iter().flatten().filter(|text| !text.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
         let about = (!about.is_empty()).then(|| widgets::muted(about, app).flex_none().max_w(relative(0.5)).truncate());
         let described = |lines: usize| widgets::muted(&entry.description, app).w_full().line_clamp(lines).text_ellipsis();
         let words = match (&failure, entry.obstacle) {
@@ -351,7 +357,8 @@ impl PluginsPanel {
         let label = t(cx, label);
         let ring = app.border_strong;
         let connected = self.lists.read(cx).core().is_some();
-        let act = act.filter(|act| connected || *act == Act::Open);
+        let free = entry.installed.as_ref().is_none_or(|plugin| !self.busy(plugin, cx));
+        let act = act.filter(|act| connected && free || *act == Act::Open);
         let (id, name, plugin) = (marketplace.id.clone(), entry.name.clone(), entry.installed.clone());
         // It keeps the keys while it is busy, so that they are still there afterwards.
         widgets::action(SharedString::from(format!("entry-{name}")), label.clone(), Look::Plain, act.is_some(), app)

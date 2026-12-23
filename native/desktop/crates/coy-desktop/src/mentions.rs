@@ -78,7 +78,10 @@ fn skill_at(text: &str, before: &str) -> Option<Token> {
     let at = before.rfind('$')?;
     let ahead = before[..at].chars().next_back();
     let query = &before[at + 1..];
-    let is_name = query.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !query.starts_with('-') && query.len() <= 64;
+    let plain = query.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !query.starts_with('-') && query.len() <= 64;
+    // A command of a plugin has the plugin's name before its own.
+    let of_plugin = query.contains(':') && query.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b));
+    let is_name = plain || of_plugin;
     let in_code = || is_in_markdown_code(text, before[..at].encode_utf16().count() as i64);
     (is_name && (opens(ahead) || ahead == Some('`')) && !in_code()).then(|| Token { kind: Kind::Skill, range: at..before.len(), query: query.to_owned() })
 }
@@ -355,7 +358,9 @@ fn skills_in_use(status: &Value) -> Vec<Skill> {
     let mut skills: Vec<Skill> = Vec::new();
     for skill in status["skills"].as_array().into_iter().flatten() {
         let name = skill["name"].as_str().unwrap_or_default().trim();
-        let usable = skill["state"] == "inUse" && skill["activeHere"] != false && !name.is_empty() && !is_reserved_mention_name(name);
+        // A plugin may keep a skill for the model alone.
+        let offered = skill["activeHere"] != false && skill["userInvocable"] != false;
+        let usable = skill["state"] == "inUse" && offered && !name.is_empty() && !is_reserved_mention_name(name);
         if !usable || skills.iter().any(|known| known.name == name) {
             continue;
         }
@@ -371,6 +376,21 @@ fn skill_rows<'a>(skills: &'a [Skill], query: &str) -> Vec<(&'a Skill, Range<usi
     let mut rows: Vec<_> = skills.iter().filter_map(|skill| skill.name.find(query).map(|at| (skill, at..at + query.len()))).collect();
     rows.sort_by_key(|(_, matched)| matched.start > 0);
     rows
+}
+
+/// The line of a skill, by the sign that calls it. The plugin's name gives way before that of its command.
+fn skill_line(sign: char, skill: &Skill, matched: Range<usize>, cx: &App) -> Line {
+    let name = format!("{sign}{}", skill.name);
+    Line {
+        pick: Pick::Skill(name.clone()),
+        heading: None,
+        icon: Some(Icon::from(gpui_kit::assets::IconName::Blocks)),
+        faint: 0..name.rfind(':').map_or(1, |colon| colon + 1),
+        name: name.into(),
+        matched: matched.start + 1..matched.end + 1,
+        about: Some(t(cx, &skill.about)).filter(|about| !about.is_empty()),
+        chip: None,
+    }
 }
 
 // ── what the lists show ──
@@ -440,7 +460,7 @@ impl Mentions {
             Some(token) => self.ask(&token.query, cx),
             None => self.files = None,
         }
-        match token.filter(|token| token.kind == Kind::Skill) {
+        match token.filter(|token| [Kind::Skill, Kind::Command].contains(&token.kind)) {
             Some(_) if self.reading_skills.is_none() => self.read_skills(cx),
             Some(_) => {}
             None => self.reading_skills = None,
@@ -562,21 +582,20 @@ impl Mentions {
         Listing { label, lines, note, waits }
     }
 
+    /// The commands of plugins that `query` may become, for the list after "/".
+    pub fn plugin_commands(&self, query: &str, cx: &App) -> Vec<Line> {
+        let known = self.skills.as_deref().unwrap_or_default();
+        let commands = skill_rows(known, query).into_iter().filter(|(skill, _)| skill.name.contains(':'));
+        let mut lines: Vec<Line> = commands.map(|(skill, matched)| skill_line('/', skill, matched, cx)).collect();
+        if let Some(first) = lines.first_mut() {
+            first.heading = Some("Plugins");
+        }
+        lines
+    }
+
     fn skill_listing(&self, query: &str, cx: &App) -> Listing {
         let known = self.skills.as_deref().unwrap_or_default();
-        let lines: Vec<Line> = skill_rows(known, query)
-            .into_iter()
-            .map(|(skill, matched)| Line {
-                pick: Pick::Skill(skill.name.clone()),
-                heading: None,
-                icon: Some(Icon::from(gpui_kit::assets::IconName::Blocks)),
-                name: format!("${}", skill.name).into(),
-                faint: 0..1,
-                matched: matched.start + 1..matched.end + 1,
-                about: Some(t(cx, &skill.about)).filter(|about| !about.is_empty()),
-                chip: None,
-            })
-            .collect();
+        let lines: Vec<Line> = skill_rows(known, query).into_iter().map(|(skill, matched)| skill_line('$', skill, matched, cx)).collect();
         let note = match &self.skills {
             _ if !lines.is_empty() => None,
             None if self.skills_failed => Some(Note { words: "Skills unavailable.", working: false }),
@@ -625,7 +644,9 @@ mod tests {
 
     #[test]
     fn a_dollar_sign_begins_a_skill_outside_code() {
-        for (text, token, query) in [("$|", "$", ""), ("이걸 $wee|로", "$wee", "wee"), ("한글 `코드` $a-1|", "$a-1", "a-1")] {
+        for (text, token, query) in
+            [("$|", "$", ""), ("이걸 $wee|로", "$wee", "wee"), ("한글 `코드` $a-1|", "$a-1", "a-1"), ("$demo:db.x:mi|", "$demo:db.x:mi", "demo:db.x:mi")]
+        {
             assert_eq!(typed(text), Some((Kind::Skill, token, query.to_owned())), "{text}");
         }
         for text in ["$HOME|", "a$b|", "한글 `echo $a|`", "```\n$a|\n```", "$-a|", "$a b|"] {
@@ -637,6 +658,7 @@ mod tests {
     #[test]
     fn a_command_is_all_there_is_in_the_field() {
         assert_eq!(typed("/mo|"), Some((Kind::Command, "/mo", "mo".to_owned())));
+        assert_eq!(typed("/demo:db|"), Some((Kind::Command, "/demo:db", "demo:db".to_owned())), "a command of a plugin");
         for text in ["/m|o", "/model |", "/src/a|", "a /m|"] {
             assert_eq!(typed(text), None, "{text}");
         }
@@ -706,6 +728,8 @@ mod tests {
         let skill = |name: &str, state: &str, source: &str, about: &str| json!({ "name": name, "state": state, "source": source, "description": about });
         let mut elsewhere = skill("elsewhere", "inUse", "global", "x");
         elsewhere["activeHere"] = json!(false);
+        let mut for_the_model = skill("demo:check", "inUse", "plugin", "x");
+        for_the_model["userInvocable"] = json!(false);
         let rows = [
             skill("weekly-report", "inUse", "global", " 한 주의 일을\n정리합니다. "),
             skill("pdf", "off", "builtin", "x"),
@@ -714,6 +738,7 @@ mod tests {
             skill("report", "hidden", "global", ""),
             skill("path", "inUse", "global", "x"),
             elsewhere,
+            for_the_model,
         ];
         let skills = skills_in_use(&json!({ "skills": rows }));
         let names: Vec<_> = skills.iter().map(|skill| (skill.name.as_str(), skill.about.as_str())).collect();
