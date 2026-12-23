@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use mixdog_app_protocol::v2::reach::{
-    PairingEnd, PairingState, PairingUpdate, ReachListenerFailure, ReachListening, ReachPhoneState, ReachProblem, ReachProblemReason, ReachState,
+    PairingEnd, PairingState, PairingUpdate, ReachFirewall, ReachListenerFailure, ReachListening, ReachPhoneState, ReachProblem, ReachProblemReason, ReachState,
 };
 use serde_json::{Value, json};
 
@@ -18,6 +18,9 @@ pub const PORTS: std::ops::RangeInclusive<u16> = 1024..=65535;
 
 /// The core says of every removal that the disk does not have it yet, and takes it back once it has. That is no alarm before it lasts.
 pub const LASTS: Duration = Duration::from_secs(2);
+
+/// Once the port is open, the core asks Windows whether its firewall lets phones in. A core that cannot tell says nothing.
+pub const ANSWERS: Duration = Duration::from_millis(1_500);
 
 /// A change of the settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -103,6 +106,8 @@ pub enum Trouble {
     TooMany(usize),
     /// The pairing screen did not come up, or it went away.
     Screen(String),
+    /// The core is on its way out.
+    Stopping,
     Other(String),
 }
 
@@ -114,6 +119,8 @@ pub enum Said {
     Different,
     /// Nobody touched the pairing screen for ten minutes.
     Idle,
+    /// Another window ended the pairing, or the core did, which is on its way out.
+    Ended,
     Removed(String),
     AllRemoved,
     NotRemoved {
@@ -144,6 +151,8 @@ pub enum Remedy {
     KeepSettings,
     StoreAgain,
     RemoveAll,
+    /// The pages of Windows' settings where phones are let in.
+    Firewall,
 }
 
 /// A line over the page. Its text is a key of the catalogs.
@@ -199,12 +208,28 @@ pub struct Page {
     removing: Vec<(String, String)>,
     /// All of them go.
     clearing: bool,
+    /// Since when the port is open for the pairing that Windows is to be asked about first.
+    opened: Option<Instant>,
+    /// The firewall let nobody in while the pairing screen was up, as far as the core has said.
+    shut: bool,
+    /// So it ended without a phone. The port has closed since, and the core no longer says it.
+    shut_out: bool,
+    /// The pairing screen came up for the pairing that is under way.
+    came_up: bool,
+    /// The person ended it on this page.
+    given_up: bool,
+    /// Access was off before the person asked for a phone, and this page turned it on.
+    lent: bool,
     /// The phone that was just paired.
     fresh: Option<String>,
     /// Since when the core says that a removal is not on the disk.
     unwritten: Option<Instant>,
     /// The phone of this page's own removal that the disk refused.
     unstored: Option<String>,
+    /// Since when the core says that access is off and the disk does not have that.
+    unsaved: Option<Instant>,
+    /// The disk refused it to this page.
+    refused_off: bool,
 }
 
 impl Page {
@@ -266,9 +291,9 @@ impl Page {
         self.held.is_some() && list && !matches!(self.trouble(), Some(Trouble::Listener { why: ReachListenerFailure::KeyLost, .. }))
     }
 
-    /// When a removal that the disk does not have becomes an alarm, unless it comes to it before.
+    /// When something that the disk does not have becomes an alarm, unless it comes to it before.
     pub fn alarm_at(&self) -> Option<Instant> {
-        self.unwritten.map(|since| since + LASTS)
+        self.unwritten.into_iter().chain(self.unsaved).min().map(|since| since + LASTS)
     }
 
     // ── what the core says ──
@@ -277,20 +302,42 @@ impl Page {
     pub fn updated(&mut self, state: ReachState, now: Instant) -> Vec<Ask> {
         self.news += 1;
         self.take(state, now);
-        self.go_on_opening()
+        self.go_on_opening(now)
+    }
+
+    /// When the firewall's answer has been waited for long enough.
+    pub fn answer_due(&self) -> Option<Instant> {
+        self.opened.map(|opened| opened + ANSWERS)
+    }
+
+    /// That time has come.
+    pub fn waited(&mut self, now: Instant) -> Vec<Ask> {
+        self.go_on_opening(now)
     }
 
     fn take(&mut self, state: ReachState, now: Instant) {
         if let Some(trouble) = failure(&state) {
-            if matches!(self.step, Step::Opening | Step::Starting) {
+            if matches!(self.step, Step::Opening | Step::Starting) || matches!(self.step, Step::Open(_)) && !self.came_up {
                 self.met = Some(trouble);
             } else if let Some(Said::Trouble(said @ Trouble::Listener { .. })) = &mut self.said {
                 // The refusal may come first, and it does not say why.
                 *said = trouble;
             }
         }
+        match (state.listener.firewall, &self.step) {
+            (Some(ReachFirewall::Allowed), _) => (self.shut, self.shut_out) = (false, false),
+            // Before the pairing screen the person may not have answered Windows yet.
+            (Some(ReachFirewall::Blocked), Step::Starting | Step::Open(_)) => self.shut = true,
+            _ => {}
+        }
         let unwritten = state.problem.as_ref().is_some_and(|problem| problem.reason == ReachProblemReason::PhonesUnwritten);
         self.unwritten = unwritten.then(|| self.unwritten.unwrap_or(now));
+        // Off counts at once. Whoever turned it off for a phone that was stolen must hear that a restart would turn it on again. Without
+        // a phone in the list nobody could come in then.
+        let settings = state.problem.as_ref().is_some_and(|problem| problem.reason == ReachProblemReason::SettingsUnwritten);
+        let unsaved = settings && !state.enabled && !state.phones.is_empty();
+        self.unsaved = unsaved.then(|| self.unsaved.unwrap_or(now));
+        self.refused_off &= unsaved;
         if state.problem.is_none() {
             self.unstored = None;
         }
@@ -301,23 +348,33 @@ impl Page {
     /// `reach/pairing/updated`. It may be about a pairing that another window started, or one that this one lost sight of.
     pub fn pairing(&mut self, update: &PairingUpdate) -> Vec<Ask> {
         if update.state == PairingState::Open {
-            (self.step, self.said) = (Step::Open(update.pairing_id.clone()), None);
+            (self.step, self.said, self.came_up) = (Step::Open(update.pairing_id.clone()), None, true);
             return Vec::new();
         }
         self.over = Some(update.pairing_id.clone());
-        if matches!(self.step, Step::Open(_) | Step::Starting) {
+        let ours = matches!(self.step, Step::Open(_) | Step::Starting);
+        if ours {
             self.step = Step::Rest;
         }
+        let (came_up, given_up) = (std::mem::take(&mut self.came_up), std::mem::take(&mut self.given_up));
         self.said = match update.reason {
             Some(PairingEnd::Different) => Some(Said::Different),
             Some(PairingEnd::Idle) => Some(Said::Idle),
+            None => None,
+            // It never came up. The page that asked for it hears why from the refusal, which may have come before; the others only this.
+            Some(_) if !came_up && !ours => self.said.take(),
+            // The person was at the screen, and knows.
+            Some(PairingEnd::Left) => None,
+            Some(_) if !came_up && !given_up => Some(Said::Trouble(self.met.take().unwrap_or(Trouble::Other(String::new())))),
             Some(PairingEnd::Screen) => Some(Said::Trouble(Trouble::Screen(String::new()))),
-            // The person ended it, and knows.
-            Some(PairingEnd::Left | PairingEnd::Cancelled) | None => None,
+            Some(PairingEnd::Cancelled) => (!given_up).then_some(Said::Ended),
         };
         if let Some(phone) = &update.phone {
             self.fresh = Some(phone.id.clone());
+            self.lent = false;
         }
+        // Where the numbers were compared, a phone had come through.
+        self.shut_out = std::mem::take(&mut self.shut) && update.phone.is_none() && update.reason != Some(PairingEnd::Different);
         self.close_if_empty()
     }
 
@@ -343,7 +400,7 @@ impl Page {
                 self.unread = Some(refusal.text);
                 Vec::new()
             }
-            (Ask::Write(_), answer) => self.wrote(answer.err()),
+            (Ask::Write(_), answer) => self.wrote(answer.err(), now),
             (Ask::Start, Ok(started)) => {
                 let id = started["pairingId"].as_str().unwrap_or_default();
                 if self.over.as_deref() != Some(id) {
@@ -379,7 +436,11 @@ impl Page {
     }
 
     fn why_not_started(&mut self, refusal: Refusal) -> Trouble {
-        let met = self.met.take();
+        // The end of the pairing may have come first, and has taken the reason.
+        let met = self.met.take().or_else(|| match &self.said {
+            Some(Said::Trouble(trouble @ Trouble::Listener { .. })) => Some(trouble.clone()),
+            _ => None,
+        });
         match refusal.code.as_str() {
             "listener" => {
                 met.unwrap_or_else(|| Trouble::Listener { why: ReachListenerFailure::System, port: self.port().unwrap_or_default(), detail: refusal.text })
@@ -387,24 +448,39 @@ impl Page {
             "noAddress" => Trouble::NoAddress,
             "tooManyPhones" => Trouble::TooMany(self.phones().len()),
             "screen" => Trouble::Screen(refusal.text),
+            "stopping" => Trouble::Stopping,
             _ => Trouble::Other(refusal.text),
         }
     }
 
-    fn wrote(&mut self, refusal: Option<Refusal>) -> Vec<Ask> {
-        let write = self.writes.pop_front();
+    fn wrote(&mut self, refusal: Option<Refusal>, now: Instant) -> Vec<Ask> {
+        let write = self.writes.pop_front().unwrap_or_default();
+        let mut asks = Vec::new();
         if let Some(refusal) = refusal {
-            if !write.is_some_and(|write| write.aside) {
-                self.said = Some(Said::NotSaved(refusal.text));
+            let off = refusal.code == "storage" && write.enabled == Some(false);
+            let by_hand = !write.aside;
+            if off && let Some(held) = &mut self.held {
+                // Access is off all the same, and the switch does not jump back. The refusal may come before the news of that.
+                held.enabled = false;
+                self.refused_off = !held.phones.is_empty();
+                if by_hand {
+                    asks.push(Ask::Read);
+                }
+            } else if by_hand {
+                self.said = Some(match refusal.code.as_str() {
+                    "stopping" => Said::Trouble(Trouble::Stopping),
+                    _ => Said::NotSaved(refusal.text),
+                });
             }
             if self.step == Step::Opening {
                 self.step = Step::Rest;
             }
         }
         match self.writes.front() {
-            Some(next) => vec![Ask::Write(*next)],
-            None => self.go_on_opening(),
+            Some(next) => asks.push(Ask::Write(*next)),
+            None => asks.extend(self.go_on_opening(now)),
         }
+        asks
     }
 
     /// The phone is out as soon as the core has heard of it, also when the disk refuses the change.
@@ -470,11 +546,20 @@ impl Page {
         if self.step != Step::Rest || !self.takes_phones() {
             return Vec::new();
         }
-        (self.said, self.met) = (None, None);
+        (self.said, self.met, self.opened) = (None, None, None);
+        self.shut_out = false;
         if windows && self.phones().is_empty() {
             self.step = Step::Opening;
+            self.lent = !self.enabled();
             return self.write(Write { enabled: Some(true), ..Write::default() });
         }
+        self.start()
+    }
+
+    fn start(&mut self) -> Vec<Ask> {
+        // The core says it anew only when it changes.
+        self.shut = self.is_blocked();
+        (self.came_up, self.given_up) = (false, false);
         self.step = Step::Starting;
         vec![Ask::Start]
     }
@@ -484,8 +569,7 @@ impl Page {
         if self.step != Step::Firewall {
             return Vec::new();
         }
-        self.step = Step::Starting;
-        vec![Ask::Start]
+        self.start()
     }
 
     pub fn cancel(&mut self) -> Vec<Ask> {
@@ -494,7 +578,10 @@ impl Page {
                 self.step = Step::Rest;
                 self.close_if_empty()
             }
-            Step::Open(id) => vec![Ask::Cancel(id.clone())],
+            Step::Open(id) => {
+                self.given_up = true;
+                vec![Ask::Cancel(id.clone())]
+            }
             Step::Rest | Step::Starting => Vec::new(),
         }
     }
@@ -504,7 +591,7 @@ impl Page {
         if matches!(self.step, Step::Opening | Step::Firewall) {
             self.step = Step::Rest;
         }
-        self.said = None;
+        (self.said, self.shut_out) = (None, false);
         self.close_if_empty()
     }
 
@@ -537,16 +624,25 @@ impl Page {
 
     // ── what follows ──
 
-    /// Once access is on, the port is open, or it is told why not.
-    fn go_on_opening(&mut self) -> Vec<Ask> {
-        let listener = self.held.as_ref().filter(|held| held.enabled).map(|held| held.listener.state);
-        match (&self.step, self.writes.is_empty(), listener) {
-            (Step::Opening, true, Some(ReachListening::Listening)) => {
-                self.step = Step::Firewall;
+    /// Once access is on, the port is open, or it is told why not. When the firewall lets phones in, Windows has nothing to ask.
+    fn go_on_opening(&mut self, now: Instant) -> Vec<Ask> {
+        if self.step != Step::Opening {
+            self.opened = None;
+            return Vec::new();
+        }
+        let listener = self.held.as_ref().filter(|held| held.enabled && self.writes.is_empty()).map(|held| &held.listener);
+        match listener.map(|listener| (listener.state, listener.firewall)) {
+            Some((ReachListening::Listening, Some(ReachFirewall::Allowed))) => {
+                self.opened = None;
+                self.start()
+            }
+            Some((ReachListening::Listening, None)) if now < *self.opened.get_or_insert(now) + ANSWERS => Vec::new(),
+            Some((ReachListening::Listening, _)) => {
+                (self.step, self.opened) = (Step::Firewall, None);
                 Vec::new()
             }
-            (Step::Opening, true, Some(ReachListening::Failed)) => {
-                self.step = Step::Rest;
+            Some((ReachListening::Failed, _)) => {
+                (self.step, self.opened) = (Step::Rest, None);
                 self.said = self.held.as_ref().and_then(failure).map(Said::Trouble);
                 self.close_if_empty()
             }
@@ -554,12 +650,14 @@ impl Page {
         }
     }
 
-    /// Access without a phone serves nobody, and the page shows no switch for it then: it goes off. Not where the phones are only out
-    /// of sight, for a list that cannot be used may be put right.
+    /// Access without a phone serves nobody, and the page shows no switch for it then: it goes off. Only while the core vouches for the
+    /// list: one that cannot be used may be put right, and its phones come in again as the person has it. What this page itself turned
+    /// on for the pairing goes off in any case.
     fn close_if_empty(&mut self) -> Vec<Ask> {
-        let list = !self.problem().is_some_and(|problem| matches!(problem.reason, ReachProblemReason::PhonesDamaged | ReachProblemReason::PhonesUnreadable));
-        let empty = self.held.as_ref().is_some_and(|held| held.phones.is_empty());
-        if self.step == Step::Rest && list && empty && self.enabled() {
+        let Some(held) = &self.held else { return Vec::new() };
+        let sure = held.problem.as_ref().is_none_or(|problem| problem.reason == ReachProblemReason::PhonesUnwritten);
+        if self.step == Step::Rest && held.phones.is_empty() && (sure || self.lent) && self.enabled() {
+            self.lent = false;
             self.write(Write { enabled: Some(false), aside: true, ..Write::default() })
         } else {
             Vec::new()
@@ -581,8 +679,23 @@ impl Page {
         })
     }
 
+    fn is_blocked(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.listener.firewall == Some(ReachFirewall::Blocked))
+    }
+
+    /// The firewall of Windows lets no phone in. One that is there now shows that it does.
+    fn is_shut(&self) -> bool {
+        self.step == Step::Rest && (self.is_blocked() || self.shut_out) && !self.phones().iter().any(|phone| phone.connected)
+    }
+
+    /// A phone that was removed could come back.
     fn is_grave(&self, now: Instant) -> bool {
-        self.unstored.is_some() || self.alarm_at().is_some_and(|at| at <= now)
+        self.unstored.is_some() || self.unwritten.is_some_and(|since| since + LASTS <= now)
+    }
+
+    /// Phones could come in again although access was turned off.
+    fn is_unsaved(&self, now: Instant) -> bool {
+        self.refused_off || self.unsaved.is_some_and(|since| since + LASTS <= now)
     }
 
     /// What is wrong, the gravest first, and then what came of the last thing the person did.
@@ -595,8 +708,14 @@ impl Page {
             let text = "A phone that was removed could get in again after Coy is restarted, because the change could not be saved. Check that the disk has space, then save again.";
             notices.push(Notice::new("unwritten", Grave, text).detail(detail).remedy(Remedy::StoreAgain));
         }
+        if self.is_unsaved(now) {
+            let detail = problem.filter(|problem| problem.reason == ReachProblemReason::SettingsUnwritten).map_or("", |problem| &problem.detail);
+            let text = "No phone can connect now, but this could not be saved, so phones could connect again after Coy is restarted. Check that the disk has space, then save again.";
+            notices.push(Notice::new("off-unsaved", Grave, text).detail(detail).remedy(Remedy::SaveSettings));
+        }
         if let Some(problem) = problem {
             let port = self.port().unwrap_or_default();
+            let held_on = self.held.as_ref().is_some_and(|held| held.enabled);
             let notice = match problem.reason {
                 ReachProblemReason::PhonesUnwritten => None,
                 ReachProblemReason::PhonesDamaged => Some(Notice::new(
@@ -618,6 +737,8 @@ impl Page {
                     .with("port", port)
                     .remedy(Remedy::KeepSettings),
                 ),
+                // It has been told above, or is about to be.
+                ReachProblemReason::SettingsUnwritten if !held_on => None,
                 ReachProblemReason::SettingsUnwritten => Some(
                     Notice::new(
                         "settings-unwritten",
@@ -630,9 +751,14 @@ impl Page {
             notices.extend(notice.map(|notice| notice.detail(&problem.detail)));
         }
         notices.extend(self.trouble().as_ref().map(told));
+        if self.is_shut() {
+            let text = "Windows Firewall keeps phones out of Coy on this network. In Windows Security, choose “Firewall & network protection”, then “Allow an app through firewall”, and tick Coy for private networks. If this is your home network and Windows treats it as public, set it to private.";
+            notices.push(Notice::new("firewall", Warning, text).remedy(Remedy::Firewall));
+        }
         notices.extend(match &self.said {
             Some(Said::Different) => Some(Notice::new("different", Quiet, "The numbers differed, so no phone was connected.")),
             Some(Said::Idle) => Some(Notice::new("idle", Quiet, "Nothing was pressed for 10 minutes, so the pairing screen closed. No phone was connected.")),
+            Some(Said::Ended) => Some(Notice::new("ended", Quiet, "The pairing was ended, so no phone was connected.")),
             Some(Said::AllRemoved) => Some(Notice::new("all-removed", Quiet, "All phones were removed. Connect them again now.")),
             Some(Said::NotRemoved { name, detail }) => {
                 let text = "“{{name}}” could not be removed. Try again. To keep every phone out at once, turn off “Let phones connect”.";
@@ -679,7 +805,7 @@ fn told(trouble: &Trouble) -> Notice {
             Notice::new("key-unavailable", Warning, text).detail(detail)
         }
         Trouble::Listener { why: ReachListenerFailure::KeyLost, detail, .. } => {
-            let text = "The key by which phones know this computer is no longer in the system's password storage. Remove all phones, then connect them again.";
+            let text = "The key by which the paired phones know this computer is gone, so they cannot connect. Remove all phones, then connect them again.";
             Notice::new("key-lost", Warning, text).detail(detail).remedy(Remedy::RemoveAll)
         }
         Trouble::NoAddress => {
@@ -694,6 +820,7 @@ fn told(trouble: &Trouble) -> Notice {
             let text = "The pairing screen could not be shown, so no phone was connected. Close programs that fill the whole screen, then try again. If that does not help, restart Coy.";
             Notice::new("screen", Warning, text).detail(detail)
         }
+        Trouble::Stopping => Notice::new("stopping", Warning, "Coy is shutting down, so no phone can be connected now. Start Coy again, then try again."),
         Trouble::Other(detail) => Notice::new("not-started", Warning, "The pairing could not be started. Try again.").detail(detail),
     }
 }
@@ -730,6 +857,11 @@ mod tests {
 
     fn listening() -> Value {
         json!({ "state": "listening", "addresses": ["192.168.0.7:22690"] })
+    }
+
+    /// It listens, and the firewall of Windows has this to say.
+    fn behind(firewall: &str) -> Value {
+        json!({ "state": "listening", "addresses": ["192.168.0.7:22690"], "firewall": firewall })
     }
 
     fn failed(reason: &str) -> Value {
@@ -843,7 +975,7 @@ mod tests {
         // The answer comes before the port does.
         assert_eq!(page.hears(&ON, Ok(state(json!({ "enabled": true })))), []);
         assert_eq!(page.step(), &Step::Opening);
-        page.news_of(json!({ "enabled": true, "listener": listening() }));
+        page.news_of(json!({ "enabled": true, "listener": behind("blocked") }));
         assert_eq!(page.step(), &Step::Firewall);
         assert_eq!(page.go_on(), [Ask::Start], "only this starts the pairing");
         assert_eq!(page.step(), &Step::Starting);
@@ -857,15 +989,97 @@ mod tests {
         let mut page = Page::known(json!({}));
         page.connect(true);
         let asked = page.news();
-        page.news_of(json!({ "enabled": true, "listener": listening() }));
+        page.news_of(json!({ "enabled": true, "listener": behind("blocked") }));
         assert_eq!(page.step(), &Step::Opening, "the core may still refuse to keep the setting");
         page.answered(&ON, asked, Ok(state(json!({}))), at());
         assert_eq!(page.step(), &Step::Firewall);
     }
 
     #[test]
+    fn where_the_firewall_lets_phones_in_windows_has_nothing_to_ask() {
+        let mut page = Page::known(json!({}));
+        page.connect(true);
+        assert_eq!(page.hears(&ON, Ok(state(json!({ "enabled": true, "listener": listening() })))), []);
+        assert_eq!(page.step(), &Step::Opening, "the core has yet to ask the firewall");
+        assert_eq!(page.news_of(json!({ "enabled": true, "listener": behind("allowed") })), [Ask::Start]);
+        assert_eq!(page.step(), &Step::Starting);
+        page.hears(&Ask::Start, started("p"));
+        assert_eq!(page.pairing_is(json!({ "pairingId": "p", "state": "ended", "reason": "left" })), [OFF]);
+        assert!(page.says().is_empty());
+        // The person allows it during the step. They go on when they are ready.
+        page.news_of(json!({}));
+        page.hears(&OFF, Ok(state(json!({}))));
+        page.connect(true);
+        page.hears(&ON, Ok(state(json!({ "enabled": true, "listener": behind("blocked") }))));
+        assert_eq!(page.news_of(json!({ "enabled": true, "listener": behind("allowed") })), []);
+        assert_eq!(page.step(), &Step::Firewall);
+    }
+
+    #[test]
+    fn a_core_that_cannot_tell_is_not_waited_for_long() {
+        let mut page = Page::known(json!({}));
+        page.connect(true);
+        assert_eq!(page.answer_due(), None, "the port is not open yet");
+        page.hears(&ON, Ok(state(json!({ "enabled": true, "listener": listening() }))));
+        let due = page.answer_due().unwrap();
+        assert_eq!(page.waited(due - Duration::from_millis(1)), []);
+        assert_eq!(page.step(), &Step::Opening);
+        assert_eq!(page.waited(due), []);
+        assert_eq!((page.step(), page.answer_due()), (&Step::Firewall, None));
+        // Canceled meanwhile, the time says nothing any more.
+        let mut page = Page::known(json!({}));
+        page.connect(true);
+        page.hears(&ON, Ok(state(json!({ "enabled": true, "listener": listening() }))));
+        page.cancel();
+        assert_eq!(page.waited(due + ANSWERS), []);
+        assert_eq!((page.step(), page.answer_due()), (&Step::Rest, None));
+    }
+
+    #[test]
+    fn a_firewall_that_keeps_phones_out_is_told_with_what_to_do() {
+        let there = |connected: bool| json!([{ "id": "a", "name": "One", "model": "", "pairedAt": NOW, "connected": connected }]);
+        let mut page = Page::known(json!({ "enabled": true, "listener": behind("blocked"), "phones": there(false) }));
+        let notice = page.notices(at()).remove(0);
+        assert_eq!((notice.id, notice.weight, notice.remedy), ("firewall", Weight::Warning, Some(Remedy::Firewall)));
+        page.news_of(json!({ "enabled": true, "listener": behind("blocked"), "phones": there(true) }));
+        assert!(page.says().is_empty(), "a phone that is there has come through");
+        for listener in [behind("allowed"), listening()] {
+            page.news_of(json!({ "enabled": true, "listener": listener, "phones": there(false) }));
+            assert!(page.says().is_empty());
+        }
+    }
+
+    /// The port closes with a pairing that brought no phone, and the core has nothing more to say of the firewall then.
+    #[test]
+    fn a_pairing_that_the_firewall_kept_phones_from_says_so_afterwards() {
+        let ends = |firewall: &str, reason: &str| {
+            let mut page = Page::known(json!({}));
+            page.connect(true);
+            page.hears(&ON, Ok(state(json!({ "enabled": true, "listener": behind("blocked") }))));
+            assert!(page.says().is_empty(), "the person may not have answered Windows yet");
+            page.go_on();
+            page.hears(&Ask::Start, started("p"));
+            page.news_of(json!({ "enabled": true, "listener": behind(firewall) }));
+            assert!(page.says().is_empty());
+            page.pairing_is(json!({ "pairingId": "p", "state": "ended", "reason": reason }));
+            page.news_of(json!({}));
+            page
+        };
+        let mut page = ends("blocked", "left");
+        assert_eq!(page.says(), ["firewall"]);
+        page.left();
+        assert!(page.says().is_empty(), "it has been read");
+        assert_eq!(ends("blocked", "idle").says(), ["firewall", "idle"]);
+        assert_eq!(ends("blocked", "different").says(), ["different"], "a phone had come through");
+        assert!(ends("allowed", "left").says().is_empty());
+        let mut page = ends("blocked", "left");
+        page.connect(true);
+        assert!(page.says().is_empty(), "the next try begins anew");
+    }
+
+    #[test]
     fn access_goes_off_again_with_every_way_out_that_leaves_no_phone() {
-        let open = json!({ "enabled": true, "listener": listening() });
+        let open = json!({ "enabled": true, "listener": behind("blocked") });
         let at_the_firewall = || {
             let mut page = Page::known(json!({}));
             page.connect(true);
@@ -891,18 +1105,51 @@ mod tests {
         assert_eq!(Page::of(open).1, [OFF]);
         // With a phone it is the person's own.
         assert_eq!(Page::of(json!({ "enabled": true, "listener": listening(), "phones": [phone("a", "One")] })).1, []);
-        // A list that cannot be used may still be put right, and then its phones come in again.
-        for reason in ["phonesDamaged", "phonesUnreadable"] {
-            assert_eq!(Page::of(json!({ "enabled": true, "listener": listening(), "problem": problem(reason) })).1, [], "{reason}");
+    }
+
+    /// An empty list means nobody is paired only when the core vouches for it.
+    #[test]
+    fn access_stays_as_it_is_while_nobody_knows_who_is_paired() {
+        let ends = ["left", "different", "idle", "cancelled", "screen"].map(|reason| json!({ "pairingId": "p", "state": "ended", "reason": reason }));
+        let whatever_happens = |page: &mut Page| {
+            let mut asks = page.left();
+            asks.extend(page.cancel());
+            asks.extend(ends.iter().flat_map(|end| page.pairing_is(end.clone())).collect::<Vec<_>>());
+            asks.extend(page.hears(&Ask::Start, Err(refused("noAddress"))));
+            asks.extend(page.hears(&Ask::Cancel("p".into()), Err(refused("noSuchPairing"))));
+            asks.extend(page.waited(at()));
+            asks.retain(|ask| matches!(ask, Ask::Write(_)));
+            asks
+        };
+        assert_eq!(whatever_happens(&mut Page::default()), [], "before the first state");
+        let mut page = Page::default();
+        page.hears(&Ask::Read, Err(refused("")));
+        assert_eq!(whatever_happens(&mut page), [], "the core did not say");
+        for reason in ["phonesDamaged", "phonesUnreadable", "settingsUnreadable", "settingsUnwritten"] {
+            let unsure = json!({ "enabled": true, "listener": listening(), "problem": problem(reason) });
+            let (mut page, asks) = Page::of(unsure.clone());
+            assert_eq!((asks, page.news_of(unsure), whatever_happens(&mut page)), (vec![], vec![], vec![]), "{reason}");
+        }
+        assert_eq!(whatever_happens(&mut Page::known(json!({}))), [], "and it is off already");
+        // On Windows the page turns access on for the pairing. That much it takes back, also beside a damaged list, and no more.
+        for (was_on, back) in [(false, vec![OFF]), (true, vec![])] {
+            let damaged = |enabled: bool| json!({ "enabled": enabled, "listener": behind("blocked"), "problem": problem("phonesDamaged") });
+            let mut page = Page::known(damaged(was_on));
+            assert_eq!(page.connect(true), [ON]);
+            page.hears(&ON, Ok(state(damaged(true))));
+            assert_eq!(page.step(), &Step::Firewall);
+            assert_eq!(page.cancel(), back, "access was on before: {was_on}");
         }
     }
 
     #[test]
     fn an_end_is_told_when_the_person_does_not_know_it() {
-        for (reason, told) in [("left", vec![]), ("cancelled", vec![]), ("different", vec!["different"]), ("idle", vec!["idle"]), ("screen", vec!["screen"])] {
+        let ends = [("left", vec![]), ("cancelled", vec!["ended"]), ("different", vec!["different"]), ("idle", vec!["idle"]), ("screen", vec!["screen"])];
+        for (reason, told) in ends {
             let mut page = Page::known(json!({}));
             page.connect(false);
             page.hears(&Ask::Start, started("p"));
+            page.pairing_is(json!({ "pairingId": "p", "state": "open" }));
             page.pairing_is(json!({ "pairingId": "p", "state": "ended", "reason": reason }));
             assert_eq!((page.step(), page.says()), (&Step::Rest, told), "{reason}");
             page.connect(false);
@@ -931,6 +1178,7 @@ mod tests {
         assert_eq!(page.step(), &Step::Open("q".into()), "until its screen is gone");
         page.pairing_is(json!({ "pairingId": "q", "state": "ended", "reason": "cancelled" }));
         assert_eq!((page.step(), page.port_is_free()), (&Step::Rest, true));
+        assert!(page.says().is_empty(), "the person pressed it here");
     }
 
     #[test]
@@ -944,6 +1192,60 @@ mod tests {
         assert_eq!(page.step(), &Step::Rest, "after the link was lost nobody knows");
         page.pairing_is(json!({ "pairingId": "p", "state": "ended", "reason": "different" }));
         assert_eq!(page.says(), ["different"], "and its end is still told");
+    }
+
+    /// The core ends every pairing that it has given an id to, also one that failed before its screen was there.
+    #[test]
+    fn a_pairing_that_never_came_up_leaves_nobody_waiting() {
+        let failed_start = json!({ "pairingId": "p", "state": "ended", "reason": "screen" });
+        let taken = |page: &mut Page| {
+            page.news_of(json!({ "listener": failed("portTaken") }));
+            page.news_of(json!({}));
+        };
+        // The window that asked is refused with the reason, before the end or after it.
+        for refusal_first in [true, false] {
+            let mut page = Page::known(json!({}));
+            page.connect(false);
+            taken(&mut page);
+            if refusal_first {
+                page.hears(&Ask::Start, Err(refused("listener")));
+                page.pairing_is(failed_start.clone());
+            } else {
+                page.pairing_is(failed_start.clone());
+                page.hears(&Ask::Start, Err(refused("listener")));
+            }
+            assert_eq!((page.step(), page.says()), (&Step::Rest, vec!["port-taken"]), "refusal first: {refusal_first}");
+        }
+        // The second window was given the same pairing, and gets no refusal.
+        let mut page = Page::known(json!({}));
+        page.connect(false);
+        page.hears(&Ask::Start, started("p"));
+        taken(&mut page);
+        page.pairing_is(failed_start.clone());
+        assert_eq!((page.step(), page.says()), (&Step::Rest, vec!["port-taken"]));
+        for reason in ["screen", "cancelled"] {
+            let mut page = Page::known(json!({}));
+            page.connect(false);
+            page.hears(&Ask::Start, started("p"));
+            page.pairing_is(json!({ "pairingId": "p", "state": "ended", "reason": reason }));
+            assert_eq!((page.step(), page.says()), (&Step::Rest, vec!["not-started"]), "{reason}");
+        }
+        // A window that has nothing to do with it says nothing.
+        let mut page = Page::known(json!({}));
+        page.pairing_is(failed_start);
+        assert!(page.says().is_empty());
+    }
+
+    #[test]
+    fn a_core_on_its_way_out_is_told_as_that() {
+        let mut page = Page::known(json!({}));
+        page.connect(false);
+        page.pairing_is(json!({ "pairingId": "p", "state": "ended", "reason": "cancelled" }));
+        page.hears(&Ask::Start, Err(refused("stopping")));
+        assert_eq!((page.step(), page.says()), (&Step::Rest, vec!["stopping"]));
+        page.connect(true);
+        page.hears(&ON, Err(refused("stopping")));
+        assert_eq!((page.step(), page.says()), (&Step::Rest, vec!["stopping"]));
     }
 
     #[test]
@@ -972,8 +1274,7 @@ mod tests {
         page.connect(false);
         page.hears(&Ask::Start, Err(refused("listener")));
         assert_eq!(page.notices(at())[0].detail.as_deref(), Some("in its own words"));
-        for (code, told) in [("noAddress", "no-address"), ("tooManyPhones", "too-many"), ("screen", "screen"), ("stopping", "not-started"), ("", "not-started")]
-        {
+        for (code, told) in [("noAddress", "no-address"), ("tooManyPhones", "too-many"), ("screen", "screen"), ("stopping", "stopping"), ("", "not-started")] {
             page.connect(false);
             page.hears(&Ask::Start, Err(refused(code)));
             assert_eq!((page.says(), page.step()), (vec![told], &Step::Rest), "{code}");
@@ -1053,7 +1354,7 @@ mod tests {
         let notice = page.notices(at()).remove(0);
         assert_eq!((notice.id, notice.weight, notice.remedy), ("unwritten", Weight::Grave, Some(Remedy::StoreAgain)));
         // A problem of the settings takes the place of that of the phones in the state, and hides nothing here.
-        page.news_of(json!({ "phones": [phone("b", "Two")], "problem": problem("settingsUnwritten") }));
+        page.news_of(json!({ "enabled": true, "phones": [phone("b", "Two")], "problem": problem("settingsUnwritten") }));
         assert_eq!(page.says(), ["unwritten", "settings-unwritten"]);
         assert_eq!(page.store_again(), [Ask::StoreAgain("a".into())]);
         page.hears(&Ask::StoreAgain("a".into()), Err(refused("storage")));
@@ -1103,6 +1404,43 @@ mod tests {
         assert_eq!(page.hears(&off, Ok(state(json!({ "phones": [phone("a", "One")] })))), std::slice::from_ref(&port));
         page.hears(&port, Err(refused("storage")));
         assert_eq!((page.port(), page.says()), (Some(22690), vec!["not-saved"]), "the one that holds is back");
+    }
+
+    /// Somebody turns access off for a phone that was stolen, and the disk is full.
+    #[test]
+    fn access_that_is_off_but_not_saved_is_an_alarm_and_the_switch_stays_off() {
+        let one = json!([phone("a", "One")]);
+        let off = Ask::Write(Write { enabled: Some(false), ..Write::default() });
+        let unsaved = json!({ "phones": one, "problem": problem("settingsUnwritten") });
+        for news_first in [true, false] {
+            let mut page = Page::known(json!({ "enabled": true, "listener": listening(), "phones": one }));
+            assert_eq!(page.allow(false), std::slice::from_ref(&off));
+            if news_first {
+                page.news_of(unsaved.clone());
+            }
+            assert_eq!(page.hears(&off, Err(refused("storage"))), [Ask::Read], "the core has the last word");
+            assert!(!page.enabled(), "it does not jump back");
+            let notice = page.notices(at()).remove(0);
+            assert_eq!((notice.id, notice.weight, notice.remedy), ("off-unsaved", Weight::Grave, Some(Remedy::SaveSettings)));
+            page.hears(&Ask::Read, Ok(state(unsaved.clone())));
+            assert_eq!(page.says(), ["off-unsaved"], "once, and nothing beside it");
+            assert_eq!(page.save_settings(), std::slice::from_ref(&off), "saved again as it is: off");
+            page.hears(&off, Err(refused("storage")));
+            assert_eq!(page.says(), ["off-unsaved"]);
+            // The core tries by itself too.
+            page.news_of(json!({ "phones": one }));
+            assert!(page.says().is_empty() && !page.enabled());
+        }
+        // Another window sees it once it lasts, and the other way round it is no alarm.
+        let mut page = Page::known(unsaved);
+        let alarm = page.alarm_at().unwrap();
+        assert!(page.notices(alarm - Duration::from_millis(1)).is_empty());
+        assert_eq!(page.notices(alarm)[0].weight, Weight::Grave);
+        page.news_of(json!({ "enabled": true, "listener": listening(), "phones": one, "problem": problem("settingsUnwritten") }));
+        assert_eq!((page.says(), page.alarm_at()), (vec!["settings-unwritten"], None));
+        // Without a phone in the list nobody could come in again.
+        page.news_of(json!({ "problem": problem("settingsUnwritten") }));
+        assert_eq!((page.alarm_at(), page.notices(at() + LASTS)), (None, vec![]));
     }
 
     #[test]
@@ -1161,12 +1499,14 @@ mod tests {
             Trouble::NoAddress,
             Trouble::TooMany(32),
             Trouble::Screen(String::new()),
+            Trouble::Stopping,
             Trouble::Other(String::new()),
         ]);
         let text = String::new;
         let said = troubles.map(Said::Trouble).chain([
             Said::Different,
             Said::Idle,
+            Said::Ended,
             Said::AllRemoved,
             Said::NotRemoved { name: "One".into(), detail: text() },
             Said::NotRenamed(text()),
@@ -1174,10 +1514,12 @@ mod tests {
         ]);
         let mut notices: Vec<Notice> = said.flat_map(|said| Page { said: Some(said), ..Page::default() }.notices(at())).collect();
         for reason in ["phonesDamaged", "phonesUnreadable", "settingsUnreadable", "settingsUnwritten"] {
-            notices.extend(Page::known(json!({ "problem": problem(reason) })).notices(at()));
+            notices.extend(Page::known(json!({ "enabled": true, "problem": problem(reason) })).notices(at()));
         }
         notices.extend(Page { unstored: Some("a".into()), ..Page::default() }.notices(at()));
-        assert_eq!(notices.len(), 14 + 4 + 1);
+        notices.extend(Page { shut_out: true, ..Page::default() }.notices(at()));
+        notices.extend(Page { refused_off: true, ..Page::default() }.notices(at()));
+        assert_eq!(notices.len(), 16 + 4 + 1 + 1 + 1);
         let ko = Strings::new(Locale::Ko);
         for notice in &notices {
             assert_ne!(ko.t(notice.text), notice.text, "{}", notice.id);
