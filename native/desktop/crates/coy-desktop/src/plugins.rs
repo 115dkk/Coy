@@ -2,7 +2,7 @@
 //! keeps the list of them, and copies one from a Git address to its own folder; one in a folder of the person's own stays there.
 //! What a plugin brings may run programs, which the page says where one is added.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use coy_i18n::Arg;
 use gpui_kit::component::button::ButtonVariant;
@@ -15,9 +15,10 @@ use serde_json::{Value, json};
 
 use crate::account::error_text;
 use crate::confirm::{Question, ask};
-use crate::extensions::{self, Answer, Extensions, Words, button, fact, folder_name, head, is_escape, line, opener, section, text, title};
+use crate::extensions::{self, Answer, Extensions, Words, at_hand, button, fact, folder_name, head, is_escape, line, opener, section, text, title};
 use crate::mcp::{State, reason_lines};
 use crate::provider_model::Tone;
+use crate::settings::Place;
 use crate::skills::{Skill, Source, back_button, folder_link};
 use crate::strings::{I18n, local_time, t, t_with};
 use crate::theme::AppTheme;
@@ -214,11 +215,11 @@ enum View {
 
 pub struct PluginsPanel {
     lists: Entity<Extensions>,
-    scroll: ScrollHandle,
-    /// Where the list was when a plugin was opened from it.
-    left_at: Point<Pixels>,
+    place: Place,
     /// Has the keys while a plugin is open.
     focus: FocusHandle,
+    /// It takes the keys once the view that has come is drawn.
+    refocus: bool,
     view: View,
     adding: Adding,
     /// The plugins that are being updated, by their ids.
@@ -229,13 +230,13 @@ pub struct PluginsPanel {
 }
 
 impl PluginsPanel {
-    pub fn new(lists: Entity<Extensions>, scroll: ScrollHandle, cx: &mut Context<Self>) -> Self {
+    pub fn new(lists: Entity<Extensions>, place: Place, cx: &mut Context<Self>) -> Self {
         PluginsPanel {
             _subscription: cx.observe(&lists, |_, _, cx| cx.notify()),
             lists,
-            scroll,
-            left_at: Point::default(),
+            place,
             focus: cx.focus_handle(),
+            refocus: false,
             view: View::List,
             adding: Adding::default(),
             updating: Vec::new(),
@@ -255,25 +256,27 @@ impl PluginsPanel {
 
     // ── from one view to another ──
 
-    /// The view changes to `view`, which begins at its top; the list is where it was.
+    /// The panel comes on the screen: what is open has the keys. The list leaves them to the page, whose first control is above it.
+    pub fn shown(&mut self, cx: &mut Context<Self>) {
+        self.refocus = !matches!(self.view, View::List);
+        cx.notify();
+    }
+
+    /// The view changes to `view`, and takes the keys.
     fn turn(&mut self, view: View, cx: &mut Context<Self>) {
-        if matches!(self.view, View::List) {
-            self.left_at = self.scroll.offset();
+        match (&self.view, &view) {
+            (View::List, View::List) => {}
+            (_, View::List) => self.place.close(),
+            (View::List, _) => self.place.open(),
+            _ => self.place.go_on(),
         }
-        self.scroll.set_offset(if matches!(view, View::List) { self.left_at } else { Point::default() });
-        (self.view, self.done) = (view, None);
+        (self.view, self.done, self.refocus) = (view, None, true);
         self.lists.update(cx, |lists, cx| lists.clear_error(cx));
         cx.notify();
     }
 
-    fn open(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.turn(View::Opened(id.to_owned()), cx);
-        self.focus.focus(window, cx);
-    }
-
     fn open_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let source = cx.new(|cx| InputState::new(window, cx).placeholder("https://github.com/owner/plugin.git"));
-        source.update(cx, |field, cx| field.focus(window, cx));
         let _subscription = cx.subscribe_in(&source, window, |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::Change => cx.notify(),
             InputEvent::PressEnter { .. } => this.add(window, cx),
@@ -316,46 +319,74 @@ impl PluginsPanel {
         if source.is_empty() || form.sent.is_some() || !connected {
             return;
         }
-        // The core would take the file for a plugin with nothing in it.
-        if Path::new(&source).is_file() {
-            form.problem = Some((t(cx, "Couldn't add the plugin."), Some(t(cx, "That is a file. Choose the plugin's folder."))));
-            return cx.notify();
-        }
         let number = self.adding.begin(&source);
         (form.sent, form.problem) = (Some(number), None);
-        let key = format!("add {number}");
-        let asked = self.lists.update(cx, |lists, cx| lists.change(&key, None, "plugins/addPlugin", json!({ "source": source }), cx));
+        cx.notify();
+        // A path on a network drive that is off is answered after many seconds, in which the window must not stand still.
+        let path = PathBuf::from(&source);
+        let looking = cx.background_spawn(async move { path.is_file() });
         cx.spawn_in(window, async move |this, cx| {
+            // The core would take the file for a plugin with nothing in it.
+            if looking.await {
+                let _ = this.update(cx, |panel, cx| {
+                    let detail = t(cx, "That is a file. Choose the plugin's folder.");
+                    panel.not_added(number, &source, detail, cx);
+                });
+                return;
+            }
+            let (key, params) = (format!("add {number}"), json!({ "source": source }));
+            let asked = this.update(cx, |panel, cx| panel.lists.update(cx, |lists, cx| lists.change(&key, None, "plugins/addPlugin", params, cx)));
+            let Ok(asked) = asked else { return };
             let answer = asked.await;
             let _ = this.update_in(cx, |panel, window, cx| panel.added(number, &source, answer, window, cx));
         })
         .detach();
-        cx.notify();
+    }
+
+    /// The form that `number` was sent from, while it is still there.
+    fn sent_from(&mut self, number: usize) -> Option<&mut Form> {
+        match &mut self.view {
+            View::Adding(form) if form.sent == Some(number) => Some(form),
+            _ => None,
+        }
     }
 
     fn added(&mut self, number: usize, source: &str, answer: Answer, window: &mut Window, cx: &mut Context<Self>) {
-        self.adding.answered(number);
-        let form = match &mut self.view {
-            View::Adding(form) if form.sent == Some(number) => Some(form),
-            _ => None,
-        };
-        match (answer, form) {
-            // Who left the form meanwhile finds the plugin in the list.
-            (Some(Ok(answer)), Some(_)) => self.open(answer["plugin"]["id"].as_str().unwrap_or_default(), window, cx),
-            (Some(Err(error)), form) => {
+        match answer {
+            Some(Ok(answer)) => {
+                self.adding.answered(number);
+                // Who left the form meanwhile finds the plugin in the list.
+                if self.sent_from(number).is_some() {
+                    let here = at_hand(&self.focus, window, cx);
+                    self.turn(View::Opened(answer["plugin"]["id"].as_str().unwrap_or_default().to_owned()), cx);
+                    self.refocus = here;
+                }
+                cx.notify();
+            }
+            Some(Err(error)) => {
                 let detail = match refusal(&error_text(&error)) {
                     // The help over the field says already what may stand in it.
                     Refusal::Words(SOURCES) if is_path(source) => format!("{}: {source}", t(cx, "Not found")).into(),
                     refusal => refusal.words(cx),
                 };
-                let summary = t(cx, "Couldn't add the plugin.");
-                match form {
-                    Some(form) => (form.sent, form.problem) = (None, Some((summary, Some(detail)))),
-                    None => self.lists.update(cx, |lists, cx| lists.fail(summary, Some(format!("{source}\n{detail}").into()), cx)),
-                }
+                self.not_added(number, source, detail, cx);
             }
-            (None, Some(form)) => form.sent = None,
-            _ => {}
+            None => {
+                self.adding.answered(number);
+                if let Some(form) = self.sent_from(number) {
+                    form.sent = None;
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    fn not_added(&mut self, number: usize, source: &str, detail: SharedString, cx: &mut Context<Self>) {
+        self.adding.answered(number);
+        let summary = t(cx, "Couldn't add the plugin.");
+        match self.sent_from(number) {
+            Some(form) => (form.sent, form.problem) = (None, Some((summary, Some(detail)))),
+            None => self.lists.update(cx, |lists, cx| lists.fail(summary, Some(format!("{source}\n{detail}").into()), cx)),
         }
         cx.notify();
     }
@@ -498,7 +529,7 @@ impl PluginsPanel {
             .children(lines.into_iter().filter(|line| !line.is_empty()).map(|line| widgets::muted(line, app).truncate()))
             .children(plugin.problems(skills, cx).into_iter().map(|problem| widgets::muted(problem, app).text_color(app.warning)))
             .children(trouble)
-            .on_click(cx.listener(move |this, _, window, cx| this.open(&id, window, cx)));
+            .on_click(cx.listener(move |this, _, _, cx| this.turn(View::Opened(id.clone()), cx)));
         line(opens, Some(self.on_switch(plugin, cx).into_any_element()), last, app).into_any_element()
     }
 
@@ -635,15 +666,20 @@ impl PluginsPanel {
 }
 
 impl Render for PluginsPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         // The plugin that is open was removed.
         if let View::Opened(id) = &self.view
             && self.lists.read(cx).plugins.is_some()
             && self.plugin(id, cx).is_none()
         {
-            self.scroll.set_offset(self.left_at);
-            (self.view, self.done) = (View::List, None);
+            self.place.close();
+            (self.view, self.done, self.refocus) = (View::List, None, at_hand(&self.focus, window, cx));
+        }
+        self.place.drawn();
+        if std::mem::take(&mut self.refocus) {
+            let focus = if let View::Adding(form) = &self.view { form.source.focus_handle(cx) } else { self.focus.clone() };
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
         let shown = match &self.view {
             View::Adding(form) => self.form(form, &app, cx),

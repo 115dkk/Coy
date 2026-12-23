@@ -146,6 +146,7 @@
   "The core stopped: {{reason}}": "Il nucleo si è arrestato: {{reason}}",
   "The first judge gave no verdict on {{tool}}, so the second one decides. {{cause}}": "Il primo giudice non ha dato un verdetto su {{tool}}, quindi decide il secondo. {{cause}}",
   "The first judge lets plain calls through. Only what it flags goes to the second judge, who decides.": "Il primo giudice lascia passare le chiamate normali. Solo quelle che segnala vanno al secondo giudice, che decide.",
+  "The folder of {{name}} and everything in it will be deleted from this computer. This cannot be undone.": "La cartella di {{name}} e tutto ciò che contiene verranno eliminati da questo computer. L’operazione non può essere annullata.",
   "The folder “{{name}}” is gone, so the task was not started. Choose where it works, then send the message again.": "La cartella «{{name}}» non esiste più, quindi l’attività non è stata avviata. Scegli dove deve lavorare e invia di nuovo il messaggio.",
   "The hooks and MCP servers of a plugin are programs. They run on this computer with your permissions, from the moment it is added. Add only plugins you trust.": "Gli hook e i server MCP di un plugin sono programmi. Non appena aggiungi il plugin, questi programmi vengono eseguiti su questo computer con i tuoi permessi. Aggiungi solo plugin di cui ti fidi.",
   "The import can no longer be abandoned": "Non è più possibile abbandonare l’importazione",

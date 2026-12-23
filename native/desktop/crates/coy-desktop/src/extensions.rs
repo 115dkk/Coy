@@ -19,6 +19,7 @@ use crate::account::error_text;
 use crate::connection::Core;
 use crate::fonts;
 use crate::plugins::{Plugin, PluginsPanel};
+use crate::settings::Place;
 use crate::skills::{Skill, SkillsPanel};
 use crate::strings::t;
 use crate::theme::AppTheme;
@@ -119,6 +120,11 @@ impl Extensions {
 
     pub fn core(&self) -> Option<&Core> {
         self.core.as_ref()
+    }
+
+    /// The number of the read that is shown; another number is another list.
+    pub fn shown(&self) -> usize {
+        self.turns.shown
     }
 
     fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
@@ -245,8 +251,8 @@ impl ExtensionsPage {
     pub fn new(core: Option<Core>, scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let lists = cx.new(|_| Extensions::new(core));
         ExtensionsPage {
-            skills: cx.new(|cx| SkillsPanel::new(lists.clone(), scroll.clone(), window, cx)),
-            plugins: cx.new(|cx| PluginsPanel::new(lists.clone(), scroll.clone(), cx)),
+            skills: cx.new(|cx| SkillsPanel::new(lists.clone(), Place::new(scroll.clone()), window, cx)),
+            plugins: cx.new(|cx| PluginsPanel::new(lists.clone(), Place::new(scroll.clone()), cx)),
             _subscription: cx.observe(&lists, |_, _, cx| cx.notify()),
             lists,
             on_plugins: false,
@@ -256,6 +262,14 @@ impl ExtensionsPage {
 
     pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
         self.lists.update(cx, |lists, cx| lists.set_core(core, cx));
+    }
+
+    /// The page, or another of its lists, comes on the screen.
+    pub fn shown(&mut self, cx: &mut Context<Self>) {
+        match self.on_plugins {
+            true => self.plugins.update(cx, |panel, cx| panel.shown(cx)),
+            false => self.skills.update(cx, |panel, cx| panel.shown(cx)),
+        }
     }
 }
 
@@ -269,6 +283,7 @@ impl Render for ExtensionsPage {
                 this.on_plugins = *index == 1;
                 this.scroll.set_offset(Point::default());
                 this.lists.update(cx, |lists, cx| lists.clear_error(cx));
+                this.shown(cx);
             }))
             .children([Tab::new().label(t(cx, "Skills")), Tab::new().label(t(cx, "Plugins"))]);
         let shown = if self.on_plugins { self.plugins.clone().into_any_element() } else { self.skills.clone().into_any_element() };
@@ -353,6 +368,14 @@ pub fn opener(id: SharedString, app: &AppTheme) -> Stateful<Div> {
         .hover(move |style| style.bg(hover))
         .tab_index(0)
         .focus_visible(move |style| style.border_color(ring))
+}
+
+/// Whether the person is still at the panel that `focus` stands for when an answer comes for it. Copying a plugin may take minutes, in
+/// which one writes in the chat or searches the skills, and the keys stay there. The button that asked may have lost its focus
+/// meanwhile, so that nothing has the keys: then they are free.
+pub fn at_hand(focus: &FocusHandle, window: &Window, cx: &App) -> bool {
+    let elsewhere = |other: FocusHandle| other.is_rendered(window) && !focus.contains(&other, window) && !other.contains(focus, window);
+    focus.is_rendered(window) && !window.focused(cx).is_some_and(elsewhere)
 }
 
 /// Escape alone, by which one leaves what is opened.

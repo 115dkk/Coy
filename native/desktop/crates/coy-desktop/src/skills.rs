@@ -4,6 +4,7 @@
 //! person's own to be changed.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use coy_i18n::Arg;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
@@ -13,14 +14,16 @@ use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::{Disableable, Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use mixdog_app_server_client::{ClientError, engine::Client};
 use serde_json::{Value, json};
 
 use crate::account::error_text;
 use crate::confirm::{Question, ask};
-use crate::extensions::{self, Answer, Extensions, Words, area, button, fact, head, is_escape, line, opener, section, text, title};
+use crate::extensions::{self, Answer, Extensions, Words, area, at_hand, button, call, fact, head, is_escape, line, opener, section, text, title};
 use crate::fonts::CodeText;
 use crate::plugins::Plugin;
 use crate::provider_model::Tone;
+use crate::settings::Place;
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
 use crate::transcript::markdown_text;
@@ -188,6 +191,18 @@ struct Draft {
 }
 
 impl Draft {
+    /// What the file of the skill `key` holds, by the answers of `skills/skillContent` and `skills/skillsStatus`; `None` when the
+    /// skill is gone. The core's list may be a moment behind a file that another program has just written, the text is not.
+    fn read(key: &str, content: &Value, status: &Value) -> Option<Draft> {
+        let skill = Skill::list(status).into_iter().find(|skill| skill.key == key)?;
+        Some(Draft { name: skill.name, description: skill.description, trigger: skill.trigger, text: body(content) })
+    }
+
+    async fn now(client: Arc<Client>, key: String) -> Result<Option<Draft>, ClientError> {
+        let content = call(client.clone(), "skills/skillContent", json!({ "name": key })).await?;
+        Ok(Draft::read(&key, &content, &call(client, "skills/skillsStatus", json!({})).await?))
+    }
+
     /// The `input` of `skills/addSkill`, or of `skills/saveSkill` for the skill `key`. The core takes a trigger that is not named
     /// for one that goes, so it is always named.
     fn input(&self, key: Option<&str>) -> Value {
@@ -200,6 +215,21 @@ impl Draft {
 
     fn ready(&self) -> bool {
         nameable(&self.name) && !self.description.is_empty() && fits(&self.description) && fits(&self.trigger) && !self.text.trim().is_empty()
+    }
+}
+
+/// The text in an answer of `skills/skillContent`.
+fn body(content: &Value) -> String {
+    content["content"].as_str().unwrap_or_default().trim_end().to_owned()
+}
+
+/// What keeps a change from being saved. `skills/saveSkill` writes over whatever is there, so the file must hold what the form
+/// `began` with: the agent may write its skills too, and an editor has them open. `now` is what the file holds, `None` when it is gone.
+fn in_the_way(began: &Draft, now: Option<&Draft>) -> Option<&'static str> {
+    match now {
+        Some(now) if now == began => None,
+        Some(_) => Some("The file changed elsewhere while this edit could not be saved. Discard the edit to load the current file."),
+        None => Some("The skill is no longer there."),
     }
 }
 
@@ -227,21 +257,18 @@ fn refusal(message: &str, named: &str, skills: &[Skill]) -> Option<&'static str>
     message.starts_with("skill not found").then_some("The skill is no longer there.")
 }
 
-/// What was opened and is still being read. An answer has the number of the opening that asked for it, so that a late one does not
-/// show the text of one skill under the name of another.
+/// What is open, and what was last read of it. An answer has the number of the read that asked for it, so that a late one does not show
+/// the text of one skill under the name of another, or open the form of one that was left.
 struct Opened<T> {
     key: String,
-    asked: usize,
+    /// The read that is on its way.
+    asked: Option<usize>,
     held: Option<T>,
 }
 
 impl<T> Opened<T> {
-    fn answered(&mut self, asked: usize, held: T) -> bool {
-        let mine = self.asked == asked;
-        if mine {
-            self.held = Some(held);
-        }
-        mine
+    fn answered(&mut self, asked: usize) -> bool {
+        self.asked.take_if(|waits| *waits == asked).is_some()
     }
 }
 
@@ -257,6 +284,8 @@ struct Form {
     description: Entity<TextareaState>,
     trigger: Entity<TextareaState>,
     text: Entity<TextareaState>,
+    /// The field that has the keys at first.
+    first: FocusHandle,
     saving: bool,
     problem: Option<Words>,
     _subscriptions: [Subscription; 4],
@@ -282,25 +311,33 @@ enum View {
 
 pub struct SkillsPanel {
     lists: Entity<Extensions>,
-    scroll: ScrollHandle,
-    /// Where the list was when a skill was opened from it.
-    left_at: Point<Pixels>,
+    /// The number of the list that is shown.
+    listed: usize,
+    place: Place,
     /// Has the keys while a skill is read.
     focus: FocusHandle,
+    /// It takes the keys once the view that has come is drawn.
+    refocus: bool,
     filter: Entity<InputState>,
     view: View,
-    /// Skills opened so far.
-    opened: usize,
+    /// The reads of a skill's file so far.
+    reads: usize,
     _subscriptions: [Subscription; 2],
 }
 
 impl SkillsPanel {
-    pub fn new(lists: Entity<Extensions>, scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(lists: Entity<Extensions>, place: Place, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let placeholder = t(cx, "Search");
         let filter = cx.new(|cx| InputState::new(window, cx).clean_on_escape().placeholder(placeholder));
         SkillsPanel {
             _subscriptions: [
-                cx.observe(&lists, |_, _, cx| cx.notify()),
+                cx.observe(&lists, |this, lists, cx| {
+                    let shown = lists.read(cx).shown();
+                    if std::mem::replace(&mut this.listed, shown) != shown {
+                        this.read_again(cx);
+                    }
+                    cx.notify();
+                }),
                 cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::Change) {
                         cx.notify();
@@ -308,12 +345,13 @@ impl SkillsPanel {
                 }),
             ],
             lists,
-            scroll,
-            left_at: Point::default(),
+            listed: 0,
+            place,
             focus: cx.focus_handle(),
+            refocus: false,
             filter,
             view: View::List,
-            opened: 0,
+            reads: 0,
         }
     }
 
@@ -323,40 +361,62 @@ impl SkillsPanel {
 
     // ── from one view to another ──
 
-    /// The view changes to `view`, which begins at its top; the list is where it was.
+    /// The panel comes on the screen: what is open has the keys. The list leaves them to the page, whose first control is above it.
+    pub fn shown(&mut self, cx: &mut Context<Self>) {
+        self.refocus = !matches!(self.view, View::List);
+        cx.notify();
+    }
+
+    /// The view changes to `view`, and takes the keys.
     fn turn(&mut self, view: View, cx: &mut Context<Self>) {
-        if matches!(self.view, View::List) {
-            self.left_at = self.scroll.offset();
+        match (&self.view, &view) {
+            (View::List, View::List) => {}
+            (_, View::List) => self.place.close(),
+            (View::List, _) => self.place.open(),
+            _ => self.place.go_on(),
         }
-        self.scroll.set_offset(if matches!(view, View::List) { self.left_at } else { Point::default() });
-        self.view = view;
+        (self.view, self.refocus) = (view, true);
         self.lists.update(cx, |lists, cx| lists.clear_error(cx));
         cx.notify();
     }
 
-    fn open(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.opened += 1;
-        let asked = self.opened;
-        self.turn(View::Reading(Opened { key: key.to_owned(), asked, held: None }), cx);
-        self.focus.focus(window, cx);
-        let Some(core) = self.lists.read(cx).core().cloned() else { return };
-        let answer = core.spawn(extensions::call(core.client.clone(), "skills/skillContent", json!({ "name": key })));
+    fn open(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.turn(View::Reading(Opened { key: key.to_owned(), asked: None, held: None }), cx);
+        self.read_again(cx);
+    }
+
+    /// Asks for the text of the open skill, which another program or the agent may have changed since: the core does not tell. What is
+    /// shown stays until there is another text.
+    fn read_again(&mut self, cx: &mut Context<Self>) {
+        let View::Reading(reading) = &mut self.view else { return };
+        let Some(core) = self.lists.read(cx).core().cloned().filter(|_| reading.asked.is_none()) else { return };
+        self.reads += 1;
+        let number = self.reads;
+        reading.asked = Some(number);
+        let answer = core.spawn(call(core.client.clone(), "skills/skillContent", json!({ "name": reading.key })));
         cx.spawn(async move |this, cx| {
             let answer = answer.await;
             let _ = this.update(cx, |panel, cx| {
-                let held = match answer {
+                let View::Reading(reading) = &mut panel.view else { return };
+                if !reading.answered(number) {
+                    return;
+                }
+                let shown = reading.held.as_ref().and_then(|held| held.as_ref().ok()).map(|(text, _)| text.clone());
+                match answer {
                     Some(Ok(answer)) => {
-                        let text = answer["content"].as_str().unwrap_or_default().trim_end().to_owned();
-                        Ok((SharedString::from(&text), cx.new(|cx| TextViewState::markdown(&text, cx))))
+                        let text = body(&answer);
+                        if shown.is_none_or(|shown| shown != text) {
+                            reading.held = Some(Ok((SharedString::from(&text), cx.new(|cx| TextViewState::markdown(&text, cx)))));
+                        }
                     }
                     Some(Err(error)) => {
                         log::warn!("reading a skill: {error}");
-                        Err(SharedString::from(error_text(&error)))
+                        if shown.is_none() {
+                            reading.held = Some(Err(error_text(&error).into()));
+                        }
                     }
-                    None => Err(t(cx, "Not connected")),
-                };
-                if let View::Reading(reading) = &mut panel.view {
-                    reading.answered(asked, held);
+                    None if shown.is_none() => reading.held = Some(Err(t(cx, "Not connected"))),
+                    None => {}
                 }
                 cx.notify();
             });
@@ -387,17 +447,41 @@ impl SkillsPanel {
         }
         let _subscriptions =
             [watch(&name, true, window, cx), watch(&description, true, window, cx), watch(&trigger, true, window, cx), watch(&text, false, window, cx)];
-        match key {
-            Some(_) => text.update(cx, |field, cx| field.focus(window, cx)),
-            None => name.update(cx, |field, cx| field.focus(window, cx)),
-        }
-        let form = Form { key, before, name, description, trigger, text, saving: false, problem: None, _subscriptions };
+        let first = if key.is_some() { text.focus_handle(cx) } else { name.focus_handle(cx) };
+        let form = Form { key, before, name, description, trigger, text, first, saving: false, problem: None, _subscriptions };
+        let here = at_hand(&self.focus, window, cx);
         self.turn(View::Writing(Box::new(form)), cx);
+        self.refocus = here;
     }
 
-    fn edit(&mut self, skill: &Skill, text: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        let before = Draft { name: skill.name.clone(), description: skill.description.clone(), trigger: skill.trigger.clone(), text: text.to_string() };
-        self.write(Some(skill.key.clone()), before, window, cx);
+    /// Opens the form of the skill that is read, with what its file holds now.
+    fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let View::Reading(reading) = &mut self.view else { return };
+        let Some(core) = self.lists.read(cx).core().cloned() else { return };
+        self.reads += 1;
+        let (number, key) = (self.reads, reading.key.clone());
+        reading.asked = Some(number);
+        let now = core.spawn(Draft::now(core.client.clone(), key.clone()));
+        cx.spawn_in(window, async move |this, cx| {
+            let now = now.await;
+            let _ = this.update_in(cx, |panel, window, cx| {
+                let View::Reading(reading) = &mut panel.view else { return };
+                if !reading.answered(number) {
+                    return;
+                }
+                match now {
+                    Some(Ok(Some(now))) => return panel.write(Some(key), now, window, cx),
+                    Some(Ok(None)) => reading.held = Some(Err(t(cx, "The skill is no longer there."))),
+                    Some(Err(error)) => {
+                        log::warn!("reading a skill: {error}");
+                        reading.held = Some(Err(error_text(&error).into()));
+                    }
+                    None => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Leaves what is opened. What was typed and is not saved is asked for first.
@@ -406,7 +490,7 @@ impl SkillsPanel {
             View::List => {}
             View::Reading(_) => self.turn(View::List, cx),
             View::Writing(form) if form.saving => {}
-            View::Writing(form) if form.draft(cx) == form.before => self.leave_form(window, cx),
+            View::Writing(form) if form.draft(cx) == form.before => self.leave_form(cx),
             View::Writing(_) => {
                 let question = Question {
                     title: t(cx, "Unsaved changes"),
@@ -415,18 +499,18 @@ impl SkillsPanel {
                     look: ButtonVariant::Danger,
                 };
                 let panel = cx.entity().downgrade();
-                ask(question, window, cx, move |window, cx| {
-                    let _ = panel.update(cx, |panel, cx| panel.leave_form(window, cx));
+                ask(question, window, cx, move |_, cx| {
+                    let _ = panel.update(cx, |panel, cx| panel.leave_form(cx));
                 });
             }
         }
     }
 
     /// Back to the skill that was to be changed, or to the list.
-    fn leave_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn leave_form(&mut self, cx: &mut Context<Self>) {
         let View::Writing(form) = &self.view else { return };
         match form.key.clone() {
-            Some(key) => self.open(&key, window, cx),
+            Some(key) => self.open(&key, cx),
             None => self.turn(View::List, cx),
         }
     }
@@ -434,17 +518,36 @@ impl SkillsPanel {
     // ── changes ──
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let connected = self.lists.read(cx).core().is_some();
+        let Some(core) = self.lists.read(cx).core().cloned() else { return };
         let View::Writing(form) = &mut self.view else { return };
         let draft = form.draft(cx);
-        if form.saving || !connected || !draft.ready() {
+        if form.saving || !draft.ready() {
             return;
         }
         if draft == form.before {
-            return self.leave_form(window, cx);
+            return self.leave_form(cx);
         }
         (form.saving, form.problem) = (true, None);
-        let key = form.key.clone();
+        cx.notify();
+        let Some(key) = form.key.clone() else { return self.send(draft, None, window, cx) };
+        let began = form.before.clone();
+        let now = core.spawn(Draft::now(core.client.clone(), key.clone()));
+        cx.spawn_in(window, async move |this, cx| {
+            let now = now.await;
+            let _ = this.update_in(cx, |panel, window, cx| match now {
+                Some(Ok(now)) => match in_the_way(&began, now.as_ref()) {
+                    None => panel.send(draft, Some(key), window, cx),
+                    Some(words) => panel.not_saved(Some((t(cx, words), None)), cx),
+                },
+                Some(Err(error)) => panel.saved(&draft.name, Some(Err(error)), window, cx),
+                None => panel.not_saved(None, cx),
+            });
+        })
+        .detach();
+    }
+
+    /// Has the core write `draft`, over the skill `key` or as a new one.
+    fn send(&mut self, draft: Draft, key: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let method = if key.is_some() { "skills/saveSkill" } else { "skills/addSkill" };
         let input = json!({ "input": draft.input(key.as_deref()) });
         let saved = format!("global:{}", draft.name);
@@ -454,28 +557,45 @@ impl SkillsPanel {
             let _ = this.update_in(cx, |panel, window, cx| panel.saved(&draft.name, answer, window, cx));
         })
         .detach();
+    }
+
+    /// The form stays with what was typed.
+    fn not_saved(&mut self, problem: Option<Words>, cx: &mut Context<Self>) {
+        if let View::Writing(form) = &mut self.view {
+            (form.saving, form.problem) = (false, problem);
+        }
         cx.notify();
     }
 
     fn saved(&mut self, name: &str, answer: Answer, window: &mut Window, cx: &mut Context<Self>) {
-        let View::Writing(form) = &mut self.view else { return };
-        form.saving = false;
-        match answer {
-            Some(Ok(_)) => return self.open(&format!("global:{name}"), window, cx),
+        if !matches!(self.view, View::Writing(_)) {
+            return;
+        }
+        let problem = match answer {
+            Some(Ok(_)) => {
+                let here = at_hand(&self.focus, window, cx);
+                self.open(&format!("global:{name}"), cx);
+                self.refocus = here;
+                return;
+            }
             Some(Err(error)) => {
                 let text = error_text(&error);
                 let words = refusal(&text, name, self.lists.read(cx).skills.as_deref().unwrap_or_default());
-                form.problem = Some((t(cx, "Couldn't save the skill."), Some(words.map_or_else(|| text.into(), |words| t(cx, words)))));
+                Some((t(cx, "Couldn't save the skill."), Some(words.map_or_else(|| text.into(), |words| t(cx, words)))))
             }
-            None => {}
-        }
-        cx.notify();
+            None => None,
+        };
+        self.not_saved(problem, cx);
     }
 
     fn delete(&mut self, skill: &Skill, window: &mut Window, cx: &mut Context<Self>) {
         let question = Question {
             title: t(cx, "Delete skill?"),
-            about: t_with(cx, "{{name}} will be deleted from your skills.", &[("name", Arg::Str(&skill.name))]),
+            about: t_with(
+                cx,
+                "The folder of {{name}} and everything in it will be deleted from this computer. This cannot be undone.",
+                &[("name", Arg::Str(&skill.name))],
+            ),
             confirm: t(cx, "Delete"),
             look: ButtonVariant::Danger,
         };
@@ -488,11 +608,13 @@ impl SkillsPanel {
     fn deleted(&mut self, skill: &Skill, cx: &mut Context<Self>) {
         let input = json!({ "input": { "name": skill.key } });
         let asked = self.lists.update(cx, |lists, cx| lists.change(&skill.key, None, "skills/removeSkill", input, cx));
-        let name = skill.name.clone();
+        let (skill, name) = (skill.key.clone(), skill.name.clone());
         cx.spawn(async move |this, cx| {
             let answer = asked.await;
             let _ = this.update(cx, |panel, cx| match answer {
-                Some(Ok(_)) => panel.turn(View::List, cx),
+                // Another may be open by now.
+                Some(Ok(_)) if matches!(&panel.view, View::Reading(reading) if reading.key == skill) => panel.turn(View::List, cx),
+                Some(Ok(_)) => {}
                 Some(Err(error)) => {
                     let summary = t_with(cx, "Couldn't delete {{name}}.", &[("name", Arg::Str(&name))]);
                     panel.lists.update(cx, |lists, cx| lists.fail(summary, Some(error_text(&error).into()), cx));
@@ -593,7 +715,7 @@ impl SkillsPanel {
             .child(h_flex().w_full().min_w_0().gap(px(8.)).child(name).children(self.pills(skill, app, cx)))
             .child(widgets::muted(skill.about(cx), app).truncate())
             .children(self.notes(skill, plugins, cx).into_iter().map(|note| widgets::muted(note, app)))
-            .on_click(cx.listener(move |this, _, window, cx| this.open(&key, window, cx)));
+            .on_click(cx.listener(move |this, _, _, cx| this.open(&key, cx)));
         line(opens, Some(self.on_switch(skill, cx).into_any_element()), last, app).into_any_element()
     }
 
@@ -616,11 +738,10 @@ impl SkillsPanel {
         let idle = lists.core().is_some() && !lists.changing(&skill.key);
         let mut actions = Vec::new();
         if skill.editable {
-            let held = reading.held.as_ref().and_then(|held| held.as_ref().ok()).map(|(text, _)| text.clone()).filter(|_| idle);
-            let (edit, delete) = (skill.clone(), skill.clone());
+            let (read, delete) = (idle && matches!(reading.held, Some(Ok(_))), skill.clone());
             actions.push(
-                button("edit-skill", t(cx, "Edit"), Look::Plain, held.is_some(), app)
-                    .when_some(held, |button, text| button.on_click(cx.listener(move |this, _, window, cx| this.edit(&edit, &text, window, cx)))),
+                button("edit-skill", t(cx, "Edit"), Look::Plain, read, app)
+                    .when(read, |button| button.on_click(cx.listener(|this, _, window, cx| this.edit(window, cx)))),
             );
             actions.push(
                 button("delete-skill", t(cx, "Delete"), Look::Danger, idle, app)
@@ -736,15 +857,20 @@ pub fn folder_link(id: &'static str, folder: &Path, reveals: PathBuf, app: &AppT
 }
 
 impl Render for SkillsPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         // The skill that is open was deleted, or its plugin removed.
         if let View::Reading(reading) = &self.view
             && self.lists.read(cx).skills.is_some()
             && self.skill(&reading.key, cx).is_none()
         {
-            self.scroll.set_offset(self.left_at);
-            self.view = View::List;
+            self.place.close();
+            (self.view, self.refocus) = (View::List, at_hand(&self.focus, window, cx));
+        }
+        self.place.drawn();
+        if std::mem::take(&mut self.refocus) {
+            let focus = if let View::Writing(form) = &self.view { form.first.clone() } else { self.focus.clone() };
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
         let shown = match &self.view {
             View::Writing(form) => self.form(form, &app, cx),
@@ -770,7 +896,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{DESCRIPTIONS, Draft, Opened, Skill, Source, State, by_source, nameable, refusal};
+    use super::{DESCRIPTIONS, Draft, Opened, Skill, Source, State, by_source, in_the_way, nameable, refusal};
 
     fn row(key: &str, more: Value) -> Value {
         let (source, name) = key.rsplit_once(':').unwrap();
@@ -859,12 +985,35 @@ mod tests {
     }
 
     #[test]
-    fn a_late_text_does_not_stand_under_another_skill() {
+    fn a_late_answer_is_not_taken_for_what_is_open_now() {
         // Asked for a, then for b; a's answer comes, then b's.
-        let mut open = Opened { key: "global:b".into(), asked: 2, held: None };
-        assert!(!open.answered(1, "text of a") && open.held.is_none());
-        assert!(open.answered(2, "text of b"));
-        assert_eq!((open.key.as_str(), open.held), ("global:b", Some("text of b")));
+        let mut open = Opened::<()> { key: "global:b".into(), asked: Some(2), held: None };
+        assert!(!open.answered(1), "it would show the text of a under the name of b");
+        assert!(open.answered(2) && open.asked.is_none(), "and the next list has it read again");
+        // The form was asked for while a text was on its way, and then another skill was opened.
+        open.asked = Some(4);
+        assert!(!open.answered(3), "the text does not end the wait for the form");
+        open = Opened { key: "global:c".into(), asked: Some(5), held: None };
+        assert!(!open.answered(4), "the form of b does not open over c");
+    }
+
+    #[test]
+    fn a_change_is_not_saved_over_what_another_program_wrote() {
+        let answers = |text: &str, description: &str| {
+            let status =
+                json!({ "skills": [row("global:notes", json!({ "description": description, "whenToUse": "릴리스할 때" })), row("builtin:pdf", json!({}))] });
+            Draft::read("global:notes", &json!({ "content": text }), &status)
+        };
+        let began = answers("# One\n", "Writes notes.").unwrap();
+        assert_eq!((began.name.as_str(), began.trigger.as_str(), began.text.as_str()), ("notes", "릴리스할 때", "# One"));
+        assert_eq!(in_the_way(&began, answers("# One", "Writes notes.").as_ref()), None);
+        let changed = "The file changed elsewhere while this edit could not be saved. Discard the edit to load the current file.";
+        assert_eq!(in_the_way(&began, answers("# One\n\nThe agent added this.", "Writes notes.").as_ref()), Some(changed));
+        assert_eq!(in_the_way(&began, answers("# One", "Writes release notes.").as_ref()), Some(changed));
+        let gone = Draft::read("global:other", &json!({ "content": "" }), &json!({ "skills": [row("global:notes", json!({}))] }));
+        assert_eq!(in_the_way(&began, gone.as_ref()), Some("The skill is no longer there."));
+        let ko = Strings::new(Locale::Ko);
+        assert_ne!(ko.t(changed), changed);
     }
 
     #[test]

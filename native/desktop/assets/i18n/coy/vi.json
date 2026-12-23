@@ -146,6 +146,7 @@
   "The core stopped: {{reason}}": "Chương trình chạy nền đã dừng: {{reason}}",
   "The first judge gave no verdict on {{tool}}, so the second one decides. {{cause}}": "Bộ phán xét thứ nhất không đưa ra phán quyết cho {{tool}}, nên bộ thứ hai quyết định. {{cause}}",
   "The first judge lets plain calls through. Only what it flags goes to the second judge, who decides.": "Bộ phán xét thứ nhất cho qua các lệnh gọi thông thường. Chỉ những gì bị đánh dấu mới chuyển cho bộ phán xét thứ hai quyết định.",
+  "The folder of {{name}} and everything in it will be deleted from this computer. This cannot be undone.": "Thư mục của {{name}} và mọi thứ trong đó sẽ bị xóa khỏi máy tính này. Không thể hoàn tác.",
   "The folder “{{name}}” is gone, so the task was not started. Choose where it works, then send the message again.": "Thư mục “{{name}}” không còn tồn tại nên tác vụ chưa được bắt đầu. Hãy chọn nơi làm việc rồi gửi lại tin nhắn.",
   "The hooks and MCP servers of a plugin are programs. They run on this computer with your permissions, from the moment it is added. Add only plugins you trust.": "Hook và máy chủ MCP của plugin là các chương trình. Ngay khi bạn thêm plugin, các chương trình này sẽ chạy trên máy này với quyền của bạn. Chỉ thêm những plugin mà bạn tin tưởng.",
   "The import can no longer be abandoned": "Không thể từ bỏ lần nhập này nữa",

@@ -146,6 +146,7 @@
   "The core stopped: {{reason}}": "O núcleo parou: {{reason}}",
   "The first judge gave no verdict on {{tool}}, so the second one decides. {{cause}}": "O primeiro juiz não deu um veredito sobre {{tool}}, então o segundo decide. {{cause}}",
   "The first judge lets plain calls through. Only what it flags goes to the second judge, who decides.": "O primeiro juiz deixa passar as chamadas comuns. Só o que ele sinaliza vai para o segundo juiz, que decide.",
+  "The folder of {{name}} and everything in it will be deleted from this computer. This cannot be undone.": "A pasta de {{name}} e tudo o que ela contém serão excluídos deste computador. Isso não pode ser desfeito.",
   "The folder “{{name}}” is gone, so the task was not started. Choose where it works, then send the message again.": "A pasta “{{name}}” não existe mais, por isso a tarefa não foi iniciada. Escolha onde ela deve trabalhar e envie a mensagem novamente.",
   "The hooks and MCP servers of a plugin are programs. They run on this computer with your permissions, from the moment it is added. Add only plugins you trust.": "Os hooks e os servidores MCP de um plugin são programas. Assim que você adiciona o plugin, esses programas são executados neste computador com as suas permissões. Adicione apenas plugins em que você confia.",
   "The import can no longer be abandoned": "Não é mais possível abandonar a importação",

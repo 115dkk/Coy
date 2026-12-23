@@ -146,6 +146,7 @@
   "The core stopped: {{reason}}": "Le noyau de l’application s’est arrêté : {{reason}}",
   "The first judge gave no verdict on {{tool}}, so the second one decides. {{cause}}": "Le premier juge n'a pas rendu de verdict sur {{tool}} ; le second décide. {{cause}}",
   "The first judge lets plain calls through. Only what it flags goes to the second judge, who decides.": "Le premier juge laisse passer les appels ordinaires. Seuls ceux qu'il signale vont au second juge, qui décide.",
+  "The folder of {{name}} and everything in it will be deleted from this computer. This cannot be undone.": "Le dossier de {{name}} et tout ce qu’il contient seront supprimés de cet ordinateur. Cette action est irréversible.",
   "The folder “{{name}}” is gone, so the task was not started. Choose where it works, then send the message again.": "Le dossier « {{name}} » n’existe plus : la tâche n’a pas été démarrée. Choisissez où elle doit travailler, puis renvoyez le message.",
   "The hooks and MCP servers of a plugin are programs. They run on this computer with your permissions, from the moment it is added. Add only plugins you trust.": "Les hooks et les serveurs MCP d’un plugin sont des programmes. Dès que vous ajoutez le plugin, ces programmes s’exécutent sur cet ordinateur avec vos droits. N’ajoutez que des plugins de confiance.",
   "The import can no longer be abandoned": "Il n’est plus possible d’abandonner l’importation",

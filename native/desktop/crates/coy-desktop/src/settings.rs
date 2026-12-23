@@ -87,9 +87,53 @@ impl Category {
 /// The Appearance tiles (appearance-choice.tsx `THEME_TILES`): System, Dark, Light.
 pub const APPEARANCES: [(Appearance, &str); 3] = [(Appearance::System, "System"), (Appearance::Dark, "Dark"), (Appearance::Light, "Light")];
 
+/// Where a panel stands in the scroll that the pages of Settings share: what is opened from a list begins at its top, and the list is
+/// where it was when one comes back to it.
+pub struct Place {
+    scroll: ScrollHandle,
+    list: Point<Pixels>,
+    /// Where the view that has come begins. An answer may bring one while another page is on the screen, so the page moves only once
+    /// the panel is drawn.
+    next: Option<Point<Pixels>>,
+}
+
+impl Place {
+    pub fn new(scroll: ScrollHandle) -> Self {
+        Place { scroll, list: Point::default(), next: None }
+    }
+
+    /// Something is opened from the list.
+    pub fn open(&mut self) {
+        self.list = self.next.unwrap_or_else(|| self.scroll.offset());
+        self.next = Some(Point::default());
+    }
+
+    /// Something else is opened from what is open.
+    pub fn go_on(&mut self) {
+        self.next = Some(Point::default());
+    }
+
+    /// Back to the list.
+    pub fn close(&mut self) {
+        self.next = Some(self.list);
+    }
+
+    pub fn drawn(&mut self) {
+        if let Some(next) = self.next.take() {
+            self.scroll.set_offset(next);
+        }
+    }
+}
+
 pub struct SettingsView {
     category: Category,
     core: Option<Core>,
+    /// Moves the page.
+    scroll: ScrollHandle,
+    /// Has the keys when a page comes on the screen, so that Tab goes to the page's first control. The button that brought it is not in
+    /// the page, or has no focus at all.
+    focus: FocusHandle,
+    refocus: bool,
     /// Made when it is first shown.
     general: Option<Entity<GeneralPanel>>,
     providers: Entity<ProvidersPanel>,
@@ -103,8 +147,6 @@ pub struct SettingsView {
     mcp: Option<Entity<McpPanel>>,
     /// Made when it is first shown.
     extensions: Option<Entity<ExtensionsPage>>,
-    /// Where the page stands.
-    scroll: ScrollHandle,
     notifications: Entity<NotificationsPanel>,
     /// Made when the Appearance page is first shown.
     fonts: Option<Entity<FontsPanel>>,
@@ -122,6 +164,9 @@ impl SettingsView {
         SettingsView {
             category: Category::Providers,
             core,
+            scroll: ScrollHandle::new(),
+            focus: cx.focus_handle(),
+            refocus: true,
             general: None,
             providers,
             usage: None,
@@ -129,7 +174,6 @@ impl SettingsView {
             auto_mode: None,
             mcp: None,
             extensions: None,
-            scroll: ScrollHandle::new(),
             notifications,
             fonts: None,
             models: Default::default(),
@@ -225,6 +269,7 @@ impl SettingsView {
         if self.category != category {
             self.scroll.set_offset(Point::default());
         }
+        self.refocus = true;
         self.category = category;
         // They are files, which another program may have changed.
         if let (Category::Layers, Some(panel)) = (category, &self.layers) {
@@ -233,7 +278,15 @@ impl SettingsView {
         if let (Category::Usage, Some(panel)) = (category, &self.usage) {
             panel.update(cx, |panel, cx| panel.ask(false, cx));
         }
+        if let (Category::Extensions, Some(page)) = (category, &self.extensions) {
+            page.update(cx, |page, cx| page.shown(cx));
+        }
         cx.notify();
+    }
+
+    /// Settings comes back on the screen, with the page that was shown last.
+    pub fn entered(&mut self, cx: &mut Context<Self>) {
+        self.show(self.category, cx);
     }
 
     fn rail(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -367,6 +420,10 @@ pub fn appearance_tiles(app: &AppTheme, cx: &mut App) -> Div {
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
+        if std::mem::take(&mut self.refocus) {
+            let focus = self.focus.clone();
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
         let body: AnyElement = match self.category {
             Category::General => {
                 let core = self.core.clone();
@@ -415,6 +472,7 @@ impl Render for SettingsView {
                 .child(
                     div()
                         .id("settings-body")
+                        .track_focus(&self.focus)
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
@@ -427,8 +485,40 @@ impl Render for SettingsView {
 
 #[cfg(test)]
 mod tests {
-    use super::{APPEARANCES, Category};
+    use gpui_kit::{ScrollHandle, point, px};
+
+    use super::{APPEARANCES, Category, Place};
     use crate::import_gate::Appearance;
+
+    #[test]
+    fn an_answer_moves_the_page_only_once_its_panel_is_drawn() {
+        let scroll = ScrollHandle::new();
+        let mut place = Place::new(scroll.clone());
+        let at = |y: f32| point(px(0.), px(y));
+        scroll.set_offset(at(-300.));
+        place.open();
+        place.drawn();
+        assert_eq!(scroll.offset(), at(0.), "what is opened begins at its top");
+        // Another page is on the screen, and scrolled, when the answer comes.
+        scroll.set_offset(at(-80.));
+        place.go_on();
+        assert_eq!(scroll.offset(), at(-80.), "the answer leaves that page alone");
+        place.drawn();
+        assert_eq!(scroll.offset(), at(0.));
+        scroll.set_offset(at(-50.));
+        place.close();
+        place.drawn();
+        assert_eq!(scroll.offset(), at(-300.), "the list is where it was");
+        scroll.set_offset(at(-10.));
+        place.drawn();
+        assert_eq!(scroll.offset(), at(-10.), "and stays where the person moves it");
+        // From the list to something else before the list was drawn again.
+        place.close();
+        place.open();
+        place.close();
+        place.drawn();
+        assert_eq!(scroll.offset(), at(-300.));
+    }
 
     #[test]
     fn the_categories_stand_in_mixdogs_order_with_coys_own_after_the_providers() {
