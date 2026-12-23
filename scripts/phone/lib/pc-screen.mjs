@@ -26,15 +26,16 @@ class PcScreen {
       .trim();
   }
 
-  /**
-   * The six digits on the picture, or nothing. They stand alone in the square at the right of the card, where the QR code was. The
-   * reader gets only that square: in a whole screen that is mostly empty it finds no text at all.
-   */
+  /** What a camera sees that is held at the square on the right of the card, where the QR code is first and then the digits. */
+  square(picture) {
+    const file = picture.replace(/\.png$/, '-square.png');
+    this.cut(picture, file, { width: 400, height: 300, x: 20, y: -163 });
+    return file;
+  }
+
+  /** The six digits on the picture, or nothing. The reader gets the square alone: in a whole screen, mostly empty, it finds no text. */
   digits(picture) {
-    const [width, height, x, y] = [300, 300, 70, -163];
-    const square = picture.replace(/\.png$/, '-square.png');
-    this.cut(picture, square, { width, height, x, y });
-    return this.read('tesseract', [square, '-', '--psm', '6', '-l', 'eng'])
+    return this.read('tesseract', [this.square(picture), '-', '--psm', '6', '-l', 'eng'])
       .split(/\r?\n/)
       .map((line) => line.replace(/\s/g, ''))
       .find((line) => /^\d{6}$/.test(line));
