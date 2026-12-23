@@ -99,6 +99,11 @@ class Cores(
     /** Told of a message that comes back because another device stopped its turn before anything came of it. Set it before [add]. */
     var onGivenBack: (SessionRef, String) -> Unit = { _, _ -> }
 
+    /** Shows what an earlier run of the app knew of a computer. The way to it comes with [add]. */
+    fun expect(computer: Computer) = shown.update { all ->
+        if (all.any { it.id == computer.id }) all else all + computer.copy(link = Link.Connecting(), known = false)
+    }
+
     /**
      * Knows a computer from now on and stays connected to it. [lastThere]: when it was last seen, by an earlier run of the app. [anew]: the
      * phone was connected with it once more, so there is another way to one that may be known already.
@@ -111,21 +116,24 @@ class Cores(
                 there?.also { it.way = way } ?: Held(way, local).also { held[id] = it }
             }
         shown.update { all -> if (all.any { it.id == id }) all else all + Computer(id, name, lastThere = lastThere) }
-        change(id) { copy(name = name) }
+        change(id) { copy(name = name, lastThere = listOfNotNull(this.lastThere, lastThere).maxOrNull()) }
         one.broken.clear()
         connect(id, one)
     }
+
+    /** It is shown from memory alone: nobody has said how it is reached. */
+    fun isExpected(id: String): Boolean = synchronized(held) { id !in held }
 
     fun rename(id: String, name: String) = change(id) { copy(name = name) }
 
     /** Forgets a computer and everything that it told. */
     fun remove(id: String) {
-        val gone = synchronized(held) { held.remove(id) } ?: return
-        gone.generation++
+        val gone = synchronized(held) { held.remove(id) }
+        gone?.let { it.generation++ }
         shown.update { all -> all.filter { it.id != id } }
         decided.update { all -> all.filterKeys { it.computer != id } }
         followed.keys.filter { it.computer == id }.forEach { followed.remove(it) }
-        gone.connection?.let { end(it) }
+        gone?.connection?.let { end(it) }
     }
 
     /** The app is in front again: whoever waits for the next try makes it now. */

@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // From here on the system may end the app without another word.
         app.drafts.keep()
+        app.computers.keep()
         app.lock.left()
         super.onStop()
     }

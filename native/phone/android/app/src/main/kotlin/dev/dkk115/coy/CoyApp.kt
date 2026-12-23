@@ -20,6 +20,7 @@ import dev.dkk115.coy.store.Lock
 import dev.dkk115.coy.store.Looks
 import dev.dkk115.coy.store.Outbox
 import dev.dkk115.coy.store.PhoneGate
+import dev.dkk115.coy.store.Remembered
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,7 +33,7 @@ open class CoyApp : Application() {
     val network by lazy { LocalNetwork(this) }
     val cores by lazy { Cores(scope, note, { network.allowed.value }) }
     private val connections by lazy { book() }
-    val computers by lazy { Computers(connections, cores, getSharedPreferences("computers", MODE_PRIVATE), scope, note) }
+    val computers by lazy { Computers(connections, cores, getSharedPreferences("computers", MODE_PRIVATE), scope, Remembered(filesDir.resolve("known")), note) }
     val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
     val drafts by lazy { Drafts(filesDir.resolve("drafts"), scope) }
     val outbox by lazy { Outbox(filesDir.resolve("outbox.json"), cores, scope) }
