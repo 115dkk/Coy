@@ -360,6 +360,28 @@ async fn call(client: &Client, method: &str, params: Value) -> Result<Value, Ref
 }
 
 async fn run(client: &Arc<Client>, folder: &Folder, act: &Act) -> Outcome {
+    let outcome = steps(client, folder, act).await;
+    // Without a remote Git fetches nothing and says nothing, and of a pull it says only that the branch follows none.
+    let unsure = match (act, &outcome.refused) {
+        (Act::Fetch, None) => true,
+        (Act::Pull | Act::Sync, Some(Refusal::NoUpstream)) => call(client, "git/fetch", json!({ "cwd": folder.path() })).await.is_ok(),
+        _ => false,
+    };
+    if unsure && !has_remote(client, folder).await {
+        return Outcome { done: 0, refused: Some(Refusal::NoRemote) };
+    }
+    outcome
+}
+
+/// The core looks for remotes once a minute, and the person may have added one just now, as we told them to. Then it has branches after a
+/// fetch. When nobody knows, there is one.
+async fn has_remote(client: &Client, folder: &Folder) -> bool {
+    let ask = async |method| call(client, method, json!({ "cwd": folder.path() })).await;
+    let any = |branches: Value| branches.as_array().is_some_and(|branches| branches.iter().any(|branch| branch["remote"] == true));
+    ask("git/branches").await.map_or(true, any) || ask("git/status").await.map_or(true, |status| status["remote"] != false)
+}
+
+async fn steps(client: &Arc<Client>, folder: &Folder, act: &Act) -> Outcome {
     let cwd = json!(folder.path());
     // Git stashes nothing without a word when there is nothing, and what lay there before must not be taken for it.
     let stashes = async || call(client, "git/stashList", json!({ "cwd": cwd })).await.ok().and_then(|list| list.as_array().map(Vec::len));

@@ -20,6 +20,7 @@
   "A sub-agent is a helper that takes on part of a task, works on it separately and reports back. Coy uses only those that are on.": "子代理是一个助手，负责独立完成一部分任务并汇报结果。Coy 只会将任务委派给已开启的子代理。",
   "A yes sends the call to the second judge, a no lets it run. Coy tells the judge so.": "回答“是”会将调用交给第二评判，回答“否”则直接执行。Coy 会将此说明告知评判。",
   "API keys Coy already had, kept: {{items}}": "保留了 Coy 中已有的 API 密钥：{{items}}",
+  "Abort the operation": "中止操作",
   "Abort the operation?": "要中止操作吗？",
   "Add directive": "添加附加指令",
   "Add to prompt": "添加到提示词",

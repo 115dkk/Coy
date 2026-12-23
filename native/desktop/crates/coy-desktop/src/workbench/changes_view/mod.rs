@@ -46,6 +46,9 @@ pub mod branches;
 pub mod git;
 pub mod model;
 
+/// What an entry of a menu does to the view.
+type Does = Rc<dyn Fn(&mut ChangesView, &mut Window, &mut Context<ChangesView>)>;
+
 actions!(
     changes,
     [
@@ -108,6 +111,8 @@ struct ChangesView {
     marked: Option<RowId>,
     /// What is marked when the marked file has left its group, so that the keys go on from where they were.
     marked_next: Option<RowId>,
+    /// The row on which a mouse button was pressed, until the pointer leaves it: a tooltip would lie over its menu.
+    pressed: Option<Row>,
     scroll: VirtualListScrollHandle,
     message: Entity<TextareaState>,
     branches: Entity<BranchList>,
@@ -159,6 +164,7 @@ impl ChangesView {
             sizes: Rc::default(),
             marked: None,
             marked_next: None,
+            pressed: None,
             scroll: VirtualListScrollHandle::new(),
             message,
             branches,
@@ -463,7 +469,9 @@ impl ChangesView {
         });
     }
 
-    fn ask_then(&mut self, title: &str, about: SharedString, way: &str, look: ButtonVariant, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+    fn ask_then(&mut self, title: &str, about: SharedString, way: &str, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+        // These two cannot be taken back.
+        let look = if matches!(act, Act::Abort | Act::StashDrop(_)) { ButtonVariant::Danger } else { ButtonVariant::Primary };
         let this = cx.weak_entity();
         confirm::ask(Question { title: t(cx, title), about, confirm: t(cx, way), look }, window, cx, move |window, cx| {
             let _ = this.update(cx, |this, cx| this.act(act, window, cx));
@@ -505,7 +513,7 @@ impl ChangesView {
             return self.act(act, window, cx);
         }
         let about = t(cx, "The last commit is already on the remote. If you change it here, the remote will refuse the next push until you pull.");
-        self.ask_then("Amend the last commit?", about, "Amend", ButtonVariant::Primary, act, window, cx);
+        self.ask_then("Amend the last commit?", about, "Amend", act, window, cx);
     }
 
     fn turn_file(&mut self, group: Group, file: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -818,7 +826,7 @@ impl ChangesView {
         let abort = widgets::button("abort", t(cx, "Abort"), Look::Danger, free, app).when(free, |button| {
             button.on_click(cx.listener(|this, _, window, cx| {
                 let about = t(cx, "The files go back to how they were before it began. The conflicts you resolved are lost.");
-                this.ask_then("Abort the operation?", about, "Abort", ButtonVariant::Danger, Act::Abort, window, cx);
+                this.ask_then("Abort the operation?", about, "Abort the operation", Act::Abort, window, cx);
             }))
         });
         let words = div().text_size(app.font_ui).line_height(app.line_ui).text_color(app.text).child(t(cx, model::under_way(&status.operation)));
@@ -924,6 +932,15 @@ impl ChangesView {
             .text_size(app.font_ui)
             .when(marked == Some(at), |line| line.bg(if focused { app.row_selected } else { app.row_hover }))
             .hover(|style| style.bg(app.row_hover))
+            .on_any_mouse_down(cx.listener(move |this, _, _, cx| {
+                this.pressed = Some(row);
+                cx.notify();
+            }))
+            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                if !over && this.pressed.take_if(|pressed| *pressed == row).is_some() {
+                    cx.notify();
+                }
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
@@ -1047,7 +1064,7 @@ impl ChangesView {
                             .child(path.name().to_owned()),
                     )
                     .child(folder)
-                    .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx)),
+                    .when(self.pressed != Some(row), |name| name.tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))),
             )
             .child(counts(model::counts(file, group), app).group_hover("row", |style| style.invisible()))
             .child(letter(became, app, cx))
@@ -1079,7 +1096,7 @@ impl ChangesView {
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let (this, folder, free) = (cx.weak_entity(), self.folder.clone(), self.doing.is_none());
         move |menu, _, cx| {
-            let item = |label: &str, enabled: bool, act: Rc<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)>| {
+            let item = |label: &str, enabled: bool, act: Does| {
                 let this = this.clone();
                 PopupMenuItem::new(t(cx, label)).disabled(!enabled).on_click(move |_, window, cx| {
                     let _ = this.update(cx, |this, cx| act(this, window, cx));
@@ -1133,7 +1150,7 @@ impl ChangesView {
         let drop = small_button(("drop", at), IconName::Delete, t(cx, "Delete the stash…"), free, app).when(free, |button| {
             button.on_click(cx.listener(move |this, _, window, cx| {
                 let about = t_with(cx, "The changes in \"{{name}}\" are lost.", &[("name", Arg::Str(dropped.words()))]);
-                this.ask_then("Delete the stash?", about, "Delete", ButtonVariant::Danger, Act::StashDrop(dropped.name.clone()), window, cx);
+                this.ask_then("Delete the stash?", about, "Delete", Act::StashDrop(dropped.name.clone()), window, cx);
             }))
         });
         let words = SharedString::from(stash.words().to_owned());
@@ -1169,7 +1186,7 @@ impl ChangesView {
                     .child(commit.subject.clone()),
             )
             .child(div().truncate().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(about))
-            .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx));
+            .when(self.pressed != Some(row), |line| line.tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx)));
         line.h(px(COMMIT))
             .pl(px(24.))
             .cursor_pointer()
@@ -1190,7 +1207,7 @@ impl ChangesView {
         let this = cx.weak_entity();
         let free = self.doing.is_none() && self.status().is_some_and(|status| status.operation.is_empty());
         move |menu, _, cx| {
-            let item = |label: &str, enabled: bool, act: Rc<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)>| {
+            let item = |label: &str, enabled: bool, act: Does| {
                 let this = this.clone();
                 PopupMenuItem::new(t(cx, label)).disabled(!enabled).on_click(move |_, window, cx| {
                     let _ = this.update(cx, |this, cx| act(this, window, cx));
@@ -1198,11 +1215,11 @@ impl ChangesView {
             };
             let (hash, subject) = (commit.hash.clone(), SharedString::from(commit.subject.clone()));
             let (reverted, picked, from) = (hash.clone(), hash.clone(), commit.clone());
-            let ask = move |title: &'static str, about: &'static str, way: &'static str, act: Act| -> Rc<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)> {
+            let ask = move |title: &'static str, about: &'static str, way: &'static str, act: Act| -> Does {
                 let subject = subject.clone();
                 Rc::new(move |this, window, cx| {
                     let about = format!("{}\n{}", subject, t(cx, about)).into();
-                    this.ask_then(title, about, way, ButtonVariant::Primary, act.clone(), window, cx);
+                    this.ask_then(title, about, way, act.clone(), window, cx);
                 })
             };
             menu.item(item("Open changes", true, Rc::new(move |this, window, cx| this.open_row(row, true, window, cx))))
@@ -1260,17 +1277,19 @@ impl Render for ChangesView {
             .icon(Icon::new(IconName::Ellipsis).size(px(16.)).text_color(app.icon_muted))
             .tooltip(t(cx, "More actions"))
             .dropdown_menu_with_anchor(Anchor::TopRight, menu);
-        let detached = status.detached.then(|| {
-            let words = t(cx, "No branch is checked out. Create a branch here to keep the commits you make.");
-            div().px(px(6.)).pb(px(4.)).child(widgets::muted(words, &app))
-        });
+        let stands = match (status.detached, status.unborn && !status.files.is_empty()) {
+            (true, _) => Some("No branch is checked out. Create a branch here to keep the commits you make."),
+            (_, true) => Some("There is no commit yet. Make the first one."),
+            _ => None,
+        };
+        let stands = stands.map(|words| div().px(px(6.)).pb(px(4.)).child(widgets::muted(t(cx, words), &app)));
         let top = v_flex()
             .w_full()
             .flex_none()
             .gap(px(6.))
             .pb(px(8.))
             .child(self.branch_line(&status, &app, cx))
-            .children(detached)
+            .children(stands)
             .children(self.working(&app, cx))
             .children(self.operation(&status, &app, cx))
             .when(status.operation.is_empty() || status.operation == "merge", |top| top.child(self.commit_form(&status, &app, cx)))
@@ -1355,6 +1374,7 @@ mod tests {
             "Its changes are added to the current branch as a new commit.",
             "Cherry-pick",
             "Abort the operation?",
+            "Abort the operation",
             "Abort",
             "Show this branch alone",
             "Show all branches",

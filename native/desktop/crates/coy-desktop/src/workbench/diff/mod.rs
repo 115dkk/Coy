@@ -112,6 +112,8 @@ pub(super) struct DiffDocument {
     held: Option<Held>,
     /// The body as it was last drawn.
     bounds: Bounds<Pixels>,
+    /// The viewer was drawn. It learns how wide it is while that is done for the first time, and has to be drawn once more.
+    viewer_drawn: bool,
     /// The change that was gone to last, until the person scrolls.
     gone_to: Option<usize>,
     pointer: Option<DiffLinePosition>,
@@ -170,6 +172,7 @@ impl DiffDocument {
             making: None,
             held: None,
             bounds: Bounds::default(),
+            viewer_drawn: false,
             gone_to: None,
             pointer: None,
             pressed: None,

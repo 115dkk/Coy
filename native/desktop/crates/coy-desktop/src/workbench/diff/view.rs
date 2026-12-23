@@ -184,7 +184,9 @@ impl DiffDocument {
     /// What stands in place of the lines of a file that has none to show.
     fn no_lines(&mut self, file: usize, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let Some(change) = self.read.changes.get(file).cloned() else { return Empty.into_any_element() };
-        let words = |words: SharedString| div().px(px(18.)).py(px(12.)).text_size(app.font_ui).text_color(app.text_muted).child(words);
+        // The viewer takes what it is given for as wide as the lines, of which there are none.
+        let words =
+            |words: SharedString| div().w(self.bounds.size.width).px(px(18.)).py(px(12.)).text_size(app.font_ui).text_color(app.text_muted).child(words);
         let line = match &change.what {
             What::Picture => return self.pictures(file, &change, app, cx),
             What::Binary => t(cx, "Binary file. Its changes cannot be shown."),
@@ -229,6 +231,7 @@ impl DiffDocument {
                 .child(img(picture).max_w(px(480.)).max_h(px(360.)).object_fit(ObjectFit::ScaleDown))
         });
         v_flex()
+            .w(self.bounds.size.width)
             .items_start()
             .gap(px(12.))
             .px(px(18.))
@@ -311,7 +314,7 @@ impl DiffDocument {
         let go = |id: &'static str, icon: IconName, label: &str, forward: bool| {
             band_button(id, icon, with_keys(t(cx, label), label), app).on_click(cx.listener(move |this, _, _, cx| this.step(forward, cx)))
         };
-        let columns = wide.then(|| {
+        let columns = (wide && changes).then(|| {
             let label = if two { "Show in one column" } else { "Side by side" };
             band_button("columns", Lucide::Columns2, t(cx, label), app).when(two, |button| button.bg(app.pressed).text_color(app.text)).on_click(cx.listener(
                 |_, _, _, cx| {
@@ -556,6 +559,7 @@ impl Render for DiffDocument {
         let app = AppTheme::global(cx).clone();
         let instead = self.instead(&app, cx);
         let is_empty = instead.is_some();
+        let viewer = instead.is_none();
         let body = instead.unwrap_or_else(|| self.body(&app, cx));
         let trouble = self.trouble.clone().map(|(words, detail)| {
             let close = small_button("dismiss", IconName::Close, t(cx, "Dismiss"), true, &app).on_click(cx.listener(|this, _, _, cx| {
@@ -577,16 +581,17 @@ impl Render for DiffDocument {
             div().flex_none().px(px(18.)).py(px(6.)).border_t_1().border_color(app.border_muted).child(widgets::muted(words, &app))
         });
         let this = cx.weak_entity();
+        let first = viewer && !std::mem::replace(&mut self.viewer_drawn, true);
         let measure = canvas(
-            move |bounds, _, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    let (before, now) = (this.in_two(cx), bounds.size.width >= px(TWO));
-                    let crossed = (this.bounds.size.width >= px(TWO)) != now;
-                    this.bounds = bounds;
-                    if crossed || before != this.in_two(cx) {
-                        cx.notify();
-                    }
-                });
+            move |bounds, window, cx| {
+                let was = this.update(cx, |this, _| std::mem::replace(&mut this.bounds, bounds).size.width);
+                if first || was.is_ok_and(|was| was != bounds.size.width) {
+                    // The number of columns and the width of a notice follow from it. While a window is drawn it takes no wish for another go.
+                    let this = this.clone();
+                    window.defer(cx, move |_, cx| {
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    });
+                }
             },
             |_, _, _, _| {},
         );
