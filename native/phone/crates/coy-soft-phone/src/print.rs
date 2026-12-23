@@ -21,13 +21,30 @@ pub fn session(session: &Session) -> String {
 pub fn request(request: &Request) -> String {
     let mut lines = Vec::new();
     match &request.kind {
-        RequestKind::Tool { tool, target, lasting } => {
+        RequestKind::Tool { tool, target, lasting, change } => {
             lines.push(format!("? {tool}: {}", target.as_deref().unwrap_or("")));
             lines.extend(request.folder.as_ref().map(|folder| format!("  in {folder}")));
             lines.extend(request.reason.as_ref().map(|reason| format!("  {reason}")));
+            if let Some(change) = change {
+                for hunk in &change.hunks {
+                    lines.push(format!("  {}{}", hunk.path, if hunk.relative { " (excerpt)" } else { "" }));
+                    for line in &hunk.lines {
+                        let mark = match line.kind {
+                            coy_phone_core::LineKind::Context => ' ',
+                            coy_phone_core::LineKind::Added => '+',
+                            coy_phone_core::LineKind::Removed => '-',
+                        };
+                        let number = |n: Option<u32>| n.map(|n| n.to_string()).unwrap_or_default();
+                        lines.push(format!("  {:>4} {:>4} {mark}{}", number(line.old), number(line.new), line.text));
+                    }
+                }
+                if change.cut {
+                    lines.push("  ...".into());
+                }
+            }
             lines.push(if lasting.is_some() { "  allow, always or deny?".into() } else { "  allow or deny?".into() });
         }
-        RequestKind::AtTheCore { what } => lines.push(format!("? {what}: this is allowed at the core alone; deny?")),
+        RequestKind::AtTheCore { what } => lines.push(format!("? {what:?}: this is allowed at the core alone; deny?")),
         RequestKind::Questions(questions) => {
             for question in questions {
                 lines.push(format!("? {}", question.question));
@@ -44,7 +61,13 @@ pub fn request(request: &Request) -> String {
 fn text(row: &Row) -> Option<(String, bool)> {
     let whole = |text: String| Some((text, true));
     match row {
-        Row::UserMessage { text, .. } => whole(format!("> {}", text.trim_end().replace('\n', "\n> "))),
+        Row::UserMessage { text, details, .. } => {
+            let mut line = format!("> {}", text.trim_end().replace('\n', "\n> "));
+            for file in &details.attachments {
+                line.push_str(&format!("\n> {} ({}) {}", file.name, file.mime_type, file.attachment_ref));
+            }
+            whole(line)
+        }
         Row::AgentMessage { text, .. } => Some((text.clone(), false)),
         Row::Reasoning { summary, content, .. } => {
             let thought = if summary.is_empty() { content } else { summary };

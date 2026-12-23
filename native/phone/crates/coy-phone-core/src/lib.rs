@@ -9,6 +9,7 @@
 //!
 //! The rows are the desktop's own (`coy-presentation`), and so are the marks in the list of sessions and the cards' choices.
 
+mod change;
 mod connection;
 mod error;
 mod link;
@@ -17,13 +18,15 @@ mod requests;
 mod sessions;
 mod updates;
 
-pub use connection::{Connection, ConnectionOptions, CoreRef, NewTask, Project};
+pub use change::{Change, ChangeLine, Hunk, LineKind};
+pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, Project, Provider};
 pub use coy_presentation as presentation;
-pub use coy_presentation::{Activity, ContextUse, Question, Queued, Route, Row};
+pub use coy_presentation::prompt::{FileRefusal, PromptFile};
+pub use coy_presentation::{Activity, ContextUse, Question, Queued, Route, Row, RunState};
 pub use error::PhoneError;
 pub use link::{Abilities, Closed, CoreInfo, LinkProblem, LinkState};
 pub use mixdog_app_server_client::{Connector, Target, TransportClosed, TransportEvent, TransportHalves, TransportReader, TransportWriter};
 pub use mixdog_protocol::{ApprovalRemember, QuestionAnswer};
-pub use requests::{Answer, Request, RequestKind};
+pub use requests::{Answer, CoreOnly, Request, RequestKind};
 pub use sessions::{Session, Sessions};
-pub use updates::{ConversationState, Edit, Update, Updates};
+pub use updates::{ConversationState, Edit, Run, Update, Updates};

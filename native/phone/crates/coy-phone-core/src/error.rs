@@ -3,15 +3,17 @@ use mixdog_app_server_client::{ClientError, ErrorData};
 /// Why something asked of the core did not happen.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PhoneError {
+    /// The prompt was not sent. This is the name from the picker, not its private path.
+    #[error("{file}: {why:?}")]
+    File { file: String, why: crate::FileRefusal },
     /// The connection ended while the core had the request, which changes nothing there: it can be asked again.
     #[error("the connection was lost")]
     Lost,
     /// The phone is not connected to this core any more and does not try to be ([`crate::LinkState::Closed`]).
     #[error("the connection is closed")]
     Closed,
-    /// The connection ended while the core had the message, and it cannot tell whether it took it. When it did, the conversation has a
-    /// row or a waiting message of this name. It is not sent again by itself: the turn could run twice.
-    #[error("it is not known whether the core has the message")]
+    /// The outcome of an operation is unknown. Named messages and tasks retry instead.
+    #[error("it is not known whether the operation took effect")]
     Unknown { name: String },
     /// The request is answered already, here or on another device, or its turn is over.
     #[error("nothing is asked here any more")]

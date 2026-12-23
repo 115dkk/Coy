@@ -25,7 +25,7 @@ pub enum PhoneUpdate {
     Conversation {
         session: String,
         edits: Vec<RowEdit>,
-        state: Option<ConversationState>,
+        state: Option<Box<ConversationState>>,
     },
     /// The session was deleted or archived, and its conversation is not followed any more.
     ConversationEnded {
@@ -149,10 +149,157 @@ pub struct ConversationState {
     /// The messages that wait for the running turn.
     pub waiting: Vec<WaitingMessage>,
     /// The model of the next turn, and its effort.
+    pub provider: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
     /// How full the model's context is, of a hundred.
     pub context_percent: Option<u32>,
+    /// None when the session cannot have ultracode.
+    pub ultracode: Option<bool>,
+    pub runs: Vec<Run>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RunState {
+    Running,
+    Done,
+    Failed,
+    Stopped,
+}
+
+/// One line above the message field, for as long as the run goes on.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Run {
+    pub id: String,
+    pub name: String,
+    pub state: RunState,
+    pub phase: Option<String>,
+    pub done: u32,
+    pub failed: u32,
+    pub all: u32,
+    /// When the run began (epoch ms).
+    pub since: i64,
+}
+
+impl From<core::Run> for Run {
+    fn from(run: core::Run) -> Self {
+        let state = match run.state {
+            core::RunState::Running => RunState::Running,
+            core::RunState::Done => RunState::Done,
+            core::RunState::Stopped => RunState::Stopped,
+            core::RunState::Failed => RunState::Failed,
+        };
+        Self { id: run.id, name: run.name, state, phase: run.phase, done: run.done, failed: run.failed, all: run.all, since: run.since }
+    }
+}
+
+/// A copy in the app's folder. No file contents cross the language boundary.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PromptFile {
+    pub path: String,
+    pub name: String,
+    pub mime: String,
+}
+impl From<PromptFile> for core::PromptFile {
+    fn from(file: PromptFile) -> Self {
+        Self { path: file.path, name: file.name, mime: file.mime }
+    }
+}
+
+/// Convert unsupported formats such as HEIC before sending.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FileRefusal {
+    Missing,
+    Unreadable,
+    TooLarge,
+    TooMany,
+    Unsupported,
+    Invalid,
+}
+impl From<core::FileRefusal> for FileRefusal {
+    fn from(why: core::FileRefusal) -> Self {
+        match why {
+            core::FileRefusal::Missing => Self::Missing,
+            core::FileRefusal::Unreadable => Self::Unreadable,
+            core::FileRefusal::TooLarge => Self::TooLarge,
+            core::FileRefusal::TooMany => Self::TooMany,
+            core::FileRefusal::Unsupported => Self::Unsupported,
+            core::FileRefusal::Invalid => Self::Invalid,
+        }
+    }
+}
+
+/// Keep the UUID on disk with the message before sending. Reuse it only for a retry.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Message {
+    /// Copies in the app’s own folder. Keep them until the submission succeeds.
+    pub files: Vec<PromptFile>,
+    pub name: String,
+    pub text: String,
+}
+
+impl From<Message> for core::Message {
+    fn from(message: Message) -> Self {
+        Self { files: message.files.into_iter().map(Into::into).collect(), name: message.name, text: message.text }
+    }
+}
+
+/// A provider and its usable models in the order of the desktop picker.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Provider {
+    pub id: String,
+    pub name: String,
+    pub models: Vec<Model>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    pub efforts: Vec<String>,
+    pub default_effort: Option<String>,
+}
+
+/// The provider and model ids, not their display names. None leaves effort to the core.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ModelChoice {
+    pub provider: String,
+    pub model: String,
+    pub effort: Option<String>,
+}
+
+impl From<core::Provider> for Provider {
+    fn from(provider: core::Provider) -> Self {
+        Self {
+            id: provider.id,
+            name: provider.name,
+            models: provider.models.into_iter().map(|m| Model { id: m.id, name: m.name, efforts: m.efforts, default_effort: m.default_effort }).collect(),
+        }
+    }
+}
+impl From<ModelChoice> for core::ModelChoice {
+    fn from(choice: ModelChoice) -> Self {
+        Self { provider: choice.provider, model: choice.model, effort: choice.effort }
+    }
+}
+impl From<core::ModelChoice> for ModelChoice {
+    fn from(choice: core::ModelChoice) -> Self {
+        Self { provider: choice.provider, model: choice.model, effort: choice.effort }
+    }
+}
+
+/// The first message and the settings chosen for a new conversation.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NewTask {
+    /// None uses the model for new tasks.
+    pub model: Option<ModelChoice>,
+    /// Copies in the app’s own folder. Keep them until the submission succeeds.
+    pub files: Vec<PromptFile>,
+    /// The saved UUID of the first message. Repeating it is safe.
+    pub name: String,
+    pub folder: Option<String>,
+    pub text: String,
+    pub ultracode: Option<bool>,
 }
 
 /// What the running turn does.
@@ -195,19 +342,31 @@ pub struct Request {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreOnly {
+    /// A secret must be typed at the computer.
+    Secret,
+    /// The person must take over at the computer.
+    Takeover,
+    /// A different request, in the core's own words.
+    Other { word: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum RequestKind {
     /// `target` is what the tool would do: the command, the file. `lasting`: how long `Answer.AllowAlways` holds, when it is offered.
     Tool {
         tool: String,
         target: Option<String>,
         lasting: Option<Lasting>,
+        /// Only for a call that supplies the edit itself.
+        change: Option<Change>,
     },
     Questions {
         questions: Vec<Question>,
     },
     /// It is allowed at the core alone. The phone can deny it.
     AtTheCore {
-        what: String,
+        what: CoreOnly,
     },
 }
 
@@ -265,14 +424,17 @@ pub struct QuestionAnswer {
 /// Why something asked of the core did not happen.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum PhoneFailure {
+    /// The named file was refused before sending.
+    #[error("{file}: {why:?}")]
+    File { file: String, why: FileRefusal },
     /// The connection ended meanwhile. It can be asked again.
     #[error("the connection was lost")]
     Lost,
     /// This phone does not connect any more.
     #[error("the connection is closed")]
     Closed,
-    /// Nobody can tell whether the core has the message. When it does, the conversation has a row of this name.
-    #[error("it is not known whether the core has the message")]
+    /// The outcome of an operation is unknown. Named messages and tasks retry instead.
+    #[error("it is not known whether the operation took effect")]
     Unknown { name: String },
     /// Something else came first: the request is decided or over.
     #[error("nothing is asked here any more")]
@@ -290,6 +452,7 @@ pub enum PhoneFailure {
 impl From<core::PhoneError> for PhoneFailure {
     fn from(error: core::PhoneError) -> Self {
         match error {
+            core::PhoneError::File { file, why } => Self::File { file, why: why.into() },
             core::PhoneError::Lost => Self::Lost,
             core::PhoneError::Closed => Self::Closed,
             core::PhoneError::Unknown { name } => Self::Unknown { name },
@@ -327,7 +490,7 @@ impl From<core::Update> for PhoneUpdate {
                     }
                     core::Edit::Replace { at, item } => RowEdit::Replace { at: place(at), item: Box::new(RowItem::of(&item)) },
                 };
-                Self::Conversation { session, edits: edits.into_iter().map(edit).collect(), state: state.map(Into::into) }
+                Self::Conversation { session, edits: edits.into_iter().map(edit).collect(), state: state.map(|state| Box::new(state.into())) }
             }
             core::Update::ConversationEnded { session } => Self::ConversationEnded { session },
             core::Update::GivenBack { session, text } => Self::GivenBack { session, text },
@@ -373,14 +536,17 @@ impl From<Box<core::ConversationState>> for ConversationState {
     fn from(state: Box<core::ConversationState>) -> Self {
         let doing =
             |doing: core::Activity| Doing { what: doing.mode, since: doing.since, waiting_since: doing.paused_since, quiet: doing.quiet, retry: doing.retry };
-        let (model, effort) = state.route.map_or((None, None), |route| (route.model, route.effort));
+        let (provider, model, effort) = state.route.map_or((None, None, None), |route| (route.provider, route.model, route.effort));
         Self {
             title: state.title,
             working: state.working,
             doing: state.activity.map(doing),
             waiting: state.queued.into_iter().map(|waiting| WaitingMessage { name: waiting.id, text: waiting.text }).collect(),
+            provider,
             model,
             effort,
+            ultracode: state.ultracode,
+            runs: state.runs.into_iter().map(Into::into).collect(),
             context_percent: state.context.map(|context| u32::try_from(context.percent()).unwrap_or(0)),
         }
     }
@@ -396,17 +562,23 @@ impl From<core::Request> for Request {
             recommended: question.recommended.map(place),
         };
         let kind = match request.kind {
-            core::RequestKind::Tool { tool, target, lasting } => {
+            core::RequestKind::Tool { tool, target, lasting, change } => {
                 let lasting = lasting.and_then(|lasting| match lasting {
                     core::ApprovalRemember::Session => Some(Lasting::Session),
                     core::ApprovalRemember::Agent => Some(Lasting::Agent),
                     core::ApprovalRemember::Always => Some(Lasting::Always),
                     core::ApprovalRemember::Once => None,
                 });
-                RequestKind::Tool { tool, target, lasting }
+                RequestKind::Tool { tool, target, lasting, change: change.map(Into::into) }
             }
             core::RequestKind::Questions(questions) => RequestKind::Questions { questions: questions.into_iter().map(question).collect() },
-            core::RequestKind::AtTheCore { what } => RequestKind::AtTheCore { what },
+            core::RequestKind::AtTheCore { what } => RequestKind::AtTheCore {
+                what: match what {
+                    core::CoreOnly::Secret => CoreOnly::Secret,
+                    core::CoreOnly::Takeover => CoreOnly::Takeover,
+                    core::CoreOnly::Other { word } => CoreOnly::Other { word },
+                },
+            },
         };
         let core::Request { id, session, reason, folder, asked_at, expires_at, .. } = request;
         Self { id, session, kind, reason, folder, asked_at, expires_at }
@@ -426,5 +598,52 @@ impl From<Answer> for core::Answer {
             Answer::Reply { text } => Self::Reply(text),
             Answer::Dismiss => Self::Dismiss,
         }
+    }
+}
+
+/// The first path and all the hunks. A patch can name more than one file.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Change {
+    pub path: String,
+    pub hunks: Vec<Hunk>,
+    /// More lines were present than the preview can show.
+    pub cut: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Hunk {
+    pub path: String,
+    /// Line numbers are relative to the excerpt when the call gives no file position.
+    pub relative: bool,
+    pub lines: Vec<ChangeLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChangeLine {
+    pub kind: LineKind,
+    pub old: Option<u32>,
+    pub new: Option<u32>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LineKind {
+    Context,
+    Added,
+    Removed,
+}
+
+impl From<core::Change> for Change {
+    fn from(change: core::Change) -> Self {
+        let line = |line: core::ChangeLine| {
+            let kind = match line.kind {
+                core::LineKind::Added => LineKind::Added,
+                core::LineKind::Removed => LineKind::Removed,
+                core::LineKind::Context => LineKind::Context,
+            };
+            ChangeLine { kind, old: line.old, new: line.new, text: line.text }
+        };
+        let hunk = |h: core::Hunk| Hunk { path: h.path, relative: h.relative, lines: h.lines.into_iter().map(line).collect() };
+        Self { path: change.path, cut: change.cut, hunks: change.hunks.into_iter().map(hunk).collect() }
     }
 }

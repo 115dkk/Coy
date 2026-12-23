@@ -269,6 +269,12 @@
       "required": ["end", "start"],
       "type": "object"
     },
+    "DesktopAttachmentThumbnailParams": {
+      "additionalProperties": false,
+      "properties": { "attachmentRef": { "type": "string" } },
+      "required": ["attachmentRef"],
+      "type": "object"
+    },
     "DirtyFiles": {
       "anyOf": [
         { "format": "uint64", "minimum": 0, "type": "integer" },
@@ -851,6 +857,15 @@
         { "enum": ["task-notification"], "type": "string" }
       ]
     },
+    "ModelListParams": {
+      "properties": {
+        "force": { "type": ["boolean", "null"] },
+        "quick": { "type": ["boolean", "null"] },
+        "refresh": { "type": ["boolean", "null"] },
+        "withCatalogState": { "type": ["boolean", "null"] }
+      },
+      "type": "object"
+    },
     "ModelSelection": {
       "properties": {
         "account": { "type": ["null", "string"] },
@@ -1216,6 +1231,17 @@
         "resetAt": { "format": "int64", "type": ["integer", "null"] }
       },
       "required": ["kind", "model", "provider"],
+      "type": "object"
+    },
+    "RouteSetParams": {
+      "additionalProperties": false,
+      "properties": {
+        "agentId": { "type": ["null", "string"] },
+        "opId": { "type": "string" },
+        "route": true,
+        "threadId": { "type": ["null", "string"] }
+      },
+      "required": ["opId", "route"],
       "type": "object"
     },
     "RoutineKind": { "enum": ["schedule", "webhook"], "type": "string" },
@@ -1610,9 +1636,26 @@
       "required": ["threadId", "title"],
       "type": "object"
     },
+    "ThreadOpParams": {
+      "properties": { "opId": { "type": "string" }, "threadId": { "type": "string" } },
+      "required": ["opId", "threadId"],
+      "type": "object"
+    },
     "ThreadQueueChangedParams": {
       "properties": { "queued": { "items": true, "type": "array" }, "threadId": { "type": "string" } },
       "required": ["queued", "threadId"],
+      "type": "object"
+    },
+    "ThreadQueueDeleteParams": {
+      "properties": {
+        "currentText": { "type": ["null", "string"] },
+        "opId": { "type": "string" },
+        "queuedId": { "type": ["null", "string"] },
+        "restore": { "type": "boolean" },
+        "submissionId": { "type": ["null", "string"] },
+        "threadId": { "type": "string" }
+      },
+      "required": ["opId", "restore", "threadId"],
       "type": "object"
     },
     "ThreadResumeParams": {
@@ -1703,6 +1746,11 @@
       "required": ["threadId", "value"],
       "type": "object"
     },
+    "ThreadSectionParams_for_Boolean": {
+      "properties": { "threadId": { "type": "string" }, "value": { "type": "boolean" } },
+      "required": ["threadId", "value"],
+      "type": "object"
+    },
     "ThreadSectionParams_for_Nullable_PendingUndoState": {
       "properties": {
         "threadId": { "type": "string" },
@@ -1749,6 +1797,16 @@
         "toolProfile": { "anyOf": [{ "$ref": "#/definitions/ToolProfile" }, { "type": "null" }] },
         "webSearch": { "type": ["boolean", "null"] }
       },
+      "type": "object"
+    },
+    "ThreadSetUltracodeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "on": { "type": "boolean" },
+        "opId": { "type": "string" },
+        "threadId": { "type": ["null", "string"] }
+      },
+      "required": ["on", "opId"],
       "type": "object"
     },
     "ThreadSnapshotParams": {
@@ -1889,6 +1947,7 @@
         "taskAgent": { "type": ["null", "string"] },
         "taskFrom": { "type": ["null", "string"] },
         "title": { "type": "string" },
+        "ultracodeRunId": { "type": ["null", "string"] },
         "updatedAt": { "format": "int64", "type": "integer" },
         "working": { "type": ["boolean", "null"] },
         "workspace": {}
@@ -2151,6 +2210,89 @@
           "type": "object"
         }
       ]
+    },
+    "UltracodeAgent": {
+      "properties": {
+        "endedAt": { "format": "int64", "type": ["integer", "null"] },
+        "error": { "type": ["null", "string"] },
+        "index": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "label": { "type": "string" },
+        "model": { "type": ["null", "string"] },
+        "sessionId": { "type": ["null", "string"] },
+        "startedAt": { "format": "int64", "type": ["integer", "null"] },
+        "state": { "$ref": "#/definitions/UltracodeAgentState" }
+      },
+      "required": ["index", "label", "state"],
+      "type": "object"
+    },
+    "UltracodeAgentState": {
+      "oneOf": [
+        { "enum": ["done", "failed", "running", "stopped"], "type": "string" },
+        { "enum": ["queued"], "type": "string" },
+        { "enum": ["kept"], "type": "string" }
+      ]
+    },
+    "UltracodeCounts": {
+      "properties": {
+        "done": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "failed": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "kept": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "queued": { "format": "uint32", "minimum": 0, "type": "integer" },
+        "running": { "format": "uint32", "minimum": 0, "type": "integer" }
+      },
+      "required": ["done", "failed", "kept", "queued", "running"],
+      "type": "object"
+    },
+    "UltracodeListParams": {
+      "additionalProperties": false,
+      "properties": { "threadId": { "type": "string" } },
+      "required": ["threadId"],
+      "type": "object"
+    },
+    "UltracodeListResponse": {
+      "properties": { "runs": { "items": { "$ref": "#/definitions/UltracodeRun" }, "type": "array" } },
+      "required": ["runs"],
+      "type": "object"
+    },
+    "UltracodePhase": {
+      "properties": {
+        "agents": { "items": { "$ref": "#/definitions/UltracodeAgent" }, "type": "array" },
+        "detail": { "type": ["null", "string"] },
+        "title": { "type": "string" }
+      },
+      "required": ["agents", "title"],
+      "type": "object"
+    },
+    "UltracodeRun": {
+      "properties": {
+        "agents": { "$ref": "#/definitions/UltracodeCounts" },
+        "budget": { "format": "uint64", "minimum": 0, "type": ["integer", "null"] },
+        "description": { "type": "string" },
+        "endedAt": { "format": "int64", "type": ["integer", "null"] },
+        "error": { "type": ["null", "string"] },
+        "id": { "type": "string" },
+        "log": { "items": { "type": "string" }, "type": "array" },
+        "name": { "type": "string" },
+        "outputTokens": { "format": "uint64", "minimum": 0, "type": "integer" },
+        "phases": { "items": { "$ref": "#/definitions/UltracodePhase" }, "type": "array" },
+        "result": { "type": ["null", "string"] },
+        "startedAt": { "format": "int64", "type": "integer" },
+        "state": { "$ref": "#/definitions/UltracodeRunState" }
+      },
+      "required": ["agents", "description", "id", "log", "name", "outputTokens", "phases", "startedAt", "state"],
+      "type": "object"
+    },
+    "UltracodeRunState": { "enum": ["done", "failed", "running", "stopped"], "type": "string" },
+    "UltracodeRunUpdatedParams": {
+      "properties": { "run": { "$ref": "#/definitions/UltracodeRun" }, "threadId": { "type": "string" } },
+      "required": ["run", "threadId"],
+      "type": "object"
+    },
+    "UltracodeStopParams": {
+      "additionalProperties": false,
+      "properties": { "opId": { "type": "string" }, "runId": { "type": "string" } },
+      "required": ["opId", "runId"],
+      "type": "object"
     },
     "UndoAbandonReason": {
       "oneOf": [
@@ -2493,8 +2635,10 @@
     "notification thread/started": { "$ref": "#/definitions/ThreadStartedParams" },
     "notification thread/status/changed": { "$ref": "#/definitions/ThreadStatusChangedParams" },
     "notification thread/summary/updated": { "$ref": "#/definitions/ThreadSummaryUpdatedParams" },
+    "notification thread/ultracode/updated": { "$ref": "#/definitions/ThreadSectionParams_for_Boolean" },
     "notification thread/unarchived": { "$ref": "#/definitions/ThreadIdParams" },
     "notification thread/unlisted": { "$ref": "#/definitions/ThreadIdParams" },
+    "notification ultracode/run/updated": { "$ref": "#/definitions/UltracodeRunUpdatedParams" },
     "request item/browser/requestApproval": { "$ref": "#/definitions/BrowserApprovalRequestParams" },
     "request item/computer/requestApproval": { "$ref": "#/definitions/ComputerApprovalRequestParams" },
     "request item/permissions/requestApproval": { "$ref": "#/definitions/PermissionsRequestParams" },
@@ -2504,29 +2648,47 @@
     "result app/subscribe": { "$ref": "#/definitions/AppSubscribeResponse" },
     "result blob/put": { "$ref": "#/definitions/EmptyResult" },
     "result blob/read": { "$ref": "#/definitions/BlobReadResponse" },
+    "result desktop/attachment/thumbnail": true,
     "result initialize": { "$ref": "#/definitions/InitializeResponse" },
+    "result model/list": true,
     "result op/status": { "$ref": "#/definitions/OpStatusResponse" },
     "result project/list": true,
+    "result route/set": true,
+    "result thread/archive": true,
     "result thread/list": { "$ref": "#/definitions/ThreadListResponse" },
+    "result thread/queue/delete": true,
     "result thread/resume": { "$ref": "#/definitions/ThreadResumeResponse" },
+    "result thread/setUltracode": true,
     "result thread/start": { "$ref": "#/definitions/ThreadStartResponse" },
+    "result thread/unarchive": true,
     "result thread/unsubscribe": { "$ref": "#/definitions/EmptyResult" },
     "result turn/interrupt": { "$ref": "#/definitions/TurnInterruptResponse" },
-    "result turn/start": { "$ref": "#/definitions/TurnStartResponse" }
+    "result turn/start": { "$ref": "#/definitions/TurnStartResponse" },
+    "result ultracode/list": { "$ref": "#/definitions/UltracodeListResponse" },
+    "result ultracode/stop": { "$ref": "#/definitions/UltracodeRun" }
   },
   "relay": [
     "app/subscribe",
     "blob/put",
     "blob/read",
+    "desktop/attachment/thumbnail",
     "initialize",
+    "model/list",
     "op/status",
     "project/list",
+    "route/set",
+    "thread/archive",
     "thread/list",
+    "thread/queue/delete",
     "thread/resume",
+    "thread/setUltracode",
     "thread/start",
+    "thread/unarchive",
     "thread/unsubscribe",
     "turn/interrupt",
-    "turn/start"
+    "turn/start",
+    "ultracode/list",
+    "ultracode/stop"
   ],
   "send": {
     "answer item/browser/requestApproval": { "$ref": "#/definitions/ToolApprovalDecision" },
@@ -2543,15 +2705,24 @@
     "params app/subscribe": { "$ref": "#/definitions/AppSubscribeParams" },
     "params blob/put": { "$ref": "#/definitions/BlobPutParams" },
     "params blob/read": { "$ref": "#/definitions/BlobReadParams" },
+    "params desktop/attachment/thumbnail": { "$ref": "#/definitions/DesktopAttachmentThumbnailParams" },
     "params initialize": { "$ref": "#/definitions/InitializeParams" },
+    "params model/list": { "$ref": "#/definitions/ModelListParams" },
     "params op/status": { "$ref": "#/definitions/OpStatusParams" },
     "params project/list": { "$ref": "#/definitions/ProjectListParams" },
+    "params route/set": { "$ref": "#/definitions/RouteSetParams" },
+    "params thread/archive": { "$ref": "#/definitions/ThreadOpParams" },
     "params thread/list": { "$ref": "#/definitions/ThreadListParams" },
+    "params thread/queue/delete": { "$ref": "#/definitions/ThreadQueueDeleteParams" },
     "params thread/resume": { "$ref": "#/definitions/ThreadResumeParams" },
+    "params thread/setUltracode": { "$ref": "#/definitions/ThreadSetUltracodeParams" },
     "params thread/start": { "$ref": "#/definitions/ThreadStartParams" },
+    "params thread/unarchive": { "$ref": "#/definitions/ThreadOpParams" },
     "params thread/unsubscribe": { "$ref": "#/definitions/ThreadIdParams" },
     "params turn/interrupt": { "$ref": "#/definitions/TurnInterruptParams" },
-    "params turn/start": { "$ref": "#/definitions/TurnStartParams" }
+    "params turn/start": { "$ref": "#/definitions/TurnStartParams" },
+    "params ultracode/list": { "$ref": "#/definitions/UltracodeListParams" },
+    "params ultracode/stop": { "$ref": "#/definitions/UltracodeStopParams" }
   },
   "sent": {
     "agent/getLeadHomeRoute": [],
@@ -2559,6 +2730,7 @@
     "app/subscribe": ["resumeFrom", "resumeFrom.epoch", "resumeFrom.seq"],
     "blob/put": ["bytesB64", "digest", "offset"],
     "blob/read": ["digest", "length", "offset"],
+    "desktop/attachment/thumbnail": ["attachmentRef"],
     "initialize": [
       "capabilities",
       "capabilities.approvalsInbox",
@@ -2568,9 +2740,22 @@
       "clientInfo.title",
       "clientInfo.version"
     ],
+    "model/list": ["quick"],
     "op/status": ["fence", "opIds", "scope"],
     "project/list": [],
+    "route/set": [
+      "opId",
+      "route",
+      "route.applyToCurrentSession",
+      "route.effort",
+      "route.keepMainModel",
+      "route.model",
+      "route.provider",
+      "threadId"
+    ],
+    "thread/archive": ["opId", "threadId"],
     "thread/list": ["cursor", "limit"],
+    "thread/queue/delete": ["opId", "queuedId", "restore", "threadId"],
     "thread/resume": [
       "resumeFrom",
       "resumeFrom.epoch",
@@ -2581,22 +2766,58 @@
       "window",
       "window.lastItems"
     ],
+    "thread/setUltracode": ["on", "opId", "threadId"],
     "thread/start": [
       "draft",
       "draft.projectPath",
       "draft.route",
+      "draft.route.effort",
+      "draft.route.model",
+      "draft.route.provider",
+      "draft.ultracode",
       "initialInput",
       "initialInput.options",
       "initialInput.options.clientSubmissionId",
       "initialInput.options.displayText",
+      "initialInput.options.displayText.$blobRef",
+      "initialInput.options.displayText.as",
+      "initialInput.options.pastedImages",
+      "initialInput.options.pastedImages.*",
+      "initialInput.options.pastedImages.*.filename",
+      "initialInput.options.pastedImages.*.id",
+      "initialInput.options.pastedImages.*.mediaType",
+      "initialInput.options.pastedImages.*.sizeBytes",
+      "initialInput.options.pastedImages.*.type",
+      "initialInput.options.pastedTexts",
+      "initialInput.options.pastedTexts.*",
+      "initialInput.options.pastedTexts.*.filename",
+      "initialInput.options.pastedTexts.*.id",
+      "initialInput.options.pastedTexts.*.mimeType",
+      "initialInput.options.pastedTexts.*.source",
+      "initialInput.options.pastedTexts.*.text",
+      "initialInput.options.pastedTexts.*.text.$blobRef",
+      "initialInput.options.pastedTexts.*.text.as",
       "initialInput.options.submittedAt",
       "initialInput.prompt",
+      "initialInput.prompt.$blobRef",
+      "initialInput.prompt.as",
+      "initialInput.prompt.data",
+      "initialInput.prompt.data.$blobRef",
+      "initialInput.prompt.data.as",
+      "initialInput.prompt.filename",
+      "initialInput.prompt.mimeType",
+      "initialInput.prompt.pasteId",
+      "initialInput.prompt.text",
+      "initialInput.prompt.text.$blobRef",
+      "initialInput.prompt.text.as",
+      "initialInput.prompt.type",
       "kind",
       "opId",
       "projectPath",
       "session",
       "session.toolProfile"
     ],
+    "thread/unarchive": ["opId", "threadId"],
     "thread/unsubscribe": ["threadId"],
     "turn/interrupt": ["restorePrompt", "threadId"],
     "turn/start": [
@@ -2604,26 +2825,67 @@
       "input.options",
       "input.options.clientSubmissionId",
       "input.options.displayText",
+      "input.options.displayText.$blobRef",
+      "input.options.displayText.as",
+      "input.options.pastedImages",
+      "input.options.pastedImages.*",
+      "input.options.pastedImages.*.filename",
+      "input.options.pastedImages.*.id",
+      "input.options.pastedImages.*.mediaType",
+      "input.options.pastedImages.*.sizeBytes",
+      "input.options.pastedImages.*.type",
+      "input.options.pastedTexts",
+      "input.options.pastedTexts.*",
+      "input.options.pastedTexts.*.filename",
+      "input.options.pastedTexts.*.id",
+      "input.options.pastedTexts.*.mimeType",
+      "input.options.pastedTexts.*.source",
+      "input.options.pastedTexts.*.text",
+      "input.options.pastedTexts.*.text.$blobRef",
+      "input.options.pastedTexts.*.text.as",
       "input.options.submittedAt",
       "input.prompt",
+      "input.prompt.$blobRef",
+      "input.prompt.as",
+      "input.prompt.data",
+      "input.prompt.data.$blobRef",
+      "input.prompt.data.as",
+      "input.prompt.filename",
+      "input.prompt.mimeType",
+      "input.prompt.pasteId",
+      "input.prompt.text",
+      "input.prompt.text.$blobRef",
+      "input.prompt.text.as",
+      "input.prompt.type",
       "opId",
       "threadId"
-    ]
+    ],
+    "ultracode/list": ["threadId"],
+    "ultracode/stop": ["opId", "runId"]
   },
   "use": {
     "methods": [
       "app/subscribe",
       "blob/put",
       "blob/read",
+      "desktop/attachment/thumbnail",
       "initialize",
+      "model/list",
       "op/status",
       "project/list",
+      "route/set",
+      "thread/archive",
       "thread/list",
+      "thread/queue/delete",
       "thread/resume",
+      "thread/setUltracode",
       "thread/start",
+      "thread/unarchive",
       "thread/unsubscribe",
       "turn/interrupt",
-      "turn/start"
+      "turn/start",
+      "ultracode/list",
+      "ultracode/stop"
     ],
     "optional": ["agent/getLeadHomeRoute"],
     "notifications": [
@@ -2650,8 +2912,10 @@
       "thread/started",
       "thread/status/changed",
       "thread/summary/updated",
+      "thread/ultracode/updated",
       "thread/unarchived",
-      "thread/unlisted"
+      "thread/unlisted",
+      "ultracode/run/updated"
     ],
     "requests": [
       "item/browser/requestApproval",

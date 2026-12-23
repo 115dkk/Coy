@@ -17,6 +17,9 @@ pub(super) fn check_sent(frame: &Value) {
         }
         if let Some(fields) = value.as_object() {
             for (key, child) in fields {
+                // Paste numbers are keys of a map, not field names.
+                let number = prefix.ends_with(".pastedImages.") || prefix.ends_with(".pastedTexts.");
+                let key = if number && key.parse::<usize>().is_ok() { "*" } else { key };
                 let path = format!("{prefix}{key}");
                 assert!(SENDS["fields"][method].as_array().unwrap().contains(&json!(path)), "unrecorded phone field {method} {path}");
                 if path != "draft.route" {
@@ -246,7 +249,7 @@ async fn a_new_turn_kind_does_not_lose_the_message() {
         if root == "result thread/start" {
             let starting = tokio::spawn({
                 let phone = phone.clone();
-                async move { phone.start_task(NewTask { folder: None, text: "go".into() }).await }
+                async move { phone.start_task(NewTask { model: None, files: vec![], name: NAME.into(), ultracode: None, folder: None, text: "go".into() }).await }
             });
             let route = core.asked("agent/getLeadHomeRoute").await;
             core.refuse(&route, json!({"reason":"unknown"}));
@@ -258,7 +261,7 @@ async fn a_new_turn_kind_does_not_lose_the_message() {
             assert_eq!(root, "result turn/start");
             let sending = tokio::spawn({
                 let phone = phone.clone();
-                async move { phone.send("a", "go").await }
+                async move { phone.send("a", message("go")).await }
             });
             let call = core.asked("turn/start").await;
             core.answer(&call, case.value);
@@ -339,6 +342,21 @@ async fn closed_places() {
                 core.conn.server_send(&json!({"id":call["id"],"error":{"code":-32001,"message":"busy","data":value}}));
                 assert!(matches!(soon("no retry", listing).await.unwrap(), Err(PhoneError::Refused { .. })));
             }
+            "result ultracode/list" => {
+                let opening = tokio::spawn({
+                    let phone = phone.clone();
+                    async move { phone.open("a").await }
+                });
+                let call = core.asked("thread/resume").await;
+                core.answer(&call, json!({"thread":summary("a",1,json!({})),"subscription":subscription("snapshot",1)}));
+                let list = core.asked("ultracode/list").await;
+                value["runs"].as_array_mut().unwrap().push(run("running"));
+                core.answer(&list, value);
+                soon("opening", opening).await.unwrap().unwrap();
+                core.tell("a", 1, "thread/snapshot", json!({"thread":summary("a",1,json!({})),"items":[agent("one","after")]}));
+                app.until("the conversation", |app| !app.rows.is_empty()).await;
+                assert!(!phone.sessions().items[0].working);
+            }
             "result thread/resume" => {
                 let opening = tokio::spawn({
                     let phone = phone.clone();
@@ -360,7 +378,9 @@ async fn closed_places() {
             "result thread/start" => {
                 let starting = tokio::spawn({
                     let phone = phone.clone();
-                    async move { phone.start_task(NewTask { folder: None, text: "go".into() }).await }
+                    async move {
+                        phone.start_task(NewTask { model: None, files: vec![], name: NAME.into(), ultracode: None, folder: None, text: "go".into() }).await
+                    }
                 });
                 let route = core.asked("agent/getLeadHomeRoute").await;
                 core.answer(&route, Value::Null);
@@ -371,7 +391,7 @@ async fn closed_places() {
             "result op/status" => {
                 let sending = tokio::spawn({
                     let phone = phone.clone();
-                    async move { phone.send("a", "go").await }
+                    async move { phone.send("a", message("go")).await }
                 });
                 core.asked("turn/start").await;
                 core.conn.server_close(1006, "gone");
@@ -379,9 +399,26 @@ async fn closed_places() {
                 let call = next.asked("op/status").await;
                 value["ops"][0]["opId"] = call["params"]["opIds"][0].clone();
                 next.answer(&call, value);
-                assert!(matches!(soon("outcome", sending).await.unwrap(), Err(PhoneError::Unknown { .. })));
+                let retry = next.asked("turn/start").await;
+                assert_eq!(retry["params"]["input"]["options"]["clientSubmissionId"], NAME);
+                next.answer(&retry, json!({"kind":"started","turnId":"t"}));
+                assert_eq!(soon("outcome", sending).await.unwrap(), Ok(NAME.into()));
             }
             _ => panic!("classify {root}: {}", case.site),
         }
+    }
+}
+
+#[tokio::test]
+async fn a_stop_needs_no_description_of_the_run() {
+    for (_, case) in cases("a_stop_needs_no_description_of_the_run") {
+        let (_net, phone, mut app, mut core) = reading().await;
+        let call = core.asked("ultracode/list").await;
+        core.answer(&call, json!({"runs":[run("running")]}));
+        app.until("the run", |_| phone.sessions().items[0].working).await;
+        let stopping = tokio::spawn(async move { phone.stop_run("a", "r").await });
+        let call = core.asked("ultracode/stop").await;
+        core.answer(&call, case.value);
+        assert_eq!(soon("the stop", stopping).await.unwrap(), Ok(()));
     }
 }

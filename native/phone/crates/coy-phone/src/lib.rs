@@ -20,10 +20,11 @@ use mixdog_app_server_client::ws::{FixedEndpoint, WsConnector};
 use tokio::runtime::Runtime;
 
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
-pub use rows::{Agent, Ending, Failure, NoticeTone, RowContent, RowItem, ToolState, Verdict};
+pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, ToolState, Verdict};
 pub use types::{
-    Answer, Choice, Closing, ConversationState, CoreInfo, Doing, Lasting, LinkProblem, LinkState, PhoneFailure, PhoneUpdate, Project, Question, QuestionAnswer,
-    Request, RequestKind, RowEdit, SessionEdit, SessionItem, WaitingMessage,
+    Answer, Change, ChangeLine, Choice, Closing, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal, Hunk, Lasting, LineKind, LinkProblem, LinkState,
+    Message, Model, ModelChoice, NewTask, PhoneFailure, PhoneUpdate, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit,
+    Run, RunState, SessionEdit, SessionItem, WaitingMessage,
 };
 
 uniffi::setup_scaffolding!();
@@ -228,6 +229,18 @@ impl CoreConnection {
         run(async move { connection.more_sessions().await }).await
     }
 
+    /// Hides this session at once and restores it if the core refuses.
+    pub async fn archive(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.archive(&session).await }).await
+    }
+
+    /// Brings an archived session back to the list.
+    pub async fn unarchive(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.unarchive(&session).await }).await
+    }
+
     /// Opens a conversation, whose rows are told from now on until [`CoreConnection::close_conversation`].
     pub async fn open_conversation(&self, session: String) -> Result<(), PhoneFailure> {
         let connection = self.connection.clone();
@@ -240,16 +253,58 @@ impl CoreConnection {
     }
 
     /// Sends a message and answers the name it went under, which its row has too (`sent_as`). While there is no connection it waits
-    /// for one.
-    pub async fn send(&self, session: String, text: String) -> Result<String, PhoneFailure> {
+    /// for one. Repeating it with the same UUID is safe even after the app exits.
+    pub async fn send(&self, session: String, message: Message) -> Result<String, PhoneFailure> {
         let connection = self.connection.clone();
-        run(async move { connection.send(&session, &text).await }).await
+        run(async move { connection.send(&session, message.into()).await }).await
+    }
+
+    /// Switches ultracode for the next turn.
+    pub async fn set_ultracode(&self, session: String, on: bool) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.set_ultracode(&session, on).await }).await
+    }
+
+    /// Stops a run shown above the message field.
+    pub async fn stop_run(&self, session: String, run_id: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.stop_run(&session, &run_id).await }).await
+    }
+
+    /// Reads the small picture named on a message row. None when no preview is available.
+    pub async fn thumbnail(&self, reference: String) -> Result<Option<Vec<u8>>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.thumbnail(&reference).await }).await
+    }
+
+    /// Takes a waiting message back by name. None means it has already left the queue.
+    pub async fn take_back(&self, session: String, name: String) -> Result<Option<String>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.take_back(&session, &name).await }).await
     }
 
     /// Stops the running turn. The answer is a message that nothing had come of yet: it goes back into the field.
     pub async fn stop(&self, session: String) -> Result<Option<String>, PhoneFailure> {
         let connection = self.connection.clone();
         run(async move { connection.stop(&session).await }).await
+    }
+
+    /// Providers and their models in picker order.
+    pub async fn models(&self) -> Result<Vec<Provider>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.models().await }).await?.into_iter().map(Into::into).collect())
+    }
+
+    /// The choice for a new task, if the host lets a phone read it.
+    pub async fn new_task_model(&self) -> Result<Option<ModelChoice>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.new_task_model().await }).await?.map(Into::into))
+    }
+
+    /// Changes this conversation alone, leaving the default alone.
+    pub async fn set_model(&self, session: String, choice: ModelChoice) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.set_model(&session, choice.into()).await }).await
     }
 
     /// The projects of the core, to start a task in.
@@ -260,9 +315,22 @@ impl CoreConnection {
     }
 
     /// Starts a task with its first message, in a folder of the core or in none, and answers its session.
-    pub async fn start_task(&self, folder: Option<String>, text: String) -> Result<SessionItem, PhoneFailure> {
+    pub async fn start_task(&self, task: NewTask) -> Result<SessionItem, PhoneFailure> {
         let connection = self.connection.clone();
-        Ok(run(async move { connection.start_task(coy_phone_core::NewTask { folder, text }).await }).await?.into())
+        Ok(run(async move {
+            connection
+                .start_task(coy_phone_core::NewTask {
+                    model: task.model.map(Into::into),
+                    files: task.files.into_iter().map(Into::into).collect(),
+                    name: task.name,
+                    folder: task.folder,
+                    text: task.text,
+                    ultracode: task.ultracode,
+                })
+                .await
+        })
+        .await?
+        .into())
     }
 
     /// Answers a request, and returns once the core has taken it. While there is no connection the answer waits for one.

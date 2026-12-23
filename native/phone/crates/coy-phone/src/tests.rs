@@ -63,6 +63,7 @@ async fn core(net: &MockNetwork, items: Value) -> (Arc<MockConn>, JoinHandle<()>
                     }
                     "initialized" => continue,
                     "app/subscribe" => json!({ "subscription": subscription }),
+                    "ultracode/list" => json!({"runs":[]}),
                     "thread/list" => json!({ "data": [session()] }),
                     "thread/resume" => json!({ "thread": session(), "subscription": subscription }),
                     other => panic!("{other}"),
@@ -95,7 +96,7 @@ async fn the_observer_hears_of_everything_on_one_thread_and_of_the_end_last() {
     assert_eq!(phone.core().name, "At home");
     let run = json!({ "result": "a.txt", "completedAt": 7, "startedAt": 5 });
     let items = json!([
-        { "type": "userMessage", "id": "u", "displayText": "Go", "content": [], "countsForPromptHistory": true, "clientSubmissionId": "mine" },
+        { "type": "userMessage", "id": "u", "displayText": "Go", "content": [], "countsForPromptHistory": true, "clientSubmissionId": "mine", "details":{"attachments":[{"kind":"image","name":"pic.jpg","id":"id","attachmentRef":"abc","size":10,"mimeType":"image/jpeg"}]} },
         { "type": "toolCall", "id": "t", "name": "bash", "input": { "command": "ls" }, "run": run, "status": "completed" },
         { "type": "agentMessage", "id": "r", "text": "**Done**" },
         { "type": "turnEnd", "id": "e", "status": "failed", "elapsedMs": 1200, "detail": "Provider is busy at capacity.", "errorDetails": "529 overloaded" },
@@ -117,7 +118,14 @@ async fn the_observer_hears_of_everything_on_one_thread_and_of_the_end_last() {
     let (sessions, edits) = (sessions.unwrap(), edits.unwrap());
     assert!(matches!(&sessions[..], [SessionEdit::Splice { at: 0, remove: 0, insert }] if insert[0].folder.as_deref() == Some("/w/app")));
     let [RowEdit::Splice { at: 0, remove: 0, insert: rows }] = &edits[..] else { panic!("{edits:?}") };
-    assert_eq!(rows[0].content, RowContent::Person { text: "Go".into(), sent_as: vec!["mine".into()], attached: vec![] });
+    assert_eq!(
+        rows[0].content,
+        RowContent::Person {
+            text: "Go".into(),
+            sent_as: vec!["mine".into()],
+            attached: vec![Attachment { name: "pic.jpg".into(), mime: "image/jpeg".into(), thumbnail: Some("abc".into()) }]
+        }
+    );
     let RowContent::Tool { summary, state, body, agent: None, verdict: None, .. } = &rows[1].content else { panic!("{:?}", rows[1]) };
     assert_eq!((summary.as_str(), *state, body.as_deref()), ("ls", ToolState::Done, Some("a.txt")));
     assert_eq!(rows[2].content, RowContent::Reply { text: "**Done**".into() });
@@ -128,7 +136,10 @@ async fn the_observer_hears_of_everything_on_one_thread_and_of_the_end_last() {
     phone.disconnect().await.unwrap();
     until(&told, "the end", |update| *update == PhoneUpdate::Link { state: LinkState::Closed { why: Closing::ByApp } });
     assert_eq!(told.recv_timeout(WAIT), Err(RecvTimeoutError::Disconnected), "nothing comes after it");
-    assert_eq!(phone.send("a".into(), "late".into()).await, Err(PhoneFailure::Closed));
+    assert_eq!(
+        phone.send("a".into(), Message { files: vec![], name: mixdog_app_server_client::engine::new_op_id(), text: "late".into() }).await,
+        Err(PhoneFailure::Closed)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -136,7 +147,14 @@ async fn an_observer_that_throws_ends_the_connection() {
     let (phone, told) = phone(&Arc::default(), 1);
     assert!(told.recv_timeout(WAIT).is_ok());
     assert_eq!(told.recv_timeout(WAIT), Err(RecvTimeoutError::Disconnected), "it is told nothing more");
-    assert_eq!(tokio::time::timeout(WAIT, phone.send("a".into(), "hello".into())).await, Ok(Err(PhoneFailure::Closed)));
+    assert_eq!(
+        tokio::time::timeout(
+            WAIT,
+            phone.send("a".into(), Message { files: vec![], name: mixdog_app_server_client::engine::new_op_id(), text: "hello".into() })
+        )
+        .await,
+        Ok(Err(PhoneFailure::Closed))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -180,4 +198,28 @@ async fn a_keystore_error_is_typed_and_does_not_run_on_the_callers_thread() {
     let signer = Arc::new(Locked(std::thread::current().id()));
     let result = PhonePairing::begin(String::new(), signer, "Pocket".into(), String::new()).await;
     assert!(matches!(result, Err(ReachFailure::Key { why }) if why == "locked"));
+}
+
+#[test]
+fn a_runs_progress_reaches_the_strip() {
+    let run = Run::from(coy_phone_core::Run {
+        id: "r".into(),
+        name: "Check".into(),
+        state: coy_phone_core::RunState::Running,
+        phase: Some("Read".into()),
+        done: 1,
+        failed: 2,
+        all: 5,
+        since: 7,
+    });
+    assert_eq!((run.state, run.phase, run.done, run.failed, run.all, run.since), (RunState::Running, Some("Read".into()), 1, 2, 5, 7));
+}
+
+#[test]
+fn the_preview_keeps_the_side_and_number_of_each_line() {
+    use coy_phone_core as core;
+    let line = core::ChangeLine { kind: core::LineKind::Removed, old: Some(9), new: None, text: "old".into() };
+    let change = Change::from(core::Change { path: "x".into(), cut: true, hunks: vec![core::Hunk { path: "x".into(), relative: false, lines: vec![line] }] });
+    assert!(change.cut);
+    assert_eq!(change.hunks[0].lines[0], ChangeLine { kind: LineKind::Removed, old: Some(9), new: None, text: "old".into() });
 }

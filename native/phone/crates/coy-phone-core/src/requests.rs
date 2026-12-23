@@ -25,17 +25,29 @@ pub struct Request {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CoreOnly {
+    /// A secret must be typed at the computer.
+    Secret,
+    /// The person must take over at the computer.
+    Takeover,
+    /// A different request, in the core's own words.
+    Other { word: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RequestKind {
     /// A tool is to be called. `target` is what it would do: the command, the file. `lasting`: how long [`Answer::AllowAlways`] holds.
     Tool {
         tool: String,
         target: Option<String>,
         lasting: Option<ApprovalRemember>,
+        /// Only for a call that supplies the edit itself.
+        change: Option<crate::Change>,
     },
     Questions(Vec<Question>),
     /// Something that is allowed at the core alone (a secret to type, its screen to take over): the phone can refuse it.
     AtTheCore {
-        what: String,
+        what: CoreOnly,
     },
 }
 
@@ -57,14 +69,29 @@ pub enum Answer {
 }
 
 impl Request {
-    pub(crate) fn of(approval: &Approval) -> Self {
+    pub(crate) fn of(approval: &Approval, request: &ServerRequest) -> Self {
+        // The client classifies both handoffs as humanGate. Only the original card distinguishes them.
+        let body = match request {
+            ServerRequest::ToolRequestApproval { params, .. } => &params.request,
+            _ => &serde_json::Value::Null,
+        };
         let kind = match &approval.kind {
-            ApprovalKind::Tool { kind: ToolApprovalKind::HumanGate, tool } => RequestKind::AtTheCore { what: tool.clone() },
-            ApprovalKind::Tool { tool, .. } => RequestKind::Tool { tool: tool.clone(), target: approval.target.clone(), lasting: approval.lasting() },
+            ApprovalKind::Tool { kind: ToolApprovalKind::HumanGate, tool } => RequestKind::AtTheCore {
+                what: match body["kind"].as_str().unwrap_or(tool) {
+                    "secret" => CoreOnly::Secret,
+                    "takeover" => CoreOnly::Takeover,
+                    word => CoreOnly::Other { word: word.into() },
+                },
+            },
+            ApprovalKind::Tool { tool, .. } => {
+                let change = crate::Change::read(tool, body);
+                let target = approval.target.clone().or_else(|| change.as_ref().map(|change| change.path.clone()));
+                RequestKind::Tool { tool: tool.clone(), target, lasting: approval.lasting(), change }
+            }
             ApprovalKind::Question(questions) => RequestKind::Questions(questions.clone()),
-            ApprovalKind::Permissions { scopes } => RequestKind::AtTheCore { what: scopes.join(", ") },
-            ApprovalKind::Browser { action } => RequestKind::AtTheCore { what: action.clone() },
-            ApprovalKind::Computer => RequestKind::AtTheCore { what: "computer".to_owned() },
+            ApprovalKind::Permissions { scopes } => RequestKind::AtTheCore { what: CoreOnly::Other { word: scopes.join(", ") } },
+            ApprovalKind::Browser { action } => RequestKind::AtTheCore { what: CoreOnly::Other { word: action.clone() } },
+            ApprovalKind::Computer => RequestKind::AtTheCore { what: CoreOnly::Takeover },
         };
         Self {
             id: approval.id.to_string(),
@@ -111,15 +138,30 @@ impl Answer {
 /// and only once it has done so what is missing there is gone.
 #[derive(Default)]
 pub(crate) struct Asked {
-    shown: Vec<Approval>,
+    shown: Cards,
     /// What a new connection has brought so far, until all of it is there.
-    coming: Option<Vec<Approval>>,
+    coming: Option<Cards>,
+}
+
+/// Keep the display request beside the summary used for list marks, not the unbounded original arguments.
+#[derive(Default, PartialEq)]
+struct Cards {
+    approvals: Vec<Approval>,
+    requests: Vec<Request>,
+}
+impl Cards {
+    fn remove(&mut self, id: &RequestId) -> bool {
+        let Some(at) = self.approvals.iter().position(|item| item.id == *id) else { return false };
+        self.approvals.remove(at);
+        self.requests.remove(at);
+        true
+    }
 }
 
 impl Asked {
     /// A connection was lost, or is the first: what it brings is collected.
     pub fn anew(&mut self) {
-        self.coming = Some(Vec::new());
+        self.coming = Some(Cards::default());
     }
 
     /// Everything that was asked before is here; true when that changes what is shown.
@@ -132,23 +174,26 @@ impl Asked {
     pub fn ask(&mut self, request: &ServerRequest) -> bool {
         let Some(approval) = Approval::from_request(request) else { return false };
         let list = self.coming.as_mut().unwrap_or(&mut self.shown);
-        list.retain(|known| known.id != approval.id);
-        list.push(approval);
-        list.sort_by_key(|approval| approval.envelope.order);
+        list.remove(&approval.id);
+        let at = list.approvals.partition_point(|card| card.envelope.order <= approval.envelope.order);
+        list.requests.insert(at, Request::of(&approval, request));
+        list.approvals.insert(at, approval);
         self.coming.is_none()
     }
 
     /// True when it was shown: also while others are still coming, since this one is decided.
     pub fn resolve(&mut self, id: &RequestId) -> bool {
         if let Some(coming) = &mut self.coming {
-            coming.retain(|approval| approval.id != *id);
+            coming.remove(id);
         }
-        let before = self.shown.len();
-        self.shown.retain(|approval| approval.id != *id);
-        self.shown.len() != before
+        self.shown.remove(id)
     }
 
     pub fn list(&self) -> &[Approval] {
-        &self.shown
+        &self.shown.approvals
+    }
+
+    pub fn requests(&self) -> Vec<Request> {
+        self.shown.requests.clone()
     }
 }

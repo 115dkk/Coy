@@ -4,9 +4,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::PromptFile;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use coy_presentation::{HandedBack, NullReducer, PresentationModel};
 use mixdog_app_protocol::v2::thread::ThreadListResponse;
-use mixdog_app_server_client::engine::{Client, ladder_delay, new_op_id};
+use mixdog_app_server_client::engine::{Client, ladder_delay};
 use mixdog_app_server_client::{
     CallOptions, ClientError, ClientEvent, ClientInfo, Clock, ConnectOptions, ConnectionStatus, Connector, DEFAULT_LADDER, InitializeCapabilities, Json,
     ProtocolClient, ProtocolClientExt, ReplyAddress, ServerRequest, ServerRequestAnswer, Target, connect, options::SystemClock,
@@ -38,6 +40,15 @@ pub(crate) const METHODS: &[&str] = &[
     "turn/interrupt",
     "project/list",
     "op/status",
+    "thread/setUltracode",
+    "ultracode/list",
+    "ultracode/stop",
+    "thread/queue/delete",
+    "thread/archive",
+    "thread/unarchive",
+    "desktop/attachment/thumbnail",
+    "model/list",
+    "route/set",
     "blob/read",
     "blob/put",
 ];
@@ -50,6 +61,8 @@ const OPTIONAL_METHODS: &[&str] = &["agent/getLeadHomeRoute"];
 const NOTIFICATIONS: &[&str] = &[
     "app/snapshot",
     "serverRequest/resolved",
+    "thread/ultracode/updated",
+    "ultracode/run/updated",
     "thread/snapshot",
     "thread/started",
     "thread/summary/updated",
@@ -182,11 +195,54 @@ pub struct Project {
     hidden: bool,
 }
 
+/// Save this UUID and message together before sending. Repeating the same message under the same name is safe,
+/// even after the app exits: the core keeps the first acceptance, whether queued or started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    /// Copies in the app’s own folder. Keep them until the submission succeeds.
+    pub files: Vec<PromptFile>,
+    pub name: String,
+    pub text: String,
+}
+
+/// A provider and its usable models in the order of the desktop picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Provider {
+    pub id: String,
+    pub name: String,
+    pub models: Vec<Model>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    pub efforts: Vec<String>,
+    pub default_effort: Option<String>,
+}
+
+/// The provider and model ids, not their display names. None leaves effort to the core.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
+pub struct ModelChoice {
+    pub provider: String,
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
 /// What a new task starts with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewTask {
+    /// None uses the model for new tasks.
+    pub model: Option<ModelChoice>,
+    /// Copies in the app’s own folder. Keep them until the submission succeeds.
+    pub files: Vec<PromptFile>,
+    /// The saved UUID of the first message. Use it again only for the same task.
+    pub name: String,
     /// The folder on the core to work in; `None` for a task of no project.
     pub folder: Option<String>,
+    /// None leaves the switch at the core's setting for new tasks.
+    pub ultracode: Option<bool>,
     pub text: String,
 }
 
@@ -269,6 +325,33 @@ impl Connection {
         self.inner.lists().0
     }
 
+    /// Hides the session at once. A refusal puts it back in its current place.
+    pub async fn archive(&self, session: &str) -> Result<(), PhoneError> {
+        self.set_archived(session, true).await
+    }
+
+    /// Returns an archived conversation to the list.
+    pub async fn unarchive(&self, session: &str) -> Result<(), PhoneError> {
+        self.set_archived(session, false).await
+    }
+
+    async fn set_archived(&self, session: &str, archived: bool) -> Result<(), PhoneError> {
+        let gate = self.inner.gate(session);
+        let _turn = gate.lock().await;
+        let _pending = if archived {
+            lock(&self.inner.list).hiding.insert(session.to_owned());
+            self.inner.touched.notify_one();
+            Some(Hiding(&self.inner, session))
+        } else {
+            None
+        };
+        let method = if archived { "thread/archive" } else { "thread/unarchive" };
+        self.inner.client().await?.call_raw(method, json!({"threadId":session}), CallOptions::default()).await?;
+        lock(&self.inner.list).archived(session, archived);
+        self.inner.touched.notify_one();
+        Ok(())
+    }
+
     /// Reads the list anew, as far as it was read.
     pub async fn refresh_sessions(&self) -> Result<(), PhoneError> {
         let client = self.inner.client().await?;
@@ -293,21 +376,62 @@ impl Connection {
 
     /// Sends a message to a session and answers the name it went under, once the core has it. Its row has that name
     /// ([`Row::UserMessage`], `sent_as`), and so has its place among those that wait while a turn runs. It goes over a new connection
-    /// when this one ends, once and not twice.
-    pub async fn send(&self, session: &str, text: &str) -> Result<String, PhoneError> {
-        let name = self.inner.remember();
-        let params = json!({ "threadId": session, "input": input(&name, text) });
+    /// when this one ends. Even if the outcome is unknown, the same name joins the first submission.
+    pub async fn send(&self, session: &str, message: Message) -> Result<String, PhoneError> {
+        let name = self.inner.remember(message.name)?;
+        let params = json!({ "threadId": session, "input": input(&name,message.text,message.files).await? });
         let client = self.inner.client().await?;
         loop {
             return match client.call_raw("turn/start", params.clone(), CallOptions::default()).await {
                 Ok(_) => Ok(name),
-                // It was lost with its connection, and the core has it on record that it never runs under that operation. So it
-                // may go again, under another.
-                Err(ClientError::OpNotApplied(_)) => continue,
-                Err(ClientError::OpOutcomeUnknown { .. }) => Err(PhoneError::Unknown { name }),
+                Err(ClientError::ConnectionLost | ClientError::OpNotApplied(_) | ClientError::OpOutcomeUnknown { .. }) => continue,
                 Err(error) => Err(error.into()),
             };
         }
+    }
+
+    /// Sets the switch for the next turn. The feed tells all devices where it stands.
+    pub async fn set_ultracode(&self, session: &str, on: bool) -> Result<(), PhoneError> {
+        let gate = self.inner.gate(session);
+        let _turn = gate.lock().await;
+        self.inner.client().await?.call_raw("thread/setUltracode", json!({"threadId": session, "on":on}), CallOptions::default()).await?;
+        Ok(())
+    }
+
+    /// Waits for the current list, for a caller that needs it before the next update.
+    pub async fn refresh_runs(&self, session: &str) -> Result<Vec<crate::Run>, PhoneError> {
+        self.inner.model.list_runs(session).await?;
+        Ok(self.inner.running(session))
+    }
+
+    /// Stops a run shown in this conversation. The core takes only a run id, so check the session here.
+    pub async fn stop_run(&self, session: &str, run: &str) -> Result<(), PhoneError> {
+        if !self.inner.model.runs(session).iter().any(|known| known.id == run && known.state == coy_presentation::RunState::Running) {
+            return Err(PhoneError::Refused { code: Some("notRunning".into()), message: "No such run in this session.".into() });
+        }
+        self.inner.client().await?.call_raw("ultracode/stop", json!({"runId":run}), CallOptions::default()).await?;
+        Ok(())
+    }
+
+    /// The small copy of a stored picture, if the core still has one. The reference comes from the message row.
+    pub async fn thumbnail(&self, reference: &str) -> Result<Option<Vec<u8>>, PhoneError> {
+        let answer = self.inner.client().await?.call_raw("desktop/attachment/thumbnail", json!({"attachmentRef":reference}), CallOptions::default()).await?;
+        let Some(url) = answer["dataUrl"].as_str() else { return Ok(None) };
+        let Some((_, data)) = url.strip_prefix("data:image/").and_then(|url| url.split_once(";base64,")) else { return Ok(None) };
+        Ok(STANDARD.decode(data).ok())
+    }
+
+    /// Takes a waiting message back by name. None means it has already left the queue.
+    pub async fn take_back(&self, session: &str, name: &str) -> Result<Option<String>, PhoneError> {
+        #[derive(Deserialize)]
+        struct Restored {
+            count: usize,
+            text: String,
+        }
+        let client = self.inner.client().await?;
+        let params = json!({"threadId":session,"queuedId":name,"restore":true});
+        let restored: Restored = client.call_typed("thread/queue/delete", &params, CallOptions::default()).await?;
+        Ok((restored.count != 0).then_some(restored.text))
     }
 
     /// Stops the running turn. What it has done stays. A message that nothing has come of yet leaves the conversation and is
@@ -339,32 +463,78 @@ impl Connection {
         Ok(known.projects.into_iter().filter(|project| !project.hidden).collect())
     }
 
-    /// Starts a task with its first message, on the model that new tasks start on at the core. The task and its message are one
+    /// The full picker, not the quick list of models already in use.
+    pub async fn models(&self) -> Result<Vec<Provider>, PhoneError> {
+        use coy_presentation::models;
+        let client = self.inner.client().await?;
+        let answer = client.call_raw("model/list", json!({"quick":false}), CallOptions::default()).await?;
+        let names =
+            client.store().section(mixdog_protocol::SectionName::ProviderSetup, None).map(|setup| models::provider_names(&setup.value)).unwrap_or_default();
+        let choices = models::ModelChoice::list(&answer);
+        Ok(models::cards(&choices, &names)
+            .into_iter()
+            .map(|card| {
+                let models = choices
+                    .iter()
+                    .filter(|m| m.provider == card.id)
+                    .map(|m| Model { id: m.id.clone(), name: m.name.clone(), efforts: m.efforts.clone(), default_effort: m.effort.clone() })
+                    .collect();
+                Provider { id: card.id, name: card.name, models }
+            })
+            .collect())
+    }
+
+    /// Change this session alone. Only the core can say whether a choice still exists.
+    pub async fn set_model(&self, session: &str, choice: ModelChoice) -> Result<(), PhoneError> {
+        let mut route = json!(choice);
+        route["applyToCurrentSession"] = json!(true);
+        route["keepMainModel"] = json!(true);
+        self.inner.client().await?.call_raw("route/set", json!({"threadId":session,"route":route}), CallOptions::default()).await?;
+        Ok(())
+    }
+
+    /// The model for new tasks, if this host opens that read to a phone.
+    pub async fn new_task_model(&self) -> Result<Option<ModelChoice>, PhoneError> {
+        Ok(self.home_route().await?.and_then(|route| ModelChoice::deserialize(route).ok()))
+    }
+
+    // Keep all the host's settings when starting a task, even those the picker does not show.
+    async fn home_route(&self) -> Result<Option<Json>, PhoneError> {
+        let client = self.inner.client().await?;
+        loop {
+            match client.call_raw("agent/getLeadHomeRoute", json!({}), CallOptions::default()).await {
+                Ok(route) if route.is_object() => return Ok(Some(route)),
+                Ok(_) | Err(ClientError::Rpc(_)) => return Ok(None),
+                Err(ClientError::ConnectionLost) => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+
+    /// Starts a task with its first message, on the chosen model or the core's default. The task and its message are one
     /// request: either both are there afterwards or neither, and there is one of them however often the connection ends.
     pub async fn start_task(&self, task: NewTask) -> Result<Session, PhoneError> {
-        let name = self.inner.remember();
-        let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {}, "initialInput": input(&name, &task.text) });
+        let name = self.inner.remember(task.name)?;
+        let mut params =
+            json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {}, "initialInput": input(&name,task.text,task.files).await? });
+        if let Some(on) = task.ultracode {
+            params["draft"]["ultracode"] = json!(on);
+        }
         if let Some(folder) = &task.folder {
             params["projectPath"] = json!(folder);
             params["draft"]["projectPath"] = json!(folder);
         }
         let client = self.inner.client().await?;
-        // Without a route the core uses Main's model, which need not be the one chosen for new tasks. Older hosts
-        // do not open this read to the Relay origin. A lost connection is not a refusal.
-        loop {
-            match client.call_raw("agent/getLeadHomeRoute", json!({}), CallOptions::default()).await {
-                Ok(route) if route.is_object() => params["draft"]["route"] = route,
-                Ok(_) | Err(ClientError::Rpc(_)) => {}
-                Err(ClientError::ConnectionLost) => continue,
-                Err(error) => return Err(error.into()),
-            }
-            break;
+        if let Some(choice) = task.model {
+            params["draft"]["route"] = json!(choice);
+        } else if let Some(route) = self.home_route().await? {
+            params["draft"]["route"] = route;
         }
         let answer = loop {
             match client.call_raw("thread/start", params.clone(), CallOptions::default()).await {
                 // The core knows a new task by the name of its message and answers the one it has, so it may be asked again also when
                 // nobody can tell what became of it.
-                Err(ClientError::OpNotApplied(_) | ClientError::OpOutcomeUnknown { .. }) => {}
+                Err(ClientError::ConnectionLost | ClientError::OpNotApplied(_) | ClientError::OpOutcomeUnknown { .. }) => {}
                 answer => break answer?,
             }
         };
@@ -392,7 +562,7 @@ impl Connection {
                 return if given { Ok(()) } else { Err(PhoneError::NotAsked) };
             };
             let approval = coy_presentation::Approval::from_request(&asked).ok_or(PhoneError::NotAsked)?;
-            let decision = answer.decide(&Request::of(&approval).kind)?;
+            let decision = answer.decide(&Request::of(&approval, &asked).kind)?;
             match client.respond(address, ServerRequestAnswer::Result(json!(&decision))).await {
                 Ok(()) => given = true,
                 Err(ClientError::StaleAttachment | ClientError::ConnectionLost) => continue,
@@ -426,6 +596,15 @@ impl Drop for Connection {
     }
 }
 
+/// Cancellation also ends the temporary change to the list.
+struct Hiding<'a>(&'a Inner, &'a str);
+impl Drop for Hiding<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.list).hiding.remove(self.1);
+        self.0.touched.notify_one();
+    }
+}
+
 /// A page is on its way. However that ends, also when nobody waits for it any more, the list stops keeping what is told meanwhile.
 struct Reading<'a>(&'a Mutex<SessionList>);
 
@@ -436,9 +615,25 @@ impl Drop for Reading<'_> {
 }
 
 /// A message as `turn/start` and `thread/start` take it.
-fn input(name: &str, text: &str) -> Json {
+async fn input(name: &str, text: String, files: Vec<PromptFile>) -> Result<Json, PhoneError> {
+    // Reading, checking and encoding the copies must not hold up the connection's heartbeat.
+    let (prompt, mut options) = if files.is_empty() {
+        (Json::String(text), serde_json::Map::new())
+    } else {
+        tokio::task::spawn_blocking(move || coy_presentation::prompt::read_files(&files, &text))
+            .await
+            .map_err(|error| PhoneError::Protocol(error.to_string()))?
+            .map_err(|(file, why)| PhoneError::File { file, why })?
+    };
+    let words = if prompt.is_string() { &prompt } else { &prompt[0]["text"] };
+    options.insert("displayText".into(), words.clone());
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64);
-    json!({ "prompt": text, "options": { "displayText": text, "submittedAt": now, "clientSubmissionId": name } })
+    options.insert("submittedAt".into(), json!(now));
+    options.insert("clientSubmissionId".into(), json!(name));
+    let mut input = json!({});
+    input["prompt"] = prompt;
+    input["options"] = Json::Object(options);
+    Ok(input)
 }
 
 /// The request on the connection that is there now. The core asks everything again right after the greeting, so an answer to a call
@@ -511,7 +706,7 @@ impl Inner {
         let lanes = self.model.lanes();
         let asked = lock(&self.asked);
         let sessions = lock(&self.list).view(&lanes, asked.list());
-        (sessions, asked.list().iter().map(Request::of).collect())
+        (sessions, asked.requests())
     }
 
     /// The conversations that are open, each with the number of its opening, and those that ended by themselves since this was last
@@ -530,6 +725,10 @@ impl Inner {
         (open.list.iter().filter(|open| open.there).map(|open| (open.session.clone(), open.count)).collect(), ended)
     }
 
+    fn running(&self, session: &str) -> Vec<crate::Run> {
+        self.model.runs(session).iter().filter(|run| run.state == coy_presentation::RunState::Running).map(|run| crate::Run::of(run)).collect()
+    }
+
     pub fn state_of(&self, session: &str) -> Option<ConversationState> {
         let lane = self.model.lanes().into_iter().find(|lane| lane.thread_id == session)?;
         Some(ConversationState {
@@ -539,6 +738,8 @@ impl Inner {
             queued: self.model.queued(session),
             route: self.model.route(session),
             context: self.model.context(session),
+            ultracode: self.model.ultracode(session),
+            runs: self.running(session),
         })
     }
 
@@ -577,12 +778,23 @@ impl Inner {
                 None => opened.is_ok(),
             }
         };
+        if opened.is_ok() && !left {
+            // A missing list must not keep the conversation from opening. Its feed also tells of each step.
+            self.list_runs(session);
+        }
         if left {
             // It was closed while it was being opened.
             let _ = self.model.close(session).await;
         }
         self.touched.notify_one();
         opened
+    }
+
+    fn list_runs(&self, session: &str) {
+        let (model, session) = (self.model.clone(), session.to_owned());
+        self.runtime.spawn(async move {
+            let _ = model.list_runs(&session).await;
+        });
     }
 
     async fn subscribe(&self, session: &str) -> Result<(), PhoneError> {
@@ -612,15 +824,21 @@ impl Inner {
         }
     }
 
-    /// A name for a message that is about to go.
-    fn remember(&self) -> String {
-        let name = format!("coy-phone-{}", new_op_id());
+    /// A retry must not give the person a second copy of a prompt already handed back.
+    fn remember(&self, name: String) -> Result<String, PhoneError> {
+        if uuid::Uuid::try_parse(&name).is_err() {
+            return Err(PhoneError::Refused { code: Some("invalidName".into()), message: "A message name must be a UUID.".into() });
+        }
         let mut sent = lock(&self.sent);
+        if sent.iter().any(|known| known.name == name) {
+            return Ok(name);
+        }
+
         if sent.len() == REMEMBERED {
             sent.remove(0);
         }
         sent.push(Sent { name: name.clone(), back: false });
-        name
+        Ok(name)
     }
 
     /// Whether a message of these names comes back now: it does once, though the core tells of it more than once. One that was not sent
@@ -751,7 +969,14 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions) {
             Ok(ClientEvent::ServerRequestResolved(done)) => lock(&inner.asked).resolve(&done.request_id),
             Ok(ClientEvent::Status(status)) => {
                 match &status {
-                    ConnectionStatus::Ready { .. } => abandon(reading.replace(read())),
+                    ConnectionStatus::Ready { .. } => {
+                        abandon(reading.replace(read()));
+                        for open in &lock(&inner.open).list {
+                            if open.there {
+                                inner.list_runs(&open.session);
+                            }
+                        }
+                    }
                     ConnectionStatus::Reconnecting { .. } => lock(&inner.asked).anew(),
                     ConnectionStatus::Closed { reason } => {
                         inner.end(Closed::of(reason, options.connector.failure()));
