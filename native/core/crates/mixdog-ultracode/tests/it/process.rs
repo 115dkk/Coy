@@ -64,6 +64,14 @@ async fn a_script_that_computes_without_asking_for_anything_is_ended() {
     for body in [ENDLESS, "return new Array(4294967295).indexOf(1)", &format!("await agent('a')\n{ENDLESS}"), steps] {
         assert_eq!(ends(body, &engine).await, RunError::Computed { seconds: 1 }, "{body}");
     }
+    // Only an agent that is asked puts the end off, and a run has so many of them. A script that says more than is kept, or asks
+    // for agents it cannot have, gets nowhere by it.
+    let limits = Limits { agents: 3, log_bytes: 1_000, loop_iterations: u64::MAX, ..Limits::default() };
+    for said in ["log('on')", "phase('on')", "try { await agent('a') } catch {}", "agent('a').catch(() => {})"] {
+        let body = format!("while (true) {{ {said}; await null }}");
+        let result = run(Run { limits: limits.clone(), ..plain_on(&engine, &body).await }, Fake::echo(), CancellationToken::new()).await;
+        assert_eq!(result, Err(RunError::Computed { seconds: 1 }), "{body}");
+    }
     // Its schemas are as much its own as its code is, and each of these doubles the work of the one before.
     let host = Fake::new(|_| say(r#"{"a":"text"}"#));
     let body = "const $defs = { d0: { type: 'number' } }\nfor (let i = 1; i < 60; i++) $defs[`d${i}`] = { anyOf: [1, 2].map(() => ({ $ref: `#/$defs/d${i - 1}` })) }\n\
