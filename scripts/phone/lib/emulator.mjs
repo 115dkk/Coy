@@ -2,8 +2,9 @@
 // operator (native/phone/android/operator), which sees what a screen reader sees and puts touches where a finger would.
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, createWriteStream, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createWriteStream, mkdtempSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -60,8 +61,6 @@ export class Emulator {
   async start({ minutes = 8 } = {}) {
     const log = createWriteStream(join(this.evidence, 'emulator.txt'));
     const args = ['-avd', this.device, '-port', '5554', '-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot'];
-    // Android 17 reads every picture, the camera's and the screen's, in a way that the emulator only offers with this feature.
-    args.push('-feature', 'GLDirectMem');
     args.push('-gpu', 'swiftshader_indirect', '-camera-back', `imagefile:${this.camera}`, '-camera-front', 'none');
     this.child = spawn(join(this.sdk, 'emulator', 'emulator'), args, { stdio: ['ignore', 'pipe', 'pipe'] });
     this.child.stdout.pipe(log);
@@ -165,13 +164,15 @@ export class Emulator {
     if (!done) throw new Error('the field did not take the text');
   }
 
+  /** The emulator takes the picture itself: Android 17's own screencap crashes in it without a graphics card. */
   async picture(name) {
     this.pictures += 1;
     const file = join(this.evidence, `${String(this.pictures).padStart(2, '0')}-phone-${name}.png`);
-    const picture = await this.adb('exec-out', 'screencap', '-p');
-    writeFileSync(file, picture);
-    if (picture.toString('latin1', 1, 4) !== 'PNG')
-      throw new Error(`the phone gave no picture of its screen, but: ${picture.toString('utf8', 0, 300)}`);
+    const folder = mkdtempSync(join(tmpdir(), 'coy-phone-picture-'));
+    const said = (await this.adb('emu', 'screenrecord', 'screenshot', folder)).toString().trim();
+    const [taken] = readdirSync(folder);
+    if (!taken) throw new Error(`the emulator took no picture of the phone: ${said}`);
+    copyFileSync(join(folder, taken), file);
     return file;
   }
 
