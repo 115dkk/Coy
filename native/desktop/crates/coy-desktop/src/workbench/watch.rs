@@ -3,8 +3,11 @@
 //! it is shown and lets go of it when it is not, and with the last holder the watch ends in the core.
 //!
 //! A watch can be lost: with the connection, with the folder, or because the system has no more of them. It is then made again when the
-//! connection is back or the window comes to the front, and whoever holds it hears [`Change::Anything`], since nobody knows what happened
-//! meanwhile. So one rule is enough for a view: read when you begin to hold it, and read again what a change touches.
+//! connection or the folder is back or the window comes to the front, and whoever holds it hears [`Change::Anything`], since nobody knows
+//! what happened meanwhile. So one rule is enough for a view: read when you begin to hold it, and read again what a change touches.
+//!
+//! A folder that is not there cannot be watched, so the nearest one above it that is there is, without what is below it ([`Near`]). It costs
+//! nothing until something is made there. The same small watch tells when a repository goes, or is made where there was none.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -286,19 +289,22 @@ fn batch_of(notification: &RpcNotification, id: &str, folder: &str) -> Option<(B
 
 /// Watches a folder until nobody asks any more.
 async fn follow_files(client: Arc<Client>, path: String, all: bool, mut asked: mpsc::UnboundedReceiver<()>, tell: mpsc::UnboundedSender<Batch>) {
-    static MADE: AtomicU64 = AtomicU64::new(0);
     let mut events = client.events();
     let mut watch: Option<String> = None;
+    let mut near = Near::default();
     let mut make = true;
     // Whoever begins to hold a watch reads for itself, so the first one tells nothing.
     let mut tells = false;
     loop {
         if std::mem::take(&mut make) {
-            let id = format!("coy-desktop-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed));
-            let params = json!({ "watchId": id, "path": path, "recursive": all });
-            match open(&client, "fs/watch", params, format!("fs:{id}")).await {
-                Ok(()) => watch = Some(id),
-                Err(error) => log::info!("a folder cannot be watched: {error}"),
+            watch = watch_folder(&client, &path, all).await;
+            if watch.is_none() {
+                near.look(&client, above(&path)).await;
+                // It may have come before that watch was made.
+                watch = watch_folder(&client, &path, all).await;
+            }
+            if watch.is_some() {
+                near.end(&client).await;
             }
             if std::mem::replace(&mut tells, true) && tell.send(None).is_err() {
                 break;
@@ -311,9 +317,13 @@ async fn follow_files(client: Arc<Client>, path: String, all: bool, mut asked: m
             },
             event = events.recv() => match event {
                 Ok(ClientEvent::Notification(notification)) => {
+                    if near.tells(&notification, &path, true) {
+                        make = watch.is_none();
+                        continue;
+                    }
                     let Some((batch, after)) = watch.as_deref().and_then(|id| batch_of(&notification, id, &path)) else { continue };
                     if after != After::Holds {
-                        close(&client, watch.take().map(|id| ("fs/unwatch", json!({ "watchId": id }), format!("fs:{id}")))).await;
+                        end_watch(&client, watch.take()).await;
                         // The answer to that says that something happened.
                         make = after == After::Gone;
                         if make {
@@ -324,15 +334,90 @@ async fn follow_files(client: Arc<Client>, path: String, all: bool, mut asked: m
                         break;
                     }
                 }
-                // The watch went with the connection that it was made on.
-                Ok(ClientEvent::Status(ConnectionStatus::Ready { .. })) => (watch, make) = (None, true),
+                // The watches went with the connection that they were made on.
+                Ok(ClientEvent::Status(ConnectionStatus::Ready { .. })) => (watch, near, make) = (None, Near::default(), true),
                 Err(RecvError::Lagged(_)) => if tell.send(None).is_err() { break },
                 Err(RecvError::Closed) => return,
                 Ok(_) => {}
             }
         }
     }
-    close(&client, watch.map(|id| ("fs/unwatch", json!({ "watchId": id }), format!("fs:{id}")))).await;
+    end_watch(&client, watch).await;
+    near.end(&client).await;
+}
+
+/// Watches a folder, and says by which name; `None` when it cannot be watched.
+async fn watch_folder(client: &Client, path: &str, all: bool) -> Option<String> {
+    static MADE: AtomicU64 = AtomicU64::new(0);
+    let id = format!("coy-desktop-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed));
+    let params = json!({ "watchId": id, "path": path, "recursive": all });
+    let made = open(client, "fs/watch", params, format!("fs:{id}")).await;
+    made.inspect_err(|error| log::info!("a folder cannot be watched: {error}")).ok().map(|()| id)
+}
+
+async fn end_watch(client: &Client, id: Option<String>) {
+    close(client, id.map(|id| ("fs/unwatch", json!({ "watchId": id }), format!("fs:{id}")))).await;
+}
+
+/// The folders on the way to this one, the nearest first.
+fn above(folder: &str) -> impl Iterator<Item = &str> {
+    let root = |folder: &str| folder.is_empty() || folder.ends_with(':');
+    std::iter::successors(Some(folder.trim_end_matches(['/', '\\'])), |folder| Some(&folder[..folder.rfind(['/', '\\'])?]))
+        .skip(1)
+        .map(move |above| if root(above) { &folder[..above.len() + 1] } else { above })
+}
+
+/// The watch of the nearest folder that is there, without what is below it, for something that is not there yet, or that may go.
+#[derive(Default)]
+struct Near {
+    /// Its name in the core, and the folder.
+    watch: Option<(String, String)>,
+}
+
+impl Near {
+    /// Watches the first of these folders that is there.
+    async fn look(&mut self, client: &Client, folders: impl Iterator<Item = &str>) {
+        for folder in folders {
+            if self.watch.as_ref().is_some_and(|(_, watched)| watched == folder) {
+                return;
+            }
+            if let Some(id) = watch_folder(client, folder, false).await {
+                self.end(client).await;
+                self.watch = Some((id, folder.to_owned()));
+                return;
+            }
+        }
+    }
+
+    /// The folder itself could not be watched, most likely because it is not there.
+    fn is_above(&self, folder: &str) -> bool {
+        self.watch.as_ref().is_some_and(|(_, watched)| watched != folder)
+    }
+
+    async fn end(&mut self, client: &Client) {
+        end_watch(client, self.watch.take().map(|(id, _)| id)).await;
+    }
+
+    /// Whether something happened that `folder` may have come with, or gone, or a repository in it. While one is followed it is no news that
+    /// something was written to it: Git does that whenever it is asked. After this the watch may be of a folder that is gone itself, and is
+    /// to be looked for again.
+    fn tells(&mut self, notification: &RpcNotification, folder: &str, followed: bool) -> bool {
+        let Some((id, watched)) = &self.watch else { return false };
+        let Some((batch, after)) = batch_of(notification, id, watched) else { return false };
+        if after != After::Holds {
+            self.watch = None;
+            return true;
+        }
+        let written = notification.params.as_ref().is_some_and(|params| params["kind"] == "modified");
+        let repository = format!("{}/.git", folder.trim_end_matches(['/', '\\']));
+        let leads = |changed: &String| leads_to(changed, folder) || !(followed && written) && leads_to(changed, &repository);
+        batch.is_none_or(|paths| paths.iter().any(leads))
+    }
+}
+
+/// Whether `folder` is what has changed, or lies in it.
+fn leads_to(changed: &str, folder: &str) -> bool {
+    !FilePath::new(&Folder::new(changed.to_owned(), None), folder).is_elsewhere()
 }
 
 /// The status that a notification brings on this feed, still as it came.
@@ -357,11 +442,14 @@ async fn follow_repository(client: Arc<Client>, folder: String, mut asked: mpsc:
     let mut events = client.events();
     // The root that the feed is named by, while there is one.
     let mut watch: Option<String> = None;
+    let mut near = Near::default();
     let mut make = true;
     let mut real: Option<Arc<str>> = None;
     loop {
         if std::mem::take(&mut make) {
-            let read = status(&client, &folder).await;
+            // Before it is asked, so that nothing is missed that happens right after the answer.
+            near.look(&client, std::iter::once(folder.as_str()).chain(above(&folder))).await;
+            let mut read = status(&client, &folder).await;
             if matches!(&read, Ok(status) if watch.as_ref().is_some_and(|root| *root != status.root)) {
                 // It is gone, or another one is there now.
                 close(&client, watch.take().map(|root| ("git/unwatch", json!({ "cwd": folder }), format!("git:{root}")))).await;
@@ -375,6 +463,10 @@ async fn follow_repository(client: Arc<Client>, folder: String, mut asked: mpsc:
                     Ok(()) => watch = Some(status.root.clone()),
                     Err(error) => log::info!("a repository cannot be watched: {error}"),
                 }
+            }
+            // To Git a folder that is gone is one without a repository. One that is there may only be impossible to watch.
+            if near.is_above(&folder) && matches!(&read, Ok(status) if !status.repository) && real_path(&folder).await.is_none() {
+                read = Err(Trouble::Missing);
             }
             if tell.send(read.map(|status| (status, real.clone()))).is_err() {
                 break;
@@ -391,6 +483,10 @@ async fn follow_repository(client: Arc<Client>, folder: String, mut asked: mpsc:
             },
             event = events.recv() => match event {
                 Ok(ClientEvent::Notification(notification)) => {
+                    if near.tells(&notification, &folder, watch.is_some()) {
+                        make = true;
+                        continue;
+                    }
                     let Some(value) = watch.as_deref().and_then(|root| status_of(&notification, root)) else { continue };
                     match serde_json::from_value::<GitStatus>(value.clone()) {
                         Ok(status) => if tell.send(Ok((status, real.clone()))).is_err() { break },
@@ -398,7 +494,7 @@ async fn follow_repository(client: Arc<Client>, folder: String, mut asked: mpsc:
                         Err(_) => make = true,
                     }
                 }
-                Ok(ClientEvent::Status(ConnectionStatus::Ready { .. })) => (watch, make) = (None, true),
+                Ok(ClientEvent::Status(ConnectionStatus::Ready { .. })) => (watch, near, make) = (None, Near::default(), true),
                 Err(RecvError::Lagged(_)) => make = true,
                 Err(RecvError::Closed) => return,
                 Ok(_) => {}
@@ -406,6 +502,7 @@ async fn follow_repository(client: Arc<Client>, folder: String, mut asked: mpsc:
         }
     }
     close(&client, watch.map(|root| ("git/unwatch", json!({ "cwd": folder }), format!("git:{root}")))).await;
+    near.end(&client).await;
 }
 
 /// Where the links on the way to `folder` lead.
@@ -492,6 +589,9 @@ mod tests {
         let (tell, mut told) = mpsc::unbounded_channel();
         tokio::spawn(follow_repository(client, "/w/demo/sub".to_owned(), asked, tell));
         let is = |repository: bool, root: &str| json!({ "repository": repository, "root": root, "files": [] });
+        let (method, params) = subscribed(&conn).await;
+        assert_eq!((method.as_str(), &params["path"], &params["recursive"]), ("fs/watch", &json!("/w/demo/sub"), &json!(false)));
+        assert_eq!(subscribed(&conn).await.0, "feed/subscribe");
         assert_eq!(answered(&conn, is(true, "/w/demo")).await, ("git/status".to_owned(), json!({ "cwd": "/w/demo/sub" })));
         assert_eq!(subscribed(&conn).await.0, "git/watch");
         assert_eq!(subscribed(&conn).await, ("feed/subscribe".to_owned(), json!({ "feedId": "git:/w/demo" })), "named by the root");
@@ -523,5 +623,61 @@ mod tests {
         assert_eq!(answered(&conn, json!({})).await.0, "feed/unsubscribe");
         assert_eq!(answered(&conn, json!({})).await, ("fs/unwatch".to_owned(), json!({ "watchId": id })));
         following.await.unwrap();
+    }
+
+    /// Refuses the next call, as the core does for a folder that is not there.
+    async fn refused(conn: &mixdog_app_server_client::mock::MockConn) -> Value {
+        let call = crate::connection::tests::sent(conn).await;
+        let data = json!({ "reason": "domainError", "domain": "workspace", "code": "ENOENT", "message": "ENOENT: no such file or directory" });
+        conn.server_send(&json!({ "id": call["id"], "error": { "code": -32600, "message": "domainError", "data": data } }));
+        call["params"]["path"].clone()
+    }
+
+    /// What the core tells of the watch with this name.
+    fn tells(conn: &mixdog_app_server_client::mock::MockConn, id: &str, seq: u64, kind: &str, paths: &[&str]) {
+        let changed = json!({ "watchId": id, "changedPaths": paths, "kind": kind });
+        conn.server_send(&json!({ "method": "fs/changed", "params": changed, "feed": { "id": format!("fs:{id}"), "epoch": "e", "seq": seq } }));
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_comes_back_is_watched_without_being_asked_for_all_the_time() {
+        let (client, conn, _) = connected().await;
+        let (_again, asked) = mpsc::unbounded_channel();
+        let (tell, mut told) = mpsc::unbounded_channel();
+        tokio::spawn(follow_files(client, "/w/gone/demo".to_owned(), true, asked, tell));
+        assert_eq!([refused(&conn).await, refused(&conn).await], [json!("/w/gone/demo"), json!("/w/gone")]);
+        let (_, near) = subscribed(&conn).await;
+        assert_eq!((&near["path"], &near["recursive"]), (&json!("/w"), &json!(false)));
+        assert_eq!(subscribed(&conn).await.0, "feed/subscribe");
+        assert_eq!(refused(&conn).await, json!("/w/gone/demo"), "it may have come meanwhile");
+        let id = near["watchId"].as_str().unwrap();
+        // Something else happens there, then the folder on the way is made with all that is in it.
+        tells(&conn, id, 1, "modified", &["/w/other"]);
+        tells(&conn, id, 2, "renamed", &["/w/away", "/w/gone"]);
+        let (_, params) = subscribed(&conn).await;
+        assert_eq!((&params["path"], &params["recursive"]), (&json!("/w/gone/demo"), &json!(true)));
+        assert_eq!(subscribed(&conn).await.0, "feed/subscribe");
+        assert_eq!(answered(&conn, json!({})).await.0, "feed/unsubscribe");
+        assert_eq!(answered(&conn, json!({})).await, ("fs/unwatch".to_owned(), json!({ "watchId": id })), "the small watch has done its work");
+        assert_eq!(told.recv().await, Some(None), "nobody knows what is in it");
+    }
+
+    #[test]
+    fn a_repository_is_looked_for_when_its_place_changes() {
+        let changed = |kind: &str, path: &str| notification("fs/changed", json!({ "watchId": "n", "changedPaths": [path], "kind": kind }));
+        let tells =
+            |kind: &str, path: &str, followed: bool| Near { watch: Some(("n".into(), "/w/demo".into())) }.tells(&changed(kind, path), "/w/demo", followed);
+        assert!(tells("modified", "/w/demo/.git", false), "git init");
+        assert!(!tells("modified", "/w/demo/.git", true), "Git writes there when it is asked");
+        assert!(tells("removed", "/w/demo/.git", true) && tells("renamed", "/w/demo", true));
+        assert!(!tells("modified", "/w/demo/a.rs", false) && !tells("removed", "/w/demo/.gitignore", true));
+    }
+
+    #[test]
+    fn the_folders_on_the_way_are_known() {
+        let ways = |folder: &str| above(folder).map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(ways("/w/demo/sub/"), ["/w/demo", "/w", "/"]);
+        assert_eq!(ways("C:\\w\\demo"), ["C:\\w", "C:\\"]);
+        assert_eq!(ways("/"), [""; 0]);
     }
 }
