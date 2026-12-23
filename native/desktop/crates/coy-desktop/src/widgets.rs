@@ -223,7 +223,8 @@ pub fn told(told: &Told, app: &AppTheme) -> Div {
         // A path that is too long gives way, and its reason does not.
         h_flex().w_full().gap(px(8.)).child(div().min_w_0().truncate().text_color(app.text_soft).child(it.name.clone())).children(tag)
     });
-    let line = div().text_color(app.text).child(told.line.clone());
+    // In a narrow window it goes on in a second line: it does not go under the buttons.
+    let line = div().min_w_0().text_color(app.text).child(told.line.clone());
     h_flex()
         .w_full()
         .items_start()

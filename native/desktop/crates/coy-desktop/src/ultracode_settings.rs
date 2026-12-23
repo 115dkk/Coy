@@ -24,8 +24,9 @@ use crate::confirm::{Question, ask};
 use crate::connection::Core;
 use crate::fonts;
 use crate::model_picker::{Models, Names, PickerEvent};
-use crate::model_scope::{Scope, ScopeFields};
+use crate::model_scope::{Scope, ScopeFields, listed};
 use crate::provider_model::Tone;
+use crate::rewind::Told;
 use crate::settings::Place;
 use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
@@ -92,24 +93,39 @@ struct Directive {
     scope: Scope,
     /// The core leaves it out, for something in it does not read. A hand wrote it.
     broken: bool,
+    /// Models were chosen, and which ones cannot be told. Without them it would be for every model.
+    unclear: bool,
+}
+
+/// The names in a choice of models. A hand may have written one of them without a list, or something else among them.
+fn names(choice: &Value) -> Option<Vec<String>> {
+    if let Some(text) = choice.as_str() {
+        return listed(text);
+    }
+    let names = choice.as_array()?.iter().filter_map(Value::as_str).map(str::trim).filter(|name| !name.is_empty());
+    // Unlike the list of an instruction for models, an empty one is for every model.
+    Some(names.map(str::to_owned).collect::<Vec<_>>()).filter(|names| !names.is_empty())
 }
 
 impl Directive {
     fn read(entry: &Value) -> Directive {
-        // Unlike the list of an instruction for models, an empty one is for every model.
-        let names = |key: &str| {
-            let names: Vec<String> = entry[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(|name| name.trim().to_owned()).collect();
-            Some(names.into_iter().filter(|name| !name.is_empty()).collect::<Vec<_>>()).filter(|names| !names.is_empty())
-        };
-        let list = |key: &str| entry[key].is_null() || entry[key].as_array().is_some_and(|names| names.iter().all(Value::is_string));
         let text = entry["text"].as_str().unwrap_or_default().trim().to_owned();
         let switch = entry["enabled"].is_null() || entry["enabled"].is_boolean();
+        let choices = [&entry["families"], &entry["models"]];
+        let reads = |choice: &Value| choice.is_null() || choice.as_array().is_some_and(|names| names.iter().all(Value::is_string));
         Directive {
-            enabled: entry["enabled"] != false,
-            scope: Scope { families: names("families"), models: names("models"), providers: None },
-            broken: text.is_empty() || !switch || !list("families") || !list("models"),
+            // What cannot be read turns nothing on.
+            enabled: entry["enabled"].is_null() || entry["enabled"] == true,
+            scope: Scope { families: names(choices[0]), models: names(choices[1]), providers: None },
+            broken: text.is_empty() || !switch || !choices.into_iter().all(reads),
+            unclear: choices.into_iter().any(|choice| !reads(choice) && names(choice).is_none()),
             text,
         }
+    }
+
+    /// The person has yet to say which models it is for: `scope` is no more than what could be read.
+    fn asks(&self, scope: &Scope) -> bool {
+        self.unclear && *scope == self.scope
     }
 
     /// The entry with this in it, and with `id` when it has none. What else stands in it stays.
@@ -183,6 +199,60 @@ impl Change {
         section["directives"] = json!(entries);
         section
     }
+
+    /// Saved, it brings Coy's guide back, and the field was left empty for it.
+    fn refills(&self, field: &str) -> bool {
+        *self == Change::Set("guide", Value::Null) && field.trim().is_empty()
+    }
+}
+
+/// What the page knows of the section, and by it which of its fields hold something that is not saved.
+#[derive(Default)]
+struct Known {
+    /// The section as the core had it last; `None` until it was read. It outlives the link to the core: a field that differs from it
+    /// was typed in, whether a core is there or not.
+    held: Option<Value>,
+    /// What was changed and is not saved yet, and whether the form of a directive closes when it is. One is saved after the other.
+    waiting: VecDeque<(Change, bool)>,
+}
+
+impl Known {
+    /// The link to the core is another one, or gone, and what was on its way with it.
+    fn relink(&mut self) {
+        self.waiting.clear();
+    }
+
+    /// The section with what is on its way to it.
+    fn section(&self) -> Option<Value> {
+        let held = self.held.clone()?;
+        Some(self.waiting.iter().fold(held, |section, (change, _)| change.on(section)))
+    }
+
+    /// The guide that holds. Nothing before the section was read.
+    fn guide(&self) -> String {
+        self.section().map(|section| guide(&section).unwrap_or(GUIDE.trim()).to_owned()).unwrap_or_default()
+    }
+
+    /// Whether the field of the guide holds another. An empty one does too: whoever empties it is about to write.
+    fn guide_typed(&self, field: &str) -> bool {
+        field.trim() != self.guide()
+    }
+
+    fn number(&self, at: usize) -> Option<u64> {
+        self.section().map(|section| BOUNDS[at].of(&section))
+    }
+
+    fn number_typed(&self, at: usize, field: &str) -> bool {
+        BOUNDS[at].typed(field) != self.number(at)
+    }
+
+    /// Takes the section as the core has it now. The answer is which fields keep what they hold, for it is not saved: that of the
+    /// guide, and those of the numbers.
+    fn take(&mut self, section: Value, guide: &str, numbers: [&str; 2]) -> (bool, [bool; 2]) {
+        let typed = (self.guide_typed(guide), [0, 1].map(|at| self.number_typed(at, numbers[at])));
+        self.held = Some(section);
+        typed
+    }
 }
 
 impl Core {
@@ -209,6 +279,8 @@ struct Editor {
     id: String,
     text: Entity<TextareaState>,
     scope: Entity<ScopeFields>,
+    /// The person has said that a choice of models that could not be read is meant as the form shows it.
+    confirmed: bool,
     /// It is on its way to the core.
     saving: bool,
     _subscriptions: [Subscription; 3],
@@ -216,8 +288,13 @@ struct Editor {
 
 impl Editor {
     fn draft(&self, cx: &App) -> Directive {
-        let enabled = self.was.as_ref().is_none_or(|was| was["enabled"] != false);
-        Directive { text: self.text.read(cx).value().trim().to_owned(), enabled, scope: self.scope.read(cx).scope(cx), broken: false }
+        let enabled = self.was.as_ref().is_none_or(|was| Directive::read(was).enabled);
+        Directive { text: self.text.read(cx).value().trim().to_owned(), enabled, scope: self.scope.read(cx).scope(cx), ..Directive::default() }
+    }
+
+    /// The person has to say first which models it is for.
+    fn asks(&self, cx: &App) -> bool {
+        !self.confirmed && self.was.as_ref().is_some_and(|was| Directive::read(was).asks(&self.scope.read(cx).scope(cx)))
     }
 
     /// Something was typed or chosen that is not saved.
@@ -229,10 +306,7 @@ impl Editor {
 
 pub struct UltracodePanel {
     core: Option<Core>,
-    /// The section as the core has it; `None` until it was read.
-    held: Option<Value>,
-    /// What was changed and is not saved yet, and whether the form of a directive closes when it is. One is saved after the other.
-    waiting: VecDeque<(Change, bool)>,
+    known: Known,
     /// What runs for the page. A new read takes the place of the old one, and another core ends both.
     saving: Option<Task<()>>,
     reading: Option<Task<()>>,
@@ -276,8 +350,7 @@ impl UltracodePanel {
         }));
         let mut panel = UltracodePanel {
             core: None,
-            held: None,
-            waiting: VecDeque::new(),
+            known: Known::default(),
             saving: None,
             reading: None,
             bounds,
@@ -300,13 +373,10 @@ impl UltracodePanel {
     pub fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
         self.core = core;
         (self.saving, self.reading, self.resting) = (None, None, [None, None]);
-        self.waiting.clear();
+        self.known.relink();
         if let Some(editor) = &mut self.editor {
             editor.saving = false;
             editor.scope.update(cx, |scope, cx| scope.set_core(self.core.clone(), cx));
-        }
-        if self.core.is_none() {
-            self.held = None;
         }
         self.read(window, cx);
         cx.notify();
@@ -327,7 +397,7 @@ impl UltracodePanel {
 
     /// Reads the section anew. While a change is being saved, its answer says how it stands.
     pub fn read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(core) = self.core.as_ref().filter(|_| self.waiting.is_empty()) else { return };
+        let Some(core) = self.core.as_ref().filter(|_| self.known.waiting.is_empty()) else { return };
         let asked = core.spawn(Core::ultracode_settings(core.client.clone()));
         self.reading = Some(cx.spawn_in(window, async move |this, cx| {
             let answer = asked.await;
@@ -350,38 +420,35 @@ impl UltracodePanel {
 
     /// Takes the section as the core has it now. What was typed and not saved stays in its field.
     fn take(&mut self, section: Value, window: &mut Window, cx: &mut Context<Self>) {
-        let typed = self.guide_typed(cx);
-        let numbers = self.held.as_ref().map(|_| [0, 1].map(|at| self.number_unsaved(at, cx))).unwrap_or_default();
-        self.held = Some(section);
-        // Saved without a text, the field shows Coy's.
-        if !typed || self.guide.read(cx).value().trim().is_empty() {
+        let (guide, numbers) = (self.guide.read(cx).value(), self.bounds.each_ref().map(|field| field.read(cx).value()));
+        let (guide, numbers) = self.known.take(section, &guide, numbers.each_ref().map(|number| number.as_ref()));
+        if !guide {
             self.show_guide(window, cx);
         }
-        for at in [0, 1].into_iter().filter(|at| !numbers[*at]) {
-            self.show_number(at, window, cx);
+        for at in [0, 1] {
+            if !numbers[at] {
+                self.show_number(at, window, cx);
+            } else if self.resting[at].is_none() {
+                // The hand rested while there was no core to save it.
+                self.number_typed(at, window, cx);
+            }
         }
-    }
-
-    /// The section with what is on its way to it.
-    fn section(&self) -> Option<Value> {
-        let held = self.held.clone()?;
-        Some(self.waiting.iter().fold(held, |section, (change, _)| change.on(section)))
     }
 
     fn change(&mut self, change: Change, closes: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.core.is_none() || self.held.is_none() {
+        if !self.ready() {
             return;
         }
         (self.reading, self.error) = (None, None);
-        self.waiting.push_back((change, closes));
-        if self.waiting.len() == 1 {
+        self.known.waiting.push_back((change, closes));
+        if self.known.waiting.len() == 1 {
             self.save_next(window, cx);
         }
         cx.notify();
     }
 
     fn save_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(core), Some((change, closes))) = (&self.core, self.waiting.front().cloned()) else { return };
+        let (Some(core), Some((change, closes))) = (&self.core, self.known.waiting.front().cloned()) else { return };
         let writing = core.spawn(Core::change_ultracode(core.client.clone(), change));
         self.saving = Some(cx.spawn_in(window, async move |this, cx| {
             let Some(answer) = writing.await else { return };
@@ -391,8 +458,11 @@ impl UltracodePanel {
                 }
                 match answer {
                     Ok(section) => {
-                        panel.waiting.pop_front();
+                        let saved = panel.known.waiting.pop_front();
                         panel.take(section, window, cx);
+                        if saved.is_some_and(|(change, _)| change.refills(&panel.guide.read(cx).value())) {
+                            panel.show_guide(window, cx);
+                        }
                         if closes {
                             panel.leave();
                         }
@@ -401,7 +471,7 @@ impl UltracodePanel {
                         log::warn!("writing the settings of ultracode: {error}");
                         panel.error = Some(("The setting could not be saved.", error_text(&error).into()));
                         // A number goes back to what holds. A text stays as it was typed, to be saved again.
-                        let number = panel.waiting.pop_front().and_then(|(change, _)| match change {
+                        let number = panel.known.waiting.pop_front().and_then(|(change, _)| match change {
                             Change::Set(key, _) => BOUNDS.iter().position(|bound| bound.key == key),
                             _ => None,
                         });
@@ -411,7 +481,7 @@ impl UltracodePanel {
                     }
                 }
                 panel.save_next(window, cx);
-                if panel.waiting.is_empty() {
+                if panel.known.waiting.is_empty() {
                     panel.read(window, cx);
                 }
                 cx.notify();
@@ -423,12 +493,11 @@ impl UltracodePanel {
 
     /// The field holds another number than the section.
     fn number_unsaved(&self, at: usize, cx: &App) -> bool {
-        let shown = self.section().map(|section| BOUNDS[at].of(&section));
-        BOUNDS[at].typed(&self.bounds[at].read(cx).value()) != shown
+        self.known.number_typed(at, &self.bounds[at].read(cx).value())
     }
 
     fn show_number(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(number) = self.section().map(|section| BOUNDS[at].of(&section).to_string()) else { return };
+        let Some(number) = self.known.number(at).map(|number| number.to_string()) else { return };
         self.bounds[at].update(cx, |field, cx| {
             if field.value() != number.as_str() {
                 field.set_value(number, window, cx);
@@ -448,6 +517,10 @@ impl UltracodePanel {
         self.resting[at] = None;
         let number = BOUNDS[at].typed(&self.bounds[at].read(cx).value());
         if let Some(number) = number.filter(|_| self.number_unsaved(at, cx)) {
+            if !self.ready() {
+                // It stays in its field until there is a core again.
+                return;
+            }
             self.change(Change::Set(BOUNDS[at].key, json!(number)), false, window, cx);
         }
         if done {
@@ -458,14 +531,12 @@ impl UltracodePanel {
     // ── the guide ──
 
     fn guide_typed(&self, cx: &App) -> bool {
-        let held = self.section().map(|section| guide_value(guide(&section).unwrap_or_default()));
-        held.is_some_and(|held| guide_value(&self.guide.read(cx).value()) != held)
+        self.known.guide_typed(&self.guide.read(cx).value())
     }
 
     /// Puts the guide that holds into its field.
     fn show_guide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(section) = self.section() else { return };
-        let text = guide(&section).unwrap_or(GUIDE.trim()).to_owned();
+        let text = self.known.guide();
         self.guide.update(cx, |field, cx| {
             if field.value() != text.as_str() {
                 field.set_value(text, window, cx);
@@ -522,7 +593,7 @@ impl UltracodePanel {
         text.update(cx, |text, cx| text.focus(window, cx));
         self.error = None;
         self.place.open();
-        self.editor = Some(Editor { was, id: new_id(), text, scope, saving: false, _subscriptions: subscriptions });
+        self.editor = Some(Editor { was, id: new_id(), text, scope, confirmed: false, saving: false, _subscriptions: subscriptions });
         // The form says which of the person's models the text is for.
         cx.emit(PickerEvent::Opened);
         cx.notify();
@@ -583,7 +654,7 @@ impl UltracodePanel {
     // ── what is on the page ──
 
     fn ready(&self) -> bool {
-        self.core.is_some() && self.held.is_some()
+        self.core.is_some() && self.known.held.is_some()
     }
 
     fn switches(&self, section: &Value, app: &AppTheme, cx: &mut Context<Self>) -> Div {
@@ -722,7 +793,7 @@ impl UltracodePanel {
     fn editor_head(&self, editor: &Editor, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let idle = !editor.saving;
         let ready = idle && self.ready();
-        let can_save = ready && !editor.draft(cx).text.is_empty();
+        let can_save = ready && !editor.draft(cx).text.is_empty() && !editor.asks(cx);
         let title = t(cx, if editor.was.is_some() { "Edit directive" } else { "Add directive" });
         let title = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(title);
         let delete = editor.was.clone().map(|was| {
@@ -736,9 +807,26 @@ impl UltracodePanel {
         h_flex().w_full().gap(px(8.)).child(title.flex_1()).children(delete).child(cancel).child(save)
     }
 
-    fn editor(&self, editor: &Editor, app: &AppTheme, cx: &App) -> Div {
+    /// Says that the choice of models could not be read, over the fields that ask for it. The button takes it as the fields show it.
+    fn unclear(&self, editor: &Editor, app: &AppTheme, cx: &mut Context<Self>) -> Div {
+        // Of two choices one may have been read. The button names no models: they stand below it, and may be many.
+        let all = editor.scope.read(cx).scope(cx) == Scope::default();
+        let take = t(cx, if all { "Apply to all models" } else { "Confirm" });
+        let take = widgets::button("take-scope", take, Look::Plain, true, app).on_click(cx.listener(|this, _, _, cx| {
+            if let Some(editor) = &mut this.editor {
+                (editor.confirmed, this.refocus) = (true, true);
+            }
+            cx.notify();
+        }));
+        let told = Told { line: t(cx, "The models this directive is for cannot be read. Choose them again below.").into(), ..Told::default() };
+        widgets::told(&told, app).items_center().py(px(10.)).border_b_1().border_color(app.border_muted).child(take)
+    }
+
+    fn editor(&self, editor: &Editor, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let text = widgets::section(t(cx, "Text"), None, false, app).child(widgets::text_plate("directive-text", &editor.text, app));
-        widgets::card(vec![text.into_any_element(), editor.scope.clone().into_any_element()], app)
+        let unclear = editor.asks(cx).then(|| self.unclear(editor, app, cx).into_any_element());
+        let scope = editor.scope.clone().into_any_element();
+        widgets::card([Some(text.into_any_element()), unclear, Some(scope)].into_iter().flatten().collect(), app)
     }
 }
 
@@ -763,7 +851,7 @@ impl Render for UltracodePanel {
         if let Some(editor) = &self.editor {
             return page.child(self.editor_head(editor, &app, cx)).children(error).child(self.editor(editor, &app, cx));
         }
-        let section = self.section().unwrap_or_default();
+        let section = self.known.section().unwrap_or_default();
         let about = t(cx, "With ultracode the model can hand a large task to many agents that work at the same time: it writes a script, and Coy runs it.");
         let cost = t(cx, "Every agent uses tokens. A run with a hundred agents costs about as much as a hundred tasks.");
         let intro = v_flex().w_full().gap(px(6.)).child(widgets::muted(about, &app)).child(widgets::muted(cost, &app).text_color(app.text_soft));
@@ -783,7 +871,7 @@ mod tests {
     use mixdog_protocol::ultracode::GUIDE;
     use serde_json::{Value, json};
 
-    use super::{BOUNDS, Change, Directive, SWITCHES, UNREAD, directives, guide, guide_value, is_on};
+    use super::{BOUNDS, Change, Directive, Known, SWITCHES, UNREAD, directives, guide, guide_value, is_on};
     use crate::model_scope::Scope;
     use crate::settings::Category;
 
@@ -864,19 +952,81 @@ mod tests {
 
     #[test]
     fn a_directive_that_the_core_leaves_out_is_shown_as_such() {
-        for entry in [
-            json!(7),
-            json!({ "text": " " }),
-            json!({ "text": "a", "enabled": "no" }),
-            json!({ "text": "a", "families": "gpt" }),
-            json!({ "text": "a", "models": [1] }),
-        ] {
+        let saved = |entry: &Value| Directive { text: "a".into(), ..Directive::read(entry) }.write(Some(entry), "d2");
+        for entry in [json!(7), json!({ "text": " " }), json!({ "text": "a", "enabled": "no" }), json!({ "text": "a", "families": "gpt" })] {
             assert!(Directive::read(&entry).broken, "{entry}");
-            assert!(
-                !Directive::read(&Directive { text: "a".into(), ..Directive::read(&entry) }.write(Some(&entry), "d2")).broken,
-                "saved, it is well: {entry}"
-            );
+            assert!(!Directive::read(&saved(&entry)).broken, "saved, it is well: {entry}");
         }
+        assert_eq!(saved(&json!({ "text": "a", "families": "gpt" }))["families"], json!(["gpt"]));
+        assert_eq!(saved(&json!({ "text": "a", "enabled": "no" }))["enabled"], false, "saving it does not turn on what the core left out");
+    }
+
+    /// The core leaves such a directive out. Saved without its choice of models, it would go to every one.
+    #[test]
+    fn a_choice_of_models_that_does_not_read_is_never_taken_for_all_of_them() {
+        let read = |families: Value, models: Value| Directive::read(&json!({ "text": "a", "families": families, "models": models }));
+        let names = |names: &[&str]| Some(names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>());
+        // What can be read of it is taken.
+        for (families, models, scope) in [
+            (json!("gpt"), Value::Null, Scope { families: names(&["gpt"]), ..Scope::default() }),
+            (json!("gpt, claude"), json!([]), Scope { families: names(&["gpt", "claude"]), ..Scope::default() }),
+            (Value::Null, json!([1, "gpt-5*", null]), Scope { models: names(&["gpt-5*"]), ..Scope::default() }),
+        ] {
+            let directive = read(families, models);
+            assert!(directive.broken && !directive.asks(&directive.scope), "{directive:?}");
+            assert_eq!(directive.scope, scope);
+        }
+        // Else the person is asked, until the form holds another choice.
+        for (families, models) in [(json!(7), Value::Null), (json!({ "gpt": true }), json!(["gpt-5*"])), (json!([]), json!([1])), (json!(""), Value::Null)] {
+            let directive = read(families, models);
+            assert!(directive.broken && directive.asks(&directive.scope), "{directive:?}");
+            assert!(!directive.asks(&Scope { families: names(&["gpt"]), ..directive.scope.clone() }));
+        }
+        // An empty list is a choice too: that of every model.
+        for (families, models) in [(Value::Null, Value::Null), (json!([]), json!([" "])), (json!(["gpt"]), json!([]))] {
+            let directive = read(families, models);
+            assert!(!directive.broken && !directive.asks(&directive.scope), "{directive:?}");
+        }
+    }
+
+    #[test]
+    fn what_was_typed_outlives_the_link_to_the_core() {
+        let mut known = Known::default();
+        let coys = GUIDE.trim();
+        assert_eq!(known.take(json!({}), "", ["", ""]), (false, [false; 2]), "nothing was typed yet, and the fields are filled");
+        assert!(!known.guide_typed(coys) && known.guide_typed("Mine"));
+        // The core ends, the person connects again, and the section is read anew.
+        known.relink();
+        assert!(known.guide_typed("Mine"), "it can still be discarded");
+        known.relink();
+        assert_eq!(known.take(json!({ "atOnce": 4 }), "Mine", ["12", "1000"]), (true, [true, false]));
+        assert_eq!((known.number(0), known.guide_typed("Mine")), (Some(4), true));
+        // What was not typed in follows the core.
+        known.relink();
+        assert_eq!(known.take(json!({ "guide": "Another's" }), coys, ["4", "1000"]), (false, [false; 2]));
+        assert_eq!(known.guide(), "Another's");
+        // A text that was written before anything could be read is one as well.
+        assert!(Known::default().guide_typed("Mine") && !Known::default().guide_typed(""));
+    }
+
+    #[test]
+    fn an_emptied_guide_stays_empty_until_it_is_saved() {
+        let mut known = Known::default();
+        known.take(json!({}), "", ["", ""]);
+        assert!(known.guide_typed(""), "it can be discarded");
+        let switched = Change::Set("newTasks", json!(true));
+        assert!(!switched.refills(""));
+        assert!(known.take(switched.on(json!({})), "", ["8", "1000"]).0, "a change of something else leaves it alone");
+        // Saved without a text, it is Coy's again. What was typed since stays.
+        let saved = Change::Set("guide", guide_value(" "));
+        assert!(saved.refills("\n") && !saved.refills("Mine"));
+        // One was saved, and another is being written when the answer comes.
+        let first = Change::Set("guide", guide_value("First"));
+        known.waiting.push_back((first.clone(), false));
+        assert!(!known.guide_typed("First") && known.guide_typed("Second"));
+        known.waiting.pop_front();
+        assert!(known.take(first.on(json!({})), "Second", ["8", "1000"]).0 && !first.refills("Second"));
+        assert!(!known.guide_typed("First") && known.guide_typed("Second"));
     }
 
     #[test]
@@ -890,6 +1040,9 @@ mod tests {
             "Not connected",
             "Add directive",
             "Edit directive",
+            "The models this directive is for cannot be read. Choose them again below.",
+            "Apply to all models",
+            "Confirm",
             UNREAD,
             "The setting could not be saved.",
         ];
