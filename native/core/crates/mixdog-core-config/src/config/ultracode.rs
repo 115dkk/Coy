@@ -59,13 +59,50 @@ fn names(value: &Value) -> Option<Option<Vec<String>>> {
     Some((!names.is_empty()).then_some(names))
 }
 
-/// Whether `message` has `ultracode` as a word of its own, in any case, or its Korean name. A Korean ending is not part of an
-/// English word, so `ultracode로` names it and `ultracoded` does not.
+/// The names of it that a message can say, the Korean one among them.
+const NAMES: [&str; 2] = ["ultracode", "울트라코드"];
+
+/// Whether `message` has one of the [`NAMES`] as a word, in any case. A Korean particle behind it is not part of it, so `ultracode로`
+/// and `울트라코드로` name it. In a code span, a path, the name of a file or an identifier it is not the word but a part of what the
+/// message is about, and `ultracoded` is another word.
 fn names_ultracode(message: &str) -> bool {
-    let lower = message.to_ascii_lowercase();
-    let part_of_a_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    let alone = |(at, word): (usize, &str)| !lower[..at].ends_with(part_of_a_word) && !lower[at + word.len()..].starts_with(part_of_a_word);
-    message.contains("울트라코드") || lower.match_indices("ultracode").any(alone)
+    let joins = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '/' | '\\' | '@');
+    // `ultracode.md` and `config.ultracode`, but not the end of a sentence.
+    let before = |text: &str| text.ends_with(joins) || text.ends_with('.');
+    let after = |text: &str| text.starts_with(joins) || text.strip_prefix('.').is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphanumeric()));
+    let alone = |text: &str, name: &str| text.match_indices(name).any(|(at, _)| !before(&text[..at]) && !after(&text[at + name.len()..]));
+    prose(&message.to_ascii_lowercase()).iter().any(|text| NAMES.iter().any(|name| alone(text, name)))
+}
+
+/// `text` without its code spans and code blocks: what stands between a row of backticks and the next row of as many.
+fn prose(text: &str) -> Vec<&str> {
+    let mut left = Vec::new();
+    // From where on `text` is not in `left`, and where the next row is looked for.
+    let (mut start, mut at) = (0, 0);
+    while let Some(row) = text[at..].find('`').map(|found| at + found) {
+        let ticks = text[row..].len() - text[row..].trim_start_matches('`').len();
+        let inside = row + ticks;
+        let mut end = None;
+        let mut from = inside;
+        while let Some(found) = text[from..].find('`').map(|found| from + found) {
+            let length = text[found..].len() - text[found..].trim_start_matches('`').len();
+            from = found + length;
+            if length == ticks {
+                end = Some(from);
+                break;
+            }
+        }
+        match end {
+            Some(end) => {
+                left.push(&text[start..row]);
+                (start, at) = (end, end);
+            }
+            // A row that nothing closes is only backticks.
+            None => at = inside,
+        }
+    }
+    left.push(&text[start..]);
+    left
 }
 
 impl Ultracode {
@@ -120,10 +157,41 @@ mod tests {
     #[test]
     fn the_word_alone_turns_it_on_and_a_word_around_it_does_not() {
         let settings = Ultracode::read(&Value::Null);
-        for message in ["ultracode", "Use UltraCode: check all", "이건 ultracode로 해줘", "울트라코드로 돌려줘", "ultracoded, then ultracode."] {
+        for message in [
+            "ultracode",
+            "Use UltraCode: check all",
+            "이건 ultracode로 해줘",
+            "울트라코드로 돌려줘",
+            "이건 울트라코드.",
+            "ultracoded, then ultracode.",
+            "Check docs/ultracode.md with ultracode",
+            "(ultracode) \"ultracode\", ultracode's way",
+            "Rename `a` and `b`, with ultracode!",
+            "one ` and ultracode",
+            "ultracode.\nThen stop.",
+        ] {
             assert!(settings.turned_on_by(message), "{message}");
         }
-        for message in ["", "ultra code", "ultracoded", "my_ultracode", "ultracode2", "code"] {
+        for message in [
+            "",
+            "ultra code",
+            "ultracoded",
+            "my_ultracode",
+            "ultracode2",
+            "code",
+            "open docs/ultracode.md and fix the typo",
+            "ultracode.md has a typo",
+            "rename mixdog-ultracode to x",
+            "what does --ultracode do, and ultracode-worker?",
+            "in C:\\ultracode and ultracode\\src and ultracode/src",
+            "config.ultracode is not read",
+            "@ultracode wrote it",
+            "docs/울트라코드.md",
+            "울트라코드_설정",
+            "why does `ultracode` do that, and `coyd ultracode run`?",
+            "```\nultracode run\n```\nfails",
+            "``a ` ultracode``",
+        ] {
             assert!(!settings.turned_on_by(message), "{message}");
         }
         assert!(!Ultracode::read(&json!({ "word": false })).turned_on_by("ultracode"));

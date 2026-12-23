@@ -17,6 +17,8 @@ pub struct ChangeSet {
     pub reset: bool,
     pub lanes_changed: bool,
     pub approvals_changed: bool,
+    /// How a run of ultracode stands has changed.
+    pub runs_changed: bool,
 }
 
 impl ChangeSet {
@@ -56,7 +58,8 @@ impl Changes {
         if queue.len() < CAPACITY {
             queue.push_back(change);
         } else {
-            let mut reset = ChangeSet { thread_id: change.thread_id, reset: true, lanes_changed: true, approvals_changed: true, ..ChangeSet::default() };
+            let thread_id = change.thread_id;
+            let mut reset = ChangeSet { thread_id, reset: true, lanes_changed: true, approvals_changed: true, runs_changed: true, ..ChangeSet::default() };
             queue.retain(|old| old.thread_id != reset.thread_id);
             if queue.len() == CAPACITY {
                 queue.clear();

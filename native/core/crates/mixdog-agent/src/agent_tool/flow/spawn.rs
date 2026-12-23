@@ -10,6 +10,7 @@ use mixdog_ai::service::admin_route::Obj;
 use mixdog_ai::service::admin_route::agent_context_selection;
 use mixdog_ai::service::admin_route::truthy;
 use mixdog_rt::TaskClass;
+use mixdog_store::agent_mode::ULTRACODE_RUN;
 use serde_json::Value;
 
 use super::job_starter::JobStarter;
@@ -389,6 +390,9 @@ impl SpawnFlowImpl {
         let task_type = if task_type.is_empty() { clean(args.get("typeHint")) } else { task_type };
         if !task_type.is_empty() {
             spec.insert("taskType".into(), task_type.into());
+        }
+        if let Some(run) = self.run.as_ref().and_then(|run| run.id.clone()) {
+            spec.insert(ULTRACODE_RUN.into(), run.into());
         }
         if let Some(permission) = &plan.agent_perm {
             spec.insert("permission".into(), permission.clone());

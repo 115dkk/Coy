@@ -73,6 +73,8 @@ pub struct Problem {
     pub why: StoreError,
 }
 
+const VERSION: u64 = 1;
+
 #[derive(Serialize, Deserialize)]
 struct Book {
     version: u64,
@@ -93,6 +95,12 @@ impl Hosts {
         let _lock = store.lock()?;
         let mut problems = Vec::new();
         if let Err(why) = store.read() {
+            // A retry or a newer app may still be able to read the file under its own name.
+            match why {
+                StoreError::Damaged => {}
+                StoreError::Version(version) if version < VERSION => {}
+                _ => return Err(why),
+            }
             let saved_as = store.folder.join(format!("hosts.{}.bad", AssociationId::random().map_err(io::Error::other)?));
             fs::rename(store.path(), &saved_as)?;
             problems.push(Problem { saved_as, why });
@@ -120,12 +128,12 @@ impl Hosts {
 
     fn read(&self) -> Result<Book, StoreError> {
         let bytes = match fs::read(self.path()) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Book { version: 1, hosts: Vec::new() }),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Book { version: VERSION, hosts: Vec::new() }),
             result => result?,
         };
         let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| StoreError::Damaged)?;
         let version = value["version"].as_u64().ok_or(StoreError::Damaged)?;
-        if version != 1 {
+        if version != VERSION {
             return Err(StoreError::Version(version));
         }
         serde_json::from_value(value).map_err(|_| StoreError::Damaged)
@@ -228,6 +236,25 @@ mod tests {
             store.add(host(1)).unwrap();
             assert_eq!(fs::read_to_string(&problems[0].saved_as).unwrap(), bytes);
         }
+    }
+
+    #[test]
+    fn an_unreadable_file_stays_in_place() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("hosts.json");
+        fs::create_dir(&path).unwrap();
+        assert!(matches!(Hosts::open(folder.path()), Err(StoreError::File(_))));
+        assert!(path.is_dir());
+    }
+
+    #[test]
+    fn a_newer_book_is_left_for_the_newer_app() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("hosts.json");
+        let bytes = r#"{"version":2,"entries":[]}"#;
+        fs::write(&path, bytes).unwrap();
+        assert!(matches!(Hosts::open(folder.path()), Err(StoreError::Version(2))));
+        assert_eq!(fs::read_to_string(path).unwrap(), bytes);
     }
 
     #[test]

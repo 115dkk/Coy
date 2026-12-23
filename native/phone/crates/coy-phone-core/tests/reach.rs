@@ -13,7 +13,7 @@ use mixdog_reach_wire::tls::{self, Alpn, ClientKeys};
 use mixdog_reach_wire::{Invitation, KeyDigest, PairingSecret, PublicKey, Signer, SignerError, SoftwareKey};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::time::{Instant, advance, pause, timeout};
 use tokio_rustls::{TlsAcceptor, server::TlsStream};
 use tokio_tungstenite::tungstenite::{
@@ -96,7 +96,7 @@ impl Host {
     #[allow(clippy::result_large_err)] // tungstenite's callback
     async fn socket(&self, alpn: Alpn) -> Socket {
         let stream = self.tls(alpn, self.phone.public_key().digest()).await.unwrap();
-        assert_eq!(tls::peer(stream.get_ref().1, alpn).unwrap(), self.phone.public_key());
+        assert_eq!(tls::peer(stream.get_ref().1, alpn).unwrap().into_key(), self.phone.public_key());
         accept_hdr_async(stream, |req: &Request, mut response: Response| {
             assert_eq!(req.method(), "GET");
             assert_eq!(req.uri().path(), contract::UPGRADE_PATH);
@@ -211,6 +211,23 @@ async fn a_removed_phone_stops_on_the_first_connection_and_on_a_reconnect() {
     }
 }
 
+/// "Access denied" is what a host says to a phone it has removed. In the clear anybody on the way can send it.
+#[tokio::test]
+async fn a_forged_refusal_does_not_end_the_pairing() {
+    let host = Host::new().await;
+    let (_connection, mut updates) = host.connect(&[host.address()]);
+    let (mut forger, _) = host.listener.accept().await.unwrap();
+    assert!(forger.read(&mut [0; 1024]).await.unwrap() > 0);
+    forger.write_all(&[21, 3, 3, 0, 2, 2, 49]).await.unwrap();
+    drop(forger);
+    let (_socket, state) = timeout(Duration::from_secs(10), async {
+        tokio::join!(host.greet(), link(&mut updates, |state| matches!(state, LinkState::Online(_) | LinkState::Closed(_))))
+    })
+    .await
+    .unwrap();
+    assert!(matches!(state, LinkState::Online(_)), "{state:?}");
+}
+
 #[tokio::test]
 async fn an_older_or_newer_contract_is_a_terminal_answer_even_when_the_body_comes_later() {
     for (oldest, newest) in [(0, 0), (2, 3)] {
@@ -305,6 +322,26 @@ async fn silence_probes_after_twenty_seconds_and_a_network_change_probes_at_once
         assert!(before.elapsed() <= quiet + patience + Duration::from_millis(4));
         tokio::time::resume();
     }
+}
+
+#[tokio::test]
+async fn a_host_that_stops_reading_mid_upload_is_noticed_within_thirty_five_seconds() {
+    let mut host = Host::new().await;
+    // Keep loopback's receive window from swallowing the rest of the message on the host's behalf.
+    let listener = TcpSocket::new_v4().unwrap();
+    listener.set_recv_buffer_size(16 * 1024).unwrap();
+    listener.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    host.listener = listener.listen(1).unwrap();
+    let (_connector, mut halves, mut socket) = opened(&host).await;
+    halves.writer.send(r#"{"method":"initialized"}"#.into()).await.unwrap();
+    text(&mut socket).await;
+    halves.writer.send("a".repeat(256 * 1024)).await.unwrap();
+    socket.get_mut().read_exact(&mut [0; 32 * 1024]).await.unwrap();
+    pause();
+    let before = Instant::now();
+    let event = timeout(35 * SECOND, halves.reader.recv()).await.unwrap();
+    assert!(matches!(event, TransportEvent::Closed { reason, .. } if reason == "write failed"));
+    assert!(before.elapsed() <= 35 * SECOND);
 }
 
 struct Slow {
@@ -424,8 +461,8 @@ async fn a_wrong_key_never_gets_the_invitation_and_a_missing_listener_is_not_a_r
 }
 
 #[tokio::test]
-async fn leaving_losing_the_socket_and_waiting_too_long_are_different_ends() {
-    for end in [PairingError::Lost, PairingError::Cancelled, PairingError::TimedOut] {
+async fn leaving_and_losing_the_socket_are_different_ends() {
+    for end in [PairingError::Lost, PairingError::Cancelled] {
         let host = Host::new().await;
         let invitation = host.invitation();
         let pairing = host.pairing(&invitation);
@@ -438,14 +475,55 @@ async fn leaving_losing_the_socket_and_waiting_too_long_are_different_ends() {
             _ = &mut finish => panic!("no answer yet"),
             () = std::future::ready(()) => {}
         }
-        match end {
-            PairingError::Lost => drop(socket),
-            PairingError::Cancelled => pairing.cancel(),
-            _ => {
-                pause();
-                advance(121 * SECOND).await;
-            }
+        if end == PairingError::Lost {
+            drop(socket);
+        } else {
+            pairing.cancel();
         }
         assert_eq!(finish.await.unwrap_err(), end);
     }
+}
+
+#[tokio::test]
+async fn comparison_keeps_the_socket_alive_for_ten_minutes_but_no_longer() {
+    for confirm in [true, false] {
+        let host = Host::new().await;
+        let invitation = host.invitation();
+        let pairing = host.pairing(&invitation);
+        let ((mut socket, compares), code) = tokio::join!(host.compare(&invitation), pairing.compare());
+        assert_eq!(compares.code(), &code.unwrap());
+        pause();
+        let start = Instant::now();
+        // The app has not called finish yet. The host reads throughout the comparison, as in the ceremony.
+        for n in 1..30 {
+            assert!(matches!(socket.next().await, Some(Ok(Message::Ping(_)))));
+            assert!(start.elapsed().abs_diff(n * 20 * SECOND) < SECOND);
+            socket.flush().await.unwrap();
+        }
+        if confirm {
+            let id = AssociationId::random().unwrap();
+            socket.send(Message::text(compares.paired(&id, "Home"))).await.unwrap();
+            assert_eq!(pairing.finish().await.unwrap().id, id);
+        } else {
+            assert_eq!(pairing.finish().await.unwrap_err(), PairingError::TimedOut);
+            assert!(start.elapsed().abs_diff(600 * SECOND) < SECOND);
+        }
+        tokio::time::resume();
+    }
+}
+
+#[tokio::test]
+async fn a_silent_host_is_lost_ten_seconds_after_the_comparison_ping() {
+    let host = Host::new().await;
+    let invitation = host.invitation();
+    let pairing = host.pairing(&invitation);
+    let ((mut socket, _), code) = tokio::join!(host.compare(&invitation), pairing.compare());
+    code.unwrap();
+    pause();
+    let start = Instant::now();
+    assert!(matches!(socket.next().await, Some(Ok(Message::Ping(_)))));
+    assert!(start.elapsed().abs_diff(20 * SECOND) < SECOND);
+    // Leave the automatic pong queued.
+    assert_eq!(pairing.finish().await.unwrap_err(), PairingError::Lost);
+    assert!(start.elapsed().abs_diff(30 * SECOND) < SECOND);
 }

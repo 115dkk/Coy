@@ -11,6 +11,7 @@ use mixdog_reach_wire::rustls::ClientConfig;
 use mixdog_reach_wire::tls;
 use mixdog_reach_wire::tls::Alpn;
 use serde_json::json;
+use tokio::io::AsyncReadExt as _;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_tungstenite::tungstenite::Error as WsError;
@@ -61,9 +62,31 @@ async fn an_unknown_key_fails_the_handshake() {
     let bench = Bench::new(Given::knowing(&[&known])).await;
     bench.listening().await;
     let mut stream = secure(bench.address(), config(&stranger.key, bench.host, Alpn::Phone)).await.unwrap();
+    let host = tls::peer(stream.get_ref().1, Alpn::Phone).unwrap();
     let error = verdict(&mut stream).await.expect("the host says why");
-    assert!(tls::refused(&error), "{error}");
+    assert!(tls::refused(&host, &error), "{error}");
     nobody_reached_the_core(&bench);
+}
+
+/// The inline test runtime puts both classes on the same threads. Use the core's own executors here.
+#[tokio::test]
+async fn a_strangers_handshake_stays_off_the_desktops_threads() {
+    let (runtime, tokens) = mixdog_rt::exec::boot(mixdog_rt::exec::RtConfig::for_cores(4)).unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let port = crate::bench::free_port();
+    let (gateway, host) = crate::bench::without_phones(data.path().to_owned(), port, tokens.durability_io).await;
+    let phone = Known::new("a");
+    let tls = TlsConnector::from(Arc::new(config(&phone.key, host, Alpn::Phone)));
+    for _ in 0..100 {
+        let tcp = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+        let mut stream = tls.connect(tls::server_name(), tcp).await.unwrap();
+        assert!(verdict(&mut stream).await.is_some());
+    }
+    gateway.stop().await;
+    let tasks = runtime.diagnostics().tasks;
+    let entry = tasks.iter().find(|row| row.task == "reach.enter").unwrap();
+    println!("100 unknown keys: {:?} in {:?}, {:?} per attempt", entry.poll.sum, entry.class, entry.poll.sum / 100);
+    assert_eq!(entry.class, mixdog_rt::TaskClass::Work);
 }
 
 /// The same client gets a connection with TLS 1.3 and with a key, and loses it by one of the two.
@@ -160,8 +183,7 @@ async fn a_web_page_and_another_path_are_refused() {
     nobody_reached_the_core(&bench);
 }
 
-/// Two hundred sockets that say nothing: the desktop connects as usual, and so does a phone from another machine. They fill
-/// the strangers' places only when they come from many machines, and then for as long as one may take to prove a key.
+/// Two hundred sockets that say nothing: the desktop connects as usual, and so does a phone from another machine.
 #[tokio::test(flavor = "multi_thread")]
 async fn strangers_that_hang_shut_nobody_out() {
     let phone = Known::new("a");
@@ -192,23 +214,42 @@ async fn strangers_that_hang_shut_nobody_out() {
     let stream = soon("a phone beside the strangers", from(2)).await.unwrap();
     upgrade(stream, "/phone", &CONTRACT).await.unwrap();
 
-    // Now from as many machines as there are places: the phone is out, and in again when their time is over.
-    for last in 10..42 {
-        hanging.push(dial_from(at(last), bench.address()).await.unwrap());
-    }
-    soon("the end of the strangers' time", async {
-        let mut refused = false;
-        loop {
-            match from(3).await {
-                Ok(stream) if refused => break drop(stream),
-                Ok(_) => {}
-                Err(_) => refused = true,
-            }
-            mixdog_rt::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await;
     assert!(desktop.works().await);
+}
+
+#[tokio::test]
+async fn a_phone_gets_in_beside_silent_sockets_even_at_its_own_address() {
+    let phone = Known::new("a");
+    let bench = Bench::new(Given::knowing(&[&phone])).await;
+    bench.listening().await;
+    let to = bench.address();
+    let mut silent = tokio::task::JoinSet::new();
+    for last in 1..=9 {
+        let from = Ipv4Addr::new(127, 0, 0, last);
+        for _ in 0..4 {
+            let mut stream = dial_from(from, to).await.unwrap();
+            silent.spawn(async move {
+                loop {
+                    let _ = stream.read_u8().await;
+                    stream = dial_from(from, to).await.unwrap();
+                }
+            });
+        }
+    }
+    let mut longest = Duration::ZERO;
+    for _ in 0..20 {
+        // Even a closed socket counts towards the separate bound of four connections of this phone.
+        mixdog_rt::time::sleep(Duration::from_millis(40)).await;
+        let at = std::time::Instant::now();
+        mixdog_rt::time::timeout(Duration::from_secs(3), async {
+            assert!(connect(&bench, &phone).await.works().await);
+        })
+        .await
+        .unwrap();
+        longest = longest.max(at.elapsed());
+        assert!(silent.try_join_next().is_none());
+    }
+    println!("20 calls, longest {longest:?}");
 }
 
 /// Somebody who has proved nothing has ten seconds in all, wherever they stop.

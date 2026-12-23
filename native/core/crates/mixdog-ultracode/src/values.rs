@@ -19,8 +19,9 @@ use boa_engine::property::PropertyKey;
 use serde_json::Map;
 use serde_json::Value;
 
-/// How deep a value may nest. As deep as `serde_json` reads, so that what is written can be read again.
-pub(crate) const DEPTH: usize = 127;
+/// How deep a value may nest: as deep as `serde_json` reads (127 levels), with room for the message or the line of the journal that
+/// the value is in.
+pub(crate) const DEPTH: usize = 120;
 
 /// Why a value did not become JSON.
 pub(crate) enum Refused {
@@ -189,8 +190,8 @@ pub(crate) fn is_shallow(value: &Value) -> bool {
     false
 }
 
-/// Whether an object of the script nests deeper than `depth`, or holds itself. Getters are not run. The engine's own
-/// `JSON.stringify` and `flat` recurse on the native stack without a bound of their own.
+/// Whether an object of the script nests deeper than `depth`, or holds itself. Getters are not run. The prelude asks this before the
+/// engine's own `JSON.stringify` and `flat`, which recurse on the native stack without a bound of their own.
 pub(crate) fn is_deeper_than(value: &JsValue, depth: usize, context: &mut Context) -> JsResult<bool> {
     // The deepest place each object was seen at: one held in two places is walked again only where it is deeper.
     let mut seen = HashMap::<JsObject, usize>::new();

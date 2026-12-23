@@ -38,7 +38,7 @@ impl UltracodeService {
     async fn read(&self, id: &str) -> Result<UltracodeReadResponse, CoreError> {
         let record = self.run(id).await?;
         let script = self.0.script(id).await.map_err(refused)?;
-        Ok(UltracodeReadResponse { thread_id: ThreadId::from(record.thread_id.as_str()), run: record.view(), script, log: record.log })
+        Ok(UltracodeReadResponse { thread_id: ThreadId::from(record.thread_id.as_str()), run: record.view(), script, log: Record::shown_lines(&record.log) })
     }
 }
 

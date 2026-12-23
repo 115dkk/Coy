@@ -92,6 +92,7 @@ mixdog-image-egress = { workspace = true, features = ["test-support"] }
 mixdog-imaging = { workspace = true, features = ["test-support"] }
 mixdog-graph-host = { workspace = true, features = ["test-support"] }
 mixdog-daemon-lifecycle = { workspace = true, features = ["test-support"] }
+mixdog-ultracode = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 # The replay's Ctrl+C (a console control event to the binary's own console) and the processes a killed run leaves.

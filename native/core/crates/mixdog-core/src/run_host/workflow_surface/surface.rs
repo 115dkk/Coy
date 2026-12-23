@@ -94,6 +94,12 @@ pub struct RunWorkflowSurface {
     file_write_tools: Vec<String>,
 }
 
+/// Whether the head of a session has the `ultracode` tool: its switch is on, and it may change something, which the agents of a run
+/// may.
+pub(in crate::run_host) fn offers_ultracode(header: &Header) -> bool {
+    ultracode_on(header) && thread_mode(header) != "readonly"
+}
+
 impl RunWorkflowSurface {
     pub fn new(parts: SurfaceParts) -> Self {
         let lane = parts.lane;
@@ -201,13 +207,9 @@ impl RunWorkflowSurface {
         Ok(denied)
     }
 
-    /// Whether the head has the `ultracode` tool: its switch is on (with no session yet, a new task's would be), and it may change
-    /// something, which the agents of a run may.
+    /// [`offers_ultracode`]; with no session yet, whether a new task's would be on.
     fn offers_ultracode(&self, session: Option<&Header>) -> bool {
-        match session {
-            Some(header) => ultracode_on(header) && thread_mode(header) != "readonly",
-            None => Ultracode::now(&self.config).new_tasks,
-        }
+        session.map_or_else(|| Ultracode::now(&self.config).new_tasks, offers_ultracode)
     }
 
     async fn file_edits_denied(&self, session: Option<&Header>) -> Result<bool, SurfaceFailure> {

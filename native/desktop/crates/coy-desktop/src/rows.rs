@@ -211,25 +211,9 @@ fn change_text(strings: &Strings, change: &SessionChange) -> String {
 /// A one-line row's text: who and what, from the row's own fields.
 pub fn line_text(row: &Row) -> String {
     let meta = row.meta();
-    let words = |first: Option<&str>| {
-        [first, meta.label.as_deref(), meta.detail.as_deref()]
-            .into_iter()
-            .flatten()
-            .map(str::trim)
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ")
-    };
     match row {
-        Row::StatusRow { kind, .. } => {
-            if meta.label.is_some() {
-                words(None)
-            } else {
-                words(Some(kind))
-            }
-        }
         Row::RoomRow { text, .. } => text.lines().next().unwrap_or_default().to_owned(),
-        _ => words(None),
+        _ => [&meta.label, &meta.detail].into_iter().flatten().map(|part| part.trim()).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · "),
     }
 }
 
@@ -283,6 +267,7 @@ mod tests {
             aggregate: false,
             running_since: None,
             job: None,
+            run: None,
         }
     }
 
@@ -405,9 +390,10 @@ mod tests {
         let mut labelled = meta(None);
         labelled.label = Some("Reviewing".into());
         labelled.detail = Some("3 files".into());
-        assert_eq!(line_text(&Row::StatusRow { meta: labelled, kind: "statusdone".into(), change: None }), "Reviewing · 3 files");
-        let status = Row::StatusRow { meta: meta(None), kind: "model-switch".into(), change: None };
-        assert_eq!(line_text(&status), "model-switch");
+        let status = |meta| Row::StatusRow { meta, kind: "statusdone".into(), change: None };
+        assert_eq!(line_text(&status(labelled.clone())), "Reviewing · 3 files");
+        labelled.label = None;
+        assert_eq!(line_text(&status(labelled)), "3 files", "the core's name for a kind of row is no word for a person");
     }
 
     #[test]

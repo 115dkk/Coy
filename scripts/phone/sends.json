@@ -1,0 +1,60 @@
+{
+  "fields": {
+    "agent/getLeadHomeRoute": [],
+    "answer": ["answers", "answers.selected", "answers.text", "approved", "reason", "remember", "reply"],
+    "app/subscribe": ["resumeFrom", "resumeFrom.epoch", "resumeFrom.seq"],
+    "blob/put": ["bytesB64", "digest", "offset"],
+    "blob/read": ["digest", "length", "offset"],
+    "initialize": [
+      "capabilities",
+      "capabilities.approvalsInbox",
+      "clientInfo",
+      "clientInfo.kind",
+      "clientInfo.name",
+      "clientInfo.title",
+      "clientInfo.version"
+    ],
+    "op/status": ["fence", "opIds", "scope"],
+    "project/list": [],
+    "thread/list": ["cursor", "limit"],
+    "thread/resume": [
+      "resumeFrom",
+      "resumeFrom.epoch",
+      "resumeFrom.seq",
+      "resumeFrom.window",
+      "resumeFrom.window.lastItems",
+      "threadId",
+      "window",
+      "window.lastItems"
+    ],
+    "thread/start": [
+      "draft",
+      "draft.projectPath",
+      "draft.route",
+      "initialInput",
+      "initialInput.options",
+      "initialInput.options.clientSubmissionId",
+      "initialInput.options.displayText",
+      "initialInput.options.submittedAt",
+      "initialInput.prompt",
+      "kind",
+      "opId",
+      "projectPath",
+      "session",
+      "session.toolProfile"
+    ],
+    "thread/unsubscribe": ["threadId"],
+    "turn/interrupt": ["restorePrompt", "threadId"],
+    "turn/start": [
+      "input",
+      "input.options",
+      "input.options.clientSubmissionId",
+      "input.options.displayText",
+      "input.options.submittedAt",
+      "input.prompt",
+      "opId",
+      "threadId"
+    ]
+  },
+  "optionalFields": {}
+}

@@ -1,18 +1,13 @@
-//! The script's own thread: the JavaScript engine, what the script can call, and the loop that wakes it.
+//! The script's own thread, in a process of its own: the JavaScript engine, what the script can call, and the loop that wakes
+//! it. Whether an agent works, and what of an earlier run is taken over, the core decides.
 
-use std::any::Any;
+use std::cell::Cell;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::VecDeque;
-use std::io;
-use std::panic::AssertUnwindSafe;
-use std::panic::catch_unwind;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
 
 use boa_engine::Context;
@@ -42,101 +37,63 @@ use boa_engine::object::builtins::JsPromise;
 use boa_engine::realm::Realm;
 use serde_json::Map;
 use serde_json::Value;
-use tokio::sync::mpsc::UnboundedSender;
 
-use crate::depth;
 use crate::host::AgentCall;
-use crate::host::AgentFailure;
-use crate::host::Event;
-use crate::host::Host;
-use crate::journal;
-use crate::journal::Earlier;
-use crate::journal::Entry;
-use crate::journal::Journal;
-use crate::journal::Kept;
-use crate::journal::Outcome;
 use crate::run::Limits;
+use crate::run::LogRoom;
 use crate::run::RunError;
 use crate::schema::Schema;
+use crate::script;
 use crate::script::PROGRAM_START;
 use crate::values;
 use crate::values::Refused;
+use crate::wire::Begin;
+use crate::wire::FromEngine;
+use crate::wire::Heard;
+use crate::wire::Reply;
+use crate::worker::Link;
+use crate::worker::Order;
 
 const PRELUDE: &str = include_str!("prelude.js");
 /// What the engine calls the script in a stack trace, so that its lines can be told from the prelude's.
 const SCRIPT: &str = "script";
-
-pub(crate) const BUDGET_SPENT: &str = "the token budget of this run is spent, so no more agents are asked";
 
 /// How many errors nobody handled are told at the end of a run.
 const UNHANDLED: usize = 5;
 /// How many are kept until then. Each can still be handled, and is looked for among the others when it is.
 const UNHANDLED_KEPT: usize = 1_000;
 /// The longest message of an error, in bytes. A script can throw a text of any length.
-const MESSAGE: usize = 4_000;
+pub(crate) const MESSAGE: usize = 4_000;
 
 /// The options of `agent()`.
 const OPTIONS: [&str; 8] = ["label", "phase", "schema", "model", "provider", "effort", "agentType", "isolation"];
 
-/// What the script's thread tells the run.
-pub(crate) enum Message {
-    Event(Event),
-    Ask(Ask),
-    Done(Result<Value, RunError>),
-}
-
-/// An agent to start when its turn comes.
-pub(crate) struct Ask {
-    pub call: Arc<AgentCall>,
-    pub schema: Option<Arc<Schema>>,
-}
-
-/// How an agent's call ended.
-pub(crate) enum Reply {
-    Answered {
-        value: Value,
-        session: Option<String>,
-    },
-    /// The script gets `null`.
-    Nothing(AgentFailure),
-    Threw(String),
-}
-
-pub(crate) struct Work {
-    pub program: String,
-    pub args: Value,
-    pub budget: Option<u64>,
-    pub limits: Limits,
-    pub journal: Box<dyn Journal>,
-    pub earlier: Vec<Entry>,
-    pub host: Arc<dyn Host>,
-    pub closed: Arc<AtomicBool>,
-    pub messages: UnboundedSender<Message>,
-    pub replied: Receiver<(u32, Reply)>,
-}
-
-/// Runs the script on a thread of its own, which tells [`Message::Done`] last.
-pub(crate) fn start(work: Work) -> io::Result<()> {
-    std::thread::Builder::new().name("ultracode".to_owned()).stack_size(depth::STACK).spawn(move || {
-        let messages = work.messages.clone();
-        let result = catch_unwind(AssertUnwindSafe(|| conduct(work))).unwrap_or_else(|panic| Err(RunError::Engine(panic_text(&*panic))));
-        let _ = messages.send(Message::Done(result));
-    })?;
-    Ok(())
-}
-
-fn panic_text(panic: &(dyn Any + Send)) -> String {
-    let text = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied());
-    text.unwrap_or("it panicked").to_owned()
+/// Checks the script and runs it once the core says so: what the thread of the engine does.
+pub(crate) fn work(source: &str, link: Arc<Link>, orders: &Receiver<Order>) {
+    link.watch.busy();
+    let checked = script::check(source);
+    let (meta, program) = match checked {
+        Ok((meta, program)) => (Ok(meta), Some(program)),
+        Err(error) => (Err(error), None),
+    };
+    link.send(&FromEngine::Script(meta));
+    link.watch.rests();
+    let (Some(program), Ok(Order::Begin(begin))) = (program, orders.recv()) else { return };
+    link.watch.busy();
+    // Without a result the core is gone, and so is this process soon.
+    if let Some(result) = conduct(program, begin, &link, orders) {
+        link.send(&FromEngine::Ended(result));
+    }
+    link.watch.rests();
 }
 
 /// What the functions of the script reach.
 struct Shell {
     program: String,
-    host: Arc<dyn Host>,
-    closed: Arc<AtomicBool>,
-    messages: UnboundedSender<Message>,
+    link: Arc<Link>,
     budget: Option<u64>,
+    /// Tokens spent, as the core last said.
+    spent: Cell<u64>,
     limits: Limits,
     state: RefCell<State>,
 }
@@ -147,17 +104,12 @@ struct State {
     next: u32,
     /// The calls the script waits for.
     waiting: HashMap<u32, Waiting>,
-    /// Answers from the earlier run that the script has not got yet, by their place in its journal.
-    kept: BTreeMap<usize, Entry>,
-    earlier: Earlier,
-    /// Bytes the log still takes.
-    log: usize,
+    log: LogRoom,
     /// The schemas used so far, by their text: a fan-out asks every agent for the same one.
     schemas: HashMap<String, Arc<Schema>>,
 }
 
 struct Waiting {
-    digest: String,
     promise: ResolvingFunctions,
     /// The line of the script that asked.
     line: Option<u32>,
@@ -165,37 +117,14 @@ struct Waiting {
 
 impl Shell {
     fn of(context: &Context) -> JsResult<Rc<Shell>> {
-        let shell = context.get_data::<Rc<Shell>>().cloned().ok_or_else(|| JsError::from(PanicError::new("the engine lost its state")))?;
         // An error of the engine is one the script cannot catch.
-        if shell.closed.load(Ordering::Acquire) { Err(PanicError::new("stopped").into()) } else { Ok(shell) }
-    }
-
-    fn tell(&self, message: Message) {
-        // Nobody listens once the run was dropped, and `closed` says so.
-        let _ = self.messages.send(message);
-    }
-
-    /// `text` as far as the log still takes it, and `None` once it is full.
-    fn charge(&self, mut text: String) -> Option<String> {
-        let mut state = self.state.borrow_mut();
-        // An empty line is an event too.
-        let cost = text.len().saturating_add(16);
-        if state.log == 0 {
-            return None;
-        }
-        if cost > state.log {
-            text.truncate(text.floor_char_boundary(state.log));
-            text.push_str(" [the log is full: nothing after this is told]");
-            state.log = 0;
-        } else {
-            state.log -= cost;
-        }
-        Some(text)
+        context.get_data::<Rc<Shell>>().cloned().ok_or_else(|| PanicError::new("the engine lost its state").into())
     }
 
     fn log(&self, text: String) {
-        if let Some(text) = self.charge(text) {
-            self.tell(Message::Event(Event::Log(text)));
+        let text = self.state.borrow_mut().log.take(text);
+        if let Some(text) = text {
+            self.link.send(&FromEngine::Log(text));
         }
     }
 
@@ -268,24 +197,16 @@ fn ask(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsV
     if call.index >= shell.limits.agents {
         return Err(refused(format!("this run has asked for {} agents, which is as many as it may", shell.limits.agents)));
     }
-    let digest = journal::digest(&call);
-    let kept = shell.state.borrow_mut().earlier.take(call.index, &digest);
-    if kept.is_none() && shell.budget.is_some_and(|total| shell.host.spent() >= total) {
-        return Err(refused(BUDGET_SPENT.to_owned()));
-    }
     let (promise, functions) = JsPromise::new_pending(context);
     let line = args.get_or_undefined(2).as_string().and_then(|trace| script_line(&values::rust_text(&trace)));
     let mut state = shell.state.borrow_mut();
     state.next += 1;
-    state.waiting.insert(call.index, Waiting { digest, promise: functions, line });
-    let call = Arc::new(call);
-    match kept {
-        Some(Kept { place, entry }) => {
-            state.kept.insert(place, entry);
-            shell.tell(Message::Event(Event::AgentKept(call)));
-        }
-        None => shell.tell(Message::Ask(Ask { call, schema })),
+    state.waiting.insert(call.index, Waiting { promise: functions, line });
+    if let Some(schema) = schema {
+        shell.link.expect(call.index, schema);
     }
+    shell.link.send(&FromEngine::Ask(call));
+    shell.link.watch.told();
     Ok(promise.into())
 }
 
@@ -294,8 +215,9 @@ fn enter(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<J
     let mut title = args.get_or_undefined(0).to_string(context).map(|title| values::rust_text(&title))?;
     title.truncate(title.floor_char_boundary(MESSAGE));
     shell.state.borrow_mut().phase = Some(title.clone());
-    if let Some(title) = shell.charge(title) {
-        shell.tell(Message::Event(Event::Phase(title)));
+    let title = shell.state.borrow_mut().log.take(title);
+    if let Some(title) = title {
+        shell.link.send(&FromEngine::Phase(title));
     }
     Ok(JsValue::undefined())
 }
@@ -308,7 +230,7 @@ fn say(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsV
 }
 
 fn spent(_this: &JsValue, _args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
-    Ok(JsValue::from(Shell::of(context)?.host.spent() as f64))
+    Ok(JsValue::from(Shell::of(context)?.spent.get() as f64))
 }
 
 fn is_deep(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
@@ -392,91 +314,55 @@ impl JobExecutor for Queue {
     }
 }
 
-/// Runs the script to its end.
-fn conduct(work: Work) -> Result<Value, RunError> {
-    let Work { program, args, budget, limits, mut journal, earlier, host, closed, messages, replied } = work;
-    let state = State {
-        phase: None,
-        next: 0,
-        waiting: HashMap::new(),
-        kept: BTreeMap::new(),
-        earlier: Earlier::new(earlier),
-        log: limits.log_bytes,
-        schemas: HashMap::new(),
-    };
-    let shell = Rc::new(Shell { program, host, closed, messages, budget, limits, state: RefCell::new(state) });
+/// Runs the script to its end. `None`: the core is gone.
+fn conduct(program: String, begin: Begin, link: &Arc<Link>, orders: &Receiver<Order>) -> Option<Result<Value, RunError>> {
+    let Begin { args, budget, spent, limits } = begin;
+    let state = State { phase: None, next: 0, waiting: HashMap::new(), log: LogRoom(limits.log_bytes), schemas: HashMap::new() };
+    let shell = Rc::new(Shell { program, link: link.clone(), budget, spent: Cell::new(spent), limits, state: RefCell::new(state) });
     let queue = Rc::new(Queue::default());
     let hooks = Rc::new(Hooks::default());
-    let mut keeper = Keeper { journal: &mut *journal, failed: false };
-
-    let result = (|| {
-        let mut context = furnish(&shell, &queue, &hooks, &args).map_err(|error| RunError::Engine(error.to_string()))?;
-        let context = &mut context;
-        let main = Source::from_bytes(shell.program.as_bytes()).with_path(Path::new(SCRIPT));
-        let main = context.eval(main).map_err(|error| failure(error, &shell, context))?;
-        let main = main.as_promise().ok_or_else(|| RunError::Engine("the script did not start".to_owned()))?;
-        loop {
-            // What the script can still do without an answer.
-            while matches!(main.state(), PromiseState::Pending) {
-                if !queue.step(context).map_err(|error| failure(error, &shell, context))? {
-                    break;
-                }
-                if shell.closed.load(Ordering::Acquire) {
-                    return Err(RunError::Stopped);
-                }
-            }
-            context.clear_kept_objects();
-            match main.state() {
-                PromiseState::Pending => {}
-                PromiseState::Fulfilled(value) => {
-                    tell_unhandled(&hooks, &shell, context);
-                    return result(&value, limits.value_bytes, &shell, context);
-                }
-                PromiseState::Rejected(error) => return Err(thrown(&error, &shell, context)),
-            }
-            // One answer at a time, and those of the earlier run in the order it heard them. So a script that did not change asks
-            // its next agents in the same order as then, and their indexes are the same.
-            let kept = shell.state.borrow_mut().kept.pop_first();
-            let (index, reply) = match kept {
-                Some((_, Entry { index, outcome: Outcome::Answer { value, session }, .. })) => (index, Reply::Answered { value, session }),
-                Some(_) => continue,
-                None if shell.state.borrow().waiting.is_empty() => return Err(RunError::Stuck),
-                None => replied.recv().map_err(|_| RunError::Stopped)?,
-            };
-            let waiting = shell.state.borrow_mut().waiting.remove(&index);
-            if let Some(waiting) = waiting {
-                keeper.keep(index, &waiting.digest, &reply, &shell);
-                settle(waiting, reply, context).map_err(|error| failure(error, &shell, context))?;
+    let mut context = match furnish(&shell, &queue, &hooks, &args) {
+        Ok(context) => context,
+        Err(error) => return Some(Err(RunError::Engine(error.to_string()))),
+    };
+    let context = &mut context;
+    let main = Source::from_bytes(shell.program.as_bytes()).with_path(Path::new(SCRIPT));
+    let main = match context.eval(main) {
+        Ok(main) => main.as_promise(),
+        Err(error) => return Some(Err(failure(error, &shell, context))),
+    };
+    let Some(main) = main else { return Some(Err(RunError::Engine("the script did not start".to_owned()))) };
+    loop {
+        // What the script can still do without an answer.
+        while matches!(main.state(), PromiseState::Pending) {
+            match queue.step(context) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(error) => return Some(Err(failure(error, &shell, context))),
             }
         }
-    })();
-    // The answers of agents that were done before the run was: a run that starts again may want them.
-    for (index, reply) in replied.try_iter() {
+        context.clear_kept_objects();
+        match main.state() {
+            PromiseState::Pending => {}
+            PromiseState::Fulfilled(value) => {
+                tell_unhandled(&hooks, &shell, context);
+                return Some(result(&value, limits.value_bytes, &shell, context));
+            }
+            PromiseState::Rejected(error) => return Some(Err(thrown(&error, &shell, context))),
+        }
+        // One answer at a time, in the order the core gives them, so that a script that did not change asks its next agents in the
+        // same order when it runs again.
+        link.send(&FromEngine::Waits);
+        link.watch.rests();
+        let heard = orders.recv();
+        link.watch.busy();
+        let Ok(Order::Answer(Heard { index, reply, spent })) = heard else { return None };
+        shell.spent.set(spent);
         let waiting = shell.state.borrow_mut().waiting.remove(&index);
-        if let Some(waiting) = waiting {
-            keeper.keep(index, &waiting.digest, &reply, &shell);
-        }
-    }
-    result
-}
-
-/// Writes the journal, and tells its first error only.
-struct Keeper<'a> {
-    journal: &'a mut dyn Journal,
-    failed: bool,
-}
-
-impl Keeper<'_> {
-    fn keep(&mut self, index: u32, digest: &str, reply: &Reply, shell: &Shell) {
-        let outcome = match reply {
-            Reply::Answered { value, session } => Outcome::Answer { value: value.clone(), session: session.clone() },
-            Reply::Nothing(AgentFailure::Stopped) => Outcome::Failed("stopped".to_owned()),
-            Reply::Nothing(AgentFailure::Failed(why) | AgentFailure::Refused(why)) | Reply::Threw(why) => Outcome::Failed(why.clone()),
-        };
-        if let Err(error) = self.journal.keep(&Entry { index, digest: digest.to_owned(), outcome })
-            && !std::mem::replace(&mut self.failed, true)
+        if let Some(waiting) = waiting
+            && let Err(error) = settle(waiting, reply, context)
         {
-            shell.log(format!("the journal could not be written, so a run that starts again from here asks for these answers anew: {error}"));
+            return Some(Err(failure(error, &shell, context)));
         }
     }
 }
@@ -520,11 +406,11 @@ fn furnish(shell: &Rc<Shell>, queue: &Rc<Queue>, hooks: &Rc<Hooks>, args: &Value
 fn settle(waiting: Waiting, reply: Reply, context: &mut Context) -> JsResult<()> {
     let ResolvingFunctions { resolve, reject } = &waiting.promise;
     match reply {
-        Reply::Answered { value, .. } => {
+        Reply::Answered(value) => {
             let value = JsValue::from_json(&value, context)?;
             resolve.call(&JsValue::undefined(), &[value], context)?;
         }
-        Reply::Nothing(_) => {
+        Reply::Nothing => {
             resolve.call(&JsValue::undefined(), &[JsValue::null()], context)?;
         }
         Reply::Threw(why) => {
@@ -563,9 +449,6 @@ fn tell_unhandled(hooks: &Hooks, shell: &Shell, context: &mut Context) {
 
 /// An error that came out of the engine: of the engine itself, or one the script let through.
 fn failure(error: JsError, shell: &Shell, context: &mut Context) -> RunError {
-    if shell.closed.load(Ordering::Acquire) {
-        return RunError::Stopped;
-    }
     let limits = &shell.limits;
     let message = match error.as_engine() {
         Some(EngineError::RuntimeLimit(RuntimeLimitError::LoopIteration)) => {

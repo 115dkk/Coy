@@ -113,7 +113,7 @@ async fn past_the_number_of_agents_a_call_throws() {
     let body = "const got = []
         try { for (;;) got.push(await agent('a')) } catch (error) { return { got: got.length, why: error.message } }";
     let limits = Limits { agents: 3, ..Limits::default() };
-    let result = run(Run { limits, ..plain(body) }, host.clone(), CancellationToken::new()).await.unwrap();
+    let result = run(Run { limits, ..plain(body).await }, host.clone(), CancellationToken::new()).await.unwrap();
     assert_eq!(result, json!({ "got": 3, "why": "this run has asked for 3 agents, which is as many as it may" }));
     assert_eq!(host.prompts().len(), 3);
 }
@@ -126,7 +126,7 @@ async fn the_budget_is_what_the_host_counts_and_ends_the_asking() {
         while (budget.remaining() > 0) { await agent('a'); seen.push(budget.remaining()) }
         try { await agent('one more') } catch (error) { seen.push(error.message) }
         return seen";
-    let result = run(Run { budget: Some(1_000), ..plain(body) }, host.clone(), CancellationToken::new()).await.unwrap();
+    let result = run(Run { budget: Some(1_000), ..plain(body).await }, host.clone(), CancellationToken::new()).await.unwrap();
     assert_eq!(result, json!([[1000, 0, 1000], 600, 200, 0, "the token budget of this run is spent, so no more agents are asked"]));
     assert_eq!(host.prompts().len(), 3);
 }
@@ -144,7 +144,7 @@ async fn agents_that_wait_when_the_budget_runs_out_are_not_started() {
     let body = "const all = await Promise.allSettled([1, 2, 3, 4].map((n) => agent(`${n}`)))
         return all.map((one) => one.value ?? one.reason.message)";
     let limits = Limits { at_once: 1, ..Limits::default() };
-    let result = run(Run { budget: Some(1_000), limits, ..plain(body) }, host.clone(), CancellationToken::new()).await.unwrap();
+    let result = run(Run { budget: Some(1_000), limits, ..plain(body).await }, host.clone(), CancellationToken::new()).await.unwrap();
     let spent = "the token budget of this run is spent, so no more agents are asked";
     assert_eq!(result, json!(["<1>", "<2>", spent, spent]));
     assert_eq!(host.prompts(), ["1", "2"]);
@@ -164,6 +164,6 @@ async fn a_very_long_answer_is_cut_and_says_so() {
     let host = Fake::new(|_| say("가".repeat(1_000)));
     let limits = Limits { value_bytes: 100, ..Limits::default() };
     let body = "const text = await agent('a')\nreturn [text.slice(0, 34), text.slice(34)].map((part) => part.length > 40 ? part : part.length)";
-    let result = run(Run { limits, ..plain(body) }, host, CancellationToken::new()).await.unwrap();
+    let result = run(Run { limits, ..plain(body).await }, host, CancellationToken::new()).await.unwrap();
     assert_eq!(result, json!([34, "[cut here: the answer has 3000 bytes, and at most 100 are kept]"]));
 }

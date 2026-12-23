@@ -1,15 +1,8 @@
 //! How deep a source nests, told before a parser recurses into it.
 //!
-//! Boa's parser and compiler recurse on the native stack with no bound of their own, and running out of stack ends the whole
-//! process, not the run. The threads that parse have a large stack ([`STACK`]), and this pass refuses what would still not fit.
-
-/// Address space, not memory: a thread only takes the pages it touches.
-pub(crate) const STACK: usize = 256 << 20;
-
-/// `work` on a thread with [`STACK`]. The caller waits for it; `None` when the thread did not start or `work` panicked.
-pub(crate) fn on_a_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Option<T> {
-    std::thread::scope(|scope| std::thread::Builder::new().name("ultracode-read".to_owned()).stack_size(STACK).spawn_scoped(scope, work).ok()?.join().ok())
-}
+//! Boa's parser and compiler recurse on the native stack with no bound of their own. The thread they run on has a large stack
+//! (`worker.rs`), and this pass refuses what would still not fit, with the line it is on: running out of stack would end the process
+//! of the script, and all there would be to say is that something nested too deep.
 
 /// Measured on Boa 0.22 (2026-12-22, a development build, whose frames are the largest): a level of brackets takes up to 175 KB
 /// of stack, an operator that takes an operand on its right up to 20 KB.

@@ -310,6 +310,7 @@ dependencies = [
  "mixdog-app-server-client",
  "mixdog-protocol",
  "mixdog-reach-wire",
+ "proc-macro2",
  "rustix",
  "serde",
  "serde_json",

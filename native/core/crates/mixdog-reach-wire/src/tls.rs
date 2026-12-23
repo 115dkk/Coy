@@ -8,7 +8,7 @@
 //! whoever dials ([`server_config`]); only a pairing takes a key it does not know ([`pairing_server_config`]), under another
 //! ALPN, so that a connection made for a pairing can never pass for a paired phone's.
 //!
-//! **Both ends call [`peer`] once the handshake is over** and go on with the key it returns. rustls lets a peer through that
+//! **Both ends call [`peer`] once the handshake is over** and go on with the peer it returns. rustls lets a peer through that
 //! names no ALPN at all, and [`peer`] does not.
 //!
 //! In TLS 1.3 a client's handshake is over before the host has looked at its key. A phone the host does not know therefore
@@ -154,9 +154,19 @@ pub fn server_name() -> ServerName<'static> {
     ServerName::try_from("coy.invalid").expect("a constant DNS name")
 }
 
+/// Evidence of a completed handshake. Only `peer` can give this out.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Peer(PublicKey);
+
+impl Peer {
+    pub fn into_key(self) -> PublicKey {
+        self.0
+    }
+}
+
 /// The key the peer of a finished handshake proved. An error means the connection is not what this end asked for, and it
 /// must be closed without a byte of its data being read.
-pub fn peer(connection: &CommonState, alpn: Alpn) -> Result<PublicKey, TlsError> {
+pub fn peer(connection: &CommonState, alpn: Alpn) -> Result<Peer, TlsError> {
     if connection.is_handshaking()
         || connection.protocol_version() != Some(ProtocolVersion::TLSv1_3)
         || !matches!(connection.handshake_kind(), Some(HandshakeKind::Full | HandshakeKind::FullWithHelloRetryRequest))
@@ -167,14 +177,15 @@ pub fn peer(connection: &CommonState, alpn: Alpn) -> Result<PublicKey, TlsError>
         return Err(TlsError::Alpn);
     }
     match connection.peer_certificates() {
-        Some([key]) => PublicKey::from_spki(key).map_err(|_| TlsError::PeerKey),
+        Some([key]) => PublicKey::from_spki(key).map(Peer).map_err(|_| TlsError::PeerKey),
         _ => Err(TlsError::PeerKey),
     }
 }
 
 /// Whether an error of a phone's connection means that the host does not know its key (any more): the phone has to be paired
 /// again, and another attempt will not help. Any other error may be the network's.
-pub fn refused(error: &io::Error) -> bool {
+/// Use the peer of this same connection. Before the host proves its key, anyone can send this alert.
+pub fn refused(_host: &Peer, error: &io::Error) -> bool {
     let inner = error.get_ref().and_then(|inner| inner.downcast_ref::<Error>());
     matches!(inner, Some(Error::AlertReceived(AlertDescription::AccessDenied)))
 }

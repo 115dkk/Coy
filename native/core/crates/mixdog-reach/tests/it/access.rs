@@ -37,7 +37,10 @@ const REMOVED: u16 = 1008;
 
 async fn is_refused(bench: &Bench, phone: &Known) -> bool {
     match secure(bench.address(), config(&phone.key, bench.host, Alpn::Phone)).await {
-        Ok(mut stream) => verdict(&mut stream).await.is_some_and(|error| tls::refused(&error)),
+        Ok(mut stream) => {
+            let host = tls::peer(stream.get_ref().1, Alpn::Phone).unwrap();
+            verdict(&mut stream).await.is_some_and(|error| tls::refused(&host, &error))
+        }
         Err(_) => false,
     }
 }
@@ -57,6 +60,46 @@ async fn a_removed_phone_is_out_at_once_and_stays_out() {
     assert!(other.works().await, "the other phone hears nothing of it");
     assert!(!read(&bench.file()).unwrap().contains(&removed.id), "nor does a later start of the core let it in");
     assert_eq!(bench.gateway.remove(&removed.id).await, Err(ReachError::NoSuchPhone));
+}
+
+#[tokio::test]
+async fn a_failed_removal_can_be_repeated() {
+    after_disk_repair(true).await;
+}
+
+#[tokio::test]
+async fn stopping_retries_a_failed_removal() {
+    after_disk_repair(false).await;
+}
+
+#[allow(clippy::disallowed_methods, reason = "the test puts the original file back when the disk works again")]
+async fn after_disk_repair(repeat: bool) {
+    let phone = Known::new("a");
+    let given = Given::knowing(&[&phone]);
+    let secrets = given.secrets.clone();
+    let bench = Bench::new(given).await;
+    bench.listening().await;
+    let folder = bench.file().parent().unwrap().to_owned();
+    let aside = folder.with_extension("aside");
+    std::fs::rename(&folder, &aside).unwrap();
+    std::fs::write(&folder, "").unwrap();
+    assert!(matches!(bench.gateway.remove(&phone.id).await, Err(ReachError::Storage(_))));
+    let failed = serde_json::to_value(bench.gateway.read()).unwrap();
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::rename(&aside, &folder).unwrap();
+    if repeat {
+        assert!(bench.gateway.remove(&phone.id).await.unwrap().problem.is_none());
+        assert!(!read(&bench.file()).unwrap().contains(&phone.id));
+    }
+    bench.gateway.stop().await;
+    let phones = Some(read(&bench.file()).unwrap());
+    let mut again = Bench::new(Given { secrets, has_key: false, phones, ..Given::default() }).await;
+    again.host = bench.host;
+    again.listening().await;
+    assert!(again.gateway.read().phones.is_empty());
+    assert!(is_refused(&again, &phone).await);
+    assert_eq!(failed["problem"]["reason"], "phonesUnwritten");
+    assert!(!failed["problem"]["detail"].as_str().unwrap().is_empty());
 }
 
 /// A phone that does not listen, and so does not hear that it has to go, keeps neither its socket nor its place in the hub.
@@ -154,6 +197,26 @@ async fn a_phone_has_two_connections_at_most_and_not_for_long() {
     assert_eq!(first.end().await, Some(NORMAL));
     assert!(started.elapsed() < Duration::from_millis(900), "at once, not after the overlap");
     until("the end of the second", || bench.hub.len() == 1).await;
+}
+
+/// An app that connects again and again, faster than its last connections are gone, has a few of the core's connections and
+/// not all of them: the desktop is not shut out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_keeps_connecting_leaves_room() {
+    let phone = Known::new("a");
+    let given = Given { options: mixdog_reach::Options { farewell: Duration::from_secs(2), ..quick() }, ..Given::knowing(&[&phone]) };
+    let bench = Bench::new(given).await;
+    bench.listening().await;
+    let (mut held, mut most) = (Vec::new(), 0);
+    for _ in 0..30 {
+        held.push(open(&bench, &phone).await);
+        tokio::task::yield_now().await;
+        most = most.max(bench.hub.len());
+    }
+    // Four, and for a moment one or two whose sockets have just been cut.
+    assert!((2..=6).contains(&most), "{most} connections of one phone at once");
+    until("the end of all but the last two", || bench.hub.len() <= 2).await;
+    assert!(connect(&bench, &phone).await.works().await, "and it gets in again when they are gone");
 }
 
 /// The phone starts a turn, its network goes before the answer comes, and its next connection asks what became of it. Another

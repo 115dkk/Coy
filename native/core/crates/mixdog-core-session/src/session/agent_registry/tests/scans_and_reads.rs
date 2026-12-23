@@ -299,3 +299,33 @@ async fn a_tag_pass_answers_from_its_one_reading() {
     drop(st);
     assert!(read.upgrade().is_none(), "the pass's reading outlived the pass");
 }
+
+/// The header of an agent that a close cancelled is copied, tool list and prompt included, to lay the cancellation over it. A status
+/// read copies those it lists and no others: after a run of ultracode was stopped every session's read made a copy for every agent
+/// of the run, again and again (seconds of a processor for each).
+#[tokio::test]
+async fn a_status_read_copies_the_headers_it_lists_and_no_others() {
+    let rig = Rig::new();
+    let registry = rig.registry();
+    let mut ids = Vec::new();
+    for at_place in 0..12 {
+        let (id, tag) = (format!("s-run-{at_place}"), format!("worker{at_place}"));
+        let row = session(&id, &tag, &at(NOW - HOUR), json!({ "status": "running" }));
+        rig.live.headers.lock().unwrap().insert(id.clone(), row);
+        rig.store.write(&id, Some(worker_row(&id, &tag, json!({ "status": "running", "createdAt": at(NOW - HOUR) }))));
+        ids.push(id);
+    }
+    registry.refresh_tags_from_index(&lead("lead-a")).await.unwrap();
+    for id in &ids {
+        registry.set_cancelled(id, true);
+    }
+    let copied = |scope: &str| {
+        let before = rows::work::counts().headers_copied;
+        let listed = registry.status_entries(&lead(scope));
+        (listed.len(), rows::work::counts().headers_copied - before)
+    };
+    copied("lead-a");
+    assert_eq!(copied("lead-b"), (0, 0), "another session lists none of them");
+    let (listed, copies) = copied("lead-a");
+    assert!(copies <= listed, "{copies} copies for {listed} rows");
+}

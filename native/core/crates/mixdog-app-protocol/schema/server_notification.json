@@ -6375,6 +6375,7 @@
           ]
         },
         "parentThreadId": {
+          "description": "The session that conducts this one: set for a sub-agent's (`agentSession`).",
           "type": [
             "string",
             "null"
@@ -6457,6 +6458,13 @@
         },
         "title": {
           "type": "string"
+        },
+        "ultracodeRunId": {
+          "description": "The ultracode run of the parent's whose agent this one is (`ultracode/read`).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "updatedAt": {
           "format": "int64",

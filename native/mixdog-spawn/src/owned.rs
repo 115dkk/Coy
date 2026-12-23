@@ -10,6 +10,9 @@
 //! - Linux: the parent-death signal (SIGKILL), set before exec, with the parent checked after it is set.
 //! - macOS: there is no parent-death signal; the child watches its owner itself ([`hold_to_parent`]).
 //!
+//! A child that works on what a stranger wrote can be given less still: nothing of this process ([`OwnedCommand::bare`]),
+//! and a bound on its memory ([`OwnedCommand::memory`]).
+//!
 //! One thread per child starts it and stays its reaper. On Linux the parent-death signal follows the thread that forked,
 //! and this one lives exactly as long as the child.
 
@@ -34,11 +37,36 @@ pub struct OwnedCommand {
     args: Vec<OsString>,
     env: Vec<(OsString, OsString)>,
     cwd: Option<PathBuf>,
+    bare: bool,
+    memory: Option<Memory>,
+}
+
+/// The most memory a child may take. An allocation past it fails, which ends a program that does not expect it.
+///
+/// Windows counts what the child has committed (its job), Linux what it could write to (`RLIMIT_DATA`). macOS has no such
+/// limit: there a child that needs one watches itself.
+#[derive(Clone, Copy, Debug)]
+pub struct Memory {
+    pub bytes: u64,
+    /// The address space the stacks of its threads reserve. Linux counts it whether or not it is used, so it is allowed on top.
+    pub stacks: u64,
 }
 
 impl OwnedCommand {
     pub fn new(program: impl Into<PathBuf>) -> Self {
-        Self { program: program.into(), args: Vec::new(), env: Vec::new(), cwd: None }
+        Self { program: program.into(), args: Vec::new(), env: Vec::new(), cwd: None, bare: false, memory: None }
+    }
+
+    /// The child gets nothing of this process: no variable but those named here ([`PARENT_ENV`] among them) and the one Windows
+    /// needs to start a program, no descriptor but its standard streams, a directory that says nothing, and no core file.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
+    pub fn memory(mut self, memory: Memory) -> Self {
+        self.memory = Some(memory);
+        self
     }
 
     pub fn arg(mut self, arg: impl Into<OsString>) -> Self {
@@ -186,6 +214,9 @@ mod sys {
         let (output, child_output) = std::io::pipe()?;
         let (errors, child_errors) = std::io::pipe()?;
         let mut cmd = std::process::Command::new(&command.program);
+        if command.bare {
+            cmd.env_clear().current_dir("/");
+        }
         cmd.args(&command.args)
             .envs(command.env.iter().cloned())
             .env(PARENT_ENV, std::process::id().to_string())
@@ -197,10 +228,21 @@ mod sys {
         }
         #[cfg(target_os = "linux")]
         let parent = std::process::id() as libc::pid_t;
+        let bare = command.bare;
+        #[cfg(target_os = "linux")]
+        let data = command.memory.map(|memory| memory.bytes.saturating_add(memory.stacks));
         // SAFETY: only async-signal-safe calls run between fork and exec, and nothing is allocated.
         unsafe {
             cmd.pre_exec(move || {
                 crate::warden::enter_session()?;
+                if bare {
+                    close_others_on_exec();
+                    lower(libc::RLIMIT_CORE, 0)?;
+                }
+                #[cfg(target_os = "linux")]
+                if let Some(data) = data {
+                    lower(libc::RLIMIT_DATA, data)?;
+                }
                 #[cfg(target_os = "linux")]
                 {
                     if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
@@ -219,6 +261,45 @@ mod sys {
         drop(cmd);
         let pid = child.id();
         Ok((Process(child), Owner { pid, reaped: Mutex::new(false) }, OwnedPipes { input, output, errors }))
+    }
+
+    /// The type of a resource's name differs between the C libraries.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    type Resource = libc::__rlimit_resource_t;
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    type Resource = libc::c_int;
+
+    /// Sets a limit of this process, and never above one it already has. Async-signal-safe.
+    fn lower(resource: Resource, most: u64) -> io::Result<()> {
+        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        // SAFETY: `limit` is a plain out-parameter, then a plain argument.
+        unsafe {
+            if libc::getrlimit(resource, &mut limit) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let most = (most as libc::rlim_t).min(limit.rlim_max);
+            limit = libc::rlimit { rlim_cur: most, rlim_max: most };
+            if libc::setrlimit(resource, &limit) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        Ok(())
+    }
+
+    /// Every descriptor but the standard streams closes at the exec, those this process was itself given or a C library opened
+    /// among them. Async-signal-safe.
+    fn close_others_on_exec() {
+        // SAFETY: flags of descriptors are set; a number that names none answers EBADF.
+        unsafe {
+            #[cfg(target_os = "linux")]
+            if libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) == 0 {
+                return;
+            }
+            // macOS, and a Linux before 5.11.
+            for descriptor in 3..libc::getdtablesize().clamp(3, 1 << 16) {
+                libc::fcntl(descriptor, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
+        }
     }
 
     impl Owner {
@@ -336,7 +417,13 @@ mod sys {
             line.push(' ');
             line.push_str(&winspawn::quote_windows_arg(unicode(arg, "argument")?));
         }
-        let mut env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+        // Without `SystemRoot` the loader and the system's own libraries do not find their parts.
+        let system_root = std::env::var_os("SystemRoot");
+        let mut env: Vec<(OsString, OsString)> = match command.bare {
+            true => system_root.iter().map(|root| ("SystemRoot".into(), root.clone())).collect(),
+            false => std::env::vars_os().collect(),
+        };
+        let nowhere = system_root.filter(|_| command.bare).map(std::path::PathBuf::from);
         let parent = (OsString::from(PARENT_ENV), OsString::from(std::process::id().to_string()));
         for (key, value) in command.env.iter().chain(std::iter::once(&parent)) {
             env.retain(|(name, _)| !name.eq_ignore_ascii_case(key));
@@ -346,6 +433,9 @@ mod sys {
         let (output, child_output) = std::io::pipe()?;
         let (errors, child_errors) = std::io::pipe()?;
         let containment = Containment::create(false, false)?;
+        if let Some(memory) = command.memory {
+            containment.limit_memory(usize::try_from(memory.bytes).unwrap_or(usize::MAX))?;
+        }
         #[cfg(feature = "core-test")]
         let observe = crate::testing::spawn_window;
         #[cfg(not(feature = "core-test"))]
@@ -356,7 +446,7 @@ mod sys {
             &winspawn::Spawn {
                 program,
                 command_line: &line,
-                cwd: command.cwd.as_deref(),
+                cwd: command.cwd.as_deref().or(nowhere.as_deref()),
                 env: Some(&env),
                 stdio: winspawn::Stdio::Handles {
                     stdin: Some(child_input.as_handle()),
@@ -508,5 +598,64 @@ mod hold {
 
     pub(super) fn hold(_parent: u32) -> io::Result<()> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "no owner watch on this platform"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+
+    use super::*;
+
+    /// What `command` writes, and how it ends. A shell of the system is the child, so its answers are the system's.
+    async fn said(command: OwnedCommand) -> (String, Reaped) {
+        let (child, mut pipes) = OwnedChild::spawn(&command).await.expect("started");
+        drop(pipes.input);
+        let mut text = String::new();
+        pipes.output.read_to_string(&mut text).expect("its output");
+        (text, child.reaped().wait().await)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_bare_child_has_no_variable_no_descriptor_and_no_folder_of_its_owner() {
+        use std::os::fd::AsRawFd;
+        // One a C library would open: it is not marked close-on-exec.
+        let open = std::fs::File::open("/dev/null").expect("a file");
+        // SAFETY: a duplicate of a descriptor held here.
+        let inherited = unsafe { libc::dup(open.as_raw_fd()) };
+        assert!(inherited > 2);
+        let look = OwnedCommand::new("/bin/sh")
+            .args(["-c", "/usr/bin/env; pwd; ulimit -c; for n in 3 4 5 6 7 8 9; do (eval \"true <&$n\") 2>/dev/null && echo open; done; true"]);
+        let (text, _) = said(look.clone().bare().env("GIVEN", "1")).await;
+        // What the shell itself sets.
+        let own = |line: &&str| !["PWD=", "OLDPWD=", "SHLVL=", "_="].iter().any(|name| line.starts_with(name));
+        let mut lines: Vec<&str> = text.lines().filter(own).collect();
+        lines.sort_unstable();
+        assert_eq!(lines, ["/", "0", &format!("{PARENT_ENV}={}", std::process::id()), "GIVEN=1"], "{text}");
+        let (text, _) = said(look).await;
+        assert!(text.contains("PATH="), "without it the child has what its owner has: {text}");
+        // SAFETY: the duplicate made above.
+        unsafe { libc::close(inherited) };
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_childs_memory_is_bounded() {
+        let look = OwnedCommand::new("/bin/sh").args(["-c", "ulimit -d; ulimit -H -d"]);
+        let (text, _) = said(look.memory(Memory { bytes: 64 << 20, stacks: 8 << 20 })).await;
+        assert_eq!(text, "73728\n73728\n", "in units of 1024 bytes");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_bare_child_has_no_variable_and_no_folder_of_its_owner() {
+        let root = std::env::var("SystemRoot").expect("the system's folder");
+        let look = OwnedCommand::new(format!("{root}\\System32\\cmd.exe")).args(["/d", "/c", "set & cd"]);
+        let memory = Memory { bytes: 256 << 20, stacks: 0 };
+        let (text, _) = said(look.bare().memory(memory).env("GIVEN", "1")).await;
+        let has = |line: &str| text.lines().any(|found| found.trim().eq_ignore_ascii_case(line));
+        assert!(has("GIVEN=1") && has(&root) && has(&format!("SystemRoot={root}")), "{text}");
+        assert!(!text.to_uppercase().contains("USERPROFILE=") && !text.to_uppercase().contains("TEMP="), "{text}");
     }
 }

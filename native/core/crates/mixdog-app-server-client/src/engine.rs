@@ -23,7 +23,7 @@ use mixdog_app_protocol::{
         thread::{ThreadIdParams, ThreadResumeParams},
     },
 };
-use mixdog_protocol::{BlobDigest, InvalidBlobDigest};
+use mixdog_protocol::{ApprovalResolution, BlobDigest, InvalidBlobDigest};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -593,6 +593,21 @@ fn conform_tool_approval(frame: &mut Json) {
     }
 }
 
+// The method, not the outcome, ends the wait. An older reader can lose the reason (even a new enum inside a
+// decision) but must retire the right card and must never infer approval. Withdrawn means only that this copy goes away.
+fn resolved(params: &Json) -> Option<ServerRequestResolvedParams> {
+    if let Ok(known) = serde_json::from_value(params.clone()) {
+        return Some(known);
+    }
+    let outcome = params.get("resolution")?;
+    outcome.get("kind")?.as_str()?;
+    Some(ServerRequestResolvedParams {
+        thread_id: serde_json::from_value(params.get("threadId")?.clone()).ok()?,
+        request_id: serde_json::from_value(params.get("requestId")?.clone()).ok()?,
+        resolution: ApprovalResolution::Withdrawn { at: outcome["at"].as_i64().unwrap_or_default() },
+    })
+}
+
 impl Inner {
     fn lock(&self) -> MutexGuard<'_, Shared> {
         self.shared.lock().expect("client state poisoned")
@@ -787,8 +802,8 @@ impl Inner {
             return;
         }
         if n.method == wire::SERVER_REQUEST_RESOLVED {
-            match n.params.clone().map(serde_json::from_value::<ServerRequestResolvedParams>) {
-                Some(Ok(p)) => {
+            match n.params.as_ref().and_then(resolved) {
+                Some(p) => {
                     self.lock().server_requests.retain(|(r, _)| *r.id() != p.request_id);
                     self.emit(ClientEvent::ServerRequestResolved(p));
                 }
@@ -834,6 +849,11 @@ impl Inner {
     fn fold_app_notification(&self, st: &mut StoreData, f: FeedStamp, snapshot: bool, params: Json, resolved: RpcNotification) -> Option<RpcNotification> {
         st.app = Some(f);
         if snapshot {
+            // A new section must not cost an older client every section it does understand.
+            let mut params = params;
+            if let Some(sections) = params.get_mut("sections").and_then(Json::as_array_mut) {
+                sections.retain(|entry| !entry["section"].is_string() || serde_json::from_value::<SectionName>(entry["section"].clone()).is_ok());
+            }
             match serde_json::from_value::<AppSnapshotParams>(params) {
                 Ok(p) => {
                     st.sections.clear();
@@ -1699,6 +1719,32 @@ mod tests {
         let result = if method == "system/ports/subscribe" { subscription } else { json!({ "subscription": subscription }) };
         conn.server_send(&json!({ "id": req["id"], "result": result }));
         call.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn a_new_resolution_still_needs_an_address() {
+        let params = json!({ "threadId": "a", "requestId": {}, "resolution": { "kind": "future" } });
+        assert!(resolved(&params).is_none());
+        assert!(resolved(&json!({ "threadId": "a", "requestId": "x", "resolution": {} })).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_new_section_leaves_the_known_sections_in_the_snapshot() {
+        let (client, _net, conn) = ready(None).await;
+        let mut events = client.events();
+        let subscribing = tokio::spawn({
+            let client = client.clone();
+            async move { client.subscribe_app().await }
+        });
+        let req: Json = serde_json::from_str(&conn.next_sent().await).unwrap();
+        let subscription = json!({ "id": "s", "mode": "snapshot", "epoch": "e", "startSeq": 1 });
+        conn.server_send(&json!({ "id": req["id"], "result": { "subscription": subscription } }));
+        subscribing.await.unwrap().unwrap();
+        let sections = json!([{ "section": "future", "revision": 1 }, { "section": "projects", "revision": 2, "value": ["here"] }]);
+        conn.server_send(&json!({ "method": "app/snapshot", "feed": { "id": "app", "epoch": "e", "seq": 0 }, "params": { "sections": sections } }));
+        conn.server_send(&json!({ "method": "thread/started", "feed": { "id": "app", "epoch": "e", "seq": 1 }, "params": {} }));
+        assert_eq!(next_notification(&mut events).await.method, "thread/started");
+        assert_eq!(client.store().section(SectionName::Projects, None).unwrap().value, json!(["here"]));
     }
 
     #[tokio::test(flavor = "current_thread")]

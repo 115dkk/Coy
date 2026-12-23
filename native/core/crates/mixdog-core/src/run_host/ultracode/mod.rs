@@ -1,23 +1,27 @@
 //! The runs of ultracode (ADR 0022): a script of the head's goes on in the background, and the agents it asks for are
 //! sub-agent sessions of the head's.
 //!
-//! The engine (`mixdog-ultracode`) runs the script and asks a [`host::RunHost`] for its agents. Beside that a run is a folder
-//! (`files.rs`), a [`Record`] of how it stands, and a row of a job table of its own kind, by which `task`, the head's turn loop,
-//! an undo and the end of the session know it as they know other background work. The head has it as a tool (`tool.rs`).
+//! The engine (`mixdog-ultracode`) runs the script in a process of its own and asks a [`host::RunHost`] for its agents. Beside that
+//! a run is a folder (`files.rs`), a [`Record`] of how it stands, and a row of a job table of its own kind, by which `task`, the
+//! head's turn loop, an undo and the end of the session know it as they know other background work. The head has it as a tool
+//! (`tool.rs`).
+//!
+//! A run is among the live ones from before its folder exists until after its last file is written and its row has settled, so
+//! whoever stops it or takes its session away finds it there and can wait for it.
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::OnceLock;
 use std::sync::PoisonError;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use mixdog_agent::agent_tool::AgentParts;
-use mixdog_agent::agent_tool::board::CancelAll;
 use mixdog_agent::agent_tool::board::CancelNotice;
 use mixdog_agent::agent_tool::board::Completion;
 use mixdog_agent::agent_tool::board::JobBoard;
@@ -49,12 +53,19 @@ use mixdog_rt::InLane;
 use mixdog_rt::InteractiveIo;
 use mixdog_rt::TaskClass;
 use mixdog_tools::orch::agent::TaskResult;
+pub use mixdog_ultracode::Engine;
+use mixdog_ultracode::Entry;
 use mixdog_ultracode::Limits;
+use mixdog_ultracode::Outcome;
+pub use mixdog_ultracode::OwnedCommand;
 use mixdog_ultracode::Run;
 use mixdog_ultracode::RunError;
 use mixdog_ultracode::Script;
 use serde_json::Value;
 use tokio::sync::Notify;
+use tokio::sync::OnceCell;
+use tokio::sync::oneshot;
+use tokio::sync::watch;
 
 mod files;
 mod host;
@@ -72,13 +83,21 @@ use record::State;
 
 /// How often clients hear of a run that goes on, at most.
 const TELL_EVERY: Duration = Duration::from_millis(250);
-/// How often its file is written meanwhile, in tellings.
-const KEEP_EVERY: u32 = 8;
+/// How often its file is written meanwhile.
+const KEEP_EVERY: Duration = Duration::from_secs(2);
 /// Characters of the result that reach the head.
 const RESULT_CHARS: usize = 60_000;
+/// How long the worktrees of a run's agents are looked for.
+const LOOKING: Duration = Duration::from_secs(10);
+/// Runs of a session that are kept. When one starts, those before the newest of them go.
+const KEPT: usize = 200;
+
+const STOPPED: &str = "the run was stopped";
 
 /// What the runs are made of.
 pub struct RunsParts {
+    /// The program that runs a script.
+    pub engine: Engine,
     /// `<data>/ultracode`.
     pub root: PathBuf,
     /// [`JobBoard::of_runs`] and [`JobBoard::of_run_agents`].
@@ -156,12 +175,21 @@ pub struct Runs(Arc<Inner>);
 struct Inner {
     parts: RunsParts,
     live: Mutex<HashMap<String, Arc<Live>>>,
+    /// The runs whose folders there are, by session and oldest first. Read from the folders once, before the first run starts or
+    /// the first list is asked for.
+    index: OnceCell<Mutex<HashMap<String, Vec<String>>>>,
 }
 
 /// A run that goes on.
 struct Live {
+    thread: String,
     record: Mutex<Record>,
     changed: Notify,
+    stop: CancellationToken,
+    /// Whoever stops it says so itself, so the head gets no message.
+    untold: AtomicBool,
+    /// Set when nothing of the run goes on any more and nothing is written for it.
+    over: watch::Sender<bool>,
 }
 
 impl Live {
@@ -173,6 +201,46 @@ impl Live {
 
     fn with_quietly<R>(&self, read: impl FnOnce(&Record) -> R) -> R {
         read(&lock(&self.record))
+    }
+
+    fn notice(&self) -> CancelNotice {
+        if self.untold.load(Ordering::SeqCst) { CancelNotice::Never } else { CancelNotice::Default }
+    }
+
+    async fn is_over(&self) {
+        let _ = self.over.subscribe().wait_for(|over| *over).await;
+    }
+}
+
+/// A run among the live ones. Dropping this takes it from there, whether it ended or its start broke off.
+struct Among {
+    runs: Runs,
+    id: String,
+    live: Arc<Live>,
+    /// The folder of a run that has not started yet, which goes with it.
+    begun: Option<PathBuf>,
+}
+
+impl Among {
+    /// Takes away what there is of a run that did not start after all.
+    async fn discard(mut self) {
+        let folder = self.begun.take();
+        self.runs.discard(&self.id, &self.live.thread, folder).await;
+    }
+}
+
+impl Drop for Among {
+    fn drop(&mut self) {
+        let (runs, id, live) = (self.runs.clone(), std::mem::take(&mut self.id), self.live.clone());
+        let Some(folder) = self.begun.take() else {
+            runs.leave(&id, &live);
+            return;
+        };
+        // The call that was starting it is gone. Nothing may find the run ended while its folder is still there.
+        drop(mixdog_rt::spawn("ultracode-discard", TaskClass::Work, async move {
+            runs.discard(&id, &live.thread, Some(folder)).await;
+            runs.leave(&id, &live);
+        }));
     }
 }
 
@@ -200,6 +268,8 @@ pub struct Started {
     pub id: String,
     pub name: String,
     pub folder: PathBuf,
+    /// Where changes of the run before still wait, for the head.
+    pub waiting: Option<String>,
 }
 
 /// What a run starts with, once its call was found right.
@@ -207,7 +277,25 @@ struct Prepared {
     script: Script,
     args: Value,
     budget: Option<u64>,
-    earlier: Vec<mixdog_ultracode::Entry>,
+    earlier: Vec<Entry>,
+    waiting: Option<String>,
+}
+
+/// The agents that work, or worked, in a worktree of their own, with their sessions.
+fn isolated(record: &Record) -> Vec<(u32, String)> {
+    record.agents.iter().filter(|agent| agent.isolated).filter_map(|agent| Some((agent.index, agent.session_id.clone()?))).collect()
+}
+
+/// What the head is told of worktrees that are still there.
+fn worktrees_of(record: &Record) -> Option<String> {
+    let line = |agent: &record::Agent| Some(format!("- {}: sessionId {}, {}", agent.label, agent.session_id.as_ref()?, agent.worktree.as_ref()?));
+    let lines: Vec<String> = record.agents.iter().filter_map(line).collect();
+    (!lines.is_empty()).then(|| {
+        format!(
+            "Changes wait in worktrees of their own. Bring one in with the `agent` tool, `action: \"integrate\"` and its `sessionId`:\n{}",
+            lines.join("\n")
+        )
+    })
 }
 
 fn lane_failed(error: CoreError) -> String {
@@ -216,89 +304,175 @@ fn lane_failed(error: CoreError) -> String {
 
 impl Runs {
     pub fn new(parts: RunsParts) -> Runs {
-        Runs(Arc::new(Inner { parts, live: Mutex::default() }))
+        Runs(Arc::new(Inner { parts, live: Mutex::default(), index: OnceCell::new() }))
     }
 
     /// Checks the script and starts it. Nothing has started when this fails.
     pub async fn start(&self, start: Start) -> Result<Started, String> {
         let parts = &self.0.parts;
-        let prepared = self.prepare(&start).await?;
-        let settings = (parts.settings)();
+        let mut prepared = self.prepare(&start).await?;
+        let waiting = prepared.waiting.take();
         let id = parts.board.new_task_id();
         let folder = files::folder(&parts.root, &id).ok_or("the run has no id")?;
         let mut record = Record::new(&id, start.thread.as_str(), prepared.script.meta(), parts.clock.now_ms());
         record.again_from.clone_from(&start.again);
         record.args = self.shown(&start.thread, &prepared.args);
         record.budget = prepared.budget;
-        let (name, description) = (self.shown_text(&start.thread, &record.name), self.shown_text(&start.thread, &record.description));
-        (record.name, record.description) = (name.clone(), description);
-        let journal = {
-            let (folder, script, record) = (folder.clone(), self.shown_text(&start.thread, prepared.script.source()), record.clone());
-            self.write(move |lane| files::create(lane, &folder, &script, &record)).await??
-        };
-        let lease = match self.admit(&start, &id, &name).await {
-            Ok(lease) => lease,
+        record.name = self.shown_text(&start.thread, &record.name);
+        record.description = self.shown_text(&start.thread, &record.description);
+        let name = record.name.clone();
+        let mut among = self.enter(&id, record.clone(), folder.clone());
+        let live = among.live.clone();
+        let hand = match self.begin(&start, &live, folder.clone(), record, prepared).await {
+            Ok(hand) => hand,
             Err(why) => {
-                self.discard(&folder).await;
+                among.discard().await;
                 return Err(why);
             }
         };
-        let live = Arc::new(Live { record: Mutex::new(record), changed: Notify::new() });
-        lock(&self.0.live).insert(id.clone(), live.clone());
-        let stop = CancellationToken::new();
+        among.begun = None;
+        let _ = hand.send(among);
+        // Whoever stopped it before it had a row found none to cancel.
+        if live.stop.is_cancelled() {
+            parts.board.cancel(&id, STOPPED, live.notice());
+        }
+        Ok(Started { id, name, folder, waiting })
+    }
+
+    /// The part of a start that leaves something behind. The run goes on once it is given its place among the live ones, which it
+    /// leaves when it is over.
+    async fn begin(&self, start: &Start, live: &Arc<Live>, folder: PathBuf, record: Record, prepared: Prepared) -> Result<oneshot::Sender<Among>, String> {
+        let parts = &self.0.parts;
+        let (id, name) = (record.id.clone(), record.name.clone());
+        let Prepared { script, args, budget, earlier, waiting: _ } = prepared;
+        self.enter_index(start.thread.as_str(), &id).await?;
+        let (journal, earlier) = {
+            let script = self.shown_text(&start.thread, script.source());
+            self.write(move |lane| files::create(lane, &folder, &script, &record, &earlier).map(|journal| (journal, earlier))).await??
+        };
+        let lease = self.admit(start, &id, &name).await?;
+        let settings = (parts.settings)();
         let limits =
             Limits { at_once: usize::try_from(settings.at_once).unwrap_or(1), agents: u32::try_from(settings.agents).unwrap_or(u32::MAX), ..Limits::default() };
-        let Prepared { script, args, budget, earlier } = prepared;
         let run = Run { script, args, budget, limits, journal: Box::new(journal), earlier };
-        let host = Arc::new(self.host(&start, &id, live, stop.clone()));
+        let host = Arc::new(self.host(start, &id, live.clone()));
         let job = NewJob {
             task_id: Some(id.clone()),
             operation: "ultracode".to_owned(),
-            label: Some(name.clone()),
+            label: Some(name),
             owner: JobOwner { caller_session_id: Some(start.thread.as_str().to_owned()), ..JobOwner::default() },
             notify_on_cancel: true,
             cancel: Some(Arc::new({
-                let stop = stop.clone();
+                let stop = live.stop.clone();
                 move || stop.cancel()
             })),
             ..NewJob::default()
         };
         let runs = self.clone();
-        if let Err(why) = parts.board.start(job, move |id| async move { Ok(runs.conduct(&id, run, host).await) }) {
-            lock(&self.0.live).remove(&id);
-            self.discard(&folder).await;
-            return Err(why);
-        }
+        let (hand, taken) = oneshot::channel::<Among>();
+        parts.board.start(job, move |id| async move {
+            if let Ok(_among) = taken.await {
+                runs.conduct(&id, run, host).await;
+            }
+            Ok(None)
+        })?;
         if let Some(lease) = lease {
             parts.board.lease_run(&id, lease);
         }
-        Ok(Started { id, name, folder })
+        Ok(hand)
+    }
+
+    /// Puts a run that is about to begin among the live ones.
+    fn enter(&self, id: &str, record: Record, folder: PathBuf) -> Among {
+        let live = Arc::new(Live {
+            thread: record.thread_id.clone(),
+            record: Mutex::new(record),
+            changed: Notify::new(),
+            stop: CancellationToken::new(),
+            untold: AtomicBool::new(false),
+            over: watch::Sender::new(false),
+        });
+        lock(&self.0.live).insert(id.to_owned(), live.clone());
+        Among { runs: self.clone(), id: id.to_owned(), live, begun: Some(folder) }
     }
 
     /// Takes away the folder of a run that did not start after all.
-    async fn discard(&self, folder: &Path) {
-        let folder = folder.to_path_buf();
-        let _ = self.write(move |lane| files::remove(lane, &folder)).await;
+    async fn discard(&self, id: &str, thread: &str, folder: Option<PathBuf>) {
+        if let Some(folder) = folder {
+            // It may not exist yet.
+            let _ = self.write(move |lane| files::remove(lane, &folder)).await;
+        }
+        if let Some(index) = self.0.index.get()
+            && let Some(ids) = lock(index).get_mut(thread)
+        {
+            ids.retain(|kept| kept != id);
+        }
+    }
+
+    fn leave(&self, id: &str, live: &Live) {
+        lock(&self.0.live).remove(id);
+        live.over.send_replace(true);
+    }
+
+    fn live(&self, id: &str) -> Option<Arc<Live>> {
+        lock(&self.0.live).get(id).cloned()
+    }
+
+    /// The runs of a session that go on.
+    fn live_of(&self, thread: &str) -> Vec<(String, Arc<Live>)> {
+        lock(&self.0.live).iter().filter(|(_, live)| live.thread == thread).map(|(id, live)| (id.clone(), live.clone())).collect()
+    }
+
+    /// The runs whose folders there are.
+    async fn index(&self) -> Result<&Mutex<HashMap<String, Vec<String>>>, String> {
+        let read = || async {
+            let root = self.0.parts.root.clone();
+            on_lane(self.0.parts.reads, &CancellationToken::new(), move |lane| files::index(lane, &root)).await.map(Mutex::new).map_err(lane_failed)
+        };
+        self.0.index.get_or_try_init(read).await
+    }
+
+    /// Notes down a run that begins, and lets go of those of its session that are older than the newest [`KEPT`].
+    async fn enter_index(&self, thread: &str, id: &str) -> Result<(), String> {
+        let index = self.index().await?;
+        let old = {
+            let mut index = lock(index);
+            let ids = index.entry(thread.to_owned()).or_default();
+            ids.push(id.to_owned());
+            let old: Vec<String> = ids[..ids.len().saturating_sub(KEPT)].iter().filter(|id| self.live(id).is_none()).cloned().collect();
+            ids.retain(|id| !old.contains(id));
+            old
+        };
+        self.remove(old).await;
+        Ok(())
+    }
+
+    async fn remove(&self, ids: Vec<String>) {
+        let folders: Vec<PathBuf> = ids.iter().filter_map(|id| files::folder(&self.0.parts.root, id)).collect();
+        if folders.is_empty() {
+            return;
+        }
+        let removed = self.write(move |lane| folders.iter().map(|folder| files::remove(lane, folder)).fold(Ok(()), std::io::Result::and));
+        if let Err(why) | Ok(Err(why)) = removed.await.map(|removed| removed.map_err(|error| error.to_string())) {
+            tracing::warn!("the folder of an ultracode run could not be removed: {why}");
+        }
     }
 
     async fn prepare(&self, start: &Start) -> Result<Prepared, String> {
         let parts = &self.0.parts;
-        let mut earlier = (None, Value::Null, None, Vec::new());
+        let mut earlier = (None, Value::Null, None, Vec::new(), None);
         if let Some(again) = &start.again {
             let record = self.read_of(&start.thread, again).await?;
             if record.state == State::Running {
                 return Err(format!("the run {again} still goes on: stop it before it is started again"));
             }
-            let folder = files::folder(&parts.root, again).ok_or("there is no such run")?;
-            let read = on_lane(parts.reads, &CancellationToken::new(), move |lane| (files::script(lane, &folder), files::answers(&folder))).await;
-            let (script, answers) = read.map_err(lane_failed)?;
-            let answers = answers.map_err(|error| format!("the answers of the run {again} cannot be read: {error}"))?;
-            earlier = (script.ok(), record.args, record.budget, answers);
+            let answers = self.answers_of(again).await?;
+            earlier = (self.script(again).await.ok(), record.args.clone(), record.budget, answers, worktrees_of(&record));
         }
-        let (script, args, budget, answers) = earlier;
+        let (script, args, budget, answers, waiting) = earlier;
         let script = start.script.clone().or(script).ok_or("give `script`, `script_path` or `run_id`")?;
-        let script = Script::read(&script).map_err(|error| error.to_string())?;
-        Ok(Prepared { script, args: start.args.clone().unwrap_or(args), budget: start.budget.or(budget), earlier: answers })
+        let script = Script::read(&parts.engine, &script).await.map_err(|error| error.to_string())?;
+        Ok(Prepared { script, args: start.args.clone().unwrap_or(args), budget: start.budget.or(budget), earlier: answers, waiting })
     }
 
     /// Records the launch under the turn that made it, as other background work is: an undo of the turn stops the run, and the
@@ -332,7 +506,7 @@ impl Runs {
         provenance.admit(record).await.map(Some).map_err(|error| error.to_string())
     }
 
-    fn host(&self, start: &Start, id: &str, live: Arc<Live>, stop: CancellationToken) -> RunHost {
+    fn host(&self, start: &Start, id: &str, live: Arc<Live>) -> RunHost {
         let parts = &self.0.parts;
         let (threads, head) = (parts.threads.clone(), start.thread.clone());
         let head_route = Arc::new(move || {
@@ -354,88 +528,106 @@ impl Runs {
             thread: start.thread.clone(),
             directory: parts.directory.clone(),
             clock: parts.clock.clone(),
-            stop,
             refusals: Mutex::default(),
             closes: Mutex::default(),
         }
     }
 
     /// The run from its first line to its end, and what the head is told of it.
-    async fn conduct(self, id: &str, run: Run, host: Arc<RunHost>) -> Option<TaskResult> {
+    async fn conduct(&self, id: &str, run: Run, host: Arc<RunHost>) {
         let live = host.live.clone();
         let ended = {
             let telling = self.tell(&live);
             tokio::pin!(telling);
             tokio::select! {
-                ended = mixdog_ultracode::run(run, host.clone(), host.stop.clone()) => ended,
+                ended = mixdog_ultracode::run(run, host.clone(), live.stop.clone()) => ended,
                 never = &mut telling => match never {},
             }
         };
         host.end().await;
-        self.find_worktrees(&live).await;
+        let isolated = live.with_quietly(isolated);
+        let found = self.find_worktrees(isolated).await;
+        live.with(|record| record.found(found));
         let gave_up = lock(&host.refusals).gave_up.take();
-        let thread = host.thread.clone();
+        let (board, thread) = (&self.0.parts.board, &host.thread);
+        let row = |id: &str| board.get(id, &Scope::default()).map(|row| row.status);
+        let mut stopped = row(id).as_deref() == Some("cancelled") || (gave_up.is_none() && live.stop.is_cancelled());
         let (state, error) = match (&ended, gave_up) {
             (Ok(_), _) => (State::Done, None),
             (Err(_), Some(why)) => (State::Failed, Some(why)),
             (Err(RunError::Stopped), None) => (State::Stopped, None),
             (Err(error), None) => (State::Failed, Some(error.to_string())),
         };
-        let error = error.map(|error| self.shown_text(&thread, &error));
-        let result = ended.ok().map(|value| self.shown(&thread, &value));
+        let error = error.map(|error| self.shown_text(thread, &error));
+        let result = ended.ok().map(|value| self.shown(thread, &value));
         let text = result.as_ref().map(Value::to_string);
         let at = self.0.parts.clock.now_ms();
-        let record = live.with(|record| {
-            record.result = text.as_deref().map(|text| record::start_of(text, record::PREVIEW).to_owned());
-            record.error.clone_from(&error);
-            record.end(state, at);
-            record.clone()
-        });
-        self.keep(&record, result).await;
-        self.told(&record).await;
-        lock(&self.0.live).remove(id);
-        let body = TaskResult::Content(self.report(&record, text.as_deref()));
-        let board = &self.0.parts.board;
-        match state {
-            State::Done => return Some(body),
-            State::Stopped => board.settle_cancelled(id, Some(body)),
-            State::Failed | State::Running => {
-                board.complete(id, Completion { result: Some(body), error, ..Completion::new("failed") });
+        loop {
+            // What somebody stopped reads so whatever its script made of that: one whose agents were stopped before it gets `null`
+            // for each and may come to its end with them. A result it has is kept.
+            let (state, error) = (if stopped { State::Stopped } else { state }, error.clone());
+            let record = live.with(|record| {
+                record.result = text.as_deref().map(|text| record::start_of(text, record::PREVIEW).to_owned());
+                record.error.clone_from(&error);
+                record.end(state, at);
+                record.clone()
+            });
+            self.keep(&record, result.clone()).await;
+            self.told(&record).await;
+            let body = Some(TaskResult::Content(self.report(&record, text.as_deref())));
+            if stopped {
+                // One that was stopped before it had a row.
+                board.cancel(id, STOPPED, live.notice());
+                board.settle_cancelled(id, body);
+                return;
             }
+            let status = if state == State::Done { "completed" } else { "failed" };
+            if board.complete(id, Completion { result: body, error, ..Completion::new(status) }) {
+                return;
+            }
+            // Somebody stopped it while this was written.
+            stopped = true;
         }
-        None
     }
 
-    /// Which agents left changes in worktrees of their own: a worktree without any went with its agent.
-    async fn find_worktrees(&self, live: &Live) {
-        let Some(isolation) = &self.0.parts.parts.isolation else { return };
-        let isolated = |agent: &record::Agent| agent.session_id.clone().filter(|_| agent.isolated).map(|session| (agent.index, session));
-        let isolated: Vec<(u32, String)> = live.with_quietly(|record| record.agents.iter().filter_map(isolated).collect());
-        for (index, session) in isolated {
-            if let Some(copy) = isolation.worker_for_session(&session, &CancellationToken::new()).await {
-                live.with(|record| {
-                    if let Some(agent) = record.agent(index) {
-                        agent.worktree = Some(copy.worktree_root);
-                    }
-                });
+    /// Which of these agents left a worktree of their own: one without changes went with its agent.
+    async fn find_worktrees(&self, isolated: Vec<(u32, String)>) -> Vec<(u32, String)> {
+        let Some(isolation) = &self.0.parts.parts.isolation else { return Vec::new() };
+        let mut found = Vec::new();
+        let look = async {
+            for (index, session) in isolated {
+                if let Some(copy) = isolation.worker_for_session(&session, &CancellationToken::new()).await {
+                    found.push((index, copy.worktree_root));
+                }
             }
-        }
+        };
+        let _ = mixdog_rt::time::timeout(LOOKING, look).await;
+        found
     }
 
     /// Tells clients how the run stands and keeps it in its file, for as long as it is polled.
     async fn tell(&self, live: &Live) -> std::convert::Infallible {
-        let mut tellings = 0;
+        // From when on what was told is to be written.
+        let mut keep_at = mixdog_rt::time::Instant::now();
+        let mut kept = true;
         loop {
-            live.changed.notified().await;
-            let record = live.with_quietly(Record::clone);
-            self.told(&record).await;
-            if tellings % KEEP_EVERY == 0 {
-                self.keep(&record, None).await;
+            tokio::select! {
+                () = live.changed.notified() => {
+                    let record = live.with_quietly(Record::clone);
+                    self.told(&record).await;
+                    kept = false;
+                    // A telling has every agent in it, so a run of a thousand is told less often than one of ten.
+                    let hundreds = u32::try_from(record.agents.len() / 100).unwrap_or(0);
+                    mixdog_rt::time::sleep(TELL_EVERY * (1 + hundreds)).await;
+                }
+                () = mixdog_rt::time::sleep_until(keep_at), if !kept => {}
             }
-            tellings += 1;
-            // A telling has every agent in it, so a run of a thousand is told less often than one of ten.
-            let hundreds = u32::try_from(record.agents.len() / 100).unwrap_or(0);
-            mixdog_rt::time::sleep(TELL_EVERY * (1 + hundreds)).await;
+            if !kept && mixdog_rt::time::Instant::now() >= keep_at {
+                let record = live.with_quietly(Record::clone);
+                self.keep(&record, None).await;
+                kept = true;
+                keep_at = mixdog_rt::time::Instant::now() + KEEP_EVERY;
+            }
         }
     }
 
@@ -494,15 +686,7 @@ impl Runs {
         if !failures.is_empty() {
             parts.push(format!("The first failures:\n{}", failures.join("\n")));
         }
-        let left =
-            record.agents.iter().filter_map(|agent| Some(format!("- {}: sessionId {}, {}", agent.label, agent.session_id.as_ref()?, agent.worktree.as_ref()?)));
-        let left: Vec<String> = left.collect();
-        if !left.is_empty() {
-            parts.push(format!(
-                "Changes wait in worktrees of their own. Bring one in with the `agent` tool, `action: \"integrate\"` and its `sessionId`:\n{}",
-                left.join("\n")
-            ));
-        }
+        parts.extend(worktrees_of(record));
         if record.state != State::Done {
             parts.push(format!("To go on, run it again with `run_id: \"{}\"`, with a changed `script` if that is what is needed.", record.id));
         }
@@ -515,22 +699,77 @@ impl Runs {
     }
 
     pub async fn read(&self, id: &str) -> Result<Option<Record>, String> {
-        let live = lock(&self.0.live).get(id).cloned();
-        if let Some(live) = live {
-            return Ok(Some(live.with_quietly(Record::clone)));
-        }
         let Some(folder) = files::folder(&self.0.parts.root, id) else { return Ok(None) };
-        on_lane(self.0.parts.reads, &CancellationToken::new(), move |lane| files::read(lane, &folder)).await.map_err(lane_failed)
+        let mut ended = false;
+        loop {
+            if let Some(live) = self.live(id) {
+                return Ok(Some(live.with_quietly(Record::clone)));
+            }
+            let (folder, unlimited) = (folder.clone(), CancellationToken::new());
+            let read = on_lane(self.0.parts.reads, &unlimited, move |lane| files::read(lane, &folder)).await.map_err(lane_failed)?;
+            match read {
+                Some(record) if record.state == State::Running => {
+                    // A run is among the live ones from before its file exists until its file says that it ended. So this one ended
+                    // between the two looks, and the file says so now, or it was going when its process ended.
+                    if std::mem::replace(&mut ended, true) {
+                        return Ok(Some(self.end_crashed(record).await));
+                    }
+                }
+                other => return Ok(other),
+            }
+        }
+    }
+
+    /// The record of a run that was going when its process ended, which was stopped by that. The next reader finds it so.
+    async fn end_crashed(&self, mut record: Record) -> Record {
+        // The journal knows more than the record, which is written every few seconds only.
+        for entry in self.answers_of(&record.id).await.unwrap_or_default() {
+            if let (Some(agent), Outcome::Answer { session, .. }) = (record.agent(entry.index), entry.outcome) {
+                agent.session_id = agent.session_id.take().or(session);
+                if matches!(agent.state, AgentState::Queued | AgentState::Running) {
+                    agent.state = AgentState::Done;
+                }
+            }
+        }
+        let last = record.agents.iter().filter_map(|agent| agent.ended_at.or(agent.started_at)).max().unwrap_or(record.started_at);
+        record.end(State::Stopped, last);
+        record.error = Some("Coy ended while the run was going.".to_owned());
+        record.found(self.find_worktrees(isolated(&record)).await);
+        let Ok(index) = self.index().await else { return record };
+        let there = || lock(index).get(&record.thread_id).is_some_and(|ids| ids.contains(&record.id));
+        if there() {
+            self.keep(&record, None).await;
+            // A folder leaves the index before it is removed. One that did meanwhile may be there again.
+            if !there() {
+                self.remove(vec![record.id.clone()]).await;
+            }
+        }
+        record
+    }
+
+    /// What the agents of a run answered.
+    async fn answers_of(&self, id: &str) -> Result<Vec<Entry>, String> {
+        let folder = files::folder(&self.0.parts.root, id).ok_or("there is no such run")?;
+        let read = on_lane(self.0.parts.reads, &CancellationToken::new(), move |_| files::answers(&folder)).await.map_err(lane_failed)?;
+        read.map_err(|error| format!("the answers of the run {id} cannot be read: {error}"))
     }
 
     /// The runs of `thread`, oldest first.
     pub async fn list(&self, thread: &ThreadId) -> Result<Vec<Record>, String> {
-        let (root, owner) = (self.0.parts.root.clone(), thread.as_str().to_owned());
-        let kept = on_lane(self.0.parts.reads, &CancellationToken::new(), move |lane| files::of_thread(lane, &root, &owner)).await;
-        let live = lock(&self.0.live);
-        // What a run that goes on wrote last is older than what it knows.
-        let now = |record: Record| live.get(&record.id).map(|live| live.with_quietly(Record::clone)).unwrap_or(record);
-        Ok(kept.map_err(lane_failed)?.into_iter().map(now).collect())
+        let ids = lock(self.index().await?).get(thread.as_str()).cloned().unwrap_or_default();
+        let mut records = Vec::new();
+        for id in ids {
+            records.extend(self.read(&id).await?);
+        }
+        Ok(records)
+    }
+
+    /// The whole result of a run that ended, as it was told to the head.
+    async fn whole_result(&self, record: &Record) -> Option<String> {
+        let start = record.result.clone()?;
+        let folder = files::folder(&self.0.parts.root, &record.id)?;
+        let whole = on_lane(self.0.parts.reads, &CancellationToken::new(), move |lane| files::whole_result(lane, &folder)).await;
+        Some(whole.ok().flatten().unwrap_or(start))
     }
 
     /// The script of a run, as its folder keeps it.
@@ -542,36 +781,44 @@ impl Runs {
 
     /// Ends a run and waits until it has. `told`: the head hears of it as of any end, and not when it is the one who stops it.
     pub async fn stop(&self, id: &str, told: bool) {
-        let notice = if told { CancelNotice::Default } else { CancelNotice::Never };
-        self.0.parts.board.cancel(id, "the run was stopped", notice);
-        let _ = self.0.parts.board.wait_settled(id).await;
+        let Some(live) = self.live(id) else { return };
+        self.cancel(id, &live, STOPPED, told);
+        live.is_over().await;
+    }
+
+    /// One that begins has no row yet: its start sees the token, and cancels the row when it is there.
+    fn cancel(&self, id: &str, live: &Live, reason: &str, told: bool) {
+        if !told {
+            live.untold.store(true, Ordering::SeqCst);
+        }
+        self.0.parts.board.cancel(id, reason, live.notice());
+        live.stop.cancel();
     }
 
     /// The session is put away: its runs end, and nobody is told.
-    pub fn stop_of(&self, thread: &str) -> Vec<String> {
-        let scope = Scope { caller_session_id: Some(thread.to_owned()), host_pid: None };
-        let reason = "the session was put away".to_owned();
-        self.0.parts.board.cancel_all(&CancelAll { reason, scope, notice: CancelNotice::Never, ..CancelAll::default() })
+    pub fn stop_of(&self, thread: &str) {
+        for (id, live) in self.live_of(thread) {
+            self.cancel(&id, &live, "the session was put away", false);
+        }
     }
 
-    /// The session was deleted, and what its runs left goes with it.
+    /// The session was deleted, and what its runs left goes with it, once none of them writes any more.
     pub fn forget(&self, thread: &str) {
         let (runs, thread) = (self.clone(), thread.to_owned());
         drop(mixdog_rt::spawn("ultracode-forget", TaskClass::Work, async move {
-            for id in runs.stop_of(&thread) {
-                let _ = runs.0.parts.board.wait_settled(&id).await;
-            }
-            let root = runs.0.parts.root.clone();
-            let removed = runs.write(move |lane| {
-                for record in files::of_thread(lane, &root, &thread) {
-                    if let Some(folder) = files::folder(&root, &record.id) {
-                        files::remove(lane, &folder)?;
-                    }
+            loop {
+                let live = runs.live_of(&thread);
+                if live.is_empty() {
+                    break;
                 }
-                std::io::Result::Ok(())
-            });
-            if let Ok(Err(error)) = removed.await {
-                tracing::warn!("the runs of a deleted session could not be removed: {error}");
+                runs.stop_of(&thread);
+                for (_, live) in live {
+                    live.is_over().await;
+                }
+            }
+            match runs.index().await.map(|index| lock(index).remove(&thread)) {
+                Ok(ids) => runs.remove(ids.unwrap_or_default()).await,
+                Err(why) => tracing::warn!("the runs of a deleted session could not be removed: {why}"),
             }
         }));
     }

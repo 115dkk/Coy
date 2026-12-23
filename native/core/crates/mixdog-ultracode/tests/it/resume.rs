@@ -22,14 +22,14 @@ use crate::support::say;
 
 /// Runs `body` from `earlier`, and gives its result and its own journal.
 async fn again(host: &Arc<Fake>, body: &str, earlier: Vec<Entry>) -> (Value, Vec<Entry>) {
-    let notes = Notes::default();
-    let run = run(Run { journal: Box::new(notes.clone()), earlier, ..plain(body) }, host.clone(), CancellationToken::new());
+    let notes = Notes::after(&earlier);
+    let run = run(Run { journal: Box::new(notes.clone()), earlier, ..plain(body).await }, host.clone(), CancellationToken::new());
     (run.await.unwrap(), notes.entries())
 }
 
 /// The indexes of the calls whose answers were taken from the earlier run.
 fn kept(host: &Fake) -> Vec<u32> {
-    host.events().iter().filter_map(|event| if let Event::AgentKept(call) = event { Some(call.index) } else { None }).collect()
+    host.events().iter().filter_map(|event| if let Event::AgentKept { call, .. } = event { Some(call.index) } else { None }).collect()
 }
 
 const FOUR: &str = "const all = []\nfor (const n of ['a', 'b', 'c', 'd']) all.push(await agent(n, { label: n }))\nreturn all";
@@ -54,6 +54,29 @@ async fn from_the_first_call_that_changed_everything_is_asked_anew() {
     assert_eq!(result, json!(["<a>", "<b>", "<C>", "<d>"]));
     assert_eq!(kept(&host), [0, 1]);
     assert_eq!(host.prompts(), ["C", "d"]);
+}
+
+/// A run that ends without a result is as good a start as the one it came from: what it did not get to is still there.
+#[tokio::test]
+async fn what_a_failed_run_did_not_get_to_is_kept_for_the_next() {
+    let (_, journal) = again(&Fake::echo(), FOUR, Vec::new()).await;
+    let host = Fake::echo();
+    let notes = Notes::after(&journal);
+    let broken = FOUR.replace("all.push(", "if (n === 'c') throw new Error('no'); else all.push(");
+    let failed = run(Run { journal: Box::new(notes.clone()), earlier: journal.clone(), ..plain(&broken).await }, host.clone(), CancellationToken::new()).await;
+    assert!(failed.is_err() && kept(&host).len() == 2);
+    assert_eq!(notes.entries(), journal);
+    let host = Fake::echo();
+    let (_, copy) = again(&host, FOUR, notes.entries()).await;
+    assert!(host.prompts().is_empty() && copy == journal);
+
+    // But not what comes after a call that asks for something else: it was answered to another question.
+    let notes = Notes::after(&journal);
+    let other = format!("{}\nthrow 1", FOUR.replace("'b'", "'B'").replace("'c', ", "").replace("return all", ""));
+    let run = run(Run { journal: Box::new(notes.clone()), earlier: journal.clone(), ..plain(&other).await }, Fake::echo(), CancellationToken::new());
+    assert!(run.await.is_err());
+    let left: Vec<_> = notes.entries().iter().map(|entry| (entry.index, entry.digest == journal[entry.index as usize].digest)).collect();
+    assert_eq!(left, [(0, true), (1, false), (2, false)]);
 }
 
 #[tokio::test]
@@ -108,7 +131,7 @@ async fn a_run_that_was_stopped_goes_on_from_what_it_had() {
     let host = Fake::new(|call| if call.prompt == "c" { Act::Never } else { say(call.prompt.clone()) });
     let notes = Notes::default();
     let cancel = CancellationToken::new();
-    let running = run(Run { journal: Box::new(notes.clone()), ..plain(FOUR) }, host.clone(), cancel.clone());
+    let running = run(Run { journal: Box::new(notes.clone()), ..plain(FOUR).await }, host.clone(), cancel.clone());
     let (stopped, ()) = tokio::join!(running, async {
         host.started(2).await;
         cancel.cancel();
@@ -125,7 +148,7 @@ async fn answers_already_had_cost_no_budget() {
     let (_, journal) = again(&Fake::echo(), FOUR, Vec::new()).await;
     let host = Fake::echo();
     host.spent.store(1_000, std::sync::atomic::Ordering::SeqCst);
-    let result = run(Run { budget: Some(1_000), earlier: journal, ..plain(FOUR) }, host, CancellationToken::new()).await;
+    let result = run(Run { budget: Some(1_000), earlier: journal, ..plain(FOUR).await }, host, CancellationToken::new()).await;
     assert_eq!(result.unwrap(), json!(["<a>", "<b>", "<c>", "<d>"]));
 }
 
@@ -138,12 +161,20 @@ fn a_file_holds_the_entries_and_ignores_a_line_that_was_cut_off() {
         Entry { index: 0, digest: "d0".to_owned(), outcome: Outcome::Failed("no".to_owned()) },
         Entry { index: 2, digest: "d2".to_owned(), outcome: Outcome::Answer { value: json!({ "n": 1.5 }), session: None } },
     ];
-    let mut journal = FileJournal::create(&path).unwrap();
+    let mut journal = FileJournal::create(&path, &[]).unwrap();
     for entry in &entries {
         journal.keep(entry).unwrap();
     }
     assert_eq!(FileJournal::read(&path).unwrap(), entries);
-    assert!(FileJournal::create(&path).is_err(), "a journal is not written over");
+    assert!(FileJournal::create(&path, &[]).is_err(), "a journal is not written over");
+
+    // The next run's begins with the answers, and says what of them no longer counts.
+    let next = folder.path().join("next.jsonl");
+    let mut journal = FileJournal::create(&next, &entries).unwrap();
+    assert_eq!(FileJournal::read(&next).unwrap(), [entries[0].clone(), entries[2].clone()], "what failed is no answer");
+    journal.void(2).unwrap();
+    journal.keep(&entries[1]).unwrap();
+    assert_eq!(FileJournal::read(&next).unwrap(), entries[..2]);
 
     let whole = mixdog_fsio::read(&Unlaned, &path).unwrap();
     assert_eq!(whole.iter().filter(|byte| **byte == b'\n').count(), 3);

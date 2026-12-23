@@ -101,6 +101,10 @@ fn is_no_family(error: &io::Error) -> bool {
     unsupported || error.kind() == io::ErrorKind::AddrNotAvailable
 }
 
+/// Peers in a row that left before they were accepted, before that is waited out like any other error: a system that reports
+/// it without end must not keep a processor busy.
+const MOST_ABORTED: u32 = 64;
+
 /// Hands every connection `accept` gives to `take`, until it is dropped. A peer that left before it was accepted is its own
 /// affair; any other error is waited out, since a listener that ends would shut every phone out until the core starts again.
 pub(crate) async fn accept_all<S, A>(mut accept: impl FnMut() -> A, mut take: impl FnMut(S, SocketAddr)) -> std::convert::Infallible
@@ -108,13 +112,14 @@ where
     A: Future<Output = io::Result<(S, SocketAddr)>>,
 {
     let mut pause = SHORTEST_PAUSE;
+    let mut aborted = 0;
     loop {
         match accept().await {
             Ok((stream, from)) => {
-                pause = SHORTEST_PAUSE;
+                (pause, aborted) = (SHORTEST_PAUSE, 0);
                 take(stream, from);
             }
-            Err(error) if matches!(error.kind(), io::ErrorKind::ConnectionAborted | io::ErrorKind::ConnectionReset | io::ErrorKind::Interrupted) => {}
+            Err(error) if aborted < MOST_ABORTED && is_the_peers(&error) => aborted += 1,
             Err(error) => {
                 tracing::warn!(%error, "the phone listener could not accept a connection and tries again");
                 mixdog_rt::time::sleep(pause).await;
@@ -122,6 +127,10 @@ where
             }
         }
     }
+}
+
+fn is_the_peers(error: &io::Error) -> bool {
+    matches!(error.kind(), io::ErrorKind::ConnectionAborted | io::ErrorKind::ConnectionReset | io::ErrorKind::Interrupted)
 }
 
 #[cfg(test)]
@@ -180,5 +189,21 @@ mod tests {
         assert_eq!(first, (1, Duration::ZERO));
         assert!(second.0 == 2 && second.1 > LONGEST_PAUSE * 10 && second.1 < LONGEST_PAUSE * 20, "{second:?}");
         assert_eq!((third.0, third.1 - second.1), (3, SHORTEST_PAUSE), "after a success the wait is short again");
+    }
+
+    /// An error that is a peer's own affair a few times, and the system's when it never stops: then the loop waits too.
+    #[tokio::test(start_paused = true)]
+    async fn an_error_without_end_does_not_spin() {
+        let calls = std::cell::Cell::new(0u32);
+        let looping = accept_all(
+            || {
+                calls.set(calls.get() + 1);
+                async { Err::<((), SocketAddr), _>(io::ErrorKind::ConnectionAborted.into()) }
+            },
+            |(), _| {},
+        );
+        let minute = mixdog_rt::time::sleep(Duration::from_secs(60));
+        tokio::select! { () = minute => {}, never = looping => match never {} }
+        assert!((MOST_ABORTED..MOST_ABORTED + 40).contains(&calls.get()), "{} calls in a minute", calls.get());
     }
 }

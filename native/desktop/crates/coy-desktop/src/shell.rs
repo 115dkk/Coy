@@ -37,17 +37,20 @@ use crate::project::{self, Chosen, Folders, Place, Start};
 use crate::provider_model::ProviderPage;
 use crate::question::{self, LONGEST_ANSWER, QuestionCard};
 use crate::retention;
+use crate::run_strip::WorksFor;
 use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
-use crate::theme::{self, AppTheme};
 use crate::transcript::{COLUMN, TranscriptEvent, TranscriptView};
+use crate::ultracode_settings;
 use crate::wizard::{WizardEvent, WizardView};
 use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
 mod going_back;
+mod runs;
 mod session_panel;
+mod ultracode_switch;
 
 /// The side panel's width (`DESKTOP_SIDEBAR_DEFAULT_WIDTH`).
 const SIDE_PANEL_WIDTH: f32 = 280.0;
@@ -63,10 +66,14 @@ struct Tab {
     place: Chosen,
     /// The route picked for a new task; without one it starts on the default route.
     route: Option<RoutePick>,
+    /// Whether a new task starts with ultracode; without a press it does as the setting says.
+    ultracode: Option<bool>,
     /// The first prompt of a new task, from when it is sent until the core has taken it.
     first: Option<First>,
     /// The model has had this tab's thread as a lane: a lane that goes later (archived, deleted, lost) takes the tab.
     opened: bool,
+    /// The run of ultracode that the session's agent works for.
+    works_for: Option<WorksFor>,
 }
 
 /// A first prompt on its way.
@@ -131,12 +138,15 @@ pub struct Shell {
     connected: Vec<(String, usize)>,
     /// Routes picked for open sessions that the core has not answered yet.
     picked: HashMap<String, RoutePick>,
+    switches: ultracode_switch::Switches,
     /// Approvals answered here and not yet resolved by the core.
     answering: HashSet<String>,
     /// The cards of the pending questions, by their requests: each keeps what was picked in it.
     questions: HashMap<String, Entity<QuestionCard>>,
     /// Sessions whose turn was told to stop and has not ended yet.
     stopping: HashSet<String>,
+    /// The runs of ultracode that were told to stop and have not ended yet.
+    stopping_runs: HashSet<String>,
     outbox: Outbox,
     going_back: going_back::GoingBack,
     /// The last failure of a request this window made, shown under the banner until the next one succeeds.
@@ -194,9 +204,11 @@ impl Shell {
             provider_names: Names::default(),
             connected: Vec::new(),
             picked: HashMap::new(),
+            switches: Default::default(),
             answering: HashSet::new(),
             questions: HashMap::new(),
             stopping: HashSet::new(),
+            stopping_runs: HashSet::new(),
             outbox: Outbox::default(),
             going_back: Default::default(),
             notice: None,
@@ -266,12 +278,14 @@ impl Shell {
         }
         self.answering.clear();
         self.going_back.forget();
+        self.switches.forget();
         self.notice = None;
         self.wizard = None;
         if let Some(settings) = &self.settings {
             settings.update(cx, |settings, cx| settings.set_core(None, window, cx));
         }
         self.start_link(begin, window, cx);
+        self.sync_runs(cx);
         cx.notify();
     }
 
@@ -308,9 +322,9 @@ impl Shell {
                 };
                 // What a page of Settings shows of the configuration.
                 let config = match &change {
-                    Some(StoreChange::Section { section: SectionName::Config, key }) => {
-                        key.as_deref().is_some_and(|key| [auto_mode::SECTION, notifications::SECTION, retention::SECTION].contains(&key))
-                    }
+                    Some(StoreChange::Section { section: SectionName::Config, key }) => key
+                        .as_deref()
+                        .is_some_and(|key| [auto_mode::SECTION, notifications::SECTION, retention::SECTION, ultracode_settings::SECTION].contains(&key)),
                     Some(_) => false,
                     None => true,
                 };
@@ -328,8 +342,12 @@ impl Shell {
                     if onboarding {
                         shell.check_onboarding(window, cx);
                     }
-                    if let Some(settings) = shell.settings.as_ref().filter(|_| config) {
-                        settings.update(cx, |settings, cx| settings.config_changed(window, cx));
+                    if config {
+                        if let Some(settings) = &shell.settings {
+                            settings.update(cx, |settings, cx| settings.config_changed(window, cx));
+                        }
+                        // A new task's composer shows whether it starts with ultracode.
+                        shell.sync_composers(cx);
                     }
                 });
                 if updated.is_err() {
@@ -425,6 +443,7 @@ impl Shell {
                 self.state.on_status(generation, status);
                 crate::smoke::observe(&self.state.status);
                 self.sync_composers(cx);
+                self.sync_runs(cx);
             }
             LinkEvent::Attached(Attachment { core, changes }) => {
                 self.core = Some(core.clone());
@@ -461,7 +480,10 @@ impl Shell {
                     cx.notify();
                 }
             }
-            LinkEvent::Relist => self.relist(window, cx),
+            LinkEvent::Relist => {
+                self.relist(window, cx);
+                self.list_all_runs();
+            }
         }
         cx.notify();
     }
@@ -576,6 +598,10 @@ impl Shell {
         if batch.lanes || batch.approvals {
             self.sync_composers(cx);
             cx.notify();
+        }
+        // Their steps come several times a second, and nothing else of the window goes by them.
+        if batch.runs || batch.everything || batch.threads.values().any(|delta| delta.structure) {
+            self.sync_runs(cx);
         }
     }
 
@@ -775,6 +801,7 @@ impl Shell {
             let thread = tab.thread_id.as_deref();
             let blocked = blocked.clone().or_else(|| self.undoing(thread?, cx));
             let locked = thread.and_then(|thread| self.locked(thread, cx));
+            let ultracode = self.ultracode_of(tab);
             // The project that a session names. The folder that another client's session works in is not taken for one.
             let project = match &tab.thread_id {
                 Some(thread) => self.sessions.get(thread).and_then(|session| session.project_path.clone()),
@@ -793,6 +820,7 @@ impl Shell {
                 composer.set_starting(starting, cx);
                 composer.set_queued(queued, cx);
                 composer.set_context(context, cx);
+                composer.set_ultracode(ultracode, cx);
             });
             if let Some(transcript) = &tab.transcript {
                 let program = tab.composer.read(cx).picker().read(cx).daybreak_to_offer();
@@ -824,6 +852,7 @@ impl Shell {
             }
             ComposerEvent::PickFolder => this.pick_folder(composer.clone(), window, cx),
             ComposerEvent::Place(place) => this.set_place(composer, place.clone(), window, cx),
+            ComposerEvent::Ultracode => this.switch_ultracode(composer, cx),
             ComposerEvent::NewTask => this.new_task(window, cx),
             ComposerEvent::Archived => {
                 this.in_archive = true;
@@ -850,11 +879,23 @@ impl Shell {
             PickerEvent::Default(route) => this.make_default(route.clone(), cx),
             PickerEvent::Providers => this.show_settings(Category::Providers, cx),
         }));
+        let strip = composer.read(cx).runs().clone();
+        self._subscriptions.push(Self::follow_strip(&strip, window, cx));
         let transcript = match (&thread_id, &self.core) {
             (Some(thread), Some(core)) => Some(Self::make_transcript(thread.clone(), core, window, cx)),
             _ => None,
         };
-        Tab { thread_id, transcript, composer, place: Chosen::default(self.place.clone()), route: None, first: None, opened: false }
+        Tab {
+            thread_id,
+            transcript,
+            composer,
+            place: Chosen::default(self.place.clone()),
+            route: None,
+            ultracode: None,
+            first: None,
+            opened: false,
+            works_for: None,
+        }
     }
 
     fn make_transcript(thread: String, core: &Core, window: &Window, cx: &mut Context<Self>) -> Entity<TranscriptView> {
@@ -872,6 +913,9 @@ impl Shell {
                 let thread = transcript.read(cx).thread_id().to_owned();
                 this.change_turn(thread, end.clone(), checkpoint.clone(), *again, window, cx);
             }
+            TranscriptEvent::ShowRun(run) => this.show_run(transcript.read(cx).thread_id().to_owned(), run.clone(), window, cx),
+            TranscriptEvent::StopRun(run) => this.stop_run(transcript.read(cx).thread_id().to_owned(), run.clone(), window, cx),
+            TranscriptEvent::ReadRun(run) => this.read_run(transcript.clone(), run.clone(), cx),
             TranscriptEvent::Daybreak => {
                 if let Some(tab) = this.tabs.iter().find(|tab| tab.transcript.as_ref() == Some(transcript)) {
                     let picker = tab.composer.read(cx).picker().clone();
@@ -968,6 +1012,7 @@ impl Shell {
                     shell.tabs.push(Tab { opened: true, ..tab });
                     shell.active = shell.tabs.len() - 1;
                     shell.sync_composers(cx);
+                    shell.sync_runs(cx);
                     shell.report(Some(Ok(())), cx);
                 }
                 result => shell.report(result, cx),
@@ -988,6 +1033,7 @@ impl Shell {
                     for tab in shell.tabs.iter_mut().filter(|tab| tab.thread_id.as_deref() == Some(opened.as_str())) {
                         tab.opened = true;
                     }
+                    shell.list_runs(opened);
                 }
                 shell.report(result, cx);
             });
@@ -1084,8 +1130,13 @@ impl Shell {
         };
         tab.first = Some(First::Goes);
         let folder = tab.place.place.as_ref().and_then(Place::folder).map(str::to_owned);
-        let route = tab.route.as_ref().map(RoutePick::value);
-        let starting = core.spawn(Core::start_thread(core.client.clone(), folder, route));
+        // On the model that the composer shows. Without a route the core would take its main model, which need not be the one that
+        // new tasks were set to start on.
+        let shown = tab.route.clone().or_else(|| RoutePick::in_use(self.default_route.as_ref()?));
+        let route = shown.as_ref().map(RoutePick::value);
+        // The person has seen how it starts, so that is what the core is told.
+        let ultracode = self.ultracode_of_new(&self.tabs[index]);
+        let starting = core.spawn(Core::start_thread(core.client.clone(), folder, route, ultracode));
         cx.spawn_in(window, async move |this, cx| {
             let started = starting.await;
             let _ = this.update_in(cx, |shell, window, cx| shell.thread_started(composer, started, prompt, window, cx));

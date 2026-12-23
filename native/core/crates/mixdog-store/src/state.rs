@@ -774,6 +774,9 @@ impl IdAllocator {
 
     fn refill(&self, b: &mut Blocks) {
         b.refilling = true;
+        // An earlier reservation's failure says nothing about this one: ids left over at
+        // the time hid it from the callers, and none of them may get it from now on.
+        b.failed = None;
         let (state, name, block, shared) = (self.state.clone(), self.name.clone(), self.block, self.shared.clone());
         tokio::spawn(async move {
             let reserved = state.reserve_ids(&name, block).await;
@@ -890,6 +893,46 @@ mod tests {
         // Repaired, the next call reserves again.
         state.write(|tx| tx.put_meta("seq:approval", "10")).await.unwrap();
         assert_eq!(ids.next().await.unwrap(), 10);
+    }
+
+    /// A reservation that failed while ids were left is made again by the next call. Its
+    /// error must not reach the caller who then waits for the second one.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_old_reservation_error_does_not_outlive_the_next_reservation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("core.sqlite");
+        let (state, _) = CoreState::open(tokens().sqlite_writer_thread, tokens().interactive_io, &path).unwrap();
+        let ids = IdAllocator::new(state.clone(), "approval", 4).await.unwrap();
+        state.write(|tx| tx.put_meta("seq:approval", "broken")).await.unwrap();
+        {
+            let refilled = ids.shared.refilled.notified();
+            tokio::pin!(refilled);
+            refilled.as_mut().enable();
+            assert_eq!(ids.next().await.unwrap(), 1);
+            // Half of the block is used: the reservation in the background fails.
+            assert_eq!(ids.next().await.unwrap(), 2);
+            refilled.await;
+        }
+        state.write(|tx| tx.put_meta("seq:approval", "10")).await.unwrap();
+        // The writer is held, so the second reservation is still under way when the ids run out.
+        let (held, holding) = tokio::sync::oneshot::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let writer = state.clone();
+        let hold = tokio::spawn(async move {
+            writer
+                .write(move |_| {
+                    let _ = held.send(());
+                    let _ = released.recv();
+                    Ok(())
+                })
+                .await
+        });
+        holding.await.unwrap();
+        assert_eq!(ids.next().await.unwrap(), 3);
+        assert_eq!(ids.next().await.unwrap(), 4);
+        let (id, ()) = tokio::join!(ids.next(), async { drop(release) });
+        assert_eq!(id.unwrap(), 10);
+        hold.await.unwrap().unwrap();
     }
 
     #[test]
