@@ -137,7 +137,7 @@ impl Open {
 pub enum Mark {
     /// Something came of it while nobody looked.
     News,
-    /// The same, and it went wrong.
+    /// The same, and it went wrong. Of a terminal also that its last command did, until the next one begins.
     Failed,
 }
 

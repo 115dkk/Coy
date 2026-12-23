@@ -39,28 +39,48 @@ impl Job {
     }
 }
 
-/// A command in the core's list of those that run.
+/// A command in the core's lists.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Listed {
-    pub task_id: String,
-    pub command: String,
+struct Listed {
+    task_id: String,
+    command: String,
+    finished_at: i64,
+    status: String,
+    exit_code: Option<i32>,
 }
 
-/// The commands that a session has left running.
-pub fn list(core: &Core, thread: &str) -> impl Future<Output = Answer<Vec<Job>>> + Send + 'static + use<> {
+/// One that has ended, and whose output the core still has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ended {
+    pub job: Job,
+    pub end: End,
+    /// When the output goes, in milliseconds.
+    pub until: i64,
+}
+
+/// The commands that a session has left running, and those that ended a while ago, the latest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Jobs {
+    pub running: Vec<Job>,
+    pub ended: Vec<Ended>,
+}
+
+pub fn list(core: &Core, thread: &str) -> impl Future<Output = Answer<Jobs>> + Send + 'static + use<> {
     let (client, thread) = (core.client.clone(), thread.to_owned());
     let asking = core.spawn(async move {
         let answer = client.call_raw("thread/listShellJobs", json!({ "threadId": thread }), CallOptions::default()).await;
-        answer.map(|answer| listed(&thread, &answer)).map_err(|error| Trouble::of(&error))
+        answer.map(|answer| listed(&thread, &answer, chrono::Utc::now().timestamp_millis())).map_err(|error| Trouble::of(&error))
     });
     async move { asking.await.unwrap_or(Err(Trouble::Unreachable)) }
 }
 
-fn listed(thread: &str, answer: &Value) -> Vec<Job> {
-    let jobs: Vec<Listed> = serde_json::from_value(answer["jobs"].clone()).unwrap_or_default();
-    let job = |listed: Listed| Job { thread: thread.to_owned().into(), task: listed.task_id.into(), command: one_line(&listed.command).into() };
-    jobs.into_iter().map(job).collect()
+fn listed(thread: &str, answer: &Value, now: i64) -> Jobs {
+    let read = |list: &str| serde_json::from_value::<Vec<Listed>>(answer[list].clone()).unwrap_or_default();
+    let job = |listed: &Listed| Job { thread: thread.to_owned().into(), task: listed.task_id.clone().into(), command: one_line(&listed.command).into() };
+    let kept = answer["outputRetentionMs"].as_i64().unwrap_or_default();
+    let ended = |listed: &Listed| Ended { job: job(listed), end: end(&listed.status, listed.exit_code), until: listed.finished_at + kept };
+    Jobs { running: read("jobs").iter().map(job).collect(), ended: read("finished").iter().map(ended).filter(|ended| ended.until > now).collect() }
 }
 
 /// A command as a title: its lines behind one another.
@@ -121,9 +141,9 @@ fn told(piece: &Piece, offset: u64, size: Size) -> Option<Told> {
     (!text.is_empty()).then(|| Told::Output(text.into_bytes()))
 }
 
-fn end(piece: &Piece) -> End {
-    let signal = (piece.status == "cancelled").then(|| STOPPED.to_owned());
-    End { code: piece.exit_code.filter(|_| signal.is_none()), signal }
+fn end(status: &str, exit_code: Option<i32>) -> End {
+    let signal = (status == "cancelled").then(|| STOPPED.to_owned());
+    End { code: exit_code.filter(|_| signal.is_none()), signal }
 }
 
 /// Stands for the signal of a command that somebody stopped.
@@ -184,7 +204,7 @@ async fn follow(client: Arc<Client>, job: Job, size: Size, tell: mpsc::Unbounded
         }
         offset = piece.next_offset;
         if !piece.running {
-            let _ = tell.send(Told::News(News::Ended(end(&piece))));
+            let _ = tell.send(Told::News(News::Ended(end(&piece.status, piece.exit_code))));
             return;
         }
         flow.room().await;
@@ -222,16 +242,23 @@ mod tests {
 
     #[test]
     fn a_command_that_was_stopped_has_no_code() {
-        let ended = |status: &str, exit_code| end(&Piece { status: status.into(), exit_code, ..Piece::default() });
-        assert_eq!(ended("completed", Some(0)), End { code: Some(0), signal: None });
-        assert_eq!(ended("failed", Some(2)), End { code: Some(2), signal: None });
-        assert_eq!(ended("cancelled", Some(143)), End { code: None, signal: Some(STOPPED.into()) });
+        assert_eq!(end("completed", Some(0)), End { code: Some(0), signal: None });
+        assert_eq!(end("failed", Some(2)), End { code: Some(2), signal: None });
+        assert_eq!(end("cancelled", Some(143)), End { code: None, signal: Some(STOPPED.into()) });
     }
 
     #[test]
     fn the_list_of_the_core_is_read() {
         let answer = json!({ "jobs": [{ "taskId": "t1", "command": "npm run\n  dev", "cwd": "/w", "startedAt": 1 }] });
-        assert_eq!(listed("s", &answer), [Job { thread: "s".into(), task: "t1".into(), command: "npm run dev".into() }]);
-        assert_eq!(listed("s", &json!({})), []);
+        assert_eq!(
+            listed("s", &answer, 0),
+            Jobs { running: vec![Job { thread: "s".into(), task: "t1".into(), command: "npm run dev".into() }], ended: vec![] }
+        );
+        assert_eq!(listed("s", &json!({}), 0), Jobs::default());
+        let ended =
+            |task: &str, at: i64| json!({ "taskId": task, "command": "npm test", "startedAt": 1, "finishedAt": at, "status": "completed", "exitCode": 1 });
+        let answer = json!({ "jobs": [], "outputRetentionMs": 1_000, "finished": [ended("t3", 5_000), ended("t2", 4_000)] });
+        let known = listed("s", &answer, 5_000).ended;
+        assert_eq!(known.iter().map(|ended| (&*ended.job.task, ended.until, ended.end.code)).collect::<Vec<_>>(), [("t3", 6_000, Some(1))]);
     }
 }

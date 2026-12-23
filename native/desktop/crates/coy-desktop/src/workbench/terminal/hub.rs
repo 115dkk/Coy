@@ -69,8 +69,19 @@ pub struct Tab {
     pub shell: String,
     pub running: bool,
     pub cwd: Option<String>,
+    /// How the last command ended, until the next one begins. Not every shell tells.
+    pub last_exit_code: Option<i64>,
     /// Another device that shows it decides on its size.
     pub size_owner: Option<Owner>,
+}
+
+impl Tab {
+    /// The code of the last command when it failed. What a person has ended with Ctrl+C did not.
+    pub fn failure(&self) -> Option<i64> {
+        // What Windows says of Ctrl+C has two readings, with a sign and without.
+        const STOPPED: [i64; 3] = [130, 0xc000_013a, 0xc000_013a - (1 << 32)];
+        self.last_exit_code.filter(|code| *code != 0 && !STOPPED.contains(code))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -248,6 +259,10 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!((tabs[0].cwd.as_deref(), tabs[0].size_owner), (Some("/w"), None));
+        let failure = |code: Value| serde_json::from_value::<Tab>(json!({ "id": "a", "lastExitCode": code })).unwrap().failure();
+        assert_eq!([json!(2), json!(-1), json!(0), json!(null)].map(failure), [Some(2), Some(-1), None, None]);
+        assert_eq!([json!(130), json!(3221225786_u32), json!(-1073741510)].map(failure), [None; 3], "somebody has stopped it");
+        assert_eq!(tabs[0].failure(), None);
         assert_eq!(tabs[1].size_owner, Some(Owner { cols: 40, rows: 20 }));
         let activity: HashMap<String, Activity> = serde_json::from_value(json!({ "term_a": "running", "term_b": "finished" })).unwrap();
         assert_eq!(activity["term_b"], Activity::Finished);

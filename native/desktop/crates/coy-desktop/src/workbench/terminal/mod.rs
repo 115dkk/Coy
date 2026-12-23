@@ -31,6 +31,7 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::input as input_field;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -41,14 +42,14 @@ use super::fs::Trouble;
 use super::keys::Find;
 use crate::confirm::Question;
 use crate::connection::Core;
-use crate::strings::{t, t_with};
+use crate::strings::{self, I18n, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 use element::{Cells, Drawn, Grid};
 use find::Search;
 use hub::{Activity, Board, Profile, board};
 use input::Pointer;
-use jobs::Job;
+use jobs::{Job, Jobs};
 use session::{Ask, Begin, End, News, Session};
 
 actions!(
@@ -163,20 +164,20 @@ pub fn new_menu(menu: PopupMenu, folder: &Folder, window: &mut Window, cx: &mut 
         let profiles = profiles.await.unwrap_or_default();
         let jobs = match jobs {
             Some(jobs) => jobs.await.unwrap_or_default(),
-            None => Vec::new(),
+            None => Jobs::default(),
         };
         let _ = menu.update_in(cx, |menu, window, cx| menu.rebuild(window, cx, |menu, _, cx| offer(menu, &own, &profiles, &jobs, cx)));
     })
     .detach();
-    offer(menu, folder, known.as_deref().unwrap_or_default(), &[], cx)
+    offer(menu, folder, known.as_deref().unwrap_or_default(), &Jobs::default(), cx)
 }
 
-fn offer(mut menu: PopupMenu, folder: &Folder, profiles: &[Profile], jobs: &[Job], cx: &mut Context<PopupMenu>) -> PopupMenu {
+fn offer(mut menu: PopupMenu, folder: &Folder, profiles: &[Profile], jobs: &Jobs, cx: &mut Context<PopupMenu>) -> PopupMenu {
     let entry = |label: SharedString, source: Source| {
         let folder = folder.clone();
         PopupMenuItem::new(label).on_click(move |_, window, cx| start(&folder, source.clone(), window, cx))
     };
-    menu = menu.max_w(px(420.)).item(entry(t(cx, "New terminal"), Source::Shell { profile: String::new() }));
+    menu = menu.max_w(px(420.)).scrollable(true).item(entry(t(cx, "New terminal"), Source::Shell { profile: String::new() }));
     for profile in profiles.iter().filter(|profile| !profile.default) {
         menu = menu.item(entry(profile.label.clone().into(), Source::Shell { profile: profile.id.clone() }));
     }
@@ -204,13 +205,34 @@ fn offer(mut menu: PopupMenu, folder: &Folder, profiles: &[Profile], jobs: &[Job
             menu = menu.item(PopupMenuItem::new(shell).on_click(move |_, window, cx| super::open(&folder, Open::keep(key.clone()), window, cx)));
         }
     }
-    if !jobs.is_empty() {
+    if !jobs.running.is_empty() {
         menu = menu.separator().label(t(cx, "Background tasks"));
-        for job in jobs {
+        for job in &jobs.running {
             menu = menu.item(entry(shortened(&job.command, 48), Source::Job(job.clone())));
         }
     }
+    if !jobs.ended.is_empty() {
+        menu = menu.separator().label(t(cx, "Ended background tasks"));
+        for ended in &jobs.ended {
+            let (folder, source) = (folder.clone(), Source::Job(ended.job.clone()));
+            let item = PopupMenuItem::element(ended_row(ended.clone())).accessibility_label(ended.job.command.clone());
+            menu = menu.item(item.on_click(move |_, window, cx| start(&folder, source.clone(), window, cx)));
+        }
+    }
     menu
+}
+
+/// The row of a command that has ended. How it ended, and until when its output can be read, says the pointer.
+fn ended_row(row: jobs::Ended) -> impl Fn(&mut Window, &mut App) -> Stateful<Div> + 'static {
+    move |_, cx| {
+        let app = AppTheme::global(cx).clone();
+        let until =
+            strings::local_time(&cx.global::<I18n>().0, row.until).map(|at| t_with(cx, "The output is kept until {{time}}.", &[("time", Arg::Str(&at.time))]));
+        let words = [Some(shortened(&row.job.command, 300)), Some(ended(&row.end, cx)), until].into_iter().flatten().collect::<Vec<_>>().join("\n");
+        let failed = went_wrong(&row.end).then(|| div().flex_none().size(px(7.)).rounded_full().bg(app.danger));
+        let line = h_flex().id(row.job.id()).w_full().gap(px(10.)).justify_between();
+        line.child(shortened(&row.job.command, 48)).children(failed).tooltip(move |window, cx| Tooltip::new(words.clone()).build(window, cx))
+    }
 }
 
 fn shortened(text: &str, longest: usize) -> SharedString {
@@ -294,6 +316,8 @@ pub struct TerminalDocument {
     /// What the program calls its window.
     title: Option<SharedString>,
     mark: Option<Mark>,
+    /// The code of the last command in the shell when it failed.
+    failure: Option<i64>,
     shown: bool,
     serial: u64,
     focus: FocusHandle,
@@ -363,6 +387,7 @@ impl TerminalDocument {
             ahead: Vec::new(),
             title: None,
             mark: None,
+            failure: None,
             shown: false,
             serial,
             focus,
@@ -522,6 +547,7 @@ impl TerminalDocument {
     fn told(&mut self, board: Entity<Board>, window: &mut Window, cx: &mut Context<Self>) {
         let board = board.read(cx);
         let finished = board.activity(&self.id) == Some(Activity::Finished);
+        let failure = board.tab(&self.id).and_then(|tab| tab.failure());
         let shell = board.tab(&self.id).map(|tab| SharedString::from(tab.shell.clone())).unwrap_or_default();
         if !shell.is_empty() {
             let opened = cx.global::<Opened>().0.clone();
@@ -530,6 +556,9 @@ impl TerminalDocument {
                 named.shell = shell;
                 cx.emit(DocumentEvent::Changed);
             }
+        }
+        if std::mem::replace(&mut self.failure, failure) != failure {
+            cx.emit(DocumentEvent::Changed);
         }
         if finished {
             self.happened(Mark::News, cx);
@@ -801,8 +830,13 @@ impl Document for TerminalDocument {
         Icon::new(IconName::SquareTerminal)
     }
 
+    fn tooltip(&self, cx: &App) -> Option<SharedString> {
+        let code = self.failure?.to_string();
+        Some(format!("{}\n{}", self.title(cx), t_with(cx, "The last command ended with code {{code}}.", &[("code", Arg::Str(&code))])).into())
+    }
+
     fn mark(&self, _: &App) -> Option<Mark> {
-        self.mark
+        if self.failure.is_some() { Some(Mark::Failed) } else { self.mark }
     }
 
     fn menu(&mut self, menu: PopupMenu, _: &mut Window, cx: &mut Context<Self>) -> PopupMenu {
