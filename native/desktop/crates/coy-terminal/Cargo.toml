@@ -9,3 +9,5 @@ publish.workspace = true
 [dependencies]
 # The grid and the parser. Its own pty and event loop are not used: the core has the pty.
 alacritty_terminal = "0.26"
+# What a person looks for in a terminal, and the links in it (the version the workspace already locks).
+regex = "1"
