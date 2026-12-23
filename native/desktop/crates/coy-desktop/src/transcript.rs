@@ -576,6 +576,7 @@ impl RowView {
             )
             .children(outcome.map(|outcome| outcome_line(outcome, state, app)))
             .children(state_mark(state, app).map(|mark| div().flex_none().child(mark)))
+            .children(card.job.as_ref().and_then(|job| workbench::terminal::output_button(job, &card.summary_text, app, cx)))
             .when(has_body, |line| line.cursor_pointer().child(fold_mark(open, app)).on_click(cx.listener(|this, _, _, cx| this.toggle(cx))));
         v_flex()
             .w_full()
