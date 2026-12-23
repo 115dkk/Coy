@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -8,6 +9,7 @@ use mixdog_reach_wire::tls::Alpn;
 use tokio::time::{Instant, timeout, timeout_at};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 use super::{Address, Association, ComparisonCode, DialFailure, PhoneDescription, Signer, dial, hosts};
 
@@ -57,10 +59,14 @@ impl From<WireError> for PairingError {
     }
 }
 
+const COMPARISON: Duration = Duration::from_secs(10 * 60);
+const PING: Duration = Duration::from_secs(20);
+const REPLY: Duration = Duration::from_secs(10);
+
 struct Waiting {
-    opened: dial::Opened,
+    endpoint: SocketAddr,
     compares: PhoneCompares,
-    until: Instant,
+    answer: AbortOnDropHandle<Result<String, PairingError>>,
 }
 
 enum Step {
@@ -130,11 +136,17 @@ impl Pairing {
         })
         .await
         .map_err(|_| PairingError::Lost)??;
-        Ok(Waiting { opened, compares, until: Instant::now() + Duration::from_secs(120) })
+        // The app can spend time showing the numbers before calling finish. Keep reading even then, and drop
+        // the socket if the pairing or the caller waiting for its answer goes away.
+        let start = Instant::now();
+        let answer = AbortOnDropHandle::new(tokio::spawn(async move {
+            timeout_at(start + COMPARISON, confirmation(&mut opened.socket, start)).await.map_err(|_| PairingError::TimedOut)?
+        }));
+        Ok(Waiting { endpoint: opened.endpoint, compares, answer })
     }
 
     pub async fn finish(&self) -> Result<Association, PairingError> {
-        let Waiting { mut opened, compares, until } = {
+        let Waiting { endpoint, compares, answer } = {
             let mut step = self.step();
             if self.stop.is_cancelled() {
                 return Err(PairingError::Cancelled);
@@ -145,8 +157,8 @@ impl Pairing {
             let Step::Comparing(waiting) = std::mem::replace(&mut *step, Step::Taken) else { unreachable!() };
             *waiting
         };
-        let answer = self.stop.run_until_cancelled(timeout_at(until, hear(&mut opened.socket))).await.ok_or(PairingError::Cancelled)?;
-        let paired = compares.answer(&answer.map_err(|_| PairingError::TimedOut)??)?;
+        let answer = self.stop.run_until_cancelled(answer).await.ok_or(PairingError::Cancelled)?;
+        let paired = compares.answer(&answer.map_err(|_| PairingError::Lost)??)?;
         let mut host = Association {
             id: paired.association_id,
             host: self.invitation.host(),
@@ -156,8 +168,35 @@ impl Pairing {
             paired_at: hosts::now(),
             last_online: None,
         };
-        host.worked(opened.endpoint, host.paired_at);
+        host.worked(endpoint, host.paired_at);
         Ok(host)
+    }
+}
+
+async fn confirmation(socket: &mut dial::Socket, start: Instant) -> Result<String, PairingError> {
+    let mut next = start + PING;
+    loop {
+        if let Ok(answer) = timeout_at(next, hear(socket)).await {
+            return answer;
+        }
+        // A blocked send spends the same ten seconds as waiting for the pong. A verdict can come before it.
+        next = Instant::now() + PING;
+        let answer = timeout(REPLY, async {
+            socket.send(Message::Ping(Default::default())).await.map_err(|_| PairingError::Lost)?;
+            loop {
+                match socket.next().await {
+                    Some(Ok(Message::Text(text))) => return Ok(Some(text.to_string())),
+                    Some(Ok(Message::Pong(_))) => return Ok(None),
+                    Some(Ok(Message::Ping(_))) => {}
+                    _ => return Err(PairingError::Lost),
+                }
+            }
+        })
+        .await
+        .map_err(|_| PairingError::Lost)??;
+        if let Some(text) = answer {
+            return Ok(text);
+        }
     }
 }
 

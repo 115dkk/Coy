@@ -444,8 +444,8 @@ async fn a_wrong_key_never_gets_the_invitation_and_a_missing_listener_is_not_a_r
 }
 
 #[tokio::test]
-async fn leaving_losing_the_socket_and_waiting_too_long_are_different_ends() {
-    for end in [PairingError::Lost, PairingError::Cancelled, PairingError::TimedOut] {
+async fn leaving_and_losing_the_socket_are_different_ends() {
+    for end in [PairingError::Lost, PairingError::Cancelled] {
         let host = Host::new().await;
         let invitation = host.invitation();
         let pairing = host.pairing(&invitation);
@@ -458,14 +458,55 @@ async fn leaving_losing_the_socket_and_waiting_too_long_are_different_ends() {
             _ = &mut finish => panic!("no answer yet"),
             () = std::future::ready(()) => {}
         }
-        match end {
-            PairingError::Lost => drop(socket),
-            PairingError::Cancelled => pairing.cancel(),
-            _ => {
-                pause();
-                advance(121 * SECOND).await;
-            }
+        if end == PairingError::Lost {
+            drop(socket);
+        } else {
+            pairing.cancel();
         }
         assert_eq!(finish.await.unwrap_err(), end);
     }
+}
+
+#[tokio::test]
+async fn comparison_keeps_the_socket_alive_for_ten_minutes_but_no_longer() {
+    for confirm in [true, false] {
+        let host = Host::new().await;
+        let invitation = host.invitation();
+        let pairing = host.pairing(&invitation);
+        let ((mut socket, compares), code) = tokio::join!(host.compare(&invitation), pairing.compare());
+        assert_eq!(compares.code(), &code.unwrap());
+        pause();
+        let start = Instant::now();
+        // The app has not called finish yet. The host reads throughout the comparison, as in the ceremony.
+        for n in 1..30 {
+            assert!(matches!(socket.next().await, Some(Ok(Message::Ping(_)))));
+            assert!(start.elapsed().abs_diff(n * 20 * SECOND) < SECOND);
+            socket.flush().await.unwrap();
+        }
+        if confirm {
+            let id = AssociationId::random().unwrap();
+            socket.send(Message::text(compares.paired(&id, "Home"))).await.unwrap();
+            assert_eq!(pairing.finish().await.unwrap().id, id);
+        } else {
+            assert_eq!(pairing.finish().await.unwrap_err(), PairingError::TimedOut);
+            assert!(start.elapsed().abs_diff(600 * SECOND) < SECOND);
+        }
+        tokio::time::resume();
+    }
+}
+
+#[tokio::test]
+async fn a_silent_host_is_lost_ten_seconds_after_the_comparison_ping() {
+    let host = Host::new().await;
+    let invitation = host.invitation();
+    let pairing = host.pairing(&invitation);
+    let ((mut socket, _), code) = tokio::join!(host.compare(&invitation), pairing.compare());
+    code.unwrap();
+    pause();
+    let start = Instant::now();
+    assert!(matches!(socket.next().await, Some(Ok(Message::Ping(_)))));
+    assert!(start.elapsed().abs_diff(20 * SECOND) < SECOND);
+    // Leave the automatic pong queued.
+    assert_eq!(pairing.finish().await.unwrap_err(), PairingError::Lost);
+    assert!(start.elapsed().abs_diff(30 * SECOND) < SECOND);
 }
