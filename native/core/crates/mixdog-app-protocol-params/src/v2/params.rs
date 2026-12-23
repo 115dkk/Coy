@@ -4575,6 +4575,9 @@ pub struct ProjectFsCopyParams {
     pub root: String,
     pub rel: String,
     pub target_dir_rel: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "codegen", ts(optional))]
+    pub name: Option<String>,
 }
 
 has_op_id!(ProjectFsCopyParams);
@@ -5190,7 +5193,50 @@ pub struct GitShowDiffParams {
     pub path: Option<JsonValue>,
 }
 
-/// Params of `git/showFile`.
+/// How `git/showFile` gives a file that is no text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum GitFileEncoding {
+    Base64,
+}
+
+/// Params of `git/checkIgnore`: at most 5 000 paths, from `cwd` on. The answer is `{ignored}`, those that Git ignores.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GitCheckIgnoreParams {
+    #[cfg_attr(feature = "codegen", schemars(with = "String"), ts(as = "String"))]
+    pub cwd: Option<JsonValue>,
+    #[cfg_attr(feature = "codegen", schemars(with = "Vec<String>"), ts(as = "Vec<String>"))]
+    pub paths: Option<JsonValue>,
+}
+
+/// Params of `git/stashDiff`: the patch of one stash (`stash@{0}`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GitStashDiffParams {
+    #[cfg_attr(feature = "codegen", schemars(with = "String"), ts(as = "String"))]
+    pub cwd: Option<JsonValue>,
+    #[cfg_attr(feature = "codegen", schemars(with = "String"), ts(as = "String"))]
+    pub r#ref: Option<JsonValue>,
+}
+
+/// Params of `git/init`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GitInitParams {
+    #[cfg_attr(feature = "codegen", schemars(with = "String"), ts(as = "String"))]
+    pub cwd: Option<JsonValue>,
+    pub op_id: OpId,
+}
+
+has_op_id!(GitInitParams);
+
+/// Params of `git/showFile`. With an encoding the answer is `{encoding, size, version, offset, data}`: the part of the file that begins at
+/// `offset`, up to `length` bytes (4 MiB, also when it is not said).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -5201,9 +5247,18 @@ pub struct GitShowFileParams {
     pub rev: Option<JsonValue>,
     #[cfg_attr(feature = "codegen", schemars(with = "String"), ts(as = "String"))]
     pub path: Option<JsonValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "codegen", ts(optional))]
+    pub encoding: Option<GitFileEncoding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "codegen", ts(optional, type = "number"))]
+    pub offset: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "codegen", ts(optional, type = "number"))]
+    pub length: Option<u64>,
 }
 
-/// Params of `git/diff`.
+/// Params of `git/diff`. With `context`, the lines around a change, the answer is `{diff, fullContext}` instead of the patch alone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -5221,6 +5276,9 @@ pub struct GitDiffParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "codegen", schemars(with = "Option<bool>"), ts(as = "Option<bool>"))]
     pub untracked: Option<JsonValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "codegen", ts(optional))]
+    pub context: Option<u32>,
 }
 
 /// Params of `git/stashList`.
@@ -5547,6 +5605,9 @@ pub struct GitDeleteBranchParams {
 pub struct GitDeleteBranchInput {
     #[cfg_attr(feature = "codegen", schemars(with = "String"), ts(as = "String"))]
     pub branch: Option<JsonValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "codegen", ts(optional))]
+    pub force: Option<bool>,
 }
 
 has_op_id!(GitDeleteBranchParams);

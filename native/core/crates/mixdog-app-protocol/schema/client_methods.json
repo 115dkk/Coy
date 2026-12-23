@@ -5145,6 +5145,25 @@
       ],
       "type": "object"
     },
+    "GitCheckIgnoreParams": {
+      "description": "Params of `git/checkIgnore`: at most 5 000 paths, from `cwd` on. The answer is `{ignored}`, those that Git ignores.",
+      "properties": {
+        "cwd": {
+          "type": "string"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "cwd",
+        "paths"
+      ],
+      "type": "object"
+    },
     "GitCherryPickCommitParams": {
       "description": "Params of `git/cherryPickCommit`.",
       "properties": {
@@ -5295,6 +5314,12 @@
       "properties": {
         "branch": {
           "type": "string"
+        },
+        "force": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [
@@ -5343,8 +5368,16 @@
       "type": "object"
     },
     "GitDiffParams": {
-      "description": "Params of `git/diff`.",
+      "description": "Params of `git/diff`. With `context`, the lines around a change, the answer is `{diff, fullContext}` instead of the patch alone.",
       "properties": {
+        "context": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "cwd": {
           "type": "string"
         },
@@ -5389,6 +5422,13 @@
         "opId"
       ],
       "type": "object"
+    },
+    "GitFileEncoding": {
+      "description": "How `git/showFile` gives a file that is no text.",
+      "enum": [
+        "base64"
+      ],
+      "type": "string"
     },
     "GitGlobalConfigReadParams": {
       "description": "Params of `git/globalConfig/read`.",
@@ -5438,6 +5478,22 @@
         "cwd",
         "opId",
         "path"
+      ],
+      "type": "object"
+    },
+    "GitInitParams": {
+      "description": "Params of `git/init`.",
+      "properties": {
+        "cwd": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cwd",
+        "opId"
       ],
       "type": "object"
     },
@@ -5725,10 +5781,36 @@
       "type": "object"
     },
     "GitShowFileParams": {
-      "description": "Params of `git/showFile`.",
+      "description": "Params of `git/showFile`. With an encoding the answer is `{encoding, size, version, offset, data}`: the part of the file that begins at `offset`, up to `length` bytes (4 MiB, also when it is not said).",
       "properties": {
         "cwd": {
           "type": "string"
+        },
+        "encoding": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GitFileEncoding"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "length": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "offset": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "path": {
           "type": "string"
@@ -5799,6 +5881,22 @@
       "required": [
         "cwd",
         "opId",
+        "ref"
+      ],
+      "type": "object"
+    },
+    "GitStashDiffParams": {
+      "description": "Params of `git/stashDiff`: the patch of one stash (`stash@{0}`).",
+      "properties": {
+        "cwd": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cwd",
         "ref"
       ],
       "type": "object"
@@ -12506,6 +12604,12 @@
     "ProjectFsCopyParams": {
       "description": "Params of `projectFs/copy`.",
       "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "opId": {
           "type": "string"
         },
@@ -22593,6 +22697,12 @@
     },
     "ThreadSearchParams": {
       "properties": {
+        "includeReason": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "query": {
           "type": "string"
         }
@@ -29126,6 +29236,12 @@
       },
       "result": true
     },
+    "git/checkIgnore": {
+      "params": {
+        "$ref": "#/definitions/GitCheckIgnoreParams"
+      },
+      "result": true
+    },
     "git/cherryPickCommit": {
       "params": {
         "$ref": "#/definitions/GitCherryPickCommitParams"
@@ -29210,6 +29326,12 @@
       },
       "result": true
     },
+    "git/init": {
+      "params": {
+        "$ref": "#/definitions/GitInitParams"
+      },
+      "result": true
+    },
     "git/log": {
       "params": {
         "$ref": "#/definitions/GitLogParams"
@@ -29291,6 +29413,12 @@
     "git/stashApply": {
       "params": {
         "$ref": "#/definitions/GitStashApplyParams"
+      },
+      "result": true
+    },
+    "git/stashDiff": {
+      "params": {
+        "$ref": "#/definitions/GitStashDiffParams"
       },
       "result": true
     },

@@ -67,6 +67,7 @@ use crate::feeds::FeedPublisher;
 use crate::input;
 use crate::repo::admit;
 use crate::repo::on_lane;
+use crate::workbench;
 
 /// The `git` plugin gate: GitHub actions are refused while Git & GitHub is off in Extensions.
 #[async_trait]
@@ -676,6 +677,9 @@ impl DomainService for ScmHandle {
             "github/pr/checkout",
             "github/pr/merge",
             "review/diff/get",
+            "git/init",
+            "git/checkIgnore",
+            "git/stashDiff",
         ]
     }
 
@@ -1309,8 +1313,23 @@ impl ScmService {
             "git/log" => scm.git_log(&a!().dir(), cancel, a!().text(1), a!().number(2), a!().number(3)).await?,
             "git/show" => scm.git_show(&a!().dir(), cancel, a!().text(1)).await?,
             "git/showDiff" => scm.git_show_diff(&a!().dir(), cancel, a!().text(1), a!().text(2)).await?,
+            "git/showFile" if req.params["encoding"] == "base64" => {
+                let number = |key: &str, otherwise: u64| req.params[key].as_u64().unwrap_or(otherwise);
+                let length = number("length", workbench::PART_MAX);
+                if !(1..=workbench::PART_MAX).contains(&length) {
+                    return Err(CoreError::InvalidParams { path: "length".into(), expected: "1 to 4194304 bytes".into() });
+                }
+                scm.show_bytes(&a!().dir(), cancel, a!().text(1), a!().text(2), number("offset", 0), length).await?
+            }
             "git/showFile" => scm.git_show_file(&a!().dir(), cancel, a!().text(1), a!().text(2)).await?,
+            "git/diff" if !req.params["context"].is_null() => {
+                let file = workbench::FileDiff { path: a!().text(1), staged: a!().flag(2), worktree_only: a!().flag(3), untracked: a!().flag(4) };
+                scm.diff_with_context(&a!().dir(), cancel, file, req.params["context"].as_u64().unwrap_or_default()).await?
+            }
             "git/diff" => scm.git_diff(&a!().dir(), cancel, a!().text(1), a!().flag(2), a!().flag(3), a!().flag(4)).await?,
+            "git/checkIgnore" => scm.check_ignore(&a!().dir(), cancel, a!().texts(1)).await?,
+            "git/stashDiff" => scm.stash_diff(&a!().dir(), cancel, a!().text(1)).await?,
+            "git/init" => scm.init(&a!().dir(), cancel).await?,
             "git/stashList" => scm.git_stash_list(&a!().dir(), cancel).await?,
             "git/requestContext" => {
                 let input = &a!().args[1];
@@ -1358,7 +1377,7 @@ impl ScmService {
             "git/stashDrop" => json!(at!().stash_drop(a!().text(1)).await?),
             "git/createTag" => json!(at!().create_tag(a!().text(1), a!().text(2)).await?),
             "git/deleteTag" => json!(at!().delete_tag(a!().text(1)).await?),
-            "git/deleteBranch" => json!(at!().delete_branch(a!().text(1)).await?),
+            "git/deleteBranch" => json!(at!().delete_branch(a!().text(1), req.params["input"]["force"] == true).await?),
             "git/renameBranch" => json!(at!().rename_branch(a!().text(1), a!().text(2)).await?),
             "git/resetToCommit" => {
                 let (place, hash, mode) = (a!().dir(), a!().text(1), a!().text(2));

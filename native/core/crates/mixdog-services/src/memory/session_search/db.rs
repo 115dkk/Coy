@@ -57,6 +57,7 @@ pub const MESSAGE_POSITION: &str = "historyPosition";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionHit {
+    pub role: String,
     pub session_id: String,
     pub rank: f64,
     pub snippet: String,
@@ -414,7 +415,7 @@ impl SessionSearchDb {
                 &format!(
                     "WITH q AS (SELECT to_tsquery('simple', $1) AS query),
                      hits AS (
-                       SELECT m.session_id, m.content, m.position, ts_rank_cd(m.tsv, q.query) AS rank,
+                       SELECT m.session_id, m.content, m.role, m.position, ts_rank_cd(m.tsv, q.query) AS rank,
                               row_number() OVER (
                                 PARTITION BY m.session_id
                                 ORDER BY ts_rank_cd(m.tsv, q.query) DESC, m.ordinal DESC
@@ -422,7 +423,7 @@ impl SessionSearchDb {
                        FROM session_search.messages m, q
                        WHERE m.tsv @@ q.query AND NOT (m.session_id = ANY($3))
                      )
-                     SELECT hits.session_id, hits.position, hits.rank::float8 AS rank,
+                     SELECT hits.session_id, hits.role, hits.position, hits.rank::float8 AS rank,
                             ts_headline('simple', hits.content, q.query,
                               'StartSel={SNIPPET_START}, StopSel={SNIPPET_STOP}, MaxWords=24, MinWords=8, MaxFragments=1') AS snippet
                      FROM hits, q
@@ -439,6 +440,7 @@ impl SessionSearchDb {
                 let snippet: Option<String> = row.get("snippet");
                 let cleaned: String = snippet.unwrap_or_default().replace([SNIPPET_START, SNIPPET_STOP], "");
                 SessionHit {
+                    role: row.get("role"),
                     session_id: row.get("session_id"),
                     rank: row.get::<_, f64>("rank"),
                     snippet: js_words(&cleaned).collect::<Vec<_>>().join(" "),

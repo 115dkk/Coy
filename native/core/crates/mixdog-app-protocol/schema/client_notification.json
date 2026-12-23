@@ -180,6 +180,17 @@
       ],
       "type": "string"
     },
+    "CancelRequestParams": {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
     "ClientActivityParams": {
       "description": "`client/activity`: sent on user input, at most once per 60 s (client-side rate).",
       "properties": {
@@ -2612,6 +2623,25 @@
         },
         "params": {
           "$ref": "#/definitions/SetupDeclinedParams"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Cancels a local text search by its JSON-RPC id.",
+      "properties": {
+        "method": {
+          "enum": [
+            "$/cancelRequest"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/CancelRequestParams"
         }
       },
       "required": [

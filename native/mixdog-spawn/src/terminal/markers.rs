@@ -200,6 +200,8 @@ pub struct ActivityTracker {
     leases: BTreeMap<String, FocusLease>,
     last_epoch: u64,
     infer_start_from_submit: bool,
+    /// How the last command ended: `None` while one runs, and for a shell that does not tell.
+    exit_code: Option<i64>,
     /// The shell exited ([`Self::exit`]): the state stays ended, whatever its last output or a view still reports.
     ended: bool,
 }
@@ -208,11 +210,15 @@ impl ActivityTracker {
     /// `infer_start_from_submit`: the integration reports prompts only (cmd), so a line
     /// submitted at a prompt is what starts a command.
     pub fn new(infer_start_from_submit: bool) -> Self {
-        Self { current: None, focus: BTreeSet::new(), leases: BTreeMap::new(), last_epoch: 0, infer_start_from_submit, ended: false }
+        Self { current: None, focus: BTreeSet::new(), leases: BTreeMap::new(), last_epoch: 0, infer_start_from_submit, exit_code: None, ended: false }
     }
 
     pub fn state(&self) -> Option<ActivityState> {
         self.current
+    }
+
+    pub fn exit_code(&self) -> Option<i64> {
+        self.exit_code
     }
 
     fn set(&mut self, state: Option<ActivityState>) -> Option<Option<ActivityState>> {
@@ -220,6 +226,10 @@ impl ActivityTracker {
             return None;
         }
         self.current = state;
+        // Only the end of a command has one ([`Self::marker`]), and it stays through the idle time after it.
+        if matches!(state, None | Some(ActivityState::Running)) {
+            self.exit_code = None;
+        }
         Some(state)
     }
 
@@ -230,7 +240,11 @@ impl ActivityTracker {
         }
         if self.current == Some(ActivityState::Running) {
             let next = if self.focus.is_empty() { ActivityState::Finished } else { ActivityState::Idle };
-            return self.set(Some(next));
+            let change = self.set(Some(next));
+            if let (Some(_), Marker::Done { exit_code }) = (change, marker) {
+                self.exit_code = exit_code;
+            }
+            return change;
         }
         if marker == Marker::Prompt && self.current.is_none() {
             return self.set(Some(ActivityState::Idle));
@@ -307,6 +321,30 @@ mod focus_lease {
         tracker.marker(Marker::Start);
         tracker.marker(Marker::Done { exit_code: Some(0) });
         tracker.state()
+    }
+
+    /// The code of the last command stands until the next one starts, whoever looks. A prompt alone ends a command without one.
+    #[test]
+    fn the_exit_code_belongs_to_the_last_command() {
+        let mut tracker = ActivityTracker::new(false);
+        let done = |code| Marker::Done { exit_code: Some(code) };
+        tracker.marker(done(130));
+        assert_eq!(tracker.exit_code(), None, "no command had run");
+        for marker in [Marker::Prompt, Marker::Start, done(3), Marker::Prompt] {
+            tracker.marker(marker);
+        }
+        assert_eq!((tracker.state(), tracker.exit_code()), (Some(ActivityState::Finished), Some(3)));
+        tracker.set_focus("view", true);
+        assert_eq!((tracker.state(), tracker.exit_code()), (Some(ActivityState::Idle), Some(3)));
+        tracker.marker(Marker::Start);
+        assert_eq!(tracker.exit_code(), None);
+        tracker.marker(Marker::Prompt);
+        assert_eq!((tracker.state(), tracker.exit_code()), (Some(ActivityState::Idle), None));
+        tracker.marker(Marker::Start);
+        tracker.marker(done(0));
+        assert_eq!(tracker.exit_code(), Some(0));
+        tracker.exit();
+        assert_eq!(tracker.exit_code(), None);
     }
 
     /// A prompt the shell printed before it was ended can be read after the end: the ended tab stays ended (it was reported idle again,

@@ -6,4 +6,5 @@ mod lsp_scripted;
 mod service;
 mod transfer_limits;
 mod upload_framing;
+mod workbench;
 mod zip_archive;

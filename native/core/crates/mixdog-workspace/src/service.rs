@@ -2679,6 +2679,9 @@ impl WorkspaceService {
         };
         match error.reason {
             Reason::InvalidParams => CoreError::InvalidParams { path: "params".into(), expected: error.message.into() },
+            Reason::InvalidName if req.ctx.origin == mixdog_protocol::Origin::Relay => {
+                CoreError::InvalidParams { path: "params".into(), expected: error.message.into() }
+            }
             Reason::PermissionDenied => CoreError::PermissionDenied { method: req.method.as_str().into(), origin: req.ctx.origin },
             Reason::PreconditionFailed { expected, actual } => CoreError::PreconditionFailed {
                 precondition: Precondition::Content { expected: Some(Bytes::from(expected)), actual: Some(Bytes::from(actual)) },

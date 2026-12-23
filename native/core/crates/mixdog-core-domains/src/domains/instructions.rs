@@ -1443,6 +1443,7 @@ impl InstructionsService {
             }
             if let Some(folder) = new_marker {
                 ensure_project_id_marker(lane, &folder.to_string_lossy(), &item.id);
+                let _ = mixdog_workspace::catalog::marker::exclude(folder);
                 // A marker written meanwhile by another writer wins, as in `ensure_project_id_marker`.
                 let held = project_folder(&folder.to_string_lossy())?.1;
                 if held.as_deref().map(|held| project_id_slug(held, folder)).transpose()?.as_deref() != Some(item.id.as_str()) {

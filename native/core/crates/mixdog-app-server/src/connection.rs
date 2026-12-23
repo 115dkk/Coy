@@ -86,6 +86,7 @@ pub(crate) struct Connection {
     pub(crate) sink: Arc<dyn ConnectionSink>,
     /// Cancelled when the connection closes: queued work is dropped, running work is told.
     pub(crate) cancel: CancellationToken,
+    pub(crate) searches: Arc<crate::workbench::Searches>,
     /// The order this connection's `host/state/set` requests arrived in, kept while their blob references are expanded.
     pub(crate) state_order: Arc<crate::arrival_order::ArrivalOrder>,
     pub(crate) browser_dialog_order: Arc<crate::arrival_order::ArrivalOrder>,
@@ -143,6 +144,7 @@ impl Connection {
             replay_socket: NEXT_REPLAY_SOCKET.fetch_add(1, Ordering::Relaxed),
             sink,
             cancel: CancellationToken::new(),
+            searches: Default::default(),
             state_order: Default::default(),
             browser_dialog_order: Default::default(),
             session: OnceLock::new(),
