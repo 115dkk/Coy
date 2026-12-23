@@ -558,11 +558,13 @@ fn state_of(live: &Live, listener: &Listener) -> ReachState {
         port: live.settings.port,
         listener: listener.clone(),
         phones: phones.collect(),
-        problem: live.settings_problem.clone().or_else(|| match &live.standing {
+        // A removal not yet on disk can be undone by a restart. Never hide it behind a settings error.
+        problem: match &live.standing {
             Standing::Good => live.unwritten.as_ref().map(|detail| Problem { reason: PhonesProblem::PhonesUnwritten, detail: detail.clone() }),
             Standing::Damaged(detail) => Some(Problem { reason: PhonesProblem::PhonesDamaged, detail: detail.clone() }),
             Standing::Unusable(detail) => Some(Problem { reason: PhonesProblem::PhonesUnreadable, detail: detail.clone() }),
-        }),
+        }
+        .or_else(|| live.settings_problem.clone()),
     }
 }
 
