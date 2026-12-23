@@ -19,10 +19,28 @@ fn next(decision: AutoModeDecision) -> &'static str {
     }
 }
 
+/// The judge failure's cause (`JudgeFailure::cause` in the core's policy) as a sentence for the person.
+fn failure(cause: &str) -> Option<&'static str> {
+    Some(match cause {
+        "timeout" => "It did not answer in time.",
+        "provider refused the request" => "Its provider refused the request.",
+        "network error" => "Its provider could not be reached.",
+        "quota or rate limit reached" => "Its usage limit is reached.",
+        "unparsable answer" => "Its answer could not be read.",
+        "arguments too large to judge" => "The call is too large to judge.",
+        "the judge's provider rejected the request (check its provider, model and key)" => {
+            "Its provider turned the request down. Check the provider, the model and the key."
+        }
+        "no judge provider or model configured" => "No model is chosen for it.",
+        _ => return None,
+    })
+}
+
 pub fn band(verdict: &AutoModeVerdict, app: &AppTheme, cx: &App) -> Div {
     let ink = if verdict.decision == AutoModeDecision::HardDeny { app.danger } else { app.warning };
     let line = |text: SharedString| div().text_size(app.font_ui).line_height(app.line_ui).child(text);
-    let reason = verdict.reason.clone().or_else(|| verdict.failure.clone()).map(SharedString::from);
+    let failed = verdict.failure.as_deref().map(|cause| failure(cause).map_or_else(|| SharedString::from(cause.to_owned()), |words| t(cx, words)));
+    let reason = verdict.reason.clone().map(SharedString::from).or(failed);
     let rule = verdict.rule.clone().map(|rule| {
         h_flex()
             .items_start()
@@ -62,7 +80,21 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use mixdog_protocol::AutoModeDecision;
 
-    use super::next;
+    use super::{failure, next};
+
+    /// The causes are the core's own words; a new one there has to get a sentence here.
+    #[test]
+    fn each_cause_of_a_failure_is_a_sentence_of_the_persons_language() {
+        let policy = include_str!("../../../../core/crates/mixdog-tools/src/policy/auto_mode.rs");
+        let causes = policy.split("fn cause(&self)").nth(1).and_then(|rest| rest.split("\n    }\n").next()).expect("the causes");
+        let causes: Vec<&str> = causes.split('"').skip(1).step_by(2).collect();
+        assert_eq!(causes.len(), 8);
+        let ko = Strings::new(Locale::Ko);
+        for cause in causes {
+            let words = failure(cause).unwrap_or_else(|| panic!("no words for {cause}"));
+            assert_ne!(ko.t(words), words);
+        }
+    }
 
     #[test]
     fn each_decision_says_what_follows_from_it() {

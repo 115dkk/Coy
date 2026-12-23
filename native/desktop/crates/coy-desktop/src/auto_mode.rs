@@ -235,6 +235,9 @@ impl Core {
     }
 }
 
+/// A button of a pair: its id, its words, whether it is the one that holds, and what a click makes of the section.
+type Choice = (&'static str, SharedString, bool, fn(AutoMode) -> AutoMode);
+
 pub struct AutoModePanel {
     core: Option<Core>,
     saved: AutoMode,
@@ -451,7 +454,7 @@ impl AutoModePanel {
     }
 
     /// Two buttons of which one is always on; a click has the section become what `change` makes of it.
-    fn either(&self, choices: [(&'static str, SharedString, bool, fn(AutoMode) -> AutoMode); 2], app: &AppTheme, cx: &mut Context<Self>) -> Div {
+    fn either(&self, choices: [Choice; 2], app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let connected = self.core.is_some();
         h_flex().gap(px(6.)).children(choices.map(|(id, label, on, change)| {
             let look = if on { Look::Primary } else { Look::Plain };
@@ -546,7 +549,7 @@ impl AutoModePanel {
         let mut rows = vec![widgets::setting(t(cx, "Model"), unlisted, model, false, app)];
         let probability = self.saved.probability();
         if asks_how_it_answers(answers, own_endpoint, probability) {
-            let choices: [(&'static str, SharedString, bool, fn(AutoMode) -> AutoMode); 2] = [
+            let choices: [Choice; 2] = [
                 ("answers-words", t(cx, "Yes or no"), !probability, |mode| mode.with(&["firstJudge", "answer"], json!(WORDS))),
                 ("answers-probability", t(cx, "Probability"), probability, |mode| mode.with(&["firstJudge", "answer"], json!(PROBABILITY))),
             ];
@@ -554,7 +557,12 @@ impl AutoModePanel {
             rows.push(widgets::setting(t(cx, "How it answers"), Some(help), self.either(choices, app, cx), false, app));
         }
         if probability {
-            let help = t(cx, "How likely it may be that a rule applies. A call above it goes to the second judge.");
+            let help = if self.passing == 100 {
+                "At 100% every call goes through and no rule is applied."
+            } else {
+                "How likely it may be that a rule applies. A call above it goes to the second judge."
+            };
+            let help = t(cx, help);
             rows.push(widgets::setting(t(cx, "Let through up to"), Some(help), self.pass_slider(app, cx), false, app));
         }
         rows.push(self.text_field(CRITERIA, true, app, cx));
@@ -637,7 +645,7 @@ impl Render for AutoModePanel {
             return page;
         }
         let two = self.saved.two_judges();
-        let stages: [(&'static str, SharedString, bool, fn(AutoMode) -> AutoMode); 2] = [
+        let stages: [Choice; 2] = [
             ("one-judge", t(cx, "One judge"), !two, |mode| mode.with(&["stages"], json!(1))),
             ("two-judges", t(cx, "Two judges"), two, |mode| mode.with(&["stages"], json!(2))),
         ];
@@ -653,7 +661,7 @@ impl Render for AutoModePanel {
             self.group(t(cx, "First judge"), Some(help), CRITERIA..CRITERIA + 1, rows, &app, cx)
         });
         let blocks = self.saved.blocks_on_failure();
-        let failure: [(&'static str, SharedString, bool, fn(AutoMode) -> AutoMode); 2] = [
+        let failure: [Choice; 2] = [
             ("failure-goes-on", t(cx, "Go on as usual"), !blocks, |mode| mode.with(&["onJudgeFailure"], json!("allow"))),
             ("failure-blocks", t(cx, "Block the call"), blocks, |mode| mode.with(&["onJudgeFailure"], json!("block"))),
         ];
