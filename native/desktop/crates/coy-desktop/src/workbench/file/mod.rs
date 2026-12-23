@@ -646,7 +646,8 @@ impl FileDocument {
                     return;
                 }
                 let files = files.into_iter().map(|file| file.with_language(language));
-                this.difference = Some(cx.new(|cx| DiffState::new(files, cx).with_context_lines(None)));
+                // The Kit's plate behind a changed word leaves the code too pale to be read (`colors.rs`), so whole lines are marked.
+                this.difference = Some(cx.new(|cx| DiffState::new(files, cx).with_context_lines(None).with_inline_unit(None)));
                 // The keys stay where they are when nobody asked for it.
                 if anew { cx.notify() } else { this.show(Face::Difference, window, cx) }
             });

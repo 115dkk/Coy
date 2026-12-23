@@ -123,9 +123,11 @@ mod tests {
             // A page of code, the line with the cursor, and a block of code in a reply.
             let line = over(color("color-mix(in srgb, var(--mx-text) 4%, transparent)"), sheet);
             let block = over(color("var(--mx-code-surface, var(--mx-bg-layer-1))"), sheet);
+            // A line of a comparison, as the Kit washes it. Its plate behind a changed word is so strong that it leaves 2.8:1, so a comparison has none.
+            let [added, removed] = ["var(--mx-success)", "var(--mx-danger)"].map(|status| over(Rgba { a: 0.12, ..color(status) }, sheet));
             for (what, name) in INKS {
                 let ink = color(&css(mode, name)).to_hex();
-                for (place, under) in [("sheet", sheet), ("line", line), ("block", block)] {
+                for (place, under) in [("sheet", sheet), ("line", line), ("block", block), ("added line", added), ("removed line", removed)] {
                     let ratio = contrast_ratio(ink, under);
                     assert!(ratio >= 4.5, "{what} on the {place}, {}: {ratio}", mode.name());
                 }
